@@ -239,6 +239,33 @@ namespace vke::gps {
     .pVertexAttributeDescriptions = vertexAttributeDescriptions.data()
   };
 
+  inline std::array vertexAttributeDescriptionsSkinned = Vertex::getAttributeDescriptionsSkinned();
+
+  inline vk::PipelineVertexInputStateCreateInfo vertexInputStateVertexSkinned {
+    .vertexBindingDescriptionCount = 1,
+    .pVertexBindingDescriptions = &vertexBindingDescription,
+    .vertexAttributeDescriptionCount = static_cast<uint32_t>(vertexAttributeDescriptionsSkinned.size()),
+    .pVertexAttributeDescriptions = vertexAttributeDescriptionsSkinned.data()
+  };
+
+  inline std::array vertexAttributeDescriptionsPbr = Vertex::getAttributeDescriptionsPbr();
+
+  inline vk::PipelineVertexInputStateCreateInfo vertexInputStateVertexPbr {
+    .vertexBindingDescriptionCount = 1,
+    .pVertexBindingDescriptions = &vertexBindingDescription,
+    .vertexAttributeDescriptionCount = static_cast<uint32_t>(vertexAttributeDescriptionsPbr.size()),
+    .pVertexAttributeDescriptions = vertexAttributeDescriptionsPbr.data()
+  };
+
+  inline std::array vertexAttributeDescriptionsSkinnedPbr = Vertex::getAttributeDescriptionsSkinnedPbr();
+
+  inline vk::PipelineVertexInputStateCreateInfo vertexInputStateVertexSkinnedPbr {
+    .vertexBindingDescriptionCount = 1,
+    .pVertexBindingDescriptions = &vertexBindingDescription,
+    .vertexAttributeDescriptionCount = static_cast<uint32_t>(vertexAttributeDescriptionsSkinnedPbr.size()),
+    .pVertexAttributeDescriptions = vertexAttributeDescriptionsSkinnedPbr.data()
+  };
+
   inline std::array vertexAttributeDescriptionsPositionOnly = Vertex::getAttributeDescriptionsPositionOnly();
 
   inline vk::PipelineVertexInputStateCreateInfo vertexInputStateVertexPositionOnly {

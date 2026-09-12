@@ -23,6 +23,8 @@ namespace vke {
 
     [[nodiscard]] ImageResource& getMousePickingColorImageResource(uint32_t currentFrame);
 
+    [[nodiscard]] vk::Extent2D getExtent() const;
+
     [[nodiscard]] vk::DescriptorSetLayout getOffscreenImageDescriptorSetLayout() const;
 
     [[nodiscard]] vk::DescriptorSet getOffscreenImageDescriptorSet(uint32_t currentFrame) const;

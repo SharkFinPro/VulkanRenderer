@@ -1,0 +1,888 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "tools/generate_humanoid.py + tools/weld_body.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0,
+    54
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "hips",
+   "translation": [
+    0.0,
+    0.95,
+    0.0
+   ],
+   "children": [
+    1,
+    16,
+    20
+   ]
+  },
+  {
+   "name": "spine",
+   "translation": [
+    0.0,
+    0.17000000000000015,
+    0.0
+   ],
+   "children": [
+    2
+   ]
+  },
+  {
+   "name": "chest",
+   "translation": [
+    0.0,
+    0.17999999999999994,
+    0.0
+   ],
+   "children": [
+    3,
+    6,
+    11
+   ]
+  },
+  {
+   "name": "neck",
+   "translation": [
+    0.0,
+    0.19999999999999996,
+    0.0
+   ],
+   "children": [
+    4
+   ]
+  },
+  {
+   "name": "head",
+   "translation": [
+    0.0,
+    0.06000000000000005,
+    0.0
+   ],
+   "children": [
+    5
+   ]
+  },
+  {
+   "name": "headTop",
+   "translation": [
+    0.0,
+    0.21999999999999997,
+    0.0
+   ]
+  },
+  {
+   "name": "clavicle.L",
+   "translation": [
+    0.045,
+    0.1399999999999999,
+    0.0
+   ],
+   "children": [
+    7
+   ]
+  },
+  {
+   "name": "shoulder.L",
+   "translation": [
+    0.125,
+    -0.020000000000000018,
+    0.0
+   ],
+   "children": [
+    8
+   ]
+  },
+  {
+   "name": "elbow.L",
+   "translation": [
+    0.16,
+    -0.24,
+    0.0
+   ],
+   "children": [
+    9
+   ]
+  },
+  {
+   "name": "wrist.L",
+   "translation": [
+    0.13999999999999996,
+    -0.21999999999999997,
+    0.0
+   ],
+   "children": [
+    10
+   ]
+  },
+  {
+   "name": "palm.L",
+   "translation": [
+    0.04300000000000004,
+    -0.07699999999999996,
+    0.0
+   ],
+   "children": [
+    24,
+    27,
+    30,
+    33,
+    36
+   ]
+  },
+  {
+   "name": "clavicle.R",
+   "translation": [
+    -0.045,
+    0.1399999999999999,
+    0.0
+   ],
+   "children": [
+    12
+   ]
+  },
+  {
+   "name": "shoulder.R",
+   "translation": [
+    -0.125,
+    -0.020000000000000018,
+    0.0
+   ],
+   "children": [
+    13
+   ]
+  },
+  {
+   "name": "elbow.R",
+   "translation": [
+    -0.16,
+    -0.24,
+    0.0
+   ],
+   "children": [
+    14
+   ]
+  },
+  {
+   "name": "wrist.R",
+   "translation": [
+    -0.13999999999999996,
+    -0.21999999999999997,
+    0.0
+   ],
+   "children": [
+    15
+   ]
+  },
+  {
+   "name": "palm.R",
+   "translation": [
+    -0.04300000000000004,
+    -0.07699999999999996,
+    0.0
+   ],
+   "children": [
+    39,
+    42,
+    45,
+    48,
+    51
+   ]
+  },
+  {
+   "name": "hip.L",
+   "translation": [
+    0.095,
+    -0.04999999999999993,
+    0.0
+   ],
+   "children": [
+    17
+   ]
+  },
+  {
+   "name": "knee.L",
+   "translation": [
+    0.009999999999999995,
+    -0.39,
+    0.0
+   ],
+   "children": [
+    18
+   ]
+  },
+  {
+   "name": "ankle.L",
+   "translation": [
+    0.0050000000000000044,
+    -0.425,
+    0.0
+   ],
+   "children": [
+    19
+   ]
+  },
+  {
+   "name": "toe.L",
+   "translation": [
+    0.0,
+    -0.065,
+    0.094
+   ]
+  },
+  {
+   "name": "hip.R",
+   "translation": [
+    -0.095,
+    -0.04999999999999993,
+    0.0
+   ],
+   "children": [
+    21
+   ]
+  },
+  {
+   "name": "knee.R",
+   "translation": [
+    -0.009999999999999995,
+    -0.39,
+    0.0
+   ],
+   "children": [
+    22
+   ]
+  },
+  {
+   "name": "ankle.R",
+   "translation": [
+    -0.0050000000000000044,
+    -0.425,
+    0.0
+   ],
+   "children": [
+    23
+   ]
+  },
+  {
+   "name": "toe.R",
+   "translation": [
+    0.0,
+    -0.065,
+    0.094
+   ]
+  },
+  {
+   "name": "index.L",
+   "translation": [
+    0.00478158608861512,
+    -0.008562375088915442,
+    0.028
+   ],
+   "children": [
+    25
+   ]
+  },
+  {
+   "name": "index2.L",
+   "translation": [
+    0.020099127188368704,
+    -0.035991460314055645,
+    0.001484038654327141
+   ],
+   "children": [
+    26
+   ]
+  },
+  {
+   "name": "index3.L",
+   "translation": [
+    0.016444740426847182,
+    -0.02944755843877267,
+    0.0012142134444494794
+   ]
+  },
+  {
+   "name": "middle.L",
+   "translation": [
+    0.007219422113544538,
+    -0.012927802389370302,
+    0.009
+   ],
+   "children": [
+    28
+   ]
+  },
+  {
+   "name": "middle2.L",
+   "translation": [
+    0.021987697887602797,
+    -0.03937331947314915,
+    -0.0005411610378078663
+   ],
+   "children": [
+    29
+   ]
+  },
+  {
+   "name": "middle3.L",
+   "translation": [
+    0.0179899346353114,
+    -0.03221453411439479,
+    -0.00044276812184279937
+   ]
+  },
+  {
+   "name": "ring.L",
+   "translation": [
+    0.005269153293601003,
+    -0.009435460549006458,
+    -0.01
+   ],
+   "children": [
+    31
+   ]
+  },
+  {
+   "name": "ring2.L",
+   "translation": [
+    0.02063510391339196,
+    -0.03695123258909705,
+    -0.0015236130184425323
+   ],
+   "children": [
+    32
+   ]
+  },
+  {
+   "name": "ring3.L",
+   "translation": [
+    0.016883266838229716,
+    -0.030232826663806778,
+    -0.0012465924696347976
+   ]
+  },
+  {
+   "name": "pinky.L",
+   "translation": [
+    0.00039348124374227744,
+    -0.000704605948096737,
+    -0.026
+   ],
+   "children": [
+    34
+   ]
+  },
+  {
+   "name": "pinky2.L",
+   "translation": [
+    0.016038476495021325,
+    -0.028720062560852022,
+    -0.002631592335335369
+   ],
+   "children": [
+    35
+   ]
+  },
+  {
+   "name": "pinky3.L",
+   "translation": [
+    0.013122389859562822,
+    -0.023498233004333513,
+    -0.002153121001638031
+   ]
+  },
+  {
+   "name": "thumb.L",
+   "translation": [
+    -0.0378748749615439,
+    0.04321045881725838,
+    0.04
+   ],
+   "children": [
+    37
+   ]
+  },
+  {
+   "name": "thumb2.L",
+   "translation": [
+    -2.8807759427429414e-05,
+    -0.024265736024368878,
+    0.026253299322345026
+   ],
+   "children": [
+    38
+   ]
+  },
+  {
+   "name": "thumb3.L",
+   "translation": [
+    -2.356998498603824e-05,
+    -0.019853784019938203,
+    0.021479972172827766
+   ]
+  },
+  {
+   "name": "index.R",
+   "translation": [
+    -0.00478158608861512,
+    -0.008562375088915442,
+    0.028
+   ],
+   "children": [
+    40
+   ]
+  },
+  {
+   "name": "index2.R",
+   "translation": [
+    -0.020099127188368704,
+    -0.035991460314055645,
+    0.001484038654327141
+   ],
+   "children": [
+    41
+   ]
+  },
+  {
+   "name": "index3.R",
+   "translation": [
+    -0.016444740426847182,
+    -0.02944755843877267,
+    0.0012142134444494794
+   ]
+  },
+  {
+   "name": "middle.R",
+   "translation": [
+    -0.007219422113544538,
+    -0.012927802389370302,
+    0.009
+   ],
+   "children": [
+    43
+   ]
+  },
+  {
+   "name": "middle2.R",
+   "translation": [
+    -0.021987697887602797,
+    -0.03937331947314915,
+    -0.0005411610378078663
+   ],
+   "children": [
+    44
+   ]
+  },
+  {
+   "name": "middle3.R",
+   "translation": [
+    -0.0179899346353114,
+    -0.03221453411439479,
+    -0.00044276812184279937
+   ]
+  },
+  {
+   "name": "ring.R",
+   "translation": [
+    -0.005269153293601003,
+    -0.009435460549006458,
+    -0.01
+   ],
+   "children": [
+    46
+   ]
+  },
+  {
+   "name": "ring2.R",
+   "translation": [
+    -0.02063510391339196,
+    -0.03695123258909705,
+    -0.0015236130184425323
+   ],
+   "children": [
+    47
+   ]
+  },
+  {
+   "name": "ring3.R",
+   "translation": [
+    -0.016883266838229716,
+    -0.030232826663806778,
+    -0.0012465924696347976
+   ]
+  },
+  {
+   "name": "pinky.R",
+   "translation": [
+    -0.00039348124374227744,
+    -0.000704605948096737,
+    -0.026
+   ],
+   "children": [
+    49
+   ]
+  },
+  {
+   "name": "pinky2.R",
+   "translation": [
+    -0.016038476495021325,
+    -0.028720062560852022,
+    -0.002631592335335369
+   ],
+   "children": [
+    50
+   ]
+  },
+  {
+   "name": "pinky3.R",
+   "translation": [
+    -0.013122389859562822,
+    -0.023498233004333513,
+    -0.002153121001638031
+   ]
+  },
+  {
+   "name": "thumb.R",
+   "translation": [
+    0.0378748749615439,
+    0.04321045881725838,
+    0.04
+   ],
+   "children": [
+    52
+   ]
+  },
+  {
+   "name": "thumb2.R",
+   "translation": [
+    2.8807759427429414e-05,
+    -0.024265736024368878,
+    0.026253299322345026
+   ],
+   "children": [
+    53
+   ]
+  },
+  {
+   "name": "thumb3.R",
+   "translation": [
+    2.356998498603824e-05,
+    -0.019853784019938203,
+    0.021479972172827766
+   ]
+  },
+  {
+   "name": "humanoid",
+   "mesh": 0,
+   "skin": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "humanoid",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "JOINTS_0": 3,
+      "WEIGHTS_0": 5,
+      "COLOR_0": 4
+     },
+     "indices": 7,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "JOINTS_0": 3,
+      "WEIGHTS_0": 5,
+      "COLOR_0": 4
+     },
+     "indices": 8,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "skins": [
+  {
+   "name": "humanoidSkin",
+   "skeleton": 0,
+   "joints": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53
+   ],
+   "inverseBindMatrices": 6
+  }
+ ],
+ "materials": [
+  {
+   "name": "skin",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 1.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "eye",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 1.0,
+    "metallicRoughnessTexture": {
+     "index": 4
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  },
+  {
+   "source": 3,
+   "sampler": 0
+  },
+  {
+   "source": 4,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "../textures/skin.png"
+  },
+  {
+   "uri": "../textures/skinOrm.png"
+  },
+  {
+   "uri": "../textures/skinNormal.png"
+  },
+  {
+   "uri": "../textures/eye.png"
+  },
+  {
+   "uri": "../textures/eyeOrm.png"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 48102,
+   "type": "VEC3",
+   "min": [
+    -0.5667741894721985,
+    0.0023858212419898316,
+    -0.1541372537612915
+   ],
+   "max": [
+    0.5667741894721985,
+    1.7999299764633179,
+    0.16886626183986664
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 48102,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 48102,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5121,
+   "count": 48102,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 48102,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 48102,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 54,
+   "type": "MAT4"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 222090,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5125,
+   "count": 1248,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 577224,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 577224,
+   "byteLength": 577224,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1154448,
+   "byteLength": 384816,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1539264,
+   "byteLength": 192408,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1731672,
+   "byteLength": 769632,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 2501304,
+   "byteLength": 769632,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 3270936,
+   "byteLength": 3456
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 3274392,
+   "byteLength": 888360,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 4162752,
+   "byteLength": 4992,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "humanoid.bin",
+   "byteLength": 4167744
+  }
+ ]
+}

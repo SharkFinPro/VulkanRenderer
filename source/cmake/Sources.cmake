@@ -8,16 +8,24 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     # Objects - Renderable objects and data structures
     components/assets/objects/Cloud.cpp
     components/assets/objects/Cloud.h
+    components/assets/objects/Mesh.cpp
+    components/assets/objects/Mesh.h
     components/assets/objects/Model.cpp
     components/assets/objects/Model.h
     components/assets/objects/RenderObject.cpp
     components/assets/objects/RenderObject.h
+    components/assets/objects/Skeleton.cpp
+    components/assets/objects/Skeleton.h
+    components/assets/objects/SkinnedGeometry.cpp
+    components/assets/objects/SkinnedGeometry.h
 
     # Particle Systems
     components/assets/particleSystems/SmokeSystem.cpp
     components/assets/particleSystems/SmokeSystem.h
 
     # Textures
+    components/assets/textures/GeneratedTextures.cpp
+    components/assets/textures/GeneratedTextures.h
     components/assets/textures/Texture.cpp
     components/assets/textures/Texture.h
     components/assets/textures/Texture2D.cpp
@@ -139,10 +147,16 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   # Other Pipelines
   components/pipelines/implementations/BendyPipeline.cpp
   components/pipelines/implementations/BendyPipeline.h
+  components/pipelines/implementations/DeltaMushPipeline.cpp
+  components/pipelines/implementations/DeltaMushPipeline.h
   components/pipelines/implementations/DotsPipeline.cpp
   components/pipelines/implementations/DotsPipeline.h
   components/pipelines/implementations/LinePipeline.cpp
   components/pipelines/implementations/LinePipeline.h
+  components/pipelines/implementations/SkinningPipeline.cpp
+  components/pipelines/implementations/SkinningPipeline.h
+  components/pipelines/implementations/SmoothNormalsPipeline.cpp
+  components/pipelines/implementations/SmoothNormalsPipeline.h
   components/pipelines/implementations/SmokePipeline.cpp
   components/pipelines/implementations/SmokePipeline.h
 
@@ -164,6 +178,8 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/EventSystem.h
   utilities/Images.cpp
   utilities/Images.h
+  utilities/Screenshot.cpp
+  utilities/Screenshot.h
 )
 
 # Base Engine Files

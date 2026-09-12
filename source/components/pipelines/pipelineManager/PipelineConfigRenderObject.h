@@ -310,6 +310,75 @@ namespace vke::PipelineConfig {
     };
   }
 
+  // Metallic-roughness PBR with tangent-space normal mapping. Kept alongside
+  // the Phong `object` pipeline rather than replacing it, so existing tests are
+  // unaffected and the two can be compared directly.
+  inline GraphicsPipelineOptions createPbrObjectPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                                 vk::DescriptorSetLayout objectDescriptorSetLayout,
+                                                                 vk::DescriptorSetLayout lightingDescriptorSetLayout)
+  {
+    return {
+      .shaders {
+        .vertexShader = "assets/shaders/renderObject/PbrObject.vert.spv",
+        .fragmentShader = "assets/shaders/renderObject/Pbr.frag.spv"
+      },
+      .states {
+        .colorBlendState = gps::colorBlendState,
+        .depthStencilState = gps::depthStencilState,
+        .dynamicState = gps::dynamicState,
+        .inputAssemblyState = gps::inputAssemblyStateTriangleList,
+        .multisampleState = gps::getMultsampleState(logicalDevice),
+        .rasterizationState = gps::rasterizationStateCullBack,
+        .vertexInputState = gps::vertexInputStateVertexPbr,
+        .viewportState = gps::viewportState
+      },
+      .descriptorSetLayouts {
+        objectDescriptorSetLayout,
+        lightingDescriptorSetLayout
+      }
+    };
+  }
+
+  inline GraphicsPipelineOptions createSkinnedPbrObjectPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                                        vk::DescriptorSetLayout objectDescriptorSetLayout,
+                                                                        vk::DescriptorSetLayout lightingDescriptorSetLayout)
+  {
+    auto options = createPbrObjectPipelineOptions(logicalDevice, objectDescriptorSetLayout, lightingDescriptorSetLayout);
+
+    options.shaders.vertexShader = "assets/shaders/renderObject/SkinnedPbrObject.vert.spv";
+    options.states.vertexInputState = gps::vertexInputStateVertexSkinnedPbr;
+
+    return options;
+  }
+
+  // Same lighting as the object pipeline, but the vertex stage blends the bone
+  // palette. Unskinned submeshes drawn through it stay in bind pose.
+  inline GraphicsPipelineOptions createSkinnedObjectPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                                    vk::DescriptorSetLayout objectDescriptorSetLayout,
+                                                                    vk::DescriptorSetLayout lightingDescriptorSetLayout)
+  {
+    return {
+      .shaders {
+        .vertexShader = "assets/shaders/renderObject/SkinnedObject.vert.spv",
+        .fragmentShader = "assets/shaders/renderObject/objects.frag.spv"
+      },
+      .states {
+        .colorBlendState = gps::colorBlendState,
+        .depthStencilState = gps::depthStencilState,
+        .dynamicState = gps::dynamicState,
+        .inputAssemblyState = gps::inputAssemblyStateTriangleList,
+        .multisampleState = gps::getMultsampleState(logicalDevice),
+        .rasterizationState = gps::rasterizationStateCullBack,
+        .vertexInputState = gps::vertexInputStateVertexSkinned,
+        .viewportState = gps::viewportState
+      },
+      .descriptorSetLayouts {
+        objectDescriptorSetLayout,
+        lightingDescriptorSetLayout
+      }
+    };
+  }
+
   inline GraphicsPipelineOptions createSnakePipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                                             vk::DescriptorSetLayout objectDescriptorSetLayout,
                                                             vk::DescriptorSetLayout lightingDescriptorSetLayout)

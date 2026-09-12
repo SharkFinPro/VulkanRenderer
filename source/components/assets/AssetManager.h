@@ -12,6 +12,7 @@ namespace vke {
 
   class Cloud;
   class Font;
+  struct GeneratedTexture;
   class LogicalDevice;
   class Model;
   class RenderObject;
@@ -70,6 +71,10 @@ namespace vke {
 
     [[nodiscard]] vk::DescriptorSetLayout getRayTracingDescriptorSetLayout() const;
 
+    // Public because the ray tracer registers this into its own bindless array
+    // rather than binding it the way the raster object set does.
+    [[nodiscard]] std::shared_ptr<Texture2D> getSkinLut();
+
     [[nodiscard]] std::shared_ptr<Cloud> createCloud();
 
   private:
@@ -92,6 +97,17 @@ namespace vke {
     std::unordered_map<std::string, std::string> m_fontNames;
     std::unordered_map<FontKey, std::shared_ptr<Font>, FontKeyHash> m_fonts;
 
+    std::unordered_map<std::string, std::shared_ptr<Texture2D>> m_materialTextures;
+
+    // Built on first use, so a project that renders no skin never integrates
+    // the scattering profile. See GeneratedTextures.h.
+    std::shared_ptr<Texture2D> m_skinLut;
+    std::shared_ptr<Texture2D> m_flatNormalMap;
+    std::shared_ptr<Texture2D> m_neutralOrmMap;
+
+    [[nodiscard]] std::shared_ptr<Texture2D> generateTexture(const GeneratedTexture& generated,
+                                                             bool repeat = true) const;
+
     void createDescriptorSetLayouts();
 
     void createObjectDescriptorSetLayout();
@@ -101,6 +117,14 @@ namespace vke {
     void createSmokeSystemDescriptorSetLayout();
 
     void createRayTracingDescriptorSetLayout();
+
+    // Null for an empty or missing path. Misses are cached too, so a broken map
+    // is only looked for once.
+    [[nodiscard]] std::shared_ptr<Texture2D> loadMaterialTexture(const std::string& path);
+
+    [[nodiscard]] std::shared_ptr<Texture2D> getFlatNormalMap();
+
+    [[nodiscard]] std::shared_ptr<Texture2D> getNeutralOrmMap();
 
     void loadFont(const std::string& fontName,
                   uint32_t fontSize);

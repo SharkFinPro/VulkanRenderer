@@ -68,8 +68,14 @@ void main() {
   vec4 clipSpacePosition = pc.viewProj * vec4(fragPosition.xyz, 1.0);
   gl_FragDepth = clipSpacePosition.z / clipSpacePosition.w;
 
+  // How quickly the ground fades out sets the apparent size of the world. This
+  // puts the visible ground at a few tens of units, the scale the 1-unit cells
+  // imply; fading more slowly reads as a plane stretching to the horizon, on
+  // which anything human-sized is a speck.
+  const float GROUND_FADE = 0.02;
+
   float dist = distance(fragPosition, pc.viewPosition);
-  float fadeout = exp(-dist * 0.0025);
+  float fadeout = exp(-dist * GROUND_FADE);
 
   outColor = gridColor(fragPosition, 1, 10) * fadeout;
 }

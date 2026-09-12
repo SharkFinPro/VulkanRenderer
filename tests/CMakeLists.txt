@@ -2,6 +2,7 @@ add_subdirectory(2D)
 add_subdirectory(clouds)
 add_subdirectory(crosses)
 add_subdirectory(cubeMap)
+add_subdirectory(human)
 add_subdirectory(magicLens)
 add_subdirectory(mousePicking)
 add_subdirectory(objectLoading)
@@ -18,6 +19,7 @@ add_custom_target(build_all
   clouds
   crosses
   cubeMap
+  human
   magicLens
   mousePicking
   objectLoading

@@ -435,7 +435,13 @@ namespace vke {
         .extent = shadowExtent
       };
 
-      pipelineManager->bindGraphicsPipeline(shadowRenderInfo.commandBuffer, PipelineType::pointLightShadowMap);
+      pointLight->updateUniform(shadowRenderInfo.currentFrame);
+
+      // One depth pipeline for skinned and unskinned alike: a posed character
+      // casts a posed shadow because RenderObject::draw binds its posed vertex
+      // buffer, not because the shader does anything different with it.
+      pipelineManager->bindGraphicsPipeline(shadowRenderInfo.commandBuffer,
+                                            PipelineType::pointLightShadowMap);
 
       pipelineManager->pushGraphicsPipelineConstants<glm::vec3>(
         shadowRenderInfo.commandBuffer,
@@ -444,8 +450,6 @@ namespace vke {
         0,
         shadowRenderInfo.viewPosition
       );
-
-      pointLight->updateUniform(shadowRenderInfo.currentFrame);
 
       pipelineManager->bindGraphicsPipelineDescriptorSet(
         shadowRenderInfo.commandBuffer,
@@ -510,6 +514,8 @@ namespace vke {
         .extent = shadowExtent
       };
 
+      // See renderPointLightShadowMaps: one pipeline covers both, because the
+      // posed geometry arrives through the vertex buffer.
       pipelineManager->bindGraphicsPipeline(shadowRenderInfo.commandBuffer, PipelineType::shadow);
 
       pipelineManager->pushGraphicsPipelineConstants<glm::mat4>(

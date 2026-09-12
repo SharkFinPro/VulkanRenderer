@@ -98,6 +98,17 @@ namespace vke {
 
     [[nodiscard]] std::unordered_map<PipelineType, std::vector<std::shared_ptr<RenderObject>>>& getRenderObjectsToRender();
 
+    // Poses every skinned object submitted this frame, into `commandBuffer`.
+    // Must run before shadow maps, the raster pass and ray tracing, all three of
+    // which read the result.
+    //
+    // `posedGeometryNeededImmediately` is for the ray tracing path, which builds
+    // its acceleration structures on separate submissions taken during this same
+    // recording: those cannot see work still sitting unsubmitted in
+    // `commandBuffer`, so the pose is given a submission of its own instead.
+    void updateSkinnedGeometry(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                               bool posedGeometryNeededImmediately) const;
+
     void renderObject(const std::shared_ptr<RenderObject>& renderObject,
                       PipelineType pipelineType,
                       bool* mousePicked = nullptr);

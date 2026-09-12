@@ -29,6 +29,10 @@ namespace vke {
 
     void render();
 
+    // Writes the last rendered frame to a PNG. Verification tool: it idles the
+    // device, so it is not something to call every frame.
+    bool saveScreenshot(const std::string& path) const;
+
     [[nodiscard]] std::shared_ptr<AssetManager> getAssetManager() const;
 
     [[nodiscard]] std::shared_ptr<Camera> getCamera() const;

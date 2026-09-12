@@ -2,9 +2,11 @@
 #include "../ImageResource.h"
 #include "../../assets/AssetManager.h"
 #include "../../assets/objects/Cloud.h"
+#include "../../assets/objects/Mesh.h"
 #include "../../assets/objects/Model.h"
 #include "../../assets/objects/RenderObject.h"
 #include "../../assets/textures/Texture.h"
+#include "../../assets/textures/Texture2D.h"
 #include "../../commandBuffer/SingleUseCommandBuffer.h"
 #include "../../lighting/LightingManager.h"
 #include "../../logicalDevice/LogicalDevice.h"
@@ -49,6 +51,8 @@ namespace vke {
     m_cameraUniformRT = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(CameraUniformRT));
 
     m_cloudUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(CloudUniform));
+
+    m_skinLut = std::static_pointer_cast<Texture>(assetManager->getSkinLut());
   }
 
   void RayTracer::doRayTracing(const RenderInfo* renderInfo,
@@ -65,6 +69,10 @@ namespace vke {
       return;
     }
 
+    // Posing happens earlier in the frame, in Renderer3D::updateSkinnedGeometry,
+    // because the raster path draws from the same posed buffer and needs it
+    // whether or not this ever runs. By here the buffers and the structures
+    // built over them are already current.
     createTLAS(renderObjects, cloud);
 
     updateRTSceneInfo(renderObjects);
@@ -201,6 +209,10 @@ namespace vke {
                                         const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                                         const std::shared_ptr<Cloud>& cloud) const
   {
+    // One instance per submesh: each Mesh owns its own BLAS. instanceCustomIndex
+    // is the running submesh index, which is what the hit shader uses to look up
+    // MeshInfo -- so this must visit submeshes in the same order as
+    // updateRTSceneInfo builds that table.
     for (const auto& renderObject : renderObjects)
     {
       const glm::mat4 modelMatrix = glm::transpose(renderObject->getModelMatrix());
@@ -208,20 +220,27 @@ namespace vke {
       vk::TransformMatrixKHR transformMatrix;
       memcpy(&transformMatrix, &modelMatrix, sizeof(vk::TransformMatrixKHR));
 
-      const vk::AccelerationStructureDeviceAddressInfoKHR accelerationStructureDeviceAddressInfo {
-        .accelerationStructure = renderObject->getModel()->getBLAS()
-      };
+      const size_t meshCount = renderObject->getModel()->getMeshes().size();
 
-      const vk::AccelerationStructureInstanceKHR instance {
-        .transform = transformMatrix,
-        .instanceCustomIndex = static_cast<uint32_t>(instances.size()),
-        .mask = 0xFF,
-        .instanceShaderBindingTableRecordOffset = 0,
-        .flags = 0,
-        .accelerationStructureReference = m_logicalDevice->getAccelerationStructureDeviceAddress(&accelerationStructureDeviceAddressInfo)
-      };
+      for (size_t mesh = 0; mesh < meshCount; mesh++)
+      {
+        // Posed for a skinned object, the mesh's own build-once structure
+        // otherwise -- the object decides, so this does not branch on it.
+        const vk::AccelerationStructureDeviceAddressInfoKHR accelerationStructureDeviceAddressInfo {
+          .accelerationStructure = renderObject->getBLAS(mesh)
+        };
 
-      instances.push_back(instance);
+        const vk::AccelerationStructureInstanceKHR instance {
+          .transform = transformMatrix,
+          .instanceCustomIndex = static_cast<uint32_t>(instances.size()),
+          .mask = 0xFF,
+          .instanceShaderBindingTableRecordOffset = 0,
+          .flags = 0,
+          .accelerationStructureReference = m_logicalDevice->getAccelerationStructureDeviceAddress(&accelerationStructureDeviceAddressInfo)
+        };
+
+        instances.push_back(instance);
+      }
     }
 
     if (cloud)
@@ -297,77 +316,95 @@ namespace vke {
 
   void RayTracer::updateRTSceneInfo(const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
   {
-    std::vector<Vertex> mergedVertices;
+    std::vector<VertexCopy> vertexCopies;
+    uint32_t mergedVertexCount = 0;
     std::vector<uint32_t> mergedIndices;
     std::vector<MeshInfo> meshInfos;
     m_textureImageInfos.clear();
 
     std::unordered_map<std::shared_ptr<Texture>, uint32_t> textureIndices;
 
+    // Registers a texture in the bindless array, reusing the slot when the same
+    // texture is shared across submeshes or objects.
+    const auto indexOf = [&](const std::shared_ptr<Texture>& texture) {
+      if (const auto existing = textureIndices.find(texture); existing != textureIndices.end())
+      {
+        return existing->second;
+      }
+
+      const auto index = static_cast<uint32_t>(textureIndices.size());
+
+      textureIndices.emplace(texture, index);
+
+      m_textureImageInfos.push_back(texture->getImageInfo());
+
+      return index;
+    };
+
+    // The skin lookup is shared by every material, so it is registered once and
+    // rides in the same bindless array as the material maps.
+    const uint32_t skinLut = indexOf(m_skinLut);
+
+    // Walks submeshes in the same order as populateInstanceArray, so entry i
+    // here is the mesh addressed by instanceCustomIndex i.
     for (const auto& renderObject : renderObjects)
     {
-      const auto& model = renderObject->getModel();
+      const auto& meshes = renderObject->getModel()->getMeshes();
 
-      auto texture = renderObject->getTexture();
-      uint32_t textureIndex = 0;
-      if (textureIndices.contains(texture))
+      for (size_t i = 0; i < meshes.size(); i++)
       {
-        textureIndex = textureIndices.at(texture);
+        const auto& material = renderObject->getModel()->getMaterial(meshes[i]->getMaterialIndex());
+
+        meshInfos.push_back({
+          .vertexOffset = mergedVertexCount,
+          .indexOffset = static_cast<uint32_t>(mergedIndices.size()),
+          .baseColorIndex = indexOf(renderObject->getTexture(i)),
+          .normalIndex = indexOf(renderObject->getNormalMap(i)),
+          .ormIndex = indexOf(renderObject->getMetallicRoughnessMap(i)),
+          .skinLutIndex = skinLut,
+          .metallicFactor = material.metallicFactor,
+          .roughnessFactor = material.roughnessFactor,
+          .baseColorFactor = material.baseColorFactor,
+          .subsurfaceStrength = renderObject->getSubsurfaceStrength(i),
+          .reflectivity = renderObject->getReflectivity(),
+          .refractivity = renderObject->getRefractivity(),
+          .indexOfRefraction = renderObject->getIndexOfRefraction()
+        });
+
+        // Posed vertices for a skinned object: the hit shader reads normals and
+        // tangents out of this buffer, so a bind-pose copy here would light a
+        // correctly posed silhouette with the wrong surface.
+        //
+        // Recorded as a device-to-device copy rather than assembled on the host,
+        // because the pose only ever exists on the GPU: compute writes it and
+        // nothing reads it back.
+        const auto& indices = meshes[i]->getIndices();
+
+        vertexCopies.push_back({
+          .source = renderObject->getVertexBuffer(i),
+          .vertexCount = renderObject->getVertexCount(i),
+          .firstVertex = mergedVertexCount
+        });
+
+        mergedVertexCount += renderObject->getVertexCount(i);
+        mergedIndices.insert(mergedIndices.end(), indices.begin(), indices.end());
       }
-      else
-      {
-        textureIndex = static_cast<uint32_t>(textureIndices.size());
-
-        textureIndices.emplace(texture, textureIndex);
-
-        m_textureImageInfos.push_back(texture->getImageInfo());
-      }
-
-      auto specularMap = renderObject->getSpecularMap();
-      uint32_t specularIndex = 0;
-      if (textureIndices.contains(specularMap))
-      {
-        specularIndex = textureIndices.at(specularMap);
-      }
-      else
-      {
-        specularIndex = static_cast<uint32_t>(textureIndices.size());
-
-        textureIndices.emplace(specularMap, specularIndex);
-
-        m_textureImageInfos.push_back(specularMap->getImageInfo());
-      }
-
-      meshInfos.push_back({
-        .vertexOffset = static_cast<uint32_t>(mergedVertices.size()),
-        .indexOffset = static_cast<uint32_t>(mergedIndices.size()),
-        .textureIndex = textureIndex,
-        .specularIndex = specularIndex,
-        .reflectivity = renderObject->getReflectivity(),
-        .refractivity = renderObject->getRefractivity(),
-        .indexOfRefraction = renderObject->getIndexOfRefraction()
-      });
-
-      const auto& vertices = model->getVertices();
-      const auto& indices = model->getIndices();
-
-      mergedVertices.insert(mergedVertices.end(), vertices.begin(), vertices.end());
-      mergedIndices.insert(mergedIndices.end(), indices.begin(), indices.end());
     }
 
     if (renderObjects.empty())
     {
-      mergedVertices.push_back(Vertex{});
+      mergedVertexCount = 1;
 
       mergedIndices.push_back(0);
 
       meshInfos.push_back(MeshInfo{});
     }
 
-    uploadRTSceneInfoBuffers(mergedVertices, mergedIndices, meshInfos);
+    uploadRTSceneInfoBuffers(vertexCopies, mergedVertexCount, mergedIndices, meshInfos);
   }
 
-  void RayTracer::uploadRTSceneInfoBuffers(const std::vector<Vertex>& mergedVertices,
+  void RayTracer::uploadRTSceneInfoBuffers(const std::vector<VertexCopy>& vertexCopies,
+                                           const uint32_t mergedVertexCount,
                                            const std::vector<uint32_t>& mergedIndices,
                                            const std::vector<MeshInfo>& meshInfos)
   {
@@ -417,9 +454,43 @@ namespace vke {
       );
     };
 
-    uploadBuffer(mergedVertices, m_mergedVertexBuffer, m_mergedVertexBufferMemory);
     uploadBuffer(mergedIndices, m_mergedIndexBuffer, m_mergedIndexBufferMemory);
     uploadBuffer(meshInfos, m_meshInfoBuffer, m_meshInfoBufferMemory);
+
+    // The vertices never touch the host. Each submesh's current vertex buffer --
+    // posed by compute for a skinned object, static for anything else -- is
+    // copied straight into its slice of the merged buffer.
+    const vk::DeviceSize vertexBytes = sizeof(Vertex) * std::max(mergedVertexCount, 1u);
+
+    Buffers::createBuffer(
+      m_logicalDevice,
+      vertexBytes,
+      vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      m_mergedVertexBuffer,
+      m_mergedVertexBufferMemory
+    );
+
+    if (vertexCopies.empty())
+    {
+      return;
+    }
+
+    const auto commandBuffer = SingleUseCommandBuffer(m_logicalDevice, m_commandPool,
+                                                      m_logicalDevice->getGraphicsQueue());
+
+    commandBuffer.record([this, &commandBuffer, &vertexCopies] {
+      for (const auto& copy : vertexCopies)
+      {
+        const vk::BufferCopy region {
+          .srcOffset = 0,
+          .dstOffset = sizeof(Vertex) * copy.firstVertex,
+          .size = sizeof(Vertex) * copy.vertexCount
+        };
+
+        commandBuffer.copyBuffer(copy.source, *m_mergedVertexBuffer, { region });
+      }
+    });
   }
 
   void RayTracer::updateRTDescriptorSets(const ImageResource& imageResource,

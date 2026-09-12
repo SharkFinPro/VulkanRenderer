@@ -1,13 +1,17 @@
 #include "AssetManager.h"
 #include "fonts/Font.h"
 #include "objects/Cloud.h"
+#include "objects/Mesh.h"
 #include "objects/Model.h"
 #include "objects/RenderObject.h"
 #include "particleSystems/SmokeSystem.h"
+#include "../assets/textures/GeneratedTextures.h"
 #include "../assets/textures/Texture2D.h"
 #include "../logicalDevice/LogicalDevice.h"
 #include "../physicalDevice/PhysicalDevice.h"
 #include <array>
+#include <filesystem>
+#include <iostream>
 #include <stdexcept>
 
 namespace vke {
@@ -49,14 +53,122 @@ namespace vke {
     const std::shared_ptr<Texture2D>& specularMap,
     const std::shared_ptr<Model>& model)
   {
+    const auto& meshes = model->getMeshes();
+
+    std::vector<std::shared_ptr<Texture>> textures;
+    std::vector<std::shared_ptr<Texture>> specularMaps;
+    std::vector<std::shared_ptr<Texture>> normalMaps;
+    std::vector<std::shared_ptr<Texture>> metallicRoughnessMaps;
+    textures.reserve(meshes.size());
+    specularMaps.reserve(meshes.size());
+    normalMaps.reserve(meshes.size());
+    metallicRoughnessMaps.reserve(meshes.size());
+
+    // A submesh uses the map its own material declares, and falls back to the
+    // caller's texture when the material declares none -- which is every
+    // material in a model file that ships without usable textures. The PBR maps
+    // fall back to engine-owned neutral defaults instead, so the shaders can
+    // sample them unconditionally.
+    for (const auto& mesh : meshes)
+    {
+      const auto& material = model->getMaterial(mesh->getMaterialIndex());
+
+      auto diffuse = loadMaterialTexture(material.diffusePath);
+      auto specular = loadMaterialTexture(material.specularPath);
+      auto normal = loadMaterialTexture(material.normalPath);
+      auto metallicRoughness = loadMaterialTexture(material.metallicRoughnessPath);
+
+      textures.push_back(diffuse ? diffuse : texture);
+      specularMaps.push_back(specular ? specular : specularMap);
+      normalMaps.push_back(normal ? normal : getFlatNormalMap());
+      metallicRoughnessMaps.push_back(metallicRoughness ? metallicRoughness : getNeutralOrmMap());
+    }
+
     return std::make_shared<RenderObject>(
       m_logicalDevice,
+      *m_commandPool,
       getDescriptorPool(),
       *m_objectDescriptorSetLayout,
-      texture,
-      specularMap,
+      std::move(textures),
+      std::move(specularMaps),
+      std::move(normalMaps),
+      std::move(metallicRoughnessMaps),
+      getSkinLut(),
       model
     );
+  }
+
+  std::shared_ptr<Texture2D> AssetManager::generateTexture(const GeneratedTexture& generated,
+                                                           const bool repeat) const
+  {
+    return std::make_shared<Texture2D>(
+      m_logicalDevice,
+      *m_commandPool,
+      generated,
+      repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge
+    );
+  }
+
+  std::shared_ptr<Texture2D> AssetManager::getFlatNormalMap()
+  {
+    if (!m_flatNormalMap)
+    {
+      m_flatNormalMap = generateTexture(GeneratedTextures::flatNormal());
+    }
+
+    return m_flatNormalMap;
+  }
+
+  std::shared_ptr<Texture2D> AssetManager::getNeutralOrmMap()
+  {
+    if (!m_neutralOrmMap)
+    {
+      m_neutralOrmMap = generateTexture(GeneratedTextures::neutralOrm());
+    }
+
+    return m_neutralOrmMap;
+  }
+
+  std::shared_ptr<Texture2D> AssetManager::getSkinLut()
+  {
+    if (!m_skinLut)
+    {
+      // Clamped, not repeated: it is a lookup table, so wrapping at the edges
+      // would fold grazing angles back onto head-on ones.
+      m_skinLut = generateTexture(GeneratedTextures::skinLut(), false);
+    }
+
+    return m_skinLut;
+  }
+
+  std::shared_ptr<Texture2D> AssetManager::loadMaterialTexture(const std::string& path)
+  {
+    if (path.empty())
+    {
+      return nullptr;
+    }
+
+    if (const auto cached = m_materialTextures.find(path); cached != m_materialTextures.end())
+    {
+      return cached->second;
+    }
+
+    // A model naming a texture that is not on disk should not take the whole
+    // scene down; the caller's fallback covers it.
+    if (!std::filesystem::exists(path))
+    {
+      std::cerr << "Material texture not found, falling back: " << path << std::endl;
+
+      m_materialTextures.emplace(path, nullptr);
+
+      return nullptr;
+    }
+
+    auto texture = loadTexture(path.c_str());
+
+    m_materialTextures.emplace(path, texture);
+
+    return texture;
   }
 
   void AssetManager::registerFont(std::string fontName, std::string fontPath)
@@ -155,10 +267,44 @@ namespace vke {
       .stageFlags = vk::ShaderStageFlagBits::eFragment
     };
 
+    constexpr vk::DescriptorSetLayoutBinding normalLayout {
+      .binding = 2,
+      .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eFragment
+    };
+
+    constexpr vk::DescriptorSetLayoutBinding metallicRoughnessLayout {
+      .binding = 3,
+      .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eFragment
+    };
+
+    constexpr vk::DescriptorSetLayoutBinding materialLayout {
+      .binding = 6,
+      .descriptorType = vk::DescriptorType::eUniformBuffer,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eFragment
+    };
+
+    // The pre-integrated skin lookup. Global rather than per-object, but it
+    // lives in this set so the PBR shaders can sample it unconditionally.
+    constexpr vk::DescriptorSetLayoutBinding skinLutLayout {
+      .binding = 7,
+      .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eFragment
+    };
+
     constexpr std::array objectBindings {
       transformLayout,
       textureLayout,
-      specularLayout
+      specularLayout,
+      normalLayout,
+      metallicRoughnessLayout,
+      materialLayout,
+      skinLutLayout
     };
 
     const vk::DescriptorSetLayoutCreateInfo objectLayoutCreateInfo {

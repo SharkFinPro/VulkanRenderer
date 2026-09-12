@@ -1,0 +1,58 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Poses every vertex of one skinned submesh into a device-local buffer that
+// both render paths then read. Writing the pose once, here, is what makes the
+// raster and ray traced paths agree structurally rather than by maintenance.
+
+// The palette sits in this pass's own set; Skinning.glsl is shared verbatim.
+#define SKINNING_PALETTE_SET 0
+#define SKINNING_PALETTE_BINDING 2
+
+#include "../common/Skinning.glsl"
+#include "../common/VertexData.glsl"
+
+layout(set = 0, binding = 0) readonly buffer BindVertices {
+  Vertex bindVertices[];
+};
+
+layout(set = 0, binding = 1) writeonly buffer PosedVertices {
+  Vertex posedVertices[];
+};
+
+layout(push_constant) uniform Push {
+  uint vertexCount;
+} push;
+
+layout(local_size_x = 256) in;
+
+void main()
+{
+  const uint index = gl_GlobalInvocationID.x;
+  if (index >= push.vertexCount)
+  {
+    return;
+  }
+
+  Vertex source = bindVertices[index];
+
+  DualQuaternion skin = blendSkin(source.boneIds, source.boneWeights);
+
+  vec3 skinnedNormal = normalize(skinDirection(skin, source.normal));
+  vec3 skinnedTangent = normalize(skinDirection(skin, source.tangent.xyz));
+
+  // Displacement runs along the *posed* normal, after skinning, so a muscle
+  // swells outward from the limb wherever it happens to be pointing. Same order
+  // as SkinnedPbrObject.vert.
+  vec3 skinnedPosition = applyFlex(skinPosition(skin, source.pos),
+                                   skinnedNormal,
+                                   source.flexResponse,
+                                   blendFlex(source.boneIds, source.boneWeights));
+
+  Vertex posed = source;
+  posed.pos = skinnedPosition;
+  posed.normal = skinnedNormal;
+  posed.tangent = vec4(skinnedTangent, source.tangent.w);
+
+  posedVertices[index] = posed;
+}

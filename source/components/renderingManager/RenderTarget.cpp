@@ -32,6 +32,11 @@ namespace vke {
     return m_mousePickingColorImageResources.at(currentFrame);
   }
 
+  vk::Extent2D RenderTarget::getExtent() const
+  {
+    return m_extent;
+  }
+
   vk::DescriptorSetLayout RenderTarget::getOffscreenImageDescriptorSetLayout() const
   {
     return m_offscreenImageDescriptorSet->getDescriptorSetLayout();

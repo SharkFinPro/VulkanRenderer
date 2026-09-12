@@ -134,6 +134,18 @@ namespace vke {
       PipelineConfig::createObjectsPipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
+    createGraphicsPipeline(PipelineType::skinnedObject,
+      PipelineConfig::createSkinnedObjectPipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
+      lightingDescriptorSetLayout));
+
+    createGraphicsPipeline(PipelineType::pbrObject,
+      PipelineConfig::createPbrObjectPipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
+      lightingDescriptorSetLayout));
+
+    createGraphicsPipeline(PipelineType::skinnedPbrObject,
+      PipelineConfig::createSkinnedPbrObjectPipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
+      lightingDescriptorSetLayout));
+
     createGraphicsPipeline(PipelineType::objectHighlight,
       PipelineConfig::createObjectHighlightPipelineOptions(m_logicalDevice, objectDescriptorSetLayout));
 

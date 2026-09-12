@@ -38,6 +38,10 @@ namespace vke {
                      const std::shared_ptr<LightingManager>& lightingManager,
                      uint32_t currentFrame);
 
+    // Writes what was last rendered offscreen to a PNG. Idles the device, so
+    // this is a debugging and verification tool, not a per-frame facility.
+    bool saveScreenshot(const std::string& path);
+
     [[nodiscard]] bool isSceneFocused() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getOffscreenImageDescriptorSetLayout() const;
@@ -86,6 +90,10 @@ namespace vke {
     bool m_sceneIsFocused = false;
 
     bool m_useDockspace;
+
+    // Which frame-in-flight index the last completed render used, so a
+    // screenshot reads the image that was actually just drawn.
+    uint32_t m_lastRenderedFrame = 0;
 
     vk::Extent2D m_offscreenViewportExtent{0, 0};
 

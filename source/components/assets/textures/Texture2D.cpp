@@ -1,4 +1,5 @@
 #include "Texture2D.h"
+#include "GeneratedTextures.h"
 #include "../../logicalDevice/LogicalDevice.h"
 #include "../../../utilities/Buffers.h"
 #include "../../../utilities/Images.h"
@@ -17,14 +18,27 @@ namespace vke {
                        const vk::SamplerAddressMode samplerAddressMode)
     : Texture(logicalDevice, samplerAddressMode)
   {
-    createTextureImage(logicalDevice, commandPool, path);
+    loadTextureImage(logicalDevice, commandPool, path);
 
     createImageView(logicalDevice);
   }
 
-  void Texture2D::createTextureImage(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                     const vk::CommandPool commandPool,
-                                     const char* path)
+  Texture2D::Texture2D(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                       const vk::CommandPool commandPool,
+                       const GeneratedTexture& generated,
+                       const vk::SamplerAddressMode samplerAddressMode)
+    : Texture(logicalDevice, samplerAddressMode)
+  {
+    createTextureImage(logicalDevice, commandPool, generated.pixels.data(),
+                       static_cast<int32_t>(generated.width),
+                       static_cast<int32_t>(generated.height));
+
+    createImageView(logicalDevice);
+  }
+
+  void Texture2D::loadTextureImage(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                   const vk::CommandPool commandPool,
+                                   const char* path)
   {
     int texWidth, texHeight, texChannels;
 
@@ -34,9 +48,20 @@ namespace vke {
       throw std::runtime_error("failed to load texture image!");
     }
 
+    createTextureImage(logicalDevice, commandPool, pixels, texWidth, texHeight);
+
+    stbi_image_free(pixels);
+  }
+
+  void Texture2D::createTextureImage(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                     const vk::CommandPool commandPool,
+                                     const uint8_t* pixels,
+                                     const int32_t texWidth,
+                                     const int32_t texHeight)
+  {
     m_mipLevels = static_cast<uint32_t>(std::floor(std::log2(std::max(texWidth, texHeight)))) + 1;
 
-    const vk::DeviceSize imageSize = texWidth * texHeight * 4;
+    const vk::DeviceSize imageSize = static_cast<vk::DeviceSize>(texWidth) * texHeight * 4;
 
     vk::raii::Buffer stagingBuffer = nullptr;
     vk::raii::DeviceMemory stagingBufferMemory = nullptr;
@@ -47,8 +72,6 @@ namespace vke {
     Buffers::doMappedMemoryOperation(stagingBufferMemory, [pixels, imageSize](void* data) {
       memcpy(data, pixels, imageSize);
     });
-
-    stbi_image_free(pixels);
 
     auto [image, imageMemory] = Images::createImage(
       logicalDevice,

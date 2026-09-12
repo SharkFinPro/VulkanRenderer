@@ -138,6 +138,44 @@ namespace vke::Images {
         .destinationStage = vk::PipelineStageFlagBits2::eFragmentShader
       }
     },
+    // Readback for screenshots: out to a transfer source and straight back.
+    {
+      { vk::ImageLayout::eShaderReadOnlyOptimal, vk::ImageLayout::eTransferSrcOptimal },
+      {
+        .srcAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+        .dstAccessMask = vk::AccessFlagBits2::eTransferRead,
+        .sourceStage = vk::PipelineStageFlagBits2::eFragmentShader,
+        .destinationStage = vk::PipelineStageFlagBits2::eTransfer
+      }
+    },
+    {
+      { vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal },
+      {
+        .srcAccessMask = vk::AccessFlagBits2::eTransferRead,
+        .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+        .sourceStage = vk::PipelineStageFlagBits2::eTransfer,
+        .destinationStage = vk::PipelineStageFlagBits2::eFragmentShader
+      }
+    },
+    {
+      { vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferSrcOptimal },
+      {
+        .srcAccessMask = vk::AccessFlagBits2::eShaderWrite,
+        .dstAccessMask = vk::AccessFlagBits2::eTransferRead,
+        .sourceStage = vk::PipelineStageFlagBits2::eRayTracingShaderKHR,
+        .destinationStage = vk::PipelineStageFlagBits2::eTransfer
+      }
+    },
+    {
+      { vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eGeneral },
+      {
+        .srcAccessMask = vk::AccessFlagBits2::eTransferRead,
+        .dstAccessMask = vk::AccessFlagBits2::eShaderRead |
+                         vk::AccessFlagBits2::eShaderWrite,
+        .sourceStage = vk::PipelineStageFlagBits2::eTransfer,
+        .destinationStage = vk::PipelineStageFlagBits2::eRayTracingShaderKHR
+      }
+    },
     {
       { vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral },
       {

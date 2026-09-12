@@ -1,17 +1,20 @@
 #include "Renderer3D.h"
 #include "MousePicker.h"
 #include "../../assets/AssetManager.h"
+#include "../../assets/objects/Mesh.h"
 #include "../../assets/objects/Model.h"
 #include "../../assets/objects/RenderObject.h"
 #include "../../assets/particleSystems/SmokeSystem.h"
 #include "../../assets/textures/Texture3D.h"
 #include "../../assets/textures/TextureCubemap.h"
 #include "../../commandBuffer/CommandBuffer.h"
+#include "../../commandBuffer/SingleUseCommandBuffer.h"
 #include "../../lighting/LightingManager.h"
 #include "../../logicalDevice/LogicalDevice.h"
 #include "../../physicalDevice/PhysicalDevice.h"
 #include "../../pipelines/descriptorSets/DescriptorSet.h"
 #include "../../pipelines/pipelineManager/PipelineManager.h"
+#include <algorithm>
 
 namespace vke {
 
@@ -38,6 +41,49 @@ namespace vke {
                                          const uint32_t currentFrame) const
   {
     lightingManager->update(currentFrame, m_viewPosition);
+  }
+
+  void Renderer3D::updateSkinnedGeometry(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                         const bool posedGeometryNeededImmediately) const
+  {
+    // Posing cannot belong to a pass that may not run: with ray tracing off, the
+    // shadow maps and the raster pass would read a buffer nothing had written.
+    //
+    // Checked before anything else because the immediate path below costs a
+    // submission and a queue wait -- a scene with no skinned object in it must
+    // not pay that every frame just for having ray tracing on.
+    const bool anySkinned = std::ranges::any_of(
+      m_renderObjectsToRenderFlattened,
+      [](const std::shared_ptr<RenderObject>& renderObject) { return renderObject->isSkinned(); }
+    );
+
+    if (!anySkinned)
+    {
+      return;
+    }
+
+    if (!posedGeometryNeededImmediately)
+    {
+      for (const auto& renderObject : m_renderObjectsToRenderFlattened)
+      {
+        renderObject->updateSkinnedGeometry(*commandBuffer);
+      }
+
+      return;
+    }
+
+    // RayTracer builds its acceleration structures on submissions of its own,
+    // during this same recording, and those read the posed buffer -- so it has to
+    // have executed by the time this returns, not merely been recorded.
+    const auto poseCommandBuffer = SingleUseCommandBuffer(m_logicalDevice, *m_commandPool,
+                                                          m_logicalDevice->getGraphicsQueue());
+
+    poseCommandBuffer.record([this, &poseCommandBuffer] {
+      for (const auto& renderObject : m_renderObjectsToRenderFlattened)
+      {
+        renderObject->updateSkinnedGeometry(poseCommandBuffer);
+      }
+    });
   }
 
   void Renderer3D::renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
@@ -323,14 +369,24 @@ namespace vke {
     {
       object->updateUniformBuffer(renderInfo->currentFrame, renderInfo->viewMatrix, renderInfo->getProjectionMatrix());
 
-      pipelineManager->bindGraphicsPipelineDescriptorSet(
-        renderInfo->commandBuffer,
-        pipelineType,
-        object->getDescriptorSet(renderInfo->currentFrame),
-        0
-      );
+      // Each submesh carries its own material, so the descriptor set is
+      // rebound per submesh rather than once per object.
+      const auto& meshes = object->getModel()->getMeshes();
 
-      object->draw(renderInfo->commandBuffer);
+      for (size_t i = 0; i < meshes.size(); i++)
+      {
+        pipelineManager->bindGraphicsPipelineDescriptorSet(
+          renderInfo->commandBuffer,
+          pipelineType,
+          object->getDescriptorSet(renderInfo->currentFrame, i),
+          0
+        );
+
+        // The posed buffer for a skinned object, not the model's bind pose --
+        // the vertex shader no longer skins, so binding the mesh's own buffer
+        // here leaves the figure in bind pose.
+        meshes[i]->draw(renderInfo->commandBuffer, object->getVertexBuffer(i));
+      }
     }
   }
 
@@ -387,6 +443,9 @@ namespace vke {
         pipelineType == PipelineType::curtain ||
         pipelineType == PipelineType::bumpyCurtain ||
         pipelineType == PipelineType::object ||
+        pipelineType == PipelineType::skinnedObject ||
+        pipelineType == PipelineType::pbrObject ||
+        pipelineType == PipelineType::skinnedPbrObject ||
         pipelineType == PipelineType::snake ||
         pipelineType == PipelineType::noisyEllipticalDots)
     {

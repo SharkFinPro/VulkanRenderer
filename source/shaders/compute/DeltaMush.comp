@@ -1,0 +1,223 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Delta Mush: skin that folds and stretches as one sheet instead of pivoting.
+//
+// Rigid skinning moves each vertex by its own blended transform and nothing
+// else, so neighbouring vertices whose weights differ pull apart at different
+// rates -- the collapsed inside and flattened outside of a bent joint. This
+// solves for the surface instead: smooth the posed positions with several
+// Laplacian passes, then put the shape back from an offset recorded once at
+// bind pose against the same smoothed surface.
+//
+// Two properties are load-bearing:
+//
+// - **At bind pose it is exactly the identity**, because the bake and the
+//   runtime smooth with the same code over the same buffer. That is the
+//   regression test, and it is what stops this restyling a model.
+// - **It needs a mesh whose surfaces share topology.** A Laplacian is defined
+//   over neighbours, and disjoint shells have none across their seams.
+
+// The palette sits at the end of this pass's own set, after the buffers below.
+// MODE_APPLY carries each offset by the vertex's own skinned rotation, which is
+// what the palette is read for -- see the transport there.
+#define SKINNING_PALETTE_SET 0
+#define SKINNING_PALETTE_BINDING 9
+
+#include "../common/VertexData.glsl"
+#include "../common/Skinning.glsl"
+
+// Smoothed positions ping-pong between two buffers, so a pass reads one and
+// writes the other and never reads a value another invocation is writing.
+layout(set = 0, binding = 0) readonly buffer SourcePositions {
+  vec4 sourcePositions[];
+};
+
+layout(set = 0, binding = 1) buffer TargetPositions {
+  vec4 targetPositions[];
+};
+
+layout(set = 0, binding = 2) readonly buffer Indices {
+  uint indices[];
+};
+
+// Where each *welded* vertex's run begins in `adjacency`, with a trailing
+// sentinel. The same table SmoothNormals.comp gathers over, built once at load.
+layout(set = 0, binding = 3) readonly buffer AdjacencyOffsets {
+  uint adjacencyOffsets[];
+};
+
+layout(set = 0, binding = 4) readonly buffer Adjacency {
+  uint adjacency[];
+};
+
+// The bind-pose offset, in world space, and the smoothed bind normal it is
+// carried by. Two things rather than one because the offset is transported by a
+// rotation rather than expressed in a basis -- see MODE_APPLY.
+layout(set = 0, binding = 5) buffer Deltas {
+  vec4 deltas[];
+};
+
+layout(set = 0, binding = 6) buffer PosedVertices {
+  Vertex posedVertices[];
+};
+
+// Vertex -> the welded vertex it *is*. A Laplacian over index-adjacency would
+// see a texture seam's duplicate vertices as one-sided surfaces meeting at
+// nothing, and smooth them apart -- a real tear, not a texture one.
+layout(set = 0, binding = 7) readonly buffer WeldedIndices {
+  uint weldedIndices[];
+};
+
+// The smoothed surface's normal at bind pose, written by the bake. What the
+// offset above is measured against, and what the runtime rotates it from.
+layout(set = 0, binding = 8) buffer BindSmoothNormals {
+  vec4 bindSmoothNormals[];
+};
+
+#define MODE_SEED   0
+#define MODE_SMOOTH 1
+#define MODE_BAKE   2
+#define MODE_APPLY  3
+
+layout(push_constant) uniform Push {
+  uint vertexCount;
+  uint mode;
+} push;
+
+layout(local_size_x = 256) in;
+
+// Area-weighted normal of the smoothed surface. Left unnormalised per face on
+// purpose: the cross product's length is twice the triangle's area, which is the
+// weighting a smooth normal wants.
+vec3 smoothedNormal(const uint welded)
+{
+  vec3 accumulated = vec3(0.0);
+
+  for (uint slot = adjacencyOffsets[welded]; slot < adjacencyOffsets[welded + 1u]; slot++)
+  {
+    const uint triangle = adjacency[slot] * 3u;
+
+    const vec3 a = sourcePositions[indices[triangle]].xyz;
+    const vec3 b = sourcePositions[indices[triangle + 1u]].xyz;
+    const vec3 c = sourcePositions[indices[triangle + 2u]].xyz;
+
+    accumulated += cross(b - a, c - a);
+  }
+
+  const float length2 = dot(accumulated, accumulated);
+
+  return length2 > 1e-24 ? accumulated * inversesqrt(length2) : vec3(0.0, 1.0, 0.0);
+}
+
+// Rodrigues directly rather than building a quaternion for a single use. The
+// same construction SmoothNormals.comp transports its normals by.
+vec3 rotateBetween(vec3 from, vec3 to, vec3 direction)
+{
+  vec3 axis = cross(from, to);
+  float sine = length(axis);
+  float cosine = dot(from, to);
+
+  // Parallel, so there is nothing to carry -- which is exactly the bind pose,
+  // and is what makes this stage the identity there.
+  if (sine < 1e-6)
+  {
+    return direction;
+  }
+
+  vec3 unitAxis = axis / sine;
+
+  return direction * cosine
+       + cross(unitAxis, direction) * sine
+       + unitAxis * dot(unitAxis, direction) * (1.0 - cosine);
+}
+
+void main()
+{
+  const uint index = gl_GlobalInvocationID.x;
+  if (index >= push.vertexCount)
+  {
+    return;
+  }
+
+  if (push.mode == MODE_SEED)
+  {
+    // Starts the ping-pong from whatever the skinning pass just wrote, so the
+    // filter runs over the posed surface rather than the bind one.
+    targetPositions[index] = vec4(posedVertices[index].pos, 0.0);
+    return;
+  }
+
+  const uint welded = weldedIndices[index];
+
+  if (push.mode == MODE_SMOOTH)
+  {
+    // Each interior edge is reached through both of its triangles, so a
+    // neighbour is counted twice and the weighting stays uniform.
+    vec3 accumulated = vec3(0.0);
+    uint count = 0u;
+
+    for (uint slot = adjacencyOffsets[welded]; slot < adjacencyOffsets[welded + 1u]; slot++)
+    {
+      const uint triangle = adjacency[slot] * 3u;
+
+      for (uint corner = 0u; corner < 3u; corner++)
+      {
+        const uint other = indices[triangle + corner];
+
+        // Against the welded index, so a copy of this same point across a
+        // texture seam is recognised as self and not averaged in as a
+        // zero-distance neighbour.
+        if (weldedIndices[other] != welded)
+        {
+          accumulated += sourcePositions[other].xyz;
+          count++;
+        }
+      }
+    }
+
+    // An isolated vertex has nothing to average against and stays where it is.
+    targetPositions[index] = count > 0u
+      ? vec4(accumulated / float(count), 0.0)
+      : sourcePositions[index];
+
+    return;
+  }
+
+  const vec3 smoothed = sourcePositions[index].xyz;
+  const vec3 normal = smoothedNormal(welded);
+
+  if (push.mode == MODE_BAKE)
+  {
+    // World space rather than a tangent frame: a tangent has no canonical
+    // direction on a closed surface, and an arbitrary *but fixed* basis cancels
+    // under rotation while **not** cancelling under stretch. Neighbours that
+    // picked different tangents then reconstruct along different directions --
+    // high-frequency ripple in the geometry itself wherever a joint spreads.
+    deltas[index] = vec4(posedVertices[index].pos - smoothed, 0.0);
+    bindSmoothNormals[index] = vec4(normal, 0.0);
+    return;
+  }
+
+  // MODE_APPLY, in two steps, and both are needed.
+  //
+  // The rigid step carries the *twist*: a shortest arc between two normals
+  // cannot see rotation about those normals, so transporting by that alone drops
+  // every degree of spin the limb underwent. Neighbours absorbing different
+  // amounts of it put their offsets in unrelated directions, which tears the
+  // surface through itself.
+  //
+  // The shortest arc stays because the rigid rotation describes the bones, not
+  // the surface -- across a joint the skin genuinely compresses and stretches,
+  // and the offset has to arrive square to whatever the smoothed surface became.
+  //
+  // Bind pose is exact either way: the palette is the identity there, so the
+  // rigid step is too and the two normals are equal.
+  DualQuaternion skin = blendSkin(posedVertices[index].boneIds,
+                                  posedVertices[index].boneWeights);
+
+  vec3 carried = skinDirection(skin, deltas[index].xyz);
+  vec3 rigidNormal = normalize(skinDirection(skin, bindSmoothNormals[index].xyz));
+
+  posedVertices[index].pos = smoothed + rotateBetween(rigidNormal, normal, carried);
+}

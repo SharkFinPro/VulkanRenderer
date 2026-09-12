@@ -1,0 +1,126 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Posed normals and tangents, measured from the posed surface itself.
+//
+// Rotating a bind normal by the vertex's own blended transform is only correct
+// where the surface moves rigidly; across a joint it genuinely compresses and
+// stretches. So the normal is carried by the rotation the *surface* underwent,
+// between smooth face normals at bind and in pose. Taking the difference rather
+// than adopting the posed face normal preserves the smoothing the asset
+// authored, and leaves bind pose bit-identical.
+//
+// Gathered over a precomputed adjacency table rather than scattered with
+// atomics: float atomics accumulate in nondeterministic order, and two render
+// paths reading one buffer can only agree if it is bit-reproducible.
+
+#include "../common/VertexData.glsl"
+
+layout(set = 0, binding = 0) readonly buffer BindVertices {
+  Vertex bindVertices[];
+};
+
+layout(set = 0, binding = 1) buffer PosedVertices {
+  Vertex posedVertices[];
+};
+
+layout(set = 0, binding = 2) readonly buffer Indices {
+  uint indices[];
+};
+
+// Where each vertex's run begins in `adjacency`, with a trailing sentinel.
+layout(set = 0, binding = 3) readonly buffer AdjacencyOffsets {
+  uint adjacencyOffsets[];
+};
+
+// Triangle indices incident on each vertex, grouped by vertex.
+layout(set = 0, binding = 4) readonly buffer Adjacency {
+  uint adjacency[];
+};
+
+// Smooth face-averaged normals at bind pose, built once at load.
+layout(set = 0, binding = 5) readonly buffer BindNormals {
+  vec4 bindSmoothNormals[];
+};
+
+// Vertex -> the welded vertex it is. Gathering over index-adjacency would give
+// each copy of a seam vertex only the triangles on its own side, leaving a
+// shading crease where the geometry has none.
+layout(set = 0, binding = 6) readonly buffer WeldedIndices {
+  uint weldedIndices[];
+};
+
+layout(push_constant) uniform Push {
+  uint vertexCount;
+} push;
+
+layout(local_size_x = 256) in;
+
+// Rotates `direction` by the rotation carrying `from` onto `to`. Rodrigues
+// directly rather than building a quaternion for a single use.
+vec3 rotateBetween(vec3 from, vec3 to, vec3 direction)
+{
+  vec3 axis = cross(from, to);
+  float sine = length(axis);
+  float cosine = dot(from, to);
+
+  // Parallel, so there is nothing to carry. Antiparallel would mean a fan turned
+  // inside out between bind and pose, which no rigid palette can produce.
+  if (sine < 1e-6)
+  {
+    return direction;
+  }
+
+  vec3 unitAxis = axis / sine;
+
+  return direction * cosine
+       + cross(unitAxis, direction) * sine
+       + unitAxis * dot(unitAxis, direction) * (1.0 - cosine);
+}
+
+void main()
+{
+  const uint index = gl_GlobalInvocationID.x;
+  if (index >= push.vertexCount)
+  {
+    return;
+  }
+
+  // Area-weighted, by leaving the cross product unnormalised: its length is
+  // twice the triangle's area.
+  vec3 accumulated = vec3(0.0);
+
+  const uint welded = weldedIndices[index];
+
+  for (uint slot = adjacencyOffsets[welded]; slot < adjacencyOffsets[welded + 1]; slot++)
+  {
+    uint triangle = adjacency[slot] * 3u;
+
+    vec3 a = posedVertices[indices[triangle]].pos;
+    vec3 b = posedVertices[indices[triangle + 1u]].pos;
+    vec3 c = posedVertices[indices[triangle + 2u]].pos;
+
+    accumulated += cross(b - a, c - a);
+  }
+
+  float length2 = dot(accumulated, accumulated);
+
+  // A degenerate fan leaves a zero, which the transport below turns into the
+  // identity -- keeping what the asset authored rather than inventing one.
+  vec3 posedSmooth = length2 > 1e-24 ? accumulated * inversesqrt(length2)
+                                     : bindSmoothNormals[index].xyz;
+
+  vec3 bindSmooth = bindSmoothNormals[index].xyz;
+
+  // The *bind* normal, not the one the skinning pass wrote: the bind-to-posed
+  // rotation already contains the rigid part.
+  vec3 bindNormal = bindVertices[index].normal;
+  vec4 bindTangent = bindVertices[index].tangent;
+
+  posedVertices[index].normal = normalize(rotateBetween(bindSmooth, posedSmooth, bindNormal));
+
+  // Same rotation, so the frame stays square. Handedness is a sign, so no
+  // rotation changes it.
+  posedVertices[index].tangent =
+    vec4(normalize(rotateBetween(bindSmooth, posedSmooth, bindTangent.xyz)), bindTangent.w);
+}

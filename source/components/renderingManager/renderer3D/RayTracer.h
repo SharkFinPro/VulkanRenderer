@@ -18,18 +18,41 @@ namespace vke {
   class PipelineManager;
   struct RenderInfo;
   class RenderObject;
+  class Texture;
   class UniformBuffer;
   struct Vertex;
 
+  // Mirrored by the GLSL MeshInfo in shaders/rayTracing/object.rchit, which
+  // reads it with scalar block layout. Keep the two in step.
+  //
+  // This carries the same material description the raster path uses. It
+  // previously fed the *specular* map in as though it were the ORM packing,
+  // which meant every ray traced surface sampled roughness from a black texture
+  // and came out mirror smooth.
   struct MeshInfo {
     uint32_t vertexOffset = 0;
     uint32_t indexOffset = 0;
-    uint32_t textureIndex = 0;
-    uint32_t specularIndex = 0;
+    uint32_t baseColorIndex = 0;
+    uint32_t normalIndex = 0;
+    uint32_t ormIndex = 0;
+    uint32_t skinLutIndex = 0;
+    float metallicFactor = 1.0f;
+    float roughnessFactor = 1.0f;
+    glm::vec4 baseColorFactor { 1.0f, 1.0f, 1.0f, 1.0f };
+    float subsurfaceStrength = 0.0f;
     float reflectivity = 0.0f;
     float refractivity = 0.0f;
     float indexOfRefraction = 1.0f;
-    float padding = 0.0f;
+  };
+
+  // One submesh's slice of the merged vertex buffer, as a device-to-device
+  // copy. The scene's vertices are assembled on the GPU because that is the
+  // only place a pose exists: skinning runs in compute and nothing reads it
+  // back, so there is no host-side copy left to concatenate.
+  struct VertexCopy {
+    vk::Buffer source = nullptr;
+    uint32_t vertexCount = 0;
+    uint32_t firstVertex = 0;
   };
 
   class RayTracer {
@@ -81,6 +104,10 @@ namespace vke {
 
     std::vector<vk::DescriptorImageInfo> m_textureImageInfos;
 
+    // Shared by every skin material; registered into the bindless array like
+    // any other texture so the hit shader needs no extra binding.
+    std::shared_ptr<Texture> m_skinLut;
+
     std::shared_ptr<UniformBuffer> m_cloudUniform;
 
     float m_speed = 1.0f;
@@ -101,7 +128,8 @@ namespace vke {
 
     void updateRTSceneInfo(const std::vector<std::shared_ptr<RenderObject>>& renderObjects);
 
-    void uploadRTSceneInfoBuffers(const std::vector<Vertex>& mergedVertices,
+    void uploadRTSceneInfoBuffers(const std::vector<VertexCopy>& vertexCopies,
+                                  uint32_t mergedVertexCount,
                                   const std::vector<uint32_t>& mergedIndices,
                                   const std::vector<MeshInfo>& meshInfos);
 

@@ -13,6 +13,9 @@ namespace vke {
     noisyEllipticalDots,
     object,
     objectHighlight,
+    pbrObject,
+    skinnedObject,
+    skinnedPbrObject,
     texturedPlane,
     snake,
 

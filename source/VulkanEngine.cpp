@@ -65,6 +65,11 @@ namespace vke {
     return false;
   }
 
+  bool VulkanEngine::saveScreenshot(const std::string& path) const
+  {
+    return m_renderingManager->saveScreenshot(path);
+  }
+
   void VulkanEngine::render()
   {
     m_window->update();

@@ -1,4 +1,5 @@
 #include "RenderingManager.h"
+#include "../../utilities/Screenshot.h"
 #include "FrameScheduler.h"
 #include "ImageResource.h"
 #include "RenderTarget.h"
@@ -62,6 +63,8 @@ namespace vke {
                                      const std::shared_ptr<LightingManager>& lightingManager,
                                      const uint32_t currentFrame)
   {
+    m_lastRenderedFrame = currentFrame;
+
     uint32_t imageIndex;
     auto result = m_frameScheduler->acquireNextImage(m_swapChain->getSwapChain(), &imageIndex);
 
@@ -186,6 +189,24 @@ namespace vke {
   void RenderingManager::disableRayTracing()
   {
     m_rayTracingEnabled = false;
+  }
+
+  bool RenderingManager::saveScreenshot(const std::string& path)
+  {
+    m_logicalDevice->waitIdle();
+
+    // Whichever image the scene view is showing is the one worth capturing.
+    const bool rayTraced = isRayTracingEnabled();
+
+    auto& resource = rayTraced
+      ? m_renderTarget->getOffscreenRayTracingImageResource(m_lastRenderedFrame)
+      : m_renderTarget->getOffscreenResolveImageResource(m_lastRenderedFrame);
+
+    const auto layout = rayTraced ? vk::ImageLayout::eGeneral
+                                  : vk::ImageLayout::eShaderReadOnlyOptimal;
+
+    return Screenshot::save(m_logicalDevice, m_commandPool, resource.getImage(),
+                            m_renderTarget->getExtent(), layout, path);
   }
 
   bool RenderingManager::isRayTracingEnabled() const
@@ -335,6 +356,10 @@ namespace vke {
       {
         return;
       }
+
+      // Before anything reads posed geometry -- shadow maps, the raster pass and
+      // ray tracing all draw from the same buffer this fills.
+      m_renderer3D->updateSkinnedGeometry(m_offscreenCommandBuffer, m_rayTracingEnabled);
 
       renderShadowMaps();
 
