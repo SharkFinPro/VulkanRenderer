@@ -22,14 +22,15 @@ function(compile_shaders)
     "${shadersSrc}/*.frag"
     "${shadersSrc}/*.comp"
     "${shadersSrc}/*.rchit"
+    "${shadersSrc}/*.rahit"
     "${shadersSrc}/*.rgen"
     "${shadersSrc}/*.rmiss"
     "${shadersSrc}/*.rint"
   )
 
-  # Find all common shader files recursively
+  # Find every included shader file, so editing one recompiles the shaders (it recompiles all of them)
   file(GLOB_RECURSE COMMON_SHADER_FILES
-    "${shadersSrc}/common/*.glsl"
+    "${shadersSrc}/*.glsl"
   )
 
   # List to store compiled SPIR-V shader files

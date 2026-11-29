@@ -130,6 +130,12 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/Renderer3D.cpp
     components/renderingManager/renderer3D/Renderer3D.h
 
+      # Foliage
+      components/renderingManager/renderer3D/foliage/FoliageLayout.h
+      components/renderingManager/renderer3D/foliage/FoliageTracer.cpp
+      components/renderingManager/renderer3D/foliage/FoliageTracer.h
+      components/renderingManager/renderer3D/foliage/Swordfern.h
+
   components/renderingManager/FrameScheduler.cpp
   components/renderingManager/FrameScheduler.h
   components/renderingManager/ImageResource.cpp
@@ -188,14 +194,20 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES
 # implementations Pipeline Implementations
 set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   # Other Pipelines
-  components/pipelines/implementations/BendyPipeline.cpp
-  components/pipelines/implementations/BendyPipeline.h
   components/pipelines/implementations/DotsPipeline.cpp
   components/pipelines/implementations/DotsPipeline.h
   components/pipelines/implementations/LinePipeline.cpp
   components/pipelines/implementations/LinePipeline.h
   components/pipelines/implementations/SmokePipeline.cpp
   components/pipelines/implementations/SmokePipeline.h
+
+  # Foliage Pipelines
+  components/pipelines/implementations/foliage/FoliageGeneratorPipeline.cpp
+  components/pipelines/implementations/foliage/FoliageGeneratorPipeline.h
+  components/pipelines/implementations/foliage/FoliagePipeline.cpp
+  components/pipelines/implementations/foliage/FoliagePipeline.h
+  components/pipelines/implementations/foliage/SwordfernPipeline.cpp
+  components/pipelines/implementations/foliage/SwordfernPipeline.h
 
   # Configuration and State Headers
   components/pipelines/implementations/common/GraphicsPipelineStates.h

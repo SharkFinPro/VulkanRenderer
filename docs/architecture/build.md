@@ -24,7 +24,8 @@ update it in the same change when that behavior moves. The modules live in `sour
 
 - `CompileShaders.cmake` globs `source/shaders/**` and compiles each to `bin/assets/shaders/...spv` via
   `glslangValidator --target-env vulkan1.3` (include dir `shaders/include`); the `Shaders` target is a build
-  dependency of `VulkanEngine`. Because it globs, a new shader file needs a CMake reconfigure.
+  dependency of `VulkanEngine`. Because it globs, a new shader file needs a CMake reconfigure. Every shader depends on
+  every `*.glsl` include under `shaders/`, so editing an include recompiles them all.
 - The `VKE_SHADER_DEBUG_INFO` option (default OFF, defined in `CompileShaders.cmake` so a host application adding the
   engine can set it) adds `-gVS`, embedding source and line info in the SPIR-V for GPU profilers and capture tools,
   at about 3x the `.spv` size. `*.spv` is git-ignored.

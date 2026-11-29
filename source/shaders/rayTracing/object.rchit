@@ -52,7 +52,7 @@ layout(binding = 5, set = 0) readonly buffer MeshInfoBuffer {
   MeshInfo meshInfos[];
 };
 
-layout(binding = 10, set = 0) uniform sampler2D textures[];
+layout(binding = 11, set = 0) uniform sampler2D textures[];
 
 layout(set = 1, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
@@ -213,7 +213,7 @@ void main()
     payload.depth = currentDepth + 1;
     traceRayEXT(
       tlas,
-      gl_RayFlagsOpaqueEXT | gl_RayFlagsCullBackFacingTrianglesEXT,
+      gl_RayFlagsCullBackFacingTrianglesEXT,
       0xFF,
       0,
       0,
@@ -246,7 +246,7 @@ void main()
     payload.depth = currentDepth + 1;
     traceRayEXT(
       tlas,
-      gl_RayFlagsOpaqueEXT | gl_RayFlagsCullBackFacingTrianglesEXT,
+      gl_RayFlagsCullBackFacingTrianglesEXT,
       0xFF,
       0,
       0,

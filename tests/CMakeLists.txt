@@ -8,11 +8,11 @@ set(TESTS
   meshStream
   mousePicking
   objectLoading
-  plants
   renderObject
   shadows
   smoke
   snake
+  swordfern
   volumeSeams
   volumeSurface
 )
@@ -53,6 +53,10 @@ add_dependencies(build_all drawRuns)
 add_subdirectory(presentMode)
 add_test(NAME presentMode COMMAND presentMode)
 add_dependencies(build_all presentMode)
+
+add_subdirectory(foliageLayout)
+add_test(NAME foliageLayout COMMAND foliageLayout)
+add_dependencies(build_all foliageLayout)
 
 add_subdirectory(frameLimiter)
 add_test(NAME frameLimiter COMMAND frameLimiter)

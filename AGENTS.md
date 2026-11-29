@@ -16,8 +16,8 @@
 - No standalone application ships from the engine. Executables are small **test apps** under `tests/*` that drive the
   library.
 - Scope today: rendering experiments and feature validation (lighting/shadows, ray tracing, mouse picking, cubemaps,
-  particle systems/smoke, procedural plants, clouds, fonts, 2D, volume surfaces). It is a personal/learning engine,
-  not yet a product runtime.
+  particle systems/smoke, procedural foliage (a sword fern), clouds, fonts, 2D, volume surfaces). It is a
+  personal/learning engine, not yet a product runtime.
 
 ## AI Agent Guidelines
 
@@ -51,7 +51,7 @@
 | `source/components/uploadQueue/` | `UploadQueue`: the frame upload queue behind `Mesh`. |
 | `source/utilities/` | Low-level, dependency-light helpers (buffers, images, events, culling math, jobs, frame limiter). |
 | `source/shaders/` | GLSL shaders, compiled to SPIR-V at build time. |
-| `source/assets/` | Engine-bundled assets (noise, cubemap, bendy data). |
+| `source/assets/` | Engine-bundled assets (noise, cubemap, foliage leaf textures). |
 | `source/cmake/` | Modular CMake includes (Sources, Dependencies, External, CompileShaders, Assets, Headers). |
 | `docs/architecture/` | Design notes, one topic per file; see the [documentation map](#documentation-map). |
 | `tests/` | Test/demo executables and headless checks, one subdirectory per app; `tests/common/` shared GUI helpers, `tests/assets/` runtime assets. |
@@ -94,6 +94,8 @@
   render requests to pipelines, with one shared descriptor set numbering.
 - **Resources.** `AssetManager` loads and owns textures, models, render objects, materials, fonts, smoke systems,
   clouds and volume surfaces; `Mesh` is the non-blocking upload path through the `UploadQueue`.
+- **Foliage.** Procedural plants (`Swordfern`) generated on the GPU from one shared shape function: strips in raster,
+  and per-frame triangles in a rebuilt BLAS, alpha cut out by an any hit shader, when ray tracing.
 - **Volume surfaces.** A signed distance field the application owns (`VolumeSource`), meshed per chunk on `JobPool`
   workers and drawn, shadowed, picked, outlined and traced like a model.
 - **Lighting.** `LightingManager` owns point, spot and directional lights with ranges, shadow maps (cascaded for
@@ -115,6 +117,7 @@ Each design note is the single home for its topic. A folder's `AGENTS.md` loads 
 | Frame pacing | present modes, the frame rate cap | [frame-pacing.md](docs/architecture/frame-pacing.md) |
 | Lighting and shadows | lights, ranges, shadow maps, cascades, bias, filtering | [lighting-and-shadows.md](docs/architecture/lighting-and-shadows.md) |
 | Volume surfaces | sources, chunking, extraction, scheduling, palettes, traced chunks | [volume-surfaces.md](docs/architecture/volume-surfaces.md) |
+| Foliage | foliage kinds, their pipelines and generators, the foliage BLAS and hit shaders, adding a kind | [foliage.md](docs/architecture/foliage.md) |
 | Resources | assets, materials, release, descriptor allocation, `Mesh`, uploads, pooled memory | [resources.md](docs/architecture/resources.md) |
 | ImGui and windows | the dockspace, detached windows, DPI, window input, fullscreen, close requests | [imgui-and-windows.md](docs/architecture/imgui-and-windows.md) |
 | Build | presets, dependencies, shader compilation, assets, header copies, the precompiled header | [build.md](docs/architecture/build.md) |

@@ -8,6 +8,7 @@
 #include "../../pipelines/implementations/common/PipelineTypes.h"
 #include "../../pipelines/implementations/vertexInputs/LineInstance.h"
 #include "DebugShapes.h"
+#include "foliage/Swordfern.h"
 #include "../../../utilities/Bounds.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
@@ -48,14 +49,6 @@ namespace vke {
   class TextureCubemap;
   class UniformBuffer;
   class VolumeSurface;
-
-  struct BendyPlant {
-    glm::vec3 position = glm::vec3(0.0f);
-    int numFins = 21;
-    int leafLength = 3;
-    float pitch = 77.5;
-    float bendStrength = -0.07;
-  };
 
   using PushConstantVariant = std::variant<
     MagnifyWhirlMosaicPushConstant,
@@ -279,7 +272,9 @@ namespace vke {
     // by the surfaces submitted that frame (outlines not included). A frame with no scene area keeps the previous counts.
     [[nodiscard]] VolumeChunkCounts getVolumeChunkCounts() const;
 
-    void renderBendyPlant(const BendyPlant& bendyPlant);
+    // Draws a sword fern this frame, rasterized or ray traced with the rest of the scene. Its fronds sway with the
+    // foliage clock (seconds since the renderer was created), which both paths read.
+    void renderSwordfern(const Swordfern& swordfern);
 
     void renderSmokeSystem(const std::shared_ptr<SmokeSystem>& smokeSystem);
 
@@ -465,7 +460,11 @@ namespace vke {
       pickable
     };
 
-    std::vector<BendyPlant> m_bendyPlantsToRender;
+    std::vector<Swordfern> m_swordfernsToRender;
+
+    // Every foliage kind is posed at this time, set once per frame by createNewFrame so raster and ray tracing agree
+    std::chrono::steady_clock::time_point m_foliageEpoch = std::chrono::steady_clock::now();
+    float m_foliageTime = 0.0f;
 
     std::vector<std::shared_ptr<SmokeSystem>> m_smokeSystemsToRender;
 

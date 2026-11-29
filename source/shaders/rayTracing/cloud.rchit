@@ -33,7 +33,7 @@ void main()
     payload.depth = currentDepth + 1;
     traceRayEXT(
       tlas,
-      gl_RayFlagsOpaqueEXT | gl_RayFlagsCullBackFacingTrianglesEXT,
+      gl_RayFlagsCullBackFacingTrianglesEXT,
       0xFF,
       0,
       0,

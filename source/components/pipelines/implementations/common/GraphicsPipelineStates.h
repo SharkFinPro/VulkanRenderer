@@ -90,7 +90,7 @@ namespace vke::gps {
     .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
   };
 
-  inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentBendy {
+  inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentFoliage {
     .blendEnable = vk::True,
     .srcColorBlendFactor = vk::BlendFactor::eSrcAlpha,
     .dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
@@ -102,11 +102,11 @@ namespace vke::gps {
                       vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
   };
 
-  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateBendy {
+  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateFoliage {
     .logicOpEnable = vk::False,
     .logicOp = vk::LogicOp::eCopy,
     .attachmentCount = 1,
-    .pAttachments = &colorBlendAttachmentBendy,
+    .pAttachments = &colorBlendAttachmentFoliage,
     .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
   };
 

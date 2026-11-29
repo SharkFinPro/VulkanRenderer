@@ -129,6 +129,11 @@ namespace vke {
                                             uint32_t maxPrimitiveCounts,
                                             vk::AccelerationStructureBuildSizesInfoKHR& accelerationStructureBuildSizesInfo) const;
 
+    // For a build of several geometries, one maximum primitive count each
+    [[nodiscard]] vk::AccelerationStructureBuildSizesInfoKHR getAccelerationStructureBuildSizes(
+      const vk::AccelerationStructureBuildGeometryInfoKHR& accelerationStructureBuildGeometryInfo,
+      vk::ArrayProxy<const uint32_t> maxPrimitiveCounts) const;
+
     [[nodiscard]] vk::DeviceAddress getAccelerationStructureDeviceAddress(const vk::AccelerationStructureDeviceAddressInfoKHR* accelerationStructureDeviceAddressInfo) const;
 
     friend class ImGuiInstance;

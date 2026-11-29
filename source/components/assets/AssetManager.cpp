@@ -406,7 +406,8 @@ namespace vke {
         .descriptorType = vk::DescriptorType::eUniformBuffer,
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eRaygenKHR |
-                      vk::ShaderStageFlagBits::eClosestHitKHR
+                      vk::ShaderStageFlagBits::eClosestHitKHR |
+                      vk::ShaderStageFlagBits::eAnyHitKHR
       },
       vk::DescriptorSetLayoutBinding {
         .binding = 3,
@@ -450,15 +451,24 @@ namespace vke {
         .descriptorCount = 64,
         .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
       },
-      vk::DescriptorSetLayoutBinding {
+      vk::DescriptorSetLayoutBinding { // Vertex addresses and textures of the traced foliage geometries
         .binding = 10,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR |
+                      vk::ShaderStageFlagBits::eAnyHitKHR
+      },
+      vk::DescriptorSetLayoutBinding {
+        .binding = 11,
         .descriptorType = vk::DescriptorType::eCombinedImageSampler,
         .descriptorCount = 256,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
+        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR |
+                      vk::ShaderStageFlagBits::eAnyHitKHR
       }
     };
 
-    // Binding 9 is partially bound; binding 10, the last, uses variable descriptor count and partial binding.
+    // Binding 9 is partially bound; binding 11, the last, uses variable descriptor count and partial binding (a
+    // variable count binding must be the highest numbered).
     constexpr std::array bindingFlags {
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},
@@ -470,6 +480,7 @@ namespace vke {
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags { vk::DescriptorBindingFlagBits::ePartiallyBound },
+      vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlagBits::eVariableDescriptorCount | vk::DescriptorBindingFlagBits::ePartiallyBound
     };
 

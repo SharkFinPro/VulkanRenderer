@@ -98,7 +98,7 @@ All `VolumeSurface` and `AssetManager` calls stay on the frame thread.
 - Traced surfaces get the same palette: each distinct palette of the frame (first-seen order, at most
   `s_maxTracedVolumePalettes` = 32; chunks of any further one use the first) puts its albedo and specular arrays in
   binding 9 of the ray tracing set (`volumePaletteArrays[64]`, 2i and 2i + 1, partially bound; the object textures
-  are binding 10), and each `VolumeChunkInfo` (32 bytes) carries the palette index and the device address of its
+  are binding 11), and each `VolumeChunkInfo` (32 bytes) carries the palette index and the device address of its
   uniform block.
 - `volume.rchit` blends the corner weights by barycentrics and samples with `textureLod` at a ray-cone LOD (an
   approximation for primary rays), with the triplanar math shared with the raster shader in

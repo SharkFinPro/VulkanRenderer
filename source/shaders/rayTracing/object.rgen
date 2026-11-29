@@ -41,9 +41,10 @@ void main()
 
   payload.depth = 1;
   payload.hitDistance = -1.0;
+  // Not forced opaque, so foliage's any hit shader can cut out its leaves; every other instance is opaque itself
   traceRayEXT(
     tlas,
-    gl_RayFlagsOpaqueEXT | gl_RayFlagsCullBackFacingTrianglesEXT,
+    gl_RayFlagsCullBackFacingTrianglesEXT,
     0xFF,          // cull mask
     0,             // sbt record offset
     0,             // sbt record stride

@@ -54,10 +54,16 @@ namespace vke {
     m_dotsPipeline->compute(commandBuffer, currentFrame);
   }
 
-  void PipelineManager::renderBendyPlantPipeline(const RenderInfo* renderInfo,
-                                                 const std::vector<BendyPlant>* plants) const
+  void PipelineManager::renderSwordfernPipeline(const RenderInfo* renderInfo,
+                                                const std::span<const Swordfern> ferns,
+                                                const float time) const
   {
-    m_bendyPipeline->render(renderInfo, plants);
+    m_swordfernPipeline->render(renderInfo, ferns, time);
+  }
+
+  const SwordfernPipeline& PipelineManager::getSwordfernPipeline() const
+  {
+    return *m_swordfernPipeline;
   }
 
   void PipelineManager::renderSmokePipeline(const RenderInfo* renderInfo,
@@ -234,7 +240,7 @@ namespace vke {
 
     m_linePipeline = std::make_unique<LinePipeline>(m_logicalDevice);
 
-    m_bendyPipeline = std::make_unique<BendyPipeline>(
+    m_swordfernPipeline = std::make_unique<SwordfernPipeline>(
       m_logicalDevice, m_commandPool, m_descriptorPool, lightingManager->getLightingDescriptorSet());
 
     createGraphicsPipeline(PipelineType::grid,
@@ -303,9 +309,10 @@ namespace vke {
           "assets/shaders/rayTracing/shadow.rmiss.spv"
         },
         .hitGroups = {
-          { "assets/shaders/rayTracing/object.rchit.spv", "" },
-          { "assets/shaders/rayTracing/cloud.rchit.spv", "assets/shaders/rayTracing/cloud.rint.spv" },
-          { "assets/shaders/rayTracing/volume.rchit.spv", "" }
+          { .closestHitShader = "assets/shaders/rayTracing/object.rchit.spv" },
+          { .closestHitShader = "assets/shaders/rayTracing/cloud.rchit.spv", .intersectionShader = "assets/shaders/rayTracing/cloud.rint.spv" },
+          { .closestHitShader = "assets/shaders/rayTracing/volume.rchit.spv" },
+          { .closestHitShader = "assets/shaders/rayTracing/foliage.rchit.spv", .anyHitShader = "assets/shaders/rayTracing/foliage.rahit.spv" }
         },
       },
       .descriptorSetLayouts {
