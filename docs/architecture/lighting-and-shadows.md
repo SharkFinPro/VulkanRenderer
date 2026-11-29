@@ -1,0 +1,85 @@
+# Lighting and shadows
+
+The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes,
+and update it in the same change when that behavior moves. Several rules here have a C++ mirror of shader math with
+a headless test (`lightRange`, `shadowBias`, `shadowFilter`, `directionalShadow`): change both sides together.
+
+## Lights and range
+
+- `LightingManager` owns `PointLight`/`SpotLight`/`DirectionalLight` (`Light` base) and drives shadow-map data.
+- A light has an optional range (`Light::setRange`, 0 = unbounded and unattenuated, the default) with windowed
+  inverse-square attenuation, applied identically in raster and ray tracing (`lightAttenuation` in
+  `common/Lighting.glsl`, mirrored by `LightRange.h`). Fragments at or beyond the range get nothing from the light,
+  not even its ambient, and skip its shadow lookups or shadow rays (smoke and bendy plants keep their own fixed
+  falloff).
+- A surface facing away from a light (`facesLight` in `common/Lighting.glsl`, the shading normal against the
+  direction to the light) takes the shadowed result without a shadow test, in both the raster lookups and the traced
+  shadow rays, since such a light adds no diffuse or specular there anyway.
+- The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`
+  (`objects.frag` and the volume surface fragment shader include it).
+
+## Shadow range and binding
+
+- A shadow map covers only the light's shadow range (`Light::setShadowRange`, default 1000, matching the camera's
+  default far plane, and clamped to the light's range by `getEffectiveShadowRange`; the far plane of its shadow
+  projections, passed to the lit shaders in the light uniforms), and fragments beyond it are lit, not shadowed.
+- Shadow maps are bound only for shadow-casting lights, at most 16 per point or spot light type, in submission order;
+  each light's uniform carries its `shadowMapIndex` into that array (-1 when it has no map, which the lookups treat
+  as lit).
+- The ray traced path has no shadow range, so raster and traced shadows agree only within it.
+
+## Directional lights and cascades
+
+- A `DirectionalLight` (`createDirectionalLight`; a sun with a direction and no position or range) takes up to 4 per
+  frame (more are ignored), all of which can have a shadow map: cascaded, with `setCascadeCount` (1 to 4, default 4),
+  `setShadowDistance` (default 100, cut to the camera far plane) and `setCascadeSplitLambda` (default 0.75,
+  log/uniform blend).
+- `Renderer3D::updateSceneData` calls `updateCascades` each frame, which fits each slice of the camera frustum
+  (`fitShadowCascade` in `DirectionalShadow.h`, pure math with a headless test) with an orthographic box around the
+  slice's bounding sphere, so its size ignores camera rotation, centered on a texel grid in a fixed light basis, so
+  the map doesn't shimmer. The depth range reaches back to the nearest shadow caster, so casters outside the slice
+  still shadow it.
+- The map is one 2048 depth 2D array of 4 layers (64 MB per shadow-casting light, whatever the count), bound with the
+  storage buffer as bindings 7 and 6 of the lighting set. The buffer is written by
+  `LightingManager::writeDirectionalLights` after the fit (the descriptor writes stay in `update`).
+- Each cascade draws its own culled list (`s_maxShadowCascades` lists per light), and the lookup takes the first
+  cascade containing the fragment, blends into the next over 5% of the cascade edge, and fades to lit over the last
+  10% of the shadow distance, measured from the camera position rather than as view depth like the splits
+  (fragments beyond it are lit).
+- The caster reach has no limit, so one huge or distant caster stretches every cascade's depth range (precision only;
+  the bias scales with the map's texel, so it does not follow the depth range). Traced shadow rays along it have no
+  end.
+
+## Point light shadows
+
+A point light renders its cube map one face at a time (a 2D view per layer, `ImageResource::getFaceImageView`), each
+face drawing only its own culled list with `Shadow.vert` and no fragment shader: the face's view-projection is
+pushed, and the depth is the hardware's, reversed (near plane 1, shadow range 0,
+`PointLight::getLightViewProjectionMatrices`) so 32-bit float depth stays precise across the range.
+`pointLightShadow` in `SceneLighting.glsl` rebuilds that depth from the major-axis distance (the near plane comes in
+the light uniform), treats fragments past the range's sphere (what the casters are culled to) as lit, and samples
+with a greater-or-equal comparison sampler of its own.
+
+## Shadow bias
+
+- One world-space scheme for all three light types, with no depth bias: the lookup position is the fragment moved
+  along its unit shading normal by `normalOffset` texels and toward the light by `constant + slope * tan(theta)`
+  texels (tan clamped to 10), `shadowLookupPosition` in `common/Lighting.glsl`, mirrored by `ShadowBias.h`.
+- A texel is the world size of one shadow map texel at the fragment: point `2 / mapSize` times the major-axis depth,
+  spot `2 * tan(fov / 2) / mapSize` times the depth along its axis, directional the cascade's `2 * radius / mapSize`
+  (`ShadowCascade::texelSize`).
+- `Light::setShadowBias` (`ShadowBias`, in texels; the defaults live in `ShadowBias.h`) sets the three terms per
+  light, and they travel in each light uniform's `shadowBias`; the lookups take the unit shading normal.
+
+## Shadow filtering
+
+- Lookups are filtered (PCF) and the callers blend the lit and shadowed results by the returned fraction rather than
+  thresholding it. Each lookup averages 16 taps (`s_shadowFilterTaps`) of a Poisson disc, rotated per pixel by
+  interleaved gradient noise, laid in world space on the plane facing the light and slid along the light onto the
+  receiver's plane (so a surface the light grazes doesn't shadow itself; the slide is clamped like the slope bias,
+  `receiverPlaneTapOffset` in `ShadowFilter.h`).
+- The disc radius is `Light::setShadowFilterRadius` texels (0 to 64; default `s_defaultShadowFilterRadius` in
+  `ShadowFilter.h`, which mirrors the offsets; carried in each light uniform's `shadowFilter`); radius 0 is one
+  hardware 2x2 comparison sample. The headless test `shadowFilter` also reads the shader's own copies of the disc and
+  constants out of `SceneLighting.glsl`.
+- Directional lights filter within the chosen cascade with its own texel.

@@ -1,0 +1,53 @@
+# ImGui and windows
+
+The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes,
+and update it in the same change when that behavior moves. It covers `Window` (`source/components/window/`) and
+`ImGuiInstance` (`source/components/imGui/`); the scene view's own input gating is in [rendering.md](rendering.md).
+
+## Window
+
+- `Window` wraps GLFW. `Window::setFullscreen` switches between windowed and fullscreen at runtime
+  (`glfwSetWindowMonitor` at the current video mode of the monitor the window overlaps most, so no mode change),
+  restores the previous windowed placement on the way back (recentered when that placement is no longer on any
+  monitor; the pure placement math is `WindowPlacement`, headless test `windowPlacement`), and emits
+  `FullscreenChangeEvent`. The swapchain follows through the usual framebuffer resize.
+- Wayland reports no window position, so there it uses the primary monitor and recenters on the way back, and
+  restoring a maximized window's normal size is exact only where restoring is synchronous (Windows).
+- Closing is a request, not a command: the window system's close button (and Escape, only when
+  `EngineConfig::Window::closeOnEscape` is set) emits `CloseRequestEvent`, and a listener can veto with
+  `Window::cancelClose()`.
+
+## Dockspace and layout
+
+- `ImGuiInstance` integrates Dear ImGui (docking) with a configurable dockspace and scene-view window.
+- The dockspace builds its default split (the `set*DockPercent` values, then `dock*` placement) only when no dock
+  tree exists yet or a percent changes, so a layout an application loads before the first frame (`imgui.ini`, or
+  `LoadIniSettingsFromMemory` from `EngineConfig::ImGui::styleSetup`) is kept; the `dock*` helpers are then no-ops,
+  and an application restoring a layout should not set percents.
+- Docking ignores ImGui size constraints, so `setDockedWindowMinimumSize` floors are enforced by clamping dock node
+  sizes right after each frame's dock layout.
+
+## Detachable windows (multi-viewport)
+
+- With the dockspace and `EngineConfig::ImGui::detachableWindows` (on by default), windows dragged out of the main
+  window become OS windows through ImGui's multi-viewport support: the ImGui GLFW and Vulkan backends own those
+  windows and their swapchains, and they are submitted and presented in `ImGuiInstance::render`, before the swapchain
+  pass is submitted. ImGui positions are then screen positions, not main-window positions.
+- It stays off on Wayland and when presenting uses a queue family other than graphics.
+- With it on, text follows the DPI of each window's monitor (`ConfigDpiScaleFonts`/`ConfigDpiScaleViewports`), while
+  style sizes such as padding follow the main window's content scale, which ImGui can't yet apply per monitor.
+  `ImGuiInstance::getViewportDpiScale` chooses each window's DPI with hysteresis, because rescaling a window
+  straddling two monitors would otherwise flip its DPI every frame, and ImGui's windows are created without GLFW's
+  scale-to-monitor hint so only ImGui resizes them.
+
+## Input on detached windows
+
+- ImGui's own GLFW backend installs only its own key/scroll callbacks on a detached viewport's window (no chaining,
+  unlike the main window's), so `ImGuiInstance` wraps `Platform_CreateWindow`/`Platform_DestroyWindow` to replace
+  them with ones that call ImGui's handler and then `Window::handleSecondaryWindowKey`/`handleScroll`, and registers
+  the window with `Window::addInputWindow` so `Window::buttonIsPressed` also polls it (mouse buttons need no callback:
+  GLFW tracks per-window press state independent of one).
+- GLFW never delivers a release for a window it is about to destroy, so `Window` records which input window last
+  pressed a key and `removeInputWindow` synthesizes that key's release before the window goes away, the same fix
+  ImGui's own backend applies to its internal state for the same reason.
+- `MousePicker` reads the cursor in absolute screen coordinates for the same reason ([mouse-picking.md](mouse-picking.md)).

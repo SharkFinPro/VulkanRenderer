@@ -1,0 +1,37 @@
+# AGENTS.md - Rendering
+
+Agents load this file when they read a file in `source/components/renderingManager/` (including `renderer3D/` and
+`renderer2D/`). It holds what a change here must keep. The full notes are in
+[docs/architecture/rendering.md](../../../docs/architecture/rendering.md) and
+[docs/architecture/mouse-picking.md](../../../docs/architecture/mouse-picking.md); the present mode and frame rate
+cap are in [docs/architecture/frame-pacing.md](../../../docs/architecture/frame-pacing.md), which must stay in step
+with changes to either.
+
+Related design notes: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.md),
+[volume-surfaces.md](../../../docs/architecture/volume-surfaces.md),
+[imgui-and-windows.md](../../../docs/architecture/imgui-and-windows.md).
+
+- Every pass that draws render objects reads them from the scene set (set 0). Per-object data belongs in
+  `ObjectData`, changed in `ObjectTable.h` and `shaders/common/SceneData.glsl` together; no pass gets a per-object
+  buffer or descriptor set of its own.
+- `Renderer3D::updateSceneData` writes the object table, camera uniforms and draw slots once per frame before the
+  first pass. A buffer cannot be replaced once commands using the set are recorded, so nothing may grow or swap one
+  after that point.
+- Per-frame GPU buffers are per frame in flight, grow-only and retired through the deferred destruction queue when
+  replaced. A descriptor set is rewritten only for the current frame (`DescriptorSet::updateDescriptorSet`), since
+  other frames' sets may still be in use.
+- A new draw list is sorted so equal keys are adjacent (that is what makes it one `DrawRun` per key) and culled
+  against the view it is drawn from. A pipeline that displaces or emits geometry opts out of scene-pass culling
+  through `cullsByBounds` in `Renderer3D.cpp`.
+- Draws within a pass are not in submission order. The sorted pipelines don't blend; a new one that blends cannot
+  rely on submission order.
+- Under ray tracing, anything drawn after the composite that tests depth must be covered by
+  `Renderer3D::viewOnlyDrawsTestDepth`, or the color-only composite runs and it tests against no depth.
+- All frame synchronization goes through `FrameScheduler`: one timeline semaphore; binary semaphores only for WSI
+  acquire/present. Barriers are Synchronization2 through `CommandBuffer::pipelineBarrier`.
+- Mouse picking never waits on the GPU: the readback is read when its frame-in-flight slot comes around again. Keep
+  pick request bookkeeping in the header-only `PickRequests.h` (headless test `pickRequests`), and draw-run building
+  in `DrawRun.cpp` (headless test `drawRuns`), free of Vulkan.
+- The scene rect, overlay and cursor are in ImGui units; offscreen images are in framebuffer pixels. Don't mix them.
+- Push-constant payloads are modeled as a `std::variant` per pipeline type (`PushConstantVariant` in `Renderer3D.h`,
+  payloads in `Renderer3DPushConstants.h`); a payload's layout matches its shader's push-constant block.

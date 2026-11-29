@@ -1,0 +1,15 @@
+# AGENTS.md - Window
+
+Agents load this file when they read a file in `source/components/window/`. It holds what a change here must keep.
+The full notes are in [docs/architecture/imgui-and-windows.md](../../../docs/architecture/imgui-and-windows.md); the
+present mode is in [docs/architecture/frame-pacing.md](../../../docs/architecture/frame-pacing.md).
+
+- Pure logic stays engine-independent with a headless test: `WindowPlacement` (test `windowPlacement`) and
+  `PresentMode.cpp`'s `choosePresentMode` (test `presentMode`), whose fallback order ends in FIFO.
+- Closing is a request: the close button (and Escape only with `EngineConfig::Window::closeOnEscape`) emits
+  `CloseRequestEvent`, and a listener may veto with `cancelClose()`. Don't close the window directly.
+- Fullscreen uses the current video mode of the monitor the window overlaps most (no mode change) and restores the
+  previous windowed placement; the swapchain follows through the framebuffer resize, not a separate path.
+- Wayland reports no window position: code that reads one needs the primary-monitor fallback.
+- Detached ImGui windows are input windows too (`addInputWindow`/`removeInputWindow`). `removeInputWindow`
+  synthesizes the release of a key pressed there, because GLFW delivers none for a window it is about to destroy.

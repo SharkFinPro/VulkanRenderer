@@ -1,0 +1,21 @@
+# AGENTS.md - Shaders
+
+Agents load this file when they read a file in `source/shaders/`. It holds what a change here must keep. The build
+rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
+
+- Shaders are globbed and compiled to `bin/assets/shaders/<folder>/<Name>.<stage>.spv`. A new shader file needs a
+  CMake reconfigure, or the app fails at run time with "failed to open file!".
+- Object shaders use the shared set numbering: set 0 scene, set 1 material, then pipeline-specific sets (see
+  `source/components/pipelines/AGENTS.md`). Vertex shaders read the object through `objectSlot()`
+  (`common/SceneData.glsl`); a later stage that needs it takes the slot as a `flat` varying.
+- `common/` files are shared, and several are mirrored in C++ with headless tests. Change both sides together:
+  - `SceneData.glsl` <-> `renderingManager/renderer3D/ObjectTable.h`
+  - `Lighting.glsl` light structs <-> `lighting/lights/Light.h` (offset `static_assert`s); `lightAttenuation` <->
+    `LightRange.h` (`lightRange`); `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`)
+  - `SceneLighting.glsl` filter disc and constants <-> `ShadowFilter.h` (`shadowFilter` reads this file)
+  - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials` reads this file)
+- `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`
+  by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike. Keep them shared.
+- Raster and ray traced lighting must agree; see
+  [lighting-and-shadows.md](../../docs/architecture/lighting-and-shadows.md).
+- Push-constant blocks match their C++ payload in `Renderer3DPushConstants.h`.
