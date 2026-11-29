@@ -16,4 +16,4 @@ The full notes are in [docs/architecture/imgui-and-windows.md](../../../docs/arc
   `Window::addInputWindow`. Keep both halves when touching them.
 - DPI: text follows each window's monitor; style sizes follow the main window's content scale.
   `getViewportDpiScale` applies hysteresis so a window straddling two monitors doesn't flip DPI every frame.
-- Use `imgui_internal.h` for docking and other internal APIs (such as `BeginViewportSideBar`).
+- A file that uses ImGui internals (the `DockBuilder*` API, for one) includes `imgui_internal.h` itself.

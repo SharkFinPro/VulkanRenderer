@@ -21,6 +21,8 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
 - `texturedPlane` is unlit and cut out: it discards texels below alpha 0.5 (`common/AlphaCutoff.glsl`), and picking
   draws such objects (`usesAlphaCutout`) with the matching `mousePickingAlphaTested` pipeline so transparent texels
   aren't pickable (shadow maps and the outline mask still treat it as a full quad).
-- A pipeline that should be rasterized even with ray tracing on is view-only (`isViewOnlyPipeline`); one that
-  displaces or emits geometry must opt out of scene-pass culling (`cullsByBounds` in `Renderer3D.cpp`).
-- Shader paths are `assets/shaders/<folder>/<Name>.<stage>.spv`, relative to `bin/`.
+- A pipeline that should be rasterized even with ray tracing on is view-only (`isViewOnlyPipeline`). Scene-pass
+  culling is opt-in (`cullsByBounds` in `Renderer3D.cpp`): list a new pipeline there only if the model's bounds
+  enclose everything it draws, never one that displaces or emits geometry.
+- Shader paths are `assets/shaders/<path under source/shaders>.spv` (e.g. `renderObject/TexturedPlane.vert.spv`),
+  relative to `bin/`.

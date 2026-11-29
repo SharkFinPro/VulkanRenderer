@@ -3,7 +3,7 @@
 Agents load this file when they read a file in `source/shaders/`. It holds what a change here must keep. The build
 rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
 
-- Shaders are globbed and compiled to `bin/assets/shaders/<folder>/<Name>.<stage>.spv`. A new shader file needs a
+- Shaders are globbed and compiled to `bin/assets/shaders/<path under source/shaders>.spv`. A new shader file needs a
   CMake reconfigure, or the app fails at run time with "failed to open file!".
 - Object shaders use the shared set numbering: set 0 scene, set 1 material, then pipeline-specific sets (see
   `source/components/pipelines/AGENTS.md`). Vertex shaders read the object through `objectSlot()`

@@ -1,6 +1,7 @@
 # AGENTS.md - Utilities
 
-Agents load this file when they read a file in `source/utilities/`. It holds what a change here must keep.
+Agents load this file when they read a file in `source/utilities/`. It holds what a change here must keep, and is
+the home of the utility semantics below.
 
 - Utilities depend on nothing engine-specific. Several compile straight into headless tests without the engine:
   `Frustum.cpp` (`cullingMath`), `FrameLimiter.cpp` (`frameLimiter`), `JobPool.cpp` (`jobPool`), `UploadSchedule.h`

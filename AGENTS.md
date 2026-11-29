@@ -165,5 +165,5 @@ Update documentation in the same change as the behavior it describes. Put each f
   list above. Add one when a new folder has rules a change could break.
 - **Design that spans folders** goes in `docs/architecture/<topic>.md`, with a row in the documentation map.
 - Link to the home of a fact rather than restating it, and point at code, a test or a build-enforced table where one
-  already says it. Wrap lines at about 120 columns so concurrent edits merge.
+  already says it. Wrap prose (not table rows) at about 120 columns so concurrent edits merge.
 - Describe the code as it is now, with no history narration, and delete what stops being true.

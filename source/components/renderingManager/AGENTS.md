@@ -21,8 +21,9 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
   replaced. A descriptor set is rewritten only for the current frame (`DescriptorSet::updateDescriptorSet`), since
   other frames' sets may still be in use.
 - A new draw list is sorted so equal keys are adjacent (that is what makes it one `DrawRun` per key) and culled
-  against the view it is drawn from. A pipeline that displaces or emits geometry opts out of scene-pass culling
-  through `cullsByBounds` in `Renderer3D.cpp`.
+  against the view it is drawn from. Scene-pass culling is opt-in: only pipelines listed in `cullsByBounds`
+  (`Renderer3D.cpp`) are culled, and one whose draw displaces or emits geometry (curtains, snake, crosses) must
+  never be listed.
 - Draws within a pass are not in submission order. The sorted pipelines don't blend; a new one that blends cannot
   rely on submission order.
 - Under ray tracing, anything drawn after the composite that tests depth must be covered by

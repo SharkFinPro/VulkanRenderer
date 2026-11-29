@@ -8,8 +8,7 @@ present mode is in [docs/architecture/frame-pacing.md](../../../docs/architectur
   `PresentMode.cpp`'s `choosePresentMode` (test `presentMode`), whose fallback order ends in FIFO.
 - Closing is a request: the close button (and Escape only with `EngineConfig::Window::closeOnEscape`) emits
   `CloseRequestEvent`, and a listener may veto with `cancelClose()`. Don't close the window directly.
-- Fullscreen uses the current video mode of the monitor the window overlaps most (no mode change) and restores the
-  previous windowed placement; the swapchain follows through the framebuffer resize, not a separate path.
+- The swapchain follows a fullscreen switch through the framebuffer resize, not a separate path.
 - Wayland reports no window position: code that reads one needs the primary-monitor fallback.
 - Detached ImGui windows are input windows too (`addInputWindow`/`removeInputWindow`). `removeInputWindow`
   synthesizes the release of a key pressed there, because GLFW delivers none for a window it is about to destroy.
