@@ -11,28 +11,35 @@ layout(push_constant) uniform PushConstants {
   float noiseFrequency;
 } pc;
 
-layout(set = 1, binding = 0) uniform PointLightsMetadata {
+layout(set = 2, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
   int numSpotLights;
+  int numDirectionalLights;
 };
 
-layout(set = 1, binding = 1) readonly buffer PointLights {
+layout(set = 2, binding = 1) readonly buffer PointLights {
   PointLight pointLights[];
 };
 
-layout(set = 1, binding = 2) readonly buffer SpotLights {
+layout(set = 2, binding = 2) readonly buffer SpotLights {
   SpotLight spotLights[];
 };
 
-layout(set = 1, binding = 3) uniform Camera {
+layout(set = 2, binding = 6) readonly buffer DirectionalLights {
+  DirectionalLight directionalLights[];
+};
+
+layout(set = 2, binding = 3) uniform Camera {
   vec3 position;
 } camera;
 
-layout(set = 2, binding = 0) uniform sampler3D Noise3;
+layout(set = 3, binding = 0) uniform sampler3D Noise3;
 
 layout(location = 0) in vec3 fragPos;
 layout(location = 1) in vec2 fragTexCoord;
 layout(location = 2) in vec3 fragNormal;
+// Written by the shared vertex shader; only some fragment shaders need the object
+layout(location = 3) flat in uint fragObject;
 
 layout(location = 0) out vec4 outColor;
 
@@ -80,6 +87,11 @@ void main()
   for (int i = 0; i < numSpotLights; i++)
   {
     result += StandardSpotLightAffect(spotLights[i], fragColor, fragNormal, fragPos, camera.position, pc.shininess);
+  }
+
+  for (int i = 0; i < numDirectionalLights; i++)
+  {
+    result += StandardDirectionalLightAffect(directionalLights[i], fragColor, fragNormal, fragPos, camera.position, pc.shininess);
   }
 
   outColor = vec4(result, 1.0);

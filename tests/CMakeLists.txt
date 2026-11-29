@@ -1,30 +1,109 @@
-add_subdirectory(2D)
-add_subdirectory(clouds)
-add_subdirectory(crosses)
-add_subdirectory(cubeMap)
-add_subdirectory(magicLens)
-add_subdirectory(mousePicking)
-add_subdirectory(objectLoading)
-add_subdirectory(plants)
-add_subdirectory(renderObject)
-add_subdirectory(shadows)
-add_subdirectory(smoke)
-add_subdirectory(snake)
-
-# Create a custom target that builds all projects
-add_custom_target(build_all
-  DEPENDS
+set(TESTS
   2D
   clouds
   crosses
   cubeMap
   magicLens
+  manyObjects
+  meshStream
   mousePicking
   objectLoading
-  plants
   renderObject
   shadows
   smoke
   snake
+  swordfern
+  volumeSeams
+  volumeSurface
+)
+
+foreach(test ${TESTS})
+  add_subdirectory(${test})
+
+  # Compile against the engine's precompiled header instead of re-parsing Vulkan-Hpp. Reuse needs the library's
+  # exact compile options, so the tests take its PIC flag (POSITION_INDEPENDENT_CODE would give executables -fPIE).
+  target_compile_options(${test} PRIVATE ${CMAKE_CXX_COMPILE_OPTIONS_PIC})
+  target_precompile_headers(${test} REUSE_FROM VulkanEngine)
+endforeach()
+
+# Create a custom target that builds all projects
+add_custom_target(build_all
+  DEPENDS ${TESTS}
   COMMENT "Building all tests"
 )
+
+# Headless checks: no engine, no GPU. They compile the sources they check instead of linking VulkanEngine, whose
+# shared library needs the Vulkan loader at load time, and run under ctest.
+add_subdirectory(agentDocs)
+add_test(NAME agentDocs COMMAND agentDocs)
+add_dependencies(build_all agentDocs)
+
+add_subdirectory(cullingMath)
+add_test(NAME cullingMath COMMAND cullingMath)
+add_dependencies(build_all cullingMath)
+
+add_subdirectory(directionalShadow)
+add_test(NAME directionalShadow COMMAND directionalShadow)
+add_dependencies(build_all directionalShadow)
+
+add_subdirectory(deviceRanking)
+add_test(NAME deviceRanking COMMAND deviceRanking)
+add_dependencies(build_all deviceRanking)
+
+add_subdirectory(drawRuns)
+add_test(NAME drawRuns COMMAND drawRuns)
+add_dependencies(build_all drawRuns)
+
+add_subdirectory(presentMode)
+add_test(NAME presentMode COMMAND presentMode)
+add_dependencies(build_all presentMode)
+
+add_subdirectory(foliageLayout)
+add_test(NAME foliageLayout COMMAND foliageLayout)
+add_dependencies(build_all foliageLayout)
+
+add_subdirectory(frameLimiter)
+add_test(NAME frameLimiter COMMAND frameLimiter)
+add_dependencies(build_all frameLimiter)
+
+add_subdirectory(jobPool)
+add_test(NAME jobPool COMMAND jobPool)
+# A regression that deadlocks (say, drain holding its lock while a callback pushes) fails here instead of hanging
+set_tests_properties(jobPool PROPERTIES TIMEOUT 120)
+add_dependencies(build_all jobPool)
+
+add_subdirectory(windowPlacement)
+add_test(NAME windowPlacement COMMAND windowPlacement)
+add_dependencies(build_all windowPlacement)
+
+add_subdirectory(lightRange)
+add_test(NAME lightRange COMMAND lightRange)
+add_dependencies(build_all lightRange)
+
+add_subdirectory(shadowBias)
+add_test(NAME shadowBias COMMAND shadowBias)
+add_dependencies(build_all shadowBias)
+
+add_subdirectory(shadowFilter)
+add_test(NAME shadowFilter COMMAND shadowFilter)
+add_dependencies(build_all shadowFilter)
+
+add_subdirectory(pickRequests)
+add_test(NAME pickRequests COMMAND pickRequests)
+add_dependencies(build_all pickRequests)
+
+add_subdirectory(uploadSchedule)
+add_test(NAME uploadSchedule COMMAND uploadSchedule)
+add_dependencies(build_all uploadSchedule)
+
+add_subdirectory(surfaceExtraction)
+add_test(NAME surfaceExtraction COMMAND surfaceExtraction)
+add_dependencies(build_all surfaceExtraction)
+
+add_subdirectory(volumeMaterials)
+add_test(NAME volumeMaterials COMMAND volumeMaterials)
+add_dependencies(build_all volumeMaterials)
+
+add_subdirectory(volumeScheduling)
+add_test(NAME volumeScheduling COMMAND volumeScheduling)
+add_dependencies(build_all volumeScheduling)

@@ -8,6 +8,10 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     # Objects - Renderable objects and data structures
     components/assets/objects/Cloud.cpp
     components/assets/objects/Cloud.h
+    components/assets/objects/Material.cpp
+    components/assets/objects/Material.h
+    components/assets/objects/Mesh.cpp
+    components/assets/objects/Mesh.h
     components/assets/objects/Model.cpp
     components/assets/objects/Model.h
     components/assets/objects/RenderObject.cpp
@@ -22,12 +26,30 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/textures/Texture.h
     components/assets/textures/Texture2D.cpp
     components/assets/textures/Texture2D.h
+    components/assets/textures/Texture2DArray.cpp
+    components/assets/textures/Texture2DArray.h
     components/assets/textures/Texture3D.cpp
     components/assets/textures/Texture3D.h
     components/assets/textures/TextureCubemap.cpp
     components/assets/textures/TextureCubemap.h
     components/assets/textures/TextureGlyph.cpp
     components/assets/textures/TextureGlyph.h
+
+    # Volume surfaces
+    components/assets/volume/MarchingCubesExtractor.cpp
+    components/assets/volume/MarchingCubesExtractor.h
+    components/assets/volume/MarchingCubesTables.h
+    components/assets/volume/SurfaceExtractor.h
+    components/assets/volume/VolumeChunking.cpp
+    components/assets/volume/VolumeChunking.h
+    components/assets/volume/VolumeMaterial.h
+    components/assets/volume/VolumePalette.cpp
+    components/assets/volume/VolumePalette.h
+    components/assets/volume/VolumeScheduler.h
+    components/assets/volume/VolumeSource.h
+    components/assets/volume/VolumeSurface.cpp
+    components/assets/volume/VolumeSurface.h
+    components/assets/volume/VolumeVertex.h
 
   components/assets/AssetManager.cpp
   components/assets/AssetManager.h
@@ -58,10 +80,16 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
 
   # Lighting
     # Lights
+    components/lighting/lights/DirectionalLight.cpp
+    components/lighting/lights/DirectionalLight.h
+    components/lighting/lights/DirectionalShadow.h
     components/lighting/lights/Light.cpp
     components/lighting/lights/Light.h
+    components/lighting/lights/LightRange.h
     components/lighting/lights/PointLight.cpp
     components/lighting/lights/PointLight.h
+    components/lighting/lights/ShadowBias.h
+    components/lighting/lights/ShadowFilter.h
     components/lighting/lights/SpotLight.cpp
     components/lighting/lights/SpotLight.h
 
@@ -71,10 +99,15 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   # Logical Device Management
   components/logicalDevice/DeferredDestructionQueue.cpp
   components/logicalDevice/DeferredDestructionQueue.h
+  components/logicalDevice/PooledMemory.cpp
+  components/logicalDevice/PooledMemory.h
+  components/logicalDevice/PooledMemoryKey.h
   components/logicalDevice/LogicalDevice.cpp
   components/logicalDevice/LogicalDevice.h
 
   # Physical Device Management
+  components/physicalDevice/DeviceRanking.cpp
+  components/physicalDevice/DeviceRanking.h
   components/physicalDevice/GpuCapabilities.h
   components/physicalDevice/PhysicalDevice.cpp
   components/physicalDevice/PhysicalDevice.h
@@ -85,12 +118,26 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer2D/Renderer2D.h
 
     # Renderer3D
+    components/renderingManager/renderer3D/DebugShapes.cpp
+    components/renderingManager/renderer3D/DebugShapes.h
+    components/renderingManager/renderer3D/DrawRun.cpp
+    components/renderingManager/renderer3D/DrawRun.h
     components/renderingManager/renderer3D/MousePicker.cpp
     components/renderingManager/renderer3D/MousePicker.h
+    components/renderingManager/renderer3D/ObjectTable.cpp
+    components/renderingManager/renderer3D/ObjectTable.h
+    components/renderingManager/renderer3D/PickRequests.h
+    components/renderingManager/renderer3D/PickResult.h
     components/renderingManager/renderer3D/RayTracer.cpp
     components/renderingManager/renderer3D/RayTracer.h
     components/renderingManager/renderer3D/Renderer3D.cpp
     components/renderingManager/renderer3D/Renderer3D.h
+
+      # Foliage
+      components/renderingManager/renderer3D/foliage/FoliageLayout.h
+      components/renderingManager/renderer3D/foliage/FoliageTracer.cpp
+      components/renderingManager/renderer3D/foliage/FoliageTracer.h
+      components/renderingManager/renderer3D/foliage/Swordfern.h
 
   components/renderingManager/FrameScheduler.cpp
   components/renderingManager/FrameScheduler.h
@@ -101,13 +148,21 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/RenderTarget.cpp
   components/renderingManager/RenderTarget.h
 
+  # Upload Queue
+  components/uploadQueue/UploadQueue.cpp
+  components/uploadQueue/UploadQueue.h
+
   # Windows
+  components/window/PresentMode.cpp
+  components/window/PresentMode.h
   components/window/Surface.cpp
   components/window/Surface.h
   components/window/SwapChain.cpp
   components/window/SwapChain.h
   components/window/Window.cpp
   components/window/Window.h
+  components/window/WindowPlacement.cpp
+  components/window/WindowPlacement.h
 )
 
 # Pipeline Infrastructure
@@ -121,6 +176,8 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES
   components/pipelines/RayTracingPipeline.h
 
   # Descriptor Sets
+  components/pipelines/descriptorSets/DescriptorAllocator.cpp
+  components/pipelines/descriptorSets/DescriptorAllocator.h
   components/pipelines/descriptorSets/DescriptorSet.cpp
   components/pipelines/descriptorSets/DescriptorSet.h
 
@@ -140,14 +197,20 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES
 # implementations Pipeline Implementations
 set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   # Other Pipelines
-  components/pipelines/implementations/BendyPipeline.cpp
-  components/pipelines/implementations/BendyPipeline.h
   components/pipelines/implementations/DotsPipeline.cpp
   components/pipelines/implementations/DotsPipeline.h
   components/pipelines/implementations/LinePipeline.cpp
   components/pipelines/implementations/LinePipeline.h
   components/pipelines/implementations/SmokePipeline.cpp
   components/pipelines/implementations/SmokePipeline.h
+
+  # Foliage Pipelines
+  components/pipelines/implementations/foliage/FoliageGeneratorPipeline.cpp
+  components/pipelines/implementations/foliage/FoliageGeneratorPipeline.h
+  components/pipelines/implementations/foliage/FoliagePipeline.cpp
+  components/pipelines/implementations/foliage/FoliagePipeline.h
+  components/pipelines/implementations/foliage/SwordfernPipeline.cpp
+  components/pipelines/implementations/foliage/SwordfernPipeline.h
 
   # Configuration and State Headers
   components/pipelines/implementations/common/GraphicsPipelineStates.h
@@ -157,16 +220,26 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   components/pipelines/implementations/vertexInputs/LineInstance.h
   components/pipelines/implementations/vertexInputs/Particle.h
   components/pipelines/implementations/vertexInputs/SmokeParticle.h
+  components/pipelines/implementations/vertexInputs/VolumeVertexInput.h
   components/pipelines/implementations/vertexInputs/Vertex.h
 )
 
 # Utilities - Helper functions and common operations
 set(VULKAN_ENGINE_SOURCES_UTILITIES
+  utilities/Bounds.h
   utilities/Buffers.cpp
   utilities/Buffers.h
+  utilities/CompletionQueue.h
   utilities/EventSystem.h
+  utilities/FrameLimiter.cpp
+  utilities/FrameLimiter.h
+  utilities/Frustum.cpp
+  utilities/Frustum.h
   utilities/Images.cpp
   utilities/Images.h
+  utilities/JobPool.cpp
+  utilities/JobPool.h
+  utilities/UploadSchedule.h
 )
 
 # Base Engine Files

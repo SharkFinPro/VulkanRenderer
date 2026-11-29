@@ -12,12 +12,14 @@ namespace vke {
   class ComputingManager;
   class ImGuiInstance;
   class Instance;
+  class JobPool;
   class LightingManager;
   class LogicalDevice;
   class PhysicalDevice;
   class PipelineManager;
   class RenderingManager;
   class Surface;
+  class UploadQueue;
   class Window;
 
   class VulkanEngine {
@@ -45,6 +47,8 @@ namespace vke {
     [[nodiscard]] GpuCapabilities getGpuCapabilities() const;
 
   private:
+    std::shared_ptr<JobPool> m_jobPool;
+
     std::shared_ptr<Instance> m_instance;
     std::shared_ptr<Surface> m_surface;
     std::shared_ptr<Window> m_window;
@@ -54,6 +58,8 @@ namespace vke {
     std::shared_ptr<ImGuiInstance> m_imGuiInstance;
 
     std::shared_ptr<LightingManager> m_lightingManager;
+
+    std::shared_ptr<UploadQueue> m_uploadQueue;
 
     std::shared_ptr<PipelineManager> m_pipelineManager;
 

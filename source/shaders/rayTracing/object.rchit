@@ -8,6 +8,8 @@
 struct RayPayload {
   vec3 color;
   int depth;
+  // Distance from the ray origin to the first surface hit, -1 where there is none.
+  float hitDistance;
 };
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
@@ -50,11 +52,12 @@ layout(binding = 5, set = 0) readonly buffer MeshInfoBuffer {
   MeshInfo meshInfos[];
 };
 
-layout(binding = 7, set = 0) uniform sampler2D textures[];
+layout(binding = 11, set = 0) uniform sampler2D textures[];
 
 layout(set = 1, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
   int numSpotLights;
+  int numDirectionalLights;
 };
 
 layout(set = 1, binding = 1) readonly buffer PointLights {
@@ -65,9 +68,57 @@ layout(set = 1, binding = 2) readonly buffer SpotLights {
   SpotLight spotLights[];
 };
 
+layout(set = 1, binding = 6) readonly buffer DirectionalLights {
+  DirectionalLight directionalLights[];
+};
+
 layout(set = 1, binding = 3) uniform Camera {
   vec3 position;
 } camera;
+
+// A directional light has no position: the ray along the light vector has no end
+bool isOccludedAlongDirection(vec3 fragPos, vec3 toLight)
+{
+  isShadowed = true;
+  traceRayEXT(
+    tlas,
+    gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+    0x02,
+    0,
+    0,
+    1,
+    fragPos,
+    0.001,
+    toLight,
+    1.0e30,
+    1
+  );
+
+  return isShadowed;
+}
+
+bool isOccluded(vec3 fragPos, vec3 lightPosition)
+{
+  vec3 toLight = lightPosition - fragPos;
+  float lightDist = length(toLight);
+
+  isShadowed = true;
+  traceRayEXT(
+    tlas,
+    gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+    0x02,
+    0,
+    0,
+    1,
+    fragPos,
+    0.001,
+    normalize(toLight),
+    lightDist - 0.001,
+    1
+  );
+
+  return isShadowed;
+}
 
 void main()
 {
@@ -101,31 +152,19 @@ void main()
   {
     PointLight light = pointLights[i];
 
-    vec3 toLight = light.position - fragPos;
-    float lightDist = length(toLight);
+    float attenuation = lightAttenuation(light.range, light.position, fragPos);
+    if (attenuation <= 0.0)
+    {
+      continue;
+    }
 
-    isShadowed = true;
-    traceRayEXT(
-      tlas,
-      gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-      0xFF,
-      0,
-      0,
-      1,
-      fragPos,
-      0.001,
-      normalize(toLight),
-      lightDist - 0.001,
-      1
-    );
-
-    if (!isShadowed)
+    if (facesLight(fragNormal, fragPos, light.position) && !isOccluded(fragPos, light.position))
     {
       result += SpecularMapPointLightAffect(light, texColor, specColor, fragNormal, fragPos, camera.position, 32);
     }
     else
     {
-      result += getStandardAmbient(light.ambient, texColor);
+      result += getStandardAmbient(light.ambient, texColor) * attenuation;
     }
   }
 
@@ -133,27 +172,29 @@ void main()
   {
     SpotLight light = spotLights[i];
 
-    vec3 toLight = light.position - fragPos;
-    float lightDist = length(toLight);
+    float attenuation = lightAttenuation(light.range, light.position, fragPos);
+    if (attenuation <= 0.0)
+    {
+      continue;
+    }
 
-    isShadowed = true;
-    traceRayEXT(
-      tlas,
-      gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-      0xFF,
-      0,
-      0,
-      1,
-      fragPos,
-      0.001,
-      normalize(toLight),
-      lightDist - 0.001,
-      1
-    );
-
-    if (!isShadowed)
+    if (facesLight(fragNormal, fragPos, light.position) && !isOccluded(fragPos, light.position))
     {
       result += SpecularMapSpotLightAffect(light, texColor, specColor, fragNormal, fragPos, camera.position, 32);
+    }
+    else
+    {
+      result += getStandardAmbient(light.ambient, texColor) * attenuation;
+    }
+  }
+
+  for (int i = 0; i < numDirectionalLights; i++)
+  {
+    DirectionalLight light = directionalLights[i];
+
+    if (facesDirectionalLight(fragNormal, light.direction) && !isOccludedAlongDirection(fragPos, -light.direction))
+    {
+      result += SpecularMapDirectionalLightAffect(light, texColor, specColor, fragNormal, fragPos, camera.position, 32);
     }
     else
     {
@@ -172,7 +213,7 @@ void main()
     payload.depth = currentDepth + 1;
     traceRayEXT(
       tlas,
-      gl_RayFlagsOpaqueEXT | gl_RayFlagsCullBackFacingTrianglesEXT,
+      gl_RayFlagsCullBackFacingTrianglesEXT,
       0xFF,
       0,
       0,
@@ -205,7 +246,7 @@ void main()
     payload.depth = currentDepth + 1;
     traceRayEXT(
       tlas,
-      gl_RayFlagsOpaqueEXT | gl_RayFlagsCullBackFacingTrianglesEXT,
+      gl_RayFlagsCullBackFacingTrianglesEXT,
       0xFF,
       0,
       0,
@@ -222,4 +263,5 @@ void main()
 
   payload.color = result;
   payload.depth = currentDepth;
+  payload.hitDistance = gl_HitTEXT;
 }

@@ -1,0 +1,62 @@
+# AGENTS.md - Test applications
+
+Agents load this file when they read a file in `tests/`. It holds what a change here must keep, and is the home of
+the test app catalog.
+
+## Rules
+
+- Each subdirectory is one executable: a `CMakeLists.txt` (`project(name)` + `add_executable` linking
+  `VulkanEngine`) and a `main.cpp`. Register a new app in the `TESTS` list in `tests/CMakeLists.txt`, which adds the
+  subdirectory, the precompiled header reuse and the `build_all` dependency.
+- Tests consume the public engine API only; they must not reach into engine internals or modify engine behavior to
+  work. They include engine headers by repo-relative path (`<source/...>`), enabled by the root
+  `include_directories(<repo root>)`. Tests never depend on each other.
+- Pattern (`main.cpp`): construct `vke::VulkanEngine` from an `EngineConfig`, set the ImGui context, load assets via
+  `AssetManager`, then loop `while (renderer.isActive()) { ...build GUI, submit render requests..., renderer.render(); }`,
+  all inside a try/catch on `std::exception`.
+- GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
+  assets in `tests/assets/` (copied to `bin/assets/` at configure time).
+- **Headless checks** (`agentDocs`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`, `foliageLayout`, `frameLimiter`,
+  `jobPool`, `lightRange`, `pickRequests`, `presentMode`, `shadowBias`, `shadowFilter`, `surfaceExtraction`,
+  `uploadSchedule`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with
+  CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine
+  (whose shared library needs the Vulkan loader at load time), is not in the `TESTS` list, and refers to repo files
+  relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent.
+  `agentDocs` holds the agent docs to their budgets and checks their links.
+
+## Focused feature tests
+
+Each validates one system:
+
+- `mousePicking`: a "Pick on click" checkbox switches to on-request picking.
+- `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
+  `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
+  `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon.
+- `volumeSurface`: hold the left mouse button over the scene to add material to an edited distance field, Shift to
+  carve, or tick Paint to change the material of the covered samples (a material selector over the palette). It
+  starts with a textured palette of four materials from `tests/assets` (the Textured palette box returns to the
+  default colors, Swap texture replaces material 0's albedo); two lights, a cube and a tunnel show the shadows, Pick
+  mode and Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame
+  times, edit-to-shown latency and the chunk counts, then swaps palettes and exits non-zero if that re-extracted
+  anything or a 17-material palette was not refused.
+- `volumeSeams`: surfaces tiling one curved field, `--tiles N` of them, shade their shared borders identically, or
+  with `--no-apron` as one-sided differences; `--frames N` prints the seams' screen positions and exits.
+- `swordfern`: two sword ferns with a GUI per fern; `--raster` starts with ray tracing off, `--mirror` stands a
+  mirror behind them so the traced image shows them reflected.
+- `cubeMap`, `2D`, `crosses`, `magicLens`, `objectLoading`, `clouds`, `smoke`, `renderObject`.
+
+## Integration tests
+
+Combine systems into a small interactive app (e.g. `snake`).
+
+## Benchmarks
+
+They measure CPU cost. `--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and
+the present mode; `--frames N` prints a summary of per-frame timings, excluding the first `--warmup` frames, and
+exits.
+
+- `manyObjects` submits many objects sharing a few meshes and materials, with point-light shadows and picking
+  (`--objects N`). Its `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
+- `meshStream` streams small procedural meshes through `createMesh` (or `createModel` with `--blocking`) while a
+  small scene renders (`--per-frame N`, `--lifetime N` frames), reporting create-call and frame time and frames until
+  ready, and exits non-zero if a mesh never became ready or stays alive after release.

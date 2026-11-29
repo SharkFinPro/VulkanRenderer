@@ -1,0 +1,135 @@
+# Rendering
+
+The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes,
+and update it in the same change when that behavior moves. Mouse picking has its own note,
+[mouse-picking.md](mouse-picking.md); the present mode and frame rate cap are in [frame-pacing.md](frame-pacing.md).
+
+## RenderingManager and the scene view
+
+- `RenderingManager` orchestrates per-frame work: an offscreen pass rendered into a `RenderTarget`/`ImageResource`,
+  presented into an ImGui "Scene View" dock, plus the swapchain pass. It delegates to `Renderer3D` (render objects
+  grouped by `PipelineType`, shadow maps, mouse picking, grid, lines, smoke, foliage, clouds, optional ray tracing)
+  and `Renderer2D`. `SwapChain` and `CommandBuffer`/`SingleUseCommandBuffer` support it.
+- Input gating: `isSceneFocused()` gates camera movement, while rotation follows a right-drag that started over the
+  scene view (`isSceneRightDragged()`; a right press there also focuses the scene, since ImGui focuses on left
+  presses only). `isSceneHovered()` gates the mouse wheel and mouse picking, so scrolling another panel doesn't zoom
+  the camera and a window covering the scene doesn't pick through it.
+- An invisible button over the scene image takes left presses, so dragging over a detached scene view reaches the
+  scene instead of moving the window; items an application submits from the overlay may overlap it.
+- `setSceneOverlay` lets an application draw its own manipulators over the scene each frame, right after the scene
+  image is drawn (the image is recorded before the application's own GUI, so nothing else could otherwise land on
+  top of it). `getSceneViewRect` exposes where that image sits in ImGui screen coordinates for mapping the cursor
+  onto it.
+- With the dockspace the offscreen images are sized in framebuffer pixels (the content region times the scene
+  window's viewport `FramebufferScale`), while the scene rect, the overlay and the cursor stay in ImGui units.
+  Without the dockspace the scene fills the window and is blitted straight to the swapchain, so the rect there is
+  the main viewport's position and size (not the swapchain extent, which is framebuffer pixels rather than the screen
+  coordinates the rect and the cursor share), and the overlay is drawn on the background draw list instead of a
+  window's.
+
+## The scene set
+
+- Every pass that draws render objects reads them from the per-frame scene set (set 0): an object table, one
+  `ObjectData` (model matrix, normal matrix, picking id; `ObjectTable.h`, `shaders/common/SceneData.glsl`) per render
+  submission in submission order, followed by one per `renderOutline` submission, then one per volume surface
+  submission ([volume-surfaces.md](volume-surfaces.md)).
+- The table is a persistently mapped storage buffer per frame in flight (grow-only, power-of-two, retired through
+  the deferred queue when replaced), next to the camera view and projection in a uniform buffer and a draw-slot
+  buffer (`DrawSlots`, binding 2; same persistently mapped, grow-only policy). `ObjectTable` owns all of them.
+- `Renderer3D::updateSceneData` writes all of them once per frame before the first pass, since a buffer can't be
+  replaced once commands using the set are recorded.
+
+## Draw lists, sorting and culling
+
+- Each pass draws from its own list, sorted so equal keys are adjacent: shadow maps and plain picking by model; the
+  main pass per `PipelineType` by material then model (view-only pipelines use the same lists) and its volume surface
+  chunks nearest first (`sortRunsFrontToBack`, so the early depth test rejects hidden chunk fragments before the lit
+  shader runs; each chunk is its own draw, so the order merges nothing); alpha-tested picking by material then model;
+  the outline mask by mask value then model.
+- The lists are culled against the view they are drawn from, using each submission's world bounds
+  (`Model::getBounds` under the model matrix, computed with the object table): scene, picking and outline lists
+  against the camera; each shadow-casting spot or directional light's list against its own view-projection; each
+  shadow-casting point light's six face lists (`buildPointShadowRuns`) against its shadow range (`intersectsSphere`)
+  and then the face's frustum. Pipelines that displace or emit geometry (curtains, snake, crosses; `cullsByBounds` in
+  `Renderer3D.cpp`, default off) aren't culled in the scene pass.
+- The shadow lists' render submissions and every list's volume chunks are cut from candidate orders sorted once per
+  frame with the lists' own comparator (`sortDrawCandidates`, `drawsBefore`), so `buildDrawRuns` finds them in order
+  and only checks (it sorts anything else).
+
+## Draw runs
+
+- The sorted slots of every list are written one after another into the draw-slot buffer, and each run of equal keys
+  (`DrawRun`, `DrawRun.h`) is one instanced `drawIndexed` whose `firstInstance` is the run's offset there, binding the
+  vertex and index buffers once per run and a material only when it changes.
+- The vertex shaders read `objects[drawSlots[gl_InstanceIndex]]` (`objectSlot()` in `SceneData.glsl`; a geometry or
+  fragment stage that needs the object takes the slot as a `flat` varying).
+- So no pass rewrites a per-object buffer or rebinds a per-object set, and draws within a pass are no longer in
+  submission order (the pipelines don't blend, so only exact depth ties can change).
+
+## Sky
+
+The raster scene pass begins with a fullscreen sky pass (`PipelineType::sky`, no depth test or write) that rebuilds
+each pixel's view direction as the ray generation shader does. It shares `common/Sky.glsl` with the miss shader, so
+both paths show the same background, and a ray traced frame with nothing to trace shows it too.
+
+## Ray tracing
+
+- With ray tracing on, the ray generation shader also writes the primary hit's depth (the value raster would write,
+  `RenderInfo::getProjectionMatrix()`; a translucent cloud reports what is behind it), and a composite pass
+  (`PipelineType::rayTracingComposite`) writes the traced color and depth into the same multisampled scene pass.
+- Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
+  opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
+- View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced), lines, grid, outlines,
+  on-top lines and 2D then draw as in raster, and the view-only objects, tested and x-ray lines and the grid are
+  tested against the traced depth.
+- Depth written by a shader differs at every pixel, so the hardware can't compress it and stores every MSAA sample in
+  full. On frames where nothing drawn afterwards tests depth (no view-only objects, no tested or x-ray lines, grid
+  off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the color alone.
+- `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
+  them, grow-only), records the TLAS build into the frame's command buffer, and re-merges model geometry only when a
+  model it hasn't merged is traced, so a steady scene allocates nothing and never waits on the queue. It rewrites
+  only the current frame's descriptor set (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may
+  still be in use.
+
+## Outlines
+
+`Renderer3D::renderOutline(object, color)` outlines an object (width: `setOutlineWidth`, in scene-image pixels) on
+top of however it is drawn normally, so it keeps its own material. A mask pass before the scene pass draws the
+outlined objects' own draw calls, without a depth test so the outline shows through occluders, into a single-sample
+`R8_UINT` mask (value = color index + 1, at most 255 colors), and a fullscreen composite then draws a disc-shaped
+border around the masked pixels, inside the scene pass. The mask follows whatever geometry an object's draw call
+produces, so skinned or instanced objects would be outlined without changes here.
+
+## Debug lines and shapes
+
+- `Renderer3D::renderLine` draws debug lines with a color, a pixel width (each segment is expanded to a screen-space
+  quad in the vertex shader, so `wideLines` is not needed) and an optional lifetime.
+- `renderBox/Sphere/Capsule/Cylinder/Cone/Arrow/Frustum/Axes` build wireframe shapes (`DebugShapes`) out of those
+  same lines, so they share the batch, its limit and its lifetimes.
+- `DebugStyle::depth` (or `renderLine`'s `depth`) picks `DebugDepth::tested` (hidden by geometry), `onTop` (no depth
+  test, drawn last in the scene pass after the outline composite) or `xray` (tested where visible, 35% alpha where
+  hidden). The modes share one instance buffer with a 10,000-line slot each.
+
+## Projection
+
+The camera's field of view and clip planes are set with `Renderer3D::setProjectionParameters` and travel in
+`RenderInfo`, whose `getProjectionMatrix()` is the camera projection for raster and mouse picking. Ray tracing takes
+its field of view and clip planes, cutting camera rays at the planes' view-space depth (lights have their own
+projections).
+
+## Present mode and frame rate cap
+
+The present mode is a `PresentMode` preference (`EngineConfig::Rendering::presentMode`,
+`RenderingManager::setPresentMode` at runtime) resolved against the surface by the pure `choosePresentMode`; the
+frame rate cap (`EngineConfig::Rendering::frameRateLimit`, `RenderingManager::setFrameRateLimit`) is enforced by
+`FrameLimiter` at the start of `VulkanEngine::render()`. [frame-pacing.md](frame-pacing.md) is the home of both.
+
+## Frame synchronization
+
+- `FrameScheduler` (owned by `RenderingManager`, also used by `ComputingManager` and the engine loop) owns all frame
+  synchronization: one timeline semaphore paces the CPU and orders the per-frame compute -> offscreen -> swapchain
+  submissions; binary semaphores are used only for WSI acquire/present.
+- While the main window is minimized, frames skip the swapchain pass and end with
+  `submitFrameEndWithoutSwapchain`: detached windows (possibly the scene view) keep rendering, and with none on
+  screen the loop waits for window events instead.
+- Barriers use Synchronization2 (`vk::ImageMemoryBarrier2` via `CommandBuffer::pipelineBarrier`).

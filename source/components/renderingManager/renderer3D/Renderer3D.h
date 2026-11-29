@@ -1,44 +1,54 @@
 #ifndef VULKANPROJECT_RENDERER3D_H
 #define VULKANPROJECT_RENDERER3D_H
 
+#include "DrawRun.h"
 #include "RayTracer.h"
+#include "PickResult.h"
 #include "Renderer3DPushConstants.h"
 #include "../../pipelines/implementations/common/PipelineTypes.h"
 #include "../../pipelines/implementations/vertexInputs/LineInstance.h"
+#include "DebugShapes.h"
+#include "foliage/Swordfern.h"
+#include "../../../utilities/Bounds.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <vulkan/vulkan_raii.hpp>
+#include <array>
 #include <chrono>
+#include <cstdint>
+#include <deque>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <variant>
 #include <vector>
 
 namespace vke {
   class Cloud;
+  struct CascadeCamera;
 
   class AssetManager;
   class CommandBuffer;
   class DescriptorSet;
+  class Frustum;
   class ImageResource;
   class LightingManager;
   class LogicalDevice;
+  class Material;
+  class Mesh;
+  class Model;
   class MousePicker;
+  struct ObjectData;
+  class ObjectTable;
   class PipelineManager;
   struct RenderInfo;
   class RenderObject;
   class SmokeSystem;
   class Texture3D;
   class TextureCubemap;
-
-  struct BendyPlant {
-    glm::vec3 position = glm::vec3(0.0f);
-    int numFins = 21;
-    int leafLength = 3;
-    float pitch = 77.5;
-    float bendStrength = -0.07;
-  };
+  class UniformBuffer;
+  class VolumeSurface;
 
   using PushConstantVariant = std::variant<
     MagnifyWhirlMosaicPushConstant,
@@ -56,32 +66,105 @@ namespace vke {
     vk::ShaderStageFlags stages;
   };
 
+  // How many of the displayed chunks of the submitted volume surfaces the main pass drew
+  struct VolumeChunkCounts {
+    uint32_t drawn = 0;
+    uint32_t total = 0;
+  };
+
+  // How a debug shape's lines look; the fields mean what they do for renderLine.
+  struct DebugStyle {
+    glm::vec4 color = { 0.0f, 1.0f, 0.0f, 1.0f };
+    float width = 1.0f;
+    float lifetimeSeconds = 0.0f;
+    DebugDepth depth = DebugDepth::tested;
+  };
+
   class Renderer3D {
   public:
+    // The mask holds a color's index plus one in 8 bits
+    static constexpr uint32_t s_maxOutlineColors = 255;
+
     Renderer3D(std::shared_ptr<LogicalDevice> logicalDevice,
                std::shared_ptr<AssetManager> assetManager);
 
     void updateLightingManager(const std::shared_ptr<LightingManager>& lightingManager,
                                uint32_t currentFrame) const;
 
+    // Writes the frame's object table (one entry per render submission, then one per outline, then one per volume surface
+    // submission and outline), the draw slots of every pass's sorted draw list and the camera, which every pass that
+    // draws render objects reads through the scene descriptor set. The lists are culled against the view they are drawn from (see the member comments), so the lights
+    // must already be submitted. Everything is written before the first pass records, since the buffers must not be
+    // replaced afterwards. Call once per frame, after the frame's command buffer slot is known to be free and before the
+    // first pass that draws objects.
+    void updateSceneData(const RenderInfo* renderInfo,
+                         const std::shared_ptr<LightingManager>& lightingManager);
+
+    // Draws the lists updateSceneData built
     void renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
                           const std::shared_ptr<CommandBuffer>& commandBuffer,
                           const std::shared_ptr<PipelineManager>& pipelineManager,
                           uint32_t currentFrame) const;
 
+    // Whether this frame has a picking pass to draw: false in on-request mode with no request active.
+    [[nodiscard]] bool isMousePickingActive() const;
+
+    // For a frame without a picking pass: keeps MousePicker::canMousePick current.
+    void updateMousePickingHover() const;
+
     void renderMousePicking(const RenderInfo* renderInfo,
                             const std::shared_ptr<PipelineManager>& pipelineManager) const;
 
-    void handleRenderedMousePickingImage(vk::Image image) const;
+    // Records the one-pixel picking readback into the frame's command buffer, after the picking pass.
+    void recordMousePickingReadback(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                    vk::Image image,
+                                    uint32_t currentFrame) const;
+
+    // Reads the result of the frame that last used this frame-in-flight slot; call once it is known to be complete.
+    void resolveMousePicking(uint32_t currentFrame) const;
+
+    [[nodiscard]] bool hasOutlines() const;
+
+    // Draws the objects submitted with renderOutline into the mask the outline composite reads, one value per color.
+    void renderOutlineMask(const RenderInfo* renderInfo,
+                           const std::shared_ptr<PipelineManager>& pipelineManager) const;
+
+    // Draws the outlines around the masked objects, in the scene pass.
+    void renderOutlines(const RenderInfo* renderInfo,
+                        const std::shared_ptr<PipelineManager>& pipelineManager,
+                        vk::DescriptorSet maskDescriptorSet) const;
+
+    // Fills the scene pass with the sky the ray tracer's miss shader shows. Call first in the scene pass.
+    void renderSky(const RenderInfo* renderInfo,
+                   const std::shared_ptr<PipelineManager>& pipelineManager) const;
 
     void render(const RenderInfo* renderInfo,
                 const std::shared_ptr<PipelineManager>& pipelineManager,
                 const std::shared_ptr<LightingManager>& lightingManager);
 
-    void doRayTracing(const RenderInfo* renderInfo,
-                      const std::shared_ptr<PipelineManager>& pipelineManager,
-                      const std::shared_ptr<LightingManager>& lightingManager,
-                      const ImageResource& imageResource) const;
+    // Draws the lines submitted with DebugDepth::onTop. Call after everything else in the scene pass, outlines
+    // included, so that nothing covers them.
+    void renderOnTopLines(const RenderInfo* renderInfo,
+                          const std::shared_ptr<PipelineManager>& pipelineManager) const;
+
+    // Draws the objects of view-only pipelines, the lines and the grid over a ray traced image, which the ray tracer
+    // does not model. Call after renderRayTracingComposite.
+    void renderViewOnly(const RenderInfo* renderInfo,
+                        const std::shared_ptr<PipelineManager>& pipelineManager,
+                        const std::shared_ptr<LightingManager>& lightingManager);
+
+    // Returns false when there was nothing to trace, which leaves the images unwritten.
+    [[nodiscard]] bool doRayTracing(const RenderInfo* renderInfo,
+                                    const std::shared_ptr<PipelineManager>& pipelineManager,
+                                    const std::shared_ptr<LightingManager>& lightingManager,
+                                    const ImageResource& imageResource,
+                                    const ImageResource& depthImageResource);
+
+    // Draws the traced color into the scene pass, and the traced depth only when something renderViewOnly draws tests
+    // depth.
+    void renderRayTracingComposite(const RenderInfo* renderInfo,
+                                   const std::shared_ptr<PipelineManager>& pipelineManager,
+                                   vk::DescriptorSet rayTracingImagesDescriptorSet) const;
 
     void createNewFrame();
 
@@ -102,34 +185,110 @@ namespace vke {
 
     [[nodiscard]] std::shared_ptr<MousePicker> getMousePicker() const;
 
-    [[nodiscard]] std::unordered_map<PipelineType, std::vector<std::shared_ptr<RenderObject>>>& getRenderObjectsToRender();
-
     void renderObject(const std::shared_ptr<RenderObject>& renderObject,
                       PipelineType pipelineType,
                       bool* mousePicked = nullptr);
 
+    // The flag reports a frame rendered a few frames earlier (frames in flight), as getPickResult() does.
+    // Pickable without a flag: read the outcome through getPickResult().
+    void renderPickableObject(const std::shared_ptr<RenderObject>& renderObject,
+                              PipelineType pipelineType);
+
+    // What the cursor was over a few frames ago: the readback is read once its frame has completed, so it never waits
+    // on the GPU but arrives up to the number of frames in flight late.
+    [[nodiscard]] std::optional<PickResult> getPickResult() const;
+
+    // Outlines the object for this frame in the given color (alpha included), on top of however the application draws
+    // it. The outline also shows where other geometry hides the object, as the outline of a selection usually does.
+    // It is drawn from the object's own draw call, so it follows whatever geometry the object draws. Beyond 255
+    // different colors in a frame, further colors draw in the last one.
+    void renderOutline(const std::shared_ptr<RenderObject>& renderObject, glm::vec4 color);
+
+    // The same for a volume surface under the model matrix, drawn from its chunks' own draw calls.
+    void renderOutline(const std::shared_ptr<VolumeSurface>& surface,
+                       const glm::mat4& modelMatrix,
+                       glm::vec4 color);
+
+    // Outline width in pixels of the scene image, clamped to 1..8.
+    void setOutlineWidth(float pixels);
+
     // Color is RGBA (alpha blended) and width is in pixels of the scene image. A lifetime above zero keeps the line
     // drawn each frame until that much wall time has passed, whether or not the scene was drawn meanwhile, so submit
-    // such a line once rather than every frame; otherwise it is drawn this frame only. Lines are drawn by the raster
-    // path only, not while ray tracing is on.
+    // such a line once rather than every frame; otherwise it is drawn this frame only. Lines are drawn over the ray
+    // traced image too, tested against the depth of its first hit. depth chooses how the line meets the scene's depth:
+    // tested lines are hidden by nearer geometry, onTop lines are drawn over everything, and xray lines are drawn like
+    // tested ones where visible and at 35% of their alpha where hidden. Each depth mode keeps at most 10,000 lines per
+    // frame; further ones are not drawn, with one warning.
     void renderLine(glm::vec3 start,
                     glm::vec3 end,
                     glm::vec4 color = { 0.0f, 1.0f, 0.0f, 1.0f },
                     float width = 1.0f,
-                    float lifetimeSeconds = 0.0f);
+                    float lifetimeSeconds = 0.0f,
+                    DebugDepth depth = DebugDepth::tested);
+
+    // Wireframe shapes, drawn as lines in the same batch (see DebugShapes.h for segment counts, all of which count
+    // against the line limit). Degenerate input draws less, never garbage. The style applies to every segment. Past the
+    // limit of kept lines the oldest are dropped one segment at a time, which can leave older timed shapes partial.
+    void renderBox(const glm::mat4& transform, glm::vec3 halfExtents, const DebugStyle& style = {});
+
+    // Axis-aligned box between two corners
+    void renderBox(glm::vec3 min, glm::vec3 max, const DebugStyle& style = {});
+
+    void renderSphere(glm::vec3 center, float radius, const DebugStyle& style = {});
+
+    // The segment from a to b is the capsule's core; radius covers the hemispheres.
+    void renderCapsule(glm::vec3 a, glm::vec3 b, float radius, const DebugStyle& style = {});
+
+    void renderCylinder(glm::vec3 a, glm::vec3 b, float radius, const DebugStyle& style = {});
+
+    void renderCone(glm::vec3 apex, glm::vec3 baseCenter, float radius, const DebugStyle& style = {});
+
+    void renderArrow(glm::vec3 from, glm::vec3 to, const DebugStyle& style = {});
+
+    // The edges of the volume a view-projection matrix (camera projection times view) maps to the screen.
+    void renderFrustum(const glm::mat4& viewProjection, const DebugStyle& style = {});
+
+    // Red X, green Y and blue Z lines of the given length from the transform's origin; the transform's scale applies.
+    void renderAxes(const glm::mat4& transform,
+                    float length = 1.0f,
+                    float width = 2.0f,
+                    float lifetimeSeconds = 0.0f,
+                    DebugDepth depth = DebugDepth::tested);
 
     // Drops lines kept for a lifetime, including from the frame being built.
     void clearLines();
 
-    void renderBendyPlant(const BendyPlant& bendyPlant);
+    // Draws the surface this frame under the model matrix, lit by the scene's lights and shadowed by
+    // their shadow maps (the surface casts into them unless VolumeSurface::setCastsShadows is false). Drawn in the scene
+    // pass, or traced (every displayed chunk, off-screen ones included) with ray tracing on. Chunks outside the view each list is drawn from are
+    // skipped. A non-null mousePicked makes the surface pickable and is set as renderObject's flag is, reporting a frame
+    // rendered a few frames earlier; read the outcome through getPickResult(). Without a flag the surface is not
+    // pickable.
+    void renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
+                             const glm::mat4& modelMatrix,
+                             bool* mousePicked = nullptr);
+
+    // The main pass's chunk counts as of the last updateSceneData: drawn after culling against the camera, and displayed
+    // by the surfaces submitted that frame (outlines not included). A frame with no scene area keeps the previous counts.
+    [[nodiscard]] VolumeChunkCounts getVolumeChunkCounts() const;
+
+    // Draws a sword fern this frame, rasterized or ray traced with the rest of the scene. Its fronds sway with the
+    // foliage clock (seconds since the renderer was created), which both paths read.
+    void renderSwordfern(const Swordfern& swordfern);
 
     void renderSmokeSystem(const std::shared_ptr<SmokeSystem>& smokeSystem);
 
     [[nodiscard]] const std::vector<std::shared_ptr<SmokeSystem>>& getSmokeSystems() const;
 
+    // The scene set (set 0 of the object pipelines): the object table at binding 0, the camera at binding 1 and the draw
+    // slots at binding 2.
+    [[nodiscard]] vk::DescriptorSetLayout getSceneDescriptorSetLayout() const;
+
     [[nodiscard]] vk::DescriptorSetLayout getNoiseDescriptorSetLayout() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getCubeMapDescriptorSetLayout() const;
+
+    [[nodiscard]] vk::DescriptorSetLayout getOutlineColorsDescriptorSetLayout() const;
 
     void setCloudToRender(std::shared_ptr<Cloud> cloud);
 
@@ -153,20 +312,159 @@ namespace vke {
     float m_nearPlane = 0.1f;
     float m_farPlane = 1000.0f;
 
-    std::unordered_map<PipelineType, std::vector<std::shared_ptr<RenderObject>>> m_renderObjectsToRender;
+    // A render submission's slot is its index in the flattened list, and its entry in the object table. A pipeline's
+    // list holds its slots in submission order; its runs are the same draws sorted by material then model.
+    struct PipelineDraws {
+      std::vector<uint32_t> slots;
+      std::vector<DrawRun> runs;
+    };
+
+    std::unordered_map<PipelineType, PipelineDraws> m_renderObjectsToRender;
     std::vector<std::shared_ptr<RenderObject>> m_renderObjectsToRenderFlattened;
+
+    // By slot: the submission's picking id, or 0 when it is not pickable
+    std::vector<uint32_t> m_pickIds;
+
+    // The flattened list without view-only submissions, which are rasterized rather than traced
+    std::vector<std::shared_ptr<RenderObject>> m_rayTracedRenderObjects;
+
+    // The other passes' draws as runs: the submissions by model for the shadow maps, the pickable ones by model (and
+    // by material too when alpha tested) and the outlines by mask value then model. The draw slots hold the lists one after
+    // another: shadow (each point light's six faces', then each spot light's, then each directional light's cascades', each followed
+    // by its volume surface list), the pipelines', the volume surfaces', picking (the volume surfaces' last), outline (the volume surfaces' last).
+    //
+    // Lists are culled against the view they are drawn from, using the submissions' world bounds: the picking and outline
+    // lists and the pipelines' lists (those whose vertex stage keeps geometry within the model's bounds) against the
+    // camera, a spot light's shadow list against the light's frustum, a directional light's cascade lists against the cascade's, a point light's face lists
+    // against its shadow range and then the face's frustum.
+    std::vector<DrawRun> m_pickRuns;
+    std::vector<DrawRun> m_pickAlphaTestedRuns;
+    std::vector<DrawRun> m_outlineRuns;
+
+    // The volume surfaces' chunks as runs, by mesh: the main pass (culled against the camera, and drawn nearest first),
+    // the pickable surfaces and the outlines.
+    std::vector<DrawRun> m_volumeRuns;
+    std::vector<DrawRun> m_volumePickRuns;
+    std::vector<DrawRun> m_volumeOutlineRuns;
+
+    // Six lists per shadow-casting point light (one per cube face, in face order) in the order LightingManager draws them,
+    // and the volume surface lists of the same faces by the same index. Only the first m_pointShadowListCount are current;
+    // the rest are kept so that their storage is reused.
+    std::vector<std::vector<DrawRun>> m_pointShadowFaceRuns;
+    std::vector<std::vector<DrawRun>> m_volumePointShadowFaceRuns;
+    size_t m_pointShadowListCount = 0;
+
+    // Scratch: the slots within the current point light's shadow range
+    std::vector<uint32_t> m_shadowCandidates;
+
+    // One list per shadow-casting spot light in the order LightingManager draws them. Only the first m_spotShadowCount are
+    // current; the rest are kept so that their storage is reused.
+    std::vector<std::vector<DrawRun>> m_spotShadowRuns;
+    size_t m_spotShadowCount = 0;
+
+    // The volume surface lists of the same spot lights, by the same index; kept in step with m_spotShadowRuns
+    std::vector<std::vector<DrawRun>> m_volumeSpotShadowRuns;
+
+    // The same for the shadow-casting directional lights: s_maxShadowCascades lists each (one per cascade, in cascade order;
+    // the unfitted ones are empty), and the volume surface lists by the same index
+    std::vector<std::vector<DrawRun>> m_directionalShadowRuns;
+    std::vector<std::vector<DrawRun>> m_volumeDirectionalShadowRuns;
+    size_t m_directionalShadowCount = 0;
+
+    // Scratch reused by every list build
+    std::vector<DrawItem> m_drawItems;
+
+    // Scratch for ordering the scene pass's volume chunk runs front to back
+    std::vector<std::pair<float, DrawRun>> m_runOrderScratch;
+
+    // By object table slot (submissions, then outlines): the world-space bounds of the slot's model
+    std::vector<AABB> m_slotBounds;
+
+    // By object table slot (submissions, then outlines): what draws are grouped by
+    struct SlotKey {
+      const Model* model;
+      const Material* material;
+    };
+
+    std::vector<SlotKey> m_slotKeys;
+
+    // Each outlined object with its value in the mask, which is its color's index plus one (zero is no outline)
+    std::vector<std::pair<std::shared_ptr<RenderObject>, uint32_t>> m_outlineObjects;
+    std::vector<glm::vec4> m_outlineColors;
+    bool m_warnedAboutOutlineColors = false;
+    float m_outlineWidth = 3.0f;
 
     struct TimedLine {
       LineInstance line;
+      DebugDepth depth;
       std::chrono::steady_clock::time_point expiry;
     };
 
-    // This frame's lines, then the unexpired timed lines, so lines past the limit are the oldest timed ones.
-    std::vector<LineInstance> m_linesToRender;
-    std::vector<TimedLine> m_timedLines;
-    std::vector<LineInstance> m_lineBatch;
+    // Per depth mode: this frame's lines, then the unexpired timed lines oldest first, so lines past the limit are the
+    // newest timed ones.
+    LineBatches m_linesToRender;
+    std::deque<TimedLine> m_timedLines;
+    LineBatches m_lineBatches;
+    std::vector<DebugSegment> m_shapeSegments;
 
-    std::vector<BendyPlant> m_bendyPlantsToRender;
+    // A volume surface submission: pickId is its 1-based picking id (0 when not pickable) and maskValue its outline color
+    // value (0 when it is not an outline)
+    struct VolumeSurfaceDraw {
+      std::shared_ptr<VolumeSurface> surface;
+      glm::mat4 modelMatrix;
+      uint32_t pickId;
+      uint32_t maskValue;
+    };
+
+    std::vector<VolumeSurfaceDraw> m_volumeSurfacesToRender;
+    std::vector<VolumeSurfaceDraw> m_volumeOutlines;
+
+    // Scratch by volume draw (the submissions, then the outlines): its object table entry, shared by all its chunks, and
+    // its chunks' range in m_volumeChunks. Rebuilt by every updateSceneData.
+    struct VolumeDrawChunks {
+      uint32_t slot;
+      uint32_t firstChunk;
+      uint32_t chunkCount;
+    };
+
+    struct VolumeChunk {
+      const Mesh* mesh;
+      AABB worldBounds;
+    };
+
+    std::vector<VolumeDrawChunks> m_volumeDrawChunks;
+    std::vector<VolumeChunk> m_volumeChunks;
+
+    // The frame's draw candidates in the order buildDrawRuns sorts a list into (drawsBefore), sorted once by
+    // sortDrawCandidates: the render submissions' slots as a list that groups by model alone keys them (the shadow lists),
+    // and the submitted surfaces' chunks, by draw and chunk index. Every list cut from them in this order arrives sorted,
+    // so the dozen or more lists built from the same candidates each frame (four per directional light, six per point
+    // light, the scene and picking lists) don't each sort again.
+    struct VolumeChunkRef {
+      uint32_t draw;
+      uint32_t chunk;
+    };
+
+    std::vector<uint32_t> m_slotsByModel;
+    std::vector<VolumeChunkRef> m_volumeChunkOrder;
+
+    // The displayed chunks of the submitted surfaces, unculled, for the ray tracer's TLAS; empty without ray tracing
+    std::vector<TracedVolumeChunk> m_tracedVolumeChunks;
+
+    VolumeChunkCounts m_volumeChunkCounts;
+
+    // Which volume draws a list takes
+    enum class VolumeFilter {
+      all,
+      castsShadows,
+      pickable
+    };
+
+    std::vector<Swordfern> m_swordfernsToRender;
+
+    // Every foliage kind is posed at this time, set once per frame by createNewFrame so raster and ray tracing agree
+    std::chrono::steady_clock::time_point m_foliageEpoch = std::chrono::steady_clock::now();
+    float m_foliageTime = 0.0f;
 
     std::vector<std::shared_ptr<SmokeSystem>> m_smokeSystemsToRender;
 
@@ -174,9 +472,19 @@ namespace vke {
 
     std::shared_ptr<TextureCubemap> m_cubeMapTexture;
 
+    std::shared_ptr<ObjectTable> m_objectTable;
+
+    std::shared_ptr<UniformBuffer> m_cameraUniform;
+
+    std::shared_ptr<DescriptorSet> m_sceneDescriptorSet;
+
     std::shared_ptr<DescriptorSet> m_noiseDescriptorSet;
 
     std::shared_ptr<DescriptorSet> m_cubeMapDescriptorSet;
+
+    std::shared_ptr<UniformBuffer> m_outlineColorsUniform;
+
+    std::shared_ptr<DescriptorSet> m_outlineColorsDescriptorSet;
 
     std::unordered_map<PipelineType, PushConstantEntry> m_pushConstants = {
       { PipelineType::magnifyWhirlMosaic,  { MagnifyWhirlMosaicPushConstant{},  vk::ShaderStageFlagBits::eFragment } },
@@ -197,6 +505,8 @@ namespace vke {
 
     void createDescriptorPool();
 
+    void renderShapeSegments(const DebugStyle& style);
+
     void renderRenderObjectsByPipeline(const RenderInfo* renderInfo,
                                        const std::shared_ptr<PipelineManager>& pipelineManager,
                                        const std::shared_ptr<LightingManager>& lightingManager) const;
@@ -204,14 +514,110 @@ namespace vke {
     void renderSmokeSystems(const RenderInfo* renderInfo,
                             const std::shared_ptr<PipelineManager>& pipelineManager) const;
 
+    void renderVolumeSurfaces(const RenderInfo* renderInfo,
+                              const std::shared_ptr<PipelineManager>& pipelineManager,
+                              const std::shared_ptr<LightingManager>& lightingManager) const;
+
+    // The outline mask value of the color, adding the color to the frame's list if it is new
+    [[nodiscard]] uint32_t getOutlineMaskValue(glm::vec4 color);
+
     static void renderGrid(const std::shared_ptr<PipelineManager>& pipelineManager,
                            const RenderInfo* renderInfo);
+
+    [[nodiscard]] RenderInfo makeSceneRenderInfo(const RenderInfo* renderInfo) const;
+
+    void buildLineBatches();
+
+    // Whether anything renderViewOnly draws this frame tests depth: view-only objects, tested or x-ray lines, the grid
+    // Keep in step with renderViewOnly: a depth-tested draw added there must be counted here
+    [[nodiscard]] bool viewOnlyDrawsTestDepth() const;
+
+    void renderLinesAndGrid(const RenderInfo* renderInfo,
+                            const std::shared_ptr<PipelineManager>& pipelineManager);
 
     void renderRenderObjects(const std::shared_ptr<PipelineManager>& pipelineManager,
                              const std::shared_ptr<LightingManager>& lightingManager,
                              const RenderInfo* renderInfo,
                              PipelineType pipelineType,
-                             const std::vector<std::shared_ptr<RenderObject>>* objects) const;
+                             const std::vector<DrawRun>& runs) const;
+
+    // Fills m_volumeDrawChunks and m_volumeChunks, with every chunk's world bounds computed once
+    void gatherVolumeChunks();
+
+    // Fills m_tracedVolumeChunks from the chunks gatherVolumeChunks found; only frames that ray trace call it
+    void gatherTracedVolumeChunks();
+
+    void writeObjectTable(uint32_t currentFrame);
+
+    // Writes the object's table entry and records its key and world bounds, which are by slot
+    void writeObjectEntry(ObjectData& entry,
+                          const RenderObject& object,
+                          uint32_t pickId);
+
+    // Fills the draw slots with every pass's runs, each list at the offset the previous one ended at. Returns the
+    // number of slots written.
+    [[nodiscard]] uint32_t buildDrawLists(uint32_t* drawSlots,
+                                          const Frustum& camera,
+                                          const CascadeCamera& cascadeCamera,
+                                          const LightingManager& lightingManager);
+
+    [[nodiscard]] uint32_t buildShadowRuns(uint32_t* drawSlots,
+                                           uint32_t offset,
+                                           const CascadeCamera& cascadeCamera,
+                                           const LightingManager& lightingManager);
+
+    [[nodiscard]] uint32_t buildPointShadowRuns(uint32_t* drawSlots,
+                                                uint32_t offset,
+                                                const LightingManager& lightingManager);
+
+    [[nodiscard]] uint32_t buildSpotShadowRuns(uint32_t* drawSlots,
+                                               uint32_t offset,
+                                               const LightingManager& lightingManager);
+
+    // Fits each shadow-casting directional light's cascades to the camera, then builds each cascade's lists
+    [[nodiscard]] uint32_t buildDirectionalShadowRuns(uint32_t* drawSlots,
+                                                      uint32_t offset,
+                                                      const CascadeCamera& cascadeCamera,
+                                                      const LightingManager& lightingManager);
+
+    [[nodiscard]] uint32_t buildPipelineRuns(uint32_t* drawSlots,
+                                             uint32_t offset,
+                                             const Frustum& camera);
+
+    [[nodiscard]] uint32_t buildPickRuns(uint32_t* drawSlots,
+                                         uint32_t offset,
+                                         const Frustum& camera);
+
+    [[nodiscard]] uint32_t buildOutlineRuns(uint32_t* drawSlots,
+                                            uint32_t offset,
+                                            const Frustum& camera);
+
+    // Builds runs from the chunks of the volume draws [firstDraw, firstDraw + drawCount) that pass the filter and, unless
+    // frustum is null, touch it. Clears runs first. With an eye, each item carries its chunk's squared distance from it,
+    // for sortRunsFrontToBack (on m_drawItems, which this leaves as buildDrawRuns sorted it).
+    [[nodiscard]] uint32_t buildVolumeRuns(uint32_t* drawSlots,
+                                           uint32_t offset,
+                                           size_t firstDraw,
+                                           size_t drawCount,
+                                           const Frustum* frustum,
+                                           VolumeFilter filter,
+                                           std::vector<DrawRun>& runs,
+                                           const glm::vec3* eye = nullptr);
+
+    [[nodiscard]] const VolumeSurfaceDraw& getVolumeDraw(size_t index) const;
+
+    // Fills m_slotsByModel and m_volumeChunkOrder for this frame's submissions; before any list is built
+    void sortDrawCandidates();
+
+    [[nodiscard]] DrawItem makeDrawItem(uint32_t slot,
+                                        bool byMaterial,
+                                        uint32_t maskValue) const;
+
+    // Adds the slot's draw to m_drawItems if its bounds touch the frustum
+    void addVisibleDrawItem(const Frustum& frustum,
+                            uint32_t slot,
+                            bool byMaterial,
+                            uint32_t maskValue);
 
     void bindPushConstant(const std::shared_ptr<PipelineManager>& pipelineManager,
                           const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -224,6 +630,11 @@ namespace vke {
                             uint32_t currentFrame) const;
 
     void createDescriptorSets();
+
+    void createSceneDescriptorSet();
+
+    [[nodiscard]] std::array<vk::WriteDescriptorSet, 3> getSceneDescriptorWrites(vk::DescriptorSet descriptorSet,
+                                                                                  size_t frame) const;
 
     [[nodiscard]] bool pipelineIsActive(PipelineType pipelineType) const;
 

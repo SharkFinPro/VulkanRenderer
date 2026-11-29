@@ -1,12 +1,14 @@
 #ifndef VKE_MODEL_H
 #define VKE_MODEL_H
 
+#include "../../../utilities/Bounds.h"
 #include "../../pipelines/implementations/vertexInputs/Vertex.h"
 #include <assimp/mesh.h>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace vke {
@@ -26,7 +28,16 @@ namespace vke {
           const char* path,
           glm::quat orientation);
 
-    void draw(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
+    Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
+          const vk::CommandPool& commandPool,
+          std::span<const Vertex> vertices,
+          std::span<const uint32_t> indices);
+
+    // Binds the buffers and draws instanceCount instances. firstInstance reaches the vertex shader as gl_InstanceIndex,
+    // which the object pipelines use as the index into the frame's draw slots.
+    void draw(const std::shared_ptr<CommandBuffer>& commandBuffer,
+              uint32_t firstInstance = 0,
+              uint32_t instanceCount = 1) const;
 
     [[nodiscard]] vk::AccelerationStructureKHR getBLAS() const;
 
@@ -34,9 +45,13 @@ namespace vke {
 
     [[nodiscard]] const std::vector<uint32_t>& getIndices() const;
 
+    // Local-space bounds of the vertex positions.
+    [[nodiscard]] const AABB& getBounds() const;
+
   private:
     std::vector<Vertex> m_vertices;
     std::vector<uint32_t> m_indices;
+    AABB m_bounds;
 
     vk::raii::Buffer m_vertexBuffer = nullptr;
     vk::raii::DeviceMemory m_vertexBufferMemory = nullptr;
@@ -56,11 +71,18 @@ namespace vke {
 
     void loadIndices(const aiMesh* mesh);
 
-    void createVertexBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                            const vk::CommandPool& commandPool);
+    void computeBounds();
 
-    void createIndexBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                           const vk::CommandPool& commandPool);
+    void createBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                       const vk::CommandPool& commandPool);
+
+    static void createDeviceLocalBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                        const vk::CommandPool& commandPool,
+                                        const void* data,
+                                        vk::DeviceSize bufferSize,
+                                        vk::BufferUsageFlagBits usage,
+                                        vk::raii::Buffer& buffer,
+                                        vk::raii::DeviceMemory& bufferMemory);
 
     void bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
 

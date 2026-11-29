@@ -4,6 +4,7 @@
 #include "ImageResource.h"
 #include "../pipelines/descriptorSets/DescriptorSet.h"
 #include <vulkan/vulkan_raii.hpp>
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -21,11 +22,22 @@ namespace vke {
 
     [[nodiscard]] ImageResource& getOffscreenRayTracingImageResource(uint32_t currentFrame);
 
+    [[nodiscard]] ImageResource& getOffscreenRayTracingDepthImageResource(uint32_t currentFrame);
+
     [[nodiscard]] ImageResource& getMousePickingColorImageResource(uint32_t currentFrame);
 
     [[nodiscard]] vk::DescriptorSetLayout getOffscreenImageDescriptorSetLayout() const;
 
     [[nodiscard]] vk::DescriptorSet getOffscreenImageDescriptorSet(uint32_t currentFrame) const;
+
+    [[nodiscard]] vk::DescriptorSetLayout getOutlineMaskDescriptorSetLayout() const;
+
+    [[nodiscard]] vk::DescriptorSet getOutlineMaskDescriptorSet(uint32_t currentFrame) const;
+
+    // The traced color (binding 0) and depth (binding 1), for the composite pass.
+    [[nodiscard]] vk::DescriptorSetLayout getRayTracingImagesDescriptorSetLayout() const;
+
+    [[nodiscard]] vk::DescriptorSet getRayTracingImagesDescriptorSet(uint32_t currentFrame) const;
 
     void recreateImageResources(vk::Extent2D extent);
 
@@ -38,14 +50,25 @@ namespace vke {
     void beginMousePickingRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                     uint32_t currentFrame) const;
 
+    void beginOutlineMaskRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                   uint32_t currentFrame) const;
+
+    // Leaves the mask readable by the fragment shader of the composite pass.
+    void endOutlineMaskRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                 uint32_t currentFrame) const;
+
     void beginRayTracingRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                   uint32_t currentFrame) const;
 
+    // Leaves the traced color and depth readable by the fragment shader of the composite pass.
     void endRayTracingRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                 uint32_t currentFrame) const;
 
   protected:
     static constexpr vk::ClearValue s_clearColor = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);
+    // The picking image is an integer format, which a float clear color can't be used with.
+    static constexpr vk::ClearValue s_clearMousePicking = vk::ClearColorValue(std::array<uint32_t, 4>{ 0, 0, 0, 0 });
+    static constexpr vk::ClearValue s_clearMask = vk::ClearColorValue(std::array<uint32_t, 4>{0, 0, 0, 0});
     static constexpr vk::ClearValue s_clearDepth = vk::ClearDepthStencilValue{
       .depth = 1.0f,
       .stencil = 0
@@ -57,9 +80,18 @@ namespace vke {
 
     vk::raii::Sampler m_sampler = nullptr;
 
+    // The mask holds ids, which no filter can blend
+    vk::raii::Sampler m_maskSampler = nullptr;
+
     vk::raii::DescriptorPool m_descriptorPool = nullptr;
 
     std::unique_ptr<DescriptorSet> m_offscreenImageDescriptorSet;
+
+    std::unique_ptr<DescriptorSet> m_outlineMaskDescriptorSet;
+    std::vector<vk::DescriptorImageInfo> m_outlineMaskImageInfos;
+
+    std::unique_ptr<DescriptorSet> m_rayTracingImagesDescriptorSet;
+    std::vector<std::array<vk::DescriptorImageInfo, 2>> m_rayTracingImageInfos;
 
     vk::Extent2D m_extent{0, 0};
 
@@ -68,9 +100,12 @@ namespace vke {
     std::vector<ImageResource> m_offscreenResolveImageResources;
 
     std::vector<ImageResource> m_offscreenRayTracingImageResources;
+    std::vector<ImageResource> m_offscreenRayTracingDepthImageResources;
 
     std::vector<ImageResource> m_mousePickingColorImageResources;
     std::vector<ImageResource> m_mousePickingDepthImageResources;
+
+    std::vector<ImageResource> m_outlineMaskImageResources;
 
     void createSampler();
 
@@ -78,18 +113,15 @@ namespace vke {
 
     void createOffscreenImageDescriptorSet();
 
+    void createOutlineMaskDescriptorSet();
+
+    void createRayTracingImagesDescriptorSet();
+
     void createOffscreenImageResources(vk::Extent2D extent);
 
     void createMousePickingImageResources(vk::Extent2D extent);
 
-    void transitionRayTracingImagePreCopy(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                          uint32_t currentFrame) const;
-
-    void transitionRayTracingImagePostCopy(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                           uint32_t currentFrame) const;
-
-    void copyRayTracingImageToOffscreenImage(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                             uint32_t currentFrame) const;
+    void createOutlineMaskImageResources(vk::Extent2D extent);
   };
 
 } // namespace vke

@@ -1,4 +1,15 @@
+# Embeds source text and line information in the SPIR-V (glslang -gVS, the NonSemantic.Shader.DebugInfo.100
+# form) so GPU profilers and capture tools such as RenderDoc and Nsight can show shader source and attribute
+# cost to lines. Off by default: it makes the .spv files larger. Applications that add the engine as a
+# subdirectory or with FetchContent can set it before adding it; the vke-profile preset turns it on.
+option(VKE_SHADER_DEBUG_INFO "Compile shaders with debug info for GPU profilers and capture tools" OFF)
+
 function(compile_shaders)
+  set(shaderDebugFlags "")
+  if (VKE_SHADER_DEBUG_INFO)
+    set(shaderDebugFlags -gVS)
+  endif()
+
   set(shadersSrc ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
   set(shadersDst ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/assets/shaders)
 
@@ -11,14 +22,15 @@ function(compile_shaders)
     "${shadersSrc}/*.frag"
     "${shadersSrc}/*.comp"
     "${shadersSrc}/*.rchit"
+    "${shadersSrc}/*.rahit"
     "${shadersSrc}/*.rgen"
     "${shadersSrc}/*.rmiss"
     "${shadersSrc}/*.rint"
   )
 
-  # Find all common shader files recursively
+  # Find every included shader file, so editing one recompiles the shaders (it recompiles all of them)
   file(GLOB_RECURSE COMMON_SHADER_FILES
-    "${shadersSrc}/common/*.glsl"
+    "${shadersSrc}/*.glsl"
   )
 
   # List to store compiled SPIR-V shader files
@@ -42,7 +54,7 @@ function(compile_shaders)
     # Add compilation command
     add_custom_command(
       OUTPUT ${SPV_FILE}
-      COMMAND glslangValidator --target-env vulkan1.3 -V -I${shadersSrc}/include ${SHADER} -o ${SPV_FILE}
+      COMMAND glslangValidator --target-env vulkan1.3 -V ${shaderDebugFlags} -I${shadersSrc}/include ${SHADER} -o ${SPV_FILE}
       DEPENDS ${SHADER} ${COMMON_SHADER_FILES}
       COMMENT "Compiling shader: ${REL_PATH}"
     )

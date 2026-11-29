@@ -5,6 +5,7 @@
 #include "../vertexInputs/Particle.h"
 #include "../vertexInputs/Vertex.h"
 #include "../vertexInputs/SmokeParticle.h"
+#include "../vertexInputs/VolumeVertexInput.h"
 #include "../../../logicalDevice/LogicalDevice.h"
 #include "../../../physicalDevice/PhysicalDevice.h"
 #include <vulkan/vulkan_raii.hpp>
@@ -89,7 +90,7 @@ namespace vke::gps {
     .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
   };
 
-  inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentBendy {
+  inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentFoliage {
     .blendEnable = vk::True,
     .srcColorBlendFactor = vk::BlendFactor::eSrcAlpha,
     .dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
@@ -101,11 +102,11 @@ namespace vke::gps {
                       vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
   };
 
-  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateBendy {
+  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateFoliage {
     .logicOpEnable = vk::False,
     .logicOp = vk::LogicOp::eCopy,
     .attachmentCount = 1,
-    .pAttachments = &colorBlendAttachmentBendy,
+    .pAttachments = &colorBlendAttachmentFoliage,
     .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
   };
 
@@ -136,10 +137,65 @@ namespace vke::gps {
     .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
   };
 
+  // Blends the color only, so an overlay leaves the destination's alpha alone.
+  inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentOverlay {
+    .blendEnable = vk::True,
+    .srcColorBlendFactor = vk::BlendFactor::eSrcAlpha,
+    .dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
+    .colorBlendOp = vk::BlendOp::eAdd,
+    .srcAlphaBlendFactor = vk::BlendFactor::eZero,
+    .dstAlphaBlendFactor = vk::BlendFactor::eOne,
+    .alphaBlendOp = vk::BlendOp::eAdd,
+    .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+                      vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
+  };
+
+  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateOverlay {
+    .logicOpEnable = vk::False,
+    .logicOp = vk::LogicOp::eCopy,
+    .attachmentCount = 1,
+    .pAttachments = &colorBlendAttachmentOverlay,
+    .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
+  };
+
   inline vk::PipelineDepthStencilStateCreateInfo depthStencilState {
     .depthTestEnable = vk::True,
     .depthWriteEnable = vk::True,
     .depthCompareOp = vk::CompareOp::eLess,
+    .depthBoundsTestEnable = vk::False,
+    .stencilTestEnable = vk::False,
+    .minDepthBounds = 0.0f,
+    .maxDepthBounds = 1.0f
+  };
+
+  // depthStencilState for a reversed depth target (cleared to 0, nearer is greater)
+  inline vk::PipelineDepthStencilStateCreateInfo depthStencilStateReversed {
+    .depthTestEnable = vk::True,
+    .depthWriteEnable = vk::True,
+    .depthCompareOp = vk::CompareOp::eGreater,
+    .depthBoundsTestEnable = vk::False,
+    .stencilTestEnable = vk::False,
+    .minDepthBounds = 0.0f,
+    .maxDepthBounds = 1.0f
+  };
+
+  // Passes where the scene is at or in front of the fragment, the complement of depthStencilState's less test, so a line
+  // lying exactly on a surface is drawn dimmed rather than by neither pass
+  inline vk::PipelineDepthStencilStateCreateInfo depthStencilStateBehind {
+    .depthTestEnable = vk::True,
+    .depthWriteEnable = vk::False,
+    .depthCompareOp = vk::CompareOp::eGreaterOrEqual,
+    .depthBoundsTestEnable = vk::False,
+    .stencilTestEnable = vk::False,
+    .minDepthBounds = 0.0f,
+    .maxDepthBounds = 1.0f
+  };
+
+  // Writes depth wherever it is drawn, whatever the scene holds, for a pass that lays down the scene's first depth.
+  inline vk::PipelineDepthStencilStateCreateInfo depthStencilStateWriteAlways {
+    .depthTestEnable = vk::True,
+    .depthWriteEnable = vk::True,
+    .depthCompareOp = vk::CompareOp::eAlways,
     .depthBoundsTestEnable = vk::False,
     .stencilTestEnable = vk::False,
     .minDepthBounds = 0.0f,
@@ -272,6 +328,25 @@ namespace vke::gps {
     .pVertexBindingDescriptions = &vertexBindingDescription,
     .vertexAttributeDescriptionCount = static_cast<uint32_t>(vertexAttributeDescriptionsPositionAndNormal.size()),
     .pVertexAttributeDescriptions = vertexAttributeDescriptionsPositionAndNormal.data()
+  };
+
+  inline vk::VertexInputBindingDescription volumeVertexBindingDescription = VolumeVertexInput::getBindingDescription();
+  inline std::array volumeVertexAttributeDescriptions = VolumeVertexInput::getAttributeDescriptions();
+
+  inline vk::PipelineVertexInputStateCreateInfo vertexInputStateVolumeVertex {
+    .vertexBindingDescriptionCount = 1,
+    .pVertexBindingDescriptions = &volumeVertexBindingDescription,
+    .vertexAttributeDescriptionCount = static_cast<uint32_t>(volumeVertexAttributeDescriptions.size()),
+    .pVertexAttributeDescriptions = volumeVertexAttributeDescriptions.data()
+  };
+
+  inline std::array volumeVertexAttributeDescriptionsPositionOnly = VolumeVertexInput::getPositionAttributeDescriptions();
+
+  inline vk::PipelineVertexInputStateCreateInfo vertexInputStateVolumeVertexPositionOnly {
+    .vertexBindingDescriptionCount = 1,
+    .pVertexBindingDescriptions = &volumeVertexBindingDescription,
+    .vertexAttributeDescriptionCount = static_cast<uint32_t>(volumeVertexAttributeDescriptionsPositionOnly.size()),
+    .pVertexAttributeDescriptions = volumeVertexAttributeDescriptionsPositionOnly.data()
   };
 
   inline vk::VertexInputBindingDescription lineInstanceBindingDescription = LineInstance::getBindingDescription();

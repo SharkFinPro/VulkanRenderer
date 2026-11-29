@@ -1,0 +1,19 @@
+# AGENTS.md - ImGui
+
+Agents load this file when they read a file in `source/components/imGui/`. It holds what a change here must keep.
+The full notes are in [docs/architecture/imgui-and-windows.md](../../../docs/architecture/imgui-and-windows.md).
+
+- The default dock split is built only when no dock tree exists or a percent changes, so a layout loaded before the
+  first frame is kept. Don't rebuild it unconditionally.
+- `setDockedWindowMinimumSize` floors are enforced by clamping dock node sizes after each frame's dock layout, since
+  docking ignores ImGui size constraints.
+- Detached windows are owned by ImGui's GLFW and Vulkan backends and presented in `ImGuiInstance::render`, before the
+  swapchain pass is submitted. Multi-viewport stays off on Wayland and when presenting uses a queue family other
+  than graphics.
+- With viewports on, ImGui positions are screen positions, not main-window positions.
+- The `Platform_CreateWindow`/`Platform_DestroyWindow` wrappers replace the backend's key/scroll callbacks on a
+  detached window with ones that call ImGui's handler and then `Window`'s, and register the window with
+  `Window::addInputWindow`. Keep both halves when touching them.
+- DPI: text follows each window's monitor; style sizes follow the main window's content scale.
+  `getViewportDpiScale` applies hysteresis so a window straddling two monitors doesn't flip DPI every frame.
+- A file that uses ImGui internals (the `DockBuilder*` API, for one) includes `imgui_internal.h` itself.

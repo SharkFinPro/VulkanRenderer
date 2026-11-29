@@ -10,6 +10,7 @@
 #include "../physicalDevice/PhysicalDevice.h"
 #include "../pipelines/pipelineManager/PipelineManager.h"
 #include "../lighting/LightingManager.h"
+#include "../uploadQueue/UploadQueue.h"
 #include "../window/SwapChain.h"
 #include "../window/Window.h"
 #include "renderer3D/MousePicker.h"
@@ -25,15 +26,22 @@ namespace vke {
                                      std::string sceneViewName,
                                      const bool useDockspace,
                                      const bool rayTracingEnabled,
-                                     const std::shared_ptr<AssetManager>& assetManager)
+                                     const PresentMode presentMode,
+                                     const double frameRateLimit,
+                                     const std::shared_ptr<AssetManager>& assetManager,
+                                     std::shared_ptr<UploadQueue> uploadQueue)
     : m_logicalDevice(std::move(logicalDevice)),
+      m_uploadQueue(std::move(uploadQueue)),
       m_surface(std::move(surface)),
       m_window(std::move(window)),
       m_useDockspace(useDockspace),
       m_sceneViewName(std::move(sceneViewName)),
       m_renderer2D(std::make_shared<Renderer2D>(assetManager)),
-      m_rayTracingEnabled(rayTracingEnabled && m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
+      m_rayTracingEnabled(rayTracingEnabled && m_logicalDevice->getPhysicalDevice()->supportsRayTracing()),
+      m_presentModePreference(presentMode)
   {
+    m_frameLimiter.setTargetFrameRate(frameRateLimit);
+
     createCommandPool();
 
     m_frameScheduler = std::make_shared<FrameScheduler>(m_logicalDevice);
@@ -43,7 +51,9 @@ namespace vke {
     m_offscreenCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool);
     m_swapchainCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool);
 
-    m_swapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_commandPool);
+    m_swapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_commandPool,
+                                             m_presentModePreference);
+    m_supportedPresentModes = supportedPresentModes(m_logicalDevice->getPhysicalDevice()->getSwapChainSupport().presentModes);
     m_frameScheduler->updateRenderFinishedSemaphores(static_cast<uint32_t>(m_swapChain->getImages().size()));
 
     m_renderTarget = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool);
@@ -63,6 +73,9 @@ namespace vke {
                                      const uint32_t currentFrame)
   {
     m_renderer3D->getMousePicker()->beginFrame();
+
+    // The frame that last used this slot has completed (FrameScheduler::beginFrame waited for it).
+    m_renderer3D->resolveMousePicking(currentFrame);
 
     // Frames that end before the scene view is laid out would otherwise miss the release.
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Right))
@@ -140,6 +153,16 @@ namespace vke {
     return m_renderTarget->getOffscreenImageDescriptorSetLayout();
   }
 
+  vk::DescriptorSetLayout RenderingManager::getOutlineMaskDescriptorSetLayout() const
+  {
+    return m_renderTarget->getOutlineMaskDescriptorSetLayout();
+  }
+
+  vk::DescriptorSetLayout RenderingManager::getRayTracingImagesDescriptorSetLayout() const
+  {
+    return m_renderTarget->getRayTracingImagesDescriptorSetLayout();
+  }
+
   vk::Format RenderingManager::getSwapChainImageFormat() const
   {
     return m_swapChain->getImageFormat();
@@ -158,9 +181,10 @@ namespace vke {
     m_logicalDevice->waitIdle();
 
     m_logicalDevice->getPhysicalDevice()->updateSwapChainSupportDetails();
+    m_supportedPresentModes = supportedPresentModes(m_logicalDevice->getPhysicalDevice()->getSwapChainSupport().presentModes);
 
     auto newSwapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_commandPool,
-                                                    m_swapChain->getSwapChain());
+                                                    m_presentModePreference, m_swapChain->getSwapChain());
     m_swapChain = std::move(newSwapChain);
 
     m_frameScheduler->updateRenderFinishedSemaphores(static_cast<uint32_t>(m_swapChain->getImages().size()));
@@ -400,6 +424,7 @@ namespace vke {
     if (ImGui::IsItemActive() || ImGui::IsItemDeactivated())
     {
       m_sceneIsHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+      m_renderer3D->getMousePicker()->setSceneHovered(m_sceneIsHovered);
     }
 
     // ImGui focuses a window on a left press only, so a right press has to focus the scene itself for the keyboard to
@@ -434,6 +459,62 @@ namespace vke {
     return false;
   }
 
+  PresentMode RenderingManager::setPresentMode(const PresentMode mode)
+  {
+    m_presentModePreference = mode;
+
+    const auto support = m_logicalDevice->getPhysicalDevice()->getSwapChainSupport();
+    const PresentMode expected = toPresentMode(choosePresentMode(mode, support.presentModes));
+
+    // Rebuild only when the mode in use would change; the preference is kept for later rebuilds either way.
+    if (expected != m_swapChain->getPresentMode())
+    {
+      m_framebufferResized = true;
+    }
+
+    return expected;
+  }
+
+  double RenderingManager::setFrameRateLimit(const double framesPerSecond)
+  {
+    return m_frameLimiter.setTargetFrameRate(framesPerSecond);
+  }
+
+  double RenderingManager::getFrameRateLimit() const
+  {
+    return m_frameLimiter.getTargetFrameRate();
+  }
+
+  void RenderingManager::setUploadBytesPerFrame(const uint64_t bytes)
+  {
+    m_uploadQueue->setBytesPerFrame(bytes);
+  }
+
+  uint64_t RenderingManager::getUploadBytesPerFrame() const
+  {
+    return m_uploadQueue->getBytesPerFrame();
+  }
+
+  void RenderingManager::waitForFrameRateLimit()
+  {
+    m_frameLimiter.wait();
+  }
+
+  PresentMode RenderingManager::getPresentMode() const
+  {
+    return m_presentModePreference;
+  }
+
+  PresentMode RenderingManager::getActivePresentMode() const
+  {
+    return m_swapChain->getPresentMode();
+  }
+
+  const std::vector<PresentMode>& RenderingManager::getSupportedPresentModes() const
+  {
+    return m_supportedPresentModes;
+  }
+
   SceneViewRect RenderingManager::getSceneViewRect() const
   {
     return m_sceneViewRect;
@@ -449,6 +530,7 @@ namespace vke {
                                                       const uint32_t currentFrame) const
   {
     auto renderShadowMaps = [this, currentFrame, lightingManager, pipelineManager] {
+      // Ray tracing shadows itself
       if (m_rayTracingEnabled)
       {
         return;
@@ -458,26 +540,46 @@ namespace vke {
     };
 
     auto recordMousePicking = [this, currentFrame, pipelineManager](const RenderInfo& renderInfo) {
+      if (!m_renderer3D->isMousePickingActive())
+      {
+        m_renderer3D->updateMousePickingHover();
+        return;
+      }
+
       m_renderTarget->beginMousePickingRendering(renderInfo.commandBuffer, currentFrame);
 
       m_renderer3D->renderMousePicking(&renderInfo, pipelineManager);
 
       renderInfo.commandBuffer->endRendering();
+
+      m_renderer3D->recordMousePickingReadback(
+        renderInfo.commandBuffer,
+        m_renderTarget->getMousePickingColorImageResource(currentFrame).getImage(),
+        currentFrame
+      );
     };
 
-    auto recordOffscreenRendering = [this, currentFrame, lightingManager, pipelineManager](const RenderInfo& renderInfo) {
-      if (m_rayTracingEnabled)
+    auto recordOutlineMask = [this, currentFrame, pipelineManager](const RenderInfo& renderInfo) {
+      if (!m_renderer3D->hasOutlines())
       {
-        m_renderTarget->beginRayTracingRendering(renderInfo.commandBuffer, currentFrame);
-        m_renderer3D->doRayTracing(&renderInfo, pipelineManager, lightingManager, m_renderTarget->getOffscreenRayTracingImageResource(currentFrame));
-        m_renderTarget->endRayTracingRendering(renderInfo.commandBuffer, currentFrame);
-
         return;
       }
 
-      m_renderTarget->beginOffscreenRendering(renderInfo.commandBuffer, currentFrame);
+      m_renderTarget->beginOutlineMaskRendering(renderInfo.commandBuffer, currentFrame);
 
-      m_renderer3D->render(&renderInfo, pipelineManager, lightingManager);
+      m_renderer3D->renderOutlineMask(&renderInfo, pipelineManager);
+
+      m_renderTarget->endOutlineMaskRendering(renderInfo.commandBuffer, currentFrame);
+    };
+
+    // What follows the scene's own geometry in the scene pass, whether it was rasterized or traced
+    auto recordSceneOverlays = [this, currentFrame, pipelineManager](const RenderInfo& renderInfo) {
+      if (m_renderer3D->hasOutlines())
+      {
+        m_renderer3D->renderOutlines(&renderInfo, pipelineManager, m_renderTarget->getOutlineMaskDescriptorSet(currentFrame));
+      }
+
+      m_renderer3D->renderOnTopLines(&renderInfo, pipelineManager);
 
       constexpr vk::ClearAttachment clearAttachment{
         .aspectMask = vk::ImageAspectFlagBits::eDepth,
@@ -506,11 +608,52 @@ namespace vke {
       m_renderTarget->endOffscreenRendering(renderInfo2D.commandBuffer, currentFrame);
     };
 
+    auto recordOffscreenRendering = [this, currentFrame, lightingManager, pipelineManager, recordSceneOverlays](const RenderInfo& renderInfo) {
+      if (m_rayTracingEnabled)
+      {
+        m_renderTarget->beginRayTracingRendering(renderInfo.commandBuffer, currentFrame);
+
+        const bool traced = m_renderer3D->doRayTracing(
+          &renderInfo,
+          pipelineManager,
+          lightingManager,
+          m_renderTarget->getOffscreenRayTracingImageResource(currentFrame),
+          m_renderTarget->getOffscreenRayTracingDepthImageResource(currentFrame)
+        );
+
+        m_renderTarget->endRayTracingRendering(renderInfo.commandBuffer, currentFrame);
+
+        m_renderTarget->beginOffscreenRendering(renderInfo.commandBuffer, currentFrame);
+
+        // With nothing traced the images hold garbage, so the sky stands in for them
+        if (traced)
+        {
+          m_renderer3D->renderRayTracingComposite(&renderInfo, pipelineManager, m_renderTarget->getRayTracingImagesDescriptorSet(currentFrame));
+        }
+        else
+        {
+          m_renderer3D->renderSky(&renderInfo, pipelineManager);
+        }
+
+        m_renderer3D->renderViewOnly(&renderInfo, pipelineManager, lightingManager);
+      }
+      else
+      {
+        m_renderTarget->beginOffscreenRendering(renderInfo.commandBuffer, currentFrame);
+
+        m_renderer3D->renderSky(&renderInfo, pipelineManager);
+
+        m_renderer3D->render(&renderInfo, pipelineManager, lightingManager);
+      }
+
+      recordSceneOverlays(renderInfo);
+    };
+
     m_offscreenCommandBuffer->setCurrentFrame(currentFrame);
 
     m_offscreenCommandBuffer->resetCommandBuffer();
 
-    m_offscreenCommandBuffer->record([this, currentFrame, renderShadowMaps, recordMousePicking, recordOffscreenRendering]
+    m_offscreenCommandBuffer->record([this, currentFrame, lightingManager, renderShadowMaps, recordMousePicking, recordOutlineMask, recordOffscreenRendering]
     {
       const RenderInfo renderInfo {
         .commandBuffer = m_offscreenCommandBuffer,
@@ -520,11 +663,19 @@ namespace vke {
         .extent = m_offscreenViewportExtent
       };
 
+      // First, even when the scene has no area to draw into, so uploads keep moving; frames that skip this pass
+      // record none.
+      m_uploadQueue->record(*m_offscreenCommandBuffer);
+
       if (renderInfo.extent.width == 0 ||
           renderInfo.extent.height == 0)
       {
         return;
       }
+
+      // Before any pass that draws render objects, shadows included, and for ray tracing too, which rasterizes view-only
+      // objects
+      m_renderer3D->updateSceneData(&renderInfo, lightingManager);
 
       renderShadowMaps();
 
@@ -546,17 +697,12 @@ namespace vke {
 
       recordMousePicking(renderInfo);
 
+      recordOutlineMask(renderInfo);
+
       recordOffscreenRendering(renderInfo);
     });
 
     m_frameScheduler->submitOffscreenCommandBuffer(m_offscreenCommandBuffer->getCommandBuffer());
-
-    if (m_offscreenViewportExtent.width != 0 &&
-        m_offscreenViewportExtent.height != 0)
-    {
-      m_frameScheduler->waitForOffscreenWork();
-      m_renderer3D->handleRenderedMousePickingImage(m_renderTarget->getMousePickingColorImageResource(currentFrame).getImage());
-    }
   }
 
   void RenderingManager::recordSwapchainCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,

@@ -9,7 +9,8 @@
 namespace vke::PipelineConfig {
 
   inline GraphicsPipelineOptions createTexturedPlanePipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                                    vk::DescriptorSetLayout objectDescriptorSetLayout)
+                                                                    vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                    vk::DescriptorSetLayout materialDescriptorSetLayout)
   {
     return {
       .shaders {
@@ -27,37 +28,15 @@ namespace vke::PipelineConfig {
         .viewportState = gps::viewportState
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout
-      }
-    };
-  }
-
-  inline GraphicsPipelineOptions createObjectHighlightPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                                      vk::DescriptorSetLayout objectDescriptorSetLayout)
-  {
-    return {
-      .shaders {
-        .vertexShader = "assets/shaders/renderObject/ObjectHighlight.vert.spv",
-        .fragmentShader = "assets/shaders/renderObject/ObjectHighlight.frag.spv"
-      },
-      .states {
-        .colorBlendState = gps::colorBlendStateDots,
-        .depthStencilState = gps::depthStencilState,
-        .dynamicState = gps::dynamicState,
-        .inputAssemblyState = gps::inputAssemblyStateTriangleList,
-        .multisampleState = gps::getMultsampleState(logicalDevice),
-        .rasterizationState = gps::rasterizationStateCullBack,
-        .vertexInputState = gps::vertexInputStateVertexPositionOnly,
-        .viewportState = gps::viewportState
-      },
-      .descriptorSetLayouts {
-        objectDescriptorSetLayout
+        sceneDescriptorSetLayout,
+        materialDescriptorSetLayout
       }
     };
   }
 
   inline GraphicsPipelineOptions createMagnifyWhirlMosaicPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                                         vk::DescriptorSetLayout objectDescriptorSetLayout)
+                                                                         vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                         vk::DescriptorSetLayout materialDescriptorSetLayout)
   {
     return {
       .shaders {
@@ -82,12 +61,13 @@ namespace vke::PipelineConfig {
         }
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout
+        sceneDescriptorSetLayout,
+        materialDescriptorSetLayout
       }
     };
   }
 
-  inline GraphicsPipelineOptions createMousePickingPipelineOptions(vk::DescriptorSetLayout objectDescriptorSetLayout)
+  inline GraphicsPipelineOptions createMousePickingPipelineOptions(vk::DescriptorSetLayout sceneDescriptorSetLayout)
   {
     return {
       .shaders {
@@ -104,6 +84,45 @@ namespace vke::PipelineConfig {
         .vertexInputState = gps::vertexInputStateVertexPositionOnly,
         .viewportState = gps::viewportState
       },
+      .descriptorSetLayouts {
+        sceneDescriptorSetLayout
+      },
+      .colorFormat = vk::Format::eR32G32B32A32Uint
+    };
+  }
+
+  inline GraphicsPipelineOptions createMousePickingAlphaTestedPipelineOptions(vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                              vk::DescriptorSetLayout materialDescriptorSetLayout)
+  {
+    auto options = createMousePickingPipelineOptions(sceneDescriptorSetLayout);
+
+    options.descriptorSetLayouts.push_back(materialDescriptorSetLayout);
+
+    options.shaders.vertexShader = "assets/shaders/renderObject/MousePickingAlphaTested.vert.spv";
+    options.shaders.fragmentShader = "assets/shaders/renderObject/MousePickingAlphaTested.frag.spv";
+    options.states.rasterizationState = gps::rasterizationStateNoCull;
+    options.states.vertexInputState = gps::vertexInputStateVertex;
+
+    return options;
+  }
+
+  inline GraphicsPipelineOptions createOutlineMaskPipelineOptions(vk::DescriptorSetLayout sceneDescriptorSetLayout)
+  {
+    return {
+      .shaders {
+        .vertexShader = "assets/shaders/renderObject/MousePicking.vert.spv",
+        .fragmentShader = "assets/shaders/renderObject/OutlineMask.frag.spv"
+      },
+      .states {
+        .colorBlendState = gps::colorBlendState,
+        .depthStencilState = gps::depthStencilStateNone,
+        .dynamicState = gps::dynamicState,
+        .inputAssemblyState = gps::inputAssemblyStateTriangleList,
+        .multisampleState = gps::multisampleStateNone,
+        .rasterizationState = gps::rasterizationStateNoCull,
+        .vertexInputState = gps::vertexInputStateVertexPositionOnly,
+        .viewportState = gps::viewportState
+      },
       .pushConstantRanges {
         {
           .stageFlags = vk::ShaderStageFlagBits::eFragment,
@@ -112,13 +131,14 @@ namespace vke::PipelineConfig {
         }
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout
+        sceneDescriptorSetLayout
       },
-      .colorFormat = vk::Format::eR8G8B8A8Uint
+      .colorFormat = vk::Format::eR8Uint,
+      .hasDepthAttachment = false
     };
   }
 
-  inline GraphicsPipelineOptions createShadowMapPipelineOptions(vk::DescriptorSetLayout objectDescriptorSetLayout)
+  inline GraphicsPipelineOptions createShadowMapPipelineOptions(vk::DescriptorSetLayout sceneDescriptorSetLayout)
   {
     return {
       .shaders {
@@ -131,7 +151,7 @@ namespace vke::PipelineConfig {
         .inputAssemblyState = gps::inputAssemblyStateTriangleList,
         .multisampleState = gps::multisampleStateNone,
         .rasterizationState = gps::rasterizationStateCullBack,
-        .vertexInputState = gps::vertexInputStateVertex,
+        .vertexInputState = gps::vertexInputStateVertexPositionOnly,
         .viewportState = gps::viewportState
       },
       .pushConstantRanges {
@@ -142,50 +162,27 @@ namespace vke::PipelineConfig {
         }
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout
+        sceneDescriptorSetLayout
       },
       .colorFormat = vk::Format::eUndefined,
       .depthFormat = Light::s_shadowMapFormat
     };
   }
 
-  inline GraphicsPipelineOptions createPointLightShadowMapPipelineOptions(vk::DescriptorSetLayout objectDescriptorSetLayout,
-                                                                          vk::DescriptorSetLayout pointLightDescriptorSetLayout)
+  // A point light's cube faces, each drawn as its own pass with the face's view-projection pushed, into a reversed depth
+  // map (see PointLight::getLightViewProjectionMatrices). Depth only, so nothing stops early depth testing.
+  inline GraphicsPipelineOptions createPointLightShadowMapPipelineOptions(vk::DescriptorSetLayout sceneDescriptorSetLayout)
   {
-    return {
-      .shaders {
-        .vertexShader = "assets/shaders/renderObject/ShadowCubeMap.vert.spv",
-        .fragmentShader = "assets/shaders/renderObject/ShadowCubeMap.frag.spv"
-      },
-      .states {
-        .colorBlendState = gps::colorBlendStateShadow,
-        .depthStencilState = gps::depthStencilState,
-        .dynamicState = gps::dynamicState,
-        .inputAssemblyState = gps::inputAssemblyStateTriangleList,
-        .multisampleState = gps::multisampleStateNone,
-        .rasterizationState = gps::rasterizationStateCullBack,
-        .vertexInputState = gps::vertexInputStateVertex,
-        .viewportState = gps::viewportState
-      },
-      .pushConstantRanges {
-        {
-          .stageFlags = vk::ShaderStageFlagBits::eFragment,
-          .offset = 0,
-          .size = sizeof(glm::vec3)
-        }
-      },
-      .descriptorSetLayouts {
-        objectDescriptorSetLayout,
-        pointLightDescriptorSetLayout
-      },
-      .colorFormat = vk::Format::eUndefined,
-      .depthFormat = Light::s_shadowMapFormat,
-      .renderToCubeMap = true
-    };
+    auto options = createShadowMapPipelineOptions(sceneDescriptorSetLayout);
+
+    options.states.depthStencilState = gps::depthStencilStateReversed;
+
+    return options;
   }
 
   inline GraphicsPipelineOptions createEllipticalDotsPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                                     vk::DescriptorSetLayout objectDescriptorSetLayout,
+                                                                     vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                     vk::DescriptorSetLayout materialDescriptorSetLayout,
                                                                      vk::DescriptorSetLayout lightingDescriptorSetLayout)
   {
     return {
@@ -211,14 +208,16 @@ namespace vke::PipelineConfig {
         }
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout,
+        sceneDescriptorSetLayout,
+        materialDescriptorSetLayout,
         lightingDescriptorSetLayout
       }
     };
   }
 
   inline GraphicsPipelineOptions createCrossesPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                              vk::DescriptorSetLayout objectDescriptorSetLayout,
+                                                              vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                              vk::DescriptorSetLayout materialDescriptorSetLayout,
                                                               vk::DescriptorSetLayout lightingDescriptorSetLayout)
   {
     return {
@@ -245,14 +244,16 @@ namespace vke::PipelineConfig {
         }
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout,
+        sceneDescriptorSetLayout,
+        materialDescriptorSetLayout,
         lightingDescriptorSetLayout
       }
     };
   }
 
   inline GraphicsPipelineOptions createCurtainPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                              vk::DescriptorSetLayout objectDescriptorSetLayout,
+                                                              vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                              vk::DescriptorSetLayout materialDescriptorSetLayout,
                                                               vk::DescriptorSetLayout lightingDescriptorSetLayout)
   {
     return {
@@ -278,14 +279,16 @@ namespace vke::PipelineConfig {
         }
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout,
+        sceneDescriptorSetLayout,
+        materialDescriptorSetLayout,
         lightingDescriptorSetLayout
       }
     };
   }
 
   inline GraphicsPipelineOptions createObjectsPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                              vk::DescriptorSetLayout objectDescriptorSetLayout,
+                                                              vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                              vk::DescriptorSetLayout materialDescriptorSetLayout,
                                                               vk::DescriptorSetLayout lightingDescriptorSetLayout)
   {
     return {
@@ -304,14 +307,87 @@ namespace vke::PipelineConfig {
         .viewportState = gps::viewportState
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout,
+        sceneDescriptorSetLayout,
+        materialDescriptorSetLayout,
         lightingDescriptorSetLayout
       }
     };
   }
 
+  // Volume surfaces: lit by the scene's lights like objects. Set 1 is the surface's palette (the volume material
+  // layout: albedo and specular arrays and the per-material scales).
+  inline GraphicsPipelineOptions createVolumeSurfacePipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                                    vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                    vk::DescriptorSetLayout paletteDescriptorSetLayout,
+                                                                    vk::DescriptorSetLayout lightingDescriptorSetLayout)
+  {
+    return {
+      .shaders {
+        .vertexShader = "assets/shaders/volumeSurface/VolumeSurface.vert.spv",
+        .fragmentShader = "assets/shaders/volumeSurface/VolumeSurface.frag.spv"
+      },
+      .states {
+        .colorBlendState = gps::colorBlendState,
+        .depthStencilState = gps::depthStencilState,
+        .dynamicState = gps::dynamicState,
+        .inputAssemblyState = gps::inputAssemblyStateTriangleList,
+        .multisampleState = gps::getMultsampleState(logicalDevice),
+        .rasterizationState = gps::rasterizationStateNoCull,
+        .vertexInputState = gps::vertexInputStateVolumeVertex,
+        .viewportState = gps::viewportState
+      },
+      .descriptorSetLayouts {
+        sceneDescriptorSetLayout,
+        paletteDescriptorSetLayout,
+        lightingDescriptorSetLayout
+      }
+    };
+  }
+
+  // The volume surface variants of the internal passes reuse the object shaders, which read only the position, and
+  // draw both sides of the surface.
+  inline GraphicsPipelineOptions createVolumeSurfaceShadowMapPipelineOptions(vk::DescriptorSetLayout sceneDescriptorSetLayout)
+  {
+    auto options = createShadowMapPipelineOptions(sceneDescriptorSetLayout);
+
+    options.states.rasterizationState = gps::rasterizationStateNoCull;
+    options.states.vertexInputState = gps::vertexInputStateVolumeVertexPositionOnly;
+
+    return options;
+  }
+
+  inline GraphicsPipelineOptions createVolumeSurfacePointLightShadowMapPipelineOptions(vk::DescriptorSetLayout sceneDescriptorSetLayout)
+  {
+    auto options = createPointLightShadowMapPipelineOptions(sceneDescriptorSetLayout);
+
+    options.states.rasterizationState = gps::rasterizationStateNoCull;
+    options.states.vertexInputState = gps::vertexInputStateVolumeVertexPositionOnly;
+
+    return options;
+  }
+
+  inline GraphicsPipelineOptions createVolumeSurfaceMousePickingPipelineOptions(vk::DescriptorSetLayout sceneDescriptorSetLayout)
+  {
+    auto options = createMousePickingPipelineOptions(sceneDescriptorSetLayout);
+
+    options.states.rasterizationState = gps::rasterizationStateNoCull;
+    options.states.vertexInputState = gps::vertexInputStateVolumeVertexPositionOnly;
+
+    return options;
+  }
+
+  inline GraphicsPipelineOptions createVolumeSurfaceOutlineMaskPipelineOptions(vk::DescriptorSetLayout sceneDescriptorSetLayout)
+  {
+    auto options = createOutlineMaskPipelineOptions(sceneDescriptorSetLayout);
+
+    options.states.vertexInputState = gps::vertexInputStateVolumeVertexPositionOnly;
+
+    return options;
+  }
+
   inline GraphicsPipelineOptions createSnakePipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                            vk::DescriptorSetLayout objectDescriptorSetLayout,
+                                                            vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                            vk::DescriptorSetLayout materialDescriptorSetLayout,
                                                             vk::DescriptorSetLayout lightingDescriptorSetLayout)
   {
     return {
@@ -338,14 +414,16 @@ namespace vke::PipelineConfig {
         }
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout,
+        sceneDescriptorSetLayout,
+        materialDescriptorSetLayout,
         lightingDescriptorSetLayout
       }
     };
   }
 
   inline GraphicsPipelineOptions createNoisyEllipticalDotsPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                                          vk::DescriptorSetLayout objectDescriptorSetLayout,
+                                                                          vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                          vk::DescriptorSetLayout materialDescriptorSetLayout,
                                                                           vk::DescriptorSetLayout lightingDescriptorSetLayout,
                                                                           vk::DescriptorSetLayout noiseDescriptorSetLayout)
   {
@@ -372,7 +450,8 @@ namespace vke::PipelineConfig {
         }
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout,
+        sceneDescriptorSetLayout,
+        materialDescriptorSetLayout,
         lightingDescriptorSetLayout,
         noiseDescriptorSetLayout
       }
@@ -380,7 +459,8 @@ namespace vke::PipelineConfig {
   }
 
   inline GraphicsPipelineOptions createBumpyCurtainPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                                   vk::DescriptorSetLayout objectDescriptorSetLayout,
+                                                                   vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                   vk::DescriptorSetLayout materialDescriptorSetLayout,
                                                                    vk::DescriptorSetLayout lightingDescriptorSetLayout,
                                                                    vk::DescriptorSetLayout noiseDescriptorSetLayout)
   {
@@ -407,7 +487,8 @@ namespace vke::PipelineConfig {
         }
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout,
+        sceneDescriptorSetLayout,
+        materialDescriptorSetLayout,
         lightingDescriptorSetLayout,
         noiseDescriptorSetLayout
       }
@@ -415,7 +496,8 @@ namespace vke::PipelineConfig {
   }
 
   inline GraphicsPipelineOptions createCubeMapPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                              vk::DescriptorSetLayout objectDescriptorSetLayout,
+                                                              vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                              vk::DescriptorSetLayout materialDescriptorSetLayout,
                                                               vk::DescriptorSetLayout cubeMapDescriptorSetLayout)
   {
     return {
@@ -441,7 +523,8 @@ namespace vke::PipelineConfig {
         }
       },
       .descriptorSetLayouts {
-        objectDescriptorSetLayout,
+        sceneDescriptorSetLayout,
+        materialDescriptorSetLayout,
         cubeMapDescriptorSetLayout
       }
     };

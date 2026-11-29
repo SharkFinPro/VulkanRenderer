@@ -1,11 +1,17 @@
 #include "AssetManager.h"
 #include "fonts/Font.h"
 #include "objects/Cloud.h"
+#include "objects/Material.h"
+#include "objects/Mesh.h"
 #include "objects/Model.h"
 #include "objects/RenderObject.h"
 #include "particleSystems/SmokeSystem.h"
+#include "volume/VolumePalette.h"
+#include "volume/VolumeSource.h"
+#include "volume/VolumeSurface.h"
 #include "../assets/textures/Texture2D.h"
 #include "../logicalDevice/LogicalDevice.h"
+#include "../pipelines/descriptorSets/DescriptorAllocator.h"
 #include "../physicalDevice/PhysicalDevice.h"
 #include <algorithm>
 #include <array>
@@ -13,12 +19,16 @@
 
 namespace vke {
 
-  AssetManager::AssetManager(std::shared_ptr<LogicalDevice> logicalDevice)
-    : m_logicalDevice(std::move(logicalDevice))
+  AssetManager::AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
+                             std::shared_ptr<UploadQueue> uploadQueue,
+                             const std::shared_ptr<JobPool>& jobPool)
+    : m_logicalDevice(std::move(logicalDevice)),
+      m_uploadQueue(std::move(uploadQueue)),
+      m_jobPool(jobPool)
   {
     createCommandPool();
 
-    createDescriptorPool();
+    m_descriptorAllocator = std::make_shared<DescriptorAllocator>(*m_logicalDevice);
 
     createDescriptorSetLayouts();
   }
@@ -45,6 +55,49 @@ namespace vke {
     );
   }
 
+  std::shared_ptr<Model> AssetManager::createModel(const std::span<const Vertex> vertices,
+                                                   const std::span<const uint32_t> indices)
+  {
+    return std::make_shared<Model>(
+      m_logicalDevice,
+      *m_commandPool,
+      vertices,
+      indices
+    );
+  }
+
+  std::shared_ptr<Mesh> AssetManager::createMesh(const MeshCreateInfo& createInfo)
+  {
+    return std::make_shared<Mesh>(m_logicalDevice, m_uploadQueue, createInfo);
+  }
+
+  std::shared_ptr<VolumeSurface> AssetManager::createVolumeSurface(const VolumeSurfaceDescription& description,
+                                                                   std::shared_ptr<const VolumeSource> source)
+  {
+    const VolumePaletteContext paletteContext {
+      .logicalDevice = m_logicalDevice,
+      .commandPool = *m_commandPool,
+      .descriptorAllocator = m_descriptorAllocator,
+      .layout = *m_volumeMaterialDescriptorSetLayout
+    };
+
+    if (!m_defaultVolumePalette)
+    {
+      m_defaultVolumePalette = VolumePalette::createDefault(paletteContext);
+    }
+
+    auto surface = std::make_shared<VolumeSurface>(m_logicalDevice, m_uploadQueue, m_jobPool, description,
+                                                   std::move(source), paletteContext, m_defaultVolumePalette);
+
+    std::erase_if(m_volumeSurfaces, [](const std::weak_ptr<VolumeSurface>& weak) {
+      return weak.expired();
+    });
+
+    m_volumeSurfaces.push_back(surface);
+
+    return surface;
+  }
+
   std::shared_ptr<RenderObject> AssetManager::loadRenderObject(
     const std::shared_ptr<Texture2D>& texture,
     const std::shared_ptr<Texture2D>& specularMap,
@@ -52,10 +105,7 @@ namespace vke {
   {
     return std::make_shared<RenderObject>(
       m_logicalDevice,
-      getDescriptorPool(),
-      *m_objectDescriptorSetLayout,
-      texture,
-      specularMap,
+      getMaterial(texture, specularMap),
       model
     );
   }
@@ -70,6 +120,21 @@ namespace vke {
     queueRelease(std::move(model));
   }
 
+  void AssetManager::release(std::shared_ptr<Mesh> mesh)
+  {
+    queueRelease(std::move(mesh));
+  }
+
+  void AssetManager::release(std::shared_ptr<VolumeSurface> surface)
+  {
+    if (surface)
+    {
+      surface->cancel();
+    }
+
+    queueRelease(std::move(surface));
+  }
+
   void AssetManager::release(std::shared_ptr<Texture> texture)
   {
     queueRelease(std::move(texture));
@@ -78,6 +143,20 @@ namespace vke {
   void AssetManager::release(std::shared_ptr<Texture2D> texture)
   {
     queueRelease(std::move(texture));
+  }
+
+  void AssetManager::updateVolumeSurfaces()
+  {
+    std::erase_if(m_volumeSurfaces, [](const std::weak_ptr<VolumeSurface>& weak) {
+      const std::shared_ptr<VolumeSurface> surface = weak.lock();
+
+      if (surface)
+      {
+        surface->update();
+      }
+
+      return !surface;
+    });
   }
 
   bool AssetManager::destroyReleasedResources()
@@ -128,7 +207,7 @@ namespace vke {
     return std::make_shared<SmokeSystem>(
       m_logicalDevice,
       *m_commandPool,
-      getDescriptorPool(),
+      m_descriptorAllocator,
       *m_smokeSystemDescriptorSetLayout,
       position,
       numParticles
@@ -140,9 +219,14 @@ namespace vke {
     return std::make_shared<Cloud>(m_logicalDevice, *m_commandPool);
   }
 
-  vk::DescriptorSetLayout AssetManager::getObjectDescriptorSetLayout() const
+  vk::DescriptorSetLayout AssetManager::getMaterialDescriptorSetLayout() const
   {
-    return *m_objectDescriptorSetLayout;
+    return *m_materialDescriptorSetLayout;
+  }
+
+  vk::DescriptorSetLayout AssetManager::getVolumeMaterialDescriptorSetLayout() const
+  {
+    return *m_volumeMaterialDescriptorSetLayout;
   }
 
   vk::DescriptorSetLayout AssetManager::getFontDescriptorSetLayout() const
@@ -162,7 +246,9 @@ namespace vke {
 
   void AssetManager::createDescriptorSetLayouts()
   {
-    createObjectDescriptorSetLayout();
+    createMaterialDescriptorSetLayout();
+
+    createVolumeMaterialDescriptorSetLayout();
 
     createFontDescriptorSetLayout();
 
@@ -171,43 +257,64 @@ namespace vke {
     createRayTracingDescriptorSetLayout();
   }
 
-  void AssetManager::createObjectDescriptorSetLayout()
+  void AssetManager::createMaterialDescriptorSetLayout()
   {
-    constexpr vk::DescriptorSetLayoutBinding transformLayout {
-      .binding = 0,
-      .descriptorType = vk::DescriptorType::eUniformBuffer,
-      .descriptorCount = 1,
-      .stageFlags = vk::ShaderStageFlagBits::eVertex |
-                    vk::ShaderStageFlagBits::eGeometry |
-                    vk::ShaderStageFlagBits::eFragment
-    };
-
     constexpr vk::DescriptorSetLayoutBinding textureLayout {
-      .binding = 1,
+      .binding = 0,
       .descriptorType = vk::DescriptorType::eCombinedImageSampler,
       .descriptorCount = 1,
       .stageFlags = vk::ShaderStageFlagBits::eFragment
     };
 
     constexpr vk::DescriptorSetLayoutBinding specularLayout {
-      .binding = 4,
+      .binding = 1,
       .descriptorType = vk::DescriptorType::eCombinedImageSampler,
       .descriptorCount = 1,
       .stageFlags = vk::ShaderStageFlagBits::eFragment
     };
 
-    constexpr std::array objectBindings {
-      transformLayout,
+    constexpr std::array materialBindings {
       textureLayout,
       specularLayout
     };
 
-    const vk::DescriptorSetLayoutCreateInfo objectLayoutCreateInfo {
-      .bindingCount = static_cast<uint32_t>(objectBindings.size()),
-      .pBindings = objectBindings.data()
+    const vk::DescriptorSetLayoutCreateInfo materialLayoutCreateInfo {
+      .bindingCount = static_cast<uint32_t>(materialBindings.size()),
+      .pBindings = materialBindings.data()
     };
 
-    m_objectDescriptorSetLayout = m_logicalDevice->createDescriptorSetLayout(objectLayoutCreateInfo);
+    m_materialDescriptorSetLayout = m_logicalDevice->createDescriptorSetLayout(materialLayoutCreateInfo);
+  }
+
+  void AssetManager::createVolumeMaterialDescriptorSetLayout()
+  {
+    constexpr std::array bindings {
+      vk::DescriptorSetLayoutBinding {
+        .binding = 0,
+        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment
+      },
+      vk::DescriptorSetLayoutBinding {
+        .binding = 1,
+        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment
+      },
+      vk::DescriptorSetLayoutBinding {
+        .binding = 2,
+        .descriptorType = vk::DescriptorType::eUniformBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment
+      }
+    };
+
+    const vk::DescriptorSetLayoutCreateInfo layoutCreateInfo {
+      .bindingCount = static_cast<uint32_t>(bindings.size()),
+      .pBindings = bindings.data()
+    };
+
+    m_volumeMaterialDescriptorSetLayout = m_logicalDevice->createDescriptorSetLayout(layoutCreateInfo);
   }
 
   void AssetManager::createFontDescriptorSetLayout()
@@ -298,7 +405,9 @@ namespace vke {
         .binding = 2,
         .descriptorType = vk::DescriptorType::eUniformBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eRaygenKHR
+        .stageFlags = vk::ShaderStageFlagBits::eRaygenKHR |
+                      vk::ShaderStageFlagBits::eClosestHitKHR |
+                      vk::ShaderStageFlagBits::eAnyHitKHR
       },
       vk::DescriptorSetLayoutBinding {
         .binding = 3,
@@ -324,15 +433,42 @@ namespace vke {
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eIntersectionKHR
       },
-      vk::DescriptorSetLayoutBinding {
+      vk::DescriptorSetLayoutBinding { // Depth of the primary hit
         .binding = 7,
+        .descriptorType = vk::DescriptorType::eStorageImage,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eRaygenKHR
+      },
+      vk::DescriptorSetLayoutBinding { // Vertex and index addresses of the volume surface chunks
+        .binding = 8,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
+      },
+      vk::DescriptorSetLayoutBinding { // Albedo and specular arrays of the traced volume surface palettes
+        .binding = 9,
+        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+        .descriptorCount = 64,
+        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
+      },
+      vk::DescriptorSetLayoutBinding { // Vertex addresses and textures of the traced foliage geometries
+        .binding = 10,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR |
+                      vk::ShaderStageFlagBits::eAnyHitKHR
+      },
+      vk::DescriptorSetLayoutBinding {
+        .binding = 11,
         .descriptorType = vk::DescriptorType::eCombinedImageSampler,
         .descriptorCount = 256,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
+        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR |
+                      vk::ShaderStageFlagBits::eAnyHitKHR
       }
     };
 
-    // Binding 7 uses variable descriptor count and partial binding.
+    // Binding 9 is partially bound; binding 11, the last, uses variable descriptor count and partial binding (a
+    // variable count binding must be the highest numbered).
     constexpr std::array bindingFlags {
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},
@@ -340,6 +476,10 @@ namespace vke {
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},
+      vk::DescriptorBindingFlags {},
+      vk::DescriptorBindingFlags {},
+      vk::DescriptorBindingFlags {},
+      vk::DescriptorBindingFlags { vk::DescriptorBindingFlagBits::ePartiallyBound },
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlagBits::eVariableDescriptorCount | vk::DescriptorBindingFlagBits::ePartiallyBound
     };
@@ -373,7 +513,7 @@ namespace vke {
       fontPath->second,
       fontSize,
       *m_commandPool,
-      getDescriptorPool(),
+      m_descriptorAllocator,
       *m_fontDescriptorSetLayout
     );
 
@@ -387,36 +527,6 @@ namespace vke {
     };
 
     m_commandPool = m_logicalDevice->createCommandPool(poolInfo);
-  }
-
-  void AssetManager::createDescriptorPool()
-  {
-    const std::array<vk::DescriptorPoolSize, 3> poolSizes {{
-      { vk::DescriptorType::eUniformBuffer, m_logicalDevice->getMaxFramesInFlight() * m_descriptorPoolSize },
-      { vk::DescriptorType::eStorageBuffer, m_logicalDevice->getMaxFramesInFlight() * m_descriptorPoolSize },
-      { vk::DescriptorType::eCombinedImageSampler, m_logicalDevice->getMaxFramesInFlight() * m_descriptorPoolSize }
-    }};
-
-    const vk::DescriptorPoolCreateInfo poolCreateInfo {
-      .maxSets = m_logicalDevice->getMaxFramesInFlight() * m_descriptorPoolSize,
-      .poolSizeCount = static_cast<uint32_t>(poolSizes.size()),
-      .pPoolSizes = poolSizes.data()
-    };
-
-    m_descriptorPools.push_back(m_logicalDevice->createDescriptorPool(poolCreateInfo));
-  }
-
-  vk::DescriptorPool AssetManager::getDescriptorPool()
-  {
-    m_currentDescriptorPoolSize++;
-
-    if (m_currentDescriptorPoolSize > m_descriptorPoolSize)
-    {
-      m_currentDescriptorPoolSize = 1;
-      createDescriptorPool();
-    }
-
-    return *m_descriptorPools.back();
   }
 
   void AssetManager::queueRelease(std::shared_ptr<void> resource)
@@ -434,6 +544,35 @@ namespace vke {
     {
       m_releasedResources.push_back(std::move(resource));
     }
+  }
+
+  std::shared_ptr<Material> AssetManager::getMaterial(const std::shared_ptr<Texture2D>& texture,
+                                                      const std::shared_ptr<Texture2D>& specularMap)
+  {
+    const std::pair<const Texture*, const Texture*> key { texture.get(), specularMap.get() };
+
+    // A live material keeps its textures alive, so a key can only be reused for other textures once its entry has expired.
+    auto& cached = m_materials[key];
+
+    if (auto material = cached.lock())
+    {
+      return material;
+    }
+
+    auto material = std::make_shared<Material>(m_logicalDevice, m_descriptorAllocator, *m_materialDescriptorSetLayout,
+                                               texture, specularMap);
+    cached = material;
+
+    if (m_materials.size() >= m_materialPruneThreshold)
+    {
+      std::erase_if(m_materials, [](const auto& entry) {
+        return entry.second.expired();
+      });
+
+      m_materialPruneThreshold = std::max<size_t>(64, m_materials.size() * 2);
+    }
+
+    return material;
   }
 
 } // namespace vke

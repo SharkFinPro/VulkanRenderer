@@ -1,34 +1,87 @@
 #ifndef VKE_MOUSEPICKER_H
 #define VKE_MOUSEPICKER_H
 
+#include "DrawRun.h"
+#include "PickRequests.h"
+#include "PickResult.h"
+#include <glm/mat4x4.hpp>
 #include <imgui.h>
 #include <vulkan/vulkan_raii.hpp>
+#include <array>
+#include <functional>
 #include <memory>
-#include <unordered_map>
+#include <optional>
+#include <span>
 #include <vector>
 
 namespace vke {
 
+  class CommandBuffer;
   class LogicalDevice;
   class PipelineManager;
   enum class PipelineType;
   struct RenderInfo;
   class RenderObject;
-  class SingleUseCommandBuffer;
+  class VolumeSurface;
+
+  // continuous picks every frame the cursor is over the scene and something pickable was submitted. onRequest picks only
+  // in frames that a requestPick call asked for, and skips the picking pass, its readback and the per-submission
+  // bookkeeping in every other frame.
+  enum class PickMode {
+    continuous,
+    onRequest
+  };
+
+  // Receives what the cursor was over in the picked frame, or nullopt (see MousePicker::requestPick).
+  using PickCallback = std::function<void(const std::optional<PickResult>&)>;
 
   class MousePicker {
   public:
-    MousePicker(std::shared_ptr<LogicalDevice> logicalDevice,
-                vk::CommandPool commandPool);
+    explicit MousePicker(std::shared_ptr<LogicalDevice> logicalDevice);
+
+    // Continuous by default. In onRequest mode the flags passed to renderObject/renderVolumeSurface and getPickResult
+    // only update for frames that picked, so use requestPick to read a result.
+    void setPickMode(PickMode pickMode);
+
+    [[nodiscard]] PickMode getPickMode() const;
+
+    // Takes a pick in the first frame whose objects are submitted after the render() that follows this call, using the
+    // cursor position in that frame, and calls callback exactly once, from inside render(), when that frame's readback
+    // resolves (up to the frames in flight later). It receives what getPickResult would report for that frame, or
+    // nullopt over empty space, when the cursor is not over the scene or nothing pickable was submitted, or once the
+    // object has been destroyed. A request made while frames never reach their readback (a minimized window, a frame
+    // abandoned for a swapchain rebuild) waits for the next frame that does. Works in both modes; in continuous mode it
+    // attaches to the next frame's readback. In onRequest mode only pickable submissions are drawn into the pick: render
+    // objects through Renderer3D::renderPickableObject (or renderObject with a non-null flag), volume surfaces with a
+    // non-null flag; renderObject with a null flag is not pickable. Frame thread only. A request made from inside a callback is active for the
+    // very next frame. Callbacks still queued when the picker is destroyed are dropped without firing, so one that
+    // captures a shared_ptr back to the engine would keep it alive forever. getPickResult and the flags describe a
+    // pick only in the application iteration right after the render() that resolved it, so in onRequest mode read the
+    // result in the callback.
+    void requestPick(PickCallback callback);
 
     // Whether the cursor was over the scene image in the most recently rendered frame, whether or not anything pickable
-    // was submitted. False after a frame that skipped picking.
+    // was submitted. False after a frame that never reached the picking pass (zero-sized scene, abandoned frame). It
+    // describes a newer frame than getPickResult, so a pick can still be reported for a moment after this turns false.
     [[nodiscard]] bool canMousePick() const;
+
+    // What the cursor was over in a frame rendered a few frames ago: nullopt over empty space, off the scene, when no
+    // result has arrived, or once the object has been destroyed. Only objects submitted as pickable are picked (a
+    // non-null flag, or renderPickableObject). The one-pixel readback is recorded into the frame's command buffer and
+    // read when that frame-in-flight slot comes around again, so the answer lags by up to the number of frames in flight and nothing waits on the GPU. Like the
+    // flags, it is set while the frame renders, so read it before submitting this frame's objects.
+    [[nodiscard]] std::optional<PickResult> getPickResult() const;
 
     // Called before each frame's rendering, so a frame that never reaches the picking readback (a zero-sized scene
     // view, a frame abandoned for a swapchain rebuild) reports that it can't pick rather than the previous answer.
     void beginFrame();
 
+    // Reads the result recorded when this frame-in-flight slot was last used, once the frame has completed (call after
+    // FrameScheduler::beginFrame and beginFrame). Sets the pick result and the flags of this frame's submissions of the
+    // picked object, then calls the callbacks of the requests that frame carried.
+    void resolveReadback(uint32_t currentFrame);
+
+    // At the end of every frame: drops its submissions and activates the requests made so far for the next frame.
     void clearObjectsToMousePick();
 
     void setViewportExtent(vk::Extent2D viewportExtent);
@@ -42,14 +95,49 @@ namespace vke {
     // Whether the scene view is the UI element under the cursor, rather than covered by another window.
     void setSceneHovered(bool sceneHovered);
 
-    void renderObject(const std::shared_ptr<RenderObject>& renderObject, bool* mousePicked);
-
+    // sceneDescriptorSet is the frame's scene set (set 0), which holds the object table and draw slots the runs index.
+    // Renderer3D builds the runs from the pick entries: plainRuns for the objects drawn as opaque, alphaTestedRuns
+    // (grouped by material too) for those whose texture cuts them out, volumeRuns for the volume surfaces' chunks.
     void render(const RenderInfo* renderInfo,
-                const std::shared_ptr<PipelineManager>& pipelineManager) const;
+                const std::shared_ptr<PipelineManager>& pipelineManager,
+                vk::DescriptorSet sceneDescriptorSet,
+                std::span<const DrawRun> plainRuns,
+                std::span<const DrawRun> alphaTestedRuns,
+                std::span<const DrawRun> volumeRuns) const;
 
-    void handleRenderedMousePickingImage(vk::Image image);
+    // Records the one-pixel copy under the cursor into the frame's command buffer, after the picking pass has ended.
+    // Only the host read after the frame completes uses the result. Also updates canMousePick.
+    void recordReadback(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                        vk::Image image,
+                        uint32_t currentFrame);
 
   private:
+    // Only Renderer3D submits pick entries, since each needs the object table slot it gave the render submission, and
+    // it reads them to build the picking draws.
+    friend class Renderer3D;
+
+    // Whether this frame's submissions are picked: always in continuous mode, otherwise only with a request active.
+    [[nodiscard]] bool isPicking() const;
+
+    // Refreshes canMousePick for a frame that skips picking.
+    void updateCanMousePick();
+
+    // mousePicked may be null; otherwise it is set to whether the object was under the cursor in the frame the readback
+    // describes (see getPickResult), on every submission of that object this frame. An alpha-tested object is picked
+    // only where its texture is opaque enough, matching how it is drawn. slot is the object table slot of the render
+    // submission this is for (Renderer3D submits the object for rendering first). Returns the picking id the table
+    // entry of that slot must carry, which the picking shaders write. Returns 0 (nothing recorded) when the frame is not
+    // picking.
+    [[nodiscard]] uint32_t renderObject(const std::shared_ptr<RenderObject>& renderObject,
+                                        bool* mousePicked,
+                                        bool alphaTested,
+                                        uint32_t slot);
+
+    // The same for a volume surface submission; the picking id comes from the surface's table entry, shared by its chunks.
+    // Returns 0 when the frame is not picking.
+    [[nodiscard]] uint32_t renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
+                                               bool* mousePicked);
+
     std::shared_ptr<LogicalDevice> m_logicalDevice;
 
     vk::Extent2D m_viewportExtent { 1, 1 };
@@ -60,30 +148,88 @@ namespace vke {
 
     bool m_sceneHovered = false;
 
-    std::vector<std::pair<std::shared_ptr<RenderObject>, uint32_t>> m_renderObjectsToMousePick;
-    std::unordered_map<uint32_t, bool*> m_mousePickingItems;
+    PickMode m_pickMode = PickMode::continuous;
+
+    PickRequests<PickResult> m_pickRequests;
+
+    struct PickEntry {
+      std::shared_ptr<RenderObject> object;
+      uint32_t slot;
+      bool alphaTested;
+      // Set for a volume surface, which has no render object or slot of its own
+      std::shared_ptr<VolumeSurface> surface = nullptr;
+    };
+
+    std::vector<PickEntry> m_renderObjectsToMousePick;
+    // Indexed by object id - 1; entries may be null.
+    std::vector<bool*> m_mousePickingFlags;
+
+    // The matrices the latest picking pass used, for turning a depth back into a world position.
+    mutable glm::mat4 m_viewMatrix { 1.0f };
+    mutable glm::mat4 m_projectionMatrix { 1.0f };
+
+    struct Pick {
+      std::weak_ptr<RenderObject> renderObject;
+      std::weak_ptr<VolumeSurface> volumeSurface;
+      uint32_t triangleIndex;
+      glm::vec3 worldPosition;
+      float depth;
+    };
+    std::optional<Pick> m_pick;
 
     bool m_canMousePick = false;
 
-    vk::CommandPool m_commandPool = nullptr;
+    // One per frame in flight: the readback buffer (persistently mapped) and what is needed to interpret it. The
+    // entries are the frame's pick entries, swapped in so nothing is copied; they keep the objects alive for at most
+    // the frames in flight after the application stops submitting them. The application's flags are not kept. The
+    // callbacks are the requests the frame carries, fired when it resolves, also when the frame could not pick.
+    struct ReadbackSlot {
+      vk::raii::Buffer buffer = nullptr;
+      vk::raii::DeviceMemory memory = nullptr;
+      const void* mapped = nullptr;
+      bool pending = false;
+      int32_t mouseX = 0;
+      int32_t mouseY = 0;
+      vk::Extent2D extent { 1, 1 };
+      glm::mat4 viewMatrix { 1.0f };
+      glm::mat4 projectionMatrix { 1.0f };
+      std::vector<PickEntry> entries;
+      std::vector<PickCallback> callbacks;
+    };
+    std::vector<ReadbackSlot> m_readbackSlots;
 
-    vk::raii::Buffer m_stagingBuffer = nullptr;
-    vk::raii::DeviceMemory m_stagingBufferMemory = nullptr;
+    void createReadbackSlots();
+
+    void renderRuns(const RenderInfo* renderInfo,
+                    const std::shared_ptr<PipelineManager>& pipelineManager,
+                    vk::DescriptorSet sceneDescriptorSet,
+                    std::span<const DrawRun> runs,
+                    bool alphaTested) const;
 
     bool validateMousePickingMousePosition(int32_t& mouseX,
                                            int32_t& mouseY);
 
-    [[nodiscard]] uint32_t getIDFromMousePickingImage(vk::Image image,
-                                                      int32_t mouseX,
-                                                      int32_t mouseY) const;
+    void storePick(const ReadbackSlot& slot,
+                   const std::array<uint32_t, 4>& pixel);
 
-    [[nodiscard]] static uint32_t getObjectIDFromBuffer(const vk::raii::DeviceMemory& stagingBufferMemory);
+    void flagCurrentSubmissions(const RenderObject* pickedObject,
+                                const VolumeSurface* pickedSurface);
 
-    static void transitionImageForReading(const SingleUseCommandBuffer& commandBuffer,
+    [[nodiscard]] static glm::vec3 getWorldPosition(const ReadbackSlot& slot,
+                                                    float depth);
+
+    static void recordPixelCopy(const CommandBuffer& commandBuffer,
+                                vk::Image image,
+                                const ReadbackSlot& slot);
+
+    static void transitionImageForReading(const CommandBuffer& commandBuffer,
                                           vk::Image image);
 
-    static void transitionImageForWriting(const SingleUseCommandBuffer& commandBuffer,
+    static void transitionImageForWriting(const CommandBuffer& commandBuffer,
                                           vk::Image image);
+
+    static void makeReadbackVisibleToHost(const CommandBuffer& commandBuffer,
+                                          vk::Buffer buffer);
   };
 
 } // namespace vke

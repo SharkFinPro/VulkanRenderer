@@ -13,20 +13,25 @@ layout(push_constant) uniform CrossesPC {
   uint useChromaDepth;
 } pc;
 
-layout(set = 1, binding = 0) uniform PointLightsMetadata {
+layout(set = 2, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
   int numSpotLights;
+  int numDirectionalLights;
 };
 
-layout(set = 1, binding = 1) readonly buffer PointLights {
+layout(set = 2, binding = 1) readonly buffer PointLights {
   PointLight pointLights[];
 };
 
-layout(set = 1, binding = 2) readonly buffer SpotLights {
+layout(set = 2, binding = 2) readonly buffer SpotLights {
   SpotLight spotLights[];
 };
 
-layout(set = 1, binding = 3) uniform Camera {
+layout(set = 2, binding = 6) readonly buffer DirectionalLights {
+  DirectionalLight directionalLights[];
+};
+
+layout(set = 2, binding = 3) uniform Camera {
   vec3 position;
 } camera;
 
@@ -58,6 +63,11 @@ void main()
   for (int i = 0; i < numSpotLights; i++)
   {
     result += StandardSpotLightAffect(spotLights[i], color, fragNormal, fragPos, camera.position, pc.shininess);
+  }
+
+  for (int i = 0; i < numDirectionalLights; i++)
+  {
+    result += StandardDirectionalLightAffect(directionalLights[i], color, fragNormal, fragPos, camera.position, pc.shininess);
   }
 
   outColor = vec4(result, 1.0);

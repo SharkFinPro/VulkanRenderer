@@ -2,10 +2,13 @@
 #define VKE_RENDERINGMANAGER_H
 
 #include "../../utilities/EventSystem.h"
+#include "../window/PresentMode.h"
+#include "../../utilities/FrameLimiter.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 struct ImDrawList;
 
@@ -23,6 +26,7 @@ namespace vke {
   class Renderer3D;
   class Surface;
   class SwapChain;
+  class UploadQueue;
   class Window;
 
   // Where the scene image sits, in ImGui screen coordinates (the space ImGui::GetIO().MousePos uses).
@@ -43,7 +47,10 @@ namespace vke {
                      std::string sceneViewName,
                      bool useDockspace,
                      bool rayTracingEnabled,
-                     const std::shared_ptr<AssetManager>& assetManager);
+                     PresentMode presentMode,
+                     double frameRateLimit,
+                     const std::shared_ptr<AssetManager>& assetManager,
+                     std::shared_ptr<UploadQueue> uploadQueue);
 
     ~RenderingManager();
 
@@ -60,6 +67,10 @@ namespace vke {
     [[nodiscard]] bool isSceneRightDragged() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getOffscreenImageDescriptorSetLayout() const;
+
+    [[nodiscard]] vk::DescriptorSetLayout getOutlineMaskDescriptorSetLayout() const;
+
+    [[nodiscard]] vk::DescriptorSetLayout getRayTracingImagesDescriptorSetLayout() const;
 
     [[nodiscard]] vk::Format getSwapChainImageFormat() const;
 
@@ -82,6 +93,36 @@ namespace vke {
 
     [[nodiscard]] bool isRayTracingEnabled() const;
 
+    // Sets the preferred present mode and returns the one expected to be used (see choosePresentMode), judged from the
+    // surface support read at the last swapchain rebuild. Safe to call between frames; takes effect when the swapchain
+    // is next rebuilt, normally at the end of the next frame. See docs/architecture/frame-pacing.md.
+    PresentMode setPresentMode(PresentMode mode);
+
+    // Caps the frame rate at the given frames per second; 0 = unlimited. Returns the cap now in effect: 0 when the
+    // request was 0, negative, non-finite or too large to time. Safe between frames; takes effect from the next frame.
+    // See docs/architecture/frame-pacing.md.
+    double setFrameRateLimit(double framesPerSecond);
+
+    [[nodiscard]] double getFrameRateLimit() const;
+
+    // Bytes of mesh data copied to the GPU per frame (EngineConfig::Rendering::uploadBytesPerFrame). Takes effect from
+    // the next frame.
+    void setUploadBytesPerFrame(uint64_t bytes);
+
+    [[nodiscard]] uint64_t getUploadBytesPerFrame() const;
+
+    // Sleeps then spins until the next frame may start; VulkanEngine::render calls it once per frame.
+    void waitForFrameRateLimit();
+
+    // The requested preference.
+    [[nodiscard]] PresentMode getPresentMode() const;
+
+    // The mode the current swapchain uses.
+    [[nodiscard]] PresentMode getActivePresentMode() const;
+
+    // As of the last swapchain rebuild.
+    [[nodiscard]] const std::vector<PresentMode>& getSupportedPresentModes() const;
+
     [[nodiscard]] SceneViewRect getSceneViewRect() const;
 
     // Called once per frame right after the scene image is drawn; pass nullptr / an empty function to clear.
@@ -91,6 +132,8 @@ namespace vke {
     std::shared_ptr<LogicalDevice> m_logicalDevice;
 
     std::shared_ptr<FrameScheduler> m_frameScheduler;
+
+    std::shared_ptr<UploadQueue> m_uploadQueue;
 
     std::shared_ptr<Surface> m_surface;
 
@@ -127,6 +170,12 @@ namespace vke {
     EventListener<FramebufferResizeEvent> m_framebufferResizeEventListener;
 
     bool m_rayTracingEnabled;
+
+    PresentMode m_presentModePreference;
+
+    FrameLimiter m_frameLimiter;
+
+    std::vector<PresentMode> m_supportedPresentModes;
 
     SceneViewRect m_sceneViewRect;
 

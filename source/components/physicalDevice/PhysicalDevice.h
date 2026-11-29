@@ -91,7 +91,6 @@ namespace vke {
     // The features the engine enables; the suitability check tests exactly these.
     using FeatureChain = vk::StructureChain<
       vk::PhysicalDeviceFeatures2,
-      vk::PhysicalDeviceVulkan11Features,
       vk::PhysicalDeviceVulkan12Features,
       vk::PhysicalDeviceVulkan13Features,
       vk::PhysicalDeviceAccelerationStructureFeaturesKHR,

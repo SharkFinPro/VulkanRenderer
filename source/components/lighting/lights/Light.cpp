@@ -2,6 +2,9 @@
 #include "../../logicalDevice/LogicalDevice.h"
 #include "../../renderingManager/ImageResource.h"
 
+#include <cmath>
+#include <stdexcept>
+
 namespace vke {
 
   Light::Light(std::shared_ptr<LogicalDevice> logicalDevice,
@@ -68,6 +71,71 @@ namespace vke {
   vk::Extent2D Light::getShadowMapExtent() const
   {
     return m_shadowMapExtent;
+  }
+
+  float Light::getRange() const
+  {
+    return m_range;
+  }
+
+  void Light::setRange(const float range)
+  {
+    if (!isValidLightRange(range, s_shadowNearPlane))
+    {
+      throw std::invalid_argument("Light::setRange: the range must be 0 or finite and greater than the shadow near plane");
+    }
+
+    m_range = range;
+  }
+
+  float Light::getShadowRange() const
+  {
+    return m_shadowRange;
+  }
+
+  float Light::getEffectiveShadowRange() const
+  {
+    return effectiveShadowRange(m_shadowRange, m_range);
+  }
+
+  void Light::setShadowRange(const float range)
+  {
+    if (!std::isfinite(range) || !(range > s_shadowNearPlane))
+    {
+      throw std::invalid_argument("Light::setShadowRange: the range must be finite and greater than the shadow near plane");
+    }
+
+    m_shadowRange = range;
+  }
+
+  ShadowBias Light::getShadowBias() const
+  {
+    return m_shadowBias;
+  }
+
+  void Light::setShadowBias(const ShadowBias& bias)
+  {
+    if (!isValidShadowBias(bias))
+    {
+      throw std::invalid_argument("Light::setShadowBias: the terms must be finite and not negative");
+    }
+
+    m_shadowBias = bias;
+  }
+
+  float Light::getShadowFilterRadius() const
+  {
+    return m_shadowFilterRadius;
+  }
+
+  void Light::setShadowFilterRadius(const float texels)
+  {
+    if (!isValidShadowFilterRadius(texels))
+    {
+      throw std::invalid_argument("Light::setShadowFilterRadius: the radius must be between 0 and 64 texels");
+    }
+
+    m_shadowFilterRadius = texels;
   }
 
   std::shared_ptr<ImageResource> Light::getShadowMapDepthImageResource() const

@@ -1,21 +1,126 @@
 #include "Renderer3D.h"
 #include "MousePicker.h"
+#include "ObjectTable.h"
 #include "../../assets/AssetManager.h"
+#include "../../assets/objects/Material.h"
 #include "../../assets/objects/Model.h"
 #include "../../assets/objects/RenderObject.h"
+#include "../../assets/objects/Mesh.h"
 #include "../../assets/particleSystems/SmokeSystem.h"
+#include "../../assets/volume/VolumePalette.h"
+#include "../../assets/volume/VolumeSurface.h"
 #include "../../assets/textures/Texture3D.h"
 #include "../../assets/textures/TextureCubemap.h"
 #include "../../commandBuffer/CommandBuffer.h"
 #include "../../lighting/LightingManager.h"
+#include "../../lighting/lights/Light.h"
+#include "../../lighting/lights/PointLight.h"
+#include "../../lighting/lights/DirectionalLight.h"
+#include "../../lighting/lights/SpotLight.h"
 #include "../../logicalDevice/LogicalDevice.h"
 #include "../../physicalDevice/PhysicalDevice.h"
 #include "../../pipelines/descriptorSets/DescriptorSet.h"
 #include "../../pipelines/implementations/LinePipeline.h"
+#include "../../pipelines/implementations/common/PipelineTypes.h"
 #include "../../pipelines/pipelineManager/PipelineManager.h"
+#include "../../pipelines/uniformBuffers/UniformBuffer.h"
+#include "../../../utilities/Frustum.h"
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/matrix.hpp>
 #include <algorithm>
+#include <array>
+#include <cassert>
 #include <cmath>
+#include <iostream>
+#include <iterator>
+#include <numeric>
+#include <span>
 #include <stdexcept>
+#include <utility>
+
+namespace {
+
+  // The pipelines whose fragment shaders light the object, which take the lighting set at set 2
+  [[nodiscard]] bool usesLightingSet(const vke::PipelineType pipelineType)
+  {
+    switch (pipelineType)
+    {
+      case vke::PipelineType::bumpyCurtain:
+      case vke::PipelineType::crosses:
+      case vke::PipelineType::curtain:
+      case vke::PipelineType::ellipticalDots:
+      case vke::PipelineType::noisyEllipticalDots:
+      case vke::PipelineType::object:
+      case vke::PipelineType::snake:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  // The pipelines whose vertex stage places every vertex by the model matrix alone, so the model's bounds under that
+  // matrix enclose everything they draw and the main pass can cull them against the camera. Others displace vertices
+  // (curtains, snake) or emit geometry from a geometry stage (crosses, snake), which can reach past the bounds; a pipeline
+  // not listed here is never culled.
+  [[nodiscard]] bool cullsByBounds(const vke::PipelineType pipelineType)
+  {
+    switch (pipelineType)
+    {
+      case vke::PipelineType::cubeMap:
+      case vke::PipelineType::ellipticalDots:
+      case vke::PipelineType::magnifyWhirlMosaic:
+      case vke::PipelineType::noisyEllipticalDots:
+      case vke::PipelineType::object:
+      case vke::PipelineType::texturedPlane:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  [[nodiscard]] bool castsShadows(const std::shared_ptr<vke::Light>& light)
+  {
+    return light->castsShadows();
+  }
+
+  // How many lists the shadow maps need: one per cube face of each point light that casts shadows, one per spot light that
+  // does and one per configured cascade of each directional light that does (at least the fitted ones)
+  [[nodiscard]] size_t countShadowLists(const vke::LightingManager& lightingManager)
+  {
+    size_t cascades = 0;
+
+    for (const std::shared_ptr<vke::Light>& light : lightingManager.getDirectionalLightsToRender())
+    {
+      if (const auto directionalLight = vke::LightingManager::asShadowCastingDirectionalLight(light))
+      {
+        cascades += directionalLight->getCascadeCount();
+      }
+    }
+
+    return 6 * static_cast<size_t>(std::ranges::count_if(lightingManager.getPointLightsToRender(), castsShadows)) +
+           static_cast<size_t>(std::ranges::count_if(lightingManager.getSpotLightsToRender(), castsShadows)) + cascades;
+  }
+
+  // The camera block of the scene set (SceneCamera in shaders/common/SceneData.glsl)
+  struct SceneCamera {
+    glm::mat4 view;
+    glm::mat4 proj;
+  };
+
+  [[nodiscard]] vke::ObjectData makeObjectData(const glm::mat4& model,
+                                               const uint32_t pickId)
+  {
+    return {
+      .model = model,
+      .normalMatrix = glm::mat4(glm::transpose(glm::inverse(glm::mat3(model)))),
+      .pickId = pickId,
+      .pad0 = 0,
+      .pad1 = 0,
+      .pad2 = 0
+    };
+  }
+
+} // namespace
 
 namespace vke {
 
@@ -27,13 +132,15 @@ namespace vke {
 
     createDescriptorPool();
 
-    m_mousePicker = std::make_shared<MousePicker>(m_logicalDevice, m_commandPool);
+    m_mousePicker = std::make_shared<MousePicker>(m_logicalDevice);
 
     createDescriptorSets();
 
+    createSceneDescriptorSet();
+
     if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
-      m_rayTracer = std::make_unique<RayTracer>(m_logicalDevice, m_assetManager, m_commandPool, m_descriptorPool);
+      m_rayTracer = std::make_unique<RayTracer>(m_logicalDevice, m_assetManager, m_descriptorPool);
     }
   }
 
@@ -48,7 +155,649 @@ namespace vke {
                                     const std::shared_ptr<PipelineManager>& pipelineManager,
                                     const uint32_t currentFrame) const
   {
-    lightingManager->renderShadowMaps(commandBuffer, pipelineManager, &m_renderObjectsToRenderFlattened, currentFrame);
+    const ShadowDrawLists lists {
+      .pointLightFaceRuns = std::span(m_pointShadowFaceRuns).first(m_pointShadowListCount),
+      .spotLightRuns = std::span(m_spotShadowRuns).first(m_spotShadowCount),
+      .volumePointLightFaceRuns = std::span(m_volumePointShadowFaceRuns).first(m_pointShadowListCount),
+      .volumeSpotLightRuns = std::span(m_volumeSpotShadowRuns).first(m_spotShadowCount),
+      .directionalLightRuns = std::span(m_directionalShadowRuns).first(m_directionalShadowCount),
+      .volumeDirectionalLightRuns = std::span(m_volumeDirectionalShadowRuns).first(m_directionalShadowCount)
+    };
+
+    lightingManager->renderShadowMaps(commandBuffer, pipelineManager, lists,
+                                      m_sceneDescriptorSet->getDescriptorSet(currentFrame), currentFrame);
+  }
+
+  void Renderer3D::updateSceneData(const RenderInfo* renderInfo,
+                                   const std::shared_ptr<LightingManager>& lightingManager)
+  {
+    const uint32_t currentFrame = renderInfo->currentFrame;
+
+    gatherVolumeChunks();
+
+    size_t volumeSubmissionChunks = 0;
+    size_t volumeOutlineChunks = 0;
+
+    for (size_t i = 0; i < m_volumeDrawChunks.size(); ++i)
+    {
+      (i < m_volumeSurfacesToRender.size() ? volumeSubmissionChunks : volumeOutlineChunks) += m_volumeDrawChunks[i].chunkCount;
+    }
+
+    const size_t objectCount = m_renderObjectsToRenderFlattened.size() + m_outlineObjects.size() + m_volumeDrawChunks.size();
+
+    // The most every pass's list can hold: each shadow list and the pipelines' lists take at most every submission
+    // (together, the pipelines' lists exactly that many), then the pickable ones and the outlines. The volume surfaces
+    // add the same lists of their chunks (the shadow lists, the main pass and picking), then their outlines.
+    const size_t slotCount = (countShadowLists(*lightingManager) + 1) * m_renderObjectsToRenderFlattened.size() +
+                             m_mousePicker->m_renderObjectsToMousePick.size() + m_outlineObjects.size() +
+                             (countShadowLists(*lightingManager) + 2) * volumeSubmissionChunks + volumeOutlineChunks;
+
+    if (m_objectTable->reserve(currentFrame, objectCount, slotCount))
+    {
+      // Only this frame's set: the others may still be in use by frames in flight.
+      m_sceneDescriptorSet->updateDescriptorSet(currentFrame, [this](const vk::DescriptorSet descriptorSet, const size_t frame)
+      {
+        return getSceneDescriptorWrites(descriptorSet, frame);
+      });
+    }
+
+    writeObjectTable(currentFrame);
+
+    const RenderInfo sceneRenderInfo = makeSceneRenderInfo(renderInfo);
+
+    const SceneCamera camera {
+      .view = m_viewMatrix,
+      .proj = sceneRenderInfo.getProjectionMatrix()
+    };
+
+    // The same matrices the camera block gives the shaders, so the planes are the ones the vertex stages clip against
+    const Frustum cameraFrustum = Frustum::fromViewProjection(camera.proj * camera.view);
+
+    // What the scene projection uses, so the cascades slice the frustum that is drawn
+    const CascadeCamera cascadeCamera {
+      .view = m_viewMatrix,
+      .fieldOfViewDegrees = m_fieldOfView,
+      .aspect = static_cast<float>(sceneRenderInfo.extent.width) / static_cast<float>(sceneRenderInfo.extent.height),
+      .nearPlane = m_nearPlane
+    };
+
+    [[maybe_unused]] const uint32_t slotsWritten = buildDrawLists(m_objectTable->getDrawSlots(currentFrame),
+                                                                  cameraFrustum, cascadeCamera, *lightingManager);
+    assert(slotsWritten <= m_objectTable->getDrawSlotCapacity(currentFrame));
+
+    m_cameraUniform->update(currentFrame, &camera);
+
+    // The lights' cascades are fitted now
+    lightingManager->writeDirectionalLights(currentFrame);
+  }
+
+  void Renderer3D::gatherVolumeChunks()
+  {
+    m_volumeChunks.clear();
+    m_volumeDrawChunks.clear();
+
+    // The volume entries follow the render submissions' and the outlines'
+    auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size() + m_outlineObjects.size());
+
+    uint32_t drawnTotal = 0;
+
+    const auto gather = [&](const std::vector<VolumeSurfaceDraw>& draws) {
+      for (const VolumeSurfaceDraw& draw : draws)
+      {
+        const auto firstChunk = static_cast<uint32_t>(m_volumeChunks.size());
+
+        for (const DisplayedChunk& chunk : draw.surface->getDisplayedChunks())
+        {
+          m_volumeChunks.push_back({ chunk.mesh, transformAABB(chunk.localBounds, draw.modelMatrix) });
+        }
+
+        m_volumeDrawChunks.push_back({ slot++, firstChunk, static_cast<uint32_t>(m_volumeChunks.size()) - firstChunk });
+      }
+    };
+
+    gather(m_volumeSurfacesToRender);
+
+    for (const VolumeDrawChunks& draw : m_volumeDrawChunks)
+    {
+      drawnTotal += draw.chunkCount;
+    }
+
+    gather(m_volumeOutlines);
+
+    m_volumeChunkCounts.total = drawnTotal;
+  }
+
+  void Renderer3D::gatherTracedVolumeChunks()
+  {
+    m_tracedVolumeChunks.clear();
+
+    // The submitted surfaces only, whole: shadows and reflections reach chunks outside the view
+    for (size_t i = 0; i < m_volumeSurfacesToRender.size(); ++i)
+    {
+      const VolumeSurfaceDraw& draw = m_volumeSurfacesToRender[i];
+      const VolumeDrawChunks& chunks = m_volumeDrawChunks[i];
+
+      for (uint32_t c = chunks.firstChunk; c < chunks.firstChunk + chunks.chunkCount; ++c)
+      {
+        const Mesh* mesh = m_volumeChunks[c].mesh;
+
+        if (mesh->hasBLAS())
+        {
+          m_tracedVolumeChunks.push_back({ mesh, draw.modelMatrix, draw.surface->castsShadows(), draw.surface->getPalette() });
+        }
+      }
+    }
+  }
+
+  void Renderer3D::writeObjectTable(const uint32_t currentFrame)
+  {
+    ObjectData* entries = m_objectTable->getEntries(currentFrame);
+
+    m_slotKeys.clear();
+    m_slotBounds.clear();
+
+    for (size_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
+    {
+      writeObjectEntry(entries[slot], *m_renderObjectsToRenderFlattened[slot], m_pickIds[slot]);
+    }
+
+    // The outlines' entries follow the render submissions'
+    entries += m_renderObjectsToRenderFlattened.size();
+
+    for (size_t i = 0; i < m_outlineObjects.size(); ++i)
+    {
+      writeObjectEntry(entries[i], *m_outlineObjects[i].first, 0);
+    }
+
+    // The volume surfaces' entries, one per submission and outline, shared by all of its chunks. They are not in
+    // m_slotKeys and m_slotBounds, which hold render objects' slots only; the chunks are in m_volumeChunks.
+    entries += m_outlineObjects.size();
+
+    for (size_t i = 0; i < m_volumeDrawChunks.size(); ++i)
+    {
+      const VolumeSurfaceDraw& draw = getVolumeDraw(i);
+
+      entries[i] = makeObjectData(draw.modelMatrix, draw.pickId);
+    }
+  }
+
+  const Renderer3D::VolumeSurfaceDraw& Renderer3D::getVolumeDraw(const size_t index) const
+  {
+    return index < m_volumeSurfacesToRender.size() ? m_volumeSurfacesToRender[index]
+                                                   : m_volumeOutlines[index - m_volumeSurfacesToRender.size()];
+  }
+
+  void Renderer3D::writeObjectEntry(ObjectData& entry,
+                                    const RenderObject& object,
+                                    const uint32_t pickId)
+  {
+    const glm::mat4 model = object.getModelMatrix();
+
+    entry = makeObjectData(model, pickId);
+
+    m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get() });
+
+    m_slotBounds.push_back(transformAABB(object.getModel()->getBounds(), model));
+  }
+
+  uint32_t Renderer3D::buildDrawLists(uint32_t* drawSlots,
+                                      const Frustum& camera,
+                                      const CascadeCamera& cascadeCamera,
+                                      const LightingManager& lightingManager)
+  {
+    sortDrawCandidates();
+
+    uint32_t offset = buildShadowRuns(drawSlots, 0, cascadeCamera, lightingManager);
+
+    offset = buildPipelineRuns(drawSlots, offset, camera);
+
+    // The scene pass's chunks are drawn nearest first: their lit fragment shader (with its shadow lookups) is most of the
+    // frame, and each chunk is its own draw, so the order costs nothing, while the grouping order (by mesh address) has
+    // no relation to depth and shaded the fragments of chunks that nearer ones then hid
+    const glm::vec3 eye(glm::inverse(cascadeCamera.view)[3]);
+    const uint32_t sceneVolumeOffset = offset;
+
+    offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &camera, VolumeFilter::all, m_volumeRuns,
+                             &eye);
+    sortRunsFrontToBack(m_drawItems, sceneVolumeOffset, m_volumeRuns, m_runOrderScratch);
+
+    m_volumeChunkCounts.drawn = 0;
+
+    for (const DrawRun& run : m_volumeRuns)
+    {
+      m_volumeChunkCounts.drawn += run.instanceCount;
+    }
+
+    offset = buildPickRuns(drawSlots, offset, camera);
+
+    offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &camera, VolumeFilter::pickable,
+                             m_volumePickRuns);
+
+    offset = buildOutlineRuns(drawSlots, offset, camera);
+
+    return buildVolumeRuns(drawSlots, offset, m_volumeSurfacesToRender.size(), m_volumeOutlines.size(), &camera,
+                           VolumeFilter::all, m_volumeOutlineRuns);
+  }
+
+  uint32_t Renderer3D::buildVolumeRuns(uint32_t* drawSlots,
+                                       const uint32_t offset,
+                                       const size_t firstDraw,
+                                       const size_t drawCount,
+                                       const Frustum* frustum,
+                                       const VolumeFilter filter,
+                                       std::vector<DrawRun>& runs,
+                                       const glm::vec3* eye)
+  {
+    m_drawItems.clear();
+    runs.clear();
+
+    const auto addChunk = [&](const size_t drawIndex, const uint32_t chunkIndex) {
+      const VolumeSurfaceDraw& draw = getVolumeDraw(drawIndex);
+
+      if ((filter == VolumeFilter::castsShadows && !draw.surface->castsShadows()) ||
+          (filter == VolumeFilter::pickable && draw.pickId == 0))
+      {
+        return;
+      }
+
+      const VolumeChunk& chunk = m_volumeChunks[chunkIndex];
+
+      if (frustum && !frustum->intersects(chunk.worldBounds))
+      {
+        return;
+      }
+
+      float distance = 0.0f;
+
+      if (eye)
+      {
+        // To the nearest point of the bounds, so a large chunk the camera is in or beside comes first
+        const glm::vec3 toBounds = glm::clamp(*eye, chunk.worldBounds.min, chunk.worldBounds.max) - *eye;
+        distance = glm::dot(toBounds, toBounds);
+      }
+
+      m_drawItems.push_back({ nullptr, nullptr, draw.maskValue, m_volumeDrawChunks[drawIndex].slot, chunk.mesh, distance, draw.surface->getPalette() });
+    };
+
+    if (firstDraw == 0 && drawCount == m_volumeSurfacesToRender.size())
+    {
+      // The submitted surfaces, the range every list but the outlines' takes: in the frame's presorted order, so the
+      // list arrives sorted
+      for (const VolumeChunkRef& ref : m_volumeChunkOrder)
+      {
+        addChunk(ref.draw, ref.chunk);
+      }
+    }
+    else
+    {
+      for (size_t i = firstDraw; i < firstDraw + drawCount; ++i)
+      {
+        const VolumeDrawChunks& chunks = m_volumeDrawChunks[i];
+
+        for (uint32_t c = chunks.firstChunk; c < chunks.firstChunk + chunks.chunkCount; ++c)
+        {
+          addChunk(i, c);
+        }
+      }
+    }
+
+    return buildDrawRuns(m_drawItems, drawSlots, offset, runs);
+  }
+
+  void Renderer3D::sortDrawCandidates()
+  {
+    // The render submissions as a list keyed by model alone (no material, no mask value) sorts them: the shadow lists.
+    // Lists that also key by material (the scene and picking lists) build their own items and sort them.
+    m_slotsByModel.resize(m_renderObjectsToRenderFlattened.size());
+    std::iota(m_slotsByModel.begin(), m_slotsByModel.end(), 0u);
+
+    std::ranges::sort(m_slotsByModel, [this](const uint32_t a, const uint32_t b)
+    {
+      return drawsBefore(makeDrawItem(a, false, 0), makeDrawItem(b, false, 0));
+    });
+
+    // The submitted surfaces' chunks, keyed as buildVolumeRuns keys them (mask value, mesh, slot)
+    m_volumeChunkOrder.clear();
+
+    for (uint32_t i = 0; i < m_volumeSurfacesToRender.size(); ++i)
+    {
+      const VolumeDrawChunks& chunks = m_volumeDrawChunks[i];
+
+      for (uint32_t c = chunks.firstChunk; c < chunks.firstChunk + chunks.chunkCount; ++c)
+      {
+        m_volumeChunkOrder.push_back({ i, c });
+      }
+    }
+
+    const auto chunkItem = [this](const VolumeChunkRef& ref) -> DrawItem {
+      return { nullptr, nullptr, getVolumeDraw(ref.draw).maskValue, m_volumeDrawChunks[ref.draw].slot,
+               m_volumeChunks[ref.chunk].mesh };
+    };
+
+    std::ranges::sort(m_volumeChunkOrder, [&](const VolumeChunkRef& a, const VolumeChunkRef& b)
+    {
+      return drawsBefore(chunkItem(a), chunkItem(b));
+    });
+  }
+
+  DrawItem Renderer3D::makeDrawItem(const uint32_t slot,
+                                    const bool byMaterial,
+                                    const uint32_t maskValue) const
+  {
+    const SlotKey& key = m_slotKeys[slot];
+
+    return { key.model, byMaterial ? key.material : nullptr, maskValue, slot };
+  }
+
+  void Renderer3D::addVisibleDrawItem(const Frustum& frustum,
+                                      const uint32_t slot,
+                                      const bool byMaterial,
+                                      const uint32_t maskValue)
+  {
+    if (frustum.intersects(m_slotBounds[slot]))
+    {
+      m_drawItems.push_back(makeDrawItem(slot, byMaterial, maskValue));
+    }
+  }
+
+  uint32_t Renderer3D::buildShadowRuns(uint32_t* drawSlots,
+                                       uint32_t offset,
+                                       const CascadeCamera& cascadeCamera,
+                                       const LightingManager& lightingManager)
+  {
+    offset = buildPointShadowRuns(drawSlots, offset, lightingManager);
+
+    offset = buildSpotShadowRuns(drawSlots, offset, lightingManager);
+
+    return buildDirectionalShadowRuns(drawSlots, offset, cascadeCamera, lightingManager);
+  }
+
+  uint32_t Renderer3D::buildPointShadowRuns(uint32_t* drawSlots,
+                                            uint32_t offset,
+                                            const LightingManager& lightingManager)
+  {
+    m_pointShadowListCount = 0;
+
+    // The order and the filter are the ones LightingManager draws the lists in
+    for (const std::shared_ptr<Light>& light : lightingManager.getPointLightsToRender())
+    {
+      const auto pointLight = LightingManager::asShadowCastingPointLight(light);
+
+      if (!pointLight)
+      {
+        continue;
+      }
+
+      // The submissions within the shadow range; each face draws those of them in its frustum
+      const glm::vec3 position = pointLight->getPosition();
+      const float range = pointLight->getEffectiveShadowRange();
+
+      m_shadowCandidates.clear();
+
+      for (const uint32_t slot : m_slotsByModel)
+      {
+        if (intersectsSphere(m_slotBounds[slot], position, range))
+        {
+          m_shadowCandidates.push_back(slot);
+        }
+      }
+
+      // The matrices the shadow vertex shader multiplies by
+      const auto viewProjections = pointLight->getLightViewProjectionMatrices();
+
+      for (const glm::mat4& viewProjection : viewProjections)
+      {
+        if (m_pointShadowListCount == m_pointShadowFaceRuns.size())
+        {
+          m_pointShadowFaceRuns.emplace_back();
+          m_volumePointShadowFaceRuns.emplace_back();
+        }
+
+        std::vector<DrawRun>& volumeRuns = m_volumePointShadowFaceRuns[m_pointShadowListCount];
+        std::vector<DrawRun>& runs = m_pointShadowFaceRuns[m_pointShadowListCount++];
+        runs.clear();
+
+        const Frustum faceFrustum = Frustum::fromViewProjection(viewProjection);
+
+        m_drawItems.clear();
+
+        for (const uint32_t slot : m_shadowCandidates)
+        {
+          addVisibleDrawItem(faceFrustum, slot, false, 0);
+        }
+
+        offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
+
+        // The face's far plane keeps the chunks it draws within the shadow range's cube
+        offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &faceFrustum,
+                                 VolumeFilter::castsShadows, volumeRuns);
+      }
+    }
+
+    return offset;
+  }
+
+  uint32_t Renderer3D::buildSpotShadowRuns(uint32_t* drawSlots,
+                                           uint32_t offset,
+                                           const LightingManager& lightingManager)
+  {
+    m_spotShadowCount = 0;
+
+    // The order and the filter are the ones LightingManager draws the lists in
+    for (const std::shared_ptr<Light>& light : lightingManager.getSpotLightsToRender())
+    {
+      const auto spotLight = LightingManager::asShadowCastingSpotLight(light);
+
+      if (!spotLight)
+      {
+        continue;
+      }
+
+      if (m_spotShadowCount == m_spotShadowRuns.size())
+      {
+        m_spotShadowRuns.emplace_back();
+        m_volumeSpotShadowRuns.emplace_back();
+      }
+
+      std::vector<DrawRun>& volumeRuns = m_volumeSpotShadowRuns[m_spotShadowCount];
+      std::vector<DrawRun>& runs = m_spotShadowRuns[m_spotShadowCount++];
+      runs.clear();
+
+      // The matrix the shadow vertex shader multiplies by
+      const Frustum lightFrustum = Frustum::fromViewProjection(spotLight->getLightViewProjectionMatrix());
+
+      m_drawItems.clear();
+
+      for (const uint32_t slot : m_slotsByModel)
+      {
+        addVisibleDrawItem(lightFrustum, slot, false, 0);
+      }
+
+      offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
+
+      offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &lightFrustum,
+                               VolumeFilter::castsShadows, volumeRuns);
+    }
+
+    return offset;
+  }
+
+  uint32_t Renderer3D::buildDirectionalShadowRuns(uint32_t* drawSlots,
+                                                  uint32_t offset,
+                                                  const CascadeCamera& cascadeCamera,
+                                                  const LightingManager& lightingManager)
+  {
+    m_directionalShadowCount = 0;
+
+    // The world box of everything that casts shadows, which the cascades' depth ranges reach back to
+    AABB casterBounds;
+
+    for (size_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
+    {
+      const AABB& bounds = m_slotBounds[slot];
+
+      if (!bounds.isEmpty())
+      {
+        casterBounds.expand(bounds.min);
+        casterBounds.expand(bounds.max);
+      }
+    }
+
+    for (size_t i = 0; i < m_volumeSurfacesToRender.size(); ++i)
+    {
+      if (!getVolumeDraw(i).surface->castsShadows())
+      {
+        continue;
+      }
+
+      const VolumeDrawChunks& chunks = m_volumeDrawChunks[i];
+
+      for (uint32_t c = chunks.firstChunk; c < chunks.firstChunk + chunks.chunkCount; ++c)
+      {
+        const AABB& bounds = m_volumeChunks[c].worldBounds;
+
+        if (!bounds.isEmpty())
+        {
+          casterBounds.expand(bounds.min);
+          casterBounds.expand(bounds.max);
+        }
+      }
+    }
+
+    // The order and the filter are the ones LightingManager draws the lists in
+    for (const std::shared_ptr<Light>& light : lightingManager.getDirectionalLightsToRender())
+    {
+      const auto directionalLight = LightingManager::asShadowCastingDirectionalLight(light);
+
+      if (!directionalLight)
+      {
+        continue;
+      }
+
+      directionalLight->updateCascades(cascadeCamera, m_farPlane, casterBounds);
+
+      // s_maxShadowCascades lists per light, so that cascade c of a light is entry light * s_maxShadowCascades + c
+      while (m_directionalShadowRuns.size() < m_directionalShadowCount + s_maxShadowCascades)
+      {
+        m_directionalShadowRuns.emplace_back();
+        m_volumeDirectionalShadowRuns.emplace_back();
+      }
+
+      const uint32_t fittedCascades = directionalLight->getFittedCascadeCount();
+
+      for (uint32_t cascade = 0; cascade < s_maxShadowCascades; ++cascade)
+      {
+        std::vector<DrawRun>& volumeRuns = m_volumeDirectionalShadowRuns[m_directionalShadowCount];
+        std::vector<DrawRun>& runs = m_directionalShadowRuns[m_directionalShadowCount++];
+        runs.clear();
+        volumeRuns.clear();
+
+        if (cascade >= fittedCascades)
+        {
+          continue;
+        }
+
+        // The matrix the shadow vertex shader multiplies by
+        const Frustum cascadeFrustum = Frustum::fromViewProjection(directionalLight->getCascadeViewProjection(cascade));
+
+        m_drawItems.clear();
+
+        for (const uint32_t slot : m_slotsByModel)
+        {
+          addVisibleDrawItem(cascadeFrustum, slot, false, 0);
+        }
+
+        offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
+
+        offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &cascadeFrustum,
+                                 VolumeFilter::castsShadows, volumeRuns);
+      }
+    }
+
+    return offset;
+  }
+
+  uint32_t Renderer3D::buildPipelineRuns(uint32_t* drawSlots,
+                                         uint32_t offset,
+                                         const Frustum& camera)
+  {
+    for (auto& [pipelineType, draws] : m_renderObjectsToRender)
+    {
+      m_drawItems.clear();
+      draws.runs.clear();
+
+      const bool culled = cullsByBounds(pipelineType);
+
+      for (const uint32_t slot : draws.slots)
+      {
+        if (culled)
+        {
+          addVisibleDrawItem(camera, slot, true, 0);
+        }
+        else
+        {
+          m_drawItems.push_back(makeDrawItem(slot, true, 0));
+        }
+      }
+
+      offset = buildDrawRuns(m_drawItems, drawSlots, offset, draws.runs);
+    }
+
+    return offset;
+  }
+
+  uint32_t Renderer3D::buildPickRuns(uint32_t* drawSlots,
+                                     uint32_t offset,
+                                     const Frustum& camera)
+  {
+    m_pickRuns.clear();
+    m_pickAlphaTestedRuns.clear();
+
+    for (const bool alphaTested : { false, true })
+    {
+      m_drawItems.clear();
+
+      for (const auto& entry : m_mousePicker->m_renderObjectsToMousePick)
+      {
+        // Volume surfaces have no table slot of a render object; their pick runs are built from the submissions
+        if (!entry.surface && entry.alphaTested == alphaTested)
+        {
+          addVisibleDrawItem(camera, entry.slot, alphaTested, 0);
+        }
+      }
+
+      offset = buildDrawRuns(m_drawItems, drawSlots, offset, alphaTested ? m_pickAlphaTestedRuns : m_pickRuns);
+    }
+
+    return offset;
+  }
+
+  uint32_t Renderer3D::buildOutlineRuns(uint32_t* drawSlots,
+                                        const uint32_t offset,
+                                        const Frustum& camera)
+  {
+    m_drawItems.clear();
+    m_outlineRuns.clear();
+
+    // The outlines' table entries follow the render submissions'
+    const auto firstSlot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size());
+
+    for (uint32_t i = 0; i < m_outlineObjects.size(); ++i)
+    {
+      addVisibleDrawItem(camera, firstSlot + i, false, m_outlineObjects[i].second);
+    }
+
+    return buildDrawRuns(m_drawItems, drawSlots, offset, m_outlineRuns);
+  }
+
+  bool Renderer3D::isMousePickingActive() const
+  {
+    return m_mousePicker->isPicking();
+  }
+
+  void Renderer3D::updateMousePickingHover() const
+  {
+    m_mousePicker->updateCanMousePick();
   }
 
   void Renderer3D::renderMousePicking(const RenderInfo* renderInfo,
@@ -65,12 +814,153 @@ namespace vke {
       .farPlane = m_farPlane
     };
 
-    m_mousePicker->render(&renderInfoMousePicking, pipelineManager);
+    m_mousePicker->render(&renderInfoMousePicking, pipelineManager,
+                          m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame), m_pickRuns, m_pickAlphaTestedRuns,
+                          m_volumePickRuns);
   }
 
-  void Renderer3D::handleRenderedMousePickingImage(const vk::Image image) const
+  void Renderer3D::recordMousePickingReadback(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                              const vk::Image image,
+                                              const uint32_t currentFrame) const
   {
-    m_mousePicker->handleRenderedMousePickingImage(image);
+    m_mousePicker->recordReadback(commandBuffer, image, currentFrame);
+  }
+
+  void Renderer3D::resolveMousePicking(const uint32_t currentFrame) const
+  {
+    m_mousePicker->resolveReadback(currentFrame);
+  }
+
+  bool Renderer3D::hasOutlines() const
+  {
+    return !m_outlineObjects.empty() || !m_volumeOutlines.empty();
+  }
+
+  void Renderer3D::renderOutlineMask(const RenderInfo* renderInfo,
+                                     const std::shared_ptr<PipelineManager>& pipelineManager) const
+  {
+    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::outlineMask);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo->commandBuffer,
+      PipelineType::outlineMask,
+      m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame),
+      0
+    );
+
+    // There is no depth test, so the outline of an object shows through whatever is in front of it. The runs are
+    // sorted by mask value, which is pushed whenever it changes.
+    uint32_t pushedMaskValue = 0;
+
+    for (const DrawRun& run : m_outlineRuns)
+    {
+      if (run.maskValue != pushedMaskValue)
+      {
+        pushedMaskValue = run.maskValue;
+
+        pipelineManager->pushGraphicsPipelineConstants<uint32_t>(
+          renderInfo->commandBuffer,
+          PipelineType::outlineMask,
+          vk::ShaderStageFlagBits::eFragment,
+          0,
+          pushedMaskValue
+        );
+      }
+
+      run.model->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount);
+    }
+
+    if (m_volumeOutlineRuns.empty())
+    {
+      return;
+    }
+
+    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::volumeSurfaceOutlineMask);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo->commandBuffer,
+      PipelineType::volumeSurfaceOutlineMask,
+      m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame),
+      0
+    );
+
+    // Pushed again after the bind, since the pipeline is a different one
+    pushedMaskValue = 0;
+
+    for (const DrawRun& run : m_volumeOutlineRuns)
+    {
+      if (run.maskValue != pushedMaskValue)
+      {
+        pushedMaskValue = run.maskValue;
+
+        pipelineManager->pushGraphicsPipelineConstants<uint32_t>(
+          renderInfo->commandBuffer,
+          PipelineType::volumeSurfaceOutlineMask,
+          vk::ShaderStageFlagBits::eFragment,
+          0,
+          pushedMaskValue
+        );
+      }
+
+      run.mesh->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount);
+    }
+  }
+
+  void Renderer3D::renderOutlines(const RenderInfo* renderInfo,
+                                  const std::shared_ptr<PipelineManager>& pipelineManager,
+                                  const vk::DescriptorSet maskDescriptorSet) const
+  {
+    std::array<glm::vec4, s_maxOutlineColors + 1> colors{};
+    std::ranges::copy(m_outlineColors, colors.begin());
+
+    m_outlineColorsUniform->update(renderInfo->currentFrame, colors.data());
+
+    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::outline);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(renderInfo->commandBuffer, PipelineType::outline, maskDescriptorSet, 0);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo->commandBuffer,
+      PipelineType::outline,
+      m_outlineColorsDescriptorSet->getDescriptorSet(renderInfo->currentFrame),
+      1
+    );
+
+    pipelineManager->pushGraphicsPipelineConstants<int32_t>(
+      renderInfo->commandBuffer,
+      PipelineType::outline,
+      vk::ShaderStageFlagBits::eFragment,
+      0,
+      static_cast<int32_t>(std::lround(m_outlineWidth))
+    );
+
+    renderInfo->commandBuffer->draw(3, 1, 0, 0);
+  }
+
+  void Renderer3D::renderSky(const RenderInfo* renderInfo,
+                             const std::shared_ptr<PipelineManager>& pipelineManager) const
+  {
+    struct SkyPushConstant {
+      glm::mat4 viewInverse;
+      glm::mat4 projInverse;
+    };
+
+    const RenderInfo sceneInfo = makeSceneRenderInfo(renderInfo);
+
+    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::sky);
+
+    pipelineManager->pushGraphicsPipelineConstants<SkyPushConstant>(
+      renderInfo->commandBuffer,
+      PipelineType::sky,
+      vk::ShaderStageFlagBits::eFragment,
+      0,
+      SkyPushConstant {
+        .viewInverse = glm::inverse(sceneInfo.viewMatrix),
+        .projInverse = glm::inverse(sceneInfo.getProjectionMatrix())
+      }
+    );
+
+    renderInfo->commandBuffer->draw(3, 1, 0, 0);
   }
 
   void Renderer3D::render(const RenderInfo* renderInfo,
@@ -79,46 +969,81 @@ namespace vke {
   {
     displayGui();
 
-    const RenderInfo renderInfo3D {
-      .commandBuffer = renderInfo->commandBuffer,
-      .currentFrame = renderInfo->currentFrame,
-      .viewPosition = m_viewPosition,
-      .viewMatrix = m_viewMatrix,
-      .extent = renderInfo->extent,
-      .fieldOfView = m_fieldOfView,
-      .nearPlane = m_nearPlane,
-      .farPlane = m_farPlane
-    };
+    const RenderInfo renderInfo3D = makeSceneRenderInfo(renderInfo);
 
     auto& cubeMapPC = std::get<CubeMapPushConstant>(m_pushConstants.at(PipelineType::cubeMap).data);
     cubeMapPC.position = renderInfo3D.viewPosition;
 
     renderRenderObjectsByPipeline(&renderInfo3D, pipelineManager, lightingManager);
 
-    pipelineManager->renderBendyPlantPipeline(&renderInfo3D, &m_bendyPlantsToRender);
+    renderVolumeSurfaces(&renderInfo3D, pipelineManager, lightingManager);
+
+    pipelineManager->renderSwordfernPipeline(&renderInfo3D, m_swordfernsToRender, m_foliageTime);
 
     renderSmokeSystems(&renderInfo3D, pipelineManager);
 
-    m_lineBatch.assign(m_linesToRender.begin(), m_linesToRender.end());
-    for (const auto& [line, _] : m_timedLines)
+    renderLinesAndGrid(&renderInfo3D, pipelineManager);
+  }
+
+  void Renderer3D::renderViewOnly(const RenderInfo* renderInfo,
+                                  const std::shared_ptr<PipelineManager>& pipelineManager,
+                                  const std::shared_ptr<LightingManager>& lightingManager)
+  {
+    const RenderInfo renderInfo3D = makeSceneRenderInfo(renderInfo);
+
+    for (const auto& [pipelineType, draws] : m_renderObjectsToRender)
     {
-      m_lineBatch.push_back(line);
+      if (draws.runs.empty() || !isViewOnlyPipeline(pipelineType))
+      {
+        continue;
+      }
+
+      renderRenderObjects(pipelineManager, lightingManager, &renderInfo3D, pipelineType, draws.runs);
     }
 
-    pipelineManager->renderLinePipeline(&renderInfo3D, &m_lineBatch);
+    renderLinesAndGrid(&renderInfo3D, pipelineManager);
+  }
 
-    if (m_shouldRenderGrid)
+  RenderInfo Renderer3D::makeSceneRenderInfo(const RenderInfo* renderInfo) const
+  {
+    return {
+      .commandBuffer = renderInfo->commandBuffer,
+      .currentFrame = renderInfo->currentFrame,
+      .viewPosition = m_viewPosition,
+      .viewMatrix = m_viewMatrix,
+      .extent = renderInfo->extent,
+      .fieldOfView = m_fieldOfView,
+      .nearPlane = m_nearPlane,
+      .farPlane = m_farPlane
+    };
+  }
+
+  void Renderer3D::buildLineBatches()
+  {
+    m_lineBatches = m_linesToRender;
+    for (const auto& [line, depth, _] : m_timedLines)
     {
-      renderGrid(pipelineManager, &renderInfo3D);
+      m_lineBatches[static_cast<size_t>(depth)].push_back(line);
     }
   }
 
-  void Renderer3D::doRayTracing(const RenderInfo* renderInfo,
-                                const std::shared_ptr<PipelineManager>& pipelineManager,
-                                const std::shared_ptr<LightingManager>& lightingManager,
-                                const ImageResource& imageResource) const
+  void Renderer3D::renderLinesAndGrid(const RenderInfo* renderInfo,
+                                      const std::shared_ptr<PipelineManager>& pipelineManager)
   {
-    const RenderInfo renderInfoRayTracing {
+    buildLineBatches();
+
+    pipelineManager->renderLinePipeline(renderInfo, &m_lineBatches);
+
+    if (m_shouldRenderGrid)
+    {
+      renderGrid(pipelineManager, renderInfo);
+    }
+  }
+
+  void Renderer3D::renderOnTopLines(const RenderInfo* renderInfo,
+                                    const std::shared_ptr<PipelineManager>& pipelineManager) const
+  {
+    const RenderInfo renderInfoLines {
       .commandBuffer = renderInfo->commandBuffer,
       .currentFrame = renderInfo->currentFrame,
       .viewPosition = m_viewPosition,
@@ -129,35 +1054,124 @@ namespace vke {
       .farPlane = m_farPlane
     };
 
-    m_rayTracer->doRayTracing(
+    pipelineManager->renderOnTopLinePipeline(&renderInfoLines, m_lineBatches[static_cast<size_t>(DebugDepth::onTop)].size());
+  }
+
+  bool Renderer3D::doRayTracing(const RenderInfo* renderInfo,
+                                const std::shared_ptr<PipelineManager>& pipelineManager,
+                                const std::shared_ptr<LightingManager>& lightingManager,
+                                const ImageResource& imageResource,
+                                const ImageResource& depthImageResource)
+  {
+    const RenderInfo renderInfoRayTracing = makeSceneRenderInfo(renderInfo);
+
+    gatherTracedVolumeChunks();
+
+    return m_rayTracer->doRayTracing(
       &renderInfoRayTracing,
       pipelineManager,
       lightingManager,
       imageResource,
-      m_renderObjectsToRenderFlattened,
+      depthImageResource,
+      m_rayTracedRenderObjects,
       m_cloudToRender,
-      m_viewPosition,
-      m_viewMatrix
+      m_tracedVolumeChunks,
+      FoliageSubmissions {
+        .swordferns = m_swordfernsToRender,
+        .time = m_foliageTime
+      }
     );
+  }
+
+  void Renderer3D::renderRayTracingComposite(const RenderInfo* renderInfo,
+                                             const std::shared_ptr<PipelineManager>& pipelineManager,
+                                             const vk::DescriptorSet rayTracingImagesDescriptorSet) const
+  {
+    // The pass clears depth to the far plane and discards it at the end, so without a depth test after this nothing
+    // reads the traced depth
+    const PipelineType pipelineType = viewOnlyDrawsTestDepth()
+      ? PipelineType::rayTracingComposite
+      : PipelineType::rayTracingCompositeColor;
+
+    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo->commandBuffer,
+      pipelineType,
+      rayTracingImagesDescriptorSet,
+      0
+    );
+
+    renderInfo->commandBuffer->draw(3, 1, 0, 0);
+  }
+
+  bool Renderer3D::viewOnlyDrawsTestDepth() const
+  {
+    if (m_shouldRenderGrid)
+    {
+      return true;
+    }
+
+    for (const auto& [pipelineType, draws] : m_renderObjectsToRender)
+    {
+      if (!draws.runs.empty() && isViewOnlyPipeline(pipelineType))
+      {
+        return true;
+      }
+    }
+
+    if (!m_linesToRender[static_cast<size_t>(DebugDepth::tested)].empty() ||
+        !m_linesToRender[static_cast<size_t>(DebugDepth::xray)].empty())
+    {
+      return true;
+    }
+
+    return std::ranges::any_of(m_timedLines, [](const TimedLine& timedLine) {
+      return timedLine.depth != DebugDepth::onTop;
+    });
   }
 
   void Renderer3D::createNewFrame()
   {
-    for (auto& [_, objects] : m_renderObjectsToRender)
+    for (auto& [_, draws] : m_renderObjectsToRender)
     {
-      objects.clear();
+      draws.slots.clear();
+      draws.runs.clear();
     }
 
-    m_renderObjectsToRenderFlattened.clear();
+    m_pointShadowListCount = 0;
+    m_spotShadowCount = 0;
+    m_directionalShadowCount = 0;
+    m_pickRuns.clear();
+    m_pickAlphaTestedRuns.clear();
+    m_outlineRuns.clear();
+    m_volumeRuns.clear();
+    m_volumePickRuns.clear();
+    m_volumeOutlineRuns.clear();
 
-    m_linesToRender.clear();
+    m_renderObjectsToRenderFlattened.clear();
+    m_pickIds.clear();
+    m_rayTracedRenderObjects.clear();
+
+    m_outlineObjects.clear();
+    m_outlineColors.clear();
+
+    for (auto& batch : m_linesToRender)
+    {
+      batch.clear();
+    }
 
     const auto now = std::chrono::steady_clock::now();
     std::erase_if(m_timedLines, [now](const TimedLine& timedLine) {
       return timedLine.expiry <= now;
     });
 
-    m_bendyPlantsToRender.clear();
+    m_swordfernsToRender.clear();
+
+    m_foliageTime = std::chrono::duration<float>(now - m_foliageEpoch).count();
+
+    m_volumeSurfacesToRender.clear();
+    m_volumeOutlines.clear();
 
     m_mousePicker->clearObjectsToMousePick();
 
@@ -213,43 +1227,123 @@ namespace vke {
     return m_mousePicker;
   }
 
-  std::unordered_map<PipelineType, std::vector<std::shared_ptr<RenderObject>>>& Renderer3D::getRenderObjectsToRender()
-  {
-    return m_renderObjectsToRender;
-  }
-
   void Renderer3D::renderObject(const std::shared_ptr<RenderObject>& renderObject,
                                 const PipelineType pipelineType,
                                 bool* mousePicked)
   {
-    m_renderObjectsToRender[pipelineType].push_back(renderObject);
+    if (isVolumeSurfacePipeline(pipelineType))
+    {
+      throw std::invalid_argument("Volume surface pipelines draw volume surfaces; use renderVolumeSurface.");
+    }
+
+    const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size());
+
+    m_renderObjectsToRender[pipelineType].slots.push_back(slot);
 
     m_renderObjectsToRenderFlattened.push_back(renderObject);
 
+    m_pickIds.push_back(0);
+
+    if (!isViewOnlyPipeline(pipelineType))
+    {
+      m_rayTracedRenderObjects.push_back(renderObject);
+    }
+
     if (mousePicked)
     {
-      m_mousePicker->renderObject(renderObject, mousePicked);
+      m_pickIds[slot] = m_mousePicker->renderObject(renderObject, mousePicked, usesAlphaCutout(pipelineType), slot);
     }
+  }
+
+  void Renderer3D::renderPickableObject(const std::shared_ptr<RenderObject>& renderObject,
+                                        const PipelineType pipelineType)
+  {
+    this->renderObject(renderObject, pipelineType);
+
+    const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size() - 1);
+
+    m_pickIds[slot] = m_mousePicker->renderObject(renderObject, nullptr, usesAlphaCutout(pipelineType), slot);
+  }
+
+  std::optional<PickResult> Renderer3D::getPickResult() const
+  {
+    return m_mousePicker->getPickResult();
+  }
+
+  void Renderer3D::renderOutline(const std::shared_ptr<RenderObject>& renderObject,
+                                 const glm::vec4 color)
+  {
+    m_outlineObjects.emplace_back(renderObject, getOutlineMaskValue(color));
+  }
+
+  void Renderer3D::renderOutline(const std::shared_ptr<VolumeSurface>& surface,
+                                 const glm::mat4& modelMatrix,
+                                 const glm::vec4 color)
+  {
+    if (surface)
+    {
+      m_volumeOutlines.push_back({ surface, modelMatrix, 0, getOutlineMaskValue(color) });
+    }
+  }
+
+  uint32_t Renderer3D::getOutlineMaskValue(const glm::vec4 color)
+  {
+    auto colorIt = std::ranges::find(m_outlineColors, color);
+
+    if (colorIt == m_outlineColors.end())
+    {
+      if (m_outlineColors.size() >= s_maxOutlineColors)
+      {
+        // A selection effect shouldn't take the application down, so extra colors share the last one.
+        if (!m_warnedAboutOutlineColors)
+        {
+          std::cerr << "More than " << s_maxOutlineColors << " outline colors in a frame; extra colors use the last one" << std::endl;
+          m_warnedAboutOutlineColors = true;
+        }
+
+        colorIt = std::prev(m_outlineColors.end());
+      }
+      else
+      {
+        colorIt = m_outlineColors.insert(m_outlineColors.end(), color);
+      }
+    }
+
+    return static_cast<uint32_t>(colorIt - m_outlineColors.begin()) + 1;
+  }
+
+  void Renderer3D::setOutlineWidth(const float pixels)
+  {
+    if (std::isnan(pixels))
+    {
+      return;
+    }
+
+    m_outlineWidth = std::clamp(pixels, 1.0f, 8.0f);
   }
 
   void Renderer3D::renderLine(const glm::vec3 start,
                               const glm::vec3 end,
                               const glm::vec4 color,
                               const float width,
-                              const float lifetimeSeconds)
+                              const float lifetimeSeconds,
+                              const DebugDepth depth)
   {
     const LineInstance line { start, end, color, width };
 
+    // An enumerator outside the three draws like the default
+    const auto mode = static_cast<size_t>(depth) < s_debugDepthModeCount ? depth : DebugDepth::tested;
+
     if (!(lifetimeSeconds > 0.0f))
     {
-      m_linesToRender.push_back(line);
+      m_linesToRender[static_cast<size_t>(mode)].push_back(line);
       return;
     }
 
     // Kept lines beyond what can be drawn are dropped oldest first, so the list can't grow without bound.
     if (m_timedLines.size() >= LinePipeline::s_maxLines)
     {
-      m_timedLines.erase(m_timedLines.begin());
+      m_timedLines.pop_front();
     }
 
     // Clamped so an enormous or infinite lifetime can't overflow the clock's integer duration.
@@ -257,9 +1351,97 @@ namespace vke {
 
     m_timedLines.push_back({
       line,
+      mode,
       std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
         std::chrono::duration<float>(std::min(lifetimeSeconds, maxLifetimeSeconds)))
     });
+  }
+
+  void Renderer3D::renderBox(const glm::mat4& transform, const glm::vec3 halfExtents, const DebugStyle& style)
+  {
+    debugShapes::appendBox(m_shapeSegments, transform, halfExtents);
+    renderShapeSegments(style);
+  }
+
+  void Renderer3D::renderBox(const glm::vec3 min, const glm::vec3 max, const DebugStyle& style)
+  {
+    renderBox(glm::translate(glm::mat4(1.0f), (min + max) * 0.5f), (max - min) * 0.5f, style);
+  }
+
+  void Renderer3D::renderSphere(const glm::vec3 center, const float radius, const DebugStyle& style)
+  {
+    debugShapes::appendSphere(m_shapeSegments, center, radius);
+    renderShapeSegments(style);
+  }
+
+  void Renderer3D::renderCapsule(const glm::vec3 a, const glm::vec3 b, const float radius, const DebugStyle& style)
+  {
+    debugShapes::appendCapsule(m_shapeSegments, a, b, radius);
+    renderShapeSegments(style);
+  }
+
+  void Renderer3D::renderCylinder(const glm::vec3 a, const glm::vec3 b, const float radius, const DebugStyle& style)
+  {
+    debugShapes::appendCylinder(m_shapeSegments, a, b, radius);
+    renderShapeSegments(style);
+  }
+
+  void Renderer3D::renderCone(const glm::vec3 apex, const glm::vec3 baseCenter, const float radius, const DebugStyle& style)
+  {
+    debugShapes::appendCone(m_shapeSegments, apex, baseCenter, radius);
+    renderShapeSegments(style);
+  }
+
+  void Renderer3D::renderArrow(const glm::vec3 from, const glm::vec3 to, const DebugStyle& style)
+  {
+    debugShapes::appendArrow(m_shapeSegments, from, to);
+    renderShapeSegments(style);
+  }
+
+  void Renderer3D::renderFrustum(const glm::mat4& viewProjection, const DebugStyle& style)
+  {
+    debugShapes::appendFrustum(m_shapeSegments, viewProjection);
+    renderShapeSegments(style);
+  }
+
+  void Renderer3D::renderAxes(const glm::mat4& transform,
+                              const float length,
+                              const float width,
+                              const float lifetimeSeconds,
+                              const DebugDepth depth)
+  {
+    bool finite = std::isfinite(length);
+    for (int column = 0; column < 4; ++column)
+    {
+      for (int row = 0; row < 4; ++row)
+      {
+        finite = finite && std::isfinite(transform[column][row]);
+      }
+    }
+
+    if (!finite)
+    {
+      return;
+    }
+
+    const auto origin = glm::vec3(transform * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+
+    const std::array<glm::vec3, 3> directions {{ { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }};
+    for (const auto& direction : directions)
+    {
+      const auto end = glm::vec3(transform * glm::vec4(direction * length, 1.0f));
+      renderLine(origin, end, { direction, 1.0f }, width, lifetimeSeconds, depth);
+    }
+  }
+
+  void Renderer3D::renderShapeSegments(const DebugStyle& style)
+  {
+    for (const auto& [start, end] : m_shapeSegments)
+    {
+      renderLine(start, end, style.color, style.width, style.lifetimeSeconds, style.depth);
+    }
+
+    m_shapeSegments.clear();
   }
 
   void Renderer3D::clearLines()
@@ -267,9 +1449,28 @@ namespace vke {
     m_timedLines.clear();
   }
 
-  void Renderer3D::renderBendyPlant(const BendyPlant& bendyPlant)
+  void Renderer3D::renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
+                                       const glm::mat4& modelMatrix,
+                                       bool* mousePicked)
   {
-    m_bendyPlantsToRender.push_back(bendyPlant);
+    if (!surface)
+    {
+      return;
+    }
+
+    const uint32_t pickId = mousePicked ? m_mousePicker->renderVolumeSurface(surface, mousePicked) : 0;
+
+    m_volumeSurfacesToRender.push_back({ surface, modelMatrix, pickId, 0 });
+  }
+
+  VolumeChunkCounts Renderer3D::getVolumeChunkCounts() const
+  {
+    return m_volumeChunkCounts;
+  }
+
+  void Renderer3D::renderSwordfern(const Swordfern& swordfern)
+  {
+    m_swordfernsToRender.push_back(swordfern);
   }
 
   void Renderer3D::renderSmokeSystem(const std::shared_ptr<SmokeSystem>& smokeSystem)
@@ -282,6 +1483,11 @@ namespace vke {
     return m_smokeSystemsToRender;
   }
 
+  vk::DescriptorSetLayout Renderer3D::getSceneDescriptorSetLayout() const
+  {
+    return m_sceneDescriptorSet->getDescriptorSetLayout();
+  }
+
   vk::DescriptorSetLayout Renderer3D::getNoiseDescriptorSetLayout() const
   {
     return m_noiseDescriptorSet->getDescriptorSetLayout();
@@ -290,6 +1496,11 @@ namespace vke {
   vk::DescriptorSetLayout Renderer3D::getCubeMapDescriptorSetLayout() const
   {
     return m_cubeMapDescriptorSet->getDescriptorSetLayout();
+  }
+
+  vk::DescriptorSetLayout Renderer3D::getOutlineColorsDescriptorSetLayout() const
+  {
+    return m_outlineColorsDescriptorSet->getDescriptorSetLayout();
   }
 
   void Renderer3D::setCloudToRender(std::shared_ptr<Cloud> cloud)
@@ -309,15 +1520,16 @@ namespace vke {
   void Renderer3D::createDescriptorPool()
   {
     std::vector<vk::DescriptorPoolSize> poolSizes {{
-      {vk::DescriptorType::eCombinedImageSampler, m_logicalDevice->getMaxFramesInFlight() * 256},
+      {vk::DescriptorType::eCombinedImageSampler, m_logicalDevice->getMaxFramesInFlight() * (256 + 2 * s_maxTracedVolumePalettes)},
       {vk::DescriptorType::eStorageImage, m_logicalDevice->getMaxFramesInFlight() * 4},
-      {vk::DescriptorType::eStorageBuffer, m_logicalDevice->getMaxFramesInFlight() * 10},
+      {vk::DescriptorType::eStorageBuffer, m_logicalDevice->getMaxFramesInFlight() * 15},
     }};
+
+    poolSizes.push_back({vk::DescriptorType::eUniformBuffer, m_logicalDevice->getMaxFramesInFlight() * 7});
 
     if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
       poolSizes.push_back({vk::DescriptorType::eAccelerationStructureKHR, m_logicalDevice->getMaxFramesInFlight() * 4});
-      poolSizes.push_back({vk::DescriptorType::eUniformBuffer, m_logicalDevice->getMaxFramesInFlight() * 4});
     }
 
     const vk::DescriptorPoolCreateInfo poolCreateInfo {
@@ -333,26 +1545,14 @@ namespace vke {
                                                  const std::shared_ptr<PipelineManager>& pipelineManager,
                                                  const std::shared_ptr<LightingManager>& lightingManager) const
   {
-    const std::vector<std::shared_ptr<RenderObject>>* highlightedRenderObjects = nullptr;
-    for (const auto& [pipelineType, objects] : m_renderObjectsToRender)
+    for (const auto& [pipelineType, draws] : m_renderObjectsToRender)
     {
-      if (objects.empty())
+      if (draws.runs.empty())
       {
         continue;
       }
 
-      if (pipelineType == PipelineType::objectHighlight)
-      {
-        highlightedRenderObjects = &objects;
-        continue;
-      }
-
-      renderRenderObjects(pipelineManager, lightingManager, renderInfo, pipelineType, &objects);
-    }
-
-    if (highlightedRenderObjects)
-    {
-      renderRenderObjects(pipelineManager, lightingManager, renderInfo, PipelineType::objectHighlight, highlightedRenderObjects);
+      renderRenderObjects(pipelineManager, lightingManager, renderInfo, pipelineType, draws.runs);
     }
   }
 
@@ -364,6 +1564,56 @@ namespace vke {
       system->update(renderInfo);
     }
     pipelineManager->renderSmokePipeline(renderInfo, &m_smokeSystemsToRender);
+  }
+
+  void Renderer3D::renderVolumeSurfaces(const RenderInfo* renderInfo,
+                                        const std::shared_ptr<PipelineManager>& pipelineManager,
+                                        const std::shared_ptr<LightingManager>& lightingManager) const
+  {
+    if (m_volumeRuns.empty())
+    {
+      return;
+    }
+
+    constexpr auto pipelineType = PipelineType::volumeSurface;
+    const auto& commandBuffer = renderInfo->commandBuffer;
+
+    pipelineManager->bindGraphicsPipeline(commandBuffer, pipelineType);
+
+    // The scene set at 0 and the lighting set at 2; set 1 is the surface's palette, bound when a run's differs from the
+    // last one's (a surface's chunks come in a row only by luck, so this is at most one bind per run)
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      commandBuffer,
+      pipelineType,
+      m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame),
+      0
+    );
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      commandBuffer,
+      pipelineType,
+      lightingManager->getLightingDescriptorSet()->getDescriptorSet(renderInfo->currentFrame),
+      2
+    );
+
+    const VolumePalette* boundPalette = nullptr;
+
+    for (const DrawRun& run : m_volumeRuns)
+    {
+      if (run.palette != boundPalette)
+      {
+        boundPalette = run.palette;
+
+        pipelineManager->bindGraphicsPipelineDescriptorSet(
+          commandBuffer,
+          pipelineType,
+          boundPalette->getDescriptorSet(renderInfo->currentFrame),
+          1
+        );
+      }
+
+      run.mesh->draw(commandBuffer, run.firstInstance, run.instanceCount);
+    }
   }
 
   void Renderer3D::renderGrid(const std::shared_ptr<PipelineManager>& pipelineManager,
@@ -391,7 +1641,7 @@ namespace vke {
                                        const std::shared_ptr<LightingManager>& lightingManager,
                                        const RenderInfo* renderInfo,
                                        const PipelineType pipelineType,
-                                       const std::vector<std::shared_ptr<RenderObject>>* objects) const
+                                       const std::vector<DrawRun>& runs) const
   {
     pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType);
 
@@ -399,18 +1649,24 @@ namespace vke {
 
     bindDescriptorSets(pipelineManager, lightingManager, renderInfo->commandBuffer, pipelineType, renderInfo->currentFrame);
 
-    for (const auto& object : *objects)
+    // The runs are sorted by material, so a material's set is bound once however many models use it
+    const Material* boundMaterial = nullptr;
+
+    for (const DrawRun& run : runs)
     {
-      object->updateUniformBuffer(renderInfo->currentFrame, renderInfo->viewMatrix, renderInfo->getProjectionMatrix());
+      if (run.material != boundMaterial)
+      {
+        boundMaterial = run.material;
 
-      pipelineManager->bindGraphicsPipelineDescriptorSet(
-        renderInfo->commandBuffer,
-        pipelineType,
-        object->getDescriptorSet(renderInfo->currentFrame),
-        0
-      );
+        pipelineManager->bindGraphicsPipelineDescriptorSet(
+          renderInfo->commandBuffer,
+          pipelineType,
+          boundMaterial->getDescriptorSet(renderInfo->currentFrame),
+          1
+        );
+      }
 
-      object->draw(renderInfo->commandBuffer);
+      run.model->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount);
     }
   }
 
@@ -441,13 +1697,22 @@ namespace vke {
                                       const PipelineType pipelineType,
                                       const uint32_t currentFrame) const
   {
+    // Set 0 is the scene, set 1 the material (bound per object). Rebound after every pipeline bind, since pipeline
+    // layouts differ in their push constant ranges, which makes earlier sets incompatible.
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      commandBuffer,
+      pipelineType,
+      m_sceneDescriptorSet->getDescriptorSet(currentFrame),
+      0
+    );
+
     if (pipelineType == PipelineType::cubeMap)
     {
       pipelineManager->bindGraphicsPipelineDescriptorSet(
         commandBuffer,
         pipelineType,
         m_cubeMapDescriptorSet->getDescriptorSet(currentFrame),
-        1
+        2
       );
     }
 
@@ -458,25 +1723,80 @@ namespace vke {
         commandBuffer,
         pipelineType,
         m_noiseDescriptorSet->getDescriptorSet(currentFrame),
-        2
+        3
       );
     }
 
-    if (pipelineType == PipelineType::ellipticalDots ||
-        pipelineType == PipelineType::crosses ||
-        pipelineType == PipelineType::curtain ||
-        pipelineType == PipelineType::bumpyCurtain ||
-        pipelineType == PipelineType::object ||
-        pipelineType == PipelineType::snake ||
-        pipelineType == PipelineType::noisyEllipticalDots)
+    if (usesLightingSet(pipelineType))
     {
       pipelineManager->bindGraphicsPipelineDescriptorSet(
         commandBuffer,
         pipelineType,
         lightingManager->getLightingDescriptorSet()->getDescriptorSet(currentFrame),
-        1
+        2
       );
     }
+  }
+
+  void Renderer3D::createSceneDescriptorSet()
+  {
+    m_objectTable = std::make_shared<ObjectTable>(m_logicalDevice);
+
+    m_cameraUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(SceneCamera));
+
+    constexpr vk::DescriptorSetLayoutBinding objectTableLayout {
+      .binding = 0,
+      .descriptorType = vk::DescriptorType::eStorageBuffer,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eVertex |
+                    vk::ShaderStageFlagBits::eGeometry |
+                    vk::ShaderStageFlagBits::eFragment
+    };
+
+    constexpr vk::DescriptorSetLayoutBinding cameraLayout {
+      .binding = 1,
+      .descriptorType = vk::DescriptorType::eUniformBuffer,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eVertex |
+                    vk::ShaderStageFlagBits::eGeometry |
+                    vk::ShaderStageFlagBits::eFragment
+    };
+
+    constexpr vk::DescriptorSetLayoutBinding drawSlotsLayout {
+      .binding = 2,
+      .descriptorType = vk::DescriptorType::eStorageBuffer,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eVertex
+    };
+
+    m_sceneDescriptorSet = std::make_shared<DescriptorSet>(
+      m_logicalDevice, m_descriptorPool, std::vector{ objectTableLayout, cameraLayout, drawSlotsLayout });
+    m_sceneDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
+    {
+      return getSceneDescriptorWrites(descriptorSet, frame);
+    });
+  }
+
+  std::array<vk::WriteDescriptorSet, 3> Renderer3D::getSceneDescriptorWrites(const vk::DescriptorSet descriptorSet,
+                                                                             const size_t frame) const
+  {
+    const vk::WriteDescriptorSet objectTableWrite {
+      .dstSet = descriptorSet,
+      .dstBinding = 0,
+      .descriptorCount = 1,
+      .descriptorType = vk::DescriptorType::eStorageBuffer,
+      .pBufferInfo = &m_objectTable->getBufferInfo(static_cast<uint32_t>(frame))
+    };
+
+    const vk::WriteDescriptorSet drawSlotsWrite {
+      .dstSet = descriptorSet,
+      .dstBinding = 2,
+      .descriptorCount = 1,
+      .descriptorType = vk::DescriptorType::eStorageBuffer,
+      .pBufferInfo = &m_objectTable->getDrawSlotsBufferInfo(static_cast<uint32_t>(frame))
+    };
+
+    return {{ objectTableWrite, m_cameraUniform->getDescriptorSet(1, descriptorSet, frame), drawSlotsWrite }};
   }
 
   void Renderer3D::createDescriptorSets()
@@ -515,6 +1835,26 @@ namespace vke {
       return descriptorWrites;
     });
 
+    constexpr vk::DescriptorSetLayoutBinding outlineColorsLayout {
+      .binding = 0,
+      .descriptorType = vk::DescriptorType::eUniformBuffer,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eFragment
+    };
+
+    m_outlineColorsUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(glm::vec4) * (s_maxOutlineColors + 1));
+
+    m_outlineColorsDescriptorSet = std::make_shared<DescriptorSet>(
+      m_logicalDevice, m_descriptorPool, std::vector{ outlineColorsLayout });
+    m_outlineColorsDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
+    {
+      std::vector descriptorWrites{{
+        m_outlineColorsUniform->getDescriptorSet(0, descriptorSet, frame)
+      }};
+
+      return descriptorWrites;
+    });
+
     constexpr vk::DescriptorSetLayoutBinding cubeMapSamplerLayout {
       .binding = 1,
       .descriptorType = vk::DescriptorType::eCombinedImageSampler,
@@ -541,7 +1881,7 @@ namespace vke {
 
   bool Renderer3D::pipelineIsActive(const PipelineType pipelineType) const
   {
-    return m_renderObjectsToRender.contains(pipelineType) && !m_renderObjectsToRender.at(pipelineType).empty();
+    return m_renderObjectsToRender.contains(pipelineType) && !m_renderObjectsToRender.at(pipelineType).slots.empty();
   }
 
   void Renderer3D::displayGui()

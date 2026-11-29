@@ -1,4 +1,5 @@
 #include "PhysicalDevice.h"
+#include "DeviceRanking.h"
 #include "../instance/Instance.h"
 #include "../window/Surface.h"
 #include <algorithm>
@@ -21,10 +22,6 @@ namespace vke {
       FeatureSpec<vk::PhysicalDeviceFeatures>{ "geometryShader", &vk::PhysicalDeviceFeatures::geometryShader },
       FeatureSpec<vk::PhysicalDeviceFeatures>{ "fillModeNonSolid", &vk::PhysicalDeviceFeatures::fillModeNonSolid },
       FeatureSpec<vk::PhysicalDeviceFeatures>{ "samplerAnisotropy", &vk::PhysicalDeviceFeatures::samplerAnisotropy }
-    };
-
-    constexpr std::array vulkan11Features {
-      FeatureSpec<vk::PhysicalDeviceVulkan11Features>{ "multiview", &vk::PhysicalDeviceVulkan11Features::multiview }
     };
 
     constexpr std::array vulkan12Features {
@@ -68,25 +65,29 @@ namespace vke {
       return nullptr;
     }
 
+    vk::DeviceSize getDeviceLocalMemory(const vk::raii::PhysicalDevice& device)
+    {
+      const auto memoryProperties = device.getMemoryProperties();
+
+      vk::DeviceSize total = 0;
+
+      for (uint32_t i = 0; i < memoryProperties.memoryHeapCount; i++)
+      {
+        if (memoryProperties.memoryHeaps[i].flags & vk::MemoryHeapFlagBits::eDeviceLocal)
+        {
+          total += memoryProperties.memoryHeaps[i].size;
+        }
+      }
+
+      return total;
+    }
+
     template <typename Features, size_t N>
     void enableFeatures(const std::array<FeatureSpec<Features>, N>& specs, Features& features)
     {
       for (const auto& spec : specs)
       {
         features.*spec.member = vk::True;
-      }
-    }
-
-    int rankDeviceType(const vk::PhysicalDeviceType type)
-    {
-      switch (type)
-      {
-        case vk::PhysicalDeviceType::eDiscreteGpu:
-          return 0;
-        case vk::PhysicalDeviceType::eIntegratedGpu:
-          return 1;
-        default:
-          return 2;
       }
     }
   } // namespace
@@ -212,7 +213,6 @@ namespace vke {
     FeatureChain chain;
 
     enableFeatures(coreFeatures, chain.get<vk::PhysicalDeviceFeatures2>().features);
-    enableFeatures(vulkan11Features, chain.get<vk::PhysicalDeviceVulkan11Features>());
     enableFeatures(vulkan12Features, chain.get<vk::PhysicalDeviceVulkan12Features>());
     enableFeatures(vulkan13Features, chain.get<vk::PhysicalDeviceVulkan13Features>());
 
@@ -235,8 +235,7 @@ namespace vke {
   {
     struct Candidate {
       vk::raii::PhysicalDevice device;
-      int typeRank;
-      bool rayTracing;
+      DeviceRank rank;
     };
 
     std::optional<Candidate> best;
@@ -248,20 +247,21 @@ namespace vke {
 
       if (const auto reason = findRejectionReason(device))
       {
-        rejections += "\n  " + std::string(properties.deviceName.data()) + ": " + *reason;
+        rejections += "
+  " + std::string(properties.deviceName.data()) + ": " + *reason;
         continue;
       }
 
       const Candidate candidate {
         .device = device,
-        .typeRank = rankDeviceType(properties.deviceType),
-        .rayTracing = checkRayTracingSupport(device)
+        .rank = {
+          .type = properties.deviceType,
+          .rayTracing = checkRayTracingSupport(device),
+          .deviceLocalMemory = getDeviceLocalMemory(device)
+        }
       };
 
-      // Discrete before integrated before the rest, then ray tracing; otherwise the first one found stays.
-      if (!best ||
-          candidate.typeRank < best->typeRank ||
-          (candidate.typeRank == best->typeRank && candidate.rayTracing && !best->rayTracing))
+      if (!best || isPreferredDevice(candidate.rank, best->rank))
       {
         best = candidate;
       }
@@ -273,7 +273,7 @@ namespace vke {
     }
 
     m_physicalDevice = best->device;
-    m_supportsRayTracing = best->rayTracing;
+    m_supportsRayTracing = best->rank.rayTracing;
     m_msaaSamples = getMaxUsableSampleCount();
   }
 
@@ -306,13 +306,11 @@ namespace vke {
 
     const auto features = device.getFeatures2<
       vk::PhysicalDeviceFeatures2,
-      vk::PhysicalDeviceVulkan11Features,
       vk::PhysicalDeviceVulkan12Features,
       vk::PhysicalDeviceVulkan13Features
     >();
 
     const char* missing = findMissingFeature(coreFeatures, features.get<vk::PhysicalDeviceFeatures2>().features);
-    missing = missing ? missing : findMissingFeature(vulkan11Features, features.get<vk::PhysicalDeviceVulkan11Features>());
     missing = missing ? missing : findMissingFeature(vulkan12Features, features.get<vk::PhysicalDeviceVulkan12Features>());
     missing = missing ? missing : findMissingFeature(vulkan13Features, features.get<vk::PhysicalDeviceVulkan13Features>());
 

@@ -54,10 +54,16 @@ namespace vke {
     m_dotsPipeline->compute(commandBuffer, currentFrame);
   }
 
-  void PipelineManager::renderBendyPlantPipeline(const RenderInfo* renderInfo,
-                                                 const std::vector<BendyPlant>* plants) const
+  void PipelineManager::renderSwordfernPipeline(const RenderInfo* renderInfo,
+                                                const std::span<const Swordfern> ferns,
+                                                const float time) const
   {
-    m_bendyPipeline->render(renderInfo, plants);
+    m_swordfernPipeline->render(renderInfo, ferns, time);
+  }
+
+  const SwordfernPipeline& PipelineManager::getSwordfernPipeline() const
+  {
+    return *m_swordfernPipeline;
   }
 
   void PipelineManager::renderSmokePipeline(const RenderInfo* renderInfo,
@@ -74,9 +80,15 @@ namespace vke {
   }
 
   void PipelineManager::renderLinePipeline(const RenderInfo* renderInfo,
-                                           const std::vector<LineInstance>* lines) const
+                                           const LineBatches* lines) const
   {
     m_linePipeline->render(renderInfo, lines);
+  }
+
+  void PipelineManager::renderOnTopLinePipeline(const RenderInfo* renderInfo,
+                                                const size_t lineCount) const
+  {
+    m_linePipeline->renderOnTop(renderInfo, lineCount);
   }
 
   void PipelineManager::doRayTracing(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -127,59 +139,97 @@ namespace vke {
                                                     const std::shared_ptr<RenderingManager>& renderingManager,
                                                     const std::shared_ptr<LightingManager>& lightingManager)
   {
-    const auto objectDescriptorSetLayout = assetManager->getObjectDescriptorSetLayout();
+    const auto sceneDescriptorSetLayout = renderingManager->getRenderer3D()->getSceneDescriptorSetLayout();
+    const auto materialDescriptorSetLayout = assetManager->getMaterialDescriptorSetLayout();
     const auto lightingDescriptorSetLayout = lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout();
 
     createGraphicsPipeline(PipelineType::object,
-      PipelineConfig::createObjectsPipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
+      PipelineConfig::createObjectsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
-    createGraphicsPipeline(PipelineType::objectHighlight,
-      PipelineConfig::createObjectHighlightPipelineOptions(m_logicalDevice, objectDescriptorSetLayout));
-
     createGraphicsPipeline(PipelineType::ellipticalDots,
-      PipelineConfig::createEllipticalDotsPipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
+      PipelineConfig::createEllipticalDotsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
     createGraphicsPipeline(PipelineType::noisyEllipticalDots,
-      PipelineConfig::createNoisyEllipticalDotsPipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
+      PipelineConfig::createNoisyEllipticalDotsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout, renderingManager->getRenderer3D()->getNoiseDescriptorSetLayout()));
 
     createGraphicsPipeline(PipelineType::bumpyCurtain,
-      PipelineConfig::createBumpyCurtainPipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
+      PipelineConfig::createBumpyCurtainPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout, renderingManager->getRenderer3D()->getNoiseDescriptorSetLayout()));
 
     createGraphicsPipeline(PipelineType::curtain,
-      PipelineConfig::createCurtainPipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
+      PipelineConfig::createCurtainPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
     createGraphicsPipeline(PipelineType::cubeMap,
-      PipelineConfig::createCubeMapPipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
+      PipelineConfig::createCubeMapPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       renderingManager->getRenderer3D()->getCubeMapDescriptorSetLayout()));
 
     createGraphicsPipeline(PipelineType::texturedPlane,
-      PipelineConfig::createTexturedPlanePipelineOptions(m_logicalDevice, objectDescriptorSetLayout));
+      PipelineConfig::createTexturedPlanePipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout));
 
     createGraphicsPipeline(PipelineType::magnifyWhirlMosaic,
-      PipelineConfig::createMagnifyWhirlMosaicPipelineOptions(m_logicalDevice, objectDescriptorSetLayout));
+      PipelineConfig::createMagnifyWhirlMosaicPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout));
 
     createGraphicsPipeline(PipelineType::snake,
-      PipelineConfig::createSnakePipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
+      PipelineConfig::createSnakePipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
     createGraphicsPipeline(PipelineType::crosses,
-      PipelineConfig::createCrossesPipelineOptions(m_logicalDevice, objectDescriptorSetLayout,
+      PipelineConfig::createCrossesPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
+    createGraphicsPipeline(PipelineType::volumeSurface,
+      PipelineConfig::createVolumeSurfacePipelineOptions(m_logicalDevice, sceneDescriptorSetLayout,
+      assetManager->getVolumeMaterialDescriptorSetLayout(),
+      lightingDescriptorSetLayout));
+
+    createGraphicsPipeline(PipelineType::volumeSurfaceShadow,
+      PipelineConfig::createVolumeSurfaceShadowMapPipelineOptions(sceneDescriptorSetLayout));
+
+    createGraphicsPipeline(PipelineType::volumeSurfacePointLightShadowMap,
+      PipelineConfig::createVolumeSurfacePointLightShadowMapPipelineOptions(sceneDescriptorSetLayout));
+
+    createGraphicsPipeline(PipelineType::volumeSurfaceMousePicking,
+      PipelineConfig::createVolumeSurfaceMousePickingPipelineOptions(sceneDescriptorSetLayout));
+
+    createGraphicsPipeline(PipelineType::volumeSurfaceOutlineMask,
+      PipelineConfig::createVolumeSurfaceOutlineMaskPipelineOptions(sceneDescriptorSetLayout));
+
     createGraphicsPipeline(PipelineType::shadow,
-      PipelineConfig::createShadowMapPipelineOptions(objectDescriptorSetLayout));
+      PipelineConfig::createShadowMapPipelineOptions(sceneDescriptorSetLayout));
 
     createGraphicsPipeline(PipelineType::pointLightShadowMap,
-      PipelineConfig::createPointLightShadowMapPipelineOptions(objectDescriptorSetLayout,
-      lightingManager->getPointLightDescriptorSetLayout()));
+      PipelineConfig::createPointLightShadowMapPipelineOptions(sceneDescriptorSetLayout));
 
     createGraphicsPipeline(PipelineType::mousePicking,
-      PipelineConfig::createMousePickingPipelineOptions(objectDescriptorSetLayout));
+      PipelineConfig::createMousePickingPipelineOptions(sceneDescriptorSetLayout));
+
+    createGraphicsPipeline(PipelineType::mousePickingAlphaTested,
+      PipelineConfig::createMousePickingAlphaTestedPipelineOptions(sceneDescriptorSetLayout, materialDescriptorSetLayout));
+
+    createGraphicsPipeline(PipelineType::outlineMask,
+      PipelineConfig::createOutlineMaskPipelineOptions(sceneDescriptorSetLayout));
+
+    const auto outlineMaskDescriptorSetLayout = renderingManager->getOutlineMaskDescriptorSetLayout();
+    const auto outlineColorsDescriptorSetLayout = renderingManager->getRenderer3D()->getOutlineColorsDescriptorSetLayout();
+
+    createGraphicsPipeline(PipelineType::outline,
+      PipelineConfig::createOutlinePipelineOptions(m_logicalDevice,
+      outlineMaskDescriptorSetLayout, outlineColorsDescriptorSetLayout));
+
+    createGraphicsPipeline(PipelineType::rayTracingComposite,
+      PipelineConfig::createRayTracingCompositePipelineOptions(m_logicalDevice,
+      renderingManager->getRayTracingImagesDescriptorSetLayout()));
+
+    createGraphicsPipeline(PipelineType::rayTracingCompositeColor,
+      PipelineConfig::createRayTracingCompositeColorPipelineOptions(m_logicalDevice,
+      renderingManager->getRayTracingImagesDescriptorSetLayout()));
+
+    createGraphicsPipeline(PipelineType::sky,
+      PipelineConfig::createSkyPipelineOptions(m_logicalDevice));
   }
 
   void PipelineManager::createMiscPipelines(const std::shared_ptr<AssetManager>& assetManager,
@@ -190,7 +240,7 @@ namespace vke {
 
     m_linePipeline = std::make_unique<LinePipeline>(m_logicalDevice);
 
-    m_bendyPipeline = std::make_unique<BendyPipeline>(
+    m_swordfernPipeline = std::make_unique<SwordfernPipeline>(
       m_logicalDevice, m_commandPool, m_descriptorPool, lightingManager->getLightingDescriptorSet());
 
     createGraphicsPipeline(PipelineType::grid,
@@ -259,8 +309,10 @@ namespace vke {
           "assets/shaders/rayTracing/shadow.rmiss.spv"
         },
         .hitGroups = {
-          { "assets/shaders/rayTracing/object.rchit.spv", "" },
-          { "assets/shaders/rayTracing/cloud.rchit.spv", "assets/shaders/rayTracing/cloud.rint.spv" }
+          { .closestHitShader = "assets/shaders/rayTracing/object.rchit.spv" },
+          { .closestHitShader = "assets/shaders/rayTracing/cloud.rchit.spv", .intersectionShader = "assets/shaders/rayTracing/cloud.rint.spv" },
+          { .closestHitShader = "assets/shaders/rayTracing/volume.rchit.spv" },
+          { .closestHitShader = "assets/shaders/rayTracing/foliage.rchit.spv", .anyHitShader = "assets/shaders/rayTracing/foliage.rahit.spv" }
         },
       },
       .descriptorSetLayouts {

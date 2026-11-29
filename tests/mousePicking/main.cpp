@@ -1,24 +1,32 @@
 #include "../common/gui.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/renderingManager/renderer3D/MousePicker.h>
+#include <source/components/assets/objects/Model.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/window/Window.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/VulkanEngine.h>
 #include <imgui.h>
+#include <algorithm>
+#include <array>
 #include <iostream>
+#include <span>
+#include <vector>
 
 struct MousePickingObject {
   std::shared_ptr<vke::RenderObject> object;
   bool hovering = false;
   bool selected = false;
+  vke::PipelineType pipelineType = vke::PipelineType::object;
 };
 
 void setupScene(const vke::VulkanEngine& renderer,
                 std::vector<MousePickingObject>& mousePickingObjects,
                 std::vector<std::shared_ptr<vke::RenderObject>>& objects,
                 std::vector<std::shared_ptr<vke::Light>>& lights);
+
+std::shared_ptr<vke::Model> createOctahedron(const vke::VulkanEngine& renderer);
 
 void renderScene(vke::VulkanEngine& renderer,
                  std::vector<MousePickingObject>& objects,
@@ -63,15 +71,59 @@ int main()
       drawList->AddLine(ImVec2(center.x, center.y - crosshairSize), ImVec2(center.x, center.y + crosshairSize), IM_COL32(255, 255, 0, 255));
     });
 
+    bool pickOnClick = false;
+    int lastPick = -2;
+
     while (renderer.isActive())
     {
       displayGui(renderer.getImGuiInstance(), lights, objects, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
-      if (renderer.getRenderingManager()->getRenderer3D()->getMousePicker()->canMousePick() && renderer.getWindow()->buttonIsPressed(GLFW_MOUSE_BUTTON_LEFT))
+      const auto mousePicker = renderer.getRenderingManager()->getRenderer3D()->getMousePicker();
+
+      ImGui::Begin("Pick Mode");
+      if (ImGui::Checkbox("Pick on click", &pickOnClick))
       {
-        for (auto& [_, hovering, selected] : mousePickingObjects)
+        mousePicker->setPickMode(pickOnClick ? vke::PickMode::onRequest : vke::PickMode::continuous);
+      }
+      if (pickOnClick)
+      {
+        if (lastPick >= 0)
         {
-          selected = hovering;
+          ImGui::Text("Last pick: object %d", lastPick);
+        }
+        else
+        {
+          ImGui::TextUnformatted(lastPick == -1 ? "Last pick: empty space" : "Last pick: none yet");
+        }
+      }
+      ImGui::End();
+
+      if (mousePicker->canMousePick())
+      {
+        if (pickOnClick && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        {
+          // Runs inside render(), a few frames later
+          mousePicker->requestPick([&mousePickingObjects, &lastPick](const std::optional<vke::PickResult>& pick) {
+            lastPick = -1;
+
+            for (int i = 0; i < static_cast<int>(mousePickingObjects.size()); i++)
+            {
+              auto& candidate = mousePickingObjects[i];
+              candidate.selected = pick && candidate.object == pick->renderObject;
+
+              if (candidate.selected)
+              {
+                lastPick = i;
+              }
+            }
+          });
+        }
+        else if (!pickOnClick && renderer.getWindow()->buttonIsPressed(GLFW_MOUSE_BUTTON_LEFT))
+        {
+          for (auto& [object, hovering, selected, pipelineType] : mousePickingObjects)
+          {
+            selected = hovering;
+          }
         }
       }
 
@@ -111,6 +163,22 @@ void setupScene(const vke::VulkanEngine& renderer,
   mousePickingObjects.push_back({ object3 });
   objects.push_back(object3);
 
+  // A flat quad with a transparent-cornered ring icon, cut out by the textured plane pipeline.
+  const auto iconTexture = renderer.getAssetManager()->loadTexture("assets/textures/icon_ring.png");
+  const auto iconModel = renderer.getAssetManager()->loadModel("assets/models/curtain.glb");
+
+  const auto icon = renderer.getAssetManager()->loadRenderObject(iconTexture, specularMap, iconModel);
+  icon->setPosition({ 0, 0, 0 });
+  icon->setScale(0.25f);
+  mousePickingObjects.push_back({ icon, false, false, vke::PipelineType::texturedPlane });
+  objects.push_back(icon);
+
+  // A model built in code instead of loaded from a file.
+  const auto octahedronObject = renderer.getAssetManager()->loadRenderObject(texture, specularMap, createOctahedron(renderer));
+  octahedronObject->setPosition({ 3, 0, 3 });
+  mousePickingObjects.push_back({ octahedronObject });
+  objects.push_back(octahedronObject);
+
   lights.push_back(renderer.getLightingManager()->createPointLight({0, -3.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.1f, 0.5f, 1.0f));
 
   lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.5f, 1.0f));
@@ -122,6 +190,44 @@ void setupScene(const vke::VulkanEngine& renderer,
   lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
 }
 
+// Flat shaded: each of the 8 faces has its own 3 vertices and its face normal.
+std::shared_ptr<vke::Model> createOctahedron(const vke::VulkanEngine& renderer)
+{
+  constexpr std::array<glm::vec3, 6> corners {{
+    { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }
+  }};
+
+  std::vector<vke::Vertex> vertices;
+  std::vector<uint32_t> indices;
+  vertices.reserve(24);
+  indices.reserve(24);
+
+  for (const int x : { 0, 1 })
+  {
+    for (const int y : { 2, 3 })
+    {
+      for (const int z : { 4, 5 })
+      {
+        const glm::vec3 normal = glm::normalize(corners[x] + corners[y] + corners[z]);
+
+        // Counter-clockwise seen from outside, flipped when the three corners come out the other way.
+        const bool flip = glm::dot(glm::cross(corners[y] - corners[x], corners[z] - corners[x]), normal) < 0.0f;
+        const std::array<int, 3> face = flip ? std::array{ x, z, y } : std::array{ x, y, z };
+
+        constexpr std::array<glm::vec2, 3> texCoords {{ { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.5f, 1.0f } }};
+
+        for (int i = 0; i < 3; i++)
+        {
+          indices.push_back(static_cast<uint32_t>(vertices.size()));
+          vertices.push_back({ .pos = corners[face[i]], .normal = normal, .texCoord = texCoords[i] });
+        }
+      }
+    }
+  }
+
+  return renderer.getAssetManager()->createModel(vertices, indices);
+}
+
 void renderScene(vke::VulkanEngine& renderer,
                  std::vector<MousePickingObject>& objects,
                  const std::vector<std::shared_ptr<vke::Light>>& lights)
@@ -130,12 +236,33 @@ void renderScene(vke::VulkanEngine& renderer,
 
   // Render GUI
   ImGui::Begin("Selected Object");
-  for (auto& [object, _, selected] : objects)
+  for (auto& [object, hovering, selected, pipelineType] : objects)
   {
     if (selected)
     {
       displayObjectGui(object, 0);
     }
+  }
+  ImGui::End();
+
+  ImGui::Begin("Pick Result");
+  if (const auto pick = r3d->getPickResult())
+  {
+    const auto found = std::ranges::find_if(objects, [&pick](const MousePickingObject& candidate) {
+      return candidate.object == pick->renderObject;
+    });
+
+    if (found != objects.end())
+    {
+      ImGui::Text("Object: %d", static_cast<int>(found - objects.begin()));
+    }
+    ImGui::Text("Triangle: %u", pick->triangleIndex);
+    ImGui::Text("World: %.3f %.3f %.3f", pick->worldPosition.x, pick->worldPosition.y, pick->worldPosition.z);
+    ImGui::Text("Depth: %.6f", pick->depth);
+  }
+  else
+  {
+    ImGui::TextUnformatted("Object: none");
   }
   ImGui::End();
 
@@ -147,14 +274,18 @@ void renderScene(vke::VulkanEngine& renderer,
   ImGui::End();
 
   // Render Objects
-  for (auto& [object, hovering, selected] : objects)
+  for (auto& [object, hovering, selected, pipelineType] : objects)
   {
-    if (selected || hovering)
+    if (selected)
     {
-      r3d->renderObject(object, vke::PipelineType::objectHighlight);
+      r3d->renderOutline(object, { 1.0f, 0.5f, 0.0f, 1.0f });
+    }
+    else if (hovering)
+    {
+      r3d->renderOutline(object, { 1.0f, 1.0f, 0.0f, 1.0f });
     }
 
-    r3d->renderObject(object, vke::PipelineType::object, &hovering);
+    r3d->renderObject(object, pipelineType, &hovering);
   }
 
   for (const auto& light : lights)

@@ -2,8 +2,10 @@
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
+#include <source/components/window/Window.h>
 #include <source/VulkanEngine.h>
 #include <imgui.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/random.hpp>
 #include <iostream>
 
@@ -31,6 +33,8 @@ const char* getPipelineTypeName(vke::PipelineType type);
 
 void pipelineTypeGui(vke::PipelineType& currentPipeline);
 
+void fullscreenGui(const std::shared_ptr<vke::Window>& window);
+
 void linesGui(const std::shared_ptr<vke::Renderer3D>& r3d);
 
 std::vector<std::shared_ptr<vke::Light>> createLights(const vke::VulkanEngine& renderer);
@@ -40,6 +44,8 @@ bool isCurtainPipeline(vke::PipelineType type);
 std::shared_ptr<vke::RenderObject> createCubeObject(const vke::VulkanEngine& renderer);
 
 std::shared_ptr<vke::RenderObject> createCurtainObject(const vke::VulkanEngine& renderer);
+
+std::shared_ptr<vke::RenderObject> createIconObject(const vke::VulkanEngine& renderer);
 
 int main()
 {
@@ -53,11 +59,23 @@ int main()
 
     const auto curtainObject = createCurtainObject(renderer);
 
+    // Rasterized over the ray traced image, so the floor hides its lower half in both modes
+    const auto iconObject = createIconObject(renderer);
+
     const auto lights = createLights(renderer);
 
     auto currentPipeline = vke::PipelineType::object;
 
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
+
+    const auto window = renderer.getWindow();
+    // A raw pointer: the window owns its listeners, so holding a shared_ptr in one would keep it alive forever.
+    auto fullscreenKeyListener = window->on<vke::KeyCallbackEvent>([w = window.get()](const vke::KeyCallbackEvent& e) {
+      if (e.key == GLFW_KEY_F11 && e.action == GLFW_PRESS && !ImGui::GetIO().WantTextInput)
+      {
+        w->setFullscreen(!w->isFullscreen());
+      }
+    });
 
     while (renderer.isActive())
     {
@@ -65,9 +83,13 @@ int main()
 
       pipelineTypeGui(currentPipeline);
 
+      fullscreenGui(window);
+
       linesGui(r3d);
 
       r3d->renderObject(isCurtainPipeline(currentPipeline) ? curtainObject : cubeObject, currentPipeline);
+
+      r3d->renderObject(iconObject, vke::PipelineType::texturedPlane);
 
       for (const auto& light : lights)
       {
@@ -76,6 +98,8 @@ int main()
 
       renderer.render();
     }
+
+    window->removeListener(fullscreenKeyListener);
   }
   catch (const std::exception& e)
   {
@@ -116,6 +140,16 @@ void pipelineTypeGui(vke::PipelineType& currentPipeline)
   ImGui::End();
 }
 
+void fullscreenGui(const std::shared_ptr<vke::Window>& window)
+{
+  ImGui::Begin("Rendering");
+  if (bool fullscreen = window->isFullscreen(); ImGui::Checkbox("Fullscreen (F11)", &fullscreen))
+  {
+    window->setFullscreen(fullscreen);
+  }
+  ImGui::End();
+}
+
 void linesGui(const std::shared_ptr<vke::Renderer3D>& r3d)
 {
   // Above the floor and beside the cube, so depth testing doesn't hide the axes.
@@ -123,6 +157,24 @@ void linesGui(const std::shared_ptr<vke::Renderer3D>& r3d)
   r3d->renderLine(axesOrigin, axesOrigin + glm::vec3(3, 0, 0), { 1, 0, 0, 1 }, 3.0f);
   r3d->renderLine(axesOrigin, axesOrigin + glm::vec3(0, 3, 0), { 0, 1, 0, 1 }, 3.0f);
   r3d->renderLine(axesOrigin, axesOrigin + glm::vec3(0, 0, 3), { 0, 0, 1, 1 }, 3.0f);
+
+  // One of each shape in a row above the floor
+  constexpr float z = 5.0f;
+  r3d->renderBox(glm::translate(glm::mat4(1.0f), { -7, 2, z }), glm::vec3(0.8f, 0.5f, 0.6f), { .color = { 1, 0.6f, 0, 1 } });
+  r3d->renderSphere({ -4.5f, 2, z }, 0.9f, { .color = { 0, 1, 1, 1 } });
+  r3d->renderCapsule({ -2, 1.2f, z }, { -2, 2.8f, z }, 0.6f, { .color = { 1, 0, 1, 1 } });
+  r3d->renderCylinder({ 0, 1.2f, z }, { 0, 2.8f, z }, 0.7f, { .color = { 1, 1, 0, 1 } });
+  r3d->renderCone({ 2, 3, z }, { 2, 1.2f, z }, 0.8f, { .color = { 0.5f, 1, 0.5f, 1 } });
+  r3d->renderArrow({ 3.8f, 1.2f, z }, { 3.8f, 3, z }, { .color = { 1, 0.4f, 0.4f, 1 }, .width = 2.0f });
+  r3d->renderAxes(glm::translate(glm::mat4(1.0f), { 5.2f, 1.2f, z }), 1.5f);
+  r3d->renderFrustum(glm::perspectiveFov(glm::radians(40.0f), 4.0f, 3.0f, 0.5f, 3.0f) * glm::lookAt(glm::vec3(7, 2, z), glm::vec3(7, 2, z + 1), glm::vec3(0, 1, 0)), { .color = { 1, 1, 1, 1 } });
+
+  // The same arrow through the floor in each depth mode, left to right as the camera sees them: tested is cut off
+  // below the floor, x-ray shows that part dimmer, and on-top never hides.
+  constexpr glm::vec4 arrowColor { 1, 0.4f, 0.4f, 1 };
+  r3d->renderArrow({ 1.5f, -2, -1 }, { 1.5f, 2, -1 }, { .color = arrowColor, .width = 3.0f, .depth = vke::DebugDepth::tested });
+  r3d->renderArrow({ 0, -2, -1 }, { 0, 2, -1 }, { .color = arrowColor, .width = 3.0f, .depth = vke::DebugDepth::xray });
+  r3d->renderArrow({ -1.5f, -2, -1 }, { -1.5f, 2, -1 }, { .color = arrowColor, .width = 3.0f, .depth = vke::DebugDepth::onTop });
 
   ImGui::Begin("Rendering");
   if (ImGui::Button("Emit Lines (3 s)"))
@@ -181,4 +233,19 @@ std::shared_ptr<vke::RenderObject> createCurtainObject(const vke::VulkanEngine& 
   curtainObject->setPosition({ 0, 0, 5 });
 
   return curtainObject;
+}
+
+std::shared_ptr<vke::RenderObject> createIconObject(const vke::VulkanEngine& renderer)
+{
+  const auto texture = renderer.getAssetManager()->loadTexture("assets/cubeMap/nvposx.bmp", false);
+  const auto specularMap = renderer.getAssetManager()->loadTexture("assets/textures/blank_specular.png");
+
+  const auto planeModel = renderer.getAssetManager()->loadModel("assets/models/curtain.glb");
+
+  // Half sunk into the floor, so the floor hides the lower part
+  const auto iconObject = renderer.getAssetManager()->loadRenderObject(texture, specularMap, planeModel);
+  iconObject->setPosition({ 3.0f, 0.0f, -1.0f });
+  iconObject->setScale(0.3f);
+
+  return iconObject;
 }

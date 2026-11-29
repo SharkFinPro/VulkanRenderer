@@ -11,8 +11,10 @@
 #include "components/renderingManager/FrameScheduler.h"
 #include "components/renderingManager/RenderingManager.h"
 #include "components/renderingManager/renderer3D/Renderer3D.h"
+#include "components/uploadQueue/UploadQueue.h"
 #include "components/window/Surface.h"
 #include "components/window/Window.h"
+#include "utilities/JobPool.h"
 #include <stdexcept>
 
 namespace vke {
@@ -33,6 +35,9 @@ namespace vke {
 
   VulkanEngine::~VulkanEngine()
   {
+    // Jobs may reference subsystems, so the workers must be gone before anything else, the device included.
+    m_jobPool.reset();
+
     if (m_logicalDevice)
     {
       m_logicalDevice->waitIdle();
@@ -56,6 +61,13 @@ namespace vke {
       m_computingManager.reset();
       m_lightingManager.reset();
       m_assetManager.reset();
+
+      // Pending requests hold staging buffers, which must not outlive the device. The device is idle.
+      if (m_uploadQueue)
+      {
+        m_uploadQueue->clear();
+        m_uploadQueue.reset();
+      }
 
       // Subsystems reset above may have retired resources that need ImGui to be destroyed.
       m_logicalDevice->destroyRetiredResources();
@@ -82,6 +94,10 @@ namespace vke {
 
   void VulkanEngine::render()
   {
+    // The one point where the frame rate cap is enforced. Input is polled after the wait, so the camera sees fresh
+    // input; what the application built before calling render() saw input from before it.
+    m_renderingManager->waitForFrameRateLimit();
+
     m_window->update();
 
     if (m_camera->isEnabled())
@@ -107,6 +123,11 @@ namespace vke {
     const auto frameScheduler = m_renderingManager->getFrameScheduler();
 
     frameScheduler->beginFrame();
+
+    m_uploadQueue->beginFrame();
+
+    // The meshes beginFrame just marked ready can swap in this frame
+    m_assetManager->updateVolumeSurfaces();
 
     const uint32_t currentFrame = frameScheduler->getCurrentFrame();
 
@@ -171,7 +192,11 @@ namespace vke {
 
   void VulkanEngine::createComponents(const EngineConfig& engineConfig)
   {
-    m_assetManager = std::make_shared<AssetManager>(m_logicalDevice);
+    m_jobPool = std::make_shared<JobPool>(engineConfig.jobs.workerCount);
+
+    m_uploadQueue = std::make_shared<UploadQueue>(m_logicalDevice, engineConfig.rendering.uploadBytesPerFrame);
+
+    m_assetManager = std::make_shared<AssetManager>(m_logicalDevice, m_uploadQueue, m_jobPool);
 
     m_renderingManager = std::make_shared<RenderingManager>(
       m_logicalDevice,
@@ -180,7 +205,10 @@ namespace vke {
       engineConfig.imGui.sceneViewName.c_str(),
       engineConfig.imGui.useDockspace,
       engineConfig.rendering.rayTracingEnabled,
-      m_assetManager
+      engineConfig.rendering.presentMode,
+      engineConfig.rendering.frameRateLimit,
+      m_assetManager,
+      m_uploadQueue
     );
 
     m_lightingManager = std::make_shared<LightingManager>(m_logicalDevice);

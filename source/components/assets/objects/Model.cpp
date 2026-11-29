@@ -7,6 +7,7 @@
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
+#include <cstring>
 #include <stdexcept>
 
 namespace vke {
@@ -18,9 +19,9 @@ namespace vke {
   {
     loadModel(path, glm::quat(glm::radians(rotation)));
 
-    createVertexBuffer(logicalDevice, commandPool);
-    createIndexBuffer(logicalDevice, commandPool);
-    createBLAS(logicalDevice, commandPool);
+    computeBounds();
+
+    createBuffers(logicalDevice, commandPool);
   }
 
   Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -30,9 +31,45 @@ namespace vke {
   {
     loadModel(path, glm::normalize(orientation));
 
-    createVertexBuffer(logicalDevice, commandPool);
-    createIndexBuffer(logicalDevice, commandPool);
-    createBLAS(logicalDevice, commandPool);
+    computeBounds();
+
+    createBuffers(logicalDevice, commandPool);
+  }
+
+  Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
+               const vk::CommandPool& commandPool,
+               const std::span<const Vertex> vertices,
+               const std::span<const uint32_t> indices)
+  {
+    if (vertices.empty())
+    {
+      throw std::invalid_argument("Model: no vertices");
+    }
+
+    if (indices.empty())
+    {
+      throw std::invalid_argument("Model: no indices");
+    }
+
+    if (indices.size() % 3 != 0)
+    {
+      throw std::invalid_argument("Model: index count is not a multiple of three");
+    }
+
+    for (const uint32_t index : indices)
+    {
+      if (index >= vertices.size())
+      {
+        throw std::invalid_argument("Model: index out of range");
+      }
+    }
+
+    m_vertices.assign(vertices.begin(), vertices.end());
+    m_indices.assign(indices.begin(), indices.end());
+
+    computeBounds();
+
+    createBuffers(logicalDevice, commandPool);
   }
 
   void Model::loadModel(const char* path,
@@ -97,11 +134,50 @@ namespace vke {
     }
   }
 
-  void Model::createVertexBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                 const vk::CommandPool& commandPool)
+  void Model::computeBounds()
   {
-    const vk::DeviceSize bufferSize = sizeof(m_vertices[0]) * m_vertices.size();
+    m_bounds = AABB {};
 
+    for (const Vertex& vertex : m_vertices)
+    {
+      m_bounds.expand(vertex.pos);
+    }
+  }
+
+  void Model::createBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                            const vk::CommandPool& commandPool)
+  {
+    createDeviceLocalBuffer(
+      logicalDevice,
+      commandPool,
+      m_vertices.data(),
+      sizeof(m_vertices[0]) * m_vertices.size(),
+      vk::BufferUsageFlagBits::eVertexBuffer,
+      m_vertexBuffer,
+      m_vertexBufferMemory
+    );
+
+    createDeviceLocalBuffer(
+      logicalDevice,
+      commandPool,
+      m_indices.data(),
+      sizeof(m_indices[0]) * m_indices.size(),
+      vk::BufferUsageFlagBits::eIndexBuffer,
+      m_indexBuffer,
+      m_indexBufferMemory
+    );
+
+    createBLAS(logicalDevice, commandPool);
+  }
+
+  void Model::createDeviceLocalBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                      const vk::CommandPool& commandPool,
+                                      const void* data,
+                                      const vk::DeviceSize bufferSize,
+                                      const vk::BufferUsageFlagBits usage,
+                                      vk::raii::Buffer& buffer,
+                                      vk::raii::DeviceMemory& bufferMemory)
+  {
     vk::raii::Buffer stagingBuffer = nullptr;
     vk::raii::DeviceMemory stagingBufferMemory = nullptr;
     Buffers::createBuffer(
@@ -113,18 +189,18 @@ namespace vke {
       stagingBufferMemory
     );
 
-    Buffers::doMappedMemoryOperation(stagingBufferMemory, [this, bufferSize](void* data) {
-      memcpy(data, m_vertices.data(), bufferSize);
+    Buffers::doMappedMemoryOperation(stagingBufferMemory, [data, bufferSize](void* mapped) {
+      std::memcpy(mapped, data, bufferSize);
     });
 
     Buffers::createBuffer(
       logicalDevice,
       bufferSize,
-      vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eVertexBuffer |
+      vk::BufferUsageFlagBits::eTransferDst | usage |
       (logicalDevice->getPhysicalDevice()->supportsRayTracing() ? vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress | vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR : vk::BufferUsageFlags{}),
       vk::MemoryPropertyFlagBits::eDeviceLocal,
-      m_vertexBuffer,
-      m_vertexBufferMemory
+      buffer,
+      bufferMemory
     );
 
     Buffers::copyBuffer(
@@ -132,49 +208,14 @@ namespace vke {
       commandPool,
       logicalDevice->getGraphicsQueue(),
       stagingBuffer,
-      m_vertexBuffer,
+      buffer,
       bufferSize
     );
   }
 
-  void Model::createIndexBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                const vk::CommandPool& commandPool)
-  {
-    const vk::DeviceSize bufferSize = sizeof(m_indices[0]) * m_indices.size();
-
-    vk::raii::Buffer stagingBuffer = nullptr;
-    vk::raii::DeviceMemory stagingBufferMemory = nullptr;
-
-    Buffers::createBuffer(
-      logicalDevice,
-      bufferSize,
-      vk::BufferUsageFlagBits::eTransferSrc,
-      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-      stagingBuffer,
-      stagingBufferMemory
-    );
-
-    Buffers::doMappedMemoryOperation(stagingBufferMemory, [this, bufferSize](void* data) {
-      memcpy(data, m_indices.data(), bufferSize);
-    });
-
-    Buffers::createBuffer(
-      logicalDevice,
-      bufferSize,
-      vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eIndexBuffer |
-      (logicalDevice->getPhysicalDevice()->supportsRayTracing() ? vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress | vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR : vk::BufferUsageFlags{}),
-      vk::MemoryPropertyFlagBits::eDeviceLocal,
-      m_indexBuffer,
-      m_indexBufferMemory
-    );
-
-    Buffers::copyBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue(), *stagingBuffer,
-                        *m_indexBuffer, bufferSize);
-  }
-
   void Model::bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const
   {
-    const std::vector<vk::DeviceSize> offsets = {0};
+    constexpr vk::DeviceSize offsets = 0;
     commandBuffer->bindVertexBuffers(0, { m_vertexBuffer }, offsets);
 
     commandBuffer->bindIndexBuffer(*m_indexBuffer, 0, vk::IndexType::eUint32);
@@ -283,11 +324,13 @@ namespace vke {
     });
   }
 
-  void Model::draw(const std::shared_ptr<CommandBuffer>& commandBuffer) const
+  void Model::draw(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                   const uint32_t firstInstance,
+                   const uint32_t instanceCount) const
   {
     bind(commandBuffer);
 
-    commandBuffer->drawIndexed(static_cast<uint32_t>(m_indices.size()), 1, 0, 0, 0);
+    commandBuffer->drawIndexed(static_cast<uint32_t>(m_indices.size()), instanceCount, 0, 0, firstInstance);
   }
 
   vk::AccelerationStructureKHR Model::getBLAS() const
@@ -303,5 +346,10 @@ namespace vke {
   const std::vector<uint32_t>& Model::getIndices() const
   {
     return m_indices;
+  }
+
+  const AABB& Model::getBounds() const
+  {
+    return m_bounds;
   }
 } // namespace vke

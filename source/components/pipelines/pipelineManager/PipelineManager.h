@@ -2,13 +2,14 @@
 #define VKE_PIPELINEMANAGER_H
 
 #include "../RayTracingPipeline.h"
-#include "../implementations/BendyPipeline.h"
 #include "../implementations/DotsPipeline.h"
 #include "../implementations/LinePipeline.h"
 #include "../implementations/SmokePipeline.h"
+#include "../implementations/foliage/SwordfernPipeline.h"
 #include "../implementations/common/PipelineTypes.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -45,8 +46,11 @@ namespace vke {
     void computeDotsPipeline(const std::shared_ptr<CommandBuffer>& commandBuffer,
                              uint32_t currentFrame) const;
 
-    void renderBendyPlantPipeline(const RenderInfo* renderInfo,
-                                  const std::vector<BendyPlant>* plants) const;
+    void renderSwordfernPipeline(const RenderInfo* renderInfo,
+                                 std::span<const Swordfern> ferns,
+                                 float time) const;
+
+    [[nodiscard]] const SwordfernPipeline& getSwordfernPipeline() const;
 
     void renderSmokePipeline(const RenderInfo* renderInfo,
                              const std::vector<std::shared_ptr<SmokeSystem>>* systems) const;
@@ -55,8 +59,12 @@ namespace vke {
                               uint32_t currentFrame,
                               const std::vector<std::shared_ptr<SmokeSystem>>* systems) const;
 
+    // Draws the tested and x-ray lines; the on-top ones wait for renderOnTopLinePipeline.
     void renderLinePipeline(const RenderInfo* renderInfo,
-                            const std::vector<LineInstance>* lines) const;
+                            const LineBatches* lines) const;
+
+    void renderOnTopLinePipeline(const RenderInfo* renderInfo,
+                                 size_t lineCount) const;
 
     void doRayTracing(const std::shared_ptr<CommandBuffer>& commandBuffer,
                       vk::Extent2D extent) const;
@@ -84,7 +92,7 @@ namespace vke {
 
     std::unique_ptr<LinePipeline> m_linePipeline;
 
-    std::unique_ptr<BendyPipeline> m_bendyPipeline;
+    std::unique_ptr<SwordfernPipeline> m_swordfernPipeline;
 
     std::unordered_map<PipelineType, std::unique_ptr<GraphicsPipeline>> m_graphicsPipelines;
 

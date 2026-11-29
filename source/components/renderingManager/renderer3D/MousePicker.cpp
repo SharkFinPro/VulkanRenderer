@@ -1,28 +1,72 @@
 #include "MousePicker.h"
+#include "../../assets/objects/Material.h"
+#include "../../assets/objects/Model.h"
+#include "../../assets/objects/Mesh.h"
 #include "../../assets/objects/RenderObject.h"
-#include "../../commandBuffer/SingleUseCommandBuffer.h"
+#include "../../assets/volume/VolumeSurface.h"
+#include "../../commandBuffer/CommandBuffer.h"
 #include "../../logicalDevice/LogicalDevice.h"
 #include "../../pipelines/pipelineManager/PipelineManager.h"
 #include "../../../utilities/Buffers.h"
-#include "../../../utilities/Images.h"
+#include <glm/matrix.hpp>
 #include <cmath>
+#include <cstring>
 
 namespace vke {
 
-  MousePicker::MousePicker(std::shared_ptr<LogicalDevice> logicalDevice,
-                           const vk::CommandPool commandPool)
-    : m_logicalDevice(std::move(logicalDevice)), m_commandPool(commandPool)
+  MousePicker::MousePicker(std::shared_ptr<LogicalDevice> logicalDevice)
+    : m_logicalDevice(std::move(logicalDevice))
   {
-    constexpr vk::DeviceSize bufferSize = 4;
+    createReadbackSlots();
+  }
 
-    Buffers::createBuffer(
-      m_logicalDevice,
-      bufferSize,
-      vk::BufferUsageFlagBits::eTransferDst,
-      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-      m_stagingBuffer,
-      m_stagingBufferMemory
-    );
+  void MousePicker::createReadbackSlots()
+  {
+    constexpr vk::DeviceSize bufferSize = sizeof(uint32_t) * 4;
+
+    const uint32_t slotCount = m_logicalDevice->getMaxFramesInFlight();
+    m_readbackSlots.resize(slotCount);
+
+    for (auto& slot : m_readbackSlots)
+    {
+      Buffers::createBuffer(
+        m_logicalDevice,
+        bufferSize,
+        vk::BufferUsageFlagBits::eTransferDst,
+        vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
+        slot.buffer,
+        slot.memory
+      );
+
+      // Mapped for the slot's lifetime; freeing the memory unmaps it.
+      slot.mapped = slot.memory.mapMemory(0, bufferSize, vk::MemoryMapFlags{});
+    }
+  }
+
+  void MousePicker::setPickMode(const PickMode pickMode)
+  {
+    m_pickMode = pickMode;
+  }
+
+  PickMode MousePicker::getPickMode() const
+  {
+    return m_pickMode;
+  }
+
+  void MousePicker::requestPick(PickCallback callback)
+  {
+    m_pickRequests.request(std::move(callback));
+  }
+
+  bool MousePicker::isPicking() const
+  {
+    return m_pickMode == PickMode::continuous || m_pickRequests.hasActive();
+  }
+
+  void MousePicker::updateCanMousePick()
+  {
+    int32_t mouseX, mouseY;
+    validateMousePickingMousePosition(mouseX, mouseY);
   }
 
   bool MousePicker::canMousePick() const
@@ -30,18 +74,46 @@ namespace vke {
     return m_canMousePick;
   }
 
+  std::optional<PickResult> MousePicker::getPickResult() const
+  {
+    if (!m_pick)
+    {
+      return std::nullopt;
+    }
+
+    auto renderObject = m_pick->renderObject.lock();
+    auto volumeSurface = m_pick->volumeSurface.lock();
+
+    // Whichever was picked has been destroyed
+    if (!renderObject && !volumeSurface)
+    {
+      return std::nullopt;
+    }
+
+    return PickResult {
+      .renderObject = std::move(renderObject),
+      .volumeSurface = std::move(volumeSurface),
+      .triangleIndex = m_pick->triangleIndex,
+      .worldPosition = m_pick->worldPosition,
+      .depth = m_pick->depth
+    };
+  }
+
   void MousePicker::beginFrame()
   {
     m_canMousePick = false;
+    m_pick.reset();
   }
 
   void MousePicker::clearObjectsToMousePick()
   {
     m_renderObjectsToMousePick.clear();
 
+    m_pickRequests.promote();
+
     // Ids restart at 1 each frame, and the pointers belong to the application, which may free them once it stops
     // submitting an object.
-    m_mousePickingItems.clear();
+    m_mousePickingFlags.clear();
   }
 
   void MousePicker::setViewportExtent(const vk::Extent2D viewportExtent)
@@ -64,58 +136,226 @@ namespace vke {
     m_sceneHovered = sceneHovered;
   }
 
-  void MousePicker::renderObject(const std::shared_ptr<RenderObject>& renderObject,
-                                 bool* mousePicked)
+  uint32_t MousePicker::renderObject(const std::shared_ptr<RenderObject>& renderObject,
+                                     bool* mousePicked,
+                                     const bool alphaTested,
+                                     const uint32_t slot)
   {
-    uint32_t objectID = static_cast<uint32_t>(m_renderObjectsToMousePick.size()) + 1;
-    m_renderObjectsToMousePick.emplace_back( renderObject, objectID );
-    m_mousePickingItems[objectID] = mousePicked;
-    *mousePicked = false;
+    if (!isPicking())
+    {
+      if (mousePicked)
+      {
+        *mousePicked = false;
+      }
+
+      return 0;
+    }
+
+    const auto objectID = static_cast<uint32_t>(m_renderObjectsToMousePick.size()) + 1;
+    m_renderObjectsToMousePick.push_back({ renderObject, slot, alphaTested });
+    m_mousePickingFlags.push_back(mousePicked);
+
+    if (mousePicked)
+    {
+      *mousePicked = false;
+    }
+
+    return objectID;
+  }
+
+  uint32_t MousePicker::renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
+                                            bool* mousePicked)
+  {
+    if (!isPicking())
+    {
+      if (mousePicked)
+      {
+        *mousePicked = false;
+      }
+
+      return 0;
+    }
+
+    const auto objectID = static_cast<uint32_t>(m_renderObjectsToMousePick.size()) + 1;
+    m_renderObjectsToMousePick.push_back({ nullptr, 0, false, surface });
+    m_mousePickingFlags.push_back(mousePicked);
+
+    if (mousePicked)
+    {
+      *mousePicked = false;
+    }
+
+    return objectID;
   }
 
   void MousePicker::render(const RenderInfo* renderInfo,
-                           const std::shared_ptr<PipelineManager>& pipelineManager) const
+                           const std::shared_ptr<PipelineManager>& pipelineManager,
+                           const vk::DescriptorSet sceneDescriptorSet,
+                           const std::span<const DrawRun> plainRuns,
+                           const std::span<const DrawRun> alphaTestedRuns,
+                           const std::span<const DrawRun> volumeRuns) const
   {
-    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::mousePicking);
+    m_viewMatrix = renderInfo->viewMatrix;
+    m_projectionMatrix = renderInfo->getProjectionMatrix();
 
-    for (const auto& [object, id] : m_renderObjectsToMousePick)
+    renderRuns(renderInfo, pipelineManager, sceneDescriptorSet, plainRuns, false);
+    renderRuns(renderInfo, pipelineManager, sceneDescriptorSet, alphaTestedRuns, true);
+
+    if (!volumeRuns.empty())
     {
-      pipelineManager->pushGraphicsPipelineConstants<uint32_t>(
-        renderInfo->commandBuffer,
-        PipelineType::mousePicking,
-        vk::ShaderStageFlagBits::eFragment,
-        0,
-        id
-      );
+      constexpr auto pipelineType = PipelineType::volumeSurfaceMousePicking;
 
-      pipelineManager->bindGraphicsPipelineDescriptorSet(
-        renderInfo->commandBuffer,
-        PipelineType::mousePicking,
-        object->getDescriptorSet(renderInfo->currentFrame),
-        0
-      );
+      pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType);
 
-      object->updateUniformBuffer(renderInfo->currentFrame, renderInfo->viewMatrix, renderInfo->getProjectionMatrix());
+      pipelineManager->bindGraphicsPipelineDescriptorSet(renderInfo->commandBuffer, pipelineType, sceneDescriptorSet, 0);
 
-      object->draw(renderInfo->commandBuffer);
+      for (const DrawRun& run : volumeRuns)
+      {
+        run.mesh->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount);
+      }
     }
   }
 
-  void MousePicker::handleRenderedMousePickingImage(const vk::Image image)
+  void MousePicker::renderRuns(const RenderInfo* renderInfo,
+                               const std::shared_ptr<PipelineManager>& pipelineManager,
+                               const vk::DescriptorSet sceneDescriptorSet,
+                               const std::span<const DrawRun> runs,
+                               const bool alphaTested) const
   {
-    // Checked even with nothing to pick, so canMousePick() still says whether the cursor is over the scene.
-    int32_t mouseX, mouseY;
-    if (!validateMousePickingMousePosition(mouseX, mouseY) || m_mousePickingItems.empty())
+    if (runs.empty())
     {
       return;
     }
 
-    const auto objectID = getIDFromMousePickingImage(image, mouseX, mouseY);
+    const auto pipelineType = alphaTested ? PipelineType::mousePickingAlphaTested : PipelineType::mousePicking;
 
-    if (const auto item = m_mousePickingItems.find(objectID); item != m_mousePickingItems.end())
+    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(renderInfo->commandBuffer, pipelineType, sceneDescriptorSet, 0);
+
+    // Only alpha-tested picking samples a texture, so only it needs a material set
+    const Material* boundMaterial = nullptr;
+
+    for (const DrawRun& run : runs)
     {
-      *item->second = true;
+      if (alphaTested && run.material != boundMaterial)
+      {
+        boundMaterial = run.material;
+
+        pipelineManager->bindGraphicsPipelineDescriptorSet(
+          renderInfo->commandBuffer,
+          pipelineType,
+          boundMaterial->getDescriptorSet(renderInfo->currentFrame),
+          1
+        );
+      }
+
+      run.model->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount);
     }
+  }
+
+  void MousePicker::resolveReadback(const uint32_t currentFrame)
+  {
+    auto& slot = m_readbackSlots[currentFrame];
+
+    if (!slot.pending && slot.callbacks.empty())
+    {
+      return;
+    }
+
+    if (slot.pending)
+    {
+      slot.pending = false;
+
+      std::array<uint32_t, 4> pixel {};
+      std::memcpy(pixel.data(), slot.mapped, sizeof(pixel));
+
+      storePick(slot, pixel);
+    }
+
+    // Before the entries are dropped, so a picked object the application has already released is still reported.
+    // m_pick was reset for this frame, so a slot that could not pick reports nothing.
+    if (!slot.callbacks.empty())
+    {
+      PickRequests<PickResult>::fire(slot.callbacks, getPickResult());
+    }
+
+    // Drops the objects; the vector keeps its capacity for the next swap.
+    slot.entries.clear();
+  }
+
+  void MousePicker::storePick(const ReadbackSlot& slot,
+                              const std::array<uint32_t, 4>& pixel)
+  {
+    const auto [objectID, triangleIndex, depthBits, _] = pixel;
+
+    if (objectID == 0 || objectID > slot.entries.size())
+    {
+      return;
+    }
+
+    float depth;
+    std::memcpy(&depth, &depthBits, sizeof(depth));
+
+    const PickEntry& entry = slot.entries[objectID - 1];
+
+    m_pick = Pick {
+      .renderObject = entry.object,
+      .volumeSurface = entry.surface,
+      .triangleIndex = triangleIndex,
+      .worldPosition = getWorldPosition(slot, depth),
+      .depth = depth
+    };
+
+    flagCurrentSubmissions(entry.object.get(), entry.surface.get());
+  }
+
+  void MousePicker::flagCurrentSubmissions(const RenderObject* pickedObject,
+                                           const VolumeSurface* pickedSurface)
+  {
+    // The ids belong to an earlier frame, so match this frame's submissions by object or surface.
+    for (size_t i = 0; i < m_renderObjectsToMousePick.size(); i++)
+    {
+      const PickEntry& entry = m_renderObjectsToMousePick[i];
+
+      if (entry.object.get() == pickedObject && entry.surface.get() == pickedSurface && m_mousePickingFlags[i])
+      {
+        *m_mousePickingFlags[i] = true;
+      }
+    }
+  }
+
+  void MousePicker::recordReadback(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                   const vk::Image image,
+                                   const uint32_t currentFrame)
+  {
+    // Checked even with nothing to pick, so canMousePick() still says whether the cursor is over the scene.
+    int32_t mouseX, mouseY;
+    const bool canPick = validateMousePickingMousePosition(mouseX, mouseY) && !m_renderObjectsToMousePick.empty();
+
+    auto& slot = m_readbackSlots[currentFrame];
+
+    // The frame's requests resolve with it, with nothing when it could not pick.
+    m_pickRequests.take(slot.callbacks);
+
+    if (!canPick)
+    {
+      return;
+    }
+
+    slot.pending = true;
+    slot.mouseX = mouseX;
+    slot.mouseY = mouseY;
+    slot.extent = m_viewportExtent;
+    slot.viewMatrix = m_viewMatrix;
+    slot.projectionMatrix = m_projectionMatrix;
+
+    // The slot's previous entries were resolved and cleared, so this hands back an empty vector with capacity.
+    slot.entries.swap(m_renderObjectsToMousePick);
+
+    // An identifier buffer rather than a ray query: it works without ray tracing and matches exactly what was
+    // rasterized.
+    recordPixelCopy(*commandBuffer, image, slot);
   }
 
   bool MousePicker::validateMousePickingMousePosition(int32_t& mouseX,
@@ -155,45 +395,73 @@ namespace vke {
     return m_canMousePick;
   }
 
-  uint32_t MousePicker::getIDFromMousePickingImage(vk::Image image,
-                                                   const int32_t mouseX,
-                                                   const int32_t mouseY) const
+  glm::vec3 MousePicker::getWorldPosition(const ReadbackSlot& slot,
+                                          const float depth)
   {
-    const auto commandBuffer = SingleUseCommandBuffer(m_logicalDevice, m_commandPool, m_logicalDevice->getGraphicsQueue());
+    // The projection already flips Y for Vulkan, so framebuffer rows map straight to NDC y.
+    const glm::vec4 ndc {
+      2.0f * (static_cast<float>(slot.mouseX) + 0.5f) / static_cast<float>(slot.extent.width) - 1.0f,
+      2.0f * (static_cast<float>(slot.mouseY) + 0.5f) / static_cast<float>(slot.extent.height) - 1.0f,
+      depth,
+      1.0f
+    };
 
-    commandBuffer.record([this, &commandBuffer, image, mouseX, mouseY] {
-      transitionImageForReading(commandBuffer, image);
+    const glm::vec4 world = glm::inverse(slot.projectionMatrix * slot.viewMatrix) * ndc;
 
-      Images::copyImageToBuffer(
-        image,
-        { mouseX, mouseY, 0 },
-        { 1, 1, 1 },
-        commandBuffer,
-        m_stagingBuffer
-      );
-
-      transitionImageForWriting(commandBuffer, image);
-    });
-
-    return getObjectIDFromBuffer(m_stagingBufferMemory);
+    return glm::vec3(world) / world.w;
   }
 
-  uint32_t MousePicker::getObjectIDFromBuffer(const vk::raii::DeviceMemory& stagingBufferMemory)
+  void MousePicker::recordPixelCopy(const CommandBuffer& commandBuffer,
+                                    const vk::Image image,
+                                    const ReadbackSlot& slot)
   {
-    uint32_t objectID = 0;
+    transitionImageForReading(commandBuffer, image);
 
-    Buffers::doMappedMemoryOperation(stagingBufferMemory, [&objectID](void* data) {
-      const uint8_t* pixel = static_cast<uint8_t*>(data);
+    const vk::BufferImageCopy region {
+      .bufferOffset = 0,
+      .bufferRowLength = 0,
+      .bufferImageHeight = 0,
+      .imageSubresource = {
+        .aspectMask = vk::ImageAspectFlagBits::eColor,
+        .mipLevel = 0,
+        .baseArrayLayer = 0,
+        .layerCount = 1
+      },
+      .imageOffset = { slot.mouseX, slot.mouseY, 0 },
+      .imageExtent = { 1, 1, 1 }
+    };
 
-      objectID = static_cast<uint32_t>(pixel[0]) << 16 |
-                 static_cast<uint32_t>(pixel[1]) << 8 |
-                 static_cast<uint32_t>(pixel[2]);
-    });
+    commandBuffer.copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, *slot.buffer, region);
 
-    return objectID;
+    transitionImageForWriting(commandBuffer, image);
+
+    makeReadbackVisibleToHost(commandBuffer, *slot.buffer);
   }
 
-  void MousePicker::transitionImageForReading(const SingleUseCommandBuffer& commandBuffer,
+  void MousePicker::makeReadbackVisibleToHost(const CommandBuffer& commandBuffer,
+                                              const vk::Buffer buffer)
+  {
+    const vk::BufferMemoryBarrier2 bufferMemoryBarrier {
+      .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
+      .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+      .dstStageMask = vk::PipelineStageFlagBits2::eHost,
+      .dstAccessMask = vk::AccessFlagBits2::eHostRead,
+      .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+      .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+      .buffer = buffer,
+      .offset = 0,
+      .size = vk::WholeSize
+    };
+
+    const vk::DependencyInfo dependencyInfo {
+      .bufferMemoryBarrierCount = 1,
+      .pBufferMemoryBarriers = &bufferMemoryBarrier
+    };
+
+    commandBuffer.pipelineBarrier(dependencyInfo);
+  }
+
+  void MousePicker::transitionImageForReading(const CommandBuffer& commandBuffer,
                                               const vk::Image image)
   {
     const vk::ImageMemoryBarrier2 imageMemoryBarrier {
@@ -223,7 +491,7 @@ namespace vke {
     commandBuffer.pipelineBarrier(dependencyInfo);
   }
 
-  void MousePicker::transitionImageForWriting(const SingleUseCommandBuffer& commandBuffer,
+  void MousePicker::transitionImageForWriting(const CommandBuffer& commandBuffer,
                                               const vk::Image image)
   {
     const vk::ImageMemoryBarrier2 imageMemoryBarrier {

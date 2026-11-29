@@ -7,7 +7,6 @@
 namespace vke {
 
   class LogicalDevice;
-  class SingleUseCommandBuffer;
 
   namespace Images {
 
@@ -44,19 +43,14 @@ namespace vke {
                            uint32_t height,
                            uint32_t depth);
 
-    void copyImageToBuffer(vk::Image image,
-                           vk::Offset3D offset,
-                           vk::Extent3D extent,
-                           const SingleUseCommandBuffer& commandBuffer,
-                           vk::Buffer stagingBuffer);
-
     vk::raii::ImageView createImageView(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                         vk::Image image,
                                         vk::Format format,
                                         vk::ImageAspectFlags aspectFlags,
                                         uint32_t mipLevels,
                                         vk::ImageViewType viewType,
-                                        uint32_t layerCount);
+                                        uint32_t layerCount,
+                                        uint32_t baseArrayLayer = 0);
 
     bool hasStencilComponent(vk::Format format);
 

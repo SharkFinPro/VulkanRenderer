@@ -1,23 +1,37 @@
 #ifndef VKE_ASSETMANAGER_H
 #define VKE_ASSETMANAGER_H
 
+#include "../pipelines/implementations/vertexInputs/Vertex.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
+#include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace vke {
 
   class Cloud;
+  class DescriptorAllocator;
   class Font;
+  class JobPool;
   class LogicalDevice;
+  class Material;
+  struct MeshCreateInfo;
+  class Mesh;
   class Model;
   class RenderObject;
   class SmokeSystem;
   class Texture;
   class Texture2D;
+  class UploadQueue;
+  class VolumePalette;
+  class VolumeSource;
+  class VolumeSurface;
+  struct VolumeSurfaceDescription;
 
   struct FontKey {
     std::string name;
@@ -41,13 +55,36 @@ namespace vke {
 
   class AssetManager {
   public:
-    explicit AssetManager(std::shared_ptr<LogicalDevice> logicalDevice);
+    AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
+                 std::shared_ptr<UploadQueue> uploadQueue,
+                 const std::shared_ptr<JobPool>& jobPool);
 
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
                                                          bool repeat = true);
 
     [[nodiscard]] std::shared_ptr<Model> loadModel(const char* path,
                                                    glm::vec3 rotation = { 0, 0, 0 });
+
+    // Builds the same buffers and BLAS as loadModel from triangle data in memory. The data is copied, so the spans
+    // need not outlive the call. Throws std::invalid_argument on empty input, an index count that is not a multiple
+    // of three or an out-of-range index. Release it with release(std::shared_ptr<Model>) like any model.
+    [[nodiscard]] std::shared_ptr<Model> createModel(std::span<const Vertex> vertices,
+                                                     std::span<const uint32_t> indices);
+
+    // A lightweight mesh uploaded through the upload queue (see UploadQueue). Never waits on the GPU or builds on the
+    // frame's queue, so it may be called at any point in the frame. The copies are recorded at the start of the next
+    // offscreen pass, within the per-frame upload budget, and the mesh is ready (Mesh::isReady) from the frame after;
+    // drawing it before that is skipped. The data is copied. Throws std::invalid_argument on invalid input (see Mesh).
+    // Release it with release(std::shared_ptr<Mesh>).
+    [[nodiscard]] std::shared_ptr<Mesh> createMesh(const MeshCreateInfo& createInfo);
+
+    // The zero surface of a signed distance field the application owns (see VolumeSource), chunked, extracted on the job
+    // pool and drawn with Renderer3D::renderVolumeSurface. Schedules every chunk, so the surface appears over the
+    // following frames. Throws std::invalid_argument on a null source, a cell size that is not finite and positive, an
+    // invalid chunk size or bounds, or sample bounds that do not contain the bounds. Release it with
+    // release(std::shared_ptr<VolumeSurface>).
+    [[nodiscard]] std::shared_ptr<VolumeSurface> createVolumeSurface(const VolumeSurfaceDescription& description,
+                                                                     std::shared_ptr<const VolumeSource> source);
 
     [[nodiscard]] std::shared_ptr<RenderObject> loadRenderObject(const std::shared_ptr<Texture2D>& texture,
                                                                  const std::shared_ptr<Texture2D>& specularMap,
@@ -61,9 +98,18 @@ namespace vke {
 
     void release(std::shared_ptr<Model> model);
 
+    void release(std::shared_ptr<Mesh> mesh);
+
+    // Stops the surface's work first, then retires it like the others.
+    void release(std::shared_ptr<VolumeSurface> surface);
+
     void release(std::shared_ptr<Texture> texture);
 
     void release(std::shared_ptr<Texture2D> texture);
+
+    // Called by the engine once per frame, right after the upload queue marks the previous frame's meshes ready, so
+    // those can swap in this frame: takes finished chunk extractions and swaps in the batches that are ready.
+    void updateVolumeSurfaces();
 
     // Called by the engine at the end of each frame and before teardown. Hands every released resource nothing
     // else holds to the logical device's deferred destruction; returns whether it handed over any.
@@ -78,7 +124,12 @@ namespace vke {
     [[nodiscard]] std::shared_ptr<SmokeSystem> createSmokeSystem(glm::vec3 position = glm::vec3(0.0f),
                                                                  uint32_t numParticles = 5'000'000);
 
-    [[nodiscard]] vk::DescriptorSetLayout getObjectDescriptorSetLayout() const;
+    // The material set (set 1 of the object pipelines): a texture at binding 0 and a specular map at binding 1.
+    [[nodiscard]] vk::DescriptorSetLayout getMaterialDescriptorSetLayout() const;
+
+    // The volume surface palette set (set 1 of the volume surface pipeline): the albedo array at binding 0, the specular
+    // array at binding 1 and the palette uniform block at binding 2.
+    [[nodiscard]] vk::DescriptorSetLayout getVolumeMaterialDescriptorSetLayout() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getFontDescriptorSetLayout() const;
 
@@ -91,13 +142,23 @@ namespace vke {
   private:
     std::shared_ptr<LogicalDevice> m_logicalDevice;
 
+    std::shared_ptr<UploadQueue> m_uploadQueue;
+
+    // Weak, so surfaces never keep the pool alive past the engine
+    std::weak_ptr<JobPool> m_jobPool;
+
+    std::vector<std::weak_ptr<VolumeSurface>> m_volumeSurfaces;
+
     vk::raii::CommandPool m_commandPool { nullptr };
 
-    std::vector<vk::raii::DescriptorPool> m_descriptorPools;
-    uint32_t m_descriptorPoolSize = 500;
-    uint32_t m_currentDescriptorPoolSize = 0;
+    std::shared_ptr<DescriptorAllocator> m_descriptorAllocator;
 
-    vk::raii::DescriptorSetLayout m_objectDescriptorSetLayout = nullptr;
+    vk::raii::DescriptorSetLayout m_materialDescriptorSetLayout = nullptr;
+
+    vk::raii::DescriptorSetLayout m_volumeMaterialDescriptorSetLayout = nullptr;
+
+    // Built on the first volume surface and shared by all of them
+    std::shared_ptr<VolumePalette> m_defaultVolumePalette;
 
     vk::raii::DescriptorSetLayout m_fontDescriptorSetLayout = nullptr;
 
@@ -110,9 +171,16 @@ namespace vke {
 
     std::vector<std::shared_ptr<void>> m_releasedResources;
 
+    // Materials by texture and specular map, so render objects with the same textures share one. Weak, so a material
+    // lives as long as a render object uses it; expired entries are pruned as the map grows.
+    std::map<std::pair<const Texture*, const Texture*>, std::weak_ptr<Material>> m_materials;
+    size_t m_materialPruneThreshold = 64;
+
     void createDescriptorSetLayouts();
 
-    void createObjectDescriptorSetLayout();
+    void createMaterialDescriptorSetLayout();
+
+    void createVolumeMaterialDescriptorSetLayout();
 
     void createFontDescriptorSetLayout();
 
@@ -125,11 +193,10 @@ namespace vke {
 
     void createCommandPool();
 
-    void createDescriptorPool();
-
-    [[nodiscard]] vk::DescriptorPool getDescriptorPool();
-
     void queueRelease(std::shared_ptr<void> resource);
+
+    [[nodiscard]] std::shared_ptr<Material> getMaterial(const std::shared_ptr<Texture2D>& texture,
+                                                        const std::shared_ptr<Texture2D>& specularMap);
   };
 
 } // namespace vke

@@ -261,41 +261,14 @@ namespace vke::Images {
     });
   }
 
-  void copyImageToBuffer(const vk::Image image,
-                         const vk::Offset3D offset,
-                         const vk::Extent3D extent,
-                         const SingleUseCommandBuffer& commandBuffer,
-                         const vk::Buffer stagingBuffer)
-  {
-    const vk::BufferImageCopy region {
-      .bufferOffset      = 0,
-      .bufferRowLength   = 0,
-      .bufferImageHeight = 0,
-      .imageSubresource  = {
-        .aspectMask = vk::ImageAspectFlagBits::eColor,
-        .mipLevel = 0,
-        .baseArrayLayer = 0,
-        .layerCount = 1
-      },
-      .imageOffset = offset,
-      .imageExtent = extent
-    };
-
-    commandBuffer.copyImageToBuffer(
-      image,
-      vk::ImageLayout::eTransferSrcOptimal,
-      stagingBuffer,
-      { region }
-    );
-  }
-
   vk::raii::ImageView createImageView(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                        const vk::Image image,
                                        const vk::Format format,
                                        const vk::ImageAspectFlags aspectFlags,
                                        const uint32_t mipLevels,
                                        const vk::ImageViewType viewType,
-                                       const uint32_t layerCount)
+                                       const uint32_t layerCount,
+                                       const uint32_t baseArrayLayer)
   {
     const vk::ImageViewCreateInfo imageViewCreateInfo {
       .image = image,
@@ -311,7 +284,7 @@ namespace vke::Images {
         .aspectMask = aspectFlags,
         .baseMipLevel = 0,
         .levelCount = mipLevels,
-        .baseArrayLayer = 0,
+        .baseArrayLayer = baseArrayLayer,
         .layerCount = layerCount
       }
     };
