@@ -1,5 +1,8 @@
 # Frame pacing
 
+The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the present mode or the
+frame rate cap (`choosePresentMode`, `FrameLimiter`, the `RenderingManager` setters), and update it in the same change.
+
 Two settings control how frames reach the screen and how often they are produced:
 
 - the **present mode**: whether presentation waits for vertical sync, and whether it may tear

@@ -1,0 +1,17 @@
+# AGENTS.md - Assets
+
+Agents load this file when they read a file in `source/components/assets/`. It holds what a change here must keep.
+The full notes are in [docs/architecture/resources.md](../../../docs/architecture/resources.md). Volume surfaces
+(`volume/`) have their own `AGENTS.md`.
+
+- A resource a frame in flight may still use is never destroyed directly: `AssetManager::release()` or the owner
+  dropping it retires it to `LogicalDevice`'s deferred destruction queue.
+- Asset descriptor sets come from the `DescriptorAllocator` and go back through the deferred destruction queue.
+  Plain descriptor pools are only for engine-lifetime owners (renderer, lighting, pipelines).
+- A `RenderObject` has no uniform buffer or descriptor set of its own; per-object data lives in the renderer's object
+  table. Materials are shared per (texture, specular map) pair and held weakly by `AssetManager`.
+- `Model` is the synchronous path (CPU arrays, BLAS built and waited for at creation); `Mesh` is the non-blocking one
+  through the upload queue, and `Mesh::draw` on a mesh that is not ready is skipped, not an error.
+- `AssetManager::createModel` validates in-memory vertices and indices and throws `std::invalid_argument`; keep
+  input validation at that boundary.
+- All `AssetManager` calls are on the frame thread.

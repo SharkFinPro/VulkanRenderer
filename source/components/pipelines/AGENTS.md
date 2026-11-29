@@ -1,0 +1,28 @@
+# AGENTS.md - Pipelines
+
+Agents load this file when they read a file in `source/components/pipelines/`. It holds what a change here must
+keep, and is the home of the pipeline conventions. Draw-side use of pipelines is in
+[docs/architecture/rendering.md](../../../docs/architecture/rendering.md).
+
+- `PipelineManager` builds and owns pipelines keyed by the `PipelineType` enum
+  (`implementations/common/PipelineTypes.h`), the central key tying render requests to pipelines, and exposes
+  bind/push-constant/descriptor helpers. Most graphics pipelines are option structs built in
+  `pipelineManager/PipelineConfig*.h` and registered in `PipelineManager::createPipelines`; pipelines with their own
+  class live in `implementations/`, and vertex input definitions in `implementations/vertexInputs/`.
+- The object pipelines share one set numbering: set 0 is the scene set, set 1 the material set (texture and specular
+  map), then the pipeline-specific sets (lighting or cube map at 2, noise at 3). The shadow, picking and
+  outline-mask pipelines carry only what they read. A new object pipeline follows the same numbering.
+- Push-constant payloads are a `std::variant` per pipeline type in `Renderer3D` (`PushConstantVariant`); a new
+  payload's struct matches its shader's block and its range here.
+- The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`.
+- `volumeSurface` is drawn by `renderVolumeSurface` (`renderObject` rejects the volume pipelines); its set 1 is the
+  surface's palette, `AssetManager::getVolumeMaterialDescriptorSetLayout`
+  ([volume-surfaces.md](../../../docs/architecture/volume-surfaces.md)).
+- `texturedPlane` is unlit and cut out: it discards texels below alpha 0.5 (`common/AlphaCutoff.glsl`), and picking
+  draws such objects (`usesAlphaCutout`) with the matching `mousePickingAlphaTested` pipeline so transparent texels
+  aren't pickable (shadow maps and the outline mask still treat it as a full quad).
+- A pipeline that should be rasterized even with ray tracing on is view-only (`isViewOnlyPipeline`). Scene-pass
+  culling is opt-in (`cullsByBounds` in `Renderer3D.cpp`): list a new pipeline there only if the model's bounds
+  enclose everything it draws, never one that displaces or emits geometry.
+- Shader paths are `assets/shaders/<path under source/shaders>.spv` (e.g. `renderObject/TexturedPlane.vert.spv`),
+  relative to `bin/`.

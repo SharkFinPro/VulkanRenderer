@@ -1,0 +1,13 @@
+# AGENTS.md - CMake modules
+
+Agents load this file when they read a file in `source/cmake/`. It holds what a change here must keep. The full
+notes are in [docs/architecture/build.md](../../docs/architecture/build.md).
+
+- `Sources.cmake` lists every engine source and header explicitly, in grouped lists (no globs), with an
+  existence-check loop. Every new engine file is registered there.
+- Dependencies are added only through `FetchContent` in `External.cmake`, and only with the maintainer's approval.
+- `CompileShaders.cmake` globs the shaders, so adding or removing one needs a reconfigure. It defines
+  `VKE_SHADER_DEBUG_INFO` itself so a host application adding the engine can set it.
+- `Headers.cmake` copies `*.h` into `include/VulkanEngine/` for FetchContent consumers.
+- Build for consumers too: use paths relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the
+  consumer's root under FetchContent.

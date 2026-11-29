@@ -1,0 +1,50 @@
+# Mouse picking
+
+The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes,
+and update it in the same change when that behavior moves. The pick request bookkeeping is the header-only
+`PickRequests` (headless test `pickRequests`).
+
+## How a pick is made
+
+- `MousePicker` draws each pickable object's 1-based id (the object table entry's `pickId`), `gl_PrimitiveID` and
+  depth into an `R32G32B32A32Uint` identifier buffer and reads back the one pixel under the cursor, rather than
+  casting a ray query.
+- The copy is recorded into the frame's command buffer and read once that frame-in-flight slot comes around again,
+  so it never waits on the GPU and results arrive up to the frames in flight late (`canMousePick` describes the
+  latest frame).
+- It works with ray tracing off or unsupported and matches exactly what was rasterized (a ray query could be added
+  later as an alternative backend).
+- Alpha-cutout objects (`usesAlphaCutout`) draw with the `mousePickingAlphaTested` pipeline so transparent texels
+  aren't pickable.
+- The cursor comes from `ImGui::GetIO().MousePos`, an absolute screen coordinate once viewports are enabled, rather
+  than the main window's own cursor position. It is compared against an equally absolute viewport position
+  `RenderingManager` sets, then the offset is scaled by the picking image's extent over the size the image is
+  displayed at, since window coordinates aren't pixels on high-density displays.
+
+## Results
+
+- `Renderer3D::getPickResult()` returns a `PickResult` (object, triangle index, world position unprojected from the
+  depth with the picking pass's own matrices, depth), or `nullopt` over empty space, off or under a covered scene,
+  or once the object is destroyed.
+- `renderObject(..., &flag)` still sets a bool; `renderPickableObject` makes an object pickable without one. For volume
+  surfaces a non-null flag makes them pickable, and `PickResult::volumeSurface` is set instead of `renderObject`
+  ([volume-surfaces.md](volume-surfaces.md)).
+
+## Pick modes and requests
+
+- `MousePicker::setPickMode(PickMode::onRequest)` stops the per-frame picking: with no request active, submissions
+  record no pick entry and get pick id 0 (flags are cleared), and the frame skips the picking pass and its readback
+  (the pass leaves its images in their attachment layouts, so a skipped frame needs no transition); `canMousePick`
+  is still refreshed.
+- `requestPick(callback)` takes a pick in the first frame whose submissions are made after the `render()` following
+  the call (pending requests become active when `clearObjectsToMousePick` runs at the end of each frame, so a request
+  carries over frames that never reach the readback) and calls the callback once from `resolveReadback`, inside
+  `render()`, with the `PickResult` or `nullopt` (empty space, cursor off the scene, nothing pickable, a frame that
+  could not pick).
+- Requests work in both modes, and only pickable submissions count (`renderPickableObject` or a non-null flag for
+  render objects, a non-null flag for volume surfaces).
+- In `onRequest` mode flags and `getPickResult()` only update for frames that picked, so the callback is the way to
+  read a result (`getPickResult()` and the flags are meaningful only in the application iteration right after the
+  resolving `render()`).
+- A request made inside a callback is active for the very next frame, and callbacks still queued at teardown are
+  dropped without firing (one capturing a `shared_ptr` back to the engine would leak).
