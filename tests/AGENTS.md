@@ -16,9 +16,10 @@ the test app catalog.
   all inside a try/catch on `std::exception`.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
-- **Headless checks** (`agentDocs`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`, `foliageLayout`, `frameLimiter`,
-  `jobPool`, `lightRange`, `pickRequests`, `presentMode`, `shadowBias`, `shadowFilter`, `surfaceExtraction`,
-  `uploadSchedule`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with
+- **Headless checks** (`agentDocs`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
+  `foliageLayout`, `frameLimiter`, `jobPool`, `lightRange`, `pickRequests`, `presentMode`, `shadowBias`,
+  `shadowFilter`, `surfaceExtraction`, `uploadSchedule`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`)
+  need no GPU and are registered with
   CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine
   (whose shared library needs the Vulkan loader at load time), is not in the `TESTS` list, and refers to repo files
   relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent.
