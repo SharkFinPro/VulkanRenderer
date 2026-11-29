@@ -247,8 +247,7 @@ namespace vke {
 
       if (const auto reason = findRejectionReason(device))
       {
-        rejections += "
-  " + std::string(properties.deviceName.data()) + ": " + *reason;
+        rejections += "\n  " + std::string(properties.deviceName.data()) + ": " + *reason;
         continue;
       }
 
