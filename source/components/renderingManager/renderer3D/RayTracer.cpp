@@ -95,6 +95,15 @@ namespace vke {
       return false;
     }
 
+    // Records nothing when every submission is empty (a fern without fronds), so it can go first
+    const bool tracesFoliage = m_foliageTracer->record(renderInfo, *pipelineManager, foliage);
+
+    // A TLAS with no instances may never have been created
+    if (renderObjects.empty() && !cloud && volumeChunks.empty() && !tracesFoliage)
+    {
+      return false;
+    }
+
     auto& frame = m_frameResources[renderInfo->currentFrame];
 
     const bool copiedGeometry = updateMergedGeometry(renderInfo, renderObjects);
@@ -102,8 +111,6 @@ namespace vke {
     updateMeshInfos(frame, renderObjects);
 
     updateVolumeChunkInfos(frame, volumeChunks);
-
-    const bool tracesFoliage = m_foliageTracer->record(renderInfo, *pipelineManager, foliage);
 
     updateFoliageGeometryInfos(frame, tracesFoliage, renderInfo->currentFrame);
 

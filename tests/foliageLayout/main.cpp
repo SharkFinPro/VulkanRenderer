@@ -1,4 +1,4 @@
-// Headless checks of the foliage geometry layout (Swordfern.h, FoliageLayout.h) and of the shader constants and layouts
+﻿// Headless checks of the foliage geometry layout (Swordfern.h, FoliageLayout.h) and of the shader constants and layouts
 // they mirror. No engine, no GPU: ctest runs this.
 #include "source/components/renderingManager/renderer3D/foliage/FoliageLayout.h"
 #include "source/components/renderingManager/renderer3D/foliage/Swordfern.h"
@@ -11,6 +11,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -188,20 +189,33 @@ namespace {
       corners += (i ? "," : "") + std::to_string(vke::swordfern::quadCorners[i]);
     }
 
-    check(compact(generator).find("constintSWORDFERN_QUAD_CORNERS[6]=int[6](" + corners + ");") != std::string::npos,
+    const std::string compactGenerator = compact(generator);
+
+    check(compactGenerator.find("constuintSWORDFERN_VERTICES_PER_QUAD=" +
+                                std::to_string(vke::swordfern::quadCorners.size()) + "u;") != std::string::npos,
+          "SWORDFERN_VERTICES_PER_QUAD is the length of swordfern::quadCorners");
+    check(compactGenerator.find("constintSWORDFERN_QUAD_CORNERS[SWORDFERN_VERTICES_PER_QUAD]=int[SWORDFERN_VERTICES_PER_QUAD](" +
+                                corners + ");") != std::string::npos,
           "SWORDFERN_QUAD_CORNERS matches swordfern::quadCorners");
 
-    // The push-constant layouts the C++ structs in SwordfernPipeline.cpp static_assert: 80 bytes of params, at 16 in
-    // the generator's block
-    check(compact(swordfern).find("structSwordfernParams{mat4model;intfrondLength;floatpitch;floatbendStrength;floattime;};") !=
-          std::string::npos, "SwordfernParams is a mat4 and four scalars, in SwordfernPushConstant's order");
-    check(compact(generator).find("uniformPushConstants{FoliageVertexRefvertices;uintfirstVertex;uintvertexCount;"
-                                  "SwordfernParamsfern;};") != std::string::npos,
-          "the generator's block is an address, two counts and the params, in SwordfernGeneratorPushConstant's order");
+    // The generator's index mapping, which tracedVertexCount and testQuadCorners assume: a frond is its quads in order,
+    // a quad is SWORDFERN_VERTICES_PER_QUAD vertices, and quad q starts at strip vertex 2q
+    check(compactGenerator.find("uint(SWORDFERN_ROWS_PER_LENGTH*fern.frondLength)*SWORDFERN_VERTICES_PER_QUAD;") !=
+          std::string::npos, "a frond traces rows-per-length times length quads");
+    check(compactGenerator.find("intquad=int(frondVertex/SWORDFERN_VERTICES_PER_QUAD);") != std::string::npos &&
+          compactGenerator.find("2*quad+SWORDFERN_QUAD_CORNERS[frondVertex%SWORDFERN_VERTICES_PER_QUAD]") !=
+          std::string::npos, "a traced vertex is its quad's corner, quad q starting at strip vertex 2q");
 
-    // FoliageVertex: five tightly packed floats, matching the C++ struct's 20 bytes
-    check(compact(vertex).find("structFoliageVertex{floatpx,py,pz;floatu,v;};") != std::string::npos &&
-          sizeof(vke::FoliageVertex) == 5 * sizeof(float),
+    // The blocks' field order; Swordfern.h static_asserts the C++ structs' offsets (80 bytes of params, at 16 in the
+    // generator's block)
+    check(compact(swordfern).find("structSwordfernParams{mat4model;intfrondLength;floatpitch;floatbendStrength;floattime;};") !=
+          std::string::npos, "SwordfernParams is a mat4 and four scalars, in swordfern::PushConstant's order");
+    check(compactGenerator.find("uniformPushConstants{FoliageVertexRefvertices;uintfirstVertex;uintvertexCount;"
+                                  "SwordfernParamsfern;};") != std::string::npos,
+          "the generator's block is an address, two counts and the params, in swordfern::GeneratorPushConstant's order");
+
+    // FoliageVertex: five tightly packed floats, matching the C++ struct (FoliageLayout.h static_asserts its 20 bytes)
+    check(compact(vertex).find("structFoliageVertex{floatpx,py,pz;floatu,v;};") != std::string::npos,
           "FoliageVertex is a position and a texture coordinate in 20 bytes on both sides");
   }
 

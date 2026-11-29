@@ -4,7 +4,7 @@
 // The sword fern's shape, shared by the raster vertex shader (Swordfern.vert) and the generator that writes its traced
 // triangles (Swordfern.comp), so both paths pose the same geometry.
 
-// Mirrors SwordfernPushConstant in SwordfernPipeline.cpp: 80 bytes
+// Mirrors swordfern::PushConstant in Swordfern.h: 80 bytes
 struct SwordfernParams {
   mat4 model;
   int frondLength;

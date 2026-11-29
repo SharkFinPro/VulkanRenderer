@@ -1,8 +1,10 @@
 #ifndef VKE_SWORDFERN_H
 #define VKE_SWORDFERN_H
 
+#include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace vke {
@@ -29,8 +31,37 @@ namespace vke {
     // Strip rows per unit of frond length; SWORDFERN_ROWS_PER_LENGTH in Swordfern.glsl
     inline constexpr uint32_t rowsPerLength = 4;
 
-    // The strip corners of one quad's two triangles; SWORDFERN_QUAD_CORNERS in Swordfern.comp
+    // The strip corners of one quad's two triangles; SWORDFERN_QUAD_CORNERS in Swordfern.comp, whose length is
+    // SWORDFERN_VERTICES_PER_QUAD there
     inline constexpr std::array<uint32_t, 6> quadCorners { 0, 1, 2, 1, 3, 2 };
+
+    // The vertex shader's push-constant block; mirrors SwordfernParams in Swordfern.glsl
+    struct PushConstant {
+      glm::mat4 model;
+      int32_t frondLength;
+      float pitch;
+      float bendStrength;
+      float time;
+    };
+
+    static_assert(offsetof(PushConstant, frondLength) == 64);
+    static_assert(offsetof(PushConstant, pitch) == 68);
+    static_assert(offsetof(PushConstant, bendStrength) == 72);
+    static_assert(offsetof(PushConstant, time) == 76);
+    static_assert(sizeof(PushConstant) == 80);
+
+    // The generator's push-constant block in Swordfern.comp; the params start at 16, as their mat4 aligns them there
+    struct GeneratorPushConstant {
+      uint64_t vertices;
+      uint32_t firstVertex;
+      uint32_t vertexCount;
+      PushConstant fern;
+    };
+
+    static_assert(offsetof(GeneratorPushConstant, firstVertex) == 8);
+    static_assert(offsetof(GeneratorPushConstant, vertexCount) == 12);
+    static_assert(offsetof(GeneratorPushConstant, fern) == 16);
+    static_assert(sizeof(GeneratorPushConstant) == 96);
 
     [[nodiscard]] constexpr bool isEmpty(const Swordfern& fern)
     {

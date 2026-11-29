@@ -24,8 +24,9 @@ foliage tracer or their shaders, and update it in the same change when that beha
 - **Ray tracing:** `<Kind>.comp` calls it once per traced vertex and writes a non-indexed triangle list of world-space
   `FoliageVertex` (`FoliageVertex.glsl`, mirrored in `FoliageLayout.h`) through a buffer reference.
 - The counts both sides are sized with (`stripVertexCount`, `tracedVertexCount`) and the strip-to-triangle table
-  (`quadCorners`) are C++ in the kind's header and mirrored in its shaders; the headless check `foliageLayout` holds
-  the mirrors, the counts and the push-constant layouts together.
+  (`quadCorners`), with the push-constant structs (field offsets static_asserted), are C++ in the kind's header and
+  mirrored in its shaders. The headless check `foliageLayout` checks the counts, that the table traces every strip
+  triangle once, and that the shaders' constants, table and blocks match the header field for field.
 
 ## Pipelines
 
@@ -55,7 +56,8 @@ foliage tracer or their shaders, and update it in the same change when that beha
   `foliage.rchit` lights the hit with `foliageLighting` and blends it over a continuation ray by alpha squared, the
   opacity alpha to coverage and blending give a raster texel together, while reporting the leaf's own hit distance as
   raster writes its depth. The mip level comes from a ray cone without the grazing-angle widening, matching raster's
-  anisotropic filtering (`FoliageHit.glsl`).
+  anisotropic filtering (`FoliageHit.glsl`); secondary rays reuse the camera's pixel spread, so their mips are only
+  approximate.
 
 ## Adding a kind (grass, trees)
 
@@ -64,8 +66,8 @@ foliage tracer or their shaders, and update it in the same change when that beha
    `doRayTracing`).
 2. `shaders/foliage/<Kind>.glsl` with the shape function, `<Kind>.vert` and `<Kind>.comp` calling it. The
    fragment, any hit and closest hit shaders are shared and need nothing.
-3. `<Kind>Pipeline : FoliagePipeline` with its push-constant structs (static_asserted against the shader blocks), its
-   texture and its `render` and `generate`; a `PipelineManager` member, render call and getter.
+3. Its push-constant structs in its header, and `<Kind>Pipeline : FoliagePipeline` with its texture and its `render`
+   and `generate`; a `PipelineManager` member, render call and getter.
 4. In `FoliageTracer::layoutGeometries`, a loop appending the kind's ranges with its texture, and in
    `recordGenerators`, the kind's `generate`.
 5. Its counts, tables and layouts in the `foliageLayout` check, and a test app.

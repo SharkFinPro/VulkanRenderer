@@ -31,8 +31,8 @@ namespace vke {
 
   // Turns a frame's foliage submissions into ray traced geometry. Each frame it records the kinds' generators, writing
   // every submission's world-space triangles into one vertex buffer, and a rebuild of one BLAS holding a geometry per
-  // submission, which the ray tracer adds to its TLAS as a single non-opaque instance. Everything is per frame in flight
-  // and grow-only, so a steady scene allocates nothing.
+  // submission, which the ray tracer adds to its TLAS as a single non-opaque instance. The buffers and the BLAS are per
+  // frame in flight and only replaced when a build outgrows them, so a steady scene allocates nothing.
   class FoliageTracer {
   public:
     explicit FoliageTracer(std::shared_ptr<LogicalDevice> logicalDevice);
@@ -89,6 +89,13 @@ namespace vke {
 
     void recordBLASBuild(const RenderInfo* renderInfo,
                          FrameResources& frame);
+
+    // Fills the build geometries, ranges and primitive counts from m_geometries
+    void fillBuildGeometries(vk::DeviceAddress vertices);
+
+    // Makes the frame's BLAS hold at least size bytes, retiring the old one
+    void reserveBLAS(FrameResources& frame,
+                     vk::DeviceSize size) const;
 
     // Grows the buffer to at least size, retiring the old one; contents are not kept
     void reserveBuffer(DeviceBuffer& buffer,

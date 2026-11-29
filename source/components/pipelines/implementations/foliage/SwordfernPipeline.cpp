@@ -9,27 +9,8 @@
 
 namespace {
 
-  // Mirrors SwordfernParams in Swordfern.glsl
-  struct SwordfernPushConstant {
-    glm::mat4 model;
-    int32_t frondLength;
-    float pitch;
-    float bendStrength;
-    float time;
-  };
-
-  static_assert(sizeof(SwordfernPushConstant) == 80);
-
-  // Mirrors the push-constant block of Swordfern.comp; the params start at 16, as their mat4 aligns them there
-  struct SwordfernGeneratorPushConstant {
-    vk::DeviceAddress vertices;
-    uint32_t firstVertex;
-    uint32_t vertexCount;
-    SwordfernPushConstant fern;
-  };
-
-  static_assert(offsetof(SwordfernGeneratorPushConstant, fern) == 16);
-  static_assert(sizeof(SwordfernGeneratorPushConstant) == 96);
+  using SwordfernPushConstant = vke::swordfern::PushConstant;
+  using SwordfernGeneratorPushConstant = vke::swordfern::GeneratorPushConstant;
 
   SwordfernPushConstant makePushConstant(const vke::Swordfern& fern,
                                          const float time)

@@ -37,13 +37,11 @@ namespace vke {
                                    const vk::DescriptorPool descriptorPool,
                                    const std::shared_ptr<DescriptorSet>& lightingDescriptorSet,
                                    const FoliagePipelineOptions& options)
-    : m_lightingDescriptorSet(lightingDescriptorSet)
+    : m_transformUniform(std::make_shared<UniformBuffer>(logicalDevice, sizeof(ViewProjectionUniform))),
+      m_lightingDescriptorSet(lightingDescriptorSet),
+      m_texture(std::make_shared<Texture2D>(logicalDevice, *commandPool, options.texturePath.c_str(),
+                                            vk::SamplerAddressMode::eClampToEdge))
   {
-    m_transformUniform = std::make_shared<UniformBuffer>(logicalDevice, sizeof(ViewProjectionUniform));
-
-    m_texture = std::make_shared<Texture2D>(logicalDevice, *commandPool, options.texturePath.c_str(),
-                                            vk::SamplerAddressMode::eClampToEdge);
-
     createDescriptorSet(logicalDevice, descriptorPool);
 
     const GraphicsPipelineOptions graphicsPipelineOptions {

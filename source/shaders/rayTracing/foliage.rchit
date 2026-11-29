@@ -45,7 +45,7 @@ void main()
       0,
       0,
       gl_WorldRayOriginEXT + gl_WorldRayDirectionEXT * (gl_HitTEXT + 0.001),
-      0.0,
+      0.001,
       gl_WorldRayDirectionEXT,
       10000.0,
       0

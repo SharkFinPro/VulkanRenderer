@@ -112,30 +112,7 @@ namespace vke {
   void FoliageTracer::recordBLASBuild(const RenderInfo* renderInfo,
                                       FrameResources& frame)
   {
-    m_buildGeometries.clear();
-    m_buildRanges.clear();
-    m_primitiveCounts.clear();
-
-    for (const TracedFoliageGeometry& traced : m_geometries)
-    {
-      const FoliageGeometryRange& range = traced.range;
-
-      vk::AccelerationStructureGeometryTrianglesDataKHR trianglesData {};
-      trianglesData.vertexFormat = vk::Format::eR32G32B32Sfloat;
-      trianglesData.vertexData.deviceAddress = frame.vertices.address + range.firstVertex * sizeof(FoliageVertex);
-      trianglesData.vertexStride = sizeof(FoliageVertex);
-      trianglesData.maxVertex = range.vertexCount - 1;
-      trianglesData.indexType = vk::IndexType::eNoneKHR;
-
-      // Not opaque: the foliage any hit shader cuts out the leaves' clear texels
-      vk::AccelerationStructureGeometryKHR geometry {};
-      geometry.geometryType = vk::GeometryTypeKHR::eTriangles;
-      geometry.geometry.triangles = trianglesData;
-
-      m_buildGeometries.push_back(geometry);
-      m_primitiveCounts.push_back(range.vertexCount / 3);
-      m_buildRanges.push_back({ .primitiveCount = range.vertexCount / 3 });
-    }
+    fillBuildGeometries(frame.vertices.address);
 
     // Rebuilt every frame, as the foliage moves, so it is built for speed over trace quality
     vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {
@@ -149,36 +126,7 @@ namespace vke {
     const vk::AccelerationStructureBuildSizesInfoKHR buildSizesInfo = m_logicalDevice->getAccelerationStructureBuildSizes(
       buildGeometryInfo, m_primitiveCounts);
 
-    if (buildSizesInfo.accelerationStructureSize > frame.blasBuffer.size || !*frame.blas)
-    {
-      // Retired rather than destroyed, so nothing here depends on which frames could still be using it
-      struct RetiredBLAS {
-        DeviceBuffer buffer;
-        // Declared last so it is destroyed before the buffer backing it
-        vk::raii::AccelerationStructureKHR blas = nullptr;
-      };
-
-      if (*frame.blas)
-      {
-        m_logicalDevice->retireHandles(RetiredBLAS { .buffer = std::move(frame.blasBuffer), .blas = std::move(frame.blas) });
-      }
-
-      frame.blas = nullptr;
-      frame.blasBuffer = {};
-
-      reserveBuffer(
-        frame.blasBuffer,
-        buildSizesInfo.accelerationStructureSize,
-        vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress
-      );
-
-      // Sized for the whole buffer, so later builds that need no more than it reuse it
-      frame.blas = m_logicalDevice->createAccelerationStructure({
-        .buffer = *frame.blasBuffer.buffer,
-        .size = frame.blasBuffer.size,
-        .type = vk::AccelerationStructureTypeKHR::eBottomLevel
-      });
-    }
+    reserveBLAS(frame, buildSizesInfo.accelerationStructureSize);
 
     reserveBuffer(
       frame.scratch,
@@ -190,6 +138,71 @@ namespace vke {
     buildGeometryInfo.scratchData.deviceAddress = frame.scratch.address;
 
     renderInfo->commandBuffer->buildAccelerationStructure(buildGeometryInfo, m_buildRanges.data());
+  }
+
+  void FoliageTracer::fillBuildGeometries(const vk::DeviceAddress vertices)
+  {
+    m_buildGeometries.clear();
+    m_buildRanges.clear();
+    m_primitiveCounts.clear();
+
+    for (const TracedFoliageGeometry& traced : m_geometries)
+    {
+      const FoliageGeometryRange& range = traced.range;
+
+      vk::AccelerationStructureGeometryTrianglesDataKHR trianglesData {};
+      trianglesData.vertexFormat = vk::Format::eR32G32B32Sfloat;
+      trianglesData.vertexData.deviceAddress = vertices + range.firstVertex * sizeof(FoliageVertex);
+      trianglesData.vertexStride = sizeof(FoliageVertex);
+      trianglesData.maxVertex = range.vertexCount - 1;
+      trianglesData.indexType = vk::IndexType::eNoneKHR;
+
+      // Not opaque: the foliage any hit shader cuts out the leaves' clear texels
+      vk::AccelerationStructureGeometryKHR geometry {};
+      geometry.geometryType = vk::GeometryTypeKHR::eTriangles;
+      geometry.geometry.triangles = trianglesData;
+
+      m_buildGeometries.push_back(geometry);
+      m_primitiveCounts.push_back(range.vertexCount / 3);
+      m_buildRanges.push_back({ .primitiveCount = range.vertexCount / 3 });
+    }
+  }
+
+  void FoliageTracer::reserveBLAS(FrameResources& frame,
+                                  const vk::DeviceSize size) const
+  {
+    if (size <= frame.blasBuffer.size && *frame.blas)
+    {
+      return;
+    }
+
+    // Retired rather than destroyed, so nothing here depends on which frames could still be using it
+    struct RetiredBLAS {
+      DeviceBuffer buffer;
+      // Declared last so it is destroyed before the buffer backing it
+      vk::raii::AccelerationStructureKHR blas = nullptr;
+    };
+
+    if (*frame.blas)
+    {
+      m_logicalDevice->retireHandles(RetiredBLAS { .buffer = std::move(frame.blasBuffer), .blas = std::move(frame.blas) });
+    }
+
+    frame.blas = nullptr;
+    frame.blasBuffer = {};
+
+    reserveBuffer(
+      frame.blasBuffer,
+      size,
+      vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress
+    );
+
+    // Sized for the whole buffer, so later builds that need no more than it reuse it
+    frame.blas = m_logicalDevice->createAccelerationStructure({
+      .buffer = *frame.blasBuffer.buffer,
+      .size = frame.blasBuffer.size,
+      .type = vk::AccelerationStructureTypeKHR::eBottomLevel
+    });
   }
 
   void FoliageTracer::reserveBuffer(DeviceBuffer& buffer,
