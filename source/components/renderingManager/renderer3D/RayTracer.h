@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_RAYTRACER_H
 #define VULKANPROJECT_RAYTRACER_H
 
+#include "foliage/FoliageLayout.h"
 #include <array>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
@@ -15,6 +16,7 @@ namespace vke {
   class AssetManager;
   class Cloud;
   class DescriptorSet;
+  class FoliageTracer;
   class ImageResource;
   class LightingManager;
   class LogicalDevice;
@@ -69,6 +71,8 @@ namespace vke {
                        const std::shared_ptr<AssetManager>& assetManager,
                        vk::DescriptorPool descriptorPool);
 
+    ~RayTracer();
+
     // False when there was nothing to trace, which leaves the images unwritten.
     [[nodiscard]] bool doRayTracing(const RenderInfo* renderInfo,
                                     const std::shared_ptr<PipelineManager>& pipelineManager,
@@ -77,7 +81,8 @@ namespace vke {
                                     const ImageResource& depthImageResource,
                                     const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                                     const std::shared_ptr<Cloud>& cloud,
-                                    std::span<const TracedVolumeChunk> volumeChunks);
+                                    std::span<const TracedVolumeChunk> volumeChunks,
+                                    const FoliageSubmissions& foliage);
 
   private:
     // Memory is declared first so that, on destruction, the buffer goes before the memory bound to it.
@@ -116,6 +121,9 @@ namespace vke {
 
       MappedBuffer volumeChunkInfos;
       vk::DescriptorBufferInfo volumeChunkInfoInfo = { nullptr, 0, vk::WholeSize };
+
+      MappedBuffer foliageGeometryInfos;
+      vk::DescriptorBufferInfo foliageGeometryInfoInfo = { nullptr, 0, vk::WholeSize };
     };
 
     // Where a model's vertices and indices start in the merged buffers. The weak pointer tells a live
@@ -153,10 +161,13 @@ namespace vke {
     std::vector<const VolumePalette*> m_volumePalettes;
     std::array<vk::DescriptorImageInfo, 2 * s_maxTracedVolumePalettes> m_volumePaletteImageInfos{};
 
-    // Scratch for updateRTDescriptorSet, which runs every frame: 9 fixed bindings, the palette arrays and the texture array.
-    std::array<vk::WriteDescriptorSet, 11> m_descriptorWrites{};
+    // Scratch for updateRTDescriptorSet, which runs every frame: 10 fixed bindings, the palette arrays and the texture array.
+    std::array<vk::WriteDescriptorSet, 12> m_descriptorWrites{};
 
     std::shared_ptr<UniformBuffer> m_cloudUniform;
+
+    // Generates the frame's foliage triangles and builds their BLAS, the one TLAS instance after the cloud
+    std::unique_ptr<FoliageTracer> m_foliageTracer;
 
     // Orders this frame's TLAS build (and any merged geometry upload) before the trace.
     static void recordTraceInputBarrier(const RenderInfo* renderInfo,
@@ -166,7 +177,8 @@ namespace vke {
     void buildTLAS(const RenderInfo* renderInfo,
                    const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                    const std::shared_ptr<Cloud>& cloud,
-                   std::span<const TracedVolumeChunk> volumeChunks);
+                   std::span<const TracedVolumeChunk> volumeChunks,
+                   bool tracesFoliage);
 
     void reserveTLAS(FrameResources& frame,
                      uint32_t instanceCount) const;
@@ -182,7 +194,9 @@ namespace vke {
     void populateInstances(vk::AccelerationStructureInstanceKHR* instances,
                            const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                            const std::shared_ptr<Cloud>& cloud,
-                           std::span<const TracedVolumeChunk> volumeChunks) const;
+                           std::span<const TracedVolumeChunk> volumeChunks,
+                           bool tracesFoliage,
+                           uint32_t currentFrame) const;
 
     // Mask bit 0x01 is seen by camera and secondary rays, 0x02 casts traced shadows.
     [[nodiscard]] vk::AccelerationStructureInstanceKHR makeInstance(const glm::mat4& modelMatrix,
@@ -219,7 +233,12 @@ namespace vke {
     void updateVolumeChunkInfos(FrameResources& frame,
                                 std::span<const TracedVolumeChunk> volumeChunks);
 
-    [[nodiscard]] uint32_t getTextureIndex(const std::shared_ptr<Texture>& texture);
+    // Fills binding 10 from the foliage tracer's geometries; call after updateMeshInfos, which restarts the texture array
+    void updateFoliageGeometryInfos(FrameResources& frame,
+                                    bool tracesFoliage,
+                                    uint32_t currentFrame);
+
+    [[nodiscard]] uint32_t getTextureIndex(const Texture* texture);
 
     void reserveMappedBuffer(MappedBuffer& mappedBuffer,
                              vk::DeviceSize size,

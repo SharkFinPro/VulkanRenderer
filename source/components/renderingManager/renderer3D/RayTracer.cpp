@@ -1,5 +1,6 @@
 #include "RayTracer.h"
 #include "../ImageResource.h"
+#include "foliage/FoliageTracer.h"
 #include "../../assets/AssetManager.h"
 #include "../../assets/objects/Cloud.h"
 #include "../../assets/objects/Mesh.h"
@@ -73,7 +74,11 @@ namespace vke {
     m_volumePalettes.reserve(s_maxTracedVolumePalettes);
 
     m_frameResources.resize(m_logicalDevice->getMaxFramesInFlight());
+
+    m_foliageTracer = std::make_unique<FoliageTracer>(m_logicalDevice);
   }
+
+  RayTracer::~RayTracer() = default;
 
   bool RayTracer::doRayTracing(const RenderInfo* renderInfo,
                                const std::shared_ptr<PipelineManager>& pipelineManager,
@@ -82,9 +87,19 @@ namespace vke {
                                const ImageResource& depthImageResource,
                                const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                                const std::shared_ptr<Cloud>& cloud,
-                               const std::span<const TracedVolumeChunk> volumeChunks)
+                               const std::span<const TracedVolumeChunk> volumeChunks,
+                               const FoliageSubmissions& foliage)
   {
-    if (renderObjects.empty() && !cloud && volumeChunks.empty())
+    if (renderObjects.empty() && !cloud && volumeChunks.empty() && foliage.empty())
+    {
+      return false;
+    }
+
+    // Records nothing when every submission is empty (a fern without fronds), so it can go first
+    const bool tracesFoliage = m_foliageTracer->record(renderInfo, *pipelineManager, foliage);
+
+    // A TLAS with no instances may never have been created
+    if (renderObjects.empty() && !cloud && volumeChunks.empty() && !tracesFoliage)
     {
       return false;
     }
@@ -97,7 +112,9 @@ namespace vke {
 
     updateVolumeChunkInfos(frame, volumeChunks);
 
-    buildTLAS(renderInfo, renderObjects, cloud, volumeChunks);
+    updateFoliageGeometryInfos(frame, tracesFoliage, renderInfo->currentFrame);
+
+    buildTLAS(renderInfo, renderObjects, cloud, volumeChunks, tracesFoliage);
 
     recordTraceInputBarrier(renderInfo, copiedGeometry);
 
@@ -161,15 +178,18 @@ namespace vke {
   void RayTracer::buildTLAS(const RenderInfo* renderInfo,
                             const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                             const std::shared_ptr<Cloud>& cloud,
-                            const std::span<const TracedVolumeChunk> volumeChunks)
+                            const std::span<const TracedVolumeChunk> volumeChunks,
+                            const bool tracesFoliage)
   {
     auto& frame = m_frameResources[renderInfo->currentFrame];
 
-    const auto instanceCount = static_cast<uint32_t>(renderObjects.size() + volumeChunks.size() + (cloud ? 1 : 0));
+    const auto instanceCount = static_cast<uint32_t>(renderObjects.size() + volumeChunks.size() + (cloud ? 1 : 0) +
+                                                     (tracesFoliage ? 1 : 0));
 
     reserveTLAS(frame, instanceCount);
 
-    populateInstances(static_cast<vk::AccelerationStructureInstanceKHR*>(frame.instances.data), renderObjects, cloud, volumeChunks);
+    populateInstances(static_cast<vk::AccelerationStructureInstanceKHR*>(frame.instances.data), renderObjects, cloud,
+                      volumeChunks, tracesFoliage, renderInfo->currentFrame);
 
     const vk::AccelerationStructureGeometryInstancesDataKHR instancesData {
       .arrayOfPointers = vk::False,
@@ -326,13 +346,19 @@ namespace vke {
   void RayTracer::populateInstances(vk::AccelerationStructureInstanceKHR* instances,
                                     const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                                     const std::shared_ptr<Cloud>& cloud,
-                                    const std::span<const TracedVolumeChunk> volumeChunks) const
+                                    const std::span<const TracedVolumeChunk> volumeChunks,
+                                    const bool tracesFoliage,
+                                    const uint32_t currentFrame) const
   {
+    // Rays are not forced opaque, so that foliage can run its any hit shader; every other instance is opaque itself
+    constexpr vk::GeometryInstanceFlagsKHR opaque = vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
+
     uint32_t instanceIndex = 0;
 
     for (const auto& renderObject : renderObjects)
     {
-      instances[instanceIndex] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLAS(), instanceIndex, 0);
+      instances[instanceIndex] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLAS(),
+                                              instanceIndex, 0, 0xFF, opaque);
 
       ++instanceIndex;
     }
@@ -345,7 +371,7 @@ namespace vke {
     {
       instances[instanceIndex] = makeInstance(chunk.modelMatrix, chunk.mesh->getBLAS(), chunkIndex, 2,
                                               chunk.castsShadows ? 0xFFu : 0x01u,
-                                              vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable);
+                                              vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable | opaque);
 
       ++instanceIndex;
       ++chunkIndex;
@@ -355,7 +381,17 @@ namespace vke {
     {
       const glm::mat4 modelMatrix = glm::scale(glm::translate(glm::mat4(1.0f), cloud->getTranslation()), cloud->getScale());
 
-      instances[instanceIndex] = makeInstance(modelMatrix, cloud->getBLAS(), instanceIndex, 1);
+      instances[instanceIndex] = makeInstance(modelMatrix, cloud->getBLAS(), instanceIndex, 1, 0xFF, opaque);
+
+      ++instanceIndex;
+    }
+
+    // Foliage vertices are already in world space. Its leaves are seen from both sides, and it casts no traced shadows
+    // (mask 0x01), as it casts no shadow maps in raster.
+    if (tracesFoliage)
+    {
+      instances[instanceIndex] = makeInstance(glm::mat4(1.0f), m_foliageTracer->getBLAS(currentFrame), 0, 3, 0x01,
+                                              vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable);
     }
   }
 
@@ -562,8 +598,8 @@ namespace vke {
       meshInfos[i] = {
         .vertexOffset = geometry.vertexOffset,
         .indexOffset = geometry.indexOffset,
-        .textureIndex = getTextureIndex(renderObject->getTexture()),
-        .specularIndex = getTextureIndex(renderObject->getSpecularMap()),
+        .textureIndex = getTextureIndex(renderObject->getTexture().get()),
+        .specularIndex = getTextureIndex(renderObject->getSpecularMap().get()),
         .reflectivity = renderObject->getReflectivity(),
         .refractivity = renderObject->getRefractivity(),
         .indexOfRefraction = renderObject->getIndexOfRefraction()
@@ -606,6 +642,42 @@ namespace vke {
     }
   }
 
+  void RayTracer::updateFoliageGeometryInfos(FrameResources& frame,
+                                             const bool tracesFoliage,
+                                             const uint32_t currentFrame)
+  {
+    const auto& geometries = m_foliageTracer->getGeometries();
+
+    // The descriptor needs a buffer even when no foliage is traced
+    const size_t geometryCount = tracesFoliage ? std::max<size_t>(geometries.size(), 1) : 1;
+
+    if (geometryCount * sizeof(FoliageGeometryInfo) > frame.foliageGeometryInfos.size)
+    {
+      reserveMappedBuffer(frame.foliageGeometryInfos, growCapacity(geometryCount) * sizeof(FoliageGeometryInfo),
+                          vk::BufferUsageFlagBits::eStorageBuffer);
+      frame.foliageGeometryInfoInfo.buffer = *frame.foliageGeometryInfos.buffer;
+    }
+
+    auto* infos = static_cast<FoliageGeometryInfo*>(frame.foliageGeometryInfos.data);
+
+    if (!tracesFoliage)
+    {
+      infos[0] = FoliageGeometryInfo{};
+      return;
+    }
+
+    const vk::DeviceAddress vertices = m_foliageTracer->getVertexAddress(currentFrame);
+
+    for (size_t i = 0; i < geometries.size(); ++i)
+    {
+      infos[i] = {
+        .vertices = vertices,
+        .firstVertex = geometries[i].range.firstVertex,
+        .textureIndex = getTextureIndex(geometries[i].texture)
+      };
+    }
+  }
+
   uint32_t RayTracer::getVolumePaletteIndex(const VolumePalette* palette)
   {
     const auto found = std::ranges::find(m_volumePalettes, palette);
@@ -630,16 +702,16 @@ namespace vke {
     return static_cast<uint32_t>(index);
   }
 
-  uint32_t RayTracer::getTextureIndex(const std::shared_ptr<Texture>& texture)
+  uint32_t RayTracer::getTextureIndex(const Texture* texture)
   {
-    const auto entry = std::ranges::find(m_textureKeys, texture.get());
+    const auto entry = std::ranges::find(m_textureKeys, texture);
 
     if (entry != m_textureKeys.end())
     {
       return static_cast<uint32_t>(entry - m_textureKeys.begin());
     }
 
-    m_textureKeys.push_back(texture.get());
+    m_textureKeys.push_back(texture);
     m_textureImageInfos.push_back(texture->getImageInfo());
 
     return static_cast<uint32_t>(m_textureKeys.size() - 1);
@@ -730,7 +802,10 @@ namespace vke {
     m_descriptorWrites[8] = write(8, vk::DescriptorType::eStorageBuffer);
     m_descriptorWrites[8].pBufferInfo = &frameResources.volumeChunkInfoInfo;
 
-    uint32_t count = 9;
+    m_descriptorWrites[9] = write(10, vk::DescriptorType::eStorageBuffer);
+    m_descriptorWrites[9].pBufferInfo = &frameResources.foliageGeometryInfoInfo;
+
+    uint32_t count = 10;
 
     // Partially bound: nothing is written when no volume surface is traced
     if (!m_volumePalettes.empty())
@@ -743,7 +818,7 @@ namespace vke {
 
     if (!m_textureImageInfos.empty())
     {
-      m_descriptorWrites[count] = write(10, vk::DescriptorType::eCombinedImageSampler);
+      m_descriptorWrites[count] = write(11, vk::DescriptorType::eCombinedImageSampler);
       m_descriptorWrites[count].descriptorCount = static_cast<uint32_t>(m_textureImageInfos.size());
       m_descriptorWrites[count].pImageInfo = m_textureImageInfos.data();
       ++count;

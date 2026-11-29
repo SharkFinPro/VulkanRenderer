@@ -24,5 +24,8 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
 - A pipeline that should be rasterized even with ray tracing on is view-only (`isViewOnlyPipeline`). Scene-pass
   culling is opt-in (`cullsByBounds` in `Renderer3D.cpp`): list a new pipeline there only if the model's bounds
   enclose everything it draws, never one that displaces or emits geometry.
+- Foliage kinds derive from `FoliagePipeline` (`implementations/foliage/`), which owns the shared raster pipeline
+  pieces, the leaf texture and the kind's `FoliageGeneratorPipeline`; ray tracing hit group 3 is the foliage hit
+  group (closest and any hit). [foliage.md](../../../docs/architecture/foliage.md) lists the steps for a new kind.
 - Shader paths are `assets/shaders/<path under source/shaders>.spv` (e.g. `renderObject/TexturedPlane.vert.spv`),
   relative to `bin/`.

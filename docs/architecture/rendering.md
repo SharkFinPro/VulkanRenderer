@@ -8,7 +8,7 @@ and update it in the same change when that behavior moves. Mouse picking has its
 
 - `RenderingManager` orchestrates per-frame work: an offscreen pass rendered into a `RenderTarget`/`ImageResource`,
   presented into an ImGui "Scene View" dock, plus the swapchain pass. It delegates to `Renderer3D` (render objects
-  grouped by `PipelineType`, shadow maps, mouse picking, grid, lines, smoke, plants, clouds, optional ray tracing)
+  grouped by `PipelineType`, shadow maps, mouse picking, grid, lines, smoke, foliage, clouds, optional ray tracing)
   and `Renderer2D`. `SwapChain` and `CommandBuffer`/`SingleUseCommandBuffer` support it.
 - Input gating: `isSceneFocused()` gates camera movement, while rotation follows a right-drag that started over the
   scene view (`isSceneRightDragged()`; a right press there also focuses the scene, since ImGui focuses on left
@@ -77,6 +77,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
 - With ray tracing on, the ray generation shader also writes the primary hit's depth (the value raster would write,
   `RenderInfo::getProjectionMatrix()`; a translucent cloud reports what is behind it), and a composite pass
   (`PipelineType::rayTracingComposite`) writes the traced color and depth into the same multisampled scene pass.
+- Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
+  opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
 - View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced), lines, grid, outlines,
   on-top lines and 2D then draw as in raster, and the view-only objects, tested and x-ray lines and the grid are
   tested against the traced depth.

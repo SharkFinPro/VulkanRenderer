@@ -1,4 +1,4 @@
-project("plants")
+project("swordfern")
 
 add_executable(${PROJECT_NAME} main.cpp
   ../common/gui.h)

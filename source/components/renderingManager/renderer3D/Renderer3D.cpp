@@ -978,7 +978,7 @@ namespace vke {
 
     renderVolumeSurfaces(&renderInfo3D, pipelineManager, lightingManager);
 
-    pipelineManager->renderBendyPlantPipeline(&renderInfo3D, &m_bendyPlantsToRender);
+    pipelineManager->renderSwordfernPipeline(&renderInfo3D, m_swordfernsToRender, m_foliageTime);
 
     renderSmokeSystems(&renderInfo3D, pipelineManager);
 
@@ -1075,7 +1075,11 @@ namespace vke {
       depthImageResource,
       m_rayTracedRenderObjects,
       m_cloudToRender,
-      m_tracedVolumeChunks
+      m_tracedVolumeChunks,
+      FoliageSubmissions {
+        .swordferns = m_swordfernsToRender,
+        .time = m_foliageTime
+      }
     );
   }
 
@@ -1162,7 +1166,9 @@ namespace vke {
       return timedLine.expiry <= now;
     });
 
-    m_bendyPlantsToRender.clear();
+    m_swordfernsToRender.clear();
+
+    m_foliageTime = std::chrono::duration<float>(now - m_foliageEpoch).count();
 
     m_volumeSurfacesToRender.clear();
     m_volumeOutlines.clear();
@@ -1462,9 +1468,9 @@ namespace vke {
     return m_volumeChunkCounts;
   }
 
-  void Renderer3D::renderBendyPlant(const BendyPlant& bendyPlant)
+  void Renderer3D::renderSwordfern(const Swordfern& swordfern)
   {
-    m_bendyPlantsToRender.push_back(bendyPlant);
+    m_swordfernsToRender.push_back(swordfern);
   }
 
   void Renderer3D::renderSmokeSystem(const std::shared_ptr<SmokeSystem>& smokeSystem)

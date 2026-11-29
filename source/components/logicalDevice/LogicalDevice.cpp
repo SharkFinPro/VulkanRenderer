@@ -355,6 +355,17 @@ namespace vke {
     );
   }
 
+  vk::AccelerationStructureBuildSizesInfoKHR LogicalDevice::getAccelerationStructureBuildSizes(
+    const vk::AccelerationStructureBuildGeometryInfoKHR& accelerationStructureBuildGeometryInfo,
+    const vk::ArrayProxy<const uint32_t> maxPrimitiveCounts) const
+  {
+    return m_device.getAccelerationStructureBuildSizesKHR(
+      vk::AccelerationStructureBuildTypeKHR::eDevice,
+      accelerationStructureBuildGeometryInfo,
+      maxPrimitiveCounts
+    );
+  }
+
   vk::DeviceAddress LogicalDevice::getAccelerationStructureDeviceAddress(const vk::AccelerationStructureDeviceAddressInfoKHR* accelerationStructureDeviceAddressInfo) const
   {
     return m_device.getAccelerationStructureAddressKHR(*accelerationStructureDeviceAddressInfo);

@@ -6,9 +6,9 @@
 #include <source/components/lighting/lights/DirectionalLight.h>
 #include <source/components/lighting/lights/Light.h>
 #include <source/components/lighting/lights/SpotLight.h>
-#include <source/components/pipelines/implementations/BendyPipeline.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
+#include <source/components/renderingManager/renderer3D/foliage/Swordfern.h>
 #include <source/components/window/PresentMode.h>
 #include <glm/geometric.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -18,29 +18,29 @@
 #include <memory>
 #include <string>
 
-inline void displayBendyPlantGui(vke::BendyPlant& bendyPlant,
-                                 const int id)
+inline void displaySwordfernGui(vke::Swordfern& swordfern,
+                                const int id)
 {
   ImGui::PushID(id);
 
-  if (ImGui::CollapsingHeader(("Bending Plant " + std::to_string(id)).c_str()))
+  if (ImGui::CollapsingHeader(("Swordfern " + std::to_string(id)).c_str()))
   {
-    ImGui::SliderInt("# Fins", &bendyPlant.numFins, 0, 35);
-    ImGui::SliderInt("Leaf Length", &bendyPlant.leafLength, 0, 10);
-    ImGui::SliderFloat3("Position", &bendyPlant.position.x, -10, 10);
-    ImGui::SliderFloat("Pitch", &bendyPlant.pitch, -90, 90);
-    ImGui::SliderFloat("Bend Strength", &bendyPlant.bendStrength, -0.5, 0.5);
+    ImGui::SliderInt("Fronds", &swordfern.frondCount, 0, 35);
+    ImGui::SliderInt("Frond Length", &swordfern.frondLength, 0, 10);
+    ImGui::SliderFloat3("Position", &swordfern.position.x, -10, 10);
+    ImGui::SliderFloat("Pitch", &swordfern.pitch, -90, 90);
+    ImGui::SliderFloat("Bend Strength", &swordfern.bendStrength, -0.5, 0.5);
   }
 
   ImGui::PopID();
 }
 
-inline void displayBendyPlantGuis(std::vector<vke::BendyPlant>& bendyPlants)
+inline void displaySwordfernGuis(std::vector<vke::Swordfern>& swordferns)
 {
-  ImGui::Begin("Bendy Plants");
-  for (int i = 0; i < bendyPlants.size(); i++)
+  ImGui::Begin("Swordferns");
+  for (int i = 0; i < static_cast<int>(swordferns.size()); i++)
   {
-    displayBendyPlantGui(bendyPlants[i], i);
+    displaySwordfernGui(swordferns[i], i);
   }
   ImGui::End();
 }
@@ -230,7 +230,7 @@ inline void setDockOptions(const std::shared_ptr<vke::ImGuiInstance>& gui)
 
     gui->dockBottom("Scene Options");
 
-    gui->dockBottom("Bendy Plants");
+    gui->dockBottom("Swordferns");
     gui->dockBottom("Bumpy Curtain");
     gui->dockBottom("Chroma Depth");
     gui->dockBottom("Crosses");

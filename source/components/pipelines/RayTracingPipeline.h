@@ -13,9 +13,13 @@ namespace vke {
   struct RenderInfo;
 
   struct RayTracingPipelineConfig {
+    // The index of a hit group is the instanceShaderBindingTableRecordOffset of the TLAS instances it shades
     struct HitGroup {
       std::string closestHitShader;
+      // Procedural geometry only
       std::string intersectionShader;
+      // Optional; only runs for geometry that is not opaque
+      std::string anyHitShader;
     };
 
     struct {
@@ -44,6 +48,12 @@ namespace vke {
         for (const auto& hitGroup : hitGroups)
         {
           shaderModules.emplace_back(logicalDevice, hitGroup.closestHitShader.c_str(), vk::ShaderStageFlagBits::eClosestHitKHR);
+
+          // RayTracingPipeline::createPipeline numbers the stages in this order
+          if (!hitGroup.anyHitShader.empty())
+          {
+            shaderModules.emplace_back(logicalDevice, hitGroup.anyHitShader.c_str(), vk::ShaderStageFlagBits::eAnyHitKHR);
+          }
 
           if (!hitGroup.intersectionShader.empty())
           {

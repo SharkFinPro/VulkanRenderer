@@ -89,13 +89,19 @@ namespace vke {
     for (const auto& hitGroup : config.shaders.hitGroups)
     {
       const bool isProcedural = !hitGroup.intersectionShader.empty();
+      const bool hasAnyHit = !hitGroup.anyHitShader.empty();
+
+      // In the order getShaderModules creates the stages: closest hit, any hit, intersection
+      const uint32_t closestHitStage = stageIndex++;
+      const uint32_t anyHitStage = hasAnyHit ? stageIndex++ : vk::ShaderUnusedKHR;
+      const uint32_t intersectionStage = isProcedural ? stageIndex++ : vk::ShaderUnusedKHR;
 
       groups.push_back({
         .type = isProcedural ? vk::RayTracingShaderGroupTypeKHR::eProceduralHitGroup : vk::RayTracingShaderGroupTypeKHR::eTrianglesHitGroup,
         .generalShader = vk::ShaderUnusedKHR,
-        .closestHitShader = stageIndex++,
-        .anyHitShader = vk::ShaderUnusedKHR,
-        .intersectionShader = isProcedural ? stageIndex++ : vk::ShaderUnusedKHR
+        .closestHitShader = closestHitStage,
+        .anyHitShader = anyHitStage,
+        .intersectionShader = intersectionStage
       });
     }
 

@@ -14,8 +14,14 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     `LightRange.h` (`lightRange`); `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`)
   - `SceneLighting.glsl` filter disc and constants <-> `ShadowFilter.h` (`shadowFilter` reads this file)
   - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials` reads this file)
+  - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
+    the kind's pipeline (`foliageLayout` reads these files)
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`
-  by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike. Keep them shared.
+  by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike. Keep them shared, as foliage
+  shares its shape (`foliage/<Kind>.glsl`, vertex and generator shaders) and shading (`foliage/FoliageShading.glsl`,
+  `Foliage.frag` and the foliage hit shaders); see [foliage.md](../../docs/architecture/foliage.md).
+- Rays are not forced opaque (`gl_RayFlagsOpaqueEXT`), so foliage's any hit shader runs; every other TLAS instance
+  is `eForceOpaque`.
 - Raster and ray traced lighting must agree; see
   [lighting-and-shadows.md](../../docs/architecture/lighting-and-shadows.md).
 - Push-constant blocks match their C++ payload in `Renderer3DPushConstants.h`.
