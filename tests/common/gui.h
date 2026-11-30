@@ -6,6 +6,7 @@
 #include <source/components/lighting/lights/DirectionalLight.h>
 #include <source/components/lighting/lights/Light.h>
 #include <source/components/lighting/lights/SpotLight.h>
+#include <source/components/physicalDevice/GpuCapabilities.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
 #include <source/components/renderingManager/renderer3D/foliage/Swordfern.h>
@@ -262,9 +263,36 @@ inline void setDockOptions(const std::shared_ptr<vke::ImGuiInstance>& gui)
   }
 }
 
-inline void displaySceneOptions(const std::shared_ptr<vke::RenderingManager>& renderingManager)
+inline void displayRayTracingOption(const std::shared_ptr<vke::RenderingManager>& renderingManager)
 {
-  ImGui::Begin("Scene Options");
+  const bool supportsRayTracing = renderingManager->supportsRayTracing();
+
+  ImGui::BeginDisabled(!supportsRayTracing);
+
+  bool rayTracingEnabled = renderingManager->isRayTracingEnabled();
+
+  if (ImGui::Checkbox("Do Ray Tracing", &rayTracingEnabled))
+  {
+    if (rayTracingEnabled)
+    {
+      renderingManager->enableRayTracing();
+    }
+    else
+    {
+      renderingManager->disableRayTracing();
+    }
+  }
+
+  ImGui::EndDisabled();
+
+  if (!supportsRayTracing && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip))
+  {
+    ImGui::SetTooltip("Ray tracing is not supported on this device");
+  }
+}
+
+inline void displayFramePacingOptions(const std::shared_ptr<vke::RenderingManager>& renderingManager)
+{
 
   bool showGrid = renderingManager->getRenderer3D()->isGridEnabled();
 
@@ -277,23 +305,6 @@ inline void displaySceneOptions(const std::shared_ptr<vke::RenderingManager>& re
     else
     {
       renderingManager->getRenderer3D()->disableGrid();
-    }
-  }
-
-  if (renderingManager->supportsRayTracing())
-  {
-    bool rayTracingEnabled = renderingManager->isRayTracingEnabled();
-
-    if (ImGui::Checkbox("Do Ray Tracing", &rayTracingEnabled))
-    {
-      if (rayTracingEnabled)
-      {
-        renderingManager->enableRayTracing();
-      }
-      else
-      {
-        renderingManager->disableRayTracing();
-      }
     }
   }
 
@@ -328,6 +339,32 @@ inline void displaySceneOptions(const std::shared_ptr<vke::RenderingManager>& re
 
   const float framerate = ImGui::GetIO().Framerate;
   ImGui::Text("Frame time: %.2f ms", framerate > 0.0f ? 1000.0f / framerate : 0.0f);
+}
+
+inline void displaySceneOptions(const std::shared_ptr<vke::RenderingManager>& renderingManager,
+                                const vke::GpuCapabilities& capabilities)
+{
+  ImGui::Begin("Scene Options");
+
+  bool showGrid = renderingManager->getRenderer3D()->isGridEnabled();
+
+  if (ImGui::Checkbox("Show Grid", &showGrid))
+  {
+    if (showGrid)
+    {
+      renderingManager->getRenderer3D()->enableGrid();
+    }
+    else
+    {
+      renderingManager->getRenderer3D()->disableGrid();
+    }
+  }
+
+  ImGui::TextUnformatted(capabilities.deviceName.c_str());
+
+  displayRayTracingOption(renderingManager);
+
+  displayFramePacingOptions(renderingManager);
 
   ImGui::End();
 }
@@ -335,7 +372,8 @@ inline void displaySceneOptions(const std::shared_ptr<vke::RenderingManager>& re
 inline void displayGui(const std::shared_ptr<vke::ImGuiInstance>& gui,
                        const std::vector<std::shared_ptr<vke::Light>>& lights,
                        const std::vector<std::shared_ptr<vke::RenderObject>>& objects,
-                       const std::shared_ptr<vke::RenderingManager>& renderingManager)
+                       const std::shared_ptr<vke::RenderingManager>& renderingManager,
+                       const vke::GpuCapabilities& capabilities)
 {
   setDockOptions(gui);
 
@@ -343,7 +381,7 @@ inline void displayGui(const std::shared_ptr<vke::ImGuiInstance>& gui,
 
   displayLightGuis(lights);
 
-  displaySceneOptions(renderingManager);
+  displaySceneOptions(renderingManager, capabilities);
 }
 
 #endif //VKE_TESTS_GUI_H

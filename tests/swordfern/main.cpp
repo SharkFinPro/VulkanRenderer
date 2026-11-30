@@ -102,7 +102,7 @@ namespace {
   {
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
-    displayGui(gui, lights, objects, renderer.getRenderingManager());
+    displayGui(gui, lights, objects, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
     for (const auto& object : objects)
     {

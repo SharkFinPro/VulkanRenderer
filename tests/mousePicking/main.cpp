@@ -76,7 +76,7 @@ int main()
 
     while (renderer.isActive())
     {
-      displayGui(renderer.getImGuiInstance(), lights, objects, renderer.getRenderingManager());
+      displayGui(renderer.getImGuiInstance(), lights, objects, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
       const auto mousePicker = renderer.getRenderingManager()->getRenderer3D()->getMousePicker();
 

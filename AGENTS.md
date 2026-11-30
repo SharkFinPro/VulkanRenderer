@@ -79,12 +79,13 @@
 ## Architecture Overview
 
 - **Engine facade.** `VulkanEngine` owns and wires the subsystems (all `shared_ptr`), exposes a subset via getters
-  (`getAssetManager`, `getCamera`, `getImGuiInstance`, `getLightingManager`, `getRenderingManager`, `getWindow`), and
-  runs the loop via `isActive()` / `render()`. It also owns one `JobPool` (`EngineConfig::Jobs::workerCount`),
+  (`getAssetManager`, `getCamera`, `getGpuCapabilities`, `getImGuiInstance`, `getLightingManager`,
+  `getRenderingManager`, `getWindow`), and runs the loop via `isActive()` / `render()`. It also owns one `JobPool` (`EngineConfig::Jobs::workerCount`),
   created before the other subsystems and destroyed before anything else, including the device; internal for now,
   with no getter. It owns the `UploadQueue` too, created before `AssetManager`.
 - **Core / device layer.** `Instance` (+ `DebugMessenger`), `Surface`, `Window` (GLFW), `PhysicalDevice`,
-  `LogicalDevice`. `LogicalDevice` owns the deferred destruction queue (resources the GPU may still use are retired,
+  `LogicalDevice`. `PhysicalDevice` picks the best GPU that meets every requirement (ray tracing is optional) and
+  reports it as `GpuCapabilities`. `LogicalDevice` owns the deferred destruction queue (resources the GPU may still use are retired,
   never destroyed in place, so destroying one never idles the device) and pooled device memory.
 - **Rendering.** `RenderingManager` runs an offscreen scene pass shown in an ImGui "Scene View" dock, plus the
   swapchain pass, and delegates to `Renderer3D` and `Renderer2D`. Every pass reads objects from one per-frame scene
@@ -126,9 +127,10 @@ Folder rules:
 [renderingManager](source/components/renderingManager/AGENTS.md), [pipelines](source/components/pipelines/AGENTS.md),
 [lighting](source/components/lighting/AGENTS.md), [assets](source/components/assets/AGENTS.md),
 [assets/volume](source/components/assets/volume/AGENTS.md), [uploadQueue](source/components/uploadQueue/AGENTS.md),
-[logicalDevice](source/components/logicalDevice/AGENTS.md), [window](source/components/window/AGENTS.md),
-[imGui](source/components/imGui/AGENTS.md), [utilities](source/utilities/AGENTS.md),
-[shaders](source/shaders/AGENTS.md), [cmake](source/cmake/AGENTS.md), [tests](tests/AGENTS.md).
+[logicalDevice](source/components/logicalDevice/AGENTS.md), [physicalDevice](source/components/physicalDevice/AGENTS.md),
+[window](source/components/window/AGENTS.md), [imGui](source/components/imGui/AGENTS.md),
+[utilities](source/utilities/AGENTS.md), [shaders](source/shaders/AGENTS.md), [cmake](source/cmake/AGENTS.md),
+[tests](tests/AGENTS.md).
 
 ## Development Principles
 

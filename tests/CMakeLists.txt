@@ -46,6 +46,10 @@ add_subdirectory(directionalShadow)
 add_test(NAME directionalShadow COMMAND directionalShadow)
 add_dependencies(build_all directionalShadow)
 
+add_subdirectory(deviceRanking)
+add_test(NAME deviceRanking COMMAND deviceRanking)
+add_dependencies(build_all deviceRanking)
+
 add_subdirectory(drawRuns)
 add_test(NAME drawRuns COMMAND drawRuns)
 add_dependencies(build_all drawRuns)
