@@ -39,6 +39,10 @@ and update it in the same change when that behavior moves. It covers `Window` (`
   `ImGuiInstance::getViewportDpiScale` chooses each window's DPI with hysteresis, because rescaling a window
   straddling two monitors would otherwise flip its DPI every frame, and ImGui's windows are created without GLFW's
   scale-to-monitor hint so only ImGui resizes them.
+- `ImGuiInstance` loads the default font explicitly as ImGui's vector font right after creating the context, because
+  `AddFontDefault()` chooses between the bitmap and vector fonts from the font scale at load time and a Debug build
+  asserts on the second frame if a later scale change would flip that choice. The main window's content scale goes into
+  `style.FontScaleMain`; `io.FontGlobalScale` is obsolete and stays untouched.
 
 ## Input on detached windows
 
