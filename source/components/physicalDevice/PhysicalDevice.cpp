@@ -211,6 +211,12 @@ namespace vke {
 
   uint32_t PhysicalDevice::getRayTracingTextureCapacity() const
   {
+    // The layout and pool still exist without ray tracing; keep them minimal
+    if (!m_supportsRayTracing)
+    {
+      return 1;
+    }
+
     const auto limits = m_physicalDevice.getProperties().limits;
 
     return rayTracingTextureCapacity({

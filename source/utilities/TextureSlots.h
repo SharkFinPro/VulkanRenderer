@@ -23,7 +23,8 @@ namespace vke {
   inline constexpr uint32_t s_rayTracingSamplerReserve = 512;
 
   // Slots the ray tracing texture array is allocated with: the smallest of the limits less the reserve, between 1 and
-  // the ceiling. The layout, the descriptor pool and the slot table all use this one value.
+  // the ceiling. The layout, the descriptor pool and the slot table all use this one value. Limits below the reserve
+  // can't hold the other bindings either; no ray tracing device reports them, and the clamp only keeps the count valid.
   [[nodiscard]] constexpr uint32_t rayTracingTextureCapacity(const SamplerLimits& limits)
   {
     const uint32_t smallest = std::min({ limits.perStageSamplers, limits.perStageSampledImages, limits.perSetSamplers,
