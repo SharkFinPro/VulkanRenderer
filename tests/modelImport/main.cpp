@@ -2,6 +2,8 @@
 // line elements next to triangles, and files with nothing to draw. Fixture files are written to a temp directory.
 // No engine, no GPU: ctest runs this.
 #include "source/components/assets/objects/ModelImport.h"
+#include <assimp/Importer.hpp>
+#include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <glm/geometric.hpp>
 #include <cmath>
@@ -98,9 +100,17 @@ namespace {
 
   void checkTwoObjects(const std::filesystem::path& directory)
   {
+    // Two materials: the import pre-transforms vertices, which joins meshes that share a material into one
+    (void)writeObj(directory, "two.mtl", "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
     const auto path = writeObj(directory, "two.obj",
-      "o near\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n"
-      "o far\nv 10 0 0\nv 11 0 0\nv 11 1 0\nv 10 1 0\nf 5 6 7 8\n");
+      "mtllib two.mtl\n"
+      "o near\nusemtl red\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n"
+      "o far\nusemtl blue\nv 10 0 0\nv 11 0 0\nv 11 1 0\nv 10 1 0\nf 5 6 7 8\n");
+
+    Assimp::Importer importer;
+    const aiScene* scene = importer.ReadFile(path.string(), aiProcess_Triangulate | aiProcess_PreTransformVertices);
+    check(scene && scene->mNumMeshes == 2, "two objects: the fixture imports as two meshes");
+
     const auto model = load(path);
 
     check(model.indices.size() == 12, "two objects: four triangles");

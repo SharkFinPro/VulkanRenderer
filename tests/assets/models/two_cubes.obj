@@ -1,5 +1,7 @@
-# Two separate cubes as two objects, positions only
+# Two separate cubes as two objects with their own materials, positions only
+mtllib two_cubes.mtl
 o left
+usemtl left
 v -1.5 -0.5 -0.5
 v -0.5 -0.5 -0.5
 v -0.5 0.5 -0.5
@@ -15,6 +17,7 @@ f 2 3 7 6
 f 3 4 8 7
 f 4 1 5 8
 o right
+usemtl right
 v 0.5 -0.5 -0.5
 v 1.5 -0.5 -0.5
 v 1.5 0.5 -0.5
