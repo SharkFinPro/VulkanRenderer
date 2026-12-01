@@ -2,6 +2,7 @@
 #include "../commandBuffer/CommandBuffer.h"
 #include "../logicalDevice/LogicalDevice.h"
 #include "../physicalDevice/PhysicalDevice.h"
+#include "../physicalDevice/RayRecursion.h"
 #include "../../utilities/Buffers.h"
 #include <cstring>
 
@@ -110,7 +111,7 @@ namespace vke {
       .pStages = shaderStages.data(),
       .groupCount = static_cast<uint32_t>(groups.size()),
       .pGroups = groups.data(),
-      .maxPipelineRayRecursionDepth = 5,
+      .maxPipelineRayRecursionDepth = rayRecursionDepth,
       .layout = *m_pipelineLayout,
       .basePipelineHandle = nullptr,
       .basePipelineIndex = -1

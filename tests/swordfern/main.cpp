@@ -15,10 +15,12 @@ namespace {
   struct Options {
     bool raster = false;
     bool mirror = false;
+    bool mirrors = false;
   };
 
   // --raster starts with ray tracing off (the GUI checkbox switches it either way); --mirror stands a mirror behind the
-  // ferns, so the traced image shows them reflected. Returns false on an argument it doesn't know.
+  // ferns, so the traced image shows them reflected; --mirrors stands two facing mirrors around them, so rays bounce
+  // between them up to the recursion limit. Returns false on an argument it doesn't know.
   bool parseArguments(const int argc,
                       char** argv,
                       Options& options)
@@ -35,6 +37,10 @@ namespace {
       {
         options.mirror = true;
       }
+      else if (argument == "--mirrors")
+      {
+        options.mirrors = true;
+      }
       else
       {
         std::cerr << "Unknown argument: " << argument << '\n';
@@ -46,7 +52,8 @@ namespace {
   }
 
   std::vector<std::shared_ptr<vke::RenderObject>> createObjects(const vke::VulkanEngine& renderer,
-                                                                const bool mirror)
+                                                                const bool mirror,
+                                                                const bool mirrors)
   {
     const auto assetManager = renderer.getAssetManager();
     const auto texture = assetManager->loadTexture("assets/textures/white.png");
@@ -66,6 +73,25 @@ namespace {
       wall->setOrientationEuler({ -90, 0, 0 });
       wall->setReflectivity(0.9f);
       objects.push_back(wall);
+    }
+
+    // --mirror already stands the front one
+    if (mirrors && !mirror)
+    {
+      const auto front = assetManager->loadRenderObject(texture, specularMap, model);
+      front->setPosition({ 0, -1, 9 });
+      front->setOrientationEuler({ -90, 0, 0 });
+      front->setReflectivity(0.9f);
+      objects.push_back(front);
+    }
+
+    if (mirrors)
+    {
+      const auto back = assetManager->loadRenderObject(texture, specularMap, model);
+      back->setPosition({ 0, -1, -9 });
+      back->setOrientationEuler({ 90, 0, 0 });
+      back->setReflectivity(0.9f);
+      objects.push_back(back);
     }
 
     return objects;
@@ -157,7 +183,7 @@ int main(const int argc,
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
-    const auto objects = createObjects(renderer, options.mirror);
+    const auto objects = createObjects(renderer, options.mirror, options.mirrors);
     const auto lights = createLights(renderer);
     std::vector<vke::Swordfern> swordferns = createSwordferns();
 
