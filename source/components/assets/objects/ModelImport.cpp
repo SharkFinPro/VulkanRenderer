@@ -3,7 +3,66 @@
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <glm/mat4x4.hpp>
+#include <cstdint>
 #include <stdexcept>
+#include <vector>
+
+namespace {
+
+  void appendVertices(const aiMesh* mesh,
+                      const glm::mat4& orientationMatrix,
+                      std::vector<vke::Vertex>& vertices)
+  {
+    for (unsigned int i = 0; i < mesh->mNumVertices; i++)
+    {
+      vke::Vertex vertex {
+        .pos = {
+          mesh->mVertices[i].x,
+          mesh->mVertices[i].y,
+          mesh->mVertices[i].z
+        },
+        .normal = { 0.0f, 1.0f, 0.0f },
+        .texCoord = { 0.0f, 0.0f }
+      };
+
+      if (mesh->HasNormals())
+      {
+        vertex.normal = { mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z };
+      }
+
+      if (mesh->HasTextureCoords(0))
+      {
+        vertex.texCoord = { mesh->mTextureCoords[0][i].x, mesh->mTextureCoords[0][i].y };
+      }
+
+      vertex.pos = orientationMatrix * glm::vec4(vertex.pos, 1.0f);
+      vertex.normal = orientationMatrix * glm::vec4(vertex.normal, 1.0f);
+
+      vertices.push_back(vertex);
+    }
+  }
+
+  void appendTriangles(const aiMesh* mesh,
+                       const uint32_t firstVertex,
+                       std::vector<uint32_t>& indices)
+  {
+    for (unsigned int i = 0; i < mesh->mNumFaces; i++)
+    {
+      const aiFace& face = mesh->mFaces[i];
+
+      if (face.mNumIndices != 3)
+      {
+        continue;
+      }
+
+      for (unsigned int j = 0; j < 3; j++)
+      {
+        indices.push_back(firstVertex + face.mIndices[j]);
+      }
+    }
+  }
+
+} // namespace
 
 namespace vke {
 
@@ -15,9 +74,9 @@ namespace vke {
                                 aiProcess_CalcTangentSpace | aiProcess_PreTransformVertices | aiProcess_SortByPType;
     const aiScene* scene = importer.ReadFile(path.c_str(), sceneFlags);
 
-    if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
+    if (!scene || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) || !scene->mRootNode)
     {
-      throw std::runtime_error("Assimp Error: " + std::string(importer.GetErrorString()));
+      throw std::runtime_error("Assimp Error (" + path + "): " + std::string(importer.GetErrorString()));
     }
 
     return importModel(scene, path, orientation);
@@ -46,49 +105,8 @@ namespace vke {
       }
 
       const auto firstVertex = static_cast<uint32_t>(model.vertices.size());
-
-      for (unsigned int i = 0; i < mesh->mNumVertices; i++)
-      {
-        Vertex vertex {
-          .pos = {
-            mesh->mVertices[i].x,
-            mesh->mVertices[i].y,
-            mesh->mVertices[i].z
-          },
-          .normal = { 0.0f, 1.0f, 0.0f },
-          .texCoord = { 0.0f, 0.0f }
-        };
-
-        if (mesh->HasNormals())
-        {
-          vertex.normal = { mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z };
-        }
-
-        if (mesh->HasTextureCoords(0))
-        {
-          vertex.texCoord = { mesh->mTextureCoords[0][i].x, mesh->mTextureCoords[0][i].y };
-        }
-
-        vertex.pos = orientationMatrix * glm::vec4(vertex.pos, 1.0f);
-        vertex.normal = orientationMatrix * glm::vec4(vertex.normal, 1.0f);
-
-        model.vertices.push_back(vertex);
-      }
-
-      for (unsigned int i = 0; i < mesh->mNumFaces; i++)
-      {
-        const aiFace& face = mesh->mFaces[i];
-
-        if (face.mNumIndices != 3)
-        {
-          continue;
-        }
-
-        for (unsigned int j = 0; j < 3; j++)
-        {
-          model.indices.push_back(firstVertex + face.mIndices[j]);
-        }
-      }
+      appendVertices(mesh, orientationMatrix, model.vertices);
+      appendTriangles(mesh, firstVertex, model.indices);
     }
 
     if (model.indices.empty())

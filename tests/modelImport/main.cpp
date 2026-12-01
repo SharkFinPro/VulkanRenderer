@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <random>
 #include <stdexcept>
 #include <string>
 
@@ -37,7 +38,14 @@ namespace {
                                  const std::string& text)
   {
     const auto path = directory / name;
-    std::ofstream(path) << text;
+    std::ofstream file(path);
+    file << text;
+
+    if (!file)
+    {
+      throw std::runtime_error("cannot write fixture " + path.string());
+    }
+
     return path;
   }
 
@@ -206,7 +214,8 @@ namespace {
 
 int main()
 {
-  const auto directory = std::filesystem::temp_directory_path() / "vke_modelImport";
+  const auto directory = std::filesystem::temp_directory_path() /
+    ("vke_modelImport_" + std::to_string(std::random_device {}()));
   std::filesystem::create_directories(directory);
 
   try
