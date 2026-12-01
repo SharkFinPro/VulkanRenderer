@@ -78,9 +78,9 @@ layout(set = 1, binding = 3) uniform Camera {
 } camera;
 
 // A directional light has no position: the ray along the light vector has no end
-bool isOccludedAlongDirection(vec3 fragPos, vec3 toLight)
+bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 toLight)
 {
-  if (!canTraceFrom(payload.depth))
+  if (!canTraceFrom(depth))
   {
     return false;
   }
@@ -103,9 +103,9 @@ bool isOccludedAlongDirection(vec3 fragPos, vec3 toLight)
   return isShadowed;
 }
 
-bool isOccluded(vec3 fragPos, vec3 lightPosition)
+bool isOccluded(int depth, vec3 fragPos, vec3 lightPosition)
 {
-  if (!canTraceFrom(payload.depth))
+  if (!canTraceFrom(depth))
   {
     return false;
   }
@@ -133,6 +133,9 @@ bool isOccluded(vec3 fragPos, vec3 lightPosition)
 
 void main()
 {
+  // The level this hit runs at, read before any trace below changes the payload
+  const int depth = payload.depth;
+
   vec3 bary = vec3(1.0 - barycentrics.x - barycentrics.y,
   barycentrics.x,
   barycentrics.y);
@@ -169,7 +172,7 @@ void main()
       continue;
     }
 
-    if (facesLight(fragNormal, fragPos, light.position) && !isOccluded(fragPos, light.position))
+    if (facesLight(fragNormal, fragPos, light.position) && !isOccluded(depth, fragPos, light.position))
     {
       result += SpecularMapPointLightAffect(light, texColor, specColor, fragNormal, fragPos, camera.position, 32);
     }
@@ -189,7 +192,7 @@ void main()
       continue;
     }
 
-    if (facesLight(fragNormal, fragPos, light.position) && !isOccluded(fragPos, light.position))
+    if (facesLight(fragNormal, fragPos, light.position) && !isOccluded(depth, fragPos, light.position))
     {
       result += SpecularMapSpotLightAffect(light, texColor, specColor, fragNormal, fragPos, camera.position, 32);
     }
@@ -203,7 +206,7 @@ void main()
   {
     DirectionalLight light = directionalLights[i];
 
-    if (facesDirectionalLight(fragNormal, light.direction) && !isOccludedAlongDirection(fragPos, -light.direction))
+    if (facesDirectionalLight(fragNormal, light.direction) && !isOccludedAlongDirection(depth, fragPos, -light.direction))
     {
       result += SpecularMapDirectionalLightAffect(light, texColor, specColor, fragNormal, fragPos, camera.position, 32);
     }
@@ -213,13 +216,11 @@ void main()
     }
   }
 
-  int currentDepth = payload.depth;
-
-  if (info.reflectivity > 0.0 && canTraceFrom(currentDepth))
+  if (info.reflectivity > 0.0 && canTraceFrom(depth))
   {
     vec3 reflectDir = reflect(gl_WorldRayDirectionEXT, fragNormal);
 
-    payload.depth = currentDepth + 1;
+    payload.depth = depth + 1;
     traceRayEXT(
       tlas,
       gl_RayFlagsCullBackFacingTrianglesEXT,
@@ -237,7 +238,7 @@ void main()
     result = mix(result, payload.color, info.reflectivity);
   }
 
-  if (info.refractivity > 0.0 && canTraceFrom(currentDepth))
+  if (info.refractivity > 0.0 && canTraceFrom(depth))
   {
     float eta = gl_HitKindEXT == gl_HitKindFrontFacingTriangleEXT
                 ? (1.0 / info.indexOfRefraction)   // entering the object
@@ -252,7 +253,7 @@ void main()
       refractDir = reflect(gl_WorldRayDirectionEXT, refractNormal);
     }
 
-    payload.depth = currentDepth + 1;
+    payload.depth = depth + 1;
     traceRayEXT(
       tlas,
       gl_RayFlagsCullBackFacingTrianglesEXT,
@@ -271,6 +272,6 @@ void main()
   }
 
   payload.color = result;
-  payload.depth = currentDepth;
+  payload.depth = depth;
   payload.hitDistance = gl_HitTEXT;
 }

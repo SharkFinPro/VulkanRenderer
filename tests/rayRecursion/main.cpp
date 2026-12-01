@@ -1,12 +1,10 @@
 // Headless checks of the ray recursion limit: the C++ constant matches the shader's, and every ray a ray tracing shader
 // traces is guarded by it. No engine, no GPU: ctest runs this.
 #include "source/components/physicalDevice/RayRecursion.h"
-#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -110,10 +108,11 @@ namespace {
       const std::string name = path.filename().string();
       bool traced = false;
       bool includes = false;
+      bool ownLimit = false;
 
       for (size_t i = 0; i < lines.size(); i++)
       {
-        check(!contains(lines[i], "MAX_DEPTH"), name + " keeps no limit of its own");
+        ownLimit = ownLimit || contains(lines[i], "MAX_DEPTH");
         includes = includes || contains(lines[i], "#include \"RayRecursion.glsl\"");
 
         if (!contains(lines[i], "traceRayEXT("))
@@ -133,10 +132,11 @@ namespace {
         check(guarded, name + " line " + std::to_string(i + 1) + ": traceRayEXT is guarded by canTraceFrom");
       }
 
+      check(!ownLimit, name + " keeps no limit of its own");
       check(!traced || includes, name + " includes RayRecursion.glsl");
     }
 
-    check(traces >= 6, "the scan found the trace call sites");
+    check(traces >= 8, "the scan found the trace call sites");
   }
 
 } // namespace

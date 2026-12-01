@@ -93,9 +93,9 @@ layout(set = 1, binding = 3) uniform Camera {
 
 // Starts off the surface along the normal facing the ray, since facing culling is off and a ray from the hit point could
 // hit its own triangle again
-bool isOccluded(vec3 fragPos, vec3 normal, vec3 lightPosition)
+bool isOccluded(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
 {
-  if (!canTraceFrom(payload.depth))
+  if (!canTraceFrom(depth))
   {
     return false;
   }
@@ -122,9 +122,9 @@ bool isOccluded(vec3 fragPos, vec3 normal, vec3 lightPosition)
 }
 
 // A directional light has no position: the ray along the light vector has no end
-bool isOccludedAlongDirection(vec3 fragPos, vec3 normal, vec3 toLight)
+bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLight)
 {
-  if (!canTraceFrom(payload.depth))
+  if (!canTraceFrom(depth))
   {
     return false;
   }
@@ -151,6 +151,9 @@ bool isOccludedAlongDirection(vec3 fragPos, vec3 normal, vec3 toLight)
 
 void main()
 {
+  // The level this hit runs at, read before any trace below changes the payload
+  const int depth = payload.depth;
+
   const vec3 bary = vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
 
   VolumeChunkInfo chunk = volumeChunks[gl_InstanceCustomIndexEXT];
@@ -250,7 +253,7 @@ void main()
       continue;
     }
 
-    if (facesLight(normal, fragPos, light.position) && !isOccluded(fragPos, normal, light.position))
+    if (facesLight(normal, fragPos, light.position) && !isOccluded(depth, fragPos, normal, light.position))
     {
       result += SpecularMapPointLightAffect(light, albedo, specColor, normal, fragPos, camera.position, 32);
     }
@@ -270,7 +273,7 @@ void main()
       continue;
     }
 
-    if (facesLight(normal, fragPos, light.position) && !isOccluded(fragPos, normal, light.position))
+    if (facesLight(normal, fragPos, light.position) && !isOccluded(depth, fragPos, normal, light.position))
     {
       result += SpecularMapSpotLightAffect(light, albedo, specColor, normal, fragPos, camera.position, 32);
     }
@@ -284,7 +287,7 @@ void main()
   {
     const DirectionalLight light = directionalLights[i];
 
-    if (facesDirectionalLight(normal, light.direction) && !isOccludedAlongDirection(fragPos, normal, -light.direction))
+    if (facesDirectionalLight(normal, light.direction) && !isOccludedAlongDirection(depth, fragPos, normal, -light.direction))
     {
       result += SpecularMapDirectionalLightAffect(light, albedo, specColor, normal, fragPos, camera.position, 32);
     }

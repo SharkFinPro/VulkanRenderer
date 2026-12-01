@@ -75,14 +75,18 @@ namespace {
       objects.push_back(wall);
     }
 
-    if (mirrors)
+    // --mirror already stands the front one
+    if (mirrors && !mirror)
     {
       const auto front = assetManager->loadRenderObject(texture, specularMap, model);
       front->setPosition({ 0, -1, 9 });
       front->setOrientationEuler({ -90, 0, 0 });
       front->setReflectivity(0.9f);
       objects.push_back(front);
+    }
 
+    if (mirrors)
+    {
       const auto back = assetManager->loadRenderObject(texture, specularMap, model);
       back->setPosition({ 0, -1, -9 });
       back->setOrientationEuler({ 90, 0, 0 });
