@@ -1519,8 +1519,11 @@ namespace vke {
 
   void Renderer3D::createDescriptorPool()
   {
+    // The ray tracing texture array and volume palette arrays are the largest combined image sampler users
+    const uint32_t textureSlots = m_logicalDevice->getPhysicalDevice()->getRayTracingTextureCapacity();
+
     std::vector<vk::DescriptorPoolSize> poolSizes {{
-      {vk::DescriptorType::eCombinedImageSampler, m_logicalDevice->getMaxFramesInFlight() * (256 + 2 * s_maxTracedVolumePalettes)},
+      {vk::DescriptorType::eCombinedImageSampler, m_logicalDevice->getMaxFramesInFlight() * (textureSlots + 2 * s_maxTracedVolumePalettes)},
       {vk::DescriptorType::eStorageImage, m_logicalDevice->getMaxFramesInFlight() * 4},
       {vk::DescriptorType::eStorageBuffer, m_logicalDevice->getMaxFramesInFlight() * 15},
     }};

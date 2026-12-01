@@ -5,7 +5,7 @@ the home of the utility semantics below.
 
 - Utilities depend on nothing engine-specific. Several compile straight into headless tests without the engine:
   `Frustum.cpp` (`cullingMath`), `FrameLimiter.cpp` (`frameLimiter`), `JobPool.cpp` (`jobPool`), `UploadSchedule.h`
-  (`uploadSchedule`). Keep those free of Vulkan and engine includes.
+  (`uploadSchedule`), `TextureSlots.h` (`textureSlots`). Keep those free of Vulkan and engine includes.
 - `EventSystem` is header-only with typed listener tuples (e.g. `FramebufferResizeEvent`). Listeners may add or
   remove listeners during emission: removals take effect immediately, additions from the next emission.
 - `Buffers` and `Images` are the low-level VkBuffer/VkImage helpers. `Buffers::createPooledBuffer` binds to a
