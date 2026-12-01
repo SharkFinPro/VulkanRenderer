@@ -1,0 +1,5 @@
+# Distinct materials keep the cubes separate meshes through the import
+newmtl left
+Kd 0.8 0.2 0.2
+newmtl right
+Kd 0.2 0.2 0.8
