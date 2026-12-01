@@ -334,7 +334,7 @@ namespace vke {
     // The objects of the scene entries, in submission order; what the ray tracer builds the TLAS from
     std::vector<std::shared_ptr<RenderObject>> m_rayTracedRenderObjects;
 
-    // The other passes' draws as runs: the submissions by model for the shadow maps, the pickable ones by model (and
+    // The other passes' draws as runs: the scene entries by model for the shadow maps, the pickable ones by model (and
     // by material too when alpha tested) and the outlines by mask value then model. The draw slots hold the lists one after
     // another: shadow (each point light's six faces', then each spot light's, then each directional light's cascades', each followed
     // by its volume surface list), the pipelines', the volume surfaces', picking (the volume surfaces' last), outline (the volume surfaces' last).

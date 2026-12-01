@@ -65,7 +65,8 @@ namespace vke {
   private:
     [[nodiscard]] static size_t hash(const void* object)
     {
-      return static_cast<size_t>((static_cast<uint64_t>(reinterpret_cast<uintptr_t>(object)) * 0x9E3779B97F4A7C15ull) >> 32);
+      constexpr uint64_t golden = 0x9E3779B97F4A7C15ull;
+      return static_cast<size_t>((static_cast<uint64_t>(reinterpret_cast<uintptr_t>(object)) * golden) >> 32);
     }
 
     void grow()

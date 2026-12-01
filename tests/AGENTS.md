@@ -18,9 +18,8 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
   `foliageLayout`, `frameLimiter`, `jobPool`, `lightRange`, `modelImport`, `pickRequests`, `presentMode`,
-  `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `surfaceExtraction`, `uploadSchedule`, `volumeScheduling`,
-  `volumeMaterials`, `windowPlacement`)
-  need no GPU and are registered with
+  `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `surfaceExtraction`, `uploadSchedule`,
+  `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with
   CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine
   (whose shared library needs the Vulkan loader at load time), is not in the `TESTS` list, and refers to repo files
   relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent.

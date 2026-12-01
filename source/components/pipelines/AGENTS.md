@@ -22,9 +22,8 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   draws such objects (`usesAlphaCutout`) with the matching `mousePickingAlphaTested` pipeline so transparent texels
   aren't pickable (the outline mask still treats it as a full quad; it casts no shadow, being view-only).
 - A pipeline that should be rasterized even with ray tracing on is view-only (`isViewOnlyPipeline`): it casts no
-  shadow and is not traced. Scene-pass
-  culling is opt-in (`cullsByBounds` in `Renderer3D.cpp`): list a new pipeline there only if the model's bounds
-  enclose everything it draws, never one that displaces or emits geometry.
+  shadow and is not traced. Scene-pass culling is opt-in (`cullsByBounds` in `Renderer3D.cpp`): list a new pipeline
+  there only if the model's bounds enclose everything it draws, never one that displaces or emits geometry.
 - Foliage kinds derive from `FoliagePipeline` (`implementations/foliage/`), which owns the shared raster pipeline
   pieces, the leaf texture and the kind's `FoliageGeneratorPipeline`; ray tracing hit group 3 is the foliage hit
   group (closest and any hit). [foliage.md](../../../docs/architecture/foliage.md) lists the steps for a new kind.
