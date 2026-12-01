@@ -35,17 +35,28 @@ int main()
     object->setPosition({ 0, -1.0f, 5.0f });
     object->setScale(2.0f);
 
+    // Positions only, and two cubes in one file: both load, with the viking room's texture
+    const auto tetrahedron = renderer.getAssetManager()->loadRenderObject(
+      texture, specular, renderer.getAssetManager()->loadModel("assets/models/tetrahedron_nouv.obj", { 0, 0, 0 }));
+    tetrahedron->setPosition({ -3.0f, -1.0f, 5.0f });
+
+    const auto cubes = renderer.getAssetManager()->loadRenderObject(
+      texture, specular, renderer.getAssetManager()->loadModel("assets/models/two_cubes.obj", { 0, 0, 0 }));
+    cubes->setPosition({ 3.0f, 0.0f, 5.0f });
+
     const auto light = renderer.getLightingManager()->createPointLight({0, 3.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.1f, 0.5f, 1.0f);
 
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
     while (renderer.isActive())
     {
-      displayGui(gui, { light }, { object }, renderer.getRenderingManager(), renderer.getGpuCapabilities());
+      displayGui(gui, { light }, { object, tetrahedron, cubes }, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
       renderer.getLightingManager()->renderLight(light);
 
       r3d->renderObject(object, vke::PipelineType::object);
+      r3d->renderObject(tetrahedron, vke::PipelineType::object);
+      r3d->renderObject(cubes, vke::PipelineType::object);
 
       renderer.render();
     }

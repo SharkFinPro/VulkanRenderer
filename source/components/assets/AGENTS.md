@@ -12,6 +12,8 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
   table. Materials are shared per (texture, specular map) pair and held weakly by `AssetManager`.
 - `Model` is the synchronous path (CPU arrays, BLAS built and waited for at creation); `Mesh` is the non-blocking one
   through the upload queue, and `Mesh::draw` on a mesh that is not ready is skipped, not an error.
+- Loading a model file goes through `importModel` (`objects/ModelImport.h`), which must stay free of the engine and the
+  GPU so the `modelImport` check can compile it; `Model` only uploads what it returns.
 - `AssetManager::createModel` validates in-memory vertices and indices and throws `std::invalid_argument`; keep
   input validation at that boundary.
 - All `AssetManager` calls are on the frame thread.

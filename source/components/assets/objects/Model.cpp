@@ -1,14 +1,13 @@
 #include "Model.h"
+#include "ModelImport.h"
 #include "../../commandBuffer/CommandBuffer.h"
 #include "../../commandBuffer/SingleUseCommandBuffer.h"
 #include "../../logicalDevice/LogicalDevice.h"
 #include "../../physicalDevice/PhysicalDevice.h"
 #include "../../../utilities/Buffers.h"
-#include <assimp/Importer.hpp>
-#include <assimp/postprocess.h>
-#include <assimp/scene.h>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
 
 namespace vke {
 
@@ -75,63 +74,9 @@ namespace vke {
   void Model::loadModel(const char* path,
                         const glm::quat orientation)
   {
-    Assimp::Importer importer;
-    constexpr auto sceneFlags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs |
-                                   aiProcess_CalcTangentSpace | aiProcess_PreTransformVertices;
-    const aiScene* scene = importer.ReadFile(path, sceneFlags);
-
-    if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
-    {
-      throw std::runtime_error("Assimp Error: " + std::string(importer.GetErrorString()));
-    }
-
-    const aiMesh* mesh = scene->mMeshes[0];
-    loadVertices(mesh, orientation);
-    loadIndices(mesh);
-  }
-
-  void Model::loadVertices(const aiMesh* mesh,
-                           const glm::quat orientation)
-  {
-    const auto orientationMatrix = glm::mat4(orientation);
-
-    for (unsigned int i = 0; i < mesh->mNumVertices; i++)
-    {
-      Vertex vertex {
-        .pos = {
-          mesh->mVertices[i].x,
-          mesh->mVertices[i].y,
-          mesh->mVertices[i].z
-        },
-        .normal = {
-          mesh->mNormals[i].x,
-          mesh->mNormals[i].y,
-          mesh->mNormals[i].z
-        },
-        .texCoord = {
-          mesh->mTextureCoords[0][i].x,
-          mesh->mTextureCoords[0][i].y
-        }
-      };
-
-      vertex.pos = orientationMatrix * glm::vec4(vertex.pos, 1.0f);
-      vertex.normal = orientationMatrix * glm::vec4(vertex.normal, 1.0f);
-
-      m_vertices.push_back(vertex);
-    }
-  }
-
-  void Model::loadIndices(const aiMesh* mesh)
-  {
-    for (unsigned int i = 0; i < mesh->mNumFaces; i++)
-    {
-      const aiFace face = mesh->mFaces[i];
-
-      for (unsigned int j = 0; j < face.mNumIndices; j++)
-      {
-        m_indices.push_back(face.mIndices[j]);
-      }
-    }
+    ImportedModel imported = importModel(path, orientation);
+    m_vertices = std::move(imported.vertices);
+    m_indices = std::move(imported.indices);
   }
 
   void Model::computeBounds()

@@ -54,6 +54,10 @@ add_subdirectory(drawRuns)
 add_test(NAME drawRuns COMMAND drawRuns)
 add_dependencies(build_all drawRuns)
 
+add_subdirectory(modelImport)
+add_test(NAME modelImport COMMAND modelImport)
+add_dependencies(build_all modelImport)
+
 add_subdirectory(presentMode)
 add_test(NAME presentMode COMMAND presentMode)
 add_dependencies(build_all presentMode)
