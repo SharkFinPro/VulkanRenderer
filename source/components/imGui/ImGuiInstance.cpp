@@ -31,6 +31,10 @@ namespace vke {
 
     ImGui::CreateContext();
 
+    // Loaded explicitly: AddFontDefault() would pick the bitmap or vector font from the font scale at this moment, and
+    // ImGui asserts if the scale later changes enough to flip that choice. The vector font stays crisp at any scale.
+    ImGui::GetIO().Fonts->AddFontDefaultVector();
+
     const QueueFamilyIndices queueFamilies = logicalDevice->getPhysicalDevice()->getQueueFamilies();
 
     if (m_useDockSpace)
@@ -360,7 +364,7 @@ namespace vke {
 
     if (!ImGui::GetIO().ConfigDpiScaleFonts)
     {
-      ImGui::GetIO().FontGlobalScale = contentScale;
+      style.FontScaleMain = m_baseStyle.FontScaleMain * contentScale;
       return;
     }
 

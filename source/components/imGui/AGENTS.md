@@ -15,5 +15,7 @@ The full notes are in [docs/architecture/imgui-and-windows.md](../../../docs/arc
   detached window with ones that call ImGui's handler and then `Window`'s, and register the window with
   `Window::addInputWindow`. Keep both halves when touching them.
 - DPI: text follows each window's monitor; style sizes follow the main window's content scale.
+  The default font is loaded explicitly as the vector font, and the main scale goes into `style.FontScaleMain`, never
+  `io.FontGlobalScale`; ImGui asserts if a scale change flips its implicit bitmap/vector choice.
   `getViewportDpiScale` applies hysteresis so a window straddling two monitors doesn't flip DPI every frame.
 - A file that uses ImGui internals (the `DockBuilder*` API, for one) includes `imgui_internal.h` itself.
