@@ -14,6 +14,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/Mesh.h
     components/assets/objects/Model.cpp
     components/assets/objects/Model.h
+    components/assets/objects/ModelImport.cpp
+    components/assets/objects/ModelImport.h
     components/assets/objects/RenderObject.cpp
     components/assets/objects/RenderObject.h
 
