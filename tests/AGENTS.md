@@ -18,7 +18,7 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
   `foliageLayout`, `frameLimiter`, `jobPool`, `lightRange`, `modelImport`, `pickRequests`, `presentMode`,
-  `sceneMembership`, `shadowBias`, `shadowFilter`, `surfaceExtraction`, `uploadSchedule`, `volumeScheduling`,
+  `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `surfaceExtraction`, `uploadSchedule`, `volumeScheduling`,
   `volumeMaterials`, `windowPlacement`)
   need no GPU and are registered with
   CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine
@@ -46,7 +46,8 @@ Each validates one system:
 - `volumeSeams`: surfaces tiling one curved field, `--tiles N` of them, shade their shared borders identically, or
   with `--no-apron` as one-sided differences; `--frames N` prints the seams' screen positions and exits.
 - `swordfern`: two sword ferns with a GUI per fern; `--raster` starts with ray tracing off, `--mirror` stands a
-  mirror behind them so the traced image shows them reflected.
+  mirror behind them so the traced image shows them reflected, `--mirrors` stands two facing mirrors around them, so
+  rays bounce between them up to the recursion limit.
 - `cubeMap`, `2D`, `crosses`, `magicLens`, `objectLoading`, `clouds`, `smoke`, `renderObject`.
 
 ## Integration tests

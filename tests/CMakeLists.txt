@@ -88,6 +88,10 @@ add_subdirectory(shadowBias)
 add_test(NAME shadowBias COMMAND shadowBias)
 add_dependencies(build_all shadowBias)
 
+add_subdirectory(rayRecursion)
+add_test(NAME rayRecursion COMMAND rayRecursion)
+add_dependencies(build_all rayRecursion)
+
 add_subdirectory(shadowFilter)
 add_test(NAME shadowFilter COMMAND shadowFilter)
 add_dependencies(build_all shadowFilter)
