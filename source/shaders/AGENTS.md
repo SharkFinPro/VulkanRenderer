@@ -22,6 +22,10 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   `Foliage.frag` and the foliage hit shaders); see [foliage.md](../../docs/architecture/foliage.md).
 - Rays are not forced opaque (`gl_RayFlagsOpaqueEXT`), so foliage's any hit shader runs; every other TLAS instance
   is `eForceOpaque`.
+- **Ray recursion.** `rayTracing/RayRecursion.glsl` holds the one limit the pipeline requests (`RayRecursion.h`), and
+  every `traceRayEXT` outside the ray generation shader, shadow rays included, sits behind `canTraceFrom(depth)`. A new
+  trace call needs the guard; the `rayRecursion` check scans for it. See
+  [rendering.md](../../docs/architecture/rendering.md).
 - Raster and ray traced lighting must agree; see
   [lighting-and-shadows.md](../../docs/architecture/lighting-and-shadows.md).
 - Push-constant blocks match their C++ payload in `Renderer3DPushConstants.h`.

@@ -5,6 +5,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #include "../common/Lighting.glsl"
 #include "../common/VolumeMaterial.glsl"
+#include "RayRecursion.glsl"
 
 struct RayPayload {
   vec3 color;
@@ -94,6 +95,11 @@ layout(set = 1, binding = 3) uniform Camera {
 // hit its own triangle again
 bool isOccluded(vec3 fragPos, vec3 normal, vec3 lightPosition)
 {
+  if (!canTraceFrom(payload.depth))
+  {
+    return false;
+  }
+
   const vec3 origin = fragPos + normal * 0.01;
   const vec3 toLight = lightPosition - origin;
 
@@ -118,6 +124,11 @@ bool isOccluded(vec3 fragPos, vec3 normal, vec3 lightPosition)
 // A directional light has no position: the ray along the light vector has no end
 bool isOccludedAlongDirection(vec3 fragPos, vec3 normal, vec3 toLight)
 {
+  if (!canTraceFrom(payload.depth))
+  {
+    return false;
+  }
+
   const vec3 origin = fragPos + normal * 0.01;
 
   isShadowed = true;

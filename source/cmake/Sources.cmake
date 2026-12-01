@@ -111,6 +111,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/physicalDevice/GpuCapabilities.h
   components/physicalDevice/PhysicalDevice.cpp
   components/physicalDevice/PhysicalDevice.h
+  components/physicalDevice/RayRecursion.h
 
   # Rendering Manager
     # Renderer2D

@@ -4,6 +4,7 @@
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_nonuniform_qualifier  : require
 #include "../common/Lighting.glsl"
+#include "RayRecursion.glsl"
 
 struct RayPayload {
   vec3 color;
@@ -79,6 +80,11 @@ layout(set = 1, binding = 3) uniform Camera {
 // A directional light has no position: the ray along the light vector has no end
 bool isOccludedAlongDirection(vec3 fragPos, vec3 toLight)
 {
+  if (!canTraceFrom(payload.depth))
+  {
+    return false;
+  }
+
   isShadowed = true;
   traceRayEXT(
     tlas,
@@ -99,6 +105,11 @@ bool isOccludedAlongDirection(vec3 fragPos, vec3 toLight)
 
 bool isOccluded(vec3 fragPos, vec3 lightPosition)
 {
+  if (!canTraceFrom(payload.depth))
+  {
+    return false;
+  }
+
   vec3 toLight = lightPosition - fragPos;
   float lightDist = length(toLight);
 
@@ -202,11 +213,9 @@ void main()
     }
   }
 
-  int MAX_DEPTH = 5;
-
   int currentDepth = payload.depth;
 
-  if (info.reflectivity > 0.0 && currentDepth < MAX_DEPTH)
+  if (info.reflectivity > 0.0 && canTraceFrom(currentDepth))
   {
     vec3 reflectDir = reflect(gl_WorldRayDirectionEXT, fragNormal);
 
@@ -228,7 +237,7 @@ void main()
     result = mix(result, payload.color, info.reflectivity);
   }
 
-  if (info.refractivity > 0.0 && currentDepth < MAX_DEPTH)
+  if (info.refractivity > 0.0 && canTraceFrom(currentDepth))
   {
     float eta = gl_HitKindEXT == gl_HitKindFrontFacingTriangleEXT
                 ? (1.0 / info.indexOfRefraction)   // entering the object
