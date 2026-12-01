@@ -41,6 +41,14 @@ and update it in the same change when that behavior moves. Mouse picking has its
 
 ## Draw lists, sorting and culling
 
+- Scene membership is decided per submission by its pipeline. A submission with a view-only pipeline
+  (`isViewOnlyPipeline`) is drawn by its pipeline, picked and outlined, but is never in the shadow maps or the TLAS. A
+  scene submission is its object's scene entry the first time the object is submitted in a frame
+  (`SceneMembership`, an open addressing pointer set reused every frame, so no allocation in a steady frame). Only
+  scene entries are cut into the shadow lists, set the cascades' depth range and become TLAS instances, so an object
+  submitted with several pipelines casts one shadow and has one instance, and one submitted with `object` and a
+  view-only pipeline is one scene entry. A TLAS instance carries only the object's model, matrix and material, never
+  the pipeline, so there is nothing for two scene submissions to disagree on; the first one fixes its place in the list.
 - Each pass draws from its own list, sorted so equal keys are adjacent: shadow maps and plain picking by model; the
   main pass per `PipelineType` by material then model (view-only pipelines use the same lists) and its volume surface
   chunks nearest first (`sortRunsFrontToBack`, so the early depth test rejects hidden chunk fragments before the lit
@@ -79,7 +87,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   (`PipelineType::rayTracingComposite`) writes the traced color and depth into the same multisampled scene pass.
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
   opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
-- View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced), lines, grid, outlines,
+- View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced, and casting no shadow),
+  lines, grid, outlines,
   on-top lines and 2D then draw as in raster, and the view-only objects, tested and x-ray lines and the grid are
   tested against the traced depth.
 - Depth written by a shader differs at every pixel, so the hardware can't compress it and stores every MSAA sample in

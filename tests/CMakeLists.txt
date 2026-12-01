@@ -96,6 +96,10 @@ add_subdirectory(pickRequests)
 add_test(NAME pickRequests COMMAND pickRequests)
 add_dependencies(build_all pickRequests)
 
+add_subdirectory(sceneMembership)
+add_test(NAME sceneMembership COMMAND sceneMembership)
+add_dependencies(build_all sceneMembership)
+
 add_subdirectory(uploadSchedule)
 add_test(NAME uploadSchedule COMMAND uploadSchedule)
 add_dependencies(build_all uploadSchedule)
