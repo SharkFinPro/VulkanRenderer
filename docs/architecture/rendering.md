@@ -79,12 +79,12 @@ both paths show the same background, and a ray traced frame with nothing to trac
   (`PipelineType::rayTracingComposite`) writes the traced color and depth into the same multisampled scene pass.
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
   opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
-- View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced), lines, grid, outlines,
-  on-top lines and 2D then draw as in raster, and the view-only objects, tested and x-ray lines and the grid are
-  tested against the traced depth.
+- View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced), smoke systems (alpha
+  blended, not in the acceleration structure), lines, grid, outlines, on-top lines and 2D then draw as in raster, and
+  the view-only objects, smoke, tested and x-ray lines and the grid are tested against the traced depth.
 - Depth written by a shader differs at every pixel, so the hardware can't compress it and stores every MSAA sample in
-  full. On frames where nothing drawn afterwards tests depth (no view-only objects, no tested or x-ray lines, grid
-  off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the color alone.
+  full. On frames where nothing drawn afterwards tests depth (no view-only objects or smoke, no tested or x-ray
+  lines, grid off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the color alone.
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
   them, grow-only), records the TLAS build into the frame's command buffer, and re-merges model geometry only when a
   model it hasn't merged is traced, so a steady scene allocates nothing and never waits on the queue. It rewrites

@@ -1001,6 +1001,9 @@ namespace vke {
       renderRenderObjects(pipelineManager, lightingManager, &renderInfo3D, pipelineType, draws.runs);
     }
 
+    // Smoke isn't in the acceleration structure; it blends over the trace, occluded by the traced depth
+    renderSmokeSystems(&renderInfo3D, pipelineManager);
+
     renderLinesAndGrid(&renderInfo3D, pipelineManager);
   }
 
@@ -1107,7 +1110,7 @@ namespace vke {
 
   bool Renderer3D::viewOnlyDrawsTestDepth() const
   {
-    if (m_shouldRenderGrid)
+    if (m_shouldRenderGrid || !m_smokeSystemsToRender.empty())
     {
       return true;
     }
