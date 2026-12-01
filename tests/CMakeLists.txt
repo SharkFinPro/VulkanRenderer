@@ -92,6 +92,10 @@ add_subdirectory(pickRequests)
 add_test(NAME pickRequests COMMAND pickRequests)
 add_dependencies(build_all pickRequests)
 
+add_subdirectory(textureSlots)
+add_test(NAME textureSlots COMMAND textureSlots)
+add_dependencies(build_all textureSlots)
+
 add_subdirectory(uploadSchedule)
 add_test(NAME uploadSchedule COMMAND uploadSchedule)
 add_dependencies(build_all uploadSchedule)

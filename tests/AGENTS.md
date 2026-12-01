@@ -18,8 +18,8 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
   `foliageLayout`, `frameLimiter`, `jobPool`, `lightRange`, `pickRequests`, `presentMode`, `shadowBias`,
-  `shadowFilter`, `surfaceExtraction`, `uploadSchedule`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`)
-  need no GPU and are registered with
+  `shadowFilter`, `surfaceExtraction`, `textureSlots`, `uploadSchedule`, `volumeScheduling`, `volumeMaterials`,
+  `windowPlacement`) need no GPU and are registered with
   CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine
   (whose shared library needs the Vulkan loader at load time), is not in the `TESTS` list, and refers to repo files
   relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent.
@@ -58,6 +58,8 @@ exits.
 
 - `manyObjects` submits many objects sharing a few meshes and materials, with point-light shadows and picking
   (`--objects N`). Its `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
+  `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
+  specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
 - `meshStream` streams small procedural meshes through `createMesh` (or `createModel` with `--blocking`) while a
   small scene renders (`--per-frame N`, `--lifetime N` frames), reporting create-call and frame time and frames until
   ready, and exits non-zero if a mesh never became ready or stays alive after release.

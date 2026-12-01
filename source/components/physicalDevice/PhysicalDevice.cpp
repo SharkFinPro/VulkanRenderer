@@ -2,6 +2,7 @@
 #include "DeviceRanking.h"
 #include "../instance/Instance.h"
 #include "../window/Surface.h"
+#include "../../utilities/TextureSlots.h"
 #include <algorithm>
 #include <array>
 #include <stdexcept>
@@ -206,6 +207,18 @@ namespace vke {
       .msaaSamples = m_msaaSamples,
       .depthFormat = findDepthFormat()
     };
+  }
+
+  uint32_t PhysicalDevice::getRayTracingTextureCapacity() const
+  {
+    const auto limits = m_physicalDevice.getProperties().limits;
+
+    return rayTracingTextureCapacity({
+      .perStageSamplers = limits.maxPerStageDescriptorSamplers,
+      .perStageSampledImages = limits.maxPerStageDescriptorSampledImages,
+      .perSetSamplers = limits.maxDescriptorSetSamplers,
+      .perSetSampledImages = limits.maxDescriptorSetSampledImages
+    });
   }
 
   PhysicalDevice::FeatureChain PhysicalDevice::makeEnabledFeatures(const bool rayTracing)

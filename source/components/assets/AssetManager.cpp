@@ -387,7 +387,7 @@ namespace vke {
       return;
     }
 
-    constexpr std::array rayTracingBindings {
+    const std::array rayTracingBindings {
       vk::DescriptorSetLayoutBinding {
         .binding = 0,
         .descriptorType = vk::DescriptorType::eAccelerationStructureKHR,
@@ -461,7 +461,7 @@ namespace vke {
       vk::DescriptorSetLayoutBinding {
         .binding = 11,
         .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-        .descriptorCount = 256,
+        .descriptorCount = m_logicalDevice->getPhysicalDevice()->getRayTracingTextureCapacity(),
         .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR |
                       vk::ShaderStageFlagBits::eAnyHitKHR
       }

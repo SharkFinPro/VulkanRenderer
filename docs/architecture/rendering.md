@@ -90,6 +90,14 @@ both paths show the same background, and a ray traced frame with nothing to trac
   model it hasn't merged is traced, so a steady scene allocates nothing and never waits on the queue. It rewrites
   only the current frame's descriptor set (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may
   still be in use.
+- The traced textures (object textures, specular maps and foliage textures) share one array in binding 11 of the ray
+  tracing set. Its size is `PhysicalDevice::getRayTracingTextureCapacity()`: the smallest of the device's sampler and
+  sampled image limits per stage and per set, less a reserve for the other bindings, capped at 8192
+  (`rayTracingTextureCapacity`, `utilities/TextureSlots.h`). The set layout, the descriptor pool and the variable
+  descriptor count of each frame's set all use that one value, which is fixed for the device, so a set is never
+  reallocated. `TextureSlots` gives each distinct texture of a frame the next slot, in first-seen order, without
+  allocating. Past the capacity a texture shows slot 0's texture and a warning is printed once, so no index the shaders
+  read reaches the written count.
 
 ## Outlines
 
