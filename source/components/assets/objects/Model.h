@@ -3,7 +3,6 @@
 
 #include "../../../utilities/Bounds.h"
 #include "../../pipelines/implementations/vertexInputs/Vertex.h"
-#include <assimp/mesh.h>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
@@ -65,11 +64,6 @@ namespace vke {
 
     void loadModel(const char* path,
                    glm::quat orientation);
-
-    void loadVertices(const aiMesh* mesh,
-                      glm::quat orientation);
-
-    void loadIndices(const aiMesh* mesh);
 
     void computeBounds();
 
