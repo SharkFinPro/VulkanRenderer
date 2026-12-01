@@ -773,21 +773,47 @@ namespace vke {
   }
 
   uint32_t Renderer3D::buildOutlineRuns(uint32_t* drawSlots,
-                                        const uint32_t offset,
+                                        uint32_t offset,
                                         const Frustum& camera)
   {
-    m_drawItems.clear();
     m_outlineRuns.clear();
+    m_outlineAlphaTestedRuns.clear();
+
+    // An outlined object is cut out like the pipeline it is drawn with this frame, found by object
+    m_alphaCutoutObjects.clear();
+
+    for (const auto& [pipelineType, draws] : m_renderObjectsToRender)
+    {
+      if (usesAlphaCutout(pipelineType))
+      {
+        for (const uint32_t slot : draws.slots)
+        {
+          m_alphaCutoutObjects.push_back(m_renderObjectsToRenderFlattened[slot].get());
+        }
+      }
+    }
+
+    std::ranges::sort(m_alphaCutoutObjects);
 
     // The outlines' table entries follow the render submissions'
     const auto firstSlot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size());
 
-    for (uint32_t i = 0; i < m_outlineObjects.size(); ++i)
+    for (const bool alphaTested : { false, true })
     {
-      addVisibleDrawItem(camera, firstSlot + i, false, m_outlineObjects[i].second);
+      m_drawItems.clear();
+
+      for (uint32_t i = 0; i < m_outlineObjects.size(); ++i)
+      {
+        if (std::ranges::binary_search(m_alphaCutoutObjects, m_outlineObjects[i].first.get()) == alphaTested)
+        {
+          addVisibleDrawItem(camera, firstSlot + i, alphaTested, m_outlineObjects[i].second);
+        }
+      }
+
+      offset = buildDrawRuns(m_drawItems, drawSlots, offset, alphaTested ? m_outlineAlphaTestedRuns : m_outlineRuns);
     }
 
-    return buildDrawRuns(m_drawItems, drawSlots, offset, m_outlineRuns);
+    return offset;
   }
 
   bool Renderer3D::isMousePickingActive() const
@@ -839,36 +865,63 @@ namespace vke {
   void Renderer3D::renderOutlineMask(const RenderInfo* renderInfo,
                                      const std::shared_ptr<PipelineManager>& pipelineManager) const
   {
-    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::outlineMask);
-
-    pipelineManager->bindGraphicsPipelineDescriptorSet(
-      renderInfo->commandBuffer,
-      PipelineType::outlineMask,
-      m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame),
-      0
-    );
-
     // There is no depth test, so the outline of an object shows through whatever is in front of it. The runs are
-    // sorted by mask value, which is pushed whenever it changes.
-    uint32_t pushedMaskValue = 0;
-
-    for (const DrawRun& run : m_outlineRuns)
+    // sorted by mask value, which is pushed whenever it changes. Only the alpha-tested variant samples a texture, so
+    // only it binds materials.
+    const auto drawRuns = [&](const std::span<const DrawRun> runs,
+                              const PipelineType pipelineType,
+                              const bool alphaTested)
     {
-      if (run.maskValue != pushedMaskValue)
+      if (runs.empty())
       {
-        pushedMaskValue = run.maskValue;
-
-        pipelineManager->pushGraphicsPipelineConstants<uint32_t>(
-          renderInfo->commandBuffer,
-          PipelineType::outlineMask,
-          vk::ShaderStageFlagBits::eFragment,
-          0,
-          pushedMaskValue
-        );
+        return;
       }
 
-      run.model->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount);
-    }
+      pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType);
+
+      pipelineManager->bindGraphicsPipelineDescriptorSet(
+        renderInfo->commandBuffer,
+        pipelineType,
+        m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame),
+        0
+      );
+
+      uint32_t pushedMaskValue = 0;
+      const Material* boundMaterial = nullptr;
+
+      for (const DrawRun& run : runs)
+      {
+        if (run.maskValue != pushedMaskValue)
+        {
+          pushedMaskValue = run.maskValue;
+
+          pipelineManager->pushGraphicsPipelineConstants<uint32_t>(
+            renderInfo->commandBuffer,
+            pipelineType,
+            vk::ShaderStageFlagBits::eFragment,
+            0,
+            pushedMaskValue
+          );
+        }
+
+        if (alphaTested && run.material != boundMaterial)
+        {
+          boundMaterial = run.material;
+
+          pipelineManager->bindGraphicsPipelineDescriptorSet(
+            renderInfo->commandBuffer,
+            pipelineType,
+            boundMaterial->getDescriptorSet(renderInfo->currentFrame),
+            1
+          );
+        }
+
+        run.model->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount);
+      }
+    };
+
+    drawRuns(m_outlineRuns, PipelineType::outlineMask, false);
+    drawRuns(m_outlineAlphaTestedRuns, PipelineType::outlineMaskAlphaTested, true);
 
     if (m_volumeOutlineRuns.empty())
     {
@@ -885,7 +938,7 @@ namespace vke {
     );
 
     // Pushed again after the bind, since the pipeline is a different one
-    pushedMaskValue = 0;
+    uint32_t pushedMaskValue = 0;
 
     for (const DrawRun& run : m_volumeOutlineRuns)
     {
@@ -1145,6 +1198,7 @@ namespace vke {
     m_pickRuns.clear();
     m_pickAlphaTestedRuns.clear();
     m_outlineRuns.clear();
+    m_outlineAlphaTestedRuns.clear();
     m_volumeRuns.clear();
     m_volumePickRuns.clear();
     m_volumeOutlineRuns.clear();

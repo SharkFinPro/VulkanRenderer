@@ -20,7 +20,8 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   ([volume-surfaces.md](../../../docs/architecture/volume-surfaces.md)).
 - `texturedPlane` is unlit and cut out: it discards texels below alpha 0.5 (`common/AlphaCutoff.glsl`), and picking
   draws such objects (`usesAlphaCutout`) with the matching `mousePickingAlphaTested` pipeline so transparent texels
-  aren't pickable (shadow maps and the outline mask still treat it as a full quad).
+  aren't pickable, and the outline mask draws it with `outlineMaskAlphaTested` for the same reason (shadow maps still
+  treat it as a full quad).
 - A pipeline that should be rasterized even with ray tracing on is view-only (`isViewOnlyPipeline`). Scene-pass
   culling is opt-in (`cullsByBounds` in `Renderer3D.cpp`): list a new pipeline there only if the model's bounds
   enclose everything it draws, never one that displaces or emits geometry.

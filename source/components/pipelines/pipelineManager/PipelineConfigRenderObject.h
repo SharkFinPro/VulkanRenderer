@@ -376,6 +376,20 @@ namespace vke::PipelineConfig {
     return options;
   }
 
+  inline GraphicsPipelineOptions createOutlineMaskAlphaTestedPipelineOptions(vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                             vk::DescriptorSetLayout materialDescriptorSetLayout)
+  {
+    auto options = createOutlineMaskPipelineOptions(sceneDescriptorSetLayout);
+
+    options.descriptorSetLayouts.push_back(materialDescriptorSetLayout);
+
+    options.shaders.vertexShader = "assets/shaders/renderObject/MousePickingAlphaTested.vert.spv";
+    options.shaders.fragmentShader = "assets/shaders/renderObject/OutlineMaskAlphaTested.frag.spv";
+    options.states.vertexInputState = gps::vertexInputStateVertex;
+
+    return options;
+  }
+
   inline GraphicsPipelineOptions createVolumeSurfaceOutlineMaskPipelineOptions(vk::DescriptorSetLayout sceneDescriptorSetLayout)
   {
     auto options = createOutlineMaskPipelineOptions(sceneDescriptorSetLayout);

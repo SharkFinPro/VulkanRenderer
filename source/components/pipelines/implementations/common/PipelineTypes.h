@@ -23,6 +23,7 @@ namespace vke {
     mousePickingAlphaTested,
     outline,
     outlineMask,
+    outlineMaskAlphaTested,
     rayTracingComposite,
     rayTracingCompositeColor,
     sky,

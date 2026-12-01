@@ -12,6 +12,7 @@
 #include <array>
 #include <iostream>
 #include <span>
+#include <string>
 #include <vector>
 
 struct MousePickingObject {
@@ -32,10 +33,29 @@ void renderScene(vke::VulkanEngine& renderer,
                  std::vector<MousePickingObject>& objects,
                  const std::vector<std::shared_ptr<vke::Light>>& lights);
 
-int main()
+// --outline-icon outlines the ring icon every frame, so its outline can be checked without the mouse; --raster starts
+// with ray tracing off.
+int main(int argc, char** argv)
 {
   try
   {
+    bool outlineIcon = false;
+    bool raster = false;
+
+    for (int i = 1; i < argc; ++i)
+    {
+      const std::string argument = argv[i];
+
+      if (argument == "--outline-icon")
+      {
+        outlineIcon = true;
+      }
+      else if (argument == "--raster")
+      {
+        raster = true;
+      }
+    }
+
     const vke::EngineConfig engineConfig {
       .window {
         .width = 800,
@@ -45,6 +65,9 @@ int main()
       },
       .camera {
         .position = { 0.0f, 0.0f, -5.0f }
+      },
+      .rendering {
+        .rayTracingEnabled = !raster
       }
     };
 
@@ -123,6 +146,17 @@ int main()
           for (auto& [object, hovering, selected, pipelineType] : mousePickingObjects)
           {
             selected = hovering;
+          }
+        }
+      }
+
+      if (outlineIcon)
+      {
+        for (auto& candidate : mousePickingObjects)
+        {
+          if (candidate.pipelineType == vke::PipelineType::texturedPlane)
+          {
+            candidate.selected = true;
           }
         }
       }

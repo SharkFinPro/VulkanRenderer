@@ -45,7 +45,7 @@ and update it in the same change when that behavior moves. Mouse picking has its
   main pass per `PipelineType` by material then model (view-only pipelines use the same lists) and its volume surface
   chunks nearest first (`sortRunsFrontToBack`, so the early depth test rejects hidden chunk fragments before the lit
   shader runs; each chunk is its own draw, so the order merges nothing); alpha-tested picking by material then model;
-  the outline mask by mask value then model.
+  the outline mask by mask value then model (and by material too when alpha tested).
 - The lists are culled against the view they are drawn from, using each submission's world bounds
   (`Model::getBounds` under the model matrix, computed with the object table): scene, picking and outline lists
   against the camera; each shadow-casting spot or directional light's list against its own view-projection; each
@@ -105,6 +105,12 @@ outlined objects' own draw calls, without a depth test so the outline shows thro
 `R8_UINT` mask (value = color index + 1, at most 255 colors), and a fullscreen composite then draws a disc-shaped
 border around the masked pixels, inside the scene pass. The mask follows whatever geometry an object's draw call
 produces, so skinned or instanced objects would be outlined without changes here.
+
+An object submitted this frame with an alpha cutout pipeline (`usesAlphaCutout`, e.g. `texturedPlane`) is outlined
+with `outlineMaskAlphaTested`, which samples the material's texture and discards below the cutoff, so the outline
+follows the visible shape rather than the quad. `buildOutlineRuns` finds those objects by looking them up among the
+frame's submissions (a reused, sorted scratch list) and builds a second run list for them, grouped by material too;
+an outlined object that isn't submitted is outlined as opaque.
 
 ## Debug lines and shapes
 
