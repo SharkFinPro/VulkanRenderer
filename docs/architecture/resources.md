@@ -9,8 +9,12 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - `AssetManager` loads and owns textures (`Texture2D/Texture2DArray/3D/Cubemap/Glyph`), models, `RenderObject`s,
   fonts (`Font`), smoke systems, clouds and volume surfaces ([volume-surfaces.md](volume-surfaces.md)). It manages
   descriptor set layouts and a pooled descriptor allocator.
-- A `Model` comes from a file via Assimp, or from `AssetManager::createModel` with vertices and triangle indices held
-  in memory (validated, `std::invalid_argument` otherwise), with the same buffers and BLAS as a loaded one.
+- A `Model` comes from a file via Assimp (`importModel` in `ModelImport.h`, engine-independent and covered by the
+  `modelImport` check), which merges every mesh of the file into one vertex and index array, so a model stays one draw
+  and one BLAS. Only triangle faces are kept, a missing texture coordinate is zero, a missing normal is up, and a
+  file with no meshes or no triangles throws `std::runtime_error`. A model also comes from
+  `AssetManager::createModel` with vertices and triangle indices held in memory (validated, `std::invalid_argument`
+  otherwise), with the same buffers and BLAS as a loaded one.
   `Model::getBounds` gives a model's local-space bounds.
 - A `RenderObject` is a model, a transform and a shared `Material`; it has no uniform buffer or descriptor set of its
   own.

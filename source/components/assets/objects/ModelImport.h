@@ -1,0 +1,32 @@
+#ifndef VKE_MODEL_IMPORT_H
+#define VKE_MODEL_IMPORT_H
+
+#include "../../pipelines/implementations/vertexInputs/Vertex.h"
+#include <glm/gtc/quaternion.hpp>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+struct aiScene;
+
+namespace vke {
+
+  // The CPU side of a model file: every triangle mesh of the scene merged into one vertex and one index array.
+  struct ImportedModel {
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+  };
+
+  // Reads a model file with Assimp. Only triangles are kept; a missing texture coordinate is zero and a missing normal
+  // is up. Throws std::runtime_error if the file fails to import, has no meshes or has no triangles.
+  [[nodiscard]] ImportedModel importModel(const std::string& path,
+                                          glm::quat orientation);
+
+  // The same for a scene that is already imported; name only appears in error messages.
+  [[nodiscard]] ImportedModel importModel(const aiScene* scene,
+                                          const std::string& name,
+                                          glm::quat orientation);
+
+} // namespace vke
+
+#endif //VKE_MODEL_IMPORT_H

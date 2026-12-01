@@ -1,0 +1,102 @@
+#include "ModelImport.h"
+#include <assimp/Importer.hpp>
+#include <assimp/postprocess.h>
+#include <assimp/scene.h>
+#include <glm/mat4x4.hpp>
+#include <stdexcept>
+
+namespace vke {
+
+  ImportedModel importModel(const std::string& path,
+                            const glm::quat orientation)
+  {
+    Assimp::Importer importer;
+    constexpr auto sceneFlags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs |
+                                aiProcess_CalcTangentSpace | aiProcess_PreTransformVertices | aiProcess_SortByPType;
+    const aiScene* scene = importer.ReadFile(path.c_str(), sceneFlags);
+
+    if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
+    {
+      throw std::runtime_error("Assimp Error: " + std::string(importer.GetErrorString()));
+    }
+
+    return importModel(scene, path, orientation);
+  }
+
+  ImportedModel importModel(const aiScene* scene,
+                            const std::string& name,
+                            const glm::quat orientation)
+  {
+    if (!scene || scene->mNumMeshes == 0)
+    {
+      throw std::runtime_error("Model has no meshes: " + name);
+    }
+
+    const auto orientationMatrix = glm::mat4(orientation);
+
+    ImportedModel model;
+
+    for (unsigned int meshIndex = 0; meshIndex < scene->mNumMeshes; meshIndex++)
+    {
+      const aiMesh* mesh = scene->mMeshes[meshIndex];
+
+      if (!(mesh->mPrimitiveTypes & aiPrimitiveType_TRIANGLE))
+      {
+        continue;
+      }
+
+      const auto firstVertex = static_cast<uint32_t>(model.vertices.size());
+
+      for (unsigned int i = 0; i < mesh->mNumVertices; i++)
+      {
+        Vertex vertex {
+          .pos = {
+            mesh->mVertices[i].x,
+            mesh->mVertices[i].y,
+            mesh->mVertices[i].z
+          },
+          .normal = { 0.0f, 1.0f, 0.0f },
+          .texCoord = { 0.0f, 0.0f }
+        };
+
+        if (mesh->HasNormals())
+        {
+          vertex.normal = { mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z };
+        }
+
+        if (mesh->HasTextureCoords(0))
+        {
+          vertex.texCoord = { mesh->mTextureCoords[0][i].x, mesh->mTextureCoords[0][i].y };
+        }
+
+        vertex.pos = orientationMatrix * glm::vec4(vertex.pos, 1.0f);
+        vertex.normal = orientationMatrix * glm::vec4(vertex.normal, 1.0f);
+
+        model.vertices.push_back(vertex);
+      }
+
+      for (unsigned int i = 0; i < mesh->mNumFaces; i++)
+      {
+        const aiFace& face = mesh->mFaces[i];
+
+        if (face.mNumIndices != 3)
+        {
+          continue;
+        }
+
+        for (unsigned int j = 0; j < 3; j++)
+        {
+          model.indices.push_back(firstVertex + face.mIndices[j]);
+        }
+      }
+    }
+
+    if (model.indices.empty())
+    {
+      throw std::runtime_error("Model has no triangles: " + name);
+    }
+
+    return model;
+  }
+
+} // namespace vke
