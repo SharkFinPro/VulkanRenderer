@@ -1,5 +1,7 @@
 #version 460
+#extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_tracing : require
+#include "RayRecursion.glsl"
 
 struct RayPayload {
   vec3 color;
@@ -24,11 +26,10 @@ void main()
   vec3 result = cloudHit.color.xyz;
 
   int currentDepth = payload.depth;
-  int MAX_DEPTH = 5;
 
   payload.hitDistance = -1.0;
 
-  if (currentDepth < MAX_DEPTH)
+  if (canTraceFrom(currentDepth))
   {
     payload.depth = currentDepth + 1;
     traceRayEXT(

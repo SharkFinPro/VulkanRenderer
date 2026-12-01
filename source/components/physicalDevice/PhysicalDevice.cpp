@@ -1,5 +1,6 @@
 #include "PhysicalDevice.h"
 #include "DeviceRanking.h"
+#include "RayRecursion.h"
 #include "../instance/Instance.h"
 #include "../window/Surface.h"
 #include "../../utilities/TextureSlots.h"
@@ -398,6 +399,16 @@ namespace vke {
   bool PhysicalDevice::checkRayTracingSupport(const vk::raii::PhysicalDevice& device)
   {
     if (!findMissingExtension(device, rayTracingDeviceExtensions).empty())
+    {
+      return false;
+    }
+
+    const auto rayTracingProperties = device.getProperties2<
+      vk::PhysicalDeviceProperties2,
+      vk::PhysicalDeviceRayTracingPipelinePropertiesKHR
+    >().get<vk::PhysicalDeviceRayTracingPipelinePropertiesKHR>();
+
+    if (!supportsRayRecursion(rayTracingProperties.maxRayRecursionDepth))
     {
       return false;
     }

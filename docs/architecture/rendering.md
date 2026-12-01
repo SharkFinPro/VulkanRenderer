@@ -85,6 +85,12 @@ both paths show the same background, and a ray traced frame with nothing to trac
 - Depth written by a shader differs at every pixel, so the hardware can't compress it and stores every MSAA sample in
   full. On frames where nothing drawn afterwards tests depth (no view-only objects, no tested or x-ray lines, grid
   off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the color alone.
+- Ray recursion is bounded by one limit, `rayRecursionDepth` (`physicalDevice/RayRecursion.h`, also
+  `rayTracing/RayRecursion.glsl`, which the `rayRecursion` check compares). The pipeline requests it as
+  `maxPipelineRayRecursionDepth`, a shader runs at the level its `payload.depth` names (primary hits are 1), and every
+  `traceRayEXT` outside the ray generation shader is guarded by `canTraceFrom(depth)`, so no ray runs a shader past the
+  limit. A hit at the limit traces nothing: it adds no reflection, refraction or continuation, and its lights are
+  unshadowed. A device whose `maxRayRecursionDepth` is lower does not ray trace (`checkRayTracingSupport`).
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
   them, grow-only), records the TLAS build into the frame's command buffer, and re-merges model geometry only when a
   model it hasn't merged is traced, so a steady scene allocates nothing and never waits on the queue. It rewrites

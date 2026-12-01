@@ -5,6 +5,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #include "../foliage/FoliageShading.glsl"
 #include "FoliageHit.glsl"
+#include "RayRecursion.glsl"
 
 struct RayPayload {
   vec3 color;
@@ -19,8 +20,6 @@ layout(location = 0) rayPayloadInEXT RayPayload payload;
 
 hitAttributeEXT vec2 barycentrics;
 
-const int MAX_DEPTH = 5;
-
 // Lit as Foliage.frag lights the rasterized foliage, and blended over what the ray sees past it as raster blends it over
 // what was drawn behind it: alpha to coverage keeps a fraction alpha of the samples and each blends by alpha, so the
 // leaf's opacity there is alpha squared
@@ -34,7 +33,7 @@ void main()
 
   const float opacity = surface.color.a * surface.color.a;
 
-  if (opacity < 1.0 && currentDepth < MAX_DEPTH)
+  if (opacity < 1.0 && canTraceFrom(currentDepth))
   {
     payload.depth = currentDepth + 1;
     traceRayEXT(

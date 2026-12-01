@@ -11,8 +11,9 @@ keep.
   a swapchain format and present mode for the window surface, and every required feature. If none qualifies, startup
   throws one line per device naming the first thing it lacks; keep that message built without `std::format`, which
   CI's Linux standard library lacks.
-- **Ray tracing is optional.** It needs `rayTracingDeviceExtensions` and the ray-tracing feature set; without either
-  the engine rasterizes, and code that creates ray tracing resources (buffer usages, BLAS/TLAS) checks
+- **Ray tracing is optional.** It needs `rayTracingDeviceExtensions`, the ray-tracing feature set and a
+  `maxRayRecursionDepth` of at least `rayRecursionDepth` (`RayRecursion.h`, which the pipeline requests too); without
+  any of them the engine rasterizes, and code that creates ray tracing resources (buffer usages, BLAS/TLAS) checks
   `supportsRayTracing()` first.
 - **Preference** among suitable GPUs is `isPreferredDevice` in `DeviceRanking.cpp`, checked by the `deviceRanking`
   headless test: device type (discrete, integrated, virtual, other, CPU), then ray tracing, then device-local
