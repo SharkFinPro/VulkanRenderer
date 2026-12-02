@@ -23,27 +23,45 @@ namespace vke {
                                      const std::shared_ptr<Renderer2D>& renderer2D,
                                      const std::shared_ptr<Renderer3D>& renderer3D) const
   {
+    const bool doDots = renderer2D->shouldDoDots();
+    const auto& smokeSystems = renderer3D->getSmokeSystems();
+
+    // Nothing to dispatch: no submission at all, and the frame's later submissions do not wait for compute.
+    if (!doDots && smokeSystems.empty())
+    {
+      return;
+    }
+
     // FrameScheduler::beginFrame() has already waited for the previous use of this
     // frame-in-flight slot, so the command buffer is safe to reset.
     m_computeCommandBuffer->setCurrentFrame(currentFrame);
     m_computeCommandBuffer->resetCommandBuffer();
-    recordComputeCommandBuffer(pipelineManager, currentFrame, renderer2D, renderer3D);
+    recordComputeCommandBuffer(pipelineManager, currentFrame, doDots, smokeSystems);
 
     m_frameScheduler->submitComputeCommandBuffer(m_computeCommandBuffer->getCommandBuffer());
   }
 
   void ComputingManager::recordComputeCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
-                                                    uint32_t currentFrame,
-                                                    const std::shared_ptr<Renderer2D>& renderer2D,
-                                                    const std::shared_ptr<Renderer3D>& renderer3D) const
+                                                    const uint32_t currentFrame,
+                                                    const bool doDots,
+                                                    const std::vector<std::shared_ptr<SmokeSystem>>& smokeSystems) const
   {
-    m_computeCommandBuffer->record([this, pipelineManager, currentFrame, renderer2D, renderer3D] {
-      if (renderer2D->shouldDoDots())
+    // One pointer to this frame's inputs keeps the callback within std::function's small buffer.
+    const struct {
+      const PipelineManager* pipelineManager;
+      uint32_t currentFrame;
+      bool doDots;
+      const std::vector<std::shared_ptr<SmokeSystem>>* smokeSystems;
+    } inputs { pipelineManager.get(), currentFrame, doDots, &smokeSystems };
+    const auto* in = &inputs;
+
+    m_computeCommandBuffer->record([this, in] {
+      if (in->doDots)
       {
-        pipelineManager->computeDotsPipeline(m_computeCommandBuffer, currentFrame);
+        in->pipelineManager->computeDotsPipeline(m_computeCommandBuffer, in->currentFrame);
       }
 
-      pipelineManager->computeSmokePipeline(m_computeCommandBuffer, currentFrame, &renderer3D->getSmokeSystems());
+      in->pipelineManager->computeSmokePipeline(m_computeCommandBuffer, in->currentFrame, in->smokeSystems);
     });
   }
 

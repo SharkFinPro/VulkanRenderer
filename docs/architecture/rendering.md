@@ -159,6 +159,11 @@ frame rate cap (`EngineConfig::Rendering::frameRateLimit`, `RenderingManager::se
 - `FrameScheduler` (owned by `RenderingManager`, also used by `ComputingManager` and the engine loop) owns all frame
   synchronization: one timeline semaphore paces the CPU and orders the per-frame compute -> offscreen -> swapchain
   submissions; binary semaphores are used only for WSI acquire/present.
+- A frame owns three timeline values (`FrameTimeline.h`, headless test `frameTimeline`) and always reaches the last.
+  Compute is submitted only when something dispatches (dots, or smoke systems this frame); a frame without it skips
+  both the submission and the first value, and the later submissions of that frame wait for no compute value.
+  The decision is made at the start of `render()`, from the dots and smoke systems submitted before it, so a smoke
+  system submitted later in the frame is not dispatched that frame.
 - While the main window is minimized, frames skip the swapchain pass and end with
   `submitFrameEndWithoutSwapchain`: detached windows (possibly the scene view) keep rendering, and with none on
   screen the loop waits for window events instead.

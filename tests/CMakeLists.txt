@@ -70,6 +70,10 @@ add_subdirectory(frameLimiter)
 add_test(NAME frameLimiter COMMAND frameLimiter)
 add_dependencies(build_all frameLimiter)
 
+add_subdirectory(frameTimeline)
+add_test(NAME frameTimeline COMMAND frameTimeline)
+add_dependencies(build_all frameTimeline)
+
 add_subdirectory(jobPool)
 add_test(NAME jobPool COMMAND jobPool)
 # A regression that deadlocks (say, drain holding its lock while a callback pushes) fails here instead of hanging

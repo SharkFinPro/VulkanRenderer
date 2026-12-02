@@ -12,9 +12,10 @@ namespace vke {
   // Owns the frame synchronization objects and the per-frame submit/present policy.
   //
   // GPU↔GPU ordering within a frame (compute → offscreen → swapchain) and CPU frame pacing are
-  // both driven by a single timeline semaphore: each frame signals three monotonically
-  // increasing values, one per submission. Binary semaphores remain only where WSI requires
-  // them (image acquisition and presentation).
+  // both driven by a single timeline semaphore: each frame owns three monotonically increasing
+  // values (FrameTimeline.h), one per submission. A frame that has no compute work skips the
+  // compute submission and its value, and the later submissions do not wait for it. Binary
+  // semaphores remain only where WSI requires them (image acquisition and presentation).
   class FrameScheduler {
   public:
     explicit FrameScheduler(std::shared_ptr<LogicalDevice> logicalDevice);
@@ -27,7 +28,8 @@ namespace vke {
     // Frame-in-flight index of the frame started by the latest beginFrame().
     [[nodiscard]] uint32_t getCurrentFrame() const;
 
-    void submitComputeCommandBuffer(vk::CommandBuffer commandBuffer) const;
+    // At most once per frame, after beginFrame(); optional.
+    void submitComputeCommandBuffer(vk::CommandBuffer commandBuffer);
 
     void submitOffscreenCommandBuffer(vk::CommandBuffer commandBuffer) const;
 
@@ -67,11 +69,8 @@ namespace vke {
     // Monotonic frame counter; the first beginFrame() makes it 1.
     uint64_t m_frameNumber = 0;
 
-    // Timeline values signaled per frame, offset from frameBaseValue().
-    static constexpr uint64_t s_signalsPerFrame = 3;
-    static constexpr uint64_t s_computeFinished = 1;
-    static constexpr uint64_t s_offscreenFinished = 2;
-    static constexpr uint64_t s_swapchainFinished = 3;
+    // Whether the current frame submitted compute, which decides whether later submissions wait for it.
+    bool m_computeSubmitted = false;
 
     [[nodiscard]] uint64_t frameBaseValue() const;
 

@@ -17,12 +17,13 @@ the test app catalog.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
-  `foliageLayout`, `frameLimiter`, `jobPool`, `lightRange`, `modelImport`, `pickRequests`, `presentMode`,
-  `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `surfaceExtraction`, `textureSlots`,
-  `uploadSchedule`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with
-  CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine
-  (whose shared library needs the Vulkan loader at load time), is not in the `TESTS` list, and refers to repo files
-  relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent.
+  `foliageLayout`, `frameLimiter`, `frameTimeline`, `jobPool`, `lightRange`, `modelImport`, `pickRequests`,
+  `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `surfaceExtraction`,
+  `textureSlots`, `uploadSchedule`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are
+  registered with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks
+  instead of linking the engine (whose shared library needs the Vulkan loader at load time), is not in the `TESTS`
+  list, and refers to repo files relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the
+  consumer's root under FetchContent.
   `agentDocs` holds the agent docs to their budgets and checks their links.
 
 ## Focused feature tests

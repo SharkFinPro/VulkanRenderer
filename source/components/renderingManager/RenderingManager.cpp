@@ -101,7 +101,7 @@ namespace vke {
         return;
       }
 
-      // The frame is abandoned with its compute work already submitted; bring the timeline up
+      // The frame is abandoned with any compute work already submitted; bring the timeline up
       // to the frame's final value (recreateSwapChain left the device idle).
       m_frameScheduler->completeAbortedFrame();
       return;

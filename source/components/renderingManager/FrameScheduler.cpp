@@ -1,4 +1,5 @@
 #include "FrameScheduler.h"
+#include "FrameTimeline.h"
 #include "../logicalDevice/LogicalDevice.h"
 
 namespace vke {
@@ -12,20 +13,20 @@ namespace vke {
   void FrameScheduler::beginFrame()
   {
     m_frameNumber++;
+    m_computeSubmitted = false;
 
-    const uint64_t maxFramesInFlight = m_logicalDevice->getMaxFramesInFlight();
+    // Wait until the frame that last used this frame-in-flight slot has fully completed, so
+    // its command buffers, uniform buffers and per-frame images can be reused.
+    const auto maxFramesInFlight = m_logicalDevice->getMaxFramesInFlight();
 
-    if (m_frameNumber > maxFramesInFlight)
+    if (const auto waitValue = FrameTimeline::slotReuseWaitValue(m_frameNumber, maxFramesInFlight))
     {
-      // Wait until the frame that last used this frame-in-flight slot has fully completed, so
-      // its command buffers, uniform buffers and per-frame images can be reused.
-      const uint64_t lastFrameInSlot = m_frameNumber - maxFramesInFlight;
-      waitForTimelineValue((lastFrameInSlot - 1) * s_signalsPerFrame + s_swapchainFinished);
+      waitForTimelineValue(*waitValue);
     }
 
     // Frame k, however it ends (swapchain pass, no swapchain pass, or aborted), reaches the timeline
-    // value k * s_signalsPerFrame, so the counter tells which frames are done without blocking.
-    const uint64_t lastCompletedFrame = m_timelineSemaphore.getCounterValue() / s_signalsPerFrame;
+    // value k * signalsPerFrame, so the counter tells which frames are done without blocking.
+    const uint64_t lastCompletedFrame = m_timelineSemaphore.getCounterValue() / FrameTimeline::signalsPerFrame;
 
     m_logicalDevice->beginFrameDestruction(m_frameNumber, lastCompletedFrame);
   }
@@ -35,15 +36,17 @@ namespace vke {
     return static_cast<uint32_t>((m_frameNumber - 1) % m_logicalDevice->getMaxFramesInFlight());
   }
 
-  void FrameScheduler::submitComputeCommandBuffer(const vk::CommandBuffer commandBuffer) const
+  void FrameScheduler::submitComputeCommandBuffer(const vk::CommandBuffer commandBuffer)
   {
+    m_computeSubmitted = true;
+
     const vk::CommandBufferSubmitInfo commandBufferSubmitInfo {
       .commandBuffer = commandBuffer
     };
 
     const vk::SemaphoreSubmitInfo signalSemaphoreInfo {
       .semaphore = *m_timelineSemaphore,
-      .value = frameBaseValue() + s_computeFinished,
+      .value = frameBaseValue() + FrameTimeline::computeFinished,
       .stageMask = vk::PipelineStageFlagBits2::eAllCommands
     };
 
@@ -59,10 +62,11 @@ namespace vke {
 
   void FrameScheduler::submitOffscreenCommandBuffer(const vk::CommandBuffer commandBuffer) const
   {
-    // Compute writes particle vertex buffers consumed by the offscreen pass.
+    // Compute writes particle vertex buffers consumed by the offscreen pass. A frame without compute has nothing
+    // to wait for.
     const vk::SemaphoreSubmitInfo waitSemaphoreInfo {
       .semaphore = *m_timelineSemaphore,
-      .value = frameBaseValue() + s_computeFinished,
+      .value = FrameTimeline::computeWaitValue(m_frameNumber, m_computeSubmitted).value_or(0),
       .stageMask = vk::PipelineStageFlagBits2::eVertexInput
     };
 
@@ -72,12 +76,12 @@ namespace vke {
 
     const vk::SemaphoreSubmitInfo signalSemaphoreInfo {
       .semaphore = *m_timelineSemaphore,
-      .value = frameBaseValue() + s_offscreenFinished,
+      .value = frameBaseValue() + FrameTimeline::offscreenFinished,
       .stageMask = vk::PipelineStageFlagBits2::eAllCommands
     };
 
     const vk::SubmitInfo2 submitInfo {
-      .waitSemaphoreInfoCount = 1,
+      .waitSemaphoreInfoCount = FrameTimeline::offscreenWaitCount(m_computeSubmitted),
       .pWaitSemaphoreInfos = &waitSemaphoreInfo,
       .commandBufferInfoCount = 1,
       .pCommandBufferInfos = &commandBufferSubmitInfo,
@@ -94,22 +98,22 @@ namespace vke {
     // The offscreen resolve image is sampled in the fragment shader (scene view /
     // offscreenToSwapchain); the swapchain image is first written as a color attachment.
     //
-    // Compute is awaited at every stage as well: the frame's final value must imply the whole frame, compute
-    // included, has finished, because deferred destruction relies on it.
+    // Compute, when the frame submitted it, is awaited at every stage as well: the frame's final value must imply
+    // the whole frame, compute included, has finished, because deferred destruction relies on it.
     const std::array waitSemaphoreInfos {
       vk::SemaphoreSubmitInfo {
         .semaphore = *m_timelineSemaphore,
-        .value = frameBaseValue() + s_offscreenFinished,
+        .value = frameBaseValue() + FrameTimeline::offscreenFinished,
         .stageMask = vk::PipelineStageFlagBits2::eFragmentShader
-      },
-      vk::SemaphoreSubmitInfo {
-        .semaphore = *m_timelineSemaphore,
-        .value = frameBaseValue() + s_computeFinished,
-        .stageMask = vk::PipelineStageFlagBits2::eAllCommands
       },
       vk::SemaphoreSubmitInfo {
         .semaphore = *m_imageAvailableSemaphores[getCurrentFrame()],
         .stageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput
+      },
+      vk::SemaphoreSubmitInfo {
+        .semaphore = *m_timelineSemaphore,
+        .value = FrameTimeline::computeWaitValue(m_frameNumber, m_computeSubmitted).value_or(0),
+        .stageMask = vk::PipelineStageFlagBits2::eAllCommands
       }
     };
 
@@ -120,7 +124,7 @@ namespace vke {
     const std::array signalSemaphoreInfos {
       vk::SemaphoreSubmitInfo {
         .semaphore = *m_timelineSemaphore,
-        .value = frameBaseValue() + s_swapchainFinished,
+        .value = frameBaseValue() + FrameTimeline::swapchainFinished,
         .stageMask = vk::PipelineStageFlagBits2::eAllCommands
       },
       vk::SemaphoreSubmitInfo {
@@ -130,7 +134,8 @@ namespace vke {
     };
 
     const vk::SubmitInfo2 submitInfo {
-      .waitSemaphoreInfoCount = static_cast<uint32_t>(waitSemaphoreInfos.size()),
+      // The compute wait is last so a frame without compute drops it.
+      .waitSemaphoreInfoCount = FrameTimeline::swapchainWaitCount(m_computeSubmitted),
       .pWaitSemaphoreInfos = waitSemaphoreInfos.data(),
       .commandBufferInfoCount = 1,
       .pCommandBufferInfos = &commandBufferSubmitInfo,
@@ -146,18 +151,18 @@ namespace vke {
     // Graphics queue submission order covers the offscreen pass and detached windows; compute may run on another queue.
     const vk::SemaphoreSubmitInfo waitSemaphoreInfo {
       .semaphore = *m_timelineSemaphore,
-      .value = frameBaseValue() + s_computeFinished,
+      .value = FrameTimeline::computeWaitValue(m_frameNumber, m_computeSubmitted).value_or(0),
       .stageMask = vk::PipelineStageFlagBits2::eAllCommands
     };
 
     const vk::SemaphoreSubmitInfo signalSemaphoreInfo {
       .semaphore = *m_timelineSemaphore,
-      .value = frameBaseValue() + s_swapchainFinished,
+      .value = frameBaseValue() + FrameTimeline::swapchainFinished,
       .stageMask = vk::PipelineStageFlagBits2::eAllCommands
     };
 
     const vk::SubmitInfo2 submitInfo {
-      .waitSemaphoreInfoCount = 1,
+      .waitSemaphoreInfoCount = FrameTimeline::frameEndWaitCount(m_computeSubmitted),
       .pWaitSemaphoreInfos = &waitSemaphoreInfo,
       .signalSemaphoreInfoCount = 1,
       .pSignalSemaphoreInfos = &signalSemaphoreInfo
@@ -213,7 +218,7 @@ namespace vke {
 
   void FrameScheduler::completeAbortedFrame() const
   {
-    const uint64_t frameEndValue = m_frameNumber * s_signalsPerFrame;
+    const uint64_t frameEndValue = FrameTimeline::frameEndValue(m_frameNumber);
 
     if (m_timelineSemaphore.getCounterValue() >= frameEndValue)
     {
@@ -230,7 +235,7 @@ namespace vke {
 
   uint64_t FrameScheduler::frameBaseValue() const
   {
-    return (m_frameNumber - 1) * s_signalsPerFrame;
+    return FrameTimeline::baseValue(m_frameNumber);
   }
 
   void FrameScheduler::waitForTimelineValue(const uint64_t value) const
