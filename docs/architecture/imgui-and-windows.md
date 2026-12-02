@@ -65,3 +65,22 @@ and update it in the same change when that behavior moves. It covers `Window` (`
   pressed a key and `removeInputWindow` synthesizes that key's release before the window goes away, the same fix
   ImGui's own backend applies to its internal state for the same reason.
 - `MousePicker` reads the cursor in absolute screen coordinates for the same reason ([mouse-picking.md](mouse-picking.md)).
+
+## Known issues left in ImGui's backends
+
+ImGui is fetched at the head of its `docking` branch (`External.cmake`) and is not patched. Two backend behaviors are
+known and left in place; each fix belongs upstream, after which the next fetch picks it up.
+
+- **Detached window swapchains (Vulkan backend).** With dynamic rendering, `imgui_impl_vulkan.cpp`'s per-frame
+  barrier transitions each swapchain image from `PRESENT_SRC_KHR` to `COLOR_ATTACHMENT_OPTIMAL`, but a new
+  swapchain's images start `UNDEFINED`, so the validation layer reports `VUID-vkCmdDraw-None-09600` once per image
+  each time a detached window's swapchain is created or resized (three for a new window). Nothing visible goes wrong
+  on tested drivers. The fix is to use `VK_IMAGE_LAYOUT_UNDEFINED` as that barrier's old layout, which is valid
+  because the attachment is always cleared; it removes the messages. Ignore these when reading validation output
+  with detached windows.
+- **Per-frame Win32 calls (GLFW backend).** `ImGui_ImplGlfw_NewFrame` calls `ImGui_ImplGlfw_UpdateMonitors` every
+  frame, and `glfwSetWindowAttrib(GLFW_MOUSE_PASSTHROUGH)` runs for every viewport every frame; GLFW turns the latter
+  into `SetWindowLong`/`SetLayeredWindowAttributes` calls even when the value is unchanged, about a sixth of the
+  CPU time of a small app. The fix is to set the attribute only when it differs from `glfwGetWindowAttrib`, and to
+  refresh monitors only after the monitor callback fired (work areas can change without one, so that half needs
+  care).
