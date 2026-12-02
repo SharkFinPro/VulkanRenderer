@@ -6,11 +6,11 @@
 #include "PickResult.h"
 #include "SceneMembership.h"
 #include "Renderer3DPushConstants.h"
-#include "../../pipelines/implementations/common/PipelineTypes.h"
-#include "../../pipelines/implementations/vertexInputs/LineInstance.h"
+#include "components/pipelines/implementations/common/PipelineTypes.h"
+#include "components/pipelines/implementations/vertexInputs/LineInstance.h"
 #include "DebugShapes.h"
 #include "foliage/Swordfern.h"
-#include "../../../utilities/Bounds.h"
+#include "utilities/Bounds.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>

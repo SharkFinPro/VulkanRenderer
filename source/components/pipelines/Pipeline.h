@@ -1,7 +1,7 @@
 #ifndef VKE_PIPELINE_H
 #define VKE_PIPELINE_H
 
-#include "../commandBuffer/CommandBuffer.h"
+#include "components/commandBuffer/CommandBuffer.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 

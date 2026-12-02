@@ -1,9 +1,9 @@
 #include "ImGuiInstance.h"
-#include "../commandBuffer/CommandBuffer.h"
-#include "../instance/Instance.h"
-#include "../logicalDevice/LogicalDevice.h"
-#include "../physicalDevice/PhysicalDevice.h"
-#include "../window/Window.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/instance/Instance.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
+#include "components/window/Window.h"
 #include <backends/imgui_impl_glfw.h>
 #include <backends/imgui_impl_vulkan.h>
 #include <imgui_internal.h>

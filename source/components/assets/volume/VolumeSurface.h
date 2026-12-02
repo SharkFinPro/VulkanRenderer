@@ -6,9 +6,9 @@
 #include "VolumePalette.h"
 #include "VolumeScheduler.h"
 #include "VolumeSource.h"
-#include "../../../utilities/Bounds.h"
-#include "../../../utilities/CompletionQueue.h"
-#include "../../../utilities/JobPool.h"
+#include "utilities/Bounds.h"
+#include "utilities/CompletionQueue.h"
+#include "utilities/JobPool.h"
 #include "VolumeVertex.h"
 #include <cstdint>
 #include <deque>

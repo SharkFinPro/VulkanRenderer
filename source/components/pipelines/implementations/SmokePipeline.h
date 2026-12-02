@@ -1,8 +1,8 @@
 #ifndef VKE_SMOKEPIPELINE_H
 #define VKE_SMOKEPIPELINE_H
 
-#include "../ComputePipeline.h"
-#include "../GraphicsPipeline.h"
+#include "components/pipelines/ComputePipeline.h"
+#include "components/pipelines/GraphicsPipeline.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <vector>

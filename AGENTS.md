@@ -135,6 +135,8 @@ Folder rules:
 ## Development Principles
 
 - **Namespace:** everything engine-side is in `vke`. Keep it that way.
+- **Includes:** engine files include each other by paths rooted at `source/` (`components/...`, `utilities/...`),
+  never `../`; same-directory and child-directory includes stay relative.
 - **Headers:** include guards are `#ifndef VKE_<NAME>_H` (newer files); some older files still use `VULKANPROJECT_*`;
   prefer `VKE_*` for new files. Forward-declare engine types in headers and include in `.cpp` to keep build coupling
   low.

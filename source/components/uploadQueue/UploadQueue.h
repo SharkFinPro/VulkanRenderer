@@ -1,8 +1,8 @@
 #ifndef VKE_UPLOADQUEUE_H
 #define VKE_UPLOADQUEUE_H
 
-#include "../../utilities/UploadSchedule.h"
-#include "../logicalDevice/PooledMemory.h"
+#include "utilities/UploadSchedule.h"
+#include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
 #include <cstdint>

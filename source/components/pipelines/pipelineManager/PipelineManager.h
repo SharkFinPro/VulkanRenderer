@@ -1,12 +1,12 @@
 #ifndef VKE_PIPELINEMANAGER_H
 #define VKE_PIPELINEMANAGER_H
 
-#include "../RayTracingPipeline.h"
-#include "../implementations/DotsPipeline.h"
-#include "../implementations/LinePipeline.h"
-#include "../implementations/SmokePipeline.h"
-#include "../implementations/foliage/SwordfernPipeline.h"
-#include "../implementations/common/PipelineTypes.h"
+#include "components/pipelines/RayTracingPipeline.h"
+#include "components/pipelines/implementations/DotsPipeline.h"
+#include "components/pipelines/implementations/LinePipeline.h"
+#include "components/pipelines/implementations/SmokePipeline.h"
+#include "components/pipelines/implementations/foliage/SwordfernPipeline.h"
+#include "components/pipelines/implementations/common/PipelineTypes.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <span>

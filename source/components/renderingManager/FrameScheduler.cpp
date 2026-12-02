@@ -1,6 +1,6 @@
 #include "FrameScheduler.h"
 #include "FrameTimeline.h"
-#include "../logicalDevice/LogicalDevice.h"
+#include "components/logicalDevice/LogicalDevice.h"
 
 namespace vke {
 

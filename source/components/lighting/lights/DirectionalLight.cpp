@@ -1,6 +1,6 @@
 #include "DirectionalLight.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../renderingManager/ImageResource.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/renderingManager/ImageResource.h"
 
 #include <algorithm>
 #include <cmath>

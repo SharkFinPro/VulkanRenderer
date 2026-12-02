@@ -1,7 +1,7 @@
 #ifndef VKE_LIGHTINGMANAGER_H
 #define VKE_LIGHTINGMANAGER_H
 
-#include "../renderingManager/renderer3D/DrawRun.h"
+#include "components/renderingManager/renderer3D/DrawRun.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>

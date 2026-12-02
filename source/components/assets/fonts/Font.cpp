@@ -1,6 +1,6 @@
 #include "Font.h"
-#include "../textures/TextureGlyph.h"
-#include "../../pipelines/descriptorSets/DescriptorSet.h"
+#include "components/assets/textures/TextureGlyph.h"
+#include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include <cmath>
 #include <cstring>
 #include <fstream>

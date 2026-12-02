@@ -3,7 +3,7 @@
 
 #include "SurfaceExtractor.h"
 #include "VolumeSource.h"
-#include "../../../utilities/Bounds.h"
+#include "utilities/Bounds.h"
 #include <glm/vec3.hpp>
 #include <cstdint>
 #include <vector>

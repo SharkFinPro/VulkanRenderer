@@ -1,6 +1,6 @@
 #include "Surface.h"
 #include "Window.h"
-#include "../instance/Instance.h"
+#include "components/instance/Instance.h"
 
 namespace vke {
   Surface::Surface(const std::shared_ptr<Instance>& instance,

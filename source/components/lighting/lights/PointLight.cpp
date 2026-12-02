@@ -1,6 +1,6 @@
 #include "PointLight.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../renderingManager/ImageResource.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/renderingManager/ImageResource.h"
 
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>

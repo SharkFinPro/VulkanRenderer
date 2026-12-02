@@ -1,9 +1,9 @@
 #include "PhysicalDevice.h"
 #include "DeviceRanking.h"
 #include "RayRecursion.h"
-#include "../instance/Instance.h"
-#include "../window/Surface.h"
-#include "../../utilities/TextureSlots.h"
+#include "components/instance/Instance.h"
+#include "components/window/Surface.h"
+#include "utilities/TextureSlots.h"
 #include <algorithm>
 #include <array>
 #include <stdexcept>

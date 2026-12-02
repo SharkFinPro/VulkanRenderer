@@ -1,6 +1,6 @@
 #include "ObjectTable.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../../utilities/Buffers.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "utilities/Buffers.h"
 #include <algorithm>
 #include <bit>
 #include <stdexcept>

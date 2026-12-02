@@ -13,3 +13,6 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
   VULKAN_HPP_NO_STRUCT_CONSTRUCTORS
   VULKAN_HPP_DISPATCH_LOADER_DYNAMIC
 )
+
+# The engine sources compiled here include each other by paths rooted at source/, which the engine target exports
+target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../source)

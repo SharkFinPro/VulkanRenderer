@@ -1,7 +1,7 @@
 #include "LogicalDevice.h"
 #include "DeferredDestructionQueue.h"
-#include "../instance/Instance.h"
-#include "../physicalDevice/PhysicalDevice.h"
+#include "components/instance/Instance.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include <algorithm>
 #include <array>
 #include <bit>

@@ -1,7 +1,7 @@
 #ifndef VKE_FOLIAGEGENERATORPIPELINE_H
 #define VKE_FOLIAGEGENERATORPIPELINE_H
 
-#include "../../ComputePipeline.h"
+#include "components/pipelines/ComputePipeline.h"
 #include <cassert>
 #include <cstdint>
 #include <memory>

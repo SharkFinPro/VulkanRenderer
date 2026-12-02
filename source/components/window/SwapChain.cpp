@@ -1,11 +1,11 @@
 #include "SwapChain.h"
 #include "Surface.h"
 #include "Window.h"
-#include "../commandBuffer/CommandBuffer.h"
-#include "../logicalDevice/LogicalDevice.h"
-#include "../physicalDevice/PhysicalDevice.h"
-#include "../renderingManager/ImageResource.h"
-#include "../../utilities/Images.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
+#include "components/renderingManager/ImageResource.h"
+#include "utilities/Images.h"
 #include <limits>
 #include <algorithm>
 

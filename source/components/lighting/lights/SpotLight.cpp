@@ -1,6 +1,6 @@
 #include "SpotLight.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../renderingManager/ImageResource.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/renderingManager/ImageResource.h"
 
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>

@@ -1,10 +1,10 @@
 #include "DotsPipeline.h"
 #include "common/GraphicsPipelineStates.h"
 #include "vertexInputs/Particle.h"
-#include "../descriptorSets/DescriptorSet.h"
-#include "../../commandBuffer/CommandBuffer.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../../utilities/Buffers.h"
+#include "components/pipelines/descriptorSets/DescriptorSet.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "utilities/Buffers.h"
 #include <cmath>
 #include <cstring>
 #include <random>

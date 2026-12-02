@@ -1,9 +1,9 @@
 #ifndef VKE_RENDERINGMANAGER_H
 #define VKE_RENDERINGMANAGER_H
 
-#include "../../utilities/EventSystem.h"
-#include "../window/PresentMode.h"
-#include "../../utilities/FrameLimiter.h"
+#include "utilities/EventSystem.h"
+#include "components/window/PresentMode.h"
+#include "utilities/FrameLimiter.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <functional>
 #include <memory>

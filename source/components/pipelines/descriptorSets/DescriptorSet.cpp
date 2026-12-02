@@ -1,6 +1,6 @@
 #include "DescriptorSet.h"
 #include "DescriptorAllocator.h"
-#include "../../logicalDevice/LogicalDevice.h"
+#include "components/logicalDevice/LogicalDevice.h"
 
 namespace {
 

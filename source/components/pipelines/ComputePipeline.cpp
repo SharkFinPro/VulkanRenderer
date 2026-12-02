@@ -1,5 +1,5 @@
 #include "ComputePipeline.h"
-#include "../logicalDevice/LogicalDevice.h"
+#include "components/logicalDevice/LogicalDevice.h"
 
 namespace vke {
 

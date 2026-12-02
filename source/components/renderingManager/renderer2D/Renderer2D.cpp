@@ -1,8 +1,8 @@
 #include "Renderer2D.h"
-#include "../../assets/AssetManager.h"
-#include "../../assets/fonts/Font.h"
-#include "../../commandBuffer/CommandBuffer.h"
-#include "../../pipelines/pipelineManager/PipelineManager.h"
+#include "components/assets/AssetManager.h"
+#include "components/assets/fonts/Font.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/pipelines/pipelineManager/PipelineManager.h"
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace vke {
