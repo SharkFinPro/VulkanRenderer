@@ -82,7 +82,8 @@ using Clock = std::chrono::steady_clock;
 // Flat shaded: each of the 8 faces has its own 3 vertices and its face normal.
 [[nodiscard]] std::shared_ptr<vke::Model> createOctahedron(const vke::VulkanEngine& renderer);
 
-// Three distinct meshes of at most 12 triangles, so the run stays bound by CPU work rather than by geometry throughput.
+// Three distinct meshes of at most 12 triangles, so the run stays bound by CPU work rather than by geometry
+// throughput.
 [[nodiscard]] std::array<std::shared_ptr<vke::Model>, MODEL_COUNT> createModels(const vke::VulkanEngine& renderer);
 
 [[nodiscard]] std::vector<std::shared_ptr<vke::RenderObject>> createObjects(const vke::VulkanEngine& renderer,
