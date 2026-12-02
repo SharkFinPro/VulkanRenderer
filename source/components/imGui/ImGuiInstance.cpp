@@ -359,7 +359,12 @@ namespace vke {
   void ImGuiInstance::applyContentScale(const float contentScale)
   {
     ImGuiStyle& style = ImGui::GetStyle();
+
+    // ImGui owns the per-monitor font scale and sets it only when the current viewport changes; the event arrives
+    // mid-frame, after that, so restoring the base style must not reset it
+    const float fontScaleDpi = style.FontScaleDpi;
     style = m_baseStyle;
+    style.FontScaleDpi = fontScaleDpi;
     style.ScaleAllSizes(contentScale);
 
     if (!ImGui::GetIO().ConfigDpiScaleFonts)
