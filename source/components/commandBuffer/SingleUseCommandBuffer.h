@@ -18,10 +18,12 @@ namespace vke {
     SingleUseCommandBuffer(SingleUseCommandBuffer&&) noexcept = default;
     SingleUseCommandBuffer& operator=(SingleUseCommandBuffer&&) noexcept = default;
 
-    void record(const std::function<void()>& renderFunction) const override;
-
   private:
     vk::Queue m_queue;
+
+    void beginRecording() const override;
+
+    void endRecording() const override;
 
     void allocateCommandBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                 vk::CommandPool commandPool) override;

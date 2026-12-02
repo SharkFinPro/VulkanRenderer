@@ -13,14 +13,15 @@ namespace vke {
     m_currentFrame = currentFrame;
   }
 
-  void CommandBuffer::record(const std::function<void()>& renderFunction) const
+  void CommandBuffer::beginRecording() const
   {
     constexpr vk::CommandBufferBeginInfo beginInfo {};
 
     m_commandBuffers[m_currentFrame].begin(beginInfo);
+  }
 
-    renderFunction();
-
+  void CommandBuffer::endRecording() const
+  {
     m_commandBuffers[m_currentFrame].end();
   }
 

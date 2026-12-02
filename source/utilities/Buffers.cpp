@@ -87,22 +87,4 @@ namespace vke::Buffers {
     });
   }
 
-  void doMappedMemoryOperation(const vk::raii::DeviceMemory& deviceMemory,
-                               const std::function<void(void* data)>& operationFunction)
-  {
-    void* data = deviceMemory.mapMemory(0, vk::WholeSize);
-
-    try
-    {
-      operationFunction(data);
-    }
-    catch (...)
-    {
-      deviceMemory.unmapMemory();
-      throw;
-    }
-
-    deviceMemory.unmapMemory();
-  }
-
 } // namespace vke::Buffers

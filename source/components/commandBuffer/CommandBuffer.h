@@ -2,7 +2,6 @@
 #define VKE_COMMANDBUFFER_H
 
 #include <vulkan/vulkan_raii.hpp>
-#include <functional>
 #include <memory>
 #include <vector>
 
@@ -27,7 +26,15 @@ namespace vke {
 
     void setCurrentFrame(uint32_t currentFrame);
 
-    virtual void record(const std::function<void()>& renderFunction) const;
+    // A template so a lambda with a large capture never allocates. Subclasses change what happens around the
+    // callback through beginRecording and endRecording.
+    template<typename RecordFunction>
+    void record(RecordFunction&& recordFunction) const
+    {
+      beginRecording();
+      recordFunction();
+      endRecording();
+    }
 
     void resetCommandBuffer() const;
 
@@ -132,6 +139,10 @@ namespace vke {
     std::vector<vk::raii::CommandBuffer> m_commandBuffers;
 
     uint32_t m_currentFrame = 0;
+
+    virtual void beginRecording() const;
+
+    virtual void endRecording() const;
 
     virtual void allocateCommandBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                         vk::CommandPool commandPool);

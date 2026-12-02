@@ -10,16 +10,17 @@ namespace vke {
     SingleUseCommandBuffer::allocateCommandBuffers(logicalDevice, commandPool);
   }
 
-  void SingleUseCommandBuffer::record(const std::function<void()>& renderFunction) const
+  void SingleUseCommandBuffer::beginRecording() const
   {
     constexpr vk::CommandBufferBeginInfo beginInfo {
       .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit
     };
 
     m_commandBuffers[m_currentFrame].begin(beginInfo);
+  }
 
-    renderFunction();
-
+  void SingleUseCommandBuffer::endRecording() const
+  {
     m_commandBuffers[m_currentFrame].end();
 
     const vk::CommandBufferSubmitInfo commandBufferSubmitInfo {

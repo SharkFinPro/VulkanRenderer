@@ -3,7 +3,6 @@
 
 #include "../components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
-#include <functional>
 #include <memory>
 
 namespace vke {
@@ -34,8 +33,26 @@ namespace vke {
                     vk::Buffer dstBuffer,
                     vk::DeviceSize size);
 
+    // Maps the whole memory, calls operationFunction(void* data) and unmaps, also when it throws. A template so a
+    // lambda with a large capture never allocates.
+    template<typename OperationFunction>
     void doMappedMemoryOperation(const vk::raii::DeviceMemory& deviceMemory,
-                                 const std::function<void(void* data)>& operationFunction);
+                                 OperationFunction&& operationFunction)
+    {
+      void* data = deviceMemory.mapMemory(0, vk::WholeSize);
+
+      try
+      {
+        operationFunction(data);
+      }
+      catch (...)
+      {
+        deviceMemory.unmapMemory();
+        throw;
+      }
+
+      deviceMemory.unmapMemory();
+    }
   }
 
 } // namespace vke
