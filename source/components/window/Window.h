@@ -67,7 +67,8 @@ namespace vke {
 
     // Enters fullscreen at the current video mode of the monitor the window overlaps most, or leaves it for the
     // windowed placement it had before (centered on the monitor instead when that placement is no longer on any
-    // monitor, or when the window was created fullscreen). Emits FullscreenChangeEvent when the mode changes; the
+    // monitor, or when the window was created fullscreen, in which case the configured size is scaled by the monitor's
+    // content scale where GLFW_SCALE_TO_MONITOR would have). Emits FullscreenChangeEvent when the mode changes; the
     // swapchain follows through the framebuffer resize this causes.
     void setFullscreen(bool fullscreen);
 
@@ -154,8 +155,11 @@ namespace vke {
 
     const bool m_closeOnEscape;
 
-    // The placement to restore when leaving fullscreen. A window created fullscreen has only a size, from its config.
+    // The placement to restore when leaving fullscreen. A window created fullscreen has only a size, from its config,
+    // which still needs the monitor's content scale applied (m_windowedSizeIsConfig); a size read from a windowed
+    // window already includes it.
     WindowRect m_windowedRect;
+    bool m_windowedSizeIsConfig = false;
     bool m_hasWindowedPosition = false;
     bool m_windowedMaximized = false;
 

@@ -8,6 +8,8 @@ present mode is in [docs/architecture/frame-pacing.md](../../../docs/architectur
   `PresentMode.cpp`'s `choosePresentMode` (test `presentMode`), whose fallback order ends in FIFO.
 - Closing is a request: the close button (and Escape only with `EngineConfig::Window::closeOnEscape`) emits
   `CloseRequestEvent`, and a listener may veto with `cancelClose()`. Don't close the window directly.
+- A config-derived windowed size (window created fullscreen) is scaled by the monitor content scale once, only on
+  Windows and X11 (`m_windowedSizeIsConfig`); a size read from a live window is restored as is.
 - The swapchain follows a fullscreen switch through the framebuffer resize, not a separate path.
 - Wayland reports no window position: code that reads one needs the primary-monitor fallback.
 - Detached ImGui windows are input windows too (`addInputWindow`/`removeInputWindow`). `removeInputWindow`
