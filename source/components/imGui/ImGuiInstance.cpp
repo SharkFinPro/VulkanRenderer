@@ -158,6 +158,12 @@ namespace vke {
       ImGui::UpdatePlatformWindows();
     }
 
+    if (m_contentScalePending)
+    {
+      applyContentScale();
+      m_contentScalePending = false;
+    }
+
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
@@ -346,25 +352,24 @@ namespace vke {
   {
     m_baseStyle = ImGui::GetStyle();
 
-    float xscale, yscale;
-    glfwGetWindowContentScale(m_window->getWindow(), &xscale, &yscale);
+    applyContentScale();
 
-    applyContentScale(xscale);
-
-    m_contentScaleEventListener = m_window->on<ContentScaleEvent>([this](const ContentScaleEvent& e) {
-      applyContentScale(e.xscale);
+    // The event arrives mid-frame, while events are polled, and restyling then would mix the old and new scale within
+    // one frame: ImGui sets the per-monitor font scale only when the current viewport changes. So the change waits for
+    // the next createNewFrame, which reads the scale afresh.
+    m_contentScaleEventListener = m_window->on<ContentScaleEvent>([this](const ContentScaleEvent&) {
+      m_contentScalePending = true;
     });
   }
 
-  void ImGuiInstance::applyContentScale(const float contentScale)
+  void ImGuiInstance::applyContentScale()
   {
-    ImGuiStyle& style = ImGui::GetStyle();
+    // Read with the monitor scale below, so the two always describe the same moment
+    float contentScale, yscale;
+    glfwGetWindowContentScale(m_window->getWindow(), &contentScale, &yscale);
 
-    // ImGui owns the per-monitor font scale and sets it only when the current viewport changes; the event arrives
-    // mid-frame, after that, so restoring the base style must not reset it
-    const float fontScaleDpi = style.FontScaleDpi;
+    ImGuiStyle& style = ImGui::GetStyle();
     style = m_baseStyle;
-    style.FontScaleDpi = fontScaleDpi;
     style.ScaleAllSizes(contentScale);
 
     if (!ImGui::GetIO().ConfigDpiScaleFonts)

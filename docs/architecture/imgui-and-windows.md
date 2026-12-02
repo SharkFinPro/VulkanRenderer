@@ -50,7 +50,9 @@ and update it in the same change when that behavior moves. It covers `Window` (`
   `AddFontDefault()` chooses between the bitmap and vector fonts from the font scale at load time and a Debug build
   asserts on the second frame if a later scale change would flip that choice. The main window's content scale goes into
   `style.FontScaleMain` (divided by the monitor scale when `ConfigDpiScaleFonts` is on, which puts per-monitor DPI in
-  `FontScaleDpi`); `io.FontGlobalScale` is obsolete and stays untouched.
+  `FontScaleDpi`); `io.FontGlobalScale` is obsolete and stays untouched. A content scale change arrives mid-frame
+  (events are polled at the start of `render()`), so the restyle waits for the next `createNewFrame`, before
+  `ImGui::NewFrame`, and no frame mixes the old and new scale.
 
 ## Input on detached windows
 

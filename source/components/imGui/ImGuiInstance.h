@@ -101,6 +101,9 @@ namespace vke {
 
     EventListener<ContentScaleEvent> m_contentScaleEventListener;
 
+    // A content scale change waiting for the start of the next frame
+    bool m_contentScalePending = false;
+
     void createDescriptorPool(const std::shared_ptr<LogicalDevice>& logicalDevice,
                               uint32_t maxImGuiTextures);
 
@@ -108,7 +111,7 @@ namespace vke {
 
     void initFromWindow();
 
-    void applyContentScale(float contentScale);
+    void applyContentScale();
 
     void displayDockSpace();
 
