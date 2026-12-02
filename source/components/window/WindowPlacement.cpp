@@ -62,7 +62,7 @@ namespace vke {
                                 const WindowRect& area)
   {
     const auto scaled = [](const int size, const float scale, const int limit) {
-      // Float math and truncation, as GLFW computes the size of a window scaled to its monitor
+      // Float math and truncation, as GLFW scales a window to its monitor (win32_window.c, x11_window.c)
       const float factor = scale > 0.0f ? scale : 1.0f;
       const auto value = static_cast<int>(static_cast<float>(size) * factor);
       return std::max(1, std::min(value, std::max(1, limit)));

@@ -151,8 +151,8 @@ namespace {
     constexpr vke::WindowRect gone { -1700, 300, 1024, 768 };
     check(equal(vke::chooseLeaveFullscreenRect(false, true, true, gone, primaryOnly, WORK_AREAS[0], 1.25f, 1.25f), { 448, 136, 1024, 768 }), "a remembered rect on a missing monitor is recentered");
 
-    // No position (Wayland): the size is centered on the fallback.
-    check(equal(vke::chooseLeaveFullscreenRect(false, false, false, remembered, WORK_AREAS, WORK_AREAS[0], 1.0f, 1.0f), { 560, 220, 800, 600 }), "without a position the size is centered");
+    // No position (Wayland): the size is centered on the fallback, and a scale doesn't leak into it.
+    check(equal(vke::chooseLeaveFullscreenRect(false, false, false, remembered, WORK_AREAS, WORK_AREAS[0], 1.25f, 1.25f), { 560, 220, 800, 600 }), "without a position the size is centered unscaled");
   }
 
 } // namespace
