@@ -2,12 +2,12 @@
 #include "PipelineConfig.h"
 #include "PipelineConfig2D.h"
 #include "PipelineConfigRenderObject.h"
-#include "../descriptorSets/DescriptorSet.h"
-#include "../../assets/AssetManager.h"
-#include "../../lighting/LightingManager.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../physicalDevice/PhysicalDevice.h"
-#include "../../renderingManager/RenderingManager.h"
+#include "components/pipelines/descriptorSets/DescriptorSet.h"
+#include "components/assets/AssetManager.h"
+#include "components/lighting/LightingManager.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
+#include "components/renderingManager/RenderingManager.h"
 #include <ranges>
 
 namespace vke {

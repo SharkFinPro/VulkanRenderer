@@ -1,9 +1,9 @@
 #ifndef VULKANPROJECT_PIPELINECONFIG_H
 #define VULKANPROJECT_PIPELINECONFIG_H
 
-#include "../implementations/common/GraphicsPipelineStates.h"
-#include "../GraphicsPipeline.h"
-#include "../../renderingManager/renderer3D/Renderer3D.h"
+#include "components/pipelines/implementations/common/GraphicsPipelineStates.h"
+#include "components/pipelines/GraphicsPipeline.h"
+#include "components/renderingManager/renderer3D/Renderer3D.h"
 
 namespace vke::PipelineConfig {
 

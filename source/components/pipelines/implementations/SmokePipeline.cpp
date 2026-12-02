@@ -1,9 +1,9 @@
 #include "SmokePipeline.h"
 #include "common/GraphicsPipelineStates.h"
-#include "../descriptorSets/DescriptorSet.h"
-#include "../../assets/particleSystems/SmokeSystem.h"
-#include "../../commandBuffer/CommandBuffer.h"
-#include "../../logicalDevice/LogicalDevice.h"
+#include "components/pipelines/descriptorSets/DescriptorSet.h"
+#include "components/assets/particleSystems/SmokeSystem.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
 
 namespace vke {
 

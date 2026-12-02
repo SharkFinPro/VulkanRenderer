@@ -1,8 +1,8 @@
 #include "LinePipeline.h"
 #include "common/GraphicsPipelineStates.h"
-#include "../../commandBuffer/CommandBuffer.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../../utilities/Buffers.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "utilities/Buffers.h"
 #include <algorithm>
 #include <cstring>
 #include <iostream>

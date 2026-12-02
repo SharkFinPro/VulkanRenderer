@@ -1,8 +1,8 @@
 #ifndef VKE_MESH_H
 #define VKE_MESH_H
 
-#include "../../../utilities/Bounds.h"
-#include "../../logicalDevice/PooledMemory.h"
+#include "utilities/Bounds.h"
+#include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
 #include <cstdint>

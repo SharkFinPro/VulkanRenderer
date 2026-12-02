@@ -1,10 +1,10 @@
 #include "SmokeSystem.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../pipelines/GraphicsPipeline.h"
-#include "../../pipelines/descriptorSets/DescriptorSet.h"
-#include "../../pipelines/uniformBuffers/UniformBuffer.h"
-#include "../../pipelines/implementations/vertexInputs/SmokeParticle.h"
-#include "../../../utilities/Buffers.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/pipelines/GraphicsPipeline.h"
+#include "components/pipelines/descriptorSets/DescriptorSet.h"
+#include "components/pipelines/uniformBuffers/UniformBuffer.h"
+#include "components/pipelines/implementations/vertexInputs/SmokeParticle.h"
+#include "utilities/Buffers.h"
 #include <imgui.h>
 #include <cstring>
 #include <random>

@@ -1,7 +1,7 @@
 #ifndef VKE_BUFFERS_H
 #define VKE_BUFFERS_H
 
-#include "../components/logicalDevice/PooledMemory.h"
+#include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 

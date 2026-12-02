@@ -1,7 +1,7 @@
 #include "GraphicsPipeline.h"
-#include "../commandBuffer/CommandBuffer.h"
-#include "../logicalDevice/LogicalDevice.h"
-#include "../physicalDevice/PhysicalDevice.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 
 namespace vke {
 

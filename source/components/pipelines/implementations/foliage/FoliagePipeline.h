@@ -2,7 +2,7 @@
 #define VKE_FOLIAGEPIPELINE_H
 
 #include "FoliageGeneratorPipeline.h"
-#include "../../GraphicsPipeline.h"
+#include "components/pipelines/GraphicsPipeline.h"
 #include <cstdint>
 #include <memory>
 #include <string>

@@ -1,8 +1,8 @@
 #include "Images.h"
 #include "Buffers.h"
-#include "../components/commandBuffer/SingleUseCommandBuffer.h"
-#include "../components/logicalDevice/LogicalDevice.h"
-#include "../components/physicalDevice/PhysicalDevice.h"
+#include "components/commandBuffer/SingleUseCommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include <stdexcept>
 #include <unordered_map>
 

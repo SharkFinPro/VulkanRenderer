@@ -2,7 +2,7 @@
 #define VKE_LINEPIPELINE_H
 
 #include "vertexInputs/LineInstance.h"
-#include "../GraphicsPipeline.h"
+#include "components/pipelines/GraphicsPipeline.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <vector>

@@ -1,6 +1,6 @@
 #include "UniformBuffer.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../../utilities/Buffers.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "utilities/Buffers.h"
 #include <cstring>
 
 namespace vke {

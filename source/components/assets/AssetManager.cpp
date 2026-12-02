@@ -9,10 +9,10 @@
 #include "volume/VolumePalette.h"
 #include "volume/VolumeSource.h"
 #include "volume/VolumeSurface.h"
-#include "../assets/textures/Texture2D.h"
-#include "../logicalDevice/LogicalDevice.h"
-#include "../pipelines/descriptorSets/DescriptorAllocator.h"
-#include "../physicalDevice/PhysicalDevice.h"
+#include "components/assets/textures/Texture2D.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/pipelines/descriptorSets/DescriptorAllocator.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include <algorithm>
 #include <array>
 #include <stdexcept>

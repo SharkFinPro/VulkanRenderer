@@ -1,9 +1,9 @@
 #ifndef VKE_DOTSPIPELINE_H
 #define VKE_DOTSPIPELINE_H
 
-#include "../ComputePipeline.h"
-#include "../GraphicsPipeline.h"
-#include "../uniformBuffers/UniformBuffer.h"
+#include "components/pipelines/ComputePipeline.h"
+#include "components/pipelines/GraphicsPipeline.h"
+#include "components/pipelines/uniformBuffers/UniformBuffer.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <chrono>
 #include <memory>

@@ -2,7 +2,7 @@
 #define VKE_SWORDFERNPIPELINE_H
 
 #include "FoliagePipeline.h"
-#include "../../../renderingManager/renderer3D/foliage/Swordfern.h"
+#include "components/renderingManager/renderer3D/foliage/Swordfern.h"
 #include <span>
 
 namespace vke {
