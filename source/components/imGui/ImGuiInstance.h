@@ -6,7 +6,6 @@
 #include <imgui.h>
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
-#include <optional>
 #include <unordered_map>
 
 struct ImGuiDockNode;
@@ -103,7 +102,7 @@ namespace vke {
     EventListener<ContentScaleEvent> m_contentScaleEventListener;
 
     // A content scale change waiting for the start of the next frame
-    std::optional<float> m_pendingContentScale;
+    bool m_contentScalePending = false;
 
     void createDescriptorPool(const std::shared_ptr<LogicalDevice>& logicalDevice,
                               uint32_t maxImGuiTextures);
@@ -112,7 +111,7 @@ namespace vke {
 
     void initFromWindow();
 
-    void applyContentScale(float contentScale);
+    void applyContentScale();
 
     void displayDockSpace();
 

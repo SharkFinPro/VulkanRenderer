@@ -158,10 +158,10 @@ namespace vke {
       ImGui::UpdatePlatformWindows();
     }
 
-    if (m_pendingContentScale)
+    if (m_contentScalePending)
     {
-      applyContentScale(*m_pendingContentScale);
-      m_pendingContentScale.reset();
+      applyContentScale();
+      m_contentScalePending = false;
     }
 
     ImGui_ImplVulkan_NewFrame();
@@ -352,20 +352,22 @@ namespace vke {
   {
     m_baseStyle = ImGui::GetStyle();
 
-    float xscale, yscale;
-    glfwGetWindowContentScale(m_window->getWindow(), &xscale, &yscale);
+    applyContentScale();
 
-    applyContentScale(xscale);
-
-    // The event arrives mid-frame, while events are polled; restyling then would mix the old and new scale in one
-    // frame (ImGui sets the per-monitor font scale only when the current viewport changes), so it waits for the next
-    m_contentScaleEventListener = m_window->on<ContentScaleEvent>([this](const ContentScaleEvent& e) {
-      m_pendingContentScale = e.xscale;
+    // The event arrives mid-frame, while events are polled, and restyling then would mix the old and new scale within
+    // one frame: ImGui sets the per-monitor font scale only when the current viewport changes. So the change waits for
+    // the next createNewFrame, which reads the scale afresh.
+    m_contentScaleEventListener = m_window->on<ContentScaleEvent>([this](const ContentScaleEvent&) {
+      m_contentScalePending = true;
     });
   }
 
-  void ImGuiInstance::applyContentScale(const float contentScale)
+  void ImGuiInstance::applyContentScale()
   {
+    // Read with the monitor scale below, so the two always describe the same moment
+    float contentScale, yscale;
+    glfwGetWindowContentScale(m_window->getWindow(), &contentScale, &yscale);
+
     ImGuiStyle& style = ImGui::GetStyle();
     style = m_baseStyle;
     style.ScaleAllSizes(contentScale);
