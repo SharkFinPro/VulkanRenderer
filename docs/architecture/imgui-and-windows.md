@@ -12,10 +12,11 @@ and update it in the same change when that behavior moves. It covers `Window` (`
   monitor; the pure placement math is `WindowPlacement`, headless test `windowPlacement`), and emits
   `FullscreenChangeEvent`. The swapchain follows through the usual framebuffer resize.
 - A window created fullscreen remembers only its configured size, flagged as config-derived. Leaving fullscreen the
-  first time scales it by the content scale of the monitor it leaves (`centerScaledInArea`, clamped to the work area
-  and centered), as `GLFW_SCALE_TO_MONITOR` sizes a windowed creation, so both starts give the same window. This
-  applies only on Windows and X11; on macOS and Wayland window sizes are already in points and the size is used as
-  is. Entering fullscreen from a windowed window replaces the flagged size with the real one, which is restored
+  first time scales it by the content scale of the monitor it leaves (`centerScaledInArea`, truncated like GLFW, then
+  centered), as `GLFW_SCALE_TO_MONITOR` sizes a windowed creation, so both starts give the same window. The client
+  size is clamped to the work area; the frame and title bar sit outside it and may still overhang. The choice between
+  this, the remembered placement and plain centering is `chooseLeaveFullscreenRect`. This applies only on Windows and
+  X11; on macOS and Wayland window sizes are already in points and the size is used as is. Entering fullscreen from a windowed window replaces the flagged size with the real one, which is restored
   without scaling.
 - Wayland reports no window position, so there it uses the primary monitor and recenters on the way back, and
   restoring a maximized window's normal size is exact only where restoring is synchronous (Windows).

@@ -1,6 +1,5 @@
 #include "WindowPlacement.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 
 namespace vke {
@@ -63,8 +62,9 @@ namespace vke {
                                 const WindowRect& area)
   {
     const auto scaled = [](const int size, const float scale, const int limit) {
+      // Float math and truncation, as GLFW scales a window to its monitor (win32_window.c, x11_window.c)
       const float factor = scale > 0.0f ? scale : 1.0f;
-      const auto value = static_cast<int>(std::lround(static_cast<double>(size) * factor));
+      const auto value = static_cast<int>(static_cast<float>(size) * factor);
       return std::max(1, std::min(value, std::max(1, limit)));
     };
 
@@ -81,6 +81,28 @@ namespace vke {
     }
 
     return centerInArea(saved.width, saved.height, fallback);
+  }
+
+  WindowRect chooseLeaveFullscreenRect(const bool sizeIsConfig,
+                                       const bool platformScales,
+                                       const bool hasPosition,
+                                       const WindowRect& remembered,
+                                       const std::span<const WindowRect> workAreas,
+                                       const WindowRect& fallback,
+                                       const float xscale,
+                                       const float yscale)
+  {
+    if (sizeIsConfig && platformScales)
+    {
+      return centerScaledInArea(remembered.width, remembered.height, xscale, yscale, fallback);
+    }
+
+    if (hasPosition)
+    {
+      return restoreWindowedRect(remembered, workAreas, fallback);
+    }
+
+    return centerInArea(remembered.width, remembered.height, fallback);
   }
 
 } // namespace vke
