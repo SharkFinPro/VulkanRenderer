@@ -26,6 +26,9 @@ a headless test (`lightRange`, `shadowBias`, `shadowFilter`, `directionalShadow`
 - Shadow maps are bound only for shadow-casting lights, at most 16 per point or spot light type, in submission order;
   each light's uniform carries its `shadowMapIndex` into that array (-1 when it has no map, which the lookups treat
   as lit).
+- Only scene entries cast shadows, in the maps and in the traced path alike: a view-only submission (an unlit icon,
+  `isViewOnlyPipeline`) never does, and an object submitted with several pipelines is drawn into each map once
+  ([rendering.md](rendering.md)).
 - The ray traced path has no shadow range, so raster and traced shadows agree only within it.
 
 ## Directional lights and cascades

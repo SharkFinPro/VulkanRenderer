@@ -17,9 +17,10 @@ the test app catalog.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
-  `foliageLayout`, `frameLimiter`, `frameTimeline`, `jobPool`, `lightRange`, `modelImport`, `pickRequests`, `presentMode`,
-  `rayRecursion`, `shadowBias`, `shadowFilter`, `surfaceExtraction`, `textureSlots`, `uploadSchedule`,
-  `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with
+  `foliageLayout`, `frameLimiter`, `frameTimeline`, `jobPool`, `lightRange`, `modelImport`, `pickRequests`,
+  `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `surfaceExtraction`,
+  `textureSlots`, `uploadSchedule`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are
+  registered with
   CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine
   (whose shared library needs the Vulkan loader at load time), is not in the `TESTS` list, and refers to repo files
   relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent.
@@ -29,7 +30,9 @@ the test app catalog.
 
 Each validates one system:
 
-- `mousePicking`: a "Pick on click" checkbox switches to on-request picking.
+- `mousePicking`: a "Pick on click" checkbox switches to on-request picking; `--raster` turns ray tracing off,
+  `--icon-shadow` shows an icon in front of a wall under a point light (the icon casts no shadow), and `--twice` also
+  submits every object with the `object` pipeline.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon.

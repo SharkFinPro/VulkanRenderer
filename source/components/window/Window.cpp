@@ -4,6 +4,18 @@
 
 namespace vke {
 
+  namespace {
+
+    // GLFW_SCALE_TO_MONITOR only acts on Windows and X11. Elsewhere window sizes are already in points (macOS,
+    // Wayland), so a configured size is used as is.
+    bool scalesToMonitor()
+    {
+      const int platform = glfwGetPlatform();
+      return platform == GLFW_PLATFORM_WIN32 || platform == GLFW_PLATFORM_X11;
+    }
+
+  } // namespace
+
   Window::Window(const EngineConfig::Window& config)
     : m_closeOnEscape(config.closeOnEscape),
       m_windowedRect{ .width = static_cast<int>(config.width), .height = static_cast<int>(config.height) }
@@ -42,6 +54,7 @@ namespace vke {
     }
 
     m_hasWindowedPosition = !config.fullscreen;
+    m_windowedSizeIsConfig = config.fullscreen;
 
     glfwSetWindowUserPointer(m_window, this);
     glfwSetFramebufferSizeCallback(m_window, framebufferResizeCallback);
@@ -168,6 +181,7 @@ namespace vke {
     }
 
     glfwGetWindowSize(m_window, &m_windowedRect.width, &m_windowedRect.height);
+    m_windowedSizeIsConfig = false;
 
     // Wayland doesn't expose window positions, so neither the window's monitor nor its placement is known there.
     m_hasWindowedPosition = glfwGetPlatform() != GLFW_PLATFORM_WAYLAND;
@@ -223,9 +237,25 @@ namespace vke {
     WindowRect fallback;
     glfwGetMonitorWorkarea(glfwGetWindowMonitor(m_window), &fallback.x, &fallback.y, &fallback.width, &fallback.height);
 
-    const WindowRect rect = m_hasWindowedPosition
-      ? restoreWindowedRect(m_windowedRect, workAreas, fallback)
-      : centerInArea(m_windowedRect.width, m_windowedRect.height, fallback);
+    WindowRect rect;
+    if (m_windowedSizeIsConfig && scalesToMonitor())
+    {
+      float xscale = 1.0f;
+      float yscale = 1.0f;
+      glfwGetMonitorContentScale(glfwGetWindowMonitor(m_window), &xscale, &yscale);
+
+      rect = centerScaledInArea(m_windowedRect.width, m_windowedRect.height, xscale, yscale, fallback);
+    }
+    else if (m_hasWindowedPosition)
+    {
+      rect = restoreWindowedRect(m_windowedRect, workAreas, fallback);
+    }
+    else
+    {
+      rect = centerInArea(m_windowedRect.width, m_windowedRect.height, fallback);
+    }
+
+    m_windowedSizeIsConfig = false;
 
     glfwSetWindowMonitor(m_window, nullptr, rect.x, rect.y, rect.width, rect.height, GLFW_DONT_CARE);
 

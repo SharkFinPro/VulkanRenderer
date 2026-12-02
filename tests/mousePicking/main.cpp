@@ -12,6 +12,7 @@
 #include <array>
 #include <iostream>
 #include <span>
+#include <string_view>
 #include <vector>
 
 struct MousePickingObject {
@@ -28,14 +29,122 @@ void setupScene(const vke::VulkanEngine& renderer,
 
 std::shared_ptr<vke::Model> createOctahedron(const vke::VulkanEngine& renderer);
 
+void setupIconShadowScene(const vke::VulkanEngine& renderer,
+                          std::vector<MousePickingObject>& mousePickingObjects,
+                          std::vector<std::shared_ptr<vke::RenderObject>>& objects,
+                          std::vector<std::shared_ptr<vke::Light>>& lights);
+
+namespace {
+
+  // --raster turns ray tracing off, --icon-shadow shows only a wall, the icon in front of it and a light in front of the icon,
+  // so the icon's shadow shows on the wall, and --twice also submits every object with the object pipeline.
+  struct Options {
+    bool raster = false;
+    bool iconShadow = false;
+    bool twice = false;
+  };
+
+  Options g_options;
+
+  void parseOptions(const int argc,
+                    char** argv)
+  {
+    for (int i = 1; i < argc; ++i)
+    {
+      const std::string_view arg = argv[i];
+
+      g_options.raster = g_options.raster || arg == "--raster";
+      g_options.iconShadow = g_options.iconShadow || arg == "--icon-shadow";
+      g_options.twice = g_options.twice || arg == "--twice";
+    }
+  }
+
+  // A frame and crosshair over the scene view
+  void addSceneOverlay(const vke::VulkanEngine& renderer)
+  {
+    renderer.getRenderingManager()->setSceneOverlay([](ImDrawList* drawList, const vke::SceneViewRect& rect) {
+      constexpr float inset = 4.0f;
+      drawList->AddRect(
+        ImVec2(rect.x + inset, rect.y + inset),
+        ImVec2(rect.x + rect.width - inset, rect.y + rect.height - inset),
+        IM_COL32(255, 255, 0, 255));
+
+      const ImVec2 center(rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f);
+      constexpr float crosshairSize = 6.0f;
+      drawList->AddLine(ImVec2(center.x - crosshairSize, center.y), ImVec2(center.x + crosshairSize, center.y), IM_COL32(255, 255, 0, 255));
+      drawList->AddLine(ImVec2(center.x, center.y - crosshairSize), ImVec2(center.x, center.y + crosshairSize), IM_COL32(255, 255, 0, 255));
+    });
+  }
+
+  // The pick mode window, and selection by click (on request) or by the left button held over a hovered object
+  void updatePicking(const vke::VulkanEngine& renderer,
+                     std::vector<MousePickingObject>& mousePickingObjects,
+                     bool& pickOnClick,
+                     int& lastPick)
+  {
+    const auto mousePicker = renderer.getRenderingManager()->getRenderer3D()->getMousePicker();
+
+    ImGui::Begin("Pick Mode");
+    if (ImGui::Checkbox("Pick on click", &pickOnClick))
+    {
+      mousePicker->setPickMode(pickOnClick ? vke::PickMode::onRequest : vke::PickMode::continuous);
+    }
+    if (pickOnClick)
+    {
+      if (lastPick >= 0)
+      {
+        ImGui::Text("Last pick: object %d", lastPick);
+      }
+      else
+      {
+        ImGui::TextUnformatted(lastPick == -1 ? "Last pick: empty space" : "Last pick: none yet");
+      }
+    }
+    ImGui::End();
+
+    if (mousePicker->canMousePick())
+    {
+      if (pickOnClick && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+      {
+        // Runs inside render(), a few frames later
+        mousePicker->requestPick([&mousePickingObjects, &lastPick](const std::optional<vke::PickResult>& pick) {
+          lastPick = -1;
+
+          for (int i = 0; i < static_cast<int>(mousePickingObjects.size()); i++)
+          {
+            auto& candidate = mousePickingObjects[i];
+            candidate.selected = pick && candidate.object == pick->renderObject;
+
+            if (candidate.selected)
+            {
+              lastPick = i;
+            }
+          }
+        });
+      }
+      else if (!pickOnClick && renderer.getWindow()->buttonIsPressed(GLFW_MOUSE_BUTTON_LEFT))
+      {
+        for (auto& [object, hovering, selected, pipelineType] : mousePickingObjects)
+        {
+          selected = hovering;
+        }
+      }
+    }
+  }
+
+}
+
 void renderScene(vke::VulkanEngine& renderer,
                  std::vector<MousePickingObject>& objects,
                  const std::vector<std::shared_ptr<vke::Light>>& lights);
 
-int main()
+int main(const int argc,
+         char** argv)
 {
   try
   {
+    parseOptions(argc, argv);
+
     const vke::EngineConfig engineConfig {
       .window {
         .width = 800,
@@ -44,7 +153,10 @@ int main()
         .closeOnEscape = true
       },
       .camera {
-        .position = { 0.0f, 0.0f, -5.0f }
+        .position = g_options.iconShadow ? glm::vec3{ 0.0f, 0.0f, -14.0f } : glm::vec3{ 0.0f, 0.0f, -5.0f }
+      },
+      .rendering {
+        .rayTracingEnabled = !g_options.raster
       }
     };
 
@@ -58,18 +170,7 @@ int main()
     std::vector<std::shared_ptr<vke::Light>> lights;
     setupScene(renderer, mousePickingObjects, objects, lights);
 
-    renderer.getRenderingManager()->setSceneOverlay([](ImDrawList* drawList, const vke::SceneViewRect& rect) {
-      constexpr float inset = 4.0f;
-      drawList->AddRect(
-        ImVec2(rect.x + inset, rect.y + inset),
-        ImVec2(rect.x + rect.width - inset, rect.y + rect.height - inset),
-        IM_COL32(255, 255, 0, 255));
-
-      const ImVec2 center(rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f);
-      constexpr float crosshairSize = 6.0f;
-      drawList->AddLine(ImVec2(center.x - crosshairSize, center.y), ImVec2(center.x + crosshairSize, center.y), IM_COL32(255, 255, 0, 255));
-      drawList->AddLine(ImVec2(center.x, center.y - crosshairSize), ImVec2(center.x, center.y + crosshairSize), IM_COL32(255, 255, 0, 255));
-    });
+    addSceneOverlay(renderer);
 
     bool pickOnClick = false;
     int lastPick = -2;
@@ -78,54 +179,7 @@ int main()
     {
       displayGui(renderer.getImGuiInstance(), lights, objects, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
-      const auto mousePicker = renderer.getRenderingManager()->getRenderer3D()->getMousePicker();
-
-      ImGui::Begin("Pick Mode");
-      if (ImGui::Checkbox("Pick on click", &pickOnClick))
-      {
-        mousePicker->setPickMode(pickOnClick ? vke::PickMode::onRequest : vke::PickMode::continuous);
-      }
-      if (pickOnClick)
-      {
-        if (lastPick >= 0)
-        {
-          ImGui::Text("Last pick: object %d", lastPick);
-        }
-        else
-        {
-          ImGui::TextUnformatted(lastPick == -1 ? "Last pick: empty space" : "Last pick: none yet");
-        }
-      }
-      ImGui::End();
-
-      if (mousePicker->canMousePick())
-      {
-        if (pickOnClick && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-        {
-          // Runs inside render(), a few frames later
-          mousePicker->requestPick([&mousePickingObjects, &lastPick](const std::optional<vke::PickResult>& pick) {
-            lastPick = -1;
-
-            for (int i = 0; i < static_cast<int>(mousePickingObjects.size()); i++)
-            {
-              auto& candidate = mousePickingObjects[i];
-              candidate.selected = pick && candidate.object == pick->renderObject;
-
-              if (candidate.selected)
-              {
-                lastPick = i;
-              }
-            }
-          });
-        }
-        else if (!pickOnClick && renderer.getWindow()->buttonIsPressed(GLFW_MOUSE_BUTTON_LEFT))
-        {
-          for (auto& [object, hovering, selected, pipelineType] : mousePickingObjects)
-          {
-            selected = hovering;
-          }
-        }
-      }
+      updatePicking(renderer, mousePickingObjects, pickOnClick, lastPick);
 
       renderScene(renderer, mousePickingObjects, lights);
     }
@@ -147,6 +201,12 @@ void setupScene(const vke::VulkanEngine& renderer,
   const auto texture = renderer.getAssetManager()->loadTexture("assets/textures/white.png");
   const auto specularMap = renderer.getAssetManager()->loadTexture("assets/textures/blank_specular.png");
   const auto model = renderer.getAssetManager()->loadModel("assets/models/square.glb");
+
+  if (g_options.iconShadow)
+  {
+    setupIconShadowScene(renderer, mousePickingObjects, objects, lights);
+    return;
+  }
 
   const auto object1 = renderer.getAssetManager()->loadRenderObject(texture, specularMap, model);
   object1->setPosition({ 0, -5, 0 });
@@ -188,6 +248,30 @@ void setupScene(const vke::VulkanEngine& renderer,
   lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.5f, 1.0f));
 
   lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
+}
+
+void setupIconShadowScene(const vke::VulkanEngine& renderer,
+                          std::vector<MousePickingObject>& mousePickingObjects,
+                          std::vector<std::shared_ptr<vke::RenderObject>>& objects,
+                          std::vector<std::shared_ptr<vke::Light>>& lights)
+{
+  const auto texture = renderer.getAssetManager()->loadTexture("assets/textures/white.png");
+  const auto specularMap = renderer.getAssetManager()->loadTexture("assets/textures/blank_specular.png");
+
+  const auto wall = renderer.getAssetManager()->loadRenderObject(texture, specularMap,
+                                                                 renderer.getAssetManager()->loadModel("assets/models/square.glb"));
+  wall->setPosition({ 0, 0, 3.0f });
+  wall->setScale({ 4.0f, 4.0f, 0.1f });
+  mousePickingObjects.push_back({ wall });
+  objects.push_back(wall);
+
+  const auto iconTexture = renderer.getAssetManager()->loadTexture("assets/textures/icon_ring.png");
+  const auto icon = renderer.getAssetManager()->loadRenderObject(iconTexture, specularMap,
+                                                                 renderer.getAssetManager()->loadModel("assets/models/curtain.glb"));
+  mousePickingObjects.push_back({ icon, false, false, vke::PipelineType::texturedPlane });
+  objects.push_back(icon);
+
+  lights.push_back(renderer.getLightingManager()->createPointLight({ 2.0f, 2.0f, -3.0f }, { 1.0f, 1.0f, 1.0f }, 0.1f, 0.5f, 1.0f));
 }
 
 // Flat shaded: each of the 8 faces has its own 3 vertices and its face normal.
@@ -276,6 +360,13 @@ void renderScene(vke::VulkanEngine& renderer,
   // Render Objects
   for (auto& [object, hovering, selected, pipelineType] : objects)
   {
+    // The outline would cover the icon and its shadow
+    if (g_options.iconShadow)
+    {
+      selected = false;
+      hovering = false;
+    }
+
     if (selected)
     {
       r3d->renderOutline(object, { 1.0f, 0.5f, 0.0f, 1.0f });
@@ -286,6 +377,11 @@ void renderScene(vke::VulkanEngine& renderer,
     }
 
     r3d->renderObject(object, pipelineType, &hovering);
+
+    if (g_options.twice)
+    {
+      r3d->renderObject(object, vke::PipelineType::object);
+    }
   }
 
   for (const auto& light : lights)
