@@ -53,6 +53,10 @@ namespace vke {
       FeatureSpec<vk::PhysicalDeviceRayTracingPipelineFeaturesKHR>{ "rayTracingPipeline", &vk::PhysicalDeviceRayTracingPipelineFeaturesKHR::rayTracingPipeline }
     };
 
+    constexpr std::array relaxedExtendedInstructionFeatures {
+      FeatureSpec<vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR>{ "shaderRelaxedExtendedInstruction", &vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR::shaderRelaxedExtendedInstruction }
+    };
+
     template <typename Features, size_t N>
     const char* findMissingFeature(const std::array<FeatureSpec<Features>, N>& specs, const Features& supported)
     {
@@ -196,6 +200,11 @@ namespace vke {
     >().get<vk::PhysicalDeviceRayTracingPipelinePropertiesKHR>();
   }
 
+  bool PhysicalDevice::supportsRelaxedExtendedInstruction() const
+  {
+    return m_supportsRelaxedExtendedInstruction;
+  }
+
   GpuCapabilities PhysicalDevice::getCapabilities() const
   {
     const auto properties = m_physicalDevice.getProperties();
@@ -228,7 +237,7 @@ namespace vke {
     });
   }
 
-  PhysicalDevice::FeatureChain PhysicalDevice::makeEnabledFeatures(const bool rayTracing)
+  PhysicalDevice::FeatureChain PhysicalDevice::makeEnabledFeatures(const bool rayTracing, const bool relaxedExtendedInstruction)
   {
     FeatureChain chain;
 
@@ -246,6 +255,15 @@ namespace vke {
     {
       chain.unlink<vk::PhysicalDeviceAccelerationStructureFeaturesKHR>();
       chain.unlink<vk::PhysicalDeviceRayTracingPipelineFeaturesKHR>();
+    }
+
+    if (relaxedExtendedInstruction)
+    {
+      enableFeatures(relaxedExtendedInstructionFeatures, chain.get<vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR>());
+    }
+    else
+    {
+      chain.unlink<vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR>();
     }
 
     return chain;
@@ -293,6 +311,7 @@ namespace vke {
 
     m_physicalDevice = best->device;
     m_supportsRayTracing = best->rank.rayTracing;
+    m_supportsRelaxedExtendedInstruction = checkRelaxedExtendedInstructionSupport(best->device);
     m_msaaSamples = getMaxUsableSampleCount();
   }
 
@@ -423,6 +442,24 @@ namespace vke {
     return !findMissingFeature(rayTracingVulkan12Features, features.get<vk::PhysicalDeviceVulkan12Features>()) &&
            !findMissingFeature(accelerationStructureFeatures, features.get<vk::PhysicalDeviceAccelerationStructureFeaturesKHR>()) &&
            !findMissingFeature(rayTracingPipelineFeatures, features.get<vk::PhysicalDeviceRayTracingPipelineFeaturesKHR>());
+  }
+
+  bool PhysicalDevice::checkRelaxedExtendedInstructionSupport(const vk::raii::PhysicalDevice& device)
+  {
+    const std::array extensions { relaxedExtendedInstructionExtension };
+
+    if (!findMissingExtension(device, extensions).empty())
+    {
+      return false;
+    }
+
+    const auto features = device.getFeatures2<
+      vk::PhysicalDeviceFeatures2,
+      vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR
+    >();
+
+    return !findMissingFeature(relaxedExtendedInstructionFeatures,
+                               features.get<vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR>());
   }
 
   SwapChainSupportDetails PhysicalDevice::querySwapChainSupport(const vk::raii::PhysicalDevice& device) const
