@@ -4,6 +4,9 @@
 # subdirectory or with FetchContent can set it before adding it; the vke-profile preset turns it on.
 option(VKE_SHADER_DEBUG_INFO "Compile shaders with debug info for GPU profilers and capture tools" OFF)
 
+# Captured at file scope: inside the function CMAKE_CURRENT_LIST_DIR is the caller's directory
+set(VKE_PREPROCESS_SHADER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/PreprocessShader.cmake)
+
 function(compile_shaders)
   set(shaderDebugFlags "")
   if (VKE_SHADER_DEBUG_INFO)
@@ -65,9 +68,9 @@ function(compile_shaders)
       add_custom_command(
         OUTPUT ${SPV_FILE}
         COMMAND ${CMAKE_COMMAND} -DSHADER=${SHADER} -DINCLUDE_DIR=${shadersSrc}/include -DOUTPUT=${PP_FILE}
-                -P ${CMAKE_CURRENT_LIST_DIR}/PreprocessShader.cmake
+                -P ${VKE_PREPROCESS_SHADER_SCRIPT}
         COMMAND glslangValidator --target-env vulkan1.3 -V ${shaderDebugFlags} -S ${STAGE} ${PP_FILE} -o ${SPV_FILE}
-        DEPENDS ${SHADER} ${COMMON_SHADER_FILES} ${CMAKE_CURRENT_LIST_DIR}/PreprocessShader.cmake
+        DEPENDS ${SHADER} ${COMMON_SHADER_FILES} ${VKE_PREPROCESS_SHADER_SCRIPT}
         COMMENT "Compiling shader: ${REL_PATH}"
       )
     else()

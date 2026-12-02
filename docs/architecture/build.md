@@ -32,9 +32,10 @@ update it in the same change when that behavior moves. The modules live in `sour
 - With debug info on, each shader is first preprocessed (`PreprocessShader.cmake`, run with `cmake -P` because
   `glslangValidator -E` writes to stdout) into `<name>.pp.<stage>` under the build tree (`preprocessedShaders/`, not
   with the shipped `.spv` files), and that file is compiled with `-S <stage>`. glslang attributes struct members of an
-  `#include`d file to the including file's debug source, which spirv-val rejects (KhronosGroup/glslang#4394); the
-  preprocessed text carries `#line` directives instead. Remove the step once glslang fixes it. With debug info off
-  the shader compiles in one step.
+  `#include`d file to the including file's debug source, which spirv-val rejects (KhronosGroup/glslang#4394). The
+  step drops the `#line` directives, so the one flattened source embeds all the text and every debug line points into
+  it (line numbers are those of the flattened file); kept, they would point at the original files, whose text glslang
+  doesn't embed. Remove the step once glslang fixes it. With debug info off the shader compiles in one step.
 - That debug info can use `OpExtInstWithForwardRefsKHR`, so the device enables
   `VK_KHR_shader_relaxed_extended_instruction` and its `shaderRelaxedExtendedInstruction` feature whenever the GPU
   offers them (optional, never required).
