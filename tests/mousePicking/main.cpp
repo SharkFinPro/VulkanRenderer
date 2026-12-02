@@ -125,6 +125,24 @@ namespace {
     }
   }
 
+
+  // --outline-icon: keep the ring icon selected, so it is outlined every frame
+  void outlineIconIfRequested(std::vector<MousePickingObject>& mousePickingObjects)
+  {
+    if (!g_options.outlineIcon)
+    {
+      return;
+    }
+
+    for (auto& candidate : mousePickingObjects)
+    {
+      if (candidate.pipelineType == vke::PipelineType::texturedPlane)
+      {
+        candidate.selected = true;
+      }
+    }
+  }
+
 }
 
 void renderScene(vke::VulkanEngine& renderer,
@@ -174,16 +192,7 @@ int main(const int argc,
 
       updatePicking(renderer, mousePickingObjects, pickOnClick, lastPick);
 
-      if (g_options.outlineIcon)
-      {
-        for (auto& candidate : mousePickingObjects)
-        {
-          if (candidate.pipelineType == vke::PipelineType::texturedPlane)
-          {
-            candidate.selected = true;
-          }
-        }
-      }
+      outlineIconIfRequested(mousePickingObjects);
 
       renderScene(renderer, mousePickingObjects, lights);
     }
