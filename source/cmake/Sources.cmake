@@ -135,6 +135,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/RayTracer.h
     components/renderingManager/renderer3D/Renderer3D.cpp
     components/renderingManager/renderer3D/Renderer3D.h
+    components/renderingManager/renderer3D/SceneMembership.h
 
       # Foliage
       components/renderingManager/renderer3D/foliage/FoliageLayout.h
