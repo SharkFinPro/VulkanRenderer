@@ -11,6 +11,7 @@
 #include "../../commandBuffer/CommandBuffer.h"
 #include "../../lighting/LightingManager.h"
 #include "../../logicalDevice/LogicalDevice.h"
+#include "../../physicalDevice/PhysicalDevice.h"
 #include "../../pipelines/GraphicsPipeline.h"
 #include "../../pipelines/descriptorSets/DescriptorSet.h"
 #include "../../pipelines/implementations/vertexInputs/Vertex.h"
@@ -23,6 +24,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <iostream>
 #include <utility>
 
 namespace vke {
@@ -53,11 +55,9 @@ namespace vke {
                        const vk::DescriptorPool descriptorPool)
     : m_logicalDevice(std::move(logicalDevice))
   {
-    std::vector<uint32_t> maxTextures;
-    for (uint32_t i = 0; i < m_logicalDevice->getMaxFramesInFlight(); ++i)
-    {
-      maxTextures.push_back(256);
-    }
+    const uint32_t textureCapacity = m_logicalDevice->getPhysicalDevice()->getRayTracingTextureCapacity();
+
+    const std::vector<uint32_t> maxTextures(m_logicalDevice->getMaxFramesInFlight(), textureCapacity);
 
     vk::DescriptorSetVariableDescriptorCountAllocateInfo variableCountInfo {
       .descriptorSetCount = static_cast<uint32_t>(maxTextures.size()),
@@ -72,6 +72,9 @@ namespace vke {
     m_cloudUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(CloudUniform));
 
     m_volumePalettes.reserve(s_maxTracedVolumePalettes);
+
+    m_textureSlots.reserve(textureCapacity);
+    m_textureImageInfos.reserve(textureCapacity);
 
     m_frameResources.resize(m_logicalDevice->getMaxFramesInFlight());
 
@@ -569,7 +572,7 @@ namespace vke {
                                   const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
   {
     m_textureImageInfos.clear();
-    m_textureKeys.clear();
+    m_textureSlots.clear();
 
     // The descriptor needs a buffer even when only a cloud is traced.
     const size_t meshCount = std::max<size_t>(renderObjects.size(), 1);
@@ -704,17 +707,21 @@ namespace vke {
 
   uint32_t RayTracer::getTextureIndex(const Texture* texture)
   {
-    const auto entry = std::ranges::find(m_textureKeys, texture);
+    const auto assignment = m_textureSlots.assign(texture);
 
-    if (entry != m_textureKeys.end())
+    if (assignment.added)
     {
-      return static_cast<uint32_t>(entry - m_textureKeys.begin());
+      m_textureImageInfos.push_back(texture->getImageInfo());
     }
 
-    m_textureKeys.push_back(texture);
-    m_textureImageInfos.push_back(texture->getImageInfo());
+    if (assignment.overflowed && !m_warnedTextureOverflow)
+    {
+      m_warnedTextureOverflow = true;
+      std::cerr << "More than " << m_textureSlots.capacity()
+                << " distinct textures traced in a frame; the extra ones show the first texture" << std::endl;
+    }
 
-    return static_cast<uint32_t>(m_textureKeys.size() - 1);
+    return assignment.slot;
   }
 
   void RayTracer::reserveMappedBuffer(MappedBuffer& mappedBuffer,

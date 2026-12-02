@@ -46,6 +46,8 @@ struct Options {
   uint32_t frames = 0;
   uint32_t warmup = 120;
   uint32_t frameRateLimit = 0;
+  uint32_t uniqueTextures = 0;
+  bool rayTracing = false;
   std::optional<vke::PresentMode> presentMode;
 };
 
@@ -75,12 +77,12 @@ using Clock = std::chrono::steady_clock;
                                 char** argv,
                                 Options& options);
 
-[[nodiscard]] vke::EngineConfig createConfig(uint32_t objects);
+[[nodiscard]] vke::EngineConfig createConfig(const Options& options);
 
 [[nodiscard]] uint32_t gridSide(uint32_t objects);
 
 [[nodiscard]] std::vector<std::shared_ptr<vke::RenderObject>> createObjects(const vke::VulkanEngine& renderer,
-                                                                            uint32_t objects);
+                                                                            const Options& options);
 
 [[nodiscard]] std::vector<std::shared_ptr<vke::Light>> createLights(const vke::VulkanEngine& renderer,
                                                                     uint32_t objects);
@@ -140,11 +142,12 @@ int main(int argc, char** argv)
     if (!parseOptions(argc, argv, options))
     {
       std::cerr << "Usage: manyObjects [--objects N (>= 1)] [--frames N] [--warmup N] [--frame-rate-limit N (0 = unlimited)]"
+                << " [--unique-textures N] [--ray-tracing]"
                 << " [--present-mode fifo|fifoRelaxed|mailbox|immediate]" << std::endl;
       return EXIT_FAILURE;
     }
 
-    vke::VulkanEngine renderer(createConfig(options.objects));
+    vke::VulkanEngine renderer(createConfig(options));
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
@@ -156,7 +159,7 @@ int main(int argc, char** argv)
     }
 
     const Scene scene {
-      .objects = createObjects(renderer, options.objects),
+      .objects = createObjects(renderer, options),
       .lights = createLights(renderer, options.objects)
     };
 
@@ -300,6 +303,15 @@ bool parseOptions(const int argc,
     {
       target = &options.frameRateLimit;
     }
+    else if (std::strcmp(argv[i], "--unique-textures") == 0)
+    {
+      target = &options.uniqueTextures;
+    }
+    else if (std::strcmp(argv[i], "--ray-tracing") == 0)
+    {
+      options.rayTracing = true;
+      continue;
+    }
     else if (std::strcmp(argv[i], "--present-mode") == 0)
     {
       vke::PresentMode mode{};
@@ -326,9 +338,9 @@ uint32_t gridSide(const uint32_t objects)
   return static_cast<uint32_t>(std::ceil(std::sqrt(static_cast<double>(objects))));
 }
 
-vke::EngineConfig createConfig(const uint32_t objects)
+vke::EngineConfig createConfig(const Options& options)
 {
-  const float halfExtent = static_cast<float>(gridSide(objects)) * OBJECT_SPACING * 0.5f;
+  const float halfExtent = static_cast<float>(gridSide(options.objects)) * OBJECT_SPACING * 0.5f;
 
   return {
     .window {
@@ -345,14 +357,16 @@ vke::EngineConfig createConfig(const uint32_t objects)
       .detachableWindows = false
     },
     .rendering {
-      .rayTracingEnabled = false
+      .rayTracingEnabled = options.rayTracing
     }
   };
 }
 
 std::vector<std::shared_ptr<vke::RenderObject>> createObjects(const vke::VulkanEngine& renderer,
-                                                              const uint32_t objects)
+                                                              const Options& options)
 {
+  const uint32_t objects = options.objects;
+
   const auto assets = renderer.getAssetManager();
 
   std::array<std::shared_ptr<vke::Model>, MODEL_PATHS.size()> models;
@@ -377,7 +391,17 @@ std::vector<std::shared_ptr<vke::RenderObject>> createObjects(const vke::VulkanE
   for (uint32_t i = 0; i < objects; ++i)
   {
     const auto& material = materials[(i / 3) % materials.size()];
-    const auto object = assets->loadRenderObject(material[0], material[1], models[i % models.size()]);
+    auto texture = material[0];
+    auto specularMap = material[1];
+
+    // Each load is a new texture, so these objects add two distinct textures apiece
+    if (i < options.uniqueTextures)
+    {
+      texture = assets->loadTexture(MATERIAL_PATHS[0][0]);
+      specularMap = assets->loadTexture(MATERIAL_PATHS[0][1]);
+    }
+
+    const auto object = assets->loadRenderObject(texture, specularMap, models[i % models.size()]);
     object->setPosition({ static_cast<float>(i % side) * OBJECT_SPACING - origin, 0.0f, static_cast<float>(i / side) * OBJECT_SPACING - origin });
     result.push_back(object);
   }
