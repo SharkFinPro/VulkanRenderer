@@ -30,8 +30,8 @@ the test app catalog.
 Each validates one system:
 
 - `mousePicking`: a "Pick on click" checkbox switches to on-request picking; `--raster` turns ray tracing off,
-  `--icon-shadow` shows an icon in front of a wall under a point light (the icon casts no shadow), and `--twice` also
-  submits every object with the `object` pipeline.
+  `--icon-shadow` shows an icon in front of a wall under a point light (the icon casts no shadow), `--twice` also
+  submits every object with the `object` pipeline, and `--outline-icon` outlines the ring icon every frame.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon.

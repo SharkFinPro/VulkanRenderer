@@ -37,11 +37,13 @@ void setupIconShadowScene(const vke::VulkanEngine& renderer,
 namespace {
 
   // --raster turns ray tracing off, --icon-shadow shows only a wall, the icon in front of it and a light in front of the icon,
-  // so the icon's shadow shows on the wall, and --twice also submits every object with the object pipeline.
+  // so the icon's shadow shows on the wall, --twice also submits every object with the object pipeline, and
+  // --outline-icon outlines the ring icon every frame, so its outline can be checked without the mouse.
   struct Options {
     bool raster = false;
     bool iconShadow = false;
     bool twice = false;
+    bool outlineIcon = false;
   };
 
   Options g_options;
@@ -56,6 +58,7 @@ namespace {
       g_options.raster = g_options.raster || arg == "--raster";
       g_options.iconShadow = g_options.iconShadow || arg == "--icon-shadow";
       g_options.twice = g_options.twice || arg == "--twice";
+      g_options.outlineIcon = g_options.outlineIcon || arg == "--outline-icon";
     }
   }
 
@@ -132,6 +135,24 @@ namespace {
     }
   }
 
+
+  // --outline-icon: keep the ring icon selected, so it is outlined every frame
+  void outlineIconIfRequested(std::vector<MousePickingObject>& mousePickingObjects)
+  {
+    if (!g_options.outlineIcon)
+    {
+      return;
+    }
+
+    for (auto& candidate : mousePickingObjects)
+    {
+      if (candidate.pipelineType == vke::PipelineType::texturedPlane)
+      {
+        candidate.selected = true;
+      }
+    }
+  }
+
 }
 
 void renderScene(vke::VulkanEngine& renderer,
@@ -180,6 +201,8 @@ int main(const int argc,
       displayGui(renderer.getImGuiInstance(), lights, objects, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
       updatePicking(renderer, mousePickingObjects, pickOnClick, lastPick);
+
+      outlineIconIfRequested(mousePickingObjects);
 
       renderScene(renderer, mousePickingObjects, lights);
     }

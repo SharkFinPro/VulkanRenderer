@@ -213,6 +213,9 @@ namespace vke {
     createGraphicsPipeline(PipelineType::outlineMask,
       PipelineConfig::createOutlineMaskPipelineOptions(sceneDescriptorSetLayout));
 
+    createGraphicsPipeline(PipelineType::outlineMaskAlphaTested,
+      PipelineConfig::createOutlineMaskAlphaTestedPipelineOptions(sceneDescriptorSetLayout, materialDescriptorSetLayout));
+
     const auto outlineMaskDescriptorSetLayout = renderingManager->getOutlineMaskDescriptorSetLayout();
     const auto outlineColorsDescriptorSetLayout = renderingManager->getRenderer3D()->getOutlineColorsDescriptorSetLayout();
 
