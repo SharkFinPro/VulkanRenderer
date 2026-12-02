@@ -19,3 +19,5 @@ The full notes are in [docs/architecture/imgui-and-windows.md](../../../docs/arc
   `io.FontGlobalScale`; ImGui asserts if a scale change flips its implicit bitmap/vector choice.
   `getViewportDpiScale` applies hysteresis so a window straddling two monitors doesn't flip DPI every frame.
 - A file that uses ImGui internals (the `DockBuilder*` API, for one) includes `imgui_internal.h` itself.
+- ImGui's backends are used unpatched; their known issues (validation messages from detached window swapchains,
+  per-frame Win32 calls) are listed in the design note. Don't filter those messages in the debug messenger.
