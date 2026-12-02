@@ -3,6 +3,7 @@
 
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
+#include <vector>
 
 namespace vke {
 
@@ -12,6 +13,7 @@ namespace vke {
   class PipelineManager;
   class Renderer2D;
   class Renderer3D;
+  class SmokeSystem;
 
   class ComputingManager {
   public:
@@ -34,8 +36,8 @@ namespace vke {
 
     void recordComputeCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
                                     uint32_t currentFrame,
-                                    const std::shared_ptr<Renderer2D>& renderer2D,
-                                    const std::shared_ptr<Renderer3D>& renderer3D) const;
+                                    bool doDots,
+                                    const std::vector<std::shared_ptr<SmokeSystem>>& smokeSystems) const;
 
     void createCommandPool();
   };
