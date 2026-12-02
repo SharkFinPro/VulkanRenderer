@@ -4,6 +4,7 @@
 #include "../components/logicalDevice/LogicalDevice.h"
 #include "../components/physicalDevice/PhysicalDevice.h"
 #include <stdexcept>
+#include <unordered_map>
 
 namespace vke::Images {
 
