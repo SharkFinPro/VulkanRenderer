@@ -57,7 +57,10 @@ function(compile_shaders)
       # spirv-val rejects (KhronosGroup/glslang#4394). Remove this step once glslang fixes it.
       get_filename_component(STAGE ${SHADER} LAST_EXT)
       string(SUBSTRING ${STAGE} 1 -1 STAGE)
-      set(PP_FILE "${shadersDst}/${DIR_PATH}/${FILENAME}.pp.${STAGE}")
+      # In the build tree, not next to the .spv files, which ship as assets
+      set(PP_DIR "${CMAKE_CURRENT_BINARY_DIR}/preprocessedShaders/${DIR_PATH}")
+      file(MAKE_DIRECTORY "${PP_DIR}")
+      set(PP_FILE "${PP_DIR}/${FILENAME}.pp.${STAGE}")
 
       add_custom_command(
         OUTPUT ${SPV_FILE}
