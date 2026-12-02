@@ -148,8 +148,8 @@ namespace vke {
     void renderOnTopLines(const RenderInfo* renderInfo,
                           const std::shared_ptr<PipelineManager>& pipelineManager) const;
 
-    // Draws the objects of view-only pipelines, the lines and the grid over a ray traced image, which the ray tracer
-    // does not model. Call after renderRayTracingComposite.
+    // Draws what the ray tracer does not model over a ray traced image: the objects of view-only pipelines, smoke
+    // systems, the lines and the grid. Call after renderRayTracingComposite.
     void renderViewOnly(const RenderInfo* renderInfo,
                         const std::shared_ptr<PipelineManager>& pipelineManager,
                         const std::shared_ptr<LightingManager>& lightingManager);
@@ -534,8 +534,8 @@ namespace vke {
 
     void buildLineBatches();
 
-    // Whether anything renderViewOnly draws this frame tests depth: view-only objects, tested or x-ray lines, the grid
-    // Keep in step with renderViewOnly: a depth-tested draw added there must be counted here
+    // Whether anything renderViewOnly draws this frame tests depth: view-only objects, smoke, tested or x-ray lines,
+    // the grid. Keep in step with renderViewOnly: a depth-tested draw added there must be counted here
     [[nodiscard]] bool viewOnlyDrawsTestDepth() const;
 
     void renderLinesAndGrid(const RenderInfo* renderInfo,

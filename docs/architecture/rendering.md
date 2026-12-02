@@ -88,11 +88,12 @@ both paths show the same background, and a ray traced frame with nothing to trac
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
   opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
 - View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced, and casting no shadow),
-  lines, grid, outlines, on-top lines and 2D then draw as in raster, and the view-only objects, tested and x-ray
-  lines and the grid are tested against the traced depth.
+  smoke systems (alpha blended, not in the acceleration structure), lines, grid, outlines, on-top lines and 2D then
+  draw as in raster, and the view-only objects, smoke, tested and x-ray lines and the grid are tested against the
+  traced depth.
 - Depth written by a shader differs at every pixel, so the hardware can't compress it and stores every MSAA sample in
-  full. On frames where nothing drawn afterwards tests depth (no view-only objects, no tested or x-ray lines, grid
-  off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the color alone.
+  full. On frames where nothing drawn afterwards tests depth (no view-only objects or smoke, no tested or x-ray
+  lines, grid off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the color alone.
 - Ray recursion is bounded by one limit, `rayRecursionDepth` (`physicalDevice/RayRecursion.h`, also
   `rayTracing/RayRecursion.glsl`, which the `rayRecursion` check compares). The pipeline requests it as
   `maxPipelineRayRecursionDepth`, a shader runs at the level its `payload.depth` names (primary hits are 1), and every
@@ -104,6 +105,14 @@ both paths show the same background, and a ray traced frame with nothing to trac
   model it hasn't merged is traced, so a steady scene allocates nothing and never waits on the queue. It rewrites
   only the current frame's descriptor set (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may
   still be in use.
+- The traced textures (object textures, specular maps and foliage textures) share one array in binding 11 of the ray
+  tracing set. Its size is `PhysicalDevice::getRayTracingTextureCapacity()`: the smallest of the device's sampler and
+  sampled image limits per stage and per set, less a reserve for the other bindings, capped at 8192
+  (`rayTracingTextureCapacity`, `utilities/TextureSlots.h`). The set layout, the descriptor pool and the variable
+  descriptor count of each frame's set all use that one value, which is fixed for the device, so a set is never
+  reallocated. `TextureSlots` gives each distinct texture of a frame the next slot, in first-seen order, without
+  allocating. Past the capacity a texture shows slot 0's texture and a warning is printed once, so no index the shaders
+  read reaches the written count.
 
 ## Outlines
 

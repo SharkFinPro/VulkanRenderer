@@ -2,6 +2,7 @@
 #define VULKANPROJECT_RAYTRACER_H
 
 #include "foliage/FoliageLayout.h"
+#include "../../../utilities/TextureSlots.h"
 #include <array>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
@@ -151,10 +152,12 @@ namespace vke {
     vk::DescriptorBufferInfo m_vertexBufferInfo = { nullptr, 0, vk::WholeSize };
     vk::DescriptorBufferInfo m_indexBufferInfo = { nullptr, 0, vk::WholeSize };
 
-    // Parallel arrays rebuilt every frame; their capacity is kept, so a frame allocates nothing. The texture
-    // array binding holds at most 256 textures, which keeps the linear lookup cheap.
+    // The texture array binding holds this many textures (PhysicalDevice::getRayTracingTextureCapacity), the same count
+    // its layout and the descriptor pool are sized with. Slots and their image infos are rebuilt every frame in first-seen
+    // order; their capacity is kept, so a frame allocates nothing. A texture past the capacity uses slot 0.
+    TextureSlots m_textureSlots;
     std::vector<vk::DescriptorImageInfo> m_textureImageInfos;
-    std::vector<const Texture*> m_textureKeys;
+    bool m_warnedTextureOverflow = false;
 
     // This frame's distinct volume palettes in first-seen order, and their arrays' image infos (albedo at 2i, specular
     // at 2i + 1); rebuilt by updateVolumeChunkInfos, so their capacity is kept

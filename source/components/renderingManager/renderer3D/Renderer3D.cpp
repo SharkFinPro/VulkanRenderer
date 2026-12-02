@@ -1008,6 +1008,9 @@ namespace vke {
       renderRenderObjects(pipelineManager, lightingManager, &renderInfo3D, pipelineType, draws.runs);
     }
 
+    // Smoke isn't in the acceleration structure; it blends over the trace, occluded by the traced depth
+    renderSmokeSystems(&renderInfo3D, pipelineManager);
+
     renderLinesAndGrid(&renderInfo3D, pipelineManager);
   }
 
@@ -1114,7 +1117,7 @@ namespace vke {
 
   bool Renderer3D::viewOnlyDrawsTestDepth() const
   {
-    if (m_shouldRenderGrid)
+    if (m_shouldRenderGrid || !m_smokeSystemsToRender.empty())
     {
       return true;
     }
@@ -1534,8 +1537,11 @@ namespace vke {
 
   void Renderer3D::createDescriptorPool()
   {
+    // The ray tracing texture array and volume palette arrays are the largest combined image sampler users
+    const uint32_t textureSlots = m_logicalDevice->getPhysicalDevice()->getRayTracingTextureCapacity();
+
     std::vector<vk::DescriptorPoolSize> poolSizes {{
-      {vk::DescriptorType::eCombinedImageSampler, m_logicalDevice->getMaxFramesInFlight() * (256 + 2 * s_maxTracedVolumePalettes)},
+      {vk::DescriptorType::eCombinedImageSampler, m_logicalDevice->getMaxFramesInFlight() * (textureSlots + 2 * s_maxTracedVolumePalettes)},
       {vk::DescriptorType::eStorageImage, m_logicalDevice->getMaxFramesInFlight() * 4},
       {vk::DescriptorType::eStorageBuffer, m_logicalDevice->getMaxFramesInFlight() * 15},
     }};
