@@ -21,13 +21,14 @@ namespace vke {
                                                              std::span<const WindowRect> areas);
 
   // A width by height rectangle centered in area. A rectangle larger than area keeps its size and is placed at area's
-  // top-left corner, so the window's title bar stays on screen.
+  // top-left corner; its frame and title bar lie outside the client rectangle and may still overhang the area.
   [[nodiscard]] WindowRect centerInArea(int width,
                                         int height,
                                         const WindowRect& area);
 
   // A width by height window size scaled by the content scale of the monitor it opens on, as GLFW_SCALE_TO_MONITOR
-  // does for a windowed creation, kept within area and centered in it. A non-positive scale counts as 1.
+  // does for a windowed creation (truncated, as GLFW does), then limited to area's size and centered in it. Only the
+  // client size is limited: the frame and title bar sit outside it and may overhang. A non-positive scale counts as 1.
   [[nodiscard]] WindowRect centerScaledInArea(int width,
                                               int height,
                                               float xscale,
@@ -39,6 +40,18 @@ namespace vke {
   [[nodiscard]] WindowRect restoreWindowedRect(const WindowRect& saved,
                                                std::span<const WindowRect> workAreas,
                                                const WindowRect& fallback);
+
+  // Where a window leaving fullscreen goes. A size taken from the config (sizeIsConfig) on a platform that scales
+  // windows to the monitor (platformScales) is the scaled size centered in fallback; otherwise a remembered position
+  // (hasPosition) is restored through restoreWindowedRect; otherwise remembered's size is centered in fallback.
+  [[nodiscard]] WindowRect chooseLeaveFullscreenRect(bool sizeIsConfig,
+                                                     bool platformScales,
+                                                     bool hasPosition,
+                                                     const WindowRect& remembered,
+                                                     std::span<const WindowRect> workAreas,
+                                                     const WindowRect& fallback,
+                                                     float xscale,
+                                                     float yscale);
 
 } // namespace vke
 

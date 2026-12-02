@@ -237,23 +237,12 @@ namespace vke {
     WindowRect fallback;
     glfwGetMonitorWorkarea(glfwGetWindowMonitor(m_window), &fallback.x, &fallback.y, &fallback.width, &fallback.height);
 
-    WindowRect rect;
-    if (m_windowedSizeIsConfig && scalesToMonitor())
-    {
-      float xscale = 1.0f;
-      float yscale = 1.0f;
-      glfwGetMonitorContentScale(glfwGetWindowMonitor(m_window), &xscale, &yscale);
+    float xscale = 1.0f;
+    float yscale = 1.0f;
+    glfwGetMonitorContentScale(glfwGetWindowMonitor(m_window), &xscale, &yscale);
 
-      rect = centerScaledInArea(m_windowedRect.width, m_windowedRect.height, xscale, yscale, fallback);
-    }
-    else if (m_hasWindowedPosition)
-    {
-      rect = restoreWindowedRect(m_windowedRect, workAreas, fallback);
-    }
-    else
-    {
-      rect = centerInArea(m_windowedRect.width, m_windowedRect.height, fallback);
-    }
+    const WindowRect rect = chooseLeaveFullscreenRect(m_windowedSizeIsConfig, scalesToMonitor(), m_hasWindowedPosition,
+                                                      m_windowedRect, workAreas, fallback, xscale, yscale);
 
     m_windowedSizeIsConfig = false;
 

@@ -80,7 +80,7 @@ namespace {
     check(equal(vke::centerInArea(800, 600, WORK_AREAS[0]), { 560, 220, 800, 600 }), "centers in the primary work area");
     check(equal(vke::centerInArea(800, 600, WORK_AREAS[1]), { -1360, 220, 800, 600 }), "centers in an offset work area");
 
-    // Too wide and too tall: keeps its size, pinned to the top-left so its title bar stays reachable.
+    // Too wide and too tall: keeps its size, pinned to the top-left.
     check(equal(vke::centerInArea(2000, 1200, WORK_AREAS[0]), { 0, 0, 2000, 1200 }), "an oversized window keeps its size at the corner");
     check(equal(vke::centerInArea(2000, 600, WORK_AREAS[2]), { 280, -1040, 2000, 600 }), "each axis centers on its own");
   }
@@ -116,13 +116,43 @@ namespace {
     check(equal(vke::centerScaledInArea(800, 600, 1.0f, 1.0f, WORK_AREAS[0]), vke::centerInArea(800, 600, WORK_AREAS[0])), "a scale of 1 is a no-op");
     check(equal(vke::centerScaledInArea(800, 600, 0.0f, -1.0f, WORK_AREAS[0]), vke::centerInArea(800, 600, WORK_AREAS[0])), "a non-positive scale counts as 1");
 
-    // A size remembered from a windowed window (already scaled) goes back through restoreWindowedRect untouched.
-    constexpr vke::WindowRect remembered { 160, 70, 1600, 900 };
-    check(equal(vke::restoreWindowedRect(remembered, WORK_AREAS, WORK_AREAS[0]), remembered), "a remembered windowed size is not rescaled");
-
-    // Clamped to the work area, then centered, so the window stays fully visible.
+    // Clamped to the work area, then centered; only the client size is limited.
     check(equal(vke::centerScaledInArea(1280, 720, 2.0f, 2.0f, WORK_AREAS[0]), { 0, 0, 1920, 1040 }), "clamps to the work area");
     check(equal(vke::centerScaledInArea(1280, 720, 2.0f, 1.0f, WORK_AREAS[1]), { -1920, 160, 1920, 720 }), "clamps one axis only");
+
+    // GLFW truncates: 1280 * 1.33f = 1702.4 and 720 * 1.33f = 957.6 (lround would give 1702 and 958).
+    check(equal(vke::centerScaledInArea(1280, 720, 1.33f, 1.33f, WORK_AREAS[2]), { 429, -1440 + 221, 1702, 957 }), "truncates a fractional product like GLFW");
+    check(equal(vke::centerScaledInArea(800, 600, 1.1458f, 1.1458f, WORK_AREAS[0]), { 502, 176, 916, 687 }), "truncates at a 1.1458 scale");
+
+    // A work area left of the primary monitor: the unclamped centered x stays negative.
+    constexpr vke::WindowRect leftArea { -1920, 0, 1920, 1040 };
+    check(equal(vke::centerScaledInArea(1280, 720, 1.25f, 1.25f, leftArea), { -1760, 70, 1600, 900 }), "scales and centers on a negative-origin area");
+  }
+
+  void checkLeaveFullscreenChoice()
+  {
+    constexpr vke::WindowRect remembered { 137, 91, 800, 600 };
+    constexpr vke::WindowRect configSize { 0, 0, 1280, 720 };
+    constexpr vke::WindowRect scaledExpected { 160, 70, 1600, 900 };
+    constexpr vke::WindowRect centeredPlain { 320, 160, 1280, 720 };
+
+    // Config-derived size on a scaling platform: scaled, whatever the position flag says.
+    check(equal(vke::chooseLeaveFullscreenRect(true, true, false, configSize, WORK_AREAS, WORK_AREAS[0], 1.25f, 1.25f), scaledExpected), "a config size is scaled where the platform scales");
+    check(equal(vke::chooseLeaveFullscreenRect(true, true, true, configSize, WORK_AREAS, WORK_AREAS[0], 1.25f, 1.25f), scaledExpected), "scaling wins over a remembered position");
+
+    // Config-derived size where the platform does not scale: used as is.
+    check(equal(vke::chooseLeaveFullscreenRect(true, false, false, configSize, WORK_AREAS, WORK_AREAS[0], 1.25f, 1.25f), centeredPlain), "a config size is not scaled where the platform does not");
+
+    // A remembered windowed rect comes back untouched, even with a scale and a scaling platform.
+    check(equal(vke::chooseLeaveFullscreenRect(false, true, true, remembered, WORK_AREAS, WORK_AREAS[0], 1.25f, 1.25f), remembered), "a remembered rect is restored without scaling");
+
+    // A remembered rect whose monitor is gone is recentered, still unscaled.
+    constexpr std::array<vke::WindowRect, 1> primaryOnly {{ WORK_AREAS[0] }};
+    constexpr vke::WindowRect gone { -1700, 300, 1024, 768 };
+    check(equal(vke::chooseLeaveFullscreenRect(false, true, true, gone, primaryOnly, WORK_AREAS[0], 1.25f, 1.25f), { 448, 136, 1024, 768 }), "a remembered rect on a missing monitor is recentered");
+
+    // No position (Wayland): the size is centered on the fallback.
+    check(equal(vke::chooseLeaveFullscreenRect(false, false, false, remembered, WORK_AREAS, WORK_AREAS[0], 1.0f, 1.0f), { 560, 220, 800, 600 }), "without a position the size is centered");
   }
 
 } // namespace
@@ -133,6 +163,7 @@ int main()
   checkCentering();
   checkRestore();
   checkScaledCentering();
+  checkLeaveFullscreenChoice();
 
   std::cout << g_checks - g_failures << " of " << g_checks << " checks passed\n";
 
