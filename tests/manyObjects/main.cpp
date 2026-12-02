@@ -5,10 +5,12 @@
 #include <source/components/imGui/ImGuiInstance.h>
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
+#include <source/components/pipelines/implementations/vertexInputs/Vertex.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
 #include <source/components/window/PresentMode.h>
 #include <source/VulkanEngine.h>
+#include <glm/glm.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <array>
@@ -30,11 +32,7 @@
 
 constexpr float OBJECT_SPACING = 2.5f;
 constexpr size_t ROLLING_FRAMES = 120;
-constexpr std::array MODEL_PATHS {
-  "assets/models/square.glb",
-  "assets/models/cube.obj",
-  "assets/models/curtain.glb"
-};
+constexpr size_t MODEL_COUNT = 3;
 constexpr std::array<std::array<const char*, 2>, 3> MATERIAL_PATHS {{
   { "assets/textures/white.png", "assets/textures/blank_specular.png" },
   { "assets/textures/container.png", "assets/textures/container_specular.png" },
@@ -80,6 +78,13 @@ using Clock = std::chrono::steady_clock;
 [[nodiscard]] vke::EngineConfig createConfig(const Options& options);
 
 [[nodiscard]] uint32_t gridSide(uint32_t objects);
+
+// Flat shaded: each of the 8 faces has its own 3 vertices and its face normal.
+[[nodiscard]] std::shared_ptr<vke::Model> createOctahedron(const vke::VulkanEngine& renderer);
+
+// Three distinct meshes of at most 12 triangles, so the run stays bound by CPU work rather than by geometry
+// throughput.
+[[nodiscard]] std::array<std::shared_ptr<vke::Model>, MODEL_COUNT> createModels(const vke::VulkanEngine& renderer);
 
 [[nodiscard]] std::vector<std::shared_ptr<vke::RenderObject>> createObjects(const vke::VulkanEngine& renderer,
                                                                             const Options& options);
@@ -369,11 +374,7 @@ std::vector<std::shared_ptr<vke::RenderObject>> createObjects(const vke::VulkanE
 
   const auto assets = renderer.getAssetManager();
 
-  std::array<std::shared_ptr<vke::Model>, MODEL_PATHS.size()> models;
-  for (size_t i = 0; i < models.size(); ++i)
-  {
-    models[i] = assets->loadModel(MODEL_PATHS[i]);
-  }
+  const auto models = createModels(renderer);
 
   std::array<std::array<std::shared_ptr<vke::Texture2D>, 2>, MATERIAL_PATHS.size()> materials;
   for (size_t i = 0; i < materials.size(); ++i)
@@ -407,6 +408,53 @@ std::vector<std::shared_ptr<vke::RenderObject>> createObjects(const vke::VulkanE
   }
 
   return result;
+}
+
+std::shared_ptr<vke::Model> createOctahedron(const vke::VulkanEngine& renderer)
+{
+  constexpr std::array<glm::vec3, 6> corners {{
+    { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }
+  }};
+  constexpr std::array<glm::vec2, 3> texCoords {{ { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.5f, 1.0f } }};
+
+  std::vector<vke::Vertex> vertices;
+  std::vector<uint32_t> indices;
+  vertices.reserve(24);
+  indices.reserve(24);
+
+  for (const int x : { 0, 1 })
+  {
+    for (const int y : { 2, 3 })
+    {
+      for (const int z : { 4, 5 })
+      {
+        const glm::vec3 normal = glm::normalize(corners[x] + corners[y] + corners[z]);
+
+        // Counter-clockwise seen from outside, flipped when the three corners come out the other way.
+        const bool flip = glm::dot(glm::cross(corners[y] - corners[x], corners[z] - corners[x]), normal) < 0.0f;
+        const std::array<int, 3> face = flip ? std::array{ x, z, y } : std::array{ x, y, z };
+
+        for (int i = 0; i < 3; i++)
+        {
+          indices.push_back(static_cast<uint32_t>(vertices.size()));
+          vertices.push_back({ .pos = corners[face[i]], .normal = normal, .texCoord = texCoords[i] });
+        }
+      }
+    }
+  }
+
+  return renderer.getAssetManager()->createModel(vertices, indices);
+}
+
+std::array<std::shared_ptr<vke::Model>, MODEL_COUNT> createModels(const vke::VulkanEngine& renderer)
+{
+  const auto assets = renderer.getAssetManager();
+
+  return {
+    assets->loadModel("assets/models/square.glb"),
+    assets->loadModel("assets/models/cube.obj"),
+    createOctahedron(renderer)
+  };
 }
 
 std::vector<std::shared_ptr<vke::Light>> createLights(const vke::VulkanEngine& renderer,

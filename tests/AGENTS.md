@@ -60,8 +60,9 @@ They measure CPU cost. `--frame-rate-limit N` and `--present-mode fifo|fifoRelax
 the present mode; `--frames N` prints a summary of per-frame timings, excluding the first `--warmup` frames, and
 exits.
 
-- `manyObjects` submits many objects sharing a few meshes and materials, with point-light shadows and picking
-  (`--objects N`). Its `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
+- `manyObjects` submits many objects sharing a few low-poly meshes (12 triangles or fewer, so the run stays
+  CPU-bound rather than geometry-bound) and materials, with point-light shadows and picking (`--objects N`). Its
+  `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
 - `meshStream` streams small procedural meshes through `createMesh` (or `createModel` with `--blocking`) while a
