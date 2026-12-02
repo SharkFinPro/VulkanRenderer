@@ -329,8 +329,8 @@ namespace vke {
     std::vector<std::shared_ptr<RenderObject>> m_rayTracedRenderObjects;
 
     // The other passes' draws as runs: the submissions by model for the shadow maps, the pickable ones by model (and
-    // by material too when alpha tested) and the outlines by mask value then model (and by material too when alpha tested). The draw slots hold the lists one after
-    // another: shadow (each point light's six faces', then each spot light's, then each directional light's cascades', each followed
+    // by material too when alpha tested) and the outlines by mask value then model (and by material too when alpha
+    // tested). The draw slots hold the lists one after another: shadow (each point light's six faces', then each spot light's, then each directional light's cascades', each followed
     // by its volume surface list), the pipelines', the volume surfaces', picking (the volume surfaces' last), outline (the volume surfaces' last).
     //
     // Lists are culled against the view they are drawn from, using the submissions' world bounds: the picking and outline
@@ -389,8 +389,8 @@ namespace vke {
 
     std::vector<SlotKey> m_slotKeys;
 
-    // Scratch: this frame's submitted objects drawn with an alpha cutout pipeline, sorted, which the outline mask cuts out
-    // the same way
+    // Scratch: this frame's submitted objects drawn with an alpha cutout pipeline, sorted, which the outline mask
+    // cuts out the same way
     std::vector<const RenderObject*> m_alphaCutoutObjects;
 
     // Each outlined object with its value in the mask, which is its color's index plus one (zero is no outline)
