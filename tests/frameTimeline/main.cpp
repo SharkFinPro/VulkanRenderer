@@ -90,6 +90,60 @@ namespace {
     return submissions;
   }
 
+  // What runFrames observed; each field stays true while its invariant holds
+  struct Findings {
+    bool waitsSatisfied = true;
+    bool noComputeWaitWithoutCompute = true;
+    bool computeWaitPresentWithCompute = true;
+    bool computeWaitLast = true;
+    bool signalsIncrease = true;
+    bool endsReached = true;
+    bool slotWaitsSatisfied = true;
+  };
+
+  // Checks one submission's waits against the values signaled so far
+  void inspectWaits(const Submission& submission,
+                    const bool hasCompute,
+                    const std::set<uint64_t>& signaled,
+                    Findings& findings)
+  {
+    bool hasComputeWait = false;
+
+    for (std::size_t i = 0; i < submission.waits.size(); ++i)
+    {
+      const auto& wait = submission.waits[i];
+
+      findings.waitsSatisfied = findings.waitsSatisfied && (!wait.value || signaled.contains(*wait.value));
+
+      if (wait.kind == WaitKind::compute)
+      {
+        hasComputeWait = true;
+        findings.computeWaitLast = findings.computeWaitLast && i + 1 == submission.waits.size();
+      }
+    }
+
+    if (!submission.isCompute)
+    {
+      findings.noComputeWaitWithoutCompute = findings.noComputeWaitWithoutCompute && (hasCompute || !hasComputeWait);
+      findings.computeWaitPresentWithCompute = findings.computeWaitPresentWithCompute && (!hasCompute || hasComputeWait);
+    }
+  }
+
+  void reportFindings(const Findings& findings,
+                      const bool withoutSwapchain,
+                      const std::string& pattern)
+  {
+    const std::string suffix = " [" + pattern + (withoutSwapchain ? ", no swapchain]" : "]");
+
+    check(findings.waitsSatisfied, "every wait is on a signaled value" + suffix);
+    check(findings.noComputeWaitWithoutCompute, "no compute wait on a frame without compute" + suffix);
+    check(findings.computeWaitPresentWithCompute, "every later submission waits for compute on a compute frame" + suffix);
+    check(findings.computeWaitLast, "the compute wait is the last wait of its submission" + suffix);
+    check(findings.signalsIncrease, "signals only go up" + suffix);
+    check(findings.endsReached, "every frame reaches its end value" + suffix);
+    check(findings.slotWaitsSatisfied, "every slot reuse wait is on a signaled value" + suffix);
+  }
+
   // Runs frames in order; compute(frame) says whether a frame dispatches compute. Every submission can run only once
   // its wait values were signaled by an earlier submission (they execute in submission order here, which is the most
   // permissive schedule, so a wait that no earlier submission signals can never be satisfied).
@@ -101,13 +155,7 @@ namespace {
   {
     std::set<uint64_t> signaled { 0 };
     uint64_t counter = 0;
-    bool waitsSatisfied = true;
-    bool noComputeWaitWithoutCompute = true;
-    bool computeWaitPresentWithCompute = true;
-    bool computeWaitLast = true;
-    bool signalsIncrease = true;
-    bool endsReached = true;
-    bool slotWaitsSatisfied = true;
+    Findings findings;
 
     for (uint64_t frame = 1; frame <= frames; ++frame)
     {
@@ -115,52 +163,23 @@ namespace {
 
       if (const auto slotWait = ft::slotReuseWaitValue(frame, maxFramesInFlight))
       {
-        slotWaitsSatisfied = slotWaitsSatisfied && signaled.contains(*slotWait);
+        findings.slotWaitsSatisfied = findings.slotWaitsSatisfied && signaled.contains(*slotWait);
       }
 
       for (const auto& submission : frameSubmissions(frame, hasCompute, withoutSwapchain))
       {
-        bool hasComputeWait = false;
+        inspectWaits(submission, hasCompute, signaled, findings);
 
-        for (std::size_t i = 0; i < submission.waits.size(); ++i)
-        {
-          const auto& wait = submission.waits[i];
-
-          if (wait.value && !signaled.contains(*wait.value))
-          {
-            waitsSatisfied = false;
-          }
-
-          if (wait.kind == WaitKind::compute)
-          {
-            hasComputeWait = true;
-            computeWaitLast = computeWaitLast && i + 1 == submission.waits.size();
-          }
-        }
-
-        if (!submission.isCompute)
-        {
-          noComputeWaitWithoutCompute = noComputeWaitWithoutCompute && (hasCompute || !hasComputeWait);
-          computeWaitPresentWithCompute = computeWaitPresentWithCompute && (!hasCompute || hasComputeWait);
-        }
-
-        signalsIncrease = signalsIncrease && submission.signal > counter;
+        findings.signalsIncrease = findings.signalsIncrease && submission.signal > counter;
         counter = submission.signal;
         signaled.insert(counter);
       }
 
-      endsReached = endsReached && counter == ft::frameEndValue(frame) && counter / ft::signalsPerFrame == frame;
+      findings.endsReached = findings.endsReached && counter == ft::frameEndValue(frame) &&
+                             counter / ft::signalsPerFrame == frame;
     }
 
-    const std::string suffix = " [" + pattern + (withoutSwapchain ? ", no swapchain]" : "]");
-
-    check(waitsSatisfied, "every wait is on a signaled value" + suffix);
-    check(noComputeWaitWithoutCompute, "no compute wait on a frame without compute" + suffix);
-    check(computeWaitPresentWithCompute, "every later submission waits for compute on a compute frame" + suffix);
-    check(computeWaitLast, "the compute wait is the last wait of its submission" + suffix);
-    check(signalsIncrease, "signals only go up" + suffix);
-    check(endsReached, "every frame reaches its end value" + suffix);
-    check(slotWaitsSatisfied, "every slot reuse wait is on a signaled value" + suffix);
+    reportFindings(findings, withoutSwapchain, pattern);
   }
 
   void runPatterns(const bool withoutSwapchain)
