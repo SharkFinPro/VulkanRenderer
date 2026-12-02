@@ -10,7 +10,8 @@ notes are in [docs/architecture/build.md](../../docs/architecture/build.md).
   `VKE_SHADER_DEBUG_INFO` itself so a host application adding the engine can set it.
 - `Headers.cmake` copies `*.h` into `include/VulkanEngine/` for FetchContent consumers.
 - `source/` is exported as a PUBLIC include directory, and engine files include each other by paths rooted at it
-  (`utilities/Buffers.h`), never `../`, so consumers compiling through the header copies stay under MAX_PATH.
+  (`utilities/Buffers.h`), never `../`, so consumers compiling through the header copies stay under MAX_PATH. The
+  copies therefore need that directory, which consumers get by linking the target.
 - Build for consumers too: use paths relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the
   consumer's root under FetchContent.
 - With `VKE_SHADER_DEBUG_INFO` on, shaders compile in two steps (`PreprocessShader.cmake`, then `-gVS` on the

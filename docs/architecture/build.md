@@ -19,6 +19,9 @@ update it in the same change when that behavior moves. The modules live in `sour
   ImGui (docking), FreeType 2.14.1. Vulkan is `find_package`d. `imgui` is compiled as a local static target with the
   GLFW+Vulkan backends.
 - `Headers.cmake` copies public headers (`*.h`) into `include/VulkanEngine/` for external (FetchContent) consumers.
+  The copies are not self-contained: their rooted includes resolve through the exported `source/` directory, so a
+  consumer links the `VulkanEngine` target rather than only adding the copy directory to its include path. A
+  consumer header at the same rooted path as an engine one (`utilities/Buffers.h`, say) would be picked instead.
 - The library exports `source/` as a PUBLIC include directory. Engine files include each other by paths rooted
   there (`components/pipelines/Pipeline.h`, `utilities/Buffers.h`), never by `../`: MSVC opens the unnormalized
   `dir/../..` path, so a long relative include can pass MAX_PATH (260) in a deep consumer build directory (C1083)
