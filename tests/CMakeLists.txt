@@ -66,13 +66,13 @@ add_subdirectory(foliageLayout)
 add_test(NAME foliageLayout COMMAND foliageLayout)
 add_dependencies(build_all foliageLayout)
 
-add_subdirectory(frameTimeline)
-add_test(NAME frameTimeline COMMAND frameTimeline)
-add_dependencies(build_all frameTimeline)
-
 add_subdirectory(frameLimiter)
 add_test(NAME frameLimiter COMMAND frameLimiter)
 add_dependencies(build_all frameLimiter)
+
+add_subdirectory(frameTimeline)
+add_test(NAME frameTimeline COMMAND frameTimeline)
+add_dependencies(build_all frameTimeline)
 
 add_subdirectory(jobPool)
 add_test(NAME jobPool COMMAND jobPool)

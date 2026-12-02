@@ -14,8 +14,8 @@ namespace vke {
   // GPU↔GPU ordering within a frame (compute → offscreen → swapchain) and CPU frame pacing are
   // both driven by a single timeline semaphore: each frame owns three monotonically increasing
   // values (FrameTimeline.h), one per submission. A frame that has no compute work skips the
-  // compute submission and its value, and the later submissions do not wait for it. Binary semaphores remain only where WSI requires
-  // them (image acquisition and presentation).
+  // compute submission and its value, and the later submissions do not wait for it. Binary
+  // semaphores remain only where WSI requires them (image acquisition and presentation).
   class FrameScheduler {
   public:
     explicit FrameScheduler(std::shared_ptr<LogicalDevice> logicalDevice);

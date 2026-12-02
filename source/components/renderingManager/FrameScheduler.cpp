@@ -81,7 +81,7 @@ namespace vke {
     };
 
     const vk::SubmitInfo2 submitInfo {
-      .waitSemaphoreInfoCount = m_computeSubmitted ? 1u : 0u,
+      .waitSemaphoreInfoCount = FrameTimeline::offscreenWaitCount(m_computeSubmitted),
       .pWaitSemaphoreInfos = &waitSemaphoreInfo,
       .commandBufferInfoCount = 1,
       .pCommandBufferInfos = &commandBufferSubmitInfo,
@@ -135,7 +135,7 @@ namespace vke {
 
     const vk::SubmitInfo2 submitInfo {
       // The compute wait is last so a frame without compute drops it.
-      .waitSemaphoreInfoCount = m_computeSubmitted ? 3u : 2u,
+      .waitSemaphoreInfoCount = FrameTimeline::swapchainWaitCount(m_computeSubmitted),
       .pWaitSemaphoreInfos = waitSemaphoreInfos.data(),
       .commandBufferInfoCount = 1,
       .pCommandBufferInfos = &commandBufferSubmitInfo,
@@ -162,7 +162,7 @@ namespace vke {
     };
 
     const vk::SubmitInfo2 submitInfo {
-      .waitSemaphoreInfoCount = 1,
+      .waitSemaphoreInfoCount = FrameTimeline::frameEndWaitCount(m_computeSubmitted),
       .pWaitSemaphoreInfos = &waitSemaphoreInfo,
       .signalSemaphoreInfoCount = 1,
       .pSignalSemaphoreInfos = &signalSemaphoreInfo

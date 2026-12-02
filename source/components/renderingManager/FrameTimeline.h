@@ -52,6 +52,27 @@ namespace vke {
       return baseValue(frameNumber) + computeFinished;
     }
 
+    // How many entries of each submission's wait array are used. The compute wait is the last entry of every array
+    // that has one, so a frame without compute drops it by shortening the count.
+
+    // The offscreen submission's waits: [compute].
+    [[nodiscard]] constexpr uint32_t offscreenWaitCount(const bool computeSubmitted)
+    {
+      return computeSubmitted ? 1u : 0u;
+    }
+
+    // The swapchain submission's waits: [offscreen finished, image available, compute].
+    [[nodiscard]] constexpr uint32_t swapchainWaitCount(const bool computeSubmitted)
+    {
+      return computeSubmitted ? 3u : 2u;
+    }
+
+    // The no-swapchain frame end's waits: [compute].
+    [[nodiscard]] constexpr uint32_t frameEndWaitCount(const bool computeSubmitted)
+    {
+      return computeSubmitted ? 1u : 0u;
+    }
+
   } // namespace FrameTimeline
 
 } // namespace vke
