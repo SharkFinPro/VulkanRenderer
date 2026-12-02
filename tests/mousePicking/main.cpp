@@ -29,12 +29,20 @@ void setupScene(const vke::VulkanEngine& renderer,
 
 std::shared_ptr<vke::Model> createOctahedron(const vke::VulkanEngine& renderer);
 
+void setupIconShadowScene(const vke::VulkanEngine& renderer,
+                          std::vector<MousePickingObject>& mousePickingObjects,
+                          std::vector<std::shared_ptr<vke::RenderObject>>& objects,
+                          std::vector<std::shared_ptr<vke::Light>>& lights);
+
 namespace {
 
-  // --raster turns ray tracing off; --outline-icon outlines the ring icon every frame, so its outline can be checked
-  // without the mouse.
+  // --raster turns ray tracing off, --icon-shadow shows only a wall, the icon in front of it and a light in front of the icon,
+  // so the icon's shadow shows on the wall, --twice also submits every object with the object pipeline, and
+  // --outline-icon outlines the ring icon every frame, so its outline can be checked without the mouse.
   struct Options {
     bool raster = false;
+    bool iconShadow = false;
+    bool twice = false;
     bool outlineIcon = false;
   };
 
@@ -48,6 +56,8 @@ namespace {
       const std::string_view arg = argv[i];
 
       g_options.raster = g_options.raster || arg == "--raster";
+      g_options.iconShadow = g_options.iconShadow || arg == "--icon-shadow";
+      g_options.twice = g_options.twice || arg == "--twice";
       g_options.outlineIcon = g_options.outlineIcon || arg == "--outline-icon";
     }
   }
@@ -164,7 +174,7 @@ int main(const int argc,
         .closeOnEscape = true
       },
       .camera {
-        .position = { 0.0f, 0.0f, -5.0f }
+        .position = g_options.iconShadow ? glm::vec3{ 0.0f, 0.0f, -14.0f } : glm::vec3{ 0.0f, 0.0f, -5.0f }
       },
       .rendering {
         .rayTracingEnabled = !g_options.raster
@@ -215,6 +225,12 @@ void setupScene(const vke::VulkanEngine& renderer,
   const auto specularMap = renderer.getAssetManager()->loadTexture("assets/textures/blank_specular.png");
   const auto model = renderer.getAssetManager()->loadModel("assets/models/square.glb");
 
+  if (g_options.iconShadow)
+  {
+    setupIconShadowScene(renderer, mousePickingObjects, objects, lights);
+    return;
+  }
+
   const auto object1 = renderer.getAssetManager()->loadRenderObject(texture, specularMap, model);
   object1->setPosition({ 0, -5, 0 });
   mousePickingObjects.push_back({ object1 });
@@ -255,6 +271,30 @@ void setupScene(const vke::VulkanEngine& renderer,
   lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.5f, 1.0f));
 
   lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
+}
+
+void setupIconShadowScene(const vke::VulkanEngine& renderer,
+                          std::vector<MousePickingObject>& mousePickingObjects,
+                          std::vector<std::shared_ptr<vke::RenderObject>>& objects,
+                          std::vector<std::shared_ptr<vke::Light>>& lights)
+{
+  const auto texture = renderer.getAssetManager()->loadTexture("assets/textures/white.png");
+  const auto specularMap = renderer.getAssetManager()->loadTexture("assets/textures/blank_specular.png");
+
+  const auto wall = renderer.getAssetManager()->loadRenderObject(texture, specularMap,
+                                                                 renderer.getAssetManager()->loadModel("assets/models/square.glb"));
+  wall->setPosition({ 0, 0, 3.0f });
+  wall->setScale({ 4.0f, 4.0f, 0.1f });
+  mousePickingObjects.push_back({ wall });
+  objects.push_back(wall);
+
+  const auto iconTexture = renderer.getAssetManager()->loadTexture("assets/textures/icon_ring.png");
+  const auto icon = renderer.getAssetManager()->loadRenderObject(iconTexture, specularMap,
+                                                                 renderer.getAssetManager()->loadModel("assets/models/curtain.glb"));
+  mousePickingObjects.push_back({ icon, false, false, vke::PipelineType::texturedPlane });
+  objects.push_back(icon);
+
+  lights.push_back(renderer.getLightingManager()->createPointLight({ 2.0f, 2.0f, -3.0f }, { 1.0f, 1.0f, 1.0f }, 0.1f, 0.5f, 1.0f));
 }
 
 // Flat shaded: each of the 8 faces has its own 3 vertices and its face normal.
@@ -343,6 +383,13 @@ void renderScene(vke::VulkanEngine& renderer,
   // Render Objects
   for (auto& [object, hovering, selected, pipelineType] : objects)
   {
+    // The outline would cover the icon and its shadow
+    if (g_options.iconShadow)
+    {
+      selected = false;
+      hovering = false;
+    }
+
     if (selected)
     {
       r3d->renderOutline(object, { 1.0f, 0.5f, 0.0f, 1.0f });
@@ -353,6 +400,11 @@ void renderScene(vke::VulkanEngine& renderer,
     }
 
     r3d->renderObject(object, pipelineType, &hovering);
+
+    if (g_options.twice)
+    {
+      r3d->renderObject(object, vke::PipelineType::object);
+    }
   }
 
   for (const auto& light : lights)

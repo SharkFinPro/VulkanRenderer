@@ -1,5 +1,6 @@
 #include "WindowPlacement.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace vke {
@@ -53,6 +54,21 @@ namespace vke {
       .width = width,
       .height = height
     };
+  }
+
+  WindowRect centerScaledInArea(const int width,
+                                const int height,
+                                const float xscale,
+                                const float yscale,
+                                const WindowRect& area)
+  {
+    const auto scaled = [](const int size, const float scale, const int limit) {
+      const float factor = scale > 0.0f ? scale : 1.0f;
+      const auto value = static_cast<int>(std::lround(static_cast<double>(size) * factor));
+      return std::max(1, std::min(value, std::max(1, limit)));
+    };
+
+    return centerInArea(scaled(width, xscale, area.width), scaled(height, yscale, area.height), area);
   }
 
   WindowRect restoreWindowedRect(const WindowRect& saved,

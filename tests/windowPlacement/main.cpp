@@ -105,6 +105,26 @@ namespace {
     check(equal(vke::restoreWindowedRect(onPrimary, {}, WORK_AREAS[2]), { 880, -1040, 800, 600 }), "recenters when no monitor is listed");
   }
 
+  void checkScaledCentering()
+  {
+    // A 1280x720 config on a 125% monitor opens at 1600x900, as GLFW_SCALE_TO_MONITOR sizes a windowed creation.
+    check(equal(vke::centerScaledInArea(1280, 720, 1.25f, 1.25f, WORK_AREAS[0]), { 160, 70, 1600, 900 }), "scales by 1.25");
+    check(equal(vke::centerScaledInArea(800, 450, 2.0f, 2.0f, WORK_AREAS[0]), { 160, 70, 1600, 900 }), "scales by 2");
+    check(equal(vke::centerScaledInArea(800, 450, 2.0f, 1.0f, WORK_AREAS[0]), { 160, 295, 1600, 450 }), "scales each axis on its own");
+
+    // A scale of 1 is the plain centered size.
+    check(equal(vke::centerScaledInArea(800, 600, 1.0f, 1.0f, WORK_AREAS[0]), vke::centerInArea(800, 600, WORK_AREAS[0])), "a scale of 1 is a no-op");
+    check(equal(vke::centerScaledInArea(800, 600, 0.0f, -1.0f, WORK_AREAS[0]), vke::centerInArea(800, 600, WORK_AREAS[0])), "a non-positive scale counts as 1");
+
+    // A size remembered from a windowed window (already scaled) goes back through restoreWindowedRect untouched.
+    constexpr vke::WindowRect remembered { 160, 70, 1600, 900 };
+    check(equal(vke::restoreWindowedRect(remembered, WORK_AREAS, WORK_AREAS[0]), remembered), "a remembered windowed size is not rescaled");
+
+    // Clamped to the work area, then centered, so the window stays fully visible.
+    check(equal(vke::centerScaledInArea(1280, 720, 2.0f, 2.0f, WORK_AREAS[0]), { 0, 0, 1920, 1040 }), "clamps to the work area");
+    check(equal(vke::centerScaledInArea(1280, 720, 2.0f, 1.0f, WORK_AREAS[1]), { -1920, 160, 1920, 720 }), "clamps one axis only");
+  }
+
 } // namespace
 
 int main()
@@ -112,6 +132,7 @@ int main()
   checkMonitorChoice();
   checkCentering();
   checkRestore();
+  checkScaledCentering();
 
   std::cout << g_checks - g_failures << " of " << g_checks << " checks passed\n";
 

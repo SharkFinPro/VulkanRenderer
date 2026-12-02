@@ -446,10 +446,17 @@ namespace vke {
 
   void Renderer3D::sortDrawCandidates()
   {
-    // The render submissions as a list keyed by model alone (no material, no mask value) sorts them: the shadow lists.
+    // The scene entries as a list keyed by model alone (no material, no mask value) sorts them: the shadow lists.
     // Lists that also key by material (the scene and picking lists) build their own items and sort them.
-    m_slotsByModel.resize(m_renderObjectsToRenderFlattened.size());
-    std::iota(m_slotsByModel.begin(), m_slotsByModel.end(), 0u);
+    m_slotsByModel.clear();
+
+    for (uint32_t slot = 0; slot < m_slotInScene.size(); ++slot)
+    {
+      if (m_slotInScene[slot])
+      {
+        m_slotsByModel.push_back(slot);
+      }
+    }
 
     std::ranges::sort(m_slotsByModel, [this](const uint32_t a, const uint32_t b)
     {
@@ -632,7 +639,7 @@ namespace vke {
     // The world box of everything that casts shadows, which the cascades' depth ranges reach back to
     AABB casterBounds;
 
-    for (size_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
+    for (const uint32_t slot : m_slotsByModel)
     {
       const AABB& bounds = m_slotBounds[slot];
 
@@ -1208,6 +1215,8 @@ namespace vke {
 
     m_renderObjectsToRenderFlattened.clear();
     m_pickIds.clear();
+    m_slotInScene.clear();
+    m_sceneMembership.clear();
     m_rayTracedRenderObjects.clear();
 
     m_outlineObjects.clear();
@@ -1301,7 +1310,13 @@ namespace vke {
 
     m_pickIds.push_back(0);
 
-    if (!isViewOnlyPipeline(pipelineType))
+    // Membership is per submission: the first scene submission of an object is its entry for shadows and the TLAS,
+    // whatever pipelines follow, and the TLAS instance comes from the object alone, never from the pipeline.
+    const bool inScene = m_sceneMembership.admit(renderObject.get(), isViewOnlyPipeline(pipelineType));
+
+    m_slotInScene.push_back(inScene);
+
+    if (inScene)
     {
       m_rayTracedRenderObjects.push_back(renderObject);
     }

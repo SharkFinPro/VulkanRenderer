@@ -4,6 +4,7 @@
 #include "DrawRun.h"
 #include "RayTracer.h"
 #include "PickResult.h"
+#include "SceneMembership.h"
 #include "Renderer3DPushConstants.h"
 #include "../../pipelines/implementations/common/PipelineTypes.h"
 #include "../../pipelines/implementations/vertexInputs/LineInstance.h"
@@ -325,10 +326,15 @@ namespace vke {
     // By slot: the submission's picking id, or 0 when it is not pickable
     std::vector<uint32_t> m_pickIds;
 
-    // The flattened list without view-only submissions, which are rasterized rather than traced
+    // By slot: whether the submission is its object's scene entry, which the shadow maps and the TLAS draw. View-only
+    // submissions are not, and an object submitted with several scene pipelines has one, its first.
+    std::vector<uint8_t> m_slotInScene;
+    SceneMembership m_sceneMembership;
+
+    // The objects of the scene entries, in submission order; what the ray tracer builds the TLAS from
     std::vector<std::shared_ptr<RenderObject>> m_rayTracedRenderObjects;
 
-    // The other passes' draws as runs: the submissions by model for the shadow maps, the pickable ones by model (and
+    // The other passes' draws as runs: the scene entries by model for the shadow maps, the pickable ones by model (and
     // by material too when alpha tested) and the outlines by mask value then model (and by material too when alpha
     // tested). The draw slots hold the lists one after another: shadow (each point light's six faces', then each spot light's, then each directional light's cascades', each followed
     // by its volume surface list), the pipelines', the volume surfaces', picking (the volume surfaces' last), outline (the volume surfaces' last).
@@ -441,7 +447,7 @@ namespace vke {
     std::vector<VolumeChunk> m_volumeChunks;
 
     // The frame's draw candidates in the order buildDrawRuns sorts a list into (drawsBefore), sorted once by
-    // sortDrawCandidates: the render submissions' slots as a list that groups by model alone keys them (the shadow lists),
+    // sortDrawCandidates: the scene entries' slots as a list that groups by model alone keys them (the shadow lists),
     // and the submitted surfaces' chunks, by draw and chunk index. Every list cut from them in this order arrives sorted,
     // so the dozen or more lists built from the same candidates each frame (four per directional light, six per point
     // light, the scene and picking lists) don't each sort again.
