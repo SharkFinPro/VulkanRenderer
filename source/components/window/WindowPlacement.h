@@ -26,6 +26,14 @@ namespace vke {
                                         int height,
                                         const WindowRect& area);
 
+  // A width by height window size scaled by the content scale of the monitor it opens on, as GLFW_SCALE_TO_MONITOR
+  // does for a windowed creation, kept within area and centered in it. A non-positive scale counts as 1.
+  [[nodiscard]] WindowRect centerScaledInArea(int width,
+                                              int height,
+                                              float xscale,
+                                              float yscale,
+                                              const WindowRect& area);
+
   // Where a window leaving fullscreen goes: saved, its placement before entering, while it still overlaps one of
   // workAreas; otherwise (its monitor was disconnected or rearranged meanwhile) saved's size centered in fallback.
   [[nodiscard]] WindowRect restoreWindowedRect(const WindowRect& saved,
