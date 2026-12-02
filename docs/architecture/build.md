@@ -29,6 +29,13 @@ update it in the same change when that behavior moves. The modules live in `sour
 - The `VKE_SHADER_DEBUG_INFO` option (default OFF, defined in `CompileShaders.cmake` so a host application adding the
   engine can set it) adds `-gVS`, embedding source and line info in the SPIR-V for GPU profilers and capture tools,
   at about 3x the `.spv` size. `*.spv` is git-ignored.
+- With debug info on, each shader is first preprocessed (`PreprocessShader.cmake`, run with `cmake -P` because
+  `glslangValidator -E` writes to stdout) into `<name>.pp.<stage>` next to the `.spv`, and that file is compiled with
+  `-S <stage>`. glslang attributes struct members of an `#include`d file to the including file's debug source, which
+  spirv-val rejects (KhronosGroup/glslang#4394); the preprocessed text carries `#line` directives instead. Remove the
+  step once glslang fixes it. With debug info off the shader compiles in one step.
+- That debug info can use `OpExtInstWithForwardRefsKHR`, so the device enables `VK_KHR_shader_relaxed_extended_instruction`
+  and its `shaderRelaxedExtendedInstruction` feature whenever the GPU offers them (optional, never required).
 
 ## Assets
 

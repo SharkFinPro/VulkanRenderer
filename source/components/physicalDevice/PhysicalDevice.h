@@ -35,6 +35,9 @@ namespace vke {
     vk::KHRDeferredHostOperationsExtensionName
   };
 
+  // Optional: SPIR-V from shaders built with debug info can use OpExtInstWithForwardRefsKHR.
+  constexpr const char* relaxedExtendedInstructionExtension = vk::KHRShaderRelaxedExtendedInstructionExtensionName;
+
   struct QueueFamilyIndices {
     std::optional<uint32_t> graphicsFamily;
     std::optional<uint32_t> presentFamily;
@@ -86,6 +89,8 @@ namespace vke {
 
     [[nodiscard]] vk::PhysicalDeviceRayTracingPipelinePropertiesKHR getRayTracingPipelineProperties() const;
 
+    [[nodiscard]] bool supportsRelaxedExtendedInstruction() const;
+
     [[nodiscard]] GpuCapabilities getCapabilities() const;
 
     // Slots of the ray tracing texture array, from this device's descriptor limits (see rayTracingTextureCapacity).
@@ -97,10 +102,11 @@ namespace vke {
       vk::PhysicalDeviceVulkan12Features,
       vk::PhysicalDeviceVulkan13Features,
       vk::PhysicalDeviceAccelerationStructureFeaturesKHR,
-      vk::PhysicalDeviceRayTracingPipelineFeaturesKHR
+      vk::PhysicalDeviceRayTracingPipelineFeaturesKHR,
+      vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR
     >;
 
-    [[nodiscard]] static FeatureChain makeEnabledFeatures(bool rayTracing);
+    [[nodiscard]] static FeatureChain makeEnabledFeatures(bool rayTracing, bool relaxedExtendedInstruction);
 
     friend class ImGuiInstance;
 
@@ -117,6 +123,8 @@ namespace vke {
 
     bool m_supportsRayTracing = false;
 
+    bool m_supportsRelaxedExtendedInstruction = false;
+
     void pickPhysicalDevice(const std::shared_ptr<Instance>& instance);
 
     // The first missing requirement, or nothing when the device is suitable.
@@ -128,6 +136,8 @@ namespace vke {
                                                           std::span<const char* const> extensions);
 
     [[nodiscard]] static bool checkRayTracingSupport(const vk::raii::PhysicalDevice& device);
+
+    [[nodiscard]] static bool checkRelaxedExtendedInstructionSupport(const vk::raii::PhysicalDevice& device);
 
     [[nodiscard]] SwapChainSupportDetails querySwapChainSupport(const vk::raii::PhysicalDevice& device) const;
 

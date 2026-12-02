@@ -15,6 +15,9 @@ keep.
   `maxRayRecursionDepth` of at least `rayRecursionDepth` (`RayRecursion.h`, which the pipeline requests too); without
   any of them the engine rasterizes, and code that creates ray tracing resources (buffer usages, BLAS/TLAS) checks
   `supportsRayTracing()` first.
+- **Relaxed extended instruction is optional.** `VK_KHR_shader_relaxed_extended_instruction` and its feature are
+  enabled when the chosen GPU has them (`supportsRelaxedExtendedInstruction()`), because shaders built with debug info
+  can use `OpExtInstWithForwardRefsKHR`. It is not in the required tables and never affects selection.
 - **Preference** among suitable GPUs is `isPreferredDevice` in `DeviceRanking.cpp`, checked by the `deviceRanking`
   headless test: device type (discrete, integrated, virtual, other, CPU), then ray tracing, then device-local
   memory; a tie keeps the device enumerated first.

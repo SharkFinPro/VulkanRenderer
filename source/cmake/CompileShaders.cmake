@@ -52,12 +52,29 @@ function(compile_shaders)
     list(APPEND SPV_FILES ${SPV_FILE})
 
     # Add compilation command
-    add_custom_command(
-      OUTPUT ${SPV_FILE}
-      COMMAND glslangValidator --target-env vulkan1.3 -V ${shaderDebugFlags} -I${shadersSrc}/include ${SHADER} -o ${SPV_FILE}
-      DEPENDS ${SHADER} ${COMMON_SHADER_FILES}
-      COMMENT "Compiling shader: ${REL_PATH}"
-    )
+    if (VKE_SHADER_DEBUG_INFO)
+      # Preprocess first: glslang -gVS attributes members of an included file to the including file, which
+      # spirv-val rejects (KhronosGroup/glslang#4394). Remove this step once glslang fixes it.
+      get_filename_component(STAGE ${SHADER} LAST_EXT)
+      string(SUBSTRING ${STAGE} 1 -1 STAGE)
+      set(PP_FILE "${shadersDst}/${DIR_PATH}/${FILENAME}.pp.${STAGE}")
+
+      add_custom_command(
+        OUTPUT ${SPV_FILE}
+        COMMAND ${CMAKE_COMMAND} -DSHADER=${SHADER} -DINCLUDE_DIR=${shadersSrc}/include -DOUTPUT=${PP_FILE}
+                -P ${CMAKE_CURRENT_LIST_DIR}/PreprocessShader.cmake
+        COMMAND glslangValidator --target-env vulkan1.3 -V ${shaderDebugFlags} -S ${STAGE} ${PP_FILE} -o ${SPV_FILE}
+        DEPENDS ${SHADER} ${COMMON_SHADER_FILES} ${CMAKE_CURRENT_LIST_DIR}/PreprocessShader.cmake
+        COMMENT "Compiling shader: ${REL_PATH}"
+      )
+    else()
+      add_custom_command(
+        OUTPUT ${SPV_FILE}
+        COMMAND glslangValidator --target-env vulkan1.3 -V -I${shadersSrc}/include ${SHADER} -o ${SPV_FILE}
+        DEPENDS ${SHADER} ${COMMON_SHADER_FILES}
+        COMMENT "Compiling shader: ${REL_PATH}"
+      )
+    endif()
   endforeach()
 
   # Define a custom target for shaders

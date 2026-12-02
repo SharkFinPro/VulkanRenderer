@@ -410,13 +410,19 @@ namespace vke {
       queueCreateInfos.push_back(queueCreateInfo);
     }
 
-    auto enabledFeatures = PhysicalDevice::makeEnabledFeatures(m_physicalDevice->supportsRayTracing());
+    auto enabledFeatures = PhysicalDevice::makeEnabledFeatures(m_physicalDevice->supportsRayTracing(),
+                                                                m_physicalDevice->supportsRelaxedExtendedInstruction());
 
     auto extensions = std::vector(deviceExtensions.begin(), deviceExtensions.end());
 
     if (m_physicalDevice->supportsRayTracing())
     {
       extensions.insert(extensions.end(), rayTracingDeviceExtensions.begin(), rayTracingDeviceExtensions.end());
+    }
+
+    if (m_physicalDevice->supportsRelaxedExtendedInstruction())
+    {
+      extensions.push_back(relaxedExtendedInstructionExtension);
     }
 
     const vk::DeviceCreateInfo createInfo {

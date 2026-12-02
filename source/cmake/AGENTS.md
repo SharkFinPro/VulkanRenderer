@@ -11,3 +11,6 @@ notes are in [docs/architecture/build.md](../../docs/architecture/build.md).
 - `Headers.cmake` copies `*.h` into `include/VulkanEngine/` for FetchContent consumers.
 - Build for consumers too: use paths relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the
   consumer's root under FetchContent.
+- With `VKE_SHADER_DEBUG_INFO` on, shaders compile in two steps (`PreprocessShader.cmake`, then `-gVS` on the
+  preprocessed file) to dodge KhronosGroup/glslang#4394. Keep the off path a single plain `glslangValidator` call, and
+  keep the preprocess step portable (`cmake -P`, no shell redirection).
