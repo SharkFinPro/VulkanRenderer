@@ -1,6 +1,6 @@
 #include "SwordfernPipeline.h"
-#include "../../../commandBuffer/CommandBuffer.h"
-#include "../../../renderingManager/renderer3D/foliage/FoliageLayout.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/renderingManager/renderer3D/foliage/FoliageLayout.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat4x4.hpp>
 #include <cassert>

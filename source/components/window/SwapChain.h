@@ -2,7 +2,7 @@
 #define VKE_SWAPCHAIN_H
 
 #include "PresentMode.h"
-#include "../renderingManager/ImageResource.h"
+#include "components/renderingManager/ImageResource.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <vector>

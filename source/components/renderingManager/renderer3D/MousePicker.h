@@ -2,7 +2,7 @@
 #define VKE_MOUSEPICKER_H
 
 #include "DrawRun.h"
-#include "../../logicalDevice/DeviceObject.h"
+#include "components/logicalDevice/DeviceObject.h"
 #include "PickRequests.h"
 #include "PickResult.h"
 #include <glm/mat4x4.hpp>

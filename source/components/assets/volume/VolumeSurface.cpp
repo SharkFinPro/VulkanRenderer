@@ -1,7 +1,7 @@
 #include "VolumeSurface.h"
 #include "MarchingCubesExtractor.h"
-#include "../objects/Mesh.h"
-#include "../../logicalDevice/LogicalDevice.h"
+#include "components/assets/objects/Mesh.h"
+#include "components/logicalDevice/LogicalDevice.h"
 #include <atomic>
 #include <cmath>
 #include <cstddef>

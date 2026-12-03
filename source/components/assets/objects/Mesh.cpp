@@ -1,9 +1,9 @@
 #include "Mesh.h"
-#include "../../commandBuffer/CommandBuffer.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../physicalDevice/PhysicalDevice.h"
-#include "../../uploadQueue/UploadQueue.h"
-#include "../../../utilities/Buffers.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
+#include "components/uploadQueue/UploadQueue.h"
+#include "utilities/Buffers.h"
 #include <glm/vec3.hpp>
 #include <cstdint>
 #include <cstring>

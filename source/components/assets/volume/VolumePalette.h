@@ -2,7 +2,7 @@
 #define VKE_VOLUMEPALETTE_H
 
 #include "VolumeMaterial.h"
-#include "../../logicalDevice/DeviceObject.h"
+#include "components/logicalDevice/DeviceObject.h"
 #include <glm/vec4.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <array>

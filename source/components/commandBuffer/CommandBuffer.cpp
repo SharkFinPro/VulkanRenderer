@@ -1,5 +1,5 @@
 #include "CommandBuffer.h"
-#include "../logicalDevice/LogicalDevice.h"
+#include "components/logicalDevice/LogicalDevice.h"
 
 namespace vke {
   CommandBuffer::CommandBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,

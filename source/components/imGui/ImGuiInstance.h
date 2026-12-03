@@ -1,8 +1,8 @@
 #ifndef VKE_IMGUIINSTANCE_H
 #define VKE_IMGUIINSTANCE_H
 
-#include "../../EngineConfig.h"
-#include "../../utilities/EventSystem.h"
+#include "EngineConfig.h"
+#include "utilities/EventSystem.h"
 #include <imgui.h>
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>

@@ -3,7 +3,7 @@
 
 #include "PooledMemory.h"
 #include "PooledMemoryKey.h"
-#include "../../utilities/ShutdownRegistry.h"
+#include "utilities/ShutdownRegistry.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <map>
 #include <memory>

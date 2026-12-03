@@ -1,8 +1,8 @@
 #include "TextureCubemap.h"
-#include "../../commandBuffer/SingleUseCommandBuffer.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../../utilities/Buffers.h"
-#include "../../../utilities/Images.h"
+#include "components/commandBuffer/SingleUseCommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "utilities/Buffers.h"
+#include "utilities/Images.h"
 #include <stb_image.h>
 #include <stdexcept>
 

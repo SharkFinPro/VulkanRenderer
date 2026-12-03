@@ -1,7 +1,7 @@
 #ifndef VKE_DESCRIPTORSET_H
 #define VKE_DESCRIPTORSET_H
 
-#include "../../logicalDevice/DeviceObject.h"
+#include "components/logicalDevice/DeviceObject.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <functional>
 #include <memory>

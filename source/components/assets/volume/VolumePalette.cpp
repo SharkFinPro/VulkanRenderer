@@ -1,10 +1,10 @@
 #include "VolumePalette.h"
-#include "../textures/Texture2D.h"
-#include "../textures/Texture2DArray.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../physicalDevice/PhysicalDevice.h"
-#include "../../pipelines/descriptorSets/DescriptorSet.h"
-#include "../../../utilities/Buffers.h"
+#include "components/assets/textures/Texture2D.h"
+#include "components/assets/textures/Texture2DArray.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
+#include "components/pipelines/descriptorSets/DescriptorSet.h"
+#include "utilities/Buffers.h"
 #include <cstring>
 #include <stdexcept>
 #include <utility>

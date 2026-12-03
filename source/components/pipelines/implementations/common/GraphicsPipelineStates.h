@@ -1,13 +1,13 @@
 #ifndef VKE_GRAPHICSPIPELINESTATES_H
 #define VKE_GRAPHICSPIPELINESTATES_H
 
-#include "../vertexInputs/LineInstance.h"
-#include "../vertexInputs/Particle.h"
-#include "../vertexInputs/Vertex.h"
-#include "../vertexInputs/SmokeParticle.h"
-#include "../vertexInputs/VolumeVertexInput.h"
-#include "../../../logicalDevice/LogicalDevice.h"
-#include "../../../physicalDevice/PhysicalDevice.h"
+#include "components/pipelines/implementations/vertexInputs/LineInstance.h"
+#include "components/pipelines/implementations/vertexInputs/Particle.h"
+#include "components/pipelines/implementations/vertexInputs/Vertex.h"
+#include "components/pipelines/implementations/vertexInputs/SmokeParticle.h"
+#include "components/pipelines/implementations/vertexInputs/VolumeVertexInput.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
 #include <memory>

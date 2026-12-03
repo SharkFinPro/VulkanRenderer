@@ -1,7 +1,7 @@
 #ifndef VKE_RENDEROBJECT_H
 #define VKE_RENDEROBJECT_H
 
-#include "../../logicalDevice/DeviceObject.h"
+#include "components/logicalDevice/DeviceObject.h"
 #include <glm/gtc/quaternion.hpp>
 #include <cstdint>
 #include <memory>

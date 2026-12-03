@@ -2,7 +2,7 @@
 #define VKE_RENDERTARGET_H
 
 #include "ImageResource.h"
-#include "../pipelines/descriptorSets/DescriptorSet.h"
+#include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
 #include <memory>

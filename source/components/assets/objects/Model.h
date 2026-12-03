@@ -1,9 +1,9 @@
 #ifndef VKE_MODEL_H
 #define VKE_MODEL_H
 
-#include "../../../utilities/Bounds.h"
-#include "../../logicalDevice/DeviceObject.h"
-#include "../../pipelines/implementations/vertexInputs/Vertex.h"
+#include "utilities/Bounds.h"
+#include "components/logicalDevice/DeviceObject.h"
+#include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>

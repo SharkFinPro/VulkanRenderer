@@ -1,9 +1,9 @@
 #ifndef VKE_WINDOW_H
 #define VKE_WINDOW_H
 
-#include "../../EngineConfig.h"
+#include "EngineConfig.h"
 #include "WindowPlacement.h"
-#include "../../utilities/EventSystem.h"
+#include "utilities/EventSystem.h"
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 #include <string>

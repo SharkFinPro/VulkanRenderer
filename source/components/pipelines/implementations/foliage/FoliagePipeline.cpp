@@ -1,10 +1,10 @@
 #include "FoliagePipeline.h"
-#include "../common/GraphicsPipelineStates.h"
-#include "../../descriptorSets/DescriptorSet.h"
-#include "../../uniformBuffers/UniformBuffer.h"
-#include "../../../assets/textures/Texture2D.h"
-#include "../../../logicalDevice/LogicalDevice.h"
-#include "../../../physicalDevice/PhysicalDevice.h"
+#include "components/pipelines/implementations/common/GraphicsPipelineStates.h"
+#include "components/pipelines/descriptorSets/DescriptorSet.h"
+#include "components/pipelines/uniformBuffers/UniformBuffer.h"
+#include "components/assets/textures/Texture2D.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include <glm/mat4x4.hpp>
 #include <stdexcept>
 #include <vector>

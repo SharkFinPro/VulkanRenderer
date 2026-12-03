@@ -2,7 +2,7 @@
 #define VKE_LIGHT_H
 
 #include "DirectionalShadow.h"
-#include "../../logicalDevice/DeviceObject.h"
+#include "components/logicalDevice/DeviceObject.h"
 #include "LightRange.h"
 #include "ShadowBias.h"
 #include "ShadowFilter.h"

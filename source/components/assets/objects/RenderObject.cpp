@@ -1,7 +1,7 @@
 #include "RenderObject.h"
 #include "Material.h"
 #include "Model.h"
-#include "../../logicalDevice/LogicalDevice.h"
+#include "components/logicalDevice/LogicalDevice.h"
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace vke {

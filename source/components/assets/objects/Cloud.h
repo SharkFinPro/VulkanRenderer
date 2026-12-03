@@ -1,7 +1,7 @@
 #ifndef VULKANPROJECT_CLOUD_H
 #define VULKANPROJECT_CLOUD_H
 
-#include "../../logicalDevice/DeviceObject.h"
+#include "components/logicalDevice/DeviceObject.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>

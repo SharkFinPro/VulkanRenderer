@@ -1,7 +1,7 @@
 #ifndef VKE_MODEL_IMPORT_H
 #define VKE_MODEL_IMPORT_H
 
-#include "../../pipelines/implementations/vertexInputs/Vertex.h"
+#include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include <glm/gtc/quaternion.hpp>
 #include <cstdint>
 #include <string>

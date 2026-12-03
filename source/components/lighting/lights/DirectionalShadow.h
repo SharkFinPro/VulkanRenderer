@@ -1,7 +1,7 @@
 #ifndef VKE_DIRECTIONALSHADOW_H
 #define VKE_DIRECTIONALSHADOW_H
 
-#include "../../../utilities/Bounds.h"
+#include "utilities/Bounds.h"
 
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>

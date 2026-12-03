@@ -1,7 +1,7 @@
 #ifndef VKE_TEXTURE_H
 #define VKE_TEXTURE_H
 
-#include "../../logicalDevice/DeviceObject.h"
+#include "components/logicalDevice/DeviceObject.h"
 #include <imgui.h>
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>

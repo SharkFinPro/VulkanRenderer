@@ -1,7 +1,7 @@
 #ifndef VKE_VOLUMEVERTEXINPUT_H
 #define VKE_VOLUMEVERTEXINPUT_H
 
-#include "../../../assets/volume/VolumeVertex.h"
+#include "components/assets/volume/VolumeVertex.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
 #include <cstddef>

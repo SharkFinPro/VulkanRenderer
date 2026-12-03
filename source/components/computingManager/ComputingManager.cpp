@@ -1,11 +1,11 @@
 #include "ComputingManager.h"
-#include "../commandBuffer/CommandBuffer.h"
-#include "../logicalDevice/LogicalDevice.h"
-#include "../physicalDevice/PhysicalDevice.h"
-#include "../pipelines/pipelineManager/PipelineManager.h"
-#include "../renderingManager/FrameScheduler.h"
-#include "../renderingManager/renderer2D/Renderer2D.h"
-#include "../renderingManager/renderer3D/Renderer3D.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
+#include "components/pipelines/pipelineManager/PipelineManager.h"
+#include "components/renderingManager/FrameScheduler.h"
+#include "components/renderingManager/renderer2D/Renderer2D.h"
+#include "components/renderingManager/renderer3D/Renderer3D.h"
 
 namespace vke {
 

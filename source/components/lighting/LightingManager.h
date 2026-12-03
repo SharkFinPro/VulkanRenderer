@@ -1,8 +1,8 @@
 #ifndef VKE_LIGHTINGMANAGER_H
 #define VKE_LIGHTINGMANAGER_H
 
-#include "../logicalDevice/DeviceObject.h"
-#include "../renderingManager/renderer3D/DrawRun.h"
+#include "components/logicalDevice/DeviceObject.h"
+#include "components/renderingManager/renderer3D/DrawRun.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>

@@ -1,10 +1,10 @@
 #include "Model.h"
 #include "ModelImport.h"
-#include "../../commandBuffer/CommandBuffer.h"
-#include "../../commandBuffer/SingleUseCommandBuffer.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../physicalDevice/PhysicalDevice.h"
-#include "../../../utilities/Buffers.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/commandBuffer/SingleUseCommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
+#include "utilities/Buffers.h"
 #include <cstring>
 #include <stdexcept>
 #include <utility>

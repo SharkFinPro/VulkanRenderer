@@ -1,10 +1,10 @@
 #ifndef VULKANPROJECT_PIPELINECONFIGRENDEROBJECT_H
 #define VULKANPROJECT_PIPELINECONFIGRENDEROBJECT_H
 
-#include "../implementations/common/GraphicsPipelineStates.h"
-#include "../GraphicsPipeline.h"
-#include "../../lighting/lights/Light.h"
-#include "../../renderingManager/renderer3D/Renderer3D.h"
+#include "components/pipelines/implementations/common/GraphicsPipelineStates.h"
+#include "components/pipelines/GraphicsPipeline.h"
+#include "components/lighting/lights/Light.h"
+#include "components/renderingManager/renderer3D/Renderer3D.h"
 
 namespace vke::PipelineConfig {
 

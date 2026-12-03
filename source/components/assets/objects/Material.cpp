@@ -1,7 +1,7 @@
 #include "Material.h"
-#include "../textures/Texture.h"
-#include "../../logicalDevice/LogicalDevice.h"
-#include "../../pipelines/descriptorSets/DescriptorSet.h"
+#include "components/assets/textures/Texture.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include <array>
 #include <utility>
 

@@ -40,6 +40,10 @@ target_precompile_headers(${PROJECT_NAME} PRIVATE
 target_link_libraries(${PROJECT_NAME} PUBLIC ${VULKAN_ENGINE_LINK_LIBRARIES})
 target_include_directories(${PROJECT_NAME} PUBLIC ${VULKAN_ENGINE_INCLUDE_DIRECTORIES})
 
+# Engine files include each other by paths rooted at this directory (components/..., utilities/...), never "../".
+# Exported so a consumer that compiles through the header copies resolves them to short, real paths.
+target_include_directories(${PROJECT_NAME} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
 # Add shader compilation dependency
 add_dependencies(${PROJECT_NAME} Shaders)
 
