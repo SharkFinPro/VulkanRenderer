@@ -78,6 +78,9 @@ namespace vke {
     void createCamera(const EngineConfig& engineConfig);
 
     void createNewFrame();
+
+    // Shuts the subsystems down in dependency order and destroys the Vulkan device; see the destructor.
+    void shutdownSubsystems();
   };
 
 } // namespace vke

@@ -33,6 +33,9 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
 - Mouse picking never waits on the GPU: the readback is read when its frame-in-flight slot comes around again. Keep
   pick request bookkeeping in the header-only `PickRequests.h` (headless test `pickRequests`), and draw-run building
   in `DrawRun.cpp` (headless test `drawRuns`), free of Vulkan.
+- `RenderingManager`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class that owns Vulkan
+  objects and that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D` member that owns
+  Vulkan objects goes in its `destroyVulkanObjects()` in reverse order of creation.
 - The scene rect, overlay and cursor are in ImGui units; offscreen images are in framebuffer pixels. Don't mix them.
 - Push-constant payloads are modeled as a `std::variant` per pipeline type (`PushConstantVariant` in `Renderer3D.h`,
   payloads in `Renderer3DPushConstants.h`); a payload's layout matches its shader's push-constant block.

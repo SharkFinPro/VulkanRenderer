@@ -25,7 +25,7 @@ namespace vke {
                            const vk::DescriptorSetLayout smokeSystemDescriptorSetLayout,
                            const glm::vec3 position,
                            const uint32_t numParticles)
-    : m_logicalDevice(logicalDevice),
+    : DeviceObject(logicalDevice),
       m_previousTime(std::chrono::steady_clock::now()),
       m_numParticles(numParticles)
   {
@@ -40,6 +40,11 @@ namespace vke {
 
   SmokeSystem::~SmokeSystem()
   {
+    if (!m_logicalDevice)
+    {
+      return;
+    }
+
     // Compute writes these buffers and the vertex input reads them, so frames in flight may still use them.
     struct Retired {
       std::vector<vk::raii::DeviceMemory> memory;
@@ -52,8 +57,17 @@ namespace vke {
     });
   }
 
+  void SmokeSystem::destroyVulkanObjects()
+  {
+    m_shaderStorageBufferInfos.clear();
+    m_shaderStorageBuffers.clear();
+    m_shaderStorageBuffersMemory.clear();
+  }
+
   void SmokeSystem::update(const RenderInfo* renderInfo)
   {
+    requireActive("SmokeSystem::update");
+
     if (!m_ran)
     {
       m_previousTime = std::chrono::steady_clock::now();

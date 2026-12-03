@@ -2,6 +2,7 @@
 #define VKE_MODEL_H
 
 #include "utilities/Bounds.h"
+#include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
@@ -15,7 +16,7 @@ namespace vke {
   class CommandBuffer;
   class LogicalDevice;
 
-  class Model {
+  class Model : public DeviceObject {
   public:
     Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
           const vk::CommandPool& commandPool,
@@ -46,6 +47,9 @@ namespace vke {
 
     // Local-space bounds of the vertex positions.
     [[nodiscard]] const AABB& getBounds() const;
+
+  protected:
+    void destroyVulkanObjects() override;
 
   private:
     std::vector<Vertex> m_vertices;

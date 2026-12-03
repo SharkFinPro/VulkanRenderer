@@ -1,10 +1,12 @@
 #include "LogicalDevice.h"
 #include "DeferredDestructionQueue.h"
+#include "components/logicalDevice/DeviceObject.h"
 #include "components/instance/Instance.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cassert>
 #include <iterator>
 #include <set>
 
@@ -20,13 +22,56 @@ namespace vke {
 
   LogicalDevice::~LogicalDevice()
   {
-    // Anything retired late, such as during teardown, must go before the device does.
-    if (*m_device)
+    shutdown();
+  }
+
+  void LogicalDevice::shutdown()
+  {
+    if (m_shutDown)
     {
-      m_device.waitIdle();
+      return;
     }
 
+    m_device.waitIdle();
+
+    // What was retired may hold objects that are shut down next, or be held by them
     m_retiredResources->destroyAll();
+
+    shutdownObjects();
+
+    m_retiredResources->destroyAll();
+
+    trimPool();
+
+    m_shutDown = true;
+
+    m_graphicsQueue = nullptr;
+    m_presentQueue = nullptr;
+    m_computeQueue = nullptr;
+    m_device = nullptr;
+  }
+
+  bool LogicalDevice::isShutDown() const
+  {
+    return m_shutDown;
+  }
+
+  void LogicalDevice::shutdownObjects()
+  {
+    // Shutting an object down unregisters it, and may destroy other objects, which unregister themselves.
+    m_objects.shutdownNewestFirst([](DeviceObject& object) {
+      object.shutdown();
+    });
+  }
+
+  uint64_t LogicalDevice::registerObject(DeviceObject* object)
+  {
+    return m_objects.add(object);
+  }
+
+  void LogicalDevice::unregisterObject(const uint64_t id)
+  {
+    m_objects.remove(id);
   }
 
   std::shared_ptr<PhysicalDevice> LogicalDevice::getPhysicalDevice() const
@@ -41,6 +86,9 @@ namespace vke {
 
   void LogicalDevice::retire(std::shared_ptr<void> resource)
   {
+    // The device is gone, so what this holds could not be destroyed properly any more
+    assert(!m_shutDown && "a resource was retired after the device was shut down");
+
     m_retiredResources->push(std::move(resource));
   }
 

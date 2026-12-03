@@ -52,6 +52,11 @@ namespace vke {
     explicit Window(const EngineConfig::Window& config);
     ~Window();
 
+    // Destroys the GLFW window and leaves this inert: it reads as closed, and what would act on the window does
+    // nothing. Idempotent, and run by the destructor; the engine calls it before it terminates GLFW, so a Window the
+    // application keeps never touches GLFW afterwards.
+    void shutdown();
+
     [[nodiscard]] bool isOpen() const;
 
     // Marks the window to close and emits CloseRequestEvent. A listener may call cancelClose() to veto; the decision

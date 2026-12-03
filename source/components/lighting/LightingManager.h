@@ -1,6 +1,7 @@
 #ifndef VKE_LIGHTINGMANAGER_H
 #define VKE_LIGHTINGMANAGER_H
 
+#include "components/logicalDevice/DeviceObject.h"
 #include "components/renderingManager/renderer3D/DrawRun.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
@@ -33,7 +34,9 @@ namespace vke {
     std::span<const std::vector<DrawRun>> volumeDirectionalLightRuns;
   };
 
-  class LightingManager {
+  // After shutdown() it is inert: creating a light or updating throws std::logic_error. Lights it created stay valid
+  // objects (shut down with it) that no longer own any GPU resource.
+  class LightingManager final : public DeviceObject {
   public:
     explicit LightingManager(std::shared_ptr<LogicalDevice> logicalDevice);
 
@@ -101,9 +104,10 @@ namespace vke {
                           vk::DescriptorSet sceneDescriptorSet,
                           uint32_t currentFrame) const;
 
-  private:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+  protected:
+    void destroyVulkanObjects() override;
 
+  private:
     std::shared_ptr<DescriptorSet> m_lightingDescriptorSet;
 
     std::shared_ptr<UniformBuffer> m_lightMetadataUniform;

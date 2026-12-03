@@ -100,7 +100,7 @@ namespace vke {
                                std::shared_ptr<const VolumeSource> source,
                                VolumePaletteContext paletteContext,
                                std::shared_ptr<VolumePalette> defaultPalette)
-    : m_logicalDevice(std::move(logicalDevice)),
+    : DeviceObject(std::move(logicalDevice)),
       m_uploadQueue(std::move(uploadQueue)),
       m_jobPool(std::move(jobPool)),
       m_description(validate(description)),
@@ -120,6 +120,18 @@ namespace vke {
   VolumeSurface::~VolumeSurface()
   {
     cancel();
+  }
+
+  void VolumeSurface::destroyVulkanObjects()
+  {
+    cancel();
+
+    m_displayed.clear();
+    m_meshes.clear();
+    m_palette.reset();
+    m_defaultPalette.reset();
+    m_paletteContext = {};
+    m_uploadQueue.reset();
   }
 
   void VolumeSurface::invalidate(const VolumeRegion& region)
@@ -194,6 +206,8 @@ namespace vke {
 
   void VolumeSurface::setPalette(const std::span<const VolumeMaterial> palette)
   {
+    requireActive("VolumeSurface::setPalette");
+
     validateVolumePalette(palette);
 
     std::shared_ptr<VolumePalette> next = palette.empty() ? m_defaultPalette

@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_SMOKESYSTEM_H
 #define VULKANPROJECT_SMOKESYSTEM_H
 
+#include "components/logicalDevice/DeviceObject.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <chrono>
@@ -16,7 +17,7 @@ namespace vke {
   struct SmokeParticle;
   class UniformBuffer;
 
-  class SmokeSystem {
+  class SmokeSystem final : public DeviceObject {
   public:
     SmokeSystem(const std::shared_ptr<LogicalDevice>& logicalDevice,
                 vk::CommandPool commandPool,
@@ -25,7 +26,7 @@ namespace vke {
                 glm::vec3 position,
                 uint32_t numParticles);
 
-    ~SmokeSystem();
+    ~SmokeSystem() override;
 
     void update(const RenderInfo* renderInfo);
 
@@ -55,9 +56,11 @@ namespace vke {
 
     void setWindStrength(float windStrength);
 
-  private:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+  protected:
+    // The descriptor set and the uniform buffers are shut down on their own.
+    void destroyVulkanObjects() override;
 
+  private:
     std::vector<vk::raii::Buffer> m_shaderStorageBuffers;
     std::vector<vk::raii::DeviceMemory> m_shaderStorageBuffersMemory;
     std::vector<vk::DescriptorBufferInfo> m_shaderStorageBufferInfos;

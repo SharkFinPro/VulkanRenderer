@@ -15,6 +15,7 @@
 #include "components/window/Surface.h"
 #include "components/window/Window.h"
 #include "utilities/JobPool.h"
+#include <cassert>
 #include <stdexcept>
 
 namespace vke {
@@ -40,39 +41,11 @@ namespace vke {
 
     if (m_logicalDevice)
     {
-      m_logicalDevice->waitIdle();
+      shutdownSubsystems();
 
-      // An application can hold the asset manager longer than the engine; what it released must go while ImGui and
-      // the device still exist (textures remove their ImGui descriptor sets). The device is idle, so retired
-      // resources can be destroyed at once; a render object leaves its texture for the next pass.
-      if (m_assetManager)
-      {
-        do
-        {
-          m_logicalDevice->destroyRetiredResources();
-        } while (m_assetManager->destroyReleasedResources());
-      }
-
-      m_renderingManager.reset();
-      m_pipelineManager.reset();
-      m_surface.reset();
-      m_window.reset();
-
-      m_computingManager.reset();
-      m_lightingManager.reset();
-      m_assetManager.reset();
-
-      // Pending requests hold staging buffers, which must not outlive the device. The device is idle.
-      if (m_uploadQueue)
-      {
-        m_uploadQueue->clear();
-        m_uploadQueue.reset();
-      }
-
-      // Subsystems reset above may have retired resources that need ImGui to be destroyed.
-      m_logicalDevice->destroyRetiredResources();
-
-      m_imGuiInstance.reset();
+      // The device and the instance go now, whatever the application still holds of what the engine handed out: every
+      // object that owns Vulkan objects has been shut down, and holds no reference to the device any more.
+      assert(m_logicalDevice.use_count() == 1 && "something still holds the logical device after the shutdown");
 
       m_logicalDevice.reset();
       m_physicalDevice.reset();
@@ -80,6 +53,39 @@ namespace vke {
     }
 
     glfwTerminate();
+  }
+
+  void VulkanEngine::shutdownSubsystems()
+  {
+    m_logicalDevice->waitIdle();
+
+    // An application can hold the asset manager longer than the engine; what it released must go while ImGui and
+    // the device still exist (textures remove their ImGui descriptor sets). The device is idle, so retired
+    // resources can be destroyed at once; a render object leaves its texture for the next pass.
+    do
+    {
+      m_logicalDevice->destroyRetiredResources();
+    } while (m_assetManager->destroyReleasedResources());
+
+    // Each subsystem destroys its Vulkan objects and lets go of the device, so one the application keeps is inert.
+    m_renderingManager->shutdown();
+    m_pipelineManager.reset();
+    m_surface.reset();
+    m_computingManager.reset();
+    m_lightingManager->shutdown();
+    m_assetManager->shutdown();
+    m_uploadQueue->shutdown();
+
+    // Subsystems shut down above may have retired resources that need ImGui to be destroyed.
+    m_logicalDevice->destroyRetiredResources();
+
+    // What the application still holds, textures with ImGui descriptor sets among it, while ImGui exists.
+    m_logicalDevice->shutdownObjects();
+
+    m_imGuiInstance->shutdown();
+    m_window->shutdown();
+
+    m_logicalDevice->shutdown();
   }
 
   bool VulkanEngine::isActive() const

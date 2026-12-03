@@ -126,7 +126,7 @@ namespace vke {
 
   Renderer3D::Renderer3D(std::shared_ptr<LogicalDevice> logicalDevice,
                          std::shared_ptr<AssetManager> assetManager)
-    : m_logicalDevice(std::move(logicalDevice)), m_assetManager(std::move(assetManager))
+    : DeviceObject(std::move(logicalDevice)), m_assetManager(std::move(assetManager))
   {
     createCommandPool();
 
@@ -142,6 +142,40 @@ namespace vke {
     {
       m_rayTracer = std::make_unique<RayTracer>(m_logicalDevice, m_assetManager, m_descriptorPool);
     }
+  }
+
+  void Renderer3D::destroyVulkanObjects()
+  {
+    // The lists of what to render hold the application's resources
+    createNewFrame();
+
+    // In reverse order of creation
+    m_cloudToRender.reset();
+    m_rayTracer.reset();
+
+    const auto shutDown = [](auto& object) {
+      if (object)
+      {
+        object->shutdown();
+        object.reset();
+      }
+    };
+
+    shutDown(m_outlineColorsDescriptorSet);
+    shutDown(m_outlineColorsUniform);
+    shutDown(m_cubeMapDescriptorSet);
+    shutDown(m_noiseDescriptorSet);
+    shutDown(m_sceneDescriptorSet);
+    shutDown(m_cameraUniform);
+    m_objectTable.reset();
+    shutDown(m_cubeMapTexture);
+    shutDown(m_noiseTexture);
+    m_mousePicker->shutdown();
+
+    m_descriptorPool.clear();
+    m_commandPool.clear();
+
+    m_assetManager.reset();
   }
 
   void Renderer3D::updateLightingManager(const std::shared_ptr<LightingManager>& lightingManager,
@@ -1297,6 +1331,8 @@ namespace vke {
                                 const PipelineType pipelineType,
                                 bool* mousePicked)
   {
+    requireActive("Renderer3D::renderObject");
+
     if (isVolumeSurfacePipeline(pipelineType))
     {
       throw std::invalid_argument("Volume surface pipelines draw volume surfaces; use renderVolumeSurface.");
@@ -1345,6 +1381,8 @@ namespace vke {
   void Renderer3D::renderOutline(const std::shared_ptr<RenderObject>& renderObject,
                                  const glm::vec4 color)
   {
+    requireActive("Renderer3D::renderOutline");
+
     m_outlineObjects.emplace_back(renderObject, getOutlineMaskValue(color));
   }
 
@@ -1352,6 +1390,8 @@ namespace vke {
                                  const glm::mat4& modelMatrix,
                                  const glm::vec4 color)
   {
+    requireActive("Renderer3D::renderOutline");
+
     if (surface)
     {
       m_volumeOutlines.push_back({ surface, modelMatrix, 0, getOutlineMaskValue(color) });
@@ -1525,6 +1565,8 @@ namespace vke {
                                        const glm::mat4& modelMatrix,
                                        bool* mousePicked)
   {
+    requireActive("Renderer3D::renderVolumeSurface");
+
     if (!surface)
     {
       return;
@@ -1542,11 +1584,15 @@ namespace vke {
 
   void Renderer3D::renderSwordfern(const Swordfern& swordfern)
   {
+    requireActive("Renderer3D::renderSwordfern");
+
     m_swordfernsToRender.push_back(swordfern);
   }
 
   void Renderer3D::renderSmokeSystem(const std::shared_ptr<SmokeSystem>& smokeSystem)
   {
+    requireActive("Renderer3D::renderSmokeSystem");
+
     m_smokeSystemsToRender.push_back(smokeSystem);
   }
 
@@ -1577,6 +1623,8 @@ namespace vke {
 
   void Renderer3D::setCloudToRender(std::shared_ptr<Cloud> cloud)
   {
+    requireActive("Renderer3D::setCloudToRender");
+
     m_cloudToRender = std::move(cloud);
   }
 

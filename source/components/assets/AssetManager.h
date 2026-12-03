@@ -1,6 +1,7 @@
 #ifndef VKE_ASSETMANAGER_H
 #define VKE_ASSETMANAGER_H
 
+#include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
@@ -53,7 +54,9 @@ namespace vke {
     }
   };
 
-  class AssetManager {
+  // After shutdown() it is inert: every call that loads or creates a resource throws std::logic_error, releasing is
+  // a no-op, and the layout getters return null handles. What it created is shut down with it (see DeviceObject).
+  class AssetManager final : public DeviceObject {
   public:
     AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
                  std::shared_ptr<UploadQueue> uploadQueue,
@@ -139,9 +142,10 @@ namespace vke {
 
     [[nodiscard]] std::shared_ptr<Cloud> createCloud();
 
-  private:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+  protected:
+    void destroyVulkanObjects() override;
 
+  private:
     std::shared_ptr<UploadQueue> m_uploadQueue;
 
     // Weak, so surfaces never keep the pool alive past the engine

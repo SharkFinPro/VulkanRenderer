@@ -3,6 +3,7 @@
 
 #include "PooledMemory.h"
 #include "PooledMemoryKey.h"
+#include "utilities/ShutdownRegistry.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <map>
 #include <memory>
@@ -14,6 +15,7 @@
 namespace vke {
 
   class DeferredDestructionQueue;
+  class DeviceObject;
   class PhysicalDevice;
 
   class LogicalDevice {
@@ -25,6 +27,19 @@ namespace vke {
     [[nodiscard]] std::shared_ptr<PhysicalDevice> getPhysicalDevice() const;
 
     void waitIdle() const;
+
+    // Ends the device's life: waits until it is idle, destroys what was retired, shuts down every registered
+    // DeviceObject (newest first, so an object goes before what it was built from), empties the memory pool and destroys
+    // the Vulkan device. The object stays valid but inert: queues and creation functions must not be used afterwards,
+    // and retiring is an error. Idempotent; the destructor calls it, but the engine calls it explicitly, after its own
+    // subsystems, so the device goes before the instance whatever the application still holds.
+    void shutdown();
+
+    [[nodiscard]] bool isShutDown() const;
+
+    // Calls shutdown() on every registered DeviceObject, newest first, with the device idle. shutdown() does this too;
+    // the engine calls it earlier, while ImGui still exists, since textures remove their ImGui descriptor sets.
+    void shutdownObjects();
 
     // Keeps a resource the GPU may still use alive until the last frame that could reference it has
     // completed, then destroys it. Never waits on the device.
@@ -137,6 +152,7 @@ namespace vke {
     [[nodiscard]] vk::DeviceAddress getAccelerationStructureDeviceAddress(const vk::AccelerationStructureDeviceAddressInfoKHR* accelerationStructureDeviceAddressInfo) const;
 
     friend class ImGuiInstance;
+    friend class DeviceObject;
 
   private:
     std::shared_ptr<PhysicalDevice> m_physicalDevice;
@@ -159,6 +175,14 @@ namespace vke {
 
     // Empties the pool under the lock and returns its blocks for the caller to free.
     [[nodiscard]] std::map<PooledMemoryKey, std::vector<PooledBlock>> takePool();
+
+    ShutdownRegistry<DeviceObject> m_objects;
+
+    bool m_shutDown = false;
+
+    [[nodiscard]] uint64_t registerObject(DeviceObject* object);
+
+    void unregisterObject(uint64_t id);
 
     vk::raii::Queue m_graphicsQueue = nullptr;
     vk::raii::Queue m_presentQueue = nullptr;

@@ -2,6 +2,7 @@
 #define VKE_MOUSEPICKER_H
 
 #include "DrawRun.h"
+#include "components/logicalDevice/DeviceObject.h"
 #include "PickRequests.h"
 #include "PickResult.h"
 #include <glm/mat4x4.hpp>
@@ -35,7 +36,7 @@ namespace vke {
   // Receives what the cursor was over in the picked frame, or nullopt (see MousePicker::requestPick).
   using PickCallback = std::function<void(const std::optional<PickResult>&)>;
 
-  class MousePicker {
+  class MousePicker final : public DeviceObject {
   public:
     explicit MousePicker(std::shared_ptr<LogicalDevice> logicalDevice);
 
@@ -111,6 +112,10 @@ namespace vke {
                         vk::Image image,
                         uint32_t currentFrame);
 
+  protected:
+    // Drops pending pick requests without calling them.
+    void destroyVulkanObjects() override;
+
   private:
     // Only Renderer3D submits pick entries, since each needs the object table slot it gave the render submission, and
     // it reads them to build the picking draws.
@@ -137,8 +142,6 @@ namespace vke {
     // Returns 0 when the frame is not picking.
     [[nodiscard]] uint32_t renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
                                                bool* mousePicked);
-
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
 
     vk::Extent2D m_viewportExtent { 1, 1 };
 

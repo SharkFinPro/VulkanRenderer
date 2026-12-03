@@ -44,6 +44,10 @@ namespace vke {
 
     ~ImageResource();
 
+    // Destroys the image, its views and memory now, and removes its ImGui descriptor set. The device must be idle, and
+    // ImGui must still exist. The shutdown of whatever owns the image calls it, since the image can be shared.
+    void release();
+
     [[nodiscard]] vk::Image getImage() const;
 
     [[nodiscard]] vk::ImageView getImageView() const;

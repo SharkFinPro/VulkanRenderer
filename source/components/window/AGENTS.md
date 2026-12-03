@@ -12,6 +12,8 @@ present mode is in [docs/architecture/frame-pacing.md](../../../docs/architectur
   Windows and X11 (`m_windowedSizeIsConfig`, chosen in `chooseLeaveFullscreenRect`); a size read from a live window is
   restored as is. The scaled size truncates like GLFW's and is clamped to the work area; the client area is clamped,
   so the frame may overhang.
+- `Window::shutdown()` (also the destructor) destroys the GLFW window, and the engine calls it before `glfwTerminate`;
+  a `Window` the application keeps then reads as closed and does nothing.
 - The swapchain follows a fullscreen switch through the framebuffer resize, not a separate path.
 - Wayland reports no window position: code that reads one needs the primary-monitor fallback.
 - Detached ImGui windows are input windows too (`addInputWindow`/`removeInputWindow`). `removeInputWindow`

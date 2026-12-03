@@ -9,7 +9,7 @@ namespace vke {
   RenderObject::RenderObject(const std::shared_ptr<LogicalDevice>& logicalDevice,
                              std::shared_ptr<Material> material,
                              std::shared_ptr<Model> model)
-    : m_logicalDevice(logicalDevice),
+    : DeviceObject(logicalDevice),
       m_material(std::move(material)),
       m_model(std::move(model))
   {
@@ -17,6 +17,11 @@ namespace vke {
 
   RenderObject::~RenderObject()
   {
+    if (!m_logicalDevice)
+    {
+      return;
+    }
+
     // Frames in flight may still draw this object's model and sample its material.
     m_logicalDevice->retire(std::move(m_material));
     m_logicalDevice->retire(std::move(m_model));

@@ -12,7 +12,7 @@ namespace vke {
                      const vk::DescriptorSetLayout descriptorSetLayout,
                      std::shared_ptr<Texture> texture,
                      std::shared_ptr<Texture> specularMap)
-    : m_logicalDevice(logicalDevice),
+    : DeviceObject(logicalDevice),
       m_descriptorSet(std::make_shared<DescriptorSet>(logicalDevice, descriptorAllocator, descriptorSetLayout)),
       m_texture(std::move(texture)),
       m_specularMap(std::move(specularMap))
@@ -28,6 +28,11 @@ namespace vke {
 
   Material::~Material()
   {
+    if (!m_logicalDevice)
+    {
+      return;
+    }
+
     // Frames in flight may still sample the textures.
     m_logicalDevice->retire(std::move(m_texture));
     m_logicalDevice->retire(std::move(m_specularMap));

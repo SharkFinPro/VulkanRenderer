@@ -10,6 +10,7 @@ namespace vke {
 
   Texture::Texture(const std::shared_ptr<LogicalDevice>& logicalDevice,
                    const vk::SamplerAddressMode samplerAddressMode)
+    : DeviceObject(logicalDevice)
   {
     createTextureSampler(logicalDevice, samplerAddressMode);
 
@@ -18,10 +19,27 @@ namespace vke {
 
   Texture::~Texture()
   {
+    // A texture the engine shut down has nothing left to remove
     if (m_imGuiTexture)
     {
       ImGui_ImplVulkan_RemoveTexture(m_imGuiTexture);
     }
+  }
+
+  void Texture::destroyVulkanObjects()
+  {
+    if (m_imGuiTexture)
+    {
+      ImGui_ImplVulkan_RemoveTexture(m_imGuiTexture);
+      m_imGuiTexture = nullptr;
+    }
+
+    m_imageInfo = vk::DescriptorImageInfo{};
+
+    m_textureImageView.clear();
+    m_textureSampler.clear();
+    m_textureImage.clear();
+    m_textureImageMemory.clear();
   }
 
   vk::WriteDescriptorSet Texture::getDescriptorSet(const uint32_t binding,
@@ -41,6 +59,8 @@ namespace vke {
 
   ImTextureID Texture::getImGuiTexture()
   {
+    requireActive("Texture::getImGuiTexture");
+
     if (!m_imGuiTexture)
     {
       m_imGuiTexture = ImGui_ImplVulkan_AddTexture(

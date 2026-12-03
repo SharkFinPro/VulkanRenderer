@@ -9,13 +9,25 @@ namespace vke {
 
   Light::Light(std::shared_ptr<LogicalDevice> logicalDevice,
                const CommonLightData& commonLightData)
-    : m_logicalDevice(std::move(logicalDevice)), m_position(commonLightData.position), m_color(commonLightData.color),
+    : DeviceObject(std::move(logicalDevice)), m_position(commonLightData.position), m_color(commonLightData.color),
       m_ambient(commonLightData.ambient), m_diffuse(commonLightData.diffuse), m_specular(commonLightData.specular)
   {}
 
   Light::~Light()
   {
-    m_logicalDevice->retire(std::move(m_shadowMapDepthImageResource));
+    if (m_logicalDevice)
+    {
+      m_logicalDevice->retire(std::move(m_shadowMapDepthImageResource));
+    }
+  }
+
+  void Light::destroyVulkanObjects()
+  {
+    if (m_shadowMapDepthImageResource)
+    {
+      m_shadowMapDepthImageResource->release();
+      m_shadowMapDepthImageResource.reset();
+    }
   }
 
   glm::vec3 Light::getPosition() const

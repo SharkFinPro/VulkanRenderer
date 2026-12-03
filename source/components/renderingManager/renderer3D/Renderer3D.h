@@ -6,6 +6,7 @@
 #include "PickResult.h"
 #include "SceneMembership.h"
 #include "Renderer3DPushConstants.h"
+#include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/common/PipelineTypes.h"
 #include "components/pipelines/implementations/vertexInputs/LineInstance.h"
 #include "DebugShapes.h"
@@ -81,7 +82,8 @@ namespace vke {
     DebugDepth depth = DebugDepth::tested;
   };
 
-  class Renderer3D {
+  // After shutdown() it is inert: submitting anything to render throws std::logic_error.
+  class Renderer3D final : public DeviceObject {
   public:
     // The mask holds a color's index plus one in 8 bits
     static constexpr uint32_t s_maxOutlineColors = 255;
@@ -293,9 +295,10 @@ namespace vke {
 
     void setCloudToRender(std::shared_ptr<Cloud> cloud);
 
-  private:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+  protected:
+    void destroyVulkanObjects() override;
 
+  private:
     std::shared_ptr<AssetManager> m_assetManager;
 
     vk::raii::CommandPool m_commandPool = nullptr;

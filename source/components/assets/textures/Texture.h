@@ -1,6 +1,7 @@
 #ifndef VKE_TEXTURE_H
 #define VKE_TEXTURE_H
 
+#include "components/logicalDevice/DeviceObject.h"
 #include <imgui.h>
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
@@ -10,12 +11,12 @@ namespace vke {
   class LogicalDevice;
   class SingleUseCommandBuffer;
 
-  class Texture {
+  class Texture : public DeviceObject {
   public:
     Texture(const std::shared_ptr<LogicalDevice>& logicalDevice,
             vk::SamplerAddressMode samplerAddressMode);
 
-    virtual ~Texture();
+    ~Texture() override;
 
     [[nodiscard]] vk::WriteDescriptorSet getDescriptorSet(uint32_t binding,
                                                           const vk::DescriptorSet& dstSet) const;
@@ -25,6 +26,9 @@ namespace vke {
     [[nodiscard]] vk::DescriptorImageInfo getImageInfo() const;
 
   protected:
+    // Removes the ImGui descriptor set, then destroys the view, sampler, image and memory.
+    void destroyVulkanObjects() override;
+
     vk::raii::Image m_textureImage = nullptr;
     vk::raii::DeviceMemory m_textureImageMemory = nullptr;
     vk::raii::ImageView m_textureImageView = nullptr;

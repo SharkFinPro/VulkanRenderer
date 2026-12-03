@@ -15,7 +15,7 @@
 namespace vke {
 
   MousePicker::MousePicker(std::shared_ptr<LogicalDevice> logicalDevice)
-    : m_logicalDevice(std::move(logicalDevice))
+    : DeviceObject(std::move(logicalDevice))
   {
     createReadbackSlots();
   }
@@ -43,6 +43,26 @@ namespace vke {
     }
   }
 
+  void MousePicker::destroyVulkanObjects()
+  {
+    m_pickRequests = {};
+    m_renderObjectsToMousePick.clear();
+    m_mousePickingFlags.clear();
+    m_pick.reset();
+
+    // Each buffer before the memory it is bound to
+    for (auto& slot : m_readbackSlots)
+    {
+      slot.mapped = nullptr;
+      slot.callbacks.clear();
+      slot.entries.clear();
+      slot.buffer.clear();
+      slot.memory.clear();
+    }
+
+    m_readbackSlots.clear();
+  }
+
   void MousePicker::setPickMode(const PickMode pickMode)
   {
     m_pickMode = pickMode;
@@ -55,6 +75,8 @@ namespace vke {
 
   void MousePicker::requestPick(PickCallback callback)
   {
+    requireActive("MousePicker::requestPick");
+
     m_pickRequests.request(std::move(callback));
   }
 

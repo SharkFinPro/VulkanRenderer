@@ -16,4 +16,7 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
   GPU so the `modelImport` check can compile it; `Model` only uploads what it returns.
 - `AssetManager::createModel` validates in-memory vertices and indices and throws `std::invalid_argument`; keep
   input validation at that boundary.
+- A class here that owns Vulkan objects derives from `DeviceObject` and destroys them in `destroyVulkanObjects()`, so
+  the engine can destroy the device while the application still holds it. Its destructor retires only while
+  `m_logicalDevice` is set, and a call that needs the GPU starts with `requireActive`.
 - All `AssetManager` calls are on the frame thread.

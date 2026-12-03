@@ -112,6 +112,10 @@ add_subdirectory(textureSlots)
 add_test(NAME textureSlots COMMAND textureSlots)
 add_dependencies(build_all textureSlots)
 
+add_subdirectory(shutdownRegistry)
+add_test(NAME shutdownRegistry COMMAND shutdownRegistry)
+add_dependencies(build_all shutdownRegistry)
+
 add_subdirectory(uploadSchedule)
 add_test(NAME uploadSchedule COMMAND uploadSchedule)
 add_dependencies(build_all uploadSchedule)

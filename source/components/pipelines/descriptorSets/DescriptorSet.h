@@ -1,6 +1,7 @@
 #ifndef VKE_DESCRIPTORSET_H
 #define VKE_DESCRIPTORSET_H
 
+#include "components/logicalDevice/DeviceObject.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <functional>
 #include <memory>
@@ -11,7 +12,7 @@ namespace vke {
   class DescriptorAllocator;
   class LogicalDevice;
 
-  class DescriptorSet final {
+  class DescriptorSet final : public DeviceObject {
   public:
     explicit DescriptorSet(std::shared_ptr<LogicalDevice> logicalDevice,
                            vk::DescriptorPool descriptorPool,
@@ -29,10 +30,7 @@ namespace vke {
                            vk::DescriptorSetLayout descriptorSetLayout,
                            const void* allocationPNext = nullptr);
 
-    ~DescriptorSet();
-
-    DescriptorSet(const DescriptorSet&) = delete;
-    DescriptorSet& operator=(const DescriptorSet&) = delete;
+    ~DescriptorSet() override;
 
     // Calls getWriteDescriptorSets(descriptorSet, frame) for every frame's set and applies the result.
     // A template rather than a std::function so a callback with a large capture never allocates; the
@@ -59,9 +57,11 @@ namespace vke {
 
     [[nodiscard]] vk::DescriptorSet getDescriptorSet(size_t frame) const;
 
-  private:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+  protected:
+    // Frees the sets straight to the allocator, which is shut down after.
+    void destroyVulkanObjects() override;
 
+  private:
     vk::raii::DescriptorSetLayout m_descriptorSetLayoutRAII = nullptr;
     vk::DescriptorSetLayout m_descriptorSetLayout = nullptr;
 

@@ -7,7 +7,7 @@ namespace vke {
 
   UniformBuffer::UniformBuffer(std::shared_ptr<LogicalDevice> logicalDevice,
                                const vk::DeviceSize bufferSize)
-    : m_logicalDevice(std::move(logicalDevice)), m_bufferSize(bufferSize)
+    : DeviceObject(std::move(logicalDevice)), m_bufferSize(bufferSize)
   {
     const auto maxFramesInFlight = m_logicalDevice->getMaxFramesInFlight();
 
@@ -35,6 +35,11 @@ namespace vke {
 
   UniformBuffer::~UniformBuffer()
   {
+    if (!m_logicalDevice)
+    {
+      return;
+    }
+
     // Buffers are declared after the memory they are bound to, so they are destroyed first.
     struct Retired {
       std::vector<vk::raii::DeviceMemory> memory;
@@ -45,6 +50,16 @@ namespace vke {
       .memory = std::move(m_uniformBuffersMemory),
       .buffers = std::move(m_uniformBuffers)
     });
+  }
+
+  void UniformBuffer::destroyVulkanObjects()
+  {
+    m_uniformBuffersMapped.clear();
+    m_bufferInfos.clear();
+
+    // Buffers before the memory they are bound to
+    m_uniformBuffers.clear();
+    m_uniformBuffersMemory.clear();
   }
 
   vk::WriteDescriptorSet UniformBuffer::getDescriptorSet(const uint32_t binding,
@@ -66,6 +81,8 @@ namespace vke {
   void UniformBuffer::update(const uint32_t frame,
                              const void* data) const
   {
+    requireActive("UniformBuffer::update");
+
     memcpy(m_uniformBuffersMapped[frame], data, m_bufferSize);
   }
 

@@ -22,4 +22,5 @@ keep. The full notes are in
   comparison sampler.
 - `updateCascades` runs from `Renderer3D::updateSceneData` each frame, and `writeDirectionalLights` writes the storage
   buffer after the fit; the descriptor writes stay in `update`.
-- Lights dropped by their owner are retired through the deferred destruction queue, not destroyed directly.
+- Lights dropped by their owner are retired through the deferred destruction queue, not destroyed directly. A light
+  and the `LightingManager` are `DeviceObject`s, shut down by the engine's destructor (see the logicalDevice rules).

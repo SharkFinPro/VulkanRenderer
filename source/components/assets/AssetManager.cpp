@@ -22,7 +22,7 @@ namespace vke {
   AssetManager::AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
                              std::shared_ptr<UploadQueue> uploadQueue,
                              const std::shared_ptr<JobPool>& jobPool)
-    : m_logicalDevice(std::move(logicalDevice)),
+    : DeviceObject(std::move(logicalDevice)),
       m_uploadQueue(std::move(uploadQueue)),
       m_jobPool(jobPool)
   {
@@ -36,6 +36,8 @@ namespace vke {
   std::shared_ptr<Texture2D> AssetManager::loadTexture(const char* path,
                                                        const bool repeat)
   {
+    requireActive("AssetManager::loadTexture");
+
     return std::make_shared<Texture2D>(
       m_logicalDevice,
       *m_commandPool,
@@ -47,6 +49,8 @@ namespace vke {
   std::shared_ptr<Model> AssetManager::loadModel(const char* path,
                                                  glm::vec3 rotation)
   {
+    requireActive("AssetManager::loadModel");
+
     return std::make_shared<Model>(
       m_logicalDevice,
       *m_commandPool,
@@ -58,6 +62,8 @@ namespace vke {
   std::shared_ptr<Model> AssetManager::createModel(const std::span<const Vertex> vertices,
                                                    const std::span<const uint32_t> indices)
   {
+    requireActive("AssetManager::createModel");
+
     return std::make_shared<Model>(
       m_logicalDevice,
       *m_commandPool,
@@ -68,12 +74,16 @@ namespace vke {
 
   std::shared_ptr<Mesh> AssetManager::createMesh(const MeshCreateInfo& createInfo)
   {
+    requireActive("AssetManager::createMesh");
+
     return std::make_shared<Mesh>(m_logicalDevice, m_uploadQueue, createInfo);
   }
 
   std::shared_ptr<VolumeSurface> AssetManager::createVolumeSurface(const VolumeSurfaceDescription& description,
                                                                    std::shared_ptr<const VolumeSource> source)
   {
+    requireActive("AssetManager::createVolumeSurface");
+
     const VolumePaletteContext paletteContext {
       .logicalDevice = m_logicalDevice,
       .commandPool = *m_commandPool,
@@ -103,6 +113,8 @@ namespace vke {
     const std::shared_ptr<Texture2D>& specularMap,
     const std::shared_ptr<Model>& model)
   {
+    requireActive("AssetManager::loadRenderObject");
+
     return std::make_shared<RenderObject>(
       m_logicalDevice,
       getMaterial(texture, specularMap),
@@ -147,6 +159,11 @@ namespace vke {
 
   void AssetManager::updateVolumeSurfaces()
   {
+    if (isShutDown())
+    {
+      return;
+    }
+
     std::erase_if(m_volumeSurfaces, [](const std::weak_ptr<VolumeSurface>& weak) {
       const std::shared_ptr<VolumeSurface> surface = weak.lock();
 
@@ -161,6 +178,11 @@ namespace vke {
 
   bool AssetManager::destroyReleasedResources()
   {
+    if (isShutDown())
+    {
+      return false;
+    }
+
     // A retired render object leaves its texture and model sole-owned only once the device destroys it, so
     // they are retired by a later call.
     const auto firstSoleOwned = std::stable_partition(m_releasedResources.begin(), m_releasedResources.end(), [](const std::shared_ptr<void>& resource) {
@@ -179,6 +201,28 @@ namespace vke {
     return retiredAny;
   }
 
+  void AssetManager::destroyVulkanObjects()
+  {
+    m_volumeSurfaces.clear();
+    m_materials.clear();
+    m_fonts.clear();
+    m_releasedResources.clear();
+    m_defaultVolumePalette.reset();
+
+    // The pools and the sets in them go; what the application still holds of those is inert
+    m_descriptorAllocator->shutdown();
+    m_descriptorAllocator.reset();
+
+    m_rayTracingDescriptorSetLayout.clear();
+    m_smokeSystemDescriptorSetLayout.clear();
+    m_fontDescriptorSetLayout.clear();
+    m_volumeMaterialDescriptorSetLayout.clear();
+    m_materialDescriptorSetLayout.clear();
+    m_commandPool.clear();
+
+    m_uploadQueue.reset();
+  }
+
   void AssetManager::registerFont(std::string fontName, std::string fontPath)
   {
     m_fontNames.insert({ std::move(fontName), std::move(fontPath) });
@@ -187,6 +231,8 @@ namespace vke {
   std::shared_ptr<Font> AssetManager::getFont(const std::string& fontName,
                                               const uint32_t fontSize)
   {
+    requireActive("AssetManager::getFont");
+
     const FontKey key { fontName, fontSize };
 
     auto font = m_fonts.find(key);
@@ -204,6 +250,8 @@ namespace vke {
   std::shared_ptr<SmokeSystem> AssetManager::createSmokeSystem(glm::vec3 position,
                                                                uint32_t numParticles)
   {
+    requireActive("AssetManager::createSmokeSystem");
+
     return std::make_shared<SmokeSystem>(
       m_logicalDevice,
       *m_commandPool,
@@ -216,6 +264,8 @@ namespace vke {
 
   std::shared_ptr<Cloud> AssetManager::createCloud()
   {
+    requireActive("AssetManager::createCloud");
+
     return std::make_shared<Cloud>(m_logicalDevice, *m_commandPool);
   }
 
@@ -531,7 +581,8 @@ namespace vke {
 
   void AssetManager::queueRelease(std::shared_ptr<void> resource)
   {
-    if (!resource)
+    // After shutdown the resource is simply dropped: it has nothing left to destroy
+    if (!resource || isShutDown())
     {
       return;
     }

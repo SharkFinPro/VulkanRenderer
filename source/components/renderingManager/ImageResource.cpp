@@ -39,10 +39,21 @@ namespace vke {
 
     ImageResource::~ImageResource()
     {
+      release();
+    }
+
+    void ImageResource::release()
+    {
       if (m_descriptorSet)
       {
         ImGui_ImplVulkan_RemoveTexture(m_descriptorSet);
+        m_descriptorSet = nullptr;
       }
+
+      m_layerImageViews.clear();
+      m_imageView.clear();
+      m_image.clear();
+      m_imageMemory.clear();
     }
 
     vk::Image ImageResource::getImage() const

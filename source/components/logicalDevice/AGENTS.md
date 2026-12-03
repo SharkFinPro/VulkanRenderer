@@ -11,3 +11,9 @@ keep. The full notes are in [docs/architecture/resources.md](../../../docs/archi
 - A `PooledMemory` is declared before the buffer bound to it and both are retired together, so the buffer is
   destroyed first and the block is reused only after the last frame that could use it.
 - `vk::raii` owns every handle; don't destroy one manually.
+- The device is destroyed at the end of `VulkanEngine`'s destructor even when the application still holds a texture, a
+  subsystem or any other resource the engine handed out. A class that owns Vulkan objects and can be handed out
+  derives from `DeviceObject` and destroys them in `destroyVulkanObjects()`; its destructor retires only while
+  `m_logicalDevice` is set; a call that needs the GPU starts with `requireActive`. A class that only a subsystem owns
+  is reset by that subsystem. Nothing may be retired after `LogicalDevice::shutdown()`. The order and the
+  inert-after-shutdown contract are in the Shutdown section of `resources.md`.
