@@ -4,8 +4,11 @@
 #include "utilities/Buffers.h"
 #include "utilities/Images.h"
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 namespace vke {
 
@@ -32,6 +35,15 @@ namespace vke {
     if (!byteCount)
     {
       throw std::runtime_error("Invalid 3D texture dimensions in " + std::string(filename));
+    }
+
+    // A header can claim far more than the file holds; refuse before allocating
+    constexpr std::uintmax_t headerBytes = 12;
+    std::error_code sizeError;
+    const auto fileBytes = std::filesystem::file_size(filename, sizeError);
+    if (sizeError || fileBytes < headerBytes || *byteCount > fileBytes - headerBytes)
+    {
+      throw std::runtime_error("Truncated 3D texture data in " + std::string(filename));
     }
 
     auto texture = std::make_unique<unsigned char[]>(*byteCount);

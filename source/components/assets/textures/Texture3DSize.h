@@ -3,14 +3,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 
 namespace vke {
 
-  // Bytes of an RGBA8 volume, or nothing when a dimension is not positive or the total does not fit in size_t.
-  // The product is formed in size_t, never in int.
-  [[nodiscard]] constexpr std::optional<size_t> texture3DByteCount(const int width,
+  // Bytes of an RGBA8 volume, or nothing when a dimension is not positive or the total does not fit in std::size_t.
+  // The product is formed in std::size_t, never in int.
+  [[nodiscard]] constexpr std::optional<std::size_t> texture3DByteCount(const int width,
                                                                    const int height,
                                                                    const int depth)
   {
@@ -19,13 +20,13 @@ namespace vke {
       return std::nullopt;
     }
 
-    constexpr size_t max = std::numeric_limits<size_t>::max();
-    constexpr size_t bytesPerTexel = 4;
+    constexpr std::size_t max = std::numeric_limits<std::size_t>::max();
+    constexpr std::size_t bytesPerTexel = 4;
 
-    size_t total = bytesPerTexel;
+    std::size_t total = bytesPerTexel;
     for (const auto dimension : { width, height, depth })
     {
-      const auto extent = static_cast<size_t>(dimension);
+      const auto extent = static_cast<std::size_t>(dimension);
       if (total > max / extent)
       {
         return std::nullopt;
