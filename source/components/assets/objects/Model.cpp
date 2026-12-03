@@ -15,6 +15,7 @@ namespace vke {
                const vk::CommandPool& commandPool,
                const char* path,
                const glm::vec3 rotation)
+    : DeviceObject(logicalDevice)
   {
     loadModel(path, glm::quat(glm::radians(rotation)));
 
@@ -27,6 +28,7 @@ namespace vke {
                const vk::CommandPool& commandPool,
                const char* path,
                const glm::quat orientation)
+    : DeviceObject(logicalDevice)
   {
     loadModel(path, glm::normalize(orientation));
 
@@ -39,6 +41,7 @@ namespace vke {
                const vk::CommandPool& commandPool,
                const std::span<const Vertex> vertices,
                const std::span<const uint32_t> indices)
+    : DeviceObject(logicalDevice)
   {
     if (vertices.empty())
     {
@@ -69,6 +72,18 @@ namespace vke {
     computeBounds();
 
     createBuffers(logicalDevice, commandPool);
+  }
+
+  void Model::destroyVulkanObjects()
+  {
+    // Acceleration structure, then its buffer, then each buffer before its memory
+    m_blas.clear();
+    m_blasBuffer.clear();
+    m_blasBufferMemory.clear();
+    m_indexBuffer.clear();
+    m_indexBufferMemory.clear();
+    m_vertexBuffer.clear();
+    m_vertexBufferMemory.clear();
   }
 
   void Model::loadModel(const char* path,

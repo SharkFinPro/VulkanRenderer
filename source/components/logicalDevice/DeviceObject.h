@@ -1,0 +1,49 @@
+#ifndef VKE_DEVICEOBJECT_H
+#define VKE_DEVICEOBJECT_H
+
+#include <cstdint>
+#include <memory>
+
+namespace vke {
+
+  class LogicalDevice;
+
+  // Base of every class that owns Vulkan objects and can outlive the engine in the application's hands. The engine
+  // destroys the device at the end of its destructor whatever the application still holds, so the device calls
+  // shutdown() on each registered object first (see LogicalDevice::shutdownObjects), newest first.
+  //
+  // After shutdown() the object is inert: it owns no Vulkan object and no device reference, so dropping it is safe at
+  // any time and it never keeps the device alive. Operations that need the GPU throw std::logic_error (requireActive).
+  class DeviceObject {
+  public:
+    DeviceObject(const DeviceObject&) = delete;
+    DeviceObject& operator=(const DeviceObject&) = delete;
+
+    virtual ~DeviceObject();
+
+    // Destroys every Vulkan object this owns, drops the device reference and leaves the object inert. Idempotent.
+    // Requires an idle device; the engine calls it while the device and everything it depends on still exist.
+    void shutdown();
+
+    [[nodiscard]] bool isShutDown() const;
+
+  protected:
+    explicit DeviceObject(std::shared_ptr<LogicalDevice> logicalDevice);
+
+    // Destroys the Vulkan objects, in reverse order of creation, and what depends on them. Called once, with the device
+    // idle and m_logicalDevice still set. Must not retire: nothing the GPU uses is left by then.
+    virtual void destroyVulkanObjects() = 0;
+
+    // Throws std::logic_error naming the operation when the object has been shut down.
+    void requireActive(const char* operation) const;
+
+    // Null once shut down: a destructor that retires or releases through it checks first.
+    std::shared_ptr<LogicalDevice> m_logicalDevice;
+
+  private:
+    uint64_t m_registryId = 0;
+  };
+
+} // namespace vke
+
+#endif //VKE_DEVICEOBJECT_H

@@ -5,13 +5,22 @@
 namespace vke {
 
   FrameScheduler::FrameScheduler(std::shared_ptr<LogicalDevice> logicalDevice)
-    : m_logicalDevice(std::move(logicalDevice))
+    : DeviceObject(std::move(logicalDevice))
   {
     createSemaphores();
   }
 
+  void FrameScheduler::destroyVulkanObjects()
+  {
+    m_renderFinishedSemaphores.clear();
+    m_imageAvailableSemaphores.clear();
+    m_timelineSemaphore.clear();
+  }
+
   void FrameScheduler::beginFrame()
   {
+    requireActive("FrameScheduler::beginFrame");
+
     m_frameNumber++;
     m_computeSubmitted = false;
 

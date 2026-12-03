@@ -16,6 +16,11 @@ namespace vke {
   DescriptorAllocator::Allocation DescriptorAllocator::allocate(const std::vector<vk::DescriptorSetLayout>& layouts,
                                                                 const void* allocationPNext)
   {
+    if (!m_logicalDevice)
+    {
+      throw std::logic_error("DescriptorAllocator::allocate: the engine has been destroyed");
+    }
+
     Allocation allocation;
 
     for (auto& pool : m_pools)
@@ -39,6 +44,11 @@ namespace vke {
   void DescriptorAllocator::free(const vk::DescriptorPool pool,
                                  const std::vector<vk::DescriptorSet>& sets)
   {
+    if (!m_logicalDevice)
+    {
+      return;
+    }
+
     const auto it = std::ranges::find_if(m_pools, [pool](const Pool& candidate) {
       return *candidate.pool == pool;
     });
@@ -58,6 +68,12 @@ namespace vke {
     {
       it->pool.reset();
     }
+  }
+
+  void DescriptorAllocator::shutdown()
+  {
+    m_pools.clear();
+    m_logicalDevice = nullptr;
   }
 
   uint32_t DescriptorAllocator::getMaxSetsPerPool() const

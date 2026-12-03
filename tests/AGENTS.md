@@ -18,8 +18,9 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
   `foliageLayout`, `frameLimiter`, `frameTimeline`, `jobPool`, `lightRange`, `modelImport`, `pickRequests`,
-  `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `surfaceExtraction`,
-  `textureSlots`, `uploadSchedule`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are
+  `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
+  `surfaceExtraction`, `textureSlots`, `uploadSchedule`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`)
+  need no GPU and are
   registered with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks
   instead of linking the engine (whose shared library needs the Vulkan loader at load time), is not in the `TESTS`
   list, and refers to repo files relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the
@@ -48,7 +49,12 @@ Each validates one system:
 - `swordfern`: two sword ferns with a GUI per fern; `--raster` starts with ray tracing off, `--mirror` stands a
   mirror behind them so the traced image shows them reflected, `--mirrors` stands two facing mirrors around them, so
   rays bounce between them up to the recursion limit.
-- `cubeMap`, `2D`, `crosses`, `magicLens`, `objectLoading`, `clouds`, `smoke`, `renderObject`.
+- `objectLoading`: `--frames N` runs N frames and exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
+  texture, model, render object, light, smoke system and mesh past the engine's scope, then drops them, which must
+  leave no validation error and exit code 0; `--check-inert` (implies it) also calls the held subsystems after the
+  engine is gone and exits non-zero unless the calls that need the GPU throw `std::logic_error`. Run it with the
+  validation layer (and in a debug build, which asserts that nothing else holds the device).
+- `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`.
 
 ## Integration tests
 

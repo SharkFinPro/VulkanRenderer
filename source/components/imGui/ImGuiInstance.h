@@ -28,6 +28,12 @@ namespace vke {
 
     ~ImGuiInstance();
 
+    // Shuts the ImGui backends down, destroys the context and the descriptor pool, and leaves the instance inert:
+    // createNewFrame() and the dock functions then throw std::logic_error. Idempotent, and run by the destructor. The
+    // device must be idle and still exist; textures remove their ImGui descriptor sets first, so shut it down after
+    // them. The engine calls it at that point of its destructor.
+    void shutdown();
+
     void createNewFrame();
 
     void dockTop(const char* widget) const;
@@ -71,6 +77,8 @@ namespace vke {
 
     vk::raii::DescriptorPool m_descriptorPool = nullptr;
 
+    bool m_shutDown = false;
+
     ImGuiStyle m_baseStyle;
 
     // The default layout is built when no dock tree exists yet or a dock percent changes, so a layout the application
@@ -106,6 +114,9 @@ namespace vke {
 
     void createDescriptorPool(const std::shared_ptr<LogicalDevice>& logicalDevice,
                               uint32_t maxImGuiTextures);
+
+    // Throws std::logic_error after shutdown()
+    void requireActive(const char* operation) const;
 
     void markDockNeedsUpdate();
 

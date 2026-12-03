@@ -101,6 +101,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   # Logical Device Management
   components/logicalDevice/DeferredDestructionQueue.cpp
   components/logicalDevice/DeferredDestructionQueue.h
+  components/logicalDevice/DeviceObject.cpp
+  components/logicalDevice/DeviceObject.h
   components/logicalDevice/PooledMemory.cpp
   components/logicalDevice/PooledMemory.h
   components/logicalDevice/PooledMemoryKey.h
@@ -244,6 +246,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/Images.h
   utilities/JobPool.cpp
   utilities/JobPool.h
+  utilities/ShutdownRegistry.h
   utilities/TextureSlots.h
   utilities/UploadSchedule.h
 )

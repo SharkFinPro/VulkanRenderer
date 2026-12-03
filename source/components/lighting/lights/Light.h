@@ -2,6 +2,7 @@
 #define VKE_LIGHT_H
 
 #include "DirectionalShadow.h"
+#include "../../logicalDevice/DeviceObject.h"
 #include "LightRange.h"
 #include "ShadowBias.h"
 #include "ShadowFilter.h"
@@ -112,7 +113,7 @@ namespace vke {
     float specular;
   };
 
-  class Light {
+  class Light : public DeviceObject {
   public:
     // Format of every shadow map image; the shadow pipelines must declare the same depth
     // attachment format. D32Sfloat is also what makes ImageResource mark depth images sampled.
@@ -126,7 +127,7 @@ namespace vke {
     Light(std::shared_ptr<LogicalDevice> logicalDevice,
           const CommonLightData& commonLightData);
 
-    virtual ~Light();
+    ~Light() override;
 
     [[nodiscard]] glm::vec3 getPosition() const;
     [[nodiscard]] glm::vec3 getColor() const;
@@ -178,7 +179,8 @@ namespace vke {
     [[nodiscard]] std::shared_ptr<ImageResource> getShadowMapDepthImageResource() const;
 
   protected:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+    // The shadow map goes now, also when other holders have its ImageResource.
+    void destroyVulkanObjects() override;
 
     std::shared_ptr<ImageResource> m_shadowMapDepthImageResource;
 

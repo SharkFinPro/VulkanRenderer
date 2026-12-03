@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_CLOUD_H
 #define VULKANPROJECT_CLOUD_H
 
+#include "../../logicalDevice/DeviceObject.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
@@ -17,12 +18,12 @@ namespace vke {
     float time = 0.0f;
   };
 
-  class Cloud {
+  class Cloud final : public DeviceObject {
   public:
     Cloud(std::shared_ptr<LogicalDevice> logicalDevice,
           const vk::CommandPool& commandPool);
 
-    ~Cloud();
+    ~Cloud() override;
 
     [[nodiscard]] vk::AccelerationStructureKHR getBLAS() const;
 
@@ -44,9 +45,10 @@ namespace vke {
     void setTranslation(glm::vec3 translation);
     void setScale(glm::vec3 scale);
 
-  private:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+  protected:
+    void destroyVulkanObjects() override;
 
+  private:
     vk::raii::Buffer m_blasBuffer = nullptr;
     vk::raii::DeviceMemory m_blasBufferMemory = nullptr;
     vk::raii::AccelerationStructureKHR m_blas = nullptr;

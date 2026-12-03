@@ -12,7 +12,7 @@ namespace vke {
 
   Cloud::Cloud(std::shared_ptr<LogicalDevice> logicalDevice,
                const vk::CommandPool& commandPool)
-    : m_logicalDevice(std::move(logicalDevice))
+    : DeviceObject(std::move(logicalDevice))
   {
     createAABBBuffer(commandPool);
 
@@ -21,6 +21,11 @@ namespace vke {
 
   Cloud::~Cloud()
   {
+    if (!m_logicalDevice)
+    {
+      return;
+    }
+
     // Acceleration structures go before their buffers, buffers before their memory.
     struct Retired {
       vk::raii::DeviceMemory aabbBufferMemory;
@@ -37,6 +42,15 @@ namespace vke {
       .blasBuffer = std::move(m_blasBuffer),
       .blas = std::move(m_blas)
     });
+  }
+
+  void Cloud::destroyVulkanObjects()
+  {
+    m_blas.clear();
+    m_blasBuffer.clear();
+    m_blasBufferMemory.clear();
+    m_aabbBuffer.clear();
+    m_aabbBufferMemory.clear();
   }
 
   vk::AccelerationStructureKHR Cloud::getBLAS() const

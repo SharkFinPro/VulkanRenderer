@@ -25,9 +25,13 @@ namespace vke {
     [[nodiscard]] Allocation allocate(const std::vector<vk::DescriptorSetLayout>& layouts,
                                       const void* allocationPNext = nullptr);
 
-    // The caller guarantees the GPU no longer uses the sets.
+    // The caller guarantees the GPU no longer uses the sets. A no-op once shut down.
     void free(vk::DescriptorPool pool,
               const std::vector<vk::DescriptorSet>& sets);
+
+    // Destroys every pool, and with them the sets in them, and stops using the device. The device must be idle.
+    // allocate() throws std::logic_error afterwards.
+    void shutdown();
 
   private:
     struct Pool {
@@ -37,7 +41,7 @@ namespace vke {
     };
 
     // Not owning: the device's deferred queue can hold this allocator, and an owning pointer would make a cycle.
-    // Callers keep the device alive, and ~LogicalDevice drains the queue before m_device goes.
+    // Null once shut down; the device drains its queue before it goes.
     LogicalDevice* m_logicalDevice;
 
     std::vector<Pool> m_pools;

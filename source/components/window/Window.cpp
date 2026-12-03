@@ -80,16 +80,32 @@ namespace vke {
 
   Window::~Window()
   {
-    glfwDestroyWindow(m_window);
+    shutdown();
+  }
+
+  void Window::shutdown()
+  {
+    if (m_window)
+    {
+      glfwDestroyWindow(m_window);
+      m_window = nullptr;
+    }
+
+    m_inputWindows.clear();
   }
 
   bool Window::isOpen() const
   {
-    return !glfwWindowShouldClose(m_window);
+    return m_window && !glfwWindowShouldClose(m_window);
   }
 
   void Window::requestClose()
   {
+    if (!m_window)
+    {
+      return;
+    }
+
     glfwSetWindowShouldClose(m_window, GLFW_TRUE);
 
     emitCloseRequest();
@@ -97,11 +113,21 @@ namespace vke {
 
   void Window::cancelClose()
   {
+    if (!m_window)
+    {
+      return;
+    }
+
     glfwSetWindowShouldClose(m_window, GLFW_FALSE);
   }
 
   void Window::close()
   {
+    if (!m_window)
+    {
+      return;
+    }
+
     glfwSetWindowShouldClose(m_window, GLFW_TRUE);
   }
 
@@ -120,6 +146,11 @@ namespace vke {
 
   void Window::update()
   {
+    if (!m_window)
+    {
+      return;
+    }
+
     m_scroll = 0;
 
     glfwPollEvents();
@@ -131,6 +162,11 @@ namespace vke {
 
   void Window::setFullscreen(const bool fullscreen)
   {
+    if (!m_window)
+    {
+      return;
+    }
+
     if (fullscreen == isFullscreen())
     {
       return;
@@ -153,7 +189,7 @@ namespace vke {
 
   bool Window::isFullscreen() const
   {
-    return glfwGetWindowMonitor(m_window) != nullptr;
+    return m_window && glfwGetWindowMonitor(m_window) != nullptr;
   }
 
   void Window::enterFullscreen()
@@ -257,6 +293,13 @@ namespace vke {
   void Window::getFramebufferSize(int* width,
                                   int* height) const
   {
+    if (!m_window)
+    {
+      *width = 0;
+      *height = 0;
+      return;
+    }
+
     glfwGetFramebufferSize(m_window, width, height);
   }
 
@@ -272,6 +315,11 @@ namespace vke {
 
   bool Window::buttonIsPressed(const int button) const
   {
+    if (!m_window)
+    {
+      return false;
+    }
+
     if (glfwGetMouseButton(m_window, button) == GLFW_PRESS)
     {
       return true;

@@ -2,6 +2,7 @@
 #define VKE_RENDERINGMANAGER_H
 
 #include "../../utilities/EventSystem.h"
+#include "../logicalDevice/DeviceObject.h"
 #include "../window/PresentMode.h"
 #include "../../utilities/FrameLimiter.h"
 #include <vulkan/vulkan_raii.hpp>
@@ -39,7 +40,9 @@ namespace vke {
 
   using SceneOverlayCallback = std::function<void(ImDrawList* drawList, const SceneViewRect& rect)>;
 
-  class RenderingManager {
+  // After shutdown() it is inert: what needs the GPU or the swapchain throws std::logic_error, and the renderers and the
+  // frame scheduler it handed out are shut down with it.
+  class RenderingManager final : public DeviceObject {
   public:
     RenderingManager(std::shared_ptr<LogicalDevice> logicalDevice,
                      std::shared_ptr<Surface> surface,
@@ -52,7 +55,7 @@ namespace vke {
                      const std::shared_ptr<AssetManager>& assetManager,
                      std::shared_ptr<UploadQueue> uploadQueue);
 
-    ~RenderingManager();
+    ~RenderingManager() override;
 
     void doRendering(const std::shared_ptr<PipelineManager>& pipelineManager,
                      const std::shared_ptr<LightingManager>& lightingManager,
@@ -128,9 +131,10 @@ namespace vke {
     // Called once per frame right after the scene image is drawn; pass nullptr / an empty function to clear.
     void setSceneOverlay(SceneOverlayCallback callback);
 
-  private:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+  protected:
+    void destroyVulkanObjects() override;
 
+  private:
     std::shared_ptr<FrameScheduler> m_frameScheduler;
 
     std::shared_ptr<UploadQueue> m_uploadQueue;

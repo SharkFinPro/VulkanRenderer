@@ -145,7 +145,7 @@ namespace {
 namespace vke {
 
   LightingManager::LightingManager(std::shared_ptr<LogicalDevice> logicalDevice)
-    : m_logicalDevice(std::move(logicalDevice))
+    : DeviceObject(std::move(logicalDevice))
   {
     createCommandPool();
 
@@ -158,12 +158,39 @@ namespace vke {
     createShadowMapSampler();
   }
 
+  void LightingManager::destroyVulkanObjects()
+  {
+    clearLightsToRender();
+
+    const auto shutDown = [](const auto& object) {
+      if (object)
+      {
+        object->shutdown();
+      }
+    };
+
+    // The set before the pools it was allocated from, which also free its sets
+    shutDown(m_lightingDescriptorSet);
+    shutDown(m_lightMetadataUniform);
+    shutDown(m_spotLightsUniform);
+    shutDown(m_pointLightsUniform);
+    shutDown(m_directionalLightsUniform);
+    shutDown(m_cameraUniform);
+
+    m_descriptorPools.clear();
+    m_pointShadowMapSampler.clear();
+    m_shadowMapSampler.clear();
+    m_commandPool.clear();
+  }
+
   std::shared_ptr<Light> LightingManager::createPointLight(const glm::vec3 position,
                                                            const glm::vec3 color,
                                                            const float ambient,
                                                            const float diffuse,
                                                            const float specular)
   {
+    requireActive("LightingManager::createPointLight");
+
     CommonLightData commonLightData {
       .position = position,
       .color = color,
@@ -187,6 +214,8 @@ namespace vke {
                                                           const float diffuse,
                                                           const float specular)
   {
+    requireActive("LightingManager::createSpotLight");
+
     CommonLightData commonLightData {
       .position = position,
       .color = color,
@@ -210,6 +239,8 @@ namespace vke {
                                                                  const float diffuse,
                                                                  const float specular)
   {
+    requireActive("LightingManager::createDirectionalLight");
+
     CommonLightData commonLightData {
       .position = glm::vec3(0.0f),
       .color = color,
@@ -260,6 +291,8 @@ namespace vke {
 
   void LightingManager::update(const uint32_t currentFrame, const glm::vec3 viewPosition)
   {
+    requireActive("LightingManager::update");
+
     updateUniforms(currentFrame, viewPosition);
   }
 

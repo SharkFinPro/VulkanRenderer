@@ -2,6 +2,7 @@
 #define VKE_UPLOADQUEUE_H
 
 #include "../../utilities/UploadSchedule.h"
+#include "../logicalDevice/DeviceObject.h"
 #include "../logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
@@ -59,7 +60,7 @@ namespace vke {
   // Non-blocking uploads into device-local buffers. A request carries CPU data in a staging buffer and the copies (and
   // optional BLAS build) that move it; record() puts a frame's share of them at the start of the offscreen command
   // buffer, so creating a resource never waits on a queue. Frame thread only.
-  class UploadQueue {
+  class UploadQueue final : public DeviceObject {
   public:
     UploadQueue(std::shared_ptr<LogicalDevice> logicalDevice,
                 vk::DeviceSize bytesPerFrame);
@@ -94,6 +95,10 @@ namespace vke {
 
     [[nodiscard]] vk::DeviceSize getPendingBytes() const;
 
+  protected:
+    // Drops the pending requests and their staging buffers.
+    void destroyVulkanObjects() override;
+
   private:
     // Destroyed in reverse order: scratch before staging, each buffer before its memory.
     struct RetiredRequest {
@@ -102,8 +107,6 @@ namespace vke {
       PooledMemory scratchMemory;
       vk::raii::Buffer scratchBuffer = nullptr;
     };
-
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
 
     vk::DeviceSize m_bytesPerFrame;
 

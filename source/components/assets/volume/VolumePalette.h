@@ -2,6 +2,7 @@
 #define VKE_VOLUMEPALETTE_H
 
 #include "VolumeMaterial.h"
+#include "../../logicalDevice/DeviceObject.h"
 #include <glm/vec4.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
@@ -38,17 +39,14 @@ namespace vke {
   // A volume surface's materials as the shader reads them: an albedo array and a specular array (layer i is material
   // i), a uniform buffer of per-material texture scales, and the descriptor set (set 1 of the volume surface pipeline)
   // that binds them. Immutable once built; a surface swaps in a new one to change its materials.
-  class VolumePalette {
+  class VolumePalette final : public DeviceObject {
   public:
     // Throws what validateVolumePalette throws. A null texture becomes a white layer. An empty palette is not valid
     // here; see createDefault.
     VolumePalette(const VolumePaletteContext& context,
                   std::span<const VolumeMaterial> materials);
 
-    ~VolumePalette();
-
-    VolumePalette(const VolumePalette&) = delete;
-    VolumePalette& operator=(const VolumePalette&) = delete;
+    ~VolumePalette() override;
 
     // The engine's default: s_defaultVolumeColors as solid layers, white specular, scale 1
     [[nodiscard]] static std::shared_ptr<VolumePalette> createDefault(const VolumePaletteContext& context);
@@ -62,6 +60,10 @@ namespace vke {
 
     [[nodiscard]] vk::DescriptorImageInfo getSpecularImageInfo() const;
 
+  protected:
+    // The arrays and the descriptor set are shut down on their own.
+    void destroyVulkanObjects() override;
+
   private:
     struct Layers;
 
@@ -72,8 +74,6 @@ namespace vke {
                              std::span<const float> scales);
 
     void writeDescriptorSet() const;
-
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
 
     std::shared_ptr<Texture2DArray> m_albedo;
     std::shared_ptr<Texture2DArray> m_specular;

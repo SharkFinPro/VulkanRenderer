@@ -1,6 +1,7 @@
 #ifndef VKE_RENDEROBJECT_H
 #define VKE_RENDEROBJECT_H
 
+#include "../../logicalDevice/DeviceObject.h"
 #include <glm/gtc/quaternion.hpp>
 #include <cstdint>
 #include <memory>
@@ -12,13 +13,13 @@ namespace vke {
   class Model;
   class Texture;
 
-  class RenderObject {
+  class RenderObject final : public DeviceObject {
   public:
     RenderObject(const std::shared_ptr<LogicalDevice>& logicalDevice,
                  std::shared_ptr<Material> material,
                  std::shared_ptr<Model> model);
 
-    ~RenderObject();
+    ~RenderObject() override;
 
     void setPosition(glm::vec3 position);
     void setScale(glm::vec3 scale);
@@ -53,9 +54,11 @@ namespace vke {
 
     [[nodiscard]] float getIndexOfRefraction() const;
 
-  private:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+  protected:
+    // Owns no Vulkan object itself: the material and the model are shut down on their own.
+    void destroyVulkanObjects() override {}
 
+  private:
     std::shared_ptr<Material> m_material;
     std::shared_ptr<Model> m_model;
 

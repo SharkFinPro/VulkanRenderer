@@ -17,7 +17,7 @@ namespace vke {
 
   UploadQueue::UploadQueue(std::shared_ptr<LogicalDevice> logicalDevice,
                            const vk::DeviceSize bytesPerFrame)
-    : m_logicalDevice(std::move(logicalDevice)),
+    : DeviceObject(std::move(logicalDevice)),
       m_bytesPerFrame(bytesPerFrame)
   {
   }
@@ -25,6 +25,8 @@ namespace vke {
   UploadRequest UploadQueue::createRequest(std::weak_ptr<UploadState> owner,
                                            const vk::DeviceSize stagingSize) const
   {
+    requireActive("UploadQueue::createRequest");
+
     UploadRequest request;
     request.stagingSize = stagingSize;
     request.owner = std::move(owner);
@@ -120,6 +122,11 @@ namespace vke {
     }
 
     retireRecorded();
+  }
+
+  void UploadQueue::destroyVulkanObjects()
+  {
+    clear();
   }
 
   void UploadQueue::clear()

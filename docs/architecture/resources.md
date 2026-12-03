@@ -32,6 +32,35 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - `AssetManager::release()` takes a render object, model or texture and retires it at the end of a frame once nothing
   else holds it; its descriptor sets go back to their pool.
 
+## Shutdown and application-held resources
+
+- The engine destroys the Vulkan device in its destructor whatever the application still holds, since the getters
+  hand out `shared_ptr` copies and every resource handed out holds a device reference or a Vulkan handle. So
+  everything that owns Vulkan objects either is destroyed by its owner's shutdown or derives from `DeviceObject`
+  (`logicalDevice/DeviceObject.h`).
+- A `DeviceObject` registers with its `LogicalDevice` (the newest-first set is the header-only `ShutdownRegistry.h`,
+  headless test `shutdownRegistry`) and implements `destroyVulkanObjects()`, which destroys the
+  objects it owns (in reverse order of creation; a `PooledMemory` returns its block to the pool) with the device idle.
+  `shutdown()` runs that, unregisters and drops the object's device reference. It is idempotent, and the object is
+  then inert: dropping it is safe at any time, it never keeps the device alive, and a call that needs the GPU
+  (`requireActive`) throws `std::logic_error`. Getters of CPU state and `AssetManager::release` stay harmless.
+- Every handed-out type is one: textures, `Model`, `Mesh`, `RenderObject`, `Material`, `Cloud`, `SmokeSystem`,
+  `VolumeSurface`, `VolumePalette`, lights, `DescriptorSet`, `UniformBuffer`, the subsystems `AssetManager`,
+  `LightingManager`, `RenderingManager`, `UploadQueue`, and the objects `RenderingManager` hands out (`Renderer3D`,
+  `MousePicker`, `FrameScheduler`). `ImageResource` (shared by a light) has `release()`, which its owner calls.
+  `Font` and `Renderer2D` hold only such objects. `ImGuiInstance` and `Window` have their own idempotent `shutdown()`.
+- The destructor of `VulkanEngine` runs, with the device idle: the `JobPool` workers go first; released assets and
+  retired resources are flushed; then `RenderingManager`, `PipelineManager`, the surface, `ComputingManager`,
+  `LightingManager`, `AssetManager` and `UploadQueue` shut down; the queue is drained again; `shutdownObjects()` shuts
+  down what the application still holds, newest first, while ImGui still exists (textures remove their ImGui descriptor
+  sets); then `ImGuiInstance`, `Window` and `LogicalDevice::shutdown()` (drain, pool trim, device destroyed). A
+  debug build asserts that the device has no other owner left.
+- After `LogicalDevice::shutdown()` retiring a resource is an error (asserted): everything a retired resource holds
+  would have to be destroyed with a device that is gone. A new class that owns Vulkan objects and can be held by the
+  application derives from `DeviceObject`; one that only a subsystem owns is reset by that subsystem's shutdown.
+- A resource's destructor retires or releases through `m_logicalDevice` only when it is still set.
+- Not covered: Vulkan objects an application creates itself, and what a `getXxx()` hands out beyond the types above.
+
 ## Descriptor allocation
 
 - Sets for assets come from a `DescriptorAllocator` (pools created with `eFreeDescriptorSet`, a new one only when none

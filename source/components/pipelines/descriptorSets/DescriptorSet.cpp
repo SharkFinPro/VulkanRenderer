@@ -35,7 +35,7 @@ namespace vke {
                                const vk::DescriptorPool descriptorPool,
                                const std::vector<vk::DescriptorSetLayoutBinding>& layoutBindings,
                                const void* allocationPNext)
-    : m_logicalDevice(std::move(logicalDevice))
+    : DeviceObject(std::move(logicalDevice))
   {
     createDescriptorSetLayout(layoutBindings);
 
@@ -46,7 +46,7 @@ namespace vke {
                                const vk::DescriptorPool descriptorPool,
                                const vk::DescriptorSetLayout descriptorSetLayout,
                                const void* allocationPNext)
-    : m_logicalDevice(std::move(logicalDevice)), m_descriptorSetLayout(descriptorSetLayout)
+    : DeviceObject(std::move(logicalDevice)), m_descriptorSetLayout(descriptorSetLayout)
   {
     allocateDescriptorSets(descriptorPool, allocationPNext);
   }
@@ -55,7 +55,7 @@ namespace vke {
                                std::shared_ptr<DescriptorAllocator> descriptorAllocator,
                                const vk::DescriptorSetLayout descriptorSetLayout,
                                const void* allocationPNext)
-    : m_logicalDevice(std::move(logicalDevice)),
+    : DeviceObject(std::move(logicalDevice)),
       m_descriptorSetLayout(descriptorSetLayout),
       m_descriptorAllocator(std::move(descriptorAllocator))
   {
@@ -69,7 +69,7 @@ namespace vke {
 
   DescriptorSet::~DescriptorSet()
   {
-    if (!m_descriptorAllocator)
+    if (!m_descriptorAllocator || !m_logicalDevice)
     {
       return;
     }
@@ -78,6 +78,20 @@ namespace vke {
     m_logicalDevice->retire(std::make_shared<DescriptorSetRelease>(
       std::move(m_descriptorAllocator), m_allocatorPool, std::move(m_descriptorSets)
     ));
+  }
+
+  void DescriptorSet::destroyVulkanObjects()
+  {
+    if (m_descriptorAllocator)
+    {
+      m_descriptorAllocator->free(m_allocatorPool, m_descriptorSets);
+    }
+
+    m_descriptorAllocator.reset();
+    m_descriptorSets.clear();
+    m_allocatorPool = nullptr;
+    m_descriptorSetLayout = nullptr;
+    m_descriptorSetLayoutRAII.clear();
   }
 
   void DescriptorSet::applyWriteDescriptorSets(const vk::ArrayProxy<const vk::WriteDescriptorSet>& writes) const

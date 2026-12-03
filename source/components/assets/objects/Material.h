@@ -1,6 +1,7 @@
 #ifndef VKE_MATERIAL_H
 #define VKE_MATERIAL_H
 
+#include "../../logicalDevice/DeviceObject.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 
@@ -13,7 +14,7 @@ namespace vke {
 
   // A texture and specular map with the descriptor set (the material set, set 1 of the object pipelines) that binds
   // them. Render objects with the same textures share one, so drawing them in a row needs one set bind.
-  class Material {
+  class Material final : public DeviceObject {
   public:
     Material(const std::shared_ptr<LogicalDevice>& logicalDevice,
              const std::shared_ptr<DescriptorAllocator>& descriptorAllocator,
@@ -21,10 +22,7 @@ namespace vke {
              std::shared_ptr<Texture> texture,
              std::shared_ptr<Texture> specularMap);
 
-    ~Material();
-
-    Material(const Material&) = delete;
-    Material& operator=(const Material&) = delete;
+    ~Material() override;
 
     [[nodiscard]] const std::shared_ptr<Texture>& getTexture() const;
 
@@ -32,9 +30,11 @@ namespace vke {
 
     [[nodiscard]] vk::DescriptorSet getDescriptorSet(uint32_t currentFrame) const;
 
-  private:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+  protected:
+    // Owns no Vulkan object itself: the descriptor set and the textures are shut down on their own.
+    void destroyVulkanObjects() override {}
 
+  private:
     std::shared_ptr<DescriptorSet> m_descriptorSet;
 
     std::shared_ptr<Texture> m_texture;

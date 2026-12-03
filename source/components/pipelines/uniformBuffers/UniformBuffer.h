@@ -1,6 +1,7 @@
 #ifndef VKE_UNIFORMBUFFER_H
 #define VKE_UNIFORMBUFFER_H
 
+#include "../../logicalDevice/DeviceObject.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <vector>
@@ -9,12 +10,12 @@ namespace vke {
 
   class LogicalDevice;
 
-  class UniformBuffer {
+  class UniformBuffer : public DeviceObject {
   public:
     UniformBuffer(std::shared_ptr<LogicalDevice> logicalDevice,
                   vk::DeviceSize bufferSize);
 
-    ~UniformBuffer();
+    ~UniformBuffer() override;
 
     [[nodiscard]] vk::WriteDescriptorSet getDescriptorSet(uint32_t binding,
                                                           vk::DescriptorSet dstSet,
@@ -24,7 +25,7 @@ namespace vke {
                 const void* data) const;
 
   protected:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+    void destroyVulkanObjects() override;
 
     std::vector<vk::raii::Buffer> m_uniformBuffers;
     std::vector<vk::raii::DeviceMemory> m_uniformBuffersMemory;

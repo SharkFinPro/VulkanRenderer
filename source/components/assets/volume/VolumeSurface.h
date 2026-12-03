@@ -2,6 +2,7 @@
 #define VKE_VOLUMESURFACE_H
 
 #include "VolumeChunking.h"
+#include "../../logicalDevice/DeviceObject.h"
 #include "VolumeMaterial.h"
 #include "VolumePalette.h"
 #include "VolumeScheduler.h"
@@ -41,7 +42,7 @@ namespace vke {
   // engine chunks the volume, extracts each chunk on the job pool, uploads the meshes and swaps edits in a batch at a
   // time, so the application never sees a mesh. Create one with AssetManager::createVolumeSurface and release it with
   // AssetManager::release. Frame thread only.
-  class VolumeSurface {
+  class VolumeSurface final : public DeviceObject {
   public:
     // Throws std::invalid_argument on a null source, a cell size that is not finite and positive, an invalid chunk size
     // or bounds, or sample bounds that do not contain the bounds. Schedules every chunk. The surface only observes the
@@ -55,10 +56,7 @@ namespace vke {
                   std::shared_ptr<VolumePalette> defaultPalette);
 
     // Cancels the jobs that have not started.
-    ~VolumeSurface();
-
-    VolumeSurface(const VolumeSurface&) = delete;
-    VolumeSurface& operator=(const VolumeSurface&) = delete;
+    ~VolumeSurface() override;
 
     // Reports that the samples in the region changed (see the thread rule on VolumeSource). The region is clipped to the
     // samples the surface can read (the sample bounds, and no more than one past the bounds), and an empty one does
@@ -100,13 +98,15 @@ namespace vke {
     // The chunks to draw, in no particular order, valid until the next update().
     [[nodiscard]] std::span<const DisplayedChunk> getDisplayedChunks() const;
 
+  protected:
+    // Cancels the work and lets go of the meshes, the palettes and the upload queue.
+    void destroyVulkanObjects() override;
+
   private:
     // Meshes created per update(), so a broad edit spreads over frames; the rest of the results wait their turn
     static constexpr size_t s_maxMeshesPerUpdate = 16;
 
     using Scheduler = VolumeScheduler<std::shared_ptr<Mesh>>;
-
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
 
     std::shared_ptr<UploadQueue> m_uploadQueue;
 

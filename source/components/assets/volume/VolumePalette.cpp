@@ -50,7 +50,7 @@ namespace vke {
 
   VolumePalette::VolumePalette(const VolumePaletteContext& context,
                                Layers&& layers)
-    : m_logicalDevice(context.logicalDevice),
+    : DeviceObject(context.logicalDevice),
       m_albedo(std::make_shared<Texture2DArray>(context.logicalDevice, context.commandPool, layers.albedo,
                                                 vk::SamplerAddressMode::eRepeat)),
       m_specular(std::make_shared<Texture2DArray>(context.logicalDevice, context.commandPool, layers.specular,
@@ -119,8 +119,20 @@ namespace vke {
     });
   }
 
+  void VolumePalette::destroyVulkanObjects()
+  {
+    m_buffer.clear();
+    m_bufferMemory.clear();
+    m_dataAddress = 0;
+  }
+
   VolumePalette::~VolumePalette()
   {
+    if (!m_logicalDevice)
+    {
+      return;
+    }
+
     // Frames in flight may still sample the arrays and read the buffer
     m_logicalDevice->retire(std::move(m_albedo));
     m_logicalDevice->retire(std::move(m_specular));

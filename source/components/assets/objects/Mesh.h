@@ -2,6 +2,7 @@
 #define VKE_MESH_H
 
 #include "../../../utilities/Bounds.h"
+#include "../../logicalDevice/DeviceObject.h"
 #include "../../logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
@@ -32,7 +33,7 @@ namespace vke {
 
   // A lightweight drawable mesh with an arbitrary vertex format and no CPU copy of its data. It is uploaded through the
   // upload queue, so creating one never waits on the GPU; unlike Model it keeps no vertex or index arrays.
-  class Mesh {
+  class Mesh final : public DeviceObject {
   public:
     // Throws std::invalid_argument on a stride of zero, a position that does not fit the stride, vertex data that is
     // empty or not a whole number of vertices, indices that are empty, not a multiple of three or out of range.
@@ -40,10 +41,7 @@ namespace vke {
          const std::shared_ptr<UploadQueue>& uploadQueue,
          const MeshCreateInfo& createInfo);
 
-    ~Mesh();
-
-    Mesh(const Mesh&) = delete;
-    Mesh& operator=(const Mesh&) = delete;
+    ~Mesh() override;
 
     // True from the frame after the copies were recorded.
     [[nodiscard]] bool isReady() const;
@@ -78,6 +76,9 @@ namespace vke {
 
     [[nodiscard]] vk::DeviceAddress getIndexBufferAddress() const;
 
+  protected:
+    void destroyVulkanObjects() override;
+
   private:
     // Retired together once the GPU may still use them; members are destroyed in reverse order, so the acceleration
     // structure goes before its buffer and each buffer before its memory.
@@ -90,8 +91,6 @@ namespace vke {
       vk::raii::Buffer blasBuffer = nullptr;
       vk::raii::AccelerationStructureKHR blas = nullptr;
     };
-
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
 
     std::shared_ptr<UploadState> m_state;
 

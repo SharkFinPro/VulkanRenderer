@@ -1,6 +1,7 @@
 #ifndef VKE_FRAMESCHEDULER_H
 #define VKE_FRAMESCHEDULER_H
 
+#include "../logicalDevice/DeviceObject.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <vector>
@@ -16,7 +17,7 @@ namespace vke {
   // values (FrameTimeline.h), one per submission. A frame that has no compute work skips the
   // compute submission and its value, and the later submissions do not wait for it. Binary
   // semaphores remain only where WSI requires them (image acquisition and presentation).
-  class FrameScheduler {
+  class FrameScheduler final : public DeviceObject {
   public:
     explicit FrameScheduler(std::shared_ptr<LogicalDevice> logicalDevice);
 
@@ -58,9 +59,10 @@ namespace vke {
     // Requires an idle device (no in-flight timeline signals).
     void completeAbortedFrame() const;
 
-  private:
-    std::shared_ptr<LogicalDevice> m_logicalDevice;
+  protected:
+    void destroyVulkanObjects() override;
 
+  private:
     vk::raii::Semaphore m_timelineSemaphore = nullptr;
 
     std::vector<vk::raii::Semaphore> m_imageAvailableSemaphores; // indexed by frame in flight

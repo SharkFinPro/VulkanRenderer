@@ -113,7 +113,7 @@ namespace vke {
   Mesh::Mesh(const std::shared_ptr<LogicalDevice>& logicalDevice,
              const std::shared_ptr<UploadQueue>& uploadQueue,
              const MeshCreateInfo& createInfo)
-    : m_logicalDevice(logicalDevice),
+    : DeviceObject(logicalDevice),
       m_state(std::make_shared<UploadState>()),
       m_vertexStride(createInfo.vertexStride)
   {
@@ -257,8 +257,19 @@ namespace vke {
 
   Mesh::~Mesh()
   {
-    // Frames in flight may still draw this mesh.
-    m_logicalDevice->retireHandles(std::move(m_resources));
+    if (m_logicalDevice)
+    {
+      // Frames in flight may still draw this mesh.
+      m_logicalDevice->retireHandles(std::move(m_resources));
+    }
+  }
+
+  void Mesh::destroyVulkanObjects()
+  {
+    // Moved out, so its members are destroyed in reverse order of declaration
+    const Resources destroyed = std::move(m_resources);
+    m_vertexAddress = 0;
+    m_indexAddress = 0;
   }
 
   bool Mesh::isReady() const

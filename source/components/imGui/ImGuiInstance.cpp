@@ -136,9 +136,23 @@ namespace vke {
 
   ImGuiInstance::~ImGuiInstance()
   {
+    shutdown();
+  }
+
+  void ImGuiInstance::shutdown()
+  {
+    if (m_shutDown)
+    {
+      return;
+    }
+
+    m_shutDown = true;
+
     ImGui_ImplVulkan_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
+
+    m_descriptorPool.clear();
 
     m_window->removeListener(m_contentScaleEventListener);
 
@@ -146,10 +160,22 @@ namespace vke {
     {
       s_inputWindow = nullptr;
     }
+
+    m_window.reset();
+  }
+
+  void ImGuiInstance::requireActive(const char* operation) const
+  {
+    if (m_shutDown)
+    {
+      throw std::logic_error(std::string(operation) + ": the engine has been destroyed");
+    }
   }
 
   void ImGuiInstance::createNewFrame()
   {
+    requireActive("ImGuiInstance::createNewFrame");
+
     // A frame abandoned before its draws were recorded (an out-of-date swapchain) never reached ImGui::Render(), but
     // ImGui requires every frame to be ended, and its platform windows updated, before the next one begins.
     if (ImGui::GetCurrentContext()->WithinFrameScope)
@@ -173,6 +199,8 @@ namespace vke {
 
   void ImGuiInstance::dockTop(const char* widget) const
   {
+    requireActive("ImGuiInstance::dockTop");
+
     if (!m_mainDock)
     {
       return;
@@ -183,6 +211,8 @@ namespace vke {
 
   void ImGuiInstance::dockBottom(const char* widget) const
   {
+    requireActive("ImGuiInstance::dockBottom");
+
     if (!m_mainDock)
     {
       return;
@@ -193,6 +223,8 @@ namespace vke {
 
   void ImGuiInstance::dockLeft(const char* widget) const
   {
+    requireActive("ImGuiInstance::dockLeft");
+
     if (!m_mainDock)
     {
       return;
@@ -203,6 +235,8 @@ namespace vke {
 
   void ImGuiInstance::dockRight(const char* widget) const
   {
+    requireActive("ImGuiInstance::dockRight");
+
     if (!m_mainDock)
     {
       return;
@@ -213,6 +247,8 @@ namespace vke {
 
   void ImGuiInstance::dockCenter(const char* widget) const
   {
+    requireActive("ImGuiInstance::dockCenter");
+
     if (!m_mainDock)
     {
       return;

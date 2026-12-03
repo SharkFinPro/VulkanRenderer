@@ -30,7 +30,7 @@ namespace vke {
                                      const double frameRateLimit,
                                      const std::shared_ptr<AssetManager>& assetManager,
                                      std::shared_ptr<UploadQueue> uploadQueue)
-    : m_logicalDevice(std::move(logicalDevice)),
+    : DeviceObject(std::move(logicalDevice)),
       m_uploadQueue(std::move(uploadQueue)),
       m_surface(std::move(surface)),
       m_window(std::move(window)),
@@ -65,13 +65,40 @@ namespace vke {
 
   RenderingManager::~RenderingManager()
   {
+    if (m_window)
+    {
+      m_window->removeListener(m_framebufferResizeEventListener);
+    }
+  }
+
+  void RenderingManager::destroyVulkanObjects()
+  {
     m_window->removeListener(m_framebufferResizeEventListener);
+
+    m_sceneOverlay = nullptr;
+
+    // The 3D renderer and the frame scheduler stay, inert, for whoever got them from the getters
+    m_renderer3D->shutdown();
+
+    m_swapChain.reset();
+    m_swapchainCommandBuffer.reset();
+    m_offscreenCommandBuffer.reset();
+    m_commandPool.clear();
+    m_renderTarget.reset();
+
+    m_window.reset();
+    m_surface.reset();
+    m_uploadQueue.reset();
+
+    m_frameScheduler->shutdown();
   }
 
   void RenderingManager::doRendering(const std::shared_ptr<PipelineManager>& pipelineManager,
                                      const std::shared_ptr<LightingManager>& lightingManager,
                                      const uint32_t currentFrame)
   {
+    requireActive("RenderingManager::doRendering");
+
     m_renderer3D->getMousePicker()->beginFrame();
 
     // The frame that last used this slot has completed (FrameScheduler::beginFrame waited for it).
@@ -150,26 +177,36 @@ namespace vke {
 
   vk::DescriptorSetLayout RenderingManager::getOffscreenImageDescriptorSetLayout() const
   {
+    requireActive("RenderingManager::getOffscreenImageDescriptorSetLayout");
+
     return m_renderTarget->getOffscreenImageDescriptorSetLayout();
   }
 
   vk::DescriptorSetLayout RenderingManager::getOutlineMaskDescriptorSetLayout() const
   {
+    requireActive("RenderingManager::getOutlineMaskDescriptorSetLayout");
+
     return m_renderTarget->getOutlineMaskDescriptorSetLayout();
   }
 
   vk::DescriptorSetLayout RenderingManager::getRayTracingImagesDescriptorSetLayout() const
   {
+    requireActive("RenderingManager::getRayTracingImagesDescriptorSetLayout");
+
     return m_renderTarget->getRayTracingImagesDescriptorSetLayout();
   }
 
   vk::Format RenderingManager::getSwapChainImageFormat() const
   {
+    requireActive("RenderingManager::getSwapChainImageFormat");
+
     return m_swapChain->getImageFormat();
   }
 
   bool RenderingManager::recreateSwapChain()
   {
+    requireActive("RenderingManager::recreateSwapChain");
+
     // A minimized window has no size to build a swapchain for. Frames go on without one (detached windows are still on
     // screen) until the window is restored, when this is retried.
     if (isMinimized())
@@ -248,6 +285,8 @@ namespace vke {
 
   void RenderingManager::createNewFrame() const
   {
+    requireActive("RenderingManager::createNewFrame");
+
     m_renderer2D->createNewFrame();
 
     m_renderer3D->createNewFrame();
@@ -270,11 +309,15 @@ namespace vke {
 
   bool RenderingManager::supportsRayTracing() const
   {
+    requireActive("RenderingManager::supportsRayTracing");
+
     return m_logicalDevice->getPhysicalDevice()->supportsRayTracing();
   }
 
   void RenderingManager::enableRayTracing()
   {
+    requireActive("RenderingManager::enableRayTracing");
+
     if (!m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
       return;
@@ -461,6 +504,8 @@ namespace vke {
 
   PresentMode RenderingManager::setPresentMode(const PresentMode mode)
   {
+    requireActive("RenderingManager::setPresentMode");
+
     m_presentModePreference = mode;
 
     const auto support = m_logicalDevice->getPhysicalDevice()->getSwapChainSupport();
@@ -487,11 +532,15 @@ namespace vke {
 
   void RenderingManager::setUploadBytesPerFrame(const uint64_t bytes)
   {
+    requireActive("RenderingManager::setUploadBytesPerFrame");
+
     m_uploadQueue->setBytesPerFrame(bytes);
   }
 
   uint64_t RenderingManager::getUploadBytesPerFrame() const
   {
+    requireActive("RenderingManager::getUploadBytesPerFrame");
+
     return m_uploadQueue->getBytesPerFrame();
   }
 
@@ -507,6 +556,8 @@ namespace vke {
 
   PresentMode RenderingManager::getActivePresentMode() const
   {
+    requireActive("RenderingManager::getActivePresentMode");
+
     return m_swapChain->getPresentMode();
   }
 
