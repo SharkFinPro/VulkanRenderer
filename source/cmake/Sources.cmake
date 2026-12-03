@@ -32,6 +32,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/textures/Texture2DArray.h
     components/assets/textures/Texture3D.cpp
     components/assets/textures/Texture3D.h
+    components/assets/textures/Texture3DSize.h
     components/assets/textures/TextureCubemap.cpp
     components/assets/textures/TextureCubemap.h
     components/assets/textures/TextureGlyph.cpp

@@ -19,7 +19,7 @@ the test app catalog.
 - **Headless checks** (`agentDocs`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
   `foliageLayout`, `frameLimiter`, `frameTimeline`, `jobPool`, `lightRange`, `modelImport`, `pickRequests`,
   `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
-  `surfaceExtraction`, `textureSlots`, `uploadSchedule`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`)
+  `surfaceExtraction`, `texture3DSize`, `textureSlots`, `uploadSchedule`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`)
   need no GPU and are registered with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks
   instead of linking the engine (whose shared library needs the Vulkan loader at load time), is not in the `TESTS`
   list, and refers to repo files relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the
