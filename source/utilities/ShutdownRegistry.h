@@ -10,7 +10,8 @@ namespace vke {
 
   // The set of live objects that must be shut down before what they depend on goes, newest first: an object created
   // later may be built from an earlier one, so it goes first. Engine-independent so the ordering rules are unit tested
-  // without a GPU.
+  // without a GPU. The lock covers add and remove from any thread; shutdown itself runs on the frame thread only, and
+  // nothing makes it safe against a concurrent shutdown from another thread.
   template <typename Object>
   class ShutdownRegistry {
   public:

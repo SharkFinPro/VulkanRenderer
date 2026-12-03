@@ -82,6 +82,9 @@ namespace vke {
     // What the application still holds, textures with ImGui descriptor sets among it, while ImGui exists.
     m_logicalDevice->shutdownObjects();
 
+    // Objects shut down above may have retired resources (a texture's ImGui descriptor set) that need ImGui.
+    m_logicalDevice->destroyRetiredResources();
+
     m_imGuiInstance->shutdown();
     m_window->shutdown();
 

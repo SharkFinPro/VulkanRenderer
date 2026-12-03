@@ -279,6 +279,8 @@ namespace vke {
 
   std::shared_ptr<DescriptorSet> LightingManager::getLightingDescriptorSet() const
   {
+    requireActive("LightingManager::getLightingDescriptorSet");
+
     return m_lightingDescriptorSet;
   }
 

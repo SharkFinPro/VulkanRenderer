@@ -187,6 +187,8 @@ namespace {
 
     held.texture = assets->loadTexture("assets/textures/viking_room.png");
     held.specular = assets->loadTexture("assets/textures/blank_specular.png");
+    // Creates the texture's ImGui descriptor set, so shutting it down runs the ImGui removal path
+    static_cast<void>(held.texture->getImGuiTexture());
     held.model = assets->loadModel("assets/models/viking_room.obj", { -90, 0, 0 });
     held.object = assets->loadRenderObject(held.texture, held.specular, held.model);
     held.object->setPosition({ 0, -1.0f, 5.0f });

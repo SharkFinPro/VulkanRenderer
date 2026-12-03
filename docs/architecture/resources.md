@@ -43,7 +43,11 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   objects it owns (in reverse order of creation; a `PooledMemory` returns its block to the pool) with the device idle.
   `shutdown()` runs that, unregisters and drops the object's device reference. It is idempotent, and the object is
   then inert: dropping it is safe at any time, it never keeps the device alive, and a call that needs the GPU
-  (`requireActive`) throws `std::logic_error`. Getters of CPU state and `AssetManager::release` stay harmless.
+  (`requireActive`) throws `std::logic_error`. Only plain CPU state getters (transforms, names,
+  capabilities) and `AssetManager::release` stay harmless. Getters of descriptor sets and GPU resources must not be
+  called after shutdown; `LightingManager::getLightingDescriptorSet` and `UniformBuffer::getDescriptorSet` throw, the
+  rest (`DescriptorSet::getDescriptorSet`, `DescriptorSet::updateDescriptorSet`, `UploadQueue::record`,
+  `Light::getShadowMapDepthImageResource`) read cleared state. Shutdown runs on the frame thread only.
 - Every handed-out type is one: textures, `Model`, `Mesh`, `RenderObject`, `Material`, `Cloud`, `SmokeSystem`,
   `VolumeSurface`, `VolumePalette`, lights, `DescriptorSet`, `UniformBuffer`, the subsystems `AssetManager`,
   `LightingManager`, `RenderingManager`, `UploadQueue`, and the objects `RenderingManager` hands out (`Renderer3D`,

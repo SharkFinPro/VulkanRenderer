@@ -113,7 +113,7 @@ namespace vke {
                         uint32_t currentFrame);
 
   protected:
-    // Drops pending pick requests without calling them.
+    // Drops pending pick requests without calling them, so an application waiting on one at shutdown gets no callback.
     void destroyVulkanObjects() override;
 
   private:

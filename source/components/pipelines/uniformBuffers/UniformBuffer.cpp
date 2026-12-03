@@ -66,6 +66,8 @@ namespace vke {
                                                          const vk::DescriptorSet dstSet,
                                                          const size_t frame) const
   {
+    requireActive("UniformBuffer::getDescriptorSet");
+
     const vk::WriteDescriptorSet uniformDescriptorSet {
       .dstSet = dstSet,
       .dstBinding = binding,
