@@ -84,7 +84,8 @@
   created before the other subsystems and destroyed before anything else, including the device; internal for now,
   with no getter. It owns the `UploadQueue` too, created before `AssetManager`. Its destructor shuts every subsystem
   down and destroys the device even when the application still holds what a getter or `AssetManager` returned; those
-  are inert afterwards (`DeviceObject`, see [resources.md](docs/architecture/resources.md)).
+  are inert afterwards: calls that need the GPU throw and descriptor or GPU-resource getters must not be called
+  (`DeviceObject`, see [resources.md](docs/architecture/resources.md)).
 - **Core / device layer.** `Instance` (+ `DebugMessenger`), `Surface`, `Window` (GLFW), `PhysicalDevice`,
   `LogicalDevice`. `PhysicalDevice` picks the best GPU that meets every requirement (ray tracing is optional) and
   reports it as `GpuCapabilities`. `LogicalDevice` owns the deferred destruction queue (resources the GPU may still use are retired,

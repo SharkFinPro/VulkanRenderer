@@ -46,5 +46,6 @@ and update it in the same change when that behavior moves. The pick request book
 - In `onRequest` mode flags and `getPickResult()` only update for frames that picked, so the callback is the way to
   read a result (`getPickResult()` and the flags are meaningful only in the application iteration right after the
   resolving `render()`).
-- A request made inside a callback is active for the very next frame, and callbacks still queued at teardown are
-  dropped without firing (one capturing a `shared_ptr` back to the engine would leak).
+- A request made inside a callback is active for the very next frame, and callbacks still queued at teardown or
+  shutdown are dropped without firing, so an application waiting on a pick gets none (one capturing a `shared_ptr` back
+  to the engine would leak).

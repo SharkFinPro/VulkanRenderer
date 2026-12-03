@@ -16,4 +16,6 @@ keep. The full notes are in [docs/architecture/resources.md](../../../docs/archi
   derives from `DeviceObject` and destroys them in `destroyVulkanObjects()`; its destructor retires only while
   `m_logicalDevice` is set; a call that needs the GPU starts with `requireActive`. A class that only a subsystem owns
   is reset by that subsystem. Nothing may be retired after `LogicalDevice::shutdown()`. The order and the
-  inert-after-shutdown contract are in the Shutdown section of `resources.md`.
+  inert-after-shutdown contract are in the Shutdown section of `resources.md`. `shutdown()` is private; a new caller
+  (the engine, the device or an owner shutting a child down) is a `friend` of `DeviceObject`. After it only plain CPU
+  getters work; descriptor and GPU-resource getters must not be called.

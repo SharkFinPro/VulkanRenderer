@@ -6,7 +6,11 @@
 
 namespace vke {
 
+  class LightingManager;
   class LogicalDevice;
+  class Renderer3D;
+  class RenderingManager;
+  class VulkanEngine;
 
   // Base of every class that owns Vulkan objects and can outlive the engine in the application's hands. The engine
   // destroys the device at the end of its destructor whatever the application still holds, so the device calls
@@ -21,17 +25,14 @@ namespace vke {
 
     virtual ~DeviceObject();
 
-    // Destroys every Vulkan object this owns, drops the device reference and leaves the object inert. Idempotent.
-    // Requires an idle device; the engine calls it while the device and everything it depends on still exist.
-    void shutdown();
-
     [[nodiscard]] bool isShutDown() const;
 
   protected:
     explicit DeviceObject(std::shared_ptr<LogicalDevice> logicalDevice);
 
     // Destroys the Vulkan objects, in reverse order of creation, and what depends on them. Called once, with the device
-    // idle and m_logicalDevice still set. Must not retire: nothing the GPU uses is left by then.
+    // idle and m_logicalDevice still set. Objects dropped here may retire from their destructors; that is safe only
+    // because whoever calls shutdown() drains the retired resources afterwards, while the device still exists.
     virtual void destroyVulkanObjects() = 0;
 
     // Throws std::logic_error naming the operation when the object has been shut down.
@@ -41,6 +42,17 @@ namespace vke {
     std::shared_ptr<LogicalDevice> m_logicalDevice;
 
   private:
+    // Destroys every Vulkan object this owns, drops the device reference and leaves the object inert. Idempotent.
+    // Requires an idle device. Only the device, the engine and an owner shutting its children down explicitly may call
+    // it; an application holding an object must never destroy it while the engine runs.
+    void shutdown();
+
+    friend class LightingManager;
+    friend class LogicalDevice;
+    friend class Renderer3D;
+    friend class RenderingManager;
+    friend class VulkanEngine;
+
     uint64_t m_registryId = 0;
   };
 
