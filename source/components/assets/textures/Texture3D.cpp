@@ -1,9 +1,14 @@
 #include "Texture3D.h"
+#include "Texture3DSize.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "utilities/Buffers.h"
 #include "utilities/Images.h"
-#include <stdexcept>
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+#include <string>
 
 namespace vke {
 
@@ -12,26 +17,46 @@ namespace vke {
                                int* height,
                                int* depth)
   {
-    FILE *fp = fopen(filename, "rb");
-    if( fp == nullptr )
+    const std::unique_ptr<FILE, int(*)(FILE*)> fp(fopen(filename, "rb"), &fclose);
+    if (!fp)
     {
       throw std::runtime_error("Cannot find the file " + std::string(filename));
     }
 
     int nums, numt, nump;
-    fread(&nums, 4, 1, fp);
-    fread(&numt,  4, 1, fp);
-    fread(&nump, 4, 1, fp);
+    if (fread(&nums, 4, 1, fp.get()) != 1 ||
+        fread(&numt, 4, 1, fp.get()) != 1 ||
+        fread(&nump, 4, 1, fp.get()) != 1)
+    {
+      throw std::runtime_error("Truncated 3D texture header in " + std::string(filename));
+    }
+
+    const auto byteCount = texture3DByteCount(nums, numt, nump);
+    if (!byteCount)
+    {
+      throw std::runtime_error("Invalid 3D texture dimensions in " + std::string(filename));
+    }
+
+    // A header can claim far more than the file holds; refuse before allocating
+    constexpr std::uintmax_t headerBytes = 12;
+    std::error_code sizeError;
+    const auto fileBytes = std::filesystem::file_size(filename, sizeError);
+    if (sizeError || fileBytes < headerBytes || *byteCount > fileBytes - headerBytes)
+    {
+      throw std::runtime_error("Truncated 3D texture data in " + std::string(filename));
+    }
+
+    auto texture = std::make_unique<unsigned char[]>(*byteCount);
+    if (fread(texture.get(), *byteCount, 1, fp.get()) != 1)
+    {
+      throw std::runtime_error("Truncated 3D texture data in " + std::string(filename));
+    }
 
     *width  = nums;
     *height = numt;
     *depth  = nump;
 
-    auto* texture = new unsigned char[ 4 * nums * numt * nump ];
-    fread(texture, 4 * nums * numt * nump, 1, fp);
-    fclose(fp);
-
-    return texture;
+    return texture.release();
   }
 
   Texture3D::Texture3D(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -54,7 +79,7 @@ namespace vke {
     int width, height, depth;
     const auto imageData = ReadTexture3D(path, &width, &height, &depth);
 
-    const vk::DeviceSize imageSize = width * height * depth * 4;
+    const vk::DeviceSize imageSize = *texture3DByteCount(width, height, depth);
 
     vk::raii::Buffer stagingBuffer = nullptr;
     vk::raii::DeviceMemory stagingBufferMemory = nullptr;
