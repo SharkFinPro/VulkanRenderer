@@ -184,7 +184,8 @@ namespace vke {
 
         replacement->recreateImageResources(extent);
 
-        m_logicalDevice->retire(std::move(m_renderTarget));
+        // Copied rather than moved, so the view still holds the old target if retire throws
+        m_logicalDevice->retire(m_renderTarget);
 
         m_renderTarget = std::move(replacement);
         break;

@@ -45,8 +45,8 @@ and update it in the same change when that behavior moves. Mouse picking has its
   deferred destruction queue, so the device is not idled. A resize does the same: a target that already has images is
   replaced by a new target at the new size and retired, while one that was never sized (a new view's first layout) is
   sized in place (`chooseViewTargetResize`). A target's images are created without a queue submission and transitioned
-  from UNDEFINED by the frame that first renders them. Only a swapchain rebuild, which idles the device, rebuilds the
-  images in place.
+  from UNDEFINED by the frame that first renders them. Only a swapchain rebuild, which idles the device, rebuilds a
+  target that has images in place.
 - A view with no area (a collapsed or zero-sized window) is not rendered. With no rendered view the frame still records
   the uploads and nothing else.
 
