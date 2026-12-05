@@ -11,6 +11,8 @@ keep. The full notes are in [docs/architecture/resources.md](../../../docs/archi
 - A `PooledMemory` is declared before the buffer bound to it and both are retired together, so the buffer is
   destroyed first and the block is reused only after the last frame that could use it.
 - `vk::raii` owns every handle; don't destroy one manually.
+- A `DeviceObject` constructed with a `ResourceKind` is counted while registered; that count is
+  `FrameStatistics::resources`. A new kind needs a field there and a line in `Profiler.cpp`.
 - The device is destroyed at the end of `VulkanEngine`'s destructor even when the application still holds a texture, a
   subsystem or any other resource the engine handed out. A class that owns Vulkan objects and can be handed out
   derives from `DeviceObject` and destroys them in `destroyVulkanObjects()`; its destructor retires only while

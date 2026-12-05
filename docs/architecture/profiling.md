@@ -1,0 +1,99 @@
+# Profiling
+
+The root `AGENTS.md` summarizes this topic and links here. Read this file before changing `Profiler`, the CPU stages
+or GPU passes it times, or the statistics it reports, and update it in the same change.
+
+`Profiler` (`source/components/profiler/`) measures every frame: how long the CPU spent on it and where, how long the
+GPU spent on it and in which pass, and what the frame recorded and kept resident. `RenderingManager` owns it; an
+application reads the latest finished frame:
+
+```cpp
+const auto profiler = engine.getRenderingManager()->getProfiler();
+
+// Between frames:
+const vke::FrameStatistics& frame = profiler->getFrameStatistics();
+
+frame.cpu.frameMilliseconds;   // start of render() to the start of the next one
+frame.cpu.workMilliseconds();  // of that, not blocked
+frame.gpu.frameMilliseconds;   // GPU time, when frame.gpu.available
+frame.commands.drawCalls;
+```
+
+The reference is valid while the profiler lives and changes during `render()`; copy what must outlive the next frame.
+The test apps show it under Scene Options, Frame Statistics (`displayFrameStatistics` in `tests/common/gui.h`), and
+`manyObjects --frames N` prints each stage's and pass's distribution.
+
+## One frame, reported late
+
+Every field of `FrameStatistics` describes the same frame, `frameNumber` (the count of `render()` calls). A frame is
+published once the GPU has finished it, which is when its frame-in-flight slot comes round again: `maxFramesInFlight`
+frames after it was rendered. Nothing ever waits for the GPU to produce statistics, and none are published before the
+first frame finishes (`frameNumber` 0).
+
+## CPU spans
+
+A CPU span is a scope timed with `steady_clock`: `CpuProfileScope` (or `beginCpuSpan` / `endCpuSpan`). Spans nest
+by scope, and are listed in the order they began, each with its depth and parent index (`TimingSpan`). A frame's CPU
+timeline runs from the start of its `render()` to the start of the next one, so the application's own work is part of
+it:
+
+| Span | What it covers |
+|------|----------------|
+| Frame rate limit | `FrameLimiter`'s wait ([frame-pacing.md](frame-pacing.md)) |
+| Input | Window events and the camera |
+| Begin frame | `FrameScheduler::beginFrame` (Wait for GPU: the frame slot's previous frame), uploads, volume surfaces |
+| Compute | Recording and submitting the compute pass |
+| Rendering | Acquire, Scene view (ImGui layout of the scene), Record offscreen, Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
+| New frame | ImGui's next frame, clearing the frame's lights and render requests |
+| Release resources | Resources the application released |
+| Application | Everything until the next `render()`, with the application's own spans nested in it |
+
+A span marked `wait` is time blocked rather than working: the frame rate cap, the GPU freeing a frame slot, swapchain
+acquire and present, and waiting for events while minimized. `cpu.waitMilliseconds` adds them up (a wait inside
+another wait counts once, `waitMilliseconds`), so `workMilliseconds()` separates a frame limited by pacing or by the
+GPU from one limited by CPU work. An application times its own work with a `CpuProfileScope` between `render()`
+calls; a span still open when `render()` starts is closed there.
+
+Span names are not copied: pass string literals.
+
+## GPU spans
+
+A GPU span is a pair of timestamp queries written into a command buffer: `GpuProfileScope(commandBuffer, name)` around
+the commands, in any code that records into an engine command buffer (`CommandBuffer::setProfiler` attaches the
+profiler; buffers without one record no timestamps). The top-level spans are one per command buffer, Compute,
+Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps, Mouse picking, Outline mask, Ray
+tracing (Foliage, Acceleration structures, Trace), Scene, Overlays and ImGui.
+
+- The begin timestamp is written at the top of the pipe and the end one once all earlier commands complete, so a span
+  can include time the GPU was still finishing earlier work, and pipelined passes can overlap.
+- `gpu.frameMilliseconds` is the time covered by at least one top-level span (`coveredMilliseconds`), so compute on
+  another queue that overlaps the graphics work counts once. Starts are relative to the frame's earliest timestamp.
+- Each frame-in-flight slot has its own query pool of `2 * maxGpuSpansPerFrame` queries, reset from the host when the
+  slot's previous frame has finished (`Profiler::beginGpuFrame`, right after `FrameScheduler::beginFrame`). One pool
+  per slot keeps a reset from touching a pool another frame's commands still use. Spans beyond the limit in a frame are
+  not timed. Results are read with availability, never waiting; a frame with an unwritten query reports no GPU spans.
+- Deltas use the queue's timestamp period and valid bits, and survive the counter wrapping (`timestampDeltaMilliseconds`).
+- GPU timing needs `timestampComputeAndGraphics`, nonzero timestamp valid bits on the graphics and compute queue
+  families, and the `hostQueryReset` feature, which `PhysicalDevice` enables when the device has it (it is not a
+  selection requirement). Without them `gpu.available` is false and no queries are created.
+
+## Commands, resources and memory
+
+- `commands` counts what the engine recorded into its own command buffers: draws, instances, dispatches and ray
+  traces, counted by `CommandBuffer` as they are recorded and added to the frame when a recording ends. Triangles
+  follow the bound graphics pipeline's topology (`trianglesPerInstance` in `DrawTriangles.h`; `GraphicsPipeline::bind`
+  sets it), so point and line draws add none. ImGui records into the swapchain buffer directly and is not counted.
+- `resources` counts the live `DeviceObject`s of each `ResourceKind` (textures, models, meshes, render objects,
+  materials, lights, volume surfaces; the engine's own included). A kind is passed to the `DeviceObject` constructor;
+  `LogicalDevice` counts objects as they register and unregister, so a shut-down object no longer counts.
+- `memory` is the process's device-local and other heap usage and budget from `VK_EXT_memory_budget`, enabled when the
+  device has it; without it usage is 0 and the budgets are the heap sizes.
+- `pendingUploadBytes` is the mesh data still queued in the `UploadQueue`.
+
+All three are read at the end of the frame's `render()`.
+
+## Cost
+
+A frame times about twenty CPU spans and fifteen GPU spans, reads one memory budget query and copies the record when it
+is published; after the first frames nothing allocates. The pure arithmetic (span nesting, the covered and wait
+totals, timestamp deltas, triangles per draw) is header-only and checked by the `frameStatistics` headless test.

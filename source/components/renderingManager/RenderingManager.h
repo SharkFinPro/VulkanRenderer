@@ -22,6 +22,7 @@ namespace vke {
   class LightingManager;
   class LogicalDevice;
   class PipelineManager;
+  class Profiler;
   class RenderTarget;
   class Renderer2D;
   class Renderer3D;
@@ -88,6 +89,9 @@ namespace vke {
 
     [[nodiscard]] std::shared_ptr<FrameScheduler> getFrameScheduler() const;
 
+    // Frame timings and statistics (Profiler::getFrameStatistics); see docs/architecture/profiling.md.
+    [[nodiscard]] std::shared_ptr<Profiler> getProfiler() const;
+
     [[nodiscard]] bool supportsRayTracing() const;
 
     void enableRayTracing();
@@ -135,6 +139,8 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
+    std::shared_ptr<Profiler> m_profiler;
+
     std::shared_ptr<FrameScheduler> m_frameScheduler;
 
     std::shared_ptr<UploadQueue> m_uploadQueue;

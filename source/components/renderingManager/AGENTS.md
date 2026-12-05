@@ -37,5 +37,8 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
   objects and that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D` member that owns
   Vulkan objects goes in its `destroyVulkanObjects()` in reverse order of creation.
 - The scene rect, overlay and cursor are in ImGui units; offscreen images are in framebuffer pixels. Don't mix them.
+- A new pass gets a `GpuProfileScope` in its command buffer and a new CPU stage of the frame a `CpuProfileScope`
+  (`wait` when it blocks); span names are string literals. The span lists in
+  [profiling.md](../../../docs/architecture/profiling.md) change with them.
 - Push-constant payloads are modeled as a `std::variant` per pipeline type (`PushConstantVariant` in `Renderer3D.h`,
   payloads in `Renderer3DPushConstants.h`); a payload's layout matches its shader's push-constant block.

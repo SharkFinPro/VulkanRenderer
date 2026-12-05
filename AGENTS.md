@@ -49,6 +49,7 @@
 | `source/components/pipelines/` | Pipeline infrastructure (`Pipeline`, `GraphicsPipeline`, `ComputePipeline`, `RayTracingPipeline`), descriptor sets, uniform buffers, shader modules, `PipelineManager`; concrete pipelines and `PipelineTypes.h` under `implementations/`. |
 | `source/components/assets/volume/` | Volume surfaces: source, chunk grid, extractor, scheduler, palette, `VolumeSurface`. |
 | `source/components/uploadQueue/` | `UploadQueue`: the frame upload queue behind `Mesh`. |
+| `source/components/profiler/` | `Profiler` and `FrameStatistics`: per-frame CPU and GPU timings and statistics. |
 | `source/utilities/` | Low-level, dependency-light helpers (buffers, images, events, culling math, jobs, frame limiter). |
 | `source/shaders/` | GLSL shaders, compiled to SPIR-V at build time. |
 | `source/assets/` | Engine-bundled assets (noise, cubemap, foliage leaf textures). |
@@ -105,6 +106,8 @@
 - **Lighting.** `LightingManager` owns point, spot and directional lights with ranges, shadow maps (cascaded for
   directional lights), one world-space shadow bias scheme and PCF filtering, matching between raster and ray tracing.
 - **Compute.** `ComputingManager` handles compute-pipeline dispatch (e.g. particle/smoke systems).
+- **Profiling.** `Profiler` (from `RenderingManager::getProfiler`) times each frame's CPU stages and GPU passes as
+  nested spans and reports them with draw, resource and memory counts in `FrameStatistics`, once the GPU finishes it.
 - **UI.** `ImGuiInstance` integrates Dear ImGui (docking) with a configurable dockspace, the scene-view window and
   detachable OS windows (multi-viewport).
 - **Utilities.** `EventSystem`, `Buffers`, `Images`, `Bounds`/`Frustum`, `FrameLimiter`, `JobPool` and
@@ -119,6 +122,7 @@ Each design note is the single home for its topic. A folder's `AGENTS.md` loads 
 | Rendering | the scene view, the scene set, draw lists, culling, ray tracing, outlines, debug lines, frame sync | [rendering.md](docs/architecture/rendering.md) |
 | Mouse picking | `MousePicker`, pick modes and requests, `PickResult` | [mouse-picking.md](docs/architecture/mouse-picking.md) |
 | Frame pacing | present modes, the frame rate cap | [frame-pacing.md](docs/architecture/frame-pacing.md) |
+| Profiling | `Profiler`, CPU and GPU spans, `FrameStatistics`, command and resource counts | [profiling.md](docs/architecture/profiling.md) |
 | Lighting and shadows | lights, ranges, shadow maps, cascades, bias, filtering | [lighting-and-shadows.md](docs/architecture/lighting-and-shadows.md) |
 | Volume surfaces | sources, chunking, extraction, scheduling, palettes, traced chunks | [volume-surfaces.md](docs/architecture/volume-surfaces.md) |
 | Foliage | foliage kinds, their pipelines and generators, the foliage BLAS and hit shaders, adding a kind | [foliage.md](docs/architecture/foliage.md) |

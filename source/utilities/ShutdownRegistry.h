@@ -26,12 +26,12 @@ namespace vke {
       return id;
     }
 
-    // Does nothing for an id that is not registered.
-    void remove(const uint64_t id)
+    // Does nothing, and returns false, for an id that is not registered.
+    bool remove(const uint64_t id)
     {
       const std::lock_guard lock(m_mutex);
 
-      m_objects.erase(id);
+      return m_objects.erase(id) > 0;
     }
 
     [[nodiscard]] bool empty() const

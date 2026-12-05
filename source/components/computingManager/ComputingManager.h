@@ -11,6 +11,7 @@ namespace vke {
   class FrameScheduler;
   class LogicalDevice;
   class PipelineManager;
+  class Profiler;
   class Renderer2D;
   class Renderer3D;
   class SmokeSystem;
@@ -18,7 +19,8 @@ namespace vke {
   class ComputingManager {
   public:
     ComputingManager(std::shared_ptr<LogicalDevice> logicalDevice,
-                     std::shared_ptr<FrameScheduler> frameScheduler);
+                     std::shared_ptr<FrameScheduler> frameScheduler,
+                     std::shared_ptr<Profiler> profiler);
 
     void doComputing(const std::shared_ptr<PipelineManager>& pipelineManager,
                      uint32_t currentFrame,
@@ -29,6 +31,8 @@ namespace vke {
     std::shared_ptr<LogicalDevice> m_logicalDevice;
 
     std::shared_ptr<FrameScheduler> m_frameScheduler;
+
+    std::shared_ptr<Profiler> m_profiler;
 
     vk::raii::CommandPool m_commandPool = nullptr;
 

@@ -1,11 +1,13 @@
 #include "FrameScheduler.h"
 #include "FrameTimeline.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/profiler/Profiler.h"
 
 namespace vke {
 
-  FrameScheduler::FrameScheduler(std::shared_ptr<LogicalDevice> logicalDevice)
-    : DeviceObject(std::move(logicalDevice))
+  FrameScheduler::FrameScheduler(std::shared_ptr<LogicalDevice> logicalDevice,
+                                 std::shared_ptr<Profiler> profiler)
+    : DeviceObject(std::move(logicalDevice)), m_profiler(std::move(profiler))
   {
     createSemaphores();
   }
@@ -30,6 +32,8 @@ namespace vke {
 
     if (const auto waitValue = FrameTimeline::slotReuseWaitValue(m_frameNumber, maxFramesInFlight))
     {
+      const CpuProfileScope wait(*m_profiler, "Wait for GPU", true);
+
       waitForTimelineValue(*waitValue);
     }
 

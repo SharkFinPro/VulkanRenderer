@@ -64,14 +64,59 @@ namespace vke {
     });
   }
 
-  uint64_t LogicalDevice::registerObject(DeviceObject* object)
+  uint64_t LogicalDevice::registerObject(DeviceObject* object,
+                                         const ResourceKind kind)
   {
-    return m_objects.add(object);
+    const uint64_t id = m_objects.add(object);
+
+    m_residentCounts[static_cast<size_t>(kind)].fetch_add(1, std::memory_order_relaxed);
+
+    return id;
   }
 
-  void LogicalDevice::unregisterObject(const uint64_t id)
+  void LogicalDevice::unregisterObject(const uint64_t id,
+                                       const ResourceKind kind)
   {
-    m_objects.remove(id);
+    // Only once per object, whether it unregisters itself or the registry dropped it
+    if (m_objects.remove(id))
+    {
+      m_residentCounts[static_cast<size_t>(kind)].fetch_sub(1, std::memory_order_relaxed);
+    }
+  }
+
+  uint32_t LogicalDevice::getResidentCount(const ResourceKind kind) const
+  {
+    return m_residentCounts[static_cast<size_t>(kind)].load(std::memory_order_relaxed);
+  }
+
+  vk::raii::QueryPool LogicalDevice::createQueryPool(const vk::QueryPoolCreateInfo& queryPoolCreateInfo) const
+  {
+    return m_device.createQueryPool(queryPoolCreateInfo);
+  }
+
+  bool LogicalDevice::getQueryPoolResults(const vk::QueryPool queryPool,
+                                          const uint32_t firstQuery,
+                                          const uint32_t queryCount,
+                                          const std::span<uint64_t> resultsWithAvailability) const
+  {
+    if (queryCount == 0 || resultsWithAvailability.size() < static_cast<size_t>(queryCount) * 2)
+    {
+      return false;
+    }
+
+    // The raw call: the vulkan-hpp wrappers return a new vector each time, and this runs every frame
+    const VkResult result = m_device.getDispatcher()->vkGetQueryPoolResults(
+      *m_device,
+      static_cast<VkQueryPool>(queryPool),
+      firstQuery,
+      queryCount,
+      static_cast<size_t>(queryCount) * 2 * sizeof(uint64_t),
+      resultsWithAvailability.data(),
+      2 * sizeof(uint64_t),
+      VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT
+    );
+
+    return result == VK_SUCCESS || result == VK_NOT_READY;
   }
 
   std::shared_ptr<PhysicalDevice> LogicalDevice::getPhysicalDevice() const
@@ -459,7 +504,8 @@ namespace vke {
     }
 
     auto enabledFeatures = PhysicalDevice::makeEnabledFeatures(m_physicalDevice->supportsRayTracing(),
-                                                                m_physicalDevice->supportsRelaxedExtendedInstruction());
+                                                                m_physicalDevice->supportsRelaxedExtendedInstruction(),
+                                                                m_physicalDevice->supportsHostQueryReset());
 
     auto extensions = std::vector(deviceExtensions.begin(), deviceExtensions.end());
 
@@ -471,6 +517,11 @@ namespace vke {
     if (m_physicalDevice->supportsRelaxedExtendedInstruction())
     {
       extensions.push_back(relaxedExtendedInstructionExtension);
+    }
+
+    if (m_physicalDevice->supportsMemoryBudget())
+    {
+      extensions.push_back(memoryBudgetExtension);
     }
 
     const vk::DeviceCreateInfo createInfo {

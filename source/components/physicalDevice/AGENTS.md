@@ -18,6 +18,10 @@ keep.
 - **Relaxed extended instruction is optional.** `VK_KHR_shader_relaxed_extended_instruction` and its feature are
   enabled when the chosen GPU has them (`supportsRelaxedExtendedInstruction()`), because shaders built with debug info
   can use `OpExtInstWithForwardRefsKHR`. It is not in the required tables and never affects selection.
+- **Host query reset and memory budget are optional.** The `hostQueryReset` feature (needed for GPU timing) and
+  `VK_EXT_memory_budget` are enabled when the chosen GPU has them (`supportsHostQueryReset()`,
+  `supportsMemoryBudget()`); like relaxed extended instruction they never affect selection. See
+  [profiling.md](../../../docs/architecture/profiling.md).
 - **Preference** among suitable GPUs is `isPreferredDevice` in `DeviceRanking.cpp`, checked by the `deviceRanking`
   headless test: device type (discrete, integrated, virtual, other, CPU), then ray tracing, then device-local
   memory; a tie keeps the device enumerated first.

@@ -2,6 +2,7 @@
 #define VKE_PHYSICALDEVICE_H
 
 #include "GpuCapabilities.h"
+#include "components/profiler/FrameStatistics.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
 #include <memory>
@@ -37,6 +38,17 @@ namespace vke {
 
   // Optional: SPIR-V from shaders built with debug info can use OpExtInstWithForwardRefsKHR.
   constexpr const char* relaxedExtendedInstructionExtension = vk::KHRShaderRelaxedExtendedInstructionExtensionName;
+
+  // Optional: per-heap usage and budget for FrameStatistics::memory.
+  constexpr const char* memoryBudgetExtension = vk::EXTMemoryBudgetExtensionName;
+
+  // Whether GPU work can be timed: timestamps on the graphics and compute queues, and host query reset.
+  struct TimestampSupport {
+    bool supported = false;
+    double periodNanoseconds = 0.0;
+    // The fewer of the graphics and compute queue families' valid bits.
+    uint32_t validBits = 0;
+  };
 
   struct QueueFamilyIndices {
     std::optional<uint32_t> graphicsFamily;
@@ -91,6 +103,15 @@ namespace vke {
 
     [[nodiscard]] bool supportsRelaxedExtendedInstruction() const;
 
+    [[nodiscard]] bool supportsHostQueryReset() const;
+
+    [[nodiscard]] bool supportsMemoryBudget() const;
+
+    [[nodiscard]] TimestampSupport getTimestampSupport() const;
+
+    // Current usage and budget of the device-local and the other heaps; see FrameStatistics::Memory.
+    [[nodiscard]] FrameStatistics::Memory getMemoryUsage() const;
+
     [[nodiscard]] GpuCapabilities getCapabilities() const;
 
     // Slots of the ray tracing texture array, from this device's descriptor limits (see rayTracingTextureCapacity).
@@ -106,7 +127,9 @@ namespace vke {
       vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR
     >;
 
-    [[nodiscard]] static FeatureChain makeEnabledFeatures(bool rayTracing, bool relaxedExtendedInstruction);
+    [[nodiscard]] static FeatureChain makeEnabledFeatures(bool rayTracing,
+                                                          bool relaxedExtendedInstruction,
+                                                          bool hostQueryReset);
 
     friend class ImGuiInstance;
 
@@ -125,6 +148,10 @@ namespace vke {
 
     bool m_supportsRelaxedExtendedInstruction = false;
 
+    bool m_supportsHostQueryReset = false;
+
+    bool m_supportsMemoryBudget = false;
+
     void pickPhysicalDevice(const std::shared_ptr<Instance>& instance);
 
     // The first missing requirement, or nothing when the device is suitable.
@@ -138,6 +165,8 @@ namespace vke {
     [[nodiscard]] static bool checkRayTracingSupport(const vk::raii::PhysicalDevice& device);
 
     [[nodiscard]] static bool checkRelaxedExtendedInstructionSupport(const vk::raii::PhysicalDevice& device);
+
+    [[nodiscard]] static bool checkHostQueryResetSupport(const vk::raii::PhysicalDevice& device);
 
     [[nodiscard]] SwapChainSupportDetails querySwapChainSupport(const vk::raii::PhysicalDevice& device) const;
 

@@ -3,11 +3,15 @@
 
 #include "PooledMemory.h"
 #include "PooledMemoryKey.h"
+#include "ResourceKind.h"
 #include "utilities/ShutdownRegistry.h"
 #include <vulkan/vulkan_raii.hpp>
+#include <array>
+#include <atomic>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -79,6 +83,19 @@ namespace vke {
     void signalSemaphore(const vk::SemaphoreSignalInfo& signalInfo) const;
 
     [[nodiscard]] uint32_t getMaxFramesInFlight() const;
+
+    // Registered (not yet destroyed or shut down) DeviceObjects of a kind.
+    [[nodiscard]] uint32_t getResidentCount(ResourceKind kind) const;
+
+    // Requires the hostQueryReset feature for reset (PhysicalDevice::supportsHostQueryReset).
+    [[nodiscard]] vk::raii::QueryPool createQueryPool(const vk::QueryPoolCreateInfo& queryPoolCreateInfo) const;
+
+    // Reads 64-bit results with availability, two values per query, without waiting. Returns false when no result
+    // was read (the call failed); a query whose availability value is 0 was not written.
+    bool getQueryPoolResults(vk::QueryPool queryPool,
+                             uint32_t firstQuery,
+                             uint32_t queryCount,
+                             std::span<uint64_t> resultsWithAvailability) const;
 
     [[nodiscard]] vk::raii::CommandPool createCommandPool(const vk::CommandPoolCreateInfo& commandPoolCreateInfo) const;
 
@@ -178,11 +195,15 @@ namespace vke {
 
     ShutdownRegistry<DeviceObject> m_objects;
 
+    std::array<std::atomic<uint32_t>, resourceKindCount> m_residentCounts {};
+
     bool m_shutDown = false;
 
-    [[nodiscard]] uint64_t registerObject(DeviceObject* object);
+    [[nodiscard]] uint64_t registerObject(DeviceObject* object,
+                                          ResourceKind kind);
 
-    void unregisterObject(uint64_t id);
+    void unregisterObject(uint64_t id,
+                          ResourceKind kind);
 
     vk::raii::Queue m_graphicsQueue = nullptr;
     vk::raii::Queue m_presentQueue = nullptr;

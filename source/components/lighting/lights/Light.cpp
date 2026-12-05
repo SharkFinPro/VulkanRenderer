@@ -9,7 +9,7 @@ namespace vke {
 
   Light::Light(std::shared_ptr<LogicalDevice> logicalDevice,
                const CommonLightData& commonLightData)
-    : DeviceObject(std::move(logicalDevice)), m_position(commonLightData.position), m_color(commonLightData.color),
+    : DeviceObject(std::move(logicalDevice), ResourceKind::light), m_position(commonLightData.position), m_color(commonLightData.color),
       m_ambient(commonLightData.ambient), m_diffuse(commonLightData.diffuse), m_specular(commonLightData.specular)
   {}
 

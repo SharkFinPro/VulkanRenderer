@@ -17,6 +17,7 @@
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
+#include "components/profiler/Profiler.h"
 #include "utilities/Buffers.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/matrix.hpp>
@@ -99,7 +100,12 @@ namespace vke {
     }
 
     // Records nothing when every submission is empty (a fern without fronds), so it can go first
-    const bool tracesFoliage = m_foliageTracer->record(renderInfo, *pipelineManager, foliage);
+    bool tracesFoliage = false;
+    {
+      const GpuProfileScope foliageScope(*renderInfo->commandBuffer, "Foliage");
+
+      tracesFoliage = m_foliageTracer->record(renderInfo, *pipelineManager, foliage);
+    }
 
     // A TLAS with no instances may never have been created
     if (renderObjects.empty() && !cloud && volumeChunks.empty() && !tracesFoliage)
@@ -109,15 +115,21 @@ namespace vke {
 
     auto& frame = m_frameResources[renderInfo->currentFrame];
 
-    const bool copiedGeometry = updateMergedGeometry(renderInfo, renderObjects);
+    bool copiedGeometry = false;
+    {
+      // The merged geometry's BLAS, when it is rebuilt, and the frame's TLAS
+      const GpuProfileScope accelerationStructureScope(*renderInfo->commandBuffer, "Acceleration structures");
 
-    updateMeshInfos(frame, renderObjects);
+      copiedGeometry = updateMergedGeometry(renderInfo, renderObjects);
 
-    updateVolumeChunkInfos(frame, volumeChunks);
+      updateMeshInfos(frame, renderObjects);
 
-    updateFoliageGeometryInfos(frame, tracesFoliage, renderInfo->currentFrame);
+      updateVolumeChunkInfos(frame, volumeChunks);
 
-    buildTLAS(renderInfo, renderObjects, cloud, volumeChunks, tracesFoliage);
+      updateFoliageGeometryInfos(frame, tracesFoliage, renderInfo->currentFrame);
+
+      buildTLAS(renderInfo, renderObjects, cloud, volumeChunks, tracesFoliage);
+    }
 
     recordTraceInputBarrier(renderInfo, copiedGeometry);
 
@@ -143,7 +155,11 @@ namespace vke {
       1
     );
 
-    pipelineManager->doRayTracing(renderInfo->commandBuffer, renderInfo->extent);
+    {
+      const GpuProfileScope traceScope(*renderInfo->commandBuffer, "Trace");
+
+      pipelineManager->doRayTracing(renderInfo->commandBuffer, renderInfo->extent);
+    }
 
     return true;
   }

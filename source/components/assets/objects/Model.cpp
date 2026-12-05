@@ -15,7 +15,7 @@ namespace vke {
                const vk::CommandPool& commandPool,
                const char* path,
                const glm::vec3 rotation)
-    : DeviceObject(logicalDevice)
+    : DeviceObject(logicalDevice, ResourceKind::model)
   {
     loadModel(path, glm::quat(glm::radians(rotation)));
 
@@ -28,7 +28,7 @@ namespace vke {
                const vk::CommandPool& commandPool,
                const char* path,
                const glm::quat orientation)
-    : DeviceObject(logicalDevice)
+    : DeviceObject(logicalDevice, ResourceKind::model)
   {
     loadModel(path, glm::normalize(orientation));
 
@@ -41,7 +41,7 @@ namespace vke {
                const vk::CommandPool& commandPool,
                const std::span<const Vertex> vertices,
                const std::span<const uint32_t> indices)
-    : DeviceObject(logicalDevice)
+    : DeviceObject(logicalDevice, ResourceKind::model)
   {
     if (vertices.empty())
     {

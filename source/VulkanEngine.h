@@ -79,6 +79,9 @@ namespace vke {
 
     void createNewFrame();
 
+    // Polls the window and moves the camera.
+    void updateInput() const;
+
     // Shuts the subsystems down in dependency order and destroys the Vulkan device; see the destructor.
     void shutdownSubsystems();
   };
