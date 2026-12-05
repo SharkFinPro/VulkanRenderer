@@ -136,6 +136,10 @@ add_subdirectory(volumeMaterials)
 add_test(NAME volumeMaterials COMMAND volumeMaterials)
 add_dependencies(build_all volumeMaterials)
 
+add_subdirectory(viewRules)
+add_test(NAME viewRules COMMAND viewRules)
+add_dependencies(build_all viewRules)
+
 add_subdirectory(volumeScheduling)
 add_test(NAME volumeScheduling COMMAND volumeScheduling)
 add_dependencies(build_all volumeScheduling)
