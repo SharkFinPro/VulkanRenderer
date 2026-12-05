@@ -347,11 +347,16 @@ namespace {
   {
     vke::VulkanEngine renderer(createConfig());
 
+    const auto sceneView = renderer.getRenderingManager()->createView({
+      .name = "Scene View",
+      .presentation = vke::ViewPresentation::mainWindow
+    });
+
     renderer.getCamera()->disable();
 
     const auto rendering = renderer.getRenderingManager();
     const auto r3d = rendering->getRenderer3D();
-    r3d->setProjectionParameters(FIELD_OF_VIEW, 0.1f, 500.0f);
+    sceneView->setProjectionParameters(FIELD_OF_VIEW, 0.1f, 500.0f);
 
     const auto assets = renderer.getAssetManager();
 
@@ -364,7 +369,7 @@ namespace {
     const auto light = createLight(renderer, scene);
 
     const auto renderFrame = [&] {
-      r3d->setCameraParameters(scene.cameraPosition, scene.view);
+      sceneView->setCameraParameters(scene.cameraPosition, scene.view);
       renderer.getLightingManager()->renderLight(light);
 
       for (const Tile& tile : tiles)
