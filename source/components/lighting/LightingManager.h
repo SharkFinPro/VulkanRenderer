@@ -65,7 +65,14 @@ namespace vke {
 
     void clearLightsToRender();
 
-    void update(uint32_t currentFrame, glm::vec3 viewPosition);
+    // Writes the frame's lights, once per frame, before any view is recorded.
+    void update(uint32_t currentFrame);
+
+    // Records the camera position the lighting shaders read into the frame's buffer; once per view, with the barriers
+    // Renderer3D::recordViewUniforms issues around it.
+    void recordViewUniforms(const CommandBuffer& commandBuffer,
+                            uint32_t currentFrame,
+                            glm::vec3 viewPosition) const;
 
     // Writes the directional lights' storage buffer for the frame and gives each shadow-casting one its shadow map index.
     // The uniforms carry the fitted cascades, so this must run after every directional light's updateCascades (done by
@@ -142,8 +149,7 @@ namespace vke {
 
     void createDescriptorSet();
 
-    void updateUniforms(uint32_t currentFrame,
-                        glm::vec3 viewPosition);
+    void updateUniforms(uint32_t currentFrame);
 
     void updatePointLightUniforms(uint32_t currentFrame);
 

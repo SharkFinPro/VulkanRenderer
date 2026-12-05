@@ -1,17 +1,16 @@
 #ifndef VKE_RENDERINGMANAGER_H
 #define VKE_RENDERINGMANAGER_H
 
+#include "View.h"
+#include "ViewRules.h"
 #include "utilities/EventSystem.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/window/PresentMode.h"
 #include "utilities/FrameLimiter.h"
 #include <vulkan/vulkan_raii.hpp>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
-
-struct ImDrawList;
 
 namespace vke {
 
@@ -19,27 +18,18 @@ namespace vke {
   class CommandBuffer;
   class FrameScheduler;
   struct FramebufferResizeEvent;
+  struct RenderInfo;
   class LightingManager;
   class LogicalDevice;
   class PipelineManager;
   class Profiler;
-  class RenderTarget;
+  class RenderTargetLayouts;
   class Renderer2D;
   class Renderer3D;
   class Surface;
   class SwapChain;
   class UploadQueue;
   class Window;
-
-  // Where the scene image sits, in ImGui screen coordinates (the space ImGui::GetIO().MousePos uses).
-  struct SceneViewRect {
-    float x = 0.0f;
-    float y = 0.0f;
-    float width = 0.0f;
-    float height = 0.0f;
-  };
-
-  using SceneOverlayCallback = std::function<void(ImDrawList* drawList, const SceneViewRect& rect)>;
 
   // After shutdown() it is inert: what needs the GPU or the swapchain throws std::logic_error, and the renderers and the
   // frame scheduler it handed out are shut down with it.
@@ -48,8 +38,6 @@ namespace vke {
     RenderingManager(std::shared_ptr<LogicalDevice> logicalDevice,
                      std::shared_ptr<Surface> surface,
                      std::shared_ptr<Window> window,
-                     std::string sceneViewName,
-                     bool useDockspace,
                      bool rayTracingEnabled,
                      PresentMode presentMode,
                      double frameRateLimit,
@@ -62,19 +50,28 @@ namespace vke {
                      const std::shared_ptr<LightingManager>& lightingManager,
                      uint32_t currentFrame);
 
-    [[nodiscard]] bool isSceneFocused() const;
+    // Creates a view, which is rendered every frame from now on, in creation order. The engine creates none: an
+    // application with an editor creates one per panel, a game one that fills the window. Call between frames (while
+    // building the frame, before VulkanEngine::render()), never from inside rendering. Throws std::invalid_argument for an
+    // empty name, a name a live view already has, or a second mainWindow view, and for a projection setProjectionParameters
+    // rejects.
+    [[nodiscard]] std::shared_ptr<View> createView(ViewConfig config);
 
-    [[nodiscard]] bool isSceneHovered() const;
+    // Stops rendering the view and retires its GPU resources through the deferred destruction queue, so the device is
+    // never idled; the view is inert afterwards. Call between frames. Destroying a view that is not live is a no-op.
+    void destroyView(const std::shared_ptr<View>& view);
 
-    // True while the right button is held after being pressed over the scene view. The drag keeps it even once the
-    // cursor leaves the scene.
-    [[nodiscard]] bool isSceneRightDragged() const;
+    // The live views in creation order
+    [[nodiscard]] const std::vector<std::shared_ptr<View>>& getViews() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getOffscreenImageDescriptorSetLayout() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getOutlineMaskDescriptorSetLayout() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getRayTracingImagesDescriptorSetLayout() const;
+
+    // Set 2 of the ray tracing pipeline: the view's traced color and depth as storage images.
+    [[nodiscard]] vk::DescriptorSetLayout getRayTracingOutputDescriptorSetLayout() const;
 
     [[nodiscard]] vk::Format getSwapChainImageFormat() const;
 
@@ -130,11 +127,6 @@ namespace vke {
     // As of the last swapchain rebuild.
     [[nodiscard]] const std::vector<PresentMode>& getSupportedPresentModes() const;
 
-    [[nodiscard]] SceneViewRect getSceneViewRect() const;
-
-    // Called once per frame right after the scene image is drawn; pass nullptr / an empty function to clear.
-    void setSceneOverlay(SceneOverlayCallback callback);
-
   protected:
     void destroyVulkanObjects() override;
 
@@ -149,7 +141,16 @@ namespace vke {
 
     std::shared_ptr<Window> m_window;
 
-    std::shared_ptr<RenderTarget> m_renderTarget;
+    std::shared_ptr<RenderTargetLayouts> m_renderTargetLayouts;
+
+    // Live views in creation order
+    std::vector<std::shared_ptr<View>> m_views;
+
+    // Scratch reused every frame: the views drawn this frame (those with area) with their cameras, and the flags the
+    // picking view is chosen from
+    std::vector<View*> m_renderedViews;
+    std::vector<RenderInfo> m_viewInfos;
+    std::vector<ViewFrameFlags> m_viewFlags;
 
     vk::raii::CommandPool m_commandPool = nullptr;
 
@@ -160,18 +161,6 @@ namespace vke {
     std::shared_ptr<SwapChain> m_swapChain;
 
     bool m_framebufferResized = false;
-
-    bool m_sceneIsFocused = false;
-
-    bool m_sceneIsHovered = false;
-
-    bool m_sceneOwnsRightDrag = false;
-
-    bool m_useDockspace;
-
-    vk::Extent2D m_offscreenViewportExtent{0, 0};
-
-    std::string m_sceneViewName;
 
     std::shared_ptr<Renderer2D> m_renderer2D;
 
@@ -187,28 +176,50 @@ namespace vke {
 
     std::vector<PresentMode> m_supportedPresentModes;
 
-    SceneViewRect m_sceneViewRect;
-
-    // Offscreen pixels per unit of the 2D pass's coordinate space, for the window the scene is shown in.
-    float m_scenePixelsPer2DUnit = 1.0f;
-
-    SceneOverlayCallback m_sceneOverlay;
-
     [[nodiscard]] bool isMinimized() const;
 
     void renderWithoutSwapchain(const std::shared_ptr<PipelineManager>& pipelineManager,
                                 const std::shared_ptr<LightingManager>& lightingManager,
                                 uint32_t currentFrame);
 
-    // Starts the right-button drag on a press when pressStartsDrag, and ends it on release. Returns whether a drag
+    // Starts the view's right-button drag on a press when pressStartsDrag, and ends it on release. Returns whether a drag
     // started this frame.
-    bool updateSceneRightDrag(bool pressStartsDrag);
+    static bool updateViewRightDrag(View& view,
+                                    bool pressStartsDrag);
 
-    void renderGuiScene(uint32_t currentFrame);
+    // Lays out every view: the ImGui window of each imGuiWindow view and the main window view's input and overlay.
+    void renderGuiViews(uint32_t currentFrame);
+
+    void renderGuiMainWindowView(View& view);
+
+    void renderGuiWindowView(View& view,
+                             uint32_t currentFrame);
+
+    // Gives the view's target images of the extent, once the device is idle
+    void resizeView(View& view,
+                    vk::Extent2D extent) const;
 
     void recordOffscreenCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
                                       const std::shared_ptr<LightingManager>& lightingManager,
-                                      uint32_t currentFrame) const;
+                                      uint32_t currentFrame);
+
+    // Fills m_renderedViews and m_viewInfos with the views that have area this frame; returns whether there are any.
+    [[nodiscard]] bool collectRenderedViews(uint32_t currentFrame);
+
+    // Records everything the rendered views share, then each view's passes
+    void recordViews(const std::shared_ptr<PipelineManager>& pipelineManager,
+                     const std::shared_ptr<LightingManager>& lightingManager,
+                     uint32_t currentFrame);
+
+    void recordView(size_t viewIndex,
+                    bool picking,
+                    bool traced,
+                    const std::shared_ptr<PipelineManager>& pipelineManager,
+                    const std::shared_ptr<LightingManager>& lightingManager);
+
+    // What follows the view's own geometry in its scene pass, whether it was rasterized or traced
+    void recordSceneOverlays(size_t viewIndex,
+                             const std::shared_ptr<PipelineManager>& pipelineManager);
 
     void recordSwapchainCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
                                       uint32_t currentFrame,

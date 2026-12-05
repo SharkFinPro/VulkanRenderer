@@ -103,6 +103,9 @@ namespace vke {
 
     bool m_shouldDoDots = false;
 
+    // Whether this frame's depths were normalized, which render() does for the first view only
+    bool m_zNormalized = false;
+
     void updateCurrentFont();
 
     void increaseCurrentZ();

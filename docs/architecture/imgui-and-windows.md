@@ -2,7 +2,7 @@
 
 The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes,
 and update it in the same change when that behavior moves. It covers `Window` (`source/components/window/`) and
-`ImGuiInstance` (`source/components/imGui/`); the scene view's own input gating is in [rendering.md](rendering.md).
+`ImGuiInstance` (`source/components/imGui/`); each view's input gating is in [rendering.md](rendering.md).
 
 ## Window
 

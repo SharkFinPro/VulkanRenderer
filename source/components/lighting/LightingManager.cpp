@@ -291,11 +291,22 @@ namespace vke {
     m_directionalLightsToRender.clear();
   }
 
-  void LightingManager::update(const uint32_t currentFrame, const glm::vec3 viewPosition)
+  void LightingManager::update(const uint32_t currentFrame)
   {
     requireActive("LightingManager::update");
 
-    updateUniforms(currentFrame, viewPosition);
+    updateUniforms(currentFrame);
+  }
+
+  void LightingManager::recordViewUniforms(const CommandBuffer& commandBuffer,
+                                           const uint32_t currentFrame,
+                                           const glm::vec3 viewPosition) const
+  {
+    requireActive("LightingManager::recordViewUniforms");
+
+    const CameraUniform cameraUBO = viewPosition;
+
+    m_cameraUniform->recordUpdate(commandBuffer, currentFrame, &cameraUBO);
   }
 
   const std::vector<std::shared_ptr<Light>>& LightingManager::getPointLightsToRender() const
@@ -385,13 +396,8 @@ namespace vke {
     });
   }
 
-  void LightingManager::updateUniforms(const uint32_t currentFrame,
-                                       const glm::vec3 viewPosition)
+  void LightingManager::updateUniforms(const uint32_t currentFrame)
   {
-    const CameraUniform cameraUBO = viewPosition;
-
-    m_cameraUniform->update(currentFrame, &cameraUBO);
-
     updateLightMetadataUniform();
 
     updatePointLightUniforms(currentFrame);

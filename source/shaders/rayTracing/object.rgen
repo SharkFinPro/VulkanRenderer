@@ -9,8 +9,8 @@ struct RayPayload {
 };
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
-layout(binding = 1, set = 0, rgba8) uniform image2D outputImage;
-layout(binding = 7, set = 0, r32f) uniform image2D depthImage;
+layout(binding = 0, set = 2, rgba8) uniform image2D outputImage;
+layout(binding = 1, set = 2, r32f) uniform image2D depthImage;
 layout(binding = 2, set = 0) uniform Camera {
   mat4 viewInverse;
   mat4 projInverse;

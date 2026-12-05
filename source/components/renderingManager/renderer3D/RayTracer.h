@@ -18,7 +18,6 @@ namespace vke {
   class Cloud;
   class DescriptorSet;
   class FoliageTracer;
-  class ImageResource;
   class LightingManager;
   class LogicalDevice;
   class Mesh;
@@ -74,16 +73,26 @@ namespace vke {
 
     ~RayTracer();
 
-    // False when there was nothing to trace, which leaves the images unwritten.
-    [[nodiscard]] bool doRayTracing(const RenderInfo* renderInfo,
-                                    const std::shared_ptr<PipelineManager>& pipelineManager,
-                                    const std::shared_ptr<LightingManager>& lightingManager,
-                                    const ImageResource& imageResource,
-                                    const ImageResource& depthImageResource,
-                                    const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
-                                    const std::shared_ptr<Cloud>& cloud,
-                                    std::span<const TracedVolumeChunk> volumeChunks,
-                                    const FoliageSubmissions& foliage);
+    // The part of ray tracing that does not depend on the view, recorded once per frame: the foliage triangles and their
+    // BLAS, the merged geometry, the TLAS and the barrier that orders them before the traces. renderInfo gives the command
+    // buffer and the frame. False when there was nothing to trace, which leaves traceView with nothing to do.
+    [[nodiscard]] bool prepare(const RenderInfo* renderInfo,
+                               const std::shared_ptr<PipelineManager>& pipelineManager,
+                               const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                               const std::shared_ptr<Cloud>& cloud,
+                               std::span<const TracedVolumeChunk> volumeChunks,
+                               const FoliageSubmissions& foliage);
+
+    // Records the view's camera into the frame's buffer; once per view, with the barriers
+    // Renderer3D::recordViewUniforms issues around it.
+    void recordViewUniforms(const RenderInfo& renderInfo) const;
+
+    // Traces the view into the images of outputDescriptorSet (the ray tracing output set: color at binding 0, depth at
+    // binding 1), after prepare returned true in the same frame and recordViewUniforms recorded the view's camera.
+    void traceView(const RenderInfo* renderInfo,
+                   const std::shared_ptr<PipelineManager>& pipelineManager,
+                   const std::shared_ptr<LightingManager>& lightingManager,
+                   vk::DescriptorSet outputDescriptorSet);
 
   private:
     // Memory is declared first so that, on destruction, the buffer goes before the memory bound to it.
@@ -164,8 +173,8 @@ namespace vke {
     std::vector<const VolumePalette*> m_volumePalettes;
     std::array<vk::DescriptorImageInfo, 2 * s_maxTracedVolumePalettes> m_volumePaletteImageInfos{};
 
-    // Scratch for updateRTDescriptorSet, which runs every frame: 10 fixed bindings, the palette arrays and the texture array.
-    std::array<vk::WriteDescriptorSet, 12> m_descriptorWrites{};
+    // Scratch for updateRTDescriptorSet, which runs every frame: 8 fixed bindings, the palette arrays and the texture array.
+    std::array<vk::WriteDescriptorSet, 10> m_descriptorWrites{};
 
     std::shared_ptr<UniformBuffer> m_cloudUniform;
 
@@ -247,17 +256,11 @@ namespace vke {
                              vk::DeviceSize size,
                              vk::BufferUsageFlags usage) const;
 
-    void updateRTDescriptorSet(const ImageResource& imageResource,
-                               const ImageResource& depthImageResource,
-                               uint32_t currentFrame);
+    void updateRTDescriptorSet(uint32_t currentFrame);
 
     // Fills m_descriptorWrites for one frame's set and returns how many writes it holds.
     [[nodiscard]] uint32_t fillRTDescriptorWrites(vk::DescriptorSet descriptorSet,
-                                                  const ImageResource& imageResource,
-                                                  const ImageResource& depthImageResource,
                                                   uint32_t currentFrame);
-
-    void updateRTDescriptorSetData(const RenderInfo* renderInfo);
   };
 } // vke
 

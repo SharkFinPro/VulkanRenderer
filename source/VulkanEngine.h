@@ -4,6 +4,7 @@
 #include "EngineConfig.h"
 #include "components/physicalDevice/GpuCapabilities.h"
 #include <memory>
+#include <vector>
 
 namespace vke {
 
@@ -71,6 +72,9 @@ namespace vke {
 
     std::shared_ptr<Camera> m_camera;
 
+    // Scratch for updateInput: the cameras already driven this frame
+    std::vector<const Camera*> m_processedCameras;
+
     void initializeVulkanAndWindow(const EngineConfig& engineConfig);
 
     void createComponents(const EngineConfig& engineConfig);
@@ -80,7 +84,7 @@ namespace vke {
     void createNewFrame();
 
     // Polls the window and moves the camera.
-    void updateInput() const;
+    void updateInput();
 
     // Shuts the subsystems down in dependency order and destroys the Vulkan device; see the destructor.
     void shutdownSubsystems();

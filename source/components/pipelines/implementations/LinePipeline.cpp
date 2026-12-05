@@ -57,16 +57,16 @@ namespace vke {
     createVertexBuffers(logicalDevice);
   }
 
-  void LinePipeline::render(const RenderInfo* renderInfo,
-                            const LineBatches* lines) const
+  void LinePipeline::upload(const uint32_t currentFrame,
+                            const LineBatches& lines)
   {
     // Debug drawing must not take an application down, so lines past a mode's slot are
     // dropped (with one warning) instead of throwing mid-frame.
-    std::array<size_t, s_debugDepthModeCount> counts{};
+    std::array<size_t, s_debugDepthModeCount>& counts = m_uploadedCounts;
 
     for (size_t mode = 0; mode < s_debugDepthModeCount; ++mode)
     {
-      const auto& batch = (*lines)[mode];
+      const auto& batch = lines[mode];
 
       counts[mode] = std::min(batch.size(), s_maxLines);
 
@@ -78,15 +78,18 @@ namespace vke {
 
       if (counts[mode] > 0)
       {
-        auto* slot = static_cast<char*>(m_vertexBuffersMapped[renderInfo->currentFrame]) +
+        auto* slot = static_cast<char*>(m_vertexBuffersMapped[currentFrame]) +
                      mode * sizeof(LineInstance) * s_maxLines;
 
         std::memcpy(slot, batch.data(), sizeof(LineInstance) * counts[mode]);
       }
     }
+  }
 
-    const auto tested = counts[static_cast<size_t>(DebugDepth::tested)];
-    const auto xray = counts[static_cast<size_t>(DebugDepth::xray)];
+  void LinePipeline::render(const RenderInfo* renderInfo) const
+  {
+    const auto tested = m_uploadedCounts[static_cast<size_t>(DebugDepth::tested)];
+    const auto xray = m_uploadedCounts[static_cast<size_t>(DebugDepth::xray)];
 
     // The hidden parts go first, so only the scene's own depth decides what is hidden
     if (xray > 0)
@@ -105,12 +108,13 @@ namespace vke {
     }
   }
 
-  void LinePipeline::renderOnTop(const RenderInfo* renderInfo,
-                                 const size_t lineCount) const
+  void LinePipeline::renderOnTop(const RenderInfo* renderInfo) const
   {
-    if (lineCount > 0)
+    const auto onTop = m_uploadedCounts[static_cast<size_t>(DebugDepth::onTop)];
+
+    if (onTop > 0)
     {
-      draw(renderInfo, m_onTopPipeline, DebugDepth::onTop, std::min(lineCount, s_maxLines), 1.0f);
+      draw(renderInfo, m_onTopPipeline, DebugDepth::onTop, onTop, 1.0f);
     }
   }
 

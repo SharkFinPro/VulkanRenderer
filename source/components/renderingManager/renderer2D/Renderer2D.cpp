@@ -13,7 +13,12 @@ namespace vke {
   void Renderer2D::render(const RenderInfo* renderInfo,
                           const std::shared_ptr<PipelineManager>& pipelineManager)
   {
-    normalizeZValues();
+    if (!m_zNormalized)
+    {
+      normalizeZValues();
+
+      m_zNormalized = true;
+    }
 
     renderRects(pipelineManager, renderInfo);
 
@@ -36,6 +41,8 @@ namespace vke {
     fill(255, 255, 255, 255);
 
     m_currentZ = 0.0f;
+
+    m_zNormalized = false;
 
     m_rectsToRender.clear();
 

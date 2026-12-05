@@ -28,7 +28,12 @@ namespace vke {
 
     ~SmokeSystem() override;
 
-    void update(const RenderInfo* renderInfo);
+    // Once per frame, before any view is recorded: advances the simulation's time and writes the smoke uniform.
+    void update(uint32_t currentFrame);
+
+    // Records the view's transform into the frame's buffer; once per view, with the barriers
+    // Renderer3D::recordViewUniforms issues around it.
+    void recordViewUniforms(const RenderInfo& renderInfo) const;
 
     [[nodiscard]] uint32_t getNumParticles() const;
 

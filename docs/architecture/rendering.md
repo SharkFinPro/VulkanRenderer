@@ -4,28 +4,65 @@ The root `AGENTS.md` summarizes this topic and links here. Read this file before
 and update it in the same change when that behavior moves. Mouse picking has its own note,
 [mouse-picking.md](mouse-picking.md); the present mode and frame rate cap are in [frame-pacing.md](frame-pacing.md).
 
-## RenderingManager and the scene view
+## RenderingManager and views
 
-- `RenderingManager` orchestrates per-frame work: an offscreen pass rendered into a `RenderTarget`/`ImageResource`,
-  presented into an ImGui "Scene View" dock, plus the swapchain pass. It delegates to `Renderer3D` (render objects
-  grouped by `PipelineType`, shadow maps, mouse picking, grid, lines, smoke, foliage, clouds, optional ray tracing)
-  and `Renderer2D`. `SwapChain` and `CommandBuffer`/`SingleUseCommandBuffer` support it.
-- Input gating: `isSceneFocused()` gates camera movement, while rotation follows a right-drag that started over the
-  scene view (`isSceneRightDragged()`; a right press there also focuses the scene, since ImGui focuses on left
-  presses only). `isSceneHovered()` gates the mouse wheel and mouse picking, so scrolling another panel doesn't zoom
-  the camera and a window covering the scene doesn't pick through it.
-- An invisible button over the scene image takes left presses, so dragging over a detached scene view reaches the
-  scene instead of moving the window; items an application submits from the overlay may overlap it.
-- `setSceneOverlay` lets an application draw its own manipulators over the scene each frame, right after the scene
-  image is drawn (the image is recorded before the application's own GUI, so nothing else could otherwise land on
-  top of it). `getSceneViewRect` exposes where that image sits in ImGui screen coordinates for mapping the cursor
-  onto it.
-- With the dockspace the offscreen images are sized in framebuffer pixels (the content region times the scene
-  window's viewport `FramebufferScale`), while the scene rect, the overlay and the cursor stay in ImGui units.
-  Without the dockspace the scene fills the window and is blitted straight to the swapchain, so the rect there is
-  the main viewport's position and size (not the swapchain extent, which is framebuffer pixels rather than the screen
-  coordinates the rect and the cursor share), and the overlay is drawn on the background draw list instead of a
-  window's.
+- `RenderingManager` orchestrates per-frame work: one offscreen command buffer that renders every view into its own
+  `RenderTarget`, plus the swapchain pass. It delegates to `Renderer3D` (render objects grouped by `PipelineType`,
+  shadow maps, mouse picking, grid, lines, smoke, foliage, clouds, optional ray tracing) and `Renderer2D`.
+  `SwapChain` and `CommandBuffer`/`SingleUseCommandBuffer` support it.
+- A `View` (`View.h`) is one image of the scene from one camera. The application creates views with
+  `RenderingManager::createView` and destroys them with `destroyView`, between frames; the engine creates none. An
+  editor creates one per panel, a game one that fills the window. `ViewConfig` holds the name (unique among live views;
+  the ImGui window title), the presentation, an optional `Camera` the engine drives, the projection and whether
+  `Renderer2D` draws over it. `ViewRules.h` holds the checks that need no Vulkan (headless test `viewRules`).
+- `ViewPresentation::imGuiWindow` is an ImGui window titled by the view's name, dockable
+  (`ImGuiInstance::dockCenter(name)`) and detachable; with the dockspace off it floats. `mainWindow` fills the main
+  window: the swapchain pass blits it before ImGui, its input comes from `!WantCaptureMouse` and its overlay is drawn on
+  the background draw list. At most one view is `mainWindow`.
+- Camera driving (`VulkanEngine::updateInput`): each distinct enabled `Camera` attached to a live view gets
+  `processInput` once (movement while any attached view is focused, rotation while any is right-dragged) and
+  `processScroll` once (while any is hovered), then its pose is copied into every attached view every frame. A view with
+  no camera, or a disabled one, keeps the pose the application set with `View::setCameraParameters`.
+- Input state is per view: `isFocused()` gates camera movement, rotation follows a right-drag that started over the
+  view (`isRightDragged()`; a right press there also focuses the window, since ImGui focuses on left presses only).
+  `isHovered()` gates the mouse wheel and mouse picking, so scrolling another panel doesn't zoom the camera and a window
+  covering the view doesn't pick through it.
+- An invisible button (`##viewImage`) over the image takes left presses, so dragging over a detached view reaches the
+  view instead of moving the window; items an application submits from the overlay may overlap it.
+- `View::setOverlay` lets an application draw its own manipulators over the view each frame, right after the image is
+  drawn (the image is recorded before the application's own GUI, so nothing else could otherwise land on top of it).
+  `View::getRect` exposes where the image sits in ImGui screen coordinates for mapping the cursor onto it.
+- With an ImGui window the offscreen images are sized in framebuffer pixels (the content region times the window's
+  viewport `FramebufferScale`), while the rect, the overlay and the cursor stay in ImGui units. A `mainWindow` view is
+  blitted straight to the swapchain, so its rect is the main viewport's position and size (not the swapchain extent,
+  which is framebuffer pixels rather than the screen coordinates the rect and the cursor share).
+- A view's images, descriptor sets and picking images live in its `RenderTarget`; the layouts and samplers they use
+  are owned once by `RenderTargetLayouts`, so they do not depend on any view. `destroyView` hands the target to the
+  deferred destruction queue, so the device is not idled; a resize still waits for the device and recreates.
+- A view with no area (a collapsed or zero-sized window) is not rendered. With no rendered view the frame still records
+  the uploads and nothing else.
+
+## One frame, several views
+
+`recordOffscreenCommandBuffer` records, in order:
+
+1. Uploads, even with no view.
+2. `Renderer3D::updateSceneData` once for all rendered views: the object table, every shadow list (the directional
+   cascades are fitted to the first rendered view) and each view's own culled lists, all in the one draw-slot buffer.
+   The picking lists are built once against the picking view (`choosePickingView`: the first hovered rendered view,
+   else the first rendered one). `getVolumeChunkCounts()` reports the first rendered view's counts.
+3. Shadow maps once (raster), or the ray tracing preparation once (foliage triangles, merged geometry, TLAS, cloud
+   uniform).
+4. For each view, in a "View" GPU span: its camera uniforms, its viewport, picking (the picking view only), its outline
+   mask, then the traced or raster scene into its target, the overlays and, if the view draws 2D, `Renderer2D`.
+
+The camera-dependent uniforms (the scene camera, the lighting camera position, the foliage view projection, the smoke
+transforms, the ray tracing camera) are shared by the views of a frame, so each view records them with
+`vkCmdUpdateBuffer` (`UniformBuffer::recordUpdate`) outside a render pass, between a barrier that waits for the earlier
+views' reads and one that makes the writes visible (`Renderer3D::recordViewUniforms`). Anything else a frame writes from
+the host into a per-frame buffer while recording is written once per frame, before the first view. The traced color and
+depth images are set 2 of the ray tracing pipeline, allocated per frame by each view's target. A descriptor set that has
+been bound in the command buffer being recorded is never rewritten.
 
 ## The scene set
 
@@ -37,7 +74,8 @@ and update it in the same change when that behavior moves. Mouse picking has its
   the deferred queue when replaced), next to the camera view and projection in a uniform buffer and a draw-slot
   buffer (`DrawSlots`, binding 2; same persistently mapped, grow-only policy). `ObjectTable` owns all of them.
 - `Renderer3D::updateSceneData` writes all of them once per frame before the first pass, since a buffer can't be
-  replaced once commands using the set are recorded.
+  replaced once commands using the set are recorded. The camera uniform is the exception: it holds the current view's
+  camera, recorded by command per view.
 
 ## Draw lists, sorting and culling
 
@@ -142,7 +180,7 @@ an outlined object that isn't submitted is outlined as opaque, and one submitted
 
 ## Projection
 
-The camera's field of view and clip planes are set with `Renderer3D::setProjectionParameters` and travel in
+Each view's field of view and clip planes are set with `View::setProjectionParameters` and travel in
 `RenderInfo`, whose `getProjectionMatrix()` is the camera projection for raster and mouse picking. Ray tracing takes
 its field of view and clip planes, cutting camera rays at the planes' view-space depth (lights have their own
 projections).
@@ -165,7 +203,7 @@ frame rate cap (`EngineConfig::Rendering::frameRateLimit`, `RenderingManager::se
   The decision is made at the start of `render()`, from the dots and smoke systems submitted before it, so a smoke
   system submitted later in the frame is not dispatched that frame.
 - While the main window is minimized, frames skip the swapchain pass and end with
-  `submitFrameEndWithoutSwapchain`: detached windows (possibly the scene view) keep rendering, and with none on
+  `submitFrameEndWithoutSwapchain`: detached windows (possibly a view) keep rendering, and with none on
   screen the loop waits for window events instead.
 - `Profiler` reads a frame's GPU timestamps when `FrameScheduler::beginFrame` has waited on its slot, so it relies on
   a slot being reused only after its previous frame finished ([profiling.md](profiling.md)).

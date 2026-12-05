@@ -212,6 +212,14 @@ namespace vke {
     m_commandBuffers[m_currentFrame].copyBuffer(srcBuffer, dstBuffer, regions);
   }
 
+  void CommandBuffer::updateBuffer(const vk::Buffer& dstBuffer,
+                                   const vk::DeviceSize offset,
+                                   const vk::DeviceSize size,
+                                   const void* data) const
+  {
+    m_commandBuffers[m_currentFrame].updateBuffer(dstBuffer, offset, size, data);
+  }
+
   void CommandBuffer::buildAccelerationStructure(const vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo,
                                                  const vk::AccelerationStructureBuildRangeInfoKHR* buildRangeInfo) const
   {

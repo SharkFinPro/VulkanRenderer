@@ -14,9 +14,14 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
 - Every pass that draws render objects reads them from the scene set (set 0). Per-object data belongs in
   `ObjectData`, changed in `ObjectTable.h` and `shaders/common/SceneData.glsl` together; no pass gets a per-object
   buffer or descriptor set of its own.
-- `Renderer3D::updateSceneData` writes the object table, camera uniforms and draw slots once per frame before the
+- `Renderer3D::updateSceneData` writes the object table and draw slots once per frame, for all views, before the
   first pass. A buffer cannot be replaced once commands using the set are recorded, so nothing may grow or swap one
   after that point.
+- The engine creates no `View`; the application does (`RenderingManager::createView`). Views share the frame's
+  per-frame buffers, so a uniform that depends on the camera is written per view by command
+  (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording, and any other
+  host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
+  command buffer being recorded has bound; per-view sets belong to the view's `RenderTarget`.
 - Per-frame GPU buffers are per frame in flight, grow-only and retired through the deferred destruction queue when
   replaced. A descriptor set is rewritten only for the current frame (`DescriptorSet::updateDescriptorSet`), since
   other frames' sets may still be in use.
@@ -36,7 +41,7 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
 - `RenderingManager`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class that owns Vulkan
   objects and that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D` member that owns
   Vulkan objects goes in its `destroyVulkanObjects()` in reverse order of creation.
-- The scene rect, overlay and cursor are in ImGui units; offscreen images are in framebuffer pixels. Don't mix them.
+- A view's rect, overlay and cursor are in ImGui units; offscreen images are in framebuffer pixels. Don't mix them.
 - A new pass gets a `GpuProfileScope` in its command buffer and a new CPU stage of the frame a `CpuProfileScope`
   (`wait` when it blocks); span names are string literals. The span lists in
   [profiling.md](../../../docs/architecture/profiling.md) change with them.

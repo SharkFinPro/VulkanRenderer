@@ -1,0 +1,158 @@
+#ifndef VKE_VIEW_H
+#define VKE_VIEW_H
+
+#include "ViewRules.h"
+#include "components/logicalDevice/DeviceObject.h"
+#include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
+#include <vulkan/vulkan_raii.hpp>
+#include <functional>
+#include <memory>
+#include <string>
+
+struct ImDrawList;
+
+namespace vke {
+
+  class Camera;
+  class RenderTarget;
+  class RenderTargetLayouts;
+
+  // Where a view's image sits, in ImGui screen coordinates (the space ImGui::GetIO().MousePos uses).
+  struct ViewRect {
+    float x = 0.0f;
+    float y = 0.0f;
+    float width = 0.0f;
+    float height = 0.0f;
+  };
+
+  using ViewOverlayCallback = std::function<void(ImDrawList* drawList, const ViewRect& rect)>;
+
+  struct ViewConfig {
+    // Unique among live views; the ImGui window title.
+    std::string name = "Scene View";
+    ViewPresentation presentation = ViewPresentation::imGuiWindow;
+    // A built-in free-fly camera the engine drives from this view's input each frame and copies into the view's pose.
+    // Null: the application sets the pose with View::setCameraParameters. One camera may drive several views.
+    std::shared_ptr<Camera> camera;
+    float fieldOfViewDegrees = 45.0f;
+    float nearPlane = 0.1f;
+    float farPlane = 1000.0f;
+    // Whether Renderer2D's submissions are drawn over this view
+    bool draws2D = true;
+  };
+
+  // One image of the 3D scene from one camera, rendered every frame and shown in an ImGui window or over the main window.
+  // The application creates views with RenderingManager::createView and destroys them with destroyView, between frames.
+  // After shutdown, or destroyView, it is inert: the getters of its state still work and what needs the GPU throws
+  // std::logic_error.
+  class View final : public DeviceObject {
+  public:
+    // Create views with RenderingManager::createView, which checks the config.
+    View(std::shared_ptr<LogicalDevice> logicalDevice,
+         ViewConfig config,
+         vk::CommandPool commandPool,
+         std::shared_ptr<const RenderTargetLayouts> layouts);
+
+    ~View() override;
+
+    [[nodiscard]] const std::string& getName() const;
+
+    [[nodiscard]] ViewPresentation getPresentation() const;
+
+    void setCameraParameters(glm::vec3 position,
+                             const glm::mat4& viewMatrix);
+
+    // Vertical field of view in degrees. Throws std::invalid_argument unless all values are finite, 0 < fov < 180 and
+    // 0 < near < far. Raster geometry and ray-traced camera rays are both cut at nearPlane and farPlane.
+    void setProjectionParameters(float fieldOfViewDegrees,
+                                 float nearPlane,
+                                 float farPlane);
+
+    // The camera the engine drives this view from, or null (see ViewConfig::camera).
+    void setCamera(std::shared_ptr<Camera> camera);
+
+    [[nodiscard]] std::shared_ptr<Camera> getCamera() const;
+
+    [[nodiscard]] glm::vec3 getCameraPosition() const;
+
+    [[nodiscard]] glm::mat4 getViewMatrix() const;
+
+    [[nodiscard]] float getFieldOfView() const;
+
+    [[nodiscard]] float getNearPlane() const;
+
+    [[nodiscard]] float getFarPlane() const;
+
+    void setDraws2D(bool draws2D);
+
+    [[nodiscard]] bool getDraws2D() const;
+
+    // Whether the view is the focused window (or the main window view while no ImGui window wants the mouse). As of the
+    // last frame's layout.
+    [[nodiscard]] bool isFocused() const;
+
+    // Whether the cursor is over the view, rather than covered by another window.
+    [[nodiscard]] bool isHovered() const;
+
+    // True while the right button is held after being pressed over the view. The drag keeps it even once the cursor leaves
+    // the view.
+    [[nodiscard]] bool isRightDragged() const;
+
+    [[nodiscard]] ViewRect getRect() const;
+
+    // Framebuffer pixels of the image rendered this frame; 0 x 0 when the view has no area and is not rendered.
+    [[nodiscard]] vk::Extent2D getExtent() const;
+
+    // Called once per frame right after the view's image is drawn; pass nullptr / an empty function to clear.
+    void setOverlay(ViewOverlayCallback callback);
+
+  protected:
+    // Destroys the images at once, which needs an idle device. RenderingManager::destroyView retires them instead
+    // (retireRenderTarget) and then shuts the view down, with frames in flight.
+    void destroyVulkanObjects() override;
+
+  private:
+    friend class RenderingManager;
+
+    // The view's images, sets and picking images, which the engine records into; the resolved color image of each frame
+    // in flight is getOffscreenResolveImageResource. Null once shut down.
+    [[nodiscard]] const std::shared_ptr<RenderTarget>& getRenderTarget() const;
+
+    // Hands the target to the device's deferred destruction queue
+    void retireRenderTarget();
+
+    std::string m_name;
+
+    ViewPresentation m_presentation;
+
+    std::shared_ptr<Camera> m_camera;
+
+    glm::vec3 m_cameraPosition{ 0.0f };
+    glm::mat4 m_viewMatrix{ 1.0f };
+
+    float m_fieldOfView;
+    float m_nearPlane;
+    float m_farPlane;
+
+    bool m_draws2D;
+
+    bool m_isFocused = false;
+    bool m_isHovered = false;
+    bool m_ownsRightDrag = false;
+
+    vk::Extent2D m_extent{ 0, 0 };
+
+    ViewRect m_rect;
+
+    // Offscreen pixels per unit of the 2D pass's coordinate space, for the window the view is shown in.
+    float m_pixelsPer2DUnit = 1.0f;
+
+    ViewOverlayCallback m_overlay;
+
+    std::shared_ptr<RenderTarget> m_renderTarget;
+  };
+
+} // namespace vke
+
+#endif //VKE_VIEW_H

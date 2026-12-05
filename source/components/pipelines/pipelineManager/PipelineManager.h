@@ -41,6 +41,9 @@ namespace vke {
                                            vk::DescriptorSet descriptorSet,
                                            uint32_t location) const;
 
+    // Once per frame, before any view is recorded.
+    void updateDotsPipeline(uint32_t currentFrame) const;
+
     void renderDotsPipeline(const RenderInfo* renderInfo) const;
 
     void computeDotsPipeline(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -59,12 +62,18 @@ namespace vke {
                               uint32_t currentFrame,
                               const std::vector<std::shared_ptr<SmokeSystem>>* systems) const;
 
-    // Draws the tested and x-ray lines; the on-top ones wait for renderOnTopLinePipeline.
-    void renderLinePipeline(const RenderInfo* renderInfo,
-                            const LineBatches* lines) const;
+    // Uploads the frame's lines; once per frame, before any view is recorded.
+    void uploadLines(uint32_t currentFrame,
+                     const LineBatches& lines) const;
 
-    void renderOnTopLinePipeline(const RenderInfo* renderInfo,
-                                 size_t lineCount) const;
+    // Draws the uploaded tested and x-ray lines; the on-top ones wait for renderOnTopLinePipeline.
+    void renderLinePipeline(const RenderInfo* renderInfo) const;
+
+    void renderOnTopLinePipeline(const RenderInfo* renderInfo) const;
+
+    // Records every pipeline's uniform that depends on the view (the foliage kinds' view projection), once per view,
+    // between the barriers Renderer3D::recordViewUniforms issues.
+    void recordViewUniforms(const RenderInfo& renderInfo) const;
 
     void doRayTracing(const std::shared_ptr<CommandBuffer>& commandBuffer,
                       vk::Extent2D extent) const;
@@ -122,6 +131,7 @@ namespace vke {
     [[nodiscard]] const GraphicsPipeline& getGraphicsPipeline(PipelineType pipelineType) const;
 
     void createRayTracingPipeline(const std::shared_ptr<AssetManager>& assetManager,
+                                  const std::shared_ptr<RenderingManager>& renderingManager,
                                   const std::shared_ptr<LightingManager>& lightingManager);
   };
 

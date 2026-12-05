@@ -86,12 +86,16 @@ namespace vke {
     return m_texture;
   }
 
+  void FoliagePipeline::recordViewUniforms(const RenderInfo& renderInfo) const
+  {
+    const ViewProjectionUniform viewProjection = renderInfo.getProjectionMatrix() * renderInfo.viewMatrix;
+
+    m_transformUniform->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &viewProjection);
+  }
+
   void FoliagePipeline::beginRendering(const RenderInfo* renderInfo) const
   {
     bind(renderInfo->commandBuffer);
-
-    const ViewProjectionUniform viewProjection = renderInfo->getProjectionMatrix() * renderInfo->viewMatrix;
-    m_transformUniform->update(renderInfo->currentFrame, &viewProjection);
 
     bindDescriptorSet(renderInfo->commandBuffer, m_foliageDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);
 

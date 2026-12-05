@@ -2,6 +2,8 @@
 #include "FrameScheduler.h"
 #include "ImageResource.h"
 #include "RenderTarget.h"
+#include "RenderTargetLayouts.h"
+#include "View.h"
 #include "renderer2D/Renderer2D.h"
 #include "renderer3D/Renderer3D.h"
 #include "components/commandBuffer/CommandBuffer.h"
@@ -17,6 +19,7 @@
 #include "renderer3D/MousePicker.h"
 #include <GLFW/glfw3.h>
 #include <vulkan/vulkan_raii.hpp>
+#include <algorithm>
 #include <stdexcept>
 
 namespace vke {
@@ -24,8 +27,6 @@ namespace vke {
   RenderingManager::RenderingManager(std::shared_ptr<LogicalDevice> logicalDevice,
                                      std::shared_ptr<Surface> surface,
                                      std::shared_ptr<Window> window,
-                                     std::string sceneViewName,
-                                     const bool useDockspace,
                                      const bool rayTracingEnabled,
                                      const PresentMode presentMode,
                                      const double frameRateLimit,
@@ -35,8 +36,6 @@ namespace vke {
       m_uploadQueue(std::move(uploadQueue)),
       m_surface(std::move(surface)),
       m_window(std::move(window)),
-      m_useDockspace(useDockspace),
-      m_sceneViewName(std::move(sceneViewName)),
       m_renderer2D(std::make_shared<Renderer2D>(assetManager)),
       m_rayTracingEnabled(rayTracingEnabled && m_logicalDevice->getPhysicalDevice()->supportsRayTracing()),
       m_presentModePreference(presentMode)
@@ -62,7 +61,7 @@ namespace vke {
     m_supportedPresentModes = supportedPresentModes(m_logicalDevice->getPhysicalDevice()->getSwapChainSupport().presentModes);
     m_frameScheduler->updateRenderFinishedSemaphores(static_cast<uint32_t>(m_swapChain->getImages().size()));
 
-    m_renderTarget = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool);
+    m_renderTargetLayouts = std::make_shared<RenderTargetLayouts>(m_logicalDevice);
 
     m_framebufferResizeEventListener = m_window->on<FramebufferResizeEvent>([this]([[maybe_unused]] const FramebufferResizeEvent& e) {
       m_framebufferResized = true;
@@ -81,7 +80,15 @@ namespace vke {
   {
     m_window->removeListener(m_framebufferResizeEventListener);
 
-    m_sceneOverlay = nullptr;
+    // Views go first, newest first; the application may keep any of them, inert
+    for (auto it = m_views.rbegin(); it != m_views.rend(); ++it)
+    {
+      (*it)->shutdown();
+    }
+
+    m_views.clear();
+    m_renderedViews.clear();
+    m_viewInfos.clear();
 
     // The 3D renderer and the frame scheduler stay, inert, for whoever got them from the getters
     m_renderer3D->shutdown();
@@ -90,7 +97,7 @@ namespace vke {
     m_swapchainCommandBuffer.reset();
     m_offscreenCommandBuffer.reset();
     m_commandPool.clear();
-    m_renderTarget.reset();
+    m_renderTargetLayouts.reset();
 
     m_window.reset();
     m_surface.reset();
@@ -111,10 +118,13 @@ namespace vke {
     // The frame that last used this slot has completed (FrameScheduler::beginFrame waited for it).
     m_renderer3D->resolveMousePicking(currentFrame);
 
-    // Frames that end before the scene view is laid out would otherwise miss the release.
+    // Frames that end before the views are laid out would otherwise miss the release.
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Right))
     {
-      m_sceneOwnsRightDrag = false;
+      for (const auto& view : m_views)
+      {
+        view->m_ownsRightDrag = false;
+      }
     }
 
     if (isMinimized())
@@ -152,12 +162,12 @@ namespace vke {
       throw std::runtime_error("failed to acquire swap chain image!");
     }
 
-    m_renderer3D->updateLightingManager(lightingManager, currentFrame);
+    lightingManager->update(currentFrame);
 
     {
-      const CpuProfileScope sceneViewScope(*m_profiler, "Scene view");
+      const CpuProfileScope viewsScope(*m_profiler, "Views");
 
-      renderGuiScene(currentFrame);
+      renderGuiViews(currentFrame);
     }
 
     recordOffscreenCommandBuffer(pipelineManager, lightingManager, currentFrame);
@@ -181,40 +191,86 @@ namespace vke {
     }
   }
 
-  bool RenderingManager::isSceneFocused() const
+  std::shared_ptr<View> RenderingManager::createView(ViewConfig config)
   {
-    return m_sceneIsFocused;
+    requireActive("RenderingManager::createView");
+
+    std::vector<LiveViewInfo> live;
+    live.reserve(m_views.size());
+
+    for (const auto& view : m_views)
+    {
+      live.push_back({ view->getName(), view->getPresentation() });
+    }
+
+    const ViewValidation validation = validateNewView(config.name, config.presentation, live);
+
+    if (validation != ViewValidation::valid)
+    {
+      throw std::invalid_argument(describeViewValidation(validation));
+    }
+
+    auto view = std::make_shared<View>(m_logicalDevice, std::move(config), *m_commandPool, m_renderTargetLayouts);
+
+    m_views.push_back(view);
+
+    return view;
   }
 
-  bool RenderingManager::isSceneHovered() const
+  void RenderingManager::destroyView(const std::shared_ptr<View>& view)
   {
-    return m_sceneIsHovered;
+    const auto it = std::ranges::find(m_views, view);
+
+    if (it == m_views.end())
+    {
+      return;
+    }
+
+    m_views.erase(it);
+
+    // Frames in flight may still use the view's images, so they are retired rather than destroyed
+    view->retireRenderTarget();
+
+    view->m_isFocused = false;
+    view->m_isHovered = false;
+    view->m_ownsRightDrag = false;
+    view->m_extent = {};
+    view->m_rect = {};
+
+    view->shutdown();
   }
 
-  bool RenderingManager::isSceneRightDragged() const
+  const std::vector<std::shared_ptr<View>>& RenderingManager::getViews() const
   {
-    return m_sceneOwnsRightDrag;
+    return m_views;
   }
 
   vk::DescriptorSetLayout RenderingManager::getOffscreenImageDescriptorSetLayout() const
   {
     requireActive("RenderingManager::getOffscreenImageDescriptorSetLayout");
 
-    return m_renderTarget->getOffscreenImageDescriptorSetLayout();
+    return m_renderTargetLayouts->getOffscreenImageDescriptorSetLayout();
   }
 
   vk::DescriptorSetLayout RenderingManager::getOutlineMaskDescriptorSetLayout() const
   {
     requireActive("RenderingManager::getOutlineMaskDescriptorSetLayout");
 
-    return m_renderTarget->getOutlineMaskDescriptorSetLayout();
+    return m_renderTargetLayouts->getOutlineMaskDescriptorSetLayout();
   }
 
   vk::DescriptorSetLayout RenderingManager::getRayTracingImagesDescriptorSetLayout() const
   {
     requireActive("RenderingManager::getRayTracingImagesDescriptorSetLayout");
 
-    return m_renderTarget->getRayTracingImagesDescriptorSetLayout();
+    return m_renderTargetLayouts->getRayTracingImagesDescriptorSetLayout();
+  }
+
+  vk::DescriptorSetLayout RenderingManager::getRayTracingOutputDescriptorSetLayout() const
+  {
+    requireActive("RenderingManager::getRayTracingOutputDescriptorSetLayout");
+
+    return m_renderTargetLayouts->getRayTracingOutputDescriptorSetLayout();
   }
 
   vk::Format RenderingManager::getSwapChainImageFormat() const
@@ -247,13 +303,14 @@ namespace vke {
 
     m_frameScheduler->updateRenderFinishedSemaphores(static_cast<uint32_t>(m_swapChain->getImages().size()));
 
-    if (m_offscreenViewportExtent.width == 0 || m_offscreenViewportExtent.height == 0)
+    // The device is idle, so every view's images can be rebuilt
+    for (const auto& view : m_views)
     {
-      return true;
+      if (view->m_extent.width != 0 && view->m_extent.height != 0)
+      {
+        view->m_renderTarget->recreateImageResources(view->m_extent);
+      }
     }
-
-    m_renderTarget->recreateImageResources(m_offscreenViewportExtent);
-    m_renderer3D->getMousePicker()->setViewportExtent(m_offscreenViewportExtent);
 
     return true;
   }
@@ -294,13 +351,13 @@ namespace vke {
       return;
     }
 
-    m_renderer3D->updateLightingManager(lightingManager, currentFrame);
+    lightingManager->update(currentFrame);
 
-    // The scene view may be one of the detached windows.
+    // A view may be in one of the detached windows.
     {
-      const CpuProfileScope sceneViewScope(*m_profiler, "Scene view");
+      const CpuProfileScope viewsScope(*m_profiler, "Views");
 
-      renderGuiScene(currentFrame);
+      renderGuiViews(currentFrame);
     }
 
     recordOffscreenCommandBuffer(pipelineManager, lightingManager, currentFrame);
@@ -372,167 +429,183 @@ namespace vke {
     return m_rayTracingEnabled;
   }
 
-  void RenderingManager::renderGuiScene(const uint32_t currentFrame)
+  void RenderingManager::renderGuiViews(const uint32_t currentFrame)
   {
-    if (!m_useDockspace)
+    for (const auto& view : m_views)
     {
-      const auto currentOffscreenViewportExtent = m_swapChain->getExtent();
-
-      if (m_offscreenViewportExtent.width != currentOffscreenViewportExtent.width ||
-          m_offscreenViewportExtent.height != currentOffscreenViewportExtent.height)
+      if (view->getPresentation() == ViewPresentation::mainWindow)
       {
-        m_offscreenViewportExtent = currentOffscreenViewportExtent;
-
-        m_logicalDevice->waitIdle();
-
-        m_renderTarget->recreateImageResources(m_offscreenViewportExtent);
-        m_renderer3D->getMousePicker()->setViewportExtent(m_offscreenViewportExtent);
+        renderGuiMainWindowView(*view);
       }
-
-      m_scenePixelsPer2DUnit = m_window->getContentScale();
-
-      m_sceneIsFocused = !ImGui::GetIO().WantCaptureMouse;
-      m_sceneIsHovered = m_sceneIsFocused;
-      m_renderer3D->getMousePicker()->setSceneHovered(m_sceneIsHovered);
-
-      updateSceneRightDrag(m_sceneIsHovered);
-
-      // A drag that leaves the scene for a window keeps the keyboard moving the camera, as with the dockspace.
-      m_sceneIsFocused = m_sceneIsFocused || m_sceneOwnsRightDrag;
-
-      const auto mainViewport = ImGui::GetMainViewport();
-
-      // mainViewport->Pos is (0, 0) with viewports disabled, matching io.MousePos being main-window-client-relative
-      // there; with viewports enabled it is the main window's actual screen position, matching io.MousePos being a
-      // screen coordinate.
-      m_renderer3D->getMousePicker()->setViewportPos(mainViewport->Pos);
-      m_renderer3D->getMousePicker()->setViewportDisplaySize(mainViewport->Size);
-
-      // The swapchain extent is framebuffer pixels; mainViewport->Size is already in the same ImGui
-      // screen coordinates as Pos and MousePos, so it is what a caller mapping the cursor needs.
-      m_sceneViewRect = SceneViewRect {
-        .x = mainViewport->Pos.x,
-        .y = mainViewport->Pos.y,
-        .width = mainViewport->Size.x,
-        .height = mainViewport->Size.y
-      };
-
-      if (m_sceneOverlay)
+      else
       {
-        m_sceneOverlay(ImGui::GetBackgroundDrawList(mainViewport), m_sceneViewRect);
+        renderGuiWindowView(*view, currentFrame);
       }
+    }
+  }
 
+  void RenderingManager::resizeView(View& view,
+                                    const vk::Extent2D extent) const
+  {
+    view.m_extent = extent;
+
+    if (view.m_renderTarget->getExtent().width == extent.width && view.m_renderTarget->getExtent().height == extent.height)
+    {
       return;
     }
 
-    ImGui::Begin(m_sceneViewName.c_str());
+    m_logicalDevice->waitIdle();
 
-    m_sceneIsFocused = ImGui::IsWindowFocused();
-    m_sceneIsHovered = ImGui::IsWindowHovered();
-    m_renderer3D->getMousePicker()->setSceneHovered(m_sceneIsHovered);
+    view.m_renderTarget->recreateImageResources(extent);
+  }
+
+  void RenderingManager::renderGuiMainWindowView(View& view)
+  {
+    const vk::Extent2D extent = m_swapChain->getExtent();
+
+    if (extent.width == 0 || extent.height == 0)
+    {
+      view.m_extent = extent;
+      view.m_rect = ViewRect{};
+      view.m_isFocused = false;
+      view.m_isHovered = false;
+      view.m_ownsRightDrag = false;
+      return;
+    }
+
+    resizeView(view, extent);
+
+    view.m_pixelsPer2DUnit = m_window->getContentScale();
+
+    view.m_isFocused = !ImGui::GetIO().WantCaptureMouse;
+    view.m_isHovered = view.m_isFocused;
+
+    updateViewRightDrag(view, view.m_isHovered);
+
+    // A drag that leaves the view for a window keeps the keyboard moving the camera, as with a window view.
+    view.m_isFocused = view.m_isFocused || view.m_ownsRightDrag;
+
+    const auto mainViewport = ImGui::GetMainViewport();
+
+    // The swapchain extent is framebuffer pixels; mainViewport->Size is already in the same ImGui screen coordinates as
+    // Pos and MousePos, so it is what a caller mapping the cursor needs. mainViewport->Pos is (0, 0) with viewports
+    // disabled, matching io.MousePos being main-window-client-relative there; with viewports enabled it is the main
+    // window's actual screen position, matching io.MousePos being a screen coordinate.
+    view.m_rect = ViewRect {
+      .x = mainViewport->Pos.x,
+      .y = mainViewport->Pos.y,
+      .width = mainViewport->Size.x,
+      .height = mainViewport->Size.y
+    };
+
+    if (view.m_overlay)
+    {
+      view.m_overlay(ImGui::GetBackgroundDrawList(mainViewport), view.m_rect);
+    }
+  }
+
+  void RenderingManager::renderGuiWindowView(View& view,
+                                             const uint32_t currentFrame)
+  {
+    // A window that is not docked sizes to its content, and an image with no room has none: give it a size to start from
+    ImGui::SetNextWindowSize(ImVec2(480.0f, 320.0f), ImGuiCond_FirstUseEver);
+
+    ImGui::Begin(view.getName().c_str());
+
+    view.m_isFocused = ImGui::IsWindowFocused();
+    view.m_isHovered = ImGui::IsWindowHovered();
 
     const auto contentRegionAvailable = ImGui::GetContentRegionAvail();
 
     // The content region is in ImGui units, which are points rather than pixels where the window system scales
-    // coordinates (macOS Retina, scaled Wayland). The scene is rendered at the pixel size it covers in the window it is
+    // coordinates (macOS Retina, scaled Wayland). The view is rendered at the pixel size it covers in the window it is
     // in, or ImGui would stretch a lower-resolution image over it.
     const ImVec2 framebufferScale = ImGui::GetWindowViewport()->FramebufferScale;
 
-    const vk::Extent2D currentOffscreenViewportExtent {
+    const vk::Extent2D currentExtent {
       .width = static_cast<uint32_t>(std::max(0.0f, contentRegionAvailable.x * framebufferScale.x)),
       .height = static_cast<uint32_t>(std::max(0.0f, contentRegionAvailable.y * framebufferScale.y))
     };
 
     // The 2D pass works in the main window's logical units (its pixels over its content scale). The main window's
-    // framebuffer scale converts ImGui units there to pixels, so a scene view detached to a display with another
+    // framebuffer scale converts ImGui units there to pixels, so a view detached to a display with another
     // density still gets 2D content at the same size.
-    m_scenePixelsPer2DUnit = framebufferScale.x * m_window->getContentScale() / ImGui::GetMainViewport()->FramebufferScale.x;
+    view.m_pixelsPer2DUnit = framebufferScale.x * m_window->getContentScale() / ImGui::GetMainViewport()->FramebufferScale.x;
 
-    if (currentOffscreenViewportExtent.width == 0 || currentOffscreenViewportExtent.height == 0)
+    if (currentExtent.width == 0 || currentExtent.height == 0)
     {
-      m_offscreenViewportExtent = currentOffscreenViewportExtent;
-      m_sceneViewRect = SceneViewRect{};
-      m_sceneOwnsRightDrag = false;
+      view.m_extent = currentExtent;
+      view.m_rect = ViewRect{};
+      view.m_ownsRightDrag = false;
       ImGui::End();
       return;
     }
 
-    if (m_offscreenViewportExtent.width != currentOffscreenViewportExtent.width ||
-        m_offscreenViewportExtent.height != currentOffscreenViewportExtent.height)
-    {
-      m_offscreenViewportExtent = currentOffscreenViewportExtent;
+    resizeView(view, currentExtent);
 
-      m_logicalDevice->waitIdle();
-
-      m_renderTarget->recreateImageResources(m_offscreenViewportExtent);
-      m_renderer3D->getMousePicker()->setViewportExtent(m_offscreenViewportExtent);
-    }
-
-    // The picker now compares this against io.MousePos, which is an absolute screen coordinate once windows can
+    // The picker compares this against io.MousePos, which is an absolute screen coordinate once windows can
     // detach (and main-window-client-relative, matching this, with viewports disabled), so no window-relative
     // origin needs subtracting here.
     const ImVec2 imagePos = ImGui::GetCursorScreenPos();
-    m_renderer3D->getMousePicker()->setViewportPos(imagePos);
-    m_renderer3D->getMousePicker()->setViewportDisplaySize(contentRegionAvailable);
 
-    m_sceneViewRect = SceneViewRect {
+    view.m_rect = ViewRect {
       .x = imagePos.x,
       .y = imagePos.y,
       .width = contentRegionAvailable.x,
       .height = contentRegionAvailable.y
     };
 
-    const auto offscreenImageDescriptorSet = m_renderTarget->getOffscreenResolveImageResource(currentFrame).getDescriptorSet();
+    const auto offscreenImageDescriptorSet = view.m_renderTarget->getOffscreenResolveImageResource(currentFrame).getDescriptorSet();
 
     ImGui::Image(static_cast<ImTextureRef>(offscreenImageDescriptorSet), contentRegionAvailable);
 
     // An image isn't an interactive item, so a left press on it counts as a press on the window's body, which moves
     // the window once it is undocked. A button over the image takes the press instead. Overlap is allowed so items an
-    // application submits from the overlay, over the scene, still receive the mouse.
+    // application submits from the overlay, over the view, still receive the mouse.
     ImGui::SetCursorScreenPos(imagePos);
     ImGui::SetNextItemAllowOverlap();
-    ImGui::InvisibleButton("##sceneImage", contentRegionAvailable);
+    ImGui::InvisibleButton("##viewImage", contentRegionAvailable);
 
-    // The image rather than the window: a press on a floating scene view's title bar or border, or on an item an
-    // application drew over the scene (which takes hover from this overlapping button), is not a camera drag.
+    // The image rather than the window: a press on a floating view's title bar or border, or on an item an
+    // application drew over the view (which takes hover from this overlapping button), is not a camera drag.
     const bool imageHovered = ImGui::IsItemHovered();
 
     // While the button holds the mouse it is the active item, which would otherwise stop the window counting as
-    // hovered for the rest of a drag over the scene, including the frame it is released on (the check at the top of
+    // hovered for the rest of a drag over the view, including the frame it is released on (the check at the top of
     // this function still saw it active).
     if (ImGui::IsItemActive() || ImGui::IsItemDeactivated())
     {
-      m_sceneIsHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-      m_renderer3D->getMousePicker()->setSceneHovered(m_sceneIsHovered);
+      view.m_isHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     }
 
-    // ImGui focuses a window on a left press only, so a right press has to focus the scene itself for the keyboard to
+    // ImGui focuses a window on a left press only, so a right press has to focus the view itself for the keyboard to
     // move the camera along with the drag.
-    if (updateSceneRightDrag(imageHovered))
+    if (updateViewRightDrag(view, imageHovered))
     {
       ImGui::SetWindowFocus();
-      m_sceneIsFocused = true;
+      view.m_isFocused = true;
     }
 
-    if (m_sceneOverlay)
+    if (view.m_overlay)
     {
-      m_sceneOverlay(ImGui::GetWindowDrawList(), m_sceneViewRect);
+      view.m_overlay(ImGui::GetWindowDrawList(), view.m_rect);
     }
 
     ImGui::End();
   }
 
-  bool RenderingManager::updateSceneRightDrag(const bool pressStartsDrag)
+  bool RenderingManager::updateViewRightDrag(View& view,
+                                             const bool pressStartsDrag)
   {
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
     {
-      m_sceneOwnsRightDrag = pressStartsDrag;
-      return m_sceneOwnsRightDrag;
+      view.m_ownsRightDrag = pressStartsDrag;
+      return view.m_ownsRightDrag;
     }
 
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Right))
     {
-      m_sceneOwnsRightDrag = false;
+      view.m_ownsRightDrag = false;
     }
 
     return false;
@@ -602,80 +675,211 @@ namespace vke {
     return m_supportedPresentModes;
   }
 
-  SceneViewRect RenderingManager::getSceneViewRect() const
+  bool RenderingManager::collectRenderedViews(const uint32_t currentFrame)
   {
-    return m_sceneViewRect;
-  }
+    m_renderedViews.clear();
+    m_viewInfos.clear();
+    m_viewFlags.clear();
 
-  void RenderingManager::setSceneOverlay(SceneOverlayCallback callback)
-  {
-    m_sceneOverlay = std::move(callback);
-  }
-
-  void RenderingManager::recordOffscreenCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
-                                                      const std::shared_ptr<LightingManager>& lightingManager,
-                                                      const uint32_t currentFrame) const
-  {
-    auto renderShadowMaps = [this, currentFrame, lightingManager, pipelineManager] {
-      // Ray tracing shadows itself
-      if (m_rayTracingEnabled)
+    for (const auto& view : m_views)
+    {
+      if (view->m_extent.width == 0 || view->m_extent.height == 0)
       {
-        return;
+        continue;
       }
 
+      m_renderedViews.push_back(view.get());
+
+      m_viewInfos.push_back(RenderInfo {
+        .commandBuffer = m_offscreenCommandBuffer,
+        .currentFrame = currentFrame,
+        .viewPosition = view->m_cameraPosition,
+        .viewMatrix = view->m_viewMatrix,
+        .extent = view->m_extent,
+        .fieldOfView = view->m_fieldOfView,
+        .nearPlane = view->m_nearPlane,
+        .farPlane = view->m_farPlane
+      });
+
+      m_viewFlags.push_back(ViewFrameFlags {
+        .rendered = true,
+        .hovered = view->m_isHovered
+      });
+    }
+
+    return !m_renderedViews.empty();
+  }
+
+  void RenderingManager::recordViews(const std::shared_ptr<PipelineManager>& pipelineManager,
+                                     const std::shared_ptr<LightingManager>& lightingManager,
+                                     const uint32_t currentFrame)
+  {
+    const size_t pickingIndex = choosePickingView(m_viewFlags).value_or(0);
+
+    // Before any pass that draws render objects, shadows included, and for ray tracing too, which rasterizes view-only
+    // objects
+    m_renderer3D->updateSceneData(m_viewInfos, pickingIndex, lightingManager, pipelineManager);
+
+    {
+      const View& pickingView = *m_renderedViews[pickingIndex];
+      const auto mousePicker = m_renderer3D->getMousePicker();
+
+      mousePicker->setViewportExtent(pickingView.m_extent);
+      mousePicker->setViewportPos(ImVec2(pickingView.m_rect.x, pickingView.m_rect.y));
+      mousePicker->setViewportDisplaySize(ImVec2(pickingView.m_rect.width, pickingView.m_rect.height));
+      mousePicker->setSceneHovered(pickingView.m_isHovered);
+    }
+
+    // Ray tracing shadows itself
+    if (!m_rayTracingEnabled)
+    {
       const GpuProfileScope shadowScope(*m_offscreenCommandBuffer, "Shadow maps");
 
       m_renderer3D->renderShadowMaps(lightingManager, m_offscreenCommandBuffer, pipelineManager, currentFrame);
-    };
 
-    auto recordMousePicking = [this, currentFrame, pipelineManager](const RenderInfo& renderInfo) {
+      // The raster scene has the pipelines' settings windows; ray tracing has none
+      m_renderer3D->displayPipelineGui();
+    }
+
+    bool traced = false;
+
+    if (m_rayTracingEnabled)
+    {
+      const GpuProfileScope setupScope(*m_offscreenCommandBuffer, "Ray tracing setup");
+
+      traced = m_renderer3D->prepareRayTracing(&m_viewInfos.front(), pipelineManager);
+    }
+
+    for (size_t i = 0; i < m_renderedViews.size(); ++i)
+    {
+      recordView(i, i == pickingIndex, traced, pipelineManager, lightingManager);
+    }
+  }
+
+  void RenderingManager::recordView(const size_t viewIndex,
+                                    const bool picking,
+                                    const bool traced,
+                                    const std::shared_ptr<PipelineManager>& pipelineManager,
+                                    const std::shared_ptr<LightingManager>& lightingManager)
+  {
+    const View& view = *m_renderedViews[viewIndex];
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *view.m_renderTarget;
+    const uint32_t currentFrame = renderInfo.currentFrame;
+
+    const GpuProfileScope viewScope(*renderInfo.commandBuffer, "View");
+
+    // The camera uniforms are written by commands, so they are current for this view's passes alone
+    m_renderer3D->recordViewUniforms(renderInfo, lightingManager, pipelineManager, traced);
+
+    const vk::Viewport viewport = {
+      .x = 0.0f,
+      .y = 0.0f,
+      .width = static_cast<float>(renderInfo.extent.width),
+      .height = static_cast<float>(renderInfo.extent.height),
+      .minDepth = 0.0f,
+      .maxDepth = 1.0f
+    };
+    renderInfo.commandBuffer->setViewport(viewport);
+
+    const vk::Rect2D scissor = {
+      .offset = {0, 0},
+      .extent = renderInfo.extent
+    };
+    renderInfo.commandBuffer->setScissor(scissor);
+
+    if (picking)
+    {
       if (!m_renderer3D->isMousePickingActive())
       {
         m_renderer3D->updateMousePickingHover();
-        return;
       }
-
-      const GpuProfileScope pickingScope(*renderInfo.commandBuffer, "Mouse picking");
-
-      m_renderTarget->beginMousePickingRendering(renderInfo.commandBuffer, currentFrame);
-
-      m_renderer3D->renderMousePicking(&renderInfo, pipelineManager);
-
-      renderInfo.commandBuffer->endRendering();
-
-      m_renderer3D->recordMousePickingReadback(
-        renderInfo.commandBuffer,
-        m_renderTarget->getMousePickingColorImageResource(currentFrame).getImage(),
-        currentFrame
-      );
-    };
-
-    auto recordOutlineMask = [this, currentFrame, pipelineManager](const RenderInfo& renderInfo) {
-      if (!m_renderer3D->hasOutlines())
+      else
       {
-        return;
-      }
+        const GpuProfileScope pickingScope(*renderInfo.commandBuffer, "Mouse picking");
 
+        target.beginMousePickingRendering(renderInfo.commandBuffer, currentFrame);
+
+        m_renderer3D->renderMousePicking(&renderInfo, pipelineManager);
+
+        renderInfo.commandBuffer->endRendering();
+
+        m_renderer3D->recordMousePickingReadback(
+          renderInfo.commandBuffer,
+          view.m_renderTarget->getMousePickingColorImageResource(currentFrame).getImage(),
+          currentFrame
+        );
+      }
+    }
+
+    if (m_renderer3D->hasOutlines())
+    {
       const GpuProfileScope outlineMaskScope(*renderInfo.commandBuffer, "Outline mask");
 
-      m_renderTarget->beginOutlineMaskRendering(renderInfo.commandBuffer, currentFrame);
+      target.beginOutlineMaskRendering(renderInfo.commandBuffer, currentFrame);
 
-      m_renderer3D->renderOutlineMask(&renderInfo, pipelineManager);
+      m_renderer3D->renderOutlineMask(&renderInfo, pipelineManager, viewIndex);
 
-      m_renderTarget->endOutlineMaskRendering(renderInfo.commandBuffer, currentFrame);
-    };
+      target.endOutlineMaskRendering(renderInfo.commandBuffer, currentFrame);
+    }
 
-    // What follows the scene's own geometry in the scene pass, whether it was rasterized or traced
-    auto recordSceneOverlays = [this, currentFrame, pipelineManager](const RenderInfo& renderInfo) {
-      const GpuProfileScope overlaysScope(*renderInfo.commandBuffer, "Overlays");
+    if (traced)
+    {
+      const GpuProfileScope rayTracingScope(*renderInfo.commandBuffer, "Ray tracing");
 
-      if (m_renderer3D->hasOutlines())
+      target.beginRayTracingRendering(renderInfo.commandBuffer, currentFrame);
+
+      m_renderer3D->traceView(&renderInfo, pipelineManager, lightingManager, target.getRayTracingOutputDescriptorSet(currentFrame));
+
+      target.endRayTracingRendering(renderInfo.commandBuffer, currentFrame);
+    }
+
+    const GpuProfileScope sceneScope(*renderInfo.commandBuffer, "Scene");
+
+    target.beginOffscreenRendering(renderInfo.commandBuffer, currentFrame);
+
+    if (m_rayTracingEnabled)
+    {
+      // With nothing traced the images hold garbage, so the sky stands in for them
+      if (traced)
       {
-        m_renderer3D->renderOutlines(&renderInfo, pipelineManager, m_renderTarget->getOutlineMaskDescriptorSet(currentFrame));
+        m_renderer3D->renderRayTracingComposite(&renderInfo, pipelineManager, target.getRayTracingImagesDescriptorSet(currentFrame), viewIndex);
+      }
+      else
+      {
+        m_renderer3D->renderSky(&renderInfo, pipelineManager);
       }
 
-      m_renderer3D->renderOnTopLines(&renderInfo, pipelineManager);
+      m_renderer3D->renderViewOnly(&renderInfo, pipelineManager, lightingManager, viewIndex);
+    }
+    else
+    {
+      m_renderer3D->renderSky(&renderInfo, pipelineManager);
 
+      m_renderer3D->render(&renderInfo, pipelineManager, lightingManager, viewIndex);
+    }
+
+    recordSceneOverlays(viewIndex, pipelineManager);
+  }
+
+  void RenderingManager::recordSceneOverlays(const size_t viewIndex,
+                                             const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    const View& view = *m_renderedViews[viewIndex];
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const uint32_t currentFrame = renderInfo.currentFrame;
+
+    const GpuProfileScope overlaysScope(*renderInfo.commandBuffer, "Overlays");
+
+    if (m_renderer3D->hasOutlines())
+    {
+      m_renderer3D->renderOutlines(&renderInfo, pipelineManager, view.m_renderTarget->getOutlineMaskDescriptorSet(currentFrame));
+    }
+
+    m_renderer3D->renderOnTopLines(&renderInfo, pipelineManager);
+
+    if (view.m_draws2D)
+    {
       constexpr vk::ClearAttachment clearAttachment{
         .aspectMask = vk::ImageAspectFlagBits::eDepth,
         .clearValue = vk::ClearValue{ {1.0f, 0} }
@@ -694,125 +898,46 @@ namespace vke {
 
       RenderInfo renderInfo2D = renderInfo;
       renderInfo2D.extent = vk::Extent2D{
-        .width = static_cast<uint32_t>(static_cast<float>(m_offscreenViewportExtent.width) / m_scenePixelsPer2DUnit),
-        .height = static_cast<uint32_t>(static_cast<float>(m_offscreenViewportExtent.height) / m_scenePixelsPer2DUnit),
+        .width = static_cast<uint32_t>(static_cast<float>(view.m_extent.width) / view.m_pixelsPer2DUnit),
+        .height = static_cast<uint32_t>(static_cast<float>(view.m_extent.height) / view.m_pixelsPer2DUnit),
       };
 
       m_renderer2D->render(&renderInfo2D, pipelineManager);
+    }
 
-      m_renderTarget->endOffscreenRendering(renderInfo2D.commandBuffer, currentFrame);
-    };
+    view.m_renderTarget->endOffscreenRendering(renderInfo.commandBuffer, currentFrame);
+  }
 
-    auto recordOffscreenRendering = [this, currentFrame, lightingManager, pipelineManager, recordSceneOverlays](const RenderInfo& renderInfo) {
-      if (m_rayTracingEnabled)
-      {
-        bool traced = false;
-
-        {
-          const GpuProfileScope rayTracingScope(*renderInfo.commandBuffer, "Ray tracing");
-
-          m_renderTarget->beginRayTracingRendering(renderInfo.commandBuffer, currentFrame);
-
-          traced = m_renderer3D->doRayTracing(
-            &renderInfo,
-            pipelineManager,
-            lightingManager,
-            m_renderTarget->getOffscreenRayTracingImageResource(currentFrame),
-            m_renderTarget->getOffscreenRayTracingDepthImageResource(currentFrame)
-          );
-
-          m_renderTarget->endRayTracingRendering(renderInfo.commandBuffer, currentFrame);
-        }
-
-        const GpuProfileScope sceneScope(*renderInfo.commandBuffer, "Scene");
-
-        m_renderTarget->beginOffscreenRendering(renderInfo.commandBuffer, currentFrame);
-
-        // With nothing traced the images hold garbage, so the sky stands in for them
-        if (traced)
-        {
-          m_renderer3D->renderRayTracingComposite(&renderInfo, pipelineManager, m_renderTarget->getRayTracingImagesDescriptorSet(currentFrame));
-        }
-        else
-        {
-          m_renderer3D->renderSky(&renderInfo, pipelineManager);
-        }
-
-        m_renderer3D->renderViewOnly(&renderInfo, pipelineManager, lightingManager);
-      }
-      else
-      {
-        const GpuProfileScope sceneScope(*renderInfo.commandBuffer, "Scene");
-
-        m_renderTarget->beginOffscreenRendering(renderInfo.commandBuffer, currentFrame);
-
-        m_renderer3D->renderSky(&renderInfo, pipelineManager);
-
-        m_renderer3D->render(&renderInfo, pipelineManager, lightingManager);
-      }
-
-      recordSceneOverlays(renderInfo);
-    };
-
+  void RenderingManager::recordOffscreenCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
+                                                      const std::shared_ptr<LightingManager>& lightingManager,
+                                                      const uint32_t currentFrame)
+  {
     const CpuProfileScope recordScope(*m_profiler, "Record offscreen");
 
     m_offscreenCommandBuffer->setCurrentFrame(currentFrame);
 
     m_offscreenCommandBuffer->resetCommandBuffer();
 
-    m_offscreenCommandBuffer->record([this, currentFrame, lightingManager, renderShadowMaps, recordMousePicking, recordOutlineMask, recordOffscreenRendering]
+    const bool anyViewRendered = collectRenderedViews(currentFrame);
+
+    m_offscreenCommandBuffer->record([this, currentFrame, anyViewRendered, &pipelineManager, &lightingManager]
     {
       const GpuProfileScope offscreenScope(*m_offscreenCommandBuffer, "Offscreen");
 
-      const RenderInfo renderInfo {
-        .commandBuffer = m_offscreenCommandBuffer,
-        .currentFrame = currentFrame,
-        .viewPosition = {},
-        .viewMatrix = {},
-        .extent = m_offscreenViewportExtent
-      };
-
-      // First, even when the scene has no area to draw into, so uploads keep moving; frames that skip this pass
-      // record none.
+      // First, even when no view has area to draw into, so uploads keep moving; frames that skip this pass record none.
       {
         const GpuProfileScope uploadScope(*m_offscreenCommandBuffer, "Uploads");
 
         m_uploadQueue->record(*m_offscreenCommandBuffer);
       }
 
-      if (renderInfo.extent.width == 0 ||
-          renderInfo.extent.height == 0)
+      if (!anyViewRendered)
       {
+        m_renderer3D->getMousePicker()->setSceneHovered(false);
         return;
       }
 
-      // Before any pass that draws render objects, shadows included, and for ray tracing too, which rasterizes view-only
-      // objects
-      m_renderer3D->updateSceneData(&renderInfo, lightingManager);
-
-      renderShadowMaps();
-
-      const vk::Viewport viewport = {
-        .x = 0.0f,
-        .y = 0.0f,
-        .width = static_cast<float>(renderInfo.extent.width),
-        .height = static_cast<float>(renderInfo.extent.height),
-        .minDepth = 0.0f,
-        .maxDepth = 1.0f
-      };
-      renderInfo.commandBuffer->setViewport(viewport);
-
-      const vk::Rect2D scissor = {
-        .offset = {0, 0},
-        .extent = renderInfo.extent
-      };
-      renderInfo.commandBuffer->setScissor(scissor);
-
-      recordMousePicking(renderInfo);
-
-      recordOutlineMask(renderInfo);
-
-      recordOffscreenRendering(renderInfo);
+      recordViews(pipelineManager, lightingManager, currentFrame);
     });
 
     m_frameScheduler->submitOffscreenCommandBuffer(m_offscreenCommandBuffer->getCommandBuffer());
@@ -858,16 +983,18 @@ namespace vke {
 
       m_swapChain->beginRendering(imageIndex, renderInfo.commandBuffer);
 
-      if (!m_useDockspace &&
-          m_offscreenViewportExtent.width != 0 &&
-          m_offscreenViewportExtent.height != 0)
+      const auto mainWindowView = std::ranges::find_if(m_views, [](const std::shared_ptr<View>& view) {
+        return view->getPresentation() == ViewPresentation::mainWindow && view->m_extent.width != 0 && view->m_extent.height != 0;
+      });
+
+      if (mainWindowView != m_views.end())
       {
         pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, PipelineType::offscreenToSwapchain);
 
         pipelineManager->bindGraphicsPipelineDescriptorSet(
           renderInfo.commandBuffer,
           PipelineType::offscreenToSwapchain,
-          m_renderTarget->getOffscreenImageDescriptorSet(currentFrame),
+          (*mainWindowView)->m_renderTarget->getOffscreenImageDescriptorSet(currentFrame),
           0
         );
 

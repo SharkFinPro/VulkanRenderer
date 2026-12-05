@@ -25,7 +25,10 @@ namespace vke {
     void compute(const std::shared_ptr<CommandBuffer>& commandBuffer,
                  uint32_t currentFrame) const;
 
-    void render(const RenderInfo* renderInfo);
+    // Writes the frame's time step; once per frame, however many views draw the dots.
+    void update(uint32_t currentFrame);
+
+    void render(const RenderInfo* renderInfo) const;
 
   private:
     std::vector<vk::raii::Buffer> m_shaderStorageBuffers;
@@ -46,8 +49,6 @@ namespace vke {
 
     void createDescriptorSets(const std::shared_ptr<LogicalDevice>& logicalDevice,
                               vk::DescriptorPool descriptorPool);
-
-    void updateUniformVariables(const RenderInfo* renderInfo);
   };
 
 } // namespace vke

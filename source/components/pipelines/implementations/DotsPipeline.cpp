@@ -89,11 +89,20 @@ namespace vke {
     commandBuffer->dispatch(PARTICLE_COUNT / 256, 1, 1);
   }
 
-  void DotsPipeline::render(const RenderInfo* renderInfo)
+  void DotsPipeline::update(const uint32_t currentFrame)
+  {
+    const auto currentTime = std::chrono::steady_clock::now();
+    const float dt = std::chrono::duration<float>(currentTime - m_previousTime).count();
+    m_previousTime = currentTime;
+
+    const float deltaTimeUBO = m_dotSpeed * dt;
+
+    m_deltaTimeUniform->update(currentFrame, &deltaTimeUBO);
+  }
+
+  void DotsPipeline::render(const RenderInfo* renderInfo) const
   {
     bind(renderInfo->commandBuffer);
-
-    updateUniformVariables(renderInfo);
 
     renderInfo->commandBuffer->bindVertexBuffers(
       0,
@@ -201,17 +210,6 @@ namespace vke {
 
       return writeDescriptorSets;
     });
-  }
-
-  void DotsPipeline::updateUniformVariables(const RenderInfo* renderInfo)
-  {
-    const auto currentTime = std::chrono::steady_clock::now();
-    const float dt = std::chrono::duration<float>(currentTime - m_previousTime).count();
-    m_previousTime = currentTime;
-
-    const float deltaTimeUBO = m_dotSpeed * dt;
-
-    m_deltaTimeUniform->update(renderInfo->currentFrame, &deltaTimeUBO);
   }
 
 } // namespace vke

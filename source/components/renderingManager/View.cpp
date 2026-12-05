@@ -1,0 +1,166 @@
+#include "View.h"
+#include "RenderTarget.h"
+#include "components/camera/Camera.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include <cmath>
+#include <stdexcept>
+
+namespace vke {
+
+  View::View(std::shared_ptr<LogicalDevice> logicalDevice,
+             ViewConfig config,
+             const vk::CommandPool commandPool,
+             std::shared_ptr<const RenderTargetLayouts> layouts)
+    : DeviceObject(std::move(logicalDevice)),
+      m_name(std::move(config.name)),
+      m_presentation(config.presentation),
+      m_camera(std::move(config.camera)),
+      m_fieldOfView(config.fieldOfViewDegrees),
+      m_nearPlane(config.nearPlane),
+      m_farPlane(config.farPlane),
+      m_draws2D(config.draws2D)
+  {
+    // The same checks as setProjectionParameters, so a view never holds a projection the renderers can't use
+    setProjectionParameters(config.fieldOfViewDegrees, config.nearPlane, config.farPlane);
+
+    m_renderTarget = std::make_shared<RenderTarget>(m_logicalDevice, commandPool, std::move(layouts));
+  }
+
+  View::~View() = default;
+
+  void View::destroyVulkanObjects()
+  {
+    m_overlay = nullptr;
+
+    m_renderTarget.reset();
+  }
+
+  const std::string& View::getName() const
+  {
+    return m_name;
+  }
+
+  ViewPresentation View::getPresentation() const
+  {
+    return m_presentation;
+  }
+
+  void View::setCameraParameters(const glm::vec3 position,
+                                 const glm::mat4& viewMatrix)
+  {
+    m_cameraPosition = position;
+    m_viewMatrix = viewMatrix;
+  }
+
+  void View::setProjectionParameters(const float fieldOfViewDegrees,
+                                     const float nearPlane,
+                                     const float farPlane)
+  {
+    // Infinite or NaN values would make the projection, and the ray tracer's inverse of it, NaN.
+    if (!std::isfinite(fieldOfViewDegrees) || !(fieldOfViewDegrees > 0.0f && fieldOfViewDegrees < 180.0f))
+    {
+      throw std::invalid_argument("field of view must be between 0 and 180 degrees");
+    }
+
+    if (!std::isfinite(nearPlane) || !std::isfinite(farPlane) || !(nearPlane > 0.0f && farPlane > nearPlane))
+    {
+      throw std::invalid_argument("clip planes must be finite and satisfy 0 < near < far");
+    }
+
+    m_fieldOfView = fieldOfViewDegrees;
+    m_nearPlane = nearPlane;
+    m_farPlane = farPlane;
+  }
+
+  void View::setCamera(std::shared_ptr<Camera> camera)
+  {
+    m_camera = std::move(camera);
+  }
+
+  std::shared_ptr<Camera> View::getCamera() const
+  {
+    return m_camera;
+  }
+
+  glm::vec3 View::getCameraPosition() const
+  {
+    return m_cameraPosition;
+  }
+
+  glm::mat4 View::getViewMatrix() const
+  {
+    return m_viewMatrix;
+  }
+
+  float View::getFieldOfView() const
+  {
+    return m_fieldOfView;
+  }
+
+  float View::getNearPlane() const
+  {
+    return m_nearPlane;
+  }
+
+  float View::getFarPlane() const
+  {
+    return m_farPlane;
+  }
+
+  void View::setDraws2D(const bool draws2D)
+  {
+    m_draws2D = draws2D;
+  }
+
+  bool View::getDraws2D() const
+  {
+    return m_draws2D;
+  }
+
+  bool View::isFocused() const
+  {
+    return m_isFocused;
+  }
+
+  bool View::isHovered() const
+  {
+    return m_isHovered;
+  }
+
+  bool View::isRightDragged() const
+  {
+    return m_ownsRightDrag;
+  }
+
+  ViewRect View::getRect() const
+  {
+    return m_rect;
+  }
+
+  vk::Extent2D View::getExtent() const
+  {
+    return m_extent;
+  }
+
+  void View::setOverlay(ViewOverlayCallback callback)
+  {
+    m_overlay = std::move(callback);
+  }
+
+  const std::shared_ptr<RenderTarget>& View::getRenderTarget() const
+  {
+    return m_renderTarget;
+  }
+
+  void View::retireRenderTarget()
+  {
+    if (m_renderTarget && m_logicalDevice)
+    {
+      // Whatever the frames in flight still use goes with it
+      m_logicalDevice->retire(std::move(m_renderTarget));
+    }
+
+    m_renderTarget.reset();
+  }
+
+} // namespace vke
