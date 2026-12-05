@@ -7,6 +7,7 @@ set(TESTS
   manyObjects
   meshStream
   mousePicking
+  multiView
   objectLoading
   renderObject
   shadows
