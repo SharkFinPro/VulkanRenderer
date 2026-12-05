@@ -12,11 +12,16 @@ namespace vke {
 
   class CommandBuffer;
   class LogicalDevice;
+  class RenderTargetLayouts;
 
+  // The images one view renders into and the descriptor sets that bind them, per frame in flight. It owns no images until
+  // recreateImageResources gives it an extent. A view's target is retired whole when the view is destroyed, so every
+  // member must be destroyable on the device's own schedule, without anything else outliving it.
   class RenderTarget {
   public:
-    explicit RenderTarget(std::shared_ptr<LogicalDevice> logicalDevice,
-                          vk::CommandPool commandPool);
+    RenderTarget(std::shared_ptr<LogicalDevice> logicalDevice,
+                 vk::CommandPool commandPool,
+                 std::shared_ptr<const RenderTargetLayouts> layouts);
 
     [[nodiscard]] ImageResource& getOffscreenResolveImageResource(uint32_t currentFrame);
 
@@ -26,18 +31,20 @@ namespace vke {
 
     [[nodiscard]] ImageResource& getMousePickingColorImageResource(uint32_t currentFrame);
 
-    [[nodiscard]] vk::DescriptorSetLayout getOffscreenImageDescriptorSetLayout() const;
-
     [[nodiscard]] vk::DescriptorSet getOffscreenImageDescriptorSet(uint32_t currentFrame) const;
 
-    [[nodiscard]] vk::DescriptorSetLayout getOutlineMaskDescriptorSetLayout() const;
+    // The resolved image for ImGui::Image (RenderTargetLayouts::getImGuiImageDescriptorSetLayout)
+    [[nodiscard]] vk::DescriptorSet getImGuiImageDescriptorSet(uint32_t currentFrame) const;
 
     [[nodiscard]] vk::DescriptorSet getOutlineMaskDescriptorSet(uint32_t currentFrame) const;
 
     // The traced color (binding 0) and depth (binding 1), for the composite pass.
-    [[nodiscard]] vk::DescriptorSetLayout getRayTracingImagesDescriptorSetLayout() const;
-
     [[nodiscard]] vk::DescriptorSet getRayTracingImagesDescriptorSet(uint32_t currentFrame) const;
+
+    // The same images as storage images, for the ray generation shader (set 2 of the ray tracing pipeline).
+    [[nodiscard]] vk::DescriptorSet getRayTracingOutputDescriptorSet(uint32_t currentFrame) const;
+
+    [[nodiscard]] vk::Extent2D getExtent() const;
 
     void recreateImageResources(vk::Extent2D extent);
 
@@ -78,20 +85,22 @@ namespace vke {
 
     vk::CommandPool m_commandPool = nullptr;
 
-    vk::raii::Sampler m_sampler = nullptr;
-
-    // The mask holds ids, which no filter can blend
-    vk::raii::Sampler m_maskSampler = nullptr;
+    std::shared_ptr<const RenderTargetLayouts> m_layouts;
 
     vk::raii::DescriptorPool m_descriptorPool = nullptr;
 
     std::unique_ptr<DescriptorSet> m_offscreenImageDescriptorSet;
+
+    std::unique_ptr<DescriptorSet> m_imGuiImageDescriptorSet;
+    std::vector<vk::DescriptorImageInfo> m_imGuiImageInfos;
 
     std::unique_ptr<DescriptorSet> m_outlineMaskDescriptorSet;
     std::vector<vk::DescriptorImageInfo> m_outlineMaskImageInfos;
 
     std::unique_ptr<DescriptorSet> m_rayTracingImagesDescriptorSet;
     std::vector<std::array<vk::DescriptorImageInfo, 2>> m_rayTracingImageInfos;
+
+    std::unique_ptr<DescriptorSet> m_rayTracingOutputDescriptorSet;
 
     vk::Extent2D m_extent{0, 0};
 
@@ -107,15 +116,17 @@ namespace vke {
 
     std::vector<ImageResource> m_outlineMaskImageResources;
 
-    void createSampler();
-
     void createDescriptorPool();
 
     void createOffscreenImageDescriptorSet();
 
+    void createImGuiImageDescriptorSet();
+
     void createOutlineMaskDescriptorSet();
 
     void createRayTracingImagesDescriptorSet();
+
+    void createRayTracingOutputDescriptorSet();
 
     void createOffscreenImageResources(vk::Extent2D extent);
 

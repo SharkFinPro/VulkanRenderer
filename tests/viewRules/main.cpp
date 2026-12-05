@@ -1,0 +1,137 @@
+// Headless checks of the view rules: which new views are accepted, which view the frame picks in, and how many draw
+// slots a frame needs. No engine, no GPU: ctest runs this.
+#include "source/components/renderingManager/ViewRules.h"
+#include <array>
+#include <cstddef>
+#include <iostream>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace {
+
+  int g_checks = 0;
+  int g_failures = 0;
+
+  void check(const bool condition,
+             const char* name)
+  {
+    ++g_checks;
+
+    if (!condition)
+    {
+      ++g_failures;
+      std::cout << "FAIL: " << name << '\n';
+    }
+  }
+
+  using vke::ViewPresentation;
+  using vke::ViewValidation;
+
+  void checkValidation()
+  {
+    const std::array<vke::LiveViewInfo, 2> live {{
+      { "Scene View", ViewPresentation::imGuiWindow },
+      { "Game", ViewPresentation::mainWindow }
+    }};
+
+    const std::span<const vke::LiveViewInfo> none;
+
+    check(vke::validateNewView("", ViewPresentation::imGuiWindow, none) == ViewValidation::emptyName,
+          "an empty name is rejected");
+    check(vke::validateNewView("", ViewPresentation::imGuiWindow, live) == ViewValidation::emptyName,
+          "an empty name is rejected before anything else is looked at");
+    check(vke::validateNewView("Scene View", ViewPresentation::imGuiWindow, live) == ViewValidation::duplicateName,
+          "a name a live view has is rejected");
+    check(vke::validateNewView("Game", ViewPresentation::imGuiWindow, live) == ViewValidation::duplicateName,
+          "the name of the main window view is taken too");
+    check(vke::validateNewView("scene view", ViewPresentation::imGuiWindow, live) == ViewValidation::valid,
+          "names compare exactly, case included");
+    check(vke::validateNewView("Other", ViewPresentation::mainWindow, live) == ViewValidation::secondMainWindow,
+          "a second main window view is rejected");
+    check(vke::validateNewView("Other", ViewPresentation::mainWindow, none) == ViewValidation::valid,
+          "the first main window view is accepted");
+    check(vke::validateNewView("Other", ViewPresentation::mainWindow, std::span(live).first(1)) == ViewValidation::valid,
+          "a main window view is accepted next to window views");
+    check(vke::validateNewView("Other", ViewPresentation::imGuiWindow, live) == ViewValidation::valid,
+          "any number of window views are accepted");
+    check(vke::validateNewView("Scene View", ViewPresentation::mainWindow, live) == ViewValidation::duplicateName,
+          "a duplicate name is reported ahead of a second main window");
+
+    check(std::string_view(vke::describeViewValidation(ViewValidation::emptyName)) != "",
+          "a rejection has a message");
+    check(std::string_view(vke::describeViewValidation(ViewValidation::valid)).empty(), "an accepted view has none");
+  }
+
+  void checkPickingView()
+  {
+    using Flags = vke::ViewFrameFlags;
+
+    check(!vke::choosePickingView({}).has_value(), "no views: no picking view");
+
+    const std::array<Flags, 2> notRendered {{ { false, false }, { false, true } }};
+    check(!vke::choosePickingView(notRendered).has_value(), "no view rendered: none, even if one is hovered");
+
+    const std::array<Flags, 3> noneHovered {{ { false, false }, { true, false }, { true, false } }};
+    check(vke::choosePickingView(noneHovered) == std::optional<size_t>{ 1 }, "none hovered: the first rendered view");
+
+    const std::array<Flags, 3> secondHovered {{ { true, false }, { true, true }, { true, false } }};
+    check(vke::choosePickingView(secondHovered) == std::optional<size_t>{ 1 },
+          "a hovered view wins over an earlier one");
+
+    const std::array<Flags, 3> twoHovered {{ { true, false }, { true, true }, { true, true } }};
+    check(vke::choosePickingView(twoHovered) == std::optional<size_t>{ 1 }, "of several hovered views, the first");
+
+    const std::array<Flags, 2> hoveredNotRendered {{ { true, false }, { false, true } }};
+    check(vke::choosePickingView(hoveredNotRendered) == std::optional<size_t>{ 0 },
+          "a hovered view that is not rendered is not chosen");
+  }
+
+  void checkDrawSlotCapacity()
+  {
+    // One view is the old single-view formula: (lists + 1) * submissions + pickable + outlines +
+    // (lists + 2) * surface chunks + outline chunks
+    const vke::DrawSlotCounts counts {
+      .shadowLists = 3,
+      .submissions = 10,
+      .pickable = 4,
+      .outlines = 2,
+      .volumeSubmissionChunks = 5,
+      .volumeOutlineChunks = 1
+    };
+
+    check(vke::drawSlotCapacity(counts, 1) == (3 + 1) * 10 + 4 + 2 + (3 + 2) * 5 + 1, "one view needs the single-view total");
+
+    // Each further view adds its own pipeline, volume and outline lists, and nothing else
+    const size_t perView = 10 + 5 + 2 + 1;
+
+    check(vke::drawSlotCapacity(counts, 2) - vke::drawSlotCapacity(counts, 1) == perView, "a view adds its own lists");
+    check(vke::drawSlotCapacity(counts, 4) - vke::drawSlotCapacity(counts, 3) == perView, "every view adds the same");
+
+    // The shadow and picking lists are written once however many views there are
+    const vke::DrawSlotCounts shared {
+      .shadowLists = 6,
+      .submissions = 7,
+      .pickable = 7,
+      .volumeSubmissionChunks = 2
+    };
+
+    const size_t sharedPart = 6 * (7 + 2) + 7 + 2;
+    check(vke::drawSlotCapacity(shared, 0) == sharedPart, "with no view only the shared lists remain");
+    check(vke::drawSlotCapacity(shared, 3) == sharedPart + 3 * (7 + 2), "shadow and picking lists are not repeated per view");
+
+    check(vke::drawSlotCapacity({}, 5) == 0, "an empty frame needs none");
+  }
+
+} // namespace
+
+int main()
+{
+  checkValidation();
+  checkPickingView();
+  checkDrawSlotCapacity();
+
+  std::cout << g_checks << " checks, " << g_failures << " failures\n";
+
+  return g_failures == 0 ? 0 : 1;
+}

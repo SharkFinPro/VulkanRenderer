@@ -502,7 +502,7 @@ namespace {
   }
 
   // The ray under the cursor, in cells
-  [[nodiscard]] Ray cursorRay(const vke::SceneViewRect& rect,
+  [[nodiscard]] Ray cursorRay(const vke::ViewRect& rect,
                               const ImVec2 mouse,
                               const glm::mat4& view)
   {
@@ -520,7 +520,7 @@ namespace {
     };
   }
 
-  [[nodiscard]] bool cursorInside(const vke::SceneViewRect& rect,
+  [[nodiscard]] bool cursorInside(const vke::ViewRect& rect,
                                   const ImVec2 mouse)
   {
     return mouse.x >= rect.x && mouse.y >= rect.y && mouse.x < rect.x + rect.width && mouse.y < rect.y + rect.height;
@@ -530,10 +530,11 @@ namespace {
                       Session& session)
   {
     const auto rendering = renderer.getRenderingManager();
-    const vke::SceneViewRect rect = rendering->getSceneViewRect();
+    const auto& sceneView = rendering->getViews().front();
+    const vke::ViewRect rect = sceneView->getRect();
     const ImVec2 mouse = ImGui::GetIO().MousePos;
 
-    if (!rendering->isSceneHovered() || !cursorInside(rect, mouse))
+    if (!sceneView->isHovered() || !cursorInside(rect, mouse))
     {
       return;
     }
@@ -751,7 +752,7 @@ namespace {
   {
     const auto rendering = renderer.getRenderingManager();
 
-    if (!session.pickMode || !rendering->isSceneHovered() || !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    if (!session.pickMode || !rendering->getViews().front()->isHovered() || !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
       return;
     }
@@ -1016,6 +1017,8 @@ namespace {
   {
     vke::VulkanEngine renderer(createConfig());
 
+    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
     const auto rendering = renderer.getRenderingManager();
@@ -1044,7 +1047,7 @@ namespace {
 
     std::cout << "Ray tracing " << (rendering->isRayTracingEnabled() ? "on" : "off") << "\n";
 
-    rendering->getRenderer3D()->setProjectionParameters(FIELD_OF_VIEW, 0.1f, 500.0f);
+    sceneView->setProjectionParameters(FIELD_OF_VIEW, 0.1f, 500.0f);
 
     const auto assets = renderer.getAssetManager();
 

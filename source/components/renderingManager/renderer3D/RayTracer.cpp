@@ -1,5 +1,4 @@
 #include "RayTracer.h"
-#include "components/renderingManager/ImageResource.h"
 #include "foliage/FoliageTracer.h"
 #include "components/assets/AssetManager.h"
 #include "components/assets/objects/Cloud.h"
@@ -84,15 +83,12 @@ namespace vke {
 
   RayTracer::~RayTracer() = default;
 
-  bool RayTracer::doRayTracing(const RenderInfo* renderInfo,
-                               const std::shared_ptr<PipelineManager>& pipelineManager,
-                               const std::shared_ptr<LightingManager>& lightingManager,
-                               const ImageResource& imageResource,
-                               const ImageResource& depthImageResource,
-                               const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
-                               const std::shared_ptr<Cloud>& cloud,
-                               const std::span<const TracedVolumeChunk> volumeChunks,
-                               const FoliageSubmissions& foliage)
+  bool RayTracer::prepare(const RenderInfo* renderInfo,
+                          const std::shared_ptr<PipelineManager>& pipelineManager,
+                          const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                          const std::shared_ptr<Cloud>& cloud,
+                          const std::span<const TracedVolumeChunk> volumeChunks,
+                          const FoliageSubmissions& foliage)
   {
     if (renderObjects.empty() && !cloud && volumeChunks.empty() && foliage.empty())
     {
@@ -133,16 +129,39 @@ namespace vke {
 
     recordTraceInputBarrier(renderInfo, copiedGeometry);
 
-    updateRTDescriptorSetData(renderInfo);
-
     if (cloud)
     {
       const auto cloudUBO = cloud->getUniformData();
       m_cloudUniform->update(renderInfo->currentFrame, &cloudUBO);
     }
 
-    updateRTDescriptorSet(imageResource, depthImageResource, renderInfo->currentFrame);
+    // Before any view binds the set: a set is not rewritten once it was bound in the command buffer being recorded
+    updateRTDescriptorSet(renderInfo->currentFrame);
 
+    return true;
+  }
+
+  void RayTracer::recordViewUniforms(const RenderInfo& renderInfo) const
+  {
+    const auto projectionMatrix = renderInfo.getProjectionMatrix();
+
+    const CameraUniformRT cameraUBORT {
+      .viewInverse = glm::inverse(renderInfo.viewMatrix),
+      .projInverse = glm::inverse(projectionMatrix),
+      .projection = projectionMatrix,
+      .viewPosition = renderInfo.viewPosition,
+      .nearPlane = renderInfo.nearPlane,
+      .farPlane = renderInfo.farPlane
+    };
+
+    m_cameraUniformRT->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &cameraUBORT);
+  }
+
+  void RayTracer::traceView(const RenderInfo* renderInfo,
+                            const std::shared_ptr<PipelineManager>& pipelineManager,
+                            const std::shared_ptr<LightingManager>& lightingManager,
+                            const vk::DescriptorSet outputDescriptorSet)
+  {
     pipelineManager->bindRayTracingPipelineDescriptorSet(
       renderInfo->commandBuffer,
       m_rayTracingDescriptorSet->getDescriptorSet(renderInfo->currentFrame),
@@ -155,13 +174,13 @@ namespace vke {
       1
     );
 
+    pipelineManager->bindRayTracingPipelineDescriptorSet(renderInfo->commandBuffer, outputDescriptorSet, 2);
+
     {
       const GpuProfileScope traceScope(*renderInfo->commandBuffer, "Trace");
 
       pipelineManager->doRayTracing(renderInfo->commandBuffer, renderInfo->extent);
     }
-
-    return true;
   }
 
   void RayTracer::recordTraceInputBarrier(const RenderInfo* renderInfo,
@@ -771,22 +790,18 @@ namespace vke {
     mappedBuffer.size = size;
   }
 
-  void RayTracer::updateRTDescriptorSet(const ImageResource& imageResource,
-                                        const ImageResource& depthImageResource,
-                                        const uint32_t currentFrame)
+  void RayTracer::updateRTDescriptorSet(const uint32_t currentFrame)
   {
     // Only this frame's set: the others may still be in use by frames in flight.
-    m_rayTracingDescriptorSet->updateDescriptorSet(currentFrame, [this, &imageResource, &depthImageResource, currentFrame](const vk::DescriptorSet descriptorSet, [[maybe_unused]] const size_t frame)
+    m_rayTracingDescriptorSet->updateDescriptorSet(currentFrame, [this, currentFrame](const vk::DescriptorSet descriptorSet, [[maybe_unused]] const size_t frame)
     {
-      const uint32_t count = fillRTDescriptorWrites(descriptorSet, imageResource, depthImageResource, currentFrame);
+      const uint32_t count = fillRTDescriptorWrites(descriptorSet, currentFrame);
 
       return vk::ArrayProxy<const vk::WriteDescriptorSet>(count, m_descriptorWrites.data());
     });
   }
 
   uint32_t RayTracer::fillRTDescriptorWrites(const vk::DescriptorSet descriptorSet,
-                                             const ImageResource& imageResource,
-                                             const ImageResource& depthImageResource,
                                              const uint32_t currentFrame)
   {
     const auto& frameResources = m_frameResources[currentFrame];
@@ -803,32 +818,26 @@ namespace vke {
     m_descriptorWrites[0] = write(0, vk::DescriptorType::eAccelerationStructureKHR);
     m_descriptorWrites[0].pNext = &frameResources.tlasInfo;
 
-    m_descriptorWrites[1] = write(1, vk::DescriptorType::eStorageImage);
-    m_descriptorWrites[1].pImageInfo = &imageResource.getDescriptorImageInfo();
+    m_descriptorWrites[1] = m_cameraUniformRT->getDescriptorSet(2, descriptorSet, currentFrame);
 
-    m_descriptorWrites[2] = m_cameraUniformRT->getDescriptorSet(2, descriptorSet, currentFrame);
+    m_descriptorWrites[2] = write(3, vk::DescriptorType::eStorageBuffer);
+    m_descriptorWrites[2].pBufferInfo = &m_vertexBufferInfo;
 
-    m_descriptorWrites[3] = write(3, vk::DescriptorType::eStorageBuffer);
-    m_descriptorWrites[3].pBufferInfo = &m_vertexBufferInfo;
+    m_descriptorWrites[3] = write(4, vk::DescriptorType::eStorageBuffer);
+    m_descriptorWrites[3].pBufferInfo = &m_indexBufferInfo;
 
-    m_descriptorWrites[4] = write(4, vk::DescriptorType::eStorageBuffer);
-    m_descriptorWrites[4].pBufferInfo = &m_indexBufferInfo;
+    m_descriptorWrites[4] = write(5, vk::DescriptorType::eStorageBuffer);
+    m_descriptorWrites[4].pBufferInfo = &frameResources.meshInfoInfo;
 
-    m_descriptorWrites[5] = write(5, vk::DescriptorType::eStorageBuffer);
-    m_descriptorWrites[5].pBufferInfo = &frameResources.meshInfoInfo;
+    m_descriptorWrites[5] = m_cloudUniform->getDescriptorSet(6, descriptorSet, currentFrame);
 
-    m_descriptorWrites[6] = m_cloudUniform->getDescriptorSet(6, descriptorSet, currentFrame);
+    m_descriptorWrites[6] = write(8, vk::DescriptorType::eStorageBuffer);
+    m_descriptorWrites[6].pBufferInfo = &frameResources.volumeChunkInfoInfo;
 
-    m_descriptorWrites[7] = write(7, vk::DescriptorType::eStorageImage);
-    m_descriptorWrites[7].pImageInfo = &depthImageResource.getDescriptorImageInfo();
+    m_descriptorWrites[7] = write(10, vk::DescriptorType::eStorageBuffer);
+    m_descriptorWrites[7].pBufferInfo = &frameResources.foliageGeometryInfoInfo;
 
-    m_descriptorWrites[8] = write(8, vk::DescriptorType::eStorageBuffer);
-    m_descriptorWrites[8].pBufferInfo = &frameResources.volumeChunkInfoInfo;
-
-    m_descriptorWrites[9] = write(10, vk::DescriptorType::eStorageBuffer);
-    m_descriptorWrites[9].pBufferInfo = &frameResources.foliageGeometryInfoInfo;
-
-    uint32_t count = 10;
+    uint32_t count = 8;
 
     // Partially bound: nothing is written when no volume surface is traced
     if (!m_volumePalettes.empty())
@@ -848,22 +857,6 @@ namespace vke {
     }
 
     return count;
-  }
-
-  void RayTracer::updateRTDescriptorSetData(const RenderInfo* renderInfo)
-  {
-    const auto projectionMatrix = renderInfo->getProjectionMatrix();
-
-    const CameraUniformRT cameraUBORT {
-      .viewInverse = glm::inverse(renderInfo->viewMatrix),
-      .projInverse = glm::inverse(projectionMatrix),
-      .projection = projectionMatrix,
-      .viewPosition = renderInfo->viewPosition,
-      .nearPlane = renderInfo->nearPlane,
-      .farPlane = renderInfo->farPlane
-    };
-
-    m_cameraUniformRT->update(renderInfo->currentFrame, &cameraUBORT);
   }
 
 } // vke

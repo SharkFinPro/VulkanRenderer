@@ -1,6 +1,8 @@
 #include "UniformBuffer.h"
+#include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "utilities/Buffers.h"
+#include <cassert>
 #include <cstring>
 
 namespace vke {
@@ -18,7 +20,8 @@ namespace vke {
     for (size_t i = 0; i < maxFramesInFlight; i++)
     {
       Buffers::createBuffer(m_logicalDevice, m_bufferSize,
-                            vk::BufferUsageFlagBits::eUniformBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
+                            vk::BufferUsageFlagBits::eUniformBuffer | vk::BufferUsageFlagBits::eStorageBuffer |
+                              vk::BufferUsageFlagBits::eTransferDst,
                             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                             m_uniformBuffers.emplace_back(nullptr),
                             m_uniformBuffersMemory.emplace_back(nullptr));
@@ -86,6 +89,17 @@ namespace vke {
     requireActive("UniformBuffer::update");
 
     memcpy(m_uniformBuffersMapped[frame], data, m_bufferSize);
+  }
+
+  void UniformBuffer::recordUpdate(const CommandBuffer& commandBuffer,
+                                   const uint32_t frame,
+                                   const void* data) const
+  {
+    requireActive("UniformBuffer::recordUpdate");
+
+    assert(m_bufferSize % 4 == 0 && m_bufferSize <= 65536 && "vkCmdUpdateBuffer needs a multiple of 4 and at most 65536 bytes");
+
+    commandBuffer.updateBuffer(*m_uniformBuffers[frame], 0, m_bufferSize, data);
   }
 
 } // namespace vke

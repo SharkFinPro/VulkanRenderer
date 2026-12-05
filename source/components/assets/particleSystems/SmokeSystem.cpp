@@ -64,7 +64,7 @@ namespace vke {
     m_shaderStorageBuffersMemory.clear();
   }
 
-  void SmokeSystem::update(const RenderInfo* renderInfo)
+  void SmokeSystem::update(const uint32_t currentFrame)
   {
     requireActive("SmokeSystem::update");
 
@@ -80,16 +80,21 @@ namespace vke {
 
     const float deltaTimeUBO = m_dotSpeed * dt;
 
-    m_deltaTimeUniform->update(renderInfo->currentFrame, &deltaTimeUBO);
+    m_deltaTimeUniform->update(currentFrame, &deltaTimeUBO);
+
+    m_smokeUniform->update(currentFrame, &m_smokeUBO);
+  }
+
+  void SmokeSystem::recordViewUniforms(const RenderInfo& renderInfo) const
+  {
+    requireActive("SmokeSystem::recordViewUniforms");
 
     const ViewProjTransformUniform transformUBO {
-      .view = renderInfo->viewMatrix,
-      .proj = renderInfo->getProjectionMatrix()
+      .view = renderInfo.viewMatrix,
+      .proj = renderInfo.getProjectionMatrix()
     };
 
-    m_transformUniform->update(renderInfo->currentFrame, &transformUBO);
-
-    m_smokeUniform->update(renderInfo->currentFrame, &m_smokeUBO);
+    m_transformUniform->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &transformUBO);
   }
 
   uint32_t SmokeSystem::getNumParticles() const

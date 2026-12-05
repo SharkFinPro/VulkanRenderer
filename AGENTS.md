@@ -91,10 +91,11 @@
   `LogicalDevice`. `PhysicalDevice` picks the best GPU that meets every requirement (ray tracing is optional) and
   reports it as `GpuCapabilities`. `LogicalDevice` owns the deferred destruction queue (resources the GPU may still use are retired,
   never destroyed in place, so destroying one never idles the device) and pooled device memory.
-- **Rendering.** `RenderingManager` runs an offscreen scene pass shown in an ImGui "Scene View" dock, plus the
-  swapchain pass, and delegates to `Renderer3D` and `Renderer2D`. Every pass reads objects from one per-frame scene
-  set and draws sorted, culled, instanced runs; optional ray tracing composites into the same pass. `FrameScheduler`
-  owns all frame synchronization (one timeline semaphore).
+- **Rendering.** `RenderingManager` renders the application's `View`s (created and destroyed at runtime; the engine
+  creates none) offscreen, each in an ImGui window or filling the main window, plus the swapchain pass, and delegates to
+  `Renderer3D` and `Renderer2D`. Every pass reads objects from one per-frame scene set and draws sorted, culled,
+  instanced runs; optional ray tracing composites into the same pass. `FrameScheduler` owns all frame synchronization
+  (one timeline semaphore).
 - **Pipelines.** `PipelineManager` builds and owns pipelines keyed by the `PipelineType` enum, the central key tying
   render requests to pipelines, with one shared descriptor set numbering.
 - **Resources.** `AssetManager` loads and owns textures, models, render objects, materials, fonts, smoke systems,
@@ -108,7 +109,7 @@
 - **Compute.** `ComputingManager` handles compute-pipeline dispatch (e.g. particle/smoke systems).
 - **Profiling.** `Profiler` (from `RenderingManager::getProfiler`) times each frame's CPU stages and GPU passes as
   nested spans and reports them with draw, resource and memory counts in `FrameStatistics`, once the GPU finishes it.
-- **UI.** `ImGuiInstance` integrates Dear ImGui (docking) with a configurable dockspace, the scene-view window and
+- **UI.** `ImGuiInstance` integrates Dear ImGui (docking) with a configurable dockspace, the views' windows and
   detachable OS windows (multi-viewport).
 - **Utilities.** `EventSystem`, `Buffers`, `Images`, `Bounds`/`Frustum`, `FrameLimiter`, `JobPool` and
   `CompletionQueue`, the only route from a job to the GPU.
@@ -119,7 +120,7 @@ Each design note is the single home for its topic. A folder's `AGENTS.md` loads 
 
 | Topic | Read before you change | Note |
 |-------|------------------------|------|
-| Rendering | the scene view, the scene set, draw lists, culling, ray tracing, outlines, debug lines, frame sync | [rendering.md](docs/architecture/rendering.md) |
+| Rendering | views, the scene set, draw lists, culling, ray tracing, outlines, debug lines, frame sync | [rendering.md](docs/architecture/rendering.md) |
 | Mouse picking | `MousePicker`, pick modes and requests, `PickResult` | [mouse-picking.md](docs/architecture/mouse-picking.md) |
 | Frame pacing | present modes, the frame rate cap | [frame-pacing.md](docs/architecture/frame-pacing.md) |
 | Profiling | `Profiler`, CPU and GPU spans, `FrameStatistics`, command and resource counts | [profiling.md](docs/architecture/profiling.md) |

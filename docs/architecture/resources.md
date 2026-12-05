@@ -28,7 +28,7 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   buffers, lights, clouds, smoke systems and render objects dropped by their owner) are `retire`d to it and destroyed
   once the frame timeline shows the last frame that could use them has finished, so destroying a resource never
   idles the device.
-- Device-idle waits remain only for teardown, swapchain and scene-view resizes, and `SingleUseCommandBuffer`.
+- Device-idle waits remain only for teardown, swapchain and view resizes, and `SingleUseCommandBuffer`.
 - `AssetManager::release()` takes a render object, model or texture and retires it at the end of a frame once nothing
   else holds it; its descriptor sets go back to their pool.
 

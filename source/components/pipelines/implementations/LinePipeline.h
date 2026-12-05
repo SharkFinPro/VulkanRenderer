@@ -4,6 +4,7 @@
 #include "vertexInputs/LineInstance.h"
 #include "components/pipelines/GraphicsPipeline.h"
 #include <vulkan/vulkan_raii.hpp>
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -25,13 +26,15 @@ namespace vke {
 
     explicit LinePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice);
 
-    // Uploads every mode's lines for the frame, then draws the tested and x-ray ones. The on-top lines are drawn
-    // by renderOnTop, so that they can come after everything else in the pass.
-    void render(const RenderInfo* renderInfo,
-                const LineBatches* lines) const;
+    // Uploads every mode's lines for the frame, once per frame however many views draw them.
+    void upload(uint32_t currentFrame,
+                const LineBatches& lines);
 
-    void renderOnTop(const RenderInfo* renderInfo,
-                     size_t lineCount) const;
+    // Draws the uploaded tested and x-ray lines. The on-top lines are drawn by renderOnTop, so that they can come after
+    // everything else in the pass.
+    void render(const RenderInfo* renderInfo) const;
+
+    void renderOnTop(const RenderInfo* renderInfo) const;
 
   private:
     GraphicsPipeline m_testedPipeline;
@@ -45,7 +48,10 @@ namespace vke {
     std::vector<vk::raii::DeviceMemory> m_vertexBuffersMemory;
     std::vector<void*> m_vertexBuffersMapped;
     size_t m_maxVertexBufferSize = sizeof(LineInstance) * s_maxLines * s_debugDepthModeCount;
-    mutable bool m_warnedAboutLineLimit = false;
+    bool m_warnedAboutLineLimit = false;
+
+    // What the last upload kept, per depth mode
+    std::array<size_t, s_debugDepthModeCount> m_uploadedCounts{};
 
     void createVertexBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice);
 

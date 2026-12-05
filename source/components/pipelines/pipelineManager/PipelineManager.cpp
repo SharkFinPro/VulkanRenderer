@@ -43,6 +43,11 @@ namespace vke {
     graphicsPipeline.bindDescriptorSet(commandBuffer, descriptorSet, location);
   }
 
+  void PipelineManager::updateDotsPipeline(const uint32_t currentFrame) const
+  {
+    m_dotsPipeline->update(currentFrame);
+  }
+
   void PipelineManager::renderDotsPipeline(const RenderInfo* renderInfo) const
   {
     m_dotsPipeline->render(renderInfo);
@@ -79,16 +84,25 @@ namespace vke {
     m_smokePipeline->compute(commandBuffer, currentFrame, systems);
   }
 
-  void PipelineManager::renderLinePipeline(const RenderInfo* renderInfo,
-                                           const LineBatches* lines) const
+  void PipelineManager::uploadLines(const uint32_t currentFrame,
+                                    const LineBatches& lines) const
   {
-    m_linePipeline->render(renderInfo, lines);
+    m_linePipeline->upload(currentFrame, lines);
   }
 
-  void PipelineManager::renderOnTopLinePipeline(const RenderInfo* renderInfo,
-                                                const size_t lineCount) const
+  void PipelineManager::renderLinePipeline(const RenderInfo* renderInfo) const
   {
-    m_linePipeline->renderOnTop(renderInfo, lineCount);
+    m_linePipeline->render(renderInfo);
+  }
+
+  void PipelineManager::renderOnTopLinePipeline(const RenderInfo* renderInfo) const
+  {
+    m_linePipeline->renderOnTop(renderInfo);
+  }
+
+  void PipelineManager::recordViewUniforms(const RenderInfo& renderInfo) const
+  {
+    m_swordfernPipeline->recordViewUniforms(renderInfo);
   }
 
   void PipelineManager::doRayTracing(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -120,7 +134,7 @@ namespace vke {
 
     createMiscPipelines(assetManager, renderingManager, lightingManager);
 
-    createRayTracingPipeline(assetManager, lightingManager);
+    createRayTracingPipeline(assetManager, renderingManager, lightingManager);
   }
 
   void PipelineManager::create2DPipelines(const std::shared_ptr<AssetManager>& assetManager)
@@ -297,6 +311,7 @@ namespace vke {
   }
 
   void PipelineManager::createRayTracingPipeline(const std::shared_ptr<AssetManager>& assetManager,
+                                                 const std::shared_ptr<RenderingManager>& renderingManager,
                                                  const std::shared_ptr<LightingManager>& lightingManager)
   {
     if (!m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
@@ -320,7 +335,8 @@ namespace vke {
       },
       .descriptorSetLayouts {
         assetManager->getRayTracingDescriptorSetLayout(),
-        lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout()
+        lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout(),
+        renderingManager->getRayTracingOutputDescriptorSetLayout()
       }
     };
 

@@ -198,6 +198,8 @@ int main(int argc, char** argv)
 
     vke::VulkanEngine renderer(createConfig());
 
+    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
     const auto rendering = renderer.getRenderingManager();

@@ -8,6 +8,7 @@
 
 namespace vke {
 
+  class CommandBuffer;
   class LogicalDevice;
 
   class UniformBuffer : public DeviceObject {
@@ -21,8 +22,17 @@ namespace vke {
                                                           vk::DescriptorSet dstSet,
                                                           size_t frame) const;
 
+    // Writes through the host mapping, at once. Only for data that does not depend on the view being drawn, since every
+    // view of a frame shares the frame's buffer.
     void update(uint32_t frame,
                 const void* data) const;
+
+    // Records a copy of the data into the frame's buffer (vkCmdUpdateBuffer), for data that differs per view. Outside a
+    // render pass, with the barriers around it that Renderer3D::recordViewUniforms issues. The size of the buffer must be
+    // a multiple of 4 and at most 65536.
+    void recordUpdate(const CommandBuffer& commandBuffer,
+                      uint32_t frame,
+                      const void* data) const;
 
   protected:
     void destroyVulkanObjects() override;

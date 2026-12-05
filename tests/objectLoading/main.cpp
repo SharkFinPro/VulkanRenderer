@@ -247,6 +247,8 @@ namespace {
 
     vke::VulkanEngine renderer(engineConfig);
 
+    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
     createScene(renderer, held);

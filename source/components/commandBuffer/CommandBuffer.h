@@ -138,6 +138,12 @@ namespace vke {
                     const vk::Buffer& dstBuffer,
                     const vk::ArrayProxy<const vk::BufferCopy>& regions) const;
 
+    // Outside a render pass. size must be a multiple of 4 and at most 65536.
+    void updateBuffer(const vk::Buffer& dstBuffer,
+                      vk::DeviceSize offset,
+                      vk::DeviceSize size,
+                      const void* data) const;
+
     void buildAccelerationStructure(const vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo,
                                     const vk::AccelerationStructureBuildRangeInfoKHR* buildRangeInfo) const;
 

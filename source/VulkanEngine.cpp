@@ -16,6 +16,7 @@
 #include "components/window/Surface.h"
 #include "components/window/Window.h"
 #include "utilities/JobPool.h"
+#include <algorithm>
 #include <cassert>
 #include <stdexcept>
 
@@ -170,27 +171,57 @@ namespace vke {
     profiler->endFrame(m_uploadQueue->getPendingBytes());
   }
 
-  void VulkanEngine::updateInput() const
+  void VulkanEngine::updateInput()
   {
     m_window->update();
 
-    if (m_camera->isEnabled())
+    const auto& views = m_renderingManager->getViews();
+
+    m_processedCameras.clear();
+
+    for (const auto& view : views)
     {
-      const bool sceneFocused = m_renderingManager->isSceneFocused();
-      const bool sceneHovered = m_renderingManager->isSceneHovered();
-      const bool sceneRightDragged = m_renderingManager->isSceneRightDragged();
+      Camera* camera = view->getCamera().get();
 
-      // Every frame, so the camera's clock does not count the time the scene spent unfocused as one long step.
-      m_camera->processInput(m_window, sceneFocused, sceneRightDragged);
-
-      if (sceneHovered)
+      if (camera == nullptr || !camera->isEnabled() || std::ranges::find(m_processedCameras, camera) != m_processedCameras.end())
       {
-        m_camera->processScroll(m_window);
+        continue;
       }
 
-      if (sceneFocused || sceneHovered || sceneRightDragged)
+      m_processedCameras.push_back(camera);
+
+      // A camera shared by several views moves while any of them is focused or dragged, and zooms while any is hovered
+      bool focused = false;
+      bool hovered = false;
+      bool rightDragged = false;
+
+      for (const auto& attached : views)
       {
-        m_renderingManager->getRenderer3D()->setCameraParameters(m_camera->getPosition(), m_camera->getViewMatrix());
+        if (attached->getCamera().get() != camera)
+        {
+          continue;
+        }
+
+        focused = focused || attached->isFocused();
+        hovered = hovered || attached->isHovered();
+        rightDragged = rightDragged || attached->isRightDragged();
+      }
+
+      // Every frame, so the camera's clock does not count the time the views spent unfocused as one long step.
+      camera->processInput(m_window, focused, rightDragged);
+
+      if (hovered)
+      {
+        camera->processScroll(m_window);
+      }
+
+      // Every attached view follows the camera, whether or not it is the one being driven
+      for (const auto& attached : views)
+      {
+        if (attached->getCamera().get() == camera)
+        {
+          attached->setCameraParameters(camera->getPosition(), camera->getViewMatrix());
+        }
       }
     }
   }
@@ -255,8 +286,6 @@ namespace vke {
       m_logicalDevice,
       m_surface,
       m_window,
-      engineConfig.imGui.sceneViewName.c_str(),
-      engineConfig.imGui.useDockspace,
       engineConfig.rendering.rayTracingEnabled,
       engineConfig.rendering.presentMode,
       engineConfig.rendering.frameRateLimit,

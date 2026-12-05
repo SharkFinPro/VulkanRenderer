@@ -43,7 +43,7 @@ it:
 | Input | Window events and the camera |
 | Begin frame | `FrameScheduler::beginFrame` (Wait for GPU: the frame slot's previous frame), uploads, volume surfaces |
 | Compute | Recording and submitting the compute pass |
-| Rendering | Acquire, Scene view (ImGui layout of the scene), Record offscreen, Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
+| Rendering | Acquire, Views (ImGui layout of the views), Record offscreen, Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
 | New frame | ImGui's next frame, clearing the frame's lights and render requests |
 | Release resources | Resources the application released |
 | Application | Everything until the next `render()`, with the application's own spans nested in it |
@@ -61,8 +61,9 @@ Span names are not copied: pass string literals.
 A GPU span is a pair of timestamp queries written into a command buffer: `GpuProfileScope(commandBuffer, name)` around
 the commands, in any code that records into an engine command buffer (`CommandBuffer::setProfiler` attaches the
 profiler; buffers without one record no timestamps). The top-level spans are one per command buffer, Compute,
-Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps, Mouse picking, Outline mask, Ray
-tracing (Foliage, Acceleration structures, Trace), Scene, Overlays and ImGui.
+Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps, Ray tracing setup (Foliage,
+Acceleration structures), one View per rendered view (Mouse picking, Outline mask, Ray tracing (Trace), Scene,
+Overlays) and ImGui.
 
 - The begin timestamp is written at the top of the pipe and the end one once all earlier commands complete, so a span
   can include time the GPU was still finishing earlier work, and pipelined passes can overlap.

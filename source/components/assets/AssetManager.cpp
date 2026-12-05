@@ -446,12 +446,6 @@ namespace vke {
                       vk::ShaderStageFlagBits::eClosestHitKHR
       },
       vk::DescriptorSetLayoutBinding {
-        .binding = 1,
-        .descriptorType = vk::DescriptorType::eStorageImage,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eRaygenKHR
-      },
-      vk::DescriptorSetLayoutBinding {
         .binding = 2,
         .descriptorType = vk::DescriptorType::eUniformBuffer,
         .descriptorCount = 1,
@@ -483,12 +477,6 @@ namespace vke {
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eIntersectionKHR
       },
-      vk::DescriptorSetLayoutBinding { // Depth of the primary hit
-        .binding = 7,
-        .descriptorType = vk::DescriptorType::eStorageImage,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eRaygenKHR
-      },
       vk::DescriptorSetLayoutBinding { // Vertex and index addresses of the volume surface chunks
         .binding = 8,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
@@ -517,11 +505,10 @@ namespace vke {
       }
     };
 
-    // Binding 9 is partially bound; binding 11, the last, uses variable descriptor count and partial binding (a
+    // The traced images are not here: each view's render target has them in set 2 of the pipeline. Binding 9 is
+    // partially bound; binding 11, the last, uses variable descriptor count and partial binding (a
     // variable count binding must be the highest numbered).
     constexpr std::array bindingFlags {
-      vk::DescriptorBindingFlags {},
-      vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},

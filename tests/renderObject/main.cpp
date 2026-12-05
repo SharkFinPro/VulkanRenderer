@@ -53,6 +53,8 @@ int main()
   {
     vke::VulkanEngine renderer(ENGINE_CONFIG);
 
+    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
     const auto cubeObject = createCubeObject(renderer);

@@ -34,6 +34,10 @@ namespace vke {
   public:
     [[nodiscard]] const std::shared_ptr<Texture2D>& getTexture() const;
 
+    // Records the view's view projection, which the vertex shader reads, into the frame's buffer; once per view, with
+    // the barriers Renderer3D::recordViewUniforms issues around it.
+    void recordViewUniforms(const RenderInfo& renderInfo) const;
+
   protected:
     FoliagePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                     const vk::raii::CommandPool& commandPool,

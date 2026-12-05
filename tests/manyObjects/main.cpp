@@ -175,6 +175,8 @@ int main(int argc, char** argv)
 
     vke::VulkanEngine renderer(createConfig(options));
 
+    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
     const auto rendering = renderer.getRenderingManager();
@@ -596,7 +598,7 @@ void printSummary(const Options& options,
                   const vke::RenderingManager& rendering,
                   Samples& samples)
 {
-  const vke::SceneViewRect sceneView = rendering.getSceneViewRect();
+  const vke::ViewRect sceneView = rendering.getViews().front()->getRect();
 
   std::cout << std::fixed << std::setprecision(3);
   std::cout << "objects " << options.objects << " frames " << samples.frame.size() << " warmup " << options.warmup

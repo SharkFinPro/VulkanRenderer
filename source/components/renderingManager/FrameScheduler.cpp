@@ -108,7 +108,7 @@ namespace vke {
   void FrameScheduler::submitSwapchainCommandBuffer(const uint32_t imageIndex,
                                                     const vk::CommandBuffer commandBuffer) const
   {
-    // The offscreen resolve image is sampled in the fragment shader (scene view /
+    // The offscreen resolve image is sampled in the fragment shader (a view's ImGui window /
     // offscreenToSwapchain); the swapchain image is first written as a color attachment.
     //
     // Compute, when the frame submitted it, is awaited at every stage as well: the frame's final value must imply

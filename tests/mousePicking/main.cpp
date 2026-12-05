@@ -63,9 +63,9 @@ namespace {
   }
 
   // A frame and crosshair over the scene view
-  void addSceneOverlay(const vke::VulkanEngine& renderer)
+  void addSceneOverlay(vke::View& sceneView)
   {
-    renderer.getRenderingManager()->setSceneOverlay([](ImDrawList* drawList, const vke::SceneViewRect& rect) {
+    sceneView.setOverlay([](ImDrawList* drawList, const vke::ViewRect& rect) {
       constexpr float inset = 4.0f;
       drawList->AddRect(
         ImVec2(rect.x + inset, rect.y + inset),
@@ -182,6 +182,9 @@ int main(const int argc,
     };
 
     vke::VulkanEngine renderer(engineConfig);
+
+    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+
     const auto gui = renderer.getImGuiInstance();
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
@@ -191,7 +194,7 @@ int main(const int argc,
     std::vector<std::shared_ptr<vke::Light>> lights;
     setupScene(renderer, mousePickingObjects, objects, lights);
 
-    addSceneOverlay(renderer);
+    addSceneOverlay(*sceneView);
 
     bool pickOnClick = false;
     int lastPick = -2;

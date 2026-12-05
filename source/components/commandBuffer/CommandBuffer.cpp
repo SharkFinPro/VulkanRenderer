@@ -212,6 +212,16 @@ namespace vke {
     m_commandBuffers[m_currentFrame].copyBuffer(srcBuffer, dstBuffer, regions);
   }
 
+  void CommandBuffer::updateBuffer(const vk::Buffer& dstBuffer,
+                                   const vk::DeviceSize offset,
+                                   const vk::DeviceSize size,
+                                   const void* data) const
+  {
+    // The ArrayProxy overload, since older vulkan-hpp has no pointer-and-size one
+    m_commandBuffers[m_currentFrame].updateBuffer<uint8_t>(
+      dstBuffer, offset, vk::ArrayProxy<const uint8_t>(static_cast<uint32_t>(size), static_cast<const uint8_t*>(data)));
+  }
+
   void CommandBuffer::buildAccelerationStructure(const vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo,
                                                  const vk::AccelerationStructureBuildRangeInfoKHR* buildRangeInfo) const
   {

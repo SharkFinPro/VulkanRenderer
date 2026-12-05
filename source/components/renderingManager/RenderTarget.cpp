@@ -1,5 +1,6 @@
 #include "RenderTarget.h"
 #include "ImageResource.h"
+#include "RenderTargetLayouts.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
@@ -7,18 +8,24 @@
 namespace vke {
 
   RenderTarget::RenderTarget(std::shared_ptr<LogicalDevice> logicalDevice,
-                             const vk::CommandPool commandPool)
-    : m_logicalDevice(std::move(logicalDevice)), m_commandPool(commandPool)
+                             const vk::CommandPool commandPool,
+                             std::shared_ptr<const RenderTargetLayouts> layouts)
+    : m_logicalDevice(std::move(logicalDevice)), m_commandPool(commandPool), m_layouts(std::move(layouts))
   {
-    createSampler();
-
     createDescriptorPool();
 
     createOffscreenImageDescriptorSet();
 
+    createImGuiImageDescriptorSet();
+
     createOutlineMaskDescriptorSet();
 
     createRayTracingImagesDescriptorSet();
+
+    if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
+    {
+      createRayTracingOutputDescriptorSet();
+    }
   }
 
   ImageResource& RenderTarget::getOffscreenResolveImageResource(const uint32_t currentFrame)
@@ -41,19 +48,14 @@ namespace vke {
     return m_mousePickingColorImageResources.at(currentFrame);
   }
 
-  vk::DescriptorSetLayout RenderTarget::getOffscreenImageDescriptorSetLayout() const
-  {
-    return m_offscreenImageDescriptorSet->getDescriptorSetLayout();
-  }
-
   vk::DescriptorSet RenderTarget::getOffscreenImageDescriptorSet(const uint32_t currentFrame) const
   {
     return m_offscreenImageDescriptorSet->getDescriptorSet(currentFrame);
   }
 
-  vk::DescriptorSetLayout RenderTarget::getOutlineMaskDescriptorSetLayout() const
+  vk::DescriptorSet RenderTarget::getImGuiImageDescriptorSet(const uint32_t currentFrame) const
   {
-    return m_outlineMaskDescriptorSet->getDescriptorSetLayout();
+    return m_imGuiImageDescriptorSet->getDescriptorSet(currentFrame);
   }
 
   vk::DescriptorSet RenderTarget::getOutlineMaskDescriptorSet(const uint32_t currentFrame) const
@@ -61,14 +63,19 @@ namespace vke {
     return m_outlineMaskDescriptorSet->getDescriptorSet(currentFrame);
   }
 
-  vk::DescriptorSetLayout RenderTarget::getRayTracingImagesDescriptorSetLayout() const
-  {
-    return m_rayTracingImagesDescriptorSet->getDescriptorSetLayout();
-  }
-
   vk::DescriptorSet RenderTarget::getRayTracingImagesDescriptorSet(const uint32_t currentFrame) const
   {
     return m_rayTracingImagesDescriptorSet->getDescriptorSet(currentFrame);
+  }
+
+  vk::DescriptorSet RenderTarget::getRayTracingOutputDescriptorSet(const uint32_t currentFrame) const
+  {
+    return m_rayTracingOutputDescriptorSet->getDescriptorSet(currentFrame);
+  }
+
+  vk::Extent2D RenderTarget::getExtent() const
+  {
+    return m_extent;
   }
 
   void RenderTarget::recreateImageResources(const vk::Extent2D extent)
@@ -107,11 +114,32 @@ namespace vke {
       return descriptorWrites;
     });
 
+    m_imGuiImageInfos.clear();
+    for (const auto& resolveImageResource : m_offscreenResolveImageResources)
+    {
+      m_imGuiImageInfos.push_back({
+        .imageView = resolveImageResource.getImageView(),
+        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
+      });
+    }
+
+    m_imGuiImageDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
+    {
+      return vk::WriteDescriptorSet {
+        .dstSet = descriptorSet,
+        .dstBinding = 0,
+        .dstArrayElement = 0,
+        .descriptorCount = 1,
+        .descriptorType = vk::DescriptorType::eSampledImage,
+        .pImageInfo = &m_imGuiImageInfos.at(frame)
+      };
+    });
+
     m_outlineMaskImageInfos.clear();
     for (const auto& maskImageResource : m_outlineMaskImageResources)
     {
       m_outlineMaskImageInfos.push_back({
-        .sampler = *m_maskSampler,
+        .sampler = m_layouts->getMaskSampler(),
         .imageView = maskImageResource.getImageView(),
         .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
       });
@@ -143,12 +171,12 @@ namespace vke {
     {
       m_rayTracingImageInfos.push_back({{
         {
-          .sampler = *m_maskSampler,
+          .sampler = m_layouts->getMaskSampler(),
           .imageView = m_offscreenRayTracingImageResources.at(frame).getImageView(),
           .imageLayout = vk::ImageLayout::eGeneral
         },
         {
-          .sampler = *m_maskSampler,
+          .sampler = m_layouts->getMaskSampler(),
           .imageView = m_offscreenRayTracingDepthImageResources.at(frame).getImageView(),
           .imageLayout = vk::ImageLayout::eGeneral
         }
@@ -167,6 +195,33 @@ namespace vke {
           .pImageInfo = m_rayTracingImageInfos.at(frame).data()
         }
       }};
+
+      return descriptorWrites;
+    });
+
+    if (!m_rayTracingOutputDescriptorSet)
+    {
+      return;
+    }
+
+    m_rayTracingOutputDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
+    {
+      const std::array descriptorWrites {
+        vk::WriteDescriptorSet {
+          .dstSet = descriptorSet,
+          .dstBinding = 0,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eStorageImage,
+          .pImageInfo = &m_offscreenRayTracingImageResources.at(frame).getDescriptorImageInfo()
+        },
+        vk::WriteDescriptorSet {
+          .dstSet = descriptorSet,
+          .dstBinding = 1,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eStorageImage,
+          .pImageInfo = &m_offscreenRayTracingDepthImageResources.at(frame).getDescriptorImageInfo()
+        }
+      };
 
       return descriptorWrites;
     });
@@ -242,7 +297,7 @@ namespace vke {
     commandBuffer->endRendering();
 
     // Hand the resolved image over to the swapchain pass, which samples it in the fragment
-    // shader (ImGui scene view or the offscreenToSwapchain pipeline).
+    // shader (a view's ImGui window or the offscreenToSwapchain pipeline).
     const vk::ImageMemoryBarrier2 resolveImageBarrier {
       .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
       .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
@@ -463,44 +518,20 @@ namespace vke {
     commandBuffer->pipelineBarrier(dependencyInfo);
   }
 
-  void RenderTarget::createSampler()
-  {
-    constexpr vk::SamplerCreateInfo samplerInfo {
-      .magFilter = vk::Filter::eLinear,
-      .minFilter = vk::Filter::eLinear,
-      .mipmapMode = vk::SamplerMipmapMode::eLinear,
-      .addressModeU = vk::SamplerAddressMode::eClampToEdge,
-      .addressModeV = vk::SamplerAddressMode::eClampToEdge,
-      .addressModeW = vk::SamplerAddressMode::eClampToEdge,
-      .mipLodBias = 0.0f,
-      .anisotropyEnable = vk::False,
-      .maxAnisotropy = 1.0f,
-      .compareEnable = vk::False,
-      .compareOp = vk::CompareOp::eAlways,
-      .minLod = 0.0f,
-      .maxLod = 0.0f,
-      .borderColor = vk::BorderColor::eIntOpaqueBlack,
-      .unnormalizedCoordinates = vk::False
-    };
-
-    m_sampler = m_logicalDevice->createSampler(samplerInfo);
-
-    auto maskSamplerInfo = samplerInfo;
-    maskSamplerInfo.magFilter = vk::Filter::eNearest;
-    maskSamplerInfo.minFilter = vk::Filter::eNearest;
-    maskSamplerInfo.mipmapMode = vk::SamplerMipmapMode::eNearest;
-
-    m_maskSampler = m_logicalDevice->createSampler(maskSamplerInfo);
-  }
-
   void RenderTarget::createDescriptorPool()
   {
-    const std::array<vk::DescriptorPoolSize, 1> poolSizes {{
-      { vk::DescriptorType::eCombinedImageSampler, m_logicalDevice->getMaxFramesInFlight() * 4 }
+    const uint32_t frames = m_logicalDevice->getMaxFramesInFlight();
+
+    // Per frame: the offscreen image, the mask, the two traced images sampled, the two traced images as storage and the
+    // image ImGui samples
+    const std::array<vk::DescriptorPoolSize, 3> poolSizes {{
+      { vk::DescriptorType::eCombinedImageSampler, frames * 4 },
+      { vk::DescriptorType::eStorageImage, frames * 2 },
+      { vk::DescriptorType::eSampledImage, frames }
     }};
 
     const vk::DescriptorPoolCreateInfo poolCreateInfo {
-      .maxSets = m_logicalDevice->getMaxFramesInFlight() * 3,
+      .maxSets = frames * 5,
       .poolSizeCount = static_cast<uint32_t>(poolSizes.size()),
       .pPoolSizes = poolSizes.data()
     };
@@ -510,50 +541,32 @@ namespace vke {
 
   void RenderTarget::createOffscreenImageDescriptorSet()
   {
-    const std::vector<vk::DescriptorSetLayoutBinding> layoutBindings {
-      {
-        .binding = 0,
-        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eFragment
-      }
-    };
+    m_offscreenImageDescriptorSet = std::make_unique<DescriptorSet>(
+      m_logicalDevice, *m_descriptorPool, m_layouts->getOffscreenImageDescriptorSetLayout());
+  }
 
-    m_offscreenImageDescriptorSet = std::make_unique<DescriptorSet>(m_logicalDevice, m_descriptorPool, layoutBindings);
+  void RenderTarget::createImGuiImageDescriptorSet()
+  {
+    m_imGuiImageDescriptorSet = std::make_unique<DescriptorSet>(
+      m_logicalDevice, *m_descriptorPool, m_layouts->getImGuiImageDescriptorSetLayout());
   }
 
   void RenderTarget::createOutlineMaskDescriptorSet()
   {
-    const std::vector<vk::DescriptorSetLayoutBinding> layoutBindings {
-      {
-        .binding = 0,
-        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eFragment
-      }
-    };
-
-    m_outlineMaskDescriptorSet = std::make_unique<DescriptorSet>(m_logicalDevice, m_descriptorPool, layoutBindings);
+    m_outlineMaskDescriptorSet = std::make_unique<DescriptorSet>(
+      m_logicalDevice, *m_descriptorPool, m_layouts->getOutlineMaskDescriptorSetLayout());
   }
 
   void RenderTarget::createRayTracingImagesDescriptorSet()
   {
-    const std::vector<vk::DescriptorSetLayoutBinding> layoutBindings {
-      {
-        .binding = 0,
-        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eFragment
-      },
-      {
-        .binding = 1,
-        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eFragment
-      }
-    };
+    m_rayTracingImagesDescriptorSet = std::make_unique<DescriptorSet>(
+      m_logicalDevice, *m_descriptorPool, m_layouts->getRayTracingImagesDescriptorSetLayout());
+  }
 
-    m_rayTracingImagesDescriptorSet = std::make_unique<DescriptorSet>(m_logicalDevice, m_descriptorPool, layoutBindings);
+  void RenderTarget::createRayTracingOutputDescriptorSet()
+  {
+    m_rayTracingOutputDescriptorSet = std::make_unique<DescriptorSet>(
+      m_logicalDevice, *m_descriptorPool, m_layouts->getRayTracingOutputDescriptorSetLayout());
   }
 
   void RenderTarget::createOffscreenImageResources(vk::Extent2D extent)
@@ -566,7 +579,7 @@ namespace vke {
       .depthFormat = m_logicalDevice->getPhysicalDevice()->findDepthFormat(),
       .resolveFormat = vk::Format::eR8G8B8A8Unorm,
       .numSamples = m_logicalDevice->getPhysicalDevice()->getMsaaSamples(),
-      .sampler = m_sampler
+      .sampler = m_layouts->getSampler()
     };
 
     const auto numImages = m_logicalDevice->getMaxFramesInFlight();
