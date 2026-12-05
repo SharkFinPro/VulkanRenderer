@@ -4,14 +4,77 @@
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
+#include "utilities/Images.h"
 
 namespace vke {
+
+  namespace {
+
+    // An attachment image whose contents the pass clears: UNDEFINED to ColorAttachmentOptimal
+    vk::ImageMemoryBarrier2 colorAttachmentBarrier(const vk::Image image,
+                                                   const vk::PipelineStageFlags2 srcStageMask)
+    {
+      return vk::ImageMemoryBarrier2 {
+        .srcStageMask = srcStageMask,
+        .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+        .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+        .oldLayout = vk::ImageLayout::eUndefined,
+        .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = image,
+        .subresourceRange = {
+          .aspectMask = vk::ImageAspectFlagBits::eColor,
+          .baseMipLevel = 0,
+          .levelCount = 1,
+          .baseArrayLayer = 0,
+          .layerCount = 1
+        }
+      };
+    }
+
+    // A depth image the pass clears: UNDEFINED to DepthStencilAttachmentOptimal
+    vk::ImageMemoryBarrier2 depthAttachmentBarrier(const vk::Image image,
+                                                   const vk::ImageAspectFlags aspectMask)
+    {
+      constexpr vk::PipelineStageFlags2 depthStages =
+        vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests;
+
+      return vk::ImageMemoryBarrier2 {
+        .srcStageMask = depthStages,
+        .srcAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+        .dstStageMask = depthStages,
+        .dstAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+        .oldLayout = vk::ImageLayout::eUndefined,
+        .newLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = image,
+        .subresourceRange = {
+          .aspectMask = aspectMask,
+          .baseMipLevel = 0,
+          .levelCount = 1,
+          .baseArrayLayer = 0,
+          .layerCount = 1
+        }
+      };
+    }
+
+  } // namespace
 
   RenderTarget::RenderTarget(std::shared_ptr<LogicalDevice> logicalDevice,
                              const vk::CommandPool commandPool,
                              std::shared_ptr<const RenderTargetLayouts> layouts)
     : m_logicalDevice(std::move(logicalDevice)), m_commandPool(commandPool), m_layouts(std::move(layouts))
   {
+    m_depthAspectMask = vk::ImageAspectFlagBits::eDepth;
+
+    if (Images::hasStencilComponent(m_logicalDevice->getPhysicalDevice()->findDepthFormat()))
+    {
+      m_depthAspectMask |= vk::ImageAspectFlagBits::eStencil;
+    }
+
     createDescriptorPool();
 
     createOffscreenImageDescriptorSet();
@@ -251,9 +314,19 @@ namespace vke {
       }
     };
 
+    // The multisampled color and depth images are cleared and never read by a later frame; they are created in
+    // UNDEFINED, so the frame brings them to their layouts.
+    const vk::ImageMemoryBarrier2 colorImageBarrier = colorAttachmentBarrier(
+      m_offscreenColorImageResources.at(currentFrame).getImage(), vk::PipelineStageFlagBits2::eColorAttachmentOutput);
+
+    const vk::ImageMemoryBarrier2 depthImageBarrier = depthAttachmentBarrier(
+      m_offscreenDepthImageResources.at(currentFrame).getImage(), m_depthAspectMask);
+
+    const std::array imageMemoryBarriers { resolveImageBarrier, colorImageBarrier, depthImageBarrier };
+
     const vk::DependencyInfo dependencyInfo {
-      .imageMemoryBarrierCount = 1,
-      .pImageMemoryBarriers = &resolveImageBarrier
+      .imageMemoryBarrierCount = static_cast<uint32_t>(imageMemoryBarriers.size()),
+      .pImageMemoryBarriers = imageMemoryBarriers.data()
     };
 
     commandBuffer->pipelineBarrier(dependencyInfo);
@@ -328,6 +401,23 @@ namespace vke {
   void RenderTarget::beginMousePickingRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                                 const uint32_t currentFrame) const
   {
+    // The color image was last copied from by the readback; both images are cleared, so their contents are discarded.
+    const vk::ImageMemoryBarrier2 colorImageBarrier = colorAttachmentBarrier(
+      m_mousePickingColorImageResources.at(currentFrame).getImage(),
+      vk::PipelineStageFlagBits2::eColorAttachmentOutput | vk::PipelineStageFlagBits2::eTransfer);
+
+    const vk::ImageMemoryBarrier2 depthImageBarrier = depthAttachmentBarrier(
+      m_mousePickingDepthImageResources.at(currentFrame).getImage(), m_depthAspectMask);
+
+    const std::array imageMemoryBarriers { colorImageBarrier, depthImageBarrier };
+
+    const vk::DependencyInfo dependencyInfo {
+      .imageMemoryBarrierCount = static_cast<uint32_t>(imageMemoryBarriers.size()),
+      .pImageMemoryBarriers = imageMemoryBarriers.data()
+    };
+
+    commandBuffer->pipelineBarrier(dependencyInfo);
+
     vk::RenderingAttachmentInfo colorRenderingAttachmentInfo {
       .imageView = m_mousePickingColorImageResources.at(currentFrame).getImageView(),
       .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
@@ -579,7 +669,8 @@ namespace vke {
       .depthFormat = m_logicalDevice->getPhysicalDevice()->findDepthFormat(),
       .resolveFormat = vk::Format::eR8G8B8A8Unorm,
       .numSamples = m_logicalDevice->getPhysicalDevice()->getMsaaSamples(),
-      .sampler = m_layouts->getSampler()
+      .sampler = m_layouts->getSampler(),
+      .transitionOnCreate = false
     };
 
     const auto numImages = m_logicalDevice->getMaxFramesInFlight();
@@ -634,7 +725,8 @@ namespace vke {
       .commandPool = m_commandPool,
       .colorFormat = vk::Format::eR32G32B32A32Uint,
       .depthFormat = m_logicalDevice->getPhysicalDevice()->findDepthFormat(),
-      .numSamples = vk::SampleCountFlagBits::e1
+      .numSamples = vk::SampleCountFlagBits::e1,
+      .transitionOnCreate = false
     };
 
     auto colorImageResourceConfig = imageResourceConfig;
@@ -663,7 +755,8 @@ namespace vke {
       .extent = extent,
       .commandPool = m_commandPool,
       .colorFormat = vk::Format::eR8Uint,
-      .numSamples = vk::SampleCountFlagBits::e1
+      .numSamples = vk::SampleCountFlagBits::e1,
+      .transitionOnCreate = false
     };
 
     const auto numImages = m_logicalDevice->getMaxFramesInFlight();

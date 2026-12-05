@@ -42,7 +42,11 @@ and update it in the same change when that behavior moves. Mouse picking has its
   which is framebuffer pixels rather than the screen coordinates the rect and the cursor share).
 - A view's images, descriptor sets and picking images live in its `RenderTarget`; the layouts and samplers they use
   are owned once by `RenderTargetLayouts`, so they do not depend on any view. `destroyView` hands the target to the
-  deferred destruction queue, so the device is not idled; a resize still waits for the device and recreates.
+  deferred destruction queue, so the device is not idled. A resize does the same: a target that already has images is
+  replaced by a new target at the new size and retired, while one that was never sized (a new view's first layout) is
+  sized in place (`chooseViewTargetResize`). A target's images are created without a queue submission and transitioned
+  from UNDEFINED by the frame that first renders them. Only a swapchain rebuild, which idles the device, rebuilds the
+  images in place.
 - A view with no area (a collapsed or zero-sized window) is not rendered. With no rendered view the frame still records
   the uploads and nothing else.
 

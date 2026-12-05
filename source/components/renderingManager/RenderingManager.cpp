@@ -462,14 +462,7 @@ namespace vke {
   {
     view.m_extent = extent;
 
-    if (view.m_renderTarget->getExtent().width == extent.width && view.m_renderTarget->getExtent().height == extent.height)
-    {
-      return;
-    }
-
-    m_logicalDevice->waitIdle();
-
-    view.m_renderTarget->recreateImageResources(extent);
+    view.resizeRenderTarget(extent);
   }
 
   void RenderingManager::renderGuiMainWindowView(View& view)

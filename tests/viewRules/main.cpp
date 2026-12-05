@@ -1,5 +1,5 @@
-// Headless checks of the view rules: which new views are accepted, which view the frame picks in, and how many draw
-// slots a frame needs. No engine, no GPU: ctest runs this.
+// Headless checks of the view rules: which new views are accepted, which view the frame picks in, how a target is
+// resized and how many draw slots a frame needs. No engine, no GPU: ctest runs this.
 #include "source/components/renderingManager/ViewRules.h"
 #include <array>
 #include <cstddef>
@@ -87,6 +87,32 @@ namespace {
           "a hovered view that is not rendered is not chosen");
   }
 
+  void checkTargetResize()
+  {
+    using vke::ViewTargetResize;
+
+    check(vke::chooseViewTargetResize(640, 480, 640, 480) == ViewTargetResize::none, "the same size changes nothing");
+    check(vke::chooseViewTargetResize(0, 0, 640, 480) == ViewTargetResize::sizeInPlace,
+          "a target never sized is sized in place");
+    check(vke::chooseViewTargetResize(0, 480, 640, 480) == ViewTargetResize::sizeInPlace,
+          "a target with no width is sized in place");
+    check(vke::chooseViewTargetResize(640, 0, 640, 480) == ViewTargetResize::sizeInPlace,
+          "a target with no height is sized in place");
+    check(vke::chooseViewTargetResize(640, 480, 800, 480) == ViewTargetResize::replace,
+          "a new width replaces the target");
+    check(vke::chooseViewTargetResize(640, 480, 640, 600) == ViewTargetResize::replace,
+          "a new height replaces the target");
+    check(vke::chooseViewTargetResize(640, 480, 800, 600) == ViewTargetResize::replace,
+          "a new width and height replace the target");
+    check(vke::chooseViewTargetResize(640, 480, 0, 0) == ViewTargetResize::none, "no area keeps the images");
+    check(vke::chooseViewTargetResize(640, 480, 0, 480) == ViewTargetResize::none, "no width keeps the images");
+    check(vke::chooseViewTargetResize(640, 480, 640, 0) == ViewTargetResize::none, "no height keeps the images");
+    check(vke::chooseViewTargetResize(0, 0, 0, 0) == ViewTargetResize::none, "nothing to size changes nothing");
+
+    static_assert(vke::chooseViewTargetResize(0, 0, 1, 1) == ViewTargetResize::sizeInPlace);
+    static_assert(vke::chooseViewTargetResize(1, 1, 2, 1) == ViewTargetResize::replace);
+  }
+
   void checkDrawSlotCapacity()
   {
     // One view is the old single-view formula: (lists + 1) * submissions + pickable + outlines +
@@ -129,6 +155,7 @@ int main()
 {
   checkValidation();
   checkPickingView();
+  checkTargetResize();
   checkDrawSlotCapacity();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

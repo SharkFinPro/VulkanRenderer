@@ -2,6 +2,7 @@
 #define VKE_VIEWRULES_H
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -109,6 +110,32 @@ namespace vke {
     }
 
     return firstRendered;
+  }
+
+  enum class ViewTargetResize {
+    none,        // the target already has the size
+    sizeInPlace, // the target has no images yet, so no command buffer has bound its sets
+    replace      // the target has images the frames in flight may use: build a new target and retire this one
+  };
+
+  // How a view's render target gets a new size. A zero new extent is no size at all (the view is not rendered and
+  // keeps its images), so it changes nothing.
+  [[nodiscard]] constexpr ViewTargetResize chooseViewTargetResize(const uint32_t currentWidth,
+                                                                  const uint32_t currentHeight,
+                                                                  const uint32_t newWidth,
+                                                                  const uint32_t newHeight)
+  {
+    if (newWidth == 0 || newHeight == 0 || (currentWidth == newWidth && currentHeight == newHeight))
+    {
+      return ViewTargetResize::none;
+    }
+
+    if (currentWidth == 0 || currentHeight == 0)
+    {
+      return ViewTargetResize::sizeInPlace;
+    }
+
+    return ViewTargetResize::replace;
   }
 
   // What the frame's draw lists hold, whose total is the draw slot capacity

@@ -211,7 +211,7 @@ namespace vke {
     // Draws the button over the view's image that takes its mouse presses, and updates the view's hover, focus and drag
     void updateGuiWindowViewInput(View& view);
 
-    // Gives the view's target images of the extent, once the device is idle
+    // Gives the view's target images of the extent without idling the device (View::resizeRenderTarget)
     void resizeView(View& view,
                     vk::Extent2D extent) const;
 

@@ -15,8 +15,10 @@ namespace vke {
   class RenderTargetLayouts;
 
   // The images one view renders into and the descriptor sets that bind them, per frame in flight. It owns no images until
-  // recreateImageResources gives it an extent. A view's target is retired whole when the view is destroyed, so every
-  // member must be destroyable on the device's own schedule, without anything else outliving it.
+  // recreateImageResources gives it an extent. The images are created in UNDEFINED, without a queue submission; each
+  // begin function brings the images it uses to their layout. Once it has images it is not resized while frames in
+  // flight may use it: the view builds a new target and retires this one whole (as when the view is destroyed), so
+  // every member must be destroyable on the device's own schedule, without anything else outliving it.
   class RenderTarget {
   public:
     RenderTarget(std::shared_ptr<LogicalDevice> logicalDevice,
@@ -46,6 +48,8 @@ namespace vke {
 
     [[nodiscard]] vk::Extent2D getExtent() const;
 
+    // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: the
+    // target has never been sized, or the device is idle.
     void recreateImageResources(vk::Extent2D extent);
 
     void beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -103,6 +107,9 @@ namespace vke {
     std::unique_ptr<DescriptorSet> m_rayTracingOutputDescriptorSet;
 
     vk::Extent2D m_extent{0, 0};
+
+    // Depth, plus stencil when the depth format has it
+    vk::ImageAspectFlags m_depthAspectMask;
 
     std::vector<ImageResource> m_offscreenColorImageResources;
     std::vector<ImageResource> m_offscreenDepthImageResources;

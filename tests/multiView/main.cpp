@@ -5,12 +5,17 @@
 #include <source/components/camera/Camera.h>
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
+#include <source/components/profiler/FrameStatistics.h>
+#include <source/components/profiler/Profiler.h>
+#include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/View.h>
 #include <source/components/window/Window.h>
+#include <source/utilities/TimingSpans.h>
 #include <source/VulkanEngine.h>
 #include <imgui.h>
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -21,7 +26,9 @@
 // window) and destroys them between frames.
 //
 // --raster turns ray tracing off, --main-window runs without the dockspace and shows one view filling the main window,
-// and --script adds and removes views by itself and closes the window, so a run needs no input.
+// and --script adds and removes views by itself, then adds one that is not docked and gives its window a new size every
+// frame for 60 frames (a resize builds a new render target and never idles the device), prints the count, mean and max
+// CPU time of the profiler's "Views" span over those frames, and closes the window, so a run needs no input.
 
 namespace {
 
@@ -65,6 +72,21 @@ namespace {
   constexpr int scriptRemoveFrame = 80;
   constexpr int scriptAddAgainFrame = 90;
   constexpr int scriptEndFrame = 320;
+
+  // A view no dock takes over is resized by the script every frame for scriptResizeFrames, from a few frames after it
+  // is created (its ImGui window exists once it has been laid out once).
+  constexpr int scriptResizeFrame = 150;
+  constexpr int scriptResizeStart = scriptResizeFrame + 4;
+  constexpr int scriptResizeFrames = 60;
+
+  // The CPU cost of the "Views" stage (the views' ImGui layout, where a resize happens) over the resize frames. The
+  // statistics of a frame arrive a few frames after it, so each is counted once, by its frame number.
+  struct ResizeStatistics {
+    uint64_t lastFrameNumber = 0;
+    int count = 0;
+    double sumMilliseconds = 0.0;
+    double maxMilliseconds = 0.0;
+  };
 
   void setupScene(const vke::VulkanEngine& renderer,
                   std::vector<SceneObject>& objects,
@@ -202,6 +224,62 @@ namespace {
     }
   }
 
+  void runResizePhase(vke::VulkanEngine& renderer,
+                      std::vector<ExtraView>& extraViews,
+                      int& nextNumber,
+                      ResizeStatistics& statistics,
+                      std::string& resizeName,
+                      const int frame)
+  {
+    if (frame == scriptResizeFrame)
+    {
+      const auto view = addView(renderer, nextNumber++);
+
+      // Not docked, so its window can take the size the script gives it
+      extraViews.push_back({ view, true });
+      resizeName = view->getName();
+    }
+
+    if (frame >= scriptResizeStart && frame < scriptResizeStart + scriptResizeFrames)
+    {
+      const float width = 240.0f + static_cast<float>((frame * 7) % 300);
+      const float height = 180.0f + static_cast<float>((frame * 11) % 200);
+
+      ImGui::SetWindowSize(resizeName.c_str(), ImVec2(width, height));
+    }
+
+    const vke::FrameStatistics& frameStatistics = renderer.getRenderingManager()->getProfiler()->getFrameStatistics();
+
+    // render() number n is the frame whose index is n - 1
+    const uint64_t firstNumber = scriptResizeStart + 1;
+    const uint64_t endNumber = scriptResizeStart + scriptResizeFrames + 1;
+
+    if (frameStatistics.frameNumber == statistics.lastFrameNumber)
+    {
+      return;
+    }
+
+    statistics.lastFrameNumber = frameStatistics.frameNumber;
+
+    if (frameStatistics.frameNumber < firstNumber || frameStatistics.frameNumber >= endNumber)
+    {
+      return;
+    }
+
+    const auto views = std::ranges::find_if(frameStatistics.cpu.spans, [](const vke::TimingSpan& span) {
+      return span.name == "Views";
+    });
+
+    if (views == frameStatistics.cpu.spans.end())
+    {
+      return;
+    }
+
+    ++statistics.count;
+    statistics.sumMilliseconds += views->durationMilliseconds;
+    statistics.maxMilliseconds = std::max(statistics.maxMilliseconds, views->durationMilliseconds);
+  }
+
   void renderScene(vke::VulkanEngine& renderer,
                    std::vector<SceneObject>& objects,
                    const std::vector<std::shared_ptr<vke::Light>>& lights,
@@ -277,6 +355,8 @@ int main(const int argc,
     bool viewsPanelDocked = false;
     int nextNumber = 1;
     int frame = 0;
+    ResizeStatistics resizeStatistics;
+    std::string resizeName;
 
     while (renderer.isActive())
     {
@@ -286,11 +366,23 @@ int main(const int argc,
       {
         displayViewsPanel(renderer, extraViews, nextNumber, options.script, frame);
         dockViews(renderer, extraViews, viewsPanelDocked, frame);
+
+        if (options.script)
+        {
+          runResizePhase(renderer, extraViews, nextNumber, resizeStatistics, resizeName, frame);
+        }
       }
 
       if (options.script && frame == scriptEndFrame)
       {
         renderer.getWindow()->close();
+
+        const double mean = resizeStatistics.count > 0
+          ? resizeStatistics.sumMilliseconds / resizeStatistics.count
+          : 0.0;
+
+        std::cout << "Views span over the resize frames: " << resizeStatistics.count << " frames, mean " << mean
+                  << " ms, max " << resizeStatistics.maxMilliseconds << " ms" << std::endl;
       }
 
       renderScene(renderer, objects, lights, options.script);
