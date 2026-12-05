@@ -6,6 +6,7 @@
 #include "PickResult.h"
 #include "SceneMembership.h"
 #include "Renderer3DPushConstants.h"
+#include "components/lighting/lights/DirectionalShadow.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/common/PipelineTypes.h"
 #include "components/pipelines/implementations/vertexInputs/LineInstance.h"
@@ -29,7 +30,6 @@
 
 namespace vke {
   class Cloud;
-  struct CascadeCamera;
 
   class AssetManager;
   class CommandBuffer;
@@ -94,9 +94,10 @@ namespace vke {
     // Writes the frame's object table (one entry per render submission, then one per outline, then one per volume surface
     // submission and outline) and the draw slots of every pass's sorted draw list, which every pass that draws render
     // objects reads through the scene descriptor set, and what the frame's draws share: the outline colors, the lines and
-    // the smoke simulation. views holds each rendered view's camera, in the order they are drawn. The shadow lists are
-    // shared, with the directional cascades fitted to the first view (the shadow view); each view has its own lists,
-    // culled against its camera, and the picking lists are built once against the view at pickingView. The lists are
+    // the smoke simulation. views holds each rendered view's camera, in the order they are drawn. The point and spot
+    // light shadow lists are shared; each view has its own lists, culled against its camera, and its own fit of the
+    // directional lights' cascades with their lists, and the picking lists are built once against the view at pickingView.
+    // The lists are
     // culled against the view they are drawn from (see the member comments), so the lights must already be submitted.
     // Everything is written before the first pass records, since the buffers must not be replaced afterwards. Call once
     // per frame, after the frame's command buffer slot is known to be free and before the first pass that draws objects.
@@ -107,7 +108,8 @@ namespace vke {
                          const std::shared_ptr<PipelineManager>& pipelineManager);
 
     // Records the uniforms that depend on the view into its command buffer: the scene camera, the lighting camera
-    // position, the foliage view projection, the smoke transforms and, when rayTracing, the ray tracing camera. Every view
+    // position, the directional lights (with the view's cascades), the foliage view projection, the smoke transforms and,
+    // when rayTracing, the ray tracing camera. viewIndex is the view's place in updateSceneData's views. Every view
     // of a frame shares the frame's buffers, so they are written by commands, between a barrier that waits for the earlier
     // views' reads and one that makes the writes visible. Call once per view, outside a render pass, before its passes.
     // Advances the smoke systems' time and writes their uniforms; once per frame, whether or not a view is rendered
@@ -116,13 +118,25 @@ namespace vke {
     void recordViewUniforms(const RenderInfo& viewInfo,
                             const std::shared_ptr<LightingManager>& lightingManager,
                             const std::shared_ptr<PipelineManager>& pipelineManager,
+                            size_t viewIndex,
                             bool rayTracing) const;
 
-    // Draws the lists updateSceneData built
+    // Draws the point and spot light lists updateSceneData built, once per frame
     void renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
                           const std::shared_ptr<CommandBuffer>& commandBuffer,
                           const std::shared_ptr<PipelineManager>& pipelineManager,
                           uint32_t currentFrame) const;
+
+    // Whether the view has a shadow-casting directional light to draw the maps of
+    [[nodiscard]] bool hasDirectionalShadowMaps(size_t viewIndex) const;
+
+    // Draws the directional light cascades fitted to the view, from the view's lists, into the lights' maps; once per
+    // raster view, after its recordViewUniforms and before the passes that sample the maps
+    void renderDirectionalShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
+                                     const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                     const std::shared_ptr<PipelineManager>& pipelineManager,
+                                     size_t viewIndex,
+                                     uint32_t currentFrame) const;
 
     // Whether this frame has a picking pass to draw: false in on-request mode with no request active.
     [[nodiscard]] bool isMousePickingActive() const;
@@ -354,8 +368,9 @@ namespace vke {
     // The other passes' draws as runs: the scene entries by model for the shadow maps, the pickable ones by model (and
     // by material too when alpha tested) and the outlines by mask value then model (and by material too when alpha
     // tested). The draw slots hold the lists one after another: shadow (each point light's six faces', then each spot
-    // light's, then each directional light's cascades', each followed by its volume surface list), picking (the volume
-    // surfaces' last), then for each view its pipelines', its volume surfaces', its outline (the volume surfaces' last).
+    // light's, each followed by its volume surface list), picking (the volume surfaces' last), then for each view its
+    // directional light cascades' (each followed by its volume surface list), its pipelines', its volume surfaces', its
+    // outline (the volume surfaces' last).
     //
     // Lists are culled against the view they are drawn from, using the submissions' world bounds: the picking list against
     // the picking view's camera, a view's outline lists and pipelines' lists (those whose vertex stage keeps geometry
@@ -369,6 +384,14 @@ namespace vke {
     // What one view draws from its own camera, by position in the frame's rendered views. Kept between frames, so a steady
     // frame allocates nothing.
     struct ViewDrawLists {
+      // The fit of each shadow-casting directional light to this view's camera, in the order LightingManager draws them
+      std::vector<DirectionalCascades> directionalCascades;
+      // Those lights' lists: s_maxShadowCascades each (one per cascade, in cascade order; the unfitted ones are empty), and
+      // the volume surface lists by the same index. Only the first directionalShadowCount are current; the rest are kept
+      // so that their storage is reused.
+      std::vector<std::vector<DrawRun>> directionalShadowRuns;
+      std::vector<std::vector<DrawRun>> volumeDirectionalShadowRuns;
+      size_t directionalShadowCount = 0;
       // Each pipeline's runs: the same draws as its slots, sorted by material then model
       std::unordered_map<PipelineType, std::vector<DrawRun>> pipelineRuns;
       // The volume surfaces' chunks by mesh, culled against the camera and drawn nearest first
@@ -397,12 +420,6 @@ namespace vke {
 
     // The volume surface lists of the same spot lights, by the same index; kept in step with m_spotShadowRuns
     std::vector<std::vector<DrawRun>> m_volumeSpotShadowRuns;
-
-    // The same for the shadow-casting directional lights: s_maxShadowCascades lists each (one per cascade, in cascade order;
-    // the unfitted ones are empty), and the volume surface lists by the same index
-    std::vector<std::vector<DrawRun>> m_directionalShadowRuns;
-    std::vector<std::vector<DrawRun>> m_volumeDirectionalShadowRuns;
-    size_t m_directionalShadowCount = 0;
 
     // Scratch reused by every list build
     std::vector<DrawItem> m_drawItems;
@@ -475,8 +492,8 @@ namespace vke {
     // The frame's draw candidates in the order buildDrawRuns sorts a list into (drawsBefore), sorted once by
     // sortDrawCandidates: the scene entries' slots as a list that groups by model alone keys them (the shadow lists),
     // and the submitted surfaces' chunks, by draw and chunk index. Every list cut from them in this order arrives sorted,
-    // so the dozen or more lists built from the same candidates each frame (four per directional light, six per point
-    // light, the scene and picking lists) don't each sort again.
+    // so the dozen or more lists built from the same candidates each frame (four per directional light and view, six per
+    // point light, the scene and picking lists) don't each sort again.
     struct VolumeChunkRef {
       uint32_t draw;
       uint32_t chunk;
@@ -598,10 +615,9 @@ namespace vke {
                                           size_t pickingView,
                                           const LightingManager& lightingManager);
 
+    // The point and spot light lists, shared by every view
     [[nodiscard]] uint32_t buildShadowRuns(uint32_t* drawSlots,
                                            uint32_t offset,
-                                           const CascadeCamera& cascadeCamera,
-                                           float farPlane,
                                            const LightingManager& lightingManager);
 
     [[nodiscard]] uint32_t buildPointShadowRuns(uint32_t* drawSlots,
@@ -612,12 +628,17 @@ namespace vke {
                                                uint32_t offset,
                                                const LightingManager& lightingManager);
 
-    // Fits each shadow-casting directional light's cascades to the camera, then builds each cascade's lists
+    // The world box of everything that casts shadows, which the cascades' depth ranges reach back to
+    [[nodiscard]] AABB computeCasterBounds() const;
+
+    // Fits each shadow-casting directional light's cascades to the view's camera, then builds each cascade's lists, into
+    // the view's lists
     [[nodiscard]] uint32_t buildDirectionalShadowRuns(uint32_t* drawSlots,
                                                       uint32_t offset,
-                                                      const CascadeCamera& cascadeCamera,
-                                                      float farPlane,
-                                                      const LightingManager& lightingManager);
+                                                      const RenderInfo& view,
+                                                      const AABB& casterBounds,
+                                                      const LightingManager& lightingManager,
+                                                      ViewDrawLists& lists);
 
     [[nodiscard]] uint32_t buildPipelineRuns(uint32_t* drawSlots,
                                              uint32_t offset,

@@ -113,8 +113,12 @@ namespace vke {
 
   // What the frame's draw lists hold, whose total is the draw slot capacity
   struct DrawSlotCounts {
-    // Lists the shadow maps draw: one per point light cube face, spot light and directional light cascade that casts
+    // Lists the point and spot light shadow maps draw, shared by every view: one per point light cube face and spot light
+    // that casts
     size_t shadowLists = 0;
+    // Lists one view draws the directional light shadow maps from: one per configured cascade of each directional light
+    // that casts. Every view builds its own, since its cascades are fitted to its camera.
+    size_t directionalShadowLists = 0;
     // Render submissions
     size_t submissions = 0;
     // Pickable render submissions
@@ -128,16 +132,17 @@ namespace vke {
 
   // The most draw slots a frame's lists can hold. Each shadow list and each view's pipeline lists take at most every
   // submission (together, a view's pipeline lists exactly that many), then the pickable ones once and each view's
-  // outlines. The volume surfaces add the same lists of their chunks: the shadow lists, picking once, and each view's
-  // main pass, then each view's outlines.
+  // outlines. The point and spot shadow lists are built once and the directional ones once per view. The volume surfaces
+  // add the same lists of their chunks: the shadow lists, picking once, and each view's main pass, then each view's
+  // outlines.
   [[nodiscard]] constexpr size_t drawSlotCapacity(const DrawSlotCounts& counts,
                                                   const size_t viewCount)
   {
     const size_t shared = counts.shadowLists * (counts.submissions + counts.volumeSubmissionChunks) +
                           counts.pickable + counts.volumeSubmissionChunks;
 
-    const size_t perView = counts.submissions + counts.volumeSubmissionChunks + counts.outlines +
-                           counts.volumeOutlineChunks;
+    const size_t perView = (counts.directionalShadowLists + 1) * (counts.submissions + counts.volumeSubmissionChunks) +
+                           counts.outlines + counts.volumeOutlineChunks;
 
     return shared + viewCount * perView;
   }

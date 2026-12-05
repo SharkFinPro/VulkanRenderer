@@ -4,14 +4,12 @@
 #include "DirectionalShadow.h"
 #include "Light.h"
 
-#include <array>
-
 namespace vke {
 
   // A sun: it has a direction and no position or range (the inherited position, range and shadow range are unused).
   // Its shadow is cascaded: the camera frustum out to the shadow distance is split into up to s_maxShadowCascades slices,
-  // each fitted by an orthographic map (see fitShadowCascade) in a layer of one 2D array image. updateCascades fits them
-  // each frame; fragments beyond the shadow distance are lit.
+  // each fitted by an orthographic map (see fitShadowCascade) in a layer of one 2D array image. fitCascades fits them to a
+  // camera, once per view; fragments beyond the shadow distance are lit.
   class DirectionalLight final : public Light {
   public:
     // Side of the shadow map in texels
@@ -42,20 +40,18 @@ namespace vke {
     [[nodiscard]] float getCascadeSplitLambda() const;
     void setCascadeSplitLambda(float lambda);
 
-    // Fits the cascades to the camera for this frame. The shadow distance is cut to farPlane; casterBounds is the world
-    // box of every shadow caster (may be empty). With nothing between the near plane and that distance no cascade is fitted.
-    void updateCascades(const CascadeCamera& camera,
-                        float farPlane,
-                        const AABB& casterBounds);
+    // Fits the cascades to the camera. The shadow distance is cut to farPlane; casterBounds is the world box of every
+    // shadow caster (may be empty). With nothing between the near plane and that distance no cascade is fitted (count 0).
+    [[nodiscard]] DirectionalCascades fitCascades(const CascadeCamera& camera,
+                                                  float farPlane,
+                                                  const AABB& casterBounds) const;
 
-    // The cascades the last updateCascades fitted; 0 before the first call
-    [[nodiscard]] uint32_t getFittedCascadeCount() const;
-
-    // Throws std::out_of_range unless cascade < s_maxShadowCascades
-    [[nodiscard]] const glm::mat4& getCascadeViewProjection(uint32_t cascade) const;
+    // The light's uniform with the cascades a fit gave it
+    [[nodiscard]] DirectionalLightUniform getUniform(const DirectionalCascades& cascades) const;
 
     [[nodiscard]] LightType getLightType() const override;
 
+    // With no cascades fitted
     [[nodiscard]] LightUniform getUniform() const override;
 
   private:
@@ -63,13 +59,6 @@ namespace vke {
     uint32_t m_cascadeCount = s_maxShadowCascades;
     float m_shadowDistance = 100.0f;
     float m_cascadeSplitLambda = 0.75f;
-
-    uint32_t m_fittedCascadeCount = 0;
-    float m_fittedShadowDistance = 0.0f;
-    std::array<glm::mat4, s_maxShadowCascades> m_cascadeViewProjections{};
-    std::array<float, s_maxShadowCascades> m_cascadeTexelSizes{};
-    std::array<glm::vec3, s_maxShadowCascades> m_cascadeMapScales{};
-    std::array<glm::vec3, s_maxShadowCascades> m_cascadeMapOffsets{};
 
     void createShadowMap(vk::CommandPool commandPool) override;
   };

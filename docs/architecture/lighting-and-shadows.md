@@ -37,18 +37,23 @@ a headless test (`lightRange`, `shadowBias`, `shadowFilter`, `directionalShadow`
   frame (more are ignored), all of which can have a shadow map: cascaded, with `setCascadeCount` (1 to 4, default 4),
   `setShadowDistance` (default 100, cut to the camera far plane) and `setCascadeSplitLambda` (default 0.75,
   log/uniform blend).
-- `Renderer3D::updateSceneData` calls `updateCascades` each frame, which fits each slice of the camera frustum
-  (`fitShadowCascade` in `DirectionalShadow.h`, pure math with a headless test) with an orthographic box around the
-  slice's bounding sphere, so its size ignores camera rotation, centered on a texel grid in a fixed light basis, so
-  the map doesn't shimmer. The depth range reaches back to the nearest shadow caster, so casters outside the slice
-  still shadow it.
+- The cascades are fitted per view. `Renderer3D::updateSceneData` calls `DirectionalLight::fitCascades` for each view
+  and each shadow-casting light; the fit is a value (`DirectionalCascades`), not light state. It fits each slice of
+  that view's camera frustum (`fitShadowCascade` in `DirectionalShadow.h`, pure math with a headless test) with an
+  orthographic box around the slice's bounding sphere, so its size ignores camera rotation, centered on a texel grid
+  in a fixed light basis, so the map doesn't shimmer. The depth range reaches back to the nearest shadow caster, so
+  casters outside the slice still shadow it.
 - The map is one 2048 depth 2D array of 4 layers (64 MB per shadow-casting light, whatever the count), bound with the
-  storage buffer as bindings 7 and 6 of the lighting set. The buffer is written by
-  `LightingManager::writeDirectionalLights` after the fit (the descriptor writes stay in `update`).
-- Each cascade draws its own culled list (`s_maxShadowCascades` lists per light), and the lookup takes the first
-  cascade containing the fragment, blends into the next over 5% of the cascade edge, and fades to lit over the last
-  10% of the shadow distance, measured from the camera position rather than as view depth like the splits
-  (fragments beyond it are lit).
+  storage buffer as bindings 7 and 6 of the lighting set. Views share the frame's buffer, so each view records it with
+  its own cascades (`LightingManager::recordDirectionalLights`, in `Renderer3D::recordViewUniforms`); the descriptor
+  writes stay in `update`. Every raster view then renders its cascades into the one map array
+  (`LightingManager::renderDirectionalShadowMaps`, a "Directional shadow maps" span in the view) before its passes
+  sample it, so the maps are rewritten for each view. Ray tracing traces its shadows and renders no directional maps.
+  The cost is the directional passes per raster view; the point and spot maps are rendered once per frame.
+- Each cascade of each view draws its own culled list (`s_maxShadowCascades` lists per light and view), and the lookup
+  takes the first cascade containing the fragment, blends into the next over 5% of the cascade edge, and fades to lit
+  over the last 10% of the shadow distance, measured from the camera position rather than as view depth like the
+  splits (fragments beyond it are lit).
 - The caster reach has no limit, so one huge or distant caster stretches every cascade's depth range (precision only;
   the bias scales with the map's texel, so it does not follow the depth range). Traced shadow rays along it have no
   end.

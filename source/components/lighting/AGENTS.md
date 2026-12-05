@@ -20,7 +20,10 @@ keep. The full notes are in
   live in `ShadowBias.h` and `ShadowFilter.h`, not at call sites.
 - Point light shadow depth is reversed (near plane 1, shadow range 0) and sampled with its own greater-or-equal
   comparison sampler.
-- `updateCascades` runs from `Renderer3D::updateSceneData` each frame, and `writeDirectionalLights` writes the storage
-  buffer after the fit; the descriptor writes stay in `update`.
+- The directional cascades are fitted per view (`DirectionalLight::fitCascades`, a value, from
+  `Renderer3D::updateSceneData`). The storage buffer is recorded per view with that view's fit
+  (`recordDirectionalLights`, from `Renderer3D::recordViewUniforms`) and the maps are rendered per raster view
+  (`renderDirectionalShadowMaps`); the descriptor writes stay in `update`. Never write the buffer from the host while
+  recording.
 - Lights dropped by their owner are retired through the deferred destruction queue, not destroyed directly. A light
   and the `LightingManager` are `DeviceObject`s, shut down by the engine's destructor (see the logicalDevice rules).

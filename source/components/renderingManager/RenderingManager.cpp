@@ -802,7 +802,16 @@ namespace vke {
     const GpuProfileScope viewScope(*renderInfo.commandBuffer, "View");
 
     // The camera uniforms are written by commands, so they are current for this view's passes alone
-    m_renderer3D->recordViewUniforms(renderInfo, lightingManager, pipelineManager, traced);
+    m_renderer3D->recordViewUniforms(renderInfo, lightingManager, pipelineManager, viewIndex, traced);
+
+    // The directional light maps hold this view's cascades, drawn by it alone; ray tracing shadows itself
+    if (!m_rayTracingEnabled && m_renderer3D->hasDirectionalShadowMaps(viewIndex))
+    {
+      const GpuProfileScope directionalShadowScope(*renderInfo.commandBuffer, "Directional shadow maps");
+
+      m_renderer3D->renderDirectionalShadowMaps(lightingManager, renderInfo.commandBuffer, pipelineManager, viewIndex,
+                                                currentFrame);
+    }
 
     const vk::Viewport viewport = {
       .x = 0.0f,
