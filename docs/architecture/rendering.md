@@ -167,4 +167,6 @@ frame rate cap (`EngineConfig::Rendering::frameRateLimit`, `RenderingManager::se
 - While the main window is minimized, frames skip the swapchain pass and end with
   `submitFrameEndWithoutSwapchain`: detached windows (possibly the scene view) keep rendering, and with none on
   screen the loop waits for window events instead.
+- `Profiler` reads a frame's GPU timestamps when `FrameScheduler::beginFrame` has waited on its slot, so it relies on
+  a slot being reused only after its previous frame finished ([profiling.md](profiling.md)).
 - Barriers use Synchronization2 (`vk::ImageMemoryBarrier2` via `CommandBuffer::pipelineBarrier`).

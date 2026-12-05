@@ -73,6 +73,8 @@ tracing (Foliage, Acceleration structures, Trace), Scene, Overlays and ImGui.
   per slot keeps a reset from touching a pool another frame's commands still use. Spans beyond the limit in a frame are
   not timed. Results are read with availability, never waiting; a frame with an unwritten query reports no GPU spans.
 - Deltas use the queue's timestamp period and valid bits, and survive the counter wrapping (`timestampDeltaMilliseconds`).
+  Spans from the graphics and compute queues are placed on one timeline, which assumes the queues share a timestamp
+  counter, as they do on desktop drivers; Vulkan does not guarantee it.
 - GPU timing needs `timestampComputeAndGraphics`, nonzero timestamp valid bits on the graphics and compute queue
   families, and the `hostQueryReset` feature, which `PhysicalDevice` enables when the device has it (it is not a
   selection requirement). Without them `gpu.available` is false and no queries are created.

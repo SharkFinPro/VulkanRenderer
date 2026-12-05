@@ -7,6 +7,7 @@
 namespace vke {
 
   // What a DeviceObject is, for the resident counts in FrameStatistics. Objects of other kinds are not counted.
+  // volumeSurface stays last: resourceKindCount follows it.
   enum class ResourceKind : uint8_t {
     other,
     texture,
@@ -18,7 +19,7 @@ namespace vke {
     volumeSurface
   };
 
-  inline constexpr std::size_t resourceKindCount = 8;
+  inline constexpr std::size_t resourceKindCount = static_cast<std::size_t>(ResourceKind::volumeSurface) + 1;
 
 } // namespace vke
 

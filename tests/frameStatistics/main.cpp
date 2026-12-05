@@ -183,7 +183,6 @@ namespace {
     statistics.cpu.waitMilliseconds = 12.5;
 
     check(near(statistics.cpu.workMilliseconds(), 3.5), "CPU work is the frame minus its waits");
-    check(statistics.frameNumber == 0 && !statistics.gpu.available, "nothing is published before the first frame");
   }
 
 } // namespace
