@@ -234,7 +234,7 @@ namespace vke {
     view->m_isFocused = false;
     view->m_isHovered = false;
     view->m_ownsRightDrag = false;
-    view->m_extent = {};
+    view->m_extent = vk::Extent2D{};
     view->m_rect = {};
 
     view->shutdown();
