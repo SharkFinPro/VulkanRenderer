@@ -59,9 +59,11 @@ namespace vke {
 
     // Stops rendering the view and retires its GPU resources through the deferred destruction queue, so the device is
     // never idled; the view is inert afterwards. Call between frames. Destroying a view that is not live is a no-op.
+    // createView and destroyView throw std::logic_error when called from an overlay callback, while views are laid out.
     void destroyView(const std::shared_ptr<View>& view);
 
-    // The live views in creation order
+    // The live views in creation order. The reference stays valid, but createView and destroyView change what it holds,
+    // so iterate a copy to destroy views while iterating.
     [[nodiscard]] const std::vector<std::shared_ptr<View>>& getViews() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getOffscreenImageDescriptorSetLayout() const;
@@ -144,6 +146,17 @@ namespace vke {
     std::shared_ptr<RenderTargetLayouts> m_renderTargetLayouts;
 
     // Live views in creation order
+    // True while renderGuiViews iterates m_views
+    bool m_layingOutViews = false;
+
+    struct ViewLayoutGuard {
+      explicit ViewLayoutGuard(bool& flag) : m_flag(flag) { m_flag = true; }
+      ~ViewLayoutGuard() { m_flag = false; }
+      ViewLayoutGuard(const ViewLayoutGuard&) = delete;
+      ViewLayoutGuard& operator=(const ViewLayoutGuard&) = delete;
+      bool& m_flag;
+    };
+
     std::vector<std::shared_ptr<View>> m_views;
 
     // Scratch reused every frame: the views drawn this frame (those with area) with their cameras, and the flags the

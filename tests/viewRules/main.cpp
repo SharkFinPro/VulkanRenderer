@@ -2,7 +2,11 @@
 // slots a frame needs. No engine, no GPU: ctest runs this.
 #include "source/components/renderingManager/ViewRules.h"
 #include <array>
+#include <cstddef>
 #include <iostream>
+#include <optional>
+#include <span>
+#include <string_view>
 
 namespace {
 
@@ -69,16 +73,18 @@ namespace {
     check(!vke::choosePickingView(notRendered).has_value(), "no view rendered: none, even if one is hovered");
 
     const std::array<Flags, 3> noneHovered {{ { false, false }, { true, false }, { true, false } }};
-    check(vke::choosePickingView(noneHovered) == 1, "none hovered: the first rendered view");
+    check(vke::choosePickingView(noneHovered) == std::optional<size_t>{ 1 }, "none hovered: the first rendered view");
 
     const std::array<Flags, 3> secondHovered {{ { true, false }, { true, true }, { true, false } }};
-    check(vke::choosePickingView(secondHovered) == 1, "a hovered view wins over an earlier one");
+    check(vke::choosePickingView(secondHovered) == std::optional<size_t>{ 1 },
+          "a hovered view wins over an earlier one");
 
     const std::array<Flags, 3> twoHovered {{ { true, false }, { true, true }, { true, true } }};
-    check(vke::choosePickingView(twoHovered) == 1, "of several hovered views, the first");
+    check(vke::choosePickingView(twoHovered) == std::optional<size_t>{ 1 }, "of several hovered views, the first");
 
     const std::array<Flags, 2> hoveredNotRendered {{ { true, false }, { false, true } }};
-    check(vke::choosePickingView(hoveredNotRendered) == 0, "a hovered view that is not rendered is not chosen");
+    check(vke::choosePickingView(hoveredNotRendered) == std::optional<size_t>{ 0 },
+          "a hovered view that is not rendered is not chosen");
   }
 
   void checkDrawSlotCapacity()

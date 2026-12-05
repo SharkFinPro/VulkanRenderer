@@ -22,7 +22,10 @@ namespace vke {
 
     createRayTracingImagesDescriptorSet();
 
-    createRayTracingOutputDescriptorSet();
+    if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
+    {
+      createRayTracingOutputDescriptorSet();
+    }
   }
 
   ImageResource& RenderTarget::getOffscreenResolveImageResource(const uint32_t currentFrame)
@@ -196,6 +199,11 @@ namespace vke {
       return descriptorWrites;
     });
 
+    if (!m_rayTracingOutputDescriptorSet)
+    {
+      return;
+    }
+
     m_rayTracingOutputDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
     {
       const std::array descriptorWrites {
@@ -289,7 +297,7 @@ namespace vke {
     commandBuffer->endRendering();
 
     // Hand the resolved image over to the swapchain pass, which samples it in the fragment
-    // shader (ImGui scene view or the offscreenToSwapchain pipeline).
+    // shader (a view's ImGui window or the offscreenToSwapchain pipeline).
     const vk::ImageMemoryBarrier2 resolveImageBarrier {
       .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
       .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,

@@ -1,5 +1,6 @@
 #include "RenderTargetLayouts.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include <array>
 #include <cstdint>
 
@@ -79,9 +80,13 @@ namespace vke {
       m_offscreenImageLayout(createLayout(*logicalDevice, sampledImage)),
       m_imGuiImageLayout(createLayout(*logicalDevice, imGuiImage)),
       m_outlineMaskLayout(createLayout(*logicalDevice, sampledImage)),
-      m_rayTracingImagesLayout(createLayout(*logicalDevice, sampledImages)),
-      m_rayTracingOutputLayout(createLayout(*logicalDevice, storageImages))
+      m_rayTracingImagesLayout(createLayout(*logicalDevice, sampledImages))
   {
+    // Its stages are ray tracing stages, which a device without ray tracing has none of
+    if (logicalDevice->getPhysicalDevice()->supportsRayTracing())
+    {
+      m_rayTracingOutputLayout = createLayout(*logicalDevice, storageImages);
+    }
   }
 
   vk::DescriptorSetLayout RenderTargetLayouts::getOffscreenImageDescriptorSetLayout() const

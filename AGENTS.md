@@ -109,7 +109,7 @@
 - **Compute.** `ComputingManager` handles compute-pipeline dispatch (e.g. particle/smoke systems).
 - **Profiling.** `Profiler` (from `RenderingManager::getProfiler`) times each frame's CPU stages and GPU passes as
   nested spans and reports them with draw, resource and memory counts in `FrameStatistics`, once the GPU finishes it.
-- **UI.** `ImGuiInstance` integrates Dear ImGui (docking) with a configurable dockspace, the scene-view window and
+- **UI.** `ImGuiInstance` integrates Dear ImGui (docking) with a configurable dockspace, the views' windows and
   detachable OS windows (multi-viewport).
 - **Utilities.** `EventSystem`, `Buffers`, `Images`, `Bounds`/`Frustum`, `FrameLimiter`, `JobPool` and
   `CompletionQueue`, the only route from a job to the GPU.

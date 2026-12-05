@@ -28,7 +28,7 @@ namespace vke {
     [[nodiscard]] vk::DescriptorSetLayout getRayTracingImagesDescriptorSetLayout() const;
 
     // The same two images as storage images for the ray generation shader: color at binding 0, depth at binding 1. Set 2
-    // of the ray tracing pipeline.
+    // of the ray tracing pipeline. Null on a device without ray tracing.
     [[nodiscard]] vk::DescriptorSetLayout getRayTracingOutputDescriptorSetLayout() const;
 
     // Linear filtering, clamped to the edge

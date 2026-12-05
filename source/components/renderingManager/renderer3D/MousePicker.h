@@ -61,7 +61,7 @@ namespace vke {
     // result in the callback.
     void requestPick(PickCallback callback);
 
-    // Whether the cursor was over the scene image in the most recently rendered frame, whether or not anything pickable
+    // Whether the cursor was over the picking view's image in the most recently rendered frame, whether or not anything pickable
     // was submitted. False after a frame that never reached the picking pass (zero-sized scene, abandoned frame). It
     // describes a newer frame than getPickResult, so a pick can still be reported for a moment after this turns false.
     [[nodiscard]] bool canMousePick() const;
@@ -89,11 +89,11 @@ namespace vke {
 
     void setViewportPos(ImVec2 viewportPos);
 
-    // The size the scene image is displayed at, in the same ImGui screen coordinates as its position and the cursor.
+    // The size the picking view's image is displayed at, in the same ImGui screen coordinates as its position and the cursor.
     // It differs from the viewport extent (the picking image's pixels) wherever window coordinates aren't pixels.
     void setViewportDisplaySize(ImVec2 viewportDisplaySize);
 
-    // Whether the scene view is the UI element under the cursor, rather than covered by another window.
+    // Whether the picking view is the UI element under the cursor, rather than covered by another window.
     void setSceneHovered(bool sceneHovered);
 
     // sceneDescriptorSet is the frame's scene set (set 0), which holds the object table and draw slots the runs index.

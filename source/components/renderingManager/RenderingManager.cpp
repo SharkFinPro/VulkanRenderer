@@ -195,6 +195,11 @@ namespace vke {
   {
     requireActive("RenderingManager::createView");
 
+    if (m_layingOutViews)
+    {
+      throw std::logic_error("RenderingManager::createView: called while views are laid out (from an overlay)");
+    }
+
     std::vector<LiveViewInfo> live;
     live.reserve(m_views.size());
 
@@ -219,6 +224,11 @@ namespace vke {
 
   void RenderingManager::destroyView(const std::shared_ptr<View>& view)
   {
+    if (m_layingOutViews)
+    {
+      throw std::logic_error("RenderingManager::destroyView: called while views are laid out (from an overlay)");
+    }
+
     const auto it = std::ranges::find(m_views, view);
 
     if (it == m_views.end())
@@ -431,6 +441,9 @@ namespace vke {
 
   void RenderingManager::renderGuiViews(const uint32_t currentFrame)
   {
+    // Overlays run in this loop; createView and destroyView refuse to change the list under it
+    const ViewLayoutGuard layoutGuard(m_layingOutViews);
+
     for (const auto& view : m_views)
     {
       if (view->getPresentation() == ViewPresentation::mainWindow)
@@ -510,7 +523,17 @@ namespace vke {
     // A window that is not docked sizes to its content, and an image with no room has none: give it a size to start from
     ImGui::SetNextWindowSize(ImVec2(480.0f, 320.0f), ImGuiCond_FirstUseEver);
 
-    ImGui::Begin(view.getName().c_str());
+    // Collapsed, or a dock tab that isn't in front: no items are submitted, so the view has no image and isn't rendered
+    if (!ImGui::Begin(view.getName().c_str()))
+    {
+      view.m_isFocused = false;
+      view.m_isHovered = false;
+      view.m_ownsRightDrag = false;
+      view.m_extent = vk::Extent2D{};
+      view.m_rect = ViewRect{};
+      ImGui::End();
+      return;
+    }
 
     view.m_isFocused = ImGui::IsWindowFocused();
     view.m_isHovered = ImGui::IsWindowHovered();
@@ -949,6 +972,10 @@ namespace vke {
     m_offscreenCommandBuffer->resetCommandBuffer();
 
     const bool anyViewRendered = collectRenderedViews(currentFrame);
+
+    // The simulations' clocks advance once per frame, whatever the views
+    pipelineManager->updateDotsPipeline(currentFrame);
+    m_renderer3D->updateSimulations(currentFrame);
 
     m_offscreenCommandBuffer->record([this, currentFrame, anyViewRendered, &pipelineManager, &lightingManager]
     {

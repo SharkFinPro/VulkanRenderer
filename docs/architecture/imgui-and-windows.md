@@ -26,7 +26,8 @@ and update it in the same change when that behavior moves. It covers `Window` (`
 
 ## Dockspace and layout
 
-- `ImGuiInstance` integrates Dear ImGui (docking) with a configurable dockspace and scene-view window.
+- `ImGuiInstance` integrates Dear ImGui (docking) with a configurable dockspace and the views' windows
+  ([rendering.md](rendering.md)).
 - The dockspace builds its default split (the `set*DockPercent` values, then `dock*` placement) only when no dock
   tree exists yet or a percent changes, so a layout an application loads before the first frame (`imgui.ini`, or
   `LoadIniSettingsFromMemory` from `EngineConfig::ImGui::styleSetup`) is kept; the `dock*` helpers are then no-ops,

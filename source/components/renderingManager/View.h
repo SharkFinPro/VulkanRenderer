@@ -104,7 +104,8 @@ namespace vke {
     // Framebuffer pixels of the image rendered this frame; 0 x 0 when the view has no area and is not rendered.
     [[nodiscard]] vk::Extent2D getExtent() const;
 
-    // Called once per frame right after the view's image is drawn; pass nullptr / an empty function to clear.
+    // Called once per frame right after the view's image is drawn; pass nullptr / an empty function to clear. The callback
+    // can't create or destroy views (RenderingManager throws); record what to change and do it before the next render().
     void setOverlay(ViewOverlayCallback callback);
 
   protected:
