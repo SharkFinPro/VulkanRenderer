@@ -19,6 +19,10 @@ and update it in the same change when that behavior moves. Mouse picking has its
   (`ImGuiInstance::dockCenter(name)`) and detachable; with the dockspace off it floats. `mainWindow` fills the main
   window: the swapchain pass blits it before ImGui, its input comes from `!WantCaptureMouse` and its overlay is drawn on
   the background draw list. At most one view is `mainWindow`.
+- `ImGui::Image` draws an `imGuiWindow` view from a sampled-image set of the view's own target, laid out as the ImGui
+  Vulkan backend lays out its texture sets (`RenderTargetLayouts::getImGuiImageDescriptorSetLayout`; the backend binds
+  its own sampler), so views take nothing from ImGui's fixed pool (`EngineConfig::ImGui::maxTextures`) and any number
+  can be live.
 - Camera driving (`VulkanEngine::updateInput`): each distinct enabled `Camera` attached to a live view gets
   `processInput` once (movement while any attached view is focused, rotation while any is right-dragged) and
   `processScroll` once (while any is hovered), then its pose is copied into every attached view every frame. A view with

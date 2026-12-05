@@ -555,16 +555,32 @@ namespace vke {
       .height = contentRegionAvailable.y
     };
 
-    const auto offscreenImageDescriptorSet = view.m_renderTarget->getOffscreenResolveImageResource(currentFrame).getDescriptorSet();
+    // A set the view owns, so views don't use up ImGui's fixed descriptor pool
+    const auto offscreenImageDescriptorSet = view.m_renderTarget->getImGuiImageDescriptorSet(currentFrame);
 
     ImGui::Image(static_cast<ImTextureRef>(offscreenImageDescriptorSet), contentRegionAvailable);
+
+    updateGuiWindowViewInput(view);
+
+    if (view.m_overlay)
+    {
+      view.m_overlay(ImGui::GetWindowDrawList(), view.m_rect);
+    }
+
+    ImGui::End();
+  }
+
+  void RenderingManager::updateGuiWindowViewInput(View& view)
+  {
+    const ImVec2 imagePos(view.m_rect.x, view.m_rect.y);
+    const ImVec2 imageSize(view.m_rect.width, view.m_rect.height);
 
     // An image isn't an interactive item, so a left press on it counts as a press on the window's body, which moves
     // the window once it is undocked. A button over the image takes the press instead. Overlap is allowed so items an
     // application submits from the overlay, over the view, still receive the mouse.
     ImGui::SetCursorScreenPos(imagePos);
     ImGui::SetNextItemAllowOverlap();
-    ImGui::InvisibleButton("##viewImage", contentRegionAvailable);
+    ImGui::InvisibleButton("##viewImage", imageSize);
 
     // The image rather than the window: a press on a floating view's title bar or border, or on an item an
     // application drew over the view (which takes hover from this overlapping button), is not a camera drag.
@@ -585,13 +601,6 @@ namespace vke {
       ImGui::SetWindowFocus();
       view.m_isFocused = true;
     }
-
-    if (view.m_overlay)
-    {
-      view.m_overlay(ImGui::GetWindowDrawList(), view.m_rect);
-    }
-
-    ImGui::End();
   }
 
   bool RenderingManager::updateViewRightDrag(View& view,
@@ -790,26 +799,7 @@ namespace vke {
 
     if (picking)
     {
-      if (!m_renderer3D->isMousePickingActive())
-      {
-        m_renderer3D->updateMousePickingHover();
-      }
-      else
-      {
-        const GpuProfileScope pickingScope(*renderInfo.commandBuffer, "Mouse picking");
-
-        target.beginMousePickingRendering(renderInfo.commandBuffer, currentFrame);
-
-        m_renderer3D->renderMousePicking(&renderInfo, pipelineManager);
-
-        renderInfo.commandBuffer->endRendering();
-
-        m_renderer3D->recordMousePickingReadback(
-          renderInfo.commandBuffer,
-          view.m_renderTarget->getMousePickingColorImageResource(currentFrame).getImage(),
-          currentFrame
-        );
-      }
+      recordViewPicking(viewIndex, pipelineManager);
     }
 
     if (m_renderer3D->hasOutlines())
@@ -833,6 +823,46 @@ namespace vke {
 
       target.endRayTracingRendering(renderInfo.commandBuffer, currentFrame);
     }
+
+    recordViewScene(viewIndex, traced, pipelineManager, lightingManager);
+  }
+
+  void RenderingManager::recordViewPicking(const size_t viewIndex,
+                                           const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    if (!m_renderer3D->isMousePickingActive())
+    {
+      m_renderer3D->updateMousePickingHover();
+      return;
+    }
+
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+    const uint32_t currentFrame = renderInfo.currentFrame;
+
+    const GpuProfileScope pickingScope(*renderInfo.commandBuffer, "Mouse picking");
+
+    target.beginMousePickingRendering(renderInfo.commandBuffer, currentFrame);
+
+    m_renderer3D->renderMousePicking(&renderInfo, pipelineManager);
+
+    renderInfo.commandBuffer->endRendering();
+
+    m_renderer3D->recordMousePickingReadback(
+      renderInfo.commandBuffer,
+      m_renderedViews[viewIndex]->m_renderTarget->getMousePickingColorImageResource(currentFrame).getImage(),
+      currentFrame
+    );
+  }
+
+  void RenderingManager::recordViewScene(const size_t viewIndex,
+                                         const bool traced,
+                                         const std::shared_ptr<PipelineManager>& pipelineManager,
+                                         const std::shared_ptr<LightingManager>& lightingManager)
+  {
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+    const uint32_t currentFrame = renderInfo.currentFrame;
 
     const GpuProfileScope sceneScope(*renderInfo.commandBuffer, "Scene");
 

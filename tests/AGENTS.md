@@ -37,7 +37,8 @@ Each validates one system:
 - `multiView`: the reference for runtime views. A "Scene View" with the engine camera, and a "Views" panel whose
   "Add view" button creates "View N" with a camera of its own and "Remove" destroys it; hovering an object in any view
   outlines it. `--raster` turns ray tracing off, `--main-window` drops the dockspace and fills the main window with one
-  view, `--script` adds, removes and adds views by itself, then closes the window after about 320 frames.
+  view, `--script` adds five views (more than ImGui's texture pool holds), removes one and adds another by itself, then
+  closes the window after about 320 frames.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon.

@@ -195,6 +195,9 @@ namespace vke {
     void renderGuiWindowView(View& view,
                              uint32_t currentFrame);
 
+    // Draws the button over the view's image that takes its mouse presses, and updates the view's hover, focus and drag
+    void updateGuiWindowViewInput(View& view);
+
     // Gives the view's target images of the extent, once the device is idle
     void resizeView(View& view,
                     vk::Extent2D extent) const;
@@ -216,6 +219,16 @@ namespace vke {
                     bool traced,
                     const std::shared_ptr<PipelineManager>& pipelineManager,
                     const std::shared_ptr<LightingManager>& lightingManager);
+
+    // In the picking view only
+    void recordViewPicking(size_t viewIndex,
+                           const std::shared_ptr<PipelineManager>& pipelineManager);
+
+    // The view's scene pass: the traced image composited or the raster scene, then the overlays
+    void recordViewScene(size_t viewIndex,
+                         bool traced,
+                         const std::shared_ptr<PipelineManager>& pipelineManager,
+                         const std::shared_ptr<LightingManager>& lightingManager);
 
     // What follows the view's own geometry in its scene pass, whether it was rasterized or traced
     void recordSceneOverlays(size_t viewIndex,

@@ -17,6 +17,11 @@ namespace vke {
     // The scene image a view shows: one combined image sampler at binding 0, for the fragment stage.
     [[nodiscard]] vk::DescriptorSetLayout getOffscreenImageDescriptorSetLayout() const;
 
+    // The same image as ImGui draws it: one sampled image at binding 0, for the fragment stage, defined as the ImGui
+    // Vulkan backend defines its texture sets (it binds its own sampler in set 1), so ImGui::Image can draw a view from
+    // a set the view owns rather than one from ImGui's fixed pool.
+    [[nodiscard]] vk::DescriptorSetLayout getImGuiImageDescriptorSetLayout() const;
+
     [[nodiscard]] vk::DescriptorSetLayout getOutlineMaskDescriptorSetLayout() const;
 
     // The traced color (binding 0) and depth (binding 1), sampled by the composite pass.
@@ -38,6 +43,8 @@ namespace vke {
     vk::raii::Sampler m_maskSampler = nullptr;
 
     vk::raii::DescriptorSetLayout m_offscreenImageLayout = nullptr;
+
+    vk::raii::DescriptorSetLayout m_imGuiImageLayout = nullptr;
 
     vk::raii::DescriptorSetLayout m_outlineMaskLayout = nullptr;
 

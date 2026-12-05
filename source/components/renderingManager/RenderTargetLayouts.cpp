@@ -1,15 +1,17 @@
 #include "RenderTargetLayouts.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include <array>
+#include <cstdint>
 
-namespace vke {
+namespace {
 
-  RenderTargetLayouts::RenderTargetLayouts(const std::shared_ptr<LogicalDevice>& logicalDevice)
+  [[nodiscard]] vk::SamplerCreateInfo makeSamplerInfo(const vk::Filter filter,
+                                                      const vk::SamplerMipmapMode mipmapMode)
   {
-    constexpr vk::SamplerCreateInfo samplerInfo {
-      .magFilter = vk::Filter::eLinear,
-      .minFilter = vk::Filter::eLinear,
-      .mipmapMode = vk::SamplerMipmapMode::eLinear,
+    return {
+      .magFilter = filter,
+      .minFilter = filter,
+      .mipmapMode = mipmapMode,
       .addressModeU = vk::SamplerAddressMode::eClampToEdge,
       .addressModeV = vk::SamplerAddressMode::eClampToEdge,
       .addressModeW = vk::SamplerAddressMode::eClampToEdge,
@@ -23,67 +25,73 @@ namespace vke {
       .borderColor = vk::BorderColor::eIntOpaqueBlack,
       .unnormalizedCoordinates = vk::False
     };
+  }
 
-    m_sampler = logicalDevice->createSampler(samplerInfo);
-
-    auto maskSamplerInfo = samplerInfo;
-    maskSamplerInfo.magFilter = vk::Filter::eNearest;
-    maskSamplerInfo.minFilter = vk::Filter::eNearest;
-    maskSamplerInfo.mipmapMode = vk::SamplerMipmapMode::eNearest;
-
-    m_maskSampler = logicalDevice->createSampler(maskSamplerInfo);
-
-    const auto createLayout = [&logicalDevice](const vk::ArrayProxy<const vk::DescriptorSetLayoutBinding>& bindings) {
-      return logicalDevice->createDescriptorSetLayout({
-        .bindingCount = bindings.size(),
-        .pBindings = bindings.data()
-      });
-    };
-
-    constexpr vk::DescriptorSetLayoutBinding sampledImage {
-      .binding = 0,
-      .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+  [[nodiscard]] constexpr vk::DescriptorSetLayoutBinding makeBinding(const uint32_t binding,
+                                                                     const vk::DescriptorType type,
+                                                                     const vk::ShaderStageFlags stages)
+  {
+    return {
+      .binding = binding,
+      .descriptorType = type,
       .descriptorCount = 1,
-      .stageFlags = vk::ShaderStageFlagBits::eFragment
+      .stageFlags = stages
     };
+  }
 
-    m_offscreenImageLayout = createLayout({ sampledImage });
+  [[nodiscard]] vk::raii::DescriptorSetLayout createLayout(
+    const vke::LogicalDevice& logicalDevice,
+    const vk::ArrayProxy<const vk::DescriptorSetLayoutBinding>& bindings)
+  {
+    return logicalDevice.createDescriptorSetLayout({
+      .bindingCount = bindings.size(),
+      .pBindings = bindings.data()
+    });
+  }
 
-    m_outlineMaskLayout = createLayout({ sampledImage });
+  constexpr vk::ShaderStageFlags fragment = vk::ShaderStageFlagBits::eFragment;
+  constexpr vk::ShaderStageFlags raygen = vk::ShaderStageFlagBits::eRaygenKHR;
 
-    constexpr std::array<vk::DescriptorSetLayoutBinding, 2> sampledImages {{
-      sampledImage,
-      {
-        .binding = 1,
-        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eFragment
-      }
-    }};
+  constexpr vk::DescriptorSetLayoutBinding sampledImage =
+    makeBinding(0, vk::DescriptorType::eCombinedImageSampler, fragment);
 
-    m_rayTracingImagesLayout = createLayout(sampledImages);
+  constexpr std::array<vk::DescriptorSetLayoutBinding, 2> sampledImages {{
+    sampledImage,
+    makeBinding(1, vk::DescriptorType::eCombinedImageSampler, fragment)
+  }};
 
-    constexpr std::array<vk::DescriptorSetLayoutBinding, 2> storageImages {{
-      {
-        .binding = 0,
-        .descriptorType = vk::DescriptorType::eStorageImage,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eRaygenKHR
-      },
-      {
-        .binding = 1,
-        .descriptorType = vk::DescriptorType::eStorageImage,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eRaygenKHR
-      }
-    }};
+  constexpr std::array<vk::DescriptorSetLayoutBinding, 2> storageImages {{
+    makeBinding(0, vk::DescriptorType::eStorageImage, raygen),
+    makeBinding(1, vk::DescriptorType::eStorageImage, raygen)
+  }};
 
-    m_rayTracingOutputLayout = createLayout(storageImages);
+  // Defined as the ImGui Vulkan backend defines its texture sets
+  constexpr vk::DescriptorSetLayoutBinding imGuiImage = makeBinding(0, vk::DescriptorType::eSampledImage, fragment);
+
+} // namespace
+
+namespace vke {
+
+  RenderTargetLayouts::RenderTargetLayouts(const std::shared_ptr<LogicalDevice>& logicalDevice)
+    : m_sampler(logicalDevice->createSampler(makeSamplerInfo(vk::Filter::eLinear, vk::SamplerMipmapMode::eLinear))),
+      m_maskSampler(
+        logicalDevice->createSampler(makeSamplerInfo(vk::Filter::eNearest, vk::SamplerMipmapMode::eNearest))),
+      m_offscreenImageLayout(createLayout(*logicalDevice, sampledImage)),
+      m_imGuiImageLayout(createLayout(*logicalDevice, imGuiImage)),
+      m_outlineMaskLayout(createLayout(*logicalDevice, sampledImage)),
+      m_rayTracingImagesLayout(createLayout(*logicalDevice, sampledImages)),
+      m_rayTracingOutputLayout(createLayout(*logicalDevice, storageImages))
+  {
   }
 
   vk::DescriptorSetLayout RenderTargetLayouts::getOffscreenImageDescriptorSetLayout() const
   {
     return *m_offscreenImageLayout;
+  }
+
+  vk::DescriptorSetLayout RenderTargetLayouts::getImGuiImageDescriptorSetLayout() const
+  {
+    return *m_imGuiImageLayout;
   }
 
   vk::DescriptorSetLayout RenderTargetLayouts::getOutlineMaskDescriptorSetLayout() const

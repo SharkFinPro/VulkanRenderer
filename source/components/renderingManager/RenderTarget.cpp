@@ -16,6 +16,8 @@ namespace vke {
 
     createOffscreenImageDescriptorSet();
 
+    createImGuiImageDescriptorSet();
+
     createOutlineMaskDescriptorSet();
 
     createRayTracingImagesDescriptorSet();
@@ -46,6 +48,11 @@ namespace vke {
   vk::DescriptorSet RenderTarget::getOffscreenImageDescriptorSet(const uint32_t currentFrame) const
   {
     return m_offscreenImageDescriptorSet->getDescriptorSet(currentFrame);
+  }
+
+  vk::DescriptorSet RenderTarget::getImGuiImageDescriptorSet(const uint32_t currentFrame) const
+  {
+    return m_imGuiImageDescriptorSet->getDescriptorSet(currentFrame);
   }
 
   vk::DescriptorSet RenderTarget::getOutlineMaskDescriptorSet(const uint32_t currentFrame) const
@@ -102,6 +109,27 @@ namespace vke {
       }};
 
       return descriptorWrites;
+    });
+
+    m_imGuiImageInfos.clear();
+    for (const auto& resolveImageResource : m_offscreenResolveImageResources)
+    {
+      m_imGuiImageInfos.push_back({
+        .imageView = resolveImageResource.getImageView(),
+        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
+      });
+    }
+
+    m_imGuiImageDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
+    {
+      return vk::WriteDescriptorSet {
+        .dstSet = descriptorSet,
+        .dstBinding = 0,
+        .dstArrayElement = 0,
+        .descriptorCount = 1,
+        .descriptorType = vk::DescriptorType::eSampledImage,
+        .pImageInfo = &m_imGuiImageInfos.at(frame)
+      };
     });
 
     m_outlineMaskImageInfos.clear();
@@ -486,14 +514,16 @@ namespace vke {
   {
     const uint32_t frames = m_logicalDevice->getMaxFramesInFlight();
 
-    // Per frame: the offscreen image, the mask, the two traced images sampled and the two traced images as storage
-    const std::array<vk::DescriptorPoolSize, 2> poolSizes {{
+    // Per frame: the offscreen image, the mask, the two traced images sampled, the two traced images as storage and the
+    // image ImGui samples
+    const std::array<vk::DescriptorPoolSize, 3> poolSizes {{
       { vk::DescriptorType::eCombinedImageSampler, frames * 4 },
-      { vk::DescriptorType::eStorageImage, frames * 2 }
+      { vk::DescriptorType::eStorageImage, frames * 2 },
+      { vk::DescriptorType::eSampledImage, frames }
     }};
 
     const vk::DescriptorPoolCreateInfo poolCreateInfo {
-      .maxSets = frames * 4,
+      .maxSets = frames * 5,
       .poolSizeCount = static_cast<uint32_t>(poolSizes.size()),
       .pPoolSizes = poolSizes.data()
     };
@@ -505,6 +535,12 @@ namespace vke {
   {
     m_offscreenImageDescriptorSet = std::make_unique<DescriptorSet>(
       m_logicalDevice, *m_descriptorPool, m_layouts->getOffscreenImageDescriptorSetLayout());
+  }
+
+  void RenderTarget::createImGuiImageDescriptorSet()
+  {
+    m_imGuiImageDescriptorSet = std::make_unique<DescriptorSet>(
+      m_logicalDevice, *m_descriptorPool, m_layouts->getImGuiImageDescriptorSetLayout());
   }
 
   void RenderTarget::createOutlineMaskDescriptorSet()

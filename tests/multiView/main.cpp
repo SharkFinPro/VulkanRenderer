@@ -58,8 +58,10 @@ namespace {
     bool docked = false;
   };
 
-  // Frames a newly shown ImGui window needs before it is drawn, and when the script adds, removes and ends
+  // Frames a newly shown ImGui window needs before it is drawn, and when the script adds, removes and ends. It adds
+  // more views than ImGui's own texture pool could hold, which views must not draw from.
   constexpr int scriptAddFrame = 20;
+  constexpr int scriptAddCount = 5;
   constexpr int scriptRemoveFrame = 80;
   constexpr int scriptAddAgainFrame = 90;
   constexpr int scriptEndFrame = 320;
@@ -95,7 +97,7 @@ namespace {
     const float step = static_cast<float>(number % 3);
 
     const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{
-      .position = { side * (1.0f + step), -1.0f - step, -8.0f + 2.0f * step }
+      .position = { side * (1.0f + step), -1.0f - 0.5f * step, -9.0f - 2.0f * step }
     });
 
     return renderer.getRenderingManager()->createView({ .name = "View " + std::to_string(number), .camera = camera });
@@ -179,7 +181,7 @@ namespace {
 
     if (script)
     {
-      add = add || frame == scriptAddFrame || frame == scriptAddFrame + 1 || frame == scriptAddAgainFrame;
+      add = add || (frame >= scriptAddFrame && frame < scriptAddFrame + scriptAddCount) || frame == scriptAddAgainFrame;
 
       if (frame == scriptRemoveFrame && !extraViews.empty())
       {
@@ -226,16 +228,9 @@ namespace {
     renderer.render();
   }
 
-}
-
-int main(const int argc,
-         char** argv)
-{
-  try
+  [[nodiscard]] vke::EngineConfig createConfig(const Options& options)
   {
-    const Options options = parseOptions(argc, argv);
-
-    const vke::EngineConfig engineConfig {
+    return {
       .window {
         .width = 1280,
         .height = 720,
@@ -252,8 +247,18 @@ int main(const int argc,
         .rayTracingEnabled = !options.raster
       }
     };
+  }
 
-    vke::VulkanEngine renderer(engineConfig);
+}
+
+int main(const int argc,
+         char** argv)
+{
+  try
+  {
+    const Options options = parseOptions(argc, argv);
+
+    vke::VulkanEngine renderer(createConfig(options));
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 

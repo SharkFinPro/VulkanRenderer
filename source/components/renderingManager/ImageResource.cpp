@@ -1,7 +1,6 @@
 #include "ImageResource.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "utilities/Images.h"
-#include <backends/imgui_impl_vulkan.h>
 #include <algorithm>
 
 namespace vke {
@@ -15,12 +14,6 @@ namespace vke {
 
       if (config.imageResourceType == ImageResourceType::Resolve)
       {
-        m_descriptorSet = ImGui_ImplVulkan_AddTexture(
-          config.sampler,
-          *m_imageView,
-          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-        );
-
         m_descriptorImageInfo = vk::DescriptorImageInfo{
           .sampler = config.sampler,
           .imageView = *m_imageView,
@@ -44,12 +37,6 @@ namespace vke {
 
     void ImageResource::release()
     {
-      if (m_descriptorSet)
-      {
-        ImGui_ImplVulkan_RemoveTexture(m_descriptorSet);
-        m_descriptorSet = nullptr;
-      }
-
       m_layerImageViews.clear();
       m_imageView.clear();
       m_image.clear();
@@ -74,11 +61,6 @@ namespace vke {
     vk::ImageView ImageResource::getLayerImageView(const uint32_t layer) const
     {
       return m_layerImageViews.at(layer);
-    }
-
-    vk::DescriptorSet ImageResource::getDescriptorSet() const
-    {
-      return m_descriptorSet;
     }
 
     const vk::DescriptorImageInfo& ImageResource::getDescriptorImageInfo() const

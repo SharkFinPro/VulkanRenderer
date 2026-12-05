@@ -44,8 +44,8 @@ namespace vke {
 
     ~ImageResource();
 
-    // Destroys the image, its views and memory now, and removes its ImGui descriptor set. The device must be idle, and
-    // ImGui must still exist. The shutdown of whatever owns the image calls it, since the image can be shared.
+    // Destroys the image, its views and memory now. The device must be idle. The shutdown of whatever owns the image
+    // calls it, since the image can be shared.
     void release();
 
     [[nodiscard]] vk::Image getImage() const;
@@ -58,8 +58,6 @@ namespace vke {
     // A 2D view of one layer of a cube map or array image, for rendering into that layer alone
     [[nodiscard]] vk::ImageView getLayerImageView(uint32_t layer) const;
 
-    [[nodiscard]] vk::DescriptorSet getDescriptorSet() const;
-
     [[nodiscard]] const vk::DescriptorImageInfo& getDescriptorImageInfo() const;
 
   private:
@@ -67,8 +65,6 @@ namespace vke {
     vk::raii::ImageView m_imageView = nullptr;
     std::vector<vk::raii::ImageView> m_layerImageViews;
     vk::raii::DeviceMemory m_imageMemory = nullptr;
-
-    vk::DescriptorSet m_descriptorSet = nullptr;
 
     vk::DescriptorImageInfo m_descriptorImageInfo{};
 

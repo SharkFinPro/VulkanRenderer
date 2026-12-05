@@ -33,6 +33,9 @@ namespace vke {
 
     [[nodiscard]] vk::DescriptorSet getOffscreenImageDescriptorSet(uint32_t currentFrame) const;
 
+    // The resolved image for ImGui::Image (RenderTargetLayouts::getImGuiImageDescriptorSetLayout)
+    [[nodiscard]] vk::DescriptorSet getImGuiImageDescriptorSet(uint32_t currentFrame) const;
+
     [[nodiscard]] vk::DescriptorSet getOutlineMaskDescriptorSet(uint32_t currentFrame) const;
 
     // The traced color (binding 0) and depth (binding 1), for the composite pass.
@@ -88,6 +91,9 @@ namespace vke {
 
     std::unique_ptr<DescriptorSet> m_offscreenImageDescriptorSet;
 
+    std::unique_ptr<DescriptorSet> m_imGuiImageDescriptorSet;
+    std::vector<vk::DescriptorImageInfo> m_imGuiImageInfos;
+
     std::unique_ptr<DescriptorSet> m_outlineMaskDescriptorSet;
     std::vector<vk::DescriptorImageInfo> m_outlineMaskImageInfos;
 
@@ -113,6 +119,8 @@ namespace vke {
     void createDescriptorPool();
 
     void createOffscreenImageDescriptorSet();
+
+    void createImGuiImageDescriptorSet();
 
     void createOutlineMaskDescriptorSet();
 
