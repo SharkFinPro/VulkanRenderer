@@ -61,20 +61,22 @@ namespace vke {
       };
     }
 
+    // Depth, plus stencil when the format has it
+    vk::ImageAspectFlags depthAspectMask(const vk::Format format)
+    {
+      return Images::hasStencilComponent(format)
+        ? vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil
+        : vk::ImageAspectFlags(vk::ImageAspectFlagBits::eDepth);
+    }
+
   } // namespace
 
   RenderTarget::RenderTarget(std::shared_ptr<LogicalDevice> logicalDevice,
                              const vk::CommandPool commandPool,
                              std::shared_ptr<const RenderTargetLayouts> layouts)
-    : m_logicalDevice(std::move(logicalDevice)), m_commandPool(commandPool), m_layouts(std::move(layouts))
+    : m_logicalDevice(std::move(logicalDevice)), m_commandPool(commandPool), m_layouts(std::move(layouts)),
+      m_depthAspectMask(depthAspectMask(m_logicalDevice->getPhysicalDevice()->findDepthFormat()))
   {
-    m_depthAspectMask = vk::ImageAspectFlagBits::eDepth;
-
-    if (Images::hasStencilComponent(m_logicalDevice->getPhysicalDevice()->findDepthFormat()))
-    {
-      m_depthAspectMask |= vk::ImageAspectFlagBits::eStencil;
-    }
-
     createDescriptorPool();
 
     createOffscreenImageDescriptorSet();
