@@ -380,6 +380,8 @@ inline void displayTimingSpans(const std::vector<vke::TimingSpan>& spans,
   }
 }
 
+inline void displayFrameCounts(const vke::FrameStatistics& statistics);
+
 inline void displayFrameStatistics(const vke::Profiler& profiler)
 {
   static std::unordered_map<std::string, double> smoothed;
@@ -418,6 +420,11 @@ inline void displayFrameStatistics(const vke::Profiler& profiler)
     ImGui::TreePop();
   }
 
+  displayFrameCounts(statistics);
+}
+
+inline void displayFrameCounts(const vke::FrameStatistics& statistics)
+{
   const auto& commands = statistics.commands;
   ImGui::Text("Draws %u, instances %llu, triangles %llu", commands.drawCalls,
               static_cast<unsigned long long>(commands.instances), static_cast<unsigned long long>(commands.triangles));
