@@ -1,5 +1,7 @@
 #include "CommandBuffer.h"
+#include "DrawTriangles.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/profiler/Profiler.h"
 
 namespace vke {
   CommandBuffer::CommandBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -11,6 +13,41 @@ namespace vke {
   void CommandBuffer::setCurrentFrame(const uint32_t currentFrame)
   {
     m_currentFrame = currentFrame;
+  }
+
+  void CommandBuffer::setProfiler(Profiler* profiler)
+  {
+    m_profiler = profiler;
+  }
+
+  Profiler* CommandBuffer::getProfiler() const
+  {
+    return m_profiler;
+  }
+
+  const CommandCounts& CommandBuffer::getCommandCounts() const
+  {
+    return m_commandCounts;
+  }
+
+  void CommandBuffer::setDrawTopology(const vk::PrimitiveTopology topology) const
+  {
+    m_drawTopology = topology;
+  }
+
+  void CommandBuffer::writeTimestamp(const vk::PipelineStageFlags2 stage,
+                                     const vk::QueryPool queryPool,
+                                     const uint32_t query) const
+  {
+    m_commandBuffers[m_currentFrame].writeTimestamp2(stage, queryPool, query);
+  }
+
+  void CommandBuffer::reportCommandCounts() const
+  {
+    if (m_profiler)
+    {
+      m_profiler->addCommandCounts(m_commandCounts);
+    }
   }
 
   void CommandBuffer::beginRecording() const
@@ -80,6 +117,8 @@ namespace vke {
                                const uint32_t groupCountZ) const
   {
     m_commandBuffers[m_currentFrame].dispatch(groupCountX, groupCountY, groupCountZ);
+
+    m_commandCounts.dispatches++;
   }
 
   void CommandBuffer::bindVertexBuffers(const uint32_t firstBinding,
@@ -102,6 +141,10 @@ namespace vke {
                            const uint32_t firstInstance) const
   {
     m_commandBuffers[m_currentFrame].draw(vertexCount, instanceCount, firstVertex, firstInstance);
+
+    m_commandCounts.drawCalls++;
+    m_commandCounts.instances += instanceCount;
+    m_commandCounts.triangles += trianglesPerInstance(m_drawTopology, vertexCount) * instanceCount;
   }
 
   void CommandBuffer::drawIndexed(const uint32_t indexCount,
@@ -111,6 +154,10 @@ namespace vke {
                                   const uint32_t firstInstance) const
   {
     m_commandBuffers[m_currentFrame].drawIndexed(indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
+
+    m_commandCounts.drawCalls++;
+    m_commandCounts.instances += instanceCount;
+    m_commandCounts.triangles += trianglesPerInstance(m_drawTopology, indexCount) * instanceCount;
   }
 
   void CommandBuffer::pipelineBarrier(const vk::DependencyInfo& dependencyInfo) const
@@ -191,6 +238,8 @@ namespace vke {
       height,
       depth
     );
+
+    m_commandCounts.traceRays++;
   }
 
   void CommandBuffer::copyImage(const vk::Image& srcImage,

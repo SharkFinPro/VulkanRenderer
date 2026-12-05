@@ -117,7 +117,7 @@ namespace {
 
     check(registry.empty(), "a new registry is empty");
 
-    registry.remove(42);
+    check(!registry.remove(42), "removing an unknown id reports nothing removed");
     registry.shutdownNewestFirst([](Item&) {
       std::cout << "FAIL: called on an empty registry\n";
       ++g_failures;
@@ -125,9 +125,9 @@ namespace {
 
     Item a { "a" };
     a.id = registry.add(&a);
-    registry.remove(a.id + 1);
-    registry.remove(a.id);
-    registry.remove(a.id);
+    check(!registry.remove(a.id + 1), "removing another id removes nothing");
+    check(registry.remove(a.id), "removing a registered id reports it removed");
+    check(!registry.remove(a.id), "removing it again reports nothing removed");
 
     check(registry.empty(), "removing twice or an unknown id is harmless");
 

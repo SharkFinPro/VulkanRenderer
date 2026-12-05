@@ -9,6 +9,7 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
+#include "components/profiler/Profiler.h"
 #include "components/lighting/LightingManager.h"
 #include "components/uploadQueue/UploadQueue.h"
 #include "components/window/SwapChain.h"
@@ -44,12 +45,17 @@ namespace vke {
 
     createCommandPool();
 
-    m_frameScheduler = std::make_shared<FrameScheduler>(m_logicalDevice);
+    m_profiler = std::make_shared<Profiler>(m_logicalDevice);
+
+    m_frameScheduler = std::make_shared<FrameScheduler>(m_logicalDevice, m_profiler);
 
     m_renderer3D = std::make_shared<Renderer3D>(m_logicalDevice, assetManager);
 
     m_offscreenCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool);
     m_swapchainCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool);
+
+    m_offscreenCommandBuffer->setProfiler(m_profiler.get());
+    m_swapchainCommandBuffer->setProfiler(m_profiler.get());
 
     m_swapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_commandPool,
                                              m_presentModePreference);
@@ -91,6 +97,7 @@ namespace vke {
     m_uploadQueue.reset();
 
     m_frameScheduler->shutdown();
+    m_profiler->shutdown();
   }
 
   void RenderingManager::doRendering(const std::shared_ptr<PipelineManager>& pipelineManager,
@@ -117,7 +124,13 @@ namespace vke {
     }
 
     uint32_t imageIndex;
-    auto result = m_frameScheduler->acquireNextImage(m_swapChain->getSwapChain(), &imageIndex);
+    vk::Result result;
+
+    {
+      const CpuProfileScope acquireScope(*m_profiler, "Acquire", true);
+
+      result = m_frameScheduler->acquireNextImage(m_swapChain->getSwapChain(), &imageIndex);
+    }
 
     if (result == vk::Result::eErrorOutOfDateKHR)
     {
@@ -141,13 +154,21 @@ namespace vke {
 
     m_renderer3D->updateLightingManager(lightingManager, currentFrame);
 
-    renderGuiScene(currentFrame);
+    {
+      const CpuProfileScope sceneViewScope(*m_profiler, "Scene view");
+
+      renderGuiScene(currentFrame);
+    }
 
     recordOffscreenCommandBuffer(pipelineManager, lightingManager, currentFrame);
 
     recordSwapchainCommandBuffer(pipelineManager, currentFrame, imageIndex);
 
-    result = m_frameScheduler->queuePresent(m_swapChain->getSwapChain(), imageIndex);
+    {
+      const CpuProfileScope presentScope(*m_profiler, "Present", true);
+
+      result = m_frameScheduler->queuePresent(m_swapChain->getSwapChain(), imageIndex);
+    }
 
     if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR || m_framebufferResized)
     {
@@ -254,6 +275,8 @@ namespace vke {
     {
       m_frameScheduler->submitFrameEndWithoutSwapchain();
 
+      const CpuProfileScope minimizedScope(*m_profiler, "Minimized", true);
+
       // Without detached windows ImGui has no minimized state for the main window, and its next frame would lay the
       // dockspace out at zero size, so wait for the window to be restored. With them, one event is enough to look again.
       if (!(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable))
@@ -274,11 +297,19 @@ namespace vke {
     m_renderer3D->updateLightingManager(lightingManager, currentFrame);
 
     // The scene view may be one of the detached windows.
-    renderGuiScene(currentFrame);
+    {
+      const CpuProfileScope sceneViewScope(*m_profiler, "Scene view");
+
+      renderGuiScene(currentFrame);
+    }
 
     recordOffscreenCommandBuffer(pipelineManager, lightingManager, currentFrame);
 
-    ImGuiInstance::renderDetachedWindows();
+    {
+      const CpuProfileScope detachedScope(*m_profiler, "Detached windows");
+
+      ImGuiInstance::renderDetachedWindows();
+    }
 
     m_frameScheduler->submitFrameEndWithoutSwapchain();
   }
@@ -305,6 +336,11 @@ namespace vke {
   std::shared_ptr<FrameScheduler> RenderingManager::getFrameScheduler() const
   {
     return m_frameScheduler;
+  }
+
+  std::shared_ptr<Profiler> RenderingManager::getProfiler() const
+  {
+    return m_profiler;
   }
 
   bool RenderingManager::supportsRayTracing() const
@@ -587,6 +623,8 @@ namespace vke {
         return;
       }
 
+      const GpuProfileScope shadowScope(*m_offscreenCommandBuffer, "Shadow maps");
+
       m_renderer3D->renderShadowMaps(lightingManager, m_offscreenCommandBuffer, pipelineManager, currentFrame);
     };
 
@@ -596,6 +634,8 @@ namespace vke {
         m_renderer3D->updateMousePickingHover();
         return;
       }
+
+      const GpuProfileScope pickingScope(*renderInfo.commandBuffer, "Mouse picking");
 
       m_renderTarget->beginMousePickingRendering(renderInfo.commandBuffer, currentFrame);
 
@@ -616,6 +656,8 @@ namespace vke {
         return;
       }
 
+      const GpuProfileScope outlineMaskScope(*renderInfo.commandBuffer, "Outline mask");
+
       m_renderTarget->beginOutlineMaskRendering(renderInfo.commandBuffer, currentFrame);
 
       m_renderer3D->renderOutlineMask(&renderInfo, pipelineManager);
@@ -625,6 +667,8 @@ namespace vke {
 
     // What follows the scene's own geometry in the scene pass, whether it was rasterized or traced
     auto recordSceneOverlays = [this, currentFrame, pipelineManager](const RenderInfo& renderInfo) {
+      const GpuProfileScope overlaysScope(*renderInfo.commandBuffer, "Overlays");
+
       if (m_renderer3D->hasOutlines())
       {
         m_renderer3D->renderOutlines(&renderInfo, pipelineManager, m_renderTarget->getOutlineMaskDescriptorSet(currentFrame));
@@ -662,17 +706,25 @@ namespace vke {
     auto recordOffscreenRendering = [this, currentFrame, lightingManager, pipelineManager, recordSceneOverlays](const RenderInfo& renderInfo) {
       if (m_rayTracingEnabled)
       {
-        m_renderTarget->beginRayTracingRendering(renderInfo.commandBuffer, currentFrame);
+        bool traced = false;
 
-        const bool traced = m_renderer3D->doRayTracing(
-          &renderInfo,
-          pipelineManager,
-          lightingManager,
-          m_renderTarget->getOffscreenRayTracingImageResource(currentFrame),
-          m_renderTarget->getOffscreenRayTracingDepthImageResource(currentFrame)
-        );
+        {
+          const GpuProfileScope rayTracingScope(*renderInfo.commandBuffer, "Ray tracing");
 
-        m_renderTarget->endRayTracingRendering(renderInfo.commandBuffer, currentFrame);
+          m_renderTarget->beginRayTracingRendering(renderInfo.commandBuffer, currentFrame);
+
+          traced = m_renderer3D->doRayTracing(
+            &renderInfo,
+            pipelineManager,
+            lightingManager,
+            m_renderTarget->getOffscreenRayTracingImageResource(currentFrame),
+            m_renderTarget->getOffscreenRayTracingDepthImageResource(currentFrame)
+          );
+
+          m_renderTarget->endRayTracingRendering(renderInfo.commandBuffer, currentFrame);
+        }
+
+        const GpuProfileScope sceneScope(*renderInfo.commandBuffer, "Scene");
 
         m_renderTarget->beginOffscreenRendering(renderInfo.commandBuffer, currentFrame);
 
@@ -690,6 +742,8 @@ namespace vke {
       }
       else
       {
+        const GpuProfileScope sceneScope(*renderInfo.commandBuffer, "Scene");
+
         m_renderTarget->beginOffscreenRendering(renderInfo.commandBuffer, currentFrame);
 
         m_renderer3D->renderSky(&renderInfo, pipelineManager);
@@ -700,12 +754,16 @@ namespace vke {
       recordSceneOverlays(renderInfo);
     };
 
+    const CpuProfileScope recordScope(*m_profiler, "Record offscreen");
+
     m_offscreenCommandBuffer->setCurrentFrame(currentFrame);
 
     m_offscreenCommandBuffer->resetCommandBuffer();
 
     m_offscreenCommandBuffer->record([this, currentFrame, lightingManager, renderShadowMaps, recordMousePicking, recordOutlineMask, recordOffscreenRendering]
     {
+      const GpuProfileScope offscreenScope(*m_offscreenCommandBuffer, "Offscreen");
+
       const RenderInfo renderInfo {
         .commandBuffer = m_offscreenCommandBuffer,
         .currentFrame = currentFrame,
@@ -716,7 +774,11 @@ namespace vke {
 
       // First, even when the scene has no area to draw into, so uploads keep moving; frames that skip this pass
       // record none.
-      m_uploadQueue->record(*m_offscreenCommandBuffer);
+      {
+        const GpuProfileScope uploadScope(*m_offscreenCommandBuffer, "Uploads");
+
+        m_uploadQueue->record(*m_offscreenCommandBuffer);
+      }
 
       if (renderInfo.extent.width == 0 ||
           renderInfo.extent.height == 0)
@@ -760,12 +822,16 @@ namespace vke {
                                                       uint32_t currentFrame,
                                                       const uint32_t imageIndex) const
   {
+    const CpuProfileScope recordScope(*m_profiler, "Record swapchain");
+
     m_swapchainCommandBuffer->setCurrentFrame(currentFrame);
 
     m_swapchainCommandBuffer->resetCommandBuffer();
 
     m_swapchainCommandBuffer->record([this, pipelineManager, currentFrame, imageIndex]
     {
+      const GpuProfileScope swapchainScope(*m_swapchainCommandBuffer, "Swapchain");
+
       const RenderInfo renderInfo {
         .commandBuffer = m_swapchainCommandBuffer,
         .currentFrame = currentFrame,
@@ -808,7 +874,11 @@ namespace vke {
         renderInfo.commandBuffer->draw(4, 1, 0, 0);
       }
 
-      ImGuiInstance::render(renderInfo.commandBuffer);
+      {
+        const GpuProfileScope imGuiScope(*renderInfo.commandBuffer, "ImGui");
+
+        ImGuiInstance::render(renderInfo.commandBuffer);
+      }
 
       m_swapChain->endRendering(imageIndex, renderInfo.commandBuffer);
     });

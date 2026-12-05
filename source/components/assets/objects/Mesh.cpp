@@ -113,7 +113,7 @@ namespace vke {
   Mesh::Mesh(const std::shared_ptr<LogicalDevice>& logicalDevice,
              const std::shared_ptr<UploadQueue>& uploadQueue,
              const MeshCreateInfo& createInfo)
-    : DeviceObject(logicalDevice),
+    : DeviceObject(logicalDevice, ResourceKind::mesh),
       m_state(std::make_shared<UploadState>()),
       m_vertexStride(createInfo.vertexStride)
   {

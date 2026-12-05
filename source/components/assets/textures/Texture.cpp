@@ -10,7 +10,7 @@ namespace vke {
 
   Texture::Texture(const std::shared_ptr<LogicalDevice>& logicalDevice,
                    const vk::SamplerAddressMode samplerAddressMode)
-    : DeviceObject(logicalDevice)
+    : DeviceObject(logicalDevice, ResourceKind::texture)
   {
     createTextureSampler(logicalDevice, samplerAddressMode);
 

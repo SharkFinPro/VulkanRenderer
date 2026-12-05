@@ -8,6 +8,7 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
+#include "components/profiler/Profiler.h"
 #include "components/renderingManager/FrameScheduler.h"
 #include "components/renderingManager/RenderingManager.h"
 #include "components/renderingManager/renderer3D/Renderer3D.h"
@@ -103,10 +104,74 @@ namespace vke {
 
   void VulkanEngine::render()
   {
+    const auto profiler = m_renderingManager->getProfiler();
+
+    // Ends the previous frame's timeline, which ran until now
+    profiler->beginFrame();
+
     // The one point where the frame rate cap is enforced. Input is polled after the wait, so the camera sees fresh
     // input; what the application built before calling render() saw input from before it.
-    m_renderingManager->waitForFrameRateLimit();
+    {
+      const CpuProfileScope limitScope(*profiler, "Frame rate limit", true);
 
+      m_renderingManager->waitForFrameRateLimit();
+    }
+
+    {
+      const CpuProfileScope inputScope(*profiler, "Input");
+
+      updateInput();
+    }
+
+    const auto frameScheduler = m_renderingManager->getFrameScheduler();
+
+    {
+      const CpuProfileScope beginScope(*profiler, "Begin frame");
+
+      frameScheduler->beginFrame();
+
+      // The frame that last used this slot has finished on the GPU, so its timings can be read
+      profiler->beginGpuFrame(frameScheduler->getCurrentFrame());
+
+      m_uploadQueue->beginFrame();
+
+      // The meshes beginFrame just marked ready can swap in this frame
+      m_assetManager->updateVolumeSurfaces();
+    }
+
+    const uint32_t currentFrame = frameScheduler->getCurrentFrame();
+
+    {
+      const CpuProfileScope computeScope(*profiler, "Compute");
+
+      m_computingManager->doComputing(m_pipelineManager, currentFrame, m_renderingManager->getRenderer2D(),
+                                      m_renderingManager->getRenderer3D());
+    }
+
+    {
+      const CpuProfileScope renderingScope(*profiler, "Rendering");
+
+      m_renderingManager->doRendering(m_pipelineManager, m_lightingManager, currentFrame);
+    }
+
+    {
+      const CpuProfileScope newFrameScope(*profiler, "New frame");
+
+      createNewFrame();
+    }
+
+    {
+      // Only once this frame's draws, including ImGui's, were recorded and submitted.
+      const CpuProfileScope releaseScope(*profiler, "Release resources");
+
+      m_assetManager->destroyReleasedResources();
+    }
+
+    profiler->endFrame(m_uploadQueue->getPendingBytes());
+  }
+
+  void VulkanEngine::updateInput() const
+  {
     m_window->update();
 
     if (m_camera->isEnabled())
@@ -128,27 +193,6 @@ namespace vke {
         m_renderingManager->getRenderer3D()->setCameraParameters(m_camera->getPosition(), m_camera->getViewMatrix());
       }
     }
-
-    const auto frameScheduler = m_renderingManager->getFrameScheduler();
-
-    frameScheduler->beginFrame();
-
-    m_uploadQueue->beginFrame();
-
-    // The meshes beginFrame just marked ready can swap in this frame
-    m_assetManager->updateVolumeSurfaces();
-
-    const uint32_t currentFrame = frameScheduler->getCurrentFrame();
-
-    m_computingManager->doComputing(m_pipelineManager, currentFrame, m_renderingManager->getRenderer2D(),
-                                    m_renderingManager->getRenderer3D());
-
-    m_renderingManager->doRendering(m_pipelineManager, m_lightingManager, currentFrame);
-
-    createNewFrame();
-
-    // Only once this frame's draws, including ImGui's, were recorded and submitted.
-    m_assetManager->destroyReleasedResources();
   }
 
   std::shared_ptr<AssetManager> VulkanEngine::getAssetManager() const
@@ -237,7 +281,8 @@ namespace vke {
       engineConfig.imGui
     );
 
-    m_computingManager = std::make_shared<ComputingManager>(m_logicalDevice, m_renderingManager->getFrameScheduler());
+    m_computingManager = std::make_shared<ComputingManager>(m_logicalDevice, m_renderingManager->getFrameScheduler(),
+                                                            m_renderingManager->getProfiler());
   }
 
   void VulkanEngine::createCamera(const EngineConfig& engineConfig)

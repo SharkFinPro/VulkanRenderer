@@ -14,6 +14,8 @@ namespace vke {
   void GraphicsPipeline::bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const
   {
     commandBuffer->bindPipeline(vk::PipelineBindPoint::eGraphics, m_pipeline);
+
+    commandBuffer->setDrawTopology(m_topology);
   }
 
   void GraphicsPipeline::bindDescriptorSet(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -44,6 +46,8 @@ namespace vke {
   void GraphicsPipeline::createPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                         const GraphicsPipelineOptions& graphicsPipelineOptions)
   {
+    m_topology = graphicsPipelineOptions.states.inputAssemblyState.topology;
+
     createPipelineLayout(logicalDevice, graphicsPipelineOptions);
 
     const auto shaderModules = graphicsPipelineOptions.shaders.getShaderModules(logicalDevice);

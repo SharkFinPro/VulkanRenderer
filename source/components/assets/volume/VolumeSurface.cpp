@@ -100,7 +100,7 @@ namespace vke {
                                std::shared_ptr<const VolumeSource> source,
                                VolumePaletteContext paletteContext,
                                std::shared_ptr<VolumePalette> defaultPalette)
-    : DeviceObject(std::move(logicalDevice)),
+    : DeviceObject(std::move(logicalDevice), ResourceKind::volumeSurface),
       m_uploadQueue(std::move(uploadQueue)),
       m_jobPool(std::move(jobPool)),
       m_description(validate(description)),

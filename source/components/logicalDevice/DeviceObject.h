@@ -1,6 +1,7 @@
 #ifndef VKE_DEVICEOBJECT_H
 #define VKE_DEVICEOBJECT_H
 
+#include "ResourceKind.h"
 #include <cstdint>
 #include <memory>
 
@@ -28,7 +29,9 @@ namespace vke {
     [[nodiscard]] bool isShutDown() const;
 
   protected:
-    explicit DeviceObject(std::shared_ptr<LogicalDevice> logicalDevice);
+    // kind decides which resident count (FrameStatistics::resources), if any, the object adds to while registered.
+    explicit DeviceObject(std::shared_ptr<LogicalDevice> logicalDevice,
+                          ResourceKind kind = ResourceKind::other);
 
     // Destroys the Vulkan objects, in reverse order of creation, and what depends on them. Called once, with the device
     // idle and m_logicalDevice still set. Objects dropped here may retire from their destructors; that is safe only
@@ -54,6 +57,8 @@ namespace vke {
     friend class VulkanEngine;
 
     uint64_t m_registryId = 0;
+
+    ResourceKind m_kind = ResourceKind::other;
   };
 
 } // namespace vke

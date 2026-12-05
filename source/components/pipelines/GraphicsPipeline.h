@@ -156,6 +156,10 @@ namespace vke {
 
     void createPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                         const GraphicsPipelineOptions& graphicsPipelineOptions);
+
+  private:
+    // For the triangle count of the draws recorded while this is bound
+    vk::PrimitiveTopology m_topology = vk::PrimitiveTopology::eTriangleList;
   };
 
 } // namespace vke

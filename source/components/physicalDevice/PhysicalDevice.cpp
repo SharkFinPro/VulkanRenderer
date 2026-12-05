@@ -57,6 +57,11 @@ namespace vke {
       FeatureSpec<vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR>{ "shaderRelaxedExtendedInstruction", &vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR::shaderRelaxedExtendedInstruction }
     };
 
+    // Optional: lets the profiler reset its timestamp queries from the CPU. Without it GPU work is not timed.
+    constexpr std::array hostQueryResetFeatures {
+      FeatureSpec<vk::PhysicalDeviceVulkan12Features>{ "hostQueryReset", &vk::PhysicalDeviceVulkan12Features::hostQueryReset }
+    };
+
     template <typename Features, size_t N>
     const char* findMissingFeature(const std::array<FeatureSpec<Features>, N>& specs, const Features& supported)
     {
@@ -205,6 +210,69 @@ namespace vke {
     return m_supportsRelaxedExtendedInstruction;
   }
 
+  bool PhysicalDevice::supportsHostQueryReset() const
+  {
+    return m_supportsHostQueryReset;
+  }
+
+  bool PhysicalDevice::supportsMemoryBudget() const
+  {
+    return m_supportsMemoryBudget;
+  }
+
+  TimestampSupport PhysicalDevice::getTimestampSupport() const
+  {
+    const auto limits = m_physicalDevice.getProperties().limits;
+    const auto queueFamilies = m_physicalDevice.getQueueFamilyProperties();
+
+    const uint32_t validBits = std::min(queueFamilies[m_queueFamilyIndices.graphicsFamily.value()].timestampValidBits,
+                                        queueFamilies[m_queueFamilyIndices.computeFamily.value()].timestampValidBits);
+
+    return {
+      .supported = m_supportsHostQueryReset && limits.timestampComputeAndGraphics && validBits > 0 &&
+                   limits.timestampPeriod > 0.0f,
+      .periodNanoseconds = static_cast<double>(limits.timestampPeriod),
+      .validBits = validBits
+    };
+  }
+
+  FrameStatistics::Memory PhysicalDevice::getMemoryUsage() const
+  {
+    FrameStatistics::Memory memory {
+      .budgetAvailable = m_supportsMemoryBudget
+    };
+
+    const auto addHeaps = [&memory](const vk::PhysicalDeviceMemoryProperties& properties,
+                                    const vk::PhysicalDeviceMemoryBudgetPropertiesEXT* budget) {
+      for (uint32_t i = 0; i < properties.memoryHeapCount; i++)
+      {
+        const bool deviceLocal = static_cast<bool>(properties.memoryHeaps[i].flags & vk::MemoryHeapFlagBits::eDeviceLocal);
+        const uint64_t usage = budget ? budget->heapUsage[i] : 0;
+        const uint64_t limit = budget ? budget->heapBudget[i] : properties.memoryHeaps[i].size;
+
+        (deviceLocal ? memory.deviceLocalUsageBytes : memory.hostUsageBytes) += usage;
+        (deviceLocal ? memory.deviceLocalBudgetBytes : memory.hostBudgetBytes) += limit;
+      }
+    };
+
+    if (m_supportsMemoryBudget)
+    {
+      const auto chain = m_physicalDevice.getMemoryProperties2<
+        vk::PhysicalDeviceMemoryProperties2,
+        vk::PhysicalDeviceMemoryBudgetPropertiesEXT
+      >();
+
+      addHeaps(chain.get<vk::PhysicalDeviceMemoryProperties2>().memoryProperties,
+               &chain.get<vk::PhysicalDeviceMemoryBudgetPropertiesEXT>());
+    }
+    else
+    {
+      addHeaps(m_physicalDevice.getMemoryProperties(), nullptr);
+    }
+
+    return memory;
+  }
+
   GpuCapabilities PhysicalDevice::getCapabilities() const
   {
     const auto properties = m_physicalDevice.getProperties();
@@ -237,12 +305,19 @@ namespace vke {
     });
   }
 
-  PhysicalDevice::FeatureChain PhysicalDevice::makeEnabledFeatures(const bool rayTracing, const bool relaxedExtendedInstruction)
+  PhysicalDevice::FeatureChain PhysicalDevice::makeEnabledFeatures(const bool rayTracing,
+                                                                   const bool relaxedExtendedInstruction,
+                                                                   const bool hostQueryReset)
   {
     FeatureChain chain;
 
     enableFeatures(coreFeatures, chain.get<vk::PhysicalDeviceFeatures2>().features);
     enableFeatures(vulkan12Features, chain.get<vk::PhysicalDeviceVulkan12Features>());
+
+    if (hostQueryReset)
+    {
+      enableFeatures(hostQueryResetFeatures, chain.get<vk::PhysicalDeviceVulkan12Features>());
+    }
     enableFeatures(vulkan13Features, chain.get<vk::PhysicalDeviceVulkan13Features>());
 
     if (rayTracing)
@@ -312,6 +387,9 @@ namespace vke {
     m_physicalDevice = best->device;
     m_supportsRayTracing = best->rank.rayTracing;
     m_supportsRelaxedExtendedInstruction = checkRelaxedExtendedInstructionSupport(best->device);
+    m_supportsHostQueryReset = checkHostQueryResetSupport(best->device);
+    const std::array memoryBudgetExtensions { memoryBudgetExtension };
+    m_supportsMemoryBudget = findMissingExtension(best->device, memoryBudgetExtensions).empty();
     m_msaaSamples = getMaxUsableSampleCount();
   }
 
@@ -460,6 +538,16 @@ namespace vke {
 
     return !findMissingFeature(relaxedExtendedInstructionFeatures,
                                features.get<vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR>());
+  }
+
+  bool PhysicalDevice::checkHostQueryResetSupport(const vk::raii::PhysicalDevice& device)
+  {
+    const auto features = device.getFeatures2<
+      vk::PhysicalDeviceFeatures2,
+      vk::PhysicalDeviceVulkan12Features
+    >();
+
+    return !findMissingFeature(hostQueryResetFeatures, features.get<vk::PhysicalDeviceVulkan12Features>());
   }
 
   SwapChainSupportDetails PhysicalDevice::querySwapChainSupport(const vk::raii::PhysicalDevice& device) const

@@ -1,6 +1,7 @@
 #ifndef VKE_COMMANDBUFFER_H
 #define VKE_COMMANDBUFFER_H
 
+#include "components/profiler/FrameStatistics.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <vector>
@@ -8,6 +9,7 @@
 namespace vke {
 
   class LogicalDevice;
+  class Profiler;
 
   class CommandBuffer {
   public:
@@ -31,10 +33,30 @@ namespace vke {
     template<typename RecordFunction>
     void record(RecordFunction&& recordFunction) const
     {
+      m_commandCounts = {};
+      m_drawTopology = vk::PrimitiveTopology::eTriangleList;
       beginRecording();
       recordFunction();
       endRecording();
+      reportCommandCounts();
     }
+
+    // The profiler that GpuProfileScopes in this buffer write timestamps for, and that each recording's command counts
+    // are added to; nullptr for none. Not owned: whoever sets it keeps it alive while this buffer records.
+    void setProfiler(Profiler* profiler);
+
+    [[nodiscard]] Profiler* getProfiler() const;
+
+    // Draws, dispatches and traces recorded since the last record() began.
+    [[nodiscard]] const CommandCounts& getCommandCounts() const;
+
+    // The topology of the bound graphics pipeline, which decides how many triangles later draws count;
+    // GraphicsPipeline::bind sets it.
+    void setDrawTopology(vk::PrimitiveTopology topology) const;
+
+    void writeTimestamp(vk::PipelineStageFlags2 stage,
+                        vk::QueryPool queryPool,
+                        uint32_t query) const;
 
     void resetCommandBuffer() const;
 
@@ -139,6 +161,14 @@ namespace vke {
     std::vector<vk::raii::CommandBuffer> m_commandBuffers;
 
     uint32_t m_currentFrame = 0;
+
+    Profiler* m_profiler = nullptr;
+
+    mutable CommandCounts m_commandCounts;
+
+    mutable vk::PrimitiveTopology m_drawTopology = vk::PrimitiveTopology::eTriangleList;
+
+    void reportCommandCounts() const;
 
     virtual void beginRecording() const;
 

@@ -6,6 +6,7 @@
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/components/pipelines/implementations/vertexInputs/Vertex.h>
+#include <source/components/profiler/Profiler.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
 #include <source/components/window/PresentMode.h>
@@ -24,10 +25,13 @@
 #include <exception>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 constexpr float OBJECT_SPACING = 2.5f;
@@ -59,6 +63,17 @@ struct Samples {
   std::vector<double> submit;
   std::vector<double> render;
   std::vector<double> frame;
+
+  // From the engine's profiler, which reports each frame once the GPU has finished it
+  uint64_t lastProfiledFrame = 0;
+  std::vector<double> engineFrame;
+  std::vector<double> engineWork;
+  std::vector<double> engineWait;
+  std::vector<double> gpuFrame;
+  // Per CPU stage and GPU pass, indented by depth, in the order first seen
+  std::vector<std::pair<std::string, std::vector<double>>> cpuStages;
+  std::vector<std::pair<std::string, std::vector<double>>> gpuPasses;
+  uint32_t drawCalls = 0;
 };
 
 using Clock = std::chrono::steady_clock;
@@ -118,6 +133,12 @@ void printMetric(const char* name,
 void printSummary(const Options& options,
                   const vke::RenderingManager& rendering,
                   Samples& samples);
+
+void recordProfiledFrame(const vke::FrameStatistics& statistics,
+                         Samples& samples);
+
+void recordSpans(const std::vector<vke::TimingSpan>& spans,
+                 std::vector<std::pair<std::string, std::vector<double>>>& series);
 
 struct Scene {
   std::vector<std::shared_ptr<vke::RenderObject>> objects;
@@ -236,6 +257,8 @@ Samples runBenchmark(vke::VulkanEngine& renderer,
       samples.submit.push_back(times.submitMs);
       samples.render.push_back(times.renderMs);
       samples.frame.push_back(times.frameMs);
+
+      recordProfiledFrame(renderer.getRenderingManager()->getProfiler()->getFrameStatistics(), samples);
     }
 
     ++frameIndex;
@@ -561,7 +584,7 @@ void printMetric(const char* name,
     sum += value;
   }
 
-  std::cout << std::left << std::setw(7) << name << std::right
+  std::cout << std::left << std::setw(26) << name << std::right
             << " mean " << sum / static_cast<double>(values.size())
             << " min " << values.front()
             << " median " << percentile(values, 0.5)
@@ -595,4 +618,73 @@ void printSummary(const Options& options,
   printMetric("submit", samples.submit);
   printMetric("render", samples.render);
   printMetric("frame", samples.frame);
+
+  std::cout << "engine profiler (" << samples.engineFrame.size() << " frames, " << samples.drawCalls
+            << " draws in the last):\n";
+  printMetric("cpu frame", samples.engineFrame);
+  printMetric("cpu work", samples.engineWork);
+  printMetric("cpu wait", samples.engineWait);
+
+  for (auto& [name, values] : samples.cpuStages)
+  {
+    printMetric(name.c_str(), values);
+  }
+
+  if (samples.gpuFrame.empty())
+  {
+    std::cout << "gpu timing not available\n";
+    return;
+  }
+
+  printMetric("gpu frame", samples.gpuFrame);
+
+  for (auto& [name, values] : samples.gpuPasses)
+  {
+    printMetric(name.c_str(), values);
+  }
+}
+
+void recordProfiledFrame(const vke::FrameStatistics& statistics,
+                         Samples& samples)
+{
+  if (statistics.frameNumber <= samples.lastProfiledFrame)
+  {
+    return;
+  }
+
+  samples.lastProfiledFrame = statistics.frameNumber;
+  samples.engineFrame.push_back(statistics.cpu.frameMilliseconds);
+  samples.engineWork.push_back(statistics.cpu.workMilliseconds());
+  samples.engineWait.push_back(statistics.cpu.waitMilliseconds);
+  samples.drawCalls = statistics.commands.drawCalls;
+
+  recordSpans(statistics.cpu.spans, samples.cpuStages);
+
+  if (!statistics.gpu.available)
+  {
+    return;
+  }
+
+  samples.gpuFrame.push_back(statistics.gpu.frameMilliseconds);
+
+  recordSpans(statistics.gpu.spans, samples.gpuPasses);
+}
+
+void recordSpans(const std::vector<vke::TimingSpan>& spans,
+                 std::vector<std::pair<std::string, std::vector<double>>>& series)
+{
+  for (const auto& span : spans)
+  {
+    std::string name = "  " + std::string(span.depth * 2, ' ') + std::string(span.name) + (span.wait ? " (wait)" : "");
+
+    auto pass = std::ranges::find(series, name, &std::pair<std::string, std::vector<double>>::first);
+
+    if (pass == series.end())
+    {
+      series.emplace_back(std::move(name), std::vector<double>{});
+      pass = std::prev(series.end());
+    }
+
+    pass->second.push_back(span.durationMilliseconds);
+  }
 }

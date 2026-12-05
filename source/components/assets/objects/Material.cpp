@@ -12,7 +12,7 @@ namespace vke {
                      const vk::DescriptorSetLayout descriptorSetLayout,
                      std::shared_ptr<Texture> texture,
                      std::shared_ptr<Texture> specularMap)
-    : DeviceObject(logicalDevice),
+    : DeviceObject(logicalDevice, ResourceKind::material),
       m_descriptorSet(std::make_shared<DescriptorSet>(logicalDevice, descriptorAllocator, descriptorSetLayout)),
       m_texture(std::move(texture)),
       m_specularMap(std::move(specularMap))

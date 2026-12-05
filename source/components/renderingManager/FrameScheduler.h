@@ -9,6 +9,7 @@
 namespace vke {
 
   class LogicalDevice;
+  class Profiler;
 
   // Owns the frame synchronization objects and the per-frame submit/present policy.
   //
@@ -19,7 +20,8 @@ namespace vke {
   // semaphores remain only where WSI requires them (image acquisition and presentation).
   class FrameScheduler final : public DeviceObject {
   public:
-    explicit FrameScheduler(std::shared_ptr<LogicalDevice> logicalDevice);
+    FrameScheduler(std::shared_ptr<LogicalDevice> logicalDevice,
+                   std::shared_ptr<Profiler> profiler);
 
     // Advances to the next frame, blocking until the GPU has fully finished the frame that
     // previously used this frame-in-flight slot. Must be called once per frame, before any
@@ -67,6 +69,9 @@ namespace vke {
 
     std::vector<vk::raii::Semaphore> m_imageAvailableSemaphores; // indexed by frame in flight
     std::vector<vk::raii::Semaphore> m_renderFinishedSemaphores; // indexed by swapchain image
+
+    // Times the wait for the frame slot.
+    std::shared_ptr<Profiler> m_profiler;
 
     // Monotonic frame counter; the first beginFrame() makes it 1.
     uint64_t m_frameNumber = 0;

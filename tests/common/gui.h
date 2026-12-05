@@ -7,6 +7,7 @@
 #include <source/components/lighting/lights/Light.h>
 #include <source/components/lighting/lights/SpotLight.h>
 #include <source/components/physicalDevice/GpuCapabilities.h>
+#include <source/components/profiler/Profiler.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
 #include <source/components/renderingManager/renderer3D/foliage/Swordfern.h>
@@ -18,6 +19,9 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 
 inline void displaySwordfernGui(vke::Swordfern& swordfern,
                                 const int id)
@@ -341,6 +345,112 @@ inline void displayFramePacingOptions(const std::shared_ptr<vke::RenderingManage
   ImGui::Text("Frame time: %.2f ms", framerate > 0.0f ? 1000.0f / framerate : 0.0f);
 }
 
+// Smooths a value per key so numbers that change every frame stay readable.
+inline double smoothedValue(std::unordered_map<std::string, double>& values,
+                            const std::string& key,
+                            const double value)
+{
+  const auto [it, inserted] = values.try_emplace(key, value);
+
+  if (!inserted)
+  {
+    it->second += (value - it->second) * 0.05;
+  }
+
+  return it->second;
+}
+
+inline void displayTimingSpans(const std::vector<vke::TimingSpan>& spans,
+                               const char* prefix,
+                               std::unordered_map<std::string, double>& smoothed)
+{
+  std::string path;
+
+  for (const auto& span : spans)
+  {
+    // The key holds the depth too, so the same name under different parents stays apart
+    path.assign(prefix).append(std::to_string(span.depth)).append(span.name);
+
+    const double milliseconds = smoothedValue(smoothed, path, span.durationMilliseconds);
+
+    ImGui::Text("%*s%.*s%s", static_cast<int>(span.depth * 2), "", static_cast<int>(span.name.size()), span.name.data(),
+                span.wait ? " (wait)" : "");
+    ImGui::SameLine(ImGui::GetFontSize() * 18.0f);
+    ImGui::Text("%7.3f ms", milliseconds);
+  }
+}
+
+inline void displayFrameCounts(const vke::FrameStatistics& statistics);
+
+inline void displayFrameStatistics(const vke::Profiler& profiler)
+{
+  static std::unordered_map<std::string, double> smoothed;
+
+  const auto& statistics = profiler.getFrameStatistics();
+
+  if (statistics.frameNumber == 0)
+  {
+    ImGui::TextUnformatted("No frame finished yet");
+    return;
+  }
+
+  const double cpuFrame = smoothedValue(smoothed, "cpu frame", statistics.cpu.frameMilliseconds);
+  const double cpuWork = smoothedValue(smoothed, "cpu work", statistics.cpu.workMilliseconds());
+
+  ImGui::Text("CPU: %.3f ms per frame, %.3f ms working", cpuFrame, cpuWork);
+
+  if (statistics.gpu.available)
+  {
+    ImGui::Text("GPU: %.3f ms per frame", smoothedValue(smoothed, "gpu frame", statistics.gpu.frameMilliseconds));
+  }
+  else
+  {
+    ImGui::TextUnformatted("GPU: timing not supported on this device");
+  }
+
+  if (ImGui::TreeNode("CPU stages"))
+  {
+    displayTimingSpans(statistics.cpu.spans, "cpu", smoothed);
+    ImGui::TreePop();
+  }
+
+  if (statistics.gpu.available && ImGui::TreeNode("GPU passes"))
+  {
+    displayTimingSpans(statistics.gpu.spans, "gpu", smoothed);
+    ImGui::TreePop();
+  }
+
+  displayFrameCounts(statistics);
+}
+
+inline void displayFrameCounts(const vke::FrameStatistics& statistics)
+{
+  const auto& commands = statistics.commands;
+  ImGui::Text("Draws %u, instances %llu, triangles %llu", commands.drawCalls,
+              static_cast<unsigned long long>(commands.instances), static_cast<unsigned long long>(commands.triangles));
+  ImGui::Text("Dispatches %u, ray traces %u", commands.dispatches, commands.traceRays);
+
+  const auto& resources = statistics.resources;
+  ImGui::Text("Textures %u, models %u, meshes %u", resources.textures, resources.models, resources.meshes);
+  ImGui::Text("Render objects %u, materials %u, lights %u, volume surfaces %u", resources.renderObjects,
+              resources.materials, resources.lights, resources.volumeSurfaces);
+
+  constexpr double mebibyte = 1024.0 * 1024.0;
+  const auto& memory = statistics.memory;
+
+  if (memory.budgetAvailable)
+  {
+    ImGui::Text("Device memory %.1f / %.1f MiB, host %.1f / %.1f MiB", memory.deviceLocalUsageBytes / mebibyte,
+                memory.deviceLocalBudgetBytes / mebibyte, memory.hostUsageBytes / mebibyte, memory.hostBudgetBytes / mebibyte);
+  }
+  else
+  {
+    ImGui::TextUnformatted("Memory usage not reported on this device");
+  }
+
+  ImGui::Text("Pending uploads %.2f MiB", statistics.pendingUploadBytes / mebibyte);
+}
+
 inline void displaySceneOptions(const std::shared_ptr<vke::RenderingManager>& renderingManager,
                                 const vke::GpuCapabilities& capabilities)
 {
@@ -365,6 +475,11 @@ inline void displaySceneOptions(const std::shared_ptr<vke::RenderingManager>& re
   displayRayTracingOption(renderingManager);
 
   displayFramePacingOptions(renderingManager);
+
+  if (ImGui::CollapsingHeader("Frame Statistics"))
+  {
+    displayFrameStatistics(*renderingManager->getProfiler());
+  }
 
   ImGui::End();
 }

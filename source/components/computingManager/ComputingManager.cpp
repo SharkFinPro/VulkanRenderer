@@ -3,6 +3,7 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
+#include "components/profiler/Profiler.h"
 #include "components/renderingManager/FrameScheduler.h"
 #include "components/renderingManager/renderer2D/Renderer2D.h"
 #include "components/renderingManager/renderer3D/Renderer3D.h"
@@ -10,12 +11,15 @@
 namespace vke {
 
   ComputingManager::ComputingManager(std::shared_ptr<LogicalDevice> logicalDevice,
-                                     std::shared_ptr<FrameScheduler> frameScheduler)
-    : m_logicalDevice(std::move(logicalDevice)), m_frameScheduler(std::move(frameScheduler))
+                                     std::shared_ptr<FrameScheduler> frameScheduler,
+                                     std::shared_ptr<Profiler> profiler)
+    : m_logicalDevice(std::move(logicalDevice)), m_frameScheduler(std::move(frameScheduler)),
+      m_profiler(std::move(profiler))
   {
     createCommandPool();
 
     m_computeCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool);
+    m_computeCommandBuffer->setProfiler(m_profiler.get());
   }
 
   void ComputingManager::doComputing(const std::shared_ptr<PipelineManager>& pipelineManager,
@@ -56,6 +60,8 @@ namespace vke {
     const auto* in = &inputs;
 
     m_computeCommandBuffer->record([this, in] {
+      const GpuProfileScope computeScope(*m_computeCommandBuffer, "Compute");
+
       if (in->doDots)
       {
         in->pipelineManager->computeDotsPipeline(m_computeCommandBuffer, in->currentFrame);

@@ -9,7 +9,7 @@ namespace vke {
   RenderObject::RenderObject(const std::shared_ptr<LogicalDevice>& logicalDevice,
                              std::shared_ptr<Material> material,
                              std::shared_ptr<Model> model)
-    : DeviceObject(logicalDevice),
+    : DeviceObject(logicalDevice, ResourceKind::renderObject),
       m_material(std::move(material)),
       m_model(std::move(model))
   {

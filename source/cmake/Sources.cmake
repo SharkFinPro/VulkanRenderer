@@ -64,6 +64,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   # Command Buffer Management
   components/commandBuffer/CommandBuffer.cpp
   components/commandBuffer/CommandBuffer.h
+  components/commandBuffer/DrawTriangles.h
   components/commandBuffer/SingleUseCommandBuffer.cpp
   components/commandBuffer/SingleUseCommandBuffer.h
 
@@ -109,6 +110,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/logicalDevice/PooledMemoryKey.h
   components/logicalDevice/LogicalDevice.cpp
   components/logicalDevice/LogicalDevice.h
+  components/logicalDevice/ResourceKind.h
 
   # Physical Device Management
   components/physicalDevice/DeviceRanking.cpp
@@ -117,6 +119,11 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/physicalDevice/PhysicalDevice.cpp
   components/physicalDevice/PhysicalDevice.h
   components/physicalDevice/RayRecursion.h
+
+  # Profiling - frame timings and statistics
+  components/profiler/FrameStatistics.h
+  components/profiler/Profiler.cpp
+  components/profiler/Profiler.h
 
   # Rendering Manager
     # Renderer2D
@@ -249,6 +256,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/JobPool.h
   utilities/ShutdownRegistry.h
   utilities/TextureSlots.h
+  utilities/TimingSpans.h
   utilities/UploadSchedule.h
 )
 
