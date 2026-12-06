@@ -74,7 +74,7 @@
 - **Dependency direction (must hold):** `tests/*` -> `VulkanEngine`; within the library, `components/*` may use
   `utilities/*`; `utilities/*` depends on nothing engine-specific. Tests never depend on each other; engine never
   depends on tests.
-- Detail (presets and `VKE_PROFILE`, dependencies, shader flags, header copies, the precompiled header):
+- Detail (presets and `VKE_PROFILE`, dependencies and vcpkg, shader flags, header copies, the precompiled header):
   [build.md](docs/architecture/build.md).
 
 ## Architecture Overview

@@ -15,9 +15,44 @@ update it in the same change when that behavior moves. The modules live in `sour
 ## Library and dependencies
 
 - Built as a **shared library** (`BUILD_SHARED_LIBS ON`); on MSVC, `WINDOWS_EXPORT_ALL_SYMBOLS`.
-- Dependencies are fetched with `FetchContent` in `External.cmake`: GLFW 3.4, GLM 1.0.1, Assimp 6.0.2, stb (master),
+- Dependencies are declared with `FetchContent` in `External.cmake`: GLFW 3.4, GLM 1.0.1, Assimp 6.0.2, stb (master),
   ImGui (docking), FreeType 2.14.1. Vulkan is `find_package`d. `imgui` is compiled as a local static target with the
-  GLFW+Vulkan backends.
+  GLFW+Vulkan backends. Under vcpkg (below) glfw, glm, assimp and freetype come prebuilt instead.
+- The engine links the same target names in both paths: `glfw`, `assimp::assimp`, `glm::glm-header-only` and
+  `freetype`. Configure prints one status line per package saying whether vcpkg or `FetchContent` supplied it.
+
+## vcpkg
+
+- A fresh build directory compiles glfw, assimp and freetype from source. With vcpkg in manifest mode they come from
+  its binary cache instead. `FetchContent` stays as the fallback for each package.
+- To enable it, set `VCPKG_ROOT` to a vcpkg clone and configure a fresh build directory: a toolchain is read on the
+  first configure only. The root `CMakeLists.txt` then uses `$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake`, but only
+  when this repo is the top-level project and no toolchain was passed. `-DVKE_USE_VCPKG=OFF` forces `FetchContent`.
+  The clone needs the git trees of the pinned versions, so clone it fully or blobless, not shallow.
+- With a toolchain, `External.cmake` adds `FIND_PACKAGE_ARGS` (`CONFIG GLOBAL`) to those four declares, so
+  `find_package` runs first and `FetchContent` only when it fails. Without one nothing is looked up, so a system or
+  Homebrew copy is never picked up by accident. `GLOBAL` lets `tests/`, a sibling of `source/`, see the targets.
+- `imgui` and `stb` always use `FetchContent`: imgui tracks the docking branch head and the engine compiles its GLFW
+  and Vulkan backends itself, and stb is header-only at master. On Linux glfw also stays on `FetchContent` (the
+  manifest lists `glfw3` as `!linux`): the vcpkg port builds X11 only unless its `wayland` feature builds Wayland from
+  source, while the fetched glfw 3.4 build has both backends.
+- Triplets are dynamic because the engine is a shared library (`BUILD_SHARED_LIBS ON`), and an application that calls
+  glfw itself must share the instance the engine initialized: a static glfw in both would split its global state. The
+  Windows default `x64-windows` is dynamic. On Linux and macOS the root defaults `VCPKG_TARGET_TRIPLET` to
+  `x64-linux-dynamic`, `arm64-linux-dynamic`, `x64-osx-dynamic` or `arm64-osx-dynamic`; a triplet passed on the command
+  line wins. On Windows vcpkg copies the DLLs next to each executable. Elsewhere the root sets
+  `CMAKE_INSTALL_RPATH_USE_LINK_PATH` under vcpkg, so the executables in `bin/` find libraries in `vcpkg_installed`.
+- `vcpkg.json` pins each library (`overrides`) to the version `External.cmake` fetches. The `vcpkgPins` headless check
+  fails when they drift, or when a manifest dependency has no override. FreeType is the one documented exception:
+  vcpkg has no 2.14.1, so it pins 2.14.3 against the tag `VER-2-14-1`, and the check accepts exactly that pair. Bump a
+  tag and its override together.
+- Some pins exist only to keep the old versions buildable. `minizip` is pinned because the assimp 6.0.2 port needs
+  the targets of minizip 1.3.1. glm and assimp name a `port-version` because their first port version does not build
+  now (a changed glm archive hash, the minizip targets).
+- The binary cache is vcpkg's default or `VCPKG_BINARY_SOURCES`. CI clones vcpkg at the baseline, bootstraps it and
+  caches that directory.
+- vcpkg reads only the top-level manifest. An application that adds the engine must list `glm`, `glfw3`, `assimp` and
+  `freetype` in its own `vcpkg.json` to use vcpkg for them. Any it omits are built by `FetchContent` as before.
 - `Headers.cmake` copies public headers (`*.h`) into `include/VulkanEngine/` for external (FetchContent) consumers.
   The copies are not self-contained: their rooted includes resolve through the exported `source/` directory, so a
   consumer links the `VulkanEngine` target rather than only adding the copy directory to its include path. A
