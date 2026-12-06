@@ -10,7 +10,10 @@ namespace vke {
 
       createImageView(config);
 
-      transitionImageLayout(config);
+      if (config.transitionOnCreate)
+      {
+        transitionImageLayout(config);
+      }
 
       if (config.imageResourceType == ImageResourceType::Resolve)
       {

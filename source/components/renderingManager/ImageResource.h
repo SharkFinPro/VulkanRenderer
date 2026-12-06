@@ -30,6 +30,7 @@ namespace vke {
     vk::Sampler sampler = nullptr;
     bool isCubeMap = false;
     uint32_t layerCount = 1; // Above 1 makes a 2D array image; ignored for cube maps, which have 6
+    bool transitionOnCreate = true; // false: left in UNDEFINED, for images whose first use transitions them
   };
 
   class ImageResource final {

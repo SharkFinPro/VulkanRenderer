@@ -123,6 +123,10 @@ namespace vke {
     // Hands the target to the device's deferred destruction queue
     void retireRenderTarget();
 
+    // Gives the target the extent without idling the device (chooseViewTargetResize): a target with no images is sized
+    // in place, one with images is replaced by a new target and retired. A throw leaves the old target in place.
+    void resizeRenderTarget(vk::Extent2D extent);
+
     std::string m_name;
 
     ViewPresentation m_presentation;
@@ -150,6 +154,10 @@ namespace vke {
     float m_pixelsPer2DUnit = 1.0f;
 
     ViewOverlayCallback m_overlay;
+
+    // What a replacement target is built from
+    vk::CommandPool m_commandPool;
+    std::shared_ptr<const RenderTargetLayouts> m_layouts;
 
     std::shared_ptr<RenderTarget> m_renderTarget;
   };

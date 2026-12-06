@@ -18,12 +18,14 @@ namespace vke {
       m_fieldOfView(config.fieldOfViewDegrees),
       m_nearPlane(config.nearPlane),
       m_farPlane(config.farPlane),
-      m_draws2D(config.draws2D)
+      m_draws2D(config.draws2D),
+      m_commandPool(commandPool),
+      m_layouts(std::move(layouts))
   {
     // The same checks as setProjectionParameters, so a view never holds a projection the renderers can't use
     setProjectionParameters(config.fieldOfViewDegrees, config.nearPlane, config.farPlane);
 
-    m_renderTarget = std::make_shared<RenderTarget>(m_logicalDevice, commandPool, std::move(layouts));
+    m_renderTarget = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
   }
 
   View::~View() = default;
@@ -33,6 +35,7 @@ namespace vke {
     m_overlay = nullptr;
 
     m_renderTarget.reset();
+    m_layouts.reset();
   }
 
   const std::string& View::getName() const
@@ -161,6 +164,33 @@ namespace vke {
     }
 
     m_renderTarget.reset();
+  }
+
+  void View::resizeRenderTarget(const vk::Extent2D extent)
+  {
+    const vk::Extent2D current = m_renderTarget->getExtent();
+
+    switch (chooseViewTargetResize(current.width, current.height, extent.width, extent.height))
+    {
+      case ViewTargetResize::none:
+        break;
+      case ViewTargetResize::sizeInPlace:
+        m_renderTarget->recreateImageResources(extent);
+        break;
+      case ViewTargetResize::replace:
+      {
+        // Built whole before the old one is retired, so a throw leaves the view its old target
+        auto replacement = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
+
+        replacement->recreateImageResources(extent);
+
+        // Copied rather than moved, so the view still holds the old target if retire throws
+        m_logicalDevice->retire(m_renderTarget);
+
+        m_renderTarget = std::move(replacement);
+        break;
+      }
+    }
   }
 
 } // namespace vke
