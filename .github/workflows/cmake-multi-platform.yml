@@ -87,11 +87,12 @@ jobs:
           cache: true
 
       - name: Set up vcpkg
-        # The configure step picks vcpkg up through VCPKG_ROOT. The clone is blobless rather than shallow because
-        # vcpkg needs the git trees of the versions pinned in vcpkg.json (overrides).
+        # The configure step picks vcpkg up through VCPKG_ROOT. The clone is full: overrides in vcpkg.json need the git
+        # history of older port versions, which a shallow clone lacks, and a blobless clone fetches those files lazily
+        # during configure, where a network failure breaks the build.
         shell: bash
         run: |
-          git clone --filter=blob:none https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
+          git clone https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
           git -C "$RUNNER_TEMP/vcpkg" checkout "$(jq -r '."builtin-baseline"' vcpkg.json)"
           if [ "$RUNNER_OS" == "Windows" ]; then
             "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.bat" -disableMetrics

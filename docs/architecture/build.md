@@ -28,7 +28,8 @@ update it in the same change when that behavior moves. The modules live in `sour
 - To enable it, set `VCPKG_ROOT` to a vcpkg clone and configure a fresh build directory: a toolchain is read on the
   first configure only. The root `CMakeLists.txt` then uses `$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake`, but only
   when this repo is the top-level project and no toolchain was passed. `-DVKE_USE_VCPKG=OFF` forces `FetchContent`.
-  The clone needs the git trees of the pinned versions, so clone it fully or blobless, not shallow.
+  The clone needs the git history of the pinned versions, so clone it fully: a shallow clone lacks it, and a
+  blobless one fetches it lazily during configure.
 - With a toolchain, `External.cmake` adds `FIND_PACKAGE_ARGS` (`CONFIG GLOBAL`) to those four declares, so
   `find_package` runs first and `FetchContent` only when it fails. Without one nothing is looked up, so a system or
   Homebrew copy is never picked up by accident. `GLOBAL` lets `tests/`, a sibling of `source/`, see the targets.
