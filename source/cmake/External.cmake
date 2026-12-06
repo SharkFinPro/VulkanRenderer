@@ -1,5 +1,16 @@
 include(FetchContent)
 
+# glm, glfw, assimp and freetype are looked up through vcpkg (find_package) first and built from source here only
+# when it does not provide them; vcpkg.json pins the same versions as the tags below (a headless check keeps them
+# equal). Without the vcpkg toolchain nothing is looked up, so a system copy is never picked up by accident. GLOBAL
+# makes the imported targets visible to tests/, a sibling of source/.
+if (VCPKG_TOOLCHAIN)
+  set(VKE_GLFW_FIND_ARGS FIND_PACKAGE_ARGS NAMES glfw3 CONFIG GLOBAL)
+  set(VKE_GLM_FIND_ARGS FIND_PACKAGE_ARGS CONFIG GLOBAL)
+  set(VKE_ASSIMP_FIND_ARGS FIND_PACKAGE_ARGS CONFIG GLOBAL)
+  set(VKE_FREETYPE_FIND_ARGS FIND_PACKAGE_ARGS CONFIG GLOBAL)
+endif()
+
 # GLFW
 set(GLFW_BUILD_EXAMPLES OFF)
 set(GLFW_BUILD_TESTS OFF)
@@ -9,6 +20,7 @@ FetchContent_Declare(
   GIT_REPOSITORY https://github.com/glfw/glfw.git
   GIT_TAG 3.4
   GIT_SHALLOW TRUE
+  ${VKE_GLFW_FIND_ARGS}
 )
 
 # GLM
@@ -17,6 +29,7 @@ FetchContent_Declare(
   GIT_REPOSITORY https://github.com/g-truc/glm.git
   GIT_TAG 1.0.1
   GIT_SHALLOW TRUE
+  ${VKE_GLM_FIND_ARGS}
 )
 
 # Assimp
@@ -34,8 +47,11 @@ FetchContent_Declare(
   GIT_REPOSITORY https://github.com/assimp/assimp.git
   GIT_TAG v6.0.2
   GIT_SHALLOW TRUE
+  ${VKE_ASSIMP_FIND_ARGS}
 )
 
+# stb and imgui stay on FetchContent: imgui tracks the docking branch head and the engine compiles its GLFW and
+# Vulkan backends itself, and stb is header-only at master, so neither has a build cost vcpkg would save.
 # STB
 FetchContent_Declare(
   stb
@@ -58,6 +74,7 @@ FetchContent_Declare(
   GIT_REPOSITORY https://github.com/freetype/freetype.git
   GIT_TAG VER-2-14-1
   GIT_SHALLOW TRUE
+  ${VKE_FREETYPE_FIND_ARGS}
 )
 
 FetchContent_MakeAvailable(
@@ -69,8 +86,17 @@ FetchContent_MakeAvailable(
   freetype
 )
 
-# Ensure GLFW's X11 dependencies are properly linked on Linux
-if(UNIX AND NOT APPLE)
+# FetchContent sets <name>_SOURCE_DIR only for what it fetched
+foreach(dependency glfw glm assimp freetype)
+  if (DEFINED ${dependency}_SOURCE_DIR)
+    message(STATUS "${dependency}: FetchContent")
+  else()
+    message(STATUS "${dependency}: vcpkg")
+  endif()
+endforeach()
+
+# Ensure GLFW's X11 dependencies are properly linked on Linux (only a fetched glfw needs it; vcpkg's has its own)
+if(UNIX AND NOT APPLE AND DEFINED glfw_SOURCE_DIR)
   find_package(X11 REQUIRED)
   target_link_libraries(glfw INTERFACE ${X11_LIBRARIES})
 endif()

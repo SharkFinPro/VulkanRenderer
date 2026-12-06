@@ -137,6 +137,10 @@ add_subdirectory(volumeMaterials)
 add_test(NAME volumeMaterials COMMAND volumeMaterials)
 add_dependencies(build_all volumeMaterials)
 
+# vcpkg.json must pin what External.cmake fetches; a script check, so no executable and no build_all entry
+add_test(NAME vcpkgPins
+  COMMAND ${CMAKE_COMMAND} -DVKE_REPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/.. -P ${CMAKE_CURRENT_SOURCE_DIR}/vcpkgPins/CheckPins.cmake)
+
 add_subdirectory(viewRules)
 add_test(NAME viewRules COMMAND viewRules)
 add_dependencies(build_all viewRules)

@@ -2,6 +2,36 @@ cmake_minimum_required(VERSION 3.27)
 
 option(VulkanProject_BUILD_TESTS "Enable building tests for VulkanProject" OFF)
 
+# A toolchain file is read by project(), so vcpkg is picked up here, and only when this is the top-level project: an
+# application adding the engine chooses its own toolchain.
+if (CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  option(VKE_USE_VCPKG "Resolve glm, glfw, assimp and freetype through vcpkg when VCPKG_ROOT is set" ON)
+
+  if (VKE_USE_VCPKG AND NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{VCPKG_ROOT}
+      AND EXISTS "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")
+    set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "vcpkg toolchain")
+
+    # The engine is a shared library, so its dependencies are shared too: an application that calls glfw itself must
+    # share the instance the engine initialized, and a static copy in each would split glfw's global state.
+    # The Windows default triplet is already dynamic.
+    if (NOT DEFINED VCPKG_TARGET_TRIPLET)
+      if (CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+        if (CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+          set(VCPKG_TARGET_TRIPLET "arm64-linux-dynamic" CACHE STRING "vcpkg triplet")
+        else()
+          set(VCPKG_TARGET_TRIPLET "x64-linux-dynamic" CACHE STRING "vcpkg triplet")
+        endif()
+      elseif (CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+        if (CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+          set(VCPKG_TARGET_TRIPLET "arm64-osx-dynamic" CACHE STRING "vcpkg triplet")
+        else()
+          set(VCPKG_TARGET_TRIPLET "x64-osx-dynamic" CACHE STRING "vcpkg triplet")
+        endif()
+      endif()
+    endif()
+  endif()
+endif()
+
 project(VulkanProject)
 
 if(APPLE)
@@ -75,6 +105,12 @@ if(UNIX)
 
   # Ensure that the build executable works like the installed one
   set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
+
+  # vcpkg's shared libraries live in vcpkg_installed, outside the build tree and not under $ORIGIN; this appends the
+  # link directories outside the build tree to the rpath so the executables in bin/ can load them.
+  if (VCPKG_TOOLCHAIN)
+    set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+  endif()
 endif()
 
 if (MSVC)
