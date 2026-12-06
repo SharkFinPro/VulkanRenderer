@@ -93,32 +93,61 @@ jobs:
         shell: bash
         run: |
           git clone https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
-          git -C "$RUNNER_TEMP/vcpkg" checkout "$(jq -r '."builtin-baseline"' vcpkg.json)"
+          git -C "$RUNNER_TEMP/vcpkg" checkout "$(jq -r '."builtin-baseline"' vcpkg.json | tr -d '\r')"
           if [ "$RUNNER_OS" == "Windows" ]; then
             "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.bat" -disableMetrics
           else
             "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
           fi
           mkdir -p "$RUNNER_TEMP/vcpkg-binary-cache"
+          # CI builds Release only, so the release-only overlay triplets skip the debug libraries
+          case "$RUNNER_OS" in
+            Windows) triplet=x64-windows-release ;;
+            Linux) triplet=x64-linux-dynamic-release ;;
+            macOS) triplet=arm64-osx-dynamic-release ;;
+          esac
+          echo "VKE_VCPKG_TRIPLET=$triplet" >> "$GITHUB_ENV"
           echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
           echo "VCPKG_DEFAULT_BINARY_CACHE=$RUNNER_TEMP/vcpkg-binary-cache" >> "$GITHUB_ENV"
           echo "VCPKG_BINARY_SOURCES=clear;files,$RUNNER_TEMP/vcpkg-binary-cache,readwrite" >> "$GITHUB_ENV"
 
-      - name: Cache vcpkg packages
-        uses: actions/cache@v5
+      - name: Restore vcpkg packages
+        # The newest cache for this OS: its entries are named by ABI hash, so whatever still matches is reused
+        id: vcpkg-cache
+        uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/vcpkg-binary-cache
-          key: vcpkg-${{ matrix.os }}-${{ matrix.c_compiler }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: vcpkg-${{ matrix.os }}-${{ matrix.c_compiler }}-
+          key: vcpkg-${{ matrix.os }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ matrix.os }}-
 
       - name: Configure CMake
+        id: configure
         run: >
           cmake -B ${{ steps.strings.outputs.build-output-dir }}
           -G Ninja
           -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
           -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DVCPKG_TARGET_TRIPLET=${{ env.VKE_VCPKG_TRIPLET }}
+          "-DVCPKG_OVERLAY_TRIPLETS=${{ github.workspace }}/source/cmake/vcpkg-triplets"
           -S ${{ github.workspace }}
+
+      - name: Name the vcpkg cache
+        # The key is a hash of the cached file names, so it changes whenever packages were added or rebuilt, for
+        # example after a runner image or compiler update changes their ABI hashes
+        id: vcpkg-cache-key
+        shell: bash
+        run: |
+          echo "key=vcpkg-${{ matrix.os }}-$(cd "${{ runner.temp }}/vcpkg-binary-cache" && find . -type f | sort | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+
+      - name: Save vcpkg packages
+        # Saved here, not by the cache action's post step, which is skipped when a later step fails, so a red build or
+        # test would leave every following run cold
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && steps.vcpkg-cache.outputs.cache-matched-key != steps.vcpkg-cache-key.outputs.key }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/vcpkg-binary-cache
+          key: ${{ steps.vcpkg-cache-key.outputs.key }}
 
       - name: Build
         run: cmake --build ${{ steps.strings.outputs.build-output-dir }}
@@ -138,10 +167,19 @@ jobs:
             
             cp -L /usr/lib/x86_64-linux-gnu/libstdc++.so.6 ${{ steps.strings.outputs.build-output-dir }}/bin/
             cp -L /lib/x86_64-linux-gnu/libgcc_s.so.1 ${{ steps.strings.outputs.build-output-dir }}/bin/
+
+            # vcpkg's shared libraries stay in vcpkg_installed; the executables find them next to themselves
+            for lib in ${{ steps.strings.outputs.build-output-dir }}/vcpkg_installed/*/lib; do
+              if [ -d "$lib" ]; then cp -L "$lib"/*.so* ${{ steps.strings.outputs.build-output-dir }}/bin/; fi
+            done
           
           elif [ "$RUNNER_OS" == "macOS" ]; then
             cp $VULKAN_SDK/lib/libMoltenVK.dylib ${{ steps.strings.outputs.build-output-dir }}/bin/
             cp $VULKAN_SDK/lib/libvulkan.* ${{ steps.strings.outputs.build-output-dir }}/bin/
+
+            for lib in ${{ steps.strings.outputs.build-output-dir }}/vcpkg_installed/*/lib; do
+              if [ -d "$lib" ]; then cp -L "$lib"/*.dylib ${{ steps.strings.outputs.build-output-dir }}/bin/; fi
+            done
           fi
 
       - name: Zip Artifacts
