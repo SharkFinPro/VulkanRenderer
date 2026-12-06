@@ -46,10 +46,12 @@ update it in the same change when that behavior moves. The modules live in `sour
   reconfigure with nothing changed does not run vcpkg again.
 - Two cases are errors instead of a fallback. `-DVKE_VCPKG_REQUIRED=ON` (default OFF) turns every warning above into a
   `FATAL_ERROR`: a failed install, an unknown triplet, or a missing `VCPKG_ROOT` while `VKE_USE_VCPKG` is on. CI sets
-  it, so a vcpkg failure cannot pass as a green source build. Independently, when the build directory already uses
-  vcpkg (the toolchain is cached) and a later reinstall fails, the cached toolchain would keep resolving packages
-  against the stale `vcpkg_installed`, so this is always a `FATAL_ERROR`: fix the manifest or vcpkg, use a fresh
-  build directory, or configure a fresh directory with `-DVKE_USE_VCPKG=OFF`.
+  it, so a vcpkg failure cannot pass as a green source build. A toolchain you pass yourself bypasses the module, so
+  the option does not apply then. Independently, when the build directory already uses vcpkg (the toolchain is
+  cached) and vcpkg then becomes unusable (a failed reinstall, an unset or invalid `VCPKG_ROOT`, an unknown triplet),
+  the cached toolchain would keep resolving packages against the stale `vcpkg_installed`, so this is always a
+  `FATAL_ERROR`: fix the problem or configure a fresh build directory, with `-DVKE_USE_VCPKG=OFF` if you do not want
+  vcpkg.
 - The clone needs the git history of the pinned versions, so clone it fully: a shallow clone lacks it, and a
   blobless one fetches it lazily during configure.
 - With a toolchain, `External.cmake` adds `FIND_PACKAGE_ARGS` (`CONFIG GLOBAL`) to the glm, assimp and freetype
