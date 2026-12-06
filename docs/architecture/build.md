@@ -85,6 +85,7 @@ update it in the same change when that behavior moves. The modules live in `sour
   `vcpkg_installed` into `bin/` on Linux and macOS before zipping.
 - vcpkg reads only the top-level manifest. An application that adds the engine must list `glm`, `glfw3`, `assimp` and
   `freetype` in its own `vcpkg.json` to use vcpkg for them. Any it omits are built by `FetchContent` as before.
+
 ## Shaders
 
 - `CompileShaders.cmake` globs `source/shaders/**` and compiles each to `bin/assets/shaders/...spv` via
