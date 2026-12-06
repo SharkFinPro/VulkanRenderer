@@ -8,6 +8,8 @@ option(VulkanProject_BUILD_TESTS "Enable building tests for VulkanProject" OFF)
 if (CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   option(VKE_USE_VCPKG "Use vcpkg for glm, glfw, assimp and freetype when VCPKG_ROOT is set (read on the first configure of a build directory only)" ON)
 
+  option(VKE_VCPKG_REQUIRED "Fail the configure instead of falling back to FetchContent when vcpkg cannot be used" OFF)
+
   if (VKE_USE_VCPKG)
     include(source/cmake/Vcpkg.cmake)
   endif()

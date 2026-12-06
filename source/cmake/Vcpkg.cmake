@@ -134,8 +134,19 @@ function(vke_vcpkg_install root triplet out)
   set(${out} "" PARENT_SCOPE)
 endfunction()
 
+# vcpkg cannot be used: an error when it is required, else a warning and FetchContent
+function(vke_vcpkg_unavailable reason)
+  if (VKE_VCPKG_REQUIRED)
+    message(FATAL_ERROR "${reason}, and VKE_VCPKG_REQUIRED is ON.")
+  endif()
+  message(WARNING "${reason}. Building dependencies from source with FetchContent.")
+endfunction()
+
 function(vke_setup_vcpkg)
   if (NOT DEFINED ENV{VCPKG_ROOT} OR NOT EXISTS "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")
+    if (VKE_VCPKG_REQUIRED)
+      message(FATAL_ERROR "VKE_USE_VCPKG is ON but VCPKG_ROOT does not name a vcpkg clone, and VKE_VCPKG_REQUIRED is ON.")
+    endif()
     return()
   endif()
 
@@ -147,15 +158,19 @@ function(vke_setup_vcpkg)
 
   vke_vcpkg_triplet(triplet)
   if (triplet STREQUAL "")
-    message(WARNING "VCPKG_ROOT is set, but the vcpkg triplet for this host is unknown; building dependencies "
-      "from source. Pass -DVCPKG_TARGET_TRIPLET=<triplet> to use vcpkg.")
+    vke_vcpkg_unavailable("The vcpkg triplet for this host is unknown (pass -DVCPKG_TARGET_TRIPLET=<triplet>)")
     return()
   endif()
 
   vke_vcpkg_install("$ENV{VCPKG_ROOT}" "${triplet}" failure)
   if (failure)
-    message(WARNING "${failure}. Building dependencies from source with FetchContent. "
-      "Use a fresh build directory, or set -DVKE_USE_VCPKG=OFF, to silence this.")
+    # The cached toolchain stays active, so the packages would resolve against the previous, stale vcpkg_installed
+    if (VKE_VCPKG_TOOLCHAIN_SET)
+      message(FATAL_ERROR "${failure}. This build directory already uses vcpkg, so it cannot fall back to "
+        "FetchContent. Fix the manifest or vcpkg, use a fresh build directory, or configure a fresh directory with "
+        "-DVKE_USE_VCPKG=OFF.")
+    endif()
+    vke_vcpkg_unavailable("${failure}")
     return()
   endif()
 
