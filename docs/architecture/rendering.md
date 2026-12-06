@@ -52,8 +52,8 @@ and update it in the same change when that behavior moves. Mouse picking has its
 
 1. Uploads, even with no view.
 2. `Renderer3D::updateSceneData` once for all rendered views: the object table, the point and spot light shadow lists,
-   and each view's own culled lists, with the directional light cascades fitted to that view and their lists, all in
-   the one draw-slot buffer.
+   and each view's own culled lists, with the directional light cascades fitted to that view and their lists (raster
+   only), all in the one draw-slot buffer.
    The picking lists are built once against the picking view (`choosePickingView`: the first hovered rendered view,
    else the first rendered one). `getVolumeChunkCounts()` reports the first rendered view's counts.
 3. The point and spot light shadow maps once (raster), or the ray tracing preparation once (foliage triangles, merged

@@ -48,7 +48,8 @@ a headless test (`lightRange`, `shadowBias`, `shadowFilter`, `directionalShadow`
   its own cascades (`LightingManager::recordDirectionalLights`, in `Renderer3D::recordViewUniforms`); the descriptor
   writes stay in `update`. Every raster view then renders its cascades into the one map array
   (`LightingManager::renderDirectionalShadowMaps`, a "Directional shadow maps" span in the view) before its passes
-  sample it, so the maps are rewritten for each view. Ray tracing traces its shadows and renders no directional maps.
+  sample it, so the maps are rewritten for each view. Ray tracing traces its shadows, so with it enabled no cascade is
+  fitted and no cascade list is built: the buffer carries no cascades and the lookups read lit.
   The cost is the directional passes per raster view; the point and spot maps are rendered once per frame.
 - Each cascade of each view draws its own culled list (`s_maxShadowCascades` lists per light and view), and the lookup
   takes the first cascade containing the fragment, blends into the next over 5% of the cascade edge, and fades to lit

@@ -17,6 +17,7 @@
 #include "components/renderingManager/renderer3D/DrawRun.h"
 
 #include <algorithm>
+#include <cassert>
 
 namespace {
 
@@ -569,6 +570,7 @@ namespace vke {
     {
       const auto& light = m_directionalLightsToRender[i];
       const auto directionalLight = std::dynamic_pointer_cast<DirectionalLight>(light);
+      assert(directionalLight && "renderLight keeps only directional lights in this list");
       const bool castsShadows = light->castsShadows();
       const DirectionalCascades fitted = castsShadows && shadowCaster < cascades.size() ? cascades[shadowCaster]
                                                                                           : DirectionalCascades{};

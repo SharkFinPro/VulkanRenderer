@@ -101,11 +101,13 @@ namespace vke {
     // culled against the view they are drawn from (see the member comments), so the lights must already be submitted.
     // Everything is written before the first pass records, since the buffers must not be replaced afterwards. Call once
     // per frame, after the frame's command buffer slot is known to be free and before the first pass that draws objects.
-    // views is not empty.
+    // views is not empty. Without directionalShadowMaps (ray tracing, which shadows with rays) no cascade is fitted and
+    // no cascade list is built, so the directional lights read as having no map.
     void updateSceneData(std::span<const RenderInfo> views,
                          size_t pickingView,
                          const std::shared_ptr<LightingManager>& lightingManager,
-                         const std::shared_ptr<PipelineManager>& pipelineManager);
+                         const std::shared_ptr<PipelineManager>& pipelineManager,
+                         bool directionalShadowMaps);
 
     // Records the uniforms that depend on the view into its command buffer: the scene camera, the lighting camera
     // position, the directional lights (with the view's cascades), the foliage view projection, the smoke transforms and,
@@ -613,7 +615,8 @@ namespace vke {
     [[nodiscard]] uint32_t buildDrawLists(uint32_t* drawSlots,
                                           std::span<const RenderInfo> views,
                                           size_t pickingView,
-                                          const LightingManager& lightingManager);
+                                          const LightingManager& lightingManager,
+                                          bool directionalShadowMaps);
 
     // The point and spot light lists, shared by every view
     [[nodiscard]] uint32_t buildShadowRuns(uint32_t* drawSlots,

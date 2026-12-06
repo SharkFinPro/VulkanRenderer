@@ -225,7 +225,8 @@ namespace vke {
   void Renderer3D::updateSceneData(const std::span<const RenderInfo> views,
                                    const size_t pickingView,
                                    const std::shared_ptr<LightingManager>& lightingManager,
-                                   const std::shared_ptr<PipelineManager>& pipelineManager)
+                                   const std::shared_ptr<PipelineManager>& pipelineManager,
+                                   const bool directionalShadowMaps)
   {
     assert(!views.empty() && pickingView < views.size());
 
@@ -245,7 +246,7 @@ namespace vke {
 
     const size_t slotCount = drawSlotCapacity({
       .shadowLists = countShadowLists(*lightingManager),
-      .directionalShadowLists = countDirectionalShadowLists(*lightingManager),
+      .directionalShadowLists = directionalShadowMaps ? countDirectionalShadowLists(*lightingManager) : 0,
       .submissions = m_renderObjectsToRenderFlattened.size(),
       .pickable = m_mousePicker->m_renderObjectsToMousePick.size(),
       .outlines = m_outlineObjects.size(),
@@ -265,7 +266,8 @@ namespace vke {
     writeObjectTable(currentFrame);
 
     [[maybe_unused]] const uint32_t slotsWritten = buildDrawLists(m_objectTable->getDrawSlots(currentFrame), views,
-                                                                  pickingView, *lightingManager);
+                                                                  pickingView, *lightingManager,
+                                                                  directionalShadowMaps);
     assert(slotsWritten <= m_objectTable->getDrawSlotCapacity(currentFrame));
 
     // What every view draws from the same buffers, written once rather than per view
@@ -460,7 +462,8 @@ namespace vke {
   uint32_t Renderer3D::buildDrawLists(uint32_t* drawSlots,
                                       const std::span<const RenderInfo> views,
                                       const size_t pickingView,
-                                      const LightingManager& lightingManager)
+                                      const LightingManager& lightingManager,
+                                      const bool directionalShadowMaps)
   {
     sortDrawCandidates();
 
@@ -468,7 +471,7 @@ namespace vke {
 
     uint32_t offset = buildShadowRuns(drawSlots, 0, lightingManager);
 
-    const AABB casterBounds = computeCasterBounds();
+    const AABB casterBounds = directionalShadowMaps ? computeCasterBounds() : AABB{};
 
     // The picking lists, once, against the view the picking pass draws
     {
@@ -494,7 +497,15 @@ namespace vke {
       // against
       const Frustum camera = Frustum::fromViewProjection(views[i].getProjectionMatrix() * views[i].viewMatrix);
 
-      offset = buildDirectionalShadowRuns(drawSlots, offset, views[i], casterBounds, lightingManager, lists);
+      if (directionalShadowMaps)
+      {
+        offset = buildDirectionalShadowRuns(drawSlots, offset, views[i], casterBounds, lightingManager, lists);
+      }
+      else
+      {
+        lists.directionalCascades.clear();
+        lists.directionalShadowCount = 0;
+      }
 
       offset = buildPipelineRuns(drawSlots, offset, camera, lists);
 

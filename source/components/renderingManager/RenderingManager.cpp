@@ -750,7 +750,7 @@ namespace vke {
 
     // Before any pass that draws render objects, shadows included, and for ray tracing too, which rasterizes view-only
     // objects
-    m_renderer3D->updateSceneData(m_viewInfos, pickingIndex, lightingManager, pipelineManager);
+    m_renderer3D->updateSceneData(m_viewInfos, pickingIndex, lightingManager, pipelineManager, !m_rayTracingEnabled);
 
     {
       const View& pickingView = *m_renderedViews[pickingIndex];
