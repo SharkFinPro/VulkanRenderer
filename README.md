@@ -40,6 +40,8 @@ Configure the CMake project and generate the necessary build files:
 cmake ..
 ```
 
+To use prebuilt glm, assimp and freetype (and glfw, except on Linux) from [vcpkg](https://vcpkg.io), set `VCPKG_ROOT` to a vcpkg clone before configuring a fresh build directory. Without it, with `-DVKE_USE_VCPKG=OFF`, or if the vcpkg install fails, they are built from source. See `docs/architecture/build.md`.
+
 4. Build the Project
 
 Compile the project using your preferred build system:

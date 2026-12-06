@@ -11,13 +11,13 @@ include(cmake/External.cmake)
 set(VULKAN_ENGINE_LINK_LIBRARIES
   Vulkan::Vulkan
   glfw
-  assimp
+  assimp::assimp
+  glm::glm-header-only
   imgui
   freetype
   Threads::Threads
 )
 
 set(VULKAN_ENGINE_INCLUDE_DIRECTORIES
-  ${glm_SOURCE_DIR}
   ${stb_SOURCE_DIR}
 )

@@ -2,6 +2,16 @@ cmake_minimum_required(VERSION 3.27)
 
 option(VulkanProject_BUILD_TESTS "Enable building tests for VulkanProject" OFF)
 
+# A toolchain file is read by project(), so vcpkg is set up here, and only when this is the top-level project: an
+# application adding the engine chooses its own toolchain. If vcpkg cannot install the dependencies, no toolchain is
+# set and FetchContent builds them.
+if (CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  option(VKE_USE_VCPKG "Use vcpkg for glm, glfw, assimp and freetype when VCPKG_ROOT is set (read on the first configure of a build directory only)" ON)
+
+  if (VKE_USE_VCPKG)
+    include(source/cmake/Vcpkg.cmake)
+  endif()
+endif()
 project(VulkanProject)
 
 if(APPLE)
@@ -75,6 +85,12 @@ if(UNIX)
 
   # Ensure that the build executable works like the installed one
   set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
+
+  # vcpkg's shared libraries live in vcpkg_installed, outside the build tree and not under $ORIGIN, so the executables
+  # in bin/ also search its lib directory. $ORIGIN stays first, so libraries copied next to them win.
+  if (VCPKG_TOOLCHAIN)
+    list(APPEND CMAKE_INSTALL_RPATH "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/lib")
+  endif()
 endif()
 
 if (MSVC)
