@@ -86,10 +86,10 @@ if(UNIX)
   # Ensure that the build executable works like the installed one
   set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
 
-  # vcpkg's shared libraries live in vcpkg_installed, outside the build tree and not under $ORIGIN; this appends the
-  # link directories outside the build tree to the rpath so the executables in bin/ can load them.
+  # vcpkg's shared libraries live in vcpkg_installed, outside the build tree and not under $ORIGIN, so the executables
+  # in bin/ also search its lib directory. $ORIGIN stays first, so libraries copied next to them win.
   if (VCPKG_TOOLCHAIN)
-    set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+    list(APPEND CMAKE_INSTALL_RPATH "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/lib")
   endif()
 endif()
 

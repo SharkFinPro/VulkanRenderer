@@ -61,8 +61,8 @@ update it in the same change when that behavior moves. The modules live in `sour
   `<arch>-linux-dynamic` or `<arch>-osx-dynamic`, reading the architecture with `uname -m` because
   `CMAKE_HOST_SYSTEM_PROCESSOR` is empty before `project()`. `VCPKG_TARGET_TRIPLET` and `VCPKG_DEFAULT_TRIPLET` win.
   A toolchain you pass yourself uses vcpkg's defaults, which on Linux and macOS are static. On Windows vcpkg copies
-  the DLLs next to each executable. Elsewhere the root sets `CMAKE_INSTALL_RPATH_USE_LINK_PATH` under vcpkg, so the
-  executables in `bin/` find libraries in `vcpkg_installed`.
+  the DLLs next to each executable. Elsewhere the root appends `vcpkg_installed/<triplet>/lib` to the rpath after
+  `$ORIGIN` (`@executable_path` on macOS), so the executables in `bin/` find vcpkg's libraries.
 - The vcpkg ports are not identical to the fetched builds: the assimp port builds every importer and exporter where
   the fetched build has only glTF and OBJ, and freetype's optional features differ (the manifest turns the port's defaults off, while the fetched
   build uses whatever it finds). Treat the vcpkg build as a superset.

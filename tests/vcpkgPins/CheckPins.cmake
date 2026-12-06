@@ -1,6 +1,9 @@
 # Headless check, run with cmake -P: vcpkg.json must pin each dependency to the version External.cmake fetches, so the
 # vcpkg and FetchContent paths build the same library. Pass -DVKE_REPO_ROOT=<repo root>.
 
+# cmake -P starts with no policies set, and CMake 3.x would then reject if(IN_LIST).
+cmake_minimum_required(VERSION 3.27)
+
 file(READ "${VKE_REPO_ROOT}/vcpkg.json" manifest)
 file(READ "${VKE_REPO_ROOT}/source/cmake/External.cmake" external)
 
