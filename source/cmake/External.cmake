@@ -1,11 +1,15 @@
 include(FetchContent)
 
-# glm, glfw, assimp and freetype are looked up through vcpkg (find_package) first and built from source here only
-# when it does not provide them; vcpkg.json pins the same versions as the tags below (a headless check keeps them
-# equal). Without the vcpkg toolchain nothing is looked up, so a system copy is never picked up by accident. GLOBAL
-# makes the imported targets visible to tests/, a sibling of source/.
+# With a vcpkg toolchain, glm, glfw, assimp and freetype are looked up with find_package first and built from source
+# here only when that finds nothing; vcpkg.json pins the same versions as the tags below (a headless check keeps them
+# equal). Without a toolchain nothing is looked up, so a system copy is never picked up by accident. GLOBAL makes the
+# imported targets visible to tests/, a sibling of source/.
+# glfw is looked up only where the manifest lists it: on Linux the vcpkg port builds X11 only, so the fetched build
+# (X11 and Wayland) is used, and a system libglfw3-dev must not stand in for it.
 if (VCPKG_TOOLCHAIN)
-  set(VKE_GLFW_FIND_ARGS FIND_PACKAGE_ARGS NAMES glfw3 CONFIG GLOBAL)
+  if (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(VKE_GLFW_FIND_ARGS FIND_PACKAGE_ARGS NAMES glfw3 CONFIG GLOBAL)
+  endif()
   set(VKE_GLM_FIND_ARGS FIND_PACKAGE_ARGS CONFIG GLOBAL)
   set(VKE_ASSIMP_FIND_ARGS FIND_PACKAGE_ARGS CONFIG GLOBAL)
   set(VKE_FREETYPE_FIND_ARGS FIND_PACKAGE_ARGS CONFIG GLOBAL)
@@ -86,12 +90,12 @@ FetchContent_MakeAvailable(
   freetype
 )
 
-# FetchContent sets <name>_SOURCE_DIR only for what it fetched
+# FetchContent sets <name>_SOURCE_DIR only for what it fetched; anything else was found by find_package
 foreach(dependency glfw glm assimp freetype)
   if (DEFINED ${dependency}_SOURCE_DIR)
-    message(STATUS "${dependency}: FetchContent")
+    message(STATUS "${dependency}: fetched with FetchContent")
   else()
-    message(STATUS "${dependency}: vcpkg")
+    message(STATUS "${dependency}: found with find_package")
   endif()
 endforeach()
 
