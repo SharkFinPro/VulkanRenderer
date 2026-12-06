@@ -75,7 +75,9 @@ known and left in place; each fix belongs upstream, after which the next fetch p
 - **Detached window swapchains (Vulkan backend).** With dynamic rendering, `imgui_impl_vulkan.cpp`'s per-frame
   barrier transitions each swapchain image from `PRESENT_SRC_KHR` to `COLOR_ATTACHMENT_OPTIMAL`, but a new
   swapchain's images start `UNDEFINED`, so the validation layer reports `VUID-vkCmdDraw-None-09600` once per image
-  each time a detached window's swapchain is created or resized (three for a new window). Nothing visible goes wrong
+  each time a detached window's swapchain is created or resized (three for a new window). The 1.4.363 SDK's layer
+  reports the same mismatch at `vkQueueSubmit` instead ("expects VkImage ... to be in layout
+  VK_IMAGE_LAYOUT_PRESENT_SRC_KHR--instead, current layout is VK_IMAGE_LAYOUT_UNDEFINED"). Nothing visible goes wrong
   on tested drivers. The fix is to use `VK_IMAGE_LAYOUT_UNDEFINED` as that barrier's old layout, which is valid
   because the attachment is always cleared; it removes the messages. Ignore these when reading validation output
   with detached windows.
