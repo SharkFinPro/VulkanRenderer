@@ -42,7 +42,9 @@ Each validates one system:
   "Views" span over those frames, then closes the window after about 320 frames.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
-  `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon.
+  `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,
+  `--raster` turns ray tracing off, `--second-view` docks a "Second View" with a camera of its own beside the scene
+  view, 190 units away at a pillar whose sun shadow only that view's cascades reach (with `--sun --raster`).
 - `volumeSurface`: hold the left mouse button over the scene to add material to an edited distance field, Shift to
   carve, or tick Paint to change the material of the covered samples (a material selector over the palette). It
   starts with a textured palette of four materials from `tests/assets` (the Textured palette box returns to the

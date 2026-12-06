@@ -17,6 +17,7 @@
 #include "components/renderingManager/renderer3D/DrawRun.h"
 
 #include <algorithm>
+#include <cassert>
 
 namespace {
 
@@ -356,9 +357,6 @@ namespace vke {
 
     renderSpotLightShadowMaps(commandBuffer, pipelineManager, lists.spotLightRuns, lists.volumeSpotLightRuns,
                               sceneDescriptorSet, currentFrame);
-
-    renderDirectionalShadowMaps(commandBuffer, pipelineManager, lists.directionalLightRuns,
-                                lists.volumeDirectionalLightRuns, sceneDescriptorSet);
   }
 
   void LightingManager::createUniforms()
@@ -549,8 +547,12 @@ namespace vke {
     m_logicalDevice->updateDescriptorSets({ samplerWrite });
   }
 
-  void LightingManager::writeDirectionalLights(const uint32_t currentFrame)
+  void LightingManager::recordDirectionalLights(const CommandBuffer& commandBuffer,
+                                                const uint32_t currentFrame,
+                                                const std::span<const DirectionalCascades> cascades) const
   {
+    requireActive("LightingManager::recordDirectionalLights");
+
     if (m_directionalLightsToRender.empty())
     {
       return;
@@ -559,23 +561,34 @@ namespace vke {
     // renderLight already keeps at most MAX_DIRECTIONAL_LIGHTS
     const size_t count = std::min<size_t>(m_directionalLightsToRender.size(), MAX_DIRECTIONAL_LIGHTS);
 
-    // Sized to the buffer's fixed capacity, as for the spot lights
-    m_lightUniformScratch.assign(sizeof(DirectionalLightUniform) * MAX_DIRECTIONAL_LIGHTS, std::byte{0});
-    auto* lightUniforms = reinterpret_cast<DirectionalLightUniform*>(m_lightUniformScratch.data());
+    // Sized to the buffer's fixed capacity, as for the spot lights; the command copies it before this returns
+    std::array<DirectionalLightUniform, MAX_DIRECTIONAL_LIGHTS> lightUniforms {};
     // The maps are written in this order by updateDirectionalLightShadowMaps (in update)
     int32_t shadowMapCount = 0;
+    size_t shadowCaster = 0;
     for (size_t i = 0; i < count; i++)
     {
-      lightUniforms[i] = std::get<DirectionalLightUniform>(m_directionalLightsToRender[i]->getUniform());
+      const auto& light = m_directionalLightsToRender[i];
+      const auto directionalLight = std::dynamic_pointer_cast<DirectionalLight>(light);
+      assert(directionalLight && "renderLight keeps only directional lights in this list");
+      const bool castsShadows = light->castsShadows();
+      const DirectionalCascades fitted = castsShadows && shadowCaster < cascades.size() ? cascades[shadowCaster]
+                                                                                          : DirectionalCascades{};
 
-      if (m_directionalLightsToRender[i]->castsShadows() &&
-          shadowMapCount < static_cast<int32_t>(MAX_DIRECTIONAL_SHADOW_MAPS))
+      lightUniforms[i] = directionalLight->getUniform(fitted);
+
+      if (castsShadows)
       {
-        lightUniforms[i].shadowMapIndex = shadowMapCount++;
+        ++shadowCaster;
+
+        if (shadowMapCount < static_cast<int32_t>(MAX_DIRECTIONAL_SHADOW_MAPS))
+        {
+          lightUniforms[i].shadowMapIndex = shadowMapCount++;
+        }
       }
     }
 
-    m_directionalLightsUniform->update(currentFrame, lightUniforms);
+    m_directionalLightsUniform->recordUpdate(commandBuffer, currentFrame, lightUniforms.data());
   }
 
   void LightingManager::updateDirectionalLightShadowMaps(const uint32_t currentFrame) const
@@ -811,26 +824,28 @@ namespace vke {
                                                     const std::shared_ptr<PipelineManager>& pipelineManager,
                                                     const std::span<const std::vector<DrawRun>> directionalLightRuns,
                                                     const std::span<const std::vector<DrawRun>> volumeDirectionalLightRuns,
+                                                    const std::span<const DirectionalCascades> cascades,
                                                     const vk::DescriptorSet sceneDescriptorSet) const
   {
     size_t shadowCaster = 0;
 
     for (auto& light : m_directionalLightsToRender)
     {
-      const auto directionalLight = asShadowCastingDirectionalLight(light);
-      if (!directionalLight)
+      if (!asShadowCastingDirectionalLight(light))
       {
         continue;
       }
 
       // Renderer3D builds s_maxShadowCascades lists per shadow-casting light, in this order and in cascade order
-      const size_t firstList = shadowCaster++ * s_maxShadowCascades;
+      const size_t casterIndex = shadowCaster++;
+      const size_t firstList = casterIndex * s_maxShadowCascades;
+      const uint32_t fittedCount = casterIndex < cascades.size() ? cascades[casterIndex].count : 0;
 
       transitionShadowMapForRendering(commandBuffer, light);
 
       const auto& shadowMap = light->getShadowMapDepthImageResource();
 
-      for (uint32_t cascade = 0; cascade < directionalLight->getFittedCascadeCount(); ++cascade)
+      for (uint32_t cascade = 0; cascade < fittedCount; ++cascade)
       {
         const size_t list = firstList + cascade;
         const std::span<const DrawRun> runs = list < directionalLightRuns.size()
@@ -840,7 +855,7 @@ namespace vke {
                                                     ? std::span<const DrawRun>(volumeDirectionalLightRuns[list])
                                                     : std::span<const DrawRun>();
 
-        const glm::mat4& viewProjection = directionalLight->getCascadeViewProjection(cascade);
+        const glm::mat4& viewProjection = cascades[casterIndex].cascades[cascade].viewProjection;
 
         // Every fitted cascade is begun, so that an empty one is still cleared
         beginShadowRendering(commandBuffer, shadowMap->getLayerImageView(cascade), light->getShadowMapExtent(), 1.0f);

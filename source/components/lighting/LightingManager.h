@@ -3,6 +3,7 @@
 
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/renderingManager/renderer3D/DrawRun.h"
+#include "lights/DirectionalShadow.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
@@ -22,16 +23,14 @@ namespace vke {
   class PipelineManager;
   class UniformBuffer;
 
-  // What the shadow passes draw: runs of render objects and runs of volume surface chunks, six lists per shadow-casting
-  // point light (one per cube face, in face order), one per shadow-casting spot light and s_maxShadowCascades per
-  // shadow-casting directional light (one per cascade, in cascade order; see renderShadowMaps).
+  // What the point and spot light shadow passes draw: runs of render objects and runs of volume surface chunks, six lists
+  // per shadow-casting point light (one per cube face, in face order) and one per shadow-casting spot light (see
+  // renderShadowMaps). The directional lights' are per view; see renderDirectionalShadowMaps.
   struct ShadowDrawLists {
     std::span<const std::vector<DrawRun>> pointLightFaceRuns;
     std::span<const std::vector<DrawRun>> spotLightRuns;
     std::span<const std::vector<DrawRun>> volumePointLightFaceRuns;
     std::span<const std::vector<DrawRun>> volumeSpotLightRuns;
-    std::span<const std::vector<DrawRun>> directionalLightRuns;
-    std::span<const std::vector<DrawRun>> volumeDirectionalLightRuns;
   };
 
   // After shutdown() it is inert: creating a light or updating throws std::logic_error. Lights it created stay valid
@@ -74,10 +73,13 @@ namespace vke {
                             uint32_t currentFrame,
                             glm::vec3 viewPosition) const;
 
-    // Writes the directional lights' storage buffer for the frame and gives each shadow-casting one its shadow map index.
-    // The uniforms carry the fitted cascades, so this must run after every directional light's updateCascades (done by
-    // Renderer3D::updateSceneData) and before the frame is submitted; update() does not write it.
-    void writeDirectionalLights(uint32_t currentFrame);
+    // Records the directional lights' storage buffer for one view, and gives each shadow-casting light its shadow map
+    // index. cascades holds the fit of each shadow-casting directional light for that view, in the order of
+    // getDirectionalLightsToRender (a light without an entry has none fitted). Once per view, with the barriers
+    // Renderer3D::recordViewUniforms issues around it; update() does not write it.
+    void recordDirectionalLights(const CommandBuffer& commandBuffer,
+                                 uint32_t currentFrame,
+                                 std::span<const DirectionalCascades> cascades) const;
 
     // The lights submitted this frame. Whether each casts shadows is up to the caller to ask (castsShadows).
     [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getPointLightsToRender() const;
@@ -98,18 +100,28 @@ namespace vke {
 
     // Draws into each face of every shadow-casting point light's cube map its own entry of pointLightFaceRuns (six per
     // light, in the order of getPointLightsToRender with the non-casting lights skipped, then in face order), and into each
-    // shadow-casting spot light's map its own entry of spotLightRuns, in the order of getSpotLightsToRender likewise, and
-    // into each fitted cascade of each shadow-casting directional light's map its own entry of directionalLightRuns
-    // (s_maxShadowCascades per light, so cascade c of the n-th light is entry n * s_maxShadowCascades + c), with the
-    // lights in the order of getDirectionalLightsToRender (a light, face or cascade without an entry draws nothing). The
-    // volume lists are drawn the same way after them, with the volume surface
-    // pipelines. The runs' first instances index the draw slots the scene descriptor set (set 0 of the shadow pipelines)
-    // binds.
+    // shadow-casting spot light's map its own entry of spotLightRuns, in the order of getSpotLightsToRender likewise (a
+    // light or face without an entry draws nothing). The volume lists are drawn the same way after them, with the volume
+    // surface pipelines. The runs' first instances index the draw slots the scene descriptor set (set 0 of the shadow
+    // pipelines) binds.
     void renderShadowMaps(const std::shared_ptr<CommandBuffer>& commandBuffer,
                           const std::shared_ptr<PipelineManager>& pipelineManager,
                           const ShadowDrawLists& lists,
                           vk::DescriptorSet sceneDescriptorSet,
                           uint32_t currentFrame) const;
+
+    // Draws into each fitted cascade of each shadow-casting directional light's map (the one array every view reuses) its
+    // own entry of directionalLightRuns (s_maxShadowCascades per light, so cascade c of the n-th light is entry
+    // n * s_maxShadowCascades + c), with the lights in the order of getDirectionalLightsToRender and cascades[n] the fit
+    // of the n-th (a light, or a cascade past its fitted count, without an entry draws nothing). The volume lists are
+    // drawn after each cascade's, with the volume surface pipelines. Once per raster view, from the view's own fit and
+    // lists, before the view's passes that sample the maps.
+    void renderDirectionalShadowMaps(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                     const std::shared_ptr<PipelineManager>& pipelineManager,
+                                     std::span<const std::vector<DrawRun>> directionalLightRuns,
+                                     std::span<const std::vector<DrawRun>> volumeDirectionalLightRuns,
+                                     std::span<const DirectionalCascades> cascades,
+                                     vk::DescriptorSet sceneDescriptorSet) const;
 
   protected:
     void destroyVulkanObjects() override;
@@ -175,12 +187,6 @@ namespace vke {
                                    std::span<const std::vector<DrawRun>> volumeSpotLightRuns,
                                    vk::DescriptorSet sceneDescriptorSet,
                                    uint32_t currentFrame) const;
-
-    void renderDirectionalShadowMaps(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                     const std::shared_ptr<PipelineManager>& pipelineManager,
-                                     std::span<const std::vector<DrawRun>> directionalLightRuns,
-                                     std::span<const std::vector<DrawRun>> volumeDirectionalLightRuns,
-                                     vk::DescriptorSet sceneDescriptorSet) const;
 
     void createCommandPool();
 

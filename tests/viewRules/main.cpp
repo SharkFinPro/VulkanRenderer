@@ -146,6 +146,36 @@ namespace {
     check(vke::drawSlotCapacity(shared, 0) == sharedPart, "with no view only the shared lists remain");
     check(vke::drawSlotCapacity(shared, 3) == sharedPart + 3 * (7 + 2), "shadow and picking lists are not repeated per view");
 
+    // Each view builds its own directional cascade lists; the point and spot lists are still counted once
+    const vke::DrawSlotCounts cascaded {
+      .shadowLists = 3,
+      .directionalShadowLists = 4,
+      .submissions = 10,
+      .pickable = 4,
+      .outlines = 2,
+      .volumeSubmissionChunks = 5,
+      .volumeOutlineChunks = 1
+    };
+
+    const size_t cascadesPerView = 4 * (10 + 5);
+
+    check(vke::drawSlotCapacity(cascaded, 1) == vke::drawSlotCapacity(counts, 1) + cascadesPerView,
+          "one view adds its directional lists to the single-view total");
+    check(vke::drawSlotCapacity(cascaded, 3) == vke::drawSlotCapacity(counts, 3) + 3 * cascadesPerView,
+          "every view adds its directional lists");
+    check(vke::drawSlotCapacity(cascaded, 3) - vke::drawSlotCapacity(cascaded, 2) == perView + cascadesPerView,
+          "a view adds its directional lists to its own");
+    check(vke::drawSlotCapacity(cascaded, 0) == 3 * (10 + 5) + 4 + 5, "with no view the directional lists are not counted");
+
+    const vke::DrawSlotCounts pointAndSpotOnly {
+      .shadowLists = 6,
+      .submissions = 7,
+      .volumeSubmissionChunks = 2
+    };
+
+    check(vke::drawSlotCapacity(pointAndSpotOnly, 4) == 6 * (7 + 2) + 2 + 4 * (7 + 2),
+          "point and spot shadow lists are not repeated per view");
+
     check(vke::drawSlotCapacity({}, 5) == 0, "an empty frame needs none");
   }
 

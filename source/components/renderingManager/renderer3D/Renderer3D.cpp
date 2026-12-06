@@ -84,9 +84,17 @@ namespace {
     return light->castsShadows();
   }
 
-  // How many lists the shadow maps need: one per cube face of each point light that casts shadows, one per spot light that
-  // does and one per configured cascade of each directional light that does (at least the fitted ones)
+  // How many lists the point and spot light shadow maps need: one per cube face of each point light that casts shadows and
+  // one per spot light that does
   [[nodiscard]] size_t countShadowLists(const vke::LightingManager& lightingManager)
+  {
+    return 6 * static_cast<size_t>(std::ranges::count_if(lightingManager.getPointLightsToRender(), castsShadows)) +
+           static_cast<size_t>(std::ranges::count_if(lightingManager.getSpotLightsToRender(), castsShadows));
+  }
+
+  // How many lists one view's directional light shadow maps need: one per configured cascade of each directional light
+  // that casts shadows (at least the fitted ones)
+  [[nodiscard]] size_t countDirectionalShadowLists(const vke::LightingManager& lightingManager)
   {
     size_t cascades = 0;
 
@@ -98,8 +106,7 @@ namespace {
       }
     }
 
-    return 6 * static_cast<size_t>(std::ranges::count_if(lightingManager.getPointLightsToRender(), castsShadows)) +
-           static_cast<size_t>(std::ranges::count_if(lightingManager.getSpotLightsToRender(), castsShadows)) + cascades;
+    return cascades;
   }
 
   // The camera block of the scene set (SceneCamera in shaders/common/SceneData.glsl)
@@ -188,19 +195,38 @@ namespace vke {
       .pointLightFaceRuns = std::span(m_pointShadowFaceRuns).first(m_pointShadowListCount),
       .spotLightRuns = std::span(m_spotShadowRuns).first(m_spotShadowCount),
       .volumePointLightFaceRuns = std::span(m_volumePointShadowFaceRuns).first(m_pointShadowListCount),
-      .volumeSpotLightRuns = std::span(m_volumeSpotShadowRuns).first(m_spotShadowCount),
-      .directionalLightRuns = std::span(m_directionalShadowRuns).first(m_directionalShadowCount),
-      .volumeDirectionalLightRuns = std::span(m_volumeDirectionalShadowRuns).first(m_directionalShadowCount)
+      .volumeSpotLightRuns = std::span(m_volumeSpotShadowRuns).first(m_spotShadowCount)
     };
 
     lightingManager->renderShadowMaps(commandBuffer, pipelineManager, lists,
                                       m_sceneDescriptorSet->getDescriptorSet(currentFrame), currentFrame);
   }
 
+  bool Renderer3D::hasDirectionalShadowMaps(const size_t viewIndex) const
+  {
+    return !m_viewLists[viewIndex].directionalCascades.empty();
+  }
+
+  void Renderer3D::renderDirectionalShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
+                                               const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                               const std::shared_ptr<PipelineManager>& pipelineManager,
+                                               const size_t viewIndex,
+                                               const uint32_t currentFrame) const
+  {
+    const ViewDrawLists& lists = m_viewLists[viewIndex];
+
+    lightingManager->renderDirectionalShadowMaps(commandBuffer, pipelineManager,
+                                                 std::span(lists.directionalShadowRuns).first(lists.directionalShadowCount),
+                                                 std::span(lists.volumeDirectionalShadowRuns).first(lists.directionalShadowCount),
+                                                 lists.directionalCascades,
+                                                 m_sceneDescriptorSet->getDescriptorSet(currentFrame));
+  }
+
   void Renderer3D::updateSceneData(const std::span<const RenderInfo> views,
                                    const size_t pickingView,
                                    const std::shared_ptr<LightingManager>& lightingManager,
-                                   const std::shared_ptr<PipelineManager>& pipelineManager)
+                                   const std::shared_ptr<PipelineManager>& pipelineManager,
+                                   const bool directionalShadowMaps)
   {
     assert(!views.empty() && pickingView < views.size());
 
@@ -220,6 +246,7 @@ namespace vke {
 
     const size_t slotCount = drawSlotCapacity({
       .shadowLists = countShadowLists(*lightingManager),
+      .directionalShadowLists = directionalShadowMaps ? countDirectionalShadowLists(*lightingManager) : 0,
       .submissions = m_renderObjectsToRenderFlattened.size(),
       .pickable = m_mousePicker->m_renderObjectsToMousePick.size(),
       .outlines = m_outlineObjects.size(),
@@ -239,11 +266,9 @@ namespace vke {
     writeObjectTable(currentFrame);
 
     [[maybe_unused]] const uint32_t slotsWritten = buildDrawLists(m_objectTable->getDrawSlots(currentFrame), views,
-                                                                  pickingView, *lightingManager);
+                                                                  pickingView, *lightingManager,
+                                                                  directionalShadowMaps);
     assert(slotsWritten <= m_objectTable->getDrawSlotCapacity(currentFrame));
-
-    // The lights' cascades are fitted now
-    lightingManager->writeDirectionalLights(currentFrame);
 
     // What every view draws from the same buffers, written once rather than per view
     if (!m_outlineColors.empty())
@@ -270,6 +295,7 @@ namespace vke {
   void Renderer3D::recordViewUniforms(const RenderInfo& viewInfo,
                                       const std::shared_ptr<LightingManager>& lightingManager,
                                       const std::shared_ptr<PipelineManager>& pipelineManager,
+                                      const size_t viewIndex,
                                       const bool rayTracing) const
   {
     const CommandBuffer& commandBuffer = *viewInfo.commandBuffer;
@@ -284,7 +310,7 @@ namespace vke {
     // Earlier views' reads of the uniforms finish before the writes
     const vk::MemoryBarrier2 beforeWrites {
       .srcStageMask = shaderStages,
-      .srcAccessMask = vk::AccessFlagBits2::eUniformRead,
+      .srcAccessMask = vk::AccessFlagBits2::eUniformRead | vk::AccessFlagBits2::eShaderStorageRead,
       .dstStageMask = vk::PipelineStageFlagBits2::eAllTransfer,
       .dstAccessMask = vk::AccessFlagBits2::eTransferWrite
     };
@@ -299,6 +325,8 @@ namespace vke {
     m_cameraUniform->recordUpdate(commandBuffer, viewInfo.currentFrame, &camera);
 
     lightingManager->recordViewUniforms(commandBuffer, viewInfo.currentFrame, viewInfo.viewPosition);
+
+    lightingManager->recordDirectionalLights(commandBuffer, viewInfo.currentFrame, m_viewLists[viewIndex].directionalCascades);
 
     pipelineManager->recordViewUniforms(viewInfo);
 
@@ -316,7 +344,7 @@ namespace vke {
       .srcStageMask = vk::PipelineStageFlagBits2::eAllTransfer,
       .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
       .dstStageMask = shaderStages,
-      .dstAccessMask = vk::AccessFlagBits2::eUniformRead
+      .dstAccessMask = vk::AccessFlagBits2::eUniformRead | vk::AccessFlagBits2::eShaderStorageRead
     };
 
     commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &afterWrites });
@@ -434,23 +462,16 @@ namespace vke {
   uint32_t Renderer3D::buildDrawLists(uint32_t* drawSlots,
                                       const std::span<const RenderInfo> views,
                                       const size_t pickingView,
-                                      const LightingManager& lightingManager)
+                                      const LightingManager& lightingManager,
+                                      const bool directionalShadowMaps)
   {
     sortDrawCandidates();
 
     gatherAlphaCutoutObjects();
 
-    // The shadow view: the cascades slice the frustum of the first view, with what its scene projection uses
-    const RenderInfo& shadowView = views.front();
+    uint32_t offset = buildShadowRuns(drawSlots, 0, lightingManager);
 
-    const CascadeCamera cascadeCamera {
-      .view = shadowView.viewMatrix,
-      .fieldOfViewDegrees = shadowView.fieldOfView,
-      .aspect = static_cast<float>(shadowView.extent.width) / static_cast<float>(shadowView.extent.height),
-      .nearPlane = shadowView.nearPlane
-    };
-
-    uint32_t offset = buildShadowRuns(drawSlots, 0, cascadeCamera, shadowView.farPlane, lightingManager);
+    const AABB casterBounds = directionalShadowMaps ? computeCasterBounds() : AABB{};
 
     // The picking lists, once, against the view the picking pass draws
     {
@@ -475,6 +496,16 @@ namespace vke {
       // The same matrices the view's camera block gives the shaders, so the planes are the ones the vertex stages clip
       // against
       const Frustum camera = Frustum::fromViewProjection(views[i].getProjectionMatrix() * views[i].viewMatrix);
+
+      if (directionalShadowMaps)
+      {
+        offset = buildDirectionalShadowRuns(drawSlots, offset, views[i], casterBounds, lightingManager, lists);
+      }
+      else
+      {
+        lists.directionalCascades.clear();
+        lists.directionalShadowCount = 0;
+      }
 
       offset = buildPipelineRuns(drawSlots, offset, camera, lists);
 
@@ -637,15 +668,11 @@ namespace vke {
 
   uint32_t Renderer3D::buildShadowRuns(uint32_t* drawSlots,
                                        uint32_t offset,
-                                       const CascadeCamera& cascadeCamera,
-                                       const float farPlane,
                                        const LightingManager& lightingManager)
   {
     offset = buildPointShadowRuns(drawSlots, offset, lightingManager);
 
-    offset = buildSpotShadowRuns(drawSlots, offset, lightingManager);
-
-    return buildDirectionalShadowRuns(drawSlots, offset, cascadeCamera, farPlane, lightingManager);
+    return buildSpotShadowRuns(drawSlots, offset, lightingManager);
   }
 
   uint32_t Renderer3D::buildPointShadowRuns(uint32_t* drawSlots,
@@ -758,15 +785,8 @@ namespace vke {
     return offset;
   }
 
-  uint32_t Renderer3D::buildDirectionalShadowRuns(uint32_t* drawSlots,
-                                                  uint32_t offset,
-                                                  const CascadeCamera& cascadeCamera,
-                                                  const float farPlane,
-                                                  const LightingManager& lightingManager)
+  AABB Renderer3D::computeCasterBounds() const
   {
-    m_directionalShadowCount = 0;
-
-    // The world box of everything that casts shadows, which the cascades' depth ranges reach back to
     AABB casterBounds;
 
     for (const uint32_t slot : m_slotsByModel)
@@ -801,6 +821,27 @@ namespace vke {
       }
     }
 
+    return casterBounds;
+  }
+
+  uint32_t Renderer3D::buildDirectionalShadowRuns(uint32_t* drawSlots,
+                                                  uint32_t offset,
+                                                  const RenderInfo& view,
+                                                  const AABB& casterBounds,
+                                                  const LightingManager& lightingManager,
+                                                  ViewDrawLists& lists)
+  {
+    lists.directionalCascades.clear();
+    lists.directionalShadowCount = 0;
+
+    // The cascades slice the view's frustum, with what its scene projection uses
+    const CascadeCamera cascadeCamera {
+      .view = view.viewMatrix,
+      .fieldOfViewDegrees = view.fieldOfView,
+      .aspect = static_cast<float>(view.extent.width) / static_cast<float>(view.extent.height),
+      .nearPlane = view.nearPlane
+    };
+
     // The order and the filter are the ones LightingManager draws the lists in
     for (const std::shared_ptr<Light>& light : lightingManager.getDirectionalLightsToRender())
     {
@@ -811,31 +852,30 @@ namespace vke {
         continue;
       }
 
-      directionalLight->updateCascades(cascadeCamera, farPlane, casterBounds);
+      const DirectionalCascades& fitted = lists.directionalCascades.emplace_back(
+        directionalLight->fitCascades(cascadeCamera, view.farPlane, casterBounds));
 
       // s_maxShadowCascades lists per light, so that cascade c of a light is entry light * s_maxShadowCascades + c
-      while (m_directionalShadowRuns.size() < m_directionalShadowCount + s_maxShadowCascades)
+      while (lists.directionalShadowRuns.size() < lists.directionalShadowCount + s_maxShadowCascades)
       {
-        m_directionalShadowRuns.emplace_back();
-        m_volumeDirectionalShadowRuns.emplace_back();
+        lists.directionalShadowRuns.emplace_back();
+        lists.volumeDirectionalShadowRuns.emplace_back();
       }
-
-      const uint32_t fittedCascades = directionalLight->getFittedCascadeCount();
 
       for (uint32_t cascade = 0; cascade < s_maxShadowCascades; ++cascade)
       {
-        std::vector<DrawRun>& volumeRuns = m_volumeDirectionalShadowRuns[m_directionalShadowCount];
-        std::vector<DrawRun>& runs = m_directionalShadowRuns[m_directionalShadowCount++];
+        std::vector<DrawRun>& volumeRuns = lists.volumeDirectionalShadowRuns[lists.directionalShadowCount];
+        std::vector<DrawRun>& runs = lists.directionalShadowRuns[lists.directionalShadowCount++];
         runs.clear();
         volumeRuns.clear();
 
-        if (cascade >= fittedCascades)
+        if (cascade >= fitted.count)
         {
           continue;
         }
 
         // The matrix the shadow vertex shader multiplies by
-        const Frustum cascadeFrustum = Frustum::fromViewProjection(directionalLight->getCascadeViewProjection(cascade));
+        const Frustum cascadeFrustum = Frustum::fromViewProjection(fitted.cascades[cascade].viewProjection);
 
         m_drawItems.clear();
 
@@ -1308,11 +1348,12 @@ namespace vke {
       lists.outlineRuns.clear();
       lists.outlineAlphaTestedRuns.clear();
       lists.volumeOutlineRuns.clear();
+      lists.directionalCascades.clear();
+      lists.directionalShadowCount = 0;
     }
 
     m_pointShadowListCount = 0;
     m_spotShadowCount = 0;
-    m_directionalShadowCount = 0;
     m_pickRuns.clear();
     m_pickAlphaTestedRuns.clear();
     m_volumePickRuns.clear();

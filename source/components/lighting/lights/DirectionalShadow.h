@@ -182,6 +182,13 @@ namespace vke {
     return { projection * lightView, texel, mapScale, mapOffset };
   }
 
+  // One directional light's cascades fitted to one camera
+  struct DirectionalCascades {
+    uint32_t count = 0; // The fitted cascades, 0 when none
+    float shadowDistance = 0.0f; // The distance the fit used: the light's shadow distance cut to the far plane
+    std::array<ShadowCascade, s_maxShadowCascades> cascades{};
+  };
+
 } // namespace vke
 
 #endif //VKE_DIRECTIONALSHADOW_H

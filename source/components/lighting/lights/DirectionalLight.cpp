@@ -102,44 +102,29 @@ namespace vke {
     m_cascadeSplitLambda = lambda;
   }
 
-  void DirectionalLight::updateCascades(const CascadeCamera& camera,
-                                        const float farPlane,
-                                        const AABB& casterBounds)
+  DirectionalCascades DirectionalLight::fitCascades(const CascadeCamera& camera,
+                                                    const float farPlane,
+                                                    const AABB& casterBounds) const
   {
-    const float distance = std::min(m_shadowDistance, farPlane);
+    DirectionalCascades fitted;
+    fitted.shadowDistance = std::min(m_shadowDistance, farPlane);
 
-    m_fittedCascadeCount = 0;
-    m_fittedShadowDistance = distance;
-
-    if (!(distance > camera.nearPlane))
+    if (!(fitted.shadowDistance > camera.nearPlane))
     {
-      return;
+      return fitted;
     }
 
-    const auto splits = cascadeSplitDistances(camera.nearPlane, distance, m_cascadeCount, m_cascadeSplitLambda);
+    const auto splits = cascadeSplitDistances(camera.nearPlane, fitted.shadowDistance, m_cascadeCount, m_cascadeSplitLambda);
 
     for (uint32_t cascade = 0; cascade < m_cascadeCount; ++cascade)
     {
-      const ShadowCascade fitted = fitShadowCascade(m_direction, camera, splits[cascade], splits[cascade + 1],
-                                                    s_shadowMapSize, casterBounds);
-
-      m_cascadeViewProjections[cascade] = fitted.viewProjection;
-      m_cascadeTexelSizes[cascade] = fitted.texelSize;
-      m_cascadeMapScales[cascade] = fitted.mapScale;
-      m_cascadeMapOffsets[cascade] = fitted.mapOffset;
+      fitted.cascades[cascade] = fitShadowCascade(m_direction, camera, splits[cascade], splits[cascade + 1],
+                                                  s_shadowMapSize, casterBounds);
     }
 
-    m_fittedCascadeCount = m_cascadeCount;
-  }
+    fitted.count = m_cascadeCount;
 
-  uint32_t DirectionalLight::getFittedCascadeCount() const
-  {
-    return m_fittedCascadeCount;
-  }
-
-  const glm::mat4& DirectionalLight::getCascadeViewProjection(const uint32_t cascade) const
-  {
-    return m_cascadeViewProjections.at(cascade);
+    return fitted;
   }
 
   LightType DirectionalLight::getLightType() const
@@ -149,15 +134,22 @@ namespace vke {
 
   LightUniform DirectionalLight::getUniform() const
   {
+    return getUniform(DirectionalCascades{});
+  }
+
+  DirectionalLightUniform DirectionalLight::getUniform(const DirectionalCascades& cascades) const
+  {
     DirectionalLightUniform uniform {};
 
     // The view every cascade's fit used
     uniform.lightView = directionalLightView(m_direction);
 
-    for (uint32_t cascade = 0; cascade < m_fittedCascadeCount; ++cascade)
+    for (uint32_t cascade = 0; cascade < cascades.count; ++cascade)
     {
-      uniform.cascadeScales[cascade] = glm::vec4(m_cascadeMapScales[cascade], m_cascadeTexelSizes[cascade]);
-      uniform.cascadeOffsets[cascade] = glm::vec4(m_cascadeMapOffsets[cascade], 0.0f);
+      const ShadowCascade& fitted = cascades.cascades[cascade];
+
+      uniform.cascadeScales[cascade] = glm::vec4(fitted.mapScale, fitted.texelSize);
+      uniform.cascadeOffsets[cascade] = glm::vec4(fitted.mapOffset, 0.0f);
     }
 
     uniform.shadowBias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset, 0.0f);
@@ -168,8 +160,8 @@ namespace vke {
     uniform.diffuse = m_diffuse;
     uniform.specular = m_specular;
     uniform.shadowMapIndex = -1;
-    uniform.cascadeCount = static_cast<int32_t>(m_fittedCascadeCount);
-    uniform.shadowDistance = m_fittedShadowDistance;
+    uniform.cascadeCount = static_cast<int32_t>(cascades.count);
+    uniform.shadowDistance = cascades.shadowDistance;
 
     return uniform;
   }

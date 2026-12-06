@@ -55,22 +55,25 @@ and update it in the same change when that behavior moves. Mouse picking has its
 `recordOffscreenCommandBuffer` records, in order:
 
 1. Uploads, even with no view.
-2. `Renderer3D::updateSceneData` once for all rendered views: the object table, every shadow list (the directional
-   cascades are fitted to the first rendered view) and each view's own culled lists, all in the one draw-slot buffer.
+2. `Renderer3D::updateSceneData` once for all rendered views: the object table, the point and spot light shadow lists,
+   and each view's own culled lists, with the directional light cascades fitted to that view and their lists (raster
+   only), all in the one draw-slot buffer.
    The picking lists are built once against the picking view (`choosePickingView`: the first hovered rendered view,
    else the first rendered one). `getVolumeChunkCounts()` reports the first rendered view's counts.
-3. Shadow maps once (raster), or the ray tracing preparation once (foliage triangles, merged geometry, TLAS, cloud
-   uniform).
-4. For each view, in a "View" GPU span: its camera uniforms, its viewport, picking (the picking view only), its outline
-   mask, then the traced or raster scene into its target, the overlays and, if the view draws 2D, `Renderer2D`.
+3. The point and spot light shadow maps once (raster), or the ray tracing preparation once (foliage triangles, merged
+   geometry, TLAS, cloud uniform).
+4. For each view, in a "View" GPU span: its camera uniforms, then (raster) its directional light shadow maps, its
+   viewport, picking (the picking view only), its outline mask, then the traced or raster scene into its target, the
+   overlays and, if the view draws 2D, `Renderer2D`.
 
-The camera-dependent uniforms (the scene camera, the lighting camera position, the foliage view projection, the smoke
-transforms, the ray tracing camera) are shared by the views of a frame, so each view records them with
-`vkCmdUpdateBuffer` (`UniformBuffer::recordUpdate`) outside a render pass, between a barrier that waits for the earlier
-views' reads and one that makes the writes visible (`Renderer3D::recordViewUniforms`). Anything else a frame writes from
-the host into a per-frame buffer while recording is written once per frame, before the first view. The traced color and
-depth images are set 2 of the ray tracing pipeline, allocated per frame by each view's target. A descriptor set that has
-been bound in the command buffer being recorded is never rewritten.
+The camera-dependent uniforms (the scene camera, the lighting camera position, the directional lights' buffer with the
+view's cascades, the foliage view projection, the smoke transforms, the ray tracing camera) are shared by the views of a
+frame, so each view records them with `vkCmdUpdateBuffer` (`UniformBuffer::recordUpdate`) outside a render pass, between
+a barrier that waits for the earlier views' reads and one that makes the writes visible
+(`Renderer3D::recordViewUniforms`). Anything else a frame writes from the host into a per-frame buffer while recording
+is written once per frame, before the first view. The traced color and depth images are set 2 of the ray tracing
+pipeline, allocated per frame by each view's target. A descriptor set that has been bound in the command buffer being
+recorded is never rewritten.
 
 ## The scene set
 

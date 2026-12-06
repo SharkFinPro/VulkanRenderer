@@ -1,7 +1,9 @@
 #include "../common/gui.h"
 #include <source/components/lighting/LightingManager.h>
+#include <source/components/renderingManager/View.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
 #include <source/components/assets/objects/RenderObject.h>
+#include <source/components/camera/Camera.h>
 #include <source/components/window/Window.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
@@ -23,7 +25,8 @@ void setupScene(const vke::VulkanEngine& renderer,
                 float shadowDistance,
                 const vke::ShadowBias& shadowBias,
                 float shadowFilterRadius,
-                const glm::vec3& sunDirection);
+                const glm::vec3& sunDirection,
+                bool secondView);
 
 void renderScene(vke::VulkanEngine& renderer,
                  const std::shared_ptr<vke::ImGuiInstance>& gui,
@@ -117,7 +120,11 @@ int main(const int argc,
     // --light-range R gives every light that range (0 = none); --sun adds a directional light, whose cascade count and
     // shadow distance --cascades N (1 to 4) and --shadow-distance D set (0 keeps the light's default) and whose angle
     // above the horizon --sun-elevation DEG (up to 90) sets; --shadow-bias C,S,N sets every light's shadow bias;
-    // --shadow-filter R sets the radius, in shadow map texels, of every light's shadow filter (0 = one sample)
+    // --shadow-filter R sets the radius, in shadow map texels, of every light's shadow filter (0 = one sample);
+    // --raster turns ray tracing off; --second-view adds a view far from the first, with a camera of its own, that
+    // looks at a pillar whose sun shadow only that view's cascades reach
+    bool raster = false;
+    bool secondView = false;
     float lightRange = 0.0f;
     bool sun = false;
     int cascades = 0;
@@ -130,6 +137,14 @@ int main(const int argc,
       if (std::string(argv[i]) == "--sun")
       {
         sun = true;
+      }
+      else if (std::string(argv[i]) == "--raster")
+      {
+        raster = true;
+      }
+      else if (std::string(argv[i]) == "--second-view")
+      {
+        secondView = true;
       }
       else if (std::string(argv[i]) == "--light-range")
       {
@@ -221,6 +236,9 @@ int main(const int argc,
       },
       .camera {
         .position = { 0.0f, 0.0f, -5.0f }
+      },
+      .rendering {
+        .rayTracingEnabled = !raster
       }
     };
 
@@ -228,16 +246,40 @@ int main(const int argc,
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
 
+    // A camera of its own, 190 units from the first view's, looking along +z at the pillar of setupScene
+    std::shared_ptr<vke::View> secondViewHandle;
+
+    if (secondView)
+    {
+      const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{ .position = { 153.0f, -6.0f, 108.0f } });
+
+      secondViewHandle = renderer.getRenderingManager()->createView({ .name = "Second View", .camera = camera });
+
+      // Half the window, so the view is wide enough to show the pillar and its shadow
+      renderer.getImGuiInstance()->setRightDockPercent(0.5f);
+    }
+
     const auto gui = renderer.getImGuiInstance();
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
     std::vector<std::shared_ptr<vke::RenderObject>> objects;
     std::vector<std::shared_ptr<vke::Light>> lights;
-    setupScene(renderer, objects, lights, lightRange, sun, cascades, shadowDistance, shadowBias, shadowFilterRadius, sunDirection);
+    setupScene(renderer, objects, lights, lightRange, sun, cascades, shadowDistance, shadowBias, shadowFilterRadius, sunDirection,
+               secondView);
+
+    int frame = 0;
 
     while (renderer.isActive())
     {
+      // A window docks once the dockspace has its first layout
+      if (secondView && frame == 2)
+      {
+        gui->dockRight("Second View");
+      }
+
+      ++frame;
+
       renderScene(renderer, gui, objects, lights);
     }
   }
@@ -259,7 +301,8 @@ void setupScene(const vke::VulkanEngine& renderer,
                 const float shadowDistance,
                 const vke::ShadowBias& shadowBias,
                 const float shadowFilterRadius,
-                const glm::vec3& sunDirection)
+                const glm::vec3& sunDirection,
+                const bool secondView)
 {
   const auto texture = renderer.getAssetManager()->loadTexture("assets/textures/white.png");
   const auto specularMap = renderer.getAssetManager()->loadTexture("assets/textures/blank_specular.png");
@@ -282,6 +325,15 @@ void setupScene(const vke::VulkanEngine& renderer,
   ground->setPosition({ 0, -15, 0 });
   ground->setScale({ 20.0f, 1.0f, 20.0f }); // 400 x 2 x 400
   objects.push_back(ground);
+
+  if (secondView)
+  {
+    // A pillar (6 x 8 x 6) standing on the ground near its far corner, well past the first view's shadow distance
+    const auto pillar = renderer.getAssetManager()->loadRenderObject(texture, specularMap, model);
+    pillar->setPosition({ 150, -10, 130 });
+    pillar->setScale({ 0.3f, 4.0f, 0.3f });
+    objects.push_back(pillar);
+  }
 
   lights.push_back(renderer.getLightingManager()->createSpotLight({0, -3.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.1f, 0.5f, 1.0f));
 
