@@ -134,8 +134,25 @@ function(vke_vcpkg_install root triplet out)
   set(${out} "" PARENT_SCOPE)
 endfunction()
 
+# vcpkg cannot be used. In a build directory that already uses it the cached toolchain stays active, so packages
+# would resolve against the previous, stale vcpkg_installed: always an error. Otherwise an error when it is required,
+# else a warning and FetchContent.
+function(vke_vcpkg_unavailable reason)
+  if (VKE_VCPKG_TOOLCHAIN_SET)
+    message(FATAL_ERROR "${reason}. This build directory already uses vcpkg, so it cannot fall back to FetchContent. "
+      "Fix the problem or configure a fresh build directory, with -DVKE_USE_VCPKG=OFF if you do not want vcpkg.")
+  endif()
+  if (VKE_VCPKG_REQUIRED)
+    message(FATAL_ERROR "${reason}, and VKE_VCPKG_REQUIRED is ON.")
+  endif()
+  message(WARNING "${reason}. Building dependencies from source with FetchContent.")
+endfunction()
+
 function(vke_setup_vcpkg)
   if (NOT DEFINED ENV{VCPKG_ROOT} OR NOT EXISTS "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")
+    if (VKE_VCPKG_TOOLCHAIN_SET OR VKE_VCPKG_REQUIRED)
+      vke_vcpkg_unavailable("VKE_USE_VCPKG is ON but VCPKG_ROOT does not name a vcpkg clone")
+    endif()
     return()
   endif()
 
@@ -147,18 +164,15 @@ function(vke_setup_vcpkg)
 
   vke_vcpkg_triplet(triplet)
   if (triplet STREQUAL "")
-    message(WARNING "VCPKG_ROOT is set, but the vcpkg triplet for this host is unknown; building dependencies "
-      "from source. Pass -DVCPKG_TARGET_TRIPLET=<triplet> to use vcpkg.")
+    vke_vcpkg_unavailable("The vcpkg triplet for this host is unknown (pass -DVCPKG_TARGET_TRIPLET=<triplet>)")
     return()
   endif()
 
   vke_vcpkg_install("$ENV{VCPKG_ROOT}" "${triplet}" failure)
   if (failure)
-    message(WARNING "${failure}. Building dependencies from source with FetchContent. "
-      "Use a fresh build directory, or set -DVKE_USE_VCPKG=OFF, to silence this.")
+    vke_vcpkg_unavailable("${failure}")
     return()
   endif()
-
   set(VCPKG_TARGET_TRIPLET "${triplet}" CACHE STRING "vcpkg triplet")
   set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "vcpkg toolchain")
   set(VKE_VCPKG_TOOLCHAIN_SET ON CACHE INTERNAL "The vcpkg toolchain was set by the engine's CMakeLists.txt")

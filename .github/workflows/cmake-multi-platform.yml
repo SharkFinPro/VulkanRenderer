@@ -129,6 +129,7 @@ jobs:
           -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -DVCPKG_TARGET_TRIPLET=${{ env.VKE_VCPKG_TRIPLET }}
+          -DVKE_VCPKG_REQUIRED=ON
           "-DVCPKG_OVERLAY_TRIPLETS=${{ github.workspace }}/source/cmake/vcpkg-triplets"
           -S ${{ github.workspace }}
 
