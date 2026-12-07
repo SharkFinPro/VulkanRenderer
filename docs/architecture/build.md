@@ -15,9 +15,9 @@ update it in the same change when that behavior moves. The modules live in `sour
 ## Library and dependencies
 
 - Built as a **shared library** (`BUILD_SHARED_LIBS ON`); on MSVC, `WINDOWS_EXPORT_ALL_SYMBOLS`.
-- Dependencies are declared with `FetchContent` in `External.cmake`: GLFW 3.5.1, GLM 1.0.3, Assimp 6.0.6, stb (master),
-  ImGui 1.93.1 (the `v1.93.1-docking` tag), FreeType 2.15.0. Vulkan is `find_package`d. A fetched `imgui` is compiled as
-  a local static target with the GLFW+Vulkan backends, and the backend headers are included as `<imgui_impl_vulkan.h>`
+- Dependencies are declared with `FetchContent` in `External.cmake`: GLFW 3.5.1, GLM 1.0.3, Assimp 6.0.6, stb (the commit the
+  vcpkg port builds), ImGui 1.93.1 (the `v1.93.1-docking` tag), FreeType 2.15.0. Vulkan is `find_package`d. A fetched
+  `imgui` is compiled as a local static target with the GLFW+Vulkan backends, and the backend headers are included as `<imgui_impl_vulkan.h>`
   because both paths put them on the include path. Under vcpkg (below) glfw, glm, assimp, freetype and imgui come
   prebuilt instead.
 - The engine links the same target names in both paths: `glfw`, `assimp::assimp`, `glm::glm-header-only` and
@@ -60,14 +60,21 @@ update it in the same change when that behavior moves. The modules live in `sour
   declares, and to glfw and imgui except on Linux, so `find_package` runs first and `FetchContent` only when it fails. Without a
   toolchain nothing is looked up, so a system or Homebrew copy is never picked up by accident. `GLOBAL` lets `tests/`,
   a sibling of `source/`, see the targets. Configure prints which way each package was supplied.
-- `stb` always uses `FetchContent`: it is header-only at master. imgui comes from the port with the
-  `docking-experimental` and `glfw-binding` features (the docking branch at the same release the fetched tag names),
-  with the Vulkan backend compiled by `External.cmake` from a second fetch of that tag (`imgui_backends`). The port's
-  `vulkan-binding` feature is left off: it installs vcpkg's Vulkan loader, which `find_package(Vulkan)` would then
-  prefer to the SDK (or MoltenVK). `imgui` is an interface target over `imgui::imgui` and the backend. On Linux glfw and imgui stay on
-  `FetchContent` (the manifest lists both as `!linux`, and neither is looked up with `find_package`, so a system
-  libglfw3-dev cannot stand in; imgui's `glfw-binding` would pull in the port's glfw beside the fetched one): the vcpkg port builds X11 only unless its `wayland` feature builds Wayland from source, while the fetched
-  glfw 3.5.1 build has both backends.
+- stb comes from the port, found with `find_package(Stb)` (a find module: `External.cmake` calls it itself, since
+  `FIND_PACKAGE_ARGS` cannot) and exposed as `VKE_STB_INCLUDE_DIR`, with `FetchContent` as the fallback. stb has no
+  release tags, so vcpkg versions it by date (`version-date` in `vcpkg.json`) and the fetched copy is pinned to the
+  commit that port builds, with no `GIT_SHALLOW`: a shallow fetch of a commit that is not the branch tip fails on GitHub.
+  `vcpkgPins` checks that `External.cmake` names the override's date and the fetched commit
+  (`vcpkg stb <date> <commit>`).
+- imgui comes from the port with the `docking-experimental` and `glfw-binding` features (the docking branch at the same
+  release the fetched tag names), with the Vulkan backend compiled by `External.cmake` from a second fetch of that tag
+  (`imgui_backends`). The port's `vulkan-binding` feature is left off: it installs vcpkg's Vulkan loader, which
+  `find_package(Vulkan)` would then prefer to the SDK (or MoltenVK). `imgui` is an interface target over
+  `imgui::imgui` and the backend.
+- On Linux glfw and imgui stay on `FetchContent` (the manifest lists both as `!linux`, and neither is looked up with
+  `find_package`, so a system libglfw3-dev cannot stand in; imgui's `glfw-binding` would pull in the port's glfw beside
+  the fetched one): the vcpkg port builds X11 only unless its `wayland` feature builds Wayland from source, while the
+  fetched glfw 3.5.1 build has both backends.
 - Triplets chosen by the root are dynamic because the engine is a shared library (`BUILD_SHARED_LIBS ON`), and an
   application that calls glfw itself must share the instance the engine initialized: a static glfw in both would split
   its global state. `Vcpkg.cmake` picks `<arch>-windows` (the architecture of the compiler environment),
@@ -79,8 +86,8 @@ update it in the same change when that behavior moves. The modules live in `sour
 - The vcpkg ports are not identical to the fetched builds: the assimp port builds every importer and exporter where
   the fetched build has only glTF and OBJ, and freetype's optional features differ (the manifest turns the port's defaults off, while the fetched
   build uses whatever it finds). Treat the vcpkg build as a superset.
-- `vcpkg.json` pins each library (`overrides`) to the version `External.cmake` fetches (a `-docking` tag suffix is ignored). The
-  `vcpkgPins` headless check fails when they drift, when a manifest dependency has no override, when a dependency and
+- `vcpkg.json` pins each library (`overrides`) to the version `External.cmake` fetches (a `-docking` tag suffix is ignored; stb's date and commit are matched by the comment above its
+  declare). The `vcpkgPins` headless check fails when they drift, when a manifest dependency has no override, when a dependency and
   the declares that are looked up with `find_package` do not match, or when imgui is not the docking branch on both
   sides (and `imgui_backends` fetches the same tag), or when the imgui dependency lacks `docking-experimental` or
   `glfw-binding` or uses `vulkan-binding`. Bump a tag and its override together, and move `builtin-baseline` to a vcpkg commit that has the new
