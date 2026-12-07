@@ -15,9 +15,11 @@ update it in the same change when that behavior moves. The modules live in `sour
 ## Library and dependencies
 
 - Built as a **shared library** (`BUILD_SHARED_LIBS ON`); on MSVC, `WINDOWS_EXPORT_ALL_SYMBOLS`.
-- Dependencies are declared with `FetchContent` in `External.cmake`: GLFW 3.4, GLM 1.0.1, Assimp 6.0.2, stb (master),
-  ImGui (docking), FreeType 2.14.1. Vulkan is `find_package`d. `imgui` is compiled as a local static target with the
-  GLFW+Vulkan backends. Under vcpkg (below) glfw, glm, assimp and freetype come prebuilt instead.
+- Dependencies are declared with `FetchContent` in `External.cmake`: GLFW 3.5.1, GLM 1.0.3, Assimp 6.0.6, stb (master),
+  ImGui 1.93.1 (the `v1.93.1-docking` tag), FreeType 2.15.0. Vulkan is `find_package`d. A fetched `imgui` is compiled as
+  a local static target with the GLFW+Vulkan backends, and the backend headers are included as `<imgui_impl_vulkan.h>`
+  because both paths put them on the include path. Under vcpkg (below) glfw, glm, assimp, freetype and imgui come
+  prebuilt instead.
 - The engine links the same target names in both paths: `glfw`, `assimp::assimp`, `glm::glm-header-only` and
   `freetype`. Configure prints one status line per package saying whether `find_package` or `FetchContent` supplied it.
 
@@ -32,7 +34,7 @@ update it in the same change when that behavior moves. The modules live in `sour
 
 ## vcpkg
 
-- A fresh build directory compiles glfw, assimp and freetype from source. With vcpkg in manifest mode they come from
+- A fresh build directory compiles glfw, assimp, freetype and imgui from source. With vcpkg in manifest mode they come from
   its binary cache instead. `FetchContent` stays as the fallback, both for a package vcpkg does not provide and when
   vcpkg fails.
 - To enable it, set `VCPKG_ROOT` to a vcpkg clone and configure a fresh build directory: the choice is cached with
@@ -55,13 +57,14 @@ update it in the same change when that behavior moves. The modules live in `sour
 - The clone needs the git history of the pinned versions, so clone it fully: a shallow clone lacks it, and a
   blobless one fetches it lazily during configure.
 - With a toolchain, `External.cmake` adds `FIND_PACKAGE_ARGS` (`CONFIG GLOBAL`) to the glm, assimp and freetype
-  declares, and to glfw except on Linux, so `find_package` runs first and `FetchContent` only when it fails. Without a
+  declares, and to glfw and imgui except on Linux, so `find_package` runs first and `FetchContent` only when it fails. Without a
   toolchain nothing is looked up, so a system or Homebrew copy is never picked up by accident. `GLOBAL` lets `tests/`,
   a sibling of `source/`, see the targets. Configure prints which way each package was supplied.
-- `imgui` and `stb` always use `FetchContent`: imgui tracks the docking branch head and the engine compiles its GLFW
-  and Vulkan backends itself, and stb is header-only at master. On Linux glfw also stays on `FetchContent` (the
-  manifest lists `glfw3` as `!linux`, and it is not looked up with `find_package`, so a system libglfw3-dev cannot
-  stand in): the vcpkg port builds X11 only unless its `wayland` feature builds Wayland from source, while the fetched
+- `stb` always uses `FetchContent`: it is header-only at master. imgui comes from the port with the
+  `docking-experimental`, `glfw-binding` and `vulkan-binding` features (the docking branch at the same release the
+  fetched tag names), and `External.cmake` aliases its `imgui::imgui` to `imgui`. On Linux glfw and imgui stay on
+  `FetchContent` (the manifest lists both as `!linux`, and neither is looked up with `find_package`, so a system
+  libglfw3-dev cannot stand in; imgui's `glfw-binding` would pull in the port's glfw beside the fetched one): the vcpkg port builds X11 only unless its `wayland` feature builds Wayland from source, while the fetched
   glfw 3.4 build has both backends.
 - Triplets chosen by the root are dynamic because the engine is a shared library (`BUILD_SHARED_LIBS ON`), and an
   application that calls glfw itself must share the instance the engine initialized: a static glfw in both would split
@@ -74,13 +77,11 @@ update it in the same change when that behavior moves. The modules live in `sour
 - The vcpkg ports are not identical to the fetched builds: the assimp port builds every importer and exporter where
   the fetched build has only glTF and OBJ, and freetype's optional features differ (the manifest turns the port's defaults off, while the fetched
   build uses whatever it finds). Treat the vcpkg build as a superset.
-- `vcpkg.json` pins each library (`overrides`) to the version `External.cmake` fetches. The `vcpkgPins` headless check
-  fails when they drift, when a manifest dependency has no override, or when a dependency and the declares that are
-  looked up with `find_package` do not match. FreeType is the one documented exception: vcpkg has no 2.14.1, so it pins
-  2.14.3 against the tag `VER-2-14-1`, and the check accepts exactly that pair. Bump a tag and its override together.
-- Some pins exist only to keep the old versions buildable. `minizip` is pinned because the assimp 6.0.2 port needs
-  the targets of minizip 1.3.1. glm and assimp name a `port-version` because their first port version does not build
-  now (a changed glm archive hash, the minizip targets).
+- `vcpkg.json` pins each library (`overrides`) to the version `External.cmake` fetches (a `-docking` tag suffix is ignored). The
+  `vcpkgPins` headless check fails when they drift, when a manifest dependency has no override, when a dependency and
+  the declares that are looked up with `find_package` do not match, or when imgui is not the docking branch on both
+  sides. Bump a tag and its override together, and move `builtin-baseline` to a vcpkg commit that has the new
+  versions.
 - The binary cache is vcpkg's default or `VCPKG_BINARY_SOURCES`.
 - CI clones vcpkg at the baseline and bootstraps it, but caches only the binary cache directory, not the clone. It
   restores the newest cache for the OS, and an explicit step right after configure saves a new one when the hash of

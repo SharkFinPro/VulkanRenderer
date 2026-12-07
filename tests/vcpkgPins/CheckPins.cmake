@@ -9,9 +9,8 @@ file(READ "${VKE_REPO_ROOT}/source/cmake/External.cmake" external)
 
 set(failures "")
 
-# Overrides that pin a port's own dependency rather than a library External.cmake fetches. The assimp 6.0.2 port links
-# the minizip target of minizip 1.3.1, which later minizip ports no longer define.
-set(transitiveOverrides minizip)
+# Overrides that pin a port's own dependency rather than a library External.cmake fetches. None now.
+set(transitiveOverrides "")
 
 # The FetchContent name of a vcpkg port
 function(fetchContentName port out)
@@ -31,7 +30,8 @@ function(portName name out)
   endif()
 endfunction()
 
-# The GIT_TAG of a FetchContent_Declare, as a plain version: a leading v and the VER-1-2-3 form are normalized
+# The GIT_TAG of a FetchContent_Declare, as a plain version: a leading v, the VER-1-2-3 form and a -docking suffix
+# (imgui's docking branch tags) are normalized
 function(fetchContentVersion name out)
   string(REGEX MATCH "FetchContent_Declare\\([ \t\r\n]*${name}[ \t\r\n][^)]*GIT_TAG[ \t]+([^ \t\r\n)]+)" matched "${external}")
   if (NOT matched)
@@ -45,6 +45,7 @@ function(fetchContentVersion name out)
   elseif (tag MATCHES "^v(.*)$")
     set(tag "${CMAKE_MATCH_1}")
   endif()
+  string(REGEX REPLACE "-docking$" "" tag "${tag}")
   set(${out} "${tag}" PARENT_SCOPE)
 endfunction()
 
@@ -82,9 +83,6 @@ if (overrideCount GREATER 0)
     fetchContentVersion("${name}" fetched)
     if (fetched STREQUAL "")
       string(APPEND failures "no FetchContent_Declare(${name} ... GIT_TAG ...) for the ${port} override\n")
-    elseif (port STREQUAL "freetype" AND pinned STREQUAL "2.14.3" AND fetched STREQUAL "2.14.1")
-      # vcpkg's versions database has no 2.14.1, so 2.14.3 is the closest. This exception holds only for exactly these
-      # two values: a bump on either side fails until both match again.
     elseif (NOT pinned STREQUAL fetched)
       string(APPEND failures "${port}: vcpkg.json pins ${pinned} but External.cmake fetches ${fetched}\n")
     endif()
@@ -102,6 +100,12 @@ foreach(port IN LISTS dependencies)
     string(APPEND failures "dependency ${port} has no override in vcpkg.json\n")
   endif()
 endforeach()
+
+# The fetched imgui is the docking branch, so the port must build the same source: its docking-experimental feature
+if (NOT manifest MATCHES "\"docking-experimental\"" OR NOT external MATCHES "GIT_TAG[ 	]+v[0-9.]+-docking")
+  string(APPEND failures "imgui must be the docking branch on both sides: the docking-experimental feature in vcpkg.json and a -docking GIT_TAG
+")
+endif()
 
 # A declare that is looked up through find_package (it carries a ${VKE_<NAME>_FIND_ARGS}) and a manifest dependency
 # must go together: otherwise vcpkg installs a package nothing looks for, or find_package looks for one it never
