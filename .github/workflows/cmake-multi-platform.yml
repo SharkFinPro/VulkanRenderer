@@ -78,13 +78,17 @@ jobs:
 
       - name: Set up MSVC environment (Windows)
         if: ${{ matrix.os == 'windows-latest' }}
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
+        with:
+          arch: x64
 
       - name: Prepare Vulkan SDK
         uses: jakoch/install-vulkan-sdk-action@7fe84289ddbf750f7eff9f8e4588e600e1dd06c8 # v1.8.1
         with:
-          vulkan_version: 1.4.309.0
+          vulkan_version: 1.4.363.1
           cache: true
+          # The gcc and clang jobs would both save the same key, and the second save fails
+          cache_save_if: ${{ !(matrix.os == 'ubuntu-22.04' && matrix.c_compiler == 'clang') }}
 
       - name: Set up vcpkg
         # The configure step picks vcpkg up through VCPKG_ROOT. The clone is full: overrides in vcpkg.json need the git
