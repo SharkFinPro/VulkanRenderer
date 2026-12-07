@@ -7,14 +7,16 @@ keep.
   1.2 and 1.3, plus the ray-tracing-only set). They drive both the suitability check and the chain `LogicalDevice`
   enables (`PhysicalDevice::makeEnabledFeatures`). A new feature goes in a table, never straight into
   `LogicalDevice`, or a GPU without it passes selection and fails in `vkCreateDevice`.
-- **Suitability.** A GPU qualifies with Vulkan 1.3, graphics, compute and present queue families, `deviceExtensions`,
-  a swapchain format and present mode for the window surface, and every required feature. If none qualifies, startup
-  throws one line per device naming the first thing it lacks; keep that message built without `std::format`, which
-  CI's Linux standard library lacks.
-- **Ray tracing is optional.** It needs `rayTracingDeviceExtensions`, the ray-tracing feature set and a
-  `maxRayRecursionDepth` of at least `rayRecursionDepth` (`RayRecursion.h`, which the pipeline requests too); without
-  any of them the engine rasterizes, and code that creates ray tracing resources (buffer usages, BLAS/TLAS) checks
-  `supportsRayTracing()` first.
+- **Suitability.** A GPU qualifies with Vulkan 1.3, graphics, compute and present queue families,
+  `deviceExtensions`, a swapchain format and present mode for the window surface, subgroup ballot and arithmetic
+  operations in the fragment stage (the lit fragment shaders cull lights per subgroup), and every required feature. If
+  none qualifies, startup throws one line per device naming the first thing it lacks; keep that message built without
+  `std::format`, which CI's Linux standard library lacks.
+- **Ray tracing is optional.** It needs `rayTracingDeviceExtensions`, the ray-tracing feature set (including
+  `rayQuery`, which the object hit shader's shadow rays use), subgroup arithmetic operations in the closest hit stage
+  (its light loops run in step across a subgroup) and a `maxRayRecursionDepth` of at least `rayRecursionDepth`
+  (`RayRecursion.h`, which the pipeline requests too); without any of them the engine rasterizes, and code that
+  creates ray tracing resources (buffer usages, BLAS/TLAS) checks `supportsRayTracing()` first.
 - **Relaxed extended instruction is optional.** `VK_KHR_shader_relaxed_extended_instruction` and its feature are
   enabled when the chosen GPU has them (`supportsRelaxedExtendedInstruction()`), because shaders built with debug info
   can use `OpExtInstWithForwardRefsKHR`. It is not in the required tables and never affects selection.

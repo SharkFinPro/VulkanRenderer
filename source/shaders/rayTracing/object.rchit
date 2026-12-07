@@ -1,6 +1,9 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_tracing : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_nonuniform_qualifier  : require
 #include "../common/Lighting.glsl"
@@ -16,8 +19,6 @@ struct RayPayload {
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
 layout(location = 0) rayPayloadInEXT RayPayload payload;
-
-layout(location = 1) rayPayloadEXT bool isShadowed;
 
 hitAttributeEXT vec2 barycentrics;
 
@@ -55,10 +56,15 @@ layout(binding = 5, set = 0) readonly buffer MeshInfoBuffer {
 
 layout(binding = 11, set = 0) uniform sampler2D textures[];
 
+// LightMetadataUniform (LightingManager.cpp). The cull arrays hold each light's position (xyz) and squared range (w)
+// packed, for testing every light from the constant cache.
 layout(set = 1, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
   int numSpotLights;
   int numDirectionalLights;
+  int metadataPadding;
+  vec4 pointLightCull[64];
+  vec4 spotLightCull[64];
 };
 
 layout(set = 1, binding = 1) readonly buffer PointLights {
@@ -77,58 +83,182 @@ layout(set = 1, binding = 3) uniform Camera {
   vec3 position;
 } camera;
 
+// Whether anything that casts traced shadows (instance mask 0x02) lies along the ray, as an inline ray query rather than
+// a traced ray: no miss shader or payload, and no call, so the values this shader keeps across a shadow test stay in
+// registers instead of being saved to and restored from local memory around it. Every instance with mask 0x02 is
+// opaque (foliage, the one that is not, has mask 0x01 and casts no traced shadow), so the query forces opaque and has
+// no candidates to resolve. Past the recursion limit nothing is shadowed, as for a traced shadow ray.
+bool isOccludedRay(int depth, vec3 origin, vec3 direction, float tMax)
+{
+  if (!canTraceFrom(depth))
+  {
+    return false;
+  }
+
+  rayQueryEXT query;
+  rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0x02,
+                        origin, 0.001, direction, tMax);
+
+  while (rayQueryProceedEXT(query))
+  {
+  }
+
+  return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
 // A directional light has no position: the ray along the light vector has no end
 bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 toLight)
 {
-  if (!canTraceFrom(depth))
-  {
-    return false;
-  }
-
-  isShadowed = true;
-  traceRayEXT(
-    tlas,
-    gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-    0x02,
-    0,
-    0,
-    1,
-    fragPos,
-    0.001,
-    toLight,
-    1.0e30,
-    1
-  );
-
-  return isShadowed;
+  return isOccludedRay(depth, fragPos, toLight, 1.0e30);
 }
 
-bool isOccluded(int depth, vec3 fragPos, vec3 lightPosition)
+// A positional light: L is the unit vector from the fragment toward the light, lightDist the distance to it
+bool isOccluded(int depth, vec3 fragPos, vec3 L, float lightDist)
 {
-  if (!canTraceFrom(depth))
+  return isOccludedRay(depth, fragPos, L, lightDist - 0.001);
+}
+
+// A light that can add less than this to a channel (of 1) is lit without a shadow test: a traversal costs far more than
+// an error below half of an 8-bit step, which is all the test could change. The bound is the light's strength times the
+// brightest the diffuse and the specular terms get (the texture and specular map values are at most 1).
+const float minShadowedContribution = 1.0 / 512.0;
+
+bool isShadowWorthTesting(float attenuation, vec3 lightColor, float diffuse, float specular)
+{
+  return attenuation * max(lightColor.r, max(lightColor.g, lightColor.b)) * (diffuse + specular) >= minShadowedContribution;
+}
+
+// The shading of one light that reaches the fragment, from fields read out of the light buffer (the light structs carry
+// shadow matrices this shader never uses, so a whole-struct copy is a large wasted load). attenuation is 1 for a light
+// without a directional falloff.
+vec3 shadeLight(vec3 L, vec3 lightColor, float ambient, float diffuse, float specular, float attenuation,
+                vec3 texColor, vec3 specColor, vec3 normal, vec3 fragPos)
+{
+  vec3 a = getStandardAmbient(ambient, texColor);
+  vec3 d = getDiffuseFromDirection(L, diffuse, normal, texColor);
+  vec3 s = getSpecularFromDirection(L, specular, lightColor, camera.position, fragPos, normal, 32.0) * specColor;
+
+  return (a + d + s) * lightColor * attenuation;
+}
+
+// The buffers hold at most 64 point lights and 64 spot lights (LightingManager.cpp), so a mask of one bit per light is
+// two words.
+
+// Whether bit i of mask is set
+bool reachesLight(uvec2 mask, int i)
+{
+  return ((i < 32 ? mask.x : mask.y) & (1u << (i & 31))) != 0u;
+}
+
+// The next set bit of mask, cleared; -1 when none is left
+int popLight(inout uvec2 mask)
+{
+  if (mask.x != 0u)
   {
-    return false;
+    int i = findLSB(mask.x);
+    mask.x &= mask.x - 1u;
+    return i;
   }
 
-  vec3 toLight = lightPosition - fragPos;
-  float lightDist = length(toLight);
+  if (mask.y != 0u)
+  {
+    int i = 32 + findLSB(mask.y);
+    mask.y &= mask.y - 1u;
+    return i;
+  }
 
-  isShadowed = true;
-  traceRayEXT(
-    tlas,
-    gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-    0x02,
-    0,
-    0,
-    1,
-    fragPos,
-    0.001,
-    normalize(toLight),
-    lightDist - 0.001,
-    1
-  );
+  return -1;
+}
 
-  return isShadowed;
+// Whether a light (cull entry: position, squared range) lights pos: lightAttenuation is above 0 exactly inside the range,
+// so the test is the sphere alone, without the falloff's divide. LightingManager.cpp gives a light without a range the
+// largest float, and an unused entry 0, which nothing is closer than. pos is the point along the ray (not the
+// interpolated fragment position the light is then shaded at), so the range gets a little slack: the exact
+// lightAttenuation test follows for each light this lets through.
+bool reaches(vec4 cull, vec3 pos)
+{
+  vec3 toLight = cull.xyz - pos;
+
+  return dot(toLight, toLight) < cull.w * 1.0001;
+}
+
+// Which lights reach pos, one bit per light, tested with no branch and no trace. Run on its own, the tests are
+// independent loads the GPU keeps in flight together, where a loop that traces a shadow ray for the lights it keeps
+// pays a memory round trip per light and saves its live values across every trace. The shading loops then visit only
+// the set bits. This is a cull: a light lit by almost nothing at its range edge may be dropped.
+//
+// The arrays are read at constant indices: a chunk of 16 is unrolled with its base a literal at every call, so each
+// entry is a constant-bank operand of the test rather than a load at an index computed in the shader, which waited on
+// a short scoreboard per entry. Chunks past the light count are skipped (the count is the same for the whole draw);
+// entries inside the last chunk past the count are zero and reach nowhere.
+uint pointLightsChunk(int base, vec3 pos)
+{
+  uint bits = 0u;
+
+  [[unroll]]
+  for (int k = 0; k < 16; k++)
+  {
+    bits |= reaches(pointLightCull[base + k], pos) ? (1u << k) : 0u;
+  }
+
+  return bits;
+}
+
+uint spotLightsChunk(int base, vec3 pos)
+{
+  uint bits = 0u;
+
+  [[unroll]]
+  for (int k = 0; k < 16; k++)
+  {
+    bits |= reaches(spotLightCull[base + k], pos) ? (1u << k) : 0u;
+  }
+
+  return bits;
+}
+
+uvec2 pointLightsInRange(vec3 pos)
+{
+  uvec2 mask = uvec2(pointLightsChunk(0, pos), 0u);
+
+  if (numPointLights > 16)
+  {
+    mask.x |= pointLightsChunk(16, pos) << 16;
+  }
+
+  if (numPointLights > 32)
+  {
+    mask.y = pointLightsChunk(32, pos);
+  }
+
+  if (numPointLights > 48)
+  {
+    mask.y |= pointLightsChunk(48, pos) << 16;
+  }
+
+  return mask;
+}
+
+uvec2 spotLightsInRange(vec3 pos)
+{
+  uvec2 mask = uvec2(spotLightsChunk(0, pos), 0u);
+
+  if (numSpotLights > 16)
+  {
+    mask.x |= spotLightsChunk(16, pos) << 16;
+  }
+
+  if (numSpotLights > 32)
+  {
+    mask.y = spotLightsChunk(32, pos);
+  }
+
+  if (numSpotLights > 48)
+  {
+    mask.y |= spotLightsChunk(48, pos) << 16;
+  }
+
+  return mask;
 }
 
 void main()
@@ -141,6 +271,19 @@ void main()
   barycentrics.y);
 
   MeshInfo info = meshInfos[gl_InstanceCustomIndexEXT];
+
+  // The lights that reach the hit, found while the load above is in flight. The hit point from the ray is only for
+  // this cull; the shading below uses the interpolated position and drops a light that does not reach it.
+  const vec3 cullPos = gl_WorldRayOriginEXT + gl_WorldRayDirectionEXT * gl_HitTEXT;
+  const uvec2 pointMask = pointLightsInRange(cullPos);
+  const uvec2 spotMask = spotLightsInRange(cullPos);
+
+  // The light loops below step through every light any invocation of the subgroup reaches, in the same order, and an
+  // invocation does nothing for a light it does not reach. Nearby hits then trace their shadow rays toward the same
+  // light together, which are nearly the same ray, so the traversal finds its nodes in cache; and the light data is
+  // read at one address for the subgroup.
+  uvec2 pointToVisit = uvec2(subgroupOr(pointMask.x), subgroupOr(pointMask.y));
+  uvec2 spotToVisit = uvec2(subgroupOr(spotMask.x), subgroupOr(spotMask.y));
 
   uint i0 = indices[info.indexOffset + gl_PrimitiveID * 3 + 0];
   uint i1 = indices[info.indexOffset + gl_PrimitiveID * 3 + 1];
@@ -162,57 +305,106 @@ void main()
   vec3 fragNormal = normalize(normal * mat3(gl_WorldToObjectEXT));
 
   vec3 result = vec3(0);
-  for (int i = 0; i < numPointLights; i++)
+  for (int i = popLight(pointToVisit); i >= 0; i = popLight(pointToVisit))
   {
-    PointLight light = pointLights[i];
+    if (!reachesLight(pointMask, i))
+    {
+      continue;
+    }
 
-    float attenuation = lightAttenuation(light.range, light.position, fragPos);
+    // Fields only: the struct holds six shadow matrices this shader never reads
+    vec3 lightPosition = pointLights[i].position;
+
+    float attenuation = lightAttenuation(pointLights[i].range, lightPosition, fragPos);
     if (attenuation <= 0.0)
     {
       continue;
     }
 
-    if (facesLight(fragNormal, fragPos, light.position) && !isOccluded(depth, fragPos, light.position))
+    vec3 lightColor = pointLights[i].color;
+    float ambient = pointLights[i].ambient;
+
+    vec3 toLight = lightPosition - fragPos;
+    float lightDist = length(toLight);
+    vec3 L = toLight / lightDist;
+
+    float diffuse = pointLights[i].diffuse;
+    float specular = pointLights[i].specular;
+
+    if (dot(fragNormal, L) > 0.0 &&
+        !(isShadowWorthTesting(attenuation, lightColor, diffuse, specular) && isOccluded(depth, fragPos, L, lightDist)))
     {
-      result += SpecularMapPointLightAffect(light, texColor, specColor, fragNormal, fragPos, camera.position, 32);
+      result += shadeLight(L, lightColor, ambient, diffuse, specular, attenuation,
+                           texColor, specColor, fragNormal, fragPos);
     }
     else
     {
-      result += getStandardAmbient(light.ambient, texColor) * attenuation;
+      result += getStandardAmbient(ambient, texColor) * attenuation;
     }
   }
 
-  for (int i = 0; i < numSpotLights; i++)
+  for (int i = popLight(spotToVisit); i >= 0; i = popLight(spotToVisit))
   {
-    SpotLight light = spotLights[i];
+    if (!reachesLight(spotMask, i))
+    {
+      continue;
+    }
 
-    float attenuation = lightAttenuation(light.range, light.position, fragPos);
+    vec3 lightPosition = spotLights[i].position;
+
+    float attenuation = lightAttenuation(spotLights[i].range, lightPosition, fragPos);
     if (attenuation <= 0.0)
     {
       continue;
     }
 
-    if (facesLight(fragNormal, fragPos, light.position) && !isOccluded(depth, fragPos, light.position))
+    vec3 lightColor = spotLights[i].color;
+    float ambient = spotLights[i].ambient;
+
+    vec3 toLight = lightPosition - fragPos;
+    float lightDist = length(toLight);
+    vec3 L = toLight / lightDist;
+
+    if (dot(fragNormal, L) <= 0.0)
     {
-      result += SpecularMapSpotLightAffect(light, texColor, specColor, fragNormal, fragPos, camera.position, 32);
+      result += getStandardAmbient(ambient, texColor) * attenuation;
+      continue;
+    }
+
+    // Outside the cone the light adds only ambient, so no shadow ray is needed to know that
+    if (dot(-L, normalize(spotLights[i].direction)) < cos(spotLights[i].coneAngle))
+    {
+      result += getStandardAmbient(ambient, texColor) * lightColor * attenuation;
+      continue;
+    }
+
+    float diffuse = spotLights[i].diffuse;
+    float specular = spotLights[i].specular;
+
+    if (!(isShadowWorthTesting(attenuation, lightColor, diffuse, specular) && isOccluded(depth, fragPos, L, lightDist)))
+    {
+      result += shadeLight(L, lightColor, ambient, diffuse, specular, attenuation,
+                           texColor, specColor, fragNormal, fragPos);
     }
     else
     {
-      result += getStandardAmbient(light.ambient, texColor) * attenuation;
+      result += getStandardAmbient(ambient, texColor) * attenuation;
     }
   }
 
   for (int i = 0; i < numDirectionalLights; i++)
   {
-    DirectionalLight light = directionalLights[i];
+    vec3 direction = directionalLights[i].direction;
+    float ambient = directionalLights[i].ambient;
 
-    if (facesDirectionalLight(fragNormal, light.direction) && !isOccludedAlongDirection(depth, fragPos, -light.direction))
+    if (facesDirectionalLight(fragNormal, direction) && !isOccludedAlongDirection(depth, fragPos, -direction))
     {
-      result += SpecularMapDirectionalLightAffect(light, texColor, specColor, fragNormal, fragPos, camera.position, 32);
+      result += shadeLight(-direction, directionalLights[i].color, ambient, directionalLights[i].diffuse,
+                           directionalLights[i].specular, 1.0, texColor, specColor, fragNormal, fragPos);
     }
     else
     {
-      result += getStandardAmbient(light.ambient, texColor);
+      result += getStandardAmbient(ambient, texColor);
     }
   }
 

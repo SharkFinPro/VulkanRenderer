@@ -11,7 +11,8 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
 - `common/` files are shared, and several are mirrored in C++ with headless tests. Change both sides together:
   - `SceneData.glsl` <-> `renderingManager/renderer3D/ObjectTable.h`
   - `Lighting.glsl` light structs <-> `lighting/lights/Light.h` (offset `static_assert`s); `lightAttenuation` <->
-    `LightRange.h` (`lightRange`); `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`)
+    `LightRange.h` (`lightRange`); `outOfRange` and `nearBox` <-> `LightCull.h` (`lightCull`);
+    `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`)
   - `SceneLighting.glsl` filter disc and constants <-> `ShadowFilter.h` (`shadowFilter` reads this file)
   - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials` reads this file)
   - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
@@ -22,9 +23,9 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   `Foliage.frag` and the foliage hit shaders); see [foliage.md](../../docs/architecture/foliage.md).
 - Rays are not forced opaque (`gl_RayFlagsOpaqueEXT`), so foliage's any hit shader runs; every other TLAS instance
   is `eForceOpaque`.
-- **Ray recursion.** `rayTracing/RayRecursion.glsl` holds the one limit the pipeline requests (`RayRecursion.h`), and
-  every `traceRayEXT` outside the ray generation shader, shadow rays included, sits behind `canTraceFrom(depth)`. A new
-  trace call needs the guard; the `rayRecursion` check scans for it. See
+- **Ray recursion.** `rayTracing/RayRecursion.glsl` holds the one limit the pipeline requests (`RayRecursion.h`),
+  and every `traceRayEXT` and shadow `rayQueryInitializeEXT` outside the ray generation shader sits behind
+  `canTraceFrom(depth)`. A new trace call needs the guard; the `rayRecursion` check scans for it. See
   [rendering.md](../../docs/architecture/rendering.md).
 - Raster and ray traced lighting must agree; see
   [lighting-and-shadows.md](../../docs/architecture/lighting-and-shadows.md).

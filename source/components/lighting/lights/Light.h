@@ -22,8 +22,10 @@ namespace vke {
   class ImageResource;
   class LogicalDevice;
 
+  // The fields a ray tracing hit shader reads for every light (position, range, color, the three intensities, and a
+  // spot light's direction and cone) come first, in the first 64 bytes, and the stride is a multiple of 64, so one
+  // light's hot data is one cache line; the shadow data and matrices a hit shader never reads follow.
   struct alignas(16) PointLightUniform {
-    std::array<glm::mat4, 6> lightViewProjections;
     glm::vec3 position;
     float shadowNearPlane;
     glm::vec3 color;
@@ -37,10 +39,13 @@ namespace vke {
 
     alignas(16) glm::vec4 shadowBias; // The ShadowBias (constant, slope, normal offset), then the world size of a texel per unit of view depth
     alignas(16) glm::vec4 shadowFilter; // The filter radius in texels, then 0
+
+    std::array<glm::mat4, 6> lightViewProjections;
+
+    std::array<float, 8> padding{}; // The stride up to a multiple of 64
   };
 
   struct alignas(16) SpotLightUniform {
-    glm::mat4 lightViewProjection;
     glm::vec3 position;
     float ambient;
     glm::vec3 color;
@@ -54,6 +59,10 @@ namespace vke {
 
     alignas(16) glm::vec4 shadowBias; // The ShadowBias (constant, slope, normal offset), then the world size of a texel per unit of view depth
     alignas(16) glm::vec4 shadowFilter; // The filter radius in texels, then 0
+
+    glm::mat4 lightViewProjection;
+
+    std::array<float, 8> padding{}; // The stride up to a multiple of 64
   };
 
   struct alignas(16) DirectionalLightUniform {
@@ -76,10 +85,12 @@ namespace vke {
   };
 
   // All three are arrays in shader storage buffers, mirrored by the structs in shaders/common/Lighting.glsl
-  static_assert(sizeof(PointLightUniform) == 480 && offsetof(PointLightUniform, shadowRange) == 428 &&
-                offsetof(PointLightUniform, shadowMapIndex) == 412 && offsetof(PointLightUniform, range) == 432 &&
-                offsetof(PointLightUniform, shadowBias) == 448 &&
-                offsetof(PointLightUniform, shadowFilter) == 464);
+  static_assert(sizeof(PointLightUniform) == 512 && offsetof(PointLightUniform, position) == 0 &&
+                offsetof(PointLightUniform, color) == 16 && offsetof(PointLightUniform, shadowMapIndex) == 28 &&
+                offsetof(PointLightUniform, ambient) == 32 && offsetof(PointLightUniform, shadowRange) == 44 &&
+                offsetof(PointLightUniform, range) == 48 && offsetof(PointLightUniform, shadowBias) == 64 &&
+                offsetof(PointLightUniform, shadowFilter) == 80 &&
+                offsetof(PointLightUniform, lightViewProjections) == 96);
   static_assert(sizeof(DirectionalLightUniform) == 272 && s_maxShadowCascades == 4 &&
                 offsetof(DirectionalLightUniform, cascadeScales) == 64 &&
                 offsetof(DirectionalLightUniform, cascadeOffsets) == 128 &&
@@ -91,11 +102,12 @@ namespace vke {
                 offsetof(DirectionalLightUniform, shadowDistance) == 236 &&
                 offsetof(DirectionalLightUniform, shadowBias) == 240 &&
                 offsetof(DirectionalLightUniform, shadowFilter) == 256);
-  static_assert(sizeof(SpotLightUniform) == 160 && offsetof(SpotLightUniform, shadowRange) == 116 &&
-                offsetof(SpotLightUniform, shadowMapIndex) == 120 &&
-                offsetof(SpotLightUniform, range) == 124 &&
-                offsetof(SpotLightUniform, shadowBias) == 128 &&
-                offsetof(SpotLightUniform, shadowFilter) == 144);
+  static_assert(sizeof(SpotLightUniform) == 192 && offsetof(SpotLightUniform, position) == 0 &&
+                offsetof(SpotLightUniform, color) == 16 && offsetof(SpotLightUniform, direction) == 32 &&
+                offsetof(SpotLightUniform, coneAngle) == 48 && offsetof(SpotLightUniform, shadowRange) == 52 &&
+                offsetof(SpotLightUniform, shadowMapIndex) == 56 && offsetof(SpotLightUniform, range) == 60 &&
+                offsetof(SpotLightUniform, shadowBias) == 64 && offsetof(SpotLightUniform, shadowFilter) == 80 &&
+                offsetof(SpotLightUniform, lightViewProjection) == 96);
 
   using LightUniform = std::variant<PointLightUniform, SpotLightUniform, DirectionalLightUniform>;
 

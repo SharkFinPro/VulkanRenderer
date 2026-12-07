@@ -3,6 +3,7 @@
 #include "LightingManager.h"
 #include "lights/DirectionalLight.h"
 #include "lights/Light.h"
+#include "lights/LightCull.h"
 #include "lights/PointLight.h"
 #include "lights/SpotLight.h"
 #include "components/assets/objects/Mesh.h"
@@ -18,6 +19,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <limits>
 
 namespace {
 
@@ -133,13 +135,32 @@ namespace {
 
 namespace {
 
+  // Binding 0 of the light set. The counts come first, and a shader may declare only them (the other shaders do).
+  // The cull arrays are the position and squared range of every light, packed so a ray tracing hit shader tests all of
+  // a type's lights from the constant cache, 16 bytes a light, instead of one cache line a light of the storage buffer
+  // (std140: the arrays start at 16). A light reaches a point when its squared distance is below the squared range, so
+  // a light without a range (0) carries the largest float, and an unused (zeroed) entry reaches nowhere.
   struct LightMetadataUniform {
     int numPointLights;
     int numSpotLights;
     int numDirectionalLights;
+    int padding;
+    std::array<glm::vec4, MAX_POINT_LIGHTS> pointLightCull;
+    std::array<glm::vec4, MAX_SPOT_LIGHTS> spotLightCull;
   };
 
+  static_assert(offsetof(LightMetadataUniform, pointLightCull) == 16 &&
+                offsetof(LightMetadataUniform, spotLightCull) == 16 + MAX_POINT_LIGHTS * sizeof(glm::vec4) &&
+                sizeof(LightMetadataUniform) <= 65536);
+
   using CameraUniform = glm::vec3;
+
+  glm::vec4 makeLightCull(const vke::Light& light)
+  {
+    const float range = light.getRange();
+
+    return glm::vec4(light.getPosition(), vke::cullRangeSquared(range));
+  }
 
 }
 
@@ -396,7 +417,7 @@ namespace vke {
 
   void LightingManager::updateUniforms(const uint32_t currentFrame)
   {
-    updateLightMetadataUniform();
+    updateLightMetadataUniform(currentFrame);
 
     updatePointLightUniforms(currentFrame);
 
@@ -936,35 +957,35 @@ namespace vke {
     return m_descriptorPools.back();
   }
 
-  void LightingManager::updateLightMetadataUniform()
+  void LightingManager::updateLightMetadataUniform(const uint32_t currentFrame)
   {
-    const int numPointLights = static_cast<int>(std::min<size_t>(m_pointLightsToRender.size(), MAX_POINT_LIGHTS));
-    const int numSpotLights = static_cast<int>(std::min<size_t>(m_spotLightsToRender.size(), MAX_SPOT_LIGHTS));
+    const size_t numPointLights = std::min<size_t>(m_pointLightsToRender.size(), MAX_POINT_LIGHTS);
+    const size_t numSpotLights = std::min<size_t>(m_spotLightsToRender.size(), MAX_SPOT_LIGHTS);
 
-    const int numDirectionalLights = static_cast<int>(
-      std::min<size_t>(m_directionalLightsToRender.size(), MAX_DIRECTIONAL_LIGHTS));
+    const size_t numDirectionalLights = std::min<size_t>(m_directionalLightsToRender.size(), MAX_DIRECTIONAL_LIGHTS);
 
-    if (m_prevNumPointLights == numPointLights &&
-        m_prevNumSpotLights == numSpotLights &&
-        m_prevNumDirectionalLights == numDirectionalLights)
-    {
-      return;
-    }
-
-    const LightMetadataUniform lightMetadataUBO {
-      .numPointLights = numPointLights,
-      .numSpotLights = numSpotLights,
-      .numDirectionalLights = numDirectionalLights
+    // Written every frame for the current frame only, as the light positions in it move
+    LightMetadataUniform lightMetadataUBO {
+      .numPointLights = static_cast<int>(numPointLights),
+      .numSpotLights = static_cast<int>(numSpotLights),
+      .numDirectionalLights = static_cast<int>(numDirectionalLights),
+      .padding = 0,
+      .pointLightCull = {},
+      .spotLightCull = {}
     };
 
-    for (size_t i = 0; i < m_logicalDevice->getMaxFramesInFlight(); ++i)
+    // Entries past the counts stay zero, whose squared range of 0 no point reaches, so the shader needs no count test
+    for (size_t i = 0; i < numPointLights; ++i)
     {
-      m_lightMetadataUniform->update(i, &lightMetadataUBO);
+      lightMetadataUBO.pointLightCull[i] = makeLightCull(*m_pointLightsToRender[i]);
     }
 
-    m_prevNumPointLights = numPointLights;
-    m_prevNumSpotLights = numSpotLights;
-    m_prevNumDirectionalLights = numDirectionalLights;
+    for (size_t i = 0; i < numSpotLights; ++i)
+    {
+      lightMetadataUBO.spotLightCull[i] = makeLightCull(*m_spotLightsToRender[i]);
+    }
+
+    m_lightMetadataUniform->update(currentFrame, &lightMetadataUBO);
   }
 
   void LightingManager::transitionShadowMapForRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,

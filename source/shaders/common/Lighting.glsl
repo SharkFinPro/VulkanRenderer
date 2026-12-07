@@ -1,5 +1,6 @@
+// PointLight and SpotLight mirror PointLightUniform and SpotLightUniform (lights/Light.h): the fields a hit shader reads
+// per light come first, so one light's hot data is one cache line, and the stride is a multiple of 64 bytes.
 struct PointLight {
-  mat4[6] lightViewProjections;
   vec3 position;
   float shadowNearPlane; // Near plane of the shadow projections
   vec3 color;
@@ -11,10 +12,11 @@ struct PointLight {
   float range; // 0 when the light has no range
   vec4 shadowBias; // ShadowBias (constant, slope, normal offset, all in texels), then the world size of a texel per unit of view depth
   vec4 shadowFilter; // The filter radius in texels, then 0
+  mat4[6] lightViewProjections;
+  vec4 padding[2]; // The stride up to a multiple of 64 bytes
 };
 
 struct SpotLight {
-  mat4 lightViewProjection;
   vec3 position;
   float ambient;
   vec3 color;
@@ -27,6 +29,8 @@ struct SpotLight {
   float range; // 0 when the light has no range
   vec4 shadowBias; // ShadowBias (constant, slope, normal offset, all in texels), then the world size of a texel per unit of view depth
   vec4 shadowFilter; // The filter radius in texels, then 0
+  mat4 lightViewProjection;
+  vec4 padding[2]; // The stride up to a multiple of 64 bytes
 };
 
 struct DirectionalLight {

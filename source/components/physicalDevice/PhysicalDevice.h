@@ -32,6 +32,7 @@ namespace vke {
   constexpr std::array rayTracingDeviceExtensions {
     vk::KHRRayTracingPipelineExtensionName,
     vk::KHRAccelerationStructureExtensionName,
+    vk::KHRRayQueryExtensionName,
     vk::KHRBufferDeviceAddressExtensionName,
     vk::KHRDeferredHostOperationsExtensionName
   };
@@ -124,6 +125,7 @@ namespace vke {
       vk::PhysicalDeviceVulkan13Features,
       vk::PhysicalDeviceAccelerationStructureFeaturesKHR,
       vk::PhysicalDeviceRayTracingPipelineFeaturesKHR,
+      vk::PhysicalDeviceRayQueryFeaturesKHR,
       vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR
     >;
 

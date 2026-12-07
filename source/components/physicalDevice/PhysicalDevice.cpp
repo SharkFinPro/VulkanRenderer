@@ -53,6 +53,11 @@ namespace vke {
       FeatureSpec<vk::PhysicalDeviceRayTracingPipelineFeaturesKHR>{ "rayTracingPipeline", &vk::PhysicalDeviceRayTracingPipelineFeaturesKHR::rayTracingPipeline }
     };
 
+    // Shadow rays in the object hit shader are inline ray queries.
+    constexpr std::array rayQueryFeatures {
+      FeatureSpec<vk::PhysicalDeviceRayQueryFeaturesKHR>{ "rayQuery", &vk::PhysicalDeviceRayQueryFeaturesKHR::rayQuery }
+    };
+
     constexpr std::array relaxedExtendedInstructionFeatures {
       FeatureSpec<vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR>{ "shaderRelaxedExtendedInstruction", &vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR::shaderRelaxedExtendedInstruction }
     };
@@ -325,11 +330,13 @@ namespace vke {
       enableFeatures(rayTracingVulkan12Features, chain.get<vk::PhysicalDeviceVulkan12Features>());
       enableFeatures(accelerationStructureFeatures, chain.get<vk::PhysicalDeviceAccelerationStructureFeaturesKHR>());
       enableFeatures(rayTracingPipelineFeatures, chain.get<vk::PhysicalDeviceRayTracingPipelineFeaturesKHR>());
+      enableFeatures(rayQueryFeatures, chain.get<vk::PhysicalDeviceRayQueryFeaturesKHR>());
     }
     else
     {
       chain.unlink<vk::PhysicalDeviceAccelerationStructureFeaturesKHR>();
       chain.unlink<vk::PhysicalDeviceRayTracingPipelineFeaturesKHR>();
+      chain.unlink<vk::PhysicalDeviceRayQueryFeaturesKHR>();
     }
 
     if (relaxedExtendedInstruction)
@@ -418,6 +425,20 @@ namespace vke {
     if (swapChainSupport.formats.empty() || swapChainSupport.presentModes.empty())
     {
       return "the surface offers no swapchain formats or present modes";
+    }
+
+    // The lit fragment shaders cull lights across a subgroup (ballot, min and max of the fragment positions)
+    const auto subgroupProperties = device.getProperties2<
+      vk::PhysicalDeviceProperties2,
+      vk::PhysicalDeviceSubgroupProperties
+    >().get<vk::PhysicalDeviceSubgroupProperties>();
+
+    constexpr auto fragmentSubgroupOperations = vk::SubgroupFeatureFlagBits::eBallot | vk::SubgroupFeatureFlagBits::eArithmetic;
+
+    if (!(subgroupProperties.supportedStages & vk::ShaderStageFlagBits::eFragment) ||
+        (subgroupProperties.supportedOperations & fragmentSubgroupOperations) != fragmentSubgroupOperations)
+    {
+      return "no subgroup ballot and arithmetic operations in the fragment stage";
     }
 
     const auto features = device.getFeatures2<
@@ -510,16 +531,30 @@ namespace vke {
       return false;
     }
 
+    // The object hit shader runs its light loops in step across a subgroup (subgroupOr)
+    const auto subgroupProperties = device.getProperties2<
+      vk::PhysicalDeviceProperties2,
+      vk::PhysicalDeviceSubgroupProperties
+    >().get<vk::PhysicalDeviceSubgroupProperties>();
+
+    if (!(subgroupProperties.supportedStages & vk::ShaderStageFlagBits::eClosestHitKHR) ||
+        !(subgroupProperties.supportedOperations & vk::SubgroupFeatureFlagBits::eArithmetic))
+    {
+      return false;
+    }
+
     const auto features = device.getFeatures2<
       vk::PhysicalDeviceFeatures2,
       vk::PhysicalDeviceVulkan12Features,
       vk::PhysicalDeviceAccelerationStructureFeaturesKHR,
-      vk::PhysicalDeviceRayTracingPipelineFeaturesKHR
+      vk::PhysicalDeviceRayTracingPipelineFeaturesKHR,
+      vk::PhysicalDeviceRayQueryFeaturesKHR
     >();
 
     return !findMissingFeature(rayTracingVulkan12Features, features.get<vk::PhysicalDeviceVulkan12Features>()) &&
            !findMissingFeature(accelerationStructureFeatures, features.get<vk::PhysicalDeviceAccelerationStructureFeaturesKHR>()) &&
-           !findMissingFeature(rayTracingPipelineFeatures, features.get<vk::PhysicalDeviceRayTracingPipelineFeaturesKHR>());
+           !findMissingFeature(rayTracingPipelineFeatures, features.get<vk::PhysicalDeviceRayTracingPipelineFeaturesKHR>()) &&
+           !findMissingFeature(rayQueryFeatures, features.get<vk::PhysicalDeviceRayQueryFeaturesKHR>());
   }
 
   bool PhysicalDevice::checkRelaxedExtendedInstructionSupport(const vk::raii::PhysicalDevice& device)

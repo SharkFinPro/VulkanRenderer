@@ -93,6 +93,10 @@ add_subdirectory(lightRange)
 add_test(NAME lightRange COMMAND lightRange)
 add_dependencies(build_all lightRange)
 
+add_subdirectory(lightCull)
+add_test(NAME lightCull COMMAND lightCull)
+add_dependencies(build_all lightCull)
+
 add_subdirectory(shadowBias)
 add_test(NAME shadowBias COMMAND shadowBias)
 add_dependencies(build_all shadowBias)

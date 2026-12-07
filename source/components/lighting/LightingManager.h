@@ -138,10 +138,6 @@ namespace vke {
     // Reused every frame to stage the point or spot light array before it is copied into its uniform buffer.
     std::vector<std::byte> m_lightUniformScratch;
 
-    int m_prevNumPointLights = 0;
-    int m_prevNumSpotLights = 0;
-    int m_prevNumDirectionalLights = 0;
-
     std::vector<std::shared_ptr<Light>> m_pointLightsToRender;
     std::vector<std::shared_ptr<Light>> m_spotLightsToRender;
     std::vector<std::shared_ptr<Light>> m_directionalLightsToRender;
@@ -194,7 +190,7 @@ namespace vke {
 
     [[nodiscard]] vk::DescriptorPool getDescriptorPool();
 
-    void updateLightMetadataUniform();
+    void updateLightMetadataUniform(uint32_t currentFrame);
 
     static void transitionShadowMapForRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                                 const std::shared_ptr<Light>& light);

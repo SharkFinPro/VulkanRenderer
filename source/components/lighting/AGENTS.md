@@ -5,15 +5,20 @@ keep. The full notes are in
 [docs/architecture/lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.md).
 
 - Shader math has C++ mirrors with headless tests. Change both sides in the same change and keep the test passing:
-  `LightRange.h` mirrors `lightAttenuation` (`shaders/common/Lighting.glsl`, test `lightRange`), `ShadowBias.h`
-  mirrors `shadowLookupPosition` (test `shadowBias`), `ShadowFilter.h` mirrors the filter offsets and
+  `LightRange.h` mirrors `lightAttenuation` (`shaders/common/Lighting.glsl`, test `lightRange`),
+  `LightCull.h` mirrors `outOfRange` and `nearBox` (`shaders/common/SceneLighting.glsl`, test `lightCull`),
+  `ShadowBias.h` mirrors `shadowLookupPosition` (test `shadowBias`), `ShadowFilter.h` mirrors the filter offsets and
   `receiverPlaneTapOffset` (test `shadowFilter`, which also reads the disc and constants out of
   `shaders/common/SceneLighting.glsl`), and `DirectionalShadow.h` is the cascade fit (test `directionalShadow`).
   Keep these headers free of Vulkan and engine includes so the tests compile them alone.
 - The light uniform structs in `lights/Light.h` mirror the GLSL structs in `shaders/common/Lighting.glsl`, pinned by
   `static_assert`s on their offsets; change a field on both sides and update the asserts.
+- `LightMetadataUniform` (`LightingManager.cpp`) is binding 0 of the light set: the counts, then each point and spot
+  light's position and squared range packed for the ray tracing hit shader's cull (`object.rchit` mirrors it, std140).
+  It is written every frame for the current frame, since lights move; other shaders declare only the counts, a prefix.
 - Raster and ray tracing must light alike: range attenuation, `facesLight` and the shadowed-when-facing-away rule
-  apply in both. The traced path has no shadow range, so they agree only within it.
+  apply in both (the one exception, a negligible light's shadow ray skipped in the hit shader, is in the design note).
+  The traced path has no shadow range, so they agree only within it.
 - Binding limits: at most 16 shadow maps per point or spot light type, 4 directional lights per frame. A light with
   no map has `shadowMapIndex` -1, which the lookups treat as lit.
 - Shadow bias is world-space in shadow-map texels, with no depth bias, one scheme for all three light types. Defaults
