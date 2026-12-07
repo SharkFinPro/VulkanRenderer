@@ -23,7 +23,6 @@ namespace vke {
   LightUniform PointLight::getUniform() const
   {
     return PointLightUniform {
-      .lightViewProjections = getLightViewProjectionMatrices(),
       .position = m_position,
       .shadowNearPlane = s_shadowNearPlane,
       .color = m_color,
@@ -35,7 +34,8 @@ namespace vke {
       .range = m_range,
       .shadowBias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset,
                               pointShadowTexelPerDepth(static_cast<float>(m_shadowMapExtent.width))),
-      .shadowFilter = glm::vec4(m_shadowFilterRadius, 0.0f, 0.0f, 0.0f)
+      .shadowFilter = glm::vec4(m_shadowFilterRadius, 0.0f, 0.0f, 0.0f),
+      .lightViewProjections = getLightViewProjectionMatrices()
     };
   }
 

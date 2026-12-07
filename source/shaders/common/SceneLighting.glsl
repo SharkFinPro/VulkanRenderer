@@ -1,13 +1,65 @@
 // The lighting set (set 2) of the lit object pipelines and the shadow lookups on it. The including shader enables
 // GL_EXT_nonuniform_qualifier, GL_EXT_texture_shadow_lod (textureLod on the directional maps' array shadow sampler),
-// GL_EXT_control_flow_attributes ([[unroll]] on the filter's tap loops) and GL_GOOGLE_include_directive.
+// GL_EXT_control_flow_attributes ([[unroll]] on the filter's tap loops), GL_KHR_shader_subgroup_ballot and
+// GL_KHR_shader_subgroup_arithmetic (the light cull) and GL_GOOGLE_include_directive.
 #include "Lighting.glsl"
 
 layout(set = 2, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
   int numSpotLights;
   int numDirectionalLights;
+  int metadataPadding;
+  // xyz the light's position, w its squared range (lightAttenuation's cutoff; huge when the light has no range). Uniform
+  // loads, so the per-fragment loop rejects a light out of range without touching its storage buffer entry. Mirrors
+  // LightMetadataUniform in LightingManager.cpp.
+  vec4 pointLightCull[64];
+  vec4 spotLightCull[64];
 };
+
+// True when lightAttenuation would be 0 for this light: the fragment is at or beyond its range
+bool outOfRange(vec4 cull, vec3 fragPos)
+{
+  vec3 toLight = cull.xyz - fragPos;
+
+  return dot(toLight, toLight) >= cull.w;
+}
+
+// Subgroup light cull. Neighbouring fragments are reached by nearly the same lights, so instead of every fragment testing
+// every light, each lane tests one light against the box around the whole subgroup's fragments and a ballot gathers the
+// lights that could reach any of them; the fragment then runs the exact outOfRange test on only those. The box test is
+// conservative (a light that reaches a fragment always reaches the box), so the result is unchanged. Call it where the
+// whole subgroup is active, with the box from subgroupMin and subgroupMax of the fragment positions. The including shader
+// enables GL_KHR_shader_subgroup_ballot and GL_KHR_shader_subgroup_arithmetic.
+
+// True when a light with this cull entry could reach a point in the box
+bool nearBox(vec4 cull, vec3 boxMin, vec3 boxMax)
+{
+  vec3 toBox = max(max(boxMin - cull.xyz, cull.xyz - boxMax), vec3(0.0));
+
+  return dot(toBox, toBox) < cull.w;
+}
+
+// Pops the lowest set light from a ballot of up to 64 lanes, returning its lane or -1 when none is left
+int popLane(inout uvec2 lanes)
+{
+  if (lanes.x != 0u)
+  {
+    int lane = findLSB(lanes.x);
+    lanes.x &= lanes.x - 1u;
+
+    return lane;
+  }
+
+  if (lanes.y != 0u)
+  {
+    int lane = 32 + findLSB(lanes.y);
+    lanes.y &= lanes.y - 1u;
+
+    return lane;
+  }
+
+  return -1;
+}
 
 layout(set = 2, binding = 1) readonly buffer PointLights {
   PointLight pointLights[];

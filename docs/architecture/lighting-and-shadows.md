@@ -2,7 +2,7 @@
 
 The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes,
 and update it in the same change when that behavior moves. Several rules here have a C++ mirror of shader math with
-a headless test (`lightRange`, `shadowBias`, `shadowFilter`, `directionalShadow`): change both sides together.
+a headless test (`lightRange`, `lightCull`, `shadowBias`, `shadowFilter`, `directionalShadow`): change both sides together.
 
 ## Lights and range
 
@@ -17,6 +17,14 @@ a headless test (`lightRange`, `shadowBias`, `shadowFilter`, `directionalShadow`
   shadow rays, since such a light adds no diffuse or specular there anyway.
 - The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`
   (`objects.frag` and the volume surface fragment shader include it).
+- Culling by range. The light metadata uniform carries each point and spot light's position and squared range
+  (`LightMetadataUniform`, written every frame), so a shader rejects a light out of range from uniform data without
+  reading its storage buffer entry. `objects.frag` spreads the lights across a subgroup: each lane tests one light
+  against the box around the subgroup's fragments (`nearBox`, conservative), a ballot gathers the survivors, and each
+  fragment then runs the exact `outOfRange` test on those alone, so the lit result is that of testing every light.
+  `LightCull.h` mirrors both tests (`lightCull`, which checks the box never rejects a light that reaches a fragment in
+  it). The hit shader culls its lights with the same data. Both rely on subgroup operations (`PhysicalDevice` checks
+  them: fragment stage for raster, closest hit for ray tracing).
 
 ## Shadow range and binding
 

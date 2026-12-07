@@ -89,6 +89,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/lighting/lights/DirectionalShadow.h
     components/lighting/lights/Light.cpp
     components/lighting/lights/Light.h
+    components/lighting/lights/LightCull.h
     components/lighting/lights/LightRange.h
     components/lighting/lights/PointLight.cpp
     components/lighting/lights/PointLight.h

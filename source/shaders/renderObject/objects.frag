@@ -3,6 +3,8 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_texture_shadow_lod : require
 #extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
 #include "../common/SceneLighting.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D texSampler;
@@ -24,8 +26,24 @@ void main()
   vec3 shadowNormal = normalize(fragNormal);
 
   vec3 result = vec3(0);
-  for (int i = 0; i < numPointLights; i++)
+  // The box around this subgroup's fragments, for the light cull
+  const vec3 boxMin = subgroupMin(fragPos);
+  const vec3 boxMax = subgroupMax(fragPos);
+
+  for (int base = 0; base < numPointLights; base += int(gl_SubgroupSize))
   {
+    const int candidate = base + int(gl_SubgroupInvocationID);
+    uvec2 lanes = subgroupBallot(candidate < numPointLights && nearBox(pointLightCull[candidate], boxMin, boxMax)).xy;
+
+  for (int lane = popLane(lanes); lane >= 0; lane = popLane(lanes))
+  {
+    const int i = base + lane;
+
+    if (outOfRange(pointLightCull[i], fragPos))
+    {
+      continue;
+    }
+
     PointLight light = pointLights[i];
 
     float attenuation = lightAttenuation(light.range, light.position, fragPos);
@@ -42,9 +60,22 @@ void main()
       ? mix(shadowed, SpecularMapPointLightAffect(light, texColor, specColor, fragNormal, fragPos, camera.position, 32), shadow)
       : shadowed;
   }
+  }
 
-  for (int i = 0; i < numSpotLights; i++)
+  for (int base = 0; base < numSpotLights; base += int(gl_SubgroupSize))
   {
+    const int candidate = base + int(gl_SubgroupInvocationID);
+    uvec2 lanes = subgroupBallot(candidate < numSpotLights && nearBox(spotLightCull[candidate], boxMin, boxMax)).xy;
+
+  for (int lane = popLane(lanes); lane >= 0; lane = popLane(lanes))
+  {
+    const int i = base + lane;
+
+    if (outOfRange(spotLightCull[i], fragPos))
+    {
+      continue;
+    }
+
     float attenuation = lightAttenuation(spotLights[i].range, spotLights[i].position, fragPos);
     if (attenuation <= 0.0)
     {
@@ -60,6 +91,7 @@ void main()
     result += shadow > 0.0
       ? mix(shadowed, SpecularMapSpotLightAffect(spotLights[i], texColor, specColor, fragNormal, fragPos, camera.position, 32), shadow)
       : shadowed;
+  }
   }
 
   for (int i = 0; i < numDirectionalLights; i++)

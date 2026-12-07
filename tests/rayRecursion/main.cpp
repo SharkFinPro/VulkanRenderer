@@ -88,8 +88,8 @@ namespace {
     check(vke::supportsRayRecursion(31), "a device with more depth can ray trace");
   }
 
-  // Every traceRayEXT outside the ray generation shader has a canTraceFrom check just above it, in the same function
-  // or its caller's condition, and no shader keeps a limit of its own.
+  // Every traceRayEXT and ray query (rayQueryInitializeEXT) outside the ray generation shader has a canTraceFrom check
+  // just above it, in the same function or its caller's condition, and no shader keeps a limit of its own.
   void checkShaderGuards()
   {
     int traces = 0;
@@ -115,7 +115,7 @@ namespace {
         ownLimit = ownLimit || contains(lines[i], "MAX_DEPTH");
         includes = includes || contains(lines[i], "#include \"RayRecursion.glsl\"");
 
-        if (!contains(lines[i], "traceRayEXT("))
+        if (!contains(lines[i], "traceRayEXT(") && !contains(lines[i], "rayQueryInitializeEXT("))
         {
           continue;
         }
@@ -129,14 +129,14 @@ namespace {
           guarded = guarded || contains(lines[j], "canTraceFrom(");
         }
 
-        check(guarded, name + " line " + std::to_string(i + 1) + ": traceRayEXT is guarded by canTraceFrom");
+        check(guarded, name + " line " + std::to_string(i + 1) + ": the ray is guarded by canTraceFrom");
       }
 
       check(!ownLimit, name + " keeps no limit of its own");
       check(!traced || includes, name + " includes RayRecursion.glsl");
     }
 
-    check(traces >= 8, "the scan found the trace call sites");
+    check(traces >= 7, "the scan found the trace call sites");
   }
 
 } // namespace

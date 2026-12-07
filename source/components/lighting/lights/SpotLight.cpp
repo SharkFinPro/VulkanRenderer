@@ -43,7 +43,6 @@ namespace vke {
   LightUniform SpotLight::getUniform() const
   {
     return SpotLightUniform {
-      .lightViewProjection = getLightViewProjectionMatrix(),
       .position = m_position,
       .ambient = m_ambient,
       .color = m_color,
@@ -56,7 +55,8 @@ namespace vke {
       .range = m_range,
       .shadowBias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset,
                               spotShadowTexelPerDepth(m_coneAngle * 2.0f, static_cast<float>(m_shadowMapExtent.width))),
-      .shadowFilter = glm::vec4(m_shadowFilterRadius, 0.0f, 0.0f, 0.0f)
+      .shadowFilter = glm::vec4(m_shadowFilterRadius, 0.0f, 0.0f, 0.0f),
+      .lightViewProjection = getLightViewProjectionMatrix()
     };
   }
 
