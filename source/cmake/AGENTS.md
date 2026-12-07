@@ -6,7 +6,8 @@ notes are in [docs/architecture/build.md](../../docs/architecture/build.md).
 - `Sources.cmake` lists every engine source and header explicitly, in grouped lists (no globs), with an
   existence-check loop. Every new engine file is registered there.
 - Dependencies are added only through `FetchContent` in `External.cmake`, and only with the maintainer's approval.
-  When vcpkg has the library, it is also added to the root `vcpkg.json` with an override equal to its `GIT_TAG`, and its
+  When vcpkg has the library, it is also added to the root `vcpkg.json` with an override equal to its `GIT_TAG` (stb:
+  a `version-date` named in the comment above its declare, with the commit that port builds), and its
   declare gets `FIND_PACKAGE_ARGS ... GLOBAL` under `VCPKG_TOOLCHAIN`. The `vcpkgPins` check fails on a mismatch.
 - `Vcpkg.cmake` runs before `project()` and sets a toolchain only after its own `vcpkg install` succeeded; keep that
   failure path, which is what makes `FetchContent` a real fallback.

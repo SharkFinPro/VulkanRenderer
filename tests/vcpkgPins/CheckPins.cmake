@@ -81,9 +81,15 @@ if (overrideCount GREATER 0)
       if (NOT port STREQUAL "stb")
         string(APPEND failures "${port}: only the stb override may use version-date
 ")
-      elseif (NOT external MATCHES "vcpkg stb ${stbDate}[^0-9]")
-        string(APPEND failures "stb: vcpkg.json overrides version-date ${stbDate} but External.cmake does not name 'vcpkg stb ${stbDate}'
+      elseif (NOT external MATCHES "vcpkg stb ${stbDate} ([0-9a-f]+)")
+        string(APPEND failures "stb: vcpkg.json overrides version-date ${stbDate} but External.cmake does not name 'vcpkg stb ${stbDate} <commit>'
 ")
+      else()
+        fetchContentVersion(stb stbTag)
+        if (NOT stbTag STREQUAL CMAKE_MATCH_1)
+          string(APPEND failures "stb: External.cmake names commit ${CMAKE_MATCH_1} for vcpkg stb ${stbDate} but fetches ${stbTag}
+")
+        endif()
       endif()
       continue()
     endif()

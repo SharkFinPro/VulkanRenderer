@@ -1,7 +1,7 @@
 include(FetchContent)
 
-# With a vcpkg toolchain, glm, glfw, assimp, freetype, imgui and stb are looked up with find_package first and built from source
-# here only when that finds nothing; vcpkg.json pins the same versions as the tags below (a headless check keeps them
+# With a vcpkg toolchain, glm, glfw, assimp, freetype, imgui and stb are looked up with find_package first and built
+# from source here only when that finds nothing; vcpkg.json pins the same versions as the tags below (a headless check keeps them
 # equal). Without a toolchain nothing is looked up, so a system copy is never picked up by accident. GLOBAL makes the
 # imported targets visible to tests/, a sibling of source/.
 # glfw is looked up only where the manifest lists it: on Linux the vcpkg port builds X11 only, so the fetched build
@@ -56,10 +56,11 @@ FetchContent_Declare(
   ${VKE_ASSIMP_FIND_ARGS}
 )
 
-# stb has no release tags, so the fetched copy is pinned to the commit the vcpkg stb port builds: vcpkg stb 2026-08-02
-# (the date vcpkg.json overrides, which vcpkgPins checks for here). Bump the two together. There is no GIT_SHALLOW: a
-# shallow fetch of a commit that is no longer the branch tip fails on GitHub. The port is a find module (Stb_INCLUDE_DIR),
-# which FIND_PACKAGE_ARGS cannot call, so it is looked up below instead.
+# stb has no release tags, so the fetched copy is pinned to the commit the vcpkg stb port builds:
+# vcpkg stb 2026-08-02 2c980bb59875b0d32144a71867fbdebb2f77cd20
+# (the date vcpkg.json overrides and the GIT_TAG below; vcpkgPins checks both). Bump them together. There is no
+# GIT_SHALLOW: a shallow fetch of a commit that is no longer the branch tip fails on GitHub. The port is a find module
+# (Stb_INCLUDE_DIR), which FIND_PACKAGE_ARGS cannot call, so it is looked up below instead.
 # STB
 FetchContent_Declare(
   stb
@@ -102,6 +103,7 @@ FetchContent_MakeAvailable(
   freetype
 )
 
+unset(Stb_FOUND)
 if (VCPKG_TOOLCHAIN)
   find_package(Stb)
 endif()
