@@ -81,9 +81,9 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Prepare Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@main
+        uses: jakoch/install-vulkan-sdk-action@7fe84289ddbf750f7eff9f8e4588e600e1dd06c8 # v1.8.1
         with:
-          version: 1.4.309.0
+          vulkan_version: 1.4.309.0
           cache: true
 
       - name: Set up vcpkg
