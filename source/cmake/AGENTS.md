@@ -12,8 +12,9 @@ notes are in [docs/architecture/build.md](../../docs/architecture/build.md).
   failure path, which is what makes `FetchContent` a real fallback.
 - Link the same target names in both paths: `assimp::assimp`, `glm::glm-header-only`, `glfw`, `freetype`, `imgui`
   (an interface target over the port's `imgui::imgui` and a Vulkan backend compiled from `imgui_backends`, since the
-  port's `vulkan-binding` would install a Vulkan loader that shadows the SDK). `stb` stays on `FetchContent` alone, and tests link the targets, so vcpkg
-  ones must be `GLOBAL`. imgui is the docking branch either way, and engine code includes its backends as
+  port's `vulkan-binding` would install a Vulkan loader that shadows the SDK). stb has no target: its port is a find
+  module, so `VKE_STB_INCLUDE_DIR` holds its include directory either way. Tests link the targets, so vcpkg ones must
+  be `GLOBAL`. imgui is the docking branch either way, and engine code includes its backends as
   `<imgui_impl_vulkan.h>`.
 - `CompileShaders.cmake` globs the shaders, so adding or removing one needs a reconfigure. It defines
   `VKE_SHADER_DEBUG_INFO` itself so a host application adding the engine can set it.

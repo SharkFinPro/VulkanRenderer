@@ -72,8 +72,23 @@ if (overrideCount GREATER 0)
   math(EXPR lastOverride "${overrideCount} - 1")
   foreach(index RANGE ${lastOverride})
     string(JSON port GET "${manifest}" overrides ${index} name)
-    string(JSON pinned GET "${manifest}" overrides ${index} version)
     list(APPEND overridden "${port}")
+
+    # stb has no release tags: vcpkg versions it by date, and External.cmake pins the commit that port builds. A
+    # commit hash cannot be compared with a date, so External.cmake names the date in a comment ("vcpkg stb <date>").
+    string(JSON stbDate ERROR_VARIABLE noDate GET "${manifest}" overrides ${index} version-date)
+    if (NOT noDate)
+      if (NOT port STREQUAL "stb")
+        string(APPEND failures "${port}: only the stb override may use version-date
+")
+      elseif (NOT external MATCHES "vcpkg stb ${stbDate}[^0-9]")
+        string(APPEND failures "stb: vcpkg.json overrides version-date ${stbDate} but External.cmake does not name 'vcpkg stb ${stbDate}'
+")
+      endif()
+      continue()
+    endif()
+
+    string(JSON pinned GET "${manifest}" overrides ${index} version)
 
     if (port IN_LIST transitiveOverrides)
       continue()
@@ -142,6 +157,16 @@ endforeach()
 # installed and may pick up a system copy.
 set(lookedUp "")
 string(REGEX MATCHALL "FetchContent_Declare\\([^)]*\\)" declares "${external}")
+# stb is the exception: its port is a find module, which FIND_PACKAGE_ARGS cannot call, so External.cmake looks it up
+# with find_package(Stb) itself.
+if (external MATCHES "find_package\\(Stb\\)")
+  list(APPEND lookedUp stb)
+  if (NOT "stb" IN_LIST dependencies)
+    string(APPEND failures "stb is looked up with find_package(Stb) but is not a vcpkg.json dependency
+")
+  endif()
+endif()
+
 foreach(declare IN LISTS declares)
   if (declare MATCHES "_FIND_ARGS" AND declare MATCHES "FetchContent_Declare\\([ \t\r\n]*([A-Za-z0-9_-]+)")
     portName("${CMAKE_MATCH_1}" port)

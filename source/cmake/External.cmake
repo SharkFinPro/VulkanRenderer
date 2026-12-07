@@ -1,6 +1,6 @@
 include(FetchContent)
 
-# With a vcpkg toolchain, glm, glfw, assimp, freetype and imgui are looked up with find_package first and built from source
+# With a vcpkg toolchain, glm, glfw, assimp, freetype, imgui and stb are looked up with find_package first and built from source
 # here only when that finds nothing; vcpkg.json pins the same versions as the tags below (a headless check keeps them
 # equal). Without a toolchain nothing is looked up, so a system copy is never picked up by accident. GLOBAL makes the
 # imported targets visible to tests/, a sibling of source/.
@@ -56,14 +56,15 @@ FetchContent_Declare(
   ${VKE_ASSIMP_FIND_ARGS}
 )
 
-# stb stays on FetchContent: it is header-only, so there is no build cost vcpkg would save. It has no release tags, so
-# it is pinned to a commit of master; bump the hash deliberately.
+# stb has no release tags, so the fetched copy is pinned to the commit the vcpkg stb port builds: vcpkg stb 2026-08-02
+# (the date vcpkg.json overrides, which vcpkgPins checks for here). Bump the two together. There is no GIT_SHALLOW: a
+# shallow fetch of a commit that is no longer the branch tip fails on GitHub. The port is a find module (Stb_INCLUDE_DIR),
+# which FIND_PACKAGE_ARGS cannot call, so it is looked up below instead.
 # STB
 FetchContent_Declare(
   stb
   GIT_REPOSITORY https://github.com/nothings/stb
-  GIT_TAG 6b5799bae8a1fe3792691ef4b72ae26434c3e799
-  GIT_SHALLOW TRUE
+  GIT_TAG 2c980bb59875b0d32144a71867fbdebb2f77cd20
 )
 
 # imgui, the docking branch at a release tag (the vcpkg port's docking-experimental feature builds the same source)
@@ -97,19 +98,34 @@ FetchContent_MakeAvailable(
   glfw
   glm
   assimp
-  stb
   imgui
   freetype
 )
 
+if (VCPKG_TOOLCHAIN)
+  find_package(Stb)
+endif()
+if (NOT Stb_FOUND)
+  FetchContent_MakeAvailable(stb)
+endif()
+
 # FetchContent sets <name>_SOURCE_DIR only for what it fetched; anything else was found by find_package
-foreach(dependency glfw glm assimp freetype imgui)
+foreach(dependency glfw glm assimp freetype imgui stb)
   if (DEFINED ${dependency}_SOURCE_DIR)
     message(STATUS "${dependency}: fetched with FetchContent")
   else()
     message(STATUS "${dependency}: found with find_package")
   endif()
 endforeach()
+
+# stb is headers only: where they are, however it was supplied. Cached so a host application can read it too.
+if (Stb_FOUND)
+  set(VKE_STB_INCLUDE_DIR "${Stb_INCLUDE_DIR}" CACHE INTERNAL "Directory with the stb headers")
+elseif (DEFINED stb_SOURCE_DIR)
+  set(VKE_STB_INCLUDE_DIR "${stb_SOURCE_DIR}" CACHE INTERNAL "Directory with the stb headers")
+else()
+  message(FATAL_ERROR "stb was neither fetched nor found")
+endif()
 
 # Ensure GLFW's X11 dependencies are properly linked on Linux (only a fetched glfw needs it; vcpkg's has its own)
 if(UNIX AND NOT APPLE AND DEFINED glfw_SOURCE_DIR)
