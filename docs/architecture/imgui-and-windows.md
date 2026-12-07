@@ -69,8 +69,9 @@ and update it in the same change when that behavior moves. It covers `Window` (`
 
 ## Known issues left in ImGui's backends
 
-ImGui is fetched at the head of its `docking` branch (`External.cmake`) and is not patched. Two backend behaviors are
-known and left in place; each fix belongs upstream, after which the next fetch picks it up.
+ImGui is the `docking` branch at a release tag (`External.cmake`, built from the vcpkg port where it supplies imgui)
+and is not patched. Two backend behaviors are known and left in place; each fix belongs upstream, after which a bump
+of the tag picks it up.
 
 - **Detached window swapchains (Vulkan backend).** With dynamic rendering, `imgui_impl_vulkan.cpp`'s per-frame
   barrier transitions each swapchain image from `PRESENT_SRC_KHR` to `COLOR_ATTACHMENT_OPTIMAL`, but a new

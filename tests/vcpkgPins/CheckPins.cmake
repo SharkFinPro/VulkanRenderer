@@ -9,9 +9,8 @@ file(READ "${VKE_REPO_ROOT}/source/cmake/External.cmake" external)
 
 set(failures "")
 
-# Overrides that pin a port's own dependency rather than a library External.cmake fetches. The assimp 6.0.2 port links
-# the minizip target of minizip 1.3.1, which later minizip ports no longer define.
-set(transitiveOverrides minizip)
+# Overrides that pin a port's own dependency rather than a library External.cmake fetches. None now.
+set(transitiveOverrides "")
 
 # The FetchContent name of a vcpkg port
 function(fetchContentName port out)
@@ -31,7 +30,8 @@ function(portName name out)
   endif()
 endfunction()
 
-# The GIT_TAG of a FetchContent_Declare, as a plain version: a leading v and the VER-1-2-3 form are normalized
+# The GIT_TAG of a FetchContent_Declare, as a plain version: a leading v, the VER-1-2-3 form and a -docking suffix
+# (imgui's docking branch tags) are normalized
 function(fetchContentVersion name out)
   string(REGEX MATCH "FetchContent_Declare\\([ \t\r\n]*${name}[ \t\r\n][^)]*GIT_TAG[ \t]+([^ \t\r\n)]+)" matched "${external}")
   if (NOT matched)
@@ -45,6 +45,7 @@ function(fetchContentVersion name out)
   elseif (tag MATCHES "^v(.*)$")
     set(tag "${CMAKE_MATCH_1}")
   endif()
+  string(REGEX REPLACE "-docking$" "" tag "${tag}")
   set(${out} "${tag}" PARENT_SCOPE)
 endfunction()
 
@@ -82,9 +83,6 @@ if (overrideCount GREATER 0)
     fetchContentVersion("${name}" fetched)
     if (fetched STREQUAL "")
       string(APPEND failures "no FetchContent_Declare(${name} ... GIT_TAG ...) for the ${port} override\n")
-    elseif (port STREQUAL "freetype" AND pinned STREQUAL "2.14.3" AND fetched STREQUAL "2.14.1")
-      # vcpkg's versions database has no 2.14.1, so 2.14.3 is the closest. This exception holds only for exactly these
-      # two values: a bump on either side fails until both match again.
     elseif (NOT pinned STREQUAL fetched)
       string(APPEND failures "${port}: vcpkg.json pins ${pinned} but External.cmake fetches ${fetched}\n")
     endif()
@@ -100,6 +98,42 @@ endforeach()
 foreach(port IN LISTS dependencies)
   if (NOT port IN_LIST overridden)
     string(APPEND failures "dependency ${port} has no override in vcpkg.json\n")
+  endif()
+endforeach()
+
+# The fetched imgui is the docking branch, so the port must build the same source: its docking-experimental feature.
+# The GLFW backend comes from the port, but not vulkan-binding, whose Vulkan loader would shadow the SDK; the Vulkan
+# backend is compiled from imgui_backends, which must be the same tag as imgui.
+fetchContentVersion(imgui fetchedImgui)
+fetchContentVersion(imgui_backends fetchedImguiBackends)
+if (NOT external MATCHES "GIT_TAG[ 	]+v[0-9.]+-docking")
+  string(APPEND failures "imgui: External.cmake must fetch a -docking tag
+")
+endif()
+if (NOT fetchedImgui STREQUAL fetchedImguiBackends)
+  string(APPEND failures "imgui_backends fetches ${fetchedImguiBackends} but imgui fetches ${fetchedImgui}
+")
+endif()
+
+string(JSON dependencyCount2 LENGTH "${manifest}" dependencies)
+math(EXPR lastDependency2 "${dependencyCount2} - 1")
+foreach(index RANGE ${lastDependency2})
+  string(JSON type TYPE "${manifest}" dependencies ${index})
+  if (type STREQUAL "OBJECT")
+    string(JSON port GET "${manifest}" dependencies ${index} name)
+    if (port STREQUAL "imgui")
+      string(JSON features GET "${manifest}" dependencies ${index} features)
+      foreach(wanted docking-experimental glfw-binding)
+        if (NOT features MATCHES "\"${wanted}\"")
+          string(APPEND failures "the imgui dependency lacks the ${wanted} feature
+")
+        endif()
+      endforeach()
+      if (features MATCHES "vulkan-binding")
+        string(APPEND failures "the imgui dependency must not use vulkan-binding: it installs vcpkg's Vulkan loader
+")
+      endif()
+    endif()
   endif()
 endforeach()
 
