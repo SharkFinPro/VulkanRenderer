@@ -1,7 +1,7 @@
 // The lighting set (set 2) of the lit object pipelines and the shadow lookups on it. The including shader enables
 // GL_EXT_nonuniform_qualifier, GL_EXT_texture_shadow_lod (textureLod on the directional maps' array shadow sampler),
-// GL_EXT_control_flow_attributes ([[unroll]] on the filter's tap loops), GL_KHR_shader_subgroup_ballot and
-// GL_KHR_shader_subgroup_arithmetic (the light cull) and GL_GOOGLE_include_directive.
+// GL_EXT_control_flow_attributes ([[unroll]] on the filter's tap loops) and GL_GOOGLE_include_directive. A shader that
+// uses the subgroup light cull below also enables GL_KHR_shader_subgroup_ballot and GL_KHR_shader_subgroup_arithmetic.
 #include "Lighting.glsl"
 
 layout(set = 2, binding = 0) uniform PointLightsMetadata {
@@ -24,22 +24,35 @@ bool outOfRange(vec4 cull, vec3 fragPos)
   return dot(toLight, toLight) >= cull.w;
 }
 
-// Subgroup light cull. Neighbouring fragments are reached by nearly the same lights, so instead of every fragment testing
-// every light, each lane tests one light against the box around the whole subgroup's fragments and a ballot gathers the
-// lights that could reach any of them; the fragment then runs the exact outOfRange test on only those. The box test is
-// conservative (a light that reaches a fragment always reaches the box), so the result is unchanged. Call it where the
-// whole subgroup is active, with the box from subgroupMin and subgroupMax of the fragment positions. The including shader
-// enables GL_KHR_shader_subgroup_ballot and GL_KHR_shader_subgroup_arithmetic.
+// Subgroup light cull (objects.frag). Neighbouring fragments are reached by nearly the same lights, so instead of every
+// fragment testing every light, the active lanes of the subgroup deal the lights out between them: lane of rank r tests
+// light base + r (rank among the active lanes, so a partly filled subgroup still tests every light) against the box
+// around the subgroup's fragments, a ballot gathers the lights that could reach any of them, and each fragment then runs
+// the exact outOfRange test on those alone. The box test is conservative, so the result is that of testing every light.
+// Use it where the whole subgroup is converged, with the box from subgroupMin and subgroupMax of the fragment
+// positions. The using shader enables GL_KHR_shader_subgroup_ballot and GL_KHR_shader_subgroup_arithmetic.
 
-// True when a light with this cull entry could reach a point in the box
+// True when a light with this cull entry could reach a point in the box. The margin keeps it conservative however the
+// compiler rounds or fuses the arithmetic, which outOfRange does separately (LightCull.h mirrors it).
 bool nearBox(vec4 cull, vec3 boxMin, vec3 boxMax)
 {
   vec3 toBox = max(max(boxMin - cull.xyz, cull.xyz - boxMax), vec3(0.0));
 
-  return dot(toBox, toBox) < cull.w;
+  return dot(toBox, toBox) < cull.w * 1.00001;
 }
 
-// Pops the lowest set light from a ballot of up to 64 lanes, returning its lane or -1 when none is left
+// The rank of a lane among the lanes set in the ballot: how many of them are below it (ballots up to 64 lanes)
+int rankOfLane(uvec2 activeLanes, int lane)
+{
+  if (lane < 32)
+  {
+    return bitCount(activeLanes.x & ((1u << lane) - 1u));
+  }
+
+  return bitCount(activeLanes.x) + bitCount(activeLanes.y & ((1u << (lane - 32)) - 1u));
+}
+
+// Pops the lowest set lane from a ballot of up to 64 lanes, returning it or -1 when none is left
 int popLane(inout uvec2 lanes)
 {
   if (lanes.x != 0u)

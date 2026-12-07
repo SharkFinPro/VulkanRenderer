@@ -143,6 +143,7 @@ vec3 shadeLight(vec3 L, vec3 lightColor, float ambient, float diffuse, float spe
 
 // The buffers hold at most 64 point lights and 64 spot lights (LightingManager.cpp), so a mask of one bit per light is
 // two words.
+
 // Whether bit i of mask is set
 bool reachesLight(uvec2 mask, int i)
 {
@@ -171,12 +172,14 @@ int popLight(inout uvec2 mask)
 
 // Whether a light (cull entry: position, squared range) lights pos: lightAttenuation is above 0 exactly inside the range,
 // so the test is the sphere alone, without the falloff's divide. LightingManager.cpp gives a light without a range the
-// largest float, and an unused entry 0, which nothing is closer than.
+// largest float, and an unused entry 0, which nothing is closer than. pos is the point along the ray (not the
+// interpolated fragment position the light is then shaded at), so the range gets a little slack: the exact
+// lightAttenuation test follows for each light this lets through.
 bool reaches(vec4 cull, vec3 pos)
 {
   vec3 toLight = cull.xyz - pos;
 
-  return dot(toLight, toLight) < cull.w;
+  return dot(toLight, toLight) < cull.w * 1.0001;
 }
 
 // Which lights reach pos, one bit per light, tested with no branch and no trace. Run on its own, the tests are

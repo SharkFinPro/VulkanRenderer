@@ -1,8 +1,9 @@
 # Lighting and shadows
 
-The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes,
-and update it in the same change when that behavior moves. Several rules here have a C++ mirror of shader math with
-a headless test (`lightRange`, `lightCull`, `shadowBias`, `shadowFilter`, `directionalShadow`): change both sides together.
+The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes, and
+update it in the same change when that behavior moves. Several rules here have a C++ mirror of shader math with a
+headless test (`lightRange`, `lightCull`, `shadowBias`, `shadowFilter`, `directionalShadow`): change both sides
+together.
 
 ## Lights and range
 
@@ -24,7 +25,12 @@ a headless test (`lightRange`, `lightCull`, `shadowBias`, `shadowFilter`, `direc
   fragment then runs the exact `outOfRange` test on those alone, so the lit result is that of testing every light.
   `LightCull.h` mirrors both tests (`lightCull`, which checks the box never rejects a light that reaches a fragment in
   it). The hit shader culls its lights with the same data. Both rely on subgroup operations (`PhysicalDevice` checks
-  them: fragment stage for raster, closest hit for ray tracing).
+  them: fragment stage for raster, closest hit for ray tracing). The subgroup's lanes deal the lights out by rank among
+  the active lanes, so a partly filled subgroup still tests every light.
+- The hit shader skips the shadow ray for a light that can add less than 1/512 to a channel (its attenuation times
+  the brightest color times diffuse plus specular, `isShadowWorthTesting` in `rayTracing/object.rchit`): such a
+  light is lit unshadowed, an error under half of an 8-bit step per light. Raster still shadows it, so the two agree
+  to within that, not exactly.
 
 ## Shadow range and binding
 

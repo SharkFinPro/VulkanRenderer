@@ -17,7 +17,8 @@ the test app catalog.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
-  `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `modelImport`, `pickRequests`,
+  `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`,
+  `modelImport`, `pickRequests`,
   `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
   `surfaceExtraction`, `texture3DSize`, `textureSlots`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script, not an
   executable), `viewRules`, `volumeScheduling`,

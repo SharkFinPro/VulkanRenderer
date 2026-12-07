@@ -2,8 +2,10 @@
 // No engine, no GPU: ctest runs this.
 #include "source/components/lighting/lights/LightCull.h"
 #include "source/components/lighting/lights/LightRange.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>

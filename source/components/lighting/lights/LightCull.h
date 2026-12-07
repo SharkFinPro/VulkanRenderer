@@ -43,9 +43,13 @@ namespace vke {
     return distanceSquared(light.position, fragPos) >= light.rangeSquared;
   }
 
+  // The slack nearBox allows on the squared range, so rounding or fused arithmetic can never make it reject a light
+  // outOfRange keeps. Must match the factor in nearBox in shaders/common/SceneLighting.glsl.
+  inline constexpr float nearBoxMargin = 1.00001f;
+
   // Must match nearBox in shaders/common/SceneLighting.glsl: true when the light could reach a point of the box, by
-  // the squared distance from the light to the nearest point of the box. Conservative by construction: if outOfRange
-  // is false for a fragment inside the box, this is true.
+  // the squared distance from the light to the nearest point of the box. Conservative: if outOfRange is false for a
+  // fragment inside the box, this is true.
   [[nodiscard]] inline bool nearBox(const LightCullEntry& light,
                                     const std::array<float, 3>& boxMin,
                                     const std::array<float, 3>& boxMax)
@@ -58,7 +62,7 @@ namespace vke {
       sum += d * d;
     }
 
-    return sum < light.rangeSquared;
+    return sum < light.rangeSquared * nearBoxMargin;
   }
 
 } // namespace vke

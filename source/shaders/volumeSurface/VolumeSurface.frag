@@ -3,8 +3,6 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_texture_shadow_lod : require
 #extension GL_EXT_control_flow_attributes : require
-#extension GL_KHR_shader_subgroup_ballot : require
-#extension GL_KHR_shader_subgroup_arithmetic : require
 #include "../common/SceneLighting.glsl"
 #include "../common/VolumeMaterial.glsl"
 
