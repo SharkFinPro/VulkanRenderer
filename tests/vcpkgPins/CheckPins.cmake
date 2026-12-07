@@ -101,11 +101,41 @@ foreach(port IN LISTS dependencies)
   endif()
 endforeach()
 
-# The fetched imgui is the docking branch, so the port must build the same source: its docking-experimental feature
-if (NOT manifest MATCHES "\"docking-experimental\"" OR NOT external MATCHES "GIT_TAG[ 	]+v[0-9.]+-docking")
-  string(APPEND failures "imgui must be the docking branch on both sides: the docking-experimental feature in vcpkg.json and a -docking GIT_TAG
+# The fetched imgui is the docking branch, so the port must build the same source: its docking-experimental feature.
+# The GLFW backend comes from the port, but not vulkan-binding, whose Vulkan loader would shadow the SDK; the Vulkan
+# backend is compiled from imgui_backends, which must be the same tag as imgui.
+fetchContentVersion(imgui fetchedImgui)
+fetchContentVersion(imgui_backends fetchedImguiBackends)
+if (NOT external MATCHES "GIT_TAG[ 	]+v[0-9.]+-docking")
+  string(APPEND failures "imgui: External.cmake must fetch a -docking tag
 ")
 endif()
+if (NOT fetchedImgui STREQUAL fetchedImguiBackends)
+  string(APPEND failures "imgui_backends fetches ${fetchedImguiBackends} but imgui fetches ${fetchedImgui}
+")
+endif()
+
+string(JSON dependencyCount2 LENGTH "${manifest}" dependencies)
+math(EXPR lastDependency2 "${dependencyCount2} - 1")
+foreach(index RANGE ${lastDependency2})
+  string(JSON type TYPE "${manifest}" dependencies ${index})
+  if (type STREQUAL "OBJECT")
+    string(JSON port GET "${manifest}" dependencies ${index} name)
+    if (port STREQUAL "imgui")
+      string(JSON features GET "${manifest}" dependencies ${index} features)
+      foreach(wanted docking-experimental glfw-binding)
+        if (NOT features MATCHES "\"${wanted}\"")
+          string(APPEND failures "the imgui dependency lacks the ${wanted} feature
+")
+        endif()
+      endforeach()
+      if (features MATCHES "vulkan-binding")
+        string(APPEND failures "the imgui dependency must not use vulkan-binding: it installs vcpkg's Vulkan loader
+")
+      endif()
+    endif()
+  endif()
+endforeach()
 
 # A declare that is looked up through find_package (it carries a ${VKE_<NAME>_FIND_ARGS}) and a manifest dependency
 # must go together: otherwise vcpkg installs a package nothing looks for, or find_package looks for one it never

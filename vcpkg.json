@@ -19,8 +19,7 @@
       "default-features": false,
       "features": [
         "docking-experimental",
-        "glfw-binding",
-        "vulkan-binding"
+        "glfw-binding"
       ]
     }
   ],

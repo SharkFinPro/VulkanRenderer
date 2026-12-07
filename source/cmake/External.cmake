@@ -74,6 +74,15 @@ FetchContent_Declare(
   ${VKE_IMGUI_FIND_ARGS}
 )
 
+# The port's vulkan-binding feature would install vcpkg's Vulkan loader, which find_package(Vulkan) then prefers to the
+# SDK, so the Vulkan backend is compiled from the same tag instead. Only fetched when the port supplies imgui.
+FetchContent_Declare(
+  imgui_backends
+  GIT_REPOSITORY https://github.com/ocornut/imgui.git
+  GIT_TAG v1.93.1-docking
+  GIT_SHALLOW TRUE
+)
+
 # Freetype
 FetchContent_Declare(
   freetype
@@ -107,10 +116,26 @@ if(UNIX AND NOT APPLE AND DEFINED glfw_SOURCE_DIR)
   target_link_libraries(glfw INTERFACE ${X11_LIBRARIES})
 endif()
 
-# The vcpkg port (docking-experimental, glfw-binding, vulkan-binding) brings its own imgui::imgui target; a fetched
-# imgui is compiled here with the same backends. Both put the backend headers where <imgui_impl_vulkan.h> finds them.
+# The vcpkg port (docking-experimental, glfw-binding) brings its own imgui::imgui target and the GLFW backend; the Vulkan
+# backend is compiled here from the same tag. A fetched imgui is compiled here with both backends. Either way
+# <imgui_impl_vulkan.h> and <imgui_impl_glfw.h> are found, and `imgui` is what the engine links.
 if (TARGET imgui::imgui)
-  add_library(imgui ALIAS imgui::imgui)
+  FetchContent_MakeAvailable(imgui_backends)
+
+  add_library(imgui_vulkan_backend STATIC
+    ${imgui_backends_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp
+  )
+  set_target_properties(imgui_vulkan_backend PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  target_link_libraries(imgui_vulkan_backend PUBLIC
+    imgui::imgui
+    Vulkan::Vulkan
+  )
+  target_include_directories(imgui_vulkan_backend PUBLIC
+    ${imgui_backends_SOURCE_DIR}/backends
+  )
+
+  add_library(imgui INTERFACE)
+  target_link_libraries(imgui INTERFACE imgui::imgui imgui_vulkan_backend)
 else()
   add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp

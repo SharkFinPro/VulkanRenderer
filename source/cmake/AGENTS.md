@@ -11,7 +11,8 @@ notes are in [docs/architecture/build.md](../../docs/architecture/build.md).
 - `Vcpkg.cmake` runs before `project()` and sets a toolchain only after its own `vcpkg install` succeeded; keep that
   failure path, which is what makes `FetchContent` a real fallback.
 - Link the same target names in both paths: `assimp::assimp`, `glm::glm-header-only`, `glfw`, `freetype`, `imgui`
-  (an alias of the port's `imgui::imgui`). `stb` stays on `FetchContent` alone, and tests link the targets, so vcpkg
+  (an interface target over the port's `imgui::imgui` and a Vulkan backend compiled from `imgui_backends`, since the
+  port's `vulkan-binding` would install a Vulkan loader that shadows the SDK). `stb` stays on `FetchContent` alone, and tests link the targets, so vcpkg
   ones must be `GLOBAL`. imgui is the docking branch either way, and engine code includes its backends as
   `<imgui_impl_vulkan.h>`.
 - `CompileShaders.cmake` globs the shaders, so adding or removing one needs a reconfigure. It defines

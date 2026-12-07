@@ -61,11 +61,13 @@ update it in the same change when that behavior moves. The modules live in `sour
   toolchain nothing is looked up, so a system or Homebrew copy is never picked up by accident. `GLOBAL` lets `tests/`,
   a sibling of `source/`, see the targets. Configure prints which way each package was supplied.
 - `stb` always uses `FetchContent`: it is header-only at master. imgui comes from the port with the
-  `docking-experimental`, `glfw-binding` and `vulkan-binding` features (the docking branch at the same release the
-  fetched tag names), and `External.cmake` aliases its `imgui::imgui` to `imgui`. On Linux glfw and imgui stay on
+  `docking-experimental` and `glfw-binding` features (the docking branch at the same release the fetched tag names),
+  with the Vulkan backend compiled by `External.cmake` from a second fetch of that tag (`imgui_backends`). The port's
+  `vulkan-binding` feature is left off: it installs vcpkg's Vulkan loader, which `find_package(Vulkan)` would then
+  prefer to the SDK (or MoltenVK). `imgui` is an interface target over `imgui::imgui` and the backend. On Linux glfw and imgui stay on
   `FetchContent` (the manifest lists both as `!linux`, and neither is looked up with `find_package`, so a system
   libglfw3-dev cannot stand in; imgui's `glfw-binding` would pull in the port's glfw beside the fetched one): the vcpkg port builds X11 only unless its `wayland` feature builds Wayland from source, while the fetched
-  glfw 3.4 build has both backends.
+  glfw 3.5.1 build has both backends.
 - Triplets chosen by the root are dynamic because the engine is a shared library (`BUILD_SHARED_LIBS ON`), and an
   application that calls glfw itself must share the instance the engine initialized: a static glfw in both would split
   its global state. `Vcpkg.cmake` picks `<arch>-windows` (the architecture of the compiler environment),
@@ -80,7 +82,8 @@ update it in the same change when that behavior moves. The modules live in `sour
 - `vcpkg.json` pins each library (`overrides`) to the version `External.cmake` fetches (a `-docking` tag suffix is ignored). The
   `vcpkgPins` headless check fails when they drift, when a manifest dependency has no override, when a dependency and
   the declares that are looked up with `find_package` do not match, or when imgui is not the docking branch on both
-  sides. Bump a tag and its override together, and move `builtin-baseline` to a vcpkg commit that has the new
+  sides (and `imgui_backends` fetches the same tag), or when the imgui dependency lacks `docking-experimental` or
+  `glfw-binding` or uses `vulkan-binding`. Bump a tag and its override together, and move `builtin-baseline` to a vcpkg commit that has the new
   versions.
 - The binary cache is vcpkg's default or `VCPKG_BINARY_SOURCES`.
 - CI clones vcpkg at the baseline and bootstraps it, but caches only the binary cache directory, not the clone. It
@@ -92,8 +95,8 @@ update it in the same change when that behavior moves. The modules live in `sour
   `VCPKG_TARGET_TRIPLET`. That roughly halves the cold port build time and the cache size. Local builds keep the
   normal triplets, since they also build Debug. The release workflow job copies vcpkg's shared libraries from
   `vcpkg_installed` into `bin/` on Linux and macOS before zipping.
-- vcpkg reads only the top-level manifest. An application that adds the engine must list `glm`, `glfw3`, `assimp` and
-  `freetype` in its own `vcpkg.json` to use vcpkg for them. Any it omits are built by `FetchContent` as before.
+- vcpkg reads only the top-level manifest. An application that adds the engine must list `glm`, `glfw3`, `assimp`,
+  `freetype` and `imgui` (features `docking-experimental` and `glfw-binding`) in its own `vcpkg.json` to use vcpkg for them. Any it omits are built by `FetchContent` as before.
 
 ## Shaders
 
