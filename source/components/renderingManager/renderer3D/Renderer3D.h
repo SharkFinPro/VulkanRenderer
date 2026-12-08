@@ -612,22 +612,22 @@ namespace vke {
 
     // Fills the draw slots with every pass's runs, each list at the offset the previous one ended at. Returns the
     // number of slots written.
-    [[nodiscard]] uint32_t buildDrawLists(uint32_t* drawSlots,
+    [[nodiscard]] uint32_t buildDrawLists(std::span<uint32_t> drawSlots,
                                           std::span<const RenderInfo> views,
                                           size_t pickingView,
                                           const LightingManager& lightingManager,
                                           bool directionalShadowMaps);
 
     // The point and spot light lists, shared by every view
-    [[nodiscard]] uint32_t buildShadowRuns(uint32_t* drawSlots,
+    [[nodiscard]] uint32_t buildShadowRuns(std::span<uint32_t> drawSlots,
                                            uint32_t offset,
                                            const LightingManager& lightingManager);
 
-    [[nodiscard]] uint32_t buildPointShadowRuns(uint32_t* drawSlots,
+    [[nodiscard]] uint32_t buildPointShadowRuns(std::span<uint32_t> drawSlots,
                                                 uint32_t offset,
                                                 const LightingManager& lightingManager);
 
-    [[nodiscard]] uint32_t buildSpotShadowRuns(uint32_t* drawSlots,
+    [[nodiscard]] uint32_t buildSpotShadowRuns(std::span<uint32_t> drawSlots,
                                                uint32_t offset,
                                                const LightingManager& lightingManager);
 
@@ -636,26 +636,26 @@ namespace vke {
 
     // Fits each shadow-casting directional light's cascades to the view's camera, then builds each cascade's lists, into
     // the view's lists
-    [[nodiscard]] uint32_t buildDirectionalShadowRuns(uint32_t* drawSlots,
+    [[nodiscard]] uint32_t buildDirectionalShadowRuns(std::span<uint32_t> drawSlots,
                                                       uint32_t offset,
                                                       const RenderInfo& view,
                                                       const AABB& casterBounds,
                                                       const LightingManager& lightingManager,
                                                       ViewDrawLists& lists);
 
-    [[nodiscard]] uint32_t buildPipelineRuns(uint32_t* drawSlots,
+    [[nodiscard]] uint32_t buildPipelineRuns(std::span<uint32_t> drawSlots,
                                              uint32_t offset,
                                              const Frustum& camera,
                                              ViewDrawLists& lists);
 
-    [[nodiscard]] uint32_t buildPickRuns(uint32_t* drawSlots,
+    [[nodiscard]] uint32_t buildPickRuns(std::span<uint32_t> drawSlots,
                                          uint32_t offset,
                                          const Frustum& camera);
 
     // Fills m_alphaCutoutObjects, which the views' outline lists cut out by
     void gatherAlphaCutoutObjects();
 
-    [[nodiscard]] uint32_t buildOutlineRuns(uint32_t* drawSlots,
+    [[nodiscard]] uint32_t buildOutlineRuns(std::span<uint32_t> drawSlots,
                                             uint32_t offset,
                                             const Frustum& camera,
                                             ViewDrawLists& lists);
@@ -663,7 +663,7 @@ namespace vke {
     // Builds runs from the chunks of the volume draws [firstDraw, firstDraw + drawCount) that pass the filter and, unless
     // frustum is null, touch it. Clears runs first. With an eye, each item carries its chunk's squared distance from it,
     // for sortRunsFrontToBack (on m_drawItems, which this leaves as buildDrawRuns sorted it).
-    [[nodiscard]] uint32_t buildVolumeRuns(uint32_t* drawSlots,
+    [[nodiscard]] uint32_t buildVolumeRuns(std::span<uint32_t> drawSlots,
                                            uint32_t offset,
                                            size_t firstDraw,
                                            size_t drawCount,

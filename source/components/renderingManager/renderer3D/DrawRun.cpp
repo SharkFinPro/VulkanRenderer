@@ -45,7 +45,7 @@ namespace vke {
   }
 
   uint32_t buildDrawRuns(std::vector<DrawItem>& items,
-                         uint32_t* drawSlots,
+                         std::span<uint32_t> drawSlots,
                          const uint32_t offset,
                          std::vector<DrawRun>& runs)
   {
@@ -60,6 +60,12 @@ namespace vke {
 
     for (const DrawItem& item : items)
     {
+      // A list that outgrows the buffer is cut short rather than written past its end
+      if (next >= drawSlots.size())
+      {
+        break;
+      }
+
       if (next == offset || !sharesRun(items[next - offset - 1], item))
       {
         runs.push_back({ item.model, item.material, item.maskValue, next, 0, item.mesh, item.palette });

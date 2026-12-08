@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <utility>
+#include <span>
 #include <vector>
 
 namespace vke {
@@ -50,10 +51,11 @@ namespace vke {
 
   // Sorts the items by (maskValue, material, mesh, model, slot) unless they already are in that order (drawsBefore),
   // writes their slots to drawSlots starting at offset, and appends one run per distinct (maskValue, material, mesh, model)
-  // to runs. Returns the offset after the last slot written. The slot is the last key, so the order within a run is the
+  // to runs. Returns the offset after the last slot written. Items that don't fit in drawSlots are left out, so nothing
+  // is written past its end. The slot is the last key, so the order within a run is the
   // submission order without a stable sort, which would allocate.
   [[nodiscard]] uint32_t buildDrawRuns(std::vector<DrawItem>& items,
-                                       uint32_t* drawSlots,
+                                       std::span<uint32_t> drawSlots,
                                        uint32_t offset,
                                        std::vector<DrawRun>& runs);
 

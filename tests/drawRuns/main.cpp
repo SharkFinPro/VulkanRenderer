@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdlib>
 #include <iostream>
+#include <span>
 #include <vector>
 
 namespace {
@@ -49,7 +50,7 @@ namespace {
     std::vector<vke::DrawRun> runs;
     std::array<uint32_t, 4> slots {};
 
-    check(vke::buildDrawRuns(items, slots.data(), 3, runs) == 3, "empty input returns the offset");
+    check(vke::buildDrawRuns(items, slots, 3, runs) == 3, "empty input returns the offset");
     check(runs.empty(), "empty input adds no runs");
   }
 
@@ -66,7 +67,7 @@ namespace {
     std::vector<vke::DrawRun> runs;
     std::array<uint32_t, 8> slots {};
 
-    const uint32_t end = vke::buildDrawRuns(items, slots.data(), 2, runs);
+    const uint32_t end = vke::buildDrawRuns(items, slots, 2, runs);
 
     check(end == 7, "returns the offset after the last slot");
     check(runs.size() == 2, "one run per model");
@@ -106,7 +107,7 @@ namespace {
     std::vector<vke::DrawRun> runs;
     std::array<uint32_t, 5> slots {};
 
-    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots.data(), 0, runs);
+    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 0, runs);
 
     check(runs.size() == 4, "one run per distinct material and model");
 
@@ -137,7 +138,7 @@ namespace {
     std::vector<vke::DrawRun> runs;
     std::array<uint32_t, 3> slots {};
 
-    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots.data(), 0, runs);
+    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 0, runs);
 
     check(runs.size() == 2, "a different mask value starts a new run");
     check(runs.size() == 2 && runs[0].maskValue == 1 && runs[1].maskValue == 2, "runs are sorted by mask value");
@@ -151,7 +152,7 @@ namespace {
     std::vector<vke::DrawItem> items { { model(1), nullptr, 0, 7 } };
     std::array<uint32_t, 2> slots {};
 
-    check(vke::buildDrawRuns(items, slots.data(), 1, runs) == 2, "single item advances the offset by one");
+    check(vke::buildDrawRuns(items, slots, 1, runs) == 2, "single item advances the offset by one");
     check(runs.size() == 2 && runs[0].model == model(2), "existing runs are kept");
     check(runs.size() == 2 && runs[1].firstInstance == 1 && slots[1] == 7, "the new run starts at the offset");
   }
@@ -167,7 +168,7 @@ namespace {
     std::vector<vke::DrawRun> runs;
     std::array<uint32_t, 3> slots {};
 
-    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots.data(), 0, runs);
+    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 0, runs);
 
     check(runs.size() == 3, "different meshes form different runs");
 
@@ -188,7 +189,7 @@ namespace {
     std::vector<vke::DrawRun> runs;
     std::array<uint32_t, 3> slots {};
 
-    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots.data(), 0, runs);
+    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 0, runs);
 
     check(runs.size() == 2, "the same mesh in two slots shares one run");
 
@@ -218,7 +219,7 @@ namespace {
     std::array<uint32_t, 8> slots {};
     std::vector<std::pair<float, vke::DrawRun>> scratch;
 
-    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots.data(), 4, runs);
+    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 4, runs);
     vke::sortRunsFrontToBack(items, 4, runs, scratch);
 
     check(runs.size() == 3 && runs[0].mesh == mesh(0) && runs[1].mesh == mesh(1) && runs[2].mesh == mesh(2),
@@ -238,7 +239,7 @@ namespace {
     };
     std::vector<vke::DrawRun> paletteRuns;
 
-    [[maybe_unused]] const uint32_t paletteEnd = vke::buildDrawRuns(palettes, slots.data(), 0, paletteRuns);
+    [[maybe_unused]] const uint32_t paletteEnd = vke::buildDrawRuns(palettes, slots, 0, paletteRuns);
 
     check(paletteRuns.size() == 2 && paletteRuns[0].palette == paletteA && paletteRuns[0].instanceCount == 2,
           "a run takes its first item's palette");
@@ -251,7 +252,7 @@ namespace {
     };
     std::vector<vke::DrawRun> tiedRuns;
 
-    [[maybe_unused]] const uint32_t tiedEnd = vke::buildDrawRuns(tied, slots.data(), 0, tiedRuns);
+    [[maybe_unused]] const uint32_t tiedEnd = vke::buildDrawRuns(tied, slots, 0, tiedRuns);
     const std::vector<vke::DrawRun> grouped = tiedRuns;
     vke::sortRunsFrontToBack(tied, 0, tiedRuns, scratch);
 
@@ -290,8 +291,8 @@ namespace {
     std::array<uint32_t, 8> cutSlots {};
     std::array<uint32_t, 8> shuffledSlots {};
 
-    [[maybe_unused]] const uint32_t cutEnd = vke::buildDrawRuns(cut, cutSlots.data(), 0, cutRuns);
-    [[maybe_unused]] const uint32_t shuffledEnd = vke::buildDrawRuns(shuffled, shuffledSlots.data(), 0, shuffledRuns);
+    [[maybe_unused]] const uint32_t cutEnd = vke::buildDrawRuns(cut, cutSlots, 0, cutRuns);
+    [[maybe_unused]] const uint32_t shuffledEnd = vke::buildDrawRuns(shuffled, shuffledSlots, 0, shuffledRuns);
 
     bool sameRuns = cutRuns.size() == shuffledRuns.size();
 
@@ -308,8 +309,42 @@ namespace {
 
 } // namespace
 
+  void checkBoundedByCapacity()
+  {
+    std::vector<vke::DrawItem> items {
+      { model(0), nullptr, 0, 0 },
+      { model(0), nullptr, 0, 1 },
+      { model(1), nullptr, 0, 2 },
+      { model(1), nullptr, 0, 3 }
+    };
+    std::vector<vke::DrawRun> runs;
+
+    // Guard words around a 3-slot window: nothing may land outside it
+    std::array<uint32_t, 7> buffer {};
+    buffer.fill(0xDEADBEEF);
+    const std::span<uint32_t> window(buffer.data() + 2, 3);
+
+    const uint32_t end = vke::buildDrawRuns(items, window, 1, runs);
+
+    check(end == 3, "stops at the end of the buffer");
+    check(buffer[0] == 0xDEADBEEF && buffer[1] == 0xDEADBEEF && buffer[2] == 0xDEADBEEF, "nothing written before the offset");
+    check(buffer[5] == 0xDEADBEEF && buffer[6] == 0xDEADBEEF, "nothing written past the end");
+
+    uint32_t covered = 0;
+    for (const vke::DrawRun& run : runs)
+    {
+      covered += run.instanceCount;
+    }
+
+    check(covered == 2, "runs cover only the slots that were written");
+
+    std::vector<vke::DrawRun> none;
+    check(vke::buildDrawRuns(items, window, 3, none) == 3 && none.empty(), "an offset at the end writes nothing");
+  }
+
 int main()
 {
+  checkBoundedByCapacity();
   checkFrontToBack();
   checkPresortedInput();
   checkEmpty();
