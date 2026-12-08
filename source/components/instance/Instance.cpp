@@ -2,7 +2,9 @@
 #include "Instance.h"
 #include "DebugMessenger.h"
 #include <GLFW/glfw3.h>
+#include <algorithm>
 #include <stdexcept>
+#include <string_view>
 
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
@@ -30,6 +32,13 @@ namespace vke {
       .engineVersion = vk::makeApiVersion(1, 0, 0, 0),
       .apiVersion = vk::ApiVersion13
     };
+
+    // Capture tools inject the extension and the loader implements it, so any build can have labels
+    const auto availableExtensions = m_context.enumerateInstanceExtensionProperties();
+    const bool debugUtilsOffered = std::ranges::any_of(availableExtensions, [](const auto& extension) {
+      return std::string_view(extension.extensionName) == vk::EXTDebugUtilsExtensionName;
+    });
+    m_debugUtilsEnabled = validationLayersEnabled() || debugUtilsOffered;
 
     const auto extensions = getRequiredExtensions();
 
@@ -107,14 +116,19 @@ namespace vke {
     });
   }
 
-  std::vector<const char*> Instance::getRequiredExtensions()
+  bool Instance::debugUtilsEnabled() const
+  {
+    return m_debugUtilsEnabled;
+  }
+
+  std::vector<const char*> Instance::getRequiredExtensions() const
   {
     uint32_t glfwExtensionCount = 0;
     const char** glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
 
     std::vector extensions(glfwExtensions, glfwExtensions + glfwExtensionCount);
 
-    if (validationLayersEnabled())
+    if (m_debugUtilsEnabled)
     {
       extensions.push_back(vk::EXTDebugUtilsExtensionName);
     }

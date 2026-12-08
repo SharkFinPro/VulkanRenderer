@@ -50,8 +50,8 @@ namespace vke {
 
     m_renderer3D = std::make_shared<Renderer3D>(m_logicalDevice, assetManager);
 
-    m_offscreenCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool);
-    m_swapchainCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool);
+    m_offscreenCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool, "Offscreen");
+    m_swapchainCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool, "Swapchain");
 
     m_offscreenCommandBuffer->setProfiler(m_profiler.get());
     m_swapchainCommandBuffer->setProfiler(m_profiler.get());

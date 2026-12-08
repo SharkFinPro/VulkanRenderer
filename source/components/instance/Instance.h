@@ -22,6 +22,9 @@ namespace vke {
 
     static bool validationLayersEnabled();
 
+    // Whether VK_EXT_debug_utils is enabled, for object names and command buffer labels in captures.
+    [[nodiscard]] bool debugUtilsEnabled() const;
+
     friend class ImGuiInstance;
 
   private:
@@ -31,11 +34,13 @@ namespace vke {
 
     vk::raii::DebugUtilsMessengerEXT m_debugMessenger = nullptr;
 
+    bool m_debugUtilsEnabled = false;
+
     void createDebugUtilsMessenger();
 
     [[nodiscard]] bool checkValidationLayerSupport() const;
 
-    static std::vector<const char*> getRequiredExtensions();
+    [[nodiscard]] std::vector<const char*> getRequiredExtensions() const;
   };
 
 } // namespace vke

@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -24,13 +25,35 @@ namespace vke {
 
   class LogicalDevice {
   public:
-    explicit LogicalDevice(const std::shared_ptr<PhysicalDevice>& physicalDevice);
+    explicit LogicalDevice(const std::shared_ptr<PhysicalDevice>& physicalDevice,
+                           bool debugUtilsEnabled = false);
 
     ~LogicalDevice();
 
     [[nodiscard]] std::shared_ptr<PhysicalDevice> getPhysicalDevice() const;
 
     void waitIdle() const;
+
+    [[nodiscard]] bool debugUtilsEnabled() const;
+
+    // Names the handle in validation messages and graphics debugger captures; does nothing without VK_EXT_debug_utils.
+    template<typename Handle>
+    void setObjectName(const Handle handle,
+                       const std::string_view name) const
+    {
+      using CType = typename Handle::CType;
+
+      const auto cHandle = static_cast<CType>(handle);
+
+      if constexpr (std::is_pointer_v<CType>)
+      {
+        setObjectName(Handle::objectType, reinterpret_cast<uint64_t>(cHandle), name);
+      }
+      else
+      {
+        setObjectName(Handle::objectType, static_cast<uint64_t>(cHandle), name);
+      }
+    }
 
     // Ends the device's life: waits until it is idle, destroys what was retired, shuts down every registered
     // DeviceObject (newest first, so an object goes before what it was built from), empties the memory pool and destroys
@@ -198,6 +221,12 @@ namespace vke {
     std::array<std::atomic<uint32_t>, resourceKindCount> m_residentCounts {};
 
     bool m_shutDown = false;
+
+    bool m_debugUtilsEnabled = false;
+
+    void setObjectName(vk::ObjectType objectType,
+                       uint64_t handle,
+                       std::string_view name) const;
 
     [[nodiscard]] uint64_t registerObject(DeviceObject* object,
                                           ResourceKind kind);

@@ -122,6 +122,8 @@ namespace vke {
                                                const GraphicsPipelineOptions& graphicsPipelineOptions)
   {
     m_graphicsPipelines[pipelineType] = std::make_unique<GraphicsPipeline>(m_logicalDevice, graphicsPipelineOptions);
+
+    m_graphicsPipelines[pipelineType]->setDebugName(*m_logicalDevice, pipelineTypeName(pipelineType));
   }
 
   void PipelineManager::createPipelines(const std::shared_ptr<AssetManager>& assetManager,

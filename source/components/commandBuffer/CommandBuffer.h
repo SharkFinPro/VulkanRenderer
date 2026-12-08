@@ -4,6 +4,7 @@
 #include "components/profiler/FrameStatistics.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 namespace vke {
@@ -16,7 +17,8 @@ namespace vke {
     CommandBuffer() = default;
 
     CommandBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                  vk::CommandPool commandPool);
+                  vk::CommandPool commandPool,
+                  std::string_view debugName = {});
 
     CommandBuffer(const CommandBuffer&) = delete;
     CommandBuffer& operator=(const CommandBuffer&) = delete;
@@ -53,6 +55,11 @@ namespace vke {
     // The topology of the bound graphics pipeline, which decides how many triangles later draws count;
     // GraphicsPipeline::bind sets it.
     void setDrawTopology(vk::PrimitiveTopology topology) const;
+
+    // Opens and closes a region in the debugger's view of this buffer; no-ops without VK_EXT_debug_utils.
+    void beginDebugLabel(const char* name) const;
+
+    void endDebugLabel() const;
 
     void writeTimestamp(vk::PipelineStageFlags2 stage,
                         vk::QueryPool queryPool,
@@ -169,6 +176,8 @@ namespace vke {
     uint32_t m_currentFrame = 0;
 
     Profiler* m_profiler = nullptr;
+
+    bool m_debugLabels = false;
 
     mutable CommandCounts m_commandCounts;
 

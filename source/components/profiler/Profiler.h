@@ -161,12 +161,12 @@ namespace vke {
     ProfileSpanId m_span;
   };
 
-  // Times the commands recorded into commandBuffer within the enclosing scope as a GPU span, when the buffer has a
-  // profiler (CommandBuffer::setProfiler). name is not copied: pass a string literal.
+  // Labels the commands recorded into commandBuffer within the enclosing scope as a debug region, and times them as a
+  // GPU span when the buffer has a profiler (CommandBuffer::setProfiler). name is not copied: pass a string literal.
   class GpuProfileScope {
   public:
     GpuProfileScope(const CommandBuffer& commandBuffer,
-                    std::string_view name);
+                    const char* name);
 
     ~GpuProfileScope();
 

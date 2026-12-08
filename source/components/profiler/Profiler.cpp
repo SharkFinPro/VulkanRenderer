@@ -351,9 +351,11 @@ namespace vke {
   }
 
   GpuProfileScope::GpuProfileScope(const CommandBuffer& commandBuffer,
-                                   const std::string_view name)
+                                   const char* name)
     : m_commandBuffer(commandBuffer), m_profiler(commandBuffer.getProfiler())
   {
+    m_commandBuffer.beginDebugLabel(name);
+
     if (m_profiler)
     {
       m_span = m_profiler->beginGpuSpan(m_commandBuffer, name);
@@ -366,6 +368,8 @@ namespace vke {
     {
       m_profiler->endGpuSpan(m_commandBuffer, m_span);
     }
+
+    m_commandBuffer.endDebugLabel();
   }
 
 } // namespace vke
