@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include <span>
 
 namespace vke {
 
@@ -49,7 +50,7 @@ namespace vke {
     [[nodiscard]] ObjectData* getEntries(uint32_t frame) const;
 
     // The frame's mapped draw slots, with the same validity.
-    [[nodiscard]] uint32_t* getDrawSlots(uint32_t frame) const;
+    [[nodiscard]] std::span<uint32_t> getDrawSlots(uint32_t frame) const;
 
     [[nodiscard]] const vk::DescriptorBufferInfo& getBufferInfo(uint32_t frame) const;
 

@@ -35,9 +35,10 @@ namespace vke {
     return static_cast<ObjectData*>(m_frames[frame].objects.mapped);
   }
 
-  uint32_t* ObjectTable::getDrawSlots(const uint32_t frame) const
+  std::span<uint32_t> ObjectTable::getDrawSlots(const uint32_t frame) const
   {
-    return static_cast<uint32_t*>(m_frames[frame].drawSlots.mapped);
+    const MappedBuffer& buffer = m_frames[frame].drawSlots;
+    return { static_cast<uint32_t*>(buffer.mapped), buffer.capacity };
   }
 
   const vk::DescriptorBufferInfo& ObjectTable::getBufferInfo(const uint32_t frame) const

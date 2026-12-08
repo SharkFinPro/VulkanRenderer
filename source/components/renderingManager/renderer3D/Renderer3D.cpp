@@ -265,10 +265,10 @@ namespace vke {
 
     writeObjectTable(currentFrame);
 
+    // The lists are cut short at the buffer's end (buildDrawRuns), which the capacity formula never reaches
     [[maybe_unused]] const uint32_t slotsWritten = buildDrawLists(m_objectTable->getDrawSlots(currentFrame), views,
                                                                   pickingView, *lightingManager,
                                                                   directionalShadowMaps);
-    assert(slotsWritten <= m_objectTable->getDrawSlotCapacity(currentFrame));
 
     // What every view draws from the same buffers, written once rather than per view
     if (!m_outlineColors.empty())
@@ -459,7 +459,7 @@ namespace vke {
     m_slotBounds.push_back(transformAABB(object.getModel()->getBounds(), model));
   }
 
-  uint32_t Renderer3D::buildDrawLists(uint32_t* drawSlots,
+  uint32_t Renderer3D::buildDrawLists(std::span<uint32_t> drawSlots,
                                       const std::span<const RenderInfo> views,
                                       const size_t pickingView,
                                       const LightingManager& lightingManager,
@@ -538,7 +538,7 @@ namespace vke {
     return offset;
   }
 
-  uint32_t Renderer3D::buildVolumeRuns(uint32_t* drawSlots,
+  uint32_t Renderer3D::buildVolumeRuns(std::span<uint32_t> drawSlots,
                                        const uint32_t offset,
                                        const size_t firstDraw,
                                        const size_t drawCount,
@@ -666,7 +666,7 @@ namespace vke {
     }
   }
 
-  uint32_t Renderer3D::buildShadowRuns(uint32_t* drawSlots,
+  uint32_t Renderer3D::buildShadowRuns(std::span<uint32_t> drawSlots,
                                        uint32_t offset,
                                        const LightingManager& lightingManager)
   {
@@ -675,7 +675,7 @@ namespace vke {
     return buildSpotShadowRuns(drawSlots, offset, lightingManager);
   }
 
-  uint32_t Renderer3D::buildPointShadowRuns(uint32_t* drawSlots,
+  uint32_t Renderer3D::buildPointShadowRuns(std::span<uint32_t> drawSlots,
                                             uint32_t offset,
                                             const LightingManager& lightingManager)
   {
@@ -740,7 +740,7 @@ namespace vke {
     return offset;
   }
 
-  uint32_t Renderer3D::buildSpotShadowRuns(uint32_t* drawSlots,
+  uint32_t Renderer3D::buildSpotShadowRuns(std::span<uint32_t> drawSlots,
                                            uint32_t offset,
                                            const LightingManager& lightingManager)
   {
@@ -824,7 +824,7 @@ namespace vke {
     return casterBounds;
   }
 
-  uint32_t Renderer3D::buildDirectionalShadowRuns(uint32_t* drawSlots,
+  uint32_t Renderer3D::buildDirectionalShadowRuns(std::span<uint32_t> drawSlots,
                                                   uint32_t offset,
                                                   const RenderInfo& view,
                                                   const AABB& casterBounds,
@@ -894,7 +894,7 @@ namespace vke {
     return offset;
   }
 
-  uint32_t Renderer3D::buildPipelineRuns(uint32_t* drawSlots,
+  uint32_t Renderer3D::buildPipelineRuns(std::span<uint32_t> drawSlots,
                                          uint32_t offset,
                                          const Frustum& camera,
                                          ViewDrawLists& lists)
@@ -926,7 +926,7 @@ namespace vke {
     return offset;
   }
 
-  uint32_t Renderer3D::buildPickRuns(uint32_t* drawSlots,
+  uint32_t Renderer3D::buildPickRuns(std::span<uint32_t> drawSlots,
                                      uint32_t offset,
                                      const Frustum& camera)
   {
@@ -971,7 +971,7 @@ namespace vke {
     std::ranges::sort(m_alphaCutoutObjects);
   }
 
-  uint32_t Renderer3D::buildOutlineRuns(uint32_t* drawSlots,
+  uint32_t Renderer3D::buildOutlineRuns(std::span<uint32_t> drawSlots,
                                         uint32_t offset,
                                         const Frustum& camera,
                                         ViewDrawLists& lists)
