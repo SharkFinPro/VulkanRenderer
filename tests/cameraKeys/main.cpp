@@ -104,7 +104,7 @@ namespace {
     keyMap.up.key = vke::CAMERA_KEY_UNBOUND;
     keyMap.down.key = vke::CAMERA_KEY_UNBOUND;
 
-    FakeKeyboard keyboard{ .everythingHeld = true };
+    FakeKeyboard keyboard{ .held = {}, .everythingHeld = true };
     check(is(read(keyMap, keyboard), 0, 0, 0), "unbound actions never fire");
     check(!keyboard.negativeQueried, "an unbound action never queries a key");
   }
@@ -137,6 +137,28 @@ namespace {
 
     FakeKeyboard both{ .held = { 87, 345, 340 } };
     check(read(keyMap, both).forward == 1, "both modifiers satisfy control and shift");
+
+    // Caps Lock and Num Lock bits (GLFW_MOD_CAPS_LOCK, GLFW_MOD_NUM_LOCK) are not modifiers the camera checks
+    keyMap = vke::CameraKeyMap{};
+    keyMap.forward.modifiers = 0x10 | 0x20;
+
+    FakeKeyboard w{ .held = { 87 } };
+    check(read(keyMap, w).forward == 1, "other modifier bits are ignored");
+
+    // A modifier key bound with its own modifier satisfies itself
+    keyMap = vke::CameraKeyMap{};
+    keyMap.down.modifiers = vke::CAMERA_MOD_SHIFT;
+
+    FakeKeyboard leftShift{ .held = { 340 } };
+    check(read(keyMap, leftShift).up == -1, "a modifier key satisfies its own modifier");
+
+    keyMap = vke::CameraKeyMap{};
+    keyMap.up = { .key = vke::CAMERA_KEY_UNBOUND, .modifiers = vke::CAMERA_MOD_CONTROL };
+    keyMap.down.key = vke::CAMERA_KEY_UNBOUND;
+
+    FakeKeyboard everything{ .held = {}, .everythingHeld = true };
+    check(read(keyMap, everything).up == 0 && !everything.negativeQueried,
+          "an unbound action with modifiers never fires or queries");
   }
 
   void checkSharedKey()
