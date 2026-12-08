@@ -60,10 +60,11 @@ Span names are not copied: pass string literals.
 
 A GPU span is a pair of timestamp queries written into a command buffer: `GpuProfileScope(commandBuffer, name)` around
 the commands, in any code that records into an engine command buffer (`CommandBuffer::setProfiler` attaches the
-profiler; buffers without one record no timestamps). The top-level spans are one per command buffer, Compute,
-Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps (point and spot lights), Ray tracing setup
-(Foliage, Acceleration structures), one View per rendered view (Directional shadow maps (raster), Mouse picking,
-Outline mask, Ray tracing (Trace), Scene, Overlays) and ImGui.
+profiler; buffers without one record no timestamps). The scope also labels its commands as a `VK_EXT_debug_utils`
+region, with or without a profiler ([Debug labels and names](#debug-labels-and-names)). The top-level spans are one
+per command buffer, Compute, Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps (point and
+spot lights), Ray tracing setup (Foliage, Acceleration structures), one View per rendered view (Directional shadow maps
+(raster), Mouse picking, Outline mask, Ray tracing (Trace), Scene, Overlays) and ImGui.
 
 - The begin timestamp is written at the top of the pipe and the end one once all earlier commands complete, so a span
   can include time the GPU was still finishing earlier work, and pipelined passes can overlap.
@@ -94,6 +95,19 @@ Outline mask, Ray tracing (Trace), Scene, Overlays) and ImGui.
 - `pendingUploadBytes` is the mesh data still queued in the `UploadQueue`.
 
 All three are read at the end of the frame's `render()`.
+
+## Debug labels and names
+
+A capture in RenderDoc or Nsight reads in the engine's vocabulary.
+
+- `Instance` enables `VK_EXT_debug_utils` whenever it offers it, not only with validation layers, since capture tools
+  inject it and the loader implements it; `debugUtilsEnabled()` reports it and the `LogicalDevice` is told. Without it
+  everything below does nothing.
+- Every `GpuProfileScope` also opens a debug region (`CommandBuffer::beginDebugLabel`) with its span name, so a capture
+  shows the same pass tree as `FrameStatistics`.
+- Named: the graphics, compute and present queues, the frame command buffers ("Offscreen 0", "Swapchain 1", ...), and
+  each `PipelineType` pipeline and its layout (`pipelineTypeName`, the enumerator's spelling).
+- `LogicalDevice::setObjectName` names any other handle. Call it once at creation, never per frame.
 
 ## Cost
 

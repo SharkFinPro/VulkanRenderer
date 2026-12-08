@@ -9,11 +9,13 @@
 #include <cassert>
 #include <iterator>
 #include <set>
+#include <string>
 
 namespace vke {
 
-  LogicalDevice::LogicalDevice(const std::shared_ptr<PhysicalDevice>& physicalDevice)
-    : m_physicalDevice(physicalDevice)
+  LogicalDevice::LogicalDevice(const std::shared_ptr<PhysicalDevice>& physicalDevice,
+                               const bool debugUtilsEnabled)
+    : m_physicalDevice(physicalDevice), m_debugUtilsEnabled(debugUtilsEnabled)
   {
     createDevice();
 
@@ -127,6 +129,32 @@ namespace vke {
   void LogicalDevice::waitIdle() const
   {
     m_device.waitIdle();
+  }
+
+  bool LogicalDevice::debugUtilsEnabled() const
+  {
+    return m_debugUtilsEnabled;
+  }
+
+  void LogicalDevice::setObjectName(const vk::ObjectType objectType,
+                                    const uint64_t handle,
+                                    const std::string_view name) const
+  {
+    if (!m_debugUtilsEnabled || !*m_device || name.empty())
+    {
+      return;
+    }
+
+    // A copy, for the null terminator
+    const std::string nameCopy(name);
+
+    const vk::DebugUtilsObjectNameInfoEXT nameInfo {
+      .objectType = objectType,
+      .objectHandle = handle,
+      .pObjectName = nameCopy.c_str()
+    };
+
+    m_device.setDebugUtilsObjectNameEXT(nameInfo);
   }
 
   void LogicalDevice::retire(std::shared_ptr<void> resource)
@@ -538,6 +566,19 @@ namespace vke {
     m_computeQueue = m_device.getQueue(queueFamilyIndices.computeFamily.value(), 0);
     m_graphicsQueue = m_device.getQueue(queueFamilyIndices.graphicsFamily.value(), 0);
     m_presentQueue = m_device.getQueue(queueFamilyIndices.presentFamily.value(), 0);
+
+    // One VkQueue is never named twice: a shared queue keeps the first name
+    setObjectName(*m_graphicsQueue, "Graphics queue");
+
+    if (*m_computeQueue != *m_graphicsQueue)
+    {
+      setObjectName(*m_computeQueue, "Compute queue");
+    }
+
+    if (*m_presentQueue != *m_graphicsQueue && *m_presentQueue != *m_computeQueue)
+    {
+      setObjectName(*m_presentQueue, "Present queue");
+    }
   }
 
 } // namespace vke

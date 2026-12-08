@@ -50,8 +50,8 @@ namespace vke {
 
     m_renderer3D = std::make_shared<Renderer3D>(m_logicalDevice, assetManager);
 
-    m_offscreenCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool);
-    m_swapchainCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool);
+    m_offscreenCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool, "Offscreen");
+    m_swapchainCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool, "Swapchain");
 
     m_offscreenCommandBuffer->setProfiler(m_profiler.get());
     m_swapchainCommandBuffer->setProfiler(m_profiler.get());
@@ -915,6 +915,9 @@ namespace vke {
     }
 
     recordSceneOverlays(viewIndex, pipelineManager);
+
+    // After the Overlays region closes, so the region nests inside the render pass
+    target.endOffscreenRendering(renderInfo.commandBuffer, currentFrame);
   }
 
   void RenderingManager::recordSceneOverlays(const size_t viewIndex,
@@ -959,8 +962,6 @@ namespace vke {
 
       m_renderer2D->render(&renderInfo2D, pipelineManager);
     }
-
-    view.m_renderTarget->endOffscreenRendering(renderInfo.commandBuffer, currentFrame);
   }
 
   void RenderingManager::recordOffscreenCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,

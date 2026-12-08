@@ -121,6 +121,10 @@ add_subdirectory(texture3DSize)
 add_test(NAME texture3DSize COMMAND texture3DSize)
 add_dependencies(build_all texture3DSize)
 
+add_subdirectory(pipelineTypeNames)
+add_test(NAME pipelineTypeNames COMMAND pipelineTypeNames)
+add_dependencies(build_all pipelineTypeNames)
+
 add_subdirectory(textureSlots)
 add_test(NAME textureSlots COMMAND textureSlots)
 add_dependencies(build_all textureSlots)

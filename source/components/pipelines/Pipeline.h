@@ -4,12 +4,19 @@
 #include "components/commandBuffer/CommandBuffer.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
+#include <string_view>
 
 namespace vke {
+
+  class LogicalDevice;
 
   class Pipeline {
   public:
     virtual ~Pipeline() = default;
+
+    // Names the pipeline, and its layout with " layout" added, in validation messages and captures.
+    void setDebugName(const LogicalDevice& logicalDevice,
+                      std::string_view name) const;
 
     template<typename T>
     void pushConstants(const std::shared_ptr<CommandBuffer>& commandBuffer,

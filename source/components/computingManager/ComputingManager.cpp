@@ -18,7 +18,7 @@ namespace vke {
   {
     createCommandPool();
 
-    m_computeCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool);
+    m_computeCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool, "Compute");
     m_computeCommandBuffer->setProfiler(m_profiler.get());
   }
 

@@ -2,12 +2,44 @@
 #include "DrawTriangles.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/profiler/Profiler.h"
+#include <string>
 
 namespace vke {
   CommandBuffer::CommandBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                               const vk::CommandPool commandPool)
+                               const vk::CommandPool commandPool,
+                               const std::string_view debugName)
   {
     CommandBuffer::allocateCommandBuffers(logicalDevice, commandPool);
+
+    m_debugLabels = logicalDevice->debugUtilsEnabled();
+
+    if (m_debugLabels && !debugName.empty())
+    {
+      for (size_t i = 0; i < m_commandBuffers.size(); ++i)
+      {
+        logicalDevice->setObjectName(*m_commandBuffers[i], std::string(debugName) + " " + std::to_string(i));
+      }
+    }
+  }
+
+  void CommandBuffer::beginDebugLabel(const char* name) const
+  {
+    if (m_debugLabels)
+    {
+      const vk::DebugUtilsLabelEXT label {
+        .pLabelName = name
+      };
+
+      m_commandBuffers[m_currentFrame].beginDebugUtilsLabelEXT(label);
+    }
+  }
+
+  void CommandBuffer::endDebugLabel() const
+  {
+    if (m_debugLabels)
+    {
+      m_commandBuffers[m_currentFrame].endDebugUtilsLabelEXT();
+    }
   }
 
   void CommandBuffer::setCurrentFrame(const uint32_t currentFrame)
