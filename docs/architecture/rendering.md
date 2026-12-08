@@ -26,7 +26,9 @@ and update it in the same change when that behavior moves. Mouse picking has its
 - Camera driving (`VulkanEngine::updateInput`): each distinct enabled `Camera` attached to a live view gets
   `processInput` once (movement while any attached view is focused, rotation while any is right-dragged) and
   `processScroll` once (while any is hovered), then its pose is copied into every attached view every frame. A view with
-  no camera, or a disabled one, keeps the pose the application set with `View::setCameraParameters`.
+  no camera, or a disabled one, keeps the pose the application set with `View::setCameraParameters`. Movement keys
+  come from the camera's `CameraKeyMap` (`Camera::setKeyMap`, GLFW key codes with optional required modifiers,
+  defaulting to W/S/A/D, Space and Left Shift); an unbound action does nothing; headless test `cameraKeys`.
 - Input state is per view: `isFocused()` gates camera movement, rotation follows a right-drag that started over the
   view (`isRightDragged()`; a right press there also focuses the window, since ImGui focuses on left presses only).
   `isHovered()` gates the mouse wheel and mouse picking, so scrolling another panel doesn't zoom the camera and a window

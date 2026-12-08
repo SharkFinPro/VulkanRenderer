@@ -1,6 +1,7 @@
 #ifndef VKE_CAMERA_H
 #define VKE_CAMERA_H
 
+#include "CameraKeyMap.h"
 #include "EngineConfig.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
@@ -27,6 +28,11 @@ namespace vke {
 
     void processScroll(const std::shared_ptr<Window>& window);
 
+    // Keys are GLFW key codes; an unbound action does nothing.
+    void setKeyMap(const CameraKeyMap& keyMap);
+
+    [[nodiscard]] const CameraKeyMap& getKeyMap() const;
+
     void enable();
 
     void disable();
@@ -35,6 +41,7 @@ namespace vke {
 
   private:
     bool m_enabled = true;
+    CameraKeyMap m_keyMap;
 
     glm::vec3 m_position;
     glm::vec3 m_direction{};
