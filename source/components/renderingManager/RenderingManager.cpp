@@ -915,6 +915,9 @@ namespace vke {
     }
 
     recordSceneOverlays(viewIndex, pipelineManager);
+
+    // After the Overlays region closes, so the region nests inside the render pass
+    target.endOffscreenRendering(renderInfo.commandBuffer, currentFrame);
   }
 
   void RenderingManager::recordSceneOverlays(const size_t viewIndex,
@@ -959,8 +962,6 @@ namespace vke {
 
       m_renderer2D->render(&renderInfo2D, pipelineManager);
     }
-
-    view.m_renderTarget->endOffscreenRendering(renderInfo.commandBuffer, currentFrame);
   }
 
   void RenderingManager::recordOffscreenCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,

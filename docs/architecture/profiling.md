@@ -62,9 +62,9 @@ A GPU span is a pair of timestamp queries written into a command buffer: `GpuPro
 the commands, in any code that records into an engine command buffer (`CommandBuffer::setProfiler` attaches the
 profiler; buffers without one record no timestamps). The scope also labels its commands as a `VK_EXT_debug_utils`
 region, with or without a profiler ([Debug labels and names](#debug-labels-and-names)). The top-level spans are one
-per command buffer, Compute, Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps (point and spot lights), Ray tracing setup
-(Foliage, Acceleration structures), one View per rendered view (Directional shadow maps (raster), Mouse picking,
-Outline mask, Ray tracing (Trace), Scene, Overlays) and ImGui.
+per command buffer, Compute, Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps (point and
+spot lights), Ray tracing setup (Foliage, Acceleration structures), one View per rendered view (Directional shadow maps
+(raster), Mouse picking, Outline mask, Ray tracing (Trace), Scene, Overlays) and ImGui.
 
 - The begin timestamp is written at the top of the pipe and the end one once all earlier commands complete, so a span
   can include time the GPU was still finishing earlier work, and pipelined passes can overlap.

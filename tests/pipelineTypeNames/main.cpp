@@ -1,5 +1,6 @@
-// Headless checks of pipelineTypeName and pipelineTypeCount, which name pipelines in captures. An enumerator added
-// without a name, or after the last one without moving the count, fails here. No engine, no GPU: ctest runs this.
+// Headless checks of pipelineTypeName and pipelineTypeCount, which name pipelines in captures. The build fails for an
+// enumerator without a case (CMakeLists.txt); one named after the last without moving the count fails here.
+// No engine, no GPU: ctest runs this.
 #include "source/components/pipelines/implementations/common/PipelineTypes.h"
 #include <cstdlib>
 #include <iostream>

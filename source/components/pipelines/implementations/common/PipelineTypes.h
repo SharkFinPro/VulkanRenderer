@@ -42,7 +42,7 @@ namespace vke {
   };
 
   // One more than the last enumerator; moves with it.
-  inline constexpr size_t pipelineTypeCount = static_cast<size_t>(PipelineType::volumeSurfaceOutlineMask) + 1;
+  inline constexpr std::size_t pipelineTypeCount = static_cast<std::size_t>(PipelineType::volumeSurfaceOutlineMask) + 1;
 
   // The enumerator's own spelling, for debug names; empty for a value outside the enum.
   [[nodiscard]] constexpr std::string_view pipelineTypeName(const PipelineType pipelineType)
