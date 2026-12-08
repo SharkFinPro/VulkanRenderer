@@ -46,8 +46,8 @@ namespace {
     return input.forward == forward && input.right == right && input.up == up;
   }
 
-  vke::CameraMovementInput read(const vke::CameraKeyMap& keyMap,
-                                FakeKeyboard& keyboard)
+  vke::CameraMovementInput readMovement(const vke::CameraKeyMap& keyMap,
+                                        FakeKeyboard& keyboard)
   {
     return vke::readCameraMovement(keyMap, [&keyboard](const int key) { return keyboard(key); });
   }
@@ -57,12 +57,12 @@ namespace {
     const vke::CameraKeyMap keyMap;
 
     FakeKeyboard none;
-    check(is(read(keyMap, none), 0, 0, 0), "nothing pressed moves nothing");
+    check(is(readMovement(keyMap, none), 0, 0, 0), "nothing pressed moves nothing");
     check(!none.negativeQueried, "no negative key is queried with the defaults");
 
     const auto only = [&keyMap](const int key, const int forward, const int right, const int up) {
       FakeKeyboard keyboard{ .held = { key } };
-      return is(read(keyMap, keyboard), forward, right, up);
+      return is(readMovement(keyMap, keyboard), forward, right, up);
     };
 
     check(only(87, 1, 0, 0), "W moves forward");
@@ -73,10 +73,10 @@ namespace {
     check(only(340, 0, 0, -1), "Left Shift moves down");
 
     FakeKeyboard opposite{ .held = { 87, 83 } };
-    check(is(read(keyMap, opposite), 0, 0, 0), "opposite keys cancel");
+    check(is(readMovement(keyMap, opposite), 0, 0, 0), "opposite keys cancel");
 
     FakeKeyboard shiftW{ .held = { 340, 87 } };
-    check(is(read(keyMap, shiftW), 1, 0, -1), "an unmodified binding fires with modifiers held");
+    check(is(readMovement(keyMap, shiftW), 1, 0, -1), "an unmodified binding fires with modifiers held");
   }
 
   void checkRemap()
@@ -85,13 +85,13 @@ namespace {
     keyMap.forward.key = 265;
 
     FakeKeyboard w{ .held = { 87 } };
-    check(is(read(keyMap, w), 0, 0, 0), "the old forward key does nothing after a remap");
+    check(is(readMovement(keyMap, w), 0, 0, 0), "the old forward key does nothing after a remap");
 
     FakeKeyboard arrow{ .held = { 265 } };
-    check(is(read(keyMap, arrow), 1, 0, 0), "the new forward key moves forward");
+    check(is(readMovement(keyMap, arrow), 1, 0, 0), "the new forward key moves forward");
 
     FakeKeyboard back{ .held = { 83 } };
-    check(is(read(keyMap, back), -1, 0, 0), "an untouched binding keeps working");
+    check(is(readMovement(keyMap, back), -1, 0, 0), "an untouched binding keeps working");
   }
 
   void checkUnbound()
@@ -105,7 +105,7 @@ namespace {
     keyMap.down.key = vke::CAMERA_KEY_UNBOUND;
 
     FakeKeyboard keyboard{ .held = {}, .everythingHeld = true };
-    check(is(read(keyMap, keyboard), 0, 0, 0), "unbound actions never fire");
+    check(is(readMovement(keyMap, keyboard), 0, 0, 0), "unbound actions never fire");
     check(!keyboard.negativeQueried, "an unbound action never queries a key");
   }
 
@@ -115,49 +115,49 @@ namespace {
     keyMap.up = { .key = 32, .modifiers = vke::CAMERA_MOD_CONTROL };
 
     FakeKeyboard space{ .held = { 32 } };
-    check(is(read(keyMap, space), 0, 0, 0), "a required modifier is needed");
+    check(is(readMovement(keyMap, space), 0, 0, 0), "a required modifier is needed");
 
     FakeKeyboard leftControl{ .held = { 32, 341 } };
-    check(is(read(keyMap, leftControl), 0, 0, 1), "the left modifier satisfies it");
+    check(is(readMovement(keyMap, leftControl), 0, 0, 1), "the left modifier satisfies it");
 
     FakeKeyboard rightControl{ .held = { 32, 345 } };
-    check(is(read(keyMap, rightControl), 0, 0, 1), "the right modifier satisfies it");
+    check(is(readMovement(keyMap, rightControl), 0, 0, 1), "the right modifier satisfies it");
 
     FakeKeyboard controlOnly{ .held = { 341 } };
-    check(is(read(keyMap, controlOnly), 0, 0, 0), "the modifier alone does not fire");
+    check(is(readMovement(keyMap, controlOnly), 0, 0, 0), "the modifier alone does not fire");
 
     keyMap = vke::CameraKeyMap{};
     keyMap.forward = { .key = 87, .modifiers = vke::CAMERA_MOD_CONTROL | vke::CAMERA_MOD_SHIFT };
 
     FakeKeyboard controlW{ .held = { 87, 345 } };
-    check(is(read(keyMap, controlW), 0, 0, 0), "control alone does not satisfy control and shift");
+    check(is(readMovement(keyMap, controlW), 0, 0, 0), "control alone does not satisfy control and shift");
 
     FakeKeyboard shiftW{ .held = { 87, 344 } };
-    check(is(read(keyMap, shiftW), 0, 0, 0), "shift alone does not satisfy control and shift");
+    check(is(readMovement(keyMap, shiftW), 0, 0, 0), "shift alone does not satisfy control and shift");
 
     FakeKeyboard both{ .held = { 87, 345, 340 } };
-    check(read(keyMap, both).forward == 1, "both modifiers satisfy control and shift");
+    check(readMovement(keyMap, both).forward == 1, "both modifiers satisfy control and shift");
 
     // Caps Lock and Num Lock bits (GLFW_MOD_CAPS_LOCK, GLFW_MOD_NUM_LOCK) are not modifiers the camera checks
     keyMap = vke::CameraKeyMap{};
     keyMap.forward.modifiers = 0x10 | 0x20;
 
     FakeKeyboard w{ .held = { 87 } };
-    check(read(keyMap, w).forward == 1, "other modifier bits are ignored");
+    check(readMovement(keyMap, w).forward == 1, "other modifier bits are ignored");
 
     // A modifier key bound with its own modifier satisfies itself
     keyMap = vke::CameraKeyMap{};
     keyMap.down.modifiers = vke::CAMERA_MOD_SHIFT;
 
     FakeKeyboard leftShift{ .held = { 340 } };
-    check(read(keyMap, leftShift).up == -1, "a modifier key satisfies its own modifier");
+    check(readMovement(keyMap, leftShift).up == -1, "a modifier key satisfies its own modifier");
 
     keyMap = vke::CameraKeyMap{};
     keyMap.up = { .key = vke::CAMERA_KEY_UNBOUND, .modifiers = vke::CAMERA_MOD_CONTROL };
     keyMap.down.key = vke::CAMERA_KEY_UNBOUND;
 
     FakeKeyboard everything{ .held = {}, .everythingHeld = true };
-    check(read(keyMap, everything).up == 0 && !everything.negativeQueried,
+    check(readMovement(keyMap, everything).up == 0 && !everything.negativeQueried,
           "an unbound action with modifiers never fires or queries");
   }
 
@@ -168,7 +168,7 @@ namespace {
     keyMap.up.key = 87;
 
     FakeKeyboard keyboard{ .held = { 87 } };
-    check(is(read(keyMap, keyboard), 1, 0, 1), "one key bound to two actions fires both");
+    check(is(readMovement(keyMap, keyboard), 1, 0, 1), "one key bound to two actions fires both");
   }
 
 } // namespace
