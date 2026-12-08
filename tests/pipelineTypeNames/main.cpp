@@ -1,6 +1,5 @@
-// Headless checks of pipelineTypeName and pipelineTypeCount, which name pipelines in captures. The build fails for an
-// enumerator without a case (CMakeLists.txt); one named after the last without moving the count fails here.
-// No engine, no GPU: ctest runs this.
+// Headless checks of pipelineTypeName and pipelineTypeCount, which name pipelines in captures from the same list that
+// declares the enumerators. No engine, no GPU: ctest runs this.
 #include "source/components/pipelines/implementations/common/PipelineTypes.h"
 #include <cstdlib>
 #include <iostream>
@@ -40,8 +39,10 @@ namespace {
 
     check(allNamed, "every pipeline type has a name");
     check(allDistinct, "pipeline type names are distinct");
-    check(vke::pipelineTypeName(static_cast<vke::PipelineType>(vke::pipelineTypeCount)).empty(),
+    check(vke::pipelineTypeCount == static_cast<size_t>(vke::PipelineType::volumeSurfaceOutlineMask) + 1,
           "the count follows the last enumerator");
+    check(vke::pipelineTypeName(static_cast<vke::PipelineType>(vke::pipelineTypeCount)).empty(),
+          "a value past the last enumerator has no name");
   }
 
   void checkSpellings()

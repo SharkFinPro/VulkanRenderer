@@ -9,8 +9,8 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   bind/push-constant/descriptor helpers. Most graphics pipelines are option structs built in
   `pipelineManager/PipelineConfig*.h` and registered in `PipelineManager::createPipelines`; pipelines with their own
   class live in `implementations/`, and vertex input definitions in `implementations/vertexInputs/`.
-- A new `PipelineType` gets a case in `pipelineTypeName` and, if it is the last, moves `pipelineTypeCount`; the
-  `pipelineTypeNames` check enforces both.
+- A new `PipelineType` is added to the `VKE_PIPELINE_TYPES` list, which declares the enumerators and their debug
+  names (`pipelineTypeName`) in one place.
 - The object pipelines share one set numbering: set 0 is the scene set, set 1 the material set (texture and specular
   map), then the pipeline-specific sets (lighting or cube map at 2, noise at 3). The shadow, picking and
   outline-mask pipelines carry only what they read. A new object pipeline follows the same numbering.
