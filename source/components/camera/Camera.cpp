@@ -5,6 +5,26 @@
 
 namespace vke {
 
+  static_assert(CAMERA_KEY_UNBOUND == GLFW_KEY_UNKNOWN);
+  static_assert(CameraKeyMap{}.forward.key == GLFW_KEY_W);
+  static_assert(CameraKeyMap{}.back.key == GLFW_KEY_S);
+  static_assert(CameraKeyMap{}.left.key == GLFW_KEY_A);
+  static_assert(CameraKeyMap{}.right.key == GLFW_KEY_D);
+  static_assert(CameraKeyMap{}.up.key == GLFW_KEY_SPACE);
+  static_assert(CameraKeyMap{}.down.key == GLFW_KEY_LEFT_SHIFT);
+  static_assert(CAMERA_MOD_SHIFT == GLFW_MOD_SHIFT);
+  static_assert(CAMERA_MOD_CONTROL == GLFW_MOD_CONTROL);
+  static_assert(CAMERA_MOD_ALT == GLFW_MOD_ALT);
+  static_assert(CAMERA_MOD_SUPER == GLFW_MOD_SUPER);
+  static_assert(detail::CAMERA_KEY_LEFT_SHIFT == GLFW_KEY_LEFT_SHIFT);
+  static_assert(detail::CAMERA_KEY_LEFT_CONTROL == GLFW_KEY_LEFT_CONTROL);
+  static_assert(detail::CAMERA_KEY_LEFT_ALT == GLFW_KEY_LEFT_ALT);
+  static_assert(detail::CAMERA_KEY_LEFT_SUPER == GLFW_KEY_LEFT_SUPER);
+  static_assert(detail::CAMERA_KEY_RIGHT_SHIFT == GLFW_KEY_RIGHT_SHIFT);
+  static_assert(detail::CAMERA_KEY_RIGHT_CONTROL == GLFW_KEY_RIGHT_CONTROL);
+  static_assert(detail::CAMERA_KEY_RIGHT_ALT == GLFW_KEY_RIGHT_ALT);
+  static_assert(detail::CAMERA_KEY_RIGHT_SUPER == GLFW_KEY_RIGHT_SUPER);
+
   constexpr auto UP = glm::vec3(0.0f, 1.0f, 0.0f);
 
   Camera::Camera(const EngineConfig::Camera& config)
@@ -54,6 +74,16 @@ namespace vke {
     handleZoom(window);
   }
 
+  void Camera::setKeyMap(const CameraKeyMap& keyMap)
+  {
+    m_keyMap = keyMap;
+  }
+
+  const CameraKeyMap& Camera::getKeyMap() const
+  {
+    return m_keyMap;
+  }
+
   void Camera::enable()
   {
     m_enabled = true;
@@ -77,32 +107,12 @@ namespace vke {
       std::cos(glm::radians(m_rotation.yaw))
     ));
 
-    if (window->keyIsPressed(GLFW_KEY_W))
-    {
-      m_position += m_speedSettings.cameraSpeed * m_direction * dt;
-    }
-    if (window->keyIsPressed(GLFW_KEY_S))
-    {
-      m_position -= m_speedSettings.cameraSpeed * m_direction * dt;
-    }
+    const auto input = readCameraMovement(m_keyMap, [&window](const int key) { return window->keyIsPressed(key); });
 
-    if (window->keyIsPressed(GLFW_KEY_A))
-    {
-      m_position -= m_speedSettings.cameraSpeed * pDirection * dt;
-    }
-    if (window->keyIsPressed(GLFW_KEY_D))
-    {
-      m_position += m_speedSettings.cameraSpeed * pDirection * dt;
-    }
-
-    if (window->keyIsPressed(GLFW_KEY_SPACE))
-    {
-      m_position += m_speedSettings.cameraSpeed * UP * dt;
-    }
-    if (window->keyIsPressed(GLFW_KEY_LEFT_SHIFT))
-    {
-      m_position -= m_speedSettings.cameraSpeed * UP * dt;
-    }
+    const auto step = m_speedSettings.cameraSpeed * dt;
+    m_position += static_cast<float>(input.forward) * step * m_direction;
+    m_position += static_cast<float>(input.right) * step * pDirection;
+    m_position += static_cast<float>(input.up) * step * UP;
   }
 
   void Camera::handleRotation(const std::shared_ptr<Window>& window, const bool rotate)

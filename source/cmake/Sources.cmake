@@ -60,6 +60,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   # Camera
   components/camera/Camera.cpp
   components/camera/Camera.h
+  components/camera/CameraKeyMap.h
 
   # Command Buffer Management
   components/commandBuffer/CommandBuffer.cpp
