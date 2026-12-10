@@ -17,8 +17,8 @@ namespace vke {
     // step crosses, capped at maxParticles. 0 seconds changes nothing and returns 0.
     [[nodiscard]] uint32_t advance(float seconds);
 
-    // Emits again from the start of a cycle (time 0) when stopped or when a non-looping emitter is past its duration;
-    // does nothing while emitting.
+    // Emits again from the start of a cycle (time 0, no carried fraction) when stopped or when a non-looping emitter is
+    // past its duration; does nothing while emitting.
     void play();
     // No new particles; live ones finish. Time keeps advancing.
     void stop();
@@ -27,7 +27,8 @@ namespace vke {
 
     // Validates, then keeps the current time: a looping emitter wraps it into the new duration, a non-looping one
     // keeps it (so it may now be past the end). The carried fraction is kept. Throws std::invalid_argument and
-    // leaves the clock unchanged when the description is invalid.
+    // leaves the clock unchanged when the description is invalid. Bursts are judged against the kept time, so one
+    // moved behind it waits for the next cycle and one moved ahead of it may fire again this cycle.
     void setDescription(const ParticleEmitterDescription& description);
 
     [[nodiscard]] const ParticleEmitterDescription& getDescription() const;

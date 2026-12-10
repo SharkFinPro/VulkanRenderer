@@ -18,8 +18,8 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cameraKeys`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
   `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`,
-  `modelImport`, `particleEmitter`, `pickRequests`, `pipelineTypeNames`,
-  `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
+  `modelImport`, `particleEmitter`, `pickRequests`, `pipelineTypeNames`, `presentMode`, `rayRecursion`,
+  `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
   `surfaceExtraction`, `texture3DSize`, `textureSlots`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script, not an
   executable), `viewRules`, `volumeScheduling`,
   `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks

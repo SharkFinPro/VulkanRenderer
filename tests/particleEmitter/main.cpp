@@ -28,7 +28,7 @@ namespace {
     }
   }
 
-  bool near(const float a,
+  bool nearly(const float a,
             const float b)
   {
     return std::fabs(a - b) < 1e-4f;
@@ -279,7 +279,7 @@ namespace {
       d.bursts.push_back(vke::ParticleBurst { 0.5f, 1 });
       vke::ParticleEmitterClock clock(d);
       check(clock.advance(2.5f) == 2, "looping long step fires the burst once per cycle crossed");
-      check(near(clock.getTime(), 0.5f), "looping long step ends at 0.5");
+      check(nearly(clock.getTime(), 0.5f), "looping long step ends at 0.5");
     }
 
     {
@@ -295,13 +295,13 @@ namespace {
       vke::ParticleEmitterClock clock(d);
       check(clock.isEmitting(), "non-looping emitter emits at the start");
       check(clock.advance(3.0f) == 10, "non-looping 3 s step emits only over the duration");
-      check(near(clock.getTime(), 3.0f), "non-looping time is not wrapped");
+      check(nearly(clock.getTime(), 3.0f), "non-looping time is not wrapped");
       check(!clock.isEmitting(), "non-looping emitter stops emitting past its duration");
       check(clock.advance(1.0f) == 0, "non-looping emitter emits nothing further");
       check(!clock.isFinished(5), "not finished while particles are alive");
       check(clock.isFinished(0), "finished past duration with none alive");
       clock.play();
-      check(near(clock.getTime(), 0.0f) && clock.isEmitting(), "play on a finished emitter starts a new cycle");
+      check(nearly(clock.getTime(), 0.0f) && clock.isEmitting(), "play on a finished emitter starts a new cycle");
       check(clock.advance(0.5f) == 5, "a replayed non-looping emitter emits again");
     }
 
@@ -323,10 +323,10 @@ namespace {
       clock.stop();
       check(!clock.isPlaying() && !clock.isEmitting(), "stop stops emitting");
       check(clock.advance(0.5f) == 0, "stopped clock emits nothing");
-      check(near(clock.getTime(), 0.7f), "time keeps advancing while stopped");
+      check(nearly(clock.getTime(), 0.7f), "time keeps advancing while stopped");
       clock.play();
       check(clock.isPlaying(), "play resumes");
-      check(near(clock.getTime(), 0.0f), "play after stop restarts at time 0");
+      check(nearly(clock.getTime(), 0.0f), "play after stop restarts at time 0");
       check(clock.advance(0.1f) == 6, "play fires the time-0 burst again");
     }
 
@@ -336,7 +336,7 @@ namespace {
       vke::ParticleEmitterClock clock(d);
       check(clock.advance(0.4f) == 0, "advance with no rate emits nothing");
       clock.play();
-      check(near(clock.getTime(), 0.4f), "play while playing changes nothing");
+      check(nearly(clock.getTime(), 0.4f), "play while playing changes nothing");
     }
 
     {
@@ -345,7 +345,7 @@ namespace {
       vke::ParticleEmitterClock clock(d);
       check(clock.advance(0.25f) == 4, "first step before restart");
       clock.restart();
-      check(near(clock.getTime(), 0.0f), "restart resets time");
+      check(nearly(clock.getTime(), 0.0f), "restart resets time");
       check(clock.advance(0.25f) == 4, "restart resets the carry and refires the burst");
     }
 
@@ -364,7 +364,7 @@ namespace {
       (void)clock.advance(1.5f);
       d.duration = 1.0f;
       clock.setDescription(d);
-      check(near(clock.getTime(), 0.5f), "setDescription wraps a looping time into the new duration");
+      check(nearly(clock.getTime(), 0.5f), "setDescription wraps a looping time into the new duration");
       check(clock.getDescription().duration == 1.0f, "setDescription replaces the description");
     }
 
@@ -377,16 +377,103 @@ namespace {
       invalid.rate = -1.0f;
       check(throwsInvalid([&] { clock.setDescription(invalid); }), "setDescription throws for an invalid description");
       check(clock.getDescription().duration == 2.0f, "invalid setDescription keeps the old description");
-      check(near(clock.getTime(), 1.5f), "invalid setDescription keeps the time");
+      check(nearly(clock.getTime(), 1.5f), "invalid setDescription keeps the time");
     }
   }
 
+  // Edges: exact step boundaries, exact cycle ends, caps with bursts and steps too large for an integer.
+  void checkClockEdges()
+  {
+    {
+      vke::ParticleEmitterDescription d = make();
+      d.rate = 0.0f;
+      d.bursts.push_back(vke::ParticleBurst { 0.5f, 1 });
+      vke::ParticleEmitterClock clock(d);
+      check(clock.advance(0.25f) == 0, "looping burst not before its time");
+      check(clock.advance(0.25f) == 0, "looping burst not in a step ending at its time");
+      check(clock.advance(0.25f) == 1, "looping burst in the step starting at its time");
+    }
+
+    {
+      vke::ParticleEmitterDescription d = make();
+      d.looping = false;
+      d.rate = 0.0f;
+      d.bursts.push_back(vke::ParticleBurst { 0.0f, 1 });
+      d.bursts.push_back(vke::ParticleBurst { 0.5f, 2 });
+      vke::ParticleEmitterClock clock(d);
+      check(clock.advance(0.5f) == 1, "non-looping step ending at a burst fires only the earlier one");
+      check(clock.advance(0.25f) == 2, "non-looping burst in the step starting at its time");
+    }
+
+    {
+      vke::ParticleEmitterDescription d = make();
+      d.rate = 0.0f;
+      d.bursts.push_back(vke::ParticleBurst { 0.0f, 1 });
+      vke::ParticleEmitterClock clock(d);
+      check(clock.advance(1.0f) == 1, "a whole-cycle step fires the time-0 burst once");
+      check(nearly(clock.getTime(), 0.0f), "a whole-cycle step ends at time 0");
+      check(clock.advance(1.0f) == 1, "the next whole cycle fires it once again");
+    }
+
+    {
+      vke::ParticleEmitterClock clock(make());
+      clock.stop();
+      static_cast<void>(clock.advance(2.25f));
+      check(nearly(clock.getTime(), 0.25f), "a stopped looping clock wraps its time");
+    }
+
+    {
+      vke::ParticleEmitterDescription d = make();
+      d.rate = 100.0f;
+      d.maxParticles = 20;
+      d.bursts.push_back(vke::ParticleBurst { 0.0f, 15 });
+      vke::ParticleEmitterClock clock(d);
+      check(clock.advance(0.1f) == 20, "rate and bursts together are capped");
+    }
+
+    {
+      vke::ParticleEmitterDescription d = make();
+      d.bursts.push_back(vke::ParticleBurst { 0.0f, 4'000'000'000u });
+      vke::ParticleEmitterClock clock(d);
+      check(clock.advance(1e30f) == 1000, "a huge step is capped, not wrapped");
+    }
+
+    {
+      vke::ParticleEmitterDescription d = make();
+      d.looping = false;
+      d.rate = 3e38f;
+      d.duration = 1e30f;
+      vke::ParticleEmitterClock clock(d);
+      check(clock.advance(1e30f) == 1000, "a huge rate is capped, not wrapped");
+    }
+
+    {
+      vke::ParticleEmitterDescription d = make();
+      d.looping = false;
+      d.rate = 1.5f;
+      vke::ParticleEmitterClock clock(d);
+      check(clock.advance(1.0f) == 1, "one-shot emits the whole part");
+      clock.play();
+      check(clock.advance(0.5f) == 0, "replaying drops the previous cycle's carried fraction");
+    }
+
+    {
+      vke::ParticleEmitterDescription d = make();
+      d.looping = false;
+      vke::ParticleEmitterClock clock(d);
+      static_cast<void>(clock.advance(0.5f));
+      d.duration = 0.25f;
+      clock.setDescription(d);
+      check(nearly(clock.getTime(), 0.5f) && !clock.isEmitting(), "a shorter one-shot keeps its time and ends");
+    }
+  }
 }
 
 int main()
 {
   checkValidation();
   checkClock();
+  checkClockEdges();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
   return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

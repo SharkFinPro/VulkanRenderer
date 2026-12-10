@@ -60,7 +60,7 @@ namespace vke {
     uint32_t maxParticles = 1000;
     float duration = 5.0f;
     bool looping = true;
-    bool prewarm = false;
+    bool prewarm = false; // start a looping emitter as if it had run a full cycle; the clock does not use it
     float rate = 10.0f; // particles per second
     std::vector<ParticleBurst> bursts;
     ParticleShapeDescription shape;

@@ -30,8 +30,8 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - `ParticleEmitterClock` turns the seconds the application supplies into emission counts: rate emission with the
   fraction carried to the next step, bursts, looping or a single cycle, capped at `maxParticles`. It reads no
   wall-clock time and holds no particles.
-- Both are engine-independent and covered by the `particleEmitter` check. The GPU particle system that uses them does
-  not exist yet; `SmokeSystem` is separate and unchanged.
+- Both are engine-independent and covered by the `particleEmitter` check. `prewarm` is carried for the simulation;
+  the clock does not use it. `SmokeSystem` is separate from both.
 
 ## Release and deferred destruction
 

@@ -48,7 +48,9 @@ namespace vke {
       return 0;
     }
 
-    uint64_t total = 0;
+    // Counted in double and clamped before converting: a huge step or a tiny duration overflows any integer.
+    const double cap = m_description.maxParticles;
+    double total = 0.0;
     double rateSeconds = 0.0;
 
     if (m_description.looping)
@@ -62,7 +64,7 @@ namespace vke {
 
         if (crossed > 0.0)
         {
-          total += static_cast<uint64_t>(crossed) * burst.count;
+          total += crossed * burst.count;
         }
       }
 
@@ -87,19 +89,13 @@ namespace vke {
     if (rateSeconds > 0.0)
     {
       const double owed = static_cast<double>(m_description.rate) * rateSeconds + m_carry;
-      // Float step sizes such as 0.01 sum to a hair under the exact count, so round up within a tiny tolerance.
+      // Float steps such as 0.01 sum to a hair under the exact count, so floor with a small absolute tolerance.
       const double whole = std::floor(owed + 1e-5);
-      total += static_cast<uint64_t>(whole);
-      m_carry = std::max(0.0, owed - whole);
+      total += whole;
+      m_carry = std::clamp(owed - whole, 0.0, 1.0);
     }
 
-    if (total > m_description.maxParticles)
-    {
-      total = m_description.maxParticles;
-      m_carry = m_carry - std::floor(m_carry);
-    }
-
-    return static_cast<uint32_t>(total);
+    return static_cast<uint32_t>(std::min(total, cap));
   }
 
   void ParticleEmitterClock::play()
@@ -108,6 +104,7 @@ namespace vke {
     {
       m_playing = true;
       m_time = 0.0;
+      m_carry = 0.0;
     }
   }
 
