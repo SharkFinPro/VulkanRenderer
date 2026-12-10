@@ -1,0 +1,162 @@
+#include "ParticleEmitterClock.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace vke {
+  namespace {
+    double wrapTime(const double time,
+                    const double duration)
+    {
+      double wrapped = std::fmod(time, duration);
+
+      if (wrapped < 0.0)
+      {
+        wrapped += duration;
+      }
+
+      return wrapped >= duration ? 0.0 : wrapped;
+    }
+  }
+
+  ParticleEmitterClock::ParticleEmitterClock(const ParticleEmitterDescription& description)
+    : m_description(description)
+  {
+    validateParticleEmitterDescription(m_description);
+  }
+
+  uint32_t ParticleEmitterClock::advance(const float seconds)
+  {
+    if (!std::isfinite(seconds) || seconds < 0.0f)
+    {
+      throw std::invalid_argument("ParticleEmitterClock::advance needs finite seconds of at least 0");
+    }
+
+    if (seconds == 0.0f)
+    {
+      return 0;
+    }
+
+    const double dt = seconds;
+    const double duration = m_description.duration;
+    const double t0 = m_time;
+
+    if (!m_playing)
+    {
+      m_time = m_description.looping ? wrapTime(t0 + dt, duration) : t0 + dt;
+      return 0;
+    }
+
+    uint64_t total = 0;
+    double rateSeconds = 0.0;
+
+    if (m_description.looping)
+    {
+      rateSeconds = dt;
+
+      for (const ParticleBurst& burst : m_description.bursts)
+      {
+        const double b = burst.time;
+        const double crossed = std::ceil((t0 + dt - b) / duration) - std::ceil((t0 - b) / duration);
+
+        if (crossed > 0.0)
+        {
+          total += static_cast<uint64_t>(crossed) * burst.count;
+        }
+      }
+
+      m_time = wrapTime(t0 + dt, duration);
+    }
+    else
+    {
+      const double end = std::min(t0 + dt, duration);
+      rateSeconds = std::max(0.0, end - t0);
+
+      for (const ParticleBurst& burst : m_description.bursts)
+      {
+        if (t0 <= burst.time && burst.time < end)
+        {
+          total += burst.count;
+        }
+      }
+
+      m_time = t0 + dt;
+    }
+
+    if (rateSeconds > 0.0)
+    {
+      const double owed = static_cast<double>(m_description.rate) * rateSeconds + m_carry;
+      // Float step sizes such as 0.01 sum to a hair under the exact count, so round up within a tiny tolerance.
+      const double whole = std::floor(owed + 1e-5);
+      total += static_cast<uint64_t>(whole);
+      m_carry = std::max(0.0, owed - whole);
+    }
+
+    if (total > m_description.maxParticles)
+    {
+      total = m_description.maxParticles;
+      m_carry = m_carry - std::floor(m_carry);
+    }
+
+    return static_cast<uint32_t>(total);
+  }
+
+  void ParticleEmitterClock::play()
+  {
+    if (!isEmitting())
+    {
+      m_playing = true;
+      m_time = 0.0;
+    }
+  }
+
+  void ParticleEmitterClock::stop()
+  {
+    m_playing = false;
+  }
+
+  void ParticleEmitterClock::restart()
+  {
+    m_time = 0.0;
+    m_carry = 0.0;
+    m_playing = true;
+  }
+
+  void ParticleEmitterClock::setDescription(const ParticleEmitterDescription& description)
+  {
+    validateParticleEmitterDescription(description);
+
+    m_description = description;
+
+    if (m_description.looping)
+    {
+      m_time = wrapTime(m_time, m_description.duration);
+    }
+  }
+
+  const ParticleEmitterDescription& ParticleEmitterClock::getDescription() const
+  {
+    return m_description;
+  }
+
+  float ParticleEmitterClock::getTime() const
+  {
+    return static_cast<float>(m_time);
+  }
+
+  bool ParticleEmitterClock::isPlaying() const
+  {
+    return m_playing;
+  }
+
+  bool ParticleEmitterClock::isEmitting() const
+  {
+    return m_playing && (m_description.looping || m_time < m_description.duration);
+  }
+
+  bool ParticleEmitterClock::isFinished(const uint32_t aliveCount) const
+  {
+    return !m_description.looping && m_time >= m_description.duration && aliveCount == 0;
+  }
+}

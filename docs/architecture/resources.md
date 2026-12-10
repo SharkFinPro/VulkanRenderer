@@ -22,6 +22,17 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   (texture, specular map) pair (weakly, so it lives as long as a render object uses it), and draws bind a material's
   set only when it changes.
 
+## Particle emitters
+
+- `ParticleEmitterDescription` (`ParticleEmitterDescription.h`) is plain data describing an emitter: capacity, rate,
+  bursts, shape, ranges, curves over life, forces, sprite and blending. `findParticleEmitterProblems` lists every
+  problem with one and `validateParticleEmitterDescription` throws `std::invalid_argument` naming them all.
+- `ParticleEmitterClock` turns the seconds the application supplies into emission counts: rate emission with the
+  fraction carried to the next step, bursts, looping or a single cycle, capped at `maxParticles`. It reads no
+  wall-clock time and holds no particles.
+- Both are engine-independent and covered by the `particleEmitter` check. The GPU particle system that uses them does
+  not exist yet; `SmokeSystem` is separate and unchanged.
+
 ## Release and deferred destruction
 
 - `LogicalDevice` owns a `DeferredDestructionQueue`: resources the GPU may still use (released assets, and uniform
