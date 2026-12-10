@@ -39,52 +39,18 @@ namespace vke {
     }
 
     const double dt = seconds;
-    const double duration = m_description.duration;
     const double t0 = m_time;
+
+    m_time = m_description.looping ? wrapTime(t0 + dt, m_description.duration) : t0 + dt;
 
     if (!m_playing)
     {
-      m_time = m_description.looping ? wrapTime(t0 + dt, duration) : t0 + dt;
       return 0;
     }
 
     // Counted in double and clamped before converting: a huge step or a tiny duration overflows any integer.
-    const double cap = m_description.maxParticles;
-    double total = 0.0;
     double rateSeconds = 0.0;
-
-    if (m_description.looping)
-    {
-      rateSeconds = dt;
-
-      for (const ParticleBurst& burst : m_description.bursts)
-      {
-        const double b = burst.time;
-        const double crossed = std::ceil((t0 + dt - b) / duration) - std::ceil((t0 - b) / duration);
-
-        if (crossed > 0.0)
-        {
-          total += crossed * burst.count;
-        }
-      }
-
-      m_time = wrapTime(t0 + dt, duration);
-    }
-    else
-    {
-      const double end = std::min(t0 + dt, duration);
-      rateSeconds = std::max(0.0, end - t0);
-
-      for (const ParticleBurst& burst : m_description.bursts)
-      {
-        if (t0 <= burst.time && burst.time < end)
-        {
-          total += burst.count;
-        }
-      }
-
-      m_time = t0 + dt;
-    }
+    double total = m_description.looping ? loopingBursts(t0, dt, rateSeconds) : oneShotBursts(t0, dt, rateSeconds);
 
     if (rateSeconds > 0.0)
     {
@@ -95,7 +61,44 @@ namespace vke {
       m_carry = std::clamp(owed - whole, 0.0, 1.0);
     }
 
-    return static_cast<uint32_t>(std::min(total, cap));
+    return static_cast<uint32_t>(std::min(total, static_cast<double>(m_description.maxParticles)));
+  }
+
+  double ParticleEmitterClock::loopingBursts(const double t0,
+                                             const double dt,
+                                             double& rateSeconds) const
+  {
+    const double duration = m_description.duration;
+    double total = 0.0;
+
+    for (const ParticleBurst& burst : m_description.bursts)
+    {
+      // Cycles k >= 0 with t0 <= time + k * duration < t0 + dt
+      const double crossed = std::ceil((t0 + dt - burst.time) / duration) - std::ceil((t0 - burst.time) / duration);
+      total += std::max(0.0, crossed) * burst.count;
+    }
+
+    rateSeconds = dt;
+    return total;
+  }
+
+  double ParticleEmitterClock::oneShotBursts(const double t0,
+                                             const double dt,
+                                             double& rateSeconds) const
+  {
+    const double end = std::min(t0 + dt, static_cast<double>(m_description.duration));
+    double total = 0.0;
+
+    for (const ParticleBurst& burst : m_description.bursts)
+    {
+      if (t0 <= burst.time && burst.time < end)
+      {
+        total += burst.count;
+      }
+    }
+
+    rateSeconds = std::max(0.0, end - t0);
+    return total;
   }
 
   void ParticleEmitterClock::play()

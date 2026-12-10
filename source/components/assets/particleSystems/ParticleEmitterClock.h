@@ -44,6 +44,10 @@ namespace vke {
     double m_time = 0.0;
     double m_carry = 0.0; // fractional particles owed by the rate
     bool m_playing = true;
+
+    // Burst particles a step from t0 of dt seconds crosses, and the part of the step the rate emits over
+    [[nodiscard]] double loopingBursts(double t0, double dt, double& rateSeconds) const;
+    [[nodiscard]] double oneShotBursts(double t0, double dt, double& rateSeconds) const;
   };
 }
 

@@ -54,139 +54,92 @@ namespace {
     check(problems.size() == 1, name);
   }
 
-  void checkValidation()
+  using Description = vke::ParticleEmitterDescription;
+
+  // Each breaks one rule of a valid description, so it must report exactly one problem.
+  struct OneProblemCase {
+    const char* name;
+    void (*breakRule)(Description&);
+  };
+
+  const OneProblemCase ONE_PROBLEM_CASES[] {
+    { "maxParticles 0", [](Description& d) { d.maxParticles = 0; } },
+    { "maxParticles above cap", [](Description& d) { d.maxParticles = vke::MAX_PARTICLE_CAPACITY + 1; } },
+    { "duration 0", [](Description& d) { d.duration = 0.0f; } },
+    { "duration NaN", [](Description& d) { d.duration = NAN_VALUE; } },
+    { "negative rate", [](Description& d) { d.rate = -1.0f; } },
+    { "9 bursts", [](Description& d) { d.bursts.assign(9, vke::ParticleBurst { 0.1f, 1 }); } },
+    { "burst at time == duration", [](Description& d) { d.bursts.push_back(vke::ParticleBurst { 1.0f, 1 }); } },
+    { "burst count 0", [](Description& d) { d.bursts.push_back(vke::ParticleBurst { 0.5f, 0 }); } },
+    { "negative radius", [](Description& d) { d.shape.radius = -1.0f; } },
+    { "coneAngle == pi", [](Description& d) { d.shape.coneAngle = 3.14159265358979f; } },
+    { "negative box size", [](Description& d) { d.shape.boxSize = glm::vec3 { 1.0f, -1.0f, 1.0f }; } },
+    { "range min > max", [](Description& d) { d.speed = vke::ParticleRange { 3.0f, 2.0f }; } },
+    { "lifetime min 0", [](Description& d) { d.lifetime = vke::ParticleRange { 0.0f, 1.0f }; } },
+    { "negative size", [](Description& d) { d.size = vke::ParticleRange { -0.1f, 0.2f }; } },
+    { "9 color keys", [](Description& d) { d.colorOverLife.assign(9, vke::ParticleColorKey {}); } },
+    { "unsorted color key times", [](Description& d) {
+      d.colorOverLife = { vke::ParticleColorKey { 0.5f, glm::vec4 { 1.0f } },
+                          vke::ParticleColorKey { 0.2f, glm::vec4 { 1.0f } } };
+    } },
+    { "key time above 1", [](Description& d) {
+      d.sizeOverLife = { vke::ParticleCurveKey { 0.0f, 1.0f }, vke::ParticleCurveKey { 1.5f, 1.0f } };
+    } },
+    { "alpha above 1", [](Description& d) {
+      d.colorOverLife = { vke::ParticleColorKey { 0.0f, glm::vec4 { 1.0f, 1.0f, 1.0f, 2.0f } } };
+    } },
+    { "negative size curve value", [](Description& d) { d.sizeOverLife = { vke::ParticleCurveKey { 0.0f, -1.0f } }; } },
+    { "negative speed curve value", [](Description& d) {
+      d.speedOverLife = { vke::ParticleCurveKey { 0.0f, -1.0f } };
+    } },
+    { "negative drag", [](Description& d) { d.drag = -0.5f; } },
+    { "infinite constant force", [](Description& d) { d.constantForce = glm::vec3 { 0.0f, INF, 0.0f }; } },
+    { "flipbook rows 0", [](Description& d) { d.flipbook.rows = 0; } }
+  };
+
+  void checkValidationRules()
   {
-    check(vke::findParticleEmitterProblems(vke::ParticleEmitterDescription {}).empty(), "default description is valid");
+    check(vke::findParticleEmitterProblems(Description {}).empty(), "default description is valid");
 
-    vke::ParticleEmitterDescription d = make();
-    d.maxParticles = 0;
-    checkOneProblem(d, "maxParticles 0");
+    Description atCap = make();
+    atCap.maxParticles = vke::MAX_PARTICLE_CAPACITY;
+    check(vke::findParticleEmitterProblems(atCap).empty(), "maxParticles at cap is valid");
 
-    d = make();
-    d.maxParticles = vke::MAX_PARTICLE_CAPACITY + 1;
-    checkOneProblem(d, "maxParticles above cap");
-
-    d = make();
-    d.maxParticles = vke::MAX_PARTICLE_CAPACITY;
-    check(vke::findParticleEmitterProblems(d).empty(), "maxParticles at cap is valid");
-
-    d = make();
-    d.duration = 0.0f;
-    checkOneProblem(d, "duration 0");
-
-    d = make();
-    d.duration = NAN_VALUE;
-    checkOneProblem(d, "duration NaN");
-
-    d = make();
-    d.rate = -1.0f;
-    checkOneProblem(d, "negative rate");
-
-    d = make();
-    d.bursts.assign(9, vke::ParticleBurst { 0.1f, 1 });
-    checkOneProblem(d, "9 bursts");
-
-    d = make();
-    d.bursts.push_back(vke::ParticleBurst { 1.0f, 1 });
-    checkOneProblem(d, "burst at time == duration");
-
-    d = make();
-    d.bursts.push_back(vke::ParticleBurst { 0.5f, 0 });
-    checkOneProblem(d, "burst count 0");
-
-    d = make();
-    d.shape.radius = -1.0f;
-    checkOneProblem(d, "negative radius");
-
-    d = make();
-    d.shape.coneAngle = 3.14159265358979f;
-    checkOneProblem(d, "coneAngle == pi");
-
-    d = make();
-    d.shape.boxSize = glm::vec3 { 1.0f, -1.0f, 1.0f };
-    checkOneProblem(d, "negative box size");
-
-    d = make();
-    d.speed = vke::ParticleRange { 3.0f, 2.0f };
-    checkOneProblem(d, "range min > max");
-
-    d = make();
-    d.lifetime = vke::ParticleRange { 0.0f, 1.0f };
-    checkOneProblem(d, "lifetime min 0");
-
-    d = make();
-    d.size = vke::ParticleRange { -0.1f, 0.2f };
-    checkOneProblem(d, "negative size");
-
-    d = make();
-    d.colorOverLife.assign(9, vke::ParticleColorKey {});
-    checkOneProblem(d, "9 color keys");
-
-    d = make();
-    d.colorOverLife = { vke::ParticleColorKey { 0.5f, glm::vec4 { 1.0f } }, vke::ParticleColorKey { 0.2f, glm::vec4 { 1.0f } } };
-    checkOneProblem(d, "unsorted color key times");
-
-    d = make();
-    d.sizeOverLife = { vke::ParticleCurveKey { 0.0f, 1.0f }, vke::ParticleCurveKey { 1.5f, 1.0f } };
-    checkOneProblem(d, "key time above 1");
-
-    d = make();
-    d.colorOverLife = { vke::ParticleColorKey { 0.0f, glm::vec4 { 1.0f, 1.0f, 1.0f, 2.0f } } };
-    checkOneProblem(d, "alpha above 1");
-
-    d = make();
-    d.sizeOverLife = { vke::ParticleCurveKey { 0.0f, -1.0f } };
-    checkOneProblem(d, "negative size curve value");
-
-    d = make();
-    d.speedOverLife = { vke::ParticleCurveKey { 0.0f, -1.0f } };
-    checkOneProblem(d, "negative speed curve value");
-
-    d = make();
-    d.drag = -0.5f;
-    checkOneProblem(d, "negative drag");
-
-    d = make();
-    d.constantForce = glm::vec3 { 0.0f, INF, 0.0f };
-    checkOneProblem(d, "infinite constant force");
-
-    d = make();
-    d.flipbook.rows = 0;
-    checkOneProblem(d, "flipbook rows 0");
-
-    d = make();
-    d.maxParticles = 0;
-    d.rate = -1.0f;
-    d.drag = -1.0f;
-    check(vke::findParticleEmitterProblems(d).size() == 3, "three problems reported as three");
-
-    bool threw = false;
-
-    try
+    for (const OneProblemCase& oneProblemCase : ONE_PROBLEM_CASES)
     {
-      vke::validateParticleEmitterDescription(make());
+      Description d = make();
+      oneProblemCase.breakRule(d);
+      checkOneProblem(d, oneProblemCase.name);
     }
-    catch (const std::invalid_argument&)
-    {
-      threw = true;
-    }
+  }
 
-    check(!threw, "validate does not throw for a valid description");
-
-    threw = false;
-    std::string message;
-
+  // The thrown message, or empty when validation does not throw invalid_argument
+  std::string validationMessage(const Description& d)
+  {
     try
     {
       vke::validateParticleEmitterDescription(d);
     }
     catch (const std::invalid_argument& e)
     {
-      threw = true;
-      message = e.what();
+      return e.what();
     }
 
-    check(threw, "validate throws invalid_argument for an invalid description");
+    return {};
+  }
+
+  void checkValidationReport()
+  {
+    Description d = make();
+    d.maxParticles = 0;
+    d.rate = -1.0f;
+    d.drag = -1.0f;
+    check(vke::findParticleEmitterProblems(d).size() == 3, "three problems reported as three");
+
+    check(validationMessage(make()).empty(), "validate does not throw for a valid description");
+
+    const std::string message = validationMessage(d);
+    check(!message.empty(), "validate throws invalid_argument for an invalid description");
 
     bool containsAll = true;
 
@@ -213,11 +166,13 @@ namespace {
     return false;
   }
 
-  void checkClock()
+  // Rate emission, its carried fraction and the step argument
+  void checkClockRate()
   {
     vke::ParticleEmitterDescription bad = make();
     bad.duration = 0.0f;
-    check(throwsInvalid([&] { vke::ParticleEmitterClock clock(bad); }), "constructor throws for an invalid description");
+    check(throwsInvalid([&] { vke::ParticleEmitterClock clock(bad); }),
+          "constructor throws for an invalid description");
 
     {
       vke::ParticleEmitterClock clock(make());
@@ -253,7 +208,11 @@ namespace {
       check(throwsInvalid([&] { (void)clock.advance(INF); }), "infinite seconds throw");
       check(clock.getTime() == t, "throwing advance leaves time unchanged");
     }
+  }
 
+  // Bursts within a cycle and across cycles
+  void checkClockBursts()
+  {
     {
       vke::ParticleEmitterDescription d = make();
       d.rate = 0.0f;
@@ -288,7 +247,11 @@ namespace {
       check(clock.isEmitting(), "looping emitter keeps emitting");
       check(!clock.isFinished(0), "looping emitter is never finished");
     }
+  }
 
+  // A non-looping emitter ends after its duration
+  void checkClockOneShot()
+  {
     {
       vke::ParticleEmitterDescription d = make();
       d.looping = false;
@@ -314,7 +277,11 @@ namespace {
       check(clock.advance(0.6f) == 3, "non-looping burst fires once");
       check(clock.advance(0.6f) == 0, "non-looping burst does not fire again");
     }
+  }
 
+  // stop, play, restart and the capacity cap
+  void checkClockPlayback()
+  {
     {
       vke::ParticleEmitterDescription d = make();
       d.bursts.push_back(vke::ParticleBurst { 0.0f, 5 });
@@ -356,7 +323,11 @@ namespace {
       vke::ParticleEmitterClock clock(d);
       check(clock.advance(1.0f) == 5, "emission is capped at maxParticles");
     }
+  }
 
+  // setDescription on a running clock
+  void checkClockDescription()
+  {
     {
       vke::ParticleEmitterDescription d = make();
       d.duration = 2.0f;
@@ -381,8 +352,8 @@ namespace {
     }
   }
 
-  // Edges: exact step boundaries, exact cycle ends, caps with bursts and steps too large for an integer.
-  void checkClockEdges()
+  // Bursts at exact step and cycle boundaries, and a stopped clock wrapping
+  void checkClockBoundaries()
   {
     {
       vke::ParticleEmitterDescription d = make();
@@ -421,7 +392,11 @@ namespace {
       static_cast<void>(clock.advance(2.25f));
       check(nearly(clock.getTime(), 0.25f), "a stopped looping clock wraps its time");
     }
+  }
 
+  // Caps with bursts, steps too large for an integer, and replaying
+  void checkClockCaps()
+  {
     {
       vke::ParticleEmitterDescription d = make();
       d.rate = 100.0f;
@@ -471,9 +446,15 @@ namespace {
 
 int main()
 {
-  checkValidation();
-  checkClock();
-  checkClockEdges();
+  checkValidationRules();
+  checkValidationReport();
+  checkClockRate();
+  checkClockBursts();
+  checkClockOneShot();
+  checkClockPlayback();
+  checkClockDescription();
+  checkClockBoundaries();
+  checkClockCaps();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
   return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
