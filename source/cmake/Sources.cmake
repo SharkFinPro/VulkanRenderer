@@ -24,6 +24,10 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/particleSystems/ParticleEmitterClock.h
     components/assets/particleSystems/ParticleEmitterDescription.cpp
     components/assets/particleSystems/ParticleEmitterDescription.h
+    components/assets/particleSystems/ParticleParams.cpp
+    components/assets/particleSystems/ParticleParams.h
+    components/assets/particleSystems/ParticleSystem.cpp
+    components/assets/particleSystems/ParticleSystem.h
     components/assets/particleSystems/SmokeSystem.cpp
     components/assets/particleSystems/SmokeSystem.h
 
@@ -228,6 +232,8 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   components/pipelines/implementations/DotsPipeline.h
   components/pipelines/implementations/LinePipeline.cpp
   components/pipelines/implementations/LinePipeline.h
+  components/pipelines/implementations/ParticlePipeline.cpp
+  components/pipelines/implementations/ParticlePipeline.h
   components/pipelines/implementations/SmokePipeline.cpp
   components/pipelines/implementations/SmokePipeline.h
 
@@ -244,6 +250,7 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   components/pipelines/implementations/common/PipelineTypes.h
 
   # Vertex Input States
+  components/pipelines/implementations/vertexInputs/EmitterParticle.h
   components/pipelines/implementations/vertexInputs/LineInstance.h
   components/pipelines/implementations/vertexInputs/Particle.h
   components/pipelines/implementations/vertexInputs/SmokeParticle.h

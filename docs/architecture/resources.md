@@ -7,8 +7,8 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 ## AssetManager
 
 - `AssetManager` loads and owns textures (`Texture2D/Texture2DArray/3D/Cubemap/Glyph`), models, `RenderObject`s,
-  fonts (`Font`), smoke systems, clouds and volume surfaces ([volume-surfaces.md](volume-surfaces.md)). It manages
-  descriptor set layouts and a pooled descriptor allocator.
+  fonts (`Font`), smoke and particle systems, clouds and volume surfaces ([volume-surfaces.md](volume-surfaces.md)).
+  It manages descriptor set layouts and a pooled descriptor allocator.
 - A `Model` comes from a file via Assimp (`importModel` in `ModelImport.h`, engine-independent and covered by the
   `modelImport` check), which merges every mesh of the file into one vertex and index array, so a model stays one draw
   and one BLAS. Only triangle faces are kept, a missing texture coordinate is zero, a missing normal is up, and a
@@ -32,6 +32,21 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   wall-clock time and holds no particles.
 - Both are engine-independent and covered by the `particleEmitter` check. `prewarm` is carried for the simulation;
   the clock does not use it. `SmokeSystem` is separate from both.
+- `ParticleSystem` (`AssetManager::createParticleSystem`, which validates and throws `std::invalid_argument`) simulates
+  and draws a description on the GPU. The application calls `advance(seconds)` with its own clock (0 freezes the
+  system) and submits it each frame (`Renderer3D::renderParticleSystem`); the engine reads no clock. Before compute is
+  recorded, `ComputingManager` calls `prepareSimulation` for each submitted system, which writes the step's parameters
+  (`ParticleParams.h`, mirrored by `shaders/particles/ParticleParams.glsl`) and picks the input buffer. A system is
+  simulated only on frames it is submitted: steps add up and run as one, and `ParticleFrameHistory` finds which of the
+  frames-in-flight buffers holds the latest particles.
+- Particles live in a ring of `maxParticles` slots, and a step spawns into the next slots after the previous step's, so
+  a full ring replaces its oldest particles. A spawned particle starts as old as its share of the step's window, so
+  the spawns of a long step spread over it. A prewarm (looping and `prewarm`, at creation, `restart` and
+  reallocation) spawns one full cycle's worth at once over the duration.
+- `setDescription` keeps the clock's time and the live particles. A different `maxParticles` reallocates the buffers
+  (retired, not waited on) and clears the particles. `restart` clears them and starts at time 0.
+- `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
+  frames in flight late, and 0 right after a restart or reallocation.
 
 ## Release and deferred destruction
 
@@ -60,10 +75,11 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   rest (`DescriptorSet::getDescriptorSet`, `DescriptorSet::updateDescriptorSet`, `UploadQueue::record`,
   `Light::getShadowMapDepthImageResource`) read cleared state. Shutdown runs on the frame thread only.
 - Every handed-out type is one: textures, `Model`, `Mesh`, `RenderObject`, `Material`, `Cloud`, `SmokeSystem`,
-  `VolumeSurface`, `VolumePalette`, lights, `DescriptorSet`, `UniformBuffer`, the subsystems `AssetManager`,
-  `LightingManager`, `RenderingManager`, `UploadQueue`, and the objects `RenderingManager` hands out (`Renderer3D`,
-  `MousePicker`, `FrameScheduler`, `Profiler`). `ImageResource` (shared by a light) has `release()`, which its owner calls.
-  `Font` and `Renderer2D` hold only such objects. `ImGuiInstance` and `Window` have their own idempotent `shutdown()`.
+  `ParticleSystem`, `VolumeSurface`, `VolumePalette`, lights, `DescriptorSet`, `UniformBuffer`, the subsystems
+  `AssetManager`, `LightingManager`, `RenderingManager`, `UploadQueue`, and the objects `RenderingManager` hands out
+  (`Renderer3D`, `MousePicker`, `FrameScheduler`, `Profiler`). `ImageResource` (shared by a light) has `release()`,
+  which its owner calls. `Font` and `Renderer2D` hold only such objects. `ImGuiInstance` and `Window` have their own
+  idempotent `shutdown()`.
 - The destructor of `VulkanEngine` runs, with the device idle: the `JobPool` workers go first; released assets and
   retired resources are flushed; then `RenderingManager`, `PipelineManager`, the surface, `ComputingManager`,
   `LightingManager`, `AssetManager` and `UploadQueue` shut down; the queue is drained again; `shutdownObjects()` shuts

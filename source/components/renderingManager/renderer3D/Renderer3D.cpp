@@ -1203,6 +1203,8 @@ namespace vke {
 
     renderSmokeSystems(renderInfo, pipelineManager);
 
+    renderParticleSystems(renderInfo, pipelineManager);
+
     renderLinesAndGrid(renderInfo, pipelineManager);
   }
 
@@ -1225,6 +1227,9 @@ namespace vke {
 
     // Smoke isn't in the acceleration structure; it blends over the trace, occluded by the traced depth
     renderSmokeSystems(renderInfo, pipelineManager);
+
+    // Likewise particles: drawn depth tested over the trace
+    renderParticleSystems(renderInfo, pipelineManager);
 
     renderLinesAndGrid(renderInfo, pipelineManager);
   }
@@ -1306,7 +1311,7 @@ namespace vke {
 
   bool Renderer3D::viewOnlyDrawsTestDepth(const ViewDrawLists& lists) const
   {
-    if (m_shouldRenderGrid || !m_smokeSystemsToRender.empty())
+    if (m_shouldRenderGrid || !m_smokeSystemsToRender.empty() || !m_particleSystemsToRender.empty())
     {
       return true;
     }
@@ -1387,6 +1392,7 @@ namespace vke {
     m_mousePicker->clearObjectsToMousePick();
 
     m_smokeSystemsToRender.clear();
+    m_particleSystemsToRender.clear();
 
     m_cloudToRender.reset();
   }
@@ -1685,6 +1691,33 @@ namespace vke {
     return m_smokeSystemsToRender;
   }
 
+  void Renderer3D::renderParticleSystem(const std::shared_ptr<ParticleSystem>& system,
+                                        const glm::mat4& modelMatrix)
+  {
+    requireActive("Renderer3D::renderParticleSystem");
+
+    if (!system)
+    {
+      throw std::invalid_argument("Renderer3D::renderParticleSystem needs a particle system");
+    }
+
+    const auto submitted = std::ranges::find(m_particleSystemsToRender, system, &ParticleSystemSubmission::system);
+
+    if (submitted != m_particleSystemsToRender.end())
+    {
+      submitted->modelMatrix = modelMatrix;
+
+      return;
+    }
+
+    m_particleSystemsToRender.push_back(ParticleSystemSubmission { system, modelMatrix });
+  }
+
+  const std::vector<ParticleSystemSubmission>& Renderer3D::getParticleSystems() const
+  {
+    return m_particleSystemsToRender;
+  }
+
   vk::DescriptorSetLayout Renderer3D::getSceneDescriptorSetLayout() const
   {
     return m_sceneDescriptorSet->getDescriptorSetLayout();
@@ -1768,6 +1801,15 @@ namespace vke {
                                       const std::shared_ptr<PipelineManager>& pipelineManager) const
   {
     pipelineManager->renderSmokePipeline(renderInfo, &m_smokeSystemsToRender);
+  }
+
+  void Renderer3D::renderParticleSystems(const RenderInfo* renderInfo,
+                                         const std::shared_ptr<PipelineManager>& pipelineManager) const
+  {
+    if (!m_particleSystemsToRender.empty())
+    {
+      pipelineManager->renderParticlePipeline(renderInfo, &m_particleSystemsToRender);
+    }
   }
 
   void Renderer3D::renderVolumeSurfaces(const RenderInfo* renderInfo,

@@ -1,0 +1,247 @@
+#include "ParticleParams.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace vke {
+  namespace {
+    constexpr uint32_t MAX_KEYS = MAX_PARTICLE_CURVE_KEYS;
+
+    uint32_t clampKeyCount(const size_t count)
+    {
+      return static_cast<uint32_t>(std::min<size_t>(count, MAX_KEYS));
+    }
+
+    void packCurve(const std::vector<ParticleCurveKey>& keys,
+                   glm::vec4 (&values)[2],
+                   glm::vec4 (&times)[2])
+    {
+      const uint32_t count = clampKeyCount(keys.size());
+
+      for (uint32_t i = 0; i < count; ++i)
+      {
+        values[i / 4][static_cast<int>(i % 4)] = keys[i].value;
+        times[i / 4][static_cast<int>(i % 4)] = keys[i].time;
+      }
+    }
+
+    void packColors(const std::vector<ParticleColorKey>& keys,
+                    ParticleParams& params)
+    {
+      const uint32_t count = clampKeyCount(keys.size());
+
+      for (uint32_t i = 0; i < count; ++i)
+      {
+        params.colorKeys[i] = keys[i].color;
+        params.colorTimes[i / 4][static_cast<int>(i % 4)] = keys[i].time;
+      }
+    }
+
+    uint32_t packFlags(const ParticleEmitterDescription& description,
+                       const bool clear)
+    {
+      uint32_t flags = 0;
+
+      flags |= clear ? PARTICLE_FLAG_CLEAR : 0u;
+      flags |= description.shape.surfaceOnly ? PARTICLE_FLAG_SURFACE_ONLY : 0u;
+      flags |= description.shape.randomDirection ? PARTICLE_FLAG_RANDOM_DIRECTION : 0u;
+      flags |= description.space == ParticleSimulationSpace::local ? PARTICLE_FLAG_LOCAL_SPACE : 0u;
+
+      return flags;
+    }
+
+    void packRanges(const ParticleEmitterDescription& d,
+                    ParticleParams& params)
+    {
+      params.lifetimeSpeed = { d.lifetime.min, d.lifetime.max, d.speed.min, d.speed.max };
+      params.sizeRotation = { d.size.min, d.size.max, d.rotation.min, d.rotation.max };
+      params.spinDragCone = { d.angularVelocity.min, d.angularVelocity.max, d.drag, d.shape.coneAngle };
+      params.forceGravity = { d.constantForce, -PARTICLE_GRAVITY * d.gravityMultiplier };
+      params.boxRadius = { d.shape.boxSize, d.shape.radius };
+    }
+
+    // Index of the last key at or before t, or -1 when t is before the first
+    template <typename Key>
+    int lastKeyAtOrBefore(std::span<const Key> keys,
+                          const float t)
+    {
+      int last = -1;
+
+      for (size_t i = 0; i < keys.size() && i < MAX_KEYS; ++i)
+      {
+        if (keys[i].time <= t)
+        {
+          last = static_cast<int>(i);
+        }
+      }
+
+      return last;
+    }
+
+    float blendFactor(const float t0,
+                      const float t1,
+                      const float t)
+    {
+      return t1 > t0 ? (t - t0) / (t1 - t0) : 0.0f;
+    }
+  }
+
+  ParticleParams packParticleParams(const ParticleEmitterDescription& description,
+                                    const ParticleStep& step,
+                                    const glm::mat4& model,
+                                    const uint32_t seed)
+  {
+    ParticleParams params {};
+
+    params.model = model;
+
+    packColors(description.colorOverLife, params);
+    packCurve(description.sizeOverLife, params.sizeValues, params.sizeTimes);
+    packCurve(description.speedOverLife, params.speedValues, params.speedTimes);
+    packRanges(description, params);
+
+    params.timing = { step.seconds, step.spawnWindow, 0.0f, 0.0f };
+    params.spawn = { description.maxParticles, step.spawnStart, step.spawnCount, seed };
+
+    const uint32_t counts = clampKeyCount(description.colorOverLife.size()) |
+                            (clampKeyCount(description.sizeOverLife.size()) << 8) |
+                            (clampKeyCount(description.speedOverLife.size()) << 16);
+
+    params.options = { static_cast<uint32_t>(description.shape.type), packFlags(description, step.clear),
+                       step.generation, counts };
+
+    return params;
+  }
+
+  float evaluateParticleCurve(const std::span<const ParticleCurveKey> keys,
+                              const float t)
+  {
+    if (keys.empty())
+    {
+      return 1.0f;
+    }
+
+    const int last = lastKeyAtOrBefore(keys, t);
+
+    if (last < 0)
+    {
+      return keys.front().value;
+    }
+
+    const size_t count = std::min<size_t>(keys.size(), MAX_KEYS);
+
+    if (static_cast<size_t>(last) + 1 >= count)
+    {
+      return keys[count - 1].value;
+    }
+
+    const ParticleCurveKey& a = keys[static_cast<size_t>(last)];
+    const ParticleCurveKey& b = keys[static_cast<size_t>(last) + 1];
+
+    return a.value + (b.value - a.value) * blendFactor(a.time, b.time, t);
+  }
+
+  glm::vec4 evaluateParticleGradient(const std::span<const ParticleColorKey> keys,
+                                     const float t)
+  {
+    if (keys.empty())
+    {
+      return glm::vec4 { 1.0f };
+    }
+
+    const int last = lastKeyAtOrBefore(keys, t);
+
+    if (last < 0)
+    {
+      return keys.front().color;
+    }
+
+    const size_t count = std::min<size_t>(keys.size(), MAX_KEYS);
+
+    if (static_cast<size_t>(last) + 1 >= count)
+    {
+      return keys[count - 1].color;
+    }
+
+    const ParticleColorKey& a = keys[static_cast<size_t>(last)];
+    const ParticleColorKey& b = keys[static_cast<size_t>(last) + 1];
+
+    return a.color + (b.color - a.color) * blendFactor(a.time, b.time, t);
+  }
+
+  bool isParticleSpawnSlot(const uint32_t slot,
+                           const uint32_t spawnStart,
+                           const uint32_t spawnCount,
+                           const uint32_t capacity)
+  {
+    if (spawnCount == 0 || capacity == 0)
+    {
+      return false;
+    }
+
+    const uint64_t offset = (static_cast<uint64_t>(slot) + capacity - spawnStart % capacity) % capacity;
+
+    return offset < spawnCount;
+  }
+
+  uint32_t advanceParticleRing(const uint32_t spawnStart,
+                               const uint32_t spawnCount,
+                               const uint32_t capacity)
+  {
+    if (capacity == 0)
+    {
+      return 0;
+    }
+
+    return static_cast<uint32_t>((static_cast<uint64_t>(spawnStart) + spawnCount) % capacity);
+  }
+
+  uint32_t particleGroupCount(const uint32_t capacity)
+  {
+    return static_cast<uint32_t>((static_cast<uint64_t>(capacity) + PARTICLE_GROUP_SIZE - 1) / PARTICLE_GROUP_SIZE);
+  }
+
+  uint32_t prewarmSpawnCount(const ParticleEmitterDescription& description)
+  {
+    double total = std::floor(static_cast<double>(description.rate) * static_cast<double>(description.duration));
+
+    for (const ParticleBurst& burst : description.bursts)
+    {
+      total += burst.count;
+    }
+
+    return static_cast<uint32_t>(std::min(total, static_cast<double>(description.maxParticles)));
+  }
+
+  ParticleFrameHistory::ParticleFrameHistory(const uint32_t framesInFlight)
+    : m_readbackPending(framesInFlight, false)
+  {}
+
+  std::optional<uint32_t> ParticleFrameHistory::beginSimulation(const uint32_t slot)
+  {
+    const std::optional<uint32_t> latest = m_latest;
+
+    m_latest = slot;
+    m_readbackPending[slot] = true;
+
+    return latest;
+  }
+
+  void ParticleFrameHistory::invalidate()
+  {
+    m_latest.reset();
+    std::fill(m_readbackPending.begin(), m_readbackPending.end(), false);
+  }
+
+  bool ParticleFrameHistory::takeReadback(const uint32_t slot)
+  {
+    if (!m_readbackPending[slot])
+    {
+      return false;
+    }
+
+    m_readbackPending[slot] = false;
+
+    return true;
+  }
+}

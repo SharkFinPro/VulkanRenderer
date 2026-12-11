@@ -5,6 +5,7 @@
 #include "objects/Mesh.h"
 #include "objects/Model.h"
 #include "objects/RenderObject.h"
+#include "particleSystems/ParticleSystem.h"
 #include "particleSystems/SmokeSystem.h"
 #include "volume/VolumePalette.h"
 #include "volume/VolumeSource.h"
@@ -214,6 +215,7 @@ namespace vke {
     m_descriptorAllocator.reset();
 
     m_rayTracingDescriptorSetLayout.clear();
+    m_particleSystemDescriptorSetLayout.clear();
     m_smokeSystemDescriptorSetLayout.clear();
     m_fontDescriptorSetLayout.clear();
     m_volumeMaterialDescriptorSetLayout.clear();
@@ -262,6 +264,20 @@ namespace vke {
     );
   }
 
+  std::shared_ptr<ParticleSystem> AssetManager::createParticleSystem(const ParticleEmitterDescription& description,
+                                                                     const uint32_t seed)
+  {
+    requireActive("AssetManager::createParticleSystem");
+
+    return std::make_shared<ParticleSystem>(
+      m_logicalDevice,
+      m_descriptorAllocator,
+      *m_particleSystemDescriptorSetLayout,
+      description,
+      seed
+    );
+  }
+
   std::shared_ptr<Cloud> AssetManager::createCloud()
   {
     requireActive("AssetManager::createCloud");
@@ -289,6 +305,11 @@ namespace vke {
     return *m_smokeSystemDescriptorSetLayout;
   }
 
+  vk::DescriptorSetLayout AssetManager::getParticleSystemDescriptorSetLayout() const
+  {
+    return *m_particleSystemDescriptorSetLayout;
+  }
+
   vk::DescriptorSetLayout AssetManager::getRayTracingDescriptorSetLayout() const
   {
     return *m_rayTracingDescriptorSetLayout;
@@ -303,6 +324,8 @@ namespace vke {
     createFontDescriptorSetLayout();
 
     createSmokeSystemDescriptorSetLayout();
+
+    createParticleSystemDescriptorSetLayout();
 
     createRayTracingDescriptorSetLayout();
   }
@@ -428,6 +451,45 @@ namespace vke {
     };
 
     m_smokeSystemDescriptorSetLayout = m_logicalDevice->createDescriptorSetLayout(descriptorSetLayoutCreateInfo);
+  }
+
+  void AssetManager::createParticleSystemDescriptorSetLayout()
+  {
+    constexpr std::array bindings {
+      vk::DescriptorSetLayoutBinding { // Parameters
+        .binding = 0,
+        .descriptorType = vk::DescriptorType::eUniformBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eVertex |
+                      vk::ShaderStageFlagBits::eFragment
+      },
+      vk::DescriptorSetLayoutBinding { // Input particles
+        .binding = 1,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eCompute
+      },
+      vk::DescriptorSetLayoutBinding { // Output particles
+        .binding = 2,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eCompute
+      },
+      vk::DescriptorSetLayoutBinding { // Alive counter
+        .binding = 3,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eCompute
+      }
+    };
+
+    const vk::DescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo {
+      .bindingCount = static_cast<uint32_t>(bindings.size()),
+      .pBindings = bindings.data()
+    };
+
+    m_particleSystemDescriptorSetLayout = m_logicalDevice->createDescriptorSetLayout(descriptorSetLayoutCreateInfo);
   }
 
   void AssetManager::createRayTracingDescriptorSetLayout()

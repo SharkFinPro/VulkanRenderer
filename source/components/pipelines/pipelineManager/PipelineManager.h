@@ -4,6 +4,7 @@
 #include "components/pipelines/RayTracingPipeline.h"
 #include "components/pipelines/implementations/DotsPipeline.h"
 #include "components/pipelines/implementations/LinePipeline.h"
+#include "components/pipelines/implementations/ParticlePipeline.h"
 #include "components/pipelines/implementations/SmokePipeline.h"
 #include "components/pipelines/implementations/foliage/SwordfernPipeline.h"
 #include "components/pipelines/implementations/common/PipelineTypes.h"
@@ -62,6 +63,13 @@ namespace vke {
                               uint32_t currentFrame,
                               const std::vector<std::shared_ptr<SmokeSystem>>* systems) const;
 
+    void renderParticlePipeline(const RenderInfo* renderInfo,
+                                const std::vector<ParticleSystemSubmission>* submissions) const;
+
+    void computeParticlePipeline(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                 uint32_t currentFrame,
+                                 const std::vector<ParticleSystemSubmission>* submissions) const;
+
     // Uploads the frame's lines; once per frame, before any view is recorded.
     void uploadLines(uint32_t currentFrame,
                      const LineBatches& lines) const;
@@ -71,7 +79,8 @@ namespace vke {
 
     void renderOnTopLinePipeline(const RenderInfo* renderInfo) const;
 
-    // Records every pipeline's uniform that depends on the view (the foliage kinds' view projection), once per view,
+    // Records every pipeline's uniform that depends on the view (the foliage kinds' view projection, the particles'
+    // camera), once per view,
     // between the barriers Renderer3D::recordViewUniforms issues.
     void recordViewUniforms(const RenderInfo& renderInfo) const;
 
@@ -98,6 +107,8 @@ namespace vke {
     std::unique_ptr<DotsPipeline> m_dotsPipeline;
 
     std::unique_ptr<SmokePipeline> m_smokePipeline;
+
+    std::unique_ptr<ParticlePipeline> m_particlePipeline;
 
     std::unique_ptr<LinePipeline> m_linePipeline;
 

@@ -1,0 +1,392 @@
+// Headless checks of a particle system's packed parameters, its curve evaluation, ring spawning and frame history, and
+// of the shader constants and uniform block they mirror. No engine, no GPU: ctest runs this.
+#include "components/assets/particleSystems/ParticleParams.h"
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <optional>
+#include <regex>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+  int g_checks = 0;
+  int g_failures = 0;
+
+  void check(const bool condition,
+             const char* name)
+  {
+    ++g_checks;
+
+    if (!condition)
+    {
+      ++g_failures;
+      std::cout << "FAIL: " << name << '\n';
+    }
+  }
+
+  bool nearly(const float a,
+              const float b)
+  {
+    return std::fabs(a - b) < 1e-4f;
+  }
+
+  bool nearly(const glm::vec4& a,
+              const glm::vec4& b)
+  {
+    return nearly(a.x, b.x) && nearly(a.y, b.y) && nearly(a.z, b.z) && nearly(a.w, b.w);
+  }
+
+  using vke::ParticleColorKey;
+  using vke::ParticleCurveKey;
+  using Description = vke::ParticleEmitterDescription;
+
+  Description makeDescription()
+  {
+    Description d;
+    d.maxParticles = 500;
+    d.duration = 2.0f;
+    d.rate = 10.0f;
+    d.lifetime = { 1.0f, 3.0f };
+    d.speed = { 2.0f, 4.0f };
+    d.size = { 0.1f, 0.3f };
+    d.rotation = { -1.0f, 1.0f };
+    d.angularVelocity = { 0.5f, 1.5f };
+    d.drag = 0.25f;
+    d.gravityMultiplier = 2.0f;
+    d.constantForce = { 1.0f, 2.0f, 3.0f };
+    d.shape.radius = 0.75f;
+    d.shape.coneAngle = 0.5f;
+    d.shape.boxSize = { 2.0f, 3.0f, 4.0f };
+
+    return d;
+  }
+
+  void testPackedFields()
+  {
+    glm::mat4 model { 1.0f };
+    model[3] = glm::vec4 { 5.0f, 6.0f, 7.0f, 1.0f };
+
+    Description d = makeDescription();
+    d.shape.type = vke::ParticleEmitterShape::cone;
+
+    const vke::ParticleStep step { .seconds = 0.5f, .spawnWindow = 0.25f, .spawnStart = 7, .spawnCount = 9,
+                                   .generation = 11, .clear = false };
+    const vke::ParticleParams p = vke::packParticleParams(d, step, model, 1234);
+
+    check(p.model == model, "the model matrix is copied");
+    check(nearly(p.lifetimeSpeed, { 1.0f, 3.0f, 2.0f, 4.0f }), "lifetime and speed ranges");
+    check(nearly(p.sizeRotation, { 0.1f, 0.3f, -1.0f, 1.0f }), "size and rotation ranges");
+    check(nearly(p.spinDragCone, { 0.5f, 1.5f, 0.25f, 0.5f }), "angular velocity, drag and cone angle");
+    check(nearly(p.boxRadius, { 2.0f, 3.0f, 4.0f, 0.75f }), "box size and radius");
+    check(nearly(p.timing, { 0.5f, 0.25f, 0.0f, 0.0f }), "seconds and spawn window");
+    check(p.spawn == glm::uvec4(500, 7, 9, 1234), "capacity, spawn start, spawn count and seed");
+    check(p.options.x == 2 && p.options.z == 11, "the shape and the generation");
+    check(nearly(p.forceGravity, { 1.0f, 2.0f, 3.0f, -2.0f * vke::PARTICLE_GRAVITY }),
+          "constant force, and gravity as a downward y acceleration scaled by the multiplier");
+
+    d.gravityMultiplier = -1.0f;
+    check(nearly(vke::packParticleParams(d, step, model, 0).forceGravity.w, vke::PARTICLE_GRAVITY),
+          "a negative multiplier accelerates upward");
+  }
+
+  void testPackedKeys()
+  {
+    Description d = makeDescription();
+
+    for (uint32_t i = 0; i < 5; ++i)
+    {
+      d.colorOverLife.push_back({ 0.1f * static_cast<float>(i), glm::vec4 { static_cast<float>(i) } });
+    }
+
+    d.sizeOverLife = { { 0.0f, 1.0f }, { 0.4f, 2.0f }, { 1.0f, 3.0f } };
+    d.speedOverLife = { { 0.5f, 7.0f } };
+
+    const vke::ParticleParams p = vke::packParticleParams(d, {}, glm::mat4 { 1.0f }, 0);
+
+    check(p.options.w == (5u | (3u << 8) | (1u << 16)), "key counts are packed 8 bits each");
+    check(nearly(p.colorKeys[4], glm::vec4 { 4.0f }), "color keys are copied in order");
+    check(nearly(p.colorTimes[0].z, 0.2f) && nearly(p.colorTimes[1].x, 0.4f), "color times are packed 4 per vec4");
+    check(nearly(p.sizeValues[0].y, 2.0f) && nearly(p.sizeTimes[0].y, 0.4f), "size curve values and times");
+    check(nearly(p.speedValues[0].x, 7.0f) && nearly(p.speedTimes[0].x, 0.5f), "speed curve values and times");
+
+    d.colorOverLife.assign(12, ParticleColorKey {});
+    check((vke::packParticleParams(d, {}, glm::mat4 { 1.0f }, 0).options.w & 0xFFu) == 8, "counts clamp to 8");
+  }
+
+  void testPackedFlags()
+  {
+    struct Case {
+      const char* name;
+      uint32_t expected;
+      bool surface;
+      bool randomDirection;
+      bool local;
+      bool clear;
+    };
+
+    const Case cases[] {
+      { "no flags", 0, false, false, false, false },
+      { "surface only", vke::PARTICLE_FLAG_SURFACE_ONLY, true, false, false, false },
+      { "random direction", vke::PARTICLE_FLAG_RANDOM_DIRECTION, false, true, false, false },
+      { "local space", vke::PARTICLE_FLAG_LOCAL_SPACE, false, false, true, false },
+      { "clear", vke::PARTICLE_FLAG_CLEAR, false, false, false, true },
+      { "all flags", 15, true, true, true, true },
+    };
+
+    for (const Case& c : cases)
+    {
+      Description d = makeDescription();
+      d.shape.surfaceOnly = c.surface;
+      d.shape.randomDirection = c.randomDirection;
+      d.space = c.local ? vke::ParticleSimulationSpace::local : vke::ParticleSimulationSpace::world;
+
+      const vke::ParticleStep step { .clear = c.clear };
+
+      check(vke::packParticleParams(d, step, glm::mat4 { 1.0f }, 0).options.y == c.expected, c.name);
+    }
+  }
+
+  void testCurves()
+  {
+    check(nearly(vke::evaluateParticleCurve({}, 0.5f), 1.0f), "no curve keys give 1");
+
+    const std::vector<ParticleCurveKey> one { { 0.5f, 3.0f } };
+    check(nearly(vke::evaluateParticleCurve(one, 0.0f), 3.0f) && nearly(vke::evaluateParticleCurve(one, 1.0f), 3.0f),
+          "one key holds everywhere");
+
+    const std::vector<ParticleCurveKey> ramp { { 0.2f, 1.0f }, { 0.8f, 3.0f } };
+    check(nearly(vke::evaluateParticleCurve(ramp, 0.1f), 1.0f), "before the first key is the first value");
+    check(nearly(vke::evaluateParticleCurve(ramp, 0.5f), 2.0f), "between keys is linear");
+    check(nearly(vke::evaluateParticleCurve(ramp, 0.9f), 3.0f), "after the last key is the last value");
+    check(nearly(vke::evaluateParticleCurve(ramp, 0.2f), 1.0f) && nearly(vke::evaluateParticleCurve(ramp, 0.8f), 3.0f),
+          "keys are exact at their times");
+
+    const std::vector<ParticleCurveKey> step { { 0.0f, 0.0f }, { 0.5f, 1.0f }, { 0.5f, 5.0f }, { 1.0f, 5.0f } };
+    check(nearly(vke::evaluateParticleCurve(step, 0.5f), 5.0f), "equal times take the later key at that time");
+    check(nearly(vke::evaluateParticleCurve(step, 0.25f), 0.5f), "equal times leave the part before them alone");
+    check(vke::evaluateParticleCurve(step, 0.4999f) < 1.0f, "just before equal times is still below the first key");
+  }
+
+  void testGradients()
+  {
+    check(nearly(vke::evaluateParticleGradient({}, 0.3f), glm::vec4 { 1.0f }), "no color keys give opaque white");
+
+    const std::vector<ParticleColorKey> one { { 0.5f, { 1.0f, 0.0f, 0.0f, 0.5f } } };
+    check(nearly(vke::evaluateParticleGradient(one, 0.9f), { 1.0f, 0.0f, 0.0f, 0.5f }), "one key holds everywhere");
+
+    const std::vector<ParticleColorKey> ramp { { 0.0f, { 0.0f, 0.0f, 0.0f, 1.0f } }, { 1.0f, { 1.0f, 1.0f, 1.0f, 0.0f } } };
+    check(nearly(vke::evaluateParticleGradient(ramp, 0.5f), { 0.5f, 0.5f, 0.5f, 0.5f }), "the midpoint blends all channels");
+    check(nearly(vke::evaluateParticleGradient(ramp, -1.0f), ramp[0].color), "before the first key");
+    check(nearly(vke::evaluateParticleGradient(ramp, 2.0f), ramp[1].color), "after the last key");
+
+    const std::vector<ParticleColorKey> step { { 0.5f, glm::vec4 { 0.0f } }, { 0.5f, glm::vec4 { 1.0f } } };
+    check(nearly(vke::evaluateParticleGradient(step, 0.5f), glm::vec4 { 1.0f }), "equal times take the later key");
+  }
+
+  void testRing()
+  {
+    // Slots 8, 9, 0 and 1 of 10
+    for (uint32_t slot = 0; slot < 10; ++slot)
+    {
+      const bool expected = slot >= 8 || slot <= 1;
+
+      check(vke::isParticleSpawnSlot(slot, 8, 4, 10) == expected, "a spawn range wraps around the ring");
+    }
+
+    bool any = false;
+    bool all = true;
+
+    for (uint32_t slot = 0; slot < 10; ++slot)
+    {
+      any = any || vke::isParticleSpawnSlot(slot, 3, 0, 10);
+      all = all && vke::isParticleSpawnSlot(slot, 3, 10, 10);
+    }
+
+    check(!any, "a count of 0 spawns nowhere");
+    check(all, "a count of the capacity covers every slot");
+
+    check(vke::advanceParticleRing(8, 4, 10) == 2, "the head wraps");
+    check(vke::advanceParticleRing(0, 10, 10) == 0, "a full lap returns to the start");
+    check(vke::advanceParticleRing(5, 0, 10) == 5, "no spawns keep the head");
+  }
+
+  void testCounts()
+  {
+    check(vke::particleGroupCount(1) == 1, "one particle needs one group");
+    check(vke::particleGroupCount(256) == 1, "a full group");
+    check(vke::particleGroupCount(257) == 2, "one more than a group");
+    check(vke::particleGroupCount(1000000) == 3907, "a million particles");
+
+    Description d = makeDescription();
+    d.rate = 10.0f;
+    d.duration = 2.0f;
+    check(vke::prewarmSpawnCount(d) == 20, "rate times duration");
+
+    d.rate = 3.0f;
+    d.duration = 0.5f;
+    check(vke::prewarmSpawnCount(d) == 1, "rate times duration rounds down");
+
+    d.rate = 10.0f;
+    d.duration = 2.0f;
+    d.bursts = { { 0.0f, 5 }, { 1.0f, 7 } };
+    check(vke::prewarmSpawnCount(d) == 32, "every burst is added");
+
+    d.maxParticles = 25;
+    check(vke::prewarmSpawnCount(d) == 25, "capped at the capacity");
+
+    d.rate = 0.0f;
+    d.maxParticles = 500;
+    check(vke::prewarmSpawnCount(d) == 12, "bursts alone");
+  }
+
+  void testHistoryOrder()
+  {
+    vke::ParticleFrameHistory history(3);
+
+    check(!history.beginSimulation(0).has_value(), "the first simulation has no earlier buffer");
+    check(history.beginSimulation(1) == std::optional<uint32_t> { 0 }, "then the previous slot's");
+    check(history.beginSimulation(2) == std::optional<uint32_t> { 1 }, "and the one before");
+    check(history.beginSimulation(0) == std::optional<uint32_t> { 2 }, "wrapping around");
+
+    vke::ParticleFrameHistory skipping(3);
+    (void)skipping.beginSimulation(0);
+    check(skipping.beginSimulation(2) == std::optional<uint32_t> { 0 }, "a skipped frame leaves the older slot the latest");
+
+    vke::ParticleFrameHistory lone(3);
+    (void)lone.beginSimulation(0);
+    check(lone.beginSimulation(0) == std::optional<uint32_t> { 0 }, "after a full cycle skipped the slot reads itself");
+  }
+
+  void testHistoryReadbacks()
+  {
+    vke::ParticleFrameHistory history(3);
+
+    check(!history.takeReadback(0), "a slot never simulated has no readback");
+
+    (void)history.beginSimulation(1);
+    check(history.takeReadback(1), "a simulated slot has a readback");
+    check(!history.takeReadback(1), "which is taken once");
+
+    (void)history.beginSimulation(0);
+    (void)history.beginSimulation(1);
+    history.invalidate();
+    check(!history.beginSimulation(2).has_value(), "invalidating forgets the latest buffer");
+    check(!history.takeReadback(0) && !history.takeReadback(1), "and the readbacks of the earlier epoch");
+    check(history.takeReadback(2), "but not the one of the new epoch");
+
+    (void)history.beginSimulation(0);
+    history.invalidate();
+    (void)history.beginSimulation(1);
+    check(!history.takeReadback(0) && history.takeReadback(1), "a slot simulated before a restart is not read after it");
+  }
+
+  std::string readFile(const char* path)
+  {
+    std::ifstream file(path);
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+
+    return buffer.str();
+  }
+
+  // The value of `#define name value`, without a trailing u; empty when it is not defined
+  std::string defineValue(const std::string& text,
+                          const std::string& name)
+  {
+    const std::regex pattern("#define\\s+" + name + "\\s+(\\w+?)u?\\s*(\\n|\\r|$)");
+    std::smatch match;
+
+    return std::regex_search(text, match, pattern) ? match[1].str() : std::string {};
+  }
+
+  void testShaderConstants(const std::string& glsl)
+  {
+    struct Define {
+      const char* name;
+      uint32_t value;
+    };
+
+    const Define defines[] {
+      { "PARTICLE_MAX_KEYS", vke::MAX_PARTICLE_CURVE_KEYS },
+      { "PARTICLE_GROUP_SIZE", vke::PARTICLE_GROUP_SIZE },
+      { "PARTICLE_FLAG_CLEAR", vke::PARTICLE_FLAG_CLEAR },
+      { "PARTICLE_FLAG_SURFACE_ONLY", vke::PARTICLE_FLAG_SURFACE_ONLY },
+      { "PARTICLE_FLAG_RANDOM_DIRECTION", vke::PARTICLE_FLAG_RANDOM_DIRECTION },
+      { "PARTICLE_FLAG_LOCAL_SPACE", vke::PARTICLE_FLAG_LOCAL_SPACE },
+      { "PARTICLE_SHAPE_POINT", static_cast<uint32_t>(vke::ParticleEmitterShape::point) },
+      { "PARTICLE_SHAPE_SPHERE", static_cast<uint32_t>(vke::ParticleEmitterShape::sphere) },
+      { "PARTICLE_SHAPE_CONE", static_cast<uint32_t>(vke::ParticleEmitterShape::cone) },
+      { "PARTICLE_SHAPE_BOX", static_cast<uint32_t>(vke::ParticleEmitterShape::box) },
+    };
+
+    for (const Define& define : defines)
+    {
+      check(defineValue(glsl, define.name) == std::to_string(define.value), define.name);
+    }
+  }
+
+  // The members of the ParticleParams block, in order
+  std::vector<std::string> blockMembers(const std::string& glsl)
+  {
+    std::vector<std::string> names;
+
+    const size_t open = glsl.find("ParticleParams {");
+    const size_t close = open == std::string::npos ? open : glsl.find('}', open);
+
+    if (close == std::string::npos)
+    {
+      return names;
+    }
+
+    const std::string block = glsl.substr(open, close - open);
+    const std::regex member("(\\w+)\\s*(?:\\[[^\\]]*\\])?\\s*;");
+
+    for (std::sregex_iterator it(block.begin(), block.end(), member), end; it != end; ++it)
+    {
+      names.push_back((*it)[1].str());
+    }
+
+    return names;
+  }
+
+  void testShaderBlock(const std::string& glsl)
+  {
+    // The members of vke::ParticleParams, in declaration order
+    const std::vector<std::string> expected {
+      "model", "colorKeys", "colorTimes", "sizeValues", "sizeTimes", "speedValues", "speedTimes", "lifetimeSpeed",
+      "sizeRotation", "spinDragCone", "forceGravity", "boxRadius", "timing", "spawn", "options"
+    };
+
+    check(blockMembers(glsl) == expected, "the shader's ParticleParams block has the C++ struct's members in order");
+  }
+
+}
+
+int main()
+{
+  testPackedFields();
+  testPackedKeys();
+  testPackedFlags();
+  testCurves();
+  testGradients();
+  testRing();
+  testCounts();
+  testHistoryOrder();
+  testHistoryReadbacks();
+
+  const std::string glsl = readFile(VKE_PARTICLE_PARAMS_GLSL);
+
+  check(!glsl.empty(), "ParticleParams.glsl is readable");
+  testShaderConstants(glsl);
+  testShaderBlock(glsl);
+
+  std::cout << g_checks << " checks, " << g_failures << " failures\n";
+
+  return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

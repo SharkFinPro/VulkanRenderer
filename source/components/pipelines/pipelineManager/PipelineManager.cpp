@@ -84,6 +84,19 @@ namespace vke {
     m_smokePipeline->compute(commandBuffer, currentFrame, systems);
   }
 
+  void PipelineManager::renderParticlePipeline(const RenderInfo* renderInfo,
+                                               const std::vector<ParticleSystemSubmission>* submissions) const
+  {
+    m_particlePipeline->render(renderInfo, submissions);
+  }
+
+  void PipelineManager::computeParticlePipeline(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                                const uint32_t currentFrame,
+                                                const std::vector<ParticleSystemSubmission>* submissions) const
+  {
+    m_particlePipeline->compute(commandBuffer, currentFrame, submissions);
+  }
+
   void PipelineManager::uploadLines(const uint32_t currentFrame,
                                     const LineBatches& lines) const
   {
@@ -103,6 +116,8 @@ namespace vke {
   void PipelineManager::recordViewUniforms(const RenderInfo& renderInfo) const
   {
     m_swordfernPipeline->recordViewUniforms(renderInfo);
+
+    m_particlePipeline->recordViewUniforms(renderInfo);
   }
 
   void PipelineManager::doRayTracing(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -273,6 +288,9 @@ namespace vke {
     m_smokePipeline = std::make_unique<SmokePipeline>(
       m_logicalDevice, lightingManager->getLightingDescriptorSet(),
       assetManager->getSmokeSystemDescriptorSetLayout());
+
+    m_particlePipeline = std::make_unique<ParticlePipeline>(
+      m_logicalDevice, *m_descriptorPool, assetManager->getParticleSystemDescriptorSetLayout());
   }
 
   void PipelineManager::createCommandPool()

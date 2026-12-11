@@ -9,6 +9,7 @@ set(TESTS
   mousePicking
   multiView
   objectLoading
+  particleEmitters
   renderObject
   shadows
   smoke
@@ -66,6 +67,10 @@ add_dependencies(build_all modelImport)
 add_subdirectory(particleEmitter)
 add_test(NAME particleEmitter COMMAND particleEmitter)
 add_dependencies(build_all particleEmitter)
+
+add_subdirectory(particleParams)
+add_test(NAME particleParams COMMAND particleParams)
+add_dependencies(build_all particleParams)
 
 add_subdirectory(presentMode)
 add_test(NAME presentMode COMMAND presentMode)

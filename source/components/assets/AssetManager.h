@@ -25,6 +25,8 @@ namespace vke {
   class Mesh;
   class Model;
   class RenderObject;
+  struct ParticleEmitterDescription;
+  class ParticleSystem;
   class SmokeSystem;
   class Texture;
   class Texture2D;
@@ -127,6 +129,11 @@ namespace vke {
     [[nodiscard]] std::shared_ptr<SmokeSystem> createSmokeSystem(glm::vec3 position = glm::vec3(0.0f),
                                                                  uint32_t numParticles = 5'000'000);
 
+    // Validates the description (std::invalid_argument listing every problem) and creates a particle system that
+    // emits as it says. seed makes its random numbers repeat; see ParticleSystem.
+    [[nodiscard]] std::shared_ptr<ParticleSystem> createParticleSystem(const ParticleEmitterDescription& description,
+                                                                       uint32_t seed = 0);
+
     // The material set (set 1 of the object pipelines): a texture at binding 0 and a specular map at binding 1.
     [[nodiscard]] vk::DescriptorSetLayout getMaterialDescriptorSetLayout() const;
 
@@ -137,6 +144,10 @@ namespace vke {
     [[nodiscard]] vk::DescriptorSetLayout getFontDescriptorSetLayout() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getSmokeSystemDescriptorSetLayout() const;
+
+    // A particle system's set (set 0 of the particle pipeline): its parameters at binding 0, the input particles at 1,
+    // the output particles at 2 and the alive counter at 3.
+    [[nodiscard]] vk::DescriptorSetLayout getParticleSystemDescriptorSetLayout() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getRayTracingDescriptorSetLayout() const;
 
@@ -168,6 +179,8 @@ namespace vke {
 
     vk::raii::DescriptorSetLayout m_smokeSystemDescriptorSetLayout = nullptr;
 
+    vk::raii::DescriptorSetLayout m_particleSystemDescriptorSetLayout = nullptr;
+
     vk::raii::DescriptorSetLayout m_rayTracingDescriptorSetLayout = nullptr;
 
     std::unordered_map<std::string, std::string> m_fontNames;
@@ -189,6 +202,8 @@ namespace vke {
     void createFontDescriptorSetLayout();
 
     void createSmokeSystemDescriptorSetLayout();
+
+    void createParticleSystemDescriptorSetLayout();
 
     void createRayTracingDescriptorSetLayout();
 

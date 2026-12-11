@@ -1,0 +1,127 @@
+#ifndef VKE_PARTICLEPARAMS_H
+#define VKE_PARTICLEPARAMS_H
+
+#include "ParticleEmitterDescription.h"
+
+#include <glm/ext/vector_uint4.hpp>
+#include <glm/mat4x4.hpp>
+#include <glm/vec4.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <vector>
+
+// Engine-independent: the parameters a particle system's shaders read and the pure logic around them, so a headless
+// check can compile this. The GLSL mirror is shaders/particles/ParticleParams.glsl, which the check reads.
+namespace vke {
+  inline constexpr uint32_t PARTICLE_GROUP_SIZE = 256; // the compute shader's local_size_x
+  inline constexpr uint32_t PARTICLE_FLAG_CLEAR = 1u; // every particle is dead before this step
+  inline constexpr uint32_t PARTICLE_FLAG_SURFACE_ONLY = 2u;
+  inline constexpr uint32_t PARTICLE_FLAG_RANDOM_DIRECTION = 4u;
+  inline constexpr uint32_t PARTICLE_FLAG_LOCAL_SPACE = 8u;
+  inline constexpr float PARTICLE_GRAVITY = 9.81f;
+
+  // std140 mirror of the ParticleParams block; only vec4, uvec4 and mat4 members, so there is no padding.
+  struct ParticleParams {
+    glm::mat4 model; // spawn transform in world space; draw transform in local space
+    glm::vec4 colorKeys[MAX_PARTICLE_CURVE_KEYS];
+    glm::vec4 colorTimes[2]; // 8 key times, 4 per vec4
+    glm::vec4 sizeValues[2];
+    glm::vec4 sizeTimes[2];
+    glm::vec4 speedValues[2];
+    glm::vec4 speedTimes[2];
+    glm::vec4 lifetimeSpeed; // lifetime min, max, speed min, max
+    glm::vec4 sizeRotation;  // size min, max, rotation min, max
+    glm::vec4 spinDragCone;  // angularVelocity min, max, drag, coneAngle
+    glm::vec4 forceGravity;  // constantForce xyz, w = -PARTICLE_GRAVITY * gravityMultiplier (y acceleration)
+    glm::vec4 boxRadius;     // boxSize xyz, radius
+    glm::vec4 timing;        // x seconds this step, y spawn window, zw 0
+    glm::uvec4 spawn;        // capacity, spawnStart, spawnCount, seed
+    glm::uvec4 options;      // shape, flags, generation, key counts (color | size << 8 | speed << 16)
+  };
+
+  static_assert(sizeof(ParticleParams) == 480);
+  static_assert(offsetof(ParticleParams, model) == 0);
+  static_assert(offsetof(ParticleParams, colorKeys) == 64);
+  static_assert(offsetof(ParticleParams, colorTimes) == 192);
+  static_assert(offsetof(ParticleParams, sizeValues) == 224);
+  static_assert(offsetof(ParticleParams, sizeTimes) == 256);
+  static_assert(offsetof(ParticleParams, speedValues) == 288);
+  static_assert(offsetof(ParticleParams, speedTimes) == 320);
+  static_assert(offsetof(ParticleParams, lifetimeSpeed) == 352);
+  static_assert(offsetof(ParticleParams, sizeRotation) == 368);
+  static_assert(offsetof(ParticleParams, spinDragCone) == 384);
+  static_assert(offsetof(ParticleParams, forceGravity) == 400);
+  static_assert(offsetof(ParticleParams, boxRadius) == 416);
+  static_assert(offsetof(ParticleParams, timing) == 432);
+  static_assert(offsetof(ParticleParams, spawn) == 448);
+  static_assert(offsetof(ParticleParams, options) == 464);
+
+  // One simulation step of a system.
+  struct ParticleStep {
+    float seconds = 0.0f;
+    float spawnWindow = 0.0f; // the span over which this step's spawns are spread
+    uint32_t spawnStart = 0;
+    uint32_t spawnCount = 0;
+    uint32_t generation = 0;
+    bool clear = false;
+  };
+
+  // Counts above MAX_PARTICLE_CURVE_KEYS are clamped (validation already refuses them).
+  [[nodiscard]] ParticleParams packParticleParams(const ParticleEmitterDescription& description,
+                                                  const ParticleStep& step,
+                                                  const glm::mat4& model,
+                                                  uint32_t seed);
+
+  // CPU mirrors of the shader's curve evaluation: piecewise linear between keys by time, clamped to the first and last
+  // key outside them; no keys gives 1 (curve) or opaque white (gradient). Of keys with equal times the later one
+  // counts for t at or after that time.
+  [[nodiscard]] float evaluateParticleCurve(std::span<const ParticleCurveKey> keys,
+                                            float t);
+  [[nodiscard]] glm::vec4 evaluateParticleGradient(std::span<const ParticleColorKey> keys,
+                                                   float t);
+
+  // A step spawns into slots [spawnStart, spawnStart + spawnCount) modulo capacity, so a full ring replaces its oldest
+  // particles. Mirror of the shader's isSpawnSlot; false when spawnCount is 0.
+  [[nodiscard]] bool isParticleSpawnSlot(uint32_t slot,
+                                         uint32_t spawnStart,
+                                         uint32_t spawnCount,
+                                         uint32_t capacity);
+
+  [[nodiscard]] uint32_t advanceParticleRing(uint32_t spawnStart,
+                                             uint32_t spawnCount,
+                                             uint32_t capacity);
+
+  // ceil(capacity / PARTICLE_GROUP_SIZE)
+  [[nodiscard]] uint32_t particleGroupCount(uint32_t capacity);
+
+  // As many particles as one full cycle emits (rate * duration rounded down plus every burst), at most maxParticles.
+  [[nodiscard]] uint32_t prewarmSpawnCount(const ParticleEmitterDescription& description);
+
+  // Which of the frames-in-flight buffers holds the latest particles, and whether a slot's alive-count readback is
+  // current. A system is simulated only on frames it is submitted, so the newest buffer is not always the previous
+  // slot's.
+  class ParticleFrameHistory {
+  public:
+    explicit ParticleFrameHistory(uint32_t framesInFlight);
+
+    // Before simulating into slot: the slot holding the latest particles of the current epoch (it may equal slot), or
+    // nullopt when there is none, in which case the step must clear. Then records slot as the latest.
+    [[nodiscard]] std::optional<uint32_t> beginSimulation(uint32_t slot);
+
+    // A restart or reallocation: earlier buffers and readbacks no longer count.
+    void invalidate();
+
+    // True once for a slot simulated in the current epoch whose readback has not been taken; call when the slot comes
+    // around again (its frame has finished).
+    [[nodiscard]] bool takeReadback(uint32_t slot);
+
+  private:
+    std::optional<uint32_t> m_latest;
+    std::vector<bool> m_readbackPending;
+  };
+}
+
+#endif

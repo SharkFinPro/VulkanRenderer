@@ -1,6 +1,7 @@
 #ifndef VKE_GRAPHICSPIPELINESTATES_H
 #define VKE_GRAPHICSPIPELINESTATES_H
 
+#include "components/pipelines/implementations/vertexInputs/EmitterParticle.h"
 #include "components/pipelines/implementations/vertexInputs/LineInstance.h"
 #include "components/pipelines/implementations/vertexInputs/Particle.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
@@ -158,9 +159,41 @@ namespace vke::gps {
     .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
   };
 
+  // Adds the source's color weighted by its alpha, so overlapping particles brighten; the destination's alpha stays.
+  inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentParticleAdditive {
+    .blendEnable = vk::True,
+    .srcColorBlendFactor = vk::BlendFactor::eSrcAlpha,
+    .dstColorBlendFactor = vk::BlendFactor::eOne,
+    .colorBlendOp = vk::BlendOp::eAdd,
+    .srcAlphaBlendFactor = vk::BlendFactor::eZero,
+    .dstAlphaBlendFactor = vk::BlendFactor::eOne,
+    .alphaBlendOp = vk::BlendOp::eAdd,
+    .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+                      vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
+  };
+
+  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateParticleAdditive {
+    .logicOpEnable = vk::False,
+    .logicOp = vk::LogicOp::eCopy,
+    .attachmentCount = 1,
+    .pAttachments = &colorBlendAttachmentParticleAdditive,
+    .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
+  };
+
   inline vk::PipelineDepthStencilStateCreateInfo depthStencilState {
     .depthTestEnable = vk::True,
     .depthWriteEnable = vk::True,
+    .depthCompareOp = vk::CompareOp::eLess,
+    .depthBoundsTestEnable = vk::False,
+    .stencilTestEnable = vk::False,
+    .minDepthBounds = 0.0f,
+    .maxDepthBounds = 1.0f
+  };
+
+  // Tests against the scene's depth without writing it, for blended sprites.
+  inline vk::PipelineDepthStencilStateCreateInfo depthStencilStateTestOnly {
+    .depthTestEnable = vk::True,
+    .depthWriteEnable = vk::False,
     .depthCompareOp = vk::CompareOp::eLess,
     .depthBoundsTestEnable = vk::False,
     .stencilTestEnable = vk::False,
@@ -377,6 +410,16 @@ namespace vke::gps {
     .pVertexBindingDescriptions = &smokeParticleBindingDescription,
     .vertexAttributeDescriptionCount = static_cast<uint32_t>(smokeParticleAttributeDescriptions.size()),
     .pVertexAttributeDescriptions = smokeParticleAttributeDescriptions.data()
+  };
+
+  inline vk::VertexInputBindingDescription emitterParticleBindingDescription = EmitterParticle::getBindingDescription();
+  inline std::array emitterParticleAttributeDescriptions = EmitterParticle::getAttributeDescriptions();
+
+  inline vk::PipelineVertexInputStateCreateInfo vertexInputStateEmitterParticle {
+    .vertexBindingDescriptionCount = 1,
+    .pVertexBindingDescriptions = &emitterParticleBindingDescription,
+    .vertexAttributeDescriptionCount = static_cast<uint32_t>(emitterParticleAttributeDescriptions.size()),
+    .pVertexAttributeDescriptions = emitterParticleAttributeDescriptions.data()
   };
 
   inline vk::PipelineViewportStateCreateInfo viewportState {
