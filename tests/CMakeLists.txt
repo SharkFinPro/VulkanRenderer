@@ -63,6 +63,10 @@ add_subdirectory(modelImport)
 add_test(NAME modelImport COMMAND modelImport)
 add_dependencies(build_all modelImport)
 
+add_subdirectory(particleEmitter)
+add_test(NAME particleEmitter COMMAND particleEmitter)
+add_dependencies(build_all particleEmitter)
+
 add_subdirectory(presentMode)
 add_test(NAME presentMode COMMAND presentMode)
 add_dependencies(build_all presentMode)
