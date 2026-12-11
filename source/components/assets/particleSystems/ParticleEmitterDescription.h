@@ -13,7 +13,8 @@ namespace vke {
 
   inline constexpr uint32_t MAX_PARTICLE_BURSTS = 8;
   inline constexpr uint32_t MAX_PARTICLE_CURVE_KEYS = 8; // per gradient or curve
-  inline constexpr uint32_t MAX_PARTICLE_CAPACITY = 1u << 24;
+  // 65535 workgroups of 256, the dispatch size every device supports
+  inline constexpr uint32_t MAX_PARTICLE_CAPACITY = 65535u * 256u;
 
   enum class ParticleEmitterShape { point, sphere, cone, box };
   enum class ParticleBlend { alpha, additive };
@@ -75,6 +76,8 @@ namespace vke {
     float gravityMultiplier = 0.0f;
     float drag = 0.0f;
     glm::vec3 constantForce { 0.0f };
+    // Noise, texture, flipbook and the velocity and horizontal facings are validated but not drawn or simulated yet:
+    // ParticleSystem draws untextured camera-facing quads without noise.
     float noiseStrength = 0.0f;
     float noiseFrequency = 1.0f;
     std::shared_ptr<Texture2D> texture; // null: a soft round sprite

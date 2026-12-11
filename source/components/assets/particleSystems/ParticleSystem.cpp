@@ -1,5 +1,6 @@
 #include "ParticleSystem.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "components/pipelines/implementations/vertexInputs/EmitterParticle.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
@@ -7,6 +8,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <stdexcept>
+#include <string>
 
 namespace vke {
   namespace {
@@ -40,6 +43,8 @@ namespace vke {
       m_history(logicalDevice->getMaxFramesInFlight()),
       m_pendingClear(true)
   {
+    requireCapacitySupported(description.maxParticles);
+
     adoptBuffers(allocateBuffers(description.maxParticles), description.maxParticles);
 
     createDescriptorSet();
@@ -66,7 +71,11 @@ namespace vke {
       m_buffers.aliveMemory[i].unmapMemory();
     }
 
-    m_buffers = FrameBuffers {};
+    m_buffers.aliveMapped.clear();
+    m_buffers.aliveBuffers.clear();
+    m_buffers.aliveMemory.clear();
+    m_buffers.particleBuffers.clear();
+    m_buffers.particleMemory.clear();
     m_particleBufferInfos.clear();
     m_aliveBufferInfos.clear();
 
@@ -88,6 +97,8 @@ namespace vke {
     }
 
     requireActive("ParticleSystem::setDescription");
+
+    requireCapacitySupported(description.maxParticles);
 
     // Allocated first, so a failure leaves the system as it was
     FrameBuffers fresh = allocateBuffers(description.maxParticles);
@@ -149,7 +160,7 @@ namespace vke {
 
   bool ParticleSystem::isFinished() const
   {
-    return m_clock.isFinished(m_aliveCount);
+    return m_clock.isFinished(m_aliveCount) && m_pendingSpawn == 0 && !m_history.hasUnreadReadback();
   }
 
   float ParticleSystem::getTime() const
@@ -211,8 +222,19 @@ namespace vke {
     m_ringHead = advanceParticleRing(m_ringHead, m_pendingSpawn, m_capacity);
     ++m_generation;
     m_pendingClear = false;
+    m_simulatedThisFrame = true;
 
     resetPending();
+  }
+
+  bool ParticleSystem::isSimulatedThisFrame() const
+  {
+    return m_simulatedThisFrame;
+  }
+
+  void ParticleSystem::endFrame()
+  {
+    m_simulatedThisFrame = false;
   }
 
   vk::DescriptorSet ParticleSystem::getDescriptorSet(const uint32_t currentFrame) const
@@ -310,6 +332,19 @@ namespace vke {
         storageBufferWrite(set, 3, m_aliveBufferInfos[frame])
       };
     });
+  }
+
+  void ParticleSystem::requireCapacitySupported(const uint32_t capacity) const
+  {
+    const vk::PhysicalDeviceLimits limits = m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits;
+
+    const std::string problem = findParticleCapacityProblem(capacity, limits.maxStorageBufferRange,
+                                                            limits.maxComputeWorkGroupCount[0]);
+
+    if (!problem.empty())
+    {
+      throw std::invalid_argument(problem);
+    }
   }
 
   void ParticleSystem::retireBuffers()

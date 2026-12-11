@@ -5,6 +5,7 @@
 #include "ParticleEmitterDescription.h"
 #include "ParticleParams.h"
 #include "components/logicalDevice/DeviceObject.h"
+#include "ParticleSystemSubmission.h"
 #include <glm/mat4x4.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <cstdint>
@@ -51,10 +52,14 @@ namespace vke {
     void restart();
 
     [[nodiscard]] bool isPlaying() const;
+
+    // Not looping, past its duration and no particle left: nothing spawned but not yet simulated, and an alive count
+    // read back from the latest simulated step. A system no longer submitted is never finished.
     [[nodiscard]] bool isFinished() const;
     [[nodiscard]] float getTime() const;
 
-    // Read back from the GPU, up to the frames in flight late; 0 right after a restart or a reallocation.
+    // Read back from the GPU, up to the frames in flight late while the system is submitted every frame; 0 right after a
+    // restart or a reallocation. It never goes back to an older step's count.
     [[nodiscard]] uint32_t getAliveCount() const;
 
     [[nodiscard]] uint32_t getSeed() const;
@@ -63,6 +68,11 @@ namespace vke {
     // readback, writes this step's parameters for the frame and picks the input buffer.
     void prepareSimulation(uint32_t currentFrame,
                            const glm::mat4& modelMatrix);
+
+    // Whether prepareSimulation ran this frame, so the frame's buffer holds this frame's particles; only such systems
+    // are drawn. Renderer3D ends the frame with endFrame.
+    [[nodiscard]] bool isSimulatedThisFrame() const;
+    void endFrame();
 
     [[nodiscard]] vk::DescriptorSet getDescriptorSet(uint32_t currentFrame) const;
 
@@ -78,7 +88,7 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
-    // Declared so that buffers are destroyed before the memory they are bound to, whichever way the struct goes.
+    // Destroyed member by member in reverse order, buffers before the memory they are bound to.
     struct FrameBuffers {
       std::vector<vk::raii::DeviceMemory> particleMemory;
       std::vector<vk::raii::Buffer> particleBuffers;
@@ -112,6 +122,7 @@ namespace vke {
     float m_spawnWindow = 0.0f;
     uint32_t m_pendingSpawn = 0;
     bool m_pendingClear = false;
+    bool m_simulatedThisFrame = false;
 
     uint32_t m_ringHead = 0;
     uint32_t m_generation = 0;
@@ -123,18 +134,15 @@ namespace vke {
 
     void createDescriptorSet();
 
+    // Throws std::invalid_argument when this device cannot hold capacity particles
+    void requireCapacitySupported(uint32_t capacity) const;
+
     void retireBuffers();
 
     // The next step spawns one full cycle, spread over the duration, when the description asks for a prewarm
     void armPrewarm();
 
     void resetPending();
-  };
-
-  // A system the application submits for a frame, with the transform of its emitter.
-  struct ParticleSystemSubmission {
-    std::shared_ptr<ParticleSystem> system;
-    glm::mat4 modelMatrix { 1.0f };
   };
 
 } // vke

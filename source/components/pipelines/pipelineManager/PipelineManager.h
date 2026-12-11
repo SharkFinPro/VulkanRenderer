@@ -80,8 +80,7 @@ namespace vke {
     void renderOnTopLinePipeline(const RenderInfo* renderInfo) const;
 
     // Records every pipeline's uniform that depends on the view (the foliage kinds' view projection, the particles'
-    // camera), once per view,
-    // between the barriers Renderer3D::recordViewUniforms issues.
+    // camera), once per view, between the barriers Renderer3D::recordViewUniforms issues.
     void recordViewUniforms(const RenderInfo& renderInfo) const;
 
     void doRayTracing(const std::shared_ptr<CommandBuffer>& commandBuffer,

@@ -123,6 +123,12 @@ namespace vke {
     for (const ParticleSystemSubmission& submission : *submissions)
     {
       const ParticleSystem& system = *submission.system;
+
+      // Submitted after compute was recorded: its buffer for this frame holds no particles of this frame
+      if (!system.isSimulatedThisFrame())
+      {
+        continue;
+      }
       const GraphicsPipeline& pipeline = system.isAdditive() ? *m_additivePipeline : *m_alphaPipeline;
 
       if (&pipeline != bound)

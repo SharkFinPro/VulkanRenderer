@@ -28,6 +28,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/particleSystems/ParticleParams.h
     components/assets/particleSystems/ParticleSystem.cpp
     components/assets/particleSystems/ParticleSystem.h
+    components/assets/particleSystems/ParticleSystemSubmission.h
     components/assets/particleSystems/SmokeSystem.cpp
     components/assets/particleSystems/SmokeSystem.h
 

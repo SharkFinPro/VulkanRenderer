@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace vke {
   namespace {
@@ -214,7 +215,7 @@ namespace vke {
   }
 
   ParticleFrameHistory::ParticleFrameHistory(const uint32_t framesInFlight)
-    : m_readbackPending(framesInFlight, false)
+    : m_slotSteps(framesInFlight, 0)
   {}
 
   std::optional<uint32_t> ParticleFrameHistory::beginSimulation(const uint32_t slot)
@@ -222,7 +223,7 @@ namespace vke {
     const std::optional<uint32_t> latest = m_latest;
 
     m_latest = slot;
-    m_readbackPending[slot] = true;
+    m_slotSteps[slot] = ++m_steps;
 
     return latest;
   }
@@ -230,18 +231,50 @@ namespace vke {
   void ParticleFrameHistory::invalidate()
   {
     m_latest.reset();
-    std::fill(m_readbackPending.begin(), m_readbackPending.end(), false);
+    std::fill(m_slotSteps.begin(), m_slotSteps.end(), 0);
+    m_lastTaken = m_steps;
   }
 
   bool ParticleFrameHistory::takeReadback(const uint32_t slot)
   {
-    if (!m_readbackPending[slot])
+    const uint64_t step = m_slotSteps[slot];
+    m_slotSteps[slot] = 0;
+
+    if (step <= m_lastTaken)
     {
       return false;
     }
 
-    m_readbackPending[slot] = false;
+    m_lastTaken = step;
 
     return true;
+  }
+
+  bool ParticleFrameHistory::hasUnreadReadback() const
+  {
+    return std::ranges::any_of(m_slotSteps, [this](const uint64_t step) { return step > m_lastTaken; });
+  }
+
+  std::string findParticleCapacityProblem(const uint32_t capacity,
+                                          const uint64_t maxStorageBufferRange,
+                                          const uint32_t maxComputeWorkGroupCountX)
+  {
+    const uint64_t bytes = static_cast<uint64_t>(capacity) * PARTICLE_BYTES;
+
+    if (bytes > maxStorageBufferRange)
+    {
+      return "maxParticles " + std::to_string(capacity) + " needs " + std::to_string(bytes) +
+             " bytes of storage buffer, more than the device's maxStorageBufferRange of " +
+             std::to_string(maxStorageBufferRange);
+    }
+
+    if (particleGroupCount(capacity) > maxComputeWorkGroupCountX)
+    {
+      return "maxParticles " + std::to_string(capacity) + " needs " + std::to_string(particleGroupCount(capacity)) +
+             " workgroups, more than the device's maxComputeWorkGroupCount of " +
+             std::to_string(maxComputeWorkGroupCountX);
+    }
+
+    return {};
   }
 }

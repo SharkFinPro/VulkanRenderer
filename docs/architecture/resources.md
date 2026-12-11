@@ -46,7 +46,16 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - `setDescription` keeps the clock's time and the live particles. A different `maxParticles` reallocates the buffers
   (retired, not waited on) and clears the particles. `restart` clears them and starts at time 0.
 - `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
-  frames in flight late, and 0 right after a restart or reallocation.
+  frames in flight late while the system is submitted every frame, and 0 right after a restart or reallocation; a
+  readback older than one already taken is dropped, so the count never steps back. `isFinished` also waits for spawns
+  not yet simulated and for the readback of the latest simulated step, so a system no longer submitted never finishes.
+- A system submitted after compute was recorded (later in `render()`) is neither simulated nor drawn that frame.
+- `maxParticles` stays within 65535 workgroups (`MAX_PARTICLE_CAPACITY`), and `createParticleSystem` and
+  `setDescription` also refuse a capacity past the device's `maxStorageBufferRange` or workgroup count
+  (`findParticleCapacityProblem`, `std::invalid_argument`).
+- Not simulated or drawn yet: noise, texture, flipbook and the velocity and horizontal facings. A spawn's catch-up over
+  its share of the step applies gravity and the constant force but not drag or the speed curve. Every slot is drawn,
+  the dead ones as clipped quads.
 
 ## Release and deferred destruction
 

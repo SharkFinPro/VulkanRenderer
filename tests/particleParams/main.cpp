@@ -263,6 +263,39 @@ namespace {
     check(lone.beginSimulation(0) == std::optional<uint32_t> { 0 }, "after a full cycle skipped the slot reads itself");
   }
 
+  void testHistoryOrderedReadbacks()
+  {
+    vke::ParticleFrameHistory history(2);
+
+    check(!history.hasUnreadReadback(), "nothing simulated leaves nothing unread");
+
+    (void)history.beginSimulation(0);
+    (void)history.beginSimulation(1);
+    check(history.hasUnreadReadback(), "a simulated step is unread until taken");
+
+    check(history.takeReadback(1), "the newer step's readback is taken");
+    check(!history.hasUnreadReadback(), "an older step left unread no longer counts");
+    check(!history.takeReadback(0), "and its readback, taken later, would go back in time");
+
+    (void)history.beginSimulation(0);
+    history.invalidate();
+    check(!history.hasUnreadReadback(), "invalidating leaves nothing unread");
+  }
+
+  void testCapacityLimits()
+  {
+    constexpr uint64_t range = 128ull * 1024 * 1024;
+
+    check(vke::findParticleCapacityProblem(1000, range, 65535).empty(), "a small capacity fits the minimum limits");
+    check(!vke::findParticleCapacityProblem(static_cast<uint32_t>(range / vke::PARTICLE_BYTES + 1), range, 65535).empty(),
+          "a capacity past the storage buffer range is refused");
+    check(vke::findParticleCapacityProblem(static_cast<uint32_t>(range / vke::PARTICLE_BYTES), range, 65535).empty(),
+          "a capacity exactly at the storage buffer range fits");
+    check(!vke::findParticleCapacityProblem(256 * 101, range, 100).empty(), "more workgroups than allowed are refused");
+    check(vke::findParticleCapacityProblem(256 * 100, range, 100).empty(), "exactly the allowed workgroups fit");
+    check(vke::particleGroupCount(vke::MAX_PARTICLE_CAPACITY) == 65535, "the largest capacity needs 65535 workgroups");
+  }
+
   void testHistoryReadbacks()
   {
     vke::ParticleFrameHistory history(3);
@@ -379,6 +412,8 @@ int main()
   testCounts();
   testHistoryOrder();
   testHistoryReadbacks();
+  testHistoryOrderedReadbacks();
+  testCapacityLimits();
 
   const std::string glsl = readFile(VKE_PARTICLE_PARAMS_GLSL);
 

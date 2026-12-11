@@ -6,6 +6,7 @@
 #include "components/assets/objects/Model.h"
 #include "components/assets/objects/RenderObject.h"
 #include "components/assets/objects/Mesh.h"
+#include "components/assets/particleSystems/ParticleSystem.h"
 #include "components/assets/particleSystems/SmokeSystem.h"
 #include "components/assets/volume/VolumePalette.h"
 #include "components/assets/volume/VolumeSurface.h"
@@ -1392,6 +1393,11 @@ namespace vke {
     m_mousePicker->clearObjectsToMousePick();
 
     m_smokeSystemsToRender.clear();
+    for (const ParticleSystemSubmission& submission : m_particleSystemsToRender)
+    {
+      submission.system->endFrame();
+    }
+
     m_particleSystemsToRender.clear();
 
     m_cloudToRender.reset();

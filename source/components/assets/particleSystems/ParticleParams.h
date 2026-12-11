@@ -11,12 +11,14 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 // Engine-independent: the parameters a particle system's shaders read and the pure logic around them, so a headless
 // check can compile this. The GLSL mirror is shaders/particles/ParticleParams.glsl, which the check reads.
 namespace vke {
   inline constexpr uint32_t PARTICLE_GROUP_SIZE = 256; // the compute shader's local_size_x
+  inline constexpr uint32_t PARTICLE_BYTES = 48; // one particle in the simulation buffer: three vec4
   inline constexpr uint32_t PARTICLE_FLAG_CLEAR = 1u; // every particle is dead before this step
   inline constexpr uint32_t PARTICLE_FLAG_SURFACE_ONLY = 2u;
   inline constexpr uint32_t PARTICLE_FLAG_RANDOM_DIRECTION = 4u;
@@ -114,14 +116,25 @@ namespace vke {
     // A restart or reallocation: earlier buffers and readbacks no longer count.
     void invalidate();
 
-    // True once for a slot simulated in the current epoch whose readback has not been taken; call when the slot comes
-    // around again (its frame has finished).
+    // True once for a slot simulated in the current epoch whose readback has not been taken and is newer than every
+    // readback taken so far, so counts never go back in time; call when the slot comes around again (its frame has
+    // finished).
     [[nodiscard]] bool takeReadback(uint32_t slot);
+
+    // Whether a step of the current epoch has a readback newer than the last one taken, so the alive count is not final.
+    [[nodiscard]] bool hasUnreadReadback() const;
 
   private:
     std::optional<uint32_t> m_latest;
-    std::vector<bool> m_readbackPending;
+    uint64_t m_steps = 0;
+    uint64_t m_lastTaken = 0;
+    std::vector<uint64_t> m_slotSteps; // per slot: the step it holds a readback of, 0 for none
   };
+
+  // Why a device cannot hold capacity particles (one problem, naming the limit), or empty when it can.
+  [[nodiscard]] std::string findParticleCapacityProblem(uint32_t capacity,
+                                                        uint64_t maxStorageBufferRange,
+                                                        uint32_t maxComputeWorkGroupCountX);
 }
 
 #endif

@@ -41,7 +41,14 @@ namespace {
       }
       else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc)
       {
-        options.frames = static_cast<uint32_t>(std::stoul(argv[++i]));
+        char* end = nullptr;
+        options.frames = static_cast<uint32_t>(std::strtoul(argv[++i], &end, 10));
+
+        if (*end != '\0')
+        {
+          std::cerr << "Usage: particleEmitters [--raster] [--frames N]\n";
+          return false;
+        }
       }
       else
       {
@@ -254,6 +261,7 @@ namespace {
   struct Script {
     int failures = 0;
     uint32_t pausedAlive[2] {};
+    uint32_t aliveBeforeRestart = 0;
     bool finished = false;
   };
 
@@ -298,9 +306,20 @@ namespace {
   {
     if (frame == 92)
     {
+      script.aliveBeforeRestart = emitters[0].system->getAliveCount();
+
       emitters[0].system->restart();
 
       expect(script, emitters[0].system->getAliveCount() == 0, "the Fountain reads 0 alive right after a restart");
+    }
+
+    // Read back from the GPU by now: only the few particles spawned since, not the ones from before the restart
+    if (frame == 100)
+    {
+      const uint32_t alive = emitters[0].system->getAliveCount();
+
+      expect(script, script.aliveBeforeRestart > 100 && alive < script.aliveBeforeRestart / 4,
+             "the restart cleared the Fountain's particles on the GPU");
     }
 
     if (frame == 122)

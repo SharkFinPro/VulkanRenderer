@@ -6,7 +6,7 @@
 #include "PickResult.h"
 #include "SceneMembership.h"
 #include "Renderer3DPushConstants.h"
-#include "components/assets/particleSystems/ParticleSystem.h"
+#include "components/assets/particleSystems/ParticleSystemSubmission.h"
 #include "components/lighting/lights/DirectionalShadow.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/common/PipelineTypes.h"
@@ -599,7 +599,8 @@ namespace vke {
     void buildLineBatches();
 
     // Whether anything renderViewOnly draws in the view this frame tests depth: view-only objects, smoke, particle
-    // systems, tested or x-ray lines, the grid. Keep in step with renderViewOnly: a depth-tested draw added there must be counted here
+    // systems, tested or x-ray lines, the grid. Keep in step with renderViewOnly: a depth-tested draw added there must be
+    // counted here
     [[nodiscard]] bool viewOnlyDrawsTestDepth(const ViewDrawLists& lists) const;
 
     void renderLinesAndGrid(const RenderInfo* renderInfo,

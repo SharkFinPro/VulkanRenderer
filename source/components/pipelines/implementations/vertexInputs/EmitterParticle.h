@@ -1,9 +1,11 @@
 #ifndef VKE_EMITTERPARTICLE_H
 #define VKE_EMITTERPARTICLE_H
 
+#include "components/assets/particleSystems/ParticleParams.h"
 #include <glm/vec4.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
+#include <cstddef>
 
 namespace vke {
 
@@ -49,6 +51,8 @@ namespace vke {
   };
 
   static_assert(sizeof(EmitterParticle) == 48);
+
+  static_assert(sizeof(EmitterParticle) == PARTICLE_BYTES);
 
 } // namespace vke
 
