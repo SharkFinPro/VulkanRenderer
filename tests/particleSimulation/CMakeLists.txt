@@ -1,6 +1,9 @@
 project("particleSimulation")
 
 add_executable(${PROJECT_NAME} main.cpp
+  Checks.h
+  Motion.cpp
+  Motion.h
   Profile.cpp
   Profile.h)
 

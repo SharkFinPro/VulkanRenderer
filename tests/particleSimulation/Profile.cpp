@@ -21,7 +21,7 @@ namespace {
   constexpr uint32_t PARTICLES = 100000;
   constexpr uint32_t WARMUP_FRAMES = 60;
 
-  // Full from the first step (a prewarm) and kept full: 50,000 a second living 2 s
+  // Full from the first step (a prewarm) and kept full: 50,000 a second living 2 s, under every force
   vke::ParticleEmitterDescription profileDescription()
   {
     vke::ParticleEmitterDescription description;
@@ -37,6 +37,7 @@ namespace {
     description.shape.radius = 1.5f;
     description.gravityMultiplier = 0.05f;
     description.drag = 0.2f;
+    description.noiseStrength = 0.5f;
     description.colorOverLife = { { 0.0f, { 1.0f, 0.8f, 0.3f, 1.0f } }, { 1.0f, { 1.0f, 0.2f, 0.1f, 0.0f } } };
 
     return description;

@@ -279,7 +279,7 @@ namespace {
     }
   }
 
-  // stop, play, restart and the capacity cap
+  // stop, play, restart and a long step
   void checkClockPlayback()
   {
     {
@@ -321,7 +321,7 @@ namespace {
       d.rate = 1000.0f;
       d.maxParticles = 5;
       vke::ParticleEmitterClock clock(d);
-      check(clock.advance(1.0f) == 5, "emission is capped at maxParticles");
+      check(clock.advance(1.0f) == 1000, "a long step keeps its rate past maxParticles");
     }
   }
 
@@ -403,14 +403,14 @@ namespace {
       d.maxParticles = 20;
       d.bursts.push_back(vke::ParticleBurst { 0.0f, 15 });
       vke::ParticleEmitterClock clock(d);
-      check(clock.advance(0.1f) == 20, "rate and bursts together are capped");
+      check(clock.advance(0.1f) == 25, "rate and bursts add up past maxParticles");
     }
 
     {
       vke::ParticleEmitterDescription d = make();
       d.bursts.push_back(vke::ParticleBurst { 0.0f, 4'000'000'000u });
       vke::ParticleEmitterClock clock(d);
-      check(clock.advance(1e30f) == 1000, "a huge step is capped, not wrapped");
+      check(clock.advance(1e30f) == UINT32_MAX, "a huge step saturates, not wraps");
     }
 
     {
@@ -419,7 +419,7 @@ namespace {
       d.rate = 3e38f;
       d.duration = 1e30f;
       vke::ParticleEmitterClock clock(d);
-      check(clock.advance(1e30f) == 1000, "a huge rate is capped, not wrapped");
+      check(clock.advance(1e30f) == UINT32_MAX, "a huge rate saturates, not wraps");
     }
 
     {

@@ -1,4 +1,5 @@
 #include "ParticleSystem.h"
+#include "ParticleMotion.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
@@ -325,12 +326,16 @@ namespace vke {
       { .count = m_pendingSpawn, .window = m_spawnWindow > 0.0f ? m_spawnWindow : m_pendingSeconds },
       description.lifetime.max, m_capacity);
 
+    bool clear = m_pendingClear || !input;
+    const std::optional<glm::mat4> convert = takeSpaceConversion(modelMatrix, clear);
+
     const ParticleStep step {
       .seconds = m_pendingSeconds,
       .spawnWindow = spawns.window,
       .spawnCount = spawns.count,
       .generation = m_generation,
-      .clear = m_pendingClear || !input
+      .clear = clear,
+      .convert = convert
     };
 
     const ParticleParams params = packParticleParams(description, step, modelMatrix, m_seed);
@@ -343,6 +348,24 @@ namespace vke {
     m_simulatedThisFrame = true;
 
     resetPending();
+  }
+
+  std::optional<glm::mat4> ParticleSystem::takeSpaceConversion(const glm::mat4& modelMatrix,
+                                                               bool& clear)
+  {
+    const ParticleSimulationSpace space = m_clock.getDescription().space;
+    const ParticleSimulationSpace from = std::exchange(m_particleSpace, space);
+
+    if (clear || from == space)
+    {
+      return std::nullopt;
+    }
+
+    // A model that cannot be inverted has no local space to move the particles into
+    std::optional<glm::mat4> convert = particleSpaceConversion(from, space, modelMatrix);
+    clear = !convert;
+
+    return convert;
   }
 
   void ParticleSystem::resetCounters(const uint32_t currentFrame)

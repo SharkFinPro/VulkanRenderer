@@ -1,3 +1,5 @@
+#include "Checks.h"
+#include "Motion.h"
 #include "Profile.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/particleSystems/ParticleEmitterClock.h>
@@ -30,7 +32,25 @@
 // one of 65,536, and particle readbacks: two systems with one seed hold the same particles, another seed different
 // ones, and advance(0) leaves every particle as it was. Alive counts and readbacks arrive frames late, so every check
 // runs a few frames after its systems stopped changing. Prints PASS or FAIL for each and exits non-zero on a failure.
-// --profile N instead measures N frames of 100,000 live particles (Profile.cpp).
+// Motion.cpp checks particle motion against the C++ mirror of the step. --profile N instead measures N frames of
+// 100,000 live particles (Profile.cpp).
+namespace {
+  int g_failures = 0;
+}
+
+void expect(const bool condition,
+            const std::string& what)
+{
+  std::cout << (condition ? "PASS: " : "FAIL: ") << what << std::endl;
+
+  g_failures += condition ? 0 : 1;
+}
+
+int failureCount()
+{
+  return g_failures;
+}
+
 namespace {
 
   constexpr float STEP = 1.0f / 60.0f;
@@ -38,16 +58,6 @@ namespace {
   constexpr uint32_t MANY_SYSTEMS = 1000;
   constexpr uint32_t MANY_PARTICLES = 100;
   constexpr uint32_t LARGE_PARTICLES = 65536;
-
-  int g_failures = 0;
-
-  void expect(const bool condition,
-              const std::string& what)
-  {
-    std::cout << (condition ? "PASS: " : "FAIL: ") << what << std::endl;
-
-    g_failures += condition ? 0 : 1;
-  }
 
   // Particles that outlive the script, from one cycle that ends long after it
   vke::ParticleEmitterDescription longLived(const uint32_t capacity)
@@ -512,11 +522,15 @@ namespace {
   {
     vke::VulkanEngine renderer(createParticleEngineConfig(raster));
 
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+    const auto sceneView = renderer.getRenderingManager()->createView({
+      .name = "Scene View",
+      .camera = renderer.getCamera()
+    });
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
     Systems systems = createSystems(*renderer.getAssetManager());
+    MotionChecks motion(*renderer.getAssetManager());
 
     const auto renderer3D = renderer.getRenderingManager()->getRenderer3D();
 
@@ -526,8 +540,11 @@ namespace {
     {
       advanceSystems(systems, frame);
       requestReadbacks(systems, frame);
+      motion.step(frame);
       checkSystems(systems, frame);
+      motion.check(frame);
       submitSystems(*renderer3D, systems, frame);
+      motion.submit(*renderer3D);
 
       renderer.render();
     }
@@ -627,7 +644,9 @@ int main(const int argc,
     return EXIT_FAILURE;
   }
 
-  std::cout << (g_failures == 0 ? "All checks passed" : std::to_string(g_failures) + " checks failed") << std::endl;
+  const int failures = failureCount();
 
-  return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+  std::cout << (failures == 0 ? "All checks passed" : std::to_string(failures) + " checks failed") << std::endl;
+
+  return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

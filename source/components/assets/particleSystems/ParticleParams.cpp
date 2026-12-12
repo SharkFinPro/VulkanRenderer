@@ -40,11 +40,12 @@ namespace vke {
     }
 
     uint32_t packFlags(const ParticleEmitterDescription& description,
-                       const bool clear)
+                       const ParticleStep& step)
     {
       uint32_t flags = 0;
 
-      flags |= clear ? PARTICLE_FLAG_CLEAR : 0u;
+      flags |= step.clear ? PARTICLE_FLAG_CLEAR : 0u;
+      flags |= step.convert && !step.clear ? PARTICLE_FLAG_CONVERT_SPACE : 0u;
       flags |= description.shape.surfaceOnly ? PARTICLE_FLAG_SURFACE_ONLY : 0u;
       flags |= description.shape.randomDirection ? PARTICLE_FLAG_RANDOM_DIRECTION : 0u;
       flags |= description.space == ParticleSimulationSpace::local ? PARTICLE_FLAG_LOCAL_SPACE : 0u;
@@ -109,8 +110,10 @@ namespace vke {
                             (clampKeyCount(description.sizeOverLife.size()) << 8) |
                             (clampKeyCount(description.speedOverLife.size()) << 16);
 
-    params.options = { static_cast<uint32_t>(description.shape.type), packFlags(description, step.clear),
-                       step.generation, counts };
+    params.options = { static_cast<uint32_t>(description.shape.type), packFlags(description, step), step.generation,
+                       counts };
+    params.noise = { description.noiseStrength, description.noiseFrequency, 0.0f, 0.0f };
+    params.convert = step.convert.value_or(glm::mat4(1.0f));
 
     return params;
   }

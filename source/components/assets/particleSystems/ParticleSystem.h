@@ -50,8 +50,9 @@ namespace vke {
     ~ParticleSystem() override;
 
     // Validates first (std::invalid_argument, the system unchanged). Keeps the clock's time, and the live particles
-    // keep simulating under the new description. A different maxParticles reallocates the buffers (the old ones are
-    // retired, not waited on) and clears the particles.
+    // keep simulating under the new description; a different space converts them at the next step (clearing them
+    // when the model has no inverse). A different maxParticles reallocates the buffers (the old ones are retired, not
+    // waited on) and clears the particles.
     void setDescription(const ParticleEmitterDescription& description);
 
     [[nodiscard]] const ParticleEmitterDescription& getDescription() const;
@@ -168,6 +169,8 @@ namespace vke {
     float m_spawnWindow = 0.0f;
     uint32_t m_pendingSpawn = 0;
     bool m_pendingClear = false;
+    // The simulation space the buffer's particles are in; a step into another space converts them
+    ParticleSimulationSpace m_particleSpace = ParticleSimulationSpace::world;
     bool m_simulatedThisFrame = false;
 
     uint32_t m_stepSpawnCount = 0;
@@ -200,6 +203,10 @@ namespace vke {
 
     // The next step spawns one full cycle, spread over the duration, when the description asks for a prewarm
     void armPrewarm();
+
+    // The step's conversion of the live particles into the description's space; sets clear instead when there is none
+    [[nodiscard]] std::optional<glm::mat4> takeSpaceConversion(const glm::mat4& modelMatrix,
+                                                               bool& clear);
 
     // Takes a finished readback of the slot, then starts the requested one in it
     void updateReadback(uint32_t currentFrame);

@@ -76,10 +76,12 @@ namespace vke {
     float gravityMultiplier = 0.0f;
     float drag = 0.0f;
     glm::vec3 constantForce { 0.0f };
-    // Noise, texture, flipbook and the velocity and horizontal facings are validated but not drawn or simulated yet:
-    // ParticleSystem draws untextured camera-facing quads without noise.
+    // An acceleration of noiseStrength * value noise (each axis in [-1, 1]) sampled at position * noiseFrequency in
+    // simulation space; the system's seed picks the field. Frequency 0 makes it one constant random force.
     float noiseStrength = 0.0f;
     float noiseFrequency = 1.0f;
+    // Texture, flipbook and the velocity and horizontal facings are validated but not drawn yet: ParticleSystem draws
+    // untextured camera-facing quads.
     std::shared_ptr<Texture2D> texture; // null: a soft round sprite
     ParticleFlipbook flipbook;
     ParticleBlend blend = ParticleBlend::alpha;

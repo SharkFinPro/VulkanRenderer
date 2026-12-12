@@ -13,6 +13,13 @@
 #define PARTICLE_FLAG_SURFACE_ONLY 2u
 #define PARTICLE_FLAG_RANDOM_DIRECTION 4u
 #define PARTICLE_FLAG_LOCAL_SPACE 8u
+#define PARTICLE_FLAG_CONVERT_SPACE 16u
+
+#define PARTICLE_CATCH_UP_RATE 120.0
+#define PARTICLE_CATCH_UP_MAX_STEPS 32u
+
+// Noise is sampled within this many cells of the origin, so a lattice cell always fits an int
+#define PARTICLE_NOISE_LIMIT 1.0e9
 
 #define PARTICLE_SHAPE_POINT 0u
 #define PARTICLE_SHAPE_SPHERE 1u
@@ -54,6 +61,8 @@ layout(set = 0, binding = 0) uniform ParticleParams {
   vec4 timing;
   uvec4 spawn;
   uvec4 options;
+  vec4 noise;
+  mat4 convert;
 } params;
 
 bool hasFlag(uint flag)
