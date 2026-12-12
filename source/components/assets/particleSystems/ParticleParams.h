@@ -6,6 +6,7 @@
 #include <glm/ext/vector_uint4.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
 #include <cstddef>
@@ -27,7 +28,10 @@ namespace vke {
   inline constexpr uint32_t PARTICLE_FLAG_CONVERT_SPACE = 16u; // live particles move by ParticleParams::convert first
   inline constexpr uint32_t PARTICLE_FLAG_TEXTURED = 32u; // the draw samples the sprite texture
   inline constexpr float PARTICLE_GRAVITY = 9.81f;
-  inline constexpr uint32_t PARTICLE_QUAD_VERTICES = 6; // one camera-facing quad per live particle
+  inline constexpr uint32_t PARTICLE_QUAD_VERTICES = 6; // one quad per live particle
+  inline constexpr uint32_t PARTICLE_FACING_CAMERA = 0;
+  inline constexpr uint32_t PARTICLE_FACING_VELOCITY = 1;
+  inline constexpr uint32_t PARTICLE_FACING_HORIZONTAL = 2;
   // The compute shader's push constant: the update pass advances every slot and lists the dead and the live ones; the
   // spawn pass then fills dead slots
   inline constexpr uint32_t PARTICLE_PASS_UPDATE = 0;
@@ -53,9 +57,10 @@ namespace vke {
     glm::vec4 noise;         // noiseStrength, noiseFrequency, 0, 0
     glm::mat4 convert;       // from the live particles' simulation space to this step's (PARTICLE_FLAG_CONVERT_SPACE)
     glm::vec4 sprite;        // flipbook columns, rows, frameRate, 0
+    glm::vec4 facing;        // facing mode, velocityStretch, 0, 0
   };
 
-  static_assert(sizeof(ParticleParams) == 576);
+  static_assert(sizeof(ParticleParams) == 592);
   static_assert(offsetof(ParticleParams, model) == 0);
   static_assert(offsetof(ParticleParams, colorKeys) == 64);
   static_assert(offsetof(ParticleParams, colorTimes) == 192);
@@ -74,6 +79,7 @@ namespace vke {
   static_assert(offsetof(ParticleParams, noise) == 480);
   static_assert(offsetof(ParticleParams, convert) == 496);
   static_assert(offsetof(ParticleParams, sprite) == 560);
+  static_assert(offsetof(ParticleParams, facing) == 576);
 
   // std430 mirror of the shader's ParticleCounters, one per frame slot in host-visible memory. The first four members
   // are the step's indirect draw (VkDrawIndirectCommand); instanceCount is the number of live particles, read back as
@@ -131,6 +137,21 @@ namespace vke {
                                            uint32_t frame,
                                            uint32_t columns,
                                            uint32_t rows);
+
+  // The view-space position of a quad corner (each axis in [-1, 1], y up). Center and velocity are in world space; the
+  // velocity is the particle's motion, speed curve included. Camera facing turns the quad by rotation in the view
+  // plane. Horizontal lies flat in the world XZ plane, rotation turning it about world Y. Velocity stretches it along
+  // the motion's direction on the view plane (corner.y = 1 leads), ignoring rotation, and is camera facing when the
+  // motion is along the view direction or zero. Any other mode is camera facing. Mirrors cornerViewPosition in
+  // ParticleParams.glsl.
+  [[nodiscard]] glm::vec3 particleCornerViewPosition(const glm::mat4& view,
+                                                     glm::vec3 center,
+                                                     glm::vec3 velocity,
+                                                     float size,
+                                                     float rotation,
+                                                     uint32_t facing,
+                                                     float velocityStretch,
+                                                     glm::vec2 corner);
 
   // ceil(count / PARTICLE_GROUP_SIZE): the update pass's groups for the capacity, the spawn pass's for the step's spawns
   [[nodiscard]] uint32_t particleGroupCount(uint32_t count);

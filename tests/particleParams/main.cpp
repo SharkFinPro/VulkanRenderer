@@ -5,6 +5,8 @@
 #include "components/assets/particleSystems/ParticleParams.h"
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/matrix.hpp>
 #include <glm/vector_relational.hpp>
 #include <algorithm>
 #include <array>
@@ -627,6 +629,168 @@ namespace {
     check(!history.takeReadback(0) && history.takeReadback(1), "a slot simulated before a restart is not read after it");
   }
 
+  void testPackedFacing()
+  {
+    struct Case {
+      const char* name;
+      vke::ParticleFacing facing;
+      uint32_t mode;
+    };
+
+    const Case cases[] {
+      { "camera facing", vke::ParticleFacing::camera, vke::PARTICLE_FACING_CAMERA },
+      { "velocity facing", vke::ParticleFacing::velocity, vke::PARTICLE_FACING_VELOCITY },
+      { "horizontal facing", vke::ParticleFacing::horizontal, vke::PARTICLE_FACING_HORIZONTAL },
+    };
+
+    for (const Case& c : cases)
+    {
+      Description d = makeDescription();
+      d.facing = c.facing;
+      d.velocityStretch = 0.25f;
+
+      check(nearly(vke::packParticleParams(d, {}, glm::mat4 { 1.0f }, 0).facing, { static_cast<float>(c.mode), 0.25f, 0.0f, 0.0f }),
+            c.name);
+    }
+
+    check(vke::PARTICLE_FACING_CAMERA == static_cast<uint32_t>(vke::ParticleFacing::camera) &&
+          vke::PARTICLE_FACING_VELOCITY == static_cast<uint32_t>(vke::ParticleFacing::velocity) &&
+          vke::PARTICLE_FACING_HORIZONTAL == static_cast<uint32_t>(vke::ParticleFacing::horizontal),
+          "the facing constants are the enum's values");
+  }
+
+  constexpr float HALF_PI = 1.57079632679f;
+  constexpr float CORNER_SIZE = 0.8f;
+  const glm::vec3 CORNER_CENTER { 1.0f, 0.5f, -2.0f };
+
+  glm::mat4 tiltedView()
+  {
+    return glm::lookAt(glm::vec3 { 0.0f, 2.0f, 5.0f }, glm::vec3 { 0.0f }, glm::vec3 { 0.0f, 1.0f, 0.0f });
+  }
+
+  glm::vec3 cornerAt(const glm::mat4& view,
+                     const glm::vec3& velocity,
+                     const float rotation,
+                     const uint32_t facing,
+                     const glm::vec2 corner)
+  {
+    return vke::particleCornerViewPosition(view, CORNER_CENTER, velocity, CORNER_SIZE, rotation, facing, 0.5f, corner);
+  }
+
+  glm::vec3 viewCenterOf(const glm::mat4& view)
+  {
+    return glm::vec3(view * glm::vec4(CORNER_CENTER, 1.0f));
+  }
+
+  void testCameraCorners()
+  {
+    struct Case {
+      const char* name;
+      float rotation;
+      glm::vec2 corner;
+      glm::vec3 offset;
+    };
+
+    const float half = CORNER_SIZE * 0.5f;
+    const Case cases[] {
+      { "rotation 0 keeps the corner on the view x axis", 0.0f, { 1.0f, 0.0f }, { half, 0.0f, 0.0f } },
+      { "rotation 0, top left corner", 0.0f, { -1.0f, 1.0f }, { -half, half, 0.0f } },
+      { "a quarter turn moves the x corner to view y", HALF_PI, { 1.0f, 0.0f }, { 0.0f, half, 0.0f } },
+      { "a quarter turn moves the y corner to view -x", HALF_PI, { 0.0f, 1.0f }, { -half, 0.0f, 0.0f } },
+    };
+
+    const glm::mat4 view = tiltedView();
+
+    for (const Case& c : cases)
+    {
+      const glm::vec3 position = cornerAt(view, glm::vec3 { 0.0f }, c.rotation, vke::PARTICLE_FACING_CAMERA, c.corner);
+
+      check(near3(position, viewCenterOf(view) + c.offset, 1e-4f), c.name);
+    }
+
+    check(near3(cornerAt(view, glm::vec3 { 3.0f }, 0.3f, 99, { 1.0f, 1.0f }),
+                cornerAt(view, glm::vec3 { 3.0f }, 0.3f, vke::PARTICLE_FACING_CAMERA, { 1.0f, 1.0f }), 1e-6f),
+          "an unknown facing mode is camera facing");
+  }
+
+  void testHorizontalCorners()
+  {
+    const glm::mat4 view = tiltedView();
+    const glm::mat4 inverse = glm::inverse(view);
+    const glm::vec2 corners[] { { -1.0f, -1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f }, { 1.0f, 0.0f } };
+    const float rotations[] { 0.0f, 0.7f, HALF_PI };
+    bool flat = true;
+
+    for (const float rotation : rotations)
+    {
+      for (const glm::vec2 corner : corners)
+      {
+        const glm::vec3 position = cornerAt(view, glm::vec3 { 1.0f, 2.0f, 3.0f }, rotation, vke::PARTICLE_FACING_HORIZONTAL, corner);
+        const glm::vec3 world = glm::vec3(inverse * glm::vec4(position, 1.0f));
+
+        flat = flat && std::fabs(world.y - CORNER_CENTER.y) < 1e-4f;
+      }
+    }
+
+    check(flat, "horizontal corners keep the center's world height at any rotation");
+
+    const auto world = [&](const float rotation) {
+      const glm::vec3 position = cornerAt(view, glm::vec3 { 0.0f }, rotation, vke::PARTICLE_FACING_HORIZONTAL, { 1.0f, 0.0f });
+
+      return glm::vec3(inverse * glm::vec4(position, 1.0f));
+    };
+
+    const float half = CORNER_SIZE * 0.5f;
+
+    check(near3(world(0.0f), CORNER_CENTER + glm::vec3 { half, 0.0f, 0.0f }, 1e-4f), "horizontal corner (1, 0) lies along world x");
+    check(near3(world(HALF_PI), CORNER_CENTER + glm::vec3 { 0.0f, 0.0f, half }, 1e-4f),
+          "a quarter turn moves it to world z, about world y");
+  }
+
+  void testVelocityCorners()
+  {
+    const glm::mat4 view = tiltedView();
+    const glm::vec3 viewCenter = viewCenterOf(view);
+    const glm::mat3 toWorld = glm::transpose(glm::mat3(view));
+    const float half = CORNER_SIZE * 0.5f;
+    const float stretch = 0.5f; // cornerAt's
+
+    for (const float speed : { 2.0f, 6.0f })
+    {
+      const glm::vec3 velocity = toWorld * glm::vec3 { speed, 0.0f, 0.0f };
+      const float halfLength = 0.5f * (CORNER_SIZE + speed * stretch);
+
+      const glm::vec3 lead = cornerAt(view, velocity, 0.9f, vke::PARTICLE_FACING_VELOCITY, { 0.0f, 1.0f });
+      const glm::vec3 side = cornerAt(view, velocity, 0.9f, vke::PARTICLE_FACING_VELOCITY, { 1.0f, 0.0f });
+      const glm::vec3 tail = cornerAt(view, velocity, 0.9f, vke::PARTICLE_FACING_VELOCITY, { 0.0f, -1.0f });
+
+      check(near3(lead, viewCenter + glm::vec3 { halfLength, 0.0f, 0.0f }, 1e-4f), "the leading corner is half the length ahead");
+      check(near3(tail, viewCenter - glm::vec3 { halfLength, 0.0f, 0.0f }, 1e-4f), "the trailing corner is half the length behind");
+      check(near3(side, viewCenter + glm::vec3 { 0.0f, -half, 0.0f }, 1e-4f), "the side corner is half the width across");
+    }
+
+    check(glm::length(cornerAt(view, toWorld * glm::vec3 { 6.0f, 0.0f, 0.0f }, 0.0f, vke::PARTICLE_FACING_VELOCITY, { 0.0f, 1.0f }) - viewCenter) >
+          glm::length(cornerAt(view, toWorld * glm::vec3 { 2.0f, 0.0f, 0.0f }, 0.0f, vke::PARTICLE_FACING_VELOCITY, { 0.0f, 1.0f }) - viewCenter),
+          "a faster particle is longer");
+  }
+
+  void testVelocityFallbacks()
+  {
+    const glm::mat4 view = tiltedView();
+    const glm::vec2 corner { 0.6f, -0.9f };
+    const glm::vec3 camera = cornerAt(view, glm::vec3 { 0.0f }, 0.4f, vke::PARTICLE_FACING_CAMERA, corner);
+
+    check(near3(cornerAt(view, glm::vec3 { 0.0f }, 0.4f, vke::PARTICLE_FACING_VELOCITY, corner), camera, 1e-6f),
+          "velocity facing without motion is camera facing");
+
+    // An unrotated view looking down -z: motion along it has no direction on the view plane
+    const glm::mat4 straight = glm::translate(glm::mat4 { 1.0f }, glm::vec3 { 0.0f, 0.0f, -5.0f });
+    const glm::vec3 along = cornerAt(straight, glm::vec3 { 0.0f, 0.0f, -3.0f }, 0.4f, vke::PARTICLE_FACING_VELOCITY, corner);
+
+    check(near3(along, cornerAt(straight, glm::vec3 { 0.0f }, 0.4f, vke::PARTICLE_FACING_CAMERA, corner), 1e-6f),
+          "velocity facing along the view direction is camera facing");
+  }
+
   std::string readFile(const char* path)
   {
     std::ifstream file(path);
@@ -664,6 +828,9 @@ namespace {
       { "PARTICLE_FLAG_LOCAL_SPACE", vke::PARTICLE_FLAG_LOCAL_SPACE },
       { "PARTICLE_FLAG_CONVERT_SPACE", vke::PARTICLE_FLAG_CONVERT_SPACE },
       { "PARTICLE_FLAG_TEXTURED", vke::PARTICLE_FLAG_TEXTURED },
+      { "PARTICLE_FACING_CAMERA", vke::PARTICLE_FACING_CAMERA },
+      { "PARTICLE_FACING_VELOCITY", vke::PARTICLE_FACING_VELOCITY },
+      { "PARTICLE_FACING_HORIZONTAL", vke::PARTICLE_FACING_HORIZONTAL },
       { "PARTICLE_CATCH_UP_MAX_STEPS", vke::PARTICLE_CATCH_UP_MAX_STEPS },
       { "PARTICLE_SHAPE_POINT", static_cast<uint32_t>(vke::ParticleEmitterShape::point) },
       { "PARTICLE_SHAPE_SPHERE", static_cast<uint32_t>(vke::ParticleEmitterShape::sphere) },
@@ -717,7 +884,8 @@ namespace {
     // The members of vke::ParticleParams, in declaration order
     const std::vector<std::string> expected {
       "model", "colorKeys", "colorTimes", "sizeValues", "sizeTimes", "speedValues", "speedTimes", "lifetimeSpeed",
-      "sizeRotation", "spinDragCone", "forceGravity", "boxRadius", "timing", "spawn", "options", "noise", "convert", "sprite"
+      "sizeRotation", "spinDragCone", "forceGravity", "boxRadius", "timing", "spawn", "options", "noise", "convert", "sprite",
+      "facing"
     };
 
     check(blockMembers(glsl, "uniform ParticleParams {") == expected,
@@ -741,6 +909,11 @@ int main()
   testPackedKeys();
   testPackedFlags();
   testPackedSprite();
+  testPackedFacing();
+  testCameraCorners();
+  testHorizontalCorners();
+  testVelocityCorners();
+  testVelocityFallbacks();
   testFlipbookOverLife();
   testFlipbookAtRate();
   testSpriteUv();

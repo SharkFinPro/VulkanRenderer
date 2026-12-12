@@ -93,6 +93,9 @@ namespace {
       d.speedOverLife = { vke::ParticleCurveKey { 0.0f, -1.0f } };
     } },
     { "negative drag", [](Description& d) { d.drag = -0.5f; } },
+    { "negative velocity stretch", [](Description& d) { d.velocityStretch = -0.1f; } },
+    { "infinite velocity stretch", [](Description& d) { d.velocityStretch = INF; } },
+    { "NaN velocity stretch", [](Description& d) { d.velocityStretch = NAN_VALUE; } },
     { "infinite constant force", [](Description& d) { d.constantForce = glm::vec3 { 0.0f, INF, 0.0f }; } },
     { "flipbook rows 0", [](Description& d) { d.flipbook.rows = 0; } }
   };
