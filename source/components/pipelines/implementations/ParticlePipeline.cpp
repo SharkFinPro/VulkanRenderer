@@ -1,0 +1,189 @@
+#include "ParticlePipeline.h"
+#include "common/GraphicsPipelineStates.h"
+#include "components/assets/particleSystems/ParticleParams.h"
+#include "components/assets/particleSystems/ParticleSystem.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/pipelines/descriptorSets/DescriptorSet.h"
+#include "components/pipelines/uniformBuffers/UniformBuffer.h"
+#include <glm/mat4x4.hpp>
+
+namespace {
+
+  struct CameraUniform {
+    glm::mat4 view;
+    glm::mat4 proj;
+  };
+
+  const std::vector<vk::DescriptorSetLayoutBinding> cameraLayoutBindings {
+    {
+      .binding = 0,
+      .descriptorType = vk::DescriptorType::eUniformBuffer,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eVertex
+    }
+  };
+
+}
+
+namespace vke {
+
+  ParticlePipeline::ParticlePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                     const vk::DescriptorPool descriptorPool,
+                                     const vk::DescriptorSetLayout particleSystemDescriptorSetLayout)
+    : m_cameraUniform(std::make_shared<UniformBuffer>(logicalDevice, sizeof(CameraUniform)))
+  {
+    createCameraDescriptorSet(logicalDevice, descriptorPool);
+
+    const ComputePipelineOptions computePipelineOptions {
+      .shaders {
+        .computeShader = "assets/shaders/particles/Particle.comp.spv"
+      },
+      .descriptorSetLayouts {
+        particleSystemDescriptorSetLayout
+      }
+    };
+
+    ComputePipeline::createPipeline(logicalDevice, computePipelineOptions);
+
+    setDebugName(*logicalDevice, "particlesCompute");
+
+    // Both leave the target's alpha alone: the scene image is itself drawn alpha blended into the UI
+    m_alphaPipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
+                                             gps::colorBlendStateOverlay);
+    m_alphaPipeline->setDebugName(*logicalDevice, "particlesAlpha");
+
+    m_additivePipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
+                                                gps::colorBlendStateParticleAdditive);
+    m_additivePipeline->setDebugName(*logicalDevice, "particlesAdditive");
+  }
+
+  void ParticlePipeline::recordViewUniforms(const RenderInfo& renderInfo) const
+  {
+    const CameraUniform camera {
+      .view = renderInfo.viewMatrix,
+      .proj = renderInfo.getProjectionMatrix()
+    };
+
+    m_cameraUniform->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &camera);
+  }
+
+  void ParticlePipeline::compute(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                 const uint32_t currentFrame,
+                                 const std::vector<ParticleSystemSubmission>* submissions) const
+  {
+    if (submissions->empty())
+    {
+      return;
+    }
+
+    // The previous frames' simulation steps wrote the buffers this one reads
+    const vk::MemoryBarrier2 previousSteps {
+      .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+      .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+      .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+      .dstAccessMask = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite
+    };
+
+    commandBuffer->pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &previousSteps });
+
+    commandBuffer->bindPipeline(vk::PipelineBindPoint::eCompute, ComputePipeline::m_pipeline);
+
+    for (const ParticleSystemSubmission& submission : *submissions)
+    {
+      commandBuffer->bindDescriptorSets(
+        vk::PipelineBindPoint::eCompute,
+        ComputePipeline::m_pipelineLayout,
+        0,
+        { submission.system->getDescriptorSet(currentFrame) }
+      );
+
+      commandBuffer->dispatch(particleGroupCount(submission.system->getCapacity()), 1, 1);
+    }
+
+    // The host reads the alive counters when the frame's slot comes around again
+    const vk::MemoryBarrier2 aliveCounters {
+      .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+      .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+      .dstStageMask = vk::PipelineStageFlagBits2::eHost,
+      .dstAccessMask = vk::AccessFlagBits2::eHostRead
+    };
+
+    commandBuffer->pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &aliveCounters });
+  }
+
+  void ParticlePipeline::render(const RenderInfo* renderInfo,
+                                const std::vector<ParticleSystemSubmission>* submissions) const
+  {
+    const GraphicsPipeline* bound = nullptr;
+    const vk::DescriptorSet cameraSet = m_cameraDescriptorSet->getDescriptorSet(renderInfo->currentFrame);
+
+    constexpr vk::DeviceSize offset = 0;
+
+    for (const ParticleSystemSubmission& submission : *submissions)
+    {
+      const ParticleSystem& system = *submission.system;
+
+      // Submitted after compute was recorded: its buffer for this frame holds no particles of this frame
+      if (!system.isSimulatedThisFrame())
+      {
+        continue;
+      }
+      const GraphicsPipeline& pipeline = system.isAdditive() ? *m_additivePipeline : *m_alphaPipeline;
+
+      if (&pipeline != bound)
+      {
+        pipeline.bind(renderInfo->commandBuffer);
+        pipeline.bindDescriptorSet(renderInfo->commandBuffer, cameraSet, 1);
+
+        bound = &pipeline;
+      }
+
+      pipeline.bindDescriptorSet(renderInfo->commandBuffer, system.getDescriptorSet(renderInfo->currentFrame), 0);
+
+      renderInfo->commandBuffer->bindVertexBuffers(0, { system.getParticleBuffer(renderInfo->currentFrame) }, offset);
+
+      renderInfo->commandBuffer->draw(6, system.getCapacity(), 0, 0);
+    }
+  }
+
+  void ParticlePipeline::createCameraDescriptorSet(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                   const vk::DescriptorPool descriptorPool)
+  {
+    m_cameraDescriptorSet = std::make_shared<DescriptorSet>(logicalDevice, descriptorPool, cameraLayoutBindings);
+    m_cameraDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
+    {
+      return m_cameraUniform->getDescriptorSet(0, descriptorSet, frame);
+    });
+  }
+
+  std::unique_ptr<GraphicsPipeline> ParticlePipeline::createGraphicsPipeline(
+    const std::shared_ptr<LogicalDevice>& logicalDevice,
+    const vk::DescriptorSetLayout particleSystemDescriptorSetLayout,
+    const vk::PipelineColorBlendStateCreateInfo& colorBlendState) const
+  {
+    const GraphicsPipelineOptions options {
+      .shaders {
+        .vertexShader = "assets/shaders/particles/Particle.vert.spv",
+        .fragmentShader = "assets/shaders/particles/Particle.frag.spv"
+      },
+      .states {
+        .colorBlendState = colorBlendState,
+        .depthStencilState = gps::depthStencilStateTestOnly,
+        .dynamicState = gps::dynamicState,
+        .inputAssemblyState = gps::inputAssemblyStateTriangleList,
+        .multisampleState = gps::getMultsampleState(logicalDevice),
+        .rasterizationState = gps::rasterizationStateNoCull,
+        .vertexInputState = gps::vertexInputStateEmitterParticle,
+        .viewportState = gps::viewportState
+      },
+      .descriptorSetLayouts {
+        particleSystemDescriptorSetLayout,
+        m_cameraDescriptorSet->getDescriptorSetLayout()
+      }
+    };
+
+    return std::make_unique<GraphicsPipeline>(logicalDevice, options);
+  }
+
+} // namespace vke

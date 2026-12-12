@@ -1,0 +1,226 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "ParticleParams.glsl"
+
+layout(local_size_x = PARTICLE_GROUP_SIZE, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 1) readonly buffer ParticlesIn {
+  Particle particlesIn[];
+};
+
+layout(std430, set = 0, binding = 2) buffer ParticlesOut {
+  Particle particlesOut[];
+};
+
+layout(std430, set = 0, binding = 3) buffer Alive {
+  uint aliveCount;
+};
+
+shared uint groupAlive;
+
+const float TWO_PI = 6.28318530718;
+
+Particle deadParticle()
+{
+  return Particle(vec4(0.0, 0.0, 0.0, 1.0), vec4(0.0), vec4(0.0));
+}
+
+vec3 randomUnitVector(inout uint rng)
+{
+  float z = random01(rng) * 2.0 - 1.0;
+  float angle = random01(rng) * TWO_PI;
+  float r = sqrt(max(0.0, 1.0 - z * z));
+
+  return vec3(r * cos(angle), r * sin(angle), z);
+}
+
+float randomRange(inout uint rng, float low, float high)
+{
+  return mix(low, high, random01(rng));
+}
+
+void emitSphere(inout uint rng, out vec3 position, out vec3 direction)
+{
+  float radius = params.boxRadius.w;
+
+  direction = randomUnitVector(rng);
+  position = direction * (hasFlag(PARTICLE_FLAG_SURFACE_ONLY) ? radius : radius * pow(random01(rng), 1.0 / 3.0));
+}
+
+// A disc in the XZ plane (its rim when surface only), pointing within coneAngle of +Y
+void emitCone(inout uint rng, out vec3 position, out vec3 direction)
+{
+  float angle = random01(rng) * TWO_PI;
+  float disc = hasFlag(PARTICLE_FLAG_SURFACE_ONLY) ? 1.0 : sqrt(random01(rng));
+
+  position = vec3(cos(angle), 0.0, sin(angle)) * disc * params.boxRadius.w;
+
+  float cosTilt = mix(1.0, cos(params.spinDragCone.w), random01(rng));
+  float sinTilt = sqrt(max(0.0, 1.0 - cosTilt * cosTilt));
+  float azimuth = random01(rng) * TWO_PI;
+
+  direction = vec3(sinTilt * cos(azimuth), cosTilt, sinTilt * sin(azimuth));
+}
+
+// A random face, weighted by its area, when surface only
+void emitBox(inout uint rng, out vec3 position, out vec3 direction)
+{
+  vec3 size = params.boxRadius.xyz;
+
+  position = (vec3(random01(rng), random01(rng), random01(rng)) - 0.5) * size;
+  direction = vec3(0.0, 1.0, 0.0);
+
+  if (!hasFlag(PARTICLE_FLAG_SURFACE_ONLY))
+  {
+    return;
+  }
+
+  vec3 areas = vec3(size.y * size.z, size.x * size.z, size.x * size.y);
+  float pick = random01(rng) * (areas.x + areas.y + areas.z);
+  float side = random01(rng) < 0.5 ? -0.5 : 0.5;
+
+  if (pick < areas.x)
+  {
+    position.x = side * size.x;
+  }
+  else if (pick < areas.x + areas.y)
+  {
+    position.y = side * size.y;
+  }
+  else
+  {
+    position.z = side * size.z;
+  }
+}
+
+// In the emitter's local space
+void emitShape(inout uint rng, out vec3 position, out vec3 direction)
+{
+  uint shape = params.options.x;
+
+  position = vec3(0.0);
+  direction = randomUnitVector(rng);
+
+  if (shape == PARTICLE_SHAPE_SPHERE)
+  {
+    emitSphere(rng, position, direction);
+  }
+  else if (shape == PARTICLE_SHAPE_CONE)
+  {
+    emitCone(rng, position, direction);
+  }
+  else if (shape == PARTICLE_SHAPE_BOX)
+  {
+    emitBox(rng, position, direction);
+  }
+
+  if (hasFlag(PARTICLE_FLAG_RANDOM_DIRECTION))
+  {
+    direction = randomUnitVector(rng);
+  }
+}
+
+vec3 acceleration()
+{
+  return vec3(0.0, params.forceGravity.w, 0.0) + params.forceGravity.xyz;
+}
+
+Particle spawnParticle(uint index)
+{
+  uint capacity = params.spawn.x;
+  uint rng = pcg(params.spawn.w ^ pcg(params.options.z) ^ pcg(index));
+
+  vec3 position;
+  vec3 direction;
+  emitShape(rng, position, direction);
+
+  float speed = randomRange(rng, params.lifetimeSpeed.z, params.lifetimeSpeed.w);
+  vec3 velocity = direction * speed;
+
+  if (!hasFlag(PARTICLE_FLAG_LOCAL_SPACE))
+  {
+    position = (params.model * vec4(position, 1.0)).xyz;
+    velocity = normalize(mat3(params.model) * direction) * speed;
+  }
+
+  float lifetime = randomRange(rng, params.lifetimeSpeed.x, params.lifetimeSpeed.y);
+  float size = randomRange(rng, params.sizeRotation.x, params.sizeRotation.y);
+  float rotation = randomRange(rng, params.sizeRotation.z, params.sizeRotation.w);
+  float spin = randomRange(rng, params.spinDragCone.x, params.spinDragCone.y);
+  float unit = random01(rng);
+
+  // The step's spawns are spread evenly over its window: the k-th of n has been alive for part of it already
+  uint k = (index + capacity - params.spawn.y % capacity) % capacity;
+  float age = params.timing.y * (float(k) + random01(rng)) / float(params.spawn.z);
+
+  vec3 accel = acceleration();
+
+  position += velocity * age + 0.5 * accel * age * age;
+  velocity += accel * age;
+  rotation += spin * age;
+
+  return Particle(vec4(position, age), vec4(velocity, lifetime), vec4(size, rotation, spin, unit));
+}
+
+Particle advanceParticle(Particle p)
+{
+  float dt = params.timing.x;
+  float drag = params.spinDragCone.z;
+
+  vec3 position = p.positionAge.xyz;
+  vec3 velocity = p.velocityLifetime.xyz;
+  float lifetime = p.velocityLifetime.w;
+
+  float age = p.positionAge.w + dt;
+  float t = clamp(age / lifetime, 0.0, 1.0);
+
+  velocity += acceleration() * dt;
+  velocity /= 1.0 + drag * dt;
+  position += velocity * evaluateSpeedCurve(t) * dt;
+
+  p.sizeRotationSpin.y += p.sizeRotationSpin.z * dt;
+
+  return Particle(vec4(position, age), vec4(velocity, lifetime), p.sizeRotationSpin);
+}
+
+void main()
+{
+  uint index = gl_GlobalInvocationID.x;
+
+  if (gl_LocalInvocationIndex == 0u)
+  {
+    groupAlive = 0u;
+  }
+
+  memoryBarrierShared();
+  barrier();
+
+  if (index < params.spawn.x)
+  {
+    Particle p = hasFlag(PARTICLE_FLAG_CLEAR) ? deadParticle() : particlesIn[index];
+
+    if (isSpawnSlot(index))
+    {
+      p = spawnParticle(index);
+    }
+    else if (isAlive(p))
+    {
+      p = advanceParticle(p);
+    }
+
+    particlesOut[index] = p;
+
+    if (isAlive(p))
+    {
+      atomicAdd(groupAlive, 1u);
+    }
+  }
+
+  memoryBarrierShared();
+  barrier();
+
+  if (gl_LocalInvocationIndex == 0u && groupAlive > 0u)
+  {
+    atomicAdd(aliveCount, groupAlive);
+  }
+}

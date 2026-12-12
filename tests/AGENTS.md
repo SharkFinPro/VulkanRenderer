@@ -18,8 +18,8 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cameraKeys`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
   `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`,
-  `modelImport`, `particleEmitter`, `pickRequests`, `pipelineTypeNames`, `presentMode`, `rayRecursion`,
-  `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
+  `modelImport`, `particleEmitter`, `particleParams`, `pickRequests`, `pipelineTypeNames`, `presentMode`,
+  `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
   `surfaceExtraction`, `texture3DSize`, `textureSlots`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script, not an
   executable), `viewRules`, `volumeScheduling`,
   `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks
@@ -60,10 +60,17 @@ Each validates one system:
   mirror behind them so the traced image shows them reflected, `--mirrors` stands two facing mirrors around them, so
   rays bounce between them up to the recursion limit.
 - `objectLoading`: `--frames N` runs N frames and exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
-  texture, model, render object, light, smoke system and mesh past the engine's scope, then drops them, which must
-  leave no validation error and exit code 0; `--check-inert` (implies it) also calls the held subsystems after the
-  engine is gone and exits non-zero unless the calls that need the GPU throw `std::logic_error`. Run it with the
-  validation layer (and in a debug build, which asserts that nothing else holds the device).
+  texture, model, render object, light, smoke system, particle system and mesh past the engine's scope, then drops
+  them, which must leave no validation error and exit code 0; `--check-inert` (implies it) also calls the held
+  subsystems after the engine is gone and exits non-zero unless the calls that need the GPU (including a particle
+  system's `prepareSimulation` and reallocating `setDescription`) throw `std::logic_error`. Run it with the validation
+  layer (and in a debug build, which asserts that nothing else holds the device).
+- `particleEmitters`: two `ParticleSystem`s, a Fountain (cone, alpha blended) and Sparks (sphere surface, additive,
+  bursts), each with a window to play, stop, restart, pause, scale time, switch presets (one preset per system has a
+  different `maxParticles`, so it reallocates) and toggle looping; the app measures frame time itself. `--raster`
+  turns ray tracing off; `--frames N` runs a scripted check at a fixed 1/60 s step (alive counts, a pause, a restart
+  and a reallocation), prints PASS or FAIL for each and exits non-zero on a failure or when N frames do not reach the
+  script's end (at least 200).
 - `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`.
 
 ## Integration tests

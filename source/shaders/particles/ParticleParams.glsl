@@ -1,0 +1,180 @@
+// Shared by Particle.comp, Particle.vert and Particle.frag. Mirrored in C++ by
+// components/assets/particleSystems/ParticleParams.h (the particleParams check reads this file).
+#ifndef PARTICLE_PARAMS_GLSL
+#define PARTICLE_PARAMS_GLSL
+
+#define PARTICLE_MAX_KEYS 8
+#define PARTICLE_GROUP_SIZE 256
+
+#define PARTICLE_FLAG_CLEAR 1u
+#define PARTICLE_FLAG_SURFACE_ONLY 2u
+#define PARTICLE_FLAG_RANDOM_DIRECTION 4u
+#define PARTICLE_FLAG_LOCAL_SPACE 8u
+
+#define PARTICLE_SHAPE_POINT 0u
+#define PARTICLE_SHAPE_SPHERE 1u
+#define PARTICLE_SHAPE_CONE 2u
+#define PARTICLE_SHAPE_BOX 3u
+
+// size, rotation and angularVelocity are in sizeRotationSpin; w is a per-particle random number in 0..1
+struct Particle {
+  vec4 positionAge;
+  vec4 velocityLifetime;
+  vec4 sizeRotationSpin;
+};
+
+layout(set = 0, binding = 0) uniform ParticleParams {
+  mat4 model;
+  vec4 colorKeys[PARTICLE_MAX_KEYS];
+  vec4 colorTimes[2];
+  vec4 sizeValues[2];
+  vec4 sizeTimes[2];
+  vec4 speedValues[2];
+  vec4 speedTimes[2];
+  vec4 lifetimeSpeed;
+  vec4 sizeRotation;
+  vec4 spinDragCone;
+  vec4 forceGravity;
+  vec4 boxRadius;
+  vec4 timing;
+  uvec4 spawn;
+  uvec4 options;
+} params;
+
+bool hasFlag(uint flag)
+{
+  return (params.options.y & flag) != 0u;
+}
+
+float keyTime(vec4 times[2], uint i)
+{
+  return times[i >> 2][i & 3u];
+}
+
+// The last key at or before t, or -1 when t is before the first
+int lastKeyAtOrBefore(vec4 times[2], uint count, float t)
+{
+  int last = -1;
+
+  for (uint i = 0u; i < count; ++i)
+  {
+    if (keyTime(times, i) <= t)
+    {
+      last = int(i);
+    }
+  }
+
+  return last;
+}
+
+float blendFactor(float t0, float t1, float t)
+{
+  return t1 > t0 ? (t - t0) / (t1 - t0) : 0.0;
+}
+
+// Piecewise linear by key time, clamped outside the first and last key; 1 without keys.
+// Of keys with equal times the later one counts at and after that time.
+float evaluateCurve(vec4 values[2], vec4 times[2], uint count, float t)
+{
+  if (count == 0u)
+  {
+    return 1.0;
+  }
+
+  int last = lastKeyAtOrBefore(times, count, t);
+
+  if (last < 0)
+  {
+    return values[0].x;
+  }
+
+  uint a = uint(last);
+
+  if (a + 1u >= count)
+  {
+    return values[a >> 2][a & 3u];
+  }
+
+  uint b = a + 1u;
+  float va = values[a >> 2][a & 3u];
+  float vb = values[b >> 2][b & 3u];
+
+  return mix(va, vb, blendFactor(keyTime(times, a), keyTime(times, b), t));
+}
+
+// Opaque white without keys
+vec4 evaluateGradient(float t)
+{
+  uint count = params.options.w & 0xFFu;
+
+  if (count == 0u)
+  {
+    return vec4(1.0);
+  }
+
+  int last = lastKeyAtOrBefore(params.colorTimes, count, t);
+
+  if (last < 0)
+  {
+    return params.colorKeys[0];
+  }
+
+  uint a = uint(last);
+
+  if (a + 1u >= count)
+  {
+    return params.colorKeys[a];
+  }
+
+  uint b = a + 1u;
+
+  return mix(params.colorKeys[a], params.colorKeys[b],
+             blendFactor(keyTime(params.colorTimes, a), keyTime(params.colorTimes, b), t));
+}
+
+float evaluateSizeCurve(float t)
+{
+  return evaluateCurve(params.sizeValues, params.sizeTimes, (params.options.w >> 8) & 0xFFu, t);
+}
+
+float evaluateSpeedCurve(float t)
+{
+  return evaluateCurve(params.speedValues, params.speedTimes, (params.options.w >> 16) & 0xFFu, t);
+}
+
+uint pcg(uint v)
+{
+  uint state = v * 747796405u + 2891336453u;
+  uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+
+  return (word >> 22u) ^ word;
+}
+
+// Uniform in [0, 1)
+float random01(inout uint state)
+{
+  state = pcg(state);
+
+  return float(state >> 8) * (1.0 / 16777216.0);
+}
+
+// The step spawns into the ring's slots [spawnStart, spawnStart + spawnCount) modulo capacity
+bool isSpawnSlot(uint slot)
+{
+  uint capacity = params.spawn.x;
+  uint count = params.spawn.z;
+
+  if (count == 0u || capacity == 0u)
+  {
+    return false;
+  }
+
+  return (slot + capacity - params.spawn.y % capacity) % capacity < count;
+}
+
+bool isAlive(Particle p)
+{
+  return p.positionAge.w < p.velocityLifetime.w;
+}
+
+#endif

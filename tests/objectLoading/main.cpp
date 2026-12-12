@@ -4,6 +4,7 @@
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Mesh.h>
 #include <source/components/assets/objects/Model.h>
+#include <source/components/assets/particleSystems/ParticleSystem.h>
 #include <source/components/assets/particleSystems/SmokeSystem.h>
 #include <source/components/assets/textures/Texture2D.h>
 #include <source/components/camera/Camera.h>
@@ -89,6 +90,7 @@ namespace {
     std::shared_ptr<vke::RenderObject> object;
     std::shared_ptr<vke::Light> light;
     std::shared_ptr<vke::SmokeSystem> smoke;
+    std::shared_ptr<vke::ParticleSystem> particles;
     std::shared_ptr<vke::Mesh> mesh;
   };
 
@@ -106,6 +108,7 @@ namespace {
     held.mousePicker = held.renderer3D->getMousePicker();
     held.frameScheduler = held.rendering->getFrameScheduler();
     held.smoke = held.assets->createSmokeSystem({ 0.0f, 0.0f, 0.0f }, 1000);
+    held.particles = held.assets->createParticleSystem({ .maxParticles = 1000 });
 
     // Created last and never drawn, so its upload is still pending when the engine goes
     constexpr std::array positions { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
@@ -163,6 +166,12 @@ namespace {
     });
     ok &= throwsLogicError("FrameScheduler::beginFrame", [&held] {
       held.frameScheduler->beginFrame();
+    });
+    ok &= throwsLogicError("ParticleSystem::prepareSimulation", [&held] {
+      held.particles->prepareSimulation(0, glm::mat4(1.0f));
+    });
+    ok &= throwsLogicError("ParticleSystem::setDescription (reallocating)", [&held] {
+      held.particles->setDescription({ .maxParticles = 2000 });
     });
     ok &= throwsLogicError("Texture::getImGuiTexture", [&held] {
       static_cast<void>(held.texture->getImGuiTexture());

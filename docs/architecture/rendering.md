@@ -140,12 +140,17 @@ both paths show the same background, and a ray traced frame with nothing to trac
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
   opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
 - View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced, and casting no shadow),
-  smoke systems (alpha blended, not in the acceleration structure), lines, grid, outlines, on-top lines and 2D then
-  draw as in raster, and the view-only objects, smoke, tested and x-ray lines and the grid are tested against the
-  traced depth.
+  smoke systems (alpha blended, not in the acceleration structure), particle systems, lines, grid, outlines, on-top
+  lines and 2D then draw as in raster, and the view-only objects, smoke, particles, tested and x-ray lines and the grid
+  are tested against the traced depth.
+- Particle systems (`ParticleSystem`) are drawn after smoke, in the scene pass and over a trace alike: untextured
+  camera-facing quads, one instance per particle slot straight from the simulation's buffer, depth tested and not
+  written, alpha blended or additive per system, and not sorted. Their camera is written per view with the other
+  per-view uniforms. `viewOnlyDrawsTestDepth` counts them.
 - Depth written by a shader differs at every pixel, so the hardware can't compress it and stores every MSAA sample in
-  full. On frames where nothing drawn afterwards tests depth (no view-only objects or smoke, no tested or x-ray
-  lines, grid off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the color alone.
+  full. On frames where nothing drawn afterwards tests depth (no view-only objects, smoke or particles, no tested or
+  x-ray lines, grid off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the
+  color alone.
 - Ray recursion is bounded by one limit, `rayRecursionDepth` (`physicalDevice/RayRecursion.h`, also
   `rayTracing/RayRecursion.glsl`, which the `rayRecursion` check compares). The pipeline requests it as
   `maxPipelineRayRecursionDepth`, a shader runs at the level its `payload.depth` names (primary hits are 1), and every
@@ -212,10 +217,12 @@ frame rate cap (`EngineConfig::Rendering::frameRateLimit`, `RenderingManager::se
   synchronization: one timeline semaphore paces the CPU and orders the per-frame compute -> offscreen -> swapchain
   submissions; binary semaphores are used only for WSI acquire/present.
 - A frame owns three timeline values (`FrameTimeline.h`, headless test `frameTimeline`) and always reaches the last.
-  Compute is submitted only when something dispatches (dots, or smoke systems this frame); a frame without it skips
-  both the submission and the first value, and the later submissions of that frame wait for no compute value.
-  The decision is made at the start of `render()`, from the dots and smoke systems submitted before it, so a smoke
-  system submitted later in the frame is not dispatched that frame.
+  Compute is submitted only when something dispatches (dots, or smoke or particle systems this frame); a frame without
+  it skips both the submission and the first value, and the later submissions of that frame wait for no compute value.
+  The decision is made at the start of `render()`, from the dots and the systems submitted before it, so a system
+  submitted later in the frame is not dispatched that frame. The particle systems' parameters are written
+  (`ParticleSystem::prepareSimulation`) before the compute is recorded, since compute is submitted before the frame's
+  other updates run.
 - While the main window is minimized, frames skip the swapchain pass and end with
   `submitFrameEndWithoutSwapchain`: detached windows (possibly a view) keep rendering, and with none on
   screen the loop waits for window events instead.

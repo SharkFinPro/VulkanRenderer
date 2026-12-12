@@ -6,6 +6,7 @@
 #include "PickResult.h"
 #include "SceneMembership.h"
 #include "Renderer3DPushConstants.h"
+#include "components/assets/particleSystems/ParticleSystemSubmission.h"
 #include "components/lighting/lights/DirectionalShadow.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/common/PipelineTypes.h"
@@ -321,6 +322,14 @@ namespace vke {
 
     [[nodiscard]] const std::vector<std::shared_ptr<SmokeSystem>>& getSmokeSystems() const;
 
+    // Simulates and draws a particle system this frame under the model matrix, which places its emitter. Drawn over the
+    // scene, rasterized in every view (also over a ray traced image), depth tested and not written. A system submitted
+    // twice in a frame is simulated and drawn once, with the last matrix. Throws std::invalid_argument for null.
+    void renderParticleSystem(const std::shared_ptr<ParticleSystem>& system,
+                              const glm::mat4& modelMatrix = glm::mat4(1.0f));
+
+    [[nodiscard]] const std::vector<ParticleSystemSubmission>& getParticleSystems() const;
+
     // The scene set (set 0 of the object pipelines): the object table at binding 0, the camera at binding 1 and the draw
     // slots at binding 2.
     [[nodiscard]] vk::DescriptorSetLayout getSceneDescriptorSetLayout() const;
@@ -524,6 +533,8 @@ namespace vke {
 
     std::vector<std::shared_ptr<SmokeSystem>> m_smokeSystemsToRender;
 
+    std::vector<ParticleSystemSubmission> m_particleSystemsToRender;
+
     std::shared_ptr<Texture3D> m_noiseTexture;
 
     std::shared_ptr<TextureCubemap> m_cubeMapTexture;
@@ -571,6 +582,9 @@ namespace vke {
     void renderSmokeSystems(const RenderInfo* renderInfo,
                             const std::shared_ptr<PipelineManager>& pipelineManager) const;
 
+    void renderParticleSystems(const RenderInfo* renderInfo,
+                               const std::shared_ptr<PipelineManager>& pipelineManager) const;
+
     void renderVolumeSurfaces(const RenderInfo* renderInfo,
                               const std::shared_ptr<PipelineManager>& pipelineManager,
                               const std::shared_ptr<LightingManager>& lightingManager,
@@ -584,8 +598,9 @@ namespace vke {
 
     void buildLineBatches();
 
-    // Whether anything renderViewOnly draws in the view this frame tests depth: view-only objects, smoke, tested or x-ray
-    // lines, the grid. Keep in step with renderViewOnly: a depth-tested draw added there must be counted here
+    // Whether anything renderViewOnly draws in the view this frame tests depth: view-only objects, smoke, particle
+    // systems, tested or x-ray lines, the grid. Keep in step with renderViewOnly: a depth-tested draw added there must be
+    // counted here
     [[nodiscard]] bool viewOnlyDrawsTestDepth(const ViewDrawLists& lists) const;
 
     void renderLinesAndGrid(const RenderInfo* renderInfo,

@@ -1,4 +1,5 @@
 #include "ComputingManager.h"
+#include "components/assets/particleSystems/ParticleSystem.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
@@ -29,18 +30,25 @@ namespace vke {
   {
     const bool doDots = renderer2D->shouldDoDots();
     const auto& smokeSystems = renderer3D->getSmokeSystems();
+    const auto& particleSystems = renderer3D->getParticleSystems();
 
     // Nothing to dispatch: no submission at all, and the frame's later submissions do not wait for compute.
-    if (!doDots && smokeSystems.empty())
+    if (!doDots && smokeSystems.empty() && particleSystems.empty())
     {
       return;
+    }
+
+    // The simulation reads these parameters, so they are written before compute is recorded and submitted.
+    for (const ParticleSystemSubmission& submission : particleSystems)
+    {
+      submission.system->prepareSimulation(currentFrame, submission.modelMatrix);
     }
 
     // FrameScheduler::beginFrame() has already waited for the previous use of this
     // frame-in-flight slot, so the command buffer is safe to reset.
     m_computeCommandBuffer->setCurrentFrame(currentFrame);
     m_computeCommandBuffer->resetCommandBuffer();
-    recordComputeCommandBuffer(pipelineManager, currentFrame, doDots, smokeSystems);
+    recordComputeCommandBuffer(pipelineManager, currentFrame, doDots, smokeSystems, particleSystems);
 
     m_frameScheduler->submitComputeCommandBuffer(m_computeCommandBuffer->getCommandBuffer());
   }
@@ -48,7 +56,8 @@ namespace vke {
   void ComputingManager::recordComputeCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
                                                     const uint32_t currentFrame,
                                                     const bool doDots,
-                                                    const std::vector<std::shared_ptr<SmokeSystem>>& smokeSystems) const
+                                                    const std::vector<std::shared_ptr<SmokeSystem>>& smokeSystems,
+                                                    const std::vector<ParticleSystemSubmission>& particleSystems) const
   {
     // One pointer to this frame's inputs keeps the callback within std::function's small buffer.
     const struct {
@@ -56,7 +65,8 @@ namespace vke {
       uint32_t currentFrame;
       bool doDots;
       const std::vector<std::shared_ptr<SmokeSystem>>* smokeSystems;
-    } inputs { pipelineManager.get(), currentFrame, doDots, &smokeSystems };
+      const std::vector<ParticleSystemSubmission>* particleSystems;
+    } inputs { pipelineManager.get(), currentFrame, doDots, &smokeSystems, &particleSystems };
     const auto* in = &inputs;
 
     m_computeCommandBuffer->record([this, in] {
@@ -68,6 +78,8 @@ namespace vke {
       }
 
       in->pipelineManager->computeSmokePipeline(m_computeCommandBuffer, in->currentFrame, in->smokeSystems);
+
+      in->pipelineManager->computeParticlePipeline(m_computeCommandBuffer, in->currentFrame, in->particleSystems);
     });
   }
 

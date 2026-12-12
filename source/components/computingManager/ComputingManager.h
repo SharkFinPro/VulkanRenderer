@@ -15,6 +15,7 @@ namespace vke {
   class Renderer2D;
   class Renderer3D;
   class SmokeSystem;
+  struct ParticleSystemSubmission;
 
   class ComputingManager {
   public:
@@ -41,7 +42,8 @@ namespace vke {
     void recordComputeCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
                                     uint32_t currentFrame,
                                     bool doDots,
-                                    const std::vector<std::shared_ptr<SmokeSystem>>& smokeSystems) const;
+                                    const std::vector<std::shared_ptr<SmokeSystem>>& smokeSystems,
+                                    const std::vector<ParticleSystemSubmission>& particleSystems) const;
 
     void createCommandPool();
   };
