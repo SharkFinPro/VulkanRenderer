@@ -179,12 +179,13 @@ both paths show the same background, and a ray traced frame with nothing to trac
   smoke systems (alpha blended, not in the acceleration structure), particle systems, lines, grid, outlines, on-top
   lines and 2D then draw as in raster, and the view-only objects, smoke, particles, tested and x-ray lines and the grid
   are tested against the traced depth.
-- Particle systems (`ParticleSystem`) are drawn after smoke, in the scene pass and over a trace alike: untextured
-  camera-facing quads, an indirect draw whose instance count is the step's live particles, each instance reading its
-  particle through the step's alive list from the simulation's buffer, depth tested and not written, alpha blended
-  or additive per system, and not sorted. The offscreen pass waits for compute at the indirect, vertex input and
-  vertex shader stages. Their camera is written per view with the other per-view uniforms. `viewOnlyDrawsTestDepth`
-  counts them.
+- Particle systems (`ParticleSystem`) are drawn after smoke, in the scene pass and over a trace alike:
+  camera-facing quads that sample the description's texture at the particle's flipbook frame (at its frame rate, or
+  over its life) times its color, or draw a soft round sprite without one. It is an indirect draw whose instance count
+  is the step's live particles, each instance reading its particle through the step's alive list from the simulation's
+  buffer, depth tested and not written, alpha blended or additive per system, and not sorted. The offscreen pass waits
+  for compute at the indirect, vertex input and vertex shader stages. Their camera is written per view with the other
+  per-view uniforms. `viewOnlyDrawsTestDepth` counts them.
 - Depth written by a shader differs at every pixel, so the hardware can't compress it and stores every MSAA sample in
   full. On frames where nothing drawn afterwards tests depth (no view-only objects, smoke or particles, no tested or
   x-ray lines, grid off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the

@@ -2,6 +2,7 @@
 #include "ParticleMotion.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
+#include "components/assets/textures/Texture2D.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "utilities/Buffers.h"
 #include <algorithm>
@@ -184,6 +185,7 @@ namespace vke {
   void ParticleSystem::destroyVulkanObjects()
   {
     m_descriptorSet.reset();
+    m_boundTextures.clear();
 
     // Freeing the host memory unmaps it
     {
@@ -320,6 +322,8 @@ namespace vke {
       bindInput(currentFrame, *input);
     }
 
+    bindTexture(currentFrame);
+
     const ParticleEmitterDescription& description = m_clock.getDescription();
 
     const ParticleSpawnSpan spawns = trimParticleSpawns(
@@ -396,6 +400,27 @@ namespace vke {
     {
       return storageBufferWrite(set, 1, m_particleBufferInfos[input]);
     });
+  }
+
+  void ParticleSystem::bindTexture(const uint32_t currentFrame)
+  {
+    const std::shared_ptr<Texture2D>& texture = m_clock.getDescription().texture;
+
+    if (texture == m_boundTextures[currentFrame])
+    {
+      return;
+    }
+
+    m_boundTextures[currentFrame] = texture;
+
+    // Without a texture the stale descriptor stays: the shader reads it only when the description has one
+    if (texture)
+    {
+      m_descriptorSet->updateDescriptorSet(currentFrame, [&texture](const vk::DescriptorSet set, size_t)
+      {
+        return texture->getDescriptorSet(5, set);
+      });
+    }
   }
 
   bool ParticleSystem::isSimulatedThisFrame() const
@@ -597,6 +622,7 @@ namespace vke {
     m_descriptorSet = std::make_shared<DescriptorSet>(m_logicalDevice, m_descriptorAllocator, m_descriptorSetLayout);
 
     m_boundInput.assign(m_framesInFlight, 0);
+    m_boundTextures.assign(m_framesInFlight, nullptr);
 
     // Until a step says otherwise a slot reads the buffer of the slot before it
     m_descriptorSet->updateDescriptorSets([this](const vk::DescriptorSet set, const size_t frame)

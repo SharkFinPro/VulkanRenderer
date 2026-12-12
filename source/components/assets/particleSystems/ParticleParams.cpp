@@ -49,6 +49,7 @@ namespace vke {
       flags |= description.shape.surfaceOnly ? PARTICLE_FLAG_SURFACE_ONLY : 0u;
       flags |= description.shape.randomDirection ? PARTICLE_FLAG_RANDOM_DIRECTION : 0u;
       flags |= description.space == ParticleSimulationSpace::local ? PARTICLE_FLAG_LOCAL_SPACE : 0u;
+      flags |= description.texture ? PARTICLE_FLAG_TEXTURED : 0u;
 
       return flags;
     }
@@ -114,6 +115,8 @@ namespace vke {
                        counts };
     params.noise = { description.noiseStrength, description.noiseFrequency, 0.0f, 0.0f };
     params.convert = step.convert.value_or(glm::mat4(1.0f));
+    params.sprite = { static_cast<float>(description.flipbook.columns), static_cast<float>(description.flipbook.rows),
+                      description.flipbook.frameRate, 0.0f };
 
     return params;
   }
@@ -172,6 +175,46 @@ namespace vke {
     const ParticleColorKey& b = keys[static_cast<size_t>(last) + 1];
 
     return a.color + (b.color - a.color) * blendFactor(a.time, b.time, t);
+  }
+
+  uint32_t particleFlipbookFrame(const uint32_t frameCount,
+                                 const float frameRate,
+                                 const float age,
+                                 const float lifetime)
+  {
+    if (frameCount <= 1)
+    {
+      return 0;
+    }
+
+    const auto count = static_cast<float>(frameCount);
+
+    if (frameRate > 0.0f)
+    {
+      return static_cast<uint32_t>(std::fmod(std::floor(std::max(age, 0.0f) * frameRate), count));
+    }
+
+    if (!(lifetime > 0.0f))
+    {
+      return 0;
+    }
+
+    const float frame = std::floor(std::clamp(age / lifetime, 0.0f, 1.0f) * count);
+
+    return static_cast<uint32_t>(std::min(frame, count - 1.0f));
+  }
+
+  glm::vec2 particleSpriteUv(const glm::vec2 corner,
+                             const uint32_t frame,
+                             const uint32_t columns,
+                             const uint32_t rows)
+  {
+    const auto cols = static_cast<float>(columns);
+    const auto cellColumn = static_cast<float>(frame % columns);
+    const auto cellRow = static_cast<float>(frame / columns);
+
+    return { (0.5f + 0.5f * corner.x + cellColumn) / cols,
+             (0.5f - 0.5f * corner.y + cellRow) / static_cast<float>(rows) };
   }
 
   uint32_t particleGroupCount(const uint32_t count)
