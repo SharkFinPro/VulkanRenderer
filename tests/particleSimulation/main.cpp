@@ -1,3 +1,4 @@
+#include "Profile.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/particleSystems/ParticleEmitterClock.h>
 #include <source/components/assets/particleSystems/ParticleSystem.h>
@@ -5,19 +6,19 @@
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
 #include <source/VulkanEngine.h>
-#include "Profile.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 #include <algorithm>
+#include <bit>
 #include <cmath>
-#include <optional>
-#include <tuple>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #ifdef _MSC_VER
@@ -302,10 +303,13 @@ namespace {
                      std::vector<vke::ParticleSnapshot> b,
                      const bool withSlots)
   {
+    // Bit patterns, so -0 differs from 0 and a NaN still sorts
     const auto fields = [withSlots](const vke::ParticleSnapshot& p) {
-      return std::make_tuple(p.random, p.age, p.lifetime, p.position.x, p.position.y, p.position.z, p.velocity.x,
-                             p.velocity.y, p.velocity.z, p.size, p.rotation, p.angularVelocity,
-                             withSlots ? p.slot : 0u);
+      const auto bits = [](const float value) { return std::bit_cast<uint32_t>(value); };
+
+      return std::make_tuple(bits(p.random), bits(p.age), bits(p.lifetime), bits(p.position.x), bits(p.position.y),
+                             bits(p.position.z), bits(p.velocity.x), bits(p.velocity.y), bits(p.velocity.z),
+                             bits(p.size), bits(p.rotation), bits(p.angularVelocity), withSlots ? p.slot : 0u);
     };
 
     const auto byFields = [&fields](const vke::ParticleSnapshot& l, const vke::ParticleSnapshot& r) {
@@ -549,6 +553,20 @@ namespace {
     uint32_t profileFrames = 0; // 0: the scripted checks
   };
 
+  // A positive decimal frame count, or 0 when the text is not one
+  uint32_t parseFrameCount(const char* text)
+  {
+    char* end = nullptr;
+    const unsigned long value = std::strtoul(text, &end, 10);
+
+    if (*text < '0' || *text > '9' || *end != '\0' || value > 1000000)
+    {
+      return 0;
+    }
+
+    return static_cast<uint32_t>(value);
+  }
+
   bool parseArguments(const int argc,
                       char** argv,
                       Options& options)
@@ -561,7 +579,12 @@ namespace {
       }
       else if (std::strcmp(argv[i], "--profile") == 0 && i + 1 < argc)
       {
-        options.profileFrames = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+        options.profileFrames = parseFrameCount(argv[++i]);
+
+        if (options.profileFrames == 0)
+        {
+          return false;
+        }
       }
       else
       {

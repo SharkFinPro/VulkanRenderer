@@ -137,7 +137,10 @@ void runParticleProfile(const bool raster,
 {
   vke::VulkanEngine renderer(createParticleEngineConfig(raster));
 
-  const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+  const auto sceneView = renderer.getRenderingManager()->createView({
+    .name = "Scene View",
+    .camera = renderer.getCamera()
+  });
 
   ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
@@ -147,6 +150,7 @@ void runParticleProfile(const bool raster,
   const glm::mat4 model = glm::translate(glm::mat4(1.0f), { 0.0f, 0.0f, 5.0f });
 
   Samples samples;
+  uint64_t lastFrameNumber = 0;
 
   for (uint32_t frame = 0; renderer.isActive() && frame < WARMUP_FRAMES + frames; ++frame)
   {
@@ -157,8 +161,10 @@ void runParticleProfile(const bool raster,
 
     const vke::FrameStatistics& statistics = profiler->getFrameStatistics();
 
-    if (frame >= WARMUP_FRAMES && statistics.gpu.available)
+    // One sample per published frame; the alive count is read back with its own lag, so it is approximate
+    if (frame >= WARMUP_FRAMES && statistics.gpu.available && statistics.frameNumber != lastFrameNumber)
     {
+      lastFrameNumber = statistics.frameNumber;
       record(statistics, system->getAliveCount(), samples);
     }
   }

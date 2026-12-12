@@ -7,6 +7,7 @@
 #include "components/logicalDevice/DeviceObject.h"
 #include "ParticleSystemSubmission.h"
 #include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <cstdint>
 #include <memory>
@@ -79,12 +80,13 @@ namespace vke {
     [[nodiscard]] uint32_t getSeed() const;
 
     // Asks for a copy of the particles after the next simulated step, for tests and tools; nothing waits for it. A
-    // different maxParticles before that step is simulated drops the request.
+    // different maxParticles drops a pending request and an untaken result; a restart keeps them. Each system that
+    // reads back holds a dedicated host-visible allocation, so keep it to a few.
     void requestReadback();
 
     // The live particles of the requested step in slot order, once its frame has finished: when the system is next
     // simulated in the same frame slot (frames in flight later while it is submitted every frame). nullopt before
-    // that; taking the result clears it.
+    // that; taking the result clears it, and a newer one replaces an untaken one.
     [[nodiscard]] std::optional<std::vector<ParticleSnapshot>> takeReadback();
 
     // Engine side: once per frame for a submitted system, before compute is recorded. Takes the frame slot's alive

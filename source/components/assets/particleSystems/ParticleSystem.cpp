@@ -53,17 +53,16 @@ namespace vke {
       static_assert(PARTICLE_BYTES == 12 * sizeof(float));
 
       std::vector<ParticleSnapshot> particles;
-      std::vector<float> values(static_cast<size_t>(capacity) * 12);
-
-      std::memcpy(values.data(), mapped, values.size() * sizeof(float));
+      const auto* bytes = static_cast<const std::byte*>(mapped);
 
       for (uint32_t slot = 0; slot < capacity; ++slot)
       {
-        const float* particle = values.data() + static_cast<size_t>(slot) * 12;
+        std::array<float, 12> particle {};
+        std::memcpy(particle.data(), bytes + static_cast<size_t>(slot) * PARTICLE_BYTES, PARTICLE_BYTES);
 
         if (particle[3] < particle[7])
         {
-          particles.push_back(snapshotOf(slot, particle));
+          particles.push_back(snapshotOf(slot, particle.data()));
         }
       }
 
@@ -233,9 +232,11 @@ namespace vke {
     m_aliveCount = 0;
     m_pendingClear = true;
 
-    // The particles a pending readback would show are gone
+    // The particles a pending or untaken readback would show are gone, and a copy may still be in flight
     m_readbackRequested = false;
     m_readbackSlot.reset();
+    m_readbackResult.reset();
+    retireReadback();
 
     resetPending();
     armPrewarm();
