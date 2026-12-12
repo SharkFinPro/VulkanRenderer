@@ -53,6 +53,11 @@ namespace vke {
                          uint32_t currentFrame,
                          const std::vector<ParticleSystemSubmission>& submissions) const;
 
+    // Copies the particles of each system that asked for a readback into its readback buffer
+    void recordReadbacks(const CommandBuffer& commandBuffer,
+                         uint32_t currentFrame,
+                         const std::vector<ParticleSystemSubmission>& submissions) const;
+
     void bindSystem(const CommandBuffer& commandBuffer,
                     const ParticleSystem& system,
                     uint32_t currentFrame) const;

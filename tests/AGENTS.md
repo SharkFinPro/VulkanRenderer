@@ -71,7 +71,7 @@ Each validates one system:
   different `maxParticles`, so it reallocates) and toggle looping. `--raster` turns ray tracing off; `--frames N` runs
   a scripted check at a fixed 1/60 s step (alive counts, a pause, a restart and a reallocation) and exits non-zero
   on a failure or when N (at least 200) frames do not reach its end.
-- `particleSimulation`: scripted GPU checks of particle spawning, reuse and scale; `--raster` as above.
+- `particleSimulation`: scripted GPU particle checks; `--raster` as above, `--profile N` times 100k particles.
 - `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`.
 
 ## Integration tests

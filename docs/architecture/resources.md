@@ -61,6 +61,11 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   frames in flight late while the system is submitted every frame, and 0 right after a restart or reallocation; a
   readback older than one already taken is dropped, so the count never steps back. `isFinished` also waits for spawns
   not yet simulated and for the readback of the latest simulated step, so a system no longer submitted never finishes.
+- `requestReadback` copies the particles after the system's next simulated step into a host-visible buffer (a copy
+  after the spawn pass), and `takeReadback` returns the live ones (`ParticleSnapshot`, in simulation space and slot
+  order) once that frame has finished, which it sees when the system is next simulated in the same frame slot. It is
+  for tests and tools: one buffer of `maxParticles` per system, allocated on first use. `particleSimulation` uses it
+  to show one seed gives the same particles bit for bit and `advance(0)` changes none.
 - A system submitted after compute was recorded (later in `render()`) is neither simulated nor drawn that frame.
 - `maxParticles` stays within 65535 workgroups (`MAX_PARTICLE_CAPACITY`), and `createParticleSystem` and
   `setDescription` also refuse a capacity past the device's `maxStorageBufferRange`, workgroup count or

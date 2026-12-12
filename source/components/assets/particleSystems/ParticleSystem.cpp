@@ -2,6 +2,7 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
+#include "utilities/Buffers.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -9,6 +10,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace vke {
   namespace {
@@ -26,6 +28,45 @@ namespace vke {
     vk::DeviceSize indexBufferBytes(const uint32_t capacity)
     {
       return particleIndexCount(capacity) * sizeof(uint32_t);
+    }
+
+    ParticleSnapshot snapshotOf(const uint32_t slot,
+                                const float* particle)
+    {
+      return {
+        .slot = slot,
+        .position = { particle[0], particle[1], particle[2] },
+        .age = particle[3],
+        .velocity = { particle[4], particle[5], particle[6] },
+        .lifetime = particle[7],
+        .size = particle[8],
+        .rotation = particle[9],
+        .angularVelocity = particle[10],
+        .random = particle[11]
+      };
+    }
+
+    // The live particles of a copied particle buffer, in slot order
+    std::vector<ParticleSnapshot> readLiveParticles(const void* mapped,
+                                                    const uint32_t capacity)
+    {
+      static_assert(PARTICLE_BYTES == 12 * sizeof(float));
+
+      std::vector<ParticleSnapshot> particles;
+      const auto* bytes = static_cast<const std::byte*>(mapped);
+
+      for (uint32_t slot = 0; slot < capacity; ++slot)
+      {
+        std::array<float, 12> particle {};
+        std::memcpy(particle.data(), bytes + static_cast<size_t>(slot) * PARTICLE_BYTES, PARTICLE_BYTES);
+
+        if (particle[3] < particle[7])
+        {
+          particles.push_back(snapshotOf(slot, particle.data()));
+        }
+      }
+
+      return particles;
     }
 
     vk::raii::Buffer createUnboundBuffer(const LogicalDevice& logicalDevice,
@@ -136,6 +177,7 @@ namespace vke {
     }
 
     retireBuffers();
+    retireReadback();
   }
 
   void ParticleSystem::destroyVulkanObjects()
@@ -145,7 +187,11 @@ namespace vke {
     // Freeing the host memory unmaps it
     {
       const FrameBuffers destroyed = std::move(m_buffers);
+      const ReadbackBuffer readback = std::move(m_readback);
     }
+
+    m_readback = ReadbackBuffer {};
+    m_readbackSlot.reset();
 
     m_buffers = FrameBuffers {};
     m_paramsBufferInfos.clear();
@@ -185,6 +231,12 @@ namespace vke {
     m_history.invalidate();
     m_aliveCount = 0;
     m_pendingClear = true;
+
+    // The particles a pending or untaken readback would show are gone, and a copy may still be in flight
+    m_readbackRequested = false;
+    m_readbackSlot.reset();
+    m_readbackResult.reset();
+    retireReadback();
 
     resetPending();
     armPrewarm();
@@ -258,6 +310,7 @@ namespace vke {
     requireActive("ParticleSystem::prepareSimulation");
 
     resetCounters(currentFrame);
+    updateReadback(currentFrame);
 
     const std::optional<uint32_t> input = m_history.beginSimulation(currentFrame);
 
@@ -330,6 +383,75 @@ namespace vke {
   void ParticleSystem::endFrame()
   {
     m_simulatedThisFrame = false;
+    m_readbackRecordedThisFrame = false;
+  }
+
+  void ParticleSystem::requestReadback()
+  {
+    m_readbackRequested = true;
+  }
+
+  std::optional<std::vector<ParticleSnapshot>> ParticleSystem::takeReadback()
+  {
+    return std::exchange(m_readbackResult, std::nullopt);
+  }
+
+  vk::Buffer ParticleSystem::getParticleBuffer(const uint32_t currentFrame) const
+  {
+    return *m_buffers.particleBuffers[currentFrame];
+  }
+
+  vk::Buffer ParticleSystem::getReadbackBuffer() const
+  {
+    return m_readbackRecordedThisFrame ? *m_readback.buffer : vk::Buffer {};
+  }
+
+  vk::DeviceSize ParticleSystem::getParticleBufferSize() const
+  {
+    return particleBufferBytes(m_capacity);
+  }
+
+  void ParticleSystem::updateReadback(const uint32_t currentFrame)
+  {
+    if (m_readbackSlot == currentFrame)
+    {
+      m_readbackResult = readLiveParticles(m_readback.mapped, m_readback.capacity);
+      m_readbackSlot.reset();
+    }
+
+    if (!m_readbackRequested || m_readbackSlot)
+    {
+      return;
+    }
+
+    if (m_readback.capacity != m_capacity)
+    {
+      retireReadback();
+
+      Buffers::createBuffer(m_logicalDevice, particleBufferBytes(m_capacity), vk::BufferUsageFlagBits::eTransferDst,
+                            vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
+                            m_readback.buffer, m_readback.memory);
+
+      m_readback.mapped = m_readback.memory.mapMemory(0, vk::WholeSize);
+      m_readback.capacity = m_capacity;
+    }
+
+    m_readbackRequested = false;
+    m_readbackRecordedThisFrame = true;
+    m_readbackSlot = currentFrame;
+  }
+
+  void ParticleSystem::retireReadback()
+  {
+    if (m_readback.capacity == 0)
+    {
+      return;
+    }
+
+    // A frame in flight may still copy into it
+    m_logicalDevice->retireHandles(std::move(m_readback));
+
+    m_readback = ReadbackBuffer {};
   }
 
   vk::DescriptorSet ParticleSystem::getDescriptorSet(const uint32_t currentFrame) const
@@ -364,7 +486,8 @@ namespace vke {
     for (uint32_t i = 0; i < m_framesInFlight; ++i)
     {
       buffers.particleBuffers.push_back(createUnboundBuffer(*m_logicalDevice, particleBufferBytes(capacity),
-                                                            vk::BufferUsageFlagBits::eStorageBuffer));
+                                                            vk::BufferUsageFlagBits::eStorageBuffer |
+                                                            vk::BufferUsageFlagBits::eTransferSrc)); // readbacks
       buffers.indexBuffers.push_back(createUnboundBuffer(*m_logicalDevice, indexBufferBytes(capacity),
                                                          vk::BufferUsageFlagBits::eStorageBuffer));
       buffers.paramsBuffers.push_back(createUnboundBuffer(*m_logicalDevice, sizeof(ParticleParams),
