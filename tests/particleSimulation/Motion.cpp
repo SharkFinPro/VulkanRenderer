@@ -47,9 +47,11 @@ namespace {
 
   const std::array<vke::ParticleCurveKey, 2> SLOWING { { { 0.0f, 1.0f }, { 1.0f, 0.2f } } };
 
-  vke::ParticleEmitterDescription forcedDescription()
+  vke::ParticleEmitterDescription forcedDescription(const vke::ParticleSimulationSpace space =
+                                                     vke::ParticleSimulationSpace::world)
   {
     vke::ParticleEmitterDescription description = upward(64);
+    description.space = space;
     description.lifetime = { 5.0f, 5.0f };
     description.speed = { 2.0f, 2.0f };
     description.gravityMultiplier = 0.05f;
@@ -162,6 +164,16 @@ MotionChecks::MotionChecks(vke::AssetManager& assets)
       glm::scale(glm::rotate(glm::translate(glm::mat4(1.0f), { 3.0f, 0.0f, 5.0f }), 0.7f, { 0.0f, 1.0f, 0.0f }),
                  glm::vec3 { 1.5f }),
       {}
+    },
+    m_forcedLocal {
+      assets.createParticleSystem(forcedDescription(vke::ParticleSimulationSpace::local), 14),
+      glm::scale(glm::translate(glm::mat4(1.0f), { -3.0f, 1.0f, 6.0f }), glm::vec3 { 1.5f }),
+      {}
+    },
+    m_singular {
+      assets.createParticleSystem(switcherDescription(vke::ParticleSimulationSpace::world), 15),
+      glm::scale(glm::translate(glm::mat4(1.0f), { 0.0f, -1.0f, 5.0f }), glm::vec3 { 1.0f, 0.0f, 1.0f }),
+      {}
     }
 {
 }
@@ -171,10 +183,13 @@ void MotionChecks::step(const uint32_t frame)
   m_forced.system->advance(frame == 0 ? FIRST_STEP : STEP);
   m_scaled.system->advance(STEP);
   m_switcher.system->advance(STEP);
+  m_forcedLocal.system->advance(frame == 0 ? FIRST_STEP : STEP);
+  m_singular.system->advance(STEP);
 
   if (frame == 50)
   {
     m_switcher.system->setDescription(switcherDescription(vke::ParticleSimulationSpace::local));
+    m_singular.system->setDescription(switcherDescription(vke::ParticleSimulationSpace::local));
   }
 
   if (frame == 61)
@@ -182,6 +197,19 @@ void MotionChecks::step(const uint32_t frame)
     m_switcher.system->setDescription(switcherDescription(vke::ParticleSimulationSpace::world));
   }
 
+  requestReadbacks(frame);
+
+  for (Checked* checked : { &m_forced, &m_scaled, &m_switcher, &m_forcedLocal, &m_singular })
+  {
+    if (std::optional<std::vector<vke::ParticleSnapshot>> particles = checked->system->takeReadback())
+    {
+      checked->readbacks.push_back(std::move(*particles));
+    }
+  }
+}
+
+void MotionChecks::requestReadbacks(const uint32_t frame) const
+{
   // The forced system after its catch-up and 40 steps later; the switcher in world space, in local space, and back
   constexpr std::array<uint32_t, 2> forcedFrames { 0, 40 };
   constexpr std::array<uint32_t, 4> switcherFrames { 49, 51, 60, 62 };
@@ -199,14 +227,12 @@ void MotionChecks::step(const uint32_t frame)
   if (frame == 0)
   {
     m_scaled.system->requestReadback();
+    m_forcedLocal.system->requestReadback();
   }
 
-  for (Checked* checked : { &m_forced, &m_scaled, &m_switcher })
+  if (frame == 49 || frame == 51)
   {
-    if (std::optional<std::vector<vke::ParticleSnapshot>> particles = checked->system->takeReadback())
-    {
-      checked->readbacks.push_back(std::move(*particles));
-    }
+    m_singular.system->requestReadback();
   }
 }
 
@@ -220,11 +246,13 @@ void MotionChecks::check(const uint32_t frame) const
   checkForced();
   checkScaled();
   checkSwitch();
+  checkForcedLocal();
+  checkSingular();
 }
 
 void MotionChecks::submit(vke::Renderer3D& renderer3D) const
 {
-  for (const Checked* checked : { &m_forced, &m_scaled, &m_switcher })
+  for (const Checked* checked : { &m_forced, &m_scaled, &m_switcher, &m_forcedLocal, &m_singular })
   {
     renderer3D.renderParticleSystem(checked->system, checked->model);
   }
@@ -294,4 +322,30 @@ void MotionChecks::checkSwitch() const
          "switching to local space converts every live particle by the model's inverse");
   expect(converted(readbacks[2], readbacks[3], m_switcher.model),
          "switching back to world space converts every live particle by the model");
+}
+
+void MotionChecks::checkForcedLocal() const
+{
+  const vke::ParticleEmitterDescription description = forcedDescription(vke::ParticleSimulationSpace::local);
+  const vke::ParticleForces forces = vke::particleForces(description, 14);
+  const vke::ParticleMotion spawned { .velocity = { 0.0f, 2.0f, 0.0f }, .lifetime = 5.0f };
+
+  const bool caughtUp = m_forcedLocal.readbacks.size() == 1 && m_forcedLocal.readbacks[0].size() == 64 &&
+                        std::ranges::all_of(m_forcedLocal.readbacks[0], [&](const vke::ParticleSnapshot& particle) {
+                          const vke::ParticleMotion expected = vke::catchUpParticleMotion(forces, spawned,
+                                                                                          particle.age);
+
+                          return near(particle.position, expected.position) &&
+                                 near(particle.velocity, expected.velocity);
+                        });
+
+  expect(caughtUp, "a local-space spawn's catch-up matches the mirror, untouched by the model");
+}
+
+void MotionChecks::checkSingular() const
+{
+  const std::vector<Particles>& readbacks = m_singular.readbacks;
+
+  expect(readbacks.size() == 2 && readbacks[0].size() == 50 && readbacks[1].empty(),
+         "a switch to local space under a model with no inverse clears the particles");
 }

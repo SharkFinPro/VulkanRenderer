@@ -50,8 +50,9 @@ namespace vke {
     ~ParticleSystem() override;
 
     // Validates first (std::invalid_argument, the system unchanged). Keeps the clock's time, and the live particles
-    // keep simulating under the new description. A different maxParticles reallocates the buffers (the old ones are
-    // retired, not waited on) and clears the particles.
+    // keep simulating under the new description; a different space converts them at the next step (clearing them
+    // when the model has no inverse). A different maxParticles reallocates the buffers (the old ones are retired, not
+    // waited on) and clears the particles.
     void setDescription(const ParticleEmitterDescription& description);
 
     [[nodiscard]] const ParticleEmitterDescription& getDescription() const;

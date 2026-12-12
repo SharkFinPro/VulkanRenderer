@@ -3,7 +3,10 @@
 // engine, no GPU: ctest runs this.
 #include "components/assets/particleSystems/ParticleMotion.h"
 #include "components/assets/particleSystems/ParticleParams.h"
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/vector_relational.hpp>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -207,6 +210,12 @@ namespace {
     const glm::vec3 channels = vke::particleNoise(point, 7);
 
     check(channels.x != channels.y && channels.y != channels.z, "each axis has its own channel");
+    check(vke::particleNoise(point, 8).x != channels.y && vke::particleNoise(point, 9).x != channels.z,
+          "neighboring seeds share no channel");
+
+    const glm::vec3 far = vke::particleNoise(glm::vec3 { 1e30f, -1e30f, 3e12f }, 7);
+
+    check(glm::all(glm::lessThanEqual(glm::abs(far), glm::vec3 { 1.0f })), "a point past the noise limit is clamped");
     check(vke::particleHash(0) == 129708002u, "the hash is the shader's pcg");
   }
 
@@ -561,6 +570,11 @@ namespace {
     const bool rateFound = std::regex_search(glsl, rate, std::regex("#define\\s+PARTICLE_CATCH_UP_RATE\\s+([0-9.]+)"));
 
     check(rateFound && std::stof(rate[1].str()) == vke::PARTICLE_CATCH_UP_RATE, "PARTICLE_CATCH_UP_RATE");
+
+    std::smatch limit;
+    const bool limitFound = std::regex_search(glsl, limit, std::regex("#define\\s+PARTICLE_NOISE_LIMIT\\s+([0-9.e]+)"));
+
+    check(limitFound && std::stof(limit[1].str()) == vke::PARTICLE_NOISE_LIMIT, "PARTICLE_NOISE_LIMIT");
   }
 
   // The members of the block or struct whose declaration ends in opening, in order

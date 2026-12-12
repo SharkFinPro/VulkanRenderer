@@ -16,6 +16,8 @@ namespace vke {
   // Catch-up sub-steps: at most this long each, and at most PARTICLE_CATCH_UP_MAX_STEPS of them for one spawn
   inline constexpr float PARTICLE_CATCH_UP_RATE = 120.0f;
   inline constexpr uint32_t PARTICLE_CATCH_UP_MAX_STEPS = 32;
+  // Noise is sampled within this many cells of the origin, so a lattice cell always fits an int
+  inline constexpr float PARTICLE_NOISE_LIMIT = 1.0e9f;
 
   // The forces of a step, as the shader reads them from ParticleParams
   struct ParticleForces {
@@ -41,7 +43,9 @@ namespace vke {
   // The shader's pcg hash
   [[nodiscard]] uint32_t particleHash(uint32_t value);
 
-  // Smooth value noise on the unit lattice, one independent channel per component, each in [-1, 1]
+  // Smooth value noise on the unit lattice, one independent channel per component, each in [-1, 1]; the point is
+  // clamped to PARTICLE_NOISE_LIMIT. Each channel is keyed by the seed mixed through the hash, so systems with
+  // neighboring seeds share no channel.
   [[nodiscard]] glm::vec3 particleNoise(glm::vec3 point,
                                         uint32_t seed);
 
@@ -62,7 +66,8 @@ namespace vke {
                                                      float dt);
 
   // How many equal sub-steps a spawn's catch-up over age seconds takes: 0 for no age, else up to
-  // PARTICLE_CATCH_UP_MAX_STEPS, none longer than 1 / PARTICLE_CATCH_UP_RATE where that fits
+  // PARTICLE_CATCH_UP_MAX_STEPS, none longer than 1 / PARTICLE_CATCH_UP_RATE where that fits. Past that (ages over
+  // 32 / 120 s) the sub-steps grow, and drag, which depends on the step length, is applied less precisely.
   [[nodiscard]] uint32_t particleCatchUpSteps(float age);
 
   // A particle spawned age seconds ago, from its spawn state at age 0

@@ -18,6 +18,9 @@
 #define PARTICLE_CATCH_UP_RATE 120.0
 #define PARTICLE_CATCH_UP_MAX_STEPS 32u
 
+// Noise is sampled within this many cells of the origin, so a lattice cell always fits an int
+#define PARTICLE_NOISE_LIMIT 1.0e9
+
 #define PARTICLE_SHAPE_POINT 0u
 #define PARTICLE_SHAPE_SPHERE 1u
 #define PARTICLE_SHAPE_CONE 2u

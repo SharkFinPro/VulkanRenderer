@@ -132,10 +132,10 @@ void emitShape(inout uint rng, out vec3 position, out vec3 direction)
   }
 }
 
-// In [-1, 1]; mirrored by ParticleMotion.cpp
-float latticeValue(ivec3 cell, uint seed)
+// In [-1, 1]; key is one noise channel's key (noiseKey). Mirrored by ParticleMotion.cpp
+float latticeValue(ivec3 cell, uint key)
 {
-  uint hash = pcg(uint(cell.x) ^ pcg(uint(cell.y) ^ pcg(uint(cell.z) ^ pcg(seed))));
+  uint hash = pcg(uint(cell.x) ^ pcg(uint(cell.y) ^ pcg(uint(cell.z) ^ key)));
 
   return float(hash >> 8) * (2.0 / 16777216.0) - 1.0;
 }
@@ -145,17 +145,24 @@ float lerp(float a, float b, float t)
   return a + (b - a) * t;
 }
 
-float valueNoise(vec3 point, uint seed)
+// Mixed through the hash, so no channel of one seed is a channel of another
+uint noiseKey(uint seed, uint channel)
 {
-  vec3 floored = floor(point);
+  return pcg(seed ^ pcg(channel + 0x9E3779B9u));
+}
+
+float valueNoise(vec3 point, uint seed, uint channel)
+{
+  uint key = noiseKey(seed, channel);
+  vec3 floored = floor(clamp(point, -PARTICLE_NOISE_LIMIT, PARTICLE_NOISE_LIMIT));
   ivec3 cell = ivec3(floored);
-  vec3 f = point - floored;
+  vec3 f = clamp(point, -PARTICLE_NOISE_LIMIT, PARTICLE_NOISE_LIMIT) - floored;
   vec3 w = f * f * (3.0 - 2.0 * f);
 
-  float x00 = lerp(latticeValue(cell, seed), latticeValue(cell + ivec3(1, 0, 0), seed), w.x);
-  float x10 = lerp(latticeValue(cell + ivec3(0, 1, 0), seed), latticeValue(cell + ivec3(1, 1, 0), seed), w.x);
-  float x01 = lerp(latticeValue(cell + ivec3(0, 0, 1), seed), latticeValue(cell + ivec3(1, 0, 1), seed), w.x);
-  float x11 = lerp(latticeValue(cell + ivec3(0, 1, 1), seed), latticeValue(cell + ivec3(1, 1, 1), seed), w.x);
+  float x00 = lerp(latticeValue(cell, key), latticeValue(cell + ivec3(1, 0, 0), key), w.x);
+  float x10 = lerp(latticeValue(cell + ivec3(0, 1, 0), key), latticeValue(cell + ivec3(1, 1, 0), key), w.x);
+  float x01 = lerp(latticeValue(cell + ivec3(0, 0, 1), key), latticeValue(cell + ivec3(1, 0, 1), key), w.x);
+  float x11 = lerp(latticeValue(cell + ivec3(0, 1, 1), key), latticeValue(cell + ivec3(1, 1, 1), key), w.x);
 
   return lerp(lerp(x00, x10, w.y), lerp(x01, x11, w.y), w.z);
 }
@@ -173,8 +180,8 @@ vec3 forceAt(vec3 position)
   vec3 point = position * params.noise.y;
   uint seed = params.spawn.z;
 
-  return force + params.noise.x * vec3(valueNoise(point, seed), valueNoise(point, seed + 1u),
-                                       valueNoise(point, seed + 2u));
+  return force + params.noise.x * vec3(valueNoise(point, seed, 0u), valueNoise(point, seed, 1u),
+                                       valueNoise(point, seed, 2u));
 }
 
 // One step of dt seconds to the given age; the update pass and a spawn's catch-up share it
@@ -233,6 +240,12 @@ Particle spawnParticle(uint k)
 
   // The step's spawns are spread evenly over its window: the k-th of n has been alive for part of it already
   float age = params.timing.y * (float(k) + random01(rng)) / float(params.spawn.y);
+
+  // A spawn already past its lifetime is dropped by the spawn pass; skip its catch-up
+  if (age >= lifetime)
+  {
+    return Particle(vec4(position, age), vec4(velocity, lifetime), vec4(size, rotation, spin, unit));
+  }
 
   catchUp(position, velocity, lifetime, age);
   rotation += spin * age;

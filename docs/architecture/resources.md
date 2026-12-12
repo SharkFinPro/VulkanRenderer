@@ -49,9 +49,10 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   value noise sampled at the position times `noiseFrequency`, in simulation space), drag divides it by
   `1 + drag * dt`, and the position moves by it times the speed curve at the new age. A spawn catches up over its
   share of the step with the same integrator in equal sub-steps (`PARTICLE_CATCH_UP_RATE` a second, at most
-  `PARTICLE_CATCH_UP_MAX_STEPS`). `ParticleMotion.h` mirrors it in C++; the `particleParams` check and the
-  `particleSimulation` readbacks compare against the mirror. A world-space spawn's position and velocity go through
-  the model, so its scale scales spawn speeds.
+  `PARTICLE_CATCH_UP_MAX_STEPS`, so a spawn older than 32 / 120 s takes longer sub-steps and its drag is coarser).
+  `ParticleMotion.h` mirrors it in C++; the `particleParams` check and the `particleSimulation` readbacks compare
+  against the mirror. A world-space spawn's position and velocity go through the model, so its scale scales spawn
+  speeds.
 - A spawned particle starts as old as its share of the step's window, so the spawns of a long step spread over it,
   and its content depends on the seed, the step and its spawn order, not the slot it takes (slots are taken in
   whatever order the GPU's atomics give). `trimParticleSpawns` keeps the youngest spawns at the same rate: none older

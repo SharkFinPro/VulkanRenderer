@@ -1,7 +1,7 @@
 #include "ParticleMotion.h"
 #include "ParticleParams.h"
 
-#include <glm/geometric.hpp>
+#include <glm/common.hpp>
 #include <glm/matrix.hpp>
 
 #include <algorithm>
@@ -19,26 +19,28 @@ namespace vke {
 
     // In [-1, 1]
     float latticeValue(const glm::ivec3& cell,
-                       const uint32_t seed)
+                       const uint32_t key)
     {
       const uint32_t hash = particleHash(static_cast<uint32_t>(cell.x) ^
                                          particleHash(static_cast<uint32_t>(cell.y) ^
-                                                      particleHash(static_cast<uint32_t>(cell.z) ^
-                                                                   particleHash(seed))));
+                                                      particleHash(static_cast<uint32_t>(cell.z) ^ key)));
 
       return static_cast<float>(hash >> 8) * (2.0f / 16777216.0f) - 1.0f;
     }
 
-    float valueNoise(const glm::vec3& point,
-                     const uint32_t seed)
+    float valueNoise(const glm::vec3& unclamped,
+                     const uint32_t seed,
+                     const uint32_t channel)
     {
+      const uint32_t key = particleHash(seed ^ particleHash(channel + 0x9E3779B9u));
+      const glm::vec3 point = glm::clamp(unclamped, -PARTICLE_NOISE_LIMIT, PARTICLE_NOISE_LIMIT);
       const glm::vec3 floored { std::floor(point.x), std::floor(point.y), std::floor(point.z) };
       const glm::ivec3 cell { floored };
       const glm::vec3 f = point - floored;
       const glm::vec3 w = f * f * (3.0f - 2.0f * f);
 
-      const auto at = [&cell, seed](const int x, const int y, const int z) {
-        return latticeValue(cell + glm::ivec3 { x, y, z }, seed);
+      const auto at = [&cell, key](const int x, const int y, const int z) {
+        return latticeValue(cell + glm::ivec3 { x, y, z }, key);
       };
 
       const float x00 = lerp(at(0, 0, 0), at(1, 0, 0), w.x);
@@ -76,9 +78,9 @@ namespace vke {
                           const uint32_t seed)
   {
     return {
-      valueNoise(point, seed),
-      valueNoise(point, seed + 1u),
-      valueNoise(point, seed + 2u)
+      valueNoise(point, seed, 0),
+      valueNoise(point, seed, 1),
+      valueNoise(point, seed, 2)
     };
   }
 
