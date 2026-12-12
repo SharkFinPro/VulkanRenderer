@@ -17,12 +17,12 @@ namespace vke {
   class DescriptorAllocator;
   class DescriptorSet;
   class LogicalDevice;
-  class UniformBuffer;
 
   // Particles simulated and drawn on the GPU from a ParticleEmitterDescription. The application advances it with its
   // own clock (advance) and submits it each frame (Renderer3D::renderParticleSystem); the engine reads no clock. The
   // simulation runs on frames the system is submitted, so an unsubmitted system stands still and catches up in one
-  // step. Particles live in a ring of maxParticles slots: when it is full a step's new particles replace the oldest.
+  // step. Each step lists the dead slots and spawns into them, so a full system drops new spawns and keeps its live
+  // particles; only live particles are drawn.
   // See docs/architecture/resources.md.
   class ParticleSystem final : public DeviceObject {
   public:
@@ -65,7 +65,7 @@ namespace vke {
     [[nodiscard]] uint32_t getSeed() const;
 
     // Engine side: once per frame for a submitted system, before compute is recorded. Takes the frame slot's alive
-    // readback, writes this step's parameters for the frame and picks the input buffer.
+    // readback, resets its counters, writes this step's parameters for the frame and picks the input buffer.
     void prepareSimulation(uint32_t currentFrame,
                            const glm::mat4& modelMatrix);
 
@@ -76,25 +76,32 @@ namespace vke {
 
     [[nodiscard]] vk::DescriptorSet getDescriptorSet(uint32_t currentFrame) const;
 
-    // The frame's output, drawn as instances
-    [[nodiscard]] vk::Buffer getParticleBuffer(uint32_t currentFrame) const;
+    // The frame's counters, whose head is the indirect draw of its live particles (ParticleCounters)
+    [[nodiscard]] vk::Buffer getCounterBuffer(uint32_t currentFrame) const;
+
+    // The spawns of the step prepareSimulation last wrote, for the spawn pass's dispatch
+    [[nodiscard]] uint32_t getStepSpawnCount() const;
 
     [[nodiscard]] uint32_t getCapacity() const;
 
     [[nodiscard]] bool isAdditive() const;
 
   protected:
-    // The descriptor set and the uniform buffer are shut down on their own.
+    // The descriptor set is shut down on its own.
     void destroyVulkanObjects() override;
 
   private:
-    // Destroyed member by member in reverse order, buffers before the memory they are bound to.
+    // Per frame slot, in two allocations for the whole system, so many small systems stay far from the device's
+    // allocation count. Destroyed member by member in reverse order, buffers before the memory they are bound to.
     struct FrameBuffers {
-      std::vector<vk::raii::DeviceMemory> particleMemory;
+      vk::raii::DeviceMemory deviceMemory = nullptr; // particles and index lists
+      vk::raii::DeviceMemory hostMemory = nullptr;   // parameters and counters, mapped while it lives
       std::vector<vk::raii::Buffer> particleBuffers;
-      std::vector<vk::raii::DeviceMemory> aliveMemory;
-      std::vector<vk::raii::Buffer> aliveBuffers;
-      std::vector<void*> aliveMapped;
+      std::vector<vk::raii::Buffer> indexBuffers;
+      std::vector<vk::raii::Buffer> paramsBuffers;
+      std::vector<vk::raii::Buffer> counterBuffers;
+      std::vector<void*> paramsMapped;
+      std::vector<void*> counterMapped;
     };
 
     ParticleEmitterClock m_clock;
@@ -104,12 +111,13 @@ namespace vke {
     std::shared_ptr<DescriptorAllocator> m_descriptorAllocator;
     vk::DescriptorSetLayout m_descriptorSetLayout;
 
-    std::shared_ptr<UniformBuffer> m_paramsUniform;
     std::shared_ptr<DescriptorSet> m_descriptorSet;
 
     FrameBuffers m_buffers;
+    std::vector<vk::DescriptorBufferInfo> m_paramsBufferInfos;
     std::vector<vk::DescriptorBufferInfo> m_particleBufferInfos;
-    std::vector<vk::DescriptorBufferInfo> m_aliveBufferInfos;
+    std::vector<vk::DescriptorBufferInfo> m_indexBufferInfos;
+    std::vector<vk::DescriptorBufferInfo> m_counterBufferInfos;
 
     ParticleFrameHistory m_history;
     std::vector<uint32_t> m_boundInput; // per frame slot: the buffer binding 1 of its set points at
@@ -124,7 +132,7 @@ namespace vke {
     bool m_pendingClear = false;
     bool m_simulatedThisFrame = false;
 
-    uint32_t m_ringHead = 0;
+    uint32_t m_stepSpawnCount = 0;
     uint32_t m_generation = 0;
 
     [[nodiscard]] FrameBuffers allocateBuffers(uint32_t capacity) const;
@@ -133,6 +141,13 @@ namespace vke {
                       uint32_t capacity);
 
     void createDescriptorSet();
+
+    // Takes the slot's alive readback when it is current, then resets the slot's counters for the step
+    void resetCounters(uint32_t currentFrame);
+
+    // Points the slot's input binding at the buffer holding the latest particles
+    void bindInput(uint32_t currentFrame,
+                   uint32_t input);
 
     // Throws std::invalid_argument when this device cannot hold capacity particles
     void requireCapacitySupported(uint32_t capacity) const;

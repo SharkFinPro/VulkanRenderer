@@ -179,6 +179,16 @@ namespace vke {
     m_commandCounts.triangles += trianglesPerInstance(m_drawTopology, vertexCount) * instanceCount;
   }
 
+  void CommandBuffer::drawIndirect(const vk::Buffer& buffer,
+                                   const vk::DeviceSize offset,
+                                   const uint32_t drawCount,
+                                   const uint32_t stride) const
+  {
+    m_commandBuffers[m_currentFrame].drawIndirect(buffer, offset, drawCount, stride);
+
+    m_commandCounts.drawCalls += drawCount;
+  }
+
   void CommandBuffer::drawIndexed(const uint32_t indexCount,
                                   const uint32_t instanceCount,
                                   const uint32_t firstIndex,

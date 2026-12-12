@@ -470,17 +470,23 @@ namespace vke {
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eCompute
       },
-      vk::DescriptorSetLayoutBinding { // Output particles
+      vk::DescriptorSetLayoutBinding { // Output particles, which the draw reads
         .binding = 2,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eCompute
+        .stageFlags = vk::ShaderStageFlagBits::eCompute | vk::ShaderStageFlagBits::eVertex
       },
-      vk::DescriptorSetLayoutBinding { // Alive counter
+      vk::DescriptorSetLayoutBinding { // Counters and the indirect draw
         .binding = 3,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eCompute
+      },
+      vk::DescriptorSetLayoutBinding { // Dead and alive lists; the draw reads the alive one
+        .binding = 4,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eCompute | vk::ShaderStageFlagBits::eVertex
       }
     };
 

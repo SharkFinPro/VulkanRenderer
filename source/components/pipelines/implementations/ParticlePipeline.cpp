@@ -28,6 +28,23 @@ namespace {
 
 namespace vke {
 
+  namespace {
+    // Makes the compute shader's storage writes so far visible to the given stage
+    void storageWriteBarrier(const CommandBuffer& commandBuffer,
+                             const vk::PipelineStageFlags2 dstStage,
+                             const vk::AccessFlags2 dstAccess)
+    {
+      const vk::MemoryBarrier2 barrier {
+        .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+        .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+        .dstStageMask = dstStage,
+        .dstAccessMask = dstAccess
+      };
+
+      commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+    }
+  }
+
   ParticlePipeline::ParticlePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                      const vk::DescriptorPool descriptorPool,
                                      const vk::DescriptorSetLayout particleSystemDescriptorSetLayout)
@@ -38,6 +55,13 @@ namespace vke {
     const ComputePipelineOptions computePipelineOptions {
       .shaders {
         .computeShader = "assets/shaders/particles/Particle.comp.spv"
+      },
+      .pushConstantRanges {
+        {
+          .stageFlags = vk::ShaderStageFlagBits::eCompute,
+          .offset = 0,
+          .size = sizeof(uint32_t)
+        }
       },
       .descriptorSetLayouts {
         particleSystemDescriptorSetLayout
@@ -78,38 +102,59 @@ namespace vke {
     }
 
     // The previous frames' simulation steps wrote the buffers this one reads
-    const vk::MemoryBarrier2 previousSteps {
-      .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
-      .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
-      .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
-      .dstAccessMask = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite
-    };
-
-    commandBuffer->pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &previousSteps });
+    storageWriteBarrier(*commandBuffer, vk::PipelineStageFlagBits2::eComputeShader,
+                        vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite);
 
     commandBuffer->bindPipeline(vk::PipelineBindPoint::eCompute, ComputePipeline::m_pipeline);
 
-    for (const ParticleSystemSubmission& submission : *submissions)
+    recordUpdatePass(*commandBuffer, currentFrame, *submissions);
+
+    // The spawn pass reads the dead lists and counters and appends to the alive lists
+    storageWriteBarrier(*commandBuffer, vk::PipelineStageFlagBits2::eComputeShader,
+                        vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite);
+
+    recordSpawnPass(*commandBuffer, currentFrame, *submissions);
+
+    // The host reads the counters when the frame's slot comes around again
+    storageWriteBarrier(*commandBuffer, vk::PipelineStageFlagBits2::eHost, vk::AccessFlagBits2::eHostRead);
+  }
+
+  void ParticlePipeline::recordUpdatePass(const CommandBuffer& commandBuffer,
+                                          const uint32_t currentFrame,
+                                          const std::vector<ParticleSystemSubmission>& submissions) const
+  {
+    // Advance every slot and list the dead and the live ones
+    commandBuffer.pushConstants(ComputePipeline::m_pipelineLayout, vk::ShaderStageFlagBits::eCompute, 0,
+                                PARTICLE_PASS_UPDATE);
+
+    for (const ParticleSystemSubmission& submission : submissions)
     {
-      commandBuffer->bindDescriptorSets(
-        vk::PipelineBindPoint::eCompute,
-        ComputePipeline::m_pipelineLayout,
-        0,
-        { submission.system->getDescriptorSet(currentFrame) }
-      );
+      bindSystem(commandBuffer, *submission.system, currentFrame);
 
-      commandBuffer->dispatch(particleGroupCount(submission.system->getCapacity()), 1, 1);
+      commandBuffer.dispatch(particleGroupCount(submission.system->getCapacity()), 1, 1);
     }
+  }
 
-    // The host reads the alive counters when the frame's slot comes around again
-    const vk::MemoryBarrier2 aliveCounters {
-      .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
-      .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
-      .dstStageMask = vk::PipelineStageFlagBits2::eHost,
-      .dstAccessMask = vk::AccessFlagBits2::eHostRead
-    };
+  void ParticlePipeline::recordSpawnPass(const CommandBuffer& commandBuffer,
+                                         const uint32_t currentFrame,
+                                         const std::vector<ParticleSystemSubmission>& submissions) const
+  {
+    commandBuffer.pushConstants(ComputePipeline::m_pipelineLayout, vk::ShaderStageFlagBits::eCompute, 0,
+                                PARTICLE_PASS_SPAWN);
 
-    commandBuffer->pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &aliveCounters });
+    for (const ParticleSystemSubmission& submission : submissions)
+    {
+      const uint32_t spawns = submission.system->getStepSpawnCount();
+
+      if (spawns == 0)
+      {
+        continue;
+      }
+
+      bindSystem(commandBuffer, *submission.system, currentFrame);
+
+      commandBuffer.dispatch(particleGroupCount(spawns), 1, 1);
+    }
   }
 
   void ParticlePipeline::render(const RenderInfo* renderInfo,
@@ -117,8 +162,6 @@ namespace vke {
   {
     const GraphicsPipeline* bound = nullptr;
     const vk::DescriptorSet cameraSet = m_cameraDescriptorSet->getDescriptorSet(renderInfo->currentFrame);
-
-    constexpr vk::DeviceSize offset = 0;
 
     for (const ParticleSystemSubmission& submission : *submissions)
     {
@@ -141,10 +184,22 @@ namespace vke {
 
       pipeline.bindDescriptorSet(renderInfo->commandBuffer, system.getDescriptorSet(renderInfo->currentFrame), 0);
 
-      renderInfo->commandBuffer->bindVertexBuffers(0, { system.getParticleBuffer(renderInfo->currentFrame) }, offset);
-
-      renderInfo->commandBuffer->draw(6, system.getCapacity(), 0, 0);
+      // The step wrote the live count into the draw's instance count
+      renderInfo->commandBuffer->drawIndirect(system.getCounterBuffer(renderInfo->currentFrame), 0, 1,
+                                              sizeof(ParticleCounters));
     }
+  }
+
+  void ParticlePipeline::bindSystem(const CommandBuffer& commandBuffer,
+                                    const ParticleSystem& system,
+                                    const uint32_t currentFrame) const
+  {
+    commandBuffer.bindDescriptorSets(
+      vk::PipelineBindPoint::eCompute,
+      ComputePipeline::m_pipelineLayout,
+      0,
+      { system.getDescriptorSet(currentFrame) }
+    );
   }
 
   void ParticlePipeline::createCameraDescriptorSet(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -174,7 +229,7 @@ namespace vke {
         .inputAssemblyState = gps::inputAssemblyStateTriangleList,
         .multisampleState = gps::getMultsampleState(logicalDevice),
         .rasterizationState = gps::rasterizationStateNoCull,
-        .vertexInputState = gps::vertexInputStateEmitterParticle,
+        .vertexInputState = gps::vertexInputStateRaw,
         .viewportState = gps::viewportState
       },
       .descriptorSetLayouts {

@@ -6,6 +6,9 @@
 #define PARTICLE_MAX_KEYS 8
 #define PARTICLE_GROUP_SIZE 256
 
+#define PARTICLE_PASS_UPDATE 0u
+#define PARTICLE_PASS_SPAWN 1u
+
 #define PARTICLE_FLAG_CLEAR 1u
 #define PARTICLE_FLAG_SURFACE_ONLY 2u
 #define PARTICLE_FLAG_RANDOM_DIRECTION 4u
@@ -21,6 +24,18 @@ struct Particle {
   vec4 positionAge;
   vec4 velocityLifetime;
   vec4 sizeRotationSpin;
+};
+
+// The first four members are the step's indirect draw; instanceCount counts the live particles
+struct ParticleCounters {
+  uint vertexCount;
+  uint instanceCount;
+  uint firstVertex;
+  uint firstInstance;
+  uint deadCount;
+  uint spawnTaken;
+  uint reserved0;
+  uint reserved1;
 };
 
 layout(set = 0, binding = 0) uniform ParticleParams {
@@ -156,20 +171,6 @@ float random01(inout uint state)
   state = pcg(state);
 
   return float(state >> 8) * (1.0 / 16777216.0);
-}
-
-// The step spawns into the ring's slots [spawnStart, spawnStart + spawnCount) modulo capacity
-bool isSpawnSlot(uint slot)
-{
-  uint capacity = params.spawn.x;
-  uint count = params.spawn.z;
-
-  if (count == 0u || capacity == 0u)
-  {
-    return false;
-  }
-
-  return (slot + capacity - params.spawn.y % capacity) % capacity < count;
 }
 
 bool isAlive(Particle p)

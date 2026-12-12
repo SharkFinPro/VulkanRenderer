@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 
 namespace vke {
@@ -102,7 +103,7 @@ namespace vke {
     packRanges(description, params);
 
     params.timing = { step.seconds, step.spawnWindow, 0.0f, 0.0f };
-    params.spawn = { description.maxParticles, step.spawnStart, step.spawnCount, seed };
+    params.spawn = { description.maxParticles, step.spawnCount, seed, 0u };
 
     const uint32_t counts = clampKeyCount(description.colorOverLife.size()) |
                             (clampKeyCount(description.sizeOverLife.size()) << 8) |
@@ -170,36 +171,14 @@ namespace vke {
     return a.color + (b.color - a.color) * blendFactor(a.time, b.time, t);
   }
 
-  bool isParticleSpawnSlot(const uint32_t slot,
-                           const uint32_t spawnStart,
-                           const uint32_t spawnCount,
-                           const uint32_t capacity)
+  uint32_t particleGroupCount(const uint32_t count)
   {
-    if (spawnCount == 0 || capacity == 0)
-    {
-      return false;
-    }
-
-    const uint64_t offset = (static_cast<uint64_t>(slot) + capacity - spawnStart % capacity) % capacity;
-
-    return offset < spawnCount;
+    return static_cast<uint32_t>((static_cast<uint64_t>(count) + PARTICLE_GROUP_SIZE - 1) / PARTICLE_GROUP_SIZE);
   }
 
-  uint32_t advanceParticleRing(const uint32_t spawnStart,
-                               const uint32_t spawnCount,
-                               const uint32_t capacity)
+  uint64_t particleIndexCount(const uint32_t capacity)
   {
-    if (capacity == 0)
-    {
-      return 0;
-    }
-
-    return static_cast<uint32_t>((static_cast<uint64_t>(spawnStart) + spawnCount) % capacity);
-  }
-
-  uint32_t particleGroupCount(const uint32_t capacity)
-  {
-    return static_cast<uint32_t>((static_cast<uint64_t>(capacity) + PARTICLE_GROUP_SIZE - 1) / PARTICLE_GROUP_SIZE);
+    return 2 * static_cast<uint64_t>(capacity);
   }
 
   uint32_t prewarmSpawnCount(const ParticleEmitterDescription& description)
@@ -211,7 +190,24 @@ namespace vke {
       total += burst.count;
     }
 
-    return static_cast<uint32_t>(std::min(total, static_cast<double>(description.maxParticles)));
+    return static_cast<uint32_t>(std::min(total, static_cast<double>(std::numeric_limits<uint32_t>::max())));
+  }
+
+  ParticleSpawnSpan trimParticleSpawns(const ParticleSpawnSpan& span,
+                                       const float maxLifetime,
+                                       const uint32_t capacity)
+  {
+    if (span.count == 0 || !(span.window > 0.0f))
+    {
+      return { std::min(span.count, capacity), span.window };
+    }
+
+    // Spawns per second of the window, kept for the youngest that can be alive and fit
+    const double perSecond = static_cast<double>(span.count) / span.window;
+    const double alive = std::ceil(perSecond * std::min(span.window, std::max(maxLifetime, 0.0f)));
+    const double count = std::min({ alive, static_cast<double>(span.count), static_cast<double>(capacity) });
+
+    return { static_cast<uint32_t>(count), static_cast<float>(count / perSecond) };
   }
 
   ParticleFrameHistory::ParticleFrameHistory(const uint32_t framesInFlight)
@@ -255,11 +251,29 @@ namespace vke {
     return std::ranges::any_of(m_slotSteps, [this](const uint64_t step) { return step > m_lastTaken; });
   }
 
-  std::string findParticleCapacityProblem(const uint32_t capacity,
-                                          const uint64_t maxStorageBufferRange,
-                                          const uint32_t maxComputeWorkGroupCountX)
+  uint64_t particleDeviceAllocationBytes(const uint32_t capacity,
+                                         const uint32_t framesInFlight)
   {
+    const uint64_t perFrame = static_cast<uint64_t>(capacity) * PARTICLE_BYTES +
+                              particleIndexCount(capacity) * sizeof(uint32_t) + 2 * PARTICLE_BUFFER_ALIGNMENT_SLACK;
+
+    return perFrame * framesInFlight;
+  }
+
+  std::string findParticleCapacityProblem(const uint32_t capacity,
+                                          const ParticleDeviceLimits& limits)
+  {
+    const uint64_t maxStorageBufferRange = limits.maxStorageBufferRange;
+    const uint32_t maxComputeWorkGroupCountX = limits.maxComputeWorkGroupCountX;
     const uint64_t bytes = static_cast<uint64_t>(capacity) * PARTICLE_BYTES;
+    const uint64_t allocation = particleDeviceAllocationBytes(capacity, limits.framesInFlight);
+
+    if (allocation > limits.maxMemoryAllocationSize)
+    {
+      return "maxParticles " + std::to_string(capacity) + " needs a " + std::to_string(allocation) +
+             " byte allocation, more than the device's maxMemoryAllocationSize of " +
+             std::to_string(limits.maxMemoryAllocationSize);
+    }
 
     if (bytes > maxStorageBufferRange)
     {

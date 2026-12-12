@@ -10,12 +10,15 @@
 namespace vke {
 
   class DescriptorSet;
+  class ParticleSystem;
   struct ParticleSystemSubmission;
   class UniformBuffer;
 
-  // Simulates and draws ParticleSystems. The compute pipeline is this object; the draw is one of two graphics
-  // pipelines, alpha blended or additive, each drawing a system's particles as camera-facing quads (6 vertices per
-  // instance), depth tested and not written. Set 0 of every pipeline is the system's set, set 1 the camera.
+  // Simulates and draws ParticleSystems. The compute pipeline is this object: an update pass over every system, then a
+  // spawn pass over the systems that spawn (a push constant picks the pass). The draw is one of two graphics
+  // pipelines, alpha blended or additive, each drawing a system's live particles as camera-facing quads (an indirect
+  // draw of 6 vertices per live particle), depth tested and not written. Set 0 of every pipeline is the system's set,
+  // set 1 the camera.
   class ParticlePipeline final : public ComputePipeline {
   public:
     ParticlePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -26,7 +29,8 @@ namespace vke {
     // barriers Renderer3D::recordViewUniforms issues around it.
     void recordViewUniforms(const RenderInfo& renderInfo) const;
 
-    // One dispatch per system. Every system's ParticleSystem::prepareSimulation has run for the frame.
+    // Two dispatches per spawning system, one per other system. Every system's ParticleSystem::prepareSimulation has
+    // run for the frame.
     void compute(const std::shared_ptr<CommandBuffer>& commandBuffer,
                  uint32_t currentFrame,
                  const std::vector<ParticleSystemSubmission>* submissions) const;
@@ -40,6 +44,18 @@ namespace vke {
 
     std::unique_ptr<GraphicsPipeline> m_alphaPipeline;
     std::unique_ptr<GraphicsPipeline> m_additivePipeline;
+
+    void recordUpdatePass(const CommandBuffer& commandBuffer,
+                          uint32_t currentFrame,
+                          const std::vector<ParticleSystemSubmission>& submissions) const;
+
+    void recordSpawnPass(const CommandBuffer& commandBuffer,
+                         uint32_t currentFrame,
+                         const std::vector<ParticleSystemSubmission>& submissions) const;
+
+    void bindSystem(const CommandBuffer& commandBuffer,
+                    const ParticleSystem& system,
+                    uint32_t currentFrame) const;
 
     void createCameraDescriptorSet(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                    vk::DescriptorPool descriptorPool);

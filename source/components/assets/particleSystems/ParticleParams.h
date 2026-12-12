@@ -24,6 +24,11 @@ namespace vke {
   inline constexpr uint32_t PARTICLE_FLAG_RANDOM_DIRECTION = 4u;
   inline constexpr uint32_t PARTICLE_FLAG_LOCAL_SPACE = 8u;
   inline constexpr float PARTICLE_GRAVITY = 9.81f;
+  inline constexpr uint32_t PARTICLE_QUAD_VERTICES = 6; // one camera-facing quad per live particle
+  // The compute shader's push constant: the update pass advances every slot and lists the dead and the live ones; the
+  // spawn pass then fills dead slots
+  inline constexpr uint32_t PARTICLE_PASS_UPDATE = 0;
+  inline constexpr uint32_t PARTICLE_PASS_SPAWN = 1;
 
   // std140 mirror of the ParticleParams block; only vec4, uvec4 and mat4 members, so there is no padding.
   struct ParticleParams {
@@ -40,7 +45,7 @@ namespace vke {
     glm::vec4 forceGravity;  // constantForce xyz, w = -PARTICLE_GRAVITY * gravityMultiplier (y acceleration)
     glm::vec4 boxRadius;     // boxSize xyz, radius
     glm::vec4 timing;        // x seconds this step, y spawn window, zw 0
-    glm::uvec4 spawn;        // capacity, spawnStart, spawnCount, seed
+    glm::uvec4 spawn;        // capacity, spawnCount, seed, 0
     glm::uvec4 options;      // shape, flags, generation, key counts (color | size << 8 | speed << 16)
   };
 
@@ -61,11 +66,29 @@ namespace vke {
   static_assert(offsetof(ParticleParams, spawn) == 448);
   static_assert(offsetof(ParticleParams, options) == 464);
 
+  // std430 mirror of the shader's ParticleCounters, one per frame slot in host-visible memory. The first four members
+  // are the step's indirect draw (VkDrawIndirectCommand); instanceCount is the number of live particles, read back as
+  // the alive count. The host resets it to PARTICLE_COUNTERS_RESET before the step.
+  struct ParticleCounters {
+    uint32_t vertexCount;
+    uint32_t instanceCount; // live particles after the step, listed in the alive half of the index buffer
+    uint32_t firstVertex;
+    uint32_t firstInstance;
+    uint32_t deadCount; // dead slots the update pass listed in the dead half of the index buffer
+    uint32_t spawnTaken; // spawns that asked for a dead slot; those past deadCount are dropped
+    uint32_t reserved[2];
+  };
+
+  static_assert(sizeof(ParticleCounters) == 32);
+  static_assert(offsetof(ParticleCounters, instanceCount) == 4);
+  static_assert(offsetof(ParticleCounters, deadCount) == 16);
+
+  inline constexpr ParticleCounters PARTICLE_COUNTERS_RESET { PARTICLE_QUAD_VERTICES, 0, 0, 0, 0, 0, { 0, 0 } };
+
   // One simulation step of a system.
   struct ParticleStep {
     float seconds = 0.0f;
     float spawnWindow = 0.0f; // the span over which this step's spawns are spread
-    uint32_t spawnStart = 0;
     uint32_t spawnCount = 0;
     uint32_t generation = 0;
     bool clear = false;
@@ -85,22 +108,28 @@ namespace vke {
   [[nodiscard]] glm::vec4 evaluateParticleGradient(std::span<const ParticleColorKey> keys,
                                                    float t);
 
-  // A step spawns into slots [spawnStart, spawnStart + spawnCount) modulo capacity, so a full ring replaces its oldest
-  // particles. Mirror of the shader's isSpawnSlot; false when spawnCount is 0.
-  [[nodiscard]] bool isParticleSpawnSlot(uint32_t slot,
-                                         uint32_t spawnStart,
-                                         uint32_t spawnCount,
-                                         uint32_t capacity);
+  // ceil(count / PARTICLE_GROUP_SIZE): the update pass's groups for the capacity, the spawn pass's for the step's spawns
+  [[nodiscard]] uint32_t particleGroupCount(uint32_t count);
 
-  [[nodiscard]] uint32_t advanceParticleRing(uint32_t spawnStart,
-                                             uint32_t spawnCount,
-                                             uint32_t capacity);
+  // The index buffer's length in uints: the dead list in [0, capacity) and the alive list in [capacity, 2 * capacity)
+  [[nodiscard]] uint64_t particleIndexCount(uint32_t capacity);
 
-  // ceil(capacity / PARTICLE_GROUP_SIZE)
-  [[nodiscard]] uint32_t particleGroupCount(uint32_t capacity);
-
-  // As many particles as one full cycle emits (rate * duration rounded down plus every burst), at most maxParticles.
+  // As many particles as one full cycle emits (rate * duration rounded down plus every burst), saturating at the
+  // largest uint32_t; trimParticleSpawns then keeps the ones that can be alive.
   [[nodiscard]] uint32_t prewarmSpawnCount(const ParticleEmitterDescription& description);
+
+  // A step's spawns, spread evenly over the window before its end: the k-th youngest of count is window * (k + u) / count
+  // old, u random in [0, 1).
+  struct ParticleSpawnSpan {
+    uint32_t count = 0;
+    float window = 0.0f;
+  };
+
+  // The youngest part of a span at the same spawns per second: none older than maxLifetime (they would spawn dead) and
+  // at most capacity. Unchanged when the window is not positive.
+  [[nodiscard]] ParticleSpawnSpan trimParticleSpawns(const ParticleSpawnSpan& span,
+                                                     float maxLifetime,
+                                                     uint32_t capacity);
 
   // Which of the frames-in-flight buffers holds the latest particles, and whether a slot's alive-count readback is
   // current. A system is simulated only on frames it is submitted, so the newest buffer is not always the previous
@@ -131,10 +160,25 @@ namespace vke {
     std::vector<uint64_t> m_slotSteps; // per slot: the step it holds a readback of, 0 for none
   };
 
+  // The device limits a system's capacity must fit
+  struct ParticleDeviceLimits {
+    uint64_t maxStorageBufferRange = 0;
+    uint32_t maxComputeWorkGroupCountX = 0;
+    uint64_t maxMemoryAllocationSize = 0;
+    uint32_t framesInFlight = 0;
+  };
+
+  // Alignment allowance per buffer in a system's shared allocation
+  inline constexpr uint64_t PARTICLE_BUFFER_ALIGNMENT_SLACK = 64 * 1024;
+
+  // The bytes of a system's device-local allocation: its particle and index buffers for every frame slot, with
+  // PARTICLE_BUFFER_ALIGNMENT_SLACK for each buffer
+  [[nodiscard]] uint64_t particleDeviceAllocationBytes(uint32_t capacity,
+                                                       uint32_t framesInFlight);
+
   // Why a device cannot hold capacity particles (one problem, naming the limit), or empty when it can.
   [[nodiscard]] std::string findParticleCapacityProblem(uint32_t capacity,
-                                                        uint64_t maxStorageBufferRange,
-                                                        uint32_t maxComputeWorkGroupCountX);
+                                                        const ParticleDeviceLimits& limits);
 }
 
 #endif

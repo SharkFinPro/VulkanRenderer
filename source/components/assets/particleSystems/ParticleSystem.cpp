@@ -2,17 +2,94 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
-#include "components/pipelines/implementations/vertexInputs/EmitterParticle.h"
-#include "components/pipelines/uniformBuffers/UniformBuffer.h"
-#include "utilities/Buffers.h"
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
 namespace vke {
   namespace {
+    static_assert(offsetof(ParticleCounters, vertexCount) == offsetof(vk::DrawIndirectCommand, vertexCount) &&
+                  offsetof(ParticleCounters, instanceCount) == offsetof(vk::DrawIndirectCommand, instanceCount) &&
+                  offsetof(ParticleCounters, firstVertex) == offsetof(vk::DrawIndirectCommand, firstVertex) &&
+                  offsetof(ParticleCounters, firstInstance) == offsetof(vk::DrawIndirectCommand, firstInstance),
+                  "the counters start with the indirect draw");
+
+    vk::DeviceSize particleBufferBytes(const uint32_t capacity)
+    {
+      return static_cast<vk::DeviceSize>(capacity) * PARTICLE_BYTES;
+    }
+
+    vk::DeviceSize indexBufferBytes(const uint32_t capacity)
+    {
+      return particleIndexCount(capacity) * sizeof(uint32_t);
+    }
+
+    vk::raii::Buffer createUnboundBuffer(const LogicalDevice& logicalDevice,
+                                         const vk::DeviceSize size,
+                                         const vk::BufferUsageFlags usage)
+    {
+      return logicalDevice.createBuffer({
+        .size = size,
+        .usage = usage,
+        .sharingMode = vk::SharingMode::eExclusive
+      });
+    }
+
+    // A type with the preferred properties as well when there is one, else one with the required properties
+    uint32_t findPreferredMemoryType(const PhysicalDevice& physicalDevice,
+                                     const uint32_t memoryTypeBits,
+                                     const vk::MemoryPropertyFlags required,
+                                     const vk::MemoryPropertyFlags preferred)
+    {
+      try
+      {
+        return physicalDevice.findMemoryType(memoryTypeBits, required | preferred);
+      }
+      catch (const std::runtime_error&)
+      {
+        return physicalDevice.findMemoryType(memoryTypeBits, required);
+      }
+    }
+
+    // Binds every buffer to one new allocation of a memory type they all accept; returns each buffer's offset
+    std::vector<vk::DeviceSize> bindToOneAllocation(const LogicalDevice& logicalDevice,
+                                                    const std::vector<vk::raii::Buffer*>& buffers,
+                                                    const vk::MemoryPropertyFlags required,
+                                                    const vk::MemoryPropertyFlags preferred,
+                                                    vk::raii::DeviceMemory& memory)
+    {
+      std::vector<vk::DeviceSize> offsets;
+      vk::DeviceSize size = 0;
+      uint32_t memoryTypeBits = ~0u;
+
+      for (const vk::raii::Buffer* buffer : buffers)
+      {
+        const vk::MemoryRequirements requirements = buffer->getMemoryRequirements();
+
+        size = (size + requirements.alignment - 1) / requirements.alignment * requirements.alignment;
+        offsets.push_back(size);
+        size += requirements.size;
+        memoryTypeBits &= requirements.memoryTypeBits;
+      }
+
+      logicalDevice.allocateMemory({
+        .allocationSize = size,
+        .memoryTypeIndex = findPreferredMemoryType(*logicalDevice.getPhysicalDevice(), memoryTypeBits, required,
+                                                   preferred)
+      }, memory);
+
+      for (size_t i = 0; i < buffers.size(); ++i)
+      {
+        buffers[i]->bindMemory(memory, offsets[i]);
+      }
+
+      return offsets;
+    }
+
     vk::WriteDescriptorSet storageBufferWrite(const vk::DescriptorSet descriptorSet,
                                               const uint32_t binding,
                                               const vk::DescriptorBufferInfo& bufferInfo)
@@ -39,7 +116,6 @@ namespace vke {
       m_framesInFlight(logicalDevice->getMaxFramesInFlight()),
       m_descriptorAllocator(descriptorAllocator),
       m_descriptorSetLayout(descriptorSetLayout),
-      m_paramsUniform(std::make_shared<UniformBuffer>(logicalDevice, sizeof(ParticleParams))),
       m_history(logicalDevice->getMaxFramesInFlight()),
       m_pendingClear(true)
   {
@@ -66,20 +142,17 @@ namespace vke {
   {
     m_descriptorSet.reset();
 
-    for (size_t i = 0; i < m_buffers.aliveMapped.size(); ++i)
+    // Freeing the host memory unmaps it
     {
-      m_buffers.aliveMemory[i].unmapMemory();
+      const FrameBuffers destroyed = std::move(m_buffers);
     }
 
-    m_buffers.aliveMapped.clear();
-    m_buffers.aliveBuffers.clear();
-    m_buffers.aliveMemory.clear();
-    m_buffers.particleBuffers.clear();
-    m_buffers.particleMemory.clear();
+    m_buffers = FrameBuffers {};
+    m_paramsBufferInfos.clear();
     m_particleBufferInfos.clear();
-    m_aliveBufferInfos.clear();
+    m_indexBufferInfos.clear();
+    m_counterBufferInfos.clear();
 
-    m_paramsUniform.reset();
     m_descriptorAllocator.reset();
   }
 
@@ -112,7 +185,6 @@ namespace vke {
     m_history.invalidate();
     m_aliveCount = 0;
     m_pendingClear = true;
-    m_ringHead = 0;
 
     resetPending();
     armPrewarm();
@@ -128,7 +200,9 @@ namespace vke {
     const uint32_t spawn = m_clock.advance(seconds);
 
     m_pendingSeconds += seconds;
-    m_pendingSpawn = std::min(m_capacity, m_pendingSpawn + spawn);
+    // Saturating: the step keeps only the youngest spawns that fit (trimParticleSpawns)
+    m_pendingSpawn = static_cast<uint32_t>(std::min<uint64_t>(std::numeric_limits<uint32_t>::max(),
+                                                              static_cast<uint64_t>(m_pendingSpawn) + spawn));
   }
 
   void ParticleSystem::play()
@@ -183,48 +257,69 @@ namespace vke {
   {
     requireActive("ParticleSystem::prepareSimulation");
 
-    // This slot's previous frame has finished, so its alive counter is final and the GPU is done with it
-    void* const aliveCounter = m_buffers.aliveMapped[currentFrame];
-
-    if (m_history.takeReadback(currentFrame))
-    {
-      std::memcpy(&m_aliveCount, aliveCounter, sizeof(uint32_t));
-    }
-
-    const uint32_t zero = 0;
-    std::memcpy(aliveCounter, &zero, sizeof(uint32_t));
+    resetCounters(currentFrame);
 
     const std::optional<uint32_t> input = m_history.beginSimulation(currentFrame);
 
-    if (input && *input != m_boundInput[currentFrame])
+    if (input)
     {
-      m_boundInput[currentFrame] = *input;
-
-      m_descriptorSet->updateDescriptorSet(currentFrame, [this, input](const vk::DescriptorSet set, size_t)
-      {
-        return storageBufferWrite(set, 1, m_particleBufferInfos[*input]);
-      });
+      bindInput(currentFrame, *input);
     }
+
+    const ParticleEmitterDescription& description = m_clock.getDescription();
+
+    const ParticleSpawnSpan spawns = trimParticleSpawns(
+      { .count = m_pendingSpawn, .window = m_spawnWindow > 0.0f ? m_spawnWindow : m_pendingSeconds },
+      description.lifetime.max, m_capacity);
 
     const ParticleStep step {
       .seconds = m_pendingSeconds,
-      .spawnWindow = m_spawnWindow > 0.0f ? m_spawnWindow : m_pendingSeconds,
-      .spawnStart = m_ringHead,
-      .spawnCount = m_pendingSpawn,
+      .spawnWindow = spawns.window,
+      .spawnCount = spawns.count,
       .generation = m_generation,
       .clear = m_pendingClear || !input
     };
 
-    const ParticleParams params = packParticleParams(m_clock.getDescription(), step, modelMatrix, m_seed);
+    const ParticleParams params = packParticleParams(description, step, modelMatrix, m_seed);
 
-    m_paramsUniform->update(currentFrame, &params);
+    std::memcpy(m_buffers.paramsMapped[currentFrame], &params, sizeof(ParticleParams));
 
-    m_ringHead = advanceParticleRing(m_ringHead, m_pendingSpawn, m_capacity);
+    m_stepSpawnCount = spawns.count;
     ++m_generation;
     m_pendingClear = false;
     m_simulatedThisFrame = true;
 
     resetPending();
+  }
+
+  void ParticleSystem::resetCounters(const uint32_t currentFrame)
+  {
+    // This slot's previous frame has finished, so its counters are final and the GPU is done with them
+    void* const counters = m_buffers.counterMapped[currentFrame];
+
+    if (m_history.takeReadback(currentFrame))
+    {
+      std::memcpy(&m_aliveCount, static_cast<const char*>(counters) + offsetof(ParticleCounters, instanceCount),
+                  sizeof(uint32_t));
+    }
+
+    std::memcpy(counters, &PARTICLE_COUNTERS_RESET, sizeof(ParticleCounters));
+  }
+
+  void ParticleSystem::bindInput(const uint32_t currentFrame,
+                                 const uint32_t input)
+  {
+    if (input == m_boundInput[currentFrame])
+    {
+      return;
+    }
+
+    m_boundInput[currentFrame] = input;
+
+    m_descriptorSet->updateDescriptorSet(currentFrame, [this, input](const vk::DescriptorSet set, size_t)
+    {
+      return storageBufferWrite(set, 1, m_particleBufferInfos[input]);
+    });
   }
 
   bool ParticleSystem::isSimulatedThisFrame() const
@@ -242,9 +337,14 @@ namespace vke {
     return m_descriptorSet->getDescriptorSet(currentFrame);
   }
 
-  vk::Buffer ParticleSystem::getParticleBuffer(const uint32_t currentFrame) const
+  vk::Buffer ParticleSystem::getCounterBuffer(const uint32_t currentFrame) const
   {
-    return *m_buffers.particleBuffers[currentFrame];
+    return *m_buffers.counterBuffers[currentFrame];
+  }
+
+  uint32_t ParticleSystem::getStepSpawnCount() const
+  {
+    return m_stepSpawnCount;
   }
 
   uint32_t ParticleSystem::getCapacity() const
@@ -261,27 +361,47 @@ namespace vke {
   {
     FrameBuffers buffers;
 
-    const vk::DeviceSize particleBytes = static_cast<vk::DeviceSize>(capacity) * sizeof(EmitterParticle);
+    for (uint32_t i = 0; i < m_framesInFlight; ++i)
+    {
+      buffers.particleBuffers.push_back(createUnboundBuffer(*m_logicalDevice, particleBufferBytes(capacity),
+                                                            vk::BufferUsageFlagBits::eStorageBuffer));
+      buffers.indexBuffers.push_back(createUnboundBuffer(*m_logicalDevice, indexBufferBytes(capacity),
+                                                         vk::BufferUsageFlagBits::eStorageBuffer));
+      buffers.paramsBuffers.push_back(createUnboundBuffer(*m_logicalDevice, sizeof(ParticleParams),
+                                                          vk::BufferUsageFlagBits::eUniformBuffer));
+      buffers.counterBuffers.push_back(createUnboundBuffer(*m_logicalDevice, sizeof(ParticleCounters),
+                                                           vk::BufferUsageFlagBits::eStorageBuffer |
+                                                           vk::BufferUsageFlagBits::eIndirectBuffer));
+    }
+
+    std::vector<vk::raii::Buffer*> deviceBuffers;
+    std::vector<vk::raii::Buffer*> hostBuffers;
 
     for (uint32_t i = 0; i < m_framesInFlight; ++i)
     {
-      Buffers::createBuffer(m_logicalDevice, particleBytes,
-                            vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eVertexBuffer,
-                            vk::MemoryPropertyFlagBits::eDeviceLocal,
-                            buffers.particleBuffers.emplace_back(nullptr),
-                            buffers.particleMemory.emplace_back(nullptr));
+      deviceBuffers.push_back(&buffers.particleBuffers[i]);
+      deviceBuffers.push_back(&buffers.indexBuffers[i]);
+      hostBuffers.push_back(&buffers.paramsBuffers[i]);
+      hostBuffers.push_back(&buffers.counterBuffers[i]);
+    }
 
-      Buffers::createBuffer(m_logicalDevice, sizeof(uint32_t),
-                            vk::BufferUsageFlagBits::eStorageBuffer,
-                            vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-                            buffers.aliveBuffers.emplace_back(nullptr),
-                            buffers.aliveMemory.emplace_back(nullptr));
+    bindToOneAllocation(*m_logicalDevice, deviceBuffers, vk::MemoryPropertyFlagBits::eDeviceLocal, {},
+                        buffers.deviceMemory);
 
-      void* const mapped = buffers.aliveMemory.back().mapMemory(0, sizeof(uint32_t));
+    // Device local when the device can map such memory, since every spawn takes a slot with atomics on the counters
+    const std::vector<vk::DeviceSize> hostOffsets = bindToOneAllocation(
+      *m_logicalDevice, hostBuffers,
+      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
+      vk::MemoryPropertyFlagBits::eDeviceLocal, buffers.hostMemory);
 
-      std::memset(mapped, 0, sizeof(uint32_t));
+    auto* const mapped = static_cast<std::byte*>(buffers.hostMemory.mapMemory(0, vk::WholeSize));
 
-      buffers.aliveMapped.push_back(mapped);
+    for (uint32_t i = 0; i < m_framesInFlight; ++i)
+    {
+      buffers.paramsMapped.push_back(mapped + hostOffsets[2 * i]);
+      buffers.counterMapped.push_back(mapped + hostOffsets[2 * i + 1]);
+
+      std::memcpy(buffers.counterMapped.back(), &PARTICLE_COUNTERS_RESET, sizeof(ParticleCounters));
     }
 
     return buffers;
@@ -293,21 +413,35 @@ namespace vke {
     m_buffers = std::move(buffers);
     m_capacity = capacity;
 
+    m_paramsBufferInfos.clear();
     m_particleBufferInfos.clear();
-    m_aliveBufferInfos.clear();
+    m_indexBufferInfos.clear();
+    m_counterBufferInfos.clear();
 
     for (uint32_t i = 0; i < m_framesInFlight; ++i)
     {
+      m_paramsBufferInfos.push_back({
+        .buffer = *m_buffers.paramsBuffers[i],
+        .offset = 0,
+        .range = sizeof(ParticleParams)
+      });
+
       m_particleBufferInfos.push_back({
         .buffer = *m_buffers.particleBuffers[i],
         .offset = 0,
-        .range = static_cast<vk::DeviceSize>(capacity) * sizeof(EmitterParticle)
+        .range = particleBufferBytes(capacity)
       });
 
-      m_aliveBufferInfos.push_back({
-        .buffer = *m_buffers.aliveBuffers[i],
+      m_indexBufferInfos.push_back({
+        .buffer = *m_buffers.indexBuffers[i],
         .offset = 0,
-        .range = sizeof(uint32_t)
+        .range = indexBufferBytes(capacity)
+      });
+
+      m_counterBufferInfos.push_back({
+        .buffer = *m_buffers.counterBuffers[i],
+        .offset = 0,
+        .range = sizeof(ParticleCounters)
       });
     }
   }
@@ -325,11 +459,19 @@ namespace vke {
 
       m_boundInput[frame] = previous;
 
-      return std::array<vk::WriteDescriptorSet, 4> {
-        m_paramsUniform->getDescriptorSet(0, set, frame),
+      return std::array<vk::WriteDescriptorSet, 5> {
+        vk::WriteDescriptorSet {
+          .dstSet = set,
+          .dstBinding = 0,
+          .dstArrayElement = 0,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eUniformBuffer,
+          .pBufferInfo = &m_paramsBufferInfos[frame]
+        },
         storageBufferWrite(set, 1, m_particleBufferInfos[previous]),
         storageBufferWrite(set, 2, m_particleBufferInfos[frame]),
-        storageBufferWrite(set, 3, m_aliveBufferInfos[frame])
+        storageBufferWrite(set, 3, m_counterBufferInfos[frame]),
+        storageBufferWrite(set, 4, m_indexBufferInfos[frame])
       };
     });
   }
@@ -338,8 +480,12 @@ namespace vke {
   {
     const vk::PhysicalDeviceLimits limits = m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits;
 
-    const std::string problem = findParticleCapacityProblem(capacity, limits.maxStorageBufferRange,
-                                                            limits.maxComputeWorkGroupCount[0]);
+    const std::string problem = findParticleCapacityProblem(capacity, {
+      .maxStorageBufferRange = limits.maxStorageBufferRange,
+      .maxComputeWorkGroupCountX = limits.maxComputeWorkGroupCount[0],
+      .maxMemoryAllocationSize = m_logicalDevice->getPhysicalDevice()->getMaxMemoryAllocationSize(),
+      .framesInFlight = m_framesInFlight
+    });
 
     if (!problem.empty())
     {
@@ -349,7 +495,7 @@ namespace vke {
 
   void ParticleSystem::retireBuffers()
   {
-    // Compute writes these buffers and the vertex input reads them, so frames in flight may still use them.
+    // Compute writes these buffers and the draw reads them, so frames in flight may still use them.
     m_logicalDevice->retireHandles(std::move(m_buffers));
 
     m_buffers = FrameBuffers {};

@@ -210,6 +210,14 @@ namespace vke {
     >().get<vk::PhysicalDeviceRayTracingPipelinePropertiesKHR>();
   }
 
+  vk::DeviceSize PhysicalDevice::getMaxMemoryAllocationSize() const
+  {
+    return m_physicalDevice.getProperties2<
+      vk::PhysicalDeviceProperties2,
+      vk::PhysicalDeviceMaintenance3Properties
+    >().get<vk::PhysicalDeviceMaintenance3Properties>().maxMemoryAllocationSize;
+  }
+
   bool PhysicalDevice::supportsRelaxedExtendedInstruction() const
   {
     return m_supportsRelaxedExtendedInstruction;
