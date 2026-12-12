@@ -45,6 +45,20 @@ namespace vke {
       return { glm::min(a.min, b.min), glm::max(a.max, b.max) };
     }
 
+    // The shader sums float steps, so a particle may overshoot an exact bound by rounding: grow the box by a little
+    // more than that, relative to its farthest coordinate
+    AABB withRoundingMargin(const AABB& box)
+    {
+      if (box.isEmpty())
+      {
+        return box;
+      }
+
+      const glm::vec3 farthest = glm::max(glm::abs(box.min), glm::abs(box.max));
+
+      return grow(box, 1e-4f * std::max({ farthest.x, farthest.y, farthest.z, 1.0f }));
+    }
+
     bool sameBox(const AABB& a,
                  const AABB& b)
     {
@@ -82,7 +96,8 @@ namespace vke {
   }
 
   float particleMaxHalfExtent(const ParticleEmitterDescription& description,
-                              const float speedScale)
+                              const float spawnSpeedScale,
+                              const float forceScale)
   {
     const float size = description.size.max * particleSizeCurveMax(description);
     const float flat = 0.5f * std::sqrt(2.0f) * size;
@@ -93,8 +108,8 @@ namespace vke {
     }
 
     const float speed = particleSpeedCurveMax(description) *
-                        (description.speed.max * speedScale +
-                         particleMaxAcceleration(description) * description.lifetime.max);
+                        (description.speed.max * spawnSpeedScale +
+                         particleMaxAcceleration(description) * description.lifetime.max * forceScale);
     const float length = size + speed * description.velocityStretch;
 
     return 0.5f * std::sqrt(size * size + length * length);
@@ -234,7 +249,8 @@ namespace vke {
   {
     const float scale = history.speedScale();
 
-    return grow(history.bounds(), particleMaxTravel(description, scale) + particleMaxHalfExtent(description, scale));
+    return withRoundingMargin(grow(history.bounds(),
+                                   particleMaxTravel(description, scale) + particleMaxHalfExtent(description, scale)));
   }
 
   AABB particleWorldBounds(const ParticleEmitterDescription& description,
@@ -242,6 +258,8 @@ namespace vke {
   {
     const AABB local = grow(particleSpawnBounds(description.shape), particleMaxTravel(description));
 
-    return grow(transformAABB(local, model), particleMaxHalfExtent(description, particleModelScale(model)));
+    const float scale = particleModelScale(model);
+
+    return withRoundingMargin(grow(transformAABB(local, model), particleMaxHalfExtent(description, scale, scale)));
   }
 }

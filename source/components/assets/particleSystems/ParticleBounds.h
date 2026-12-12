@@ -28,9 +28,12 @@ namespace vke {
                                         float speedScale = 1.0f);
 
   // The farthest a drawn quad corner reaches from its particle's center in the world, at the largest size and speed.
-  // speedScale is the model's scale for a velocity-facing quad, whose stretch follows the world velocity.
+  // A velocity-facing quad stretches with the world velocity: spawnSpeedScale scales the spawn speed and forceScale
+  // what the forces add. A world-space system scales only the spawn speed by the model; a local-space one draws its
+  // whole velocity through the model, so both take the model's scale.
   [[nodiscard]] float particleMaxHalfExtent(const ParticleEmitterDescription& description,
-                                            float speedScale = 1.0f);
+                                            float spawnSpeedScale = 1.0f,
+                                            float forceScale = 1.0f);
 
   // The box of the shape's spawn positions in the emitter's local space
   [[nodiscard]] AABB particleSpawnBounds(const ParticleShapeDescription& shape);

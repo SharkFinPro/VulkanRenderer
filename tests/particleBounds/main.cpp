@@ -322,13 +322,16 @@ namespace {
 
   // The farthest any corner of a quad at the largest size and speed reaches from its center, over random
   // rotations, directions and views; the first sample lies along the view's x axis, where the reach is greatest
+  // The drawn world speed is at most the spawn speed and what the forces add, each through its scale: world space
+  // scales only the spawn velocity by the model, local space draws the whole velocity through it
   float farthestCorner(const Description& d,
-                       const float speedScale,
+                       const float spawnSpeedScale,
+                       const float forceScale,
                        Rng& rng)
   {
     const float size = d.size.max * vke::particleSizeCurveMax(d);
     const float speed = vke::particleSpeedCurveMax(d) *
-                        (d.speed.max * speedScale + vke::particleMaxAcceleration(d) * d.lifetime.max);
+                        (d.speed.max * spawnSpeedScale + vke::particleMaxAcceleration(d) * d.lifetime.max * forceScale);
     const std::array<glm::vec2, 4> corners { glm::vec2 { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
     const auto facing = static_cast<uint32_t>(d.facing);
     float farthest = 0.0f;
@@ -367,15 +370,16 @@ namespace {
     {
       for (const vke::ParticleFacing facing : facings)
       {
-        for (const float scale : { 1.0f, 2.5f })
+        // Spawn and force scales: no model, a scaled world-space model, a scaled local-space model
+        for (const glm::vec2 scales : { glm::vec2 { 1.0f, 1.0f }, glm::vec2 { 2.5f, 1.0f }, glm::vec2 { 2.5f, 2.5f } })
         {
           Description d = cases[c];
           d.facing = facing;
 
-          const float bound = vke::particleMaxHalfExtent(d, scale);
-          const float reach = farthestCorner(d, scale, rng);
-          const std::string name = "facing " + std::to_string(static_cast<int>(facing)) + " scale " +
-                                   std::to_string(scale);
+          const float bound = vke::particleMaxHalfExtent(d, scales.x, scales.y);
+          const float reach = farthestCorner(d, scales.x, scales.y, rng);
+          const std::string name = "facing " + std::to_string(static_cast<int>(facing)) + " scales " +
+                                   std::to_string(scales.x) + ", " + std::to_string(scales.y);
 
           check(reach <= bound * (1.0f + TOLERANCE), label(d, c, "corners stay within the half extent, " + name));
           check(reach >= bound * (1.0f - TOLERANCE), label(d, c, "the half extent is reached, " + name));
