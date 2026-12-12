@@ -1,4 +1,4 @@
-﻿#include "../common/gui.h"
+#include "../common/gui.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>

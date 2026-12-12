@@ -16,8 +16,9 @@ namespace vke {
 
   // Simulates and draws ParticleSystems. The compute pipeline is this object: an update pass over every system, then a
   // spawn pass over the systems that spawn (a push constant picks the pass). The draw is one of two graphics
-  // pipelines, alpha blended or additive, each drawing a system's live particles as camera-facing quads (an indirect
-  // draw of 6 vertices per live particle), depth tested and not written. Set 0 of every pipeline is the system's set,
+  // pipelines, alpha blended or additive, each drawing a system's live particles as quads facing the camera, stretched
+  // along their motion or flat per the description's facing (an indirect draw of 6 vertices per live particle), depth
+  // tested and not written. Set 0 of every pipeline is the system's set,
   // set 1 the camera.
   class ParticlePipeline final : public ComputePipeline {
   public:
