@@ -6,6 +6,7 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
+#include "components/profiler/Profiler.h"
 #include <glm/mat4x4.hpp>
 
 namespace {
@@ -29,19 +30,30 @@ namespace {
 namespace vke {
 
   namespace {
-    // Makes the compute shader's storage writes so far visible to the given stage
-    void storageWriteBarrier(const CommandBuffer& commandBuffer,
-                             const vk::PipelineStageFlags2 dstStage,
-                             const vk::AccessFlags2 dstAccess)
+    // Makes the writes so far of the source stage visible to the given stage
+    void writeBarrier(const CommandBuffer& commandBuffer,
+                      const vk::PipelineStageFlags2 srcStage,
+                      const vk::AccessFlags2 srcAccess,
+                      const vk::PipelineStageFlags2 dstStage,
+                      const vk::AccessFlags2 dstAccess)
     {
       const vk::MemoryBarrier2 barrier {
-        .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
-        .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+        .srcStageMask = srcStage,
+        .srcAccessMask = srcAccess,
         .dstStageMask = dstStage,
         .dstAccessMask = dstAccess
       };
 
       commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+    }
+
+    // Makes the compute shader's storage writes so far visible to the given stage
+    void storageWriteBarrier(const CommandBuffer& commandBuffer,
+                             const vk::PipelineStageFlags2 dstStage,
+                             const vk::AccessFlags2 dstAccess)
+    {
+      writeBarrier(commandBuffer, vk::PipelineStageFlagBits2::eComputeShader,
+                   vk::AccessFlagBits2::eShaderStorageWrite, dstStage, dstAccess);
     }
   }
 
@@ -101,6 +113,8 @@ namespace vke {
       return;
     }
 
+    const GpuProfileScope particlesScope(*commandBuffer, "Particles");
+
     // The previous frames' simulation steps wrote the buffers this one reads
     storageWriteBarrier(*commandBuffer, vk::PipelineStageFlagBits2::eComputeShader,
                         vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite);
@@ -115,8 +129,40 @@ namespace vke {
 
     recordSpawnPass(*commandBuffer, currentFrame, *submissions);
 
-    // The host reads the counters when the frame's slot comes around again
-    storageWriteBarrier(*commandBuffer, vk::PipelineStageFlagBits2::eHost, vk::AccessFlagBits2::eHostRead);
+    recordReadbacks(*commandBuffer, currentFrame, *submissions);
+
+    // The host reads the counters and readbacks when the frame's slot comes around again
+    writeBarrier(*commandBuffer,
+                 vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eCopy,
+                 vk::AccessFlagBits2::eShaderStorageWrite | vk::AccessFlagBits2::eTransferWrite,
+                 vk::PipelineStageFlagBits2::eHost, vk::AccessFlagBits2::eHostRead);
+  }
+
+  void ParticlePipeline::recordReadbacks(const CommandBuffer& commandBuffer,
+                                         const uint32_t currentFrame,
+                                         const std::vector<ParticleSystemSubmission>& submissions) const
+  {
+    bool barrierRecorded = false;
+
+    for (const ParticleSystemSubmission& submission : submissions)
+    {
+      const vk::Buffer readback = submission.system->getReadbackBuffer();
+
+      if (!readback)
+      {
+        continue;
+      }
+
+      if (!barrierRecorded)
+      {
+        storageWriteBarrier(commandBuffer, vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferRead);
+        barrierRecorded = true;
+      }
+
+      const vk::BufferCopy region { .size = submission.system->getParticleBufferSize() };
+
+      commandBuffer.copyBuffer(submission.system->getParticleBuffer(currentFrame), readback, region);
+    }
   }
 
   void ParticlePipeline::recordUpdatePass(const CommandBuffer& commandBuffer,
@@ -160,6 +206,8 @@ namespace vke {
   void ParticlePipeline::render(const RenderInfo* renderInfo,
                                 const std::vector<ParticleSystemSubmission>* submissions) const
   {
+    const GpuProfileScope particlesScope(*renderInfo->commandBuffer, "Particles");
+
     const GraphicsPipeline* bound = nullptr;
     const vk::DescriptorSet cameraSet = m_cameraDescriptorSet->getDescriptorSet(renderInfo->currentFrame);
 

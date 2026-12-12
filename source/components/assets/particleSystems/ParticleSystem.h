@@ -10,6 +10,7 @@
 #include <vulkan/vulkan_raii.hpp>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace vke {
@@ -17,6 +18,19 @@ namespace vke {
   class DescriptorAllocator;
   class DescriptorSet;
   class LogicalDevice;
+
+  // One live particle as a readback found it, in the system's simulation space (world, or the emitter's local space)
+  struct ParticleSnapshot {
+    uint32_t slot = 0;
+    glm::vec3 position { 0.0f };
+    float age = 0.0f;
+    glm::vec3 velocity { 0.0f };
+    float lifetime = 0.0f;
+    float size = 0.0f;
+    float rotation = 0.0f;
+    float angularVelocity = 0.0f;
+    float random = 0.0f; // the particle's own random number in [0, 1)
+  };
 
   // Particles simulated and drawn on the GPU from a ParticleEmitterDescription. The application advances it with its
   // own clock (advance) and submits it each frame (Renderer3D::renderParticleSystem); the engine reads no clock. The
@@ -64,6 +78,15 @@ namespace vke {
 
     [[nodiscard]] uint32_t getSeed() const;
 
+    // Asks for a copy of the particles after the next simulated step, for tests and tools; nothing waits for it. A
+    // different maxParticles before that step is simulated drops the request.
+    void requestReadback();
+
+    // The live particles of the requested step in slot order, once its frame has finished: when the system is next
+    // simulated in the same frame slot (frames in flight later while it is submitted every frame). nullopt before
+    // that; taking the result clears it.
+    [[nodiscard]] std::optional<std::vector<ParticleSnapshot>> takeReadback();
+
     // Engine side: once per frame for a submitted system, before compute is recorded. Takes the frame slot's alive
     // readback, resets its counters, writes this step's parameters for the frame and picks the input buffer.
     void prepareSimulation(uint32_t currentFrame,
@@ -81,6 +104,11 @@ namespace vke {
 
     // The spawns of the step prepareSimulation last wrote, for the spawn pass's dispatch
     [[nodiscard]] uint32_t getStepSpawnCount() const;
+
+    // The frame's simulation output, and the buffer a readback copies it into this frame (null when none does)
+    [[nodiscard]] vk::Buffer getParticleBuffer(uint32_t currentFrame) const;
+    [[nodiscard]] vk::Buffer getReadbackBuffer() const;
+    [[nodiscard]] vk::DeviceSize getParticleBufferSize() const;
 
     [[nodiscard]] uint32_t getCapacity() const;
 
@@ -102,6 +130,14 @@ namespace vke {
       std::vector<vk::raii::Buffer> counterBuffers;
       std::vector<void*> paramsMapped;
       std::vector<void*> counterMapped;
+    };
+
+    // Host-visible copy of one frame's particles; destroyed in reverse order, the buffer before its memory
+    struct ReadbackBuffer {
+      vk::raii::DeviceMemory memory = nullptr;
+      vk::raii::Buffer buffer = nullptr;
+      void* mapped = nullptr;
+      uint32_t capacity = 0;
     };
 
     ParticleEmitterClock m_clock;
@@ -133,6 +169,12 @@ namespace vke {
     bool m_simulatedThisFrame = false;
 
     uint32_t m_stepSpawnCount = 0;
+
+    ReadbackBuffer m_readback;
+    bool m_readbackRequested = false;
+    bool m_readbackRecordedThisFrame = false;
+    std::optional<uint32_t> m_readbackSlot; // the frame slot whose step the readback buffer holds, until taken
+    std::optional<std::vector<ParticleSnapshot>> m_readbackResult;
     uint32_t m_generation = 0;
 
     [[nodiscard]] FrameBuffers allocateBuffers(uint32_t capacity) const;
@@ -156,6 +198,11 @@ namespace vke {
 
     // The next step spawns one full cycle, spread over the duration, when the description asks for a prewarm
     void armPrewarm();
+
+    // Takes a finished readback of the slot, then starts the requested one in it
+    void updateReadback(uint32_t currentFrame);
+
+    void retireReadback();
 
     void resetPending();
   };

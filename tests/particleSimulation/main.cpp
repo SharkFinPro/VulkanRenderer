@@ -5,9 +5,13 @@
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
 #include <source/VulkanEngine.h>
+#include "Profile.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
+#include <algorithm>
 #include <cmath>
+#include <optional>
+#include <tuple>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -22,8 +26,10 @@
 
 // Scripted GPU checks of the particle simulation at a fixed 1/60 s step: spawn counts against the CPU clock, a full
 // system keeping its live particles, dead slots reused, a prewarm, a freeze, a restart, and 1,000 small systems beside
-// one of 65,536. Alive counts are read back frames late, so every check runs a few frames after its systems stopped
-// changing. Prints PASS or FAIL for each and exits non-zero on a failure.
+// one of 65,536, and particle readbacks: two systems with one seed hold the same particles, another seed different
+// ones, and advance(0) leaves every particle as it was. Alive counts and readbacks arrive frames late, so every check
+// runs a few frames after its systems stopped changing. Prints PASS or FAIL for each and exits non-zero on a failure.
+// --profile N instead measures N frames of 100,000 live particles (Profile.cpp).
 namespace {
 
   constexpr float STEP = 1.0f / 60.0f;
@@ -75,6 +81,11 @@ namespace {
     std::shared_ptr<vke::ParticleSystem> large;
     std::vector<std::shared_ptr<vke::ParticleSystem>> many;
 
+    // Two systems with one seed and a third with another, read back after the same steps
+    std::shared_ptr<vke::ParticleSystem> twinA;
+    std::shared_ptr<vke::ParticleSystem> twinB;
+    std::shared_ptr<vke::ParticleSystem> otherSeed;
+
     vke::ParticleEmitterClock rateReference;
     vke::ParticleEmitterClock burstReference;
     vke::ParticleEmitterClock skippedReference;
@@ -82,7 +93,31 @@ namespace {
     uint32_t skippedSpawned = 0;
     uint32_t burstSpawned = 0;
     uint32_t frozenAlive = 0;
+
+    using Readback = std::optional<std::vector<vke::ParticleSnapshot>>;
+    Readback twinAParticles;
+    Readback twinBParticles;
+    Readback otherSeedParticles;
+    Readback frozenFirst;
+    Readback frozenSecond;
   };
+
+  // Moving, dragged, curved and spread: every term of the step shows in the particles
+  vke::ParticleEmitterDescription twinDescription()
+  {
+    vke::ParticleEmitterDescription description = longLived(2000);
+    description.duration = 1.0f;
+    description.looping = true;
+    description.rate = 200.0f;
+    description.lifetime = { 1.0f, 3.0f };
+    description.speed = { 1.0f, 3.0f };
+    description.shape.type = vke::ParticleEmitterShape::sphere;
+    description.gravityMultiplier = 0.5f;
+    description.drag = 0.5f;
+    description.speedOverLife = { { 0.0f, 1.0f }, { 1.0f, 0.25f } };
+
+    return description;
+  }
 
   vke::ParticleEmitterDescription rateDescription()
   {
@@ -155,6 +190,10 @@ namespace {
       systems.many.push_back(assets.createParticleSystem(burst(MANY_PARTICLES), 100 + i));
     }
 
+    systems.twinA = assets.createParticleSystem(twinDescription(), 7);
+    systems.twinB = assets.createParticleSystem(twinDescription(), 7);
+    systems.otherSeed = assets.createParticleSystem(twinDescription(), 8);
+
     return systems;
   }
 
@@ -208,6 +247,11 @@ namespace {
 
     systems.large->advance(burstStep);
 
+    for (const auto* system : { &systems.twinA, &systems.twinB, &systems.otherSeed })
+    {
+      (*system)->advance(STEP);
+    }
+
     for (const auto& system : systems.many)
     {
       system->advance(burstStep);
@@ -251,6 +295,92 @@ namespace {
              "a system submitted every other frame keeps every particle across the skipped frames (" +
              std::to_string(alive) + " alive, " + std::to_string(systems.skippedSpawned) + " emitted)");
     }
+  }
+
+  // Same particles, bit for bit, in some order; withSlots also requires each in the same slot
+  bool sameParticles(std::vector<vke::ParticleSnapshot> a,
+                     std::vector<vke::ParticleSnapshot> b,
+                     const bool withSlots)
+  {
+    const auto fields = [withSlots](const vke::ParticleSnapshot& p) {
+      return std::make_tuple(p.random, p.age, p.lifetime, p.position.x, p.position.y, p.position.z, p.velocity.x,
+                             p.velocity.y, p.velocity.z, p.size, p.rotation, p.angularVelocity,
+                             withSlots ? p.slot : 0u);
+    };
+
+    const auto byFields = [&fields](const vke::ParticleSnapshot& l, const vke::ParticleSnapshot& r) {
+      return fields(l) < fields(r);
+    };
+
+    std::ranges::sort(a, byFields);
+    std::ranges::sort(b, byFields);
+
+    return std::ranges::equal(a, b, [&fields](const vke::ParticleSnapshot& l, const vke::ParticleSnapshot& r) {
+      return fields(l) == fields(r);
+    });
+  }
+
+  void collect(vke::ParticleSystem& system,
+               Systems::Readback& into)
+  {
+    if (!into)
+    {
+      into = system.takeReadback();
+    }
+  }
+
+  void requestReadbacks(Systems& systems,
+                        const uint32_t frame)
+  {
+    if (frame == 60)
+    {
+      systems.twinA->requestReadback();
+      systems.twinB->requestReadback();
+      systems.otherSeed->requestReadback();
+    }
+
+    // Frozen from frame 120 to the restart at 170
+    if (frame == 125 || frame == 150)
+    {
+      systems.rate->requestReadback();
+    }
+
+    collect(*systems.twinA, systems.twinAParticles);
+    collect(*systems.twinB, systems.twinBParticles);
+    collect(*systems.otherSeed, systems.otherSeedParticles);
+    collect(*systems.rate, frame < 150 ? systems.frozenFirst : systems.frozenSecond);
+  }
+
+  void checkDeterminism(const Systems& systems,
+                        const uint32_t frame)
+  {
+    if (frame != 75)
+    {
+      return;
+    }
+
+    const bool read = systems.twinAParticles && systems.twinBParticles && systems.otherSeedParticles;
+
+    expect(read && !systems.twinAParticles->empty(), "readbacks of three systems arrive (" +
+           std::to_string(read ? systems.twinAParticles->size() : 0) + " live particles)");
+    expect(read && sameParticles(*systems.twinAParticles, *systems.twinBParticles, false),
+           "two systems with one seed hold the same particles, bit for bit");
+    expect(read && !sameParticles(*systems.twinAParticles, *systems.otherSeedParticles, false),
+           "another seed gives other particles");
+  }
+
+  void checkFrozenBuffer(const Systems& systems,
+                         const uint32_t frame)
+  {
+    if (frame != 165)
+    {
+      return;
+    }
+
+    const bool read = systems.frozenFirst && systems.frozenSecond && !systems.frozenFirst->empty();
+
+    expect(read && sameParticles(*systems.frozenFirst, *systems.frozenSecond, true),
+           "advance(0) leaves every particle and its slot unchanged over 25 frames");
   }
 
   void checkBursts(const Systems& systems,
@@ -324,6 +454,8 @@ namespace {
     checkFull(systems, frame);
     checkPrewarm(systems, frame);
     checkScale(systems, frame);
+    checkDeterminism(systems, frame);
+    checkFrozenBuffer(systems, frame);
   }
 
   void submitSystems(vke::Renderer3D& renderer3D,
@@ -346,26 +478,35 @@ namespace {
     {
       renderer3D.renderParticleSystem(system, model);
     }
+
+    for (const auto* system : { &systems.twinA, &systems.twinB, &systems.otherSeed })
+    {
+      renderer3D.renderParticleSystem(*system, model);
+    }
   }
 
-  vke::EngineConfig createEngineConfig(const bool raster)
-  {
-    return {
-      .window {
-        .width = 800,
-        .height = 600,
-        .title = "Particle Simulation",
-        .closeOnEscape = true
-      },
-      .rendering {
-        .rayTracingEnabled = !raster
-      }
-    };
-  }
+} // namespace
+
+vke::EngineConfig createParticleEngineConfig(const bool raster)
+{
+  return {
+    .window {
+      .width = 800,
+      .height = 600,
+      .title = "Particle Simulation",
+      .closeOnEscape = true
+    },
+    .rendering {
+      .rayTracingEnabled = !raster
+    }
+  };
+}
+
+namespace {
 
   void runScript(const bool raster)
   {
-    vke::VulkanEngine renderer(createEngineConfig(raster));
+    vke::VulkanEngine renderer(createParticleEngineConfig(raster));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
 
@@ -380,6 +521,7 @@ namespace {
     for (; renderer.isActive() && frame <= LAST_FRAME; ++frame)
     {
       advanceSystems(systems, frame);
+      requestReadbacks(systems, frame);
       checkSystems(systems, frame);
       submitSystems(*renderer3D, systems, frame);
 
@@ -401,15 +543,45 @@ namespace {
   }
 } // namespace
 
-// --raster turns ray tracing off
+namespace {
+  struct Options {
+    bool raster = false;
+    uint32_t profileFrames = 0; // 0: the scripted checks
+  };
+
+  bool parseArguments(const int argc,
+                      char** argv,
+                      Options& options)
+  {
+    for (int i = 1; i < argc; ++i)
+    {
+      if (std::strcmp(argv[i], "--raster") == 0)
+      {
+        options.raster = true;
+      }
+      else if (std::strcmp(argv[i], "--profile") == 0 && i + 1 < argc)
+      {
+        options.profileFrames = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+      }
+      else
+      {
+        return false;
+      }
+    }
+
+    return true;
+  }
+}
+
+// --raster turns ray tracing off; --profile N measures N frames of 100,000 live particles instead of the checks
 int main(const int argc,
          char** argv)
 {
-  const bool raster = argc == 2 && std::strcmp(argv[1], "--raster") == 0;
+  Options options;
 
-  if (argc > 2 || (argc == 2 && !raster))
+  if (!parseArguments(argc, argv, options))
   {
-    std::cerr << "Usage: particleSimulation [--raster]\n";
+    std::cerr << "Usage: particleSimulation [--raster] [--profile N]\n";
     return EXIT_FAILURE;
   }
 
@@ -418,7 +590,13 @@ int main(const int argc,
 
   try
   {
-    runScript(raster);
+    if (options.profileFrames != 0)
+    {
+      runParticleProfile(options.raster, options.profileFrames);
+      return EXIT_SUCCESS;
+    }
+
+    runScript(options.raster);
   }
   catch (const std::exception& e)
   {
