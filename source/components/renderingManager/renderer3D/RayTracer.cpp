@@ -22,6 +22,8 @@
 #include <glm/matrix.hpp>
 #include <algorithm>
 #include <bit>
+#include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -37,7 +39,11 @@ namespace vke {
     // std140 packs these straight after the vec3, matching this struct's layout.
     float nearPlane;
     float farPlane;
+    // The view's class bit: the cull mask of its rays
+    uint32_t cullMask;
   };
+
+  static_assert(offsetof(CameraUniformRT, cullMask) == 212, "The shaders' camera block puts cullMask after farPlane");
 
   namespace {
     // Smallest per-frame buffer, in elements, so a scene that grows one object at a time doesn't
@@ -86,10 +92,13 @@ namespace vke {
   bool RayTracer::prepare(const RenderInfo* renderInfo,
                           const std::shared_ptr<PipelineManager>& pipelineManager,
                           const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                          const std::span<const uint32_t> objectInstanceMasks,
                           const std::shared_ptr<Cloud>& cloud,
                           const std::span<const TracedVolumeChunk> volumeChunks,
                           const FoliageSubmissions& foliage)
   {
+    assert(objectInstanceMasks.size() == renderObjects.size());
+
     if (renderObjects.empty() && !cloud && volumeChunks.empty() && foliage.empty())
     {
       return false;
@@ -124,7 +133,7 @@ namespace vke {
 
       updateFoliageGeometryInfos(frame, tracesFoliage, renderInfo->currentFrame);
 
-      buildTLAS(renderInfo, renderObjects, cloud, volumeChunks, tracesFoliage);
+      buildTLAS(renderInfo, renderObjects, objectInstanceMasks, cloud, volumeChunks, tracesFoliage);
     }
 
     recordTraceInputBarrier(renderInfo, copiedGeometry);
@@ -141,7 +150,8 @@ namespace vke {
     return true;
   }
 
-  void RayTracer::recordViewUniforms(const RenderInfo& renderInfo) const
+  void RayTracer::recordViewUniforms(const RenderInfo& renderInfo,
+                                     const uint32_t cullMask) const
   {
     const auto projectionMatrix = renderInfo.getProjectionMatrix();
 
@@ -151,7 +161,8 @@ namespace vke {
       .projection = projectionMatrix,
       .viewPosition = renderInfo.viewPosition,
       .nearPlane = renderInfo.nearPlane,
-      .farPlane = renderInfo.farPlane
+      .farPlane = renderInfo.farPlane,
+      .cullMask = cullMask
     };
 
     m_cameraUniformRT->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &cameraUBORT);
@@ -215,6 +226,7 @@ namespace vke {
 
   void RayTracer::buildTLAS(const RenderInfo* renderInfo,
                             const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                            const std::span<const uint32_t> objectInstanceMasks,
                             const std::shared_ptr<Cloud>& cloud,
                             const std::span<const TracedVolumeChunk> volumeChunks,
                             const bool tracesFoliage)
@@ -226,7 +238,8 @@ namespace vke {
 
     reserveTLAS(frame, instanceCount);
 
-    populateInstances(static_cast<vk::AccelerationStructureInstanceKHR*>(frame.instances.data), renderObjects, cloud,
+    populateInstances(static_cast<vk::AccelerationStructureInstanceKHR*>(frame.instances.data), renderObjects,
+                      objectInstanceMasks, cloud,
                       volumeChunks, tracesFoliage, renderInfo->currentFrame);
 
     const vk::AccelerationStructureGeometryInstancesDataKHR instancesData {
@@ -383,6 +396,7 @@ namespace vke {
 
   void RayTracer::populateInstances(vk::AccelerationStructureInstanceKHR* instances,
                                     const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                    const std::span<const uint32_t> objectInstanceMasks,
                                     const std::shared_ptr<Cloud>& cloud,
                                     const std::span<const TracedVolumeChunk> volumeChunks,
                                     const bool tracesFoliage,
@@ -396,7 +410,7 @@ namespace vke {
     for (const auto& renderObject : renderObjects)
     {
       instances[instanceIndex] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLAS(),
-                                              instanceIndex, 0, 0xFF, opaque);
+                                              instanceIndex, 0, objectInstanceMasks[instanceIndex], opaque);
 
       ++instanceIndex;
     }
@@ -408,7 +422,7 @@ namespace vke {
     for (const TracedVolumeChunk& chunk : volumeChunks)
     {
       instances[instanceIndex] = makeInstance(chunk.modelMatrix, chunk.mesh->getBLAS(), chunkIndex, 2,
-                                              chunk.castsShadows ? 0xFFu : 0x01u,
+                                              chunk.instanceMask,
                                               vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable | opaque);
 
       ++instanceIndex;
@@ -419,16 +433,17 @@ namespace vke {
     {
       const glm::mat4 modelMatrix = glm::scale(glm::translate(glm::mat4(1.0f), cloud->getTranslation()), cloud->getScale());
 
-      instances[instanceIndex] = makeInstance(modelMatrix, cloud->getBLAS(), instanceIndex, 1, 0xFF, opaque);
+      instances[instanceIndex] = makeInstance(modelMatrix, cloud->getBLAS(), instanceIndex, 1,
+                                              s_allViewClassesMask | s_shadowCasterInstanceMask, opaque);
 
       ++instanceIndex;
     }
 
-    // Foliage vertices are already in world space. Its leaves are seen from both sides, and it casts no traced shadows
-    // (mask 0x01), as it casts no shadow maps in raster.
+    // Foliage vertices are already in world space. Its leaves are seen from both sides by every view, and it casts no
+    // traced shadows, as it casts no shadow maps in raster.
     if (tracesFoliage)
     {
-      instances[instanceIndex] = makeInstance(glm::mat4(1.0f), m_foliageTracer->getBLAS(currentFrame), 0, 3, 0x01,
+      instances[instanceIndex] = makeInstance(glm::mat4(1.0f), m_foliageTracer->getBLAS(currentFrame), 0, 3, s_allViewClassesMask,
                                               vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable);
     }
   }

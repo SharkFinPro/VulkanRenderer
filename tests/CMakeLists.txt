@@ -166,6 +166,10 @@ add_subdirectory(viewRules)
 add_test(NAME viewRules COMMAND viewRules)
 add_dependencies(build_all viewRules)
 
+add_subdirectory(viewMasks)
+add_test(NAME viewMasks COMMAND viewMasks)
+add_dependencies(build_all viewMasks)
+
 add_subdirectory(volumeScheduling)
 add_test(NAME volumeScheduling COMMAND volumeScheduling)
 add_dependencies(build_all volumeScheduling)

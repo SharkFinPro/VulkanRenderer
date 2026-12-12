@@ -7,14 +7,9 @@
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_nonuniform_qualifier  : require
 #include "../common/Lighting.glsl"
+#include "InstanceMasks.glsl"
+#include "RayPayload.glsl"
 #include "RayRecursion.glsl"
-
-struct RayPayload {
-  vec3 color;
-  int depth;
-  // Distance from the ray origin to the first surface hit, -1 where there is none.
-  float hitDistance;
-};
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
@@ -83,11 +78,11 @@ layout(set = 1, binding = 3) uniform Camera {
   vec3 position;
 } camera;
 
-// Whether anything that casts traced shadows (instance mask 0x02) lies along the ray, as an inline ray query rather than
-// a traced ray: no miss shader or payload, and no call, so the values this shader keeps across a shadow test stay in
-// registers instead of being saved to and restored from local memory around it. Every instance with mask 0x02 is
-// opaque (foliage, the one that is not, has mask 0x01 and casts no traced shadow), so the query forces opaque and has
-// no candidates to resolve. Past the recursion limit nothing is shadowed, as for a traced shadow ray.
+// Whether anything that casts traced shadows (instance mask bit shadowCasterMask) lies along the ray, as an inline ray
+// query rather than a traced ray: no miss shader or payload, and no call, so the values this shader keeps across a
+// shadow test stay in registers instead of being saved to and restored from local memory around it. Every instance with
+// that bit is opaque (foliage, the one that is not, casts no traced shadow), so the query forces opaque and has no
+// candidates to resolve. Past the recursion limit nothing is shadowed, as for a traced shadow ray.
 bool isOccludedRay(int depth, vec3 origin, vec3 direction, float tMax)
 {
   if (!canTraceFrom(depth))
@@ -96,7 +91,7 @@ bool isOccludedRay(int depth, vec3 origin, vec3 direction, float tMax)
   }
 
   rayQueryEXT query;
-  rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0x02,
+  rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, shadowCasterMask,
                         origin, 0.001, direction, tMax);
 
   while (rayQueryProceedEXT(query))
@@ -416,7 +411,7 @@ void main()
     traceRayEXT(
       tlas,
       gl_RayFlagsCullBackFacingTrianglesEXT,
-      0xFF,
+      payload.cullMask,
       0,
       0,
       0,
@@ -449,7 +444,7 @@ void main()
     traceRayEXT(
       tlas,
       gl_RayFlagsCullBackFacingTrianglesEXT,
-      0xFF,
+      payload.cullMask,
       0,
       0,
       0,

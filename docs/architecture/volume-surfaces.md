@@ -103,6 +103,7 @@ All `VolumeSurface` and `AssetManager` calls stay on the frame thread.
 - `volume.rchit` blends the corner weights by barycentrics and samples with `textureLod` at a ray-cone LOD (an
   approximation for primary rays), with the triplanar math shared with the raster shader in
   `common/VolumeMaterial.glsl`.
-- Instance mask bit 0x01 is seen by camera and secondary rays, 0x02 casts traced shadows (set unless
-  `setCastsShadows(false)`); shadow rays use mask 0x02. It is lit by traced shadows and has no reflection or
-  refraction. Picking and outlines stay raster passes.
+- The instance mask's bits 0..6 are the view classes that see the chunk (its submission's view mask) and bit 7 casts
+  traced shadows (set unless `setCastsShadows(false)`); shadow rays use that bit
+  ([rendering.md](rendering.md#view-masks)). It is lit by traced shadows and has no reflection or refraction.
+  Picking and outlines stay raster passes.

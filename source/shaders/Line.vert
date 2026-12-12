@@ -4,12 +4,14 @@ layout(push_constant) uniform PushConstants {
     mat4 viewProjection;
     vec2 viewportSize;
     float alphaScale;
+    uint viewMask;
 };
 
 layout(location = 0) in vec3 inStart;
 layout(location = 1) in vec3 inEnd;
 layout(location = 2) in vec4 inColor;
 layout(location = 3) in float inWidth;
+layout(location = 4) in uint inViewMask;
 
 layout(location = 0) out vec4 outColor;
 
@@ -20,6 +22,12 @@ const vec2 CORNERS[6] = vec2[](
 );
 
 void main() {
+    // A line this view does not draw goes where the near plane rejection sends it
+    if ((inViewMask & viewMask) == 0u) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+
     outColor = vec4(inColor.rgb, inColor.a * alphaScale);
 
     vec4 a = viewProjection * vec4(inStart, 1.0);

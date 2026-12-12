@@ -203,9 +203,13 @@ namespace vke {
     std::vector<LiveViewInfo> live;
     live.reserve(m_views.size());
 
+    uint32_t usedSlots = 0;
+
     for (const auto& view : m_views)
     {
       live.push_back({ view->getName(), view->getPresentation() });
+
+      usedSlots |= view->getViewMask().getBits();
     }
 
     const ViewValidation validation = validateNewView(config.name, config.presentation, live);
@@ -215,7 +219,10 @@ namespace vke {
       throw std::invalid_argument(describeViewValidation(validation));
     }
 
-    auto view = std::make_shared<View>(m_logicalDevice, std::move(config), *m_commandPool, m_renderTargetLayouts);
+    // validateNewView found fewer than 32 live views, so a slot is free
+    const uint32_t slot = chooseViewSlot(usedSlots).value();
+
+    auto view = std::make_shared<View>(m_logicalDevice, std::move(config), slot, *m_commandPool, m_renderTargetLayouts);
 
     m_views.push_back(view);
 
@@ -723,7 +730,8 @@ namespace vke {
         .extent = view->m_extent,
         .fieldOfView = view->m_fieldOfView,
         .nearPlane = view->m_nearPlane,
-        .farPlane = view->m_farPlane
+        .farPlane = view->m_farPlane,
+        .viewMask = view->getViewMask()
       });
 
       m_viewFlags.push_back(ViewFrameFlags {

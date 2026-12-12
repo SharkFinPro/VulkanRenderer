@@ -1,6 +1,7 @@
 #ifndef VKE_VIEWRULES_H
 #define VKE_VIEWRULES_H
 
+#include "ViewMask.h"
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -26,7 +27,8 @@ namespace vke {
     valid,
     emptyName,
     duplicateName,
-    secondMainWindow
+    secondMainWindow,
+    tooManyViews
   };
 
   [[nodiscard]] constexpr ViewValidation validateNewView(const std::string_view name,
@@ -57,6 +59,11 @@ namespace vke {
       }
     }
 
+    if (live.size() >= ViewMask::s_maxViews)
+    {
+      return ViewValidation::tooManyViews;
+    }
+
     return ViewValidation::valid;
   }
 
@@ -71,6 +78,8 @@ namespace vke {
         return "a live view already has this name";
       case ViewValidation::secondMainWindow:
         return "only one view can fill the main window";
+      case ViewValidation::tooManyViews:
+        return "at most 32 views can be live at once";
       case ViewValidation::valid:
         break;
     }

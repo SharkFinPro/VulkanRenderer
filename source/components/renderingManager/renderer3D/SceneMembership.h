@@ -9,6 +9,13 @@
 
 namespace vke {
 
+  // What admit decided: isEntry when the submission is the object's scene entry, and entry the object's place among the
+  // frame's scene entries (the order of their first admission), or s_noEntry for a view-only submission.
+  struct SceneAdmission {
+    bool isEntry;
+    uint32_t entry;
+  };
+
   // Decides, per submission, whether an object enters the scene: the shadow maps and the ray traced TLAS. A view-only
   // submission never does; a scene submission does the first time its object is seen in the frame, however many
   // pipelines it is submitted with. The first scene submission therefore decides the object's place in those lists, and
@@ -18,15 +25,16 @@ namespace vke {
   // more distinct objects than any before it, so a steady frame allocates nothing.
   class SceneMembership {
   public:
-    // True when this submission is the object's scene entry
-    [[nodiscard]] bool admit(const void* object,
-                             const bool viewOnly)
+    static constexpr uint32_t s_noEntry = ~0u;
+
+    [[nodiscard]] SceneAdmission admit(const void* object,
+                                       const bool viewOnly)
     {
       assert(object);
 
       if (viewOnly)
       {
-        return false;
+        return { false, s_noEntry };
       }
 
       if ((m_count + 1) * 2 > m_table.size())
@@ -38,17 +46,16 @@ namespace vke {
 
       for (size_t i = hash(object) & mask;; i = (i + 1) & mask)
       {
-        if (m_table[i] == object)
+        if (m_table[i].object == object)
         {
-          return false;
+          return { false, m_table[i].entry };
         }
 
-        if (!m_table[i])
+        if (!m_table[i].object)
         {
-          m_table[i] = object;
-          ++m_count;
+          m_table[i] = Slot{ object, static_cast<uint32_t>(m_count) };
 
-          return true;
+          return { true, static_cast<uint32_t>(m_count++) };
         }
       }
     }
@@ -57,12 +64,17 @@ namespace vke {
     {
       if (m_count != 0)
       {
-        std::ranges::fill(m_table, nullptr);
+        std::ranges::fill(m_table, Slot{});
         m_count = 0;
       }
     }
 
   private:
+    struct Slot {
+      const void* object = nullptr;
+      uint32_t entry = 0;
+    };
+
     [[nodiscard]] static size_t hash(const void* object)
     {
       constexpr uint64_t golden = 0x9E3779B97F4A7C15ull;
@@ -71,28 +83,28 @@ namespace vke {
 
     void grow()
     {
-      std::vector<const void*> old(std::max<size_t>(m_table.size() * 2, 16), nullptr);
+      std::vector<Slot> old(std::max<size_t>(m_table.size() * 2, 16));
       old.swap(m_table);
 
       const size_t mask = m_table.size() - 1;
 
-      for (const void* object : old)
+      for (const Slot& slot : old)
       {
-        if (object)
+        if (slot.object)
         {
-          size_t i = hash(object) & mask;
+          size_t i = hash(slot.object) & mask;
 
-          while (m_table[i])
+          while (m_table[i].object)
           {
             i = (i + 1) & mask;
           }
 
-          m_table[i] = object;
+          m_table[i] = slot;
         }
       }
     }
 
-    std::vector<const void*> m_table;
+    std::vector<Slot> m_table;
     size_t m_count = 0;
   };
 

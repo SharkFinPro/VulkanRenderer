@@ -6,6 +6,7 @@
 #include <glm/vec4.hpp>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace vke {
@@ -23,6 +24,8 @@ namespace vke {
     glm::vec4 color;
     // Framebuffer pixels of the scene image
     float width;
+    // The views that draw the line, as ViewMask bits
+    uint32_t viewMask;
 
     static constexpr vk::VertexInputBindingDescription getBindingDescription()
     {
@@ -33,7 +36,7 @@ namespace vke {
       };
     }
 
-    static constexpr std::array<vk::VertexInputAttributeDescription, 4> getAttributeDescriptions()
+    static constexpr std::array<vk::VertexInputAttributeDescription, 5> getAttributeDescriptions()
     {
       return {{
         {
@@ -59,12 +62,18 @@ namespace vke {
           .binding = 0,
           .format = vk::Format::eR32Sfloat,
           .offset = offsetof(LineInstance, width)
+        },
+        {
+          .location = 4,
+          .binding = 0,
+          .format = vk::Format::eR32Uint,
+          .offset = offsetof(LineInstance, viewMask)
         }
       }};
     }
   };
 
-  static_assert(sizeof(LineInstance) == 44, "The vertex attributes assume a tightly packed LineInstance");
+  static_assert(sizeof(LineInstance) == 48, "The vertex attributes assume a tightly packed LineInstance");
 
   // One list of lines per DebugDepth value, indexed by the enum
   using LineBatches = std::array<std::vector<LineInstance>, s_debugDepthModeCount>;

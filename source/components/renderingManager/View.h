@@ -1,6 +1,7 @@
 #ifndef VKE_VIEW_H
 #define VKE_VIEW_H
 
+#include "ViewMask.h"
 #include "ViewRules.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include <glm/mat4x4.hpp>
@@ -51,6 +52,7 @@ namespace vke {
     // Create views with RenderingManager::createView, which checks the config.
     View(std::shared_ptr<LogicalDevice> logicalDevice,
          ViewConfig config,
+         uint32_t slot,
          vk::CommandPool commandPool,
          std::shared_ptr<const RenderTargetLayouts> layouts);
 
@@ -59,6 +61,10 @@ namespace vke {
     [[nodiscard]] const std::string& getName() const;
 
     [[nodiscard]] ViewPresentation getPresentation() const;
+
+    // The mask naming this view alone, for the render submissions' viewMask. A slot is reused by a view created after
+    // this one is destroyed, so don't keep a destroyed view's mask.
+    [[nodiscard]] ViewMask getViewMask() const;
 
     void setCameraParameters(glm::vec3 position,
                              const glm::mat4& viewMatrix);
@@ -130,6 +136,8 @@ namespace vke {
     std::string m_name;
 
     ViewPresentation m_presentation;
+
+    uint32_t m_slot;
 
     std::shared_ptr<Camera> m_camera;
 
