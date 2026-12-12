@@ -14,7 +14,9 @@ and update it in the same change when that behavior moves. Mouse picking has its
   `RenderingManager::createView` and destroys them with `destroyView`, between frames; the engine creates none. An
   editor creates one per panel, a game one that fills the window. `ViewConfig` holds the name (unique among live views;
   the ImGui window title), the presentation, an optional `Camera` the engine drives, the projection and whether
-  `Renderer2D` draws over it. `ViewRules.h` holds the checks that need no Vulkan (headless test `viewRules`).
+  `Renderer2D` draws over it. `ViewRules.h` holds the checks that need no Vulkan (headless test `viewRules`). At most 32
+  views are live at once. Each holds a slot, and `View::getViewMask()` is the `ViewMask` naming it alone, which limits a
+  submission to chosen views ([View masks](#view-masks)).
 - `ViewPresentation::imGuiWindow` is an ImGui window titled by the view's name, dockable
   (`ImGuiInstance::dockCenter(name)`) and detachable; with the dockspace off it floats. `mainWindow` fills the main
   window: the swapchain pass blits it before ImGui, its input comes from `!WantCaptureMouse` and its overlay is drawn on
@@ -61,7 +63,8 @@ and update it in the same change when that behavior moves. Mouse picking has its
    and each view's own culled lists, with the directional light cascades fitted to that view and their lists (raster
    only), all in the one draw-slot buffer.
    The picking lists are built once against the picking view (`choosePickingView`: the first hovered rendered view,
-   else the first rendered one). `getVolumeChunkCounts()` reports the first rendered view's counts.
+   else the first rendered one) and hold only the submissions whose view mask includes it.
+   `getVolumeChunkCounts()` reports the first rendered view's counts.
 3. The point and spot light shadow maps once (raster), or the ray tracing preparation once (foliage triangles, merged
    geometry, TLAS, cloud uniform).
 4. For each view, in a "View" GPU span: its camera uniforms, then (raster) its directional light shadow maps, its
@@ -106,6 +109,8 @@ recorded is never rewritten.
   shader runs; each chunk is its own draw, so the order merges nothing); alpha-tested picking by material then model;
   the outline mask by mask value then model, opaque outlines first and then the alpha-tested ones by mask value,
   material and model (so where outlines of different colors overlap, an alpha-tested one is drawn over an opaque one).
+- A view's pipeline, volume surface and outline lists, and the picking lists, leave out the submissions whose view mask
+  does not include that view ([View masks](#view-masks)); the shadow lists take every submission.
 - The lists are culled against the view they are drawn from, using each submission's world bounds
   (`Model::getBounds` under the model matrix, computed with the object table): scene, picking and outline lists
   against the camera; each shadow-casting spot or directional light's list against its own view-projection; each
@@ -115,6 +120,37 @@ recorded is never rewritten.
 - The shadow lists' render submissions and every list's volume chunks are cut from candidate orders sorted once per
   frame with the lists' own comparator (`sortDrawCandidates`, `drawsBefore`), so `buildDrawRuns` finds them in order
   and only checks (it sorts anything else).
+
+## View masks
+
+- A submission is drawn in every view unless the application gives it a `ViewMask` (`ViewMask.h`, header-only, headless
+  test `viewMasks`): the last parameter of `renderObject`, `renderPickableObject`, `renderOutline`,
+  `renderVolumeSurface`, `renderParticleSystem`, `renderLine` and `renderAxes`, and `DebugStyle::viewMask` for the
+  shapes. A default mask
+  includes every view, so a caller that passes none is unchanged. A mask is a set of 32 view slots: `RenderingManager`
+  gives each new view the lowest slot no live view holds (`chooseViewSlot`), `View::getViewMask()` names it alone, and
+  `ViewMask::all().without(mask)` and `|` build the rest. A destroyed view's slot is reused by a later view, so don't
+  keep its mask; `destroyView` takes it out of the masks of the lines kept for a lifetime (`Renderer3D::forgetView`),
+  dropping a line left with no view, while lines kept for every view stay so.
+- A mask decides what a view draws, picks and outlines. A submission is in a view's lists when its mask includes the
+  view (`includes`): `buildPipelineRuns`, the view's volume surface list, its outline lists, the particle systems
+  (`ParticlePipeline::render`) and the picking lists against the picking view. Debug lines carry their mask in
+  `LineInstance::viewMask` and `Line.vert` rejects the ones the view's `RenderInfo::viewMask` (a push constant) does not
+  include, so a timed line keeps its mask for its lifetime. `viewOnlyDrawsTestDepth` counts a view's own particle
+  systems and lines only.
+- Shadows are part of the world, so a mask never affects them: every shadow-casting submission shadows every view,
+  whichever views draw it. The point and spot light lists, the directional cascade lists, the caster bounds and
+  `m_slotInScene` ignore masks, which keeps raster and ray traced lighting matching.
+- Smoke systems, sword ferns, the cloud, the grid and 2D take no mask and are drawn in every view.
+- Ray tracing shares one TLAS between views, so a view's rays tell what they may see by the instance mask's 8 bits: bit 7
+  (`s_shadowCasterInstanceMask`, `InstanceMasks.glsl`) marks a shadow caster and is the cull mask of every shadow ray,
+  and bits 0..6 are the visibility bits of up to 7 view classes (`RayViewClasses.h`). `Renderer3D::updateSceneData`
+  groups the rendered views that no traced submission tells apart into one class (`RayViewClasses::assign`; with
+  default masks all views are one class, bit 0), a view's rays take its class bit as their cull mask (the camera block's
+  `cullMask`, then `payload.cullMask` for the secondary rays), and an instance's visibility is the class bits of the
+  views its mask includes, joined over all the scene submissions of its object (`SceneMembership::admit` returns the
+  object's entry index). Foliage and the cloud are seen by every class. Views past the 7th class share the last bit,
+  so they see each other's submissions, with one warning.
 
 ## Draw runs
 
@@ -174,7 +210,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
 
 ## Outlines
 
-`Renderer3D::renderOutline(object, color)` outlines an object (width: `setOutlineWidth`, in scene-image pixels) on
+`Renderer3D::renderOutline(object, color)` outlines an object (width: `setOutlineWidth`, in scene-image pixels, and only
+in the views its view mask includes) on
 top of however it is drawn normally, so it keeps its own material. A mask pass before the scene pass draws the
 outlined objects' own draw calls, without a depth test so the outline shows through occluders, into a single-sample
 `R8_UINT` mask (value = color index + 1, at most 255 colors), and a fullscreen composite then draws a disc-shaped

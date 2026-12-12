@@ -29,6 +29,9 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
   against the view it is drawn from. Scene-pass culling is opt-in: only pipelines listed in `cullsByBounds`
   (`Renderer3D.cpp`) are culled, and one whose draw displaces or emits geometry (curtains, snake, crosses) must
   never be listed.
+- Per-view lists (pipelines, volume surfaces, outlines, particles, lines) and the picking lists filter by the
+  submissions' view masks; the shared lists (shadow maps, the TLAS's shadow bit) take every submission, so shadows
+  match between raster and ray tracing.
 - Draws within a pass are not in submission order. The sorted pipelines don't blend; a new one that blends cannot
   rely on submission order.
 - Under ray tracing, anything drawn after the composite that tests depth must be covered by

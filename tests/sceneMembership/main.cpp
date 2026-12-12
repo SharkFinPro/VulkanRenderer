@@ -27,39 +27,76 @@ namespace {
   {
     vke::SceneMembership membership;
 
-    check(!membership.admit(&g_objects[0], true), "a view-only submission is not a scene entry");
-    check(!membership.admit(&g_objects[0], true), "a second view-only submission is not one either");
+    check(!membership.admit(&g_objects[0], true).isEntry, "a view-only submission is not a scene entry");
+    check(!membership.admit(&g_objects[0], true).isEntry, "a second view-only submission is not one either");
+    check(membership.admit(&g_objects[0], true).entry == vke::SceneMembership::s_noEntry,
+          "a view-only submission has no entry index");
   }
 
   void checkSceneEntersOnce()
   {
     vke::SceneMembership membership;
 
-    check(membership.admit(&g_objects[0], false), "the first scene submission is the entry");
-    check(!membership.admit(&g_objects[0], false), "a second scene submission of the object is not");
-    check(membership.admit(&g_objects[1], false), "another object is its own entry");
+    check(membership.admit(&g_objects[0], false).isEntry, "the first scene submission is the entry");
+    check(!membership.admit(&g_objects[0], false).isEntry, "a second scene submission of the object is not");
+    check(membership.admit(&g_objects[1], false).isEntry, "another object is its own entry");
   }
 
   void checkViewOnlyDoesNotClaim()
   {
     vke::SceneMembership membership;
 
-    check(!membership.admit(&g_objects[0], true), "view-only first: not an entry");
-    check(membership.admit(&g_objects[0], false), "a scene submission after a view-only one is still the entry");
-    check(!membership.admit(&g_objects[0], true), "view-only after the entry: not an entry");
-    check(!membership.admit(&g_objects[0], false), "and a further scene submission is not");
+    check(!membership.admit(&g_objects[0], true).isEntry, "view-only first: not an entry");
+    check(membership.admit(&g_objects[0], false).isEntry, "a scene submission after a view-only one is still the entry");
+    check(!membership.admit(&g_objects[0], true).isEntry, "view-only after the entry: not an entry");
+    check(!membership.admit(&g_objects[0], false).isEntry, "and a further scene submission is not");
   }
 
   void checkClearStartsAFrame()
   {
     vke::SceneMembership membership;
 
-    check(membership.admit(&g_objects[0], false), "entry in the first frame");
+    check(membership.admit(&g_objects[0], false).isEntry, "entry in the first frame");
 
     membership.clear();
 
-    check(membership.admit(&g_objects[0], false), "entry again in the next frame");
-    check(!membership.admit(&g_objects[0], false), "but still only once");
+    check(membership.admit(&g_objects[0], false).isEntry, "entry again in the next frame");
+    check(!membership.admit(&g_objects[0], false).isEntry, "but still only once");
+  }
+
+  void checkEntryIndex()
+  {
+    vke::SceneMembership membership;
+
+    check(membership.admit(&g_objects[5], false).entry == 0, "the first entry is index 0");
+    check(membership.admit(&g_objects[2], false).entry == 1, "entries are numbered in the order of first admission");
+    check(membership.admit(&g_objects[5], false).entry == 0, "a later submission reports the object's entry");
+    check(membership.admit(&g_objects[2], true).entry == vke::SceneMembership::s_noEntry,
+          "a view-only submission of an entry's object still has no index");
+    check(membership.admit(&g_objects[7], false).entry == 2, "a view-only submission does not take an index");
+
+    membership.clear();
+
+    check(membership.admit(&g_objects[2], false).entry == 0, "indices start again in the next frame");
+  }
+
+  void checkEntryIndexAcrossGrowth()
+  {
+    vke::SceneMembership membership;
+
+    for (uint32_t i = 0; i < 40; ++i)
+    {
+      check(membership.admit(&g_objects[i], false).entry == i, "entries are numbered in order while the table grows");
+    }
+
+    bool kept = true;
+
+    for (uint32_t i = 0; i < 40; ++i)
+    {
+      kept = kept && membership.admit(&g_objects[i], false).entry == i;
+    }
+
+    check(kept, "every object keeps its entry index after the table grew");
   }
 
   void checkManyObjectsAcrossGrowth()
@@ -77,7 +114,7 @@ namespace {
       {
         for (int i = 0; i < 4096; ++i)
         {
-          entries[static_cast<size_t>(i)] += membership.admit(&g_objects[i], false) ? 1 : 0;
+          entries[static_cast<size_t>(i)] += membership.admit(&g_objects[i], false).isEntry ? 1 : 0;
         }
       }
 
@@ -100,6 +137,8 @@ int main()
   checkSceneEntersOnce();
   checkViewOnlyDoesNotClaim();
   checkClearStartsAFrame();
+  checkEntryIndex();
+  checkEntryIndexAcrossGrowth();
   checkManyObjectsAcrossGrowth();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

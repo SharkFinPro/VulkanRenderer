@@ -5,14 +5,9 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #include "../common/Lighting.glsl"
 #include "../common/VolumeMaterial.glsl"
+#include "InstanceMasks.glsl"
+#include "RayPayload.glsl"
 #include "RayRecursion.glsl"
-
-struct RayPayload {
-  vec3 color;
-  int depth;
-  // Distance from the ray origin to the first surface hit, -1 where there is none.
-  float hitDistance;
-};
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
@@ -67,6 +62,7 @@ layout(binding = 2, set = 0) uniform RayTracingCamera {
   vec3 position;
   float nearPlane;
   float farPlane;
+  uint cullMask;
 } rtCamera;
 
 layout(set = 1, binding = 0) uniform PointLightsMetadata {
@@ -107,7 +103,7 @@ bool isOccluded(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
   traceRayEXT(
     tlas,
     gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-    0x02,
+    shadowCasterMask,
     0,
     0,
     1,
@@ -135,7 +131,7 @@ bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLight
   traceRayEXT(
     tlas,
     gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-    0x02,
+    shadowCasterMask,
     0,
     0,
     1,

@@ -46,9 +46,9 @@ foliage tracer or their shaders, and update it in the same change when that beha
   when replaced. A compute-to-build barrier orders the vertices before the BLAS build and the hit shaders; a build
   barrier orders the BLAS before the TLAS build.
 - The BLAS is the last TLAS instance: identity transform (the vertices are world space), hit group 3, facing culling
-  off, mask `0x01` (seen by camera and secondary rays, never by shadow rays, as foliage casts no shadow maps in
-  raster), and not opaque. Every other instance is `eForceOpaque`, so no ray needs `gl_RayFlagsOpaqueEXT` and only
-  foliage pays for any hit shaders.
+  off, mask `s_allViewClassesMask` (seen by every view's rays, camera and secondary, never by shadow rays, as foliage
+  casts no shadow maps in raster), and not opaque. Every other instance is `eForceOpaque`, so no ray needs
+  `gl_RayFlagsOpaqueEXT` and only foliage pays for any hit shaders.
 - Binding 10 of the ray tracing set holds a `FoliageGeometryInfo` per BLAS geometry (the vertex buffer address, the
   geometry's first vertex and its texture's index in the binding 11 array); the hit shaders find theirs with
   `gl_GeometryIndexEXT`.

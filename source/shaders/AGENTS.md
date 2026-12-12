@@ -22,6 +22,10 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike. Keep them shared, as foliage
   shares its shape (`foliage/<Kind>.glsl`, vertex and generator shaders) and shading (`foliage/FoliageShading.glsl`,
   `Foliage.frag` and the foliage hit shaders); see [foliage.md](../../docs/architecture/foliage.md).
+- A TLAS instance mask is bit 7 (0x80, `rayTracing/InstanceMasks.glsl`, `s_shadowCasterInstanceMask`) for a shadow
+  caster and bits 0..6 (0x7F) for the view classes that see it. Shadow rays and ray queries use `shadowCasterMask`; a
+  view's primary rays use the camera block's `cullMask` and every other ray traces with `payload.cullMask`
+  (`rayTracing/RayPayload.glsl`, the one declaration of the payload). The `viewMasks` check compares the constant.
 - Rays are not forced opaque (`gl_RayFlagsOpaqueEXT`), so foliage's any hit shader runs; every other TLAS instance
   is `eForceOpaque`.
 - **Ray recursion.** `rayTracing/RayRecursion.glsl` holds the one limit the pipeline requests (`RayRecursion.h`),

@@ -5,14 +5,8 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #include "../foliage/FoliageShading.glsl"
 #include "FoliageHit.glsl"
+#include "RayPayload.glsl"
 #include "RayRecursion.glsl"
-
-struct RayPayload {
-  vec3 color;
-  int depth;
-  // Distance from the ray origin to the first surface hit, -1 where there is none.
-  float hitDistance;
-};
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
@@ -39,7 +33,7 @@ void main()
     traceRayEXT(
       tlas,
       gl_RayFlagsCullBackFacingTrianglesEXT,
-      0xFF,
+      payload.cullMask,
       0,
       0,
       0,

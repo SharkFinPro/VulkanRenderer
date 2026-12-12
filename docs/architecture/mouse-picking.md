@@ -14,6 +14,8 @@ and update it in the same change when that behavior moves. The pick request book
   latest frame).
 - It works with ray tracing off or unsupported and matches exactly what was rasterized (a ray query could be added
   later as an alternative backend).
+- The picking pass draws only the submissions whose view mask includes the picking view, so an object hidden from a view
+  cannot be picked in it ([rendering.md](rendering.md#view-masks)).
 - Alpha-cutout objects (`usesAlphaCutout`) draw with the `mousePickingAlphaTested` pipeline so transparent texels
   aren't pickable.
 - The cursor comes from `ImGui::GetIO().MousePos`, an absolute screen coordinate once viewports are enabled, rather

@@ -154,6 +154,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/PickResult.h
     components/renderingManager/renderer3D/RayTracer.cpp
     components/renderingManager/renderer3D/RayTracer.h
+    components/renderingManager/renderer3D/RayViewClasses.h
     components/renderingManager/renderer3D/Renderer3D.cpp
     components/renderingManager/renderer3D/Renderer3D.h
     components/renderingManager/renderer3D/SceneMembership.h
@@ -177,6 +178,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/RenderTargetLayouts.h
   components/renderingManager/View.cpp
   components/renderingManager/View.h
+  components/renderingManager/ViewMask.h
   components/renderingManager/ViewRules.h
 
   # Upload Queue
