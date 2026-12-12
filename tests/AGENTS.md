@@ -41,9 +41,8 @@ Each validates one system:
   outlines it. `--raster` turns ray tracing off, `--main-window` drops the dockspace and fills the main window with one
   view, `--script` adds five views (more than ImGui's texture pool holds), removes one and adds another by itself,
   resizes an undocked one every frame for 60 frames and prints the count, mean and max CPU time of the profiler's
-  "Views" span over those frames, then closes the window after about 320 frames. `--preview` adds a docked "Preview"
-  view with a camera of its own that shows one cube the other views do not and none of the scene's cubes (view masks),
-  and `--no-masks` submits everything to every view instead, as the control.
+  "Views" span over those frames, then closes the window after about 320 frames. `--preview` docks a "Preview" view
+  that alone draws one cube and draws none of the scene (view masks); `--no-masks` is the control.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,
