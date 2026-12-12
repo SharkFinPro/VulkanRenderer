@@ -225,6 +225,11 @@ namespace vke {
       {
         problems.push_back("noiseFrequency must be finite and at least 0");
       }
+
+      if (!finiteAtLeast(description.velocityStretch, 0.0f))
+      {
+        problems.push_back("velocityStretch must be finite and at least 0");
+      }
     }
 
     void checkFlipbook(std::vector<std::string>& problems,

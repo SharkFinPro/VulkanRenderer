@@ -71,6 +71,10 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   (`PARTICLE_FLAG_TEXTURED`). Each frame slot binds it when the slot is next prepared, because other slots' sets may
   be in use, and keeps the texture alive until it rebinds, so `release` of a texture a system uses waits for that.
   Frames are chosen by `particleFlipbookFrame` and `particleSpriteUv`, mirrored in `ParticleParams.glsl`.
+- A quad's corners come from `particleCornerViewPosition` (mirrored by `cornerViewPosition` in `ParticleParams.glsl`),
+  by the description's `facing`: toward the camera, stretched along the particle's motion on the view plane (its
+  stored velocity times the speed curve, as `Particle.comp` moves it; `velocityStretch` adds seconds of travel to the
+  length), or flat in the world XZ plane.
 - `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
   frames in flight late while the system is submitted every frame, and 0 right after a restart or reallocation; a
   readback older than one already taken is dropped, so the count never steps back. `isFinished` also waits for spawns
@@ -84,7 +88,6 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - `maxParticles` stays within 65535 workgroups (`MAX_PARTICLE_CAPACITY`), and `createParticleSystem` and
   `setDescription` also refuse a capacity past the device's `maxStorageBufferRange`, workgroup count or
   `maxMemoryAllocationSize` (`findParticleCapacityProblem`, `std::invalid_argument`).
-- Not drawn yet: the velocity and horizontal facings.
 
 ## Release and deferred destruction
 

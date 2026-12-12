@@ -16,6 +16,10 @@
 #define PARTICLE_FLAG_CONVERT_SPACE 16u
 #define PARTICLE_FLAG_TEXTURED 32u
 
+#define PARTICLE_FACING_CAMERA 0u
+#define PARTICLE_FACING_VELOCITY 1u
+#define PARTICLE_FACING_HORIZONTAL 2u
+
 #define PARTICLE_CATCH_UP_RATE 120.0
 #define PARTICLE_CATCH_UP_MAX_STEPS 32u
 
@@ -65,6 +69,7 @@ layout(set = 0, binding = 0) uniform ParticleParams {
   vec4 noise;
   mat4 convert;
   vec4 sprite;
+  vec4 facing;
 } params;
 
 bool hasFlag(uint flag)
@@ -218,6 +223,34 @@ vec2 spriteUv(vec2 corner, float age, float lifetime)
 
   return vec2((0.5 + 0.5 * corner.x + float(frame % columns)) / float(columns),
               (0.5 - 0.5 * corner.y + float(frame / columns)) / float(rows));
+}
+
+// Mirrors particleCornerViewPosition in ParticleParams.h; center and velocity are in world space
+vec3 cornerViewPosition(mat4 view, vec3 center, vec3 velocity, float size, float rotation, vec2 corner)
+{
+  uint mode = uint(params.facing.x);
+  vec3 viewCenter = (view * vec4(center, 1.0)).xyz;
+  float c = cos(rotation);
+  float s = sin(rotation);
+  vec2 rotated = vec2(c * corner.x - s * corner.y, s * corner.x + c * corner.y);
+
+  if (mode == PARTICLE_FACING_HORIZONTAL)
+  {
+    return (view * vec4(center + vec3(rotated.x, 0.0, rotated.y) * size * 0.5, 1.0)).xyz;
+  }
+
+  vec2 direction = (mat3(view) * velocity).xy;
+
+  if (mode == PARTICLE_FACING_VELOCITY && length(direction) >= 1e-6)
+  {
+    vec2 axis = normalize(direction);
+    vec2 side = vec2(axis.y, -axis.x);
+    float halfLength = 0.5 * (size + length(velocity) * params.facing.y);
+
+    return viewCenter + vec3(side * corner.x * (0.5 * size) + axis * corner.y * halfLength, 0.0);
+  }
+
+  return viewCenter + vec3(rotated * size * 0.5, 0.0);
 }
 
 bool isAlive(Particle p)

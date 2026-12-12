@@ -41,12 +41,15 @@ void main()
     ? (params.model * vec4(p.positionAge.xyz, 1.0)).xyz
     : p.positionAge.xyz;
 
-  float c = cos(p.sizeRotationSpin.y);
-  float s = sin(p.sizeRotationSpin.y);
-  vec2 rotated = vec2(c * corner.x - s * corner.y, s * corner.x + c * corner.y);
+  // The motion the simulation applies: the stored velocity scaled by the speed curve (stepMotion in Particle.comp)
+  vec3 velocity = p.velocityLifetime.xyz * evaluateSpeedCurve(clamp(t, 0.0, 1.0));
 
-  vec4 viewPos = camera.view * vec4(center, 1.0);
-  viewPos.xy += rotated * size * 0.5;
+  if (hasFlag(PARTICLE_FLAG_LOCAL_SPACE))
+  {
+    velocity = mat3(params.model) * velocity;
+  }
+
+  vec4 viewPos = vec4(cornerViewPosition(camera.view, center, velocity, size, p.sizeRotationSpin.y, corner), 1.0);
 
   gl_Position = camera.proj * viewPos;
   fragColor = evaluateGradient(t);

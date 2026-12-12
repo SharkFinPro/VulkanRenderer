@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <glm/geometric.hpp>
+#include <glm/mat3x3.hpp>
 #include <limits>
 #include <string>
 
@@ -117,6 +119,7 @@ namespace vke {
     params.convert = step.convert.value_or(glm::mat4(1.0f));
     params.sprite = { static_cast<float>(description.flipbook.columns), static_cast<float>(description.flipbook.rows),
                       description.flipbook.frameRate, 0.0f };
+    params.facing = { static_cast<float>(description.facing), description.velocityStretch, 0.0f, 0.0f };
 
     return params;
   }
@@ -215,6 +218,39 @@ namespace vke {
 
     return { (0.5f + 0.5f * corner.x + cellColumn) / cols,
              (0.5f - 0.5f * corner.y + cellRow) / static_cast<float>(rows) };
+  }
+
+  glm::vec3 particleCornerViewPosition(const glm::mat4& view,
+                                       const glm::vec3 center,
+                                       const glm::vec3 velocity,
+                                       const float size,
+                                       const float rotation,
+                                       const uint32_t facing,
+                                       const float velocityStretch,
+                                       const glm::vec2 corner)
+  {
+    const glm::vec3 viewCenter = glm::vec3(view * glm::vec4(center, 1.0f));
+    const float c = std::cos(rotation);
+    const float s = std::sin(rotation);
+    const glm::vec2 rotated { c * corner.x - s * corner.y, s * corner.x + c * corner.y };
+
+    if (facing == PARTICLE_FACING_HORIZONTAL)
+    {
+      return glm::vec3(view * glm::vec4(center + glm::vec3(rotated.x, 0.0f, rotated.y) * size * 0.5f, 1.0f));
+    }
+
+    const glm::vec2 direction = glm::vec2(glm::mat3(view) * velocity);
+
+    if (facing == PARTICLE_FACING_VELOCITY && glm::length(direction) >= 1e-6f)
+    {
+      const glm::vec2 axis = glm::normalize(direction);
+      const glm::vec2 side { axis.y, -axis.x };
+      const float halfLength = 0.5f * (size + glm::length(velocity) * velocityStretch);
+
+      return viewCenter + glm::vec3(side * corner.x * (0.5f * size) + axis * corner.y * halfLength, 0.0f);
+    }
+
+    return viewCenter + glm::vec3(rotated * size * 0.5f, 0.0f);
   }
 
   uint32_t particleGroupCount(const uint32_t count)

@@ -1,4 +1,4 @@
-#include "../common/gui.h"
+﻿#include "../common/gui.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -15,7 +15,9 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _MSC_VER
@@ -28,34 +30,69 @@ namespace {
     bool raster = false;
     // 0 runs until the window closes; N runs the scripted check for at most N frames
     uint32_t frames = 0;
+    // (emitter, preset) pairs applied at startup
+    std::vector<std::pair<uint32_t, uint32_t>> presets;
   };
 
+  constexpr const char* USAGE = "Usage: particleEmitters [--raster] [--frames N] [--preset EMITTER PRESET]...\n";
+
+  // A whole non-negative number
+  bool parseNumber(const char* text,
+                   uint32_t& value)
+  {
+    char* end = nullptr;
+    const unsigned long parsed = std::strtoul(text, &end, 10);
+
+    value = static_cast<uint32_t>(parsed);
+
+    return end != text && *end == '\0';
+  }
+
+  // The option at argv[i] and its values, advancing i past them; false when it is not one or is malformed
+  bool parseOption(const int argc,
+                   char** argv,
+                   int& i,
+                   Options& options)
+  {
+    if (std::strcmp(argv[i], "--raster") == 0)
+    {
+      options.raster = true;
+
+      return true;
+    }
+
+    if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc)
+    {
+      return parseNumber(argv[++i], options.frames);
+    }
+
+    if (std::strcmp(argv[i], "--preset") == 0 && i + 2 < argc)
+    {
+      std::pair<uint32_t, uint32_t> choice;
+      const bool parsed = parseNumber(argv[i + 1], choice.first) && parseNumber(argv[i + 2], choice.second);
+
+      i += 2;
+      options.presets.push_back(choice);
+
+      return parsed;
+    }
+
+    return false;
+  }
+
   // --raster starts with ray tracing off; --frames N runs the scripted check (fixed 1/60 s steps, no input needed) and
-  // exits non-zero when a check fails. Returns false on an argument it doesn't know.
+  // exits non-zero when a check fails; --preset E P starts emitter E on its preset P (both counted from 0). Returns
+  // false on an argument it doesn't know.
   bool parseArguments(const int argc,
                       char** argv,
                       Options& options)
   {
     for (int i = 1; i < argc; ++i)
     {
-      if (std::strcmp(argv[i], "--raster") == 0)
+      if (!parseOption(argc, argv, i, options))
       {
-        options.raster = true;
-      }
-      else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc)
-      {
-        char* end = nullptr;
-        options.frames = static_cast<uint32_t>(std::strtoul(argv[++i], &end, 10));
+        std::cerr << USAGE;
 
-        if (*end != '\0')
-        {
-          std::cerr << "Usage: particleEmitters [--raster] [--frames N]\n";
-          return false;
-        }
-      }
-      else
-      {
-        std::cerr << "Usage: particleEmitters [--raster] [--frames N]\n";
         return false;
       }
     }
@@ -100,6 +137,25 @@ namespace {
     d.rate = 1500.0f;
     d.shape.coneAngle = 0.35f;
     d.size = { 0.03f, 0.06f };
+
+    return d;
+  }
+
+  // Flat rings that rise, grow and fade
+  Description ripples()
+  {
+    Description d = fountain();
+    d.facing = vke::ParticleFacing::horizontal;
+    d.rate = 10.0f;
+    // A small box emits straight up: the rings rise slowly off the ground as they grow
+    d.shape.type = vke::ParticleEmitterShape::box;
+    d.shape.boxSize = glm::vec3 { 0.05f };
+    d.lifetime = { 1.5f, 2.0f };
+    d.speed = { 0.8f, 1.0f };
+    d.size = { 0.8f, 0.8f };
+    d.gravityMultiplier = 0.0f;
+    d.colorOverLife = { { 0.0f, { 0.7f, 0.85f, 1.0f, 0.8f } }, { 1.0f, { 0.7f, 0.85f, 1.0f, 0.0f } } };
+    d.sizeOverLife = { { 0.0f, 0.1f }, { 1.0f, 2.5f } };
 
     return d;
   }
@@ -151,6 +207,17 @@ namespace {
     d.bursts = { { 0.0f, 600 }, { 1.0f, 300 } };
     d.lifetime = { 1.0f, 2.0f };
     d.speed = { 4.0f, 8.0f };
+
+    return d;
+  }
+
+  // Sparks drawn as streaks along their motion
+  Description streaks()
+  {
+    Description d = sparks();
+    d.facing = vke::ParticleFacing::velocity;
+    d.velocityStretch = 0.08f;
+    d.size = { 0.02f, 0.04f };
 
     return d;
   }
@@ -369,6 +436,29 @@ namespace {
     if (frame == 183)
     {
       expect(script, emitters[1].system->getAliveCount() > 0, "the Sparks are alive again 60 frames after the switch");
+    }
+  }
+
+  // The velocity and horizontal facings: Sparks become Streaks (reallocating, as the Big sparks differ in capacity)
+  // and the Fountain becomes Ripples, so both facings draw under the validation layer
+  void scriptFacings(Script& script,
+                     std::vector<Emitter>& emitters,
+                     const uint32_t frame)
+  {
+    if (frame == 190)
+    {
+      applyPreset(emitters[1], 3);
+      applyPreset(emitters[0], 3);
+
+      expect(script, emitters[1].system->getDescription().facing == vke::ParticleFacing::velocity &&
+                     emitters[0].system->getDescription().facing == vke::ParticleFacing::horizontal,
+             "the Streaks and Ripples presets switch the facings");
+    }
+
+    if (frame == 220)
+    {
+      expect(script, emitters[1].system->getAliveCount() > 0 && emitters[0].system->getAliveCount() > 0,
+             "the Streaks and Ripples are alive 30 frames after the switch");
 
       script.finished = true;
     }
@@ -421,6 +511,7 @@ namespace {
     scriptPause(script, emitters, frame);
     scriptFire(script, emitters, frame);
     scriptRestartAndRealloc(script, emitters, frame);
+    scriptFacings(script, emitters, frame);
   }
 
   std::vector<std::shared_ptr<vke::Light>> createLights(const vke::VulkanEngine& renderer)
@@ -462,15 +553,31 @@ namespace {
     scene.lights = createLights(renderer);
 
     scene.emitters.push_back(createEmitter(renderer, "Fountain", { -3.0f, 0.1f, 0.0f },
-                                           { { "Fountain", fountain }, { "Windy", windyFountain }, { "Dense", denseFountain } }));
+                                           { { "Fountain", fountain }, { "Windy", windyFountain }, { "Dense", denseFountain }, { "Ripples", ripples } }));
     scene.emitters.push_back(createEmitter(renderer, "Sparks", { 3.0f, 1.0f, 0.0f },
-                                           { { "Sparks", sparks }, { "Embers", embers }, { "Big sparks", bigSparks } }));
+                                           { { "Sparks", sparks }, { "Embers", embers }, { "Big sparks", bigSparks }, { "Streaks", streaks } }));
     scene.emitters.push_back(createEmitter(renderer, "Fire", { 0.0f, 0.1f, 0.0f },
                                            { { "Flipbook over life", [flipbook] { return fire(flipbook, 0.0f); } },
                                              { "Flipbook at 12 fps", [flipbook] { return fire(flipbook, 12.0f); } },
                                              { "Soft sprites", [] { return fire(nullptr, 0.0f); } } }));
 
     return scene;
+  }
+
+  // Switches the emitters the command line named; throws std::out_of_range for an index that is not there
+  void applyStartupPresets(Scene& scene,
+                           const Options& options)
+  {
+    for (const auto& [emitter, preset] : options.presets)
+    {
+      if (emitter >= scene.emitters.size() || preset >= scene.emitters[emitter].presets.size())
+      {
+        throw std::out_of_range("--preset " + std::to_string(emitter) + " " + std::to_string(preset) +
+                                " names no emitter and preset");
+      }
+
+      applyPreset(scene.emitters[emitter], preset);
+    }
   }
 
   // Submits the frame's scene and renders it
@@ -525,6 +632,8 @@ namespace {
 
     Scene scene = createScene(renderer);
 
+    applyStartupPresets(scene, options);
+
     const bool scripted = options.frames != 0;
     Script script;
     auto previous = std::chrono::steady_clock::now();
@@ -554,7 +663,7 @@ namespace {
 
     if (scripted && !script.finished)
     {
-      expect(script, false, "the script ran to its end (give --frames at least 200)");
+      expect(script, false, "the script ran to its end (give --frames at least 230)");
     }
 
     return script.failures;
