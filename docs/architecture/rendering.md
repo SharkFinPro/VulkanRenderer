@@ -130,7 +130,8 @@ recorded is never rewritten.
   includes every view, so a caller that passes none is unchanged. A mask is a set of 32 view slots: `RenderingManager`
   gives each new view the lowest slot no live view holds (`chooseViewSlot`), `View::getViewMask()` names it alone, and
   `ViewMask::all().without(mask)` and `|` build the rest. A destroyed view's slot is reused by a later view, so don't
-  keep its mask.
+  keep its mask; `destroyView` takes it out of the masks of the lines kept for a lifetime (`Renderer3D::forgetView`),
+  dropping a line left with no view, while lines kept for every view stay so.
 - A mask decides what a view draws, picks and outlines. A submission is in a view's lists when its mask includes the
   view (`includes`): `buildPipelineRuns`, the view's volume surface list, its outline lists, the particle systems
   (`ParticlePipeline::render`) and the picking lists against the picking view. Debug lines carry their mask in

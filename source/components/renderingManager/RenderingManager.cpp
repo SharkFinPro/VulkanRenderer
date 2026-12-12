@@ -245,6 +245,9 @@ namespace vke {
 
     m_views.erase(it);
 
+    // Its slot goes to the next view created, which must not inherit the lines kept for this one
+    m_renderer3D->forgetView(view->getViewMask());
+
     // Frames in flight may still use the view's images, so they are retired rather than destroyed
     view->retireRenderTarget();
 

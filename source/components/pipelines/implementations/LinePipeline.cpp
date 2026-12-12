@@ -4,6 +4,7 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "utilities/Buffers.h"
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
 

@@ -80,6 +80,25 @@ namespace {
     check(membership.admit(&g_objects[2], false).entry == 0, "indices start again in the next frame");
   }
 
+  void checkEntryIndexAcrossGrowth()
+  {
+    vke::SceneMembership membership;
+
+    for (uint32_t i = 0; i < 40; ++i)
+    {
+      check(membership.admit(&g_objects[i], false).entry == i, "entries are numbered in order while the table grows");
+    }
+
+    bool kept = true;
+
+    for (uint32_t i = 0; i < 40; ++i)
+    {
+      kept = kept && membership.admit(&g_objects[i], false).entry == i;
+    }
+
+    check(kept, "every object keeps its entry index after the table grew");
+  }
+
   void checkManyObjectsAcrossGrowth()
   {
     vke::SceneMembership membership;
@@ -119,6 +138,7 @@ int main()
   checkViewOnlyDoesNotClaim();
   checkClearStartsAFrame();
   checkEntryIndex();
+  checkEntryIndexAcrossGrowth();
   checkManyObjectsAcrossGrowth();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

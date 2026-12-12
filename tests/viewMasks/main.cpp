@@ -204,12 +204,12 @@ namespace {
 
     bool distinctUpToSeven = true;
 
-    for (size_t v = 0; v < 6; ++v)
+    for (size_t v = 0; v < 7; ++v)
     {
       distinctUpToSeven = distinctUpToSeven && classes.getCullMask(v) == (1u << v);
     }
 
-    check(distinctUpToSeven, "the first six views keep a bit of their own");
+    check(distinctUpToSeven, "the first seven views keep a bit of their own");
     check(classes.getCullMask(6) == 0x40u && classes.getCullMask(7) == 0x40u && classes.getCullMask(8) == 0x40u,
           "views past the seventh class share bit 6");
     check(classes.getVisibility(views[8]) == 0x40u, "a submission of a view past the seventh is seen by the shared bit");

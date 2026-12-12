@@ -314,6 +314,11 @@ namespace vke {
     // Drops lines kept for a lifetime, including from the frame being built.
     void clearLines();
 
+    // Takes a destroyed view out of the masks of the lines kept for a lifetime, so a view created later in its slot
+    // doesn't inherit them; a line left with no view is dropped. Lines kept for every view keep drawing in every view.
+    // RenderingManager::destroyView calls it.
+    void forgetView(ViewMask view);
+
     // Draws the surface this frame under the model matrix, lit by the scene's lights and shadowed by
     // their shadow maps (the surface casts into them unless VolumeSurface::setCastsShadows is false). Drawn in the scene
     // pass, or traced (every displayed chunk, off-screen ones included) with ray tracing on. Chunks outside the view each list is drawn from are

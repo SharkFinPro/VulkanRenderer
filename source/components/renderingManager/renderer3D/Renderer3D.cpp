@@ -1780,6 +1780,23 @@ namespace vke {
     m_timedLines.clear();
   }
 
+  void Renderer3D::forgetView(const ViewMask view)
+  {
+    const uint32_t every = ViewMask::all().getBits();
+
+    for (TimedLine& timedLine : m_timedLines)
+    {
+      if (timedLine.line.viewMask != every)
+      {
+        timedLine.line.viewMask &= ~view.getBits();
+      }
+    }
+
+    std::erase_if(m_timedLines, [](const TimedLine& timedLine) {
+      return timedLine.line.viewMask == 0;
+    });
+  }
+
   void Renderer3D::renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
                                        const glm::mat4& modelMatrix,
                                        bool* mousePicked,
