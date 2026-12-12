@@ -102,6 +102,12 @@ namespace vke {
               uint32_t firstVertex,
               uint32_t firstInstance) const;
 
+    // The instance count is on the GPU, so it adds draws but no instances or triangles to the counts
+    void drawIndirect(const vk::Buffer& buffer,
+                      vk::DeviceSize offset,
+                      uint32_t drawCount,
+                      uint32_t stride) const;
+
     void drawIndexed(uint32_t indexCount,
                      uint32_t instanceCount,
                      uint32_t firstIndex,

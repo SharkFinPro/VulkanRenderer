@@ -75,8 +75,8 @@ namespace {
     Description d = makeDescription();
     d.shape.type = vke::ParticleEmitterShape::cone;
 
-    const vke::ParticleStep step { .seconds = 0.5f, .spawnWindow = 0.25f, .spawnStart = 7, .spawnCount = 9,
-                                   .generation = 11, .clear = false };
+    const vke::ParticleStep step { .seconds = 0.5f, .spawnWindow = 0.25f, .spawnCount = 9, .generation = 11,
+                                   .clear = false };
     const vke::ParticleParams p = vke::packParticleParams(d, step, model, 1234);
 
     check(p.model == model, "the model matrix is copied");
@@ -85,7 +85,7 @@ namespace {
     check(nearly(p.spinDragCone, { 0.5f, 1.5f, 0.25f, 0.5f }), "angular velocity, drag and cone angle");
     check(nearly(p.boxRadius, { 2.0f, 3.0f, 4.0f, 0.75f }), "box size and radius");
     check(nearly(p.timing, { 0.5f, 0.25f, 0.0f, 0.0f }), "seconds and spawn window");
-    check(p.spawn == glm::uvec4(500, 7, 9, 1234), "capacity, spawn start, spawn count and seed");
+    check(p.spawn == glm::uvec4(500, 9, 1234, 0), "capacity, spawn count and seed");
     check(p.options.x == 2 && p.options.z == 11, "the shape and the generation");
     check(nearly(p.forceGravity, { 1.0f, 2.0f, 3.0f, -2.0f * vke::PARTICLE_GRAVITY }),
           "constant force, and gravity as a downward y acceleration scaled by the multiplier");
@@ -189,31 +189,40 @@ namespace {
     check(nearly(vke::evaluateParticleGradient(step, 0.5f), glm::vec4 { 1.0f }), "equal times take the later key");
   }
 
-  void testRing()
+  void testLists()
   {
-    // Slots 8, 9, 0 and 1 of 10
-    for (uint32_t slot = 0; slot < 10; ++slot)
-    {
-      const bool expected = slot >= 8 || slot <= 1;
+    check(vke::particleIndexCount(10) == 20, "a dead and an alive list of the capacity each");
+    check(vke::particleIndexCount(vke::MAX_PARTICLE_CAPACITY) == 2ull * vke::MAX_PARTICLE_CAPACITY,
+          "the largest capacity's lists do not overflow");
+    check(vke::particleGroupCount(0) == 0, "no spawns dispatch no groups");
 
-      check(vke::isParticleSpawnSlot(slot, 8, 4, 10) == expected, "a spawn range wraps around the ring");
-    }
+    const vke::ParticleCounters& reset = vke::PARTICLE_COUNTERS_RESET;
+    check(reset.vertexCount == vke::PARTICLE_QUAD_VERTICES && reset.instanceCount == 0 && reset.firstVertex == 0 &&
+          reset.firstInstance == 0, "a reset step draws one quad per live particle, none yet");
+    check(reset.deadCount == 0 && reset.spawnTaken == 0, "a reset step has no listed dead slots or taken spawns");
+  }
 
-    bool any = false;
-    bool all = true;
+  bool spanIs(const vke::ParticleSpawnSpan& span,
+              const uint32_t count,
+              const float window)
+  {
+    return span.count == count && std::abs(span.window - window) < 1e-5f;
+  }
 
-    for (uint32_t slot = 0; slot < 10; ++slot)
-    {
-      any = any || vke::isParticleSpawnSlot(slot, 3, 0, 10);
-      all = all && vke::isParticleSpawnSlot(slot, 3, 10, 10);
-    }
-
-    check(!any, "a count of 0 spawns nowhere");
-    check(all, "a count of the capacity covers every slot");
-
-    check(vke::advanceParticleRing(8, 4, 10) == 2, "the head wraps");
-    check(vke::advanceParticleRing(0, 10, 10) == 0, "a full lap returns to the start");
-    check(vke::advanceParticleRing(5, 0, 10) == 5, "no spawns keep the head");
+  void testSpawnTrim()
+  {
+    check(spanIs(vke::trimParticleSpawns({ 500, 5.0f }, 1.0f, 1000), 100, 1.0f),
+          "a prewarm keeps the youngest lifetime's worth at its rate");
+    check(spanIs(vke::trimParticleSpawns({ 500, 5.0f }, 10.0f, 150), 150, 1.5f),
+          "past the capacity the youngest that fit are kept at the same rate");
+    check(spanIs(vke::trimParticleSpawns({ 10, 0.5f }, 2.0f, 100), 10, 0.5f), "a span that all fits is unchanged");
+    check(spanIs(vke::trimParticleSpawns({ 3, 1.0f }, 0.5f, 100), 2, 2.0f / 3.0f),
+          "a part spawn rounds up, so no particle that can be alive is lost");
+    check(spanIs(vke::trimParticleSpawns({ 40, 0.0f }, 1.0f, 25), 25, 0.0f), "no window: only the capacity applies");
+    check(spanIs(vke::trimParticleSpawns({ 0, 1.0f }, 1.0f, 25), 0, 1.0f), "no spawns");
+    check(spanIs(vke::trimParticleSpawns({ UINT32_MAX, 10.0f }, 0.1f, vke::MAX_PARTICLE_CAPACITY),
+                 vke::MAX_PARTICLE_CAPACITY, 10.0f * vke::MAX_PARTICLE_CAPACITY / UINT32_MAX),
+          "a saturated count is cut to the capacity");
   }
 
   void testCounts()
@@ -238,7 +247,11 @@ namespace {
     check(vke::prewarmSpawnCount(d) == 32, "every burst is added");
 
     d.maxParticles = 25;
-    check(vke::prewarmSpawnCount(d) == 25, "capped at the capacity");
+    check(vke::prewarmSpawnCount(d) == 32, "not capped at the capacity; the step trims it");
+
+    d.rate = 4.0e9f;
+    d.duration = 10.0f;
+    check(vke::prewarmSpawnCount(d) == UINT32_MAX, "saturates");
 
     d.rate = 0.0f;
     d.maxParticles = 500;
@@ -348,6 +361,8 @@ namespace {
     const Define defines[] {
       { "PARTICLE_MAX_KEYS", vke::MAX_PARTICLE_CURVE_KEYS },
       { "PARTICLE_GROUP_SIZE", vke::PARTICLE_GROUP_SIZE },
+      { "PARTICLE_PASS_UPDATE", vke::PARTICLE_PASS_UPDATE },
+      { "PARTICLE_PASS_SPAWN", vke::PARTICLE_PASS_SPAWN },
       { "PARTICLE_FLAG_CLEAR", vke::PARTICLE_FLAG_CLEAR },
       { "PARTICLE_FLAG_SURFACE_ONLY", vke::PARTICLE_FLAG_SURFACE_ONLY },
       { "PARTICLE_FLAG_RANDOM_DIRECTION", vke::PARTICLE_FLAG_RANDOM_DIRECTION },
@@ -364,12 +379,13 @@ namespace {
     }
   }
 
-  // The members of the ParticleParams block, in order
-  std::vector<std::string> blockMembers(const std::string& glsl)
+  // The members of the block or struct whose declaration ends in opening, in order
+  std::vector<std::string> blockMembers(const std::string& glsl,
+                                        const std::string& opening)
   {
     std::vector<std::string> names;
 
-    const size_t open = glsl.find("ParticleParams {");
+    const size_t open = glsl.find(opening);
     const size_t close = open == std::string::npos ? open : glsl.find('}', open);
 
     if (close == std::string::npos)
@@ -396,7 +412,17 @@ namespace {
       "sizeRotation", "spinDragCone", "forceGravity", "boxRadius", "timing", "spawn", "options"
     };
 
-    check(blockMembers(glsl) == expected, "the shader's ParticleParams block has the C++ struct's members in order");
+    check(blockMembers(glsl, "uniform ParticleParams {") == expected,
+          "the shader's ParticleParams block has the C++ struct's members in order");
+
+    // The members of vke::ParticleCounters; the C++ array reserved[2] is two uints in GLSL
+    const std::vector<std::string> counters {
+      "vertexCount", "instanceCount", "firstVertex", "firstInstance", "deadCount", "spawnTaken", "reserved0",
+      "reserved1"
+    };
+
+    check(blockMembers(glsl, "struct ParticleCounters {") == counters,
+          "the shader's ParticleCounters has the C++ struct's members in order");
   }
 
 }
@@ -408,7 +434,8 @@ int main()
   testPackedFlags();
   testCurves();
   testGradients();
-  testRing();
+  testLists();
+  testSpawnTrim();
   testCounts();
   testHistoryOrder();
   testHistoryReadbacks();

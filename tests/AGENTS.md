@@ -68,10 +68,10 @@ Each validates one system:
   layer (and in a debug build, which asserts that nothing else holds the device).
 - `particleEmitters`: two `ParticleSystem`s, a Fountain (cone, alpha blended) and Sparks (sphere surface, additive,
   bursts), each with a window to play, stop, restart, pause, scale time, switch presets (one preset per system has a
-  different `maxParticles`, so it reallocates) and toggle looping; the app measures frame time itself. `--raster`
-  turns ray tracing off; `--frames N` runs a scripted check at a fixed 1/60 s step (alive counts, a pause, a restart
-  and a reallocation), prints PASS or FAIL for each and exits non-zero on a failure or when N frames do not reach the
-  script's end (at least 200).
+  different `maxParticles`, so it reallocates) and toggle looping. `--raster` turns ray tracing off; `--frames N` runs
+  a scripted check at a fixed 1/60 s step (alive counts, a pause, a restart and a reallocation) and exits non-zero
+  on a failure or when N (at least 200) frames do not reach its end.
+- `particleSimulation`: scripted GPU checks of particle spawning, reuse and scale; `--raster` as above.
 - `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`.
 
 ## Integration tests

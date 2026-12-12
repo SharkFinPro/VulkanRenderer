@@ -10,6 +10,7 @@ set(TESTS
   multiView
   objectLoading
   particleEmitters
+  particleSimulation
   renderObject
   shadows
   smoke

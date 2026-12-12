@@ -75,12 +75,14 @@ namespace vke {
 
   void FrameScheduler::submitOffscreenCommandBuffer(const vk::CommandBuffer commandBuffer) const
   {
-    // Compute writes particle vertex buffers consumed by the offscreen pass. A frame without compute has nothing
+    // Compute writes the buffers the offscreen pass draws particles from: smoke vertex buffers, and the particle
+    // systems' indirect draws and the storage buffers their vertex shader reads. A frame without compute has nothing
     // to wait for.
     const vk::SemaphoreSubmitInfo waitSemaphoreInfo {
       .semaphore = *m_timelineSemaphore,
       .value = FrameTimeline::computeWaitValue(m_frameNumber, m_computeSubmitted).value_or(0),
-      .stageMask = vk::PipelineStageFlagBits2::eVertexInput
+      .stageMask = vk::PipelineStageFlagBits2::eDrawIndirect | vk::PipelineStageFlagBits2::eVertexInput |
+                   vk::PipelineStageFlagBits2::eVertexShader
     };
 
     const vk::CommandBufferSubmitInfo commandBufferSubmitInfo {

@@ -39,10 +39,21 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   (`ParticleParams.h`, mirrored by `shaders/particles/ParticleParams.glsl`) and picks the input buffer. A system is
   simulated only on frames it is submitted: steps add up and run as one, and `ParticleFrameHistory` finds which of the
   frames-in-flight buffers holds the latest particles.
-- Particles live in a ring of `maxParticles` slots, and a step spawns into the next slots after the previous step's, so
-  a full ring replaces its oldest particles. A spawned particle starts as old as its share of the step's window, so
-  the spawns of a long step spread over it. A prewarm (looping and `prewarm`, at creation, `restart` and
-  reallocation) spawns one full cycle's worth at once over the duration.
+- A step is two compute passes over a system's `maxParticles` slots (`ParticlePipeline::compute`, one dispatch path
+  for every system, three barriers a frame however many systems). The update pass advances the live particles and
+  lists every slot as dead or alive in the step's index buffer; the spawn pass gives each spawn a dead slot, so dead
+  particles are reused and a full system drops new spawns rather than replacing live ones. The counters
+  (`ParticleCounters`, host visible, reset by the host before the step) begin with the step's indirect draw, whose
+  instance count is the live particles. Nothing is done per particle on the CPU.
+- A spawned particle starts as old as its share of the step's window, so the spawns of a long step spread over it,
+  and its content depends on the seed, the step and its spawn order, not the slot it takes (slots are taken in
+  whatever order the GPU's atomics give). `trimParticleSpawns` keeps the youngest spawns at the same rate: none older
+  than `lifetime.max`, which would spawn dead, and at most `maxParticles`; a spawn that is past its own lifetime
+  takes no slot. A prewarm (looping and `prewarm`, at creation, `restart` and reallocation) spawns one full cycle's
+  worth at once over the duration, trimmed the same way.
+- A system's buffers for every frame slot share two allocations, one device local (particles and index lists) and
+  one host visible (parameters and counters), so a thousand small systems stay far from the device's allocation
+  count.
 - `setDescription` keeps the clock's time and the live particles. A different `maxParticles` reallocates the buffers
   (retired, not waited on) and clears the particles. `restart` clears them and starts at time 0.
 - `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
@@ -54,8 +65,7 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   `setDescription` also refuse a capacity past the device's `maxStorageBufferRange` or workgroup count
   (`findParticleCapacityProblem`, `std::invalid_argument`).
 - Not simulated or drawn yet: noise, texture, flipbook and the velocity and horizontal facings. A spawn's catch-up over
-  its share of the step applies gravity and the constant force but not drag or the speed curve. Every slot is drawn,
-  the dead ones as clipped quads.
+  its share of the step applies gravity and the constant force but not drag or the speed curve.
 
 ## Release and deferred destruction
 

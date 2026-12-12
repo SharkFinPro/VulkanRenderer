@@ -1,7 +1,6 @@
 #ifndef VKE_GRAPHICSPIPELINESTATES_H
 #define VKE_GRAPHICSPIPELINESTATES_H
 
-#include "components/pipelines/implementations/vertexInputs/EmitterParticle.h"
 #include "components/pipelines/implementations/vertexInputs/LineInstance.h"
 #include "components/pipelines/implementations/vertexInputs/Particle.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
@@ -410,16 +409,6 @@ namespace vke::gps {
     .pVertexBindingDescriptions = &smokeParticleBindingDescription,
     .vertexAttributeDescriptionCount = static_cast<uint32_t>(smokeParticleAttributeDescriptions.size()),
     .pVertexAttributeDescriptions = smokeParticleAttributeDescriptions.data()
-  };
-
-  inline vk::VertexInputBindingDescription emitterParticleBindingDescription = EmitterParticle::getBindingDescription();
-  inline std::array emitterParticleAttributeDescriptions = EmitterParticle::getAttributeDescriptions();
-
-  inline vk::PipelineVertexInputStateCreateInfo vertexInputStateEmitterParticle {
-    .vertexBindingDescriptionCount = 1,
-    .pVertexBindingDescriptions = &emitterParticleBindingDescription,
-    .vertexAttributeDescriptionCount = static_cast<uint32_t>(emitterParticleAttributeDescriptions.size()),
-    .pVertexAttributeDescriptions = emitterParticleAttributeDescriptions.data()
   };
 
   inline vk::PipelineViewportStateCreateInfo viewportState {

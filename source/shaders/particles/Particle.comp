@@ -12,11 +12,23 @@ layout(std430, set = 0, binding = 2) buffer ParticlesOut {
   Particle particlesOut[];
 };
 
-layout(std430, set = 0, binding = 3) buffer Alive {
-  uint aliveCount;
+layout(std430, set = 0, binding = 3) buffer Counters {
+  ParticleCounters counters;
 };
 
+// The dead slots in [0, capacity), the live ones in [capacity, 2 * capacity); rebuilt by every step
+layout(std430, set = 0, binding = 4) buffer Indices {
+  uint indices[];
+};
+
+layout(push_constant) uniform Pass {
+  uint pass;
+} pc;
+
 shared uint groupAlive;
+shared uint groupDead;
+shared uint groupAliveBase;
+shared uint groupDeadBase;
 
 const float TWO_PI = 6.28318530718;
 
@@ -125,10 +137,10 @@ vec3 acceleration()
   return vec3(0.0, params.forceGravity.w, 0.0) + params.forceGravity.xyz;
 }
 
-Particle spawnParticle(uint index)
+// The k-th spawn of the step; its content depends on the seed, the step and k, not on the slot it lands in
+Particle spawnParticle(uint k)
 {
-  uint capacity = params.spawn.x;
-  uint rng = pcg(params.spawn.w ^ pcg(params.options.z) ^ pcg(index));
+  uint rng = pcg(params.spawn.z ^ pcg(params.options.z) ^ pcg(k));
 
   vec3 position;
   vec3 direction;
@@ -150,8 +162,7 @@ Particle spawnParticle(uint index)
   float unit = random01(rng);
 
   // The step's spawns are spread evenly over its window: the k-th of n has been alive for part of it already
-  uint k = (index + capacity - params.spawn.y % capacity) % capacity;
-  float age = params.timing.y * (float(k) + random01(rng)) / float(params.spawn.z);
+  float age = params.timing.y * (float(k) + random01(rng)) / float(params.spawn.y);
 
   vec3 accel = acceleration();
 
@@ -183,44 +194,100 @@ Particle advanceParticle(Particle p)
   return Particle(vec4(position, age), vec4(velocity, lifetime), p.sizeRotationSpin);
 }
 
-void main()
+// Every slot: advance the live particles, then list each slot as dead or alive. A group reserves its list space with
+// one atomic per list.
+void updatePass(uint index)
 {
-  uint index = gl_GlobalInvocationID.x;
+  uint capacity = params.spawn.x;
 
   if (gl_LocalInvocationIndex == 0u)
   {
     groupAlive = 0u;
+    groupDead = 0u;
   }
 
   memoryBarrierShared();
   barrier();
 
-  if (index < params.spawn.x)
+  bool inRange = index < capacity;
+  bool alive = false;
+  uint local = 0u;
+
+  if (inRange)
   {
     Particle p = hasFlag(PARTICLE_FLAG_CLEAR) ? deadParticle() : particlesIn[index];
 
-    if (isSpawnSlot(index))
-    {
-      p = spawnParticle(index);
-    }
-    else if (isAlive(p))
+    if (isAlive(p))
     {
       p = advanceParticle(p);
     }
 
     particlesOut[index] = p;
-
-    if (isAlive(p))
-    {
-      atomicAdd(groupAlive, 1u);
-    }
+    alive = isAlive(p);
+    local = alive ? atomicAdd(groupAlive, 1u) : atomicAdd(groupDead, 1u);
   }
 
   memoryBarrierShared();
   barrier();
 
-  if (gl_LocalInvocationIndex == 0u && groupAlive > 0u)
+  if (gl_LocalInvocationIndex == 0u)
   {
-    atomicAdd(aliveCount, groupAlive);
+    groupAliveBase = groupAlive > 0u ? atomicAdd(counters.instanceCount, groupAlive) : 0u;
+    groupDeadBase = groupDead > 0u ? atomicAdd(counters.deadCount, groupDead) : 0u;
+  }
+
+  memoryBarrierShared();
+  barrier();
+
+  if (inRange)
+  {
+    if (alive)
+    {
+      indices[capacity + groupAliveBase + local] = index;
+    }
+    else
+    {
+      indices[groupDeadBase + local] = index;
+    }
+  }
+}
+
+// One invocation per spawn of the step: a spawn still alive takes a dead slot, and is dropped when none is left
+void spawnPass(uint k)
+{
+  if (k >= params.spawn.y)
+  {
+    return;
+  }
+
+  Particle p = spawnParticle(k);
+
+  if (!isAlive(p))
+  {
+    return;
+  }
+
+  uint taken = atomicAdd(counters.spawnTaken, 1u);
+
+  if (taken >= counters.deadCount)
+  {
+    return;
+  }
+
+  uint slot = indices[counters.deadCount - 1u - taken];
+
+  particlesOut[slot] = p;
+  indices[params.spawn.x + atomicAdd(counters.instanceCount, 1u)] = slot;
+}
+
+void main()
+{
+  if (pc.pass == PARTICLE_PASS_SPAWN)
+  {
+    spawnPass(gl_GlobalInvocationID.x);
+  }
+  else
+  {
+    updatePass(gl_GlobalInvocationID.x);
   }
 }
