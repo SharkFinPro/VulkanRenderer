@@ -9,6 +9,7 @@
 #include <source/components/profiler/Profiler.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/View.h>
+#include <source/components/renderingManager/ViewMask.h>
 #include <source/components/window/Window.h>
 #include <source/utilities/TimingSpans.h>
 #include <source/VulkanEngine.h>
@@ -18,6 +19,7 @@
 #include <cstdint>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +31,10 @@
 // and --script adds and removes views by itself, then adds one that is not docked and gives its window a new size every
 // frame for 60 frames (a resize builds a new render target and never idles the device), prints the count, mean and max
 // CPU time of the profiler's "Views" span over those frames, and closes the window, so a run needs no input.
+//
+// --preview adds a "Preview" view with a camera of its own, docked on the right. It shows one cube the other views do
+// not, and none of the scene's cubes: the scene is submitted to every view but the preview and the cube to the preview
+// alone (view masks). --no-masks submits everything to every view, the control to compare it with.
 
 namespace {
 
@@ -36,6 +42,8 @@ namespace {
     bool raster = false;
     bool mainWindow = false;
     bool script = false;
+    bool preview = false;
+    bool noMasks = false;
   };
 
   Options parseOptions(const int argc,
@@ -50,6 +58,8 @@ namespace {
       options.raster = options.raster || arg == "--raster";
       options.mainWindow = options.mainWindow || arg == "--main-window";
       options.script = options.script || arg == "--script";
+      options.preview = options.preview || arg == "--preview";
+      options.noMasks = options.noMasks || arg == "--no-masks";
     }
 
     return options;
@@ -63,6 +73,20 @@ namespace {
   struct ExtraView {
     std::shared_ptr<vke::View> view;
     bool docked = false;
+  };
+
+  // The view and the one object only it draws
+  struct Preview {
+    std::shared_ptr<vke::View> view;
+    std::shared_ptr<vke::RenderObject> object;
+    bool hovered = false;
+    bool docked = false;
+  };
+
+  // The views the scene's cubes and the preview's cube are submitted to
+  struct SubmissionMasks {
+    vke::ViewMask scene;
+    vke::ViewMask preview;
   };
 
   // Frames a newly shown ImGui window needs before it is drawn, and when the script adds, removes and ends. It adds
@@ -86,6 +110,15 @@ namespace {
     int count = 0;
     double sumMilliseconds = 0.0;
     double maxMilliseconds = 0.0;
+  };
+
+  // What the views panel and the script change from frame to frame
+  struct ViewsState {
+    std::vector<ExtraView> extraViews;
+    bool panelDocked = false;
+    int nextNumber = 1;
+    ResizeStatistics resizeStatistics;
+    std::string resizeName;
   };
 
   void setupScene(const vke::VulkanEngine& renderer,
@@ -172,6 +205,20 @@ namespace {
     }
   }
 
+  // The script's additions and removal, on top of what the panel's buttons asked for
+  void applyViewsScript(bool& add,
+                        std::shared_ptr<vke::View>& toRemove,
+                        const std::vector<ExtraView>& extraViews,
+                        const int frame)
+  {
+    add = add || (frame >= scriptAddFrame && frame < scriptAddFrame + scriptAddCount) || frame == scriptAddAgainFrame;
+
+    if (frame == scriptRemoveFrame && !extraViews.empty())
+    {
+      toRemove = extraViews.front().view;
+    }
+  }
+
   void displayViewsPanel(vke::VulkanEngine& renderer,
                          std::vector<ExtraView>& extraViews,
                          int& nextNumber,
@@ -203,12 +250,7 @@ namespace {
 
     if (script)
     {
-      add = add || (frame >= scriptAddFrame && frame < scriptAddFrame + scriptAddCount) || frame == scriptAddAgainFrame;
-
-      if (frame == scriptRemoveFrame && !extraViews.empty())
-      {
-        toRemove = extraViews.front().view;
-      }
+      applyViewsScript(add, toRemove, extraViews, frame);
     }
 
     // Views change here, before render() records the frame
@@ -223,6 +265,9 @@ namespace {
       std::erase_if(extraViews, [&toRemove](const ExtraView& extra) { return extra.view == toRemove; });
     }
   }
+
+  void collectResizeStatistics(const vke::VulkanEngine& renderer,
+                               ResizeStatistics& statistics);
 
   void runResizePhase(vke::VulkanEngine& renderer,
                       std::vector<ExtraView>& extraViews,
@@ -248,6 +293,12 @@ namespace {
       ImGui::SetWindowSize(resizeName.c_str(), ImVec2(width, height));
     }
 
+    collectResizeStatistics(renderer, statistics);
+  }
+
+  void collectResizeStatistics(const vke::VulkanEngine& renderer,
+                               ResizeStatistics& statistics)
+  {
     const vke::FrameStatistics& frameStatistics = renderer.getRenderingManager()->getProfiler()->getFrameStatistics();
 
     // render() number n is the frame whose index is n - 1
@@ -280,10 +331,51 @@ namespace {
     statistics.maxMilliseconds = std::max(statistics.maxMilliseconds, views->durationMilliseconds);
   }
 
-  void renderScene(vke::VulkanEngine& renderer,
+  // The preview: a camera of its own, placed so the scene's cubes would show behind its cube if masks were ignored, and
+  // the cube between the main camera (at z = -8) and the scene's cubes, so the Scene View would show it too
+  Preview createPreview(const vke::VulkanEngine& renderer)
+  {
+    const auto assets = renderer.getAssetManager();
+
+    const auto object = assets->loadRenderObject(assets->loadTexture("assets/textures/texture.jpg"),
+                                                 assets->loadTexture("assets/textures/blank_specular.png"),
+                                                 assets->loadModel("assets/models/cube.obj"));
+    object->setPosition({ 0.0f, -1.0f, -4.5f });
+
+    const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{
+      .position = { 0.0f, -1.0f, -11.0f }
+    });
+
+    return { renderer.getRenderingManager()->createView({ .name = "Preview", .camera = camera }), object };
+  }
+
+  void dockPreview(const vke::VulkanEngine& renderer,
+                   Preview& preview,
+                   const int frame)
+  {
+    if (frame >= 2 && !preview.docked)
+    {
+      renderer.getImGuiInstance()->dockRight(preview.view->getName().c_str());
+      preview.docked = true;
+    }
+  }
+
+  [[nodiscard]] SubmissionMasks chooseMasks(const Options& options,
+                                            const std::optional<Preview>& preview)
+  {
+    if (!preview || options.noMasks)
+    {
+      return {};
+    }
+
+    return { vke::ViewMask::all().without(preview->view->getViewMask()), preview->view->getViewMask() };
+  }
+
+  void submitScene(vke::VulkanEngine& renderer,
                    std::vector<SceneObject>& objects,
                    const std::vector<std::shared_ptr<vke::Light>>& lights,
-                   const bool outlineFirst)
+                   const bool outlineFirst,
+                   const vke::ViewMask viewMask)
   {
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
@@ -292,18 +384,35 @@ namespace {
       // The hover comes from the view the cursor is over; a script has no cursor, so it outlines the first object
       if (hovered || (outlineFirst && object == objects.front().object))
       {
-        r3d->renderOutline(object, { 1.0f, 1.0f, 0.0f, 1.0f });
+        r3d->renderOutline(object, { 1.0f, 1.0f, 0.0f, 1.0f }, viewMask);
       }
 
-      r3d->renderObject(object, vke::PipelineType::object, &hovered);
+      r3d->renderObject(object, vke::PipelineType::object, &hovered, viewMask);
     }
 
     for (const auto& light : lights)
     {
       renderer.getLightingManager()->renderLight(light);
     }
+  }
 
-    renderer.render();
+  void submitPreview(vke::VulkanEngine& renderer,
+                     std::optional<Preview>& preview,
+                     const vke::ViewMask viewMask)
+  {
+    if (!preview)
+    {
+      return;
+    }
+
+    const auto r3d = renderer.getRenderingManager()->getRenderer3D();
+
+    if (preview->hovered)
+    {
+      r3d->renderOutline(preview->object, { 0.0f, 1.0f, 1.0f, 1.0f }, viewMask);
+    }
+
+    r3d->renderObject(preview->object, vke::PipelineType::object, &preview->hovered, viewMask);
   }
 
   [[nodiscard]] vke::EngineConfig createConfig(const Options& options)
@@ -327,15 +436,45 @@ namespace {
     };
   }
 
-}
-
-int main(const int argc,
-         char** argv)
-{
-  try
+  // The views panel, the script and the docking, before the frame's objects are submitted
+  void updateViews(vke::VulkanEngine& renderer,
+                   const Options& options,
+                   ViewsState& state,
+                   std::optional<Preview>& preview,
+                   const int frame)
   {
-    const Options options = parseOptions(argc, argv);
+    if (options.mainWindow)
+    {
+      return;
+    }
 
+    displayViewsPanel(renderer, state.extraViews, state.nextNumber, options.script, frame);
+    dockViews(renderer, state.extraViews, state.panelDocked, frame);
+
+    if (preview)
+    {
+      dockPreview(renderer, *preview, frame);
+    }
+
+    if (options.script)
+    {
+      runResizePhase(renderer, state.extraViews, state.nextNumber, state.resizeStatistics, state.resizeName, frame);
+    }
+  }
+
+  void endScript(vke::VulkanEngine& renderer,
+                 const ResizeStatistics& statistics)
+  {
+    renderer.getWindow()->close();
+
+    const double mean = statistics.count > 0 ? statistics.sumMilliseconds / statistics.count : 0.0;
+
+    std::cout << "Views span over the resize frames: " << statistics.count << " frames, mean " << mean << " ms, max "
+              << statistics.maxMilliseconds << " ms" << std::endl;
+  }
+
+  void runApp(const Options& options)
+  {
     vke::VulkanEngine renderer(createConfig(options));
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
@@ -351,44 +490,46 @@ int main(const int argc,
     std::vector<std::shared_ptr<vke::Light>> lights;
     setupScene(renderer, objects, objectPointers, lights);
 
-    std::vector<ExtraView> extraViews;
-    bool viewsPanelDocked = false;
-    int nextNumber = 1;
+    std::optional<Preview> preview;
+
+    if (options.preview)
+    {
+      preview = createPreview(renderer);
+    }
+
+    const SubmissionMasks masks = chooseMasks(options, preview);
+    ViewsState state;
     int frame = 0;
-    ResizeStatistics resizeStatistics;
-    std::string resizeName;
 
     while (renderer.isActive())
     {
       displayGui(renderer.getImGuiInstance(), lights, objectPointers, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
-      if (!options.mainWindow)
-      {
-        displayViewsPanel(renderer, extraViews, nextNumber, options.script, frame);
-        dockViews(renderer, extraViews, viewsPanelDocked, frame);
-
-        if (options.script)
-        {
-          runResizePhase(renderer, extraViews, nextNumber, resizeStatistics, resizeName, frame);
-        }
-      }
+      updateViews(renderer, options, state, preview, frame);
 
       if (options.script && frame == scriptEndFrame)
       {
-        renderer.getWindow()->close();
-
-        const double mean = resizeStatistics.count > 0
-          ? resizeStatistics.sumMilliseconds / resizeStatistics.count
-          : 0.0;
-
-        std::cout << "Views span over the resize frames: " << resizeStatistics.count << " frames, mean " << mean
-                  << " ms, max " << resizeStatistics.maxMilliseconds << " ms" << std::endl;
+        endScript(renderer, state.resizeStatistics);
       }
 
-      renderScene(renderer, objects, lights, options.script);
+      submitScene(renderer, objects, lights, options.script, masks.scene);
+
+      submitPreview(renderer, preview, masks.preview);
+
+      renderer.render();
 
       ++frame;
     }
+  }
+
+} // namespace
+
+int main(const int argc,
+         char** argv)
+{
+  try
+  {
+    runApp(parseOptions(argc, argv));
   }
   catch (const std::exception& e)
   {

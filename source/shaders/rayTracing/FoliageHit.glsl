@@ -25,6 +25,7 @@ layout(binding = 2, set = 0) uniform RayTracingCamera {
   vec3 position;
   float nearPlane;
   float farPlane;
+  uint cullMask;
 } rtCamera;
 
 struct FoliageSurface {

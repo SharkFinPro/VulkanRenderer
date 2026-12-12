@@ -1,12 +1,7 @@
 #version 460
+#extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_tracing : require
-
-struct RayPayload {
-  vec3 color;
-  int depth;
-  // Distance from the ray origin to the first surface hit, -1 where there is none.
-  float hitDistance;
-};
+#include "RayPayload.glsl"
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 layout(binding = 0, set = 2, rgba8) uniform image2D outputImage;
@@ -18,6 +13,7 @@ layout(binding = 2, set = 0) uniform Camera {
   vec3 position;
   float nearPlane;
   float farPlane;
+  uint cullMask;
 } camera;
 
 layout(location = 0) rayPayloadEXT RayPayload payload;
@@ -41,11 +37,12 @@ void main()
 
   payload.depth = 1;
   payload.hitDistance = -1.0;
+  payload.cullMask = camera.cullMask;
   // Not forced opaque, so foliage's any hit shader can cut out its leaves; every other instance is opaque itself
   traceRayEXT(
     tlas,
     gl_RayFlagsCullBackFacingTrianglesEXT,
-    0xFF,          // cull mask
+    payload.cullMask, // cull mask
     0,             // sbt record offset
     0,             // sbt record stride
     0,             // miss index

@@ -43,6 +43,8 @@ together.
 - Only scene entries cast shadows, in the maps and in the traced path alike: a view-only submission (an unlit icon,
   `isViewOnlyPipeline`) never does, and an object submitted with several pipelines is drawn into each map once
   ([rendering.md](rendering.md)).
+- Shadows ignore view masks: every shadow-casting submission shadows every view, whichever views draw it
+  ([rendering.md](rendering.md#view-masks)).
 - The ray traced path has no shadow range, so raster and traced shadows agree only within it.
 
 ## Directional lights and cascades

@@ -4,6 +4,7 @@
 #include "DrawRun.h"
 #include "RayTracer.h"
 #include "PickResult.h"
+#include "RayViewClasses.h"
 #include "SceneMembership.h"
 #include "Renderer3DPushConstants.h"
 #include "components/assets/particleSystems/ParticleSystemSubmission.h"
@@ -11,6 +12,7 @@
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/common/PipelineTypes.h"
 #include "components/pipelines/implementations/vertexInputs/LineInstance.h"
+#include "components/renderingManager/ViewMask.h"
 #include "DebugShapes.h"
 #include "foliage/Swordfern.h"
 #include "utilities/Bounds.h"
@@ -81,6 +83,8 @@ namespace vke {
     float width = 1.0f;
     float lifetimeSeconds = 0.0f;
     DebugDepth depth = DebugDepth::tested;
+    // The views that draw the lines
+    ViewMask viewMask;
   };
 
   // After shutdown() it is inert: submitting anything to render throws std::logic_error.
@@ -98,8 +102,9 @@ namespace vke {
     // the smoke simulation. views holds each rendered view's camera, in the order they are drawn. The point and spot
     // light shadow lists are shared; each view has its own lists, culled against its camera, and its own fit of the
     // directional lights' cascades with their lists, and the picking lists are built once against the view at pickingView.
-    // The lists are
-    // culled against the view they are drawn from (see the member comments), so the lights must already be submitted.
+    // The lists are culled against the view they are drawn from (see the member comments), so the lights must already be
+    // submitted. A view's lists, and the picking lists, leave out the submissions whose view mask does not include the
+    // view; the shadow lists and the TLAS's shadow bit take every submission.
     // Everything is written before the first pass records, since the buffers must not be replaced afterwards. Call once
     // per frame, after the frame's command buffer slot is known to be free and before the first pass that draws objects.
     // views is not empty. Without directionalShadowMaps (ray tracing, which shadows with rays) no cascade is fitted and
@@ -226,14 +231,17 @@ namespace vke {
 
     [[nodiscard]] std::shared_ptr<MousePicker> getMousePicker() const;
 
+    // Drawn only in the views viewMask includes (also picked and outlined only there); it casts shadows into every view.
     void renderObject(const std::shared_ptr<RenderObject>& renderObject,
                       PipelineType pipelineType,
-                      bool* mousePicked = nullptr);
+                      bool* mousePicked = nullptr,
+                      ViewMask viewMask = {});
 
     // The flag reports a frame rendered a few frames earlier (frames in flight), as getPickResult() does.
-    // Pickable without a flag: read the outcome through getPickResult().
+    // Pickable without a flag: read the outcome through getPickResult(). Drawn only in the views viewMask includes.
     void renderPickableObject(const std::shared_ptr<RenderObject>& renderObject,
-                              PipelineType pipelineType);
+                              PipelineType pipelineType,
+                              ViewMask viewMask = {});
 
     // What the cursor was over a few frames ago: the readback is read once its frame has completed, so it never waits
     // on the GPU but arrives up to the number of frames in flight late.
@@ -242,13 +250,16 @@ namespace vke {
     // Outlines the object for this frame in the given color (alpha included), on top of however the application draws
     // it. The outline also shows where other geometry hides the object, as the outline of a selection usually does.
     // It is drawn from the object's own draw call, so it follows whatever geometry the object draws. Beyond 255
-    // different colors in a frame, further colors draw in the last one.
-    void renderOutline(const std::shared_ptr<RenderObject>& renderObject, glm::vec4 color);
+    // different colors in a frame, further colors draw in the last one. Drawn only in the views viewMask includes.
+    void renderOutline(const std::shared_ptr<RenderObject>& renderObject,
+                       glm::vec4 color,
+                       ViewMask viewMask = {});
 
     // The same for a volume surface under the model matrix, drawn from its chunks' own draw calls.
     void renderOutline(const std::shared_ptr<VolumeSurface>& surface,
                        const glm::mat4& modelMatrix,
-                       glm::vec4 color);
+                       glm::vec4 color,
+                       ViewMask viewMask = {});
 
     // Outline width in pixels of the scene image, clamped to 1..8.
     void setOutlineWidth(float pixels);
@@ -259,13 +270,15 @@ namespace vke {
     // traced image too, tested against the depth of its first hit. depth chooses how the line meets the scene's depth:
     // tested lines are hidden by nearer geometry, onTop lines are drawn over everything, and xray lines are drawn like
     // tested ones where visible and at 35% of their alpha where hidden. Each depth mode keeps at most 10,000 lines per
-    // frame; further ones are not drawn, with one warning.
+    // frame; further ones are not drawn, with one warning. The line is drawn only in the views viewMask includes, for
+    // its whole lifetime.
     void renderLine(glm::vec3 start,
                     glm::vec3 end,
                     glm::vec4 color = { 0.0f, 1.0f, 0.0f, 1.0f },
                     float width = 1.0f,
                     float lifetimeSeconds = 0.0f,
-                    DebugDepth depth = DebugDepth::tested);
+                    DebugDepth depth = DebugDepth::tested,
+                    ViewMask viewMask = {});
 
     // Wireframe shapes, drawn as lines in the same batch (see DebugShapes.h for segment counts, all of which count
     // against the line limit). Degenerate input draws less, never garbage. The style applies to every segment. Past the
@@ -290,24 +303,32 @@ namespace vke {
     void renderFrustum(const glm::mat4& viewProjection, const DebugStyle& style = {});
 
     // Red X, green Y and blue Z lines of the given length from the transform's origin; the transform's scale applies.
+    // Drawn only in the views viewMask includes.
     void renderAxes(const glm::mat4& transform,
                     float length = 1.0f,
                     float width = 2.0f,
                     float lifetimeSeconds = 0.0f,
-                    DebugDepth depth = DebugDepth::tested);
+                    DebugDepth depth = DebugDepth::tested,
+                    ViewMask viewMask = {});
 
     // Drops lines kept for a lifetime, including from the frame being built.
     void clearLines();
+
+    // Takes a destroyed view out of the masks of the lines kept for a lifetime, so a view created later in its slot
+    // doesn't inherit them; a line left with no view is dropped. Lines kept for every view keep drawing in every view.
+    // RenderingManager::destroyView calls it.
+    void forgetView(ViewMask view);
 
     // Draws the surface this frame under the model matrix, lit by the scene's lights and shadowed by
     // their shadow maps (the surface casts into them unless VolumeSurface::setCastsShadows is false). Drawn in the scene
     // pass, or traced (every displayed chunk, off-screen ones included) with ray tracing on. Chunks outside the view each list is drawn from are
     // skipped. A non-null mousePicked makes the surface pickable and is set as renderObject's flag is, reporting a frame
     // rendered a few frames earlier; read the outcome through getPickResult(). Without a flag the surface is not
-    // pickable.
+    // pickable. Drawn only in the views viewMask includes; it casts shadows into every view.
     void renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
                              const glm::mat4& modelMatrix,
-                             bool* mousePicked = nullptr);
+                             bool* mousePicked = nullptr,
+                             ViewMask viewMask = {});
 
     // The main pass's chunk counts as of the last updateSceneData: drawn after culling against the camera of the first view
     // rendered that frame, and displayed by the surfaces submitted that frame (outlines not included). A frame with no
@@ -315,7 +336,8 @@ namespace vke {
     [[nodiscard]] VolumeChunkCounts getVolumeChunkCounts() const;
 
     // Draws a sword fern this frame, rasterized or ray traced with the rest of the scene. Its fronds sway with the
-    // foliage clock (seconds since the renderer was created), which both paths read.
+    // foliage clock (seconds since the renderer was created), which both paths read. It is drawn in every view, as are
+    // the smoke systems, the cloud, the grid and the 2D renderer: they take no view mask.
     void renderSwordfern(const Swordfern& swordfern);
 
     void renderSmokeSystem(const std::shared_ptr<SmokeSystem>& smokeSystem);
@@ -324,9 +346,11 @@ namespace vke {
 
     // Simulates and draws a particle system this frame under the model matrix, which places its emitter. Drawn over the
     // scene, rasterized in every view (also over a ray traced image), depth tested and not written. A system submitted
-    // twice in a frame is simulated and drawn once, with the last matrix. Throws std::invalid_argument for null.
+    // twice in a frame is simulated and drawn once, with the last matrix and the last mask. Drawn only in the views
+    // viewMask includes. Throws std::invalid_argument for null.
     void renderParticleSystem(const std::shared_ptr<ParticleSystem>& system,
-                              const glm::mat4& modelMatrix = glm::mat4(1.0f));
+                              const glm::mat4& modelMatrix = glm::mat4(1.0f),
+                              ViewMask viewMask = {});
 
     [[nodiscard]] const std::vector<ParticleSystemSubmission>& getParticleSystems() const;
 
@@ -373,8 +397,24 @@ namespace vke {
     std::vector<uint8_t> m_slotInScene;
     SceneMembership m_sceneMembership;
 
+    // By slot: the views the submission is drawn, picked and outlined in. Shadows ignore it (m_slotInScene decides them).
+    std::vector<ViewMask> m_slotViewMasks;
+
     // The objects of the scene entries, in submission order; what the ray tracer builds the TLAS from
     std::vector<std::shared_ptr<RenderObject>> m_rayTracedRenderObjects;
+
+    // Parallel to m_rayTracedRenderObjects: the views that see the object, the union of the masks of all its scene
+    // submissions
+    std::vector<ViewMask> m_rayTracedViewMasks;
+
+    // Scratch: the TLAS instance masks of the traced objects, and the masks RayViewClasses tells the views apart by
+    std::vector<uint32_t> m_rayTracedInstanceMasks;
+    std::vector<ViewMask> m_viewMaskScratch;
+    std::vector<ViewMask> m_submissionMaskScratch;
+
+    // Which rendered views see what the TLAS holds, assigned by every updateSceneData that ray traces
+    RayViewClasses m_rayViewClasses;
+    bool m_warnedAboutViewClasses = false;
 
     // The other passes' draws as runs: the scene entries by model for the shadow maps, the pickable ones by model (and
     // by material too when alpha tested) and the outlines by mask value then model (and by material too when alpha
@@ -395,6 +435,8 @@ namespace vke {
     // What one view draws from its own camera, by position in the frame's rendered views. Kept between frames, so a steady
     // frame allocates nothing.
     struct ViewDrawLists {
+      // The view's own mask, which a submission's must include to be in the lists below
+      ViewMask viewMask;
       // The fit of each shadow-casting directional light to this view's camera, in the order LightingManager draws them
       std::vector<DirectionalCascades> directionalCascades;
       // Those lights' lists: s_maxShadowCascades each (one per cascade, in cascade order; the unfitted ones are empty), and
@@ -453,8 +495,15 @@ namespace vke {
     // cuts out the same way
     std::vector<const RenderObject*> m_alphaCutoutObjects;
 
-    // Each outlined object with its value in the mask, which is its color's index plus one (zero is no outline)
-    std::vector<std::pair<std::shared_ptr<RenderObject>, uint32_t>> m_outlineObjects;
+    // Each outlined object with its value in the mask, which is its color's index plus one (zero is no outline), and the
+    // views the outline is drawn in
+    struct OutlineObject {
+      std::shared_ptr<RenderObject> object;
+      uint32_t maskValue;
+      ViewMask viewMask;
+    };
+
+    std::vector<OutlineObject> m_outlineObjects;
     std::vector<glm::vec4> m_outlineColors;
     bool m_warnedAboutOutlineColors = false;
     float m_outlineWidth = 3.0f;
@@ -470,15 +519,19 @@ namespace vke {
     LineBatches m_linesToRender;
     std::deque<TimedLine> m_timedLines;
     LineBatches m_lineBatches;
+
+    // Per depth mode: the union of the view masks of the lines in m_lineBatches
+    std::array<ViewMask, s_debugDepthModeCount> m_lineViewMasks;
     std::vector<DebugSegment> m_shapeSegments;
 
-    // A volume surface submission: pickId is its 1-based picking id (0 when not pickable) and maskValue its outline color
-    // value (0 when it is not an outline)
+    // A volume surface submission: pickId is its 1-based picking id (0 when not pickable), maskValue its outline color
+    // value (0 when it is not an outline) and viewMask the views it is drawn in
     struct VolumeSurfaceDraw {
       std::shared_ptr<VolumeSurface> surface;
       glm::mat4 modelMatrix;
       uint32_t pickId;
       uint32_t maskValue;
+      ViewMask viewMask;
     };
 
     std::vector<VolumeSurfaceDraw> m_volumeSurfacesToRender;
@@ -523,6 +576,13 @@ namespace vke {
       all,
       castsShadows,
       pickable
+    };
+
+    // The filter and the view the list is for: a draw whose mask does not include the view is left out. The shadow
+    // filter ignores the view, as shadows do.
+    struct VolumeSelection {
+      VolumeFilter filter = VolumeFilter::all;
+      ViewMask view;
     };
 
     std::vector<Swordfern> m_swordfernsToRender;
@@ -574,6 +634,9 @@ namespace vke {
 
     void renderShapeSegments(const DebugStyle& style);
 
+    // Empties every view's lists of the frame
+    void clearViewLists();
+
     void renderRenderObjectsByPipeline(const RenderInfo* renderInfo,
                                        const std::shared_ptr<PipelineManager>& pipelineManager,
                                        const std::shared_ptr<LightingManager>& lightingManager,
@@ -602,6 +665,14 @@ namespace vke {
     // systems, tested or x-ray lines, the grid. Keep in step with renderViewOnly: a depth-tested draw added there must be
     // counted here
     [[nodiscard]] bool viewOnlyDrawsTestDepth(const ViewDrawLists& lists) const;
+
+    // Whether a particle system submission or a tested or x-ray line is drawn in the view
+    [[nodiscard]] bool particlesDrawIn(ViewMask view) const;
+
+    [[nodiscard]] bool testedLinesDrawIn(ViewMask view) const;
+
+    // Tells the views apart for the TLAS by what this frame submitted, and warns once when there are too many classes
+    void assignRayViewClasses(std::span<const RenderInfo> views);
 
     void renderLinesAndGrid(const RenderInfo* renderInfo,
                             const std::shared_ptr<PipelineManager>& pipelineManager) const;
@@ -665,7 +736,8 @@ namespace vke {
 
     [[nodiscard]] uint32_t buildPickRuns(std::span<uint32_t> drawSlots,
                                          uint32_t offset,
-                                         const Frustum& camera);
+                                         const Frustum& camera,
+                                         ViewMask view);
 
     // Fills m_alphaCutoutObjects, which the views' outline lists cut out by
     void gatherAlphaCutoutObjects();
@@ -675,7 +747,21 @@ namespace vke {
                                             const Frustum& camera,
                                             ViewDrawLists& lists);
 
-    // Builds runs from the chunks of the volume draws [firstDraw, firstDraw + drawCount) that pass the filter and, unless
+    // The picking lists (render objects and volume surfaces), against the view the picking pass draws
+    [[nodiscard]] uint32_t buildPickLists(std::span<uint32_t> drawSlots,
+                                          uint32_t offset,
+                                          const RenderInfo& pickView);
+
+    // The view's scene pass volume surface list, nearest chunk first. countsDrawn: it is the first rendered view's, whose
+    // chunk count getVolumeChunkCounts reports.
+    [[nodiscard]] uint32_t buildSceneVolumeRuns(std::span<uint32_t> drawSlots,
+                                                uint32_t offset,
+                                                const Frustum& camera,
+                                                const glm::mat4& viewMatrix,
+                                                ViewDrawLists& lists,
+                                                bool countsDrawn);
+
+    // Builds runs from the chunks of the volume draws [firstDraw, firstDraw + drawCount) that pass the selection and, unless
     // frustum is null, touch it. Clears runs first. With an eye, each item carries its chunk's squared distance from it,
     // for sortRunsFrontToBack (on m_drawItems, which this leaves as buildDrawRuns sorted it).
     [[nodiscard]] uint32_t buildVolumeRuns(std::span<uint32_t> drawSlots,
@@ -683,7 +769,7 @@ namespace vke {
                                            size_t firstDraw,
                                            size_t drawCount,
                                            const Frustum* frustum,
-                                           VolumeFilter filter,
+                                           VolumeSelection selection,
                                            std::vector<DrawRun>& runs,
                                            const glm::vec3* eye = nullptr);
 
@@ -695,6 +781,10 @@ namespace vke {
     [[nodiscard]] DrawItem makeDrawItem(uint32_t slot,
                                         bool byMaterial,
                                         uint32_t maskValue) const;
+
+    // Whether the draw is in the list the selection describes
+    [[nodiscard]] static bool isSelected(const VolumeSurfaceDraw& draw,
+                                         const VolumeSelection& selection);
 
     // Adds the slot's draw to m_drawItems if its bounds touch the frustum
     void addVisibleDrawItem(const Frustum& frustum,

@@ -25,6 +25,7 @@
 #include "components/pipelines/implementations/common/PipelineTypes.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
+#include "components/renderingManager/ViewMask.h"
 #include "components/renderingManager/ViewRules.h"
 #include "utilities/Frustum.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -266,6 +267,12 @@ namespace vke {
 
     writeObjectTable(currentFrame);
 
+    // Ray tracing shadows itself and has no cascade maps
+    if (!directionalShadowMaps && m_rayTracer)
+    {
+      assignRayViewClasses(views);
+    }
+
     // The lists are cut short at the buffer's end (buildDrawRuns), which the capacity formula never reaches
     [[maybe_unused]] const uint32_t slotsWritten = buildDrawLists(m_objectTable->getDrawSlots(currentFrame), views,
                                                                   pickingView, *lightingManager,
@@ -338,7 +345,7 @@ namespace vke {
 
     if (rayTracing && m_rayTracer)
     {
-      m_rayTracer->recordViewUniforms(viewInfo);
+      m_rayTracer->recordViewUniforms(viewInfo, m_rayViewClasses.getCullMask(viewIndex));
     }
 
     const vk::MemoryBarrier2 afterWrites {
@@ -403,7 +410,10 @@ namespace vke {
 
         if (mesh->hasBLAS())
         {
-          m_tracedVolumeChunks.push_back({ mesh, draw.modelMatrix, draw.surface->castsShadows(), draw.surface->getPalette() });
+          const uint32_t instanceMask = m_rayViewClasses.getVisibility(draw.viewMask) |
+                                        (draw.surface->castsShadows() ? s_shadowCasterInstanceMask : 0u);
+
+          m_tracedVolumeChunks.push_back({ mesh, draw.modelMatrix, instanceMask, draw.surface->getPalette() });
         }
       }
     }
@@ -426,7 +436,7 @@ namespace vke {
 
     for (size_t i = 0; i < m_outlineObjects.size(); ++i)
     {
-      writeObjectEntry(entries[i], *m_outlineObjects[i].first, 0);
+      writeObjectEntry(entries[i], *m_outlineObjects[i].object, 0);
     }
 
     // The volume surfaces' entries, one per submission and outline, shared by all of its chunks. They are not in
@@ -475,15 +485,7 @@ namespace vke {
     const AABB casterBounds = directionalShadowMaps ? computeCasterBounds() : AABB{};
 
     // The picking lists, once, against the view the picking pass draws
-    {
-      const RenderInfo& pickView = views[pickingView];
-      const Frustum pickFrustum = Frustum::fromViewProjection(pickView.getProjectionMatrix() * pickView.viewMatrix);
-
-      offset = buildPickRuns(drawSlots, offset, pickFrustum);
-
-      offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &pickFrustum, VolumeFilter::pickable,
-                               m_volumePickRuns);
-    }
+    offset = buildPickLists(drawSlots, offset, views[pickingView]);
 
     if (m_viewLists.size() < views.size())
     {
@@ -493,6 +495,8 @@ namespace vke {
     for (size_t i = 0; i < views.size(); ++i)
     {
       ViewDrawLists& lists = m_viewLists[i];
+
+      lists.viewMask = views[i].viewMask;
 
       // The same matrices the view's camera block gives the shaders, so the planes are the ones the vertex stages clip
       // against
@@ -510,30 +514,55 @@ namespace vke {
 
       offset = buildPipelineRuns(drawSlots, offset, camera, lists);
 
-      // The scene pass's chunks are drawn nearest first: their lit fragment shader (with its shadow lookups) is most of the
-      // frame, and each chunk is its own draw, so the order costs nothing, while the grouping order (by mesh address) has
-      // no relation to depth and shaded the fragments of chunks that nearer ones then hid
-      const glm::vec3 eye(glm::inverse(views[i].viewMatrix)[3]);
-      const uint32_t sceneVolumeOffset = offset;
-
-      offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &camera, VolumeFilter::all,
-                               lists.volumeRuns, &eye);
-      sortRunsFrontToBack(m_drawItems, sceneVolumeOffset, lists.volumeRuns, m_runOrderScratch);
-
-      if (i == 0)
-      {
-        m_volumeChunkCounts.drawn = 0;
-
-        for (const DrawRun& run : lists.volumeRuns)
-        {
-          m_volumeChunkCounts.drawn += run.instanceCount;
-        }
-      }
+      offset = buildSceneVolumeRuns(drawSlots, offset, camera, views[i].viewMatrix, lists, i == 0);
 
       offset = buildOutlineRuns(drawSlots, offset, camera, lists);
 
       offset = buildVolumeRuns(drawSlots, offset, m_volumeSurfacesToRender.size(), m_volumeOutlines.size(), &camera,
-                               VolumeFilter::all, lists.volumeOutlineRuns);
+                               { VolumeFilter::all, lists.viewMask }, lists.volumeOutlineRuns);
+    }
+
+    return offset;
+  }
+
+  uint32_t Renderer3D::buildPickLists(std::span<uint32_t> drawSlots,
+                                      uint32_t offset,
+                                      const RenderInfo& pickView)
+  {
+    const Frustum pickFrustum = Frustum::fromViewProjection(pickView.getProjectionMatrix() * pickView.viewMatrix);
+
+    offset = buildPickRuns(drawSlots, offset, pickFrustum, pickView.viewMask);
+
+    return buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &pickFrustum,
+                           { VolumeFilter::pickable, pickView.viewMask }, m_volumePickRuns);
+  }
+
+  uint32_t Renderer3D::buildSceneVolumeRuns(std::span<uint32_t> drawSlots,
+                                            uint32_t offset,
+                                            const Frustum& camera,
+                                            const glm::mat4& viewMatrix,
+                                            ViewDrawLists& lists,
+                                            const bool countsDrawn)
+  {
+    // The scene pass's chunks are drawn nearest first: their lit fragment shader (with its shadow lookups) is most of the
+    // frame, and each chunk is its own draw, so the order costs nothing, while the grouping order (by mesh address) has
+    // no relation to depth and shaded the fragments of chunks that nearer ones then hid
+    const glm::vec3 eye(glm::inverse(viewMatrix)[3]);
+    const uint32_t sceneVolumeOffset = offset;
+
+    offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &camera,
+                             { VolumeFilter::all, lists.viewMask }, lists.volumeRuns, &eye);
+    sortRunsFrontToBack(m_drawItems, sceneVolumeOffset, lists.volumeRuns, m_runOrderScratch);
+
+    // The first rendered view's list, after its view mask
+    if (countsDrawn)
+    {
+      m_volumeChunkCounts.drawn = 0;
+
+      for (const DrawRun& run : lists.volumeRuns)
+      {
+        m_volumeChunkCounts.drawn += run.instanceCount;
+      }
     }
 
     return offset;
@@ -544,7 +573,7 @@ namespace vke {
                                        const size_t firstDraw,
                                        const size_t drawCount,
                                        const Frustum* frustum,
-                                       const VolumeFilter filter,
+                                       const VolumeSelection selection,
                                        std::vector<DrawRun>& runs,
                                        const glm::vec3* eye)
   {
@@ -554,8 +583,7 @@ namespace vke {
     const auto addChunk = [&](const size_t drawIndex, const uint32_t chunkIndex) {
       const VolumeSurfaceDraw& draw = getVolumeDraw(drawIndex);
 
-      if ((filter == VolumeFilter::castsShadows && !draw.surface->castsShadows()) ||
-          (filter == VolumeFilter::pickable && draw.pickId == 0))
+      if (!isSelected(draw, selection))
       {
         return;
       }
@@ -602,6 +630,22 @@ namespace vke {
     }
 
     return buildDrawRuns(m_drawItems, drawSlots, offset, runs);
+  }
+
+  bool Renderer3D::isSelected(const VolumeSurfaceDraw& draw,
+                              const VolumeSelection& selection)
+  {
+    switch (selection.filter)
+    {
+      case VolumeFilter::castsShadows:
+        return draw.surface->castsShadows();
+      case VolumeFilter::pickable:
+        return draw.pickId != 0 && draw.viewMask.includes(selection.view);
+      case VolumeFilter::all:
+        break;
+    }
+
+    return draw.viewMask.includes(selection.view);
   }
 
   void Renderer3D::sortDrawCandidates()
@@ -734,7 +778,7 @@ namespace vke {
 
         // The face's far plane keeps the chunks it draws within the shadow range's cube
         offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &faceFrustum,
-                                 VolumeFilter::castsShadows, volumeRuns);
+                                 { VolumeFilter::castsShadows }, volumeRuns);
       }
     }
 
@@ -780,7 +824,7 @@ namespace vke {
       offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
 
       offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &lightFrustum,
-                               VolumeFilter::castsShadows, volumeRuns);
+                               { VolumeFilter::castsShadows }, volumeRuns);
     }
 
     return offset;
@@ -888,7 +932,7 @@ namespace vke {
         offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
 
         offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &cascadeFrustum,
-                                 VolumeFilter::castsShadows, volumeRuns);
+                                 { VolumeFilter::castsShadows }, volumeRuns);
       }
     }
 
@@ -911,6 +955,11 @@ namespace vke {
 
       for (const uint32_t slot : draws.slots)
       {
+        if (!m_slotViewMasks[slot].includes(lists.viewMask))
+        {
+          continue;
+        }
+
         if (culled)
         {
           addVisibleDrawItem(camera, slot, true, 0);
@@ -929,7 +978,8 @@ namespace vke {
 
   uint32_t Renderer3D::buildPickRuns(std::span<uint32_t> drawSlots,
                                      uint32_t offset,
-                                     const Frustum& camera)
+                                     const Frustum& camera,
+                                     const ViewMask view)
   {
     m_pickRuns.clear();
     m_pickAlphaTestedRuns.clear();
@@ -941,7 +991,7 @@ namespace vke {
       for (const auto& entry : m_mousePicker->m_renderObjectsToMousePick)
       {
         // Volume surfaces have no table slot of a render object; their pick runs are built from the submissions
-        if (!entry.surface && entry.alphaTested == alphaTested)
+        if (!entry.surface && entry.alphaTested == alphaTested && m_slotViewMasks[entry.slot].includes(view))
         {
           addVisibleDrawItem(camera, entry.slot, alphaTested, 0);
         }
@@ -989,9 +1039,12 @@ namespace vke {
 
       for (uint32_t i = 0; i < m_outlineObjects.size(); ++i)
       {
-        if (std::ranges::binary_search(m_alphaCutoutObjects, m_outlineObjects[i].first.get()) == alphaTested)
+        const OutlineObject& outline = m_outlineObjects[i];
+
+        if (outline.viewMask.includes(lists.viewMask) &&
+            std::ranges::binary_search(m_alphaCutoutObjects, outline.object.get()) == alphaTested)
         {
-          addVisibleDrawItem(camera, firstSlot + i, alphaTested, m_outlineObjects[i].second);
+          addVisibleDrawItem(camera, firstSlot + i, alphaTested, outline.maskValue);
         }
       }
 
@@ -1242,6 +1295,16 @@ namespace vke {
     {
       m_lineBatches[static_cast<size_t>(depth)].push_back(line);
     }
+
+    for (size_t mode = 0; mode < s_debugDepthModeCount; ++mode)
+    {
+      m_lineViewMasks[mode] = ViewMask::none();
+
+      for (const LineInstance& line : m_lineBatches[mode])
+      {
+        m_lineViewMasks[mode] |= ViewMask::fromBits(line.viewMask);
+      }
+    }
   }
 
   void Renderer3D::renderLinesAndGrid(const RenderInfo* renderInfo,
@@ -1266,10 +1329,18 @@ namespace vke {
   {
     gatherTracedVolumeChunks();
 
+    m_rayTracedInstanceMasks.clear();
+
+    for (const ViewMask viewMask : m_rayTracedViewMasks)
+    {
+      m_rayTracedInstanceMasks.push_back(m_rayViewClasses.getVisibility(viewMask) | s_shadowCasterInstanceMask);
+    }
+
     return m_rayTracer->prepare(
       renderInfo,
       pipelineManager,
       m_rayTracedRenderObjects,
+      m_rayTracedInstanceMasks,
       m_cloudToRender,
       m_tracedVolumeChunks,
       FoliageSubmissions {
@@ -1312,7 +1383,7 @@ namespace vke {
 
   bool Renderer3D::viewOnlyDrawsTestDepth(const ViewDrawLists& lists) const
   {
-    if (m_shouldRenderGrid || !m_smokeSystemsToRender.empty() || !m_particleSystemsToRender.empty())
+    if (m_shouldRenderGrid || !m_smokeSystemsToRender.empty() || particlesDrawIn(lists.viewMask))
     {
       return true;
     }
@@ -1325,24 +1396,50 @@ namespace vke {
       }
     }
 
-    if (!m_linesToRender[static_cast<size_t>(DebugDepth::tested)].empty() ||
-        !m_linesToRender[static_cast<size_t>(DebugDepth::xray)].empty())
-    {
-      return true;
-    }
+    return testedLinesDrawIn(lists.viewMask);
+  }
 
-    return std::ranges::any_of(m_timedLines, [](const TimedLine& timedLine) {
-      return timedLine.depth != DebugDepth::onTop;
+  bool Renderer3D::particlesDrawIn(const ViewMask view) const
+  {
+    return std::ranges::any_of(m_particleSystemsToRender, [view](const ParticleSystemSubmission& submission) {
+      return submission.viewMask.includes(view);
     });
   }
 
-  void Renderer3D::createNewFrame()
+  bool Renderer3D::testedLinesDrawIn(const ViewMask view) const
   {
-    for (auto& [_, draws] : m_renderObjectsToRender)
+    return m_lineViewMasks[static_cast<size_t>(DebugDepth::tested)].includes(view) ||
+           m_lineViewMasks[static_cast<size_t>(DebugDepth::xray)].includes(view);
+  }
+
+  void Renderer3D::assignRayViewClasses(const std::span<const RenderInfo> views)
+  {
+    m_viewMaskScratch.clear();
+
+    for (const RenderInfo& view : views)
     {
-      draws.slots.clear();
+      m_viewMaskScratch.push_back(view.viewMask);
     }
 
+    // What the TLAS holds that a view mask can hide: the scene entries and the volume surfaces
+    m_submissionMaskScratch.assign(m_rayTracedViewMasks.begin(), m_rayTracedViewMasks.end());
+
+    for (const VolumeSurfaceDraw& draw : m_volumeSurfacesToRender)
+    {
+      m_submissionMaskScratch.push_back(draw.viewMask);
+    }
+
+    if (!m_rayViewClasses.assign(m_viewMaskScratch, m_submissionMaskScratch) && !m_warnedAboutViewClasses)
+    {
+      std::cerr << "More than " << s_viewClassCount
+                << " views are told apart by their view masks in a ray traced frame; the extra views see each other's"
+                << " submissions" << std::endl;
+      m_warnedAboutViewClasses = true;
+    }
+  }
+
+  void Renderer3D::clearViewLists()
+  {
     for (ViewDrawLists& lists : m_viewLists)
     {
       for (auto& [_, runs] : lists.pipelineRuns)
@@ -1357,6 +1454,16 @@ namespace vke {
       lists.directionalCascades.clear();
       lists.directionalShadowCount = 0;
     }
+  }
+
+  void Renderer3D::createNewFrame()
+  {
+    for (auto& [_, draws] : m_renderObjectsToRender)
+    {
+      draws.slots.clear();
+    }
+
+    clearViewLists();
 
     m_pointShadowListCount = 0;
     m_spotShadowCount = 0;
@@ -1367,8 +1474,10 @@ namespace vke {
     m_renderObjectsToRenderFlattened.clear();
     m_pickIds.clear();
     m_slotInScene.clear();
+    m_slotViewMasks.clear();
     m_sceneMembership.clear();
     m_rayTracedRenderObjects.clear();
+    m_rayTracedViewMasks.clear();
 
     m_outlineObjects.clear();
     m_outlineColors.clear();
@@ -1425,7 +1534,8 @@ namespace vke {
 
   void Renderer3D::renderObject(const std::shared_ptr<RenderObject>& renderObject,
                                 const PipelineType pipelineType,
-                                bool* mousePicked)
+                                bool* mousePicked,
+                                const ViewMask viewMask)
   {
     requireActive("Renderer3D::renderObject");
 
@@ -1442,15 +1552,23 @@ namespace vke {
 
     m_pickIds.push_back(0);
 
+    m_slotViewMasks.push_back(viewMask);
+
     // Membership is per submission: the first scene submission of an object is its entry for shadows and the TLAS,
-    // whatever pipelines follow, and the TLAS instance comes from the object alone, never from the pipeline.
-    const bool inScene = m_sceneMembership.admit(renderObject.get(), isViewOnlyPipeline(pipelineType));
+    // whatever pipelines follow, and the TLAS instance comes from the object alone, never from the pipeline. The
+    // instance is seen by the views any of the object's scene submissions are drawn in.
+    const SceneAdmission admission = m_sceneMembership.admit(renderObject.get(), isViewOnlyPipeline(pipelineType));
 
-    m_slotInScene.push_back(inScene);
+    m_slotInScene.push_back(admission.isEntry);
 
-    if (inScene)
+    if (admission.isEntry)
     {
       m_rayTracedRenderObjects.push_back(renderObject);
+      m_rayTracedViewMasks.push_back(viewMask);
+    }
+    else if (admission.entry != SceneMembership::s_noEntry)
+    {
+      m_rayTracedViewMasks[admission.entry] |= viewMask;
     }
 
     if (mousePicked)
@@ -1460,9 +1578,10 @@ namespace vke {
   }
 
   void Renderer3D::renderPickableObject(const std::shared_ptr<RenderObject>& renderObject,
-                                        const PipelineType pipelineType)
+                                        const PipelineType pipelineType,
+                                        const ViewMask viewMask)
   {
-    this->renderObject(renderObject, pipelineType);
+    this->renderObject(renderObject, pipelineType, nullptr, viewMask);
 
     const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size() - 1);
 
@@ -1475,22 +1594,24 @@ namespace vke {
   }
 
   void Renderer3D::renderOutline(const std::shared_ptr<RenderObject>& renderObject,
-                                 const glm::vec4 color)
+                                 const glm::vec4 color,
+                                 const ViewMask viewMask)
   {
     requireActive("Renderer3D::renderOutline");
 
-    m_outlineObjects.emplace_back(renderObject, getOutlineMaskValue(color));
+    m_outlineObjects.push_back({ renderObject, getOutlineMaskValue(color), viewMask });
   }
 
   void Renderer3D::renderOutline(const std::shared_ptr<VolumeSurface>& surface,
                                  const glm::mat4& modelMatrix,
-                                 const glm::vec4 color)
+                                 const glm::vec4 color,
+                                 const ViewMask viewMask)
   {
     requireActive("Renderer3D::renderOutline");
 
     if (surface)
     {
-      m_volumeOutlines.push_back({ surface, modelMatrix, 0, getOutlineMaskValue(color) });
+      m_volumeOutlines.push_back({ surface, modelMatrix, 0, getOutlineMaskValue(color), viewMask });
     }
   }
 
@@ -1535,9 +1656,10 @@ namespace vke {
                               const glm::vec4 color,
                               const float width,
                               const float lifetimeSeconds,
-                              const DebugDepth depth)
+                              const DebugDepth depth,
+                              const ViewMask viewMask)
   {
-    const LineInstance line { start, end, color, width };
+    const LineInstance line { start, end, color, width, viewMask.getBits() };
 
     // An enumerator outside the three draws like the default
     const auto mode = static_cast<size_t>(depth) < s_debugDepthModeCount ? depth : DebugDepth::tested;
@@ -1616,7 +1738,8 @@ namespace vke {
                               const float length,
                               const float width,
                               const float lifetimeSeconds,
-                              const DebugDepth depth)
+                              const DebugDepth depth,
+                              const ViewMask viewMask)
   {
     bool finite = std::isfinite(length);
     for (int column = 0; column < 4; ++column)
@@ -1638,7 +1761,7 @@ namespace vke {
     for (const auto& direction : directions)
     {
       const auto end = glm::vec3(transform * glm::vec4(direction * length, 1.0f));
-      renderLine(origin, end, { direction, 1.0f }, width, lifetimeSeconds, depth);
+      renderLine(origin, end, { direction, 1.0f }, width, lifetimeSeconds, depth, viewMask);
     }
   }
 
@@ -1646,7 +1769,7 @@ namespace vke {
   {
     for (const auto& [start, end] : m_shapeSegments)
     {
-      renderLine(start, end, style.color, style.width, style.lifetimeSeconds, style.depth);
+      renderLine(start, end, style.color, style.width, style.lifetimeSeconds, style.depth, style.viewMask);
     }
 
     m_shapeSegments.clear();
@@ -1657,9 +1780,27 @@ namespace vke {
     m_timedLines.clear();
   }
 
+  void Renderer3D::forgetView(const ViewMask view)
+  {
+    const uint32_t every = ViewMask::all().getBits();
+
+    for (TimedLine& timedLine : m_timedLines)
+    {
+      if (timedLine.line.viewMask != every)
+      {
+        timedLine.line.viewMask &= ~view.getBits();
+      }
+    }
+
+    std::erase_if(m_timedLines, [](const TimedLine& timedLine) {
+      return timedLine.line.viewMask == 0;
+    });
+  }
+
   void Renderer3D::renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
                                        const glm::mat4& modelMatrix,
-                                       bool* mousePicked)
+                                       bool* mousePicked,
+                                       const ViewMask viewMask)
   {
     requireActive("Renderer3D::renderVolumeSurface");
 
@@ -1670,7 +1811,7 @@ namespace vke {
 
     const uint32_t pickId = mousePicked ? m_mousePicker->renderVolumeSurface(surface, mousePicked) : 0;
 
-    m_volumeSurfacesToRender.push_back({ surface, modelMatrix, pickId, 0 });
+    m_volumeSurfacesToRender.push_back({ surface, modelMatrix, pickId, 0, viewMask });
   }
 
   VolumeChunkCounts Renderer3D::getVolumeChunkCounts() const
@@ -1698,7 +1839,8 @@ namespace vke {
   }
 
   void Renderer3D::renderParticleSystem(const std::shared_ptr<ParticleSystem>& system,
-                                        const glm::mat4& modelMatrix)
+                                        const glm::mat4& modelMatrix,
+                                        const ViewMask viewMask)
   {
     requireActive("Renderer3D::renderParticleSystem");
 
@@ -1712,11 +1854,12 @@ namespace vke {
     if (submitted != m_particleSystemsToRender.end())
     {
       submitted->modelMatrix = modelMatrix;
+      submitted->viewMask = viewMask;
 
       return;
     }
 
-    m_particleSystemsToRender.push_back(ParticleSystemSubmission { system, modelMatrix });
+    m_particleSystemsToRender.push_back(ParticleSystemSubmission { system, modelMatrix, viewMask });
   }
 
   const std::vector<ParticleSystemSubmission>& Renderer3D::getParticleSystems() const

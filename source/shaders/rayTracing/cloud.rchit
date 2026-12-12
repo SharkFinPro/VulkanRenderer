@@ -1,14 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_tracing : require
+#include "RayPayload.glsl"
 #include "RayRecursion.glsl"
-
-struct RayPayload {
-  vec3 color;
-  int depth;
-  // Distance from the ray origin to the first surface hit, -1 where there is none.
-  float hitDistance;
-};
 
 struct CloudHitAttribute {
   vec4 color;
@@ -35,7 +29,7 @@ void main()
     traceRayEXT(
       tlas,
       gl_RayFlagsCullBackFacingTrianglesEXT,
-      0xFF,
+      payload.cullMask,
       0,
       0,
       0,

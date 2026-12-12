@@ -125,7 +125,7 @@ namespace vke {
       const ParticleSystem& system = *submission.system;
 
       // Submitted after compute was recorded: its buffer for this frame holds no particles of this frame
-      if (!system.isSimulatedThisFrame())
+      if (!system.isSimulatedThisFrame() || !submission.viewMask.includes(renderInfo->viewMask))
       {
         continue;
       }

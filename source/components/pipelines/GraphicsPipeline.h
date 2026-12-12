@@ -2,6 +2,7 @@
 #define VKE_GRAPHICSPIPELINE_H
 
 #include "Pipeline.h"
+#include "components/renderingManager/ViewMask.h"
 #include "shaderModules/ShaderModule.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/mat4x4.hpp>
@@ -33,6 +34,9 @@ namespace vke {
     float fieldOfView = 45.0f;
     float nearPlane = 0.1f;
     float farPlane = 1000.0f;
+
+    // The view being drawn: submissions whose mask does not include it are not drawn in it
+    ViewMask viewMask;
 
     // Read through getProjectionMatrix(); the field is only filled on first use.
     mutable glm::mat4 projectionMatrix;

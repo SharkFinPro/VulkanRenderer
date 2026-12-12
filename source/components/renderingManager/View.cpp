@@ -9,11 +9,13 @@ namespace vke {
 
   View::View(std::shared_ptr<LogicalDevice> logicalDevice,
              ViewConfig config,
+             const uint32_t slot,
              const vk::CommandPool commandPool,
              std::shared_ptr<const RenderTargetLayouts> layouts)
     : DeviceObject(std::move(logicalDevice)),
       m_name(std::move(config.name)),
       m_presentation(config.presentation),
+      m_slot(slot),
       m_camera(std::move(config.camera)),
       m_fieldOfView(config.fieldOfViewDegrees),
       m_nearPlane(config.nearPlane),
@@ -46,6 +48,11 @@ namespace vke {
   ViewPresentation View::getPresentation() const
   {
     return m_presentation;
+  }
+
+  ViewMask View::getViewMask() const
+  {
+    return ViewMask::fromSlot(m_slot);
   }
 
   void View::setCameraParameters(const glm::vec3 position,

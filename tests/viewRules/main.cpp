@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -61,6 +62,25 @@ namespace {
     check(std::string_view(vke::describeViewValidation(ViewValidation::emptyName)) != "",
           "a rejection has a message");
     check(std::string_view(vke::describeViewValidation(ViewValidation::valid)).empty(), "an accepted view has none");
+  }
+
+  void checkViewLimit()
+  {
+    std::vector<vke::LiveViewInfo> live(vke::ViewMask::s_maxViews - 1, { "x", ViewPresentation::imGuiWindow });
+
+    check(vke::validateNewView("y", ViewPresentation::imGuiWindow, live) == ViewValidation::valid,
+          "the 32nd live view is accepted");
+
+    live.push_back({ "z", ViewPresentation::imGuiWindow });
+
+    check(vke::validateNewView("y", ViewPresentation::imGuiWindow, live) == ViewValidation::tooManyViews,
+          "a 33rd live view is rejected");
+    check(vke::validateNewView("z", ViewPresentation::imGuiWindow, live) == ViewValidation::duplicateName,
+          "a duplicate name is reported ahead of the limit");
+    check(vke::validateNewView("", ViewPresentation::imGuiWindow, live) == ViewValidation::emptyName,
+          "an empty name is reported ahead of the limit");
+    check(std::string_view(vke::describeViewValidation(ViewValidation::tooManyViews)) != "",
+          "the limit has a message");
   }
 
   void checkPickingView()
@@ -184,6 +204,7 @@ namespace {
 int main()
 {
   checkValidation();
+  checkViewLimit();
   checkPickingView();
   checkTargetResize();
   checkDrawSlotCapacity();

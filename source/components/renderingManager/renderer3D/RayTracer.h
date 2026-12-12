@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_RAYTRACER_H
 #define VULKANPROJECT_RAYTRACER_H
 
+#include "RayViewClasses.h"
 #include "foliage/FoliageLayout.h"
 #include "utilities/TextureSlots.h"
 #include <array>
@@ -40,12 +41,12 @@ namespace vke {
     float padding = 0.0f;
   };
 
-  // One displayed chunk of a volume surface: its mesh (which must have a BLAS), the surface's model matrix and whether
-  // it casts traced shadows.
+  // One displayed chunk of a volume surface: its mesh (which must have a BLAS), the surface's model matrix and its TLAS
+  // instance mask (the view classes that see it, plus s_shadowCasterInstanceMask when it casts traced shadows).
   struct TracedVolumeChunk {
     const Mesh* mesh = nullptr;
     glm::mat4 modelMatrix{1.0f};
-    bool castsShadows = true;
+    uint32_t instanceMask = s_allViewClassesMask | s_shadowCasterInstanceMask;
     const VolumePalette* palette = nullptr;
   };
 
@@ -76,16 +77,20 @@ namespace vke {
     // The part of ray tracing that does not depend on the view, recorded once per frame: the foliage triangles and their
     // BLAS, the merged geometry, the TLAS and the barrier that orders them before the traces. renderInfo gives the command
     // buffer and the frame. False when there was nothing to trace, which leaves traceView with nothing to do.
+    // objectInstanceMasks holds the TLAS instance mask of each render object, in the same order.
     [[nodiscard]] bool prepare(const RenderInfo* renderInfo,
                                const std::shared_ptr<PipelineManager>& pipelineManager,
                                const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                               std::span<const uint32_t> objectInstanceMasks,
                                const std::shared_ptr<Cloud>& cloud,
                                std::span<const TracedVolumeChunk> volumeChunks,
                                const FoliageSubmissions& foliage);
 
     // Records the view's camera into the frame's buffer; once per view, with the barriers
-    // Renderer3D::recordViewUniforms issues around it.
-    void recordViewUniforms(const RenderInfo& renderInfo) const;
+    // Renderer3D::recordViewUniforms issues around it. cullMask is the view's class bit (RayViewClasses::getCullMask),
+    // which its rays take as their cull mask.
+    void recordViewUniforms(const RenderInfo& renderInfo,
+                            uint32_t cullMask) const;
 
     // Traces the view into the images of outputDescriptorSet (the ray tracing output set: color at binding 0, depth at
     // binding 1), after prepare returned true in the same frame and recordViewUniforms recorded the view's camera.
@@ -188,6 +193,7 @@ namespace vke {
     // Records a build of this frame's TLAS into the frame's command buffer.
     void buildTLAS(const RenderInfo* renderInfo,
                    const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                   std::span<const uint32_t> objectInstanceMasks,
                    const std::shared_ptr<Cloud>& cloud,
                    std::span<const TracedVolumeChunk> volumeChunks,
                    bool tracesFoliage);
@@ -205,17 +211,19 @@ namespace vke {
 
     void populateInstances(vk::AccelerationStructureInstanceKHR* instances,
                            const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                           std::span<const uint32_t> objectInstanceMasks,
                            const std::shared_ptr<Cloud>& cloud,
                            std::span<const TracedVolumeChunk> volumeChunks,
                            bool tracesFoliage,
                            uint32_t currentFrame) const;
 
-    // Mask bit 0x01 is seen by camera and secondary rays, 0x02 casts traced shadows.
+    // The mask's bits 0..6 are the view classes that see the instance and bit 7 (s_shadowCasterInstanceMask) marks a
+    // traced shadow caster.
     [[nodiscard]] vk::AccelerationStructureInstanceKHR makeInstance(const glm::mat4& modelMatrix,
                                                                     vk::AccelerationStructureKHR blas,
                                                                     uint32_t customIndex,
                                                                     uint32_t hitGroupOffset,
-                                                                    uint32_t mask = 0xFF,
+                                                                    uint32_t mask,
                                                                     vk::GeometryInstanceFlagsKHR flags = {}) const;
 
     // Returns true when it recorded a copy into the merged geometry buffers.
