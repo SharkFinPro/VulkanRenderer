@@ -160,10 +160,25 @@ namespace vke {
     std::vector<uint64_t> m_slotSteps; // per slot: the step it holds a readback of, 0 for none
   };
 
+  // The device limits a system's capacity must fit
+  struct ParticleDeviceLimits {
+    uint64_t maxStorageBufferRange = 0;
+    uint32_t maxComputeWorkGroupCountX = 0;
+    uint64_t maxMemoryAllocationSize = 0;
+    uint32_t framesInFlight = 0;
+  };
+
+  // Alignment allowance per buffer in a system's shared allocation
+  inline constexpr uint64_t PARTICLE_BUFFER_ALIGNMENT_SLACK = 64 * 1024;
+
+  // The bytes of a system's device-local allocation: its particle and index buffers for every frame slot, with
+  // PARTICLE_BUFFER_ALIGNMENT_SLACK for each buffer
+  [[nodiscard]] uint64_t particleDeviceAllocationBytes(uint32_t capacity,
+                                                       uint32_t framesInFlight);
+
   // Why a device cannot hold capacity particles (one problem, naming the limit), or empty when it can.
   [[nodiscard]] std::string findParticleCapacityProblem(uint32_t capacity,
-                                                        uint64_t maxStorageBufferRange,
-                                                        uint32_t maxComputeWorkGroupCountX);
+                                                        const ParticleDeviceLimits& limits);
 }
 
 #endif

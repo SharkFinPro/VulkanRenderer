@@ -68,6 +68,7 @@ namespace {
 
   struct Systems {
     std::shared_ptr<vke::ParticleSystem> rate;
+    std::shared_ptr<vke::ParticleSystem> skipped; // submitted on even frames only
     std::shared_ptr<vke::ParticleSystem> bursts;
     std::shared_ptr<vke::ParticleSystem> full;
     std::shared_ptr<vke::ParticleSystem> prewarm;
@@ -76,7 +77,9 @@ namespace {
 
     vke::ParticleEmitterClock rateReference;
     vke::ParticleEmitterClock burstReference;
+    vke::ParticleEmitterClock skippedReference;
     uint32_t rateSpawned = 0;
+    uint32_t skippedSpawned = 0;
     uint32_t burstSpawned = 0;
     uint32_t frozenAlive = 0;
   };
@@ -136,13 +139,15 @@ namespace {
   {
     Systems systems {
       .rate = assets.createParticleSystem(rateDescription(), 1),
+      .skipped = assets.createParticleSystem(rateDescription(), 6),
       .bursts = assets.createParticleSystem(burstsDescription(), 2),
       .full = assets.createParticleSystem(fullDescription(), 3),
       .prewarm = assets.createParticleSystem(prewarmDescription(), 4),
       .large = assets.createParticleSystem(burst(LARGE_PARTICLES), 5),
       .many = {},
       .rateReference = vke::ParticleEmitterClock(rateDescription()),
-      .burstReference = vke::ParticleEmitterClock(burstsDescription())
+      .burstReference = vke::ParticleEmitterClock(burstsDescription()),
+      .skippedReference = vke::ParticleEmitterClock(rateDescription())
     };
 
     for (uint32_t i = 0; i < MANY_SYSTEMS; ++i)
@@ -182,6 +187,12 @@ namespace {
   {
     advanceRate(systems, frame);
     advanceBursts(systems, frame);
+
+    // Advanced every frame but simulated every other one, so each simulated step catches up on two
+    const float skippedSeconds = frame < 61 ? STEP : 0.0f;
+
+    systems.skipped->advance(skippedSeconds);
+    systems.skippedSpawned += systems.skippedReference.advance(skippedSeconds);
 
     if (frame == 30)
     {
@@ -229,6 +240,19 @@ namespace {
     }
   }
 
+  void checkSkipped(const Systems& systems,
+                    const uint32_t frame)
+  {
+    if (frame == 80)
+    {
+      const uint32_t alive = systems.skipped->getAliveCount();
+
+      expect(alive == systems.skippedSpawned && alive > 0,
+             "a system submitted every other frame keeps every particle across the skipped frames (" +
+             std::to_string(alive) + " alive, " + std::to_string(systems.skippedSpawned) + " emitted)");
+    }
+  }
+
   void checkBursts(const Systems& systems,
                    const uint32_t frame)
   {
@@ -262,9 +286,12 @@ namespace {
   {
     if (frame == 20)
     {
-      expect(systems.prewarm->getAliveCount() == 100,
+      // The oldest of the 100 is born a hair short of its 1 s lifetime and may round to dead
+      const uint32_t alive = systems.prewarm->getAliveCount();
+
+      expect(alive == 99 || alive == 100,
              "a prewarm keeps the 100 particles still alive and spends no slot on the dead ones (" +
-             std::to_string(systems.prewarm->getAliveCount()) + " alive)");
+             std::to_string(alive) + " alive)");
     }
   }
 
@@ -293,15 +320,22 @@ namespace {
   {
     checkRateAndFreeze(systems, frame);
     checkBursts(systems, frame);
+    checkSkipped(systems, frame);
     checkFull(systems, frame);
     checkPrewarm(systems, frame);
     checkScale(systems, frame);
   }
 
   void submitSystems(vke::Renderer3D& renderer3D,
-                     const Systems& systems)
+                     const Systems& systems,
+                     const uint32_t frame)
   {
     const glm::mat4 model = glm::translate(glm::mat4(1.0f), { 0.0f, 0.0f, 5.0f });
+
+    if (frame % 2 == 0)
+    {
+      renderer3D.renderParticleSystem(systems.skipped, model);
+    }
 
     for (const auto* system : { &systems.rate, &systems.bursts, &systems.full, &systems.prewarm, &systems.large })
     {
@@ -347,7 +381,7 @@ namespace {
     {
       advanceSystems(systems, frame);
       checkSystems(systems, frame);
-      submitSystems(*renderer3D, systems);
+      submitSystems(*renderer3D, systems, frame);
 
       renderer.render();
     }

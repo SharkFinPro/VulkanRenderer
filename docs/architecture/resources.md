@@ -49,11 +49,12 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   and its content depends on the seed, the step and its spawn order, not the slot it takes (slots are taken in
   whatever order the GPU's atomics give). `trimParticleSpawns` keeps the youngest spawns at the same rate: none older
   than `lifetime.max`, which would spawn dead, and at most `maxParticles`; a spawn that is past its own lifetime
-  takes no slot. A prewarm (looping and `prewarm`, at creation, `restart` and reallocation) spawns one full cycle's
-  worth at once over the duration, trimmed the same way.
+  takes no slot. When a full system drops spawns, which ones it drops follows the same atomics. A prewarm (looping
+  and `prewarm`, at creation, `restart` and reallocation) spawns one full cycle's worth at once over the duration,
+  trimmed the same way.
 - A system's buffers for every frame slot share two allocations, one device local (particles and index lists) and
-  one host visible (parameters and counters), so a thousand small systems stay far from the device's allocation
-  count.
+  one host visible (parameters and counters, in device-local memory when the device can map it, since every spawn's
+  atomics touch the counters), so a thousand small systems stay far from the device's allocation count.
 - `setDescription` keeps the clock's time and the live particles. A different `maxParticles` reallocates the buffers
   (retired, not waited on) and clears the particles. `restart` clears them and starts at time 0.
 - `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
@@ -62,8 +63,8 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   not yet simulated and for the readback of the latest simulated step, so a system no longer submitted never finishes.
 - A system submitted after compute was recorded (later in `render()`) is neither simulated nor drawn that frame.
 - `maxParticles` stays within 65535 workgroups (`MAX_PARTICLE_CAPACITY`), and `createParticleSystem` and
-  `setDescription` also refuse a capacity past the device's `maxStorageBufferRange` or workgroup count
-  (`findParticleCapacityProblem`, `std::invalid_argument`).
+  `setDescription` also refuse a capacity past the device's `maxStorageBufferRange`, workgroup count or
+  `maxMemoryAllocationSize` (`findParticleCapacityProblem`, `std::invalid_argument`).
 - Not simulated or drawn yet: noise, texture, flipbook and the velocity and horizontal facings. A spawn's catch-up over
   its share of the step applies gravity and the constant force but not drag or the speed curve.
 

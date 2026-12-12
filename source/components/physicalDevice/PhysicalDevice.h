@@ -102,6 +102,9 @@ namespace vke {
 
     [[nodiscard]] vk::PhysicalDeviceRayTracingPipelinePropertiesKHR getRayTracingPipelineProperties() const;
 
+    // The largest single VkDeviceMemory allocation the device allows (Vulkan 1.1 maintenance3)
+    [[nodiscard]] vk::DeviceSize getMaxMemoryAllocationSize() const;
+
     [[nodiscard]] bool supportsRelaxedExtendedInstruction() const;
 
     [[nodiscard]] bool supportsHostQueryReset() const;

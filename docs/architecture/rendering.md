@@ -183,8 +183,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   camera-facing quads, an indirect draw whose instance count is the step's live particles, each instance reading its
   particle through the step's alive list from the simulation's buffer, depth tested and not written, alpha blended
   or additive per system, and not sorted. The offscreen pass waits for compute at the indirect, vertex input and
-  vertex shader stages. Their camera is written per view with the other
-  per-view uniforms. `viewOnlyDrawsTestDepth` counts them.
+  vertex shader stages. Their camera is written per view with the other per-view uniforms. `viewOnlyDrawsTestDepth`
+  counts them.
 - Depth written by a shader differs at every pixel, so the hardware can't compress it and stores every MSAA sample in
   full. On frames where nothing drawn afterwards tests depth (no view-only objects, smoke or particles, no tested or
   x-ray lines, grid off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the

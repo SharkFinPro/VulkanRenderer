@@ -39,10 +39,27 @@ namespace vke {
       });
     }
 
+    // A type with the preferred properties as well when there is one, else one with the required properties
+    uint32_t findPreferredMemoryType(const PhysicalDevice& physicalDevice,
+                                     const uint32_t memoryTypeBits,
+                                     const vk::MemoryPropertyFlags required,
+                                     const vk::MemoryPropertyFlags preferred)
+    {
+      try
+      {
+        return physicalDevice.findMemoryType(memoryTypeBits, required | preferred);
+      }
+      catch (const std::runtime_error&)
+      {
+        return physicalDevice.findMemoryType(memoryTypeBits, required);
+      }
+    }
+
     // Binds every buffer to one new allocation of a memory type they all accept; returns each buffer's offset
     std::vector<vk::DeviceSize> bindToOneAllocation(const LogicalDevice& logicalDevice,
                                                     const std::vector<vk::raii::Buffer*>& buffers,
-                                                    const vk::MemoryPropertyFlags properties,
+                                                    const vk::MemoryPropertyFlags required,
+                                                    const vk::MemoryPropertyFlags preferred,
                                                     vk::raii::DeviceMemory& memory)
     {
       std::vector<vk::DeviceSize> offsets;
@@ -61,7 +78,8 @@ namespace vke {
 
       logicalDevice.allocateMemory({
         .allocationSize = size,
-        .memoryTypeIndex = logicalDevice.getPhysicalDevice()->findMemoryType(memoryTypeBits, properties)
+        .memoryTypeIndex = findPreferredMemoryType(*logicalDevice.getPhysicalDevice(), memoryTypeBits, required,
+                                                   preferred)
       }, memory);
 
       for (size_t i = 0; i < buffers.size(); ++i)
@@ -367,13 +385,14 @@ namespace vke {
       hostBuffers.push_back(&buffers.counterBuffers[i]);
     }
 
-    bindToOneAllocation(*m_logicalDevice, deviceBuffers, vk::MemoryPropertyFlagBits::eDeviceLocal,
+    bindToOneAllocation(*m_logicalDevice, deviceBuffers, vk::MemoryPropertyFlagBits::eDeviceLocal, {},
                         buffers.deviceMemory);
 
+    // Device local when the device can map such memory, since every spawn takes a slot with atomics on the counters
     const std::vector<vk::DeviceSize> hostOffsets = bindToOneAllocation(
       *m_logicalDevice, hostBuffers,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-      buffers.hostMemory);
+      vk::MemoryPropertyFlagBits::eDeviceLocal, buffers.hostMemory);
 
     auto* const mapped = static_cast<std::byte*>(buffers.hostMemory.mapMemory(0, vk::WholeSize));
 
@@ -461,8 +480,12 @@ namespace vke {
   {
     const vk::PhysicalDeviceLimits limits = m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits;
 
-    const std::string problem = findParticleCapacityProblem(capacity, limits.maxStorageBufferRange,
-                                                            limits.maxComputeWorkGroupCount[0]);
+    const std::string problem = findParticleCapacityProblem(capacity, {
+      .maxStorageBufferRange = limits.maxStorageBufferRange,
+      .maxComputeWorkGroupCountX = limits.maxComputeWorkGroupCount[0],
+      .maxMemoryAllocationSize = m_logicalDevice->getPhysicalDevice()->getMaxMemoryAllocationSize(),
+      .framesInFlight = m_framesInFlight
+    });
 
     if (!problem.empty())
     {

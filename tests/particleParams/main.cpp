@@ -295,17 +295,38 @@ namespace {
     check(!history.hasUnreadReadback(), "invalidating leaves nothing unread");
   }
 
+  vke::ParticleDeviceLimits limits(const uint64_t range,
+                                   const uint32_t groups,
+                                   const uint64_t allocation = UINT64_MAX)
+  {
+    return { .maxStorageBufferRange = range, .maxComputeWorkGroupCountX = groups,
+             .maxMemoryAllocationSize = allocation, .framesInFlight = 2 };
+  }
+
   void testCapacityLimits()
   {
     constexpr uint64_t range = 128ull * 1024 * 1024;
 
-    check(vke::findParticleCapacityProblem(1000, range, 65535).empty(), "a small capacity fits the minimum limits");
-    check(!vke::findParticleCapacityProblem(static_cast<uint32_t>(range / vke::PARTICLE_BYTES + 1), range, 65535).empty(),
+    check(vke::findParticleCapacityProblem(1000, limits(range, 65535)).empty(),
+          "a small capacity fits the minimum limits");
+    check(!vke::findParticleCapacityProblem(static_cast<uint32_t>(range / vke::PARTICLE_BYTES + 1),
+                                            limits(range, 65535)).empty(),
           "a capacity past the storage buffer range is refused");
-    check(vke::findParticleCapacityProblem(static_cast<uint32_t>(range / vke::PARTICLE_BYTES), range, 65535).empty(),
+    check(vke::findParticleCapacityProblem(static_cast<uint32_t>(range / vke::PARTICLE_BYTES),
+                                           limits(range, 65535)).empty(),
           "a capacity exactly at the storage buffer range fits");
-    check(!vke::findParticleCapacityProblem(256 * 101, range, 100).empty(), "more workgroups than allowed are refused");
-    check(vke::findParticleCapacityProblem(256 * 100, range, 100).empty(), "exactly the allowed workgroups fit");
+    check(!vke::findParticleCapacityProblem(256 * 101, limits(range, 100)).empty(),
+          "more workgroups than allowed are refused");
+    check(vke::findParticleCapacityProblem(256 * 100, limits(range, 100)).empty(), "exactly the allowed workgroups fit");
+
+    // Two frames of 56 bytes a particle (48 particle, 8 index) and two slack allowances each
+    const uint64_t needed = vke::particleDeviceAllocationBytes(1000, 2);
+    check(needed == 2 * (1000ull * 56 + 2 * vke::PARTICLE_BUFFER_ALIGNMENT_SLACK),
+          "the allocation holds every frame's particles and lists");
+    check(vke::findParticleCapacityProblem(1000, limits(range, 65535, needed)).empty(),
+          "an allocation exactly at the device's limit fits");
+    check(!vke::findParticleCapacityProblem(1000, limits(range, 65535, needed - 1)).empty(),
+          "an allocation past the device's maxMemoryAllocationSize is refused");
     check(vke::particleGroupCount(vke::MAX_PARTICLE_CAPACITY) == 65535, "the largest capacity needs 65535 workgroups");
   }
 

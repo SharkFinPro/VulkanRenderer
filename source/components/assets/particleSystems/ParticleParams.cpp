@@ -251,11 +251,29 @@ namespace vke {
     return std::ranges::any_of(m_slotSteps, [this](const uint64_t step) { return step > m_lastTaken; });
   }
 
-  std::string findParticleCapacityProblem(const uint32_t capacity,
-                                          const uint64_t maxStorageBufferRange,
-                                          const uint32_t maxComputeWorkGroupCountX)
+  uint64_t particleDeviceAllocationBytes(const uint32_t capacity,
+                                         const uint32_t framesInFlight)
   {
+    const uint64_t perFrame = static_cast<uint64_t>(capacity) * PARTICLE_BYTES +
+                              particleIndexCount(capacity) * sizeof(uint32_t) + 2 * PARTICLE_BUFFER_ALIGNMENT_SLACK;
+
+    return perFrame * framesInFlight;
+  }
+
+  std::string findParticleCapacityProblem(const uint32_t capacity,
+                                          const ParticleDeviceLimits& limits)
+  {
+    const uint64_t maxStorageBufferRange = limits.maxStorageBufferRange;
+    const uint32_t maxComputeWorkGroupCountX = limits.maxComputeWorkGroupCountX;
     const uint64_t bytes = static_cast<uint64_t>(capacity) * PARTICLE_BYTES;
+    const uint64_t allocation = particleDeviceAllocationBytes(capacity, limits.framesInFlight);
+
+    if (allocation > limits.maxMemoryAllocationSize)
+    {
+      return "maxParticles " + std::to_string(capacity) + " needs a " + std::to_string(allocation) +
+             " byte allocation, more than the device's maxMemoryAllocationSize of " +
+             std::to_string(limits.maxMemoryAllocationSize);
+    }
 
     if (bytes > maxStorageBufferRange)
     {
