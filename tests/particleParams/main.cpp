@@ -1,6 +1,9 @@
-// Headless checks of a particle system's packed parameters, its curve evaluation, ring spawning and frame history, and
-// of the shader constants and uniform block they mirror. No engine, no GPU: ctest runs this.
+// Headless checks of a particle system's packed parameters, its curve evaluation, ring spawning and frame history, the
+// step's motion, noise, catch-up and space conversion, and the shader constants and uniform block they mirror. No
+// engine, no GPU: ctest runs this.
+#include "components/assets/particleSystems/ParticleMotion.h"
 #include "components/assets/particleSystems/ParticleParams.h"
+#include <glm/geometric.hpp>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -139,6 +142,21 @@ namespace {
       { "all flags", 15, true, true, true, true },
     };
 
+    {
+      const vke::ParticleStep convert { .convert = glm::mat4 { 2.0f } };
+      const vke::ParticleParams params = vke::packParticleParams(makeDescription(), convert, glm::mat4 { 1.0f }, 0);
+
+      check(params.options.y == vke::PARTICLE_FLAG_CONVERT_SPACE, "a conversion sets its flag");
+      check(params.convert == glm::mat4 { 2.0f }, "a conversion packs its matrix");
+
+      const vke::ParticleStep cleared { .clear = true, .convert = glm::mat4 { 2.0f } };
+
+      check(vke::packParticleParams(makeDescription(), cleared, glm::mat4 { 1.0f }, 0).options.y ==
+            vke::PARTICLE_FLAG_CLEAR, "a cleared step converts nothing");
+      check(vke::packParticleParams(makeDescription(), {}, glm::mat4 { 1.0f }, 0).convert == glm::mat4 { 1.0f },
+            "no conversion packs identity");
+    }
+
     for (const Case& c : cases)
     {
       Description d = makeDescription();
@@ -150,6 +168,144 @@ namespace {
 
       check(vke::packParticleParams(d, step, glm::mat4 { 1.0f }, 0).options.y == c.expected, c.name);
     }
+  }
+
+  bool near3(const glm::vec3& a,
+             const glm::vec3& b,
+             const float tolerance)
+  {
+    return glm::length(a - b) <= tolerance;
+  }
+
+  void testNoise()
+  {
+    bool inRange = true;
+    bool smooth = true;
+    float spread = 0.0f;
+
+    for (int i = 0; i < 2000; ++i)
+    {
+      const glm::vec3 point { static_cast<float>(i) * 0.137f - 50.0f, static_cast<float>(i % 37) * 0.31f,
+                              static_cast<float>(i % 11) * -0.73f };
+      const glm::vec3 value = vke::particleNoise(point, 7);
+      const glm::vec3 nearby = vke::particleNoise(point + glm::vec3 { 1e-3f }, 7);
+
+      inRange = inRange && glm::all(glm::lessThanEqual(glm::abs(value), glm::vec3 { 1.0f }));
+      smooth = smooth && near3(value, nearby, 0.02f);
+      spread = std::max(spread, std::fabs(value.x));
+    }
+
+    check(inRange, "noise stays in [-1, 1]");
+    check(smooth, "noise is continuous");
+    check(spread > 0.5f, "noise spans its range");
+
+    const glm::vec3 point { 3.3f, -1.7f, 0.4f };
+
+    check(vke::particleNoise(point, 7) == vke::particleNoise(point, 7), "noise is a function of point and seed");
+    check(vke::particleNoise(point, 7) != vke::particleNoise(point, 8), "the seed picks the field");
+
+    const glm::vec3 channels = vke::particleNoise(point, 7);
+
+    check(channels.x != channels.y && channels.y != channels.z, "each axis has its own channel");
+    check(vke::particleHash(0) == 129708002u, "the hash is the shader's pcg");
+  }
+
+  vke::ParticleMotion launched()
+  {
+    return { .position = { 1.0f, 2.0f, 3.0f }, .velocity = { 0.0f, 4.0f, 1.0f }, .lifetime = 10.0f };
+  }
+
+  void testMotionSteps()
+  {
+    const vke::ParticleForces still {};
+    const vke::ParticleMotion moved = vke::advanceParticleMotion(still, launched(), 0.5f);
+
+    check(near3(moved.position, { 1.0f, 4.0f, 3.5f }, 1e-6f) && moved.age == 0.5f, "no forces moves by velocity");
+
+    const vke::ParticleForces dragged { .drag = 2.0f };
+
+    check(near3(vke::advanceParticleMotion(dragged, launched(), 0.5f).velocity, launched().velocity * 0.5f, 1e-6f),
+          "drag divides velocity by 1 + drag * dt");
+
+    const std::array<ParticleCurveKey, 1> stopped { { { 0.0f, 0.0f } } };
+    const vke::ParticleForces curved { .speedOverLife = stopped };
+
+    check(vke::advanceParticleMotion(curved, launched(), 0.5f).position == launched().position,
+          "a speed curve of 0 holds the particle");
+
+    Description noisy = makeDescription();
+    noisy.drag = 0.0f;
+    noisy.gravityMultiplier = 0.0f;
+    noisy.constantForce = glm::vec3 { 0.0f };
+    noisy.noiseStrength = 3.0f;
+    noisy.noiseFrequency = 0.5f;
+
+    const vke::ParticleForces forces = vke::particleForces(noisy, 7);
+    const glm::vec3 expected = 3.0f * vke::particleNoise(launched().position * 0.5f, 7);
+
+    check(near3(vke::particleForceAt(forces, launched().position), expected, 1e-6f),
+          "the noise force is strength * noise(position * frequency)");
+  }
+
+  void testCatchUp()
+  {
+    check(vke::particleCatchUpSteps(0.0f) == 0, "no age takes no catch-up step");
+    check(vke::particleCatchUpSteps(std::nanf("")) == 0, "a NaN age takes no catch-up step");
+    check(vke::particleCatchUpSteps(1.0f / 240.0f) == 1, "a short age takes one step");
+    check(vke::particleCatchUpSteps(0.1f) == 12, "0.1 s takes 12 steps of 1/120 s");
+    check(vke::particleCatchUpSteps(5.0f) == vke::PARTICLE_CATCH_UP_MAX_STEPS, "a long age takes the most steps");
+
+    const vke::ParticleForces still {};
+
+    check(near3(vke::catchUpParticleMotion(still, launched(), 0.25f).position, { 1.0f, 3.0f, 3.25f }, 1e-5f),
+          "a catch-up with no forces moves by velocity * age");
+
+    const vke::ParticleForces falling { .acceleration = { 0.0f, -10.0f, 0.0f } };
+    const vke::ParticleMotion fallen = vke::catchUpParticleMotion(falling, launched(), 0.25f);
+
+    check(std::fabs(fallen.position.y - (2.0f + 4.0f * 0.25f - 5.0f * 0.25f * 0.25f)) < 0.02f,
+          "a catch-up under gravity is near the closed form");
+    check(fallen.age == 0.25f, "a catch-up ends at the spawn's age");
+
+    // A spawn caught up over 0.5 s lands near one stepped there frame by frame, with every force at work
+    const std::array<ParticleCurveKey, 2> slowing { { { 0.0f, 1.0f }, { 1.0f, 0.2f } } };
+    vke::ParticleForces all = falling;
+    all.drag = 0.8f;
+    all.noiseStrength = 2.0f;
+    all.noiseFrequency = 0.7f;
+    all.speedOverLife = slowing;
+
+    vke::ParticleMotion framed = launched();
+
+    for (int i = 0; i < 30; ++i)
+    {
+      framed = vke::advanceParticleMotion(all, framed, 1.0f / 60.0f);
+    }
+
+    const vke::ParticleMotion caught = vke::catchUpParticleMotion(all, launched(), 0.5f);
+
+    check(near3(caught.position, framed.position, 0.02f) && near3(caught.velocity, framed.velocity, 0.05f),
+          "a catch-up with drag, curve and noise matches frame steps");
+  }
+
+  void testSpaceConversion()
+  {
+    using Space = vke::ParticleSimulationSpace;
+
+    const glm::mat4 model = glm::mat4 { glm::vec4 { 0.0f, 0.0f, -2.0f, 0.0f }, glm::vec4 { 0.0f, 2.0f, 0.0f, 0.0f },
+                                        glm::vec4 { 2.0f, 0.0f, 0.0f, 0.0f }, glm::vec4 { 1.0f, 2.0f, 3.0f, 1.0f } };
+
+    check(vke::particleSpaceConversion(Space::world, Space::world, model) == glm::mat4 { 1.0f },
+          "the same space converts by identity");
+    check(vke::particleSpaceConversion(Space::local, Space::world, model) == model, "local to world is the model");
+
+    const std::optional<glm::mat4> toLocal = vke::particleSpaceConversion(Space::world, Space::local, model);
+    const glm::vec4 world = model * glm::vec4 { 0.5f, -1.0f, 2.0f, 1.0f };
+
+    check(toLocal && near3(glm::vec3 { *toLocal * world }, { 0.5f, -1.0f, 2.0f }, 1e-5f),
+          "world to local is the model's inverse");
+    check(!vke::particleSpaceConversion(Space::world, Space::local, glm::mat4 { 0.0f }),
+          "a model without an inverse has no local space");
   }
 
   void testCurves()
@@ -388,6 +544,8 @@ namespace {
       { "PARTICLE_FLAG_SURFACE_ONLY", vke::PARTICLE_FLAG_SURFACE_ONLY },
       { "PARTICLE_FLAG_RANDOM_DIRECTION", vke::PARTICLE_FLAG_RANDOM_DIRECTION },
       { "PARTICLE_FLAG_LOCAL_SPACE", vke::PARTICLE_FLAG_LOCAL_SPACE },
+      { "PARTICLE_FLAG_CONVERT_SPACE", vke::PARTICLE_FLAG_CONVERT_SPACE },
+      { "PARTICLE_CATCH_UP_MAX_STEPS", vke::PARTICLE_CATCH_UP_MAX_STEPS },
       { "PARTICLE_SHAPE_POINT", static_cast<uint32_t>(vke::ParticleEmitterShape::point) },
       { "PARTICLE_SHAPE_SPHERE", static_cast<uint32_t>(vke::ParticleEmitterShape::sphere) },
       { "PARTICLE_SHAPE_CONE", static_cast<uint32_t>(vke::ParticleEmitterShape::cone) },
@@ -398,6 +556,11 @@ namespace {
     {
       check(defineValue(glsl, define.name) == std::to_string(define.value), define.name);
     }
+
+    std::smatch rate;
+    const bool rateFound = std::regex_search(glsl, rate, std::regex("#define\\s+PARTICLE_CATCH_UP_RATE\\s+([0-9.]+)"));
+
+    check(rateFound && std::stof(rate[1].str()) == vke::PARTICLE_CATCH_UP_RATE, "PARTICLE_CATCH_UP_RATE");
   }
 
   // The members of the block or struct whose declaration ends in opening, in order
@@ -430,7 +593,7 @@ namespace {
     // The members of vke::ParticleParams, in declaration order
     const std::vector<std::string> expected {
       "model", "colorKeys", "colorTimes", "sizeValues", "sizeTimes", "speedValues", "speedTimes", "lifetimeSpeed",
-      "sizeRotation", "spinDragCone", "forceGravity", "boxRadius", "timing", "spawn", "options"
+      "sizeRotation", "spinDragCone", "forceGravity", "boxRadius", "timing", "spawn", "options", "noise", "convert"
     };
 
     check(blockMembers(glsl, "uniform ParticleParams {") == expected,
@@ -455,6 +618,10 @@ int main()
   testPackedFlags();
   testCurves();
   testGradients();
+  testNoise();
+  testMotionSteps();
+  testCatchUp();
+  testSpaceConversion();
   testLists();
   testSpawnTrim();
   testCounts();

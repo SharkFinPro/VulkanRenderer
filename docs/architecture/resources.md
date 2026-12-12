@@ -28,8 +28,8 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   bursts, shape, ranges, curves over life, forces, sprite and blending. `findParticleEmitterProblems` lists every
   problem with one and `validateParticleEmitterDescription` throws `std::invalid_argument` naming them all.
 - `ParticleEmitterClock` turns the seconds the application supplies into emission counts: rate emission with the
-  fraction carried to the next step, bursts, looping or a single cycle, capped at `maxParticles`. It reads no
-  wall-clock time and holds no particles.
+  fraction carried to the next step, bursts, looping or a single cycle, not capped at `maxParticles` (a long step
+  keeps its rate for `trimParticleSpawns`). It reads no wall-clock time and holds no particles.
 - Both are engine-independent and covered by the `particleEmitter` check. `prewarm` is carried for the simulation;
   the clock does not use it. `SmokeSystem` is separate from both.
 - `ParticleSystem` (`AssetManager::createParticleSystem`, which validates and throws `std::invalid_argument`) simulates
@@ -45,6 +45,13 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   particles are reused and a full system drops new spawns rather than replacing live ones. The counters
   (`ParticleCounters`, host visible, reset by the host before the step) begin with the step's indirect draw, whose
   instance count is the live particles. Nothing is done per particle on the CPU.
+- A step moves a particle by one integrator: velocity gains gravity, the constant force and the noise force (seeded
+  value noise sampled at the position times `noiseFrequency`, in simulation space), drag divides it by
+  `1 + drag * dt`, and the position moves by it times the speed curve at the new age. A spawn catches up over its
+  share of the step with the same integrator in equal sub-steps (`PARTICLE_CATCH_UP_RATE` a second, at most
+  `PARTICLE_CATCH_UP_MAX_STEPS`). `ParticleMotion.h` mirrors it in C++; the `particleParams` check and the
+  `particleSimulation` readbacks compare against the mirror. A world-space spawn's position and velocity go through
+  the model, so its scale scales spawn speeds.
 - A spawned particle starts as old as its share of the step's window, so the spawns of a long step spread over it,
   and its content depends on the seed, the step and its spawn order, not the slot it takes (slots are taken in
   whatever order the GPU's atomics give). `trimParticleSpawns` keeps the youngest spawns at the same rate: none older
@@ -55,8 +62,10 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - A system's buffers for every frame slot share two allocations, one device local (particles and index lists) and
   one host visible (parameters and counters, in device-local memory when the device can map it, since every spawn's
   atomics touch the counters), so a thousand small systems stay far from the device's allocation count.
-- `setDescription` keeps the clock's time and the live particles. A different `maxParticles` reallocates the buffers
-  (retired, not waited on) and clears the particles. `restart` clears them and starts at time 0.
+- `setDescription` keeps the clock's time and the live particles. A different `space` converts them at the next
+  step by that step's model (to world) or its inverse (to local, clearing them when it has none), so they stay where
+  they were. A different `maxParticles` reallocates the buffers (retired, not waited on) and clears the particles.
+  `restart` clears them and starts at time 0.
 - `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
   frames in flight late while the system is submitted every frame, and 0 right after a restart or reallocation; a
   readback older than one already taken is dropped, so the count never steps back. `isFinished` also waits for spawns
@@ -70,8 +79,7 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - `maxParticles` stays within 65535 workgroups (`MAX_PARTICLE_CAPACITY`), and `createParticleSystem` and
   `setDescription` also refuse a capacity past the device's `maxStorageBufferRange`, workgroup count or
   `maxMemoryAllocationSize` (`findParticleCapacityProblem`, `std::invalid_argument`).
-- Not simulated or drawn yet: noise, texture, flipbook and the velocity and horizontal facings. A spawn's catch-up over
-  its share of the step applies gravity and the constant force but not drag or the speed curve.
+- Not drawn yet: texture, flipbook and the velocity and horizontal facings.
 
 ## Release and deferred destruction
 

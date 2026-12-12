@@ -23,6 +23,7 @@ namespace vke {
   inline constexpr uint32_t PARTICLE_FLAG_SURFACE_ONLY = 2u;
   inline constexpr uint32_t PARTICLE_FLAG_RANDOM_DIRECTION = 4u;
   inline constexpr uint32_t PARTICLE_FLAG_LOCAL_SPACE = 8u;
+  inline constexpr uint32_t PARTICLE_FLAG_CONVERT_SPACE = 16u; // live particles move by ParticleParams::convert first
   inline constexpr float PARTICLE_GRAVITY = 9.81f;
   inline constexpr uint32_t PARTICLE_QUAD_VERTICES = 6; // one camera-facing quad per live particle
   // The compute shader's push constant: the update pass advances every slot and lists the dead and the live ones; the
@@ -47,9 +48,11 @@ namespace vke {
     glm::vec4 timing;        // x seconds this step, y spawn window, zw 0
     glm::uvec4 spawn;        // capacity, spawnCount, seed, 0
     glm::uvec4 options;      // shape, flags, generation, key counts (color | size << 8 | speed << 16)
+    glm::vec4 noise;         // noiseStrength, noiseFrequency, 0, 0
+    glm::mat4 convert;       // from the live particles' simulation space to this step's (PARTICLE_FLAG_CONVERT_SPACE)
   };
 
-  static_assert(sizeof(ParticleParams) == 480);
+  static_assert(sizeof(ParticleParams) == 560);
   static_assert(offsetof(ParticleParams, model) == 0);
   static_assert(offsetof(ParticleParams, colorKeys) == 64);
   static_assert(offsetof(ParticleParams, colorTimes) == 192);
@@ -65,6 +68,8 @@ namespace vke {
   static_assert(offsetof(ParticleParams, timing) == 432);
   static_assert(offsetof(ParticleParams, spawn) == 448);
   static_assert(offsetof(ParticleParams, options) == 464);
+  static_assert(offsetof(ParticleParams, noise) == 480);
+  static_assert(offsetof(ParticleParams, convert) == 496);
 
   // std430 mirror of the shader's ParticleCounters, one per frame slot in host-visible memory. The first four members
   // are the step's indirect draw (VkDrawIndirectCommand); instanceCount is the number of live particles, read back as
@@ -92,6 +97,7 @@ namespace vke {
     uint32_t spawnCount = 0;
     uint32_t generation = 0;
     bool clear = false;
+    std::optional<glm::mat4> convert; // moves the live particles into this step's simulation space first
   };
 
   // Counts above MAX_PARTICLE_CURVE_KEYS are clamped (validation already refuses them).

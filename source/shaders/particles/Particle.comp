@@ -132,9 +132,78 @@ void emitShape(inout uint rng, out vec3 position, out vec3 direction)
   }
 }
 
-vec3 acceleration()
+// In [-1, 1]; mirrored by ParticleMotion.cpp
+float latticeValue(ivec3 cell, uint seed)
 {
-  return vec3(0.0, params.forceGravity.w, 0.0) + params.forceGravity.xyz;
+  uint hash = pcg(uint(cell.x) ^ pcg(uint(cell.y) ^ pcg(uint(cell.z) ^ pcg(seed))));
+
+  return float(hash >> 8) * (2.0 / 16777216.0) - 1.0;
+}
+
+float lerp(float a, float b, float t)
+{
+  return a + (b - a) * t;
+}
+
+float valueNoise(vec3 point, uint seed)
+{
+  vec3 floored = floor(point);
+  ivec3 cell = ivec3(floored);
+  vec3 f = point - floored;
+  vec3 w = f * f * (3.0 - 2.0 * f);
+
+  float x00 = lerp(latticeValue(cell, seed), latticeValue(cell + ivec3(1, 0, 0), seed), w.x);
+  float x10 = lerp(latticeValue(cell + ivec3(0, 1, 0), seed), latticeValue(cell + ivec3(1, 1, 0), seed), w.x);
+  float x01 = lerp(latticeValue(cell + ivec3(0, 0, 1), seed), latticeValue(cell + ivec3(1, 0, 1), seed), w.x);
+  float x11 = lerp(latticeValue(cell + ivec3(0, 1, 1), seed), latticeValue(cell + ivec3(1, 1, 1), seed), w.x);
+
+  return lerp(lerp(x00, x10, w.y), lerp(x01, x11, w.y), w.z);
+}
+
+// Gravity, the constant force and noiseStrength * noise(position * noiseFrequency), seeded by the system's seed
+vec3 forceAt(vec3 position)
+{
+  vec3 force = vec3(0.0, params.forceGravity.w, 0.0) + params.forceGravity.xyz;
+
+  if (params.noise.x == 0.0)
+  {
+    return force;
+  }
+
+  vec3 point = position * params.noise.y;
+  uint seed = params.spawn.z;
+
+  return force + params.noise.x * vec3(valueNoise(point, seed), valueNoise(point, seed + 1u),
+                                       valueNoise(point, seed + 2u));
+}
+
+// One step of dt seconds to the given age; the update pass and a spawn's catch-up share it
+void stepMotion(inout vec3 position, inout vec3 velocity, float lifetime, float dt, float age)
+{
+  float t = clamp(age / lifetime, 0.0, 1.0);
+
+  velocity += forceAt(position) * dt;
+  velocity /= 1.0 + params.spinDragCone.z * dt;
+  position += velocity * evaluateSpeedCurve(t) * dt;
+}
+
+// Up to PARTICLE_CATCH_UP_MAX_STEPS equal sub-steps from age 0, none longer than 1 / PARTICLE_CATCH_UP_RATE where that
+// fits
+void catchUp(inout vec3 position, inout vec3 velocity, float lifetime, float age)
+{
+  if (!(age > 0.0))
+  {
+    return;
+  }
+
+  float wanted = ceil(age * PARTICLE_CATCH_UP_RATE);
+  uint steps = wanted >= float(PARTICLE_CATCH_UP_MAX_STEPS) ? PARTICLE_CATCH_UP_MAX_STEPS : max(1u, uint(wanted));
+  float dt = age / float(steps);
+
+  for (uint i = 1u; i <= steps; ++i)
+  {
+    stepMotion(position, velocity, lifetime, dt, age * float(i) / float(steps));
+  }
 }
 
 // The k-th spawn of the step; its content depends on the seed, the step and k, not on the slot it lands in
@@ -149,10 +218,11 @@ Particle spawnParticle(uint k)
   float speed = randomRange(rng, params.lifetimeSpeed.z, params.lifetimeSpeed.w);
   vec3 velocity = direction * speed;
 
+  // The model's scale scales the spawn speed too
   if (!hasFlag(PARTICLE_FLAG_LOCAL_SPACE))
   {
     position = (params.model * vec4(position, 1.0)).xyz;
-    velocity = normalize(mat3(params.model) * direction) * speed;
+    velocity = mat3(params.model) * velocity;
   }
 
   float lifetime = randomRange(rng, params.lifetimeSpeed.x, params.lifetimeSpeed.y);
@@ -164,30 +234,31 @@ Particle spawnParticle(uint k)
   // The step's spawns are spread evenly over its window: the k-th of n has been alive for part of it already
   float age = params.timing.y * (float(k) + random01(rng)) / float(params.spawn.y);
 
-  vec3 accel = acceleration();
-
-  position += velocity * age + 0.5 * accel * age * age;
-  velocity += accel * age;
+  catchUp(position, velocity, lifetime, age);
   rotation += spin * age;
 
   return Particle(vec4(position, age), vec4(velocity, lifetime), vec4(size, rotation, spin, unit));
 }
 
+// Into this step's simulation space, when it changed since the particles were written
+Particle convertSpace(Particle p)
+{
+  p.positionAge.xyz = (params.convert * vec4(p.positionAge.xyz, 1.0)).xyz;
+  p.velocityLifetime.xyz = mat3(params.convert) * p.velocityLifetime.xyz;
+
+  return p;
+}
+
 Particle advanceParticle(Particle p)
 {
   float dt = params.timing.x;
-  float drag = params.spinDragCone.z;
 
   vec3 position = p.positionAge.xyz;
   vec3 velocity = p.velocityLifetime.xyz;
   float lifetime = p.velocityLifetime.w;
-
   float age = p.positionAge.w + dt;
-  float t = clamp(age / lifetime, 0.0, 1.0);
 
-  velocity += acceleration() * dt;
-  velocity /= 1.0 + drag * dt;
-  position += velocity * evaluateSpeedCurve(t) * dt;
+  stepMotion(position, velocity, lifetime, dt, age);
 
   p.sizeRotationSpin.y += p.sizeRotationSpin.z * dt;
 
@@ -219,7 +290,7 @@ void updatePass(uint index)
 
     if (isAlive(p))
     {
-      p = advanceParticle(p);
+      p = advanceParticle(hasFlag(PARTICLE_FLAG_CONVERT_SPACE) ? convertSpace(p) : p);
     }
 
     particlesOut[index] = p;

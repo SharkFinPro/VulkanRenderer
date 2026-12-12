@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace vke {
@@ -61,7 +62,8 @@ namespace vke {
       m_carry = std::clamp(owed - whole, 0.0, 1.0);
     }
 
-    return static_cast<uint32_t>(std::min(total, static_cast<double>(m_description.maxParticles)));
+    // Saturating: the system keeps only the spawns that can be alive (trimParticleSpawns), at the rate they came in
+    return static_cast<uint32_t>(std::min(total, static_cast<double>(std::numeric_limits<uint32_t>::max())));
   }
 
   double ParticleEmitterClock::loopingBursts(const double t0,

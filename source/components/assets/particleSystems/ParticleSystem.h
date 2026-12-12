@@ -168,6 +168,8 @@ namespace vke {
     float m_spawnWindow = 0.0f;
     uint32_t m_pendingSpawn = 0;
     bool m_pendingClear = false;
+    // The simulation space the buffer's particles are in; a step into another space converts them
+    ParticleSimulationSpace m_particleSpace = ParticleSimulationSpace::world;
     bool m_simulatedThisFrame = false;
 
     uint32_t m_stepSpawnCount = 0;
@@ -200,6 +202,10 @@ namespace vke {
 
     // The next step spawns one full cycle, spread over the duration, when the description asks for a prewarm
     void armPrewarm();
+
+    // The step's conversion of the live particles into the description's space; sets clear instead when there is none
+    [[nodiscard]] std::optional<glm::mat4> takeSpaceConversion(const glm::mat4& modelMatrix,
+                                                               bool& clear);
 
     // Takes a finished readback of the slot, then starts the requested one in it
     void updateReadback(uint32_t currentFrame);

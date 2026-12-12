@@ -14,7 +14,8 @@ namespace vke {
 
     // Advances by seconds (finite and >= 0, else std::invalid_argument) and returns how many particles to emit
     // during this step: rate emission with the fraction carried to the next step, plus every burst whose time the
-    // step crosses, capped at maxParticles. 0 seconds changes nothing and returns 0.
+    // step crosses, saturating at the largest uint32_t (not capped at maxParticles, so a long step keeps its rate).
+    // 0 seconds changes nothing and returns 0.
     [[nodiscard]] uint32_t advance(float seconds);
 
     // Emits again from the start of a cycle (time 0, no carried fraction) when stopped or when a non-looping emitter is
