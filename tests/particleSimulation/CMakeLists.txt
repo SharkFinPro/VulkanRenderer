@@ -1,6 +1,8 @@
 project("particleSimulation")
 
 add_executable(${PROJECT_NAME} main.cpp
+  Bounds.cpp
+  Bounds.h
   Checks.h
   Motion.cpp
   Motion.h

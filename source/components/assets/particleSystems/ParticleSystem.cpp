@@ -7,6 +7,7 @@
 #include "utilities/Buffers.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <limits>
@@ -21,6 +22,11 @@ namespace vke {
                   offsetof(ParticleCounters, firstVertex) == offsetof(vk::DrawIndirectCommand, firstVertex) &&
                   offsetof(ParticleCounters, firstInstance) == offsetof(vk::DrawIndirectCommand, firstInstance),
                   "the counters start with the indirect draw");
+
+    bool isFinite(const glm::vec3& v)
+    {
+      return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    }
 
     vk::DeviceSize particleBufferBytes(const uint32_t capacity)
     {
@@ -210,10 +216,12 @@ namespace vke {
     validateParticleEmitterDescription(description);
 
     const bool reallocate = description.maxParticles != m_capacity;
+    const float oldLifetime = m_clock.getDescription().lifetime.max;
 
     if (!reallocate)
     {
       m_clock.setDescription(description);
+      holdBounds(std::max(oldLifetime, description.lifetime.max));
 
       return;
     }
@@ -226,6 +234,7 @@ namespace vke {
     FrameBuffers fresh = allocateBuffers(description.maxParticles);
 
     m_clock.setDescription(description);
+    holdBounds(std::max(oldLifetime, description.lifetime.max));
 
     retireBuffers();
     adoptBuffers(std::move(fresh), description.maxParticles);
@@ -346,12 +355,64 @@ namespace vke {
 
     std::memcpy(m_buffers.paramsMapped[currentFrame], &params, sizeof(ParticleParams));
 
+    updateWorldBounds(modelMatrix, step.seconds, clear, convert.has_value());
+
     m_stepSpawnCount = spawns.count;
     ++m_generation;
     m_pendingClear = false;
     m_simulatedThisFrame = true;
 
     resetPending();
+  }
+
+  void ParticleSystem::updateWorldBounds(const glm::mat4& modelMatrix,
+                                         const float seconds,
+                                         const bool clear,
+                                         const bool converted)
+  {
+    const ParticleEmitterDescription& description = m_clock.getDescription();
+
+    m_simulatedTime += seconds;
+
+    if (clear)
+    {
+      m_spawnHistory.clear();
+    }
+
+    if (converted)
+    {
+      holdBounds(description.lifetime.max);
+    }
+
+    AABB bounds;
+
+    if (description.space == ParticleSimulationSpace::world)
+    {
+      m_spawnHistory.record(m_simulatedTime, transformAABB(particleSpawnBounds(description.shape), modelMatrix),
+                            particleModelScale(modelMatrix));
+      m_spawnHistory.expire(m_simulatedTime, description.lifetime.max);
+
+      bounds = particleWorldBounds(description, m_spawnHistory);
+    }
+    else
+    {
+      bounds = particleWorldBounds(description, modelMatrix);
+    }
+
+    const bool finite = isFinite(bounds.min) && isFinite(bounds.max);
+
+    m_worldBounds = m_simulatedTime >= m_boundedAfter && finite ? std::optional<AABB>(bounds) : std::nullopt;
+  }
+
+  void ParticleSystem::holdBounds(const float seconds)
+  {
+    m_boundedAfter = std::max(m_boundedAfter, m_simulatedTime + seconds);
+    m_worldBounds.reset();
+  }
+
+  std::optional<AABB> ParticleSystem::getWorldBounds() const
+  {
+    return m_worldBounds;
   }
 
   std::optional<glm::mat4> ParticleSystem::takeSpaceConversion(const glm::mat4& modelMatrix,

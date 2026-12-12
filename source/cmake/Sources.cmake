@@ -20,6 +20,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/RenderObject.h
 
     # Particle Systems
+    components/assets/particleSystems/ParticleBounds.cpp
+    components/assets/particleSystems/ParticleBounds.h
     components/assets/particleSystems/ParticleEmitterClock.cpp
     components/assets/particleSystems/ParticleEmitterClock.h
     components/assets/particleSystems/ParticleEmitterDescription.cpp

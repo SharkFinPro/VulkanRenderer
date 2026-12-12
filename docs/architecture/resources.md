@@ -75,6 +75,18 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   by the description's `facing`: toward the camera, stretched along the particle's motion on the view plane (its
   stored velocity times the speed curve, as `Particle.comp` moves it; `velocityStretch` adds seconds of travel to the
   length), or flat in the world XZ plane.
+- `getWorldBounds` is a conservative world-space box around every live particle's quad (`ParticleBounds.h`,
+  engine-independent, checked by `particleBounds`), since the particles exist only on the GPU. A particle moves at
+  most `particleMaxTravel` from its spawn point: drag only shrinks the velocity, so it is at most the spawn speed plus
+  the largest acceleration (constant force, gravity, noise at `sqrt(3)` times its strength) times the age, scaled by
+  the largest speed curve value, and a live particle's steps add up to less than `lifetime.max`. `particleMaxHalfExtent`
+  adds the farthest a quad corner reaches from its center at the largest size and speed, by facing. A local-space
+  system moves its `particleSpawnBounds` box, grown by the travel, by the model and then adds the half extent (quads
+  are sized in view space, so the model's scale does not apply). A world-space system's spawns stay where they
+  spawned, so `ParticleSpawnHistory` keeps the world boxes of the recent steps (merging the oldest past 32, dropping
+  those older than `lifetime.max`, with the model's scale at the spawn since it scales the spawn speed). The box is
+  unknown, so the system is drawn in every view, until simulated time passes `lifetime.max` (the larger of the old and
+  new) after a `setDescription` or a space conversion, and after a non-finite box.
 - `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
   frames in flight late while the system is submitted every frame, and 0 right after a restart or reallocation; a
   readback older than one already taken is dropped, so the count never steps back. `isFinished` also waits for spawns

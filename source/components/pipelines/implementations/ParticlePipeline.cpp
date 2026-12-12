@@ -7,7 +7,9 @@
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
 #include "components/profiler/Profiler.h"
+#include "utilities/Frustum.h"
 #include <glm/mat4x4.hpp>
+#include <optional>
 
 namespace {
 
@@ -210,6 +212,7 @@ namespace vke {
 
     const GraphicsPipeline* bound = nullptr;
     const vk::DescriptorSet cameraSet = m_cameraDescriptorSet->getDescriptorSet(renderInfo->currentFrame);
+    const Frustum frustum = Frustum::fromViewProjection(renderInfo->getProjectionMatrix() * renderInfo->viewMatrix);
 
     for (const ParticleSystemSubmission& submission : *submissions)
     {
@@ -220,6 +223,15 @@ namespace vke {
       {
         continue;
       }
+
+      // A system whose bounds are unknown is drawn in every view
+      const std::optional<AABB> bounds = system.getWorldBounds();
+
+      if (bounds && !frustum.intersects(*bounds))
+      {
+        continue;
+      }
+
       const GraphicsPipeline& pipeline = system.isAdditive() ? *m_additivePipeline : *m_alphaPipeline;
 
       if (&pipeline != bound)

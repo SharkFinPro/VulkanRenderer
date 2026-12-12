@@ -18,7 +18,7 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cameraKeys`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
   `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`,
-  `modelImport`, `particleEmitter`, `particleParams`, `pickRequests`, `pipelineTypeNames`, `presentMode`,
+  `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`, `pickRequests`, `pipelineTypeNames`, `presentMode`,
   `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
   `surfaceExtraction`, `texture3DSize`, `textureSlots`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script, not an
   executable), `viewMasks`, `viewRules`, `volumeScheduling`,
@@ -70,7 +70,8 @@ Each validates one system:
   switch presets (Streaks and Ripples show the velocity and horizontal facings) and toggle looping. `--preset E P`
   (repeatable) starts emitter E on preset P; `--raster` turns ray tracing off; `--frames N` runs a scripted check at
   1/60 s steps and exits non-zero on a failure or when N (at least 230) frames do not reach its end.
-- `particleSimulation`: scripted GPU particle checks; `--raster` as above, `--profile N` times 100k particles.
+- `particleSimulation`: scripted GPU particle checks, world bounds and culling included; `--raster` as above,
+  `--profile N` times 100k particles.
 - `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`.
 
 ## Integration tests
