@@ -14,6 +14,7 @@
 #define PARTICLE_FLAG_RANDOM_DIRECTION 4u
 #define PARTICLE_FLAG_LOCAL_SPACE 8u
 #define PARTICLE_FLAG_CONVERT_SPACE 16u
+#define PARTICLE_FLAG_TEXTURED 32u
 
 #define PARTICLE_CATCH_UP_RATE 120.0
 #define PARTICLE_CATCH_UP_MAX_STEPS 32u
@@ -63,6 +64,7 @@ layout(set = 0, binding = 0) uniform ParticleParams {
   uvec4 options;
   vec4 noise;
   mat4 convert;
+  vec4 sprite;
 } params;
 
 bool hasFlag(uint flag)
@@ -180,6 +182,42 @@ float random01(inout uint state)
   state = pcg(state);
 
   return float(state >> 8) * (1.0 / 16777216.0);
+}
+
+// Mirrors particleFlipbookFrame and particleSpriteUv in ParticleParams.h
+uint flipbookFrame(float age, float lifetime)
+{
+  uint count = uint(params.sprite.x) * uint(params.sprite.y);
+  float rate = params.sprite.z;
+
+  if (count <= 1u)
+  {
+    return 0u;
+  }
+
+  float frames = float(count);
+
+  if (rate > 0.0)
+  {
+    return uint(mod(floor(max(age, 0.0) * rate), frames));
+  }
+
+  if (!(lifetime > 0.0))
+  {
+    return 0u;
+  }
+
+  return uint(min(floor(clamp(age / lifetime, 0.0, 1.0) * frames), frames - 1.0));
+}
+
+vec2 spriteUv(vec2 corner, float age, float lifetime)
+{
+  uint columns = uint(params.sprite.x);
+  uint rows = uint(params.sprite.y);
+  uint frame = flipbookFrame(age, lifetime);
+
+  return vec2((0.5 + 0.5 * corner.x + float(frame % columns)) / float(columns),
+              (0.5 - 0.5 * corner.y + float(frame / columns)) / float(rows));
 }
 
 bool isAlive(Particle p)

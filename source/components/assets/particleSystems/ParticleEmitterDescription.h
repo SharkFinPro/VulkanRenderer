@@ -80,8 +80,9 @@ namespace vke {
     // simulation space; the system's seed picks the field. Frequency 0 makes it one constant random force.
     float noiseStrength = 0.0f;
     float noiseFrequency = 1.0f;
-    // Texture, flipbook and the velocity and horizontal facings are validated but not drawn yet: ParticleSystem draws
-    // untextured camera-facing quads.
+    // The velocity and horizontal facings are validated but not drawn yet: quads face the camera.
+    // The system holds the texture, and so does each frame slot that bound it until the slot rebinds, so
+    // AssetManager::release retires it only after that.
     std::shared_ptr<Texture2D> texture; // null: a soft round sprite
     ParticleFlipbook flipbook;
     ParticleBlend blend = ParticleBlend::alpha;

@@ -20,6 +20,50 @@
 
 namespace vke {
 
+  namespace {
+    // The particle system set: the simulation's buffers, then the sprite texture
+    constexpr std::array particleSystemBindings {
+      vk::DescriptorSetLayoutBinding { // Parameters
+        .binding = 0,
+        .descriptorType = vk::DescriptorType::eUniformBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eVertex |
+                      vk::ShaderStageFlagBits::eFragment
+      },
+      vk::DescriptorSetLayoutBinding { // Input particles
+        .binding = 1,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eCompute
+      },
+      vk::DescriptorSetLayoutBinding { // Output particles, which the draw reads
+        .binding = 2,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eCompute | vk::ShaderStageFlagBits::eVertex
+      },
+      vk::DescriptorSetLayoutBinding { // Counters and the indirect draw
+        .binding = 3,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eCompute
+      },
+      vk::DescriptorSetLayoutBinding { // Dead and alive lists; the draw reads the alive one
+        .binding = 4,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eCompute | vk::ShaderStageFlagBits::eVertex
+      },
+      vk::DescriptorSetLayoutBinding { // Sprite texture, bound only when the description has one
+        .binding = 5,
+        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eFragment
+      }
+    };
+  }
+
   AssetManager::AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
                              std::shared_ptr<UploadQueue> uploadQueue,
                              const std::shared_ptr<JobPool>& jobPool)
@@ -455,44 +499,20 @@ namespace vke {
 
   void AssetManager::createParticleSystemDescriptorSetLayout()
   {
-    constexpr std::array bindings {
-      vk::DescriptorSetLayoutBinding { // Parameters
-        .binding = 0,
-        .descriptorType = vk::DescriptorType::eUniformBuffer,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eCompute |
-                      vk::ShaderStageFlagBits::eVertex |
-                      vk::ShaderStageFlagBits::eFragment
-      },
-      vk::DescriptorSetLayoutBinding { // Input particles
-        .binding = 1,
-        .descriptorType = vk::DescriptorType::eStorageBuffer,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eCompute
-      },
-      vk::DescriptorSetLayoutBinding { // Output particles, which the draw reads
-        .binding = 2,
-        .descriptorType = vk::DescriptorType::eStorageBuffer,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eCompute | vk::ShaderStageFlagBits::eVertex
-      },
-      vk::DescriptorSetLayoutBinding { // Counters and the indirect draw
-        .binding = 3,
-        .descriptorType = vk::DescriptorType::eStorageBuffer,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eCompute
-      },
-      vk::DescriptorSetLayoutBinding { // Dead and alive lists; the draw reads the alive one
-        .binding = 4,
-        .descriptorType = vk::DescriptorType::eStorageBuffer,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eCompute | vk::ShaderStageFlagBits::eVertex
-      }
+
+    // Only the sprite texture is partially bound
+    std::array<vk::DescriptorBindingFlags, particleSystemBindings.size()> bindingFlags {};
+    bindingFlags.back() = vk::DescriptorBindingFlagBits::ePartiallyBound;
+
+    const vk::DescriptorSetLayoutBindingFlagsCreateInfo flagsInfo {
+      .bindingCount = static_cast<uint32_t>(bindingFlags.size()),
+      .pBindingFlags = bindingFlags.data()
     };
 
     const vk::DescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo {
-      .bindingCount = static_cast<uint32_t>(bindings.size()),
-      .pBindings = bindings.data()
+      .pNext = &flagsInfo,
+      .bindingCount = static_cast<uint32_t>(particleSystemBindings.size()),
+      .pBindings = particleSystemBindings.data()
     };
 
     m_particleSystemDescriptorSetLayout = m_logicalDevice->createDescriptorSetLayout(descriptorSetLayoutCreateInfo);

@@ -10,9 +10,11 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstddef>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <regex>
 #include <sstream>
@@ -170,6 +172,113 @@ namespace {
       const vke::ParticleStep step { .clear = c.clear };
 
       check(vke::packParticleParams(d, step, glm::mat4 { 1.0f }, 0).options.y == c.expected, c.name);
+    }
+  }
+
+  void testPackedSprite()
+  {
+    Description d = makeDescription();
+    d.flipbook = { .rows = 3, .columns = 5, .frameRate = 12.0f };
+
+    const glm::mat4 model { 1.0f };
+
+    check(nearly(vke::packParticleParams(d, {}, model, 0).sprite, { 5.0f, 3.0f, 12.0f, 0.0f }),
+          "the flipbook packs columns, rows and frame rate");
+    check((vke::packParticleParams(d, {}, model, 0).options.y & vke::PARTICLE_FLAG_TEXTURED) == 0,
+          "no texture leaves the textured flag off");
+
+    // Only the pointer's nullness is read, so a pointer that is never dereferenced stands in for a texture
+    d.texture = std::shared_ptr<vke::Texture2D>(reinterpret_cast<vke::Texture2D*>(alignof(std::max_align_t)),
+                                                [](vke::Texture2D*) {});
+
+    check(vke::packParticleParams(d, {}, model, 0).options.y == vke::PARTICLE_FLAG_TEXTURED,
+          "a texture sets the textured flag");
+  }
+
+  void testFlipbookOverLife()
+  {
+    struct Case {
+      const char* name;
+      uint32_t count;
+      float age;
+      float lifetime;
+      uint32_t expected;
+    };
+
+    const Case cases[] {
+      { "frame 0 at birth", 4, 0.0f, 2.0f, 0 },
+      { "just before a quarter", 4, 0.49f, 2.0f, 0 },
+      { "a quarter of the life starts frame 1", 4, 0.5f, 2.0f, 1 },
+      { "half of the life starts frame 2", 4, 1.0f, 2.0f, 2 },
+      { "three quarters starts frame 3", 4, 1.5f, 2.0f, 3 },
+      { "the end of the life is the last frame", 4, 2.0f, 2.0f, 3 },
+      { "an age past the lifetime clamps", 4, 9.0f, 2.0f, 3 },
+      { "a negative age is frame 0", 4, -1.0f, 2.0f, 0 },
+      { "no lifetime is frame 0", 4, 1.0f, 0.0f, 0 },
+      { "a single frame is frame 0", 1, 1.5f, 2.0f, 0 },
+      { "no frames is frame 0", 0, 1.5f, 2.0f, 0 },
+    };
+
+    for (const Case& c : cases)
+    {
+      check(vke::particleFlipbookFrame(c.count, 0.0f, c.age, c.lifetime) == c.expected, c.name);
+    }
+  }
+
+  void testFlipbookAtRate()
+  {
+    struct Case {
+      const char* name;
+      float age;
+      uint32_t expected;
+    };
+
+    const Case cases[] {
+      { "frame 0 at birth", 0.0f, 0 },
+      { "frame 0 until 1 / rate", 0.05f, 0 },
+      { "frame 1 after 1 / rate", 0.15f, 1 },
+      { "the last frame before the loop", 0.35f, 3 },
+      { "a full cycle loops to frame 0", 0.45f, 0 },
+      { "later cycles keep looping", 0.75f, 3 },
+      { "a negative age is frame 0", -0.3f, 0 },
+    };
+
+    for (const Case& c : cases)
+    {
+      check(vke::particleFlipbookFrame(4, 10.0f, c.age, 1.0f) == c.expected, c.name);
+    }
+
+    check(vke::particleFlipbookFrame(1, 10.0f, 0.5f, 1.0f) == 0, "a single frame at a rate is frame 0");
+    check(vke::particleFlipbookFrame(4, 10.0f, 0.15f, 0.0f) == 1, "a frame rate ignores the lifetime");
+  }
+
+  void testSpriteUv()
+  {
+    struct Case {
+      const char* name;
+      glm::vec2 corner;
+      uint32_t frame;
+      glm::vec2 expected;
+    };
+
+    // 4 columns, 2 rows: frame 7 is the last column of the second row
+    const Case cases[] {
+      { "frame 0, top left", { -1.0f, 1.0f }, 0, { 0.0f, 0.0f } },
+      { "frame 0, top right", { 1.0f, 1.0f }, 0, { 0.25f, 0.0f } },
+      { "frame 0, bottom left", { -1.0f, -1.0f }, 0, { 0.0f, 0.5f } },
+      { "frame 0, bottom right", { 1.0f, -1.0f }, 0, { 0.25f, 0.5f } },
+      { "frame 7, top left", { -1.0f, 1.0f }, 7, { 0.75f, 0.5f } },
+      { "frame 7, top right", { 1.0f, 1.0f }, 7, { 1.0f, 0.5f } },
+      { "frame 7, bottom left", { -1.0f, -1.0f }, 7, { 0.75f, 1.0f } },
+      { "frame 7, bottom right", { 1.0f, -1.0f }, 7, { 1.0f, 1.0f } },
+      { "frame 5, center", { 0.0f, 0.0f }, 5, { 0.375f, 0.75f } },
+    };
+
+    for (const Case& c : cases)
+    {
+      const glm::vec2 uv = vke::particleSpriteUv(c.corner, c.frame, 4, 2);
+
+      check(nearly(uv.x, c.expected.x) && nearly(uv.y, c.expected.y), c.name);
     }
   }
 
@@ -554,6 +663,7 @@ namespace {
       { "PARTICLE_FLAG_RANDOM_DIRECTION", vke::PARTICLE_FLAG_RANDOM_DIRECTION },
       { "PARTICLE_FLAG_LOCAL_SPACE", vke::PARTICLE_FLAG_LOCAL_SPACE },
       { "PARTICLE_FLAG_CONVERT_SPACE", vke::PARTICLE_FLAG_CONVERT_SPACE },
+      { "PARTICLE_FLAG_TEXTURED", vke::PARTICLE_FLAG_TEXTURED },
       { "PARTICLE_CATCH_UP_MAX_STEPS", vke::PARTICLE_CATCH_UP_MAX_STEPS },
       { "PARTICLE_SHAPE_POINT", static_cast<uint32_t>(vke::ParticleEmitterShape::point) },
       { "PARTICLE_SHAPE_SPHERE", static_cast<uint32_t>(vke::ParticleEmitterShape::sphere) },
@@ -607,7 +717,7 @@ namespace {
     // The members of vke::ParticleParams, in declaration order
     const std::vector<std::string> expected {
       "model", "colorKeys", "colorTimes", "sizeValues", "sizeTimes", "speedValues", "speedTimes", "lifetimeSpeed",
-      "sizeRotation", "spinDragCone", "forceGravity", "boxRadius", "timing", "spawn", "options", "noise", "convert"
+      "sizeRotation", "spinDragCone", "forceGravity", "boxRadius", "timing", "spawn", "options", "noise", "convert", "sprite"
     };
 
     check(blockMembers(glsl, "uniform ParticleParams {") == expected,
@@ -630,6 +740,10 @@ int main()
   testPackedFields();
   testPackedKeys();
   testPackedFlags();
+  testPackedSprite();
+  testFlipbookOverLife();
+  testFlipbookAtRate();
+  testSpriteUv();
   testCurves();
   testGradients();
   testNoise();

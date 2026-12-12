@@ -19,6 +19,7 @@ namespace vke {
   class DescriptorAllocator;
   class DescriptorSet;
   class LogicalDevice;
+  class Texture2D;
 
   // One live particle as a readback found it, in the system's simulation space (world, or the emitter's local space)
   struct ParticleSnapshot {
@@ -160,6 +161,8 @@ namespace vke {
 
     ParticleFrameHistory m_history;
     std::vector<uint32_t> m_boundInput; // per frame slot: the buffer binding 1 of its set points at
+    // per frame slot: the texture binding 5 of its set holds, kept alive while it does
+    std::vector<std::shared_ptr<Texture2D>> m_boundTextures;
 
     uint32_t m_capacity = 0;
     uint32_t m_aliveCount = 0;
@@ -195,6 +198,9 @@ namespace vke {
     // Points the slot's input binding at the buffer holding the latest particles
     void bindInput(uint32_t currentFrame,
                    uint32_t input);
+
+    // Points the slot's sprite binding at the description's texture when the slot does not hold it already
+    void bindTexture(uint32_t currentFrame);
 
     // Throws std::invalid_argument when this device cannot hold capacity particles
     void requireCapacitySupported(uint32_t capacity) const;

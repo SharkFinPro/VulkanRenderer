@@ -66,11 +66,11 @@ Each validates one system:
   subsystems after the engine is gone and exits non-zero unless the calls that need the GPU (including a particle
   system's `prepareSimulation` and reallocating `setDescription`) throw `std::logic_error`. Run it with the validation
   layer (and in a debug build, which asserts that nothing else holds the device).
-- `particleEmitters`: two `ParticleSystem`s, a Fountain (cone, alpha blended) and Sparks (sphere surface, additive,
-  bursts), each with a window to play, stop, restart, pause, scale time, switch presets (one preset per system has a
-  different `maxParticles`, so it reallocates) and toggle looping. `--raster` turns ray tracing off; `--frames N` runs
-  a scripted check at a fixed 1/60 s step (alive counts, a pause, a restart and a reallocation) and exits non-zero
-  on a failure or when N (at least 200) frames do not reach its end.
+- `particleEmitters`: a Fountain (cone), Sparks (sphere surface, additive, bursts) and a Fire (4x4 flipbook texture
+  or soft sprites), each with a window to play, stop, restart, pause, scale time, switch presets (one Sparks preset
+  reallocates) and toggle looping. `--raster` turns ray tracing off; `--frames N` runs a scripted check at a fixed
+  1/60 s step (alive counts, pause, restart, reallocation, the Fire's texture cleared and set again) and exits
+  non-zero on a failure or when N (at least 200) frames do not reach its end.
 - `particleSimulation`: scripted GPU particle checks; `--raster` as above, `--profile N` times 100k particles.
 - `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`.
 

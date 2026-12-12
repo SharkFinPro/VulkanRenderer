@@ -3,6 +3,7 @@
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/particleSystems/ParticleSystem.h>
+#include <source/components/assets/textures/Texture2D.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/VulkanEngine.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -11,7 +12,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -152,9 +155,30 @@ namespace {
     return d;
   }
 
+  // A flame of camera-facing sprites that sample a 4x4 flipbook (frameRate 0: over the particle's life); without the
+  // texture they are soft round sprites
+  Description fire(const std::shared_ptr<vke::Texture2D>& texture,
+                   const float frameRate)
+  {
+    Description d;
+    d.maxParticles = 400;
+    d.rate = 60.0f;
+    d.shape.type = vke::ParticleEmitterShape::cone;
+    d.shape.radius = 0.15f;
+    d.shape.coneAngle = 0.15f;
+    d.lifetime = { 1.0f, 1.5f };
+    d.speed = { 0.8f, 1.4f };
+    d.size = { 0.7f, 1.0f };
+    d.colorOverLife = { { 0.0f, glm::vec4 { 1.0f } }, { 1.0f, { 1.0f, 1.0f, 1.0f, 0.0f } } };
+    d.texture = texture;
+    d.flipbook = { .rows = 4, .columns = 4, .frameRate = frameRate };
+
+    return d;
+  }
+
   struct Preset {
     const char* name;
-    Description (*make)();
+    std::function<Description()> make;
   };
 
   struct Emitter {
@@ -206,16 +230,23 @@ namespace {
     ImGui::EndCombo();
   }
 
+  // Above each system (the camera looks down +z, so the first, at -x, is on the right; the third is in the middle)
+  void placeEmitterWindow(const size_t index)
+  {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float x = index == 0   ? viewport->WorkPos.x + viewport->WorkSize.x - 300.0f
+                    : index == 1 ? viewport->WorkPos.x + 20.0f
+                                 : viewport->WorkPos.x + viewport->WorkSize.x * 0.5f - 140.0f;
+    ImGui::SetNextWindowPos({ x, viewport->WorkPos.y + 40.0f }, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize({ 280.0f, 0.0f }, ImGuiCond_FirstUseEver);
+  }
+
   void displayEmitterGui(Emitter& emitter,
                          const size_t index)
   {
     const auto& system = emitter.system;
 
-    // In the top corner above each system (the camera looks down +z, so the first, at -x, is on the right)
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const float x = index == 0 ? viewport->WorkPos.x + viewport->WorkSize.x - 300.0f : viewport->WorkPos.x + 20.0f;
-    ImGui::SetNextWindowPos({ x, viewport->WorkPos.y + 40.0f }, ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize({ 280.0f, 0.0f }, ImGuiCond_FirstUseEver);
+    placeEmitterWindow(index);
     ImGui::Begin(emitter.name);
 
     if (ImGui::Button("Play"))
@@ -343,6 +374,40 @@ namespace {
     }
   }
 
+  // The Fire emitter drops its texture and takes it back at another frame rate, so setDescription changing and
+  // clearing the texture runs under the validation layer
+  void scriptFire(Script& script,
+                  std::vector<Emitter>& emitters,
+                  const uint32_t frame)
+  {
+    const auto& system = emitters[2].system;
+
+    if (frame == 60)
+    {
+      expect(script, system->getAliveCount() > 0 && system->getDescription().texture != nullptr,
+             "the Fire has live particles and a flipbook texture after 60 frames");
+    }
+
+    if (frame == 130)
+    {
+      applyPreset(emitters[2], 2);
+
+      expect(script, system->getDescription().texture == nullptr, "the Fire's soft sprites preset clears the texture");
+    }
+
+    if (frame == 150)
+    {
+      applyPreset(emitters[2], 1);
+    }
+
+    if (frame == 183)
+    {
+      expect(script, system->getAliveCount() > 0 && system->getDescription().texture != nullptr &&
+                     system->getDescription().flipbook.frameRate == 12.0f,
+             "the Fire is alive with its texture back at 12 fps");
+    }
+  }
+
   void runScript(Script& script,
                  std::vector<Emitter>& emitters,
                  const uint32_t frame)
@@ -354,6 +419,7 @@ namespace {
     }
 
     scriptPause(script, emitters, frame);
+    scriptFire(script, emitters, frame);
     scriptRestartAndRealloc(script, emitters, frame);
   }
 
@@ -389,6 +455,8 @@ namespace {
     const auto texture = assets->loadTexture("assets/textures/white.png");
     const auto specularMap = assets->loadTexture("assets/textures/blank_specular.png");
 
+    const auto flipbook = assets->loadTexture("assets/textures/particle_flipbook.png", false);
+
     Scene scene;
     scene.ground = assets->loadRenderObject(texture, specularMap, assets->loadModel("assets/models/square.glb"));
     scene.lights = createLights(renderer);
@@ -397,6 +465,10 @@ namespace {
                                            { { "Fountain", fountain }, { "Windy", windyFountain }, { "Dense", denseFountain } }));
     scene.emitters.push_back(createEmitter(renderer, "Sparks", { 3.0f, 1.0f, 0.0f },
                                            { { "Sparks", sparks }, { "Embers", embers }, { "Big sparks", bigSparks } }));
+    scene.emitters.push_back(createEmitter(renderer, "Fire", { 0.0f, 0.1f, 0.0f },
+                                           { { "Flipbook over life", [flipbook] { return fire(flipbook, 0.0f); } },
+                                             { "Flipbook at 12 fps", [flipbook] { return fire(flipbook, 12.0f); } },
+                                             { "Soft sprites", [] { return fire(nullptr, 0.0f); } } }));
 
     return scene;
   }

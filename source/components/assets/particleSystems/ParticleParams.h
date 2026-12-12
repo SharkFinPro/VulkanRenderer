@@ -5,6 +5,7 @@
 
 #include <glm/ext/vector_uint4.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
 #include <cstddef>
@@ -24,6 +25,7 @@ namespace vke {
   inline constexpr uint32_t PARTICLE_FLAG_RANDOM_DIRECTION = 4u;
   inline constexpr uint32_t PARTICLE_FLAG_LOCAL_SPACE = 8u;
   inline constexpr uint32_t PARTICLE_FLAG_CONVERT_SPACE = 16u; // live particles move by ParticleParams::convert first
+  inline constexpr uint32_t PARTICLE_FLAG_TEXTURED = 32u; // the draw samples the sprite texture
   inline constexpr float PARTICLE_GRAVITY = 9.81f;
   inline constexpr uint32_t PARTICLE_QUAD_VERTICES = 6; // one camera-facing quad per live particle
   // The compute shader's push constant: the update pass advances every slot and lists the dead and the live ones; the
@@ -50,9 +52,10 @@ namespace vke {
     glm::uvec4 options;      // shape, flags, generation, key counts (color | size << 8 | speed << 16)
     glm::vec4 noise;         // noiseStrength, noiseFrequency, 0, 0
     glm::mat4 convert;       // from the live particles' simulation space to this step's (PARTICLE_FLAG_CONVERT_SPACE)
+    glm::vec4 sprite;        // flipbook columns, rows, frameRate, 0
   };
 
-  static_assert(sizeof(ParticleParams) == 560);
+  static_assert(sizeof(ParticleParams) == 576);
   static_assert(offsetof(ParticleParams, model) == 0);
   static_assert(offsetof(ParticleParams, colorKeys) == 64);
   static_assert(offsetof(ParticleParams, colorTimes) == 192);
@@ -70,6 +73,7 @@ namespace vke {
   static_assert(offsetof(ParticleParams, options) == 464);
   static_assert(offsetof(ParticleParams, noise) == 480);
   static_assert(offsetof(ParticleParams, convert) == 496);
+  static_assert(offsetof(ParticleParams, sprite) == 560);
 
   // std430 mirror of the shader's ParticleCounters, one per frame slot in host-visible memory. The first four members
   // are the step's indirect draw (VkDrawIndirectCommand); instanceCount is the number of live particles, read back as
@@ -113,6 +117,20 @@ namespace vke {
                                             float t);
   [[nodiscard]] glm::vec4 evaluateParticleGradient(std::span<const ParticleColorKey> keys,
                                                    float t);
+
+  // The flipbook frame of a particle, in [0, frameCount). With a frame rate it plays at that rate and loops; without one
+  // (frameRate 0) it plays once over the lifetime, so frame k starts at age k / frameCount of it.
+  [[nodiscard]] uint32_t particleFlipbookFrame(uint32_t frameCount,
+                                               float frameRate,
+                                               float age,
+                                               float lifetime);
+
+  // The texture coordinate of a quad corner (each axis in [-1, 1], y up on screen) in a flipbook frame. Frames run
+  // row by row from the image's top left.
+  [[nodiscard]] glm::vec2 particleSpriteUv(glm::vec2 corner,
+                                           uint32_t frame,
+                                           uint32_t columns,
+                                           uint32_t rows);
 
   // ceil(count / PARTICLE_GROUP_SIZE): the update pass's groups for the capacity, the spawn pass's for the step's spawns
   [[nodiscard]] uint32_t particleGroupCount(uint32_t count);

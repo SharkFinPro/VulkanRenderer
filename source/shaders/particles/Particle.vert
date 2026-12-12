@@ -18,6 +18,7 @@ layout(std430, set = 0, binding = 4) readonly buffer Indices {
 
 layout(location = 0) out vec2 fragUv;
 layout(location = 1) out vec4 fragColor;
+layout(location = 2) out vec2 fragSpriteUv;
 
 const vec2 CORNERS[6] = vec2[](
   vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0),
@@ -31,6 +32,7 @@ void main()
   Particle p = particles[indices[params.spawn.x + gl_InstanceIndex]];
 
   fragUv = corner;
+  fragSpriteUv = spriteUv(corner, p.positionAge.w, p.velocityLifetime.w);
 
   float t = p.positionAge.w / p.velocityLifetime.w;
   float size = p.sizeRotationSpin.x * evaluateSizeCurve(t);
