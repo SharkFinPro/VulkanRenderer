@@ -499,7 +499,6 @@ namespace vke {
 
   void AssetManager::createParticleSystemDescriptorSetLayout()
   {
-
     // Only the sprite texture is partially bound
     std::array<vk::DescriptorBindingFlags, particleSystemBindings.size()> bindingFlags {};
     bindingFlags.back() = vk::DescriptorBindingFlagBits::ePartiallyBound;

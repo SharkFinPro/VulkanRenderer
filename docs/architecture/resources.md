@@ -84,7 +84,7 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - `maxParticles` stays within 65535 workgroups (`MAX_PARTICLE_CAPACITY`), and `createParticleSystem` and
   `setDescription` also refuse a capacity past the device's `maxStorageBufferRange`, workgroup count or
   `maxMemoryAllocationSize` (`findParticleCapacityProblem`, `std::invalid_argument`).
-- Not drawn yet: texture, flipbook and the velocity and horizontal facings.
+- Not drawn yet: the velocity and horizontal facings.
 
 ## Release and deferred destruction
 
