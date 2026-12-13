@@ -60,7 +60,9 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   takes no slot. When a full system drops spawns, which ones it drops follows the same atomics. A prewarm (looping
   and `prewarm`, at creation, `restart` and reallocation) spawns one full cycle's worth at once over the duration,
   trimmed the same way.
-- A system's buffers for every frame slot share two allocations, one device local (particles and index lists) and
+- A system's buffers for every frame slot share two allocations, one device local (particles, index lists and the sort
+  list, an 8-byte entry for each of `particleSortCount` slots, the capacity rounded up to a power of two; binding 6 of
+  the system's set, which the sort writes per view and the vertex shader reads) and
   one host visible (parameters and counters, in device-local memory when the device can map it, since every spawn's
   atomics touch the counters), so a thousand small systems stay far from the device's allocation count.
 - `setDescription` keeps the clock's time and the live particles. A different `space` converts them at the next
@@ -97,11 +99,14 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   after the spawn pass), and `takeReadback` returns the live ones (`ParticleSnapshot`, in simulation space and slot
   order) once that frame has finished, which it sees when the system is next simulated in the same frame slot. It is
   for tests and tools: one buffer of `maxParticles` per system, allocated on first use. `particleSimulation` uses it
-  to show one seed gives the same particles bit for bit and `advance(0)` changes none.
+  to show one seed gives the same particles bit for bit and `advance(0)` changes none. `requestSortReadback` also
+  copies the sorted list the first view that sorts the system wrote for that step; `takeSortReadback` returns its live
+  slots with the readback (none for an additive system or one drawn in no view).
 - A system submitted after compute was recorded (later in `render()`) is neither simulated nor drawn that frame.
 - `maxParticles` stays within 65535 workgroups (`MAX_PARTICLE_CAPACITY`), and `createParticleSystem` and
   `setDescription` also refuse a capacity past the device's `maxStorageBufferRange`, workgroup count or
-  `maxMemoryAllocationSize` (`findParticleCapacityProblem`, `std::invalid_argument`).
+  `maxMemoryAllocationSize` (`findParticleCapacityProblem`, `std::invalid_argument`), the allocation counting the sort
+  list.
 
 ## Release and deferred destruction
 

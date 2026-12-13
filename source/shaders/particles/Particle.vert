@@ -16,6 +16,11 @@ layout(std430, set = 0, binding = 4) readonly buffer Indices {
   uint indices[];
 };
 
+// The view's order of the live particles: entries of key and slot, farthest first (ParticleSort.comp)
+layout(std430, set = 0, binding = 6) readonly buffer Sorted {
+  uvec2 sorted[];
+};
+
 layout(location = 0) out vec2 fragUv;
 layout(location = 1) out vec4 fragColor;
 layout(location = 2) out vec2 fragSpriteUv;
@@ -29,7 +34,9 @@ void main()
 {
   vec2 corner = CORNERS[gl_VertexIndex];
 
-  Particle p = particles[indices[params.spawn.x + gl_InstanceIndex]];
+  uint slot = hasFlag(PARTICLE_FLAG_SORTED) ? sorted[gl_InstanceIndex].y : indices[params.spawn.x + gl_InstanceIndex];
+
+  Particle p = particles[slot];
 
   fragUv = corner;
   fragSpriteUv = spriteUv(corner, p.positionAge.w, p.velocityLifetime.w);

@@ -117,8 +117,8 @@ recorded is never rewritten.
   shadow-casting point light's six face lists (`buildPointShadowRuns`) against its shadow range (`intersectsSphere`)
   and then the face's frustum. Pipelines that displace or emit geometry (curtains, snake, crosses; `cullsByBounds` in
   `Renderer3D.cpp`, default off) aren't culled in the scene pass.
-- Each view's particle systems are culled in `ParticlePipeline::render` against that view's frustum, by the system's
-  `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
+- Each view's particle systems are culled in `ParticlePipeline::render` and `recordSort` against that view's frustum,
+  by the system's `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
 - The shadow lists' render submissions and every list's volume chunks are cut from candidate orders sorted once per
   frame with the lists' own comparator (`sortDrawCandidates`, `drawsBefore`), so `buildDrawRuns` finds them in order
   and only checks (it sorts anything else).
@@ -181,15 +181,23 @@ both paths show the same background, and a ray traced frame with nothing to trac
   smoke systems (alpha blended, not in the acceleration structure), particle systems, lines, grid, outlines, on-top
   lines and 2D then draw as in raster, and the view-only objects, smoke, particles, tested and x-ray lines and the grid
   are tested against the traced depth.
-- Particle systems (`ParticleSystem`) are drawn after smoke, in the scene pass and over a trace alike:
-  quads that face the camera, stretch along the particle's screen-space velocity or lie flat in the world XZ plane
-  (the description's `facing`), and sample its texture at the particle's flipbook frame (at its frame rate, or over
-  its life) times its color, or draw a soft round sprite without one. It is an indirect draw whose instance count
-  is the step's live particles, each instance reading its particle through the step's alive list from the simulation's
-  buffer, depth tested and not written, alpha blended or additive per system, and not sorted. The offscreen pass waits
-  for compute at the indirect, vertex input and vertex shader stages. Their camera is written per view with the other
-  per-view uniforms. A view skips a system whose world bounds (`getWorldBounds`) miss its frustum (a system without
-  bounds is drawn everywhere). `viewOnlyDrawsTestDepth` counts them, culled or not.
+- Particle systems (`ParticleSystem`) are drawn after smoke, in the scene pass and over a trace alike: quads that face
+  the camera, stretch along the particle's screen-space velocity or lie flat in the world XZ plane (the description's
+  `facing`), and sample its texture at the particle's flipbook frame (at its frame rate, or over its life) times its
+  color, or draw a soft round sprite without one. It is an indirect draw whose instance count is the step's live
+  particles, each instance reading its particle through the step's alive list from the simulation's buffer, depth tested
+  and not written, alpha blended or additive per system. A view draws its alpha systems farthest first (by the distance
+  from the view to the center of the system's bounds, or its emitter's position), then the additive ones in submission
+  order (`particleSystemDrawOrder`). Each alpha system's particles are sorted farthest first for each view on the GPU
+  (`ParticlePipeline::recordSort`, from `Renderer3D::recordViewUniforms`, a bitonic sort planned by
+  `particleSortPasses`, keys from the view-space depth of the particle's center): the vertex shader reads the view's
+  sorted list (`PARTICLE_FLAG_SORTED`) instead of the alive list. The sort is recorded between views' passes, so one
+  list per system and frame slot serves every view, with barriers before it (the earlier view's draw reads) and after it
+  (the draw's vertex shader reads). Additive systems are not sorted. The offscreen pass waits for compute at the
+  indirect, vertex input, vertex shader and compute shader stages (the sort reads the step's particles and counters).
+  Their camera is written per view with the other per-view uniforms. A view skips a system whose world bounds
+  (`getWorldBounds`) miss its frustum (a system without bounds is drawn everywhere). `viewOnlyDrawsTestDepth` counts
+  them, culled or not.
 - Depth written by a shader differs at every pixel, so the hardware can't compress it and stores every MSAA sample in
   full. On frames where nothing drawn afterwards tests depth (no view-only objects, smoke or particles, no tested or
   x-ray lines, grid off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the

@@ -61,10 +61,11 @@ Span names are not copied: pass string literals.
 A GPU span is a pair of timestamp queries written into a command buffer: `GpuProfileScope(commandBuffer, name)` around
 the commands, in any code that records into an engine command buffer (`CommandBuffer::setProfiler` attaches the
 profiler; buffers without one record no timestamps). The scope also labels its commands as a `VK_EXT_debug_utils`
-region, with or without a profiler ([Debug labels and names](#debug-labels-and-names)). The top-level spans are one
-per command buffer, Compute (Particles), Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps
-(point and spot lights), Ray tracing setup (Foliage, Acceleration structures), one View per rendered view (Directional
-shadow maps (raster), Mouse picking, Outline mask, Ray tracing (Trace), Scene (Particles), Overlays) and ImGui.
+region, with or without a profiler ([Debug labels and names](#debug-labels-and-names)). The top-level spans are one per
+command buffer, Compute (Particles), Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps
+(point and spot lights), Ray tracing setup (Foliage, Acceleration structures), one View per rendered view (Particle
+sort, Directional shadow maps (raster), Mouse picking, Outline mask, Ray tracing (Trace), Scene (Particles), Overlays)
+and ImGui.
 
 - The begin timestamp is written at the top of the pipe and the end one once all earlier commands complete, so a span
   can include time the GPU was still finishing earlier work, and pipelined passes can overlap.
@@ -74,9 +75,9 @@ shadow maps (raster), Mouse picking, Outline mask, Ray tracing (Trace), Scene (P
   slot's previous frame has finished (`Profiler::beginGpuFrame`, right after `FrameScheduler::beginFrame`). One pool
   per slot keeps a reset from touching a pool another frame's commands still use. Spans beyond the limit in a frame are
   not timed. Results are read with availability, never waiting; a frame with an unwritten query reports no GPU spans.
-- Deltas use the queue's timestamp period and valid bits, and survive the counter wrapping (`timestampDeltaMilliseconds`).
-  Spans from the graphics and compute queues are placed on one timeline, which assumes the queues share a timestamp
-  counter, as they do on desktop drivers; Vulkan does not guarantee it.
+- Deltas use the queue's timestamp period and valid bits, and survive the counter wrapping
+  (`timestampDeltaMilliseconds`). Spans from the graphics and compute queues are placed on one timeline, which assumes
+  the queues share a timestamp counter, as they do on desktop drivers; Vulkan does not guarantee it.
 - GPU timing needs `timestampComputeAndGraphics`, nonzero timestamp valid bits on the graphics and compute queue
   families, and the `hostQueryReset` feature, which `PhysicalDevice` enables when the device has it (it is not a
   selection requirement). Without them `gpu.available` is false and no queries are created.

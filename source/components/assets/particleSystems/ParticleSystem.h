@@ -93,6 +93,15 @@ namespace vke {
     // that; taking the result clears it, and a newer one replaces an untaken one.
     [[nodiscard]] std::optional<std::vector<ParticleSnapshot>> takeReadback();
 
+    // Asks for the sorted list of the particle readback's step, as the first view that sorts the system in that frame
+    // wrote it; for tests and tools, and taken alongside the readback it belongs to (call requestReadback too). The
+    // same limits as requestReadback. A system that is not sorted that frame (additive, or drawn in no view) has none.
+    void requestSortReadback();
+
+    // The slots of the live particles in the order that view draws them, farthest first, once the readback's frame has
+    // finished; nullopt before that and when the step had no sort. Taking it clears it.
+    [[nodiscard]] std::optional<std::vector<uint32_t>> takeSortReadback();
+
     // Engine side: once per frame for a submitted system, before compute is recorded. Takes the frame slot's alive
     // readback, resets its counters, writes this step's parameters for the frame and picks the input buffer.
     void prepareSimulation(uint32_t currentFrame,
@@ -121,6 +130,13 @@ namespace vke {
     [[nodiscard]] vk::Buffer getReadbackBuffer() const;
     [[nodiscard]] vk::DeviceSize getParticleBufferSize() const;
 
+    // The frame's list of the live particles in a view's drawing order, written by the sort for each view in turn
+    // (binding 6 of the set), and the buffer a sort readback copies it into: the first call of a frame whose step wants
+    // one gives it, any other gives a null buffer. Engine side.
+    [[nodiscard]] vk::Buffer getSortBuffer(uint32_t currentFrame) const;
+    [[nodiscard]] vk::Buffer claimSortReadbackBuffer();
+    [[nodiscard]] vk::DeviceSize getSortBufferSize() const;
+
     [[nodiscard]] uint32_t getCapacity() const;
 
     [[nodiscard]] bool isAdditive() const;
@@ -133,10 +149,11 @@ namespace vke {
     // Per frame slot, in two allocations for the whole system, so many small systems stay far from the device's
     // allocation count. Destroyed member by member in reverse order, buffers before the memory they are bound to.
     struct FrameBuffers {
-      vk::raii::DeviceMemory deviceMemory = nullptr; // particles and index lists
+      vk::raii::DeviceMemory deviceMemory = nullptr; // particles, index lists and sort lists
       vk::raii::DeviceMemory hostMemory = nullptr;   // parameters and counters, mapped while it lives
       std::vector<vk::raii::Buffer> particleBuffers;
       std::vector<vk::raii::Buffer> indexBuffers;
+      std::vector<vk::raii::Buffer> sortBuffers;
       std::vector<vk::raii::Buffer> paramsBuffers;
       std::vector<vk::raii::Buffer> counterBuffers;
       std::vector<void*> paramsMapped;
@@ -164,6 +181,7 @@ namespace vke {
     std::vector<vk::DescriptorBufferInfo> m_paramsBufferInfos;
     std::vector<vk::DescriptorBufferInfo> m_particleBufferInfos;
     std::vector<vk::DescriptorBufferInfo> m_indexBufferInfos;
+    std::vector<vk::DescriptorBufferInfo> m_sortBufferInfos;
     std::vector<vk::DescriptorBufferInfo> m_counterBufferInfos;
 
     ParticleFrameHistory m_history;
@@ -197,9 +215,22 @@ namespace vke {
     bool m_readbackRecordedThisFrame = false;
     std::optional<uint32_t> m_readbackSlot; // the frame slot whose step the readback buffer holds, until taken
     std::optional<std::vector<ParticleSnapshot>> m_readbackResult;
+
+    // The sorted list's readback: asked for, wanted by this frame's step, claimed by a view's sort this frame, and then
+    // held in m_sortReadback for the frame slot m_readbackSlot names
+    ReadbackBuffer m_sortReadback;
+    bool m_sortReadbackRequested = false;
+    bool m_sortReadbackWanted = false;
+    bool m_sortReadbackClaimed = false;
+    bool m_sortReadbackHeld = false;
+    std::optional<std::vector<uint32_t>> m_sortReadbackResult;
     uint32_t m_generation = 0;
 
     [[nodiscard]] FrameBuffers allocateBuffers(uint32_t capacity) const;
+
+    // Creates the frame's buffers, not yet bound to memory
+    void createUnboundBuffers(FrameBuffers& buffers,
+                              uint32_t capacity) const;
 
     void adoptBuffers(FrameBuffers&& buffers,
                       uint32_t capacity);
@@ -242,6 +273,12 @@ namespace vke {
     void updateReadback(uint32_t currentFrame);
 
     void retireReadback();
+
+    // Makes sure the sort readback buffer holds the current capacity's list
+    void prepareSortReadbackBuffer();
+
+    // Drops what a sort readback asked for or holds
+    void resetSortReadback();
 
     void resetPending();
   };

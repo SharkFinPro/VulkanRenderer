@@ -4,7 +4,9 @@
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/particleSystems/ParticleSystem.h>
 #include <source/components/assets/textures/Texture2D.h>
+#include <source/components/camera/Camera.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
+#include <source/components/renderingManager/View.h>
 #include <source/VulkanEngine.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
@@ -28,13 +30,16 @@ namespace {
 
   struct Options {
     bool raster = false;
+    // A second view, docked at the bottom, whose camera sees the systems from another place
+    bool secondView = false;
     // 0 runs until the window closes; N runs the scripted check for at most N frames
     uint32_t frames = 0;
     // (emitter, preset) pairs applied at startup
     std::vector<std::pair<uint32_t, uint32_t>> presets;
   };
 
-  constexpr const char* USAGE = "Usage: particleEmitters [--raster] [--frames N] [--preset EMITTER PRESET]...\n";
+  constexpr const char* USAGE =
+    "Usage: particleEmitters [--raster] [--second-view] [--frames N] [--preset EMITTER PRESET]...\n";
 
   // A whole non-negative number
   bool parseNumber(const char* text,
@@ -57,6 +62,13 @@ namespace {
     if (std::strcmp(argv[i], "--raster") == 0)
     {
       options.raster = true;
+
+      return true;
+    }
+
+    if (std::strcmp(argv[i], "--second-view") == 0)
+    {
+      options.secondView = true;
 
       return true;
     }
@@ -619,13 +631,38 @@ namespace {
     };
   }
 
+  // Nearer the Fountain and above the main camera, so each view sorts the same particles into its own order
+  std::shared_ptr<vke::View> createSecondView(const vke::VulkanEngine& renderer,
+                                              const Options& options)
+  {
+    if (!options.secondView)
+    {
+      return nullptr;
+    }
+
+    const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera { .position = { -3.0f, 2.5f, -6.0f } });
+
+    return renderer.getRenderingManager()->createView({ .name = "Second View", .camera = camera });
+  }
+
+  // A window docks once the dockspace has its first layout
+  void dockSecondView(const vke::VulkanEngine& renderer,
+                      const std::shared_ptr<vke::View>& view,
+                      const uint32_t frame)
+  {
+    if (view && frame == 2)
+    {
+      renderer.getImGuiInstance()->dockBottom("Second View");
+    }
+  }
+
   // Returns the number of failures
   int runApp(const Options& options)
   {
     vke::VulkanEngine renderer(createEngineConfig(options));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
-
+    const auto secondView = createSecondView(renderer, options);
     const auto gui = renderer.getImGuiInstance();
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
@@ -643,6 +680,8 @@ namespace {
       const auto now = std::chrono::steady_clock::now();
       const float dt = scripted ? 1.0f / 60.0f : std::chrono::duration<float>(now - previous).count();
       previous = now;
+
+      dockSecondView(renderer, secondView, frame);
 
       displayGui(gui, scene.lights, { scene.ground }, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 

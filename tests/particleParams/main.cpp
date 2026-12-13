@@ -146,20 +146,21 @@ namespace {
       { "random direction", vke::PARTICLE_FLAG_RANDOM_DIRECTION, false, true, false, false },
       { "local space", vke::PARTICLE_FLAG_LOCAL_SPACE, false, false, true, false },
       { "clear", vke::PARTICLE_FLAG_CLEAR, false, false, false, true },
-      { "all flags", 15, true, true, true, true },
+      { "all flags", 15, true, true, true, true }, // each with the sorted flag of the alpha blended default
     };
 
     {
       const vke::ParticleStep convert { .convert = glm::mat4 { 2.0f } };
       const vke::ParticleParams params = vke::packParticleParams(makeDescription(), convert, glm::mat4 { 1.0f }, 0);
 
-      check(params.options.y == vke::PARTICLE_FLAG_CONVERT_SPACE, "a conversion sets its flag");
+      check(params.options.y == (vke::PARTICLE_FLAG_CONVERT_SPACE | vke::PARTICLE_FLAG_SORTED),
+            "a conversion sets its flag");
       check(params.convert == glm::mat4 { 2.0f }, "a conversion packs its matrix");
 
       const vke::ParticleStep cleared { .clear = true, .convert = glm::mat4 { 2.0f } };
 
       check(vke::packParticleParams(makeDescription(), cleared, glm::mat4 { 1.0f }, 0).options.y ==
-            vke::PARTICLE_FLAG_CLEAR, "a cleared step converts nothing");
+            (vke::PARTICLE_FLAG_CLEAR | vke::PARTICLE_FLAG_SORTED), "a cleared step converts nothing");
       check(vke::packParticleParams(makeDescription(), {}, glm::mat4 { 1.0f }, 0).convert == glm::mat4 { 1.0f },
             "no conversion packs identity");
     }
@@ -173,8 +174,23 @@ namespace {
 
       const vke::ParticleStep step { .clear = c.clear };
 
-      check(vke::packParticleParams(d, step, glm::mat4 { 1.0f }, 0).options.y == c.expected, c.name);
+      check(vke::packParticleParams(d, step, glm::mat4 { 1.0f }, 0).options.y == (c.expected | vke::PARTICLE_FLAG_SORTED),
+            c.name);
     }
+  }
+
+  void testPackedSortFlag()
+  {
+    Description d = makeDescription();
+    const glm::mat4 model { 1.0f };
+
+    check((vke::packParticleParams(d, {}, model, 0).options.y & vke::PARTICLE_FLAG_SORTED) != 0,
+          "an alpha blended system sets the sorted flag");
+
+    d.blend = vke::ParticleBlend::additive;
+
+    check((vke::packParticleParams(d, {}, model, 0).options.y & vke::PARTICLE_FLAG_SORTED) == 0,
+          "an additive system leaves it off");
   }
 
   void testPackedSprite()
@@ -193,7 +209,8 @@ namespace {
     d.texture = std::shared_ptr<vke::Texture2D>(reinterpret_cast<vke::Texture2D*>(alignof(std::max_align_t)),
                                                 [](vke::Texture2D*) {});
 
-    check(vke::packParticleParams(d, {}, model, 0).options.y == vke::PARTICLE_FLAG_TEXTURED,
+    check(vke::packParticleParams(d, {}, model, 0).options.y ==
+          (vke::PARTICLE_FLAG_TEXTURED | vke::PARTICLE_FLAG_SORTED),
           "a texture sets the textured flag");
   }
 
@@ -595,10 +612,11 @@ namespace {
           "more workgroups than allowed are refused");
     check(vke::findParticleCapacityProblem(256 * 100, limits(range, 100)).empty(), "exactly the allowed workgroups fit");
 
-    // Two frames of 56 bytes a particle (48 particle, 8 index) and two slack allowances each
+    // Two frames of 56 bytes a particle (48 particle, 8 index), a sort list of 1024 entries of 8 bytes and three slack
+    // allowances each
     const uint64_t needed = vke::particleDeviceAllocationBytes(1000, 2);
-    check(needed == 2 * (1000ull * 56 + 2 * vke::PARTICLE_BUFFER_ALIGNMENT_SLACK),
-          "the allocation holds every frame's particles and lists");
+    check(needed == 2 * (1000ull * 56 + 1024ull * 8 + 3 * vke::PARTICLE_BUFFER_ALIGNMENT_SLACK),
+          "the allocation holds every frame's particles, lists and sort list");
     check(vke::findParticleCapacityProblem(1000, limits(range, 65535, needed)).empty(),
           "an allocation exactly at the device's limit fits");
     check(!vke::findParticleCapacityProblem(1000, limits(range, 65535, needed - 1)).empty(),
@@ -810,6 +828,17 @@ namespace {
     return std::regex_search(text, match, pattern) ? match[1].str() : std::string {};
   }
 
+  // The dead key is hexadecimal, which defineValue's decimal comparison does not read
+  void testSortDeadKey(const std::string& glsl)
+  {
+    std::smatch deadKey;
+    const std::regex pattern("#define\\s+PARTICLE_SORT_DEAD_KEY\\s+(0x\\w+?)u?\\s*(\\n|\\r|$)");
+    const bool found = std::regex_search(glsl, deadKey, pattern);
+
+    check(found && std::stoul(deadKey[1].str(), nullptr, 16) == vke::PARTICLE_SORT_DEAD_KEY,
+          "PARTICLE_SORT_DEAD_KEY");
+  }
+
   void testShaderConstants(const std::string& glsl)
   {
     struct Define {
@@ -828,6 +857,12 @@ namespace {
       { "PARTICLE_FLAG_LOCAL_SPACE", vke::PARTICLE_FLAG_LOCAL_SPACE },
       { "PARTICLE_FLAG_CONVERT_SPACE", vke::PARTICLE_FLAG_CONVERT_SPACE },
       { "PARTICLE_FLAG_TEXTURED", vke::PARTICLE_FLAG_TEXTURED },
+      { "PARTICLE_FLAG_SORTED", vke::PARTICLE_FLAG_SORTED },
+      { "PARTICLE_SORT_MODE_BUILD", vke::PARTICLE_SORT_MODE_BUILD },
+      { "PARTICLE_SORT_MODE_LOCAL", vke::PARTICLE_SORT_MODE_LOCAL },
+      { "PARTICLE_SORT_MODE_GLOBAL", vke::PARTICLE_SORT_MODE_GLOBAL },
+      { "PARTICLE_SORT_MODE_MERGE", vke::PARTICLE_SORT_MODE_MERGE },
+      { "PARTICLE_SORT_BLOCK", vke::PARTICLE_SORT_BLOCK },
       { "PARTICLE_FACING_CAMERA", vke::PARTICLE_FACING_CAMERA },
       { "PARTICLE_FACING_VELOCITY", vke::PARTICLE_FACING_VELOCITY },
       { "PARTICLE_FACING_HORIZONTAL", vke::PARTICLE_FACING_HORIZONTAL },
@@ -908,6 +943,7 @@ int main()
   testPackedFields();
   testPackedKeys();
   testPackedFlags();
+  testPackedSortFlag();
   testPackedSprite();
   testPackedFacing();
   testCameraCorners();
@@ -935,6 +971,7 @@ int main()
 
   check(!glsl.empty(), "ParticleParams.glsl is readable");
   testShaderConstants(glsl);
+  testSortDeadKey(glsl);
   testShaderBlock(glsl);
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

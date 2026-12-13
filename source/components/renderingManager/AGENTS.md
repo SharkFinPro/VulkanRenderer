@@ -21,7 +21,9 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
   per-frame buffers, so a uniform that depends on the camera is written per view by command
   (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording, and any other
   host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
-  command buffer being recorded has bound; per-view sets belong to the view's `RenderTarget`.
+  command buffer being recorded has bound; per-view sets belong to the view's `RenderTarget`. The particle sort
+  (`ParticlePipeline::recordSort`) is per view the same way: one sorted list per system and frame slot, rewritten by
+  command behind barriers after each view's uniforms.
 - Per-frame GPU buffers are per frame in flight, grow-only and retired through the deferred destruction queue when
   replaced. A descriptor set is rewritten only for the current frame (`DescriptorSet::updateDescriptorSet`), since
   other frames' sets may still be in use.

@@ -86,11 +86,11 @@ namespace vke {
     const uint32_t maxSets = getMaxSetsPerPool();
 
     // Per-set worst case across the layouts served: the smoke system uses 3 uniform and 2 storage buffers, a
-    // particle system 1 uniform and 4 storage buffers and 1 sampler, a render object 1 uniform buffer and 2
+    // particle system 1 uniform and 5 storage buffers and 1 sampler, a render object 1 uniform buffer and 2
     // samplers, a font 1 sampler.
     const std::array<vk::DescriptorPoolSize, 3> poolSizes {{
       { vk::DescriptorType::eUniformBuffer, 3 * maxSets },
-      { vk::DescriptorType::eStorageBuffer, 4 * maxSets },
+      { vk::DescriptorType::eStorageBuffer, 5 * maxSets },
       { vk::DescriptorType::eCombinedImageSampler, 2 * maxSets }
     }};
 

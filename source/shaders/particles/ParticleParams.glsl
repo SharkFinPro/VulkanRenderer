@@ -15,6 +15,14 @@
 #define PARTICLE_FLAG_LOCAL_SPACE 8u
 #define PARTICLE_FLAG_CONVERT_SPACE 16u
 #define PARTICLE_FLAG_TEXTURED 32u
+#define PARTICLE_FLAG_SORTED 64u
+
+#define PARTICLE_SORT_MODE_BUILD 0u
+#define PARTICLE_SORT_MODE_LOCAL 1u
+#define PARTICLE_SORT_MODE_GLOBAL 2u
+#define PARTICLE_SORT_MODE_MERGE 3u
+#define PARTICLE_SORT_BLOCK 512
+#define PARTICLE_SORT_DEAD_KEY 0xFFFFFFFFu
 
 #define PARTICLE_FACING_CAMERA 0u
 #define PARTICLE_FACING_VELOCITY 1u
@@ -251,6 +259,21 @@ vec3 cornerViewPosition(mat4 view, vec3 center, vec3 velocity, float size, float
   }
 
   return viewCenter + vec3(rotated * size * 0.5, 0.0);
+}
+
+// Mirrors particleSortKey in ParticleParams.h: ascending keys run from the farthest (most negative) depth to the nearest
+uint particleSortKey(float viewDepth)
+{
+  if (isnan(viewDepth))
+  {
+    return PARTICLE_SORT_DEAD_KEY - 1u;
+  }
+
+  uint bits = floatBitsToUint(viewDepth);
+
+  bits = bits == 0x80000000u ? 0u : bits;
+
+  return (bits & 0x80000000u) != 0u ? ~bits : bits | 0x80000000u;
 }
 
 bool isAlive(Particle p)

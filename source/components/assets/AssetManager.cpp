@@ -21,7 +21,9 @@
 namespace vke {
 
   namespace {
-    // The particle system set: the simulation's buffers, then the sprite texture
+    constexpr size_t particleSpriteBinding = 5;
+
+    // The particle system set: the simulation's buffers, the sprite texture, then the sort list
     constexpr std::array particleSystemBindings {
       vk::DescriptorSetLayoutBinding { // Parameters
         .binding = 0,
@@ -60,8 +62,16 @@ namespace vke {
         .descriptorType = vk::DescriptorType::eCombinedImageSampler,
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eFragment
+      },
+      vk::DescriptorSetLayoutBinding { // Live particles in a view's drawing order, written by the sort
+        .binding = 6,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eCompute | vk::ShaderStageFlagBits::eVertex
       }
     };
+    static_assert(particleSystemBindings[particleSpriteBinding].descriptorType ==
+                  vk::DescriptorType::eCombinedImageSampler);
   }
 
   AssetManager::AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
@@ -501,7 +511,7 @@ namespace vke {
   {
     // Only the sprite texture is partially bound
     std::array<vk::DescriptorBindingFlags, particleSystemBindings.size()> bindingFlags {};
-    bindingFlags.back() = vk::DescriptorBindingFlagBits::ePartiallyBound;
+    bindingFlags[particleSpriteBinding] = vk::DescriptorBindingFlagBits::ePartiallyBound;
 
     const vk::DescriptorSetLayoutBindingFlagsCreateInfo flagsInfo {
       .bindingCount = static_cast<uint32_t>(bindingFlags.size()),

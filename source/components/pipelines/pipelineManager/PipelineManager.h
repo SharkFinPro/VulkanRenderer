@@ -70,6 +70,11 @@ namespace vke {
                                  uint32_t currentFrame,
                                  const std::vector<ParticleSystemSubmission>* submissions) const;
 
+    // Sorts the alpha blended particle systems the view draws, for its camera; once per view, after recordViewUniforms
+    // and its barriers, outside render passes.
+    void recordParticleSort(const RenderInfo& renderInfo,
+                            const std::vector<ParticleSystemSubmission>& submissions) const;
+
     // Uploads the frame's lines; once per frame, before any view is recorded.
     void uploadLines(uint32_t currentFrame,
                      const LineBatches& lines) const;

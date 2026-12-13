@@ -18,16 +18,16 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cameraKeys`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
   `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`,
-  `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`, `pickRequests`, `pipelineTypeNames`, `presentMode`,
-  `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
-  `surfaceExtraction`, `texture3DSize`, `textureSlots`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script, not an
-  executable), `viewMasks`, `viewRules`, `volumeScheduling`,
-  `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks
-  instead of linking the engine (whose shared library needs the Vulkan loader at load time), is not in the `TESTS`
-  list, and refers to repo files relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the
-  consumer's root under FetchContent. One that compiles engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source`
-  to its include directories, since engine files include each other by paths rooted there.
-  `agentDocs` holds the agent docs to their budgets and checks their links.
+  `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`,
+  `pipelineTypeNames`, `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`,
+  `shutdownRegistry`, `surfaceExtraction`, `texture3DSize`, `textureSlots`, `uploadSchedule`, `vcpkgPins` (a `cmake -P`
+  script, not an executable), `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need
+  no GPU and are registered with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent
+  sources it checks instead of linking the engine (whose shared library needs the Vulkan loader at load time), is not in
+  the `TESTS` list, and refers to repo files relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is
+  the consumer's root under FetchContent. One that compiles engine headers adds
+  `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine files include each other by paths
+  rooted there. `agentDocs` holds the agent docs to their budgets and checks their links.
 
 ## Focused feature tests
 
@@ -66,11 +66,11 @@ Each validates one system:
   subsystems after the engine is gone and exits non-zero unless the calls that need the GPU (including a particle
   system's `prepareSimulation` and reallocating `setDescription`) throw `std::logic_error`. Run it with the validation
   layer (and in a debug build, which asserts that nothing else holds the device).
-- `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time,
-  switch presets (Streaks and Ripples show the velocity and horizontal facings) and toggle looping. `--preset E P`
-  (repeatable) starts emitter E on preset P; `--raster` turns ray tracing off; `--frames N` runs a scripted check at
-  1/60 s steps and exits non-zero on a failure or when N (at least 230) frames do not reach its end.
-- `particleSimulation`: scripted GPU particle checks, world bounds and culling included; `--raster` as above,
+- `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time, switch
+  presets (Streaks and Ripples show the velocity and horizontal facings) and toggle looping. `--preset E P` (repeatable)
+  starts emitter E on preset P; `--second-view` adds a second camera; `--raster` turns ray tracing off; `--frames N`
+  runs a scripted check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.
+- `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--raster` as above,
   `--profile N` times 100k particles.
 - `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`.
 

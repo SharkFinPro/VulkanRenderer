@@ -113,6 +113,12 @@ namespace vke {
     m_linePipeline->renderOnTop(renderInfo);
   }
 
+  void PipelineManager::recordParticleSort(const RenderInfo& renderInfo,
+                                           const std::vector<ParticleSystemSubmission>& submissions) const
+  {
+    m_particlePipeline->recordSort(renderInfo, submissions);
+  }
+
   void PipelineManager::recordViewUniforms(const RenderInfo& renderInfo) const
   {
     m_swordfernPipeline->recordViewUniforms(renderInfo);

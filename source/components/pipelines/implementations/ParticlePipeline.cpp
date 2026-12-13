@@ -1,4 +1,5 @@
 #include "ParticlePipeline.h"
+#include "ParticleSortPipeline.h"
 #include "common/GraphicsPipelineStates.h"
 #include "components/assets/particleSystems/ParticleParams.h"
 #include "components/assets/particleSystems/ParticleSystem.h"
@@ -8,7 +9,11 @@
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
 #include "components/profiler/Profiler.h"
 #include "utilities/Frustum.h"
+#include <glm/geometric.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+#include <algorithm>
 #include <optional>
 
 namespace {
@@ -49,6 +54,33 @@ namespace vke {
       commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
     }
 
+    // Whether the view draws the submission: simulated this frame, in the view's mask, and not outside its frustum
+    bool isDrawnIn(const ParticleSystemSubmission& submission,
+                   const RenderInfo& renderInfo,
+                   const Frustum& frustum)
+    {
+      const ParticleSystem& system = *submission.system;
+
+      // Submitted after compute was recorded: its buffer for this frame holds no particles of this frame
+      if (!system.isSimulatedThisFrame() || !submission.viewMask.includes(renderInfo.viewMask))
+      {
+        return false;
+      }
+
+      // A system whose bounds are unknown is drawn in every view
+      const std::optional<AABB> bounds = system.getWorldBounds();
+
+      return !bounds || frustum.intersects(*bounds);
+    }
+
+    // The center of the system's bounds, or where its emitter is
+    glm::vec3 systemCenter(const ParticleSystemSubmission& submission)
+    {
+      const std::optional<AABB> bounds = submission.system->getWorldBounds();
+
+      return bounds ? 0.5f * (bounds->min + bounds->max) : glm::vec3(submission.modelMatrix[3]);
+    }
+
     // Makes the compute shader's storage writes so far visible to the given stage
     void storageWriteBarrier(const CommandBuffer& commandBuffer,
                              const vk::PipelineStageFlags2 dstStage,
@@ -85,6 +117,8 @@ namespace vke {
     ComputePipeline::createPipeline(logicalDevice, computePipelineOptions);
 
     setDebugName(*logicalDevice, "particlesCompute");
+
+    m_sortPipeline = std::make_unique<ParticleSortPipeline>(logicalDevice, particleSystemDescriptorSetLayout);
 
     // Both leave the target's alpha alone: the scene image is itself drawn alpha blended into the UI
     m_alphaPipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
@@ -205,33 +239,83 @@ namespace vke {
     }
   }
 
+  void ParticlePipeline::recordSort(const RenderInfo& renderInfo,
+                                    const std::vector<ParticleSystemSubmission>& submissions) const
+  {
+    const Frustum frustum = Frustum::fromViewProjection(renderInfo.getProjectionMatrix() * renderInfo.viewMatrix);
+
+    const auto sorts = [&](const ParticleSystemSubmission& submission) {
+      return !submission.system->isAdditive() && isDrawnIn(submission, renderInfo, frustum);
+    };
+
+    if (!std::ranges::any_of(submissions, sorts))
+    {
+      return;
+    }
+
+    const CommandBuffer& commandBuffer = *renderInfo.commandBuffer;
+    const GpuProfileScope sortScope(commandBuffer, "Particle sort");
+
+    // Earlier views' draws read the lists, and a readback copied one
+    const vk::MemoryBarrier2 beforeSort {
+      .srcStageMask = vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eComputeShader |
+                      vk::PipelineStageFlagBits2::eCopy,
+      .srcAccessMask = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite |
+                       vk::AccessFlagBits2::eTransferRead,
+      .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+      .dstAccessMask = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite
+    };
+
+    commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &beforeSort });
+
+    m_sortPipeline->bind(commandBuffer);
+
+    const glm::vec4 depthRow(renderInfo.viewMatrix[0][2], renderInfo.viewMatrix[1][2], renderInfo.viewMatrix[2][2],
+                             renderInfo.viewMatrix[3][2]);
+
+    for (const ParticleSystemSubmission& submission : submissions)
+    {
+      if (sorts(submission))
+      {
+        m_sortPipeline->record(commandBuffer, *submission.system, renderInfo.currentFrame, depthRow);
+      }
+    }
+
+    // The view's draws read the lists
+    storageWriteBarrier(commandBuffer, vk::PipelineStageFlagBits2::eVertexShader,
+                        vk::AccessFlagBits2::eShaderStorageRead);
+  }
+
   void ParticlePipeline::render(const RenderInfo* renderInfo,
                                 const std::vector<ParticleSystemSubmission>* submissions) const
   {
     const GpuProfileScope particlesScope(*renderInfo->commandBuffer, "Particles");
 
-    const GraphicsPipeline* bound = nullptr;
-    const vk::DescriptorSet cameraSet = m_cameraDescriptorSet->getDescriptorSet(renderInfo->currentFrame);
     const Frustum frustum = Frustum::fromViewProjection(renderInfo->getProjectionMatrix() * renderInfo->viewMatrix);
+
+    m_drawn.clear();
+    m_drawItems.clear();
 
     for (const ParticleSystemSubmission& submission : *submissions)
     {
-      const ParticleSystem& system = *submission.system;
-
-      // Submitted after compute was recorded: its buffer for this frame holds no particles of this frame
-      if (!system.isSimulatedThisFrame() || !submission.viewMask.includes(renderInfo->viewMask))
+      if (isDrawnIn(submission, *renderInfo, frustum))
       {
-        continue;
+        m_drawn.push_back(&submission);
+        m_drawItems.push_back({ submission.system->isAdditive(),
+                                glm::distance(renderInfo->viewPosition, systemCenter(submission)) });
       }
+    }
 
-      // A system whose bounds are unknown is drawn in every view
-      const std::optional<AABB> bounds = system.getWorldBounds();
+    m_drawOrder.resize(m_drawItems.size());
 
-      if (bounds && !frustum.intersects(*bounds))
-      {
-        continue;
-      }
+    particleSystemDrawOrder(m_drawItems, m_drawOrder);
 
+    const GraphicsPipeline* bound = nullptr;
+    const vk::DescriptorSet cameraSet = m_cameraDescriptorSet->getDescriptorSet(renderInfo->currentFrame);
+
+    for (const uint32_t drawn : m_drawOrder)
+    {
+      const ParticleSystem& system = *m_drawn[drawn]->system;
       const GraphicsPipeline& pipeline = system.isAdditive() ? *m_additivePipeline : *m_alphaPipeline;
 
       if (&pipeline != bound)

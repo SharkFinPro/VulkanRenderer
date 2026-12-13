@@ -356,6 +356,8 @@ namespace vke {
     };
 
     commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &afterWrites });
+
+    pipelineManager->recordParticleSort(viewInfo, m_particleSystemsToRender);
   }
 
   void Renderer3D::gatherVolumeChunks()

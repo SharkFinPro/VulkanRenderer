@@ -77,6 +77,10 @@ add_subdirectory(particleParams)
 add_test(NAME particleParams COMMAND particleParams)
 add_dependencies(build_all particleParams)
 
+add_subdirectory(particleSort)
+add_test(NAME particleSort COMMAND particleSort)
+add_dependencies(build_all particleSort)
+
 add_subdirectory(presentMode)
 add_test(NAME presentMode COMMAND presentMode)
 add_dependencies(build_all presentMode)

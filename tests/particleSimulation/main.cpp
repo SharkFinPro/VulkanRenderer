@@ -2,6 +2,7 @@
 #include "Checks.h"
 #include "Motion.h"
 #include "Profile.h"
+#include "Sort.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/particleSystems/ParticleEmitterClock.h>
 #include <source/components/assets/particleSystems/ParticleSystem.h>
@@ -35,7 +36,8 @@
 // ones, and advance(0) leaves every particle as it was. Alive counts and readbacks arrive frames late, so every check
 // runs a few frames after its systems stopped changing. Prints PASS or FAIL for each and exits non-zero on a failure.
 // Motion.cpp checks particle motion against the C++ mirror of the step; Bounds.cpp checks the world bounds a system
-// reports and that a system behind the camera is not drawn. --profile N instead measures N frames of
+// reports and that a system behind the camera is not drawn; Sort.cpp that the sort a view runs on an alpha system's
+// live particles lists them far to near. --profile N instead measures N frames of
 // 100,000 live particles (Profile.cpp).
 namespace {
   int g_failures = 0;
@@ -535,6 +537,7 @@ namespace {
     Systems systems = createSystems(*renderer.getAssetManager());
     MotionChecks motion(*renderer.getAssetManager());
     BoundsChecks bounds(*renderer.getAssetManager());
+    SortChecks sort(*renderer.getAssetManager());
 
     const auto renderer3D = renderer.getRenderingManager()->getRenderer3D();
     const auto profiler = renderer.getRenderingManager()->getProfiler();
@@ -547,12 +550,15 @@ namespace {
       requestReadbacks(systems, frame);
       motion.step(frame);
       bounds.step(frame);
+      sort.step(frame, sceneView->getViewMatrix());
       checkSystems(systems, frame);
       motion.check(frame);
       bounds.check(frame);
+      sort.check(frame);
       submitSystems(*renderer3D, systems, frame);
       motion.submit(*renderer3D);
       bounds.submit(*renderer3D, frame);
+      sort.submit(*renderer3D);
 
       renderer.render();
 

@@ -117,7 +117,8 @@ namespace vke {
 
     // Records the uniforms that depend on the view into its command buffer: the scene camera, the lighting camera
     // position, the directional lights (with the view's cascades), the foliage view projection, the smoke transforms and,
-    // when rayTracing, the ray tracing camera. viewIndex is the view's place in updateSceneData's views. Every view
+    // when rayTracing, the ray tracing camera, and then sorts the alpha blended particle systems the view draws for its
+    // camera. viewIndex is the view's place in updateSceneData's views. Every view
     // of a frame shares the frame's buffers, so they are written by commands, between a barrier that waits for the earlier
     // views' reads and one that makes the writes visible. Call once per view, outside a render pass, before its passes.
     // Advances the smoke systems' time and writes their uniforms; once per frame, whether or not a view is rendered

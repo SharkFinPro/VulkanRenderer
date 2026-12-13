@@ -7,6 +7,8 @@ add_executable(${PROJECT_NAME} main.cpp
   Motion.cpp
   Motion.h
   Profile.cpp
-  Profile.h)
+  Profile.h
+  Sort.cpp
+  Sort.h)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE VulkanEngine)
