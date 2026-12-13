@@ -11,7 +11,6 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
-#include <ranges>
 #include <span>
 #include <string>
 #include <vector>
@@ -106,10 +105,13 @@ namespace {
     std::vector<float> byKey = depths;
     std::vector<float> byDepth = depths;
 
-    std::ranges::sort(byKey, {}, [](const float depth) { return vke::particleSortKey(depth); });
-    std::ranges::sort(byDepth);
+    std::sort(byKey.begin(), byKey.end(), [](const float a, const float b) {
+      return vke::particleSortKey(a) < vke::particleSortKey(b);
+    });
+    std::sort(byDepth.begin(), byDepth.end());
 
-    check(std::ranges::equal(byKey, byDepth), "sorting by key sorts by depth, farthest first");
+    check(std::equal(byKey.begin(), byKey.end(), byDepth.begin(), byDepth.end()),
+          "sorting by key sorts by depth, farthest first");
     check(vke::particleSortKey(-10.0f) < vke::particleSortKey(-1.0f), "10 units ahead sorts before 1 unit ahead");
   }
 
@@ -190,44 +192,33 @@ namespace {
     std::vector<vke::ParticleSortEntry> entries = randomEntries(rng, n, alive);
 
     // Scrambled, so the dead entries are anywhere
-    std::ranges::reverse(entries);
-    std::ranges::rotate(entries, entries.begin() + rng.below(n));
+    std::reverse(entries.begin(), entries.end());
+    std::rotate(entries.begin(), entries.begin() + rng.below(n), entries.end());
+
+    // The entries ordered by key, then slot: the bitonic sort must give the same keys and keep every entry once
+    const auto byBoth = [](const vke::ParticleSortEntry& a, const vke::ParticleSortEntry& b) {
+      return a.key != b.key ? a.key < b.key : a.index < b.index;
+    };
+    const auto sameKey = [](const vke::ParticleSortEntry& a, const vke::ParticleSortEntry& b) {
+      return a.key == b.key;
+    };
+    const auto same = [](const vke::ParticleSortEntry& a, const vke::ParticleSortEntry& b) {
+      return a.key == b.key && a.index == b.index;
+    };
 
     std::vector<vke::ParticleSortEntry> expected = entries;
 
-    std::ranges::sort(expected, {}, &vke::ParticleSortEntry::key);
+    std::sort(expected.begin(), expected.end(), byBoth);
 
     vke::particleSortPasses(n, [&entries](const vke::ParticleSortPass& pass) {
       vke::particleSortRunPass(entries, pass);
     });
 
-    const auto keysOf = [](const std::vector<vke::ParticleSortEntry>& list) {
-      std::vector<uint32_t> keys;
+    const bool keysInOrder = std::equal(entries.begin(), entries.end(), expected.begin(), expected.end(), sameKey);
 
-      for (const vke::ParticleSortEntry& entry : list)
-      {
-        keys.push_back(entry.key);
-      }
+    std::sort(entries.begin(), entries.end(), byBoth);
 
-      return keys;
-    };
-
-    // The same keys in order, and every entry still there once
-    const auto byBoth = [](const vke::ParticleSortEntry& a, const vke::ParticleSortEntry& b) {
-      return a.key != b.key ? a.key < b.key : a.index < b.index;
-    };
-
-    std::vector<vke::ParticleSortEntry> sortedForCompare = entries;
-    std::vector<vke::ParticleSortEntry> expectedForCompare = expected;
-
-    std::ranges::sort(sortedForCompare, byBoth);
-    std::ranges::sort(expectedForCompare, byBoth);
-
-    const auto same = [](const vke::ParticleSortEntry& a, const vke::ParticleSortEntry& b) {
-      return a.key == b.key && a.index == b.index;
-    };
-
-    return keysOf(entries) == keysOf(expected) && std::ranges::equal(sortedForCompare, expectedForCompare, same);
+    return keysInOrder && std::equal(entries.begin(), entries.end(), expected.begin(), expected.end(), same);
   }
 
   void testSortsLikeStd()
@@ -258,11 +249,12 @@ namespace {
       vke::particleSortRunPass(entries, pass);
     });
 
-    const bool liveFirst = std::ranges::all_of(entries | std::views::take(700), [](const vke::ParticleSortEntry& entry) {
+    const auto live = entries.begin() + 700;
+    const bool liveFirst = std::all_of(entries.begin(), live, [](const vke::ParticleSortEntry& entry) {
       return entry.key < vke::PARTICLE_SORT_DEAD_KEY;
     });
 
-    check(liveFirst && std::ranges::all_of(entries | std::views::drop(700), [](const vke::ParticleSortEntry& entry) {
+    check(liveFirst && std::all_of(live, entries.end(), [](const vke::ParticleSortEntry& entry) {
       return entry.key == vke::PARTICLE_SORT_DEAD_KEY;
     }), "the live entries come first and the dead ones last");
   }
