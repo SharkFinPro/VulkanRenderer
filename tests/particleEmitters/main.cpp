@@ -38,7 +38,8 @@ namespace {
     std::vector<std::pair<uint32_t, uint32_t>> presets;
   };
 
-  constexpr const char* USAGE = "Usage: particleEmitters [--raster] [--second-view] [--frames N] [--preset EMITTER PRESET]...\n";
+  constexpr const char* USAGE =
+    "Usage: particleEmitters [--raster] [--second-view] [--frames N] [--preset EMITTER PRESET]...\n";
 
   // A whole non-negative number
   bool parseNumber(const char* text,

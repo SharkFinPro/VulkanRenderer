@@ -45,6 +45,8 @@ namespace vke {
   inline constexpr uint32_t PARTICLE_SORT_MODE_GLOBAL = 2; // one compare-exchange step across blocks
   inline constexpr uint32_t PARTICLE_SORT_MODE_MERGE = 3;  // the steps of a merge that stay within a block
   inline constexpr uint32_t PARTICLE_SORT_BLOCK = 512;     // twice PARTICLE_GROUP_SIZE: two entries a thread
+
+  static_assert(PARTICLE_SORT_BLOCK == 2 * PARTICLE_GROUP_SIZE, "the sort shader moves two entries a thread");
   inline constexpr uint32_t PARTICLE_SORT_ENTRY_BYTES = 8;
   inline constexpr uint32_t PARTICLE_SORT_DEAD_KEY = 0xFFFFFFFFu; // past every live key, which stay below it
 

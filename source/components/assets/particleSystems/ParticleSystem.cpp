@@ -595,6 +595,9 @@ namespace vke {
       m_readbackResult = readLiveParticles(m_readback.mapped, m_readback.capacity);
       m_readbackSlot.reset();
 
+      // A sort result pairs only with the particles read back in the same frame
+      m_sortReadbackResult.reset();
+
       if (std::exchange(m_sortReadbackHeld, false))
       {
         m_sortReadbackResult = readSortedSlots(m_sortReadback.mapped, m_sortReadback.capacity);
