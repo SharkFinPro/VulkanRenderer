@@ -1,0 +1,153 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "ParticleParams.glsl"
+
+// Sorts the live particles of an alpha blended system, farthest first, for one view: a bitonic sort of entries (key,
+// slot) in 'sorted'. Mirrored in C++ by ParticleSort.h, which plans the dispatches.
+layout(local_size_x = PARTICLE_GROUP_SIZE, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 2) readonly buffer Particles {
+  Particle particles[];
+};
+
+layout(std430, set = 0, binding = 3) readonly buffer Counters {
+  ParticleCounters counters;
+};
+
+layout(std430, set = 0, binding = 4) readonly buffer Indices {
+  uint indices[];
+};
+
+layout(std430, set = 0, binding = 6) buffer Sorted {
+  uvec2 sorted[];
+};
+
+layout(push_constant) uniform Sort {
+  vec4 depthRow;
+  uint mode;
+  uint k;
+  uint j;
+  uint n;
+} pc;
+
+shared uvec2 block[PARTICLE_SORT_BLOCK];
+
+uvec2 buildEntry(uint i)
+{
+  if (i >= min(counters.instanceCount, params.spawn.x))
+  {
+    return uvec2(PARTICLE_SORT_DEAD_KEY, 0u);
+  }
+
+  uint slot = indices[params.spawn.x + i];
+  vec3 position = particles[slot].positionAge.xyz;
+  vec3 center = hasFlag(PARTICLE_FLAG_LOCAL_SPACE) ? (params.model * vec4(position, 1.0)).xyz : position;
+
+  return uvec2(particleSortKey(dot(pc.depthRow, vec4(center, 1.0))), slot);
+}
+
+// Mirrors particleBitonicCompareExchange: the pair i and i | j, ascending when (i & k) == 0
+void compareExchange(inout uvec2 a, inout uvec2 b, uint i, uint k)
+{
+  bool ascending = (i & k) == 0u;
+
+  if (ascending ? a.x > b.x : a.x < b.x)
+  {
+    uvec2 swapped = a;
+
+    a = b;
+    b = swapped;
+  }
+}
+
+// The pair of thread t for distance j: the entry with bit j clear, and its partner
+uint pairBase(uint t, uint j)
+{
+  return ((t & ~(j - 1u)) << 1u) | (t & (j - 1u));
+}
+
+void compareInBlock(uint blockStart, uint t, uint j, uint k)
+{
+  uint i = pairBase(t, j);
+
+  compareExchange(block[i], block[i | j], blockStart + i, k);
+}
+
+void main()
+{
+  uint blockSize = min(pc.n, uint(PARTICLE_SORT_BLOCK));
+  uint blockStart = gl_WorkGroupID.x * uint(PARTICLE_SORT_BLOCK);
+  uint t = gl_LocalInvocationID.x;
+
+  if (pc.mode == PARTICLE_SORT_MODE_BUILD)
+  {
+    for (uint h = 0u; h < 2u; ++h)
+    {
+      uint i = blockStart + t + h * uint(PARTICLE_GROUP_SIZE);
+
+      if (i < pc.n)
+      {
+        sorted[i] = buildEntry(i);
+      }
+    }
+
+    return;
+  }
+
+  if (pc.mode == PARTICLE_SORT_MODE_GLOBAL)
+  {
+    uint i = pairBase(gl_GlobalInvocationID.x, pc.j);
+
+    compareExchange(sorted[i], sorted[i | pc.j], i, pc.k);
+
+    return;
+  }
+
+  // Local sort and merge: the block is sorted in shared memory
+  for (uint h = 0u; h < 2u; ++h)
+  {
+    uint local = t + h * uint(PARTICLE_GROUP_SIZE);
+
+    if (local < blockSize)
+    {
+      block[local] = sorted[blockStart + local];
+    }
+  }
+
+  barrier();
+
+  if (pc.mode == PARTICLE_SORT_MODE_LOCAL)
+  {
+    for (uint k = 2u; k <= blockSize; k <<= 1u)
+    {
+      for (uint j = k >> 1u; j > 0u; j >>= 1u)
+      {
+        if (t < blockSize / 2u)
+        {
+          compareInBlock(blockStart, t, j, k);
+        }
+
+        barrier();
+      }
+    }
+  }
+  else
+  {
+    for (uint j = blockSize >> 1u; j > 0u; j >>= 1u)
+    {
+      compareInBlock(blockStart, t, j, pc.k);
+
+      barrier();
+    }
+  }
+
+  for (uint h = 0u; h < 2u; ++h)
+  {
+    uint local = t + h * uint(PARTICLE_GROUP_SIZE);
+
+    if (local < blockSize)
+    {
+      sorted[blockStart + local] = block[local];
+    }
+  }
+}

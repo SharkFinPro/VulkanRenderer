@@ -16,7 +16,8 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   - `SceneLighting.glsl` filter disc and constants <-> `ShadowFilter.h` (`shadowFilter` reads this file)
   - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials` reads this file)
   - `particles/ParticleParams.glsl` <-> `assets/particleSystems/ParticleParams.h` (`particleParams` reads this file);
-    `particles/Particle.comp` step, noise and catch-up <-> `ParticleMotion.h` (`particleParams`, `particleSimulation`)
+    `particles/Particle.comp` step, noise and catch-up <-> `ParticleMotion.h` (`particleParams`, `particleSimulation`);
+    `particles/ParticleSort.comp` compare-exchange and passes <-> `ParticleSort.h` (`particleSort`, `particleSimulation`)
   - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
     the kind's pipeline (`foliageLayout` reads these files)
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`

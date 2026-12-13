@@ -1,6 +1,7 @@
 #include "ParticleParams.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/mat3x3.hpp>
@@ -52,6 +53,7 @@ namespace vke {
       flags |= description.shape.randomDirection ? PARTICLE_FLAG_RANDOM_DIRECTION : 0u;
       flags |= description.space == ParticleSimulationSpace::local ? PARTICLE_FLAG_LOCAL_SPACE : 0u;
       flags |= description.texture ? PARTICLE_FLAG_TEXTURED : 0u;
+      flags |= description.blend == ParticleBlend::alpha ? PARTICLE_FLAG_SORTED : 0u;
 
       return flags;
     }
@@ -258,6 +260,25 @@ namespace vke {
     return static_cast<uint32_t>((static_cast<uint64_t>(count) + PARTICLE_GROUP_SIZE - 1) / PARTICLE_GROUP_SIZE);
   }
 
+  uint32_t particleSortKey(const float viewDepth)
+  {
+    if (std::isnan(viewDepth))
+    {
+      return PARTICLE_SORT_DEAD_KEY - 1u;
+    }
+
+    uint32_t bits = std::bit_cast<uint32_t>(viewDepth);
+
+    bits = bits == 0x80000000u ? 0u : bits;
+
+    return (bits & 0x80000000u) != 0u ? ~bits : bits | 0x80000000u;
+  }
+
+  uint32_t particleSortCount(const uint32_t capacity)
+  {
+    return std::bit_ceil(std::max(capacity, 1u));
+  }
+
   uint64_t particleIndexCount(const uint32_t capacity)
   {
     return 2 * static_cast<uint64_t>(capacity);
@@ -333,11 +354,17 @@ namespace vke {
     return std::ranges::any_of(m_slotSteps, [this](const uint64_t step) { return step > m_lastTaken; });
   }
 
+  uint64_t particleSortBufferBytes(const uint32_t capacity)
+  {
+    return static_cast<uint64_t>(particleSortCount(capacity)) * PARTICLE_SORT_ENTRY_BYTES;
+  }
+
   uint64_t particleDeviceAllocationBytes(const uint32_t capacity,
                                          const uint32_t framesInFlight)
   {
     const uint64_t perFrame = static_cast<uint64_t>(capacity) * PARTICLE_BYTES +
-                              particleIndexCount(capacity) * sizeof(uint32_t) + 2 * PARTICLE_BUFFER_ALIGNMENT_SLACK;
+                              particleIndexCount(capacity) * sizeof(uint32_t) + particleSortBufferBytes(capacity) +
+                              3 * PARTICLE_BUFFER_ALIGNMENT_SLACK;
 
     return perFrame * framesInFlight;
   }
@@ -347,7 +374,8 @@ namespace vke {
   {
     const uint64_t maxStorageBufferRange = limits.maxStorageBufferRange;
     const uint32_t maxComputeWorkGroupCountX = limits.maxComputeWorkGroupCountX;
-    const uint64_t bytes = static_cast<uint64_t>(capacity) * PARTICLE_BYTES;
+    const uint64_t bytes = std::max<uint64_t>(static_cast<uint64_t>(capacity) * PARTICLE_BYTES,
+                                              particleSortBufferBytes(capacity));
     const uint64_t allocation = particleDeviceAllocationBytes(capacity, limits.framesInFlight);
 
     if (allocation > limits.maxMemoryAllocationSize)

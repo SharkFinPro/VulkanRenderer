@@ -30,6 +30,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/particleSystems/ParticleMotion.h
     components/assets/particleSystems/ParticleParams.cpp
     components/assets/particleSystems/ParticleParams.h
+    components/assets/particleSystems/ParticleSort.cpp
+    components/assets/particleSystems/ParticleSort.h
     components/assets/particleSystems/ParticleSystem.cpp
     components/assets/particleSystems/ParticleSystem.h
     components/assets/particleSystems/ParticleSystemSubmission.h
@@ -241,6 +243,8 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   components/pipelines/implementations/LinePipeline.h
   components/pipelines/implementations/ParticlePipeline.cpp
   components/pipelines/implementations/ParticlePipeline.h
+  components/pipelines/implementations/ParticleSortPipeline.cpp
+  components/pipelines/implementations/ParticleSortPipeline.h
   components/pipelines/implementations/SmokePipeline.cpp
   components/pipelines/implementations/SmokePipeline.h
 

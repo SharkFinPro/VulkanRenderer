@@ -27,6 +27,7 @@ namespace vke {
   inline constexpr uint32_t PARTICLE_FLAG_LOCAL_SPACE = 8u;
   inline constexpr uint32_t PARTICLE_FLAG_CONVERT_SPACE = 16u; // live particles move by ParticleParams::convert first
   inline constexpr uint32_t PARTICLE_FLAG_TEXTURED = 32u; // the draw samples the sprite texture
+  inline constexpr uint32_t PARTICLE_FLAG_SORTED = 64u; // the draw reads the view's sorted list (alpha blended systems)
   inline constexpr float PARTICLE_GRAVITY = 9.81f;
   inline constexpr uint32_t PARTICLE_QUAD_VERTICES = 6; // one quad per live particle
   inline constexpr uint32_t PARTICLE_FACING_CAMERA = 0;
@@ -36,6 +37,16 @@ namespace vke {
   // spawn pass then fills dead slots
   inline constexpr uint32_t PARTICLE_PASS_UPDATE = 0;
   inline constexpr uint32_t PARTICLE_PASS_SPAWN = 1;
+
+  // The sort shader's modes (a push constant), its entries and its shared block. An entry is a uvec2 of key and particle
+  // slot, and the sorted list is ascending by key, so the farthest live particle comes first and dead ones last.
+  inline constexpr uint32_t PARTICLE_SORT_MODE_BUILD = 0;  // writes the keys of every entry
+  inline constexpr uint32_t PARTICLE_SORT_MODE_LOCAL = 1;  // sorts each block of PARTICLE_SORT_BLOCK entries
+  inline constexpr uint32_t PARTICLE_SORT_MODE_GLOBAL = 2; // one compare-exchange step across blocks
+  inline constexpr uint32_t PARTICLE_SORT_MODE_MERGE = 3;  // the steps of a merge that stay within a block
+  inline constexpr uint32_t PARTICLE_SORT_BLOCK = 512;     // twice PARTICLE_GROUP_SIZE: two entries a thread
+  inline constexpr uint32_t PARTICLE_SORT_ENTRY_BYTES = 8;
+  inline constexpr uint32_t PARTICLE_SORT_DEAD_KEY = 0xFFFFFFFFu; // past every live key, which stay below it
 
   // std140 mirror of the ParticleParams block; only vec4, uvec4 and mat4 members, so there is no padding.
   struct ParticleParams {
@@ -153,6 +164,14 @@ namespace vke {
                                                      float velocityStretch,
                                                      glm::vec2 corner);
 
+  // The sort key of a view-space depth (negative in front of the camera): ascending keys run far to near. The float's
+  // bits made monotonic (-0 counts as 0). NaN gets the largest live key, so a live particle always sorts before the
+  // dead ones. Mirrors particleSortKey in ParticleParams.glsl.
+  [[nodiscard]] uint32_t particleSortKey(float viewDepth);
+
+  // The entries a sort of capacity particles runs over: capacity rounded up to a power of two
+  [[nodiscard]] uint32_t particleSortCount(uint32_t capacity);
+
   // ceil(count / PARTICLE_GROUP_SIZE): the update pass's groups for the capacity, the spawn pass's for the step's spawns
   [[nodiscard]] uint32_t particleGroupCount(uint32_t count);
 
@@ -216,7 +235,10 @@ namespace vke {
   // Alignment allowance per buffer in a system's shared allocation
   inline constexpr uint64_t PARTICLE_BUFFER_ALIGNMENT_SLACK = 64 * 1024;
 
-  // The bytes of a system's device-local allocation: its particle and index buffers for every frame slot, with
+  // The sort buffer of one frame slot: an entry for each of particleSortCount(capacity)
+  [[nodiscard]] uint64_t particleSortBufferBytes(uint32_t capacity);
+
+  // The bytes of a system's device-local allocation: its particle, index and sort buffers for every frame slot, with
   // PARTICLE_BUFFER_ALIGNMENT_SLACK for each buffer
   [[nodiscard]] uint64_t particleDeviceAllocationBytes(uint32_t capacity,
                                                        uint32_t framesInFlight);

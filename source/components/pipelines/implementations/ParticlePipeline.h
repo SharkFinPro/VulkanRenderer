@@ -2,7 +2,9 @@
 #define VKE_PARTICLEPIPELINE_H
 
 #include "components/pipelines/ComputePipeline.h"
+#include "components/assets/particleSystems/ParticleSort.h"
 #include "components/pipelines/GraphicsPipeline.h"
+#include "ParticleSortPipeline.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <vector>
@@ -19,7 +21,8 @@ namespace vke {
   // pipelines, alpha blended or additive, each drawing a system's live particles as quads facing the camera, stretched
   // along their motion or flat per the description's facing (an indirect draw of 6 vertices per live particle), depth
   // tested and not written. Set 0 of every pipeline is the system's set,
-  // set 1 the camera.
+  // set 1 the camera. A view draws the alpha blended systems farthest first, then the additive ones in submission order,
+  // and sorts the particles of each alpha blended system it draws for its camera first (recordSort).
   class ParticlePipeline final : public ComputePipeline {
   public:
     ParticlePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -29,6 +32,12 @@ namespace vke {
     // Records the view's camera, which the vertex shader reads, into the frame's buffer; once per view, with the
     // barriers Renderer3D::recordViewUniforms issues around it.
     void recordViewUniforms(const RenderInfo& renderInfo) const;
+
+    // Sorts, for the view, the particles of every alpha blended system the view draws (render's test), farthest first,
+    // into each system's sort list; once per view, after recordViewUniforms and outside render passes. A view's sorts
+    // are recorded before its passes, and the next view's after them, so the lists are reused view to view.
+    void recordSort(const RenderInfo& renderInfo,
+                    const std::vector<ParticleSystemSubmission>& submissions) const;
 
     // Two dispatches per spawning system, one per other system. Every system's ParticleSystem::prepareSimulation has
     // run for the frame.
@@ -43,8 +52,15 @@ namespace vke {
     std::shared_ptr<UniformBuffer> m_cameraUniform;
     std::shared_ptr<DescriptorSet> m_cameraDescriptorSet;
 
+    std::unique_ptr<ParticleSortPipeline> m_sortPipeline;
+
     std::unique_ptr<GraphicsPipeline> m_alphaPipeline;
     std::unique_ptr<GraphicsPipeline> m_additivePipeline;
+
+    // Scratch of render, kept to avoid an allocation a frame: the systems drawn and how they order
+    mutable std::vector<const ParticleSystemSubmission*> m_drawn;
+    mutable std::vector<ParticleDrawItem> m_drawItems;
+    mutable std::vector<uint32_t> m_drawOrder;
 
     void recordUpdatePass(const CommandBuffer& commandBuffer,
                           uint32_t currentFrame,

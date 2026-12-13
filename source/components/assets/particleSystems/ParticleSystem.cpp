@@ -38,6 +38,11 @@ namespace vke {
       return particleIndexCount(capacity) * sizeof(uint32_t);
     }
 
+    vk::DeviceSize sortBufferBytes(const uint32_t capacity)
+    {
+      return particleSortBufferBytes(capacity);
+    }
+
     ParticleSnapshot snapshotOf(const uint32_t slot,
                                 const float* particle)
     {
@@ -75,6 +80,30 @@ namespace vke {
       }
 
       return particles;
+    }
+
+    // The slots of the sorted list's live entries; the dead ones, which come last, hold the dead key
+    std::vector<uint32_t> readSortedSlots(const void* mapped,
+                                          const uint32_t capacity)
+    {
+      std::vector<uint32_t> slots;
+      const auto* entries = static_cast<const std::byte*>(mapped);
+
+      for (uint32_t i = 0; i < particleSortCount(capacity); ++i)
+      {
+        std::array<uint32_t, 2> entry {};
+        std::memcpy(entry.data(), entries + static_cast<size_t>(i) * PARTICLE_SORT_ENTRY_BYTES,
+                    PARTICLE_SORT_ENTRY_BYTES);
+
+        if (entry[0] == PARTICLE_SORT_DEAD_KEY)
+        {
+          break;
+        }
+
+        slots.push_back(entry[1]);
+      }
+
+      return slots;
     }
 
     vk::raii::Buffer createUnboundBuffer(const LogicalDevice& logicalDevice,
@@ -197,15 +226,18 @@ namespace vke {
     {
       const FrameBuffers destroyed = std::move(m_buffers);
       const ReadbackBuffer readback = std::move(m_readback);
+      const ReadbackBuffer sortReadback = std::move(m_sortReadback);
     }
 
     m_readback = ReadbackBuffer {};
+    m_sortReadback = ReadbackBuffer {};
     m_readbackSlot.reset();
 
     m_buffers = FrameBuffers {};
     m_paramsBufferInfos.clear();
     m_particleBufferInfos.clear();
     m_indexBufferInfos.clear();
+    m_sortBufferInfos.clear();
     m_counterBufferInfos.clear();
 
     m_descriptorAllocator.reset();
@@ -248,6 +280,7 @@ namespace vke {
     m_readbackRequested = false;
     m_readbackSlot.reset();
     m_readbackResult.reset();
+    resetSortReadback();
     retireReadback();
 
     resetPending();
@@ -493,6 +526,8 @@ namespace vke {
   {
     m_simulatedThisFrame = false;
     m_readbackRecordedThisFrame = false;
+    m_sortReadbackWanted = false;
+    m_sortReadbackClaimed = false;
   }
 
   void ParticleSystem::requestReadback()
@@ -503,6 +538,39 @@ namespace vke {
   std::optional<std::vector<ParticleSnapshot>> ParticleSystem::takeReadback()
   {
     return std::exchange(m_readbackResult, std::nullopt);
+  }
+
+  void ParticleSystem::requestSortReadback()
+  {
+    m_sortReadbackRequested = true;
+  }
+
+  std::optional<std::vector<uint32_t>> ParticleSystem::takeSortReadback()
+  {
+    return std::exchange(m_sortReadbackResult, std::nullopt);
+  }
+
+  vk::Buffer ParticleSystem::getSortBuffer(const uint32_t currentFrame) const
+  {
+    return *m_buffers.sortBuffers[currentFrame];
+  }
+
+  vk::Buffer ParticleSystem::claimSortReadbackBuffer()
+  {
+    if (!m_sortReadbackWanted || m_sortReadbackClaimed)
+    {
+      return {};
+    }
+
+    m_sortReadbackClaimed = true;
+    m_sortReadbackHeld = true;
+
+    return *m_sortReadback.buffer;
+  }
+
+  vk::DeviceSize ParticleSystem::getSortBufferSize() const
+  {
+    return sortBufferBytes(m_capacity);
   }
 
   vk::Buffer ParticleSystem::getParticleBuffer(const uint32_t currentFrame) const
@@ -526,6 +594,11 @@ namespace vke {
     {
       m_readbackResult = readLiveParticles(m_readback.mapped, m_readback.capacity);
       m_readbackSlot.reset();
+
+      if (std::exchange(m_sortReadbackHeld, false))
+      {
+        m_sortReadbackResult = readSortedSlots(m_sortReadback.mapped, m_sortReadback.capacity);
+      }
     }
 
     if (!m_readbackRequested || m_readbackSlot)
@@ -548,19 +621,62 @@ namespace vke {
     m_readbackRequested = false;
     m_readbackRecordedThisFrame = true;
     m_readbackSlot = currentFrame;
+
+    if (m_sortReadbackRequested)
+    {
+      prepareSortReadbackBuffer();
+
+      m_sortReadbackRequested = false;
+      m_sortReadbackWanted = true;
+    }
   }
 
-  void ParticleSystem::retireReadback()
+  void ParticleSystem::prepareSortReadbackBuffer()
   {
-    if (m_readback.capacity == 0)
+    if (m_sortReadback.capacity == m_capacity)
     {
       return;
     }
 
-    // A frame in flight may still copy into it
-    m_logicalDevice->retireHandles(std::move(m_readback));
+    if (m_sortReadback.capacity != 0)
+    {
+      m_logicalDevice->retireHandles(std::move(m_sortReadback));
+    }
+
+    m_sortReadback = ReadbackBuffer {};
+
+    Buffers::createBuffer(m_logicalDevice, sortBufferBytes(m_capacity), vk::BufferUsageFlagBits::eTransferDst,
+                          vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
+                          m_sortReadback.buffer, m_sortReadback.memory);
+
+    m_sortReadback.mapped = m_sortReadback.memory.mapMemory(0, vk::WholeSize);
+    m_sortReadback.capacity = m_capacity;
+  }
+
+  void ParticleSystem::resetSortReadback()
+  {
+    m_sortReadbackRequested = false;
+    m_sortReadbackWanted = false;
+    m_sortReadbackClaimed = false;
+    m_sortReadbackHeld = false;
+    m_sortReadbackResult.reset();
+  }
+
+  void ParticleSystem::retireReadback()
+  {
+    // A frame in flight may still copy into them
+    if (m_readback.capacity != 0)
+    {
+      m_logicalDevice->retireHandles(std::move(m_readback));
+    }
+
+    if (m_sortReadback.capacity != 0)
+    {
+      m_logicalDevice->retireHandles(std::move(m_sortReadback));
+    }
 
     m_readback = ReadbackBuffer {};
+    m_sortReadback = ReadbackBuffer {};
   }
 
   vk::DescriptorSet ParticleSystem::getDescriptorSet(const uint32_t currentFrame) const
@@ -588,10 +704,9 @@ namespace vke {
     return m_clock.getDescription().blend == ParticleBlend::additive;
   }
 
-  ParticleSystem::FrameBuffers ParticleSystem::allocateBuffers(const uint32_t capacity) const
+  void ParticleSystem::createUnboundBuffers(FrameBuffers& buffers,
+                                            const uint32_t capacity) const
   {
-    FrameBuffers buffers;
-
     for (uint32_t i = 0; i < m_framesInFlight; ++i)
     {
       buffers.particleBuffers.push_back(createUnboundBuffer(*m_logicalDevice, particleBufferBytes(capacity),
@@ -599,12 +714,22 @@ namespace vke {
                                                             vk::BufferUsageFlagBits::eTransferSrc)); // readbacks
       buffers.indexBuffers.push_back(createUnboundBuffer(*m_logicalDevice, indexBufferBytes(capacity),
                                                          vk::BufferUsageFlagBits::eStorageBuffer));
+      buffers.sortBuffers.push_back(createUnboundBuffer(*m_logicalDevice, sortBufferBytes(capacity),
+                                                        vk::BufferUsageFlagBits::eStorageBuffer |
+                                                        vk::BufferUsageFlagBits::eTransferSrc)); // sort readbacks
       buffers.paramsBuffers.push_back(createUnboundBuffer(*m_logicalDevice, sizeof(ParticleParams),
                                                           vk::BufferUsageFlagBits::eUniformBuffer));
       buffers.counterBuffers.push_back(createUnboundBuffer(*m_logicalDevice, sizeof(ParticleCounters),
                                                            vk::BufferUsageFlagBits::eStorageBuffer |
                                                            vk::BufferUsageFlagBits::eIndirectBuffer));
     }
+  }
+
+  ParticleSystem::FrameBuffers ParticleSystem::allocateBuffers(const uint32_t capacity) const
+  {
+    FrameBuffers buffers;
+
+    createUnboundBuffers(buffers, capacity);
 
     std::vector<vk::raii::Buffer*> deviceBuffers;
     std::vector<vk::raii::Buffer*> hostBuffers;
@@ -613,6 +738,7 @@ namespace vke {
     {
       deviceBuffers.push_back(&buffers.particleBuffers[i]);
       deviceBuffers.push_back(&buffers.indexBuffers[i]);
+      deviceBuffers.push_back(&buffers.sortBuffers[i]);
       hostBuffers.push_back(&buffers.paramsBuffers[i]);
       hostBuffers.push_back(&buffers.counterBuffers[i]);
     }
@@ -648,6 +774,7 @@ namespace vke {
     m_paramsBufferInfos.clear();
     m_particleBufferInfos.clear();
     m_indexBufferInfos.clear();
+    m_sortBufferInfos.clear();
     m_counterBufferInfos.clear();
 
     for (uint32_t i = 0; i < m_framesInFlight; ++i)
@@ -668,6 +795,12 @@ namespace vke {
         .buffer = *m_buffers.indexBuffers[i],
         .offset = 0,
         .range = indexBufferBytes(capacity)
+      });
+
+      m_sortBufferInfos.push_back({
+        .buffer = *m_buffers.sortBuffers[i],
+        .offset = 0,
+        .range = sortBufferBytes(capacity)
       });
 
       m_counterBufferInfos.push_back({
@@ -692,7 +825,7 @@ namespace vke {
 
       m_boundInput[frame] = previous;
 
-      return std::array<vk::WriteDescriptorSet, 5> {
+      return std::array<vk::WriteDescriptorSet, 6> {
         vk::WriteDescriptorSet {
           .dstSet = set,
           .dstBinding = 0,
@@ -704,7 +837,8 @@ namespace vke {
         storageBufferWrite(set, 1, m_particleBufferInfos[previous]),
         storageBufferWrite(set, 2, m_particleBufferInfos[frame]),
         storageBufferWrite(set, 3, m_counterBufferInfos[frame]),
-        storageBufferWrite(set, 4, m_indexBufferInfos[frame])
+        storageBufferWrite(set, 4, m_indexBufferInfos[frame]),
+        storageBufferWrite(set, 6, m_sortBufferInfos[frame])
       };
     });
   }
