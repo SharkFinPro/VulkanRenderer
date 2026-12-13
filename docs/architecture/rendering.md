@@ -117,6 +117,8 @@ recorded is never rewritten.
   shadow-casting point light's six face lists (`buildPointShadowRuns`) against its shadow range (`intersectsSphere`)
   and then the face's frustum. Pipelines that displace or emit geometry (curtains, snake, crosses; `cullsByBounds` in
   `Renderer3D.cpp`, default off) aren't culled in the scene pass.
+- Each view's particle systems are culled in `ParticlePipeline::render` against that view's frustum, by the system's
+  `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
 - The shadow lists' render submissions and every list's volume chunks are cut from candidate orders sorted once per
   frame with the lists' own comparator (`sortDrawCandidates`, `drawsBefore`), so `buildDrawRuns` finds them in order
   and only checks (it sorts anything else).
@@ -186,7 +188,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   is the step's live particles, each instance reading its particle through the step's alive list from the simulation's
   buffer, depth tested and not written, alpha blended or additive per system, and not sorted. The offscreen pass waits
   for compute at the indirect, vertex input and vertex shader stages. Their camera is written per view with the other
-  per-view uniforms. `viewOnlyDrawsTestDepth` counts them.
+  per-view uniforms. A view skips a system whose world bounds (`getWorldBounds`) miss its frustum (a system without
+  bounds is drawn everywhere). `viewOnlyDrawsTestDepth` counts them, culled or not.
 - Depth written by a shader differs at every pixel, so the hardware can't compress it and stores every MSAA sample in
   full. On frames where nothing drawn afterwards tests depth (no view-only objects, smoke or particles, no tested or
   x-ray lines, grid off; `Renderer3D::viewOnlyDrawsTestDepth`), `PipelineType::rayTracingCompositeColor` writes the
