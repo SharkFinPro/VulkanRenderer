@@ -121,9 +121,6 @@ namespace vke {
     // camera. viewIndex is the view's place in updateSceneData's views. Every view
     // of a frame shares the frame's buffers, so they are written by commands, between a barrier that waits for the earlier
     // views' reads and one that makes the writes visible. Call once per view, outside a render pass, before its passes.
-    // Advances the smoke systems' time and writes their uniforms; once per frame, whether or not a view is rendered
-    void updateSimulations(uint32_t currentFrame) const;
-
     void recordViewUniforms(const RenderInfo& viewInfo,
                             const std::shared_ptr<LightingManager>& lightingManager,
                             const std::shared_ptr<PipelineManager>& pipelineManager,

@@ -292,14 +292,6 @@ namespace vke {
     pipelineManager->uploadLines(currentFrame, m_lineBatches);
   }
 
-  void Renderer3D::updateSimulations(const uint32_t currentFrame) const
-  {
-    for (const auto& system : m_smokeSystemsToRender)
-    {
-      system->update(currentFrame);
-    }
-  }
-
   void Renderer3D::recordViewUniforms(const RenderInfo& viewInfo,
                                       const std::shared_ptr<LightingManager>& lightingManager,
                                       const std::shared_ptr<PipelineManager>& pipelineManager,

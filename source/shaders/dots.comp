@@ -24,6 +24,11 @@ void main()
 {
   uint index = gl_GlobalInvocationID.x;
 
+  if (index >= particlesIn.length())
+  {
+    return;
+  }
+
   Particle particleIn = particlesIn[index];
 
   particlesOut[index].position = particleIn.position + particleIn.velocity.xy * ubo.deltaTime;
