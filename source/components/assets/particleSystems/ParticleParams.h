@@ -151,6 +151,26 @@ namespace vke {
                                            uint32_t columns,
                                            uint32_t rows);
 
+  // The texture coordinates of a flipbook frame's cell as (min.x, min.y, max.x, max.y), laid out like particleSpriteUv:
+  // the corners of particleSpriteUv lie on its edges. Mirrors flipbookCell in ParticleParams.glsl.
+  [[nodiscard]] glm::vec4 particleFlipbookCell(uint32_t frame,
+                                               uint32_t columns,
+                                               uint32_t rows);
+
+  // The coarsest mip level a flipbook is sampled at, so a cell still spans at least two texels there: with m the smaller
+  // cell side in texels, max(0, floor(log2(m)) - 1), and 0 when m < 2. Mirrors flipbookMaxLod in ParticleParams.glsl.
+  [[nodiscard]] float particleFlipbookMaxLod(glm::vec2 textureSize,
+                                             uint32_t columns,
+                                             uint32_t rows);
+
+  // uv kept inside cell by half a texel of the coarser mip level that trilinear filtering at lod reads, so a bilinear
+  // tap never reaches a neighboring frame. On an axis where that margin is at least half the cell, the cell's center.
+  // Mirrors flipbookUv in ParticleParams.glsl.
+  [[nodiscard]] glm::vec2 particleFlipbookUv(glm::vec2 uv,
+                                             glm::vec4 cell,
+                                             glm::vec2 textureSize,
+                                             float lod);
+
   // The view-space position of a quad corner (each axis in [-1, 1], y up). Center and velocity are in world space; the
   // velocity is the particle's motion, speed curve included. Camera facing turns the quad by rotation in the view
   // plane. Horizontal lies flat in the world XZ plane, rotation turning it about world Y. Velocity stretches it along

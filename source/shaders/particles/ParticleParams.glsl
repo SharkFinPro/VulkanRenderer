@@ -197,7 +197,7 @@ float random01(inout uint state)
   return float(state >> 8) * (1.0 / 16777216.0);
 }
 
-// Mirrors particleFlipbookFrame and particleSpriteUv in ParticleParams.h
+// Mirrors particleFlipbookFrame in ParticleParams.h
 uint flipbookFrame(float age, float lifetime)
 {
   uint count = uint(params.sprite.x) * uint(params.sprite.y);
@@ -223,14 +223,56 @@ uint flipbookFrame(float age, float lifetime)
   return uint(min(floor(clamp(age / lifetime, 0.0, 1.0) * frames), frames - 1.0));
 }
 
-vec2 spriteUv(vec2 corner, float age, float lifetime)
+// Mirrors particleSpriteUv in ParticleParams.h
+vec2 spriteUv(vec2 corner, uint frame)
 {
   uint columns = uint(params.sprite.x);
   uint rows = uint(params.sprite.y);
-  uint frame = flipbookFrame(age, lifetime);
 
   return vec2((0.5 + 0.5 * corner.x + float(frame % columns)) / float(columns),
               (0.5 - 0.5 * corner.y + float(frame / columns)) / float(rows));
+}
+
+// Mirrors particleFlipbookCell in ParticleParams.h
+vec4 flipbookCell(uint frame)
+{
+  uint columns = uint(params.sprite.x);
+  uint rows = uint(params.sprite.y);
+  float column = float(frame % columns);
+  float row = float(frame / columns);
+
+  return vec4(column / float(columns), row / float(rows), (column + 1.0) / float(columns), (row + 1.0) / float(rows));
+}
+
+// Mirrors particleFlipbookMaxLod in ParticleParams.h
+float flipbookMaxLod(vec2 textureSize)
+{
+  float cellSide = min(textureSize.x / params.sprite.x, textureSize.y / params.sprite.y);
+
+  if (cellSide < 2.0)
+  {
+    return 0.0;
+  }
+
+  return max(0.0, floor(log2(cellSide)) - 1.0);
+}
+
+float insideCell(float value, float low, float high, float inset)
+{
+  if (inset >= 0.5 * (high - low))
+  {
+    return 0.5 * (low + high);
+  }
+
+  return clamp(value, low + inset, high - inset);
+}
+
+// Mirrors particleFlipbookUv in ParticleParams.h
+vec2 flipbookUv(vec2 uv, vec4 cell, vec2 textureSize, float lod)
+{
+  vec2 inset = 0.5 * exp2(ceil(max(lod, 0.0))) / textureSize;
+
+  return vec2(insideCell(uv.x, cell.x, cell.z, inset.x), insideCell(uv.y, cell.y, cell.w, inset.y));
 }
 
 // Mirrors particleCornerViewPosition in ParticleParams.h; center and velocity are in world space

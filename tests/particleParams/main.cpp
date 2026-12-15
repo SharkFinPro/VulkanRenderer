@@ -301,6 +301,126 @@ namespace {
     }
   }
 
+  void testFlipbookCell()
+  {
+    struct Case {
+      uint32_t frame;
+      glm::vec4 expected;
+    };
+
+    // 4 columns, 2 rows
+    const Case cases[] {
+      { 0, { 0.0f, 0.0f, 0.25f, 0.5f } },
+      { 3, { 0.75f, 0.0f, 1.0f, 0.5f } },
+      { 5, { 0.25f, 0.5f, 0.5f, 1.0f } },
+      { 7, { 0.75f, 0.5f, 1.0f, 1.0f } },
+    };
+
+    for (const Case& c : cases)
+    {
+      const glm::vec4 cell = vke::particleFlipbookCell(c.frame, 4, 2);
+      const glm::vec2 low = vke::particleSpriteUv({ -1.0f, 1.0f }, c.frame, 4, 2);
+      const glm::vec2 high = vke::particleSpriteUv({ 1.0f, -1.0f }, c.frame, 4, 2);
+
+      check(cell == c.expected, "a flipbook cell is its frame's rectangle");
+      check(low.x == cell.x && low.y == cell.y && high.x == cell.z && high.y == cell.w,
+            "the sprite corners lie on the cell's edges");
+    }
+  }
+
+  void testFlipbookMaxLod()
+  {
+    struct Case {
+      const char* name;
+      glm::vec2 size;
+      uint32_t columns;
+      uint32_t rows;
+      float expected;
+    };
+
+    const Case cases[] {
+      { "512 square in 4x4: a 128 texel cell", { 512.0f, 512.0f }, 4, 4, 6.0f },
+      { "the smaller cell side counts", { 512.0f, 256.0f }, 4, 4, 5.0f },
+      { "a 2 texel cell stays at level 0", { 64.0f, 64.0f }, 32, 32, 0.0f },
+      { "a 12 texel cell rounds down", { 48.0f, 48.0f }, 4, 4, 2.0f },
+      { "a 1 texel cell", { 4.0f, 4.0f }, 4, 4, 0.0f },
+    };
+
+    for (const Case& c : cases)
+    {
+      check(vke::particleFlipbookMaxLod(c.size, c.columns, c.rows) == c.expected, c.name);
+    }
+  }
+
+  void testFlipbookUv()
+  {
+    const glm::vec4 cell { 0.25f, 0.0f, 0.5f, 0.5f };
+    const glm::vec2 size { 256.0f, 256.0f };
+    const glm::vec2 inner = vke::particleFlipbookUv({ 0.3f, 0.2f }, cell, size, 0.0f);
+    const glm::vec2 edge = vke::particleFlipbookUv({ 0.25f, 0.5f }, cell, size, 0.0f);
+    const glm::vec2 coarse = vke::particleFlipbookUv({ 0.25f, 0.5f }, cell, size, 1.3f);
+    const glm::vec2 tiny = vke::particleFlipbookUv({ 0.3f, 0.2f }, cell, { 4.0f, 2.0f }, 0.0f);
+
+    check(nearly(inner.x, 0.3f) && nearly(inner.y, 0.2f), "an interior uv is unchanged at level 0");
+    check(nearly(edge.x, 0.25f + 0.5f / 256.0f) && nearly(edge.y, 0.5f - 0.5f / 256.0f),
+          "a uv on the cell edge moves in by half a texel");
+    check(nearly(coarse.x, 0.25f + 2.0f / 256.0f) && nearly(coarse.y, 0.5f - 2.0f / 256.0f),
+          "lod 1.3 insets by half a texel of level 2");
+    check(nearly(tiny.x, 0.375f) && nearly(tiny.y, 0.25f), "a cell no wider than the margin gives its center");
+  }
+
+  // The raw corner uv of a sprite lies on the cell's edge, so its bilinear footprint at any level reaches into the
+  // neighbor; the clamped uv must keep every tap's texel inside the cell.
+  bool footprintInsideCell(const glm::vec2 uv,
+                           const glm::vec4 cell,
+                           const glm::vec2 size,
+                           const float lod)
+  {
+    const float level = std::ceil(lod);
+    const float scale = std::exp2(level);
+    const glm::vec2 texels = size / scale;
+    const glm::vec2 low = (uv - 0.5f / texels) * texels;
+    const glm::vec2 high = (uv + 0.5f / texels) * texels;
+    const glm::vec2 cellLow = glm::vec2(cell.x, cell.y) * texels;
+    const glm::vec2 cellHigh = glm::vec2(cell.z, cell.w) * texels;
+    const float slack = 1e-3f;
+
+    const glm::vec2 firstTexel = glm::floor(low + slack);
+    const glm::vec2 lastTexel = glm::floor(high - slack);
+
+    return firstTexel.x >= cellLow.x - slack && firstTexel.y >= cellLow.y - slack &&
+           lastTexel.x <= cellHigh.x - 1.0f + slack && lastTexel.y <= cellHigh.y - 1.0f + slack;
+  }
+
+  void testFlipbookNoBleed()
+  {
+    const glm::vec2 size { 256.0f, 256.0f };
+    const float maxLod = vke::particleFlipbookMaxLod(size, 4, 4);
+    const float lods[] { 0.0f, 0.5f, 1.0f, 2.7f, maxLod };
+    const glm::vec2 corners[] { { -1.0f, -1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f } };
+    bool inside = true;
+    bool rawBleeds = false;
+
+    for (uint32_t frame = 0; frame < 16; ++frame)
+    {
+      const glm::vec4 cell = vke::particleFlipbookCell(frame, 4, 4);
+
+      for (const float lod : lods)
+      {
+        for (const glm::vec2 corner : corners)
+        {
+          const glm::vec2 uv = vke::particleSpriteUv(corner, frame, 4, 4);
+
+          rawBleeds = rawBleeds || !footprintInsideCell(uv, cell, size, lod);
+          inside = inside && footprintInsideCell(vke::particleFlipbookUv(uv, cell, size, lod), cell, size, lod);
+        }
+      }
+    }
+
+    check(rawBleeds, "the unclamped corner uv reaches the neighboring frames");
+    check(inside, "a clamped flipbook uv never samples outside its cell");
+  }
+
   bool near3(const glm::vec3& a,
              const glm::vec3& b,
              const float tolerance)
@@ -953,6 +1073,10 @@ int main()
   testFlipbookOverLife();
   testFlipbookAtRate();
   testSpriteUv();
+  testFlipbookCell();
+  testFlipbookMaxLod();
+  testFlipbookUv();
+  testFlipbookNoBleed();
   testCurves();
   testGradients();
   testNoise();

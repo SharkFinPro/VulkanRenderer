@@ -222,6 +222,58 @@ namespace vke {
              (0.5f - 0.5f * corner.y + cellRow) / static_cast<float>(rows) };
   }
 
+  glm::vec4 particleFlipbookCell(const uint32_t frame,
+                                 const uint32_t columns,
+                                 const uint32_t rows)
+  {
+    const auto cols = static_cast<float>(columns);
+    const auto rowCount = static_cast<float>(rows);
+    const auto column = static_cast<float>(frame % columns);
+    const auto row = static_cast<float>(frame / columns);
+
+    return { column / cols, row / rowCount, (column + 1.0f) / cols, (row + 1.0f) / rowCount };
+  }
+
+  float particleFlipbookMaxLod(const glm::vec2 textureSize,
+                               const uint32_t columns,
+                               const uint32_t rows)
+  {
+    const float cellSide = std::min(textureSize.x / static_cast<float>(columns),
+                                    textureSize.y / static_cast<float>(rows));
+
+    if (cellSide < 2.0f)
+    {
+      return 0.0f;
+    }
+
+    return std::max(0.0f, std::floor(std::log2(cellSide)) - 1.0f);
+  }
+
+  namespace {
+    float clampInsideCell(const float value,
+                          const float low,
+                          const float high,
+                          const float inset)
+    {
+      if (inset >= 0.5f * (high - low))
+      {
+        return 0.5f * (low + high);
+      }
+
+      return std::clamp(value, low + inset, high - inset);
+    }
+  }
+
+  glm::vec2 particleFlipbookUv(const glm::vec2 uv,
+                               const glm::vec4 cell,
+                               const glm::vec2 textureSize,
+                               const float lod)
+  {
+    const glm::vec2 inset = 0.5f * std::exp2(std::ceil(std::max(lod, 0.0f))) / textureSize;
+
+    return { clampInsideCell(uv.x, cell.x, cell.z, inset.x), clampInsideCell(uv.y, cell.y, cell.w, inset.y) };
+  }
+
   glm::vec3 particleCornerViewPosition(const glm::mat4& view,
                                        const glm::vec3 center,
                                        const glm::vec3 velocity,
