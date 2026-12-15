@@ -73,7 +73,8 @@ namespace vke {
     [[nodiscard]] bool isPlaying() const;
 
     // Not looping, past its duration and no particle left: nothing spawned but not yet simulated, and an alive count
-    // read back from the latest simulated step. A system no longer submitted is never finished.
+    // read back from a step after which nothing spawned. A system not simulated since its last restart or
+    // reallocation is never finished.
     [[nodiscard]] bool isFinished() const;
     [[nodiscard]] float getTime() const;
 

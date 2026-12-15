@@ -317,12 +317,18 @@ namespace vke {
     : m_slotSteps(framesInFlight, 0)
   {}
 
-  std::optional<uint32_t> ParticleFrameHistory::beginSimulation(const uint32_t slot)
+  std::optional<uint32_t> ParticleFrameHistory::beginSimulation(const uint32_t slot,
+                                                                 const bool spawns)
   {
     const std::optional<uint32_t> latest = m_latest;
 
     m_latest = slot;
     m_slotSteps[slot] = ++m_steps;
+
+    if (spawns)
+    {
+      m_lastSpawnStep = m_steps;
+    }
 
     return latest;
   }
@@ -332,6 +338,7 @@ namespace vke {
     m_latest.reset();
     std::fill(m_slotSteps.begin(), m_slotSteps.end(), 0);
     m_lastTaken = m_steps;
+    m_epochStart = m_steps;
   }
 
   bool ParticleFrameHistory::takeReadback(const uint32_t slot)
@@ -349,9 +356,9 @@ namespace vke {
     return true;
   }
 
-  bool ParticleFrameHistory::hasUnreadReadback() const
+  bool ParticleFrameHistory::isCountSettled() const
   {
-    return std::ranges::any_of(m_slotSteps, [this](const uint64_t step) { return step > m_lastTaken; });
+    return m_lastTaken > m_epochStart && m_lastSpawnStep <= m_lastTaken;
   }
 
   uint64_t particleSortBufferBytes(const uint32_t capacity)

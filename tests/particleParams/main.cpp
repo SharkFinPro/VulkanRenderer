@@ -555,37 +555,126 @@ namespace {
   {
     vke::ParticleFrameHistory history(3);
 
-    check(!history.beginSimulation(0).has_value(), "the first simulation has no earlier buffer");
-    check(history.beginSimulation(1) == std::optional<uint32_t> { 0 }, "then the previous slot's");
-    check(history.beginSimulation(2) == std::optional<uint32_t> { 1 }, "and the one before");
-    check(history.beginSimulation(0) == std::optional<uint32_t> { 2 }, "wrapping around");
+    check(!history.beginSimulation(0, false).has_value(), "the first simulation has no earlier buffer");
+    check(history.beginSimulation(1, false) == std::optional<uint32_t> { 0 }, "then the previous slot's");
+    check(history.beginSimulation(2, false) == std::optional<uint32_t> { 1 }, "and the one before");
+    check(history.beginSimulation(0, false) == std::optional<uint32_t> { 2 }, "wrapping around");
 
     vke::ParticleFrameHistory skipping(3);
-    (void)skipping.beginSimulation(0);
-    check(skipping.beginSimulation(2) == std::optional<uint32_t> { 0 }, "a skipped frame leaves the older slot the latest");
+    (void)skipping.beginSimulation(0, false);
+    check(skipping.beginSimulation(2, false) == std::optional<uint32_t> { 0 }, "a skipped frame leaves the older slot the latest");
 
     vke::ParticleFrameHistory lone(3);
-    (void)lone.beginSimulation(0);
-    check(lone.beginSimulation(0) == std::optional<uint32_t> { 0 }, "after a full cycle skipped the slot reads itself");
+    (void)lone.beginSimulation(0, false);
+    check(lone.beginSimulation(0, false) == std::optional<uint32_t> { 0 }, "after a full cycle skipped the slot reads itself");
   }
 
   void testHistoryOrderedReadbacks()
   {
     vke::ParticleFrameHistory history(2);
 
-    check(!history.hasUnreadReadback(), "nothing simulated leaves nothing unread");
+    check(!history.isCountSettled(), "nothing simulated is not settled");
 
-    (void)history.beginSimulation(0);
-    (void)history.beginSimulation(1);
-    check(history.hasUnreadReadback(), "a simulated step is unread until taken");
+    (void)history.beginSimulation(0, false);
+    (void)history.beginSimulation(1, false);
+    check(!history.isCountSettled(), "a simulated step is not settled until its readback is taken");
 
     check(history.takeReadback(1), "the newer step's readback is taken");
-    check(!history.hasUnreadReadback(), "an older step left unread no longer counts");
+    check(history.isCountSettled(), "an older step left unread does not matter");
     check(!history.takeReadback(0), "and its readback, taken later, would go back in time");
+  }
 
-    (void)history.beginSimulation(0);
-    history.invalidate();
-    check(!history.hasUnreadReadback(), "invalidating leaves nothing unread");
+  // Simulates one frame the way ParticleSystem does: the slot's readback is taken, then the step begins in it.
+  struct FrameLoop {
+    explicit FrameLoop(const uint32_t frames)
+      : history(frames), framesInFlight(frames)
+    {}
+
+    void step(const bool spawns)
+    {
+      const uint32_t slot = frame++ % framesInFlight;
+
+      (void)history.takeReadback(slot);
+      (void)history.beginSimulation(slot, spawns);
+    }
+
+    vke::ParticleFrameHistory history;
+    uint32_t framesInFlight;
+    uint32_t frame = 0;
+  };
+
+  // With the old rule (any step newer than the last taken readback is unread) this never settles for a system
+  // submitted every frame, since the slot just begun always holds an unread step.
+  void testSettlesWhileSubmittedEveryFrame()
+  {
+    for (const uint32_t frames : { 2u, 3u })
+    {
+      FrameLoop loop(frames);
+
+      loop.step(true);
+      loop.step(true);
+
+      // The second spawning step's readback is taken when its slot comes round, frames steps later
+      bool unsettledUntilThen = true;
+
+      for (uint32_t i = 1; i < frames; ++i)
+      {
+        loop.step(false);
+        unsettledUntilThen = unsettledUntilThen && !loop.history.isCountSettled();
+      }
+
+      check(unsettledUntilThen, "not settled while the last spawning step's readback is untaken");
+
+      loop.step(false);
+      check(loop.history.isCountSettled(), "settled frames in flight after the last spawning step");
+
+      bool stays = true;
+
+      for (int i = 0; i < 6; ++i)
+      {
+        loop.step(false);
+        stays = stays && loop.history.isCountSettled();
+      }
+
+      check(stays, "and settled while steps without spawns go on");
+    }
+  }
+
+  void testSpawnUnsettles()
+  {
+    FrameLoop loop(2);
+
+    loop.step(true);
+    loop.step(false);
+    loop.step(false);
+    check(loop.history.isCountSettled(), "settled after the spawning step's readback");
+
+    loop.step(true);
+    check(!loop.history.isCountSettled(), "a spawning step begun after a taken readback unsettles it");
+
+    loop.step(false);
+    loop.step(false);
+    check(loop.history.isCountSettled(), "and it settles again once that step's readback is taken");
+  }
+
+  void testInvalidateUnsettles()
+  {
+    FrameLoop loop(2);
+
+    loop.step(false);
+    loop.step(false);
+    loop.step(false);
+    check(loop.history.isCountSettled(), "settled before a restart");
+
+    loop.history.invalidate();
+    check(!loop.history.isCountSettled(), "a restart unsettles");
+
+    loop.step(false);
+    loop.step(false);
+    check(!loop.history.isCountSettled(), "and stays so until a step of the new epoch is read back");
+
+    loop.step(false);
+    check(loop.history.isCountSettled(), "then settles");
   }
 
   vke::ParticleDeviceLimits limits(const uint64_t range,
@@ -630,20 +719,20 @@ namespace {
 
     check(!history.takeReadback(0), "a slot never simulated has no readback");
 
-    (void)history.beginSimulation(1);
+    (void)history.beginSimulation(1, false);
     check(history.takeReadback(1), "a simulated slot has a readback");
     check(!history.takeReadback(1), "which is taken once");
 
-    (void)history.beginSimulation(0);
-    (void)history.beginSimulation(1);
+    (void)history.beginSimulation(0, false);
+    (void)history.beginSimulation(1, false);
     history.invalidate();
-    check(!history.beginSimulation(2).has_value(), "invalidating forgets the latest buffer");
+    check(!history.beginSimulation(2, false).has_value(), "invalidating forgets the latest buffer");
     check(!history.takeReadback(0) && !history.takeReadback(1), "and the readbacks of the earlier epoch");
     check(history.takeReadback(2), "but not the one of the new epoch");
 
-    (void)history.beginSimulation(0);
+    (void)history.beginSimulation(0, false);
     history.invalidate();
-    (void)history.beginSimulation(1);
+    (void)history.beginSimulation(1, false);
     check(!history.takeReadback(0) && history.takeReadback(1), "a slot simulated before a restart is not read after it");
   }
 
@@ -965,6 +1054,9 @@ int main()
   testHistoryOrder();
   testHistoryReadbacks();
   testHistoryOrderedReadbacks();
+  testSettlesWhileSubmittedEveryFrame();
+  testSpawnUnsettles();
+  testInvalidateUnsettles();
   testCapacityLimits();
 
   const std::string glsl = readFile(VKE_PARTICLE_PARAMS_GLSL);

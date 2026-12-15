@@ -331,7 +331,7 @@ namespace vke {
 
   bool ParticleSystem::isFinished() const
   {
-    return m_clock.isFinished(m_aliveCount) && m_pendingSpawn == 0 && !m_history.hasUnreadReadback();
+    return m_clock.isFinished(m_aliveCount) && m_pendingSpawn == 0 && m_history.isCountSettled();
   }
 
   float ParticleSystem::getTime() const
@@ -357,7 +357,13 @@ namespace vke {
     resetCounters(currentFrame);
     updateReadback(currentFrame);
 
-    const std::optional<uint32_t> input = m_history.beginSimulation(currentFrame);
+    const ParticleEmitterDescription& description = m_clock.getDescription();
+
+    const ParticleSpawnSpan spawns = trimParticleSpawns(
+      { .count = m_pendingSpawn, .window = m_spawnWindow > 0.0f ? m_spawnWindow : m_pendingSeconds },
+      description.lifetime.max, m_capacity);
+
+    const std::optional<uint32_t> input = m_history.beginSimulation(currentFrame, spawns.count > 0);
 
     if (input)
     {
@@ -365,12 +371,6 @@ namespace vke {
     }
 
     bindTexture(currentFrame);
-
-    const ParticleEmitterDescription& description = m_clock.getDescription();
-
-    const ParticleSpawnSpan spawns = trimParticleSpawns(
-      { .count = m_pendingSpawn, .window = m_spawnWindow > 0.0f ? m_spawnWindow : m_pendingSeconds },
-      description.lifetime.max, m_capacity);
 
     bool clear = m_pendingClear || !input;
     const std::optional<glm::mat4> convert = takeSpaceConversion(modelMatrix, clear);

@@ -4,6 +4,8 @@ add_executable(${PROJECT_NAME} main.cpp
   Bounds.cpp
   Bounds.h
   Checks.h
+  Finish.cpp
+  Finish.h
   Motion.cpp
   Motion.h
   Profile.cpp
