@@ -28,7 +28,7 @@ namespace vke {
 
     ~SmokeSystem() override;
 
-    // Once per frame, before any view is recorded: advances the simulation's time and writes the smoke uniform.
+    // Once per frame, before the frame's compute is recorded: advances the simulation's time and writes the smoke uniform.
     void update(uint32_t currentFrame);
 
     // Records the view's transform into the frame's buffer; once per view, with the barriers

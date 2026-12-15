@@ -30,5 +30,7 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
 - Foliage kinds derive from `FoliagePipeline` (`implementations/foliage/`), which owns the shared raster pipeline
   pieces, the leaf texture and the kind's `FoliageGeneratorPipeline`; ray tracing hit group 3 is the foliage hit
   group (closest and any hit). [foliage.md](../../../docs/architecture/foliage.md) lists the steps for a new kind.
+- Compute dispatches round the group count up (`dispatchGroupCount`, `ComputeDispatch.h`) and their shaders
+  bounds-check the invocation index against the buffer length, so no particle is left unsimulated.
 - Shader paths are `assets/shaders/<path under source/shaders>.spv` (e.g. `renderObject/TexturedPlane.vert.spv`),
   relative to `bin/`.

@@ -987,10 +987,6 @@ namespace vke {
 
     const bool anyViewRendered = collectRenderedViews(currentFrame);
 
-    // The simulations' clocks advance once per frame, whatever the views
-    pipelineManager->updateDotsPipeline(currentFrame);
-    m_renderer3D->updateSimulations(currentFrame);
-
     m_offscreenCommandBuffer->record([this, currentFrame, anyViewRendered, &pipelineManager, &lightingManager]
     {
       const GpuProfileScope offscreenScope(*m_offscreenCommandBuffer, "Offscreen");

@@ -16,8 +16,8 @@ the test app catalog.
   all inside a try/catch on `std::exception`.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
-- **Headless checks** (`agentDocs`, `cameraKeys`, `cullingMath`, `deviceRanking`, `directionalShadow`, `drawRuns`,
-  `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`,
+- **Headless checks** (`agentDocs`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`, `directionalShadow`,
+  `drawRuns`, `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`,
   `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`,
   `pipelineTypeNames`, `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`,
   `shutdownRegistry`, `surfaceExtraction`, `texture3DSize`, `textureSlots`, `uploadSchedule`, `vcpkgPins` (a `cmake -P`
@@ -81,7 +81,7 @@ Combine systems into a small interactive app (e.g. `snake`).
 ## Benchmarks
 
 They measure CPU cost. `--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and
-the present mode; `--frames N` prints a summary of per-frame timings, excluding the first `--warmup` frames, with the
+the present mode; `--frames N` prints a summary of per-frame timings, after `--warmup` frames, with the
 engine profiler's CPU stages and GPU passes, and exits.
 
 - `manyObjects` submits many objects sharing a few low-poly meshes (12 triangles or fewer, so the run stays

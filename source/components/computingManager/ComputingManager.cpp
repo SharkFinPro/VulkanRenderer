@@ -1,5 +1,6 @@
 #include "ComputingManager.h"
 #include "components/assets/particleSystems/ParticleSystem.h"
+#include "components/assets/particleSystems/SmokeSystem.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
@@ -28,6 +29,9 @@ namespace vke {
                                      const std::shared_ptr<Renderer2D>& renderer2D,
                                      const std::shared_ptr<Renderer3D>& renderer3D) const
   {
+    // The dots' clock advances every frame, whether or not they run.
+    pipelineManager->updateDotsPipeline(currentFrame);
+
     const bool doDots = renderer2D->shouldDoDots();
     const auto& smokeSystems = renderer3D->getSmokeSystems();
     const auto& particleSystems = renderer3D->getParticleSystems();
@@ -38,7 +42,12 @@ namespace vke {
       return;
     }
 
-    // The simulation reads these parameters, so they are written before compute is recorded and submitted.
+    // The simulations read these parameters, so they are written before compute is recorded and submitted.
+    for (const auto& system : smokeSystems)
+    {
+      system->update(currentFrame);
+    }
+
     for (const ParticleSystemSubmission& submission : particleSystems)
     {
       submission.system->prepareSimulation(currentFrame, submission.modelMatrix);

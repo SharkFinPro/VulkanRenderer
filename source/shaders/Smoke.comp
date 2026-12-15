@@ -48,6 +48,11 @@ void main()
 {
   uint index = gl_GlobalInvocationID.x;
 
+  if (index >= particlesIn.length())
+  {
+    return;
+  }
+
   Particle particle = particlesIn[index];
 
   vec3 position = particle.positionTtl.xyz;

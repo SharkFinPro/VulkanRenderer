@@ -272,9 +272,9 @@ frame rate cap (`EngineConfig::Rendering::frameRateLimit`, `RenderingManager::se
   Compute is submitted only when something dispatches (dots, or smoke or particle systems this frame); a frame without
   it skips both the submission and the first value, and the later submissions of that frame wait for no compute value.
   The decision is made at the start of `render()`, from the dots and the systems submitted before it, so a system
-  submitted later in the frame is not dispatched that frame. The particle systems' parameters are written
-  (`ParticleSystem::prepareSimulation`) before the compute is recorded, since compute is submitted before the frame's
-  other updates run.
+  submitted later in the frame is not dispatched that frame. The particle systems' parameters
+  (`ParticleSystem::prepareSimulation`), the smoke systems' and the dots' per-frame uniforms are written before the
+  compute is recorded, since compute is submitted before the frame's other updates run.
 - While the main window is minimized, frames skip the swapchain pass and end with
   `submitFrameEndWithoutSwapchain`: detached windows (possibly a view) keep rendering, and with none on
   screen the loop waits for window events instead.

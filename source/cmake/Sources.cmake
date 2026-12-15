@@ -274,6 +274,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/Buffers.cpp
   utilities/Buffers.h
   utilities/CompletionQueue.h
+  utilities/ComputeDispatch.h
   utilities/EventSystem.h
   utilities/FrameLimiter.cpp
   utilities/FrameLimiter.h

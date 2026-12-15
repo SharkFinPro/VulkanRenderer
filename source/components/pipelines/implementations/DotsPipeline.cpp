@@ -5,9 +5,15 @@
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "utilities/Buffers.h"
+#include "utilities/ComputeDispatch.h"
 #include <cmath>
 #include <cstring>
 #include <random>
+
+namespace {
+  // Equals local_size_x in Dots.comp
+  constexpr uint32_t WORKGROUP_SIZE = 256;
+} // namespace
 
 namespace vke {
 
@@ -86,7 +92,7 @@ namespace vke {
       { m_dotsDescriptorSet->getDescriptorSet(currentFrame) }
     );
 
-    commandBuffer->dispatch(PARTICLE_COUNT / 256, 1, 1);
+    commandBuffer->dispatch(dispatchGroupCount(static_cast<uint32_t>(PARTICLE_COUNT), WORKGROUP_SIZE), 1, 1);
   }
 
   void DotsPipeline::update(const uint32_t currentFrame)
