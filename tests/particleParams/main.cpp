@@ -344,6 +344,8 @@ namespace {
       { "a 2 texel cell stays at level 0", { 64.0f, 64.0f }, 32, 32, 0.0f },
       { "a 12 texel cell rounds down", { 48.0f, 48.0f }, 4, 4, 2.0f },
       { "a 1 texel cell", { 4.0f, 4.0f }, 4, 4, 0.0f },
+      { "a 250 texel cell (not a power of two)", { 1000.0f, 1000.0f }, 4, 4, 6.0f },
+      { "a fractional cell counts whole texels", { 30.0f, 30.0f }, 4, 4, 1.0f },
     };
 
     for (const Case& c : cases)
@@ -352,20 +354,29 @@ namespace {
     }
   }
 
+  void testMipLevelSize()
+  {
+    check(vke::particleMipLevelSize({ 256.0f, 64.0f }, 0) == glm::vec2(256.0f, 64.0f), "level 0 is the base size");
+    check(vke::particleMipLevelSize({ 1000.0f, 3.0f }, 3) == glm::vec2(125.0f, 1.0f), "halved and floored, at least 1");
+    check(vke::particleMipLevelSize({ 1000.0f, 1000.0f }, 6) == glm::vec2(15.0f), "1000 halved six times is 15");
+  }
+
   void testFlipbookUv()
   {
     const glm::vec4 cell { 0.25f, 0.0f, 0.5f, 0.5f };
     const glm::vec2 size { 256.0f, 256.0f };
-    const glm::vec2 inner = vke::particleFlipbookUv({ 0.3f, 0.2f }, cell, size, 0.0f);
-    const glm::vec2 edge = vke::particleFlipbookUv({ 0.25f, 0.5f }, cell, size, 0.0f);
-    const glm::vec2 coarse = vke::particleFlipbookUv({ 0.25f, 0.5f }, cell, size, 1.3f);
-    const glm::vec2 tiny = vke::particleFlipbookUv({ 0.3f, 0.2f }, cell, { 4.0f, 2.0f }, 0.0f);
+    const glm::vec2 inner = vke::particleFlipbookUv({ 0.3f, 0.2f }, cell, size);
+    const glm::vec2 edge = vke::particleFlipbookUv({ 0.25f, 0.5f }, cell, size);
+    const glm::vec2 coarse = vke::particleFlipbookUv({ 0.25f, 0.5f }, cell, vke::particleMipLevelSize(size, 2));
+    const glm::vec2 npot = vke::particleFlipbookUv({ 0.25f, 0.5f }, cell, vke::particleMipLevelSize({ 1000.0f, 1000.0f }, 6));
+    const glm::vec2 tiny = vke::particleFlipbookUv({ 0.3f, 0.2f }, cell, { 4.0f, 2.0f });
 
     check(nearly(inner.x, 0.3f) && nearly(inner.y, 0.2f), "an interior uv is unchanged at level 0");
     check(nearly(edge.x, 0.25f + 0.5f / 256.0f) && nearly(edge.y, 0.5f - 0.5f / 256.0f),
           "a uv on the cell edge moves in by half a texel");
     check(nearly(coarse.x, 0.25f + 2.0f / 256.0f) && nearly(coarse.y, 0.5f - 2.0f / 256.0f),
-          "lod 1.3 insets by half a texel of level 2");
+          "level 2 insets by half of its texel");
+    check(nearly(npot.x, 0.25f + 0.5f / 15.0f), "level 6 of 1000 texels is 15 texels wide, not 15.625");
     check(nearly(tiny.x, 0.375f) && nearly(tiny.y, 0.25f), "a cell no wider than the margin gives its center");
   }
 
@@ -396,6 +407,7 @@ namespace {
   {
     const glm::vec2 size { 256.0f, 256.0f };
     const float maxLod = vke::particleFlipbookMaxLod(size, 4, 4);
+    check(maxLod == 5.0f, "a 64 texel cell is read down to level 5");
     const float lods[] { 0.0f, 0.5f, 1.0f, 2.7f, maxLod };
     const glm::vec2 corners[] { { -1.0f, -1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f } };
     bool inside = true;
@@ -412,7 +424,9 @@ namespace {
           const glm::vec2 uv = vke::particleSpriteUv(corner, frame, 4, 4);
 
           rawBleeds = rawBleeds || !footprintInsideCell(uv, cell, size, lod);
-          inside = inside && footprintInsideCell(vke::particleFlipbookUv(uv, cell, size, lod), cell, size, lod);
+          const glm::vec2 levelSize = vke::particleMipLevelSize(size, static_cast<uint32_t>(std::ceil(lod)));
+
+          inside = inside && footprintInsideCell(vke::particleFlipbookUv(uv, cell, levelSize), cell, size, lod);
         }
       }
     }
@@ -1075,6 +1089,7 @@ int main()
   testSpriteUv();
   testFlipbookCell();
   testFlipbookMaxLod();
+  testMipLevelSize();
   testFlipbookUv();
   testFlipbookNoBleed();
   testCurves();

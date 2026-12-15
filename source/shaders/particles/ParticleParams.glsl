@@ -247,14 +247,14 @@ vec4 flipbookCell(uint frame)
 // Mirrors particleFlipbookMaxLod in ParticleParams.h
 float flipbookMaxLod(vec2 textureSize)
 {
-  float cellSide = min(textureSize.x / params.sprite.x, textureSize.y / params.sprite.y);
+  uint cellSide = uint(min(textureSize.x / params.sprite.x, textureSize.y / params.sprite.y));
 
-  if (cellSide < 2.0)
+  if (cellSide < 2u)
   {
     return 0.0;
   }
 
-  return max(0.0, floor(log2(cellSide)) - 1.0);
+  return float(findMSB(cellSide) - 1);
 }
 
 float insideCell(float value, float low, float high, float inset)
@@ -268,9 +268,9 @@ float insideCell(float value, float low, float high, float inset)
 }
 
 // Mirrors particleFlipbookUv in ParticleParams.h
-vec2 flipbookUv(vec2 uv, vec4 cell, vec2 textureSize, float lod)
+vec2 flipbookUv(vec2 uv, vec4 cell, vec2 levelSize)
 {
-  vec2 inset = 0.5 * exp2(ceil(max(lod, 0.0))) / textureSize;
+  vec2 inset = 0.5 / levelSize;
 
   return vec2(insideCell(uv.x, cell.x, cell.z, inset.x), insideCell(uv.y, cell.y, cell.w, inset.y));
 }

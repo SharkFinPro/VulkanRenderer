@@ -18,11 +18,13 @@ void main()
   {
     if (params.sprite.x * params.sprite.y > 1.0)
     {
-      // Keep every tap inside the frame's cell so neighboring frames do not bleed in
-      vec2 size = vec2(textureSize(spriteTexture, 0));
-      float lod = clamp(textureQueryLod(spriteTexture, fragSpriteUv).y, 0.0, flipbookMaxLod(size));
+      // Keep every tap inside the frame's cell so neighboring frames do not bleed in. Isotropic on purpose:
+      // anisotropic taps would spread past the cell along the major axis.
+      float lod = clamp(textureQueryLod(spriteTexture, fragSpriteUv).y, 0.0,
+                        flipbookMaxLod(vec2(textureSize(spriteTexture, 0))));
+      vec2 levelSize = vec2(textureSize(spriteTexture, int(ceil(lod))));
 
-      outColor = textureLod(spriteTexture, flipbookUv(fragSpriteUv, fragSpriteCell, size, lod), lod) * fragColor;
+      outColor = textureLod(spriteTexture, flipbookUv(fragSpriteUv, fragSpriteCell, levelSize), lod) * fragColor;
     }
     else
     {

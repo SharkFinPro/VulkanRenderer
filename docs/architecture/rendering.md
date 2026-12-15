@@ -184,8 +184,9 @@ both paths show the same background, and a ray traced frame with nothing to trac
 - Particle systems (`ParticleSystem`) are drawn after smoke, in the scene pass and over a trace alike: quads that face
   the camera, stretch along the particle's screen-space velocity or lie flat in the world XZ plane (the description's
   `facing`), and sample its texture at the particle's flipbook frame (at its frame rate, or over its life) times its
-  color, inside the frame's cell (clamped half a texel in, the LOD capped so a cell keeps two texels, so neighboring
-  frames never bleed in), or draw a soft round sprite without one. It is an indirect draw whose instance count is the step's live
+  color, inside the frame's cell (clamped half a texel of the level read in, the LOD capped so a cell keeps two texels;
+  neighbors stay out wherever cell edges fall on that level's texel edges), or draw a soft round sprite without one.
+  It is an indirect draw whose instance count is the step's live
   particles, each instance reading its particle through the step's alive list from the simulation's buffer, depth tested
   and not written, alpha blended or additive per system. A view draws its alpha systems farthest first (by the distance
   from the view to the center of the system's bounds, or its emitter's position), then the additive ones in submission
