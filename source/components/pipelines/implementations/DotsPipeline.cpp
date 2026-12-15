@@ -10,12 +10,12 @@
 #include <cstring>
 #include <random>
 
-namespace {
-  // Equals local_size_x in Dots.comp
-  constexpr uint32_t WORKGROUP_SIZE = 256;
-} // namespace
-
 namespace vke {
+
+  namespace {
+    // Equals local_size_x in dots.comp
+    constexpr uint32_t WORKGROUP_SIZE = 256;
+  } // namespace
 
   const std::vector<vk::DescriptorSetLayoutBinding> layoutBindings {{
     {

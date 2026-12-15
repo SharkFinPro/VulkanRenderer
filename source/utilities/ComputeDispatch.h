@@ -5,7 +5,8 @@
 
 namespace vke {
 
-  // Workgroups needed to cover itemCount items, rounding up; shaders bounds-check the surplus invocations.
+  // Workgroups needed to cover itemCount items, rounding up; groupSize must be positive. Shaders
+  // bounds-check the surplus invocations.
   [[nodiscard]] constexpr uint32_t dispatchGroupCount(const uint32_t itemCount,
                                                       const uint32_t groupSize)
   {

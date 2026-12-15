@@ -81,7 +81,7 @@ Combine systems into a small interactive app (e.g. `snake`).
 ## Benchmarks
 
 They measure CPU cost. `--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and
-the present mode; `--frames N` prints a summary of per-frame timings, after `--warmup` frames, with the
+the present mode; `--frames N` prints a summary of per-frame timings, excluding the first `--warmup` frames, with the
 engine profiler's CPU stages and GPU passes, and exits.
 
 - `manyObjects` submits many objects sharing a few low-poly meshes (12 triangles or fewer, so the run stays
