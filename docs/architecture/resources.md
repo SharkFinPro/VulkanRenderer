@@ -94,7 +94,8 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
   frames in flight late while the system is submitted every frame, and 0 right after a restart or reallocation; a
   readback older than one already taken is dropped, so the count never steps back. `isFinished` also waits for spawns
-  not yet simulated and for the readback of the latest simulated step, so a system no longer submitted never finishes.
+  not yet simulated and for the count to settle (a readback taken from a step after which nothing spawned, since only
+  spawning raises the count), so a system not simulated since its last restart never finishes.
 - `requestReadback` copies the particles after the system's next simulated step into a host-visible buffer (a copy
   after the spawn pass), and `takeReadback` returns the live ones (`ParticleSnapshot`, in simulation space and slot
   order) once that frame has finished, which it sees when the system is next simulated in the same frame slot. It is

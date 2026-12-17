@@ -205,8 +205,9 @@ namespace vke {
     explicit ParticleFrameHistory(uint32_t framesInFlight);
 
     // Before simulating into slot: the slot holding the latest particles of the current epoch (it may equal slot), or
-    // nullopt when there is none, in which case the step must clear. Then records slot as the latest.
-    [[nodiscard]] std::optional<uint32_t> beginSimulation(uint32_t slot);
+    // nullopt when there is none, in which case the step must clear. Then records slot as the latest, and the step as
+    // the latest to spawn particles when spawns is set (only spawning raises the alive count).
+    [[nodiscard]] std::optional<uint32_t> beginSimulation(uint32_t slot, bool spawns);
 
     // A restart or reallocation: earlier buffers and readbacks no longer count.
     void invalidate();
@@ -216,13 +217,16 @@ namespace vke {
     // finished).
     [[nodiscard]] bool takeReadback(uint32_t slot);
 
-    // Whether a step of the current epoch has a readback newer than the last one taken, so the alive count is not final.
-    [[nodiscard]] bool hasUnreadReadback() const;
+    // Whether the alive count taken last is final: a readback of the current epoch was taken and no step begun after
+    // its step spawns particles.
+    [[nodiscard]] bool isCountSettled() const;
 
   private:
     std::optional<uint32_t> m_latest;
     uint64_t m_steps = 0;
     uint64_t m_lastTaken = 0;
+    uint64_t m_epochStart = 0;
+    uint64_t m_lastSpawnStep = 0;
     std::vector<uint64_t> m_slotSteps; // per slot: the step it holds a readback of, 0 for none
   };
 
