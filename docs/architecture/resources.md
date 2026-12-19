@@ -87,10 +87,15 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   in view space, so the model's scale applies only to a velocity-facing stretch, which follows the whole velocity
   through the model). A world-space system's spawns stay where they spawned, so `ParticleSpawnHistory` keeps the world
   boxes of the recent steps (merging the oldest past 32, dropping those older than `lifetime.max`, with the model's
-  scale at the spawn since it scales the spawn speed). The box is unknown, so the system is drawn in every view, until
-  simulated time passes `lifetime.max` (the larger of the old and new) after a `setDescription` or a space conversion,
-  and after a non-finite box. Both boxes carry a margin of 1e-4 of their farthest coordinate for the shader's float
-  rounding.
+  scale at the spawn since it scales the spawn speed). `ParticleBoundsTracker` keeps the box over the steps. The live
+  particles keep simulating under a new description, so `setDescription` asks `particleBoundsCanGrow` whether any value
+  the bound reads (lifetime, speed and size maxima, curve maxima, acceleration, spawn box, space, velocity facing and
+  its stretch) grows past the bounding description (the current one, or an older, wider one while its particles live).
+  If one does, the box is unknown and the system is drawn in every view until simulated time passes the larger of the
+  bounding and the new `lifetime.max`; if none does (a color, texture, blend or rate change, or a shrink), the bounding
+  description stays for its `lifetime.max` after the change, since it holds any mix of the two. A space conversion and
+  a non-finite box also withhold the box. Both boxes carry a margin of 1e-4 of their farthest coordinate
+  for the shader's float rounding.
 - `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
   frames in flight late while the system is submitted every frame, and 0 right after a restart or reallocation; a
   readback older than one already taken is dropped, so the count never steps back. `isFinished` also waits for spawns

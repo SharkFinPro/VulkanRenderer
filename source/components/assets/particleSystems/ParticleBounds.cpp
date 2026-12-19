@@ -4,6 +4,7 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vector_relational.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -63,6 +64,39 @@ namespace vke {
                  const AABB& b)
     {
       return a.min == b.min && a.max == b.max;
+    }
+
+    bool isFinite(const glm::vec3& v)
+    {
+      return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    }
+
+    bool holds(const AABB& outer,
+               const AABB& inner)
+    {
+      return glm::all(glm::lessThanEqual(outer.min, inner.min)) && glm::all(glm::lessThanEqual(inner.max, outer.max));
+    }
+
+    // The scalars the travel and the half extent grow with
+    bool reachCanGrow(const ParticleEmitterDescription& from,
+                      const ParticleEmitterDescription& to)
+    {
+      return to.lifetime.max > from.lifetime.max || to.speed.max > from.speed.max || to.size.max > from.size.max ||
+             particleSpeedCurveMax(to) > particleSpeedCurveMax(from) ||
+             particleSizeCurveMax(to) > particleSizeCurveMax(from) ||
+             particleMaxAcceleration(to) > particleMaxAcceleration(from);
+    }
+
+    // Only velocity facing stretches a quad past the flat half extent
+    bool facingCanGrow(const ParticleEmitterDescription& from,
+                       const ParticleEmitterDescription& to)
+    {
+      if (to.facing != ParticleFacing::velocity)
+      {
+        return false;
+      }
+
+      return from.facing != ParticleFacing::velocity || to.velocityStretch > from.velocityStretch;
     }
   }
 
@@ -261,5 +295,98 @@ namespace vke {
     const float scale = particleModelScale(model);
 
     return withRoundingMargin(grow(transformAABB(local, model), particleMaxHalfExtent(description, scale, scale)));
+  }
+
+  bool particleBoundsCanGrow(const ParticleEmitterDescription& from,
+                             const ParticleEmitterDescription& to)
+  {
+    return from.space != to.space || reachCanGrow(from, to) || facingCanGrow(from, to) ||
+           !holds(particleSpawnBounds(from.shape), particleSpawnBounds(to.shape));
+  }
+
+  void ParticleBoundsTracker::changeDescription(const ParticleEmitterDescription& from,
+                                                const ParticleEmitterDescription& to)
+  {
+    expireWider();
+
+    const ParticleEmitterDescription& bounding = m_wider ? *m_wider : from;
+
+    if (particleBoundsCanGrow(bounding, to))
+    {
+      // Every live particle spawned under a description the bounding one holds, so it is gone after its lifetime
+      hold(std::max(bounding.lifetime.max, to.lifetime.max));
+      m_wider.reset();
+
+      return;
+    }
+
+    m_widerUntil = std::max(m_widerUntil, m_time + bounding.lifetime.max);
+
+    if (!m_wider)
+    {
+      // Only the bound is read; a texture held here would outlive its release
+      m_wider = from;
+      m_wider->texture.reset();
+    }
+  }
+
+  void ParticleBoundsTracker::step(const ParticleEmitterDescription& description,
+                                   const glm::mat4& model,
+                                   const float seconds,
+                                   const bool clear,
+                                   const bool converted)
+  {
+    m_time += seconds;
+
+    expireWider();
+
+    const ParticleEmitterDescription& bounding = m_wider ? *m_wider : description;
+
+    if (clear)
+    {
+      m_history.clear();
+    }
+
+    if (converted)
+    {
+      hold(bounding.lifetime.max);
+    }
+
+    AABB box;
+
+    if (description.space == ParticleSimulationSpace::world)
+    {
+      m_history.record(m_time, transformAABB(particleSpawnBounds(description.shape), model), particleModelScale(model));
+      m_history.expire(m_time, bounding.lifetime.max);
+
+      box = particleWorldBounds(bounding, m_history);
+    }
+    else
+    {
+      box = particleWorldBounds(bounding, model);
+    }
+
+    const bool finite = isFinite(box.min) && isFinite(box.max);
+
+    m_bounds = m_time >= m_boundedAfter && finite ? std::optional<AABB>(box) : std::nullopt;
+  }
+
+  std::optional<AABB> ParticleBoundsTracker::bounds() const
+  {
+    return m_bounds;
+  }
+
+  void ParticleBoundsTracker::hold(const float seconds)
+  {
+    m_boundedAfter = std::max(m_boundedAfter, m_time + seconds);
+    m_bounds.reset();
+  }
+
+  void ParticleBoundsTracker::expireWider()
+  {
+    if (m_wider && m_time >= m_widerUntil)
+    {
+      m_wider.reset();
+    }
   }
 }

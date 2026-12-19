@@ -19,7 +19,8 @@ namespace vke {
 // - a world-space system under gravity, noise and drag whose emitter moves every frame: each readback's live particles
 //   lie inside the bounds the system reported for that step;
 // - a system behind the camera is not drawn: the frame's draw calls (FrameStatistics) match a frame without it, while
-//   the same system in front of the camera adds one.
+//   the same system in front of the camera adds one, and setDescription changing only its color every frame keeps it
+//   culled.
 class BoundsChecks {
 public:
   explicit BoundsChecks(vke::AssetManager& assets);
