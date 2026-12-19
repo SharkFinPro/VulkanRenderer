@@ -540,9 +540,10 @@ namespace vke {
     return std::exchange(m_readbackResult, std::nullopt);
   }
 
-  void ParticleSystem::requestSortReadback()
+  void ParticleSystem::requestSortReadback(const ViewMask views)
   {
     m_sortReadbackRequested = true;
+    m_sortReadbackViews = views;
   }
 
   std::optional<std::vector<uint32_t>> ParticleSystem::takeSortReadback()
@@ -555,9 +556,9 @@ namespace vke {
     return *m_buffers.sortBuffers[currentFrame];
   }
 
-  vk::Buffer ParticleSystem::claimSortReadbackBuffer()
+  vk::Buffer ParticleSystem::claimSortReadbackBuffer(const ViewMask view)
   {
-    if (!m_sortReadbackWanted || m_sortReadbackClaimed)
+    if (!m_sortReadbackWanted || m_sortReadbackClaimed || !m_sortReadbackWantedViews.includes(view))
     {
       return {};
     }
@@ -631,6 +632,7 @@ namespace vke {
 
       m_sortReadbackRequested = false;
       m_sortReadbackWanted = true;
+      m_sortReadbackWantedViews = m_sortReadbackViews;
     }
   }
 

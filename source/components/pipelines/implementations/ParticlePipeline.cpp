@@ -277,7 +277,8 @@ namespace vke {
     {
       if (sorts(submission))
       {
-        m_sortPipeline->record(commandBuffer, *submission.system, renderInfo.currentFrame, depthRow);
+        m_sortPipeline->record(commandBuffer, *submission.system, renderInfo.currentFrame, depthRow,
+                               renderInfo.viewMask);
       }
     }
 
