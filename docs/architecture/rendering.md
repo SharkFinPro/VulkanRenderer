@@ -193,8 +193,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   order (`particleSystemDrawOrder`). Each alpha system's particles are sorted farthest first for each view on the GPU
   (`ParticlePipeline::recordSort`, from `Renderer3D::recordViewUniforms`, a bitonic sort planned by
   `particleSortPasses`, keys from the view-space depth of the particle's center, equal keys ordered by slot so particles
-  at one depth keep their order from frame to frame): the vertex shader reads the view's
-  sorted list (`PARTICLE_FLAG_SORTED`) instead of the alive list. The sort is recorded between views' passes, so one
+  at one depth keep their order from frame to frame): the vertex shader reads the view's sorted list
+  (`PARTICLE_FLAG_SORTED`) instead of the alive list. The sort is recorded between views' passes, so one
   list per system and frame slot serves every view, with barriers before it (the earlier view's draw reads) and after it
   (the draw's vertex shader reads). Additive systems are not sorted. The offscreen pass waits for compute at the
   indirect, vertex input, vertex shader and compute shader stages (the sort reads the step's particles and counters).

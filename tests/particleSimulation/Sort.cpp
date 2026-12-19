@@ -196,6 +196,8 @@ void SortChecks::check(const uint32_t frame) const
   checkBurst();
 }
 
+// Slot order is what the tie-break guarantees. Without it the list keeps the alive list's order, which the update
+// pass's atomics leave out of slot order in practice, though not by guarantee.
 void SortChecks::checkBurst() const
 {
   const bool burstRead = m_burst.particles && m_burst.sorted && m_burst.sorted->size() == BURST_COUNT;
