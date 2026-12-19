@@ -603,6 +603,12 @@ namespace {
       } },
       { "a weaker force", [](Description& d) { d.gravityMultiplier = 0.5f; d.constantForce = { 0.5f, 0.0f, 0.0f }; } },
       { "a smaller sphere", [](Description& d) { d.shape.radius = 1.0f; } },
+      { "a point inside the sphere", [](Description& d) { d.shape.type = vke::ParticleEmitterShape::point; } },
+      { "a box inside the sphere", [](Description& d) {
+        d.shape.type = vke::ParticleEmitterShape::box;
+        d.shape.boxSize = glm::vec3(2.0f);
+      } },
+      { "a shorter stretch", [](Description& d) { d.velocityStretch = 0.1f; } },
       { "camera to horizontal facing", [](Description& d) { d.facing = vke::ParticleFacing::horizontal; } },
       { "a longer stretch without velocity facing", [](Description& d) { d.velocityStretch = 5.0f; } },
     };
@@ -706,10 +712,11 @@ namespace {
   }
 
   // The old particles keep simulating under a description that cannot grow the bound and stay inside the box kept
-  void testKeptBoundsHoldChangedParticles()
+  void testKeptBoundsHoldChangedParticles(const vke::ParticleFacing facing)
   {
     Description from = makeGrowthBase();
     from.space = vke::ParticleSimulationSpace::local;
+    from.facing = facing;
     from.noiseStrength = 2.0f;
     from.speedOverLife = { { 0.0f, 0.5f }, { 0.5f, 2.0f } };
     from.sizeOverLife = { { 0.0f, 2.0f }, { 1.0f, 0.5f } };
@@ -720,6 +727,15 @@ namespace {
       Description to = from;
       growth.change(to);
       to.space = vke::ParticleSimulationSpace::local;
+
+      // Only a longer stretch grows the bound once facing velocity
+      if (vke::particleBoundsCanGrow(from, to))
+      {
+        check(facing == vke::ParticleFacing::velocity && to.velocityStretch > from.velocityStretch,
+              std::string(growth.name) + " grows the bound only by a longer stretch");
+
+        continue;
+      }
 
       vke::ParticleBoundsTracker tracker;
       tracker.step(from, glm::mat4(1.0f), 0.1f, true, false);
@@ -733,7 +749,8 @@ namespace {
         inside = changedQuadsStayInside(from, to, *tracker.bounds(), rng);
       }
 
-      check(inside, std::string("after ") + growth.name + ", the kept bounds hold the old particles");
+      check(inside, std::string("after ") + growth.name + ", the kept bounds hold the old particles (facing " +
+                    std::to_string(static_cast<int>(facing)) + ")");
     }
   }
 
@@ -787,6 +804,53 @@ namespace {
     stepFor(tracker, between, colored.lifetime.max);
     check(sameBounds(tracker.bounds(), vke::particleWorldBounds(between, glm::mat4(1.0f))),
           "the bounds shrink once the older particles are gone");
+  }
+
+  // A growth while an older, wider description bounds: withheld for the wider lifetime, then the new bound
+  void testTrackerGrowsPastWider()
+  {
+    Description wide = makeGrowthBase();
+    wide.space = vke::ParticleSimulationSpace::local;
+    wide.lifetime.max = 3.0f;
+    vke::ParticleBoundsTracker tracker;
+    tracker.step(wide, glm::mat4(1.0f), 0.1f, true, false);
+
+    Description narrow = wide;
+    narrow.lifetime.max = 1.0f;
+    narrow.speed.max = 1.0f;
+    tracker.changeDescription(wide, narrow);
+    stepFor(tracker, narrow, 0.1f);
+
+    Description faster = narrow;
+    faster.speed.max = 4.0f;
+    tracker.changeDescription(narrow, faster);
+    stepFor(tracker, faster, wide.lifetime.max - 0.1f);
+    check(!tracker.bounds(), "a growth past the wider description withholds the bounds for the wider lifetime");
+
+    stepFor(tracker, faster, 0.2f);
+    check(sameBounds(tracker.bounds(), vke::particleWorldBounds(faster, glm::mat4(1.0f))),
+          "after a growth the bounds follow the new description");
+  }
+
+  // A world-space spawn box older than the new lifetime stays while the older description's particles can live
+  void testWorldTrackerKeepsOldSpawns()
+  {
+    Description from = makeBase();
+    from.speed = { 0.0f, 1.0f };
+    Description to = from;
+    to.lifetime.max = 0.5f;
+    const glm::mat4 away = glm::translate(glm::mat4(1.0f), { 50.0f, 0.0f, 0.0f });
+    vke::ParticleBoundsTracker tracker;
+
+    tracker.step(from, away, 0.1f, true, false);
+    tracker.changeDescription(from, to);
+    stepFor(tracker, to, 1.0f);
+    check(tracker.bounds() && contains(*tracker.bounds(), glm::vec3(50.0f, 0.0f, 0.0f)),
+          "a world-space spawn box stays for the older lifetime after a shorter one");
+
+    stepFor(tracker, to, from.lifetime.max);
+    check(tracker.bounds() && !contains(*tracker.bounds(), glm::vec3(50.0f, 0.0f, 0.0f)),
+          "the older spawn box expires once its particles are gone");
   }
 
   void testTrackerWithholdsBounds()
@@ -852,8 +916,11 @@ int main()
   testWorldSpaceBounds();
   testModelScale();
   testBoundsCanGrow();
-  testKeptBoundsHoldChangedParticles();
+  testKeptBoundsHoldChangedParticles(vke::ParticleFacing::camera);
+  testKeptBoundsHoldChangedParticles(vke::ParticleFacing::velocity);
   testTrackerKeepsBounds();
+  testTrackerGrowsPastWider();
+  testWorldTrackerKeepsOldSpawns();
   testTrackerWithholdsBounds();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

@@ -90,10 +90,11 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   scale at the spawn since it scales the spawn speed). `ParticleBoundsTracker` keeps the box over the steps. The live
   particles keep simulating under a new description, so `setDescription` asks `particleBoundsCanGrow` whether any value
   the bound reads (lifetime, speed and size maxima, curve maxima, acceleration, spawn box, space, velocity facing and
-  its stretch) grows. If one does, the box is unknown and the system is drawn in every view until simulated time passes
-  `lifetime.max` (the larger of the old and new); if none does (a color, texture, blend or rate change, or a shrink),
-  the older description keeps bounding until its particles are gone, since it holds any mix of the two. A space
-  conversion and a non-finite box also withhold the box. Both boxes carry a margin of 1e-4 of their farthest coordinate
+  its stretch) grows past the bounding description (the current one, or an older, wider one while its particles live).
+  If one does, the box is unknown and the system is drawn in every view until simulated time passes the larger of the
+  bounding and the new `lifetime.max`; if none does (a color, texture, blend or rate change, or a shrink), the bounding
+  description stays for its `lifetime.max` after the change, since it holds any mix of the two. A space conversion and
+  a non-finite box also withhold the box. Both boxes carry a margin of 1e-4 of their farthest coordinate
   for the shader's float rounding.
 - `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
   frames in flight late while the system is submitted every frame, and 0 right after a restart or reallocation; a

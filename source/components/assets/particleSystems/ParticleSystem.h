@@ -55,8 +55,8 @@ namespace vke {
     // keep simulating under the new description; a different space converts them at the next step (clearing them
     // when the model has no inverse). A different maxParticles reallocates the buffers (the old ones are retired, not
     // waited on) and clears the particles. A change that can grow the bound (particleBoundsCanGrow) draws the system in
-    // every view (getWorldBounds is empty) until its old particles are gone: the larger of the old and new lifetime.max
-    // of simulated time. Any other change, such as color or texture alone, keeps the bounds.
+    // every view (getWorldBounds is empty) until its old particles are gone (ParticleBoundsTracker). Any other change,
+    // such as color or texture alone, keeps the bounds.
     void setDescription(const ParticleEmitterDescription& description);
 
     [[nodiscard]] const ParticleEmitterDescription& getDescription() const;

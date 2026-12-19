@@ -99,9 +99,10 @@ namespace vke {
   [[nodiscard]] bool particleBoundsCanGrow(const ParticleEmitterDescription& from,
                                            const ParticleEmitterDescription& to);
 
-  // A system's world bounds over its simulated steps. A description change that can grow the bound withholds the box
-  // until the larger of the old and new lifetime.max of simulated time has passed; one that cannot keeps bounding by
-  // the older, wider description until its particles are gone.
+  // A system's world bounds over its simulated steps. The bounding description is the current one, or an older, wider
+  // one while its particles can live. A change that can grow the bound past it withholds the box until the larger of
+  // its and the new lifetime.max of simulated time has passed; any other change keeps the bounding description for
+  // its lifetime.max after the change.
   class ParticleBoundsTracker {
   public:
     void changeDescription(const ParticleEmitterDescription& from,
