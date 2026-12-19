@@ -96,9 +96,10 @@ namespace vke {
     [[nodiscard]] std::optional<std::vector<ParticleSnapshot>> takeReadback();
 
     // Asks for the sorted list of the particle readback's step, as the first view among views that sorts the system in
-    // that frame wrote it (by default the first view that sorts it; View::getViewMask names one view); for tests and
-    // tools, and taken alongside the readback it belongs to (call requestReadback too). The same limits as
-    // requestReadback. A system that none of those views sorts that frame (additive, or not drawn there) has none.
+    // that frame wrote it, in creation order (by default the first view that sorts it; View::getViewMask names one
+    // view); for tests and tools, and taken alongside the readback it belongs to (call requestReadback too). The same
+    // limits as requestReadback. A system that none of those views sorts that frame (additive, not drawn there, or the
+    // view not rendered for want of area) has none.
     void requestSortReadback(ViewMask views = ViewMask::all());
 
     // The slots of the live particles in the order that view draws them, farthest first, once the readback's frame has

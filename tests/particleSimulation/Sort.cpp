@@ -162,6 +162,7 @@ void SortChecks::step(const uint32_t frame,
   {
     m_depthRow = depthRowOf(sceneView.getViewMatrix());
     m_backDepthRow = depthRowOf(m_backView->getViewMatrix());
+    m_backViewRendered = m_backView->getExtent().width > 0 && m_backView->getExtent().height > 0;
   }
 }
 
@@ -246,6 +247,9 @@ void SortChecks::check(const uint32_t frame) const
   {
     return;
   }
+
+  // A back view without area is not rendered, so it sorts nothing
+  expect(m_backViewRendered, "the back view is rendered when the sorted lists are requested");
 
   checkFront();
   checkBack();

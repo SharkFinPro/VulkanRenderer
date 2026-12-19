@@ -21,7 +21,7 @@ namespace vke {
 // alpha systems for a back view whose camera looks at them from the other side and sorts them after the scene view. A
 // step's particles are read back together with the sorted list one view wrote for it: the first view's (the default)
 // for the first set, the back view's for the second. Each list holds exactly the live slots, farthest first by its own
-// view's matrix of the step, the back view's lists run the other way by the scene view's depth, so none is the scene
+// view's matrix of the step. The back view's lists run the other way by the scene view's depth, so none is the scene
 // view's list, and the additive system has none. The back view lives until the check.
 class SortChecks {
 public:
@@ -51,6 +51,7 @@ private:
   Probe m_additive;
   glm::vec4 m_depthRow { 0.0f };
   glm::vec4 m_backDepthRow { 0.0f };
+  bool m_backViewRendered = false;
 
   static void collect(Probe& probe);
 
