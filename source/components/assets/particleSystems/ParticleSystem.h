@@ -54,8 +54,9 @@ namespace vke {
     // Validates first (std::invalid_argument, the system unchanged). Keeps the clock's time, and the live particles
     // keep simulating under the new description; a different space converts them at the next step (clearing them
     // when the model has no inverse). A different maxParticles reallocates the buffers (the old ones are retired, not
-    // waited on) and clears the particles. The system is drawn in every view (getWorldBounds is empty) until its old
-    // particles are gone: the larger of the old and new lifetime.max of simulated time.
+    // waited on) and clears the particles. A change that can grow the bound (particleBoundsCanGrow) draws the system in
+    // every view (getWorldBounds is empty) until its old particles are gone: the larger of the old and new lifetime.max
+    // of simulated time. Any other change, such as color or texture alone, keeps the bounds.
     void setDescription(const ParticleEmitterDescription& description);
 
     [[nodiscard]] const ParticleEmitterDescription& getDescription() const;
@@ -202,12 +203,7 @@ namespace vke {
     ParticleSimulationSpace m_particleSpace = ParticleSimulationSpace::world;
     bool m_simulatedThisFrame = false;
 
-    // The bound on the live particles: the simulated seconds so far (independent of the clock's looping), the world
-    // spawn boxes of a world-space system, and the time from which the box can be trusted again
-    double m_simulatedTime = 0.0;
-    double m_boundedAfter = 0.0;
-    ParticleSpawnHistory m_spawnHistory;
-    std::optional<AABB> m_worldBounds;
+    ParticleBoundsTracker m_worldBounds;
 
     uint32_t m_stepSpawnCount = 0;
 
@@ -259,16 +255,6 @@ namespace vke {
     // The step's conversion of the live particles into the description's space; sets clear instead when there is none
     [[nodiscard]] std::optional<glm::mat4> takeSpaceConversion(const glm::mat4& modelMatrix,
                                                                bool& clear);
-
-    // Advances the simulated time by the step and recomputes the world bounds; clear and converted say what the step
-    // did to the live particles
-    void updateWorldBounds(const glm::mat4& modelMatrix,
-                           float seconds,
-                           bool clear,
-                           bool converted);
-
-    // Keeps getWorldBounds empty until seconds more of simulated time have passed (and for now)
-    void holdBounds(float seconds);
 
     // Takes a finished readback of the slot, then starts the requested one in it
     void updateReadback(uint32_t currentFrame);

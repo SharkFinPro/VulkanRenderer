@@ -1,7 +1,8 @@
 // Headless checks of the conservative bounds around a particle system (ParticleBounds.h): particles simulated with the
 // C++ mirror of the step stay within the travel bound of their spawn point, every quad corner stays within the half
-// extent, the spawn history keeps a superset of its boxes, and the world bounds of local- and world-space systems
-// hold the simulated quads. No engine, no GPU: ctest runs this.
+// extent, the spawn history keeps a superset of its boxes, the world bounds of local- and world-space systems hold the
+// simulated quads, and a description change keeps the bounds unless it can grow them. No engine, no GPU: ctest runs
+// this.
 #include "components/assets/particleSystems/ParticleBounds.h"
 #include "components/assets/particleSystems/ParticleMotion.h"
 #include "components/assets/particleSystems/ParticleParams.h"
@@ -19,6 +20,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <iterator>
+#include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -570,6 +574,250 @@ namespace {
     }
   }
 
+  struct GrowthCase {
+    const char* name;
+    void (*change)(Description&);
+    bool grows = false;
+  };
+
+  // Changes the bound does not read, or that only shrink it
+  std::vector<GrowthCase> keepingCases()
+  {
+    return {
+      { "a color change", [](Description& d) { d.colorOverLife = { { 0.0f, glm::vec4(1.0f, 0.0f, 0.0f, 1.0f) } }; } },
+      { "a blend, flipbook and rate change", [](Description& d) {
+        d.blend = vke::ParticleBlend::additive;
+        d.flipbook = { 2, 2, 4.0f };
+        d.rate = 50.0f;
+      } },
+      { "a drag, capacity and noise frequency change", [](Description& d) {
+        d.drag = 2.0f;
+        d.maxParticles = 4000;
+        d.noiseFrequency = 5.0f;
+      } },
+      { "a shorter lifetime and a slower speed", [](Description& d) { d.lifetime.max = 1.0f; d.speed.max = 2.0f; } },
+      { "a smaller size and curves", [](Description& d) {
+        d.size.max = 0.2f;
+        d.sizeOverLife = { { 0.0f, 0.5f } };
+        d.speedOverLife = { { 0.0f, 0.5f } };
+      } },
+      { "a weaker force", [](Description& d) { d.gravityMultiplier = 0.5f; d.constantForce = { 0.5f, 0.0f, 0.0f }; } },
+      { "a smaller sphere", [](Description& d) { d.shape.radius = 1.0f; } },
+      { "camera to horizontal facing", [](Description& d) { d.facing = vke::ParticleFacing::horizontal; } },
+      { "a longer stretch without velocity facing", [](Description& d) { d.velocityStretch = 5.0f; } },
+    };
+  }
+
+  std::vector<GrowthCase> growingCases()
+  {
+    return {
+      { "a longer lifetime", [](Description& d) { d.lifetime.max = 3.0f; }, true },
+      { "a faster speed", [](Description& d) { d.speed.max = 4.0f; }, true },
+      { "a larger size", [](Description& d) { d.size.max = 0.5f; }, true },
+      { "a larger speed curve", [](Description& d) { d.speedOverLife = { { 0.0f, 2.0f } }; }, true },
+      { "a larger size curve", [](Description& d) { d.sizeOverLife = { { 1.0f, 1.5f } }; }, true },
+      { "a stronger gravity", [](Description& d) { d.gravityMultiplier = -2.0f; }, true },
+      { "a stronger constant force", [](Description& d) { d.constantForce = { 0.0f, 3.0f, 0.0f }; }, true },
+      { "a stronger noise", [](Description& d) { d.noiseStrength = 1.0f; }, true },
+      { "a larger sphere", [](Description& d) { d.shape.radius = 3.0f; }, true },
+      { "a box larger than the sphere", [](Description& d) {
+        d.shape.type = vke::ParticleEmitterShape::box;
+        d.shape.boxSize = glm::vec3(5.0f);
+      }, true },
+      { "another space", [](Description& d) { d.space = vke::ParticleSimulationSpace::local; }, true },
+      { "velocity facing", [](Description& d) { d.facing = vke::ParticleFacing::velocity; }, true },
+    };
+  }
+
+  Description makeGrowthBase()
+  {
+    Description d = makeBase();
+    d.shape.type = vke::ParticleEmitterShape::sphere;
+    d.gravityMultiplier = 1.0f;
+    d.constantForce = { 1.0f, 0.0f, 0.0f };
+
+    return d;
+  }
+
+  void testBoundsCanGrow()
+  {
+    const Description base = makeGrowthBase();
+
+    check(!vke::particleBoundsCanGrow(base, base), "an unchanged description cannot grow the bound");
+
+    std::vector<GrowthCase> cases = keepingCases();
+    std::ranges::copy(growingCases(), std::back_inserter(cases));
+
+    for (const GrowthCase& growth : cases)
+    {
+      Description to = base;
+      growth.change(to);
+
+      check(vke::particleBoundsCanGrow(base, to) == growth.grows,
+            std::string(growth.name) + (growth.grows ? " can grow the bound" : " cannot grow the bound"));
+    }
+
+    Description velocity = base;
+    velocity.facing = vke::ParticleFacing::velocity;
+    Description stretched = velocity;
+    stretched.velocityStretch = 1.0f;
+
+    check(vke::particleBoundsCanGrow(velocity, stretched), "a longer stretch while facing velocity can grow the bound");
+    check(!vke::particleBoundsCanGrow(stretched, base), "velocity to camera facing cannot grow the bound");
+  }
+
+  // A particle spawned and caught up under `from`, then simulated under `to`, as setDescription leaves it
+  bool changedQuadsStayInside(const Description& from,
+                              const Description& to,
+                              const AABB& bounds,
+                              Rng& rng)
+  {
+    const uint32_t seed = static_cast<uint32_t>(rng.next() * 1.0e6f);
+    const vke::ParticleForces before = vke::particleForces(from, seed);
+    const vke::ParticleForces after = vke::particleForces(to, seed);
+    const float lifetime = rng.range(from.lifetime.min, from.lifetime.max);
+    const float size = rng.range(from.size.min, from.size.max);
+    const std::array<glm::vec2, 4> corners { glm::vec2 { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
+    const glm::vec3 velocity = rng.unit() * rng.range(from.speed.min, from.speed.max);
+
+    vke::ParticleMotion motion = vke::catchUpParticleMotion(before, { samplePosition(from.shape, rng), 0.0f, velocity,
+                                                                      lifetime }, rng.range(0.0f, 0.99f * lifetime));
+    bool inside = true;
+
+    while (motion.age < lifetime)
+    {
+      const float t = std::clamp(motion.age / lifetime, 0.0f, 1.0f);
+      const glm::vec3 drawn = motion.velocity * vke::evaluateParticleCurve(to.speedOverLife, t);
+      const float drawnSize = size * vke::evaluateParticleCurve(to.sizeOverLife, t);
+      const float rotation = rng.range(0.0f, 2.0f * PI);
+
+      for (const glm::vec2& corner : corners)
+      {
+        inside = inside && contains(bounds, vke::particleCornerViewPosition(glm::mat4(1.0f), motion.position, drawn,
+                                                                            drawnSize, rotation,
+                                                                            static_cast<uint32_t>(to.facing),
+                                                                            to.velocityStretch, corner));
+      }
+
+      motion = vke::advanceParticleMotion(after, motion, rng.range(0.001f, 0.2f));
+    }
+
+    return inside;
+  }
+
+  // The old particles keep simulating under a description that cannot grow the bound and stay inside the box kept
+  void testKeptBoundsHoldChangedParticles()
+  {
+    Description from = makeGrowthBase();
+    from.space = vke::ParticleSimulationSpace::local;
+    from.noiseStrength = 2.0f;
+    from.speedOverLife = { { 0.0f, 0.5f }, { 0.5f, 2.0f } };
+    from.sizeOverLife = { { 0.0f, 2.0f }, { 1.0f, 0.5f } };
+    Rng rng(73);
+
+    for (const GrowthCase& growth : keepingCases())
+    {
+      Description to = from;
+      growth.change(to);
+      to.space = vke::ParticleSimulationSpace::local;
+
+      vke::ParticleBoundsTracker tracker;
+      tracker.step(from, glm::mat4(1.0f), 0.1f, true, false);
+      tracker.changeDescription(from, to);
+      tracker.step(to, glm::mat4(1.0f), 0.1f, false, false);
+
+      bool inside = tracker.bounds().has_value();
+
+      for (int i = 0; i < PARTICLES && inside; ++i)
+      {
+        inside = changedQuadsStayInside(from, to, *tracker.bounds(), rng);
+      }
+
+      check(inside, std::string("after ") + growth.name + ", the kept bounds hold the old particles");
+    }
+  }
+
+  bool sameBounds(const std::optional<AABB>& bounds,
+                  const AABB& expected)
+  {
+    return bounds && bounds->min == expected.min && bounds->max == expected.max;
+  }
+
+  // Steps the tracker by seconds in steps of 0.1
+  void stepFor(vke::ParticleBoundsTracker& tracker,
+               const Description& d,
+               const float seconds)
+  {
+    for (float t = 0.0f; t < seconds - 1e-4f; t += 0.1f)
+    {
+      tracker.step(d, glm::mat4(1.0f), 0.1f, false, false);
+    }
+  }
+
+  void testTrackerKeepsBounds()
+  {
+    Description d = makeGrowthBase();
+    d.space = vke::ParticleSimulationSpace::local;
+    vke::ParticleBoundsTracker tracker;
+
+    tracker.step(d, glm::mat4(1.0f), 0.1f, true, false);
+    check(sameBounds(tracker.bounds(), vke::particleWorldBounds(d, glm::mat4(1.0f))), "a first step has bounds");
+
+    Description colored = d;
+    colored.colorOverLife = { { 0.0f, glm::vec4(0.0f, 1.0f, 0.0f, 1.0f) } };
+    tracker.changeDescription(d, colored);
+    const bool keptNow = tracker.bounds().has_value();
+    stepFor(tracker, colored, 0.1f);
+    check(keptNow && tracker.bounds().has_value(), "a color-only change keeps the bounds");
+
+    Description slower = colored;
+    slower.speed.max = 1.5f;
+    tracker.changeDescription(colored, slower);
+    stepFor(tracker, slower, 0.1f);
+    check(sameBounds(tracker.bounds(), vke::particleWorldBounds(colored, glm::mat4(1.0f))),
+          "a shrinking change keeps the older, wider bounds");
+
+    Description between = slower;
+    between.speed.max = 2.5f;
+    tracker.changeDescription(slower, between);
+    stepFor(tracker, between, 0.1f);
+    check(sameBounds(tracker.bounds(), vke::particleWorldBounds(colored, glm::mat4(1.0f))),
+          "a change the older, wider description still holds keeps the bounds");
+
+    stepFor(tracker, between, colored.lifetime.max);
+    check(sameBounds(tracker.bounds(), vke::particleWorldBounds(between, glm::mat4(1.0f))),
+          "the bounds shrink once the older particles are gone");
+  }
+
+  void testTrackerWithholdsBounds()
+  {
+    Description d = makeGrowthBase();
+    vke::ParticleBoundsTracker tracker;
+
+    tracker.step(d, glm::mat4(1.0f), 0.1f, true, false);
+
+    Description faster = d;
+    faster.speed.max = 6.0f;
+    tracker.changeDescription(d, faster);
+    const bool withheldNow = !tracker.bounds();
+    stepFor(tracker, faster, d.lifetime.max - 0.1f);
+    check(withheldNow && !tracker.bounds(), "a faster speed withholds the bounds for the old lifetime");
+    stepFor(tracker, faster, 0.2f);
+    check(tracker.bounds().has_value(), "the bounds return once the old particles are gone");
+
+    tracker.step(faster, glm::mat4(1.0f), 0.1f, false, true);
+    check(!tracker.bounds(), "a space conversion withholds the bounds");
+
+    stepFor(tracker, faster, faster.lifetime.max + 0.2f);
+    check(tracker.bounds().has_value(), "the bounds return after a space conversion");
+
+    Description local = faster;
+    local.space = vke::ParticleSimulationSpace::local;
+    vke::ParticleBoundsTracker localTracker;
+    localTracker.step(local, glm::mat4(std::numeric_limits<float>::quiet_NaN()), 0.1f, true, false);
+    check(!localTracker.bounds(), "a non-finite box is withheld");
+  }
+
   void testModelScale()
   {
     const glm::mat4 model = glm::rotate(glm::mat4(1.0f), 0.9f, glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f))) *
@@ -603,6 +851,10 @@ int main()
   testLocalWorldBounds();
   testWorldSpaceBounds();
   testModelScale();
+  testBoundsCanGrow();
+  testKeptBoundsHoldChangedParticles();
+  testTrackerKeepsBounds();
+  testTrackerWithholdsBounds();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
 

@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 
 // Engine-independent: a conservative world-space box around every live particle of a system, so a view whose frustum
 // misses it can skip the draw. The particles live only on the GPU, so the box comes from the description, the spawn
@@ -90,6 +91,46 @@ namespace vke {
   // by the model, then grown by the half extent (a quad is sized in view space, not scaled by the model).
   [[nodiscard]] AABB particleWorldBounds(const ParticleEmitterDescription& description,
                                          const glm::mat4& model);
+
+  // Whether a particle can reach farther under `to` than `from` bounds it: a larger lifetime.max, speed.max, size.max,
+  // curve maximum or acceleration, a spawn box `from`'s does not hold, another space, velocity facing from another
+  // facing, or a larger velocityStretch while facing velocity. The live particles keep simulating under the new
+  // description, so only a change that grows none of these leaves them inside the old bound.
+  [[nodiscard]] bool particleBoundsCanGrow(const ParticleEmitterDescription& from,
+                                           const ParticleEmitterDescription& to);
+
+  // A system's world bounds over its simulated steps. A description change that can grow the bound withholds the box
+  // until the larger of the old and new lifetime.max of simulated time has passed; one that cannot keeps bounding by
+  // the older, wider description until its particles are gone.
+  class ParticleBoundsTracker {
+  public:
+    void changeDescription(const ParticleEmitterDescription& from,
+                           const ParticleEmitterDescription& to);
+
+    // A simulated step of seconds under the description; clear and converted say what it did to the live particles
+    void step(const ParticleEmitterDescription& description,
+              const glm::mat4& model,
+              float seconds,
+              bool clear,
+              bool converted);
+
+    // Empty while withheld or when the box is not finite
+    [[nodiscard]] std::optional<AABB> bounds() const;
+
+  private:
+    // Simulated seconds so far, independent of the clock's looping, and the time from which the box is trusted again
+    double m_time = 0.0;
+    double m_boundedAfter = 0.0;
+    ParticleSpawnHistory m_history;
+    std::optional<AABB> m_bounds;
+
+    // An older description that still bounds live particles, until m_widerUntil (without its texture)
+    std::optional<ParticleEmitterDescription> m_wider;
+    double m_widerUntil = 0.0;
+
+    void hold(float seconds);
+    void expireWider();
+  };
 }
 
 #endif

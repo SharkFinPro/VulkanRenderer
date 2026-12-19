@@ -4,6 +4,7 @@
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/vec4.hpp>
 #include <glm/vector_relational.hpp>
 #include <algorithm>
 #include <array>
@@ -86,6 +87,15 @@ void BoundsChecks::step(const uint32_t frame)
   for (const auto& system : { m_moving, m_visible, m_behind })
   {
     system->advance(STEP);
+  }
+
+  // As a host's color slider would: a change the bound does not read keeps the probe behind the camera culled
+  if (frame >= BEHIND && frame < BEHIND + BLOCK)
+  {
+    vke::ParticleEmitterDescription description = probeDescription();
+    description.colorOverLife = { { 0.0f, glm::vec4(1.0f, 0.1f * static_cast<float>(frame - BEHIND), 0.0f, 1.0f) } };
+
+    m_behind->setDescription(description);
   }
 
   if (std::ranges::find(REQUEST_FRAMES, frame) != REQUEST_FRAMES.end())
