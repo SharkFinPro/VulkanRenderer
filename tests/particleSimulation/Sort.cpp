@@ -15,6 +15,7 @@ namespace {
   constexpr uint32_t REQUEST_FRAME = 20;
   constexpr uint32_t CHECK_FRAME = 60;
   constexpr float DEPTH_SLACK = 1e-4f; // the GPU's rounding of the depth against the CPU's
+  constexpr uint32_t BURST_COUNT = 700; // across two blocks, so the global steps and merges compare equal keys too
 
   // Every particle spawns at once inside a sphere and stays there, so the readback and the sort see the same positions
   vke::ParticleEmitterDescription probeDescription(const uint32_t count,
@@ -32,6 +33,15 @@ namespace {
     description.shape.type = vke::ParticleEmitterShape::sphere;
     description.shape.radius = 1.5f;
     description.blend = blend;
+
+    return description;
+  }
+
+  // A burst from one point that stays there: every particle at one depth, so only the slot orders them
+  vke::ParticleEmitterDescription burstDescription()
+  {
+    vke::ParticleEmitterDescription description = probeDescription(BURST_COUNT, vke::ParticleBlend::alpha);
+    description.shape.type = vke::ParticleEmitterShape::point;
 
     return description;
   }
@@ -92,7 +102,8 @@ SortChecks::SortChecks(vke::AssetManager& assets)
                         count });
   }
 
-  m_additive = { assets.createParticleSystem(probeDescription(300, vke::ParticleBlend::additive), seed), 300 };
+  m_additive = { assets.createParticleSystem(probeDescription(300, vke::ParticleBlend::additive), seed++), 300 };
+  m_burst = { assets.createParticleSystem(burstDescription(), seed), BURST_COUNT };
 }
 
 void SortChecks::collect(Probe& probe) const
@@ -107,7 +118,7 @@ void SortChecks::collect(Probe& probe) const
 void SortChecks::step(const uint32_t frame,
                       const glm::mat4& viewMatrix)
 {
-  std::vector<Probe*> probes { &m_additive };
+  std::vector<Probe*> probes { &m_additive, &m_burst };
 
   for (Probe& probe : m_alpha)
   {
@@ -138,6 +149,7 @@ void SortChecks::submit(vke::Renderer3D& renderer3D) const
   const glm::mat4 model = glm::translate(glm::mat4(1.0f), { 0.0f, 0.0f, 5.0f });
 
   renderer3D.renderParticleSystem(m_additive.system, model);
+  renderer3D.renderParticleSystem(m_burst.system, model);
 
   for (const Probe& probe : m_alpha)
   {
@@ -180,4 +192,15 @@ void SortChecks::check(const uint32_t frame) const
 
   expect(m_additive.particles && !m_additive.particles->empty() && !m_additive.sorted,
          "an additive system's particles are read back and it has no sorted list");
+
+  checkBurst();
+}
+
+void SortChecks::checkBurst() const
+{
+  const bool burstRead = m_burst.particles && m_burst.sorted && m_burst.sorted->size() == BURST_COUNT;
+
+  expect(burstRead && std::ranges::is_sorted(*m_burst.sorted) &&
+         std::ranges::adjacent_find(*m_burst.sorted) == m_burst.sorted->end(),
+         "a burst from one point, all at one depth, is sorted by slot");
 }

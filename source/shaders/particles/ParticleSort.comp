@@ -2,8 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 #include "ParticleParams.glsl"
 
-// Sorts the live particles of an alpha blended system, farthest first, for one view: a bitonic sort of entries (key,
-// slot) in 'sorted'. Mirrored in C++ by ParticleSort.h, which plans the dispatches.
+// Sorts the live particles of an alpha blended system, farthest first and equal depths by slot, for one view: a bitonic
+// sort of entries (key, slot) in 'sorted'. Mirrored in C++ by ParticleSort.h, which plans the dispatches.
 layout(local_size_x = PARTICLE_GROUP_SIZE, local_size_y = 1, local_size_z = 1) in;
 
 layout(std430, set = 0, binding = 2) readonly buffer Particles {
@@ -46,12 +46,18 @@ uvec2 buildEntry(uint i)
   return uvec2(particleSortKey(dot(pc.depthRow, vec4(center, 1.0))), slot);
 }
 
+// Mirrors particleSortsAfter: by key, and equal keys by slot
+bool sortsAfter(uvec2 a, uvec2 b)
+{
+  return a.x != b.x ? a.x > b.x : a.y > b.y;
+}
+
 // Mirrors particleBitonicCompareExchange: the pair i and i | j, ascending when (i & k) == 0
 void compareExchange(inout uvec2 a, inout uvec2 b, uint i, uint k)
 {
   bool ascending = (i & k) == 0u;
 
-  if (ascending ? a.x > b.x : a.x < b.x)
+  if (ascending ? sortsAfter(a, b) : sortsAfter(b, a))
   {
     uvec2 swapped = a;
 

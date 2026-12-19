@@ -18,7 +18,8 @@ namespace vke {
 // blended (100, 300, 1024 and 2500 particles, so the sort runs over 128, 512, 1024 and 4096 entries, with and without
 // dead entries, within one block and across blocks) and one additive. A step's particles are read back together with
 // the sorted list the view wrote for it; each list holds exactly the live slots, farthest first by the view matrix the
-// step was recorded with, and the additive system has none.
+// step was recorded with, and the additive system has none. A sixth, alpha blended, bursts 700 particles from one point,
+// so every key is equal and its list must come back in slot order.
 class SortChecks {
 public:
   explicit SortChecks(vke::AssetManager& assets);
@@ -42,9 +43,12 @@ private:
 
   std::vector<Probe> m_alpha;
   Probe m_additive;
+  Probe m_burst;
   glm::vec4 m_depthRow { 0.0f };
 
   void collect(Probe& probe) const;
+
+  void checkBurst() const;
 };
 
 #endif
