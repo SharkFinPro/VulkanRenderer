@@ -2,7 +2,6 @@
 #define PARTICLESIMULATION_SORT_H
 
 #include <source/components/assets/particleSystems/ParticleSystem.h>
-#include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
 #include <cstdint>
 #include <memory>
@@ -12,21 +11,26 @@
 namespace vke {
   class AssetManager;
   class Renderer3D;
+  class RenderingManager;
+  class View;
 }
 
-// GPU checks of the per-view particle sort: five systems whose particles stand still in front of the camera, four alpha
-// blended (100, 300, 1024 and 2500 particles, so the sort runs over 128, 512, 1024 and 4096 entries, with and without
-// dead entries, within one block and across blocks) and one additive. A step's particles are read back together with
-// the sorted list the view wrote for it; each list holds exactly the live slots, farthest first by the view matrix the
-// step was recorded with, and the additive system has none.
+// GPU checks of the per-view particle sort: five systems whose particles stand still in front of the scene view's
+// camera, four alpha blended (100, 300, 1024 and 2500 particles, so the sort runs over 128, 512, 1024 and 4096 entries,
+// with and without dead entries, within one block and across blocks) and one additive, and a second set of the four
+// alpha systems for a back view whose camera looks at them from the other side and sorts them after the scene view. A
+// step's particles are read back together with the sorted list one view wrote for it: the first view's (the default)
+// for the first set, the back view's for the second. Each list holds exactly the live slots, farthest first by its own
+// view's matrix of the step, the back view's lists run the other way by the scene view's depth, so none is the scene
+// view's list, and the additive system has none. The back view lives until the check.
 class SortChecks {
 public:
-  explicit SortChecks(vke::AssetManager& assets);
+  SortChecks(vke::AssetManager& assets,
+             vke::RenderingManager& rendering);
 
-  // Advances the systems, requests the readbacks and collects them; once per frame before rendering. viewMatrix is the
-  // scene view's.
+  // Advances the systems, requests the readbacks and collects them; once per frame before rendering
   void step(uint32_t frame,
-            const glm::mat4& viewMatrix);
+            const vke::View& sceneView);
 
   void check(uint32_t frame) const;
 
@@ -40,11 +44,19 @@ private:
     std::optional<std::vector<uint32_t>> sorted;
   };
 
+  vke::RenderingManager& m_rendering;
+  std::shared_ptr<vke::View> m_backView;
   std::vector<Probe> m_alpha;
+  std::vector<Probe> m_back;
   Probe m_additive;
   glm::vec4 m_depthRow { 0.0f };
+  glm::vec4 m_backDepthRow { 0.0f };
 
-  void collect(Probe& probe) const;
+  static void collect(Probe& probe);
+
+  void checkFront() const;
+
+  void checkBack() const;
 };
 
 #endif

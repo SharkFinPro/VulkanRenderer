@@ -24,9 +24,10 @@ namespace vke {
 
     void copySortList(const CommandBuffer& commandBuffer,
                       ParticleSystem& system,
-                      const uint32_t currentFrame)
+                      const uint32_t currentFrame,
+                      const ViewMask view)
     {
-      const vk::Buffer target = system.claimSortReadbackBuffer();
+      const vk::Buffer target = system.claimSortReadbackBuffer(view);
 
       if (!target)
       {
@@ -73,7 +74,8 @@ namespace vke {
   void ParticleSortPipeline::record(const CommandBuffer& commandBuffer,
                                     ParticleSystem& system,
                                     const uint32_t currentFrame,
-                                    const glm::vec4& depthRow) const
+                                    const glm::vec4& depthRow,
+                                    const ViewMask view) const
   {
     const uint32_t n = particleSortCount(system.getCapacity());
     const uint32_t groups = particleSortGroupCount(n);
@@ -101,7 +103,7 @@ namespace vke {
       dispatch();
     });
 
-    copySortList(commandBuffer, system, currentFrame);
+    copySortList(commandBuffer, system, currentFrame, view);
   }
 
 } // namespace vke

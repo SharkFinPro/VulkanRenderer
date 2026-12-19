@@ -6,6 +6,7 @@
 #include "ParticleEmitterDescription.h"
 #include "ParticleParams.h"
 #include "components/logicalDevice/DeviceObject.h"
+#include "components/renderingManager/ViewMask.h"
 #include "ParticleSystemSubmission.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
@@ -94,10 +95,11 @@ namespace vke {
     // that; taking the result clears it, and a newer one replaces an untaken one.
     [[nodiscard]] std::optional<std::vector<ParticleSnapshot>> takeReadback();
 
-    // Asks for the sorted list of the particle readback's step, as the first view that sorts the system in that frame
-    // wrote it; for tests and tools, and taken alongside the readback it belongs to (call requestReadback too). The
-    // same limits as requestReadback. A system that is not sorted that frame (additive, or drawn in no view) has none.
-    void requestSortReadback();
+    // Asks for the sorted list of the particle readback's step, as the first view among views that sorts the system in
+    // that frame wrote it (by default the first view that sorts it; View::getViewMask names one view); for tests and
+    // tools, and taken alongside the readback it belongs to (call requestReadback too). The same limits as
+    // requestReadback. A system that none of those views sorts that frame (additive, or not drawn there) has none.
+    void requestSortReadback(ViewMask views = ViewMask::all());
 
     // The slots of the live particles in the order that view draws them, farthest first, once the readback's frame has
     // finished; nullopt before that and when the step had no sort. Taking it clears it.
@@ -133,9 +135,10 @@ namespace vke {
 
     // The frame's list of the live particles in a view's drawing order, written by the sort for each view in turn
     // (binding 6 of the set), and the buffer a sort readback copies it into: the first call of a frame whose step wants
-    // one gives it, any other gives a null buffer. Engine side.
+    // one, from a view the request names (view is that view's mask), gives it, any other gives a null buffer. Engine
+    // side.
     [[nodiscard]] vk::Buffer getSortBuffer(uint32_t currentFrame) const;
-    [[nodiscard]] vk::Buffer claimSortReadbackBuffer();
+    [[nodiscard]] vk::Buffer claimSortReadbackBuffer(ViewMask view);
     [[nodiscard]] vk::DeviceSize getSortBufferSize() const;
 
     [[nodiscard]] uint32_t getCapacity() const;
@@ -217,9 +220,11 @@ namespace vke {
     std::optional<uint32_t> m_readbackSlot; // the frame slot whose step the readback buffer holds, until taken
     std::optional<std::vector<ParticleSnapshot>> m_readbackResult;
 
-    // The sorted list's readback: asked for, wanted by this frame's step, claimed by a view's sort this frame, and then
-    // held in m_sortReadback for the frame slot m_readbackSlot names
+    // The sorted list's readback: asked for (by the views named), wanted by this frame's step, claimed by one of those
+    // views' sort this frame, and then held in m_sortReadback for the frame slot m_readbackSlot names
     ReadbackBuffer m_sortReadback;
+    ViewMask m_sortReadbackViews;
+    ViewMask m_sortReadbackWantedViews;
     bool m_sortReadbackRequested = false;
     bool m_sortReadbackWanted = false;
     bool m_sortReadbackClaimed = false;

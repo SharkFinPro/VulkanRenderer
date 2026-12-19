@@ -2,6 +2,7 @@
 #define VKE_PARTICLESORTPIPELINE_H
 
 #include "components/pipelines/ComputePipeline.h"
+#include "components/renderingManager/ViewMask.h"
 #include <glm/vec4.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
@@ -24,12 +25,14 @@ namespace vke {
     void bind(const CommandBuffer& commandBuffer) const;
 
     // Records the sort of the system's frame buffer for the view whose view matrix has this third row: the keys, then
-    // every pass, each behind a barrier on the one before. The system's step must have finished (the compute queue's
-    // semaphore) and the caller issues the barriers around the whole sort.
+    // every pass, each behind a barrier on the one before, then the copy of a sort readback the view claims (view is
+    // its mask). The system's step must have finished (the compute queue's semaphore) and the caller issues the
+    // barriers around the whole sort.
     void record(const CommandBuffer& commandBuffer,
                 ParticleSystem& system,
                 uint32_t currentFrame,
-                const glm::vec4& depthRow) const;
+                const glm::vec4& depthRow,
+                ViewMask view) const;
   };
 
 } // namespace vke

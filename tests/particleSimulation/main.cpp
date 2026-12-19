@@ -37,8 +37,8 @@
 // ones, and advance(0) leaves every particle as it was. Alive counts and readbacks arrive frames late, so every check
 // runs a few frames after its systems stopped changing. Prints PASS or FAIL for each and exits non-zero on a failure.
 // Motion.cpp checks particle motion against the C++ mirror of the step; Bounds.cpp checks the world bounds a system
-// reports and that a system behind the camera is not drawn; Sort.cpp that the sort a view runs on an alpha system's
-// live particles lists them far to near; Finish.cpp that a one-shot system submitted every frame reports isFinished.
+// reports and that a system behind the camera is not drawn; Sort.cpp that the sort each of two views runs on an alpha
+// system's live particles lists them far to near for that view; Finish.cpp that a one-shot system submitted every frame reports isFinished.
 // --profile N instead measures N frames of 100,000 live particles (Profile.cpp).
 namespace {
   int g_failures = 0;
@@ -538,7 +538,7 @@ namespace {
     Systems systems = createSystems(*renderer.getAssetManager());
     MotionChecks motion(*renderer.getAssetManager());
     BoundsChecks bounds(*renderer.getAssetManager());
-    SortChecks sort(*renderer.getAssetManager());
+    SortChecks sort(*renderer.getAssetManager(), *renderer.getRenderingManager());
     FinishChecks finish(*renderer.getAssetManager());
 
     const auto renderer3D = renderer.getRenderingManager()->getRenderer3D();
@@ -552,7 +552,7 @@ namespace {
       requestReadbacks(systems, frame);
       motion.step(frame);
       bounds.step(frame);
-      sort.step(frame, sceneView->getViewMatrix());
+      sort.step(frame, *sceneView);
       finish.step(frame);
       checkSystems(systems, frame);
       motion.check(frame);

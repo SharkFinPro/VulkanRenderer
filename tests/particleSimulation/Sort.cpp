@@ -1,10 +1,13 @@
 #include "Sort.h"
 #include "Checks.h"
 #include <source/components/assets/AssetManager.h>
+#include <source/components/renderingManager/RenderingManager.h>
+#include <source/components/renderingManager/View.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/vec3.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -15,6 +18,11 @@ namespace {
   constexpr uint32_t REQUEST_FRAME = 20;
   constexpr uint32_t CHECK_FRAME = 60;
   constexpr float DEPTH_SLACK = 1e-4f; // the GPU's rounding of the depth against the CPU's
+  constexpr uint32_t SEED = 31;
+  constexpr std::array<uint32_t, 4> ALPHA_COUNTS { 100, 300, 1024, 2500 };
+
+  // Beyond the probes, looking back at the scene view's camera at the origin
+  const glm::vec3 BACK_POSITION { 0.0f, 0.0f, 10.0f };
 
   // Every particle spawns at once inside a sphere and stays there, so the readback and the sort see the same positions
   vke::ParticleEmitterDescription probeDescription(const uint32_t count,
@@ -55,6 +63,11 @@ namespace {
     return slots;
   }
 
+  glm::vec4 depthRowOf(const glm::mat4& viewMatrix)
+  {
+    return { viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2], viewMatrix[3][2] };
+  }
+
   size_t inversions(const std::vector<vke::ParticleSnapshot>& particles,
                     const std::vector<uint32_t>& sorted,
                     const glm::vec4& row)
@@ -82,20 +95,28 @@ namespace {
   }
 }
 
-SortChecks::SortChecks(vke::AssetManager& assets)
+SortChecks::SortChecks(vke::AssetManager& assets,
+                       vke::RenderingManager& rendering)
+  : m_rendering(rendering)
 {
-  uint32_t seed = 31;
+  uint32_t seed = SEED;
 
-  for (const uint32_t count : { 100u, 300u, 1024u, 2500u })
+  for (const uint32_t count : ALPHA_COUNTS)
   {
-    m_alpha.push_back({ assets.createParticleSystem(probeDescription(count, vke::ParticleBlend::alpha), seed++),
+    m_alpha.push_back({ assets.createParticleSystem(probeDescription(count, vke::ParticleBlend::alpha), seed),
                         count });
+    m_back.push_back({ assets.createParticleSystem(probeDescription(count, vke::ParticleBlend::alpha), seed++),
+                       count });
   }
 
   m_additive = { assets.createParticleSystem(probeDescription(300, vke::ParticleBlend::additive), seed), 300 };
+
+  // Created after the scene view, so it sorts the systems second in every frame
+  m_backView = m_rendering.createView({ .name = "Back View" });
+  m_backView->setCameraParameters(BACK_POSITION, glm::lookAt(BACK_POSITION, glm::vec3(0.0f), { 0.0f, 1.0f, 0.0f }));
 }
 
-void SortChecks::collect(Probe& probe) const
+void SortChecks::collect(Probe& probe)
 {
   if (std::optional<std::vector<vke::ParticleSnapshot>> particles = probe.system->takeReadback())
   {
@@ -105,23 +126,33 @@ void SortChecks::collect(Probe& probe) const
 }
 
 void SortChecks::step(const uint32_t frame,
-                      const glm::mat4& viewMatrix)
+                      const vke::View& sceneView)
 {
-  std::vector<Probe*> probes { &m_additive };
+  if (frame == CHECK_FRAME + 1)
+  {
+    m_rendering.destroyView(m_backView);
+  }
+
+  std::vector<std::pair<Probe*, vke::ViewMask>> probes { { &m_additive, vke::ViewMask::all() } };
 
   for (Probe& probe : m_alpha)
   {
-    probes.push_back(&probe);
+    probes.emplace_back(&probe, vke::ViewMask::all());
   }
 
-  for (Probe* probe : probes)
+  for (Probe& probe : m_back)
+  {
+    probes.emplace_back(&probe, m_backView->getViewMask());
+  }
+
+  for (const auto& [probe, views] : probes)
   {
     probe->system->advance(STEP);
 
     if (frame == REQUEST_FRAME)
     {
       probe->system->requestReadback();
-      probe->system->requestSortReadback();
+      probe->system->requestSortReadback(views);
     }
 
     collect(*probe);
@@ -129,7 +160,8 @@ void SortChecks::step(const uint32_t frame,
 
   if (frame == REQUEST_FRAME)
   {
-    m_depthRow = { viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2], viewMatrix[3][2] };
+    m_depthRow = depthRowOf(sceneView.getViewMatrix());
+    m_backDepthRow = depthRowOf(m_backView->getViewMatrix());
   }
 }
 
@@ -139,19 +171,17 @@ void SortChecks::submit(vke::Renderer3D& renderer3D) const
 
   renderer3D.renderParticleSystem(m_additive.system, model);
 
-  for (const Probe& probe : m_alpha)
+  for (const std::vector<Probe>* probes : { &m_alpha, &m_back })
   {
-    renderer3D.renderParticleSystem(probe.system, model);
+    for (const Probe& probe : *probes)
+    {
+      renderer3D.renderParticleSystem(probe.system, model);
+    }
   }
 }
 
-void SortChecks::check(const uint32_t frame) const
+void SortChecks::checkFront() const
 {
-  if (frame != CHECK_FRAME)
-  {
-    return;
-  }
-
   for (const Probe& probe : m_alpha)
   {
     const std::string name = "the sorted list of " + std::to_string(probe.count) + " particles";
@@ -177,6 +207,48 @@ void SortChecks::check(const uint32_t frame) const
                             " pairs out of order)");
     expect(!inSlotOrder || probe.count == 1, name + " is not just the slot order");
   }
+}
+
+void SortChecks::checkBack() const
+{
+  for (const Probe& probe : m_back)
+  {
+    const std::string name = "the back view's sorted list of " + std::to_string(probe.count) + " particles";
+    const bool read = probe.particles && probe.sorted;
+
+    expect(read && probe.particles->size() == probe.count, name + " arrives with every particle alive");
+
+    if (!read)
+    {
+      continue;
+    }
+
+    std::vector<uint32_t> slots = slotsOf(*probe.particles);
+    std::vector<uint32_t> sorted = *probe.sorted;
+    const size_t outOfOrder = inversions(*probe.particles, sorted, m_backDepthRow);
+    const size_t againstScene = inversions(*probe.particles, sorted, m_depthRow);
+
+    std::ranges::sort(slots);
+    std::ranges::sort(sorted);
+
+    expect(slots == sorted, name + " holds each live slot once");
+    expect(outOfOrder == 0, name + " runs far to near by the back view's depth (" + std::to_string(outOfOrder) +
+                            " pairs out of order)");
+    expect(againstScene > (probe.count - 1) / 2, name + " is not the scene view's order (" +
+                                                 std::to_string(againstScene) + " of " +
+                                                 std::to_string(probe.count - 1) + " pairs reversed)");
+  }
+}
+
+void SortChecks::check(const uint32_t frame) const
+{
+  if (frame != CHECK_FRAME)
+  {
+    return;
+  }
+
+  checkFront();
+  checkBack();
 
   expect(m_additive.particles && !m_additive.particles->empty() && !m_additive.sorted,
          "an additive system's particles are read back and it has no sorted list");
