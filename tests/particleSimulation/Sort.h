@@ -22,7 +22,8 @@ namespace vke {
 // step's particles are read back together with the sorted list one view wrote for it: the first view's (the default)
 // for the first set, the back view's for the second. Each list holds exactly the live slots, farthest first by its own
 // view's matrix of the step. The back view's lists run the other way by the scene view's depth, so none is the scene
-// view's list, and the additive system has none. The back view lives until the check.
+// view's list, and the additive system has none. One more alpha system bursts 700 particles from one point, so every
+// key is equal and its list must come back in slot order. The back view lives until the check.
 class SortChecks {
 public:
   SortChecks(vke::AssetManager& assets,
@@ -49,6 +50,7 @@ private:
   std::vector<Probe> m_alpha;
   std::vector<Probe> m_back;
   Probe m_additive;
+  Probe m_burst;
   glm::vec4 m_depthRow { 0.0f };
   glm::vec4 m_backDepthRow { 0.0f };
   bool m_backViewRendered = false;
@@ -58,6 +60,8 @@ private:
   void checkFront() const;
 
   void checkBack() const;
+
+  void checkBurst() const;
 };
 
 #endif

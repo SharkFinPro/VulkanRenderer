@@ -65,15 +65,20 @@ namespace vke {
   // block of PARTICLE_SORT_BLOCK entries a group, at least one
   [[nodiscard]] uint32_t particleSortGroupCount(uint32_t n);
 
+  // Whether a sorts after b: by key, and equal keys by slot, so particles at one depth keep one order every frame.
+  // Mirrors the shader's sortsAfter.
+  [[nodiscard]] bool particleSortsAfter(const ParticleSortEntry& a,
+                                        const ParticleSortEntry& b);
+
   // Orders the pair i and i ^ j of entries, the lower index being the first of the pair: ascending when (i & k) == 0,
-  // descending otherwise, by key. Nothing when i ^ j is below i. Mirrors the shader's compare-exchange.
+  // descending otherwise, by particleSortsAfter. Nothing when i ^ j is below i. Mirrors the shader's compare-exchange.
   void particleBitonicCompareExchange(std::span<ParticleSortEntry> entries,
                                       uint32_t i,
                                       uint32_t j,
                                       uint32_t k);
 
-  // The CPU run of one pass over entries, which hold a power of two. Sorting them ascending by key takes the build
-  // step's entries through every pass of particleSortPasses.
+  // The CPU run of one pass over entries, which hold a power of two. Sorting them ascending by key and slot takes the
+  // build step's entries through every pass of particleSortPasses.
   void particleSortRunPass(std::span<ParticleSortEntry> entries,
                            const ParticleSortPass& pass);
 

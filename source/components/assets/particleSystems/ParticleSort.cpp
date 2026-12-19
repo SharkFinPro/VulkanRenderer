@@ -35,6 +35,12 @@ namespace vke {
     return std::max(1u, n / PARTICLE_SORT_BLOCK);
   }
 
+  bool particleSortsAfter(const ParticleSortEntry& a,
+                          const ParticleSortEntry& b)
+  {
+    return a.key != b.key ? a.key > b.key : a.index > b.index;
+  }
+
   void particleBitonicCompareExchange(const std::span<ParticleSortEntry> entries,
                                       const uint32_t i,
                                       const uint32_t j,
@@ -51,7 +57,7 @@ namespace vke {
     ParticleSortEntry& a = entries[i];
     ParticleSortEntry& b = entries[partner];
 
-    if (ascending ? a.key > b.key : a.key < b.key)
+    if (ascending ? particleSortsAfter(a, b) : particleSortsAfter(b, a))
     {
       std::swap(a, b);
     }

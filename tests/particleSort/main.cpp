@@ -1,7 +1,7 @@
 // Headless checks of the particle sort (ParticleSort.h, particleSortKey in ParticleParams.h): the key orders view-space
 // depths exactly as a float comparison does, the bitonic plan run with the CPU mirror of the shader's compare-exchange
-// sorts keys like std::sort for every size, dead entries last, and the draw order puts alpha systems far to near before
-// the additive ones. No engine, no GPU: ctest runs this.
+// sorts like std::sort by key then slot for every size, dead entries last, equal depths keep one order, and the draw
+// order puts alpha systems far to near before the additive ones. No engine, no GPU: ctest runs this.
 #include "components/assets/particleSystems/ParticleParams.h"
 #include "components/assets/particleSystems/ParticleSort.h"
 #include <algorithm>
@@ -185,6 +185,26 @@ namespace {
     return entries;
   }
 
+  bool byKeyThenSlot(const vke::ParticleSortEntry& a,
+                     const vke::ParticleSortEntry& b)
+  {
+    return a.key != b.key ? a.key < b.key : a.index < b.index;
+  }
+
+  bool sameEntry(const vke::ParticleSortEntry& a,
+                 const vke::ParticleSortEntry& b)
+  {
+    return a.key == b.key && a.index == b.index;
+  }
+
+  // Entries holds a power of two
+  void sortEntries(std::vector<vke::ParticleSortEntry>& entries)
+  {
+    vke::particleSortPasses(static_cast<uint32_t>(entries.size()), [&entries](const vke::ParticleSortPass& pass) {
+      vke::particleSortRunPass(entries, pass);
+    });
+  }
+
   bool sortsLikeStd(Rng& rng,
                     const uint32_t n,
                     const uint32_t alive)
@@ -195,30 +215,14 @@ namespace {
     std::reverse(entries.begin(), entries.end());
     std::rotate(entries.begin(), entries.begin() + rng.below(n), entries.end());
 
-    // The entries ordered by key, then slot: the bitonic sort must give the same keys and keep every entry once
-    const auto byBoth = [](const vke::ParticleSortEntry& a, const vke::ParticleSortEntry& b) {
-      return a.key != b.key ? a.key < b.key : a.index < b.index;
-    };
-    const auto sameKey = [](const vke::ParticleSortEntry& a, const vke::ParticleSortEntry& b) {
-      return a.key == b.key;
-    };
-    const auto same = [](const vke::ParticleSortEntry& a, const vke::ParticleSortEntry& b) {
-      return a.key == b.key && a.index == b.index;
-    };
-
+    // The bitonic sort must give exactly the entries ordered by key, then slot
     std::vector<vke::ParticleSortEntry> expected = entries;
 
-    std::sort(expected.begin(), expected.end(), byBoth);
+    std::sort(expected.begin(), expected.end(), byKeyThenSlot);
 
-    vke::particleSortPasses(n, [&entries](const vke::ParticleSortPass& pass) {
-      vke::particleSortRunPass(entries, pass);
-    });
+    sortEntries(entries);
 
-    const bool keysInOrder = std::equal(entries.begin(), entries.end(), expected.begin(), expected.end(), sameKey);
-
-    std::sort(entries.begin(), entries.end(), byBoth);
-
-    return keysInOrder && std::equal(entries.begin(), entries.end(), expected.begin(), expected.end(), same);
+    return std::equal(entries.begin(), entries.end(), expected.begin(), expected.end(), sameEntry);
   }
 
   void testSortsLikeStd()
@@ -234,8 +238,61 @@ namespace {
         allSorted = allSorted && sortsLikeStd(rng, n, std::min(alive, n));
       }
 
-      check(allSorted, "n = " + std::to_string(n) + " sorts like std::sort, with dead entries last");
+      check(allSorted, "n = " + std::to_string(n) + " sorts like std::sort by key then slot, with dead entries last");
     }
+  }
+
+  // A burst from one point: every live particle at one depth, in slots that come out of the alive list in a different
+  // order each frame. The sort must give one order, by slot, whatever order they arrive in.
+  void testEqualDepthsBySlot()
+  {
+    Rng rng(13);
+    constexpr uint32_t n = 2048;
+    constexpr uint32_t alive = 1500;
+    const uint32_t key = vke::particleSortKey(-12.5f);
+    std::vector<uint32_t> slots(alive);
+
+    for (uint32_t i = 0; i < alive; ++i)
+    {
+      slots[i] = i * 7 + 3;
+    }
+
+    std::vector<vke::ParticleSortEntry> first;
+    bool sameEveryFrame = true;
+    bool bySlot = true;
+
+    for (int frame = 0; frame < 4; ++frame)
+    {
+      for (uint32_t i = alive - 1; i > 0; --i)
+      {
+        std::swap(slots[i], slots[rng.below(i + 1)]);
+      }
+
+      std::vector<vke::ParticleSortEntry> entries(n, { vke::PARTICLE_SORT_DEAD_KEY, 0 });
+
+      for (uint32_t i = 0; i < alive; ++i)
+      {
+        entries[i] = { key, slots[i] };
+      }
+
+      sortEntries(entries);
+
+      for (uint32_t i = 1; i < alive; ++i)
+      {
+        bySlot = bySlot && entries[i - 1].index < entries[i].index;
+      }
+
+      if (frame == 0)
+      {
+        first = entries;
+      }
+
+      sameEveryFrame = sameEveryFrame &&
+                       std::equal(entries.begin(), entries.end(), first.begin(), first.end(), sameEntry);
+    }
+
+    check(bySlot, "particles at one depth are ordered by slot");
+    check(sameEveryFrame, "and keep that order whatever order the alive list gives them in");
   }
 
   void testDeadEntriesLast()
@@ -274,6 +331,17 @@ namespace {
 
     vke::particleBitonicCompareExchange(entries, 0, 2, 4);
     check(entries[0].key == 1 && entries[2].key == 7, "a pair at distance 2 in order stays");
+
+    std::array<vke::ParticleSortEntry, 4> ties { { { 4, 9 }, { 4, 2 }, { 4, 3 }, { 4, 8 } } };
+
+    vke::particleBitonicCompareExchange(ties, 0, 1, 2);
+    check(ties[0].index == 2 && ties[1].index == 9, "equal keys ascend by slot");
+
+    vke::particleBitonicCompareExchange(ties, 2, 1, 2);
+    check(ties[2].index == 8 && ties[3].index == 3, "and descend by slot when the pair descends");
+
+    check(!vke::particleSortsAfter({ 4, 2 }, { 4, 2 }) && vke::particleSortsAfter({ 5, 0 }, { 4, 9 }) &&
+          vke::particleSortsAfter({ 4, 3 }, { 4, 2 }), "the key decides first, then the slot");
   }
 
   void testDrawOrder()
@@ -308,6 +376,7 @@ int main()
   testGroupCounts();
   testSortsLikeStd();
   testDeadEntriesLast();
+  testEqualDepthsBySlot();
   testCompareExchange();
   testDrawOrder();
 
