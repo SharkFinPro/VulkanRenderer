@@ -27,6 +27,9 @@ update it in the same change when that behavior moves. The modules live in `sour
   The copies are not self-contained: their rooted includes resolve through the exported `source/` directory, so a
   consumer links the `VulkanEngine` target rather than only adding the copy directory to its include path. A
   consumer header at the same rooted path as an engine one (`utilities/Buffers.h`, say) would be picked instead.
+  The mirror (`source/include/`) is git-ignored and refreshed by content, not timestamps, and copies whose source is
+  gone are removed. A consumer that moves its pinned commit therefore gets the new headers on the next configure;
+  an untracked mirror would be stashed and restored with fresh timestamps by the FetchContent update step.
 - The library exports `source/` as a PUBLIC include directory. Engine files include each other by paths rooted
   there (`components/pipelines/Pipeline.h`, `utilities/Buffers.h`), never by `../`: MSVC opens the unnormalized
   `dir/../..` path, so a long relative include can pass MAX_PATH (260) in a deep consumer build directory (C1083)
