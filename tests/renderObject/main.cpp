@@ -140,10 +140,9 @@ bool hasFlag(const int argc, char** argv, const std::string_view flag)
 
 void pipelineTypeGui(vke::PipelineType& currentPipeline, const bool cycle)
 {
-  static int frame = 0;
-
   if (cycle)
   {
+    static int frame = 0;
     currentPipeline = AVAILABLE_PIPELINES[(frame++ / CYCLE_FRAMES) % AVAILABLE_PIPELINES.size()];
   }
 
