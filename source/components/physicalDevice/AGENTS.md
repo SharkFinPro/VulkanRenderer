@@ -27,7 +27,8 @@ keep.
 - **Preference** among suitable GPUs is `isPreferredDevice` in `DeviceRanking.cpp`, checked by the `deviceRanking`
   headless test: device type (discrete, integrated, virtual, other, CPU), then ray tracing, then device-local
   memory; a tie keeps the device enumerated first.
-- **Formats.** The fixed `R8G8B8A8Unorm`/`R8G8B8A8Uint` image formats are mandatory in the Vulkan spec for the uses
+- **Formats.** The fixed `R8G8B8A8Unorm`/`R8G8B8A8Uint` image formats and the scene's `R16G16B16A16Sfloat`
+  (multisampled, blended and resolved color attachment, sampled, storage) are mandatory in the Vulkan spec for the uses
   here, so they have no fallback; the depth format is chosen from supported candidates.
 - `GpuCapabilities` is public API, returned by `VulkanEngine::getGpuCapabilities()`. Keep it a plain struct on
   `vulkan.hpp`, not the RAII header, and keep the name: `DeviceCapabilities` is a `wingdi.h` macro.

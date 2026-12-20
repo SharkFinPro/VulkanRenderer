@@ -6,6 +6,7 @@ layout(location = 0) out vec4 outColor;
 
 void main()
 {
-  // Clamps as the 8-bit display target would
-  outColor = clamp(texelFetch(sceneImage, ivec2(gl_FragCoord.xy), 0), 0.0, 1.0);
+  // Maps the color as an 8-bit target stores it: NaN as 0, the rest clamped to [0,1]
+  vec4 color = texelFetch(sceneImage, ivec2(gl_FragCoord.xy), 0);
+  outColor = clamp(mix(color, vec4(0.0), isnan(color)), 0.0, 1.0);
 }

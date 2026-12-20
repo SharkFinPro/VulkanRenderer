@@ -93,7 +93,8 @@ recorded is never rewritten.
 - Each pass is a fullscreen triangle in a single-sample pass without depth that reads its source through the target's
   sampled-image set (`RenderTarget::getPostSourceDescriptorSet`) and discards its destination's old contents
   (`beginPostRendering`, `endPostRendering`).
-- `tonemap` clamps to [0,1] as an 8-bit target does, so the display image matches what an 8-bit scene target would hold.
+- `tonemap` stores NaN as 0 and clamps the rest to [0,1], as an 8-bit target does, so the display image matches what an
+  8-bit scene target would hold.
 - Outlines, on-top lines and 2D are drawn in the scene pass, so they pass through the chain.
 - A new pass is an enumerator of `PostPass`, its span name and pipeline in `postPassName` and `postPassPipeline`, a
   `PipelineType` with its pipeline (`PipelineManager::createMiscPipelines`; an HDR pass renders into

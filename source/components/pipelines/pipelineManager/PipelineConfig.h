@@ -61,7 +61,8 @@ namespace vke::PipelineConfig {
   }
 
   // Maps the scene color to the display image, a single-sample pass without depth.
-  inline GraphicsPipelineOptions createTonemapPipelineOptions(const vk::DescriptorSetLayout sceneImageDescriptorSetLayout)
+  inline GraphicsPipelineOptions createTonemapPipelineOptions(
+    const vk::DescriptorSetLayout sceneImageDescriptorSetLayout)
   {
     return {
       .shaders {
