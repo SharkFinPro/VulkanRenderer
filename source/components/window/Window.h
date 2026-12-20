@@ -2,10 +2,13 @@
 #define VKE_WINDOW_H
 
 #include "EngineConfig.h"
+#include "TitleBar.h"
 #include "WindowPlacement.h"
 #include "utilities/EventSystem.h"
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+#include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -13,6 +16,7 @@
 namespace vke {
 
   struct WindowConfig;
+  class WindowChrome;
 
   struct ContentScaleEvent {
     float xscale;
@@ -46,8 +50,14 @@ namespace vke {
     bool fullscreen;
   };
 
+  // The window was minimized, maximized or restored, by the application or by the window system.
+  struct WindowStateEvent {
+    bool minimized;
+    bool maximized;
+  };
+
   class Window : public EventSystem<ContentScaleEvent, FramebufferResizeEvent, KeyCallbackEvent, ScrollEvent, DropEvent,
-                                    CloseRequestEvent, FullscreenChangeEvent> {
+                                    CloseRequestEvent, FullscreenChangeEvent, WindowStateEvent> {
   public:
     explicit Window(const EngineConfig::Window& config);
     ~Window();
@@ -78,6 +88,40 @@ namespace vke {
     void setFullscreen(bool fullscreen);
 
     [[nodiscard]] bool isFullscreen() const;
+
+    void minimize();
+
+    void maximize();
+
+    // Leaves the minimized or maximized state.
+    void restore();
+
+    // Maximizes a window that is not maximized, and restores one that is.
+    void toggleMaximize();
+
+    [[nodiscard]] bool isMinimized() const;
+
+    [[nodiscard]] bool isMaximized() const;
+
+    // The decoration in effect: custom only when EngineConfig::Window::decoration asked for it and the window system
+    // supports it.
+    [[nodiscard]] WindowDecoration getDecoration() const;
+
+    [[nodiscard]] TitleBarCapabilities getTitleBarCapabilities() const;
+
+    // Where the application draws its title bar, in content coordinates (as getCursorPos). Set it again whenever it
+    // moves; every frame is fine. Ignored with the standard decoration.
+    void setTitleBarLayout(const TitleBarLayout& layout);
+
+    // Hover and press on a window button the application draws. The engine handles the click itself, natively.
+    [[nodiscard]] TitleBarControlState getTitleBarControlState(TitleBarControl control) const;
+
+    // The resize edge under the cursor where the window system shows no resize cursor of its own over the client
+    // area (X11 with the custom decoration), for the UI layer to show one.
+    [[nodiscard]] std::optional<WindowHit> getResizeCursor() const;
+
+    // Called by the engine once ImGui has installed its GLFW callbacks.
+    void attachTitleBarInput();
 
     void getFramebufferSize(int* width,
                             int* height) const;
@@ -142,6 +186,9 @@ namespace vke {
   private:
     GLFWwindow* m_window;
 
+    // The custom decoration's native side; null with the standard decoration.
+    std::unique_ptr<WindowChrome> m_chrome;
+
     double m_previousMouseX;
     double m_previousMouseY;
     double m_mouseX = 0.0;
@@ -187,6 +234,16 @@ namespace vke {
                              const char* paths[]);
 
     static void closeCallback(GLFWwindow* window);
+
+    static void iconifyCallback(GLFWwindow* window,
+                                int iconified);
+
+    static void maximizeCallback(GLFWwindow* window,
+                                 int maximized);
+
+    void createWindow(const EngineConfig::Window& config,
+                      bool undecorated,
+                      bool hidden);
   };
 
 } // namespace vke

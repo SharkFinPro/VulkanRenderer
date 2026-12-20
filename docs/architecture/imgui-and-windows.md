@@ -20,6 +20,8 @@ and update it in the same change when that behavior moves. It covers `Window` (`
   without scaling.
 - Wayland reports no window position, so there it uses the primary monitor and recenters on the way back, and
   restoring a maximized window's normal size is exact only where restoring is synchronous (Windows).
+- The custom decoration, where the application draws its own title bar, is in
+  [custom-title-bars.md](custom-title-bars.md). `WindowStateEvent` reports minimize, maximize and restore.
 - Closing is a request, not a command: the window system's close button (and Escape, only when
   `EngineConfig::Window::closeOnEscape` is set) emits `CloseRequestEvent`, and a listener can veto with
   `Window::cancelClose()`.

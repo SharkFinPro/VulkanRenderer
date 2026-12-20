@@ -198,11 +198,25 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/window/Surface.h
   components/window/SwapChain.cpp
   components/window/SwapChain.h
+  components/window/TitleBar.cpp
+  components/window/TitleBar.h
   components/window/Window.cpp
   components/window/Window.h
   components/window/WindowPlacement.cpp
   components/window/WindowPlacement.h
+
+    # Custom decoration backends: the shared base here, one window system each below
+    components/window/chrome/WindowChrome.cpp
+    components/window/chrome/WindowChrome.h
 )
+
+if(WIN32)
+  list(APPEND VULKAN_ENGINE_SOURCES_COMPONENTS components/window/chrome/Win32WindowChrome.cpp)
+elseif(APPLE)
+  list(APPEND VULKAN_ENGINE_SOURCES_COMPONENTS components/window/chrome/CocoaWindowChrome.mm)
+else()
+  list(APPEND VULKAN_ENGINE_SOURCES_COMPONENTS components/window/chrome/X11WindowChrome.cpp)
+endif()
 
 # Pipeline Infrastructure
 set(VULKAN_ENGINE_SOURCES_PIPELINES

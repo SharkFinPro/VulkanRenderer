@@ -310,6 +310,9 @@ namespace vke {
       engineConfig.imGui
     );
 
+    // The custom decoration may need to see mouse presses before ImGui does, so it chains in after ImGui's callbacks.
+    m_window->attachTitleBarInput();
+
     m_computingManager = std::make_shared<ComputingManager>(m_logicalDevice, m_renderingManager->getFrameScheduler(),
                                                             m_renderingManager->getProfiler());
   }

@@ -126,6 +126,8 @@ namespace vke {
 
     void displayDockSpace();
 
+    void applyResizeCursor() const;
+
     void enforceDockedWindowMinimumSizes(ImGuiID dockSpaceID) const;
 
     void enforceDockNodeMinimumSize(ImGuiDockNode* node) const;

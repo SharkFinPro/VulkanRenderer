@@ -15,6 +15,10 @@ present mode is in [docs/architecture/frame-pacing.md](../../../docs/architectur
 - `Window::shutdown()` (also the destructor) destroys the GLFW window, and the engine calls it before `glfwTerminate`;
   a `Window` the application keeps then reads as closed and does nothing.
 - The swapchain follows a fullscreen switch through the framebuffer resize, not a separate path.
+- The custom decoration ([custom-title-bars.md](../../../docs/architecture/custom-title-bars.md)): platform code lives
+  only in `chrome/`, one backend per window system behind `WindowChrome`, and no native type reaches a public header.
+  The hit test is `TitleBar.cpp` (test `titleBarHitTest`). On Windows the client area stays the whole window, which
+  GLFW's undecorated size math relies on; never pass a press on a button hit code to `DefWindowProc`.
 - Wayland reports no window position: code that reads one needs the primary-monitor fallback.
 - Detached ImGui windows are input windows too (`addInputWindow`/`removeInputWindow`). `removeInputWindow`
   synthesizes the release of a key pressed there, because GLFW delivers none for a window it is about to destroy.

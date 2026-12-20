@@ -2,6 +2,7 @@
 #define VKE_ENGINECONFIG_H
 
 #include "components/window/PresentMode.h"
+#include "components/window/TitleBar.h"
 #include <glm/vec3.hpp>
 #include <cstdint>
 #include <functional>
@@ -20,6 +21,12 @@ namespace vke {
       // Escape raises a close request like the window system's close button, which listeners can veto. ImGui also
       // uses Escape to cancel text edits and popups, so applications with text input usually leave this off.
       bool closeOnEscape = false;
+      // custom: no window system title bar; the application draws its own and reports where with
+      // Window::setTitleBarLayout. Initial only. Stays standard on Wayland: docs/architecture/custom-title-bars.md.
+      WindowDecoration decoration = WindowDecoration::standard;
+      // With the custom decoration on macOS, keep the traffic-light buttons. Elsewhere the window system's buttons
+      // can't be kept without its title bar, and this is ignored.
+      bool showSystemControls = true;
     } window;
 
     struct Camera {

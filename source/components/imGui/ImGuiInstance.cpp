@@ -190,6 +190,8 @@ namespace vke {
       m_contentScalePending = false;
     }
 
+    applyResizeCursor();
+
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
@@ -420,6 +422,39 @@ namespace vke {
     if (monitorScale > 0.0f)
     {
       style.FontScaleMain = m_baseStyle.FontScaleMain * contentScale / monitorScale;
+    }
+  }
+
+  void ImGuiInstance::applyResizeCursor() const
+  {
+    // ImGui sets the window's cursor each frame, from the cursor its previous frame ended with. Where the custom
+    // decoration draws its resize border inside the client area (X11), that cursor is the edge's.
+    const auto edge = m_window->getResizeCursor();
+    if (!edge)
+    {
+      return;
+    }
+
+    switch (*edge)
+    {
+      case WindowHit::resizeLeft:
+      case WindowHit::resizeRight:
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        break;
+      case WindowHit::resizeTop:
+      case WindowHit::resizeBottom:
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+        break;
+      case WindowHit::resizeTopLeft:
+      case WindowHit::resizeBottomRight:
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
+        break;
+      case WindowHit::resizeTopRight:
+      case WindowHit::resizeBottomLeft:
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNESW);
+        break;
+      default:
+        break;
     }
   }
 
