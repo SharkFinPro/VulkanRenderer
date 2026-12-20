@@ -1,6 +1,7 @@
 #ifndef VKE_VIEW_H
 #define VKE_VIEW_H
 
+#include "PostProcess.h"
 #include "ViewMask.h"
 #include "ViewRules.h"
 #include "components/logicalDevice/DeviceObject.h"
@@ -41,6 +42,9 @@ namespace vke {
     float farPlane = 1000.0f;
     // Whether Renderer2D's submissions are drawn over this view
     bool draws2D = true;
+    // The tonemapping operator and exposure (View::setPostProcessSettings); the defaults show the scene unscaled and
+    // clamped. createView throws std::invalid_argument unless isValidPostProcessSettings.
+    PostProcessSettings postProcess;
   };
 
   // One image of the 3D scene from one camera, rendered every frame and shown in an ImGui window or over the main window.
@@ -89,6 +93,15 @@ namespace vke {
     [[nodiscard]] float getNearPlane() const;
 
     [[nodiscard]] float getFarPlane() const;
+
+    // How the view's HDR scene color becomes its image: the tonemapping operator and the manual or automatic exposure.
+    // Takes effect from the next frame. Automatic exposure costs a histogram pass over every second texel and an
+    // average pass per frame; a manual one records no pass, barrier or buffer write (the target still holds the two
+    // small exposure buffers and a descriptor set per frame). A new extent builds a new target, so an automatic
+    // exposure snaps to its first measurement again. Throws std::invalid_argument unless isValidPostProcessSettings.
+    void setPostProcessSettings(const PostProcessSettings& settings);
+
+    [[nodiscard]] const PostProcessSettings& getPostProcessSettings() const;
 
     void setDraws2D(bool draws2D);
 
@@ -149,6 +162,8 @@ namespace vke {
     float m_farPlane;
 
     bool m_draws2D;
+
+    PostProcessSettings m_postProcess;
 
     bool m_isFocused = false;
     bool m_isHovered = false;

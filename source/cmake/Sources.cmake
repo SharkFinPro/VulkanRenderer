@@ -171,12 +171,14 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
       components/renderingManager/renderer3D/foliage/FoliageTracer.h
       components/renderingManager/renderer3D/foliage/Swordfern.h
 
+  components/renderingManager/Exposure.h
   components/renderingManager/FrameScheduler.cpp
   components/renderingManager/FrameScheduler.h
   components/renderingManager/FrameTimeline.h
   components/renderingManager/ImageResource.cpp
   components/renderingManager/ImageResource.h
   components/renderingManager/PostChain.h
+  components/renderingManager/PostProcess.h
   components/renderingManager/RenderingManager.cpp
   components/renderingManager/RenderingManager.h
   components/renderingManager/RenderTarget.cpp
@@ -255,6 +257,8 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   # Other Pipelines
   components/pipelines/implementations/DotsPipeline.cpp
   components/pipelines/implementations/DotsPipeline.h
+  components/pipelines/implementations/ExposurePipeline.cpp
+  components/pipelines/implementations/ExposurePipeline.h
   components/pipelines/implementations/LinePipeline.cpp
   components/pipelines/implementations/LinePipeline.h
   components/pipelines/implementations/ParticlePipeline.cpp

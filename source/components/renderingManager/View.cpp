@@ -27,6 +27,8 @@ namespace vke {
     // The same checks as setProjectionParameters, so a view never holds a projection the renderers can't use
     setProjectionParameters(config.fieldOfViewDegrees, config.nearPlane, config.farPlane);
 
+    setPostProcessSettings(config.postProcess);
+
     m_renderTarget = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
   }
 
@@ -80,6 +82,22 @@ namespace vke {
     m_fieldOfView = fieldOfViewDegrees;
     m_nearPlane = nearPlane;
     m_farPlane = farPlane;
+  }
+
+  void View::setPostProcessSettings(const PostProcessSettings& settings)
+  {
+    if (!isValidPostProcessSettings(settings))
+    {
+      throw std::invalid_argument(
+        "post process settings must be finite with minEv <= maxEv, speeds not negative and known enum values");
+    }
+
+    m_postProcess = settings;
+  }
+
+  const PostProcessSettings& View::getPostProcessSettings() const
+  {
+    return m_postProcess;
   }
 
   void View::setCamera(std::shared_ptr<Camera> camera)

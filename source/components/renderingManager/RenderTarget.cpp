@@ -2,9 +2,11 @@
 #include "ImageResource.h"
 #include "RenderTargetFormats.h"
 #include "RenderTargetLayouts.h"
+#include "Exposure.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
+#include "utilities/Buffers.h"
 #include "utilities/Images.h"
 
 namespace vke {
@@ -158,6 +160,10 @@ namespace vke {
     {
       createRayTracingOutputDescriptorSet();
     }
+
+    createExposureBuffers();
+
+    createExposureDescriptorSet();
   }
 
   ImageResource& RenderTarget::getOffscreenResolveImageResource(const uint32_t currentFrame)
@@ -223,6 +229,40 @@ namespace vke {
     return m_rayTracingOutputDescriptorSet->getDescriptorSet(currentFrame);
   }
 
+  vk::DescriptorSet RenderTarget::getExposureDescriptorSet(const uint32_t currentFrame) const
+  {
+    return m_exposureDescriptorSet->getDescriptorSet(currentFrame);
+  }
+
+  bool RenderTarget::zeroExposureBuffers(const std::shared_ptr<CommandBuffer>& commandBuffer)
+  {
+    if (m_exposureBuffersZeroed)
+    {
+      return false;
+    }
+
+    // Earlier frames' computes may have read the buffers, and the tonemap pass reads the exposure one (manual frames
+    // bind it too); the writes wait for them (execution only, since reads need no availability)
+    const vk::MemoryBarrier2 readsDone {
+      .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
+      .srcAccessMask = vk::AccessFlagBits2::eNone,
+      .dstStageMask = vk::PipelineStageFlagBits2::eAllTransfer,
+      .dstAccessMask = vk::AccessFlagBits2::eTransferWrite
+    };
+
+    commandBuffer->pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &readsDone });
+
+    constexpr std::array<uint32_t, s_exposureHistogramBins> emptyHistogram {};
+    constexpr ExposureState unmeasured {};
+
+    commandBuffer->updateBuffer(*m_histogramBuffer, 0, sizeof(emptyHistogram), emptyHistogram.data());
+    commandBuffer->updateBuffer(*m_exposureBuffer, 0, sizeof(unmeasured), &unmeasured);
+
+    m_exposureBuffersZeroed = true;
+
+    return true;
+  }
+
   vk::Extent2D RenderTarget::getExtent() const
   {
     return m_extent;
@@ -252,6 +292,8 @@ namespace vke {
     createOutlineMaskImageResources(extent);
 
     updateOffscreenImageDescriptorSets();
+
+    updateExposureDescriptorSets();
 
     m_outlineMaskImageInfos.clear();
     for (const auto& maskImageResource : m_outlineMaskImageResources)
@@ -348,10 +390,11 @@ namespace vke {
   void RenderTarget::beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                              const uint32_t currentFrame) const
   {
-    // The resolve image was last sampled as SHADER_READ_ONLY_OPTIMAL (or is in its initial
-    // layout). Its contents are fully overwritten by the resolve, so discard them.
+    // The resolve image was last sampled as SHADER_READ_ONLY_OPTIMAL (by the post chain's fragment shader and the
+    // exposure's histogram compute shader), or is in its initial layout. Its contents are fully overwritten by the
+    // resolve, so discard them.
     const vk::ImageMemoryBarrier2 resolveImageBarrier {
-      .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+      .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
       .srcAccessMask = vk::AccessFlagBits2::eNone,
       .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
       .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
@@ -424,11 +467,12 @@ namespace vke {
   {
     commandBuffer->endRendering();
 
-    // Hand the resolved image over to the post chain, whose first pass samples it in the fragment shader.
+    // Hand the resolved image over to the post chain, whose first pass samples it in the fragment shader, and to the
+    // exposure measurement, which samples it in compute.
     const vk::ImageMemoryBarrier2 resolveImageBarrier {
       .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
       .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
-      .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+      .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
       .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
       .oldLayout = vk::ImageLayout::eColorAttachmentOptimal,
       .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
@@ -721,15 +765,17 @@ namespace vke {
     const uint32_t frames = m_logicalDevice->getMaxFramesInFlight();
 
     // Per frame: the display image, the scene and ping-pong images, the mask and the two traced images sampled, the two
-    // traced images as storage and the image ImGui samples
-    const std::array<vk::DescriptorPoolSize, 3> poolSizes {{
-      { vk::DescriptorType::eCombinedImageSampler, frames * 6 },
+    // traced images as storage, the image ImGui samples, and the exposure set (the scene image sampled by compute and
+    // two storage buffers)
+    const std::array<vk::DescriptorPoolSize, 4> poolSizes {{
+      { vk::DescriptorType::eCombinedImageSampler, frames * 7 },
       { vk::DescriptorType::eStorageImage, frames * 2 },
-      { vk::DescriptorType::eSampledImage, frames }
+      { vk::DescriptorType::eSampledImage, frames },
+      { vk::DescriptorType::eStorageBuffer, frames * 2 }
     }};
 
     const vk::DescriptorPoolCreateInfo poolCreateInfo {
-      .maxSets = frames * 7,
+      .maxSets = frames * 8,
       .poolSizeCount = static_cast<uint32_t>(poolSizes.size()),
       .pPoolSizes = poolSizes.data()
     };
@@ -777,6 +823,64 @@ namespace vke {
   {
     m_rayTracingOutputDescriptorSet = std::make_unique<DescriptorSet>(
       m_logicalDevice, *m_descriptorPool, m_layouts->getRayTracingOutputDescriptorSetLayout());
+  }
+
+  void RenderTarget::createExposureBuffers()
+  {
+    constexpr vk::BufferUsageFlags usage = vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst;
+
+    // The state is 12 bytes, padded to 16
+    constexpr vk::DeviceSize exposureSize = 16;
+    constexpr vk::DeviceSize histogramSize = s_exposureHistogramBins * sizeof(uint32_t);
+
+    Buffers::createPooledBuffer(m_logicalDevice, histogramSize, usage, vk::MemoryPropertyFlagBits::eDeviceLocal,
+                                m_histogramBuffer, m_histogramMemory);
+
+    Buffers::createPooledBuffer(m_logicalDevice, exposureSize, usage, vk::MemoryPropertyFlagBits::eDeviceLocal,
+                                m_exposureBuffer, m_exposureMemory);
+
+    const std::array<vk::DescriptorBufferInfo, 2> infos {{
+      { .buffer = *m_histogramBuffer, .offset = 0, .range = histogramSize },
+      { .buffer = *m_exposureBuffer, .offset = 0, .range = exposureSize }
+    }};
+
+    m_exposureBufferInfos = infos;
+  }
+
+  void RenderTarget::createExposureDescriptorSet()
+  {
+    m_exposureDescriptorSet = std::make_unique<DescriptorSet>(
+      m_logicalDevice, *m_descriptorPool, m_layouts->getExposureDescriptorSetLayout());
+  }
+
+  void RenderTarget::updateExposureDescriptorSets()
+  {
+    m_exposureDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
+    {
+      return std::array {
+        vk::WriteDescriptorSet {
+          .dstSet = descriptorSet,
+          .dstBinding = 0,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+          .pImageInfo = &m_offscreenResolveImageResources.at(frame).getDescriptorImageInfo()
+        },
+        vk::WriteDescriptorSet {
+          .dstSet = descriptorSet,
+          .dstBinding = 1,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eStorageBuffer,
+          .pBufferInfo = &m_exposureBufferInfos[0]
+        },
+        vk::WriteDescriptorSet {
+          .dstSet = descriptorSet,
+          .dstBinding = 2,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eStorageBuffer,
+          .pBufferInfo = &m_exposureBufferInfos[1]
+        }
+      };
+    });
   }
 
   void RenderTarget::createOffscreenImageResources(vk::Extent2D extent)

@@ -15,15 +15,15 @@ the test app catalog.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
-  `directionalShadow`, `drawRuns`, `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`,
-  `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`, `particleSort`,
-  `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`,
-  `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `texture3DSize`, `textureSlots`, `titleBarHitTest`,
-  `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`,
-  `windowPlacement`) need no GPU and are registered with CTest (`add_test`), so CI runs them. Such a test compiles the
-  engine-independent sources it checks instead of linking the engine (its shared library needs the Vulkan loader), is
-  not in the `TESTS` list, and refers to repo files relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`,
-  which is the consumer's root under FetchContent. One that compiles engine headers adds
+  `directionalShadow`, `drawRuns`, `exposure`, `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`,
+  `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`,
+  `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`, `sceneMembership`,
+  `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `texture3DSize`, `textureSlots`,
+  `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `viewMasks`, `viewRules`, `volumeScheduling`,
+  `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest (`add_test`), so CI runs them. Such a
+  test compiles the engine-independent sources it checks instead of linking the engine (its shared library needs the
+  Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to `CMAKE_CURRENT_SOURCE_DIR`, not
+  `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles engine headers adds
   `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine files include each other by paths
   rooted there. `agentDocs` holds the agent docs to their budgets and checks their links.
 
@@ -46,6 +46,8 @@ Each validates one system:
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,
   `--raster` turns ray tracing off, `--second-view` docks a "Second View" with a camera of its own beside the scene
   view, 190 units away at a pillar whose sun shadow only that view's cascades reach (with `--sun --raster`).
+  `--tonemap clamp|reinhard|aces|neutral`, `--exposure EV` and `--auto-exposure` set the views' post processing, which
+  the "Post Processing" section of Scene Options changes per view.
 - `volumeSurface`: hold the left mouse button over the scene to add material to an edited distance field, Shift to
   carve, or tick Paint to change the material of the covered samples (a material selector over the palette). It
   starts with a textured palette of four materials from `tests/assets` (the Textured palette box returns to the

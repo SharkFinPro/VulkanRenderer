@@ -3,6 +3,7 @@
 
 #include "components/pipelines/RayTracingPipeline.h"
 #include "components/pipelines/implementations/DotsPipeline.h"
+#include "components/pipelines/implementations/ExposurePipeline.h"
 #include "components/pipelines/implementations/LinePipeline.h"
 #include "components/pipelines/implementations/ParticlePipeline.h"
 #include "components/pipelines/implementations/SmokePipeline.h"
@@ -19,6 +20,7 @@ namespace vke {
   class AssetManager;
   class LightingManager;
   class RenderingManager;
+  struct ExposureAveragePush;
 
   class PipelineManager {
   public:
@@ -75,6 +77,14 @@ namespace vke {
     void recordParticleSort(const RenderInfo& renderInfo,
                             const std::vector<ParticleSystemSubmission>& submissions) const;
 
+    // Measures the view's scene color for automatic exposure (ExposurePipeline::record); once per view, in the post
+    // chain before the tonemap pass, outside render passes.
+    void recordExposure(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                        vk::DescriptorSet exposureDescriptorSet,
+                        vk::Extent2D extent,
+                        const ExposureAveragePush& push,
+                        bool buffersZeroed) const;
+
     // Uploads the frame's lines; once per frame, before any view is recorded.
     void uploadLines(uint32_t currentFrame,
                      const LineBatches& lines) const;
@@ -115,6 +125,8 @@ namespace vke {
     std::unique_ptr<ParticlePipeline> m_particlePipeline;
 
     std::unique_ptr<LinePipeline> m_linePipeline;
+
+    std::unique_ptr<ExposurePipeline> m_exposurePipeline;
 
     std::unique_ptr<SwordfernPipeline> m_swordfernPipeline;
 

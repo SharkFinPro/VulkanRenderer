@@ -93,12 +93,41 @@ recorded is never rewritten.
 - Each pass is a fullscreen triangle in a single-sample pass without depth that reads its source through the target's
   sampled-image set (`RenderTarget::getPostSourceDescriptorSet`) and discards its destination's old contents
   (`beginPostRendering`, `endPostRendering`).
-- `tonemap` stores NaN as 0 and clamps the rest to [0,1], as an 8-bit target does, so the display image matches what an
-  8-bit scene target would hold.
+- `tonemap` scales the scene color by the view's exposure, stores NaN as 0 and maps the rest to [0,1] with the view's
+  operator. A view's `PostProcessSettings` (`PostProcess.h`; `ViewConfig::postProcess`, `View::setPostProcessSettings`,
+  validated by `isValidPostProcessSettings`) choose the `TonemapOperator`: `clamp`, `reinhard`, `acesFitted` (the
+  Narkowicz fit) or `khronosPbrNeutral`. The defaults, `clamp` and a manual exposure of 0 EV (a scale of exactly 1),
+  leave the image as an 8-bit scene target would hold it. The curves are in `post/Tonemap.glsl`, mirrored by
+  `Exposure.h` (headless test `exposure`, which also reads the shader's constants). The operator and the manual scale
+  are push constants (`TonemapPush`), so a change costs nothing and the shader's branch on the operator is uniform
+  across the draw.
+- A manual exposure scales by 2^`exposureEv` and records no pass, barrier or buffer write. It is not free of state:
+  each view's `RenderTarget` still holds the two small exposure buffers (the 1 KiB histogram and the 16 B state) and
+  one exposure descriptor set per frame in flight, and the tonemap pass binds that set 1 every frame, since its shader
+  declares the buffer. An automatic exposure measures the view's scene image each frame in an "Exposure" GPU span
+  before the tonemap pass: `post/ExposureHistogram.comp` counts luminance into a 256 bin histogram over log2
+  luminance in [-12, 12] (bin 0 holds black and out of range pixels). It samples every second texel in x and y: a
+  workgroup of 16 x 16 threads, each over 4 x 4 samples, covers a 128 x 128 tile and reads a quarter of its texels,
+  counting them in shared memory and adding its used bins to the global histogram. Then `post/ExposureAverage.comp`
+  averages the other bins over the sampled texels (`histogramSampleCount`, ceil(width / 2) * ceil(height / 2)), adapts
+  the stored log luminance toward that mean at `brightenSpeed` or `darkenSpeed` per second (the frame time, at most
+  0.25 s) and writes the scale that brings it to middle grey, plus `exposureEv` as compensation, within `minEv` and
+  `maxEv`; it clears the histogram. A frame with no lit sampled texel targets the bottom of the range, so the
+  exposure rises toward `maxEv`. The tonemap pass reads the scale. `ExposurePipeline` records the passes and their
+  barriers; the histogram and the exposure are buffers of the view's `RenderTarget` (one of each, not per frame: the
+  GPU uses them in submission order), zeroed by `updateBuffer` in the first frame that measures, behind a barrier
+  after the earlier frames' reads of them, which `ExposurePipeline` then waits for in that frame only. A change of
+  the view's extent builds a new target (`View`), with fresh buffers, so the exposure snaps to the new measurement; a
+  swapchain rebuild rebuilds the images of the target in place and keeps the adaptation. Switching back to automatic
+  adapts from the last measurement.
+- The engine shades in the values its 8-bit textures hold and writes the display image without an sRGB encoding, so
+  the operators and the 0.18 middle grey reshape the range rather than manage color: a scene lit for the 8-bit look
+  comes out darker under automatic exposure than in a linear-light pipeline, and `exposureEv` compensates.
 - Outlines, on-top lines and 2D are drawn in the scene pass, so they pass through the chain.
 - A new pass is an enumerator of `PostPass`, its span name and pipeline in `postPassName` and `postPassPipeline`, a
   `PipelineType` with its pipeline (`PipelineManager::createMiscPipelines`; an HDR pass renders into
-  `sceneColorFormat`), and a place in `postChain` before `tonemap`.
+  `sceneColorFormat`), and a place in `postChain` before `tonemap`. The scene resolve image is also readable by
+  compute (`endOffscreenRendering`), for measurements like the exposure's.
 
 ## The scene set
 

@@ -1,6 +1,7 @@
 #include "RenderingManager.h"
 #include "FrameScheduler.h"
 #include "ImageResource.h"
+#include "Exposure.h"
 #include "PostChain.h"
 #include "RenderTarget.h"
 #include "RenderTargetLayouts.h"
@@ -21,6 +22,7 @@
 #include <GLFW/glfw3.h>
 #include <vulkan/vulkan_raii.hpp>
 #include <algorithm>
+#include <chrono>
 #include <stdexcept>
 
 namespace vke {
@@ -113,6 +115,8 @@ namespace vke {
                                      const uint32_t currentFrame)
   {
     requireActive("RenderingManager::doRendering");
+
+    measureFrameSeconds();
 
     m_renderer3D->getMousePicker()->beginFrame();
 
@@ -292,6 +296,13 @@ namespace vke {
     requireActive("RenderingManager::getRayTracingOutputDescriptorSetLayout");
 
     return m_renderTargetLayouts->getRayTracingOutputDescriptorSetLayout();
+  }
+
+  vk::DescriptorSetLayout RenderingManager::getExposureDescriptorSetLayout() const
+  {
+    requireActive("RenderingManager::getExposureDescriptorSetLayout");
+
+    return m_renderTargetLayouts->getExposureDescriptorSetLayout();
   }
 
   vk::Format RenderingManager::getSwapChainImageFormat() const
@@ -866,14 +877,85 @@ namespace vke {
     recordViewPost(viewIndex, pipelineManager);
   }
 
+  void RenderingManager::measureFrameSeconds()
+  {
+    // A stall (a drag of the window, a breakpoint) must not jump the adaptation
+    constexpr float maxSeconds = 0.25f;
+
+    const auto now = std::chrono::steady_clock::now();
+
+    m_frameSeconds = m_hasLastFrame
+      ? std::min(std::chrono::duration<float>(now - m_lastFrameStart).count(), maxSeconds)
+      : 0.0f;
+
+    m_lastFrameStart = now;
+    m_hasLastFrame = true;
+  }
+
+  void RenderingManager::recordViewExposure(const size_t viewIndex,
+                                            const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    View& view = *m_renderedViews[viewIndex];
+    RenderTarget& target = *view.m_renderTarget;
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const ExposureSettings& exposure = view.getPostProcessSettings().exposure;
+
+    const GpuProfileScope exposureScope(*renderInfo.commandBuffer, "Exposure");
+
+    const bool zeroed = target.zeroExposureBuffers(renderInfo.commandBuffer);
+
+    const ExposureAveragePush push {
+      .deltaSeconds = m_frameSeconds,
+      .pixelCount = histogramSampleCount(renderInfo.extent.width, renderInfo.extent.height),
+      .minEv = exposure.minEv,
+      .maxEv = exposure.maxEv,
+      .brightenSpeed = exposure.brightenSpeed,
+      .darkenSpeed = exposure.darkenSpeed,
+      .compensationEv = exposure.exposureEv
+    };
+
+    pipelineManager->recordExposure(renderInfo.commandBuffer, target.getExposureDescriptorSet(renderInfo.currentFrame),
+                                    renderInfo.extent, push, zeroed);
+  }
+
+  void RenderingManager::recordTonemapState(const size_t viewIndex,
+                                            const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    const View& view = *m_renderedViews[viewIndex];
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const PostProcessSettings& settings = view.getPostProcessSettings();
+    const bool automatic = settings.exposure.mode == ExposureMode::automatic;
+
+    // The set is bound in manual mode too, since the shader declares it; it is read only in automatic mode
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, PipelineType::tonemap,
+      view.m_renderTarget->getExposureDescriptorSet(renderInfo.currentFrame), 1);
+
+    const TonemapPush push {
+      .tonemapOperator = static_cast<uint32_t>(settings.tonemap),
+      .automaticExposure = automatic ? 1u : 0u,
+      .exposureScale = exposureScale(settings.exposure.exposureEv)
+    };
+
+    pipelineManager->pushGraphicsPipelineConstants(renderInfo.commandBuffer, PipelineType::tonemap,
+                                                   vk::ShaderStageFlagBits::eFragment, 0, push);
+  }
+
   void RenderingManager::recordViewPost(const size_t viewIndex,
                                         const std::shared_ptr<PipelineManager>& pipelineManager)
   {
     const RenderInfo& renderInfo = m_viewInfos[viewIndex];
-    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+    const View& view = *m_renderedViews[viewIndex];
+    const RenderTarget& target = *view.m_renderTarget;
     const uint32_t currentFrame = renderInfo.currentFrame;
 
     const GpuProfileScope postScope(*renderInfo.commandBuffer, "Post");
+
+    // A manual exposure records nothing here
+    if (view.getPostProcessSettings().exposure.mode == ExposureMode::automatic)
+    {
+      recordViewExposure(viewIndex, pipelineManager);
+    }
 
     for (size_t i = 0; i < postChain.size(); ++i)
     {
@@ -891,6 +973,11 @@ namespace vke {
         target.getPostSourceDescriptorSet(step.source, currentFrame),
         0
       );
+
+      if (step.pass == PostPass::tonemap)
+      {
+        recordTonemapState(viewIndex, pipelineManager);
+      }
 
       renderInfo.commandBuffer->draw(3, 1, 0, 0);
 

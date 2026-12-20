@@ -8,6 +8,7 @@
 #include "components/window/PresentMode.h"
 #include "utilities/FrameLimiter.h"
 #include <vulkan/vulkan_raii.hpp>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -54,7 +55,7 @@ namespace vke {
     // application with an editor creates one per panel, a game one that fills the window. Call between frames (while
     // building the frame, before VulkanEngine::render()), never from inside rendering. Throws std::invalid_argument for an
     // empty name, a name a live view already has, or a second mainWindow view, and for a projection setProjectionParameters
-    // rejects.
+    // or post process settings setPostProcessSettings reject.
     [[nodiscard]] std::shared_ptr<View> createView(ViewConfig config);
 
     // Stops rendering the view and retires its GPU resources through the deferred destruction queue, so the device is
@@ -74,6 +75,9 @@ namespace vke {
 
     // Set 2 of the ray tracing pipeline: the view's traced color and depth as storage images.
     [[nodiscard]] vk::DescriptorSetLayout getRayTracingOutputDescriptorSetLayout() const;
+
+    // Set 0 of the exposure pipelines and set 1 of the tonemap pipeline: a view's scene image, histogram and exposure.
+    [[nodiscard]] vk::DescriptorSetLayout getExposureDescriptorSetLayout() const;
 
     [[nodiscard]] vk::Format getSwapChainImageFormat() const;
 
@@ -187,6 +191,11 @@ namespace vke {
 
     FrameLimiter m_frameLimiter;
 
+    // The seconds since the previous doRendering, at most a quarter of a second, 0 for the first
+    std::chrono::steady_clock::time_point m_lastFrameStart;
+    bool m_hasLastFrame = false;
+    float m_frameSeconds = 0.0f;
+
     std::vector<PresentMode> m_supportedPresentModes;
 
     [[nodiscard]] bool isMinimized() const;
@@ -246,6 +255,17 @@ namespace vke {
     // The post chain over the view's scene color, ending in its display image
     void recordViewPost(size_t viewIndex,
                         const std::shared_ptr<PipelineManager>& pipelineManager);
+
+    // The view's histogram and average passes, recorded in the post chain only for an automatic exposure
+    void recordViewExposure(size_t viewIndex,
+                            const std::shared_ptr<PipelineManager>& pipelineManager);
+
+    // The exposure set, push constants of the tonemap pass the pipeline is bound for
+    void recordTonemapState(size_t viewIndex,
+                            const std::shared_ptr<PipelineManager>& pipelineManager);
+
+    // Updates m_frameSeconds, once per doRendering
+    void measureFrameSeconds();
 
     // What follows the view's own geometry in its scene pass, whether it was rasterized or traced
     void recordSceneOverlays(size_t viewIndex,

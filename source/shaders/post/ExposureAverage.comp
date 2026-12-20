@@ -1,0 +1,68 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "Exposure.glsl"
+
+// Averages the histogram, adapts the stored luminance toward it and writes the scale the tonemap pass applies, then
+// clears the histogram for the next frame. One workgroup, one thread per bin. The first run (initialized is 0) snaps
+// to the measured luminance. Mirrored in C++ by renderingManager/Exposure.h (ExposureAveragePush, ExposureState).
+layout(local_size_x = EXPOSURE_HISTOGRAM_BINS, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 1) buffer Histogram {
+  uint bins[EXPOSURE_HISTOGRAM_BINS];
+} histogram;
+
+layout(std430, set = 0, binding = 2) buffer Exposure {
+  float adaptedLogLuminance;
+  float scale;
+  uint initialized;
+} exposure;
+
+layout(push_constant) uniform Average {
+  float deltaSeconds;
+  uint pixelCount;
+  float minEv;
+  float maxEv;
+  float brightenSpeed;
+  float darkenSpeed;
+  float compensationEv;
+} pc;
+
+shared float weightedSums[EXPOSURE_HISTOGRAM_BINS];
+
+void main()
+{
+  uint index = gl_LocalInvocationIndex;
+  uint count = histogram.bins[index];
+
+  // Bin 0 holds the pixels outside the range, which the average ignores
+  weightedSums[index] = index == 0u ? 0.0 : float(count) * binCenterLogLuminance(index);
+  barrier();
+
+  for (uint stride = EXPOSURE_HISTOGRAM_BINS / 2u; stride > 0u; stride >>= 1u)
+  {
+    if (index < stride)
+    {
+      weightedSums[index] += weightedSums[index + stride];
+    }
+
+    barrier();
+  }
+
+  // Each thread read only its own bin, so clearing it cannot race another thread
+  histogram.bins[index] = 0u;
+
+  if (index != 0u)
+  {
+    return;
+  }
+
+  float lit = float(pc.pixelCount) - float(count);
+  float target = lit > 0.0 ? weightedSums[0] / lit : EXPOSURE_MIN_LOG_LUMINANCE;
+  float adapted = exposure.initialized == 0u
+    ? target
+    : adaptLogLuminance(exposure.adaptedLogLuminance, target, pc.deltaSeconds, pc.brightenSpeed, pc.darkenSpeed);
+
+  exposure.adaptedLogLuminance = adapted;
+  exposure.scale = exp2(automaticExposureEv(adapted, pc.compensationEv, pc.minEv, pc.maxEv));
+  exposure.initialized = 1u;
+}

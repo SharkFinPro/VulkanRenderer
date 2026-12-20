@@ -66,6 +66,14 @@ namespace {
     makeBinding(1, vk::DescriptorType::eStorageImage, raygen)
   }};
 
+  constexpr vk::ShaderStageFlags compute = vk::ShaderStageFlagBits::eCompute;
+
+  constexpr std::array<vk::DescriptorSetLayoutBinding, 3> exposureBindings {{
+    makeBinding(0, vk::DescriptorType::eCombinedImageSampler, compute),
+    makeBinding(1, vk::DescriptorType::eStorageBuffer, compute),
+    makeBinding(2, vk::DescriptorType::eStorageBuffer, compute | fragment)
+  }};
+
   // Defined as the ImGui Vulkan backend defines its texture sets
   constexpr vk::DescriptorSetLayoutBinding imGuiImage = makeBinding(0, vk::DescriptorType::eSampledImage, fragment);
 
@@ -80,7 +88,8 @@ namespace vke {
       m_offscreenImageLayout(createLayout(*logicalDevice, sampledImage)),
       m_imGuiImageLayout(createLayout(*logicalDevice, imGuiImage)),
       m_outlineMaskLayout(createLayout(*logicalDevice, sampledImage)),
-      m_rayTracingImagesLayout(createLayout(*logicalDevice, sampledImages))
+      m_rayTracingImagesLayout(createLayout(*logicalDevice, sampledImages)),
+      m_exposureLayout(createLayout(*logicalDevice, exposureBindings))
   {
     // Its stages are ray tracing stages, which a device without ray tracing has none of
     if (logicalDevice->getPhysicalDevice()->supportsRayTracing())
@@ -112,6 +121,11 @@ namespace vke {
   vk::DescriptorSetLayout RenderTargetLayouts::getRayTracingOutputDescriptorSetLayout() const
   {
     return *m_rayTracingOutputLayout;
+  }
+
+  vk::DescriptorSetLayout RenderTargetLayouts::getExposureDescriptorSetLayout() const
+  {
+    return *m_exposureLayout;
   }
 
   vk::Sampler RenderTargetLayouts::getSampler() const

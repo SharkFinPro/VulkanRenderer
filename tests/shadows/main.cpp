@@ -1,5 +1,6 @@
 #include "../common/gui.h"
 #include <source/components/lighting/LightingManager.h>
+#include <source/components/renderingManager/PostProcess.h>
 #include <source/components/renderingManager/View.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -110,6 +111,83 @@ namespace {
     return radius;
   }
 
+  vke::TonemapOperator parseTonemapOperator(const std::string& text)
+  {
+    if (text == "clamp") return vke::TonemapOperator::clamp;
+    if (text == "reinhard") return vke::TonemapOperator::reinhard;
+    if (text == "aces") return vke::TonemapOperator::acesFitted;
+    if (text == "neutral") return vke::TonemapOperator::khronosPbrNeutral;
+
+    throw std::invalid_argument("--tonemap must be clamp, reinhard, aces or neutral");
+  }
+
+  // A finite number of EV within the range the settings allow
+  float parseExposureEv(const std::string& text)
+  {
+    const auto malformed = [] {
+      return std::invalid_argument("--exposure needs a number of EV from -64 to 64");
+    };
+
+    size_t used = 0;
+    float ev = 0.0f;
+
+    try
+    {
+      ev = std::stof(text, &used);
+    }
+    catch (const std::logic_error&)
+    {
+      throw malformed();
+    }
+
+    if (used != text.size() || !(std::fabs(ev) <= vke::s_maxExposureEv))
+    {
+      throw malformed();
+    }
+
+    return ev;
+  }
+
+  const char* flagValue(const int argc,
+                        char** argv,
+                        int& i)
+  {
+    if (i + 1 >= argc)
+    {
+      throw std::invalid_argument(std::string(argv[i]) + " needs a value");
+    }
+
+    return argv[++i];
+  }
+
+  // Reads --tonemap OP, --exposure EV and --auto-exposure into the settings; false when argv[i] is another flag
+  bool parsePostProcessFlag(const int argc,
+                            char** argv,
+                            int& i,
+                            vke::PostProcessSettings& settings)
+  {
+    const std::string flag = argv[i];
+
+    if (flag == "--auto-exposure")
+    {
+      settings.exposure.mode = vke::ExposureMode::automatic;
+    }
+    else if (flag == "--tonemap")
+    {
+      settings.tonemap = parseTonemapOperator(flagValue(argc, argv, i));
+    }
+    else if (flag == "--exposure")
+    {
+      settings.exposure.exposureEv = parseExposureEv(flagValue(argc, argv, i));
+    }
+    else
+    {
+      return false;
+    }
+
+    return true;
+  }
+
 } // namespace
 
 int main(const int argc,
@@ -122,7 +200,10 @@ int main(const int argc,
     // above the horizon --sun-elevation DEG (up to 90) sets; --shadow-bias C,S,N sets every light's shadow bias;
     // --shadow-filter R sets the radius, in shadow map texels, of every light's shadow filter (0 = one sample);
     // --raster turns ray tracing off; --second-view adds a view far from the first, with a camera of its own, that
-    // looks at a pillar whose sun shadow only that view's cascades reach
+    // looks at a pillar whose sun shadow only that view's cascades reach; --tonemap clamp|reinhard|aces|neutral picks
+    // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
+    // --auto-exposure measures the scene to set it
+    vke::PostProcessSettings postProcess;
     bool raster = false;
     bool secondView = false;
     float lightRange = 0.0f;
@@ -134,6 +215,11 @@ int main(const int argc,
     glm::vec3 sunDirection(0.4f, -1.0f, 0.3f);
     for (int i = 1; i < argc; i++)
     {
+      if (parsePostProcessFlag(argc, argv, i, postProcess))
+      {
+        continue;
+      }
+
       if (std::string(argv[i]) == "--sun")
       {
         sun = true;
@@ -244,7 +330,11 @@ int main(const int argc,
 
     vke::VulkanEngine renderer(engineConfig);
 
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+    const auto sceneView = renderer.getRenderingManager()->createView({
+      .name = "Scene View",
+      .camera = renderer.getCamera(),
+      .postProcess = postProcess
+    });
 
     // A camera of its own, 190 units from the first view's, looking along +z at the pillar of setupScene
     std::shared_ptr<vke::View> secondViewHandle;
@@ -253,7 +343,7 @@ int main(const int argc,
     {
       const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{ .position = { 153.0f, -6.0f, 108.0f } });
 
-      secondViewHandle = renderer.getRenderingManager()->createView({ .name = "Second View", .camera = camera });
+      secondViewHandle = renderer.getRenderingManager()->createView({ .name = "Second View", .camera = camera, .postProcess = postProcess });
 
       // Half the window, so the view is wide enough to show the pillar and its shadow
       renderer.getImGuiInstance()->setRightDockPercent(0.5f);
