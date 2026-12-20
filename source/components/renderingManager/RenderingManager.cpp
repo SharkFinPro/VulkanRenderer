@@ -1,6 +1,7 @@
 #include "RenderingManager.h"
 #include "FrameScheduler.h"
 #include "ImageResource.h"
+#include "PostChain.h"
 #include "RenderTarget.h"
 #include "RenderTargetLayouts.h"
 #include "View.h"
@@ -861,6 +862,40 @@ namespace vke {
     }
 
     recordViewScene(viewIndex, traced, pipelineManager, lightingManager);
+
+    recordViewPost(viewIndex, pipelineManager);
+  }
+
+  void RenderingManager::recordViewPost(const size_t viewIndex,
+                                        const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+    const uint32_t currentFrame = renderInfo.currentFrame;
+
+    const GpuProfileScope postScope(*renderInfo.commandBuffer, "Post");
+
+    for (size_t i = 0; i < postChain.size(); ++i)
+    {
+      const PostStep step = postStep(postChain, i);
+
+      const GpuProfileScope passScope(*renderInfo.commandBuffer, postPassName(step.pass));
+
+      target.beginPostRendering(renderInfo.commandBuffer, currentFrame, step.destination);
+
+      pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, postPassPipeline(step.pass));
+
+      pipelineManager->bindGraphicsPipelineDescriptorSet(
+        renderInfo.commandBuffer,
+        postPassPipeline(step.pass),
+        target.getPostSourceDescriptorSet(step.source, currentFrame),
+        0
+      );
+
+      renderInfo.commandBuffer->draw(3, 1, 0, 0);
+
+      target.endPostRendering(renderInfo.commandBuffer, currentFrame, step.destination);
+    }
   }
 
   void RenderingManager::recordViewPicking(const size_t viewIndex,

@@ -122,8 +122,8 @@ namespace vke {
   private:
     friend class RenderingManager;
 
-    // The view's images, sets and picking images, which the engine records into; the resolved color image of each frame
-    // in flight is getOffscreenResolveImageResource. Null once shut down.
+    // The view's images, sets and picking images, which the engine records into; the display image of each frame in
+    // flight is getDisplayImageResource. Null once shut down.
     [[nodiscard]] const std::shared_ptr<RenderTarget>& getRenderTarget() const;
 
     // Hands the target to the device's deferred destruction queue

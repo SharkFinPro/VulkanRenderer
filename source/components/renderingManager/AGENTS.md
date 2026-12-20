@@ -50,5 +50,7 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
 - A new pass gets a `GpuProfileScope` in its command buffer (which also labels the pass in captures) and a new CPU
   stage of the frame a `CpuProfileScope` (`wait` when it blocks); span names are string literals. The span lists in
   [profiling.md](../../../docs/architecture/profiling.md) change with them.
+- Scene-pass pipelines draw into `sceneColorFormat` (the `GraphicsPipelineOptions` default) and post passes into the
+  formats of `RenderTargetFormats.h`; a new post pass goes in `postChain` (`PostChain.h`) before `tonemap`.
 - Push-constant payloads are modeled as a `std::variant` per pipeline type (`PushConstantVariant` in `Renderer3D.h`,
   payloads in `Renderer3DPushConstants.h`); a payload's layout matches its shader's push-constant block.

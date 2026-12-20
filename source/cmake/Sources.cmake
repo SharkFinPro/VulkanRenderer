@@ -176,10 +176,12 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/FrameTimeline.h
   components/renderingManager/ImageResource.cpp
   components/renderingManager/ImageResource.h
+  components/renderingManager/PostChain.h
   components/renderingManager/RenderingManager.cpp
   components/renderingManager/RenderingManager.h
   components/renderingManager/RenderTarget.cpp
   components/renderingManager/RenderTarget.h
+  components/renderingManager/RenderTargetFormats.h
   components/renderingManager/RenderTargetLayouts.cpp
   components/renderingManager/RenderTargetLayouts.h
   components/renderingManager/View.cpp

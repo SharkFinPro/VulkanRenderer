@@ -2,6 +2,7 @@
 #define VKE_RENDERTARGET_H
 
 #include "ImageResource.h"
+#include "PostChain.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
@@ -27,15 +28,23 @@ namespace vke {
 
     [[nodiscard]] ImageResource& getOffscreenResolveImageResource(uint32_t currentFrame);
 
+    // The 8-bit image the post chain ends in
+    [[nodiscard]] ImageResource& getDisplayImageResource(uint32_t currentFrame);
+
     [[nodiscard]] ImageResource& getOffscreenRayTracingImageResource(uint32_t currentFrame);
 
     [[nodiscard]] ImageResource& getOffscreenRayTracingDepthImageResource(uint32_t currentFrame);
 
     [[nodiscard]] ImageResource& getMousePickingColorImageResource(uint32_t currentFrame);
 
+    // Samples the display image, for the swapchain blit
     [[nodiscard]] vk::DescriptorSet getOffscreenImageDescriptorSet(uint32_t currentFrame) const;
 
-    // The resolved image for ImGui::Image (RenderTargetLayouts::getImGuiImageDescriptorSetLayout)
+    // Samples the image a post pass reads. The ping-pong image exists only when the chain needs it.
+    [[nodiscard]] vk::DescriptorSet getPostSourceDescriptorSet(PostImage image,
+                                                               uint32_t currentFrame) const;
+
+    // The display image for ImGui::Image (RenderTargetLayouts::getImGuiImageDescriptorSetLayout)
     [[nodiscard]] vk::DescriptorSet getImGuiImageDescriptorSet(uint32_t currentFrame) const;
 
     [[nodiscard]] vk::DescriptorSet getOutlineMaskDescriptorSet(uint32_t currentFrame) const;
@@ -57,6 +66,16 @@ namespace vke {
 
     void endOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                uint32_t currentFrame) const;
+
+    // Renders one post pass into destination, whose contents are discarded.
+    void beginPostRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                            uint32_t currentFrame,
+                            PostImage destination) const;
+
+    // Leaves the destination readable by the fragment shader of the next pass, ImGui or the swapchain blit.
+    void endPostRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                          uint32_t currentFrame,
+                          PostImage destination) const;
 
     void beginMousePickingRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                     uint32_t currentFrame) const;
@@ -93,7 +112,11 @@ namespace vke {
 
     vk::raii::DescriptorPool m_descriptorPool = nullptr;
 
+    // Samples the display image
     std::unique_ptr<DescriptorSet> m_offscreenImageDescriptorSet;
+
+    std::unique_ptr<DescriptorSet> m_sceneImageDescriptorSet;
+    std::unique_ptr<DescriptorSet> m_pingPongImageDescriptorSet;
 
     std::unique_ptr<DescriptorSet> m_imGuiImageDescriptorSet;
     std::vector<vk::DescriptorImageInfo> m_imGuiImageInfos;
@@ -115,6 +138,9 @@ namespace vke {
     std::vector<ImageResource> m_offscreenDepthImageResources;
     std::vector<ImageResource> m_offscreenResolveImageResources;
 
+    std::vector<ImageResource> m_pingPongImageResources;
+    std::vector<ImageResource> m_displayImageResources;
+
     std::vector<ImageResource> m_offscreenRayTracingImageResources;
     std::vector<ImageResource> m_offscreenRayTracingDepthImageResources;
 
@@ -127,6 +153,8 @@ namespace vke {
 
     void createOffscreenImageDescriptorSet();
 
+    void createPostImageDescriptorSets();
+
     void createImGuiImageDescriptorSet();
 
     void createOutlineMaskDescriptorSet();
@@ -136,6 +164,13 @@ namespace vke {
     void createRayTracingOutputDescriptorSet();
 
     void createOffscreenImageResources(vk::Extent2D extent);
+
+    void createPostImageResources(vk::Extent2D extent);
+
+    void updateOffscreenImageDescriptorSets();
+
+    [[nodiscard]] const ImageResource& getPostImageResource(PostImage image,
+                                                            uint32_t currentFrame) const;
 
     void createMousePickingImageResources(vk::Extent2D extent);
 

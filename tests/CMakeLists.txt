@@ -98,6 +98,10 @@ add_subdirectory(frameTimeline)
 add_test(NAME frameTimeline COMMAND frameTimeline)
 add_dependencies(build_all frameTimeline)
 
+add_subdirectory(postChain)
+add_test(NAME postChain COMMAND postChain)
+add_dependencies(build_all postChain)
+
 add_subdirectory(frameStatistics)
 add_test(NAME frameStatistics COMMAND frameStatistics)
 add_dependencies(build_all frameStatistics)
