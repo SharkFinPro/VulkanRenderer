@@ -6,8 +6,7 @@
 // has no normal: thin leaves are lit alike from either side.
 #include "../common/Lighting.glsl"
 
-// Leaf texels below this alpha are not drawn at all; the rest are blended over what is behind them by their alpha
-const float FOLIAGE_DISCARD_ALPHA = 0.1;
+#include "FoliageCutout.glsl"
 
 layout(set = 1, binding = 0) uniform PointLightsMetadata {
   int numPointLights;

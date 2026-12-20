@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string_view>
 
 // Every pipeline type in enum order, listed once so the enumerators and their names cannot drift apart.
@@ -36,6 +37,7 @@
   X(bloomPrefilter) \
   X(bloomDownsample) \
   X(bloomUpsample) \
+  X(velocityDebug) \
   X(pointLightShadowMap) \
   X(rect) \
   X(shadow) \
@@ -43,6 +45,11 @@
   X(volumeSurfaceShadow) \
   X(volumeSurfacePointLightShadowMap) \
   X(volumeSurfaceMousePicking) \
+  X(velocityObject) \
+  X(velocityObjectCullBack) \
+  X(velocityTexturedPlane) \
+  X(velocityCurtain) \
+  X(velocityVolumeSurface) \
   X(volumeSurfaceOutlineMask)
 
 namespace vke {
@@ -91,6 +98,43 @@ namespace vke {
   [[nodiscard]] constexpr bool usesAlphaCutout(const PipelineType pipelineType)
   {
     return pipelineType == PipelineType::texturedPlane;
+  }
+
+  // The velocity prepass pipeline that stands for a main pass pipeline. pushesConstants says whether its layout
+  // declares the main pipeline's push constants, so the renderer pushes them (only the curtains' velocity vertex
+  // shader reads any); the other main pipelines' constants are fragment-only and have no range in the velocity layout.
+  struct VelocityVariant {
+    PipelineType type;
+    bool pushesConstants = false;
+  };
+
+  // The velocity variant that draws a main pass pipeline's geometry, or none when the prepass leaves the pipeline out.
+  // Objects, curtains, the textured plane and volume surfaces are opaque and drawn; crosses and snake emit their
+  // geometry in a geometry stage, so they get no velocity and read as background there. The variant culls back faces
+  // where the main pipeline does, so a pixel is covered by the same surfaces in both.
+  [[nodiscard]] constexpr std::optional<VelocityVariant> velocityPipelineFor(const PipelineType pipelineType)
+  {
+    switch (pipelineType)
+    {
+      case PipelineType::object:
+      case PipelineType::ellipticalDots:
+      case PipelineType::noisyEllipticalDots:
+      case PipelineType::cubeMap:
+        return VelocityVariant { PipelineType::velocityObjectCullBack };
+      case PipelineType::magnifyWhirlMosaic:
+        return VelocityVariant { PipelineType::velocityObject };
+      case PipelineType::texturedPlane:
+        return VelocityVariant { PipelineType::velocityTexturedPlane };
+      case PipelineType::curtain:
+      case PipelineType::bumpyCurtain:
+        return VelocityVariant { PipelineType::velocityCurtain, true };
+      case PipelineType::volumeSurface:
+        return VelocityVariant { PipelineType::velocityVolumeSurface };
+      default:
+        break;
+    }
+
+    return std::nullopt;
   }
 
 } // namespace vke

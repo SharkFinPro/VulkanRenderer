@@ -3,6 +3,7 @@
 #include "ImageResource.h"
 #include "RenderTargetFormats.h"
 #include "RenderTargetLayouts.h"
+#include "VelocityTarget.h"
 #include "Exposure.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
@@ -295,10 +296,51 @@ namespace vke {
     return m_bloomTarget.get();
   }
 
+  void RenderTarget::setVelocityWanted(const bool wanted)
+  {
+    if (!wanted)
+    {
+      if (m_velocityTarget)
+      {
+        // Copied rather than moved, so the target still holds it if retire throws
+        m_logicalDevice->retire(m_velocityTarget);
+        m_velocityTarget.reset();
+      }
+
+      return;
+    }
+
+    if (!m_velocityTarget)
+    {
+      m_velocityTarget = std::make_shared<VelocityTarget>(m_logicalDevice, *m_layouts, m_extent);
+    }
+  }
+
+  VelocityTarget* RenderTarget::getVelocityTarget() const
+  {
+    return m_velocityTarget.get();
+  }
+
+  void RenderTarget::setDebugView(const PostDebugView debugView)
+  {
+    m_debugView = debugView;
+  }
+
+  PostDebugView RenderTarget::getDebugView() const
+  {
+    return m_debugView;
+  }
+
+  void RenderTarget::resetOptionalTargets()
+  {
+    m_bloomTarget.reset();
+    m_velocityTarget.reset();
+  }
+
   void RenderTarget::recreateImageResources(const vk::Extent2D extent)
   {
     // The device is idle or the target has no frames in flight, so nothing needs retiring
-    m_bloomTarget.reset();
+    resetOptionalTargets();
 
     m_offscreenColorImageResources.clear();
     m_offscreenDepthImageResources.clear();

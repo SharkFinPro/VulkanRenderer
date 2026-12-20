@@ -17,7 +17,7 @@ void setupScene(const vke::VulkanEngine& renderer,
                 std::shared_ptr<vke::RenderObject>& object,
                 std::vector<std::shared_ptr<vke::RenderObject>>& walls);
 
-int main()
+int main(const int argc, char** argv)
 {
   try
   {
@@ -35,7 +35,7 @@ int main()
 
     vke::VulkanEngine renderer(engineConfig);
 
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera(), .postProcess = parsePostProcessArgs(argc, argv) });
 
     const auto gui = renderer.getImGuiInstance();
 

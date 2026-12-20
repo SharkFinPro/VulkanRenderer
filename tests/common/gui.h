@@ -21,10 +21,41 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+inline vke::PostDebugView parseDebugView(const std::string& text)
+{
+  if (text == "none") return vke::PostDebugView::none;
+  if (text == "velocity") return vke::PostDebugView::velocity;
+
+  throw std::invalid_argument("--debug-view must be none or velocity");
+}
+
+// The post processing a test app starts its view with: --debug-view none|velocity, other flags ignored
+inline vke::PostProcessSettings parsePostProcessArgs(const int argc,
+                                                     char** argv)
+{
+  vke::PostProcessSettings settings;
+
+  for (int i = 1; i < argc; ++i)
+  {
+    if (std::string_view(argv[i]) == "--debug-view")
+    {
+      if (i + 1 >= argc)
+      {
+        throw std::invalid_argument("--debug-view needs a value");
+      }
+
+      settings.debugView = parseDebugView(argv[++i]);
+    }
+  }
+
+  return settings;
+}
 
 inline void displaySwordfernGui(vke::Swordfern& swordfern,
                                 const int id)
@@ -527,12 +558,14 @@ inline void displayViewPostProcess(vke::View& view)
 {
   static constexpr const char* operatorNames[] { "Clamp", "Reinhard", "ACES (fitted)", "Khronos PBR Neutral" };
   static constexpr const char* modeNames[] { "Manual", "Automatic" };
+  static constexpr const char* debugViewNames[] { "None", "Velocity" };
 
   vke::PostProcessSettings settings = view.getPostProcessSettings();
   vke::ExposureSettings& exposure = settings.exposure;
 
   uint32_t tonemap = static_cast<uint32_t>(settings.tonemap);
   uint32_t mode = static_cast<uint32_t>(exposure.mode);
+  uint32_t debugView = static_cast<uint32_t>(settings.debugView);
 
   bool changed = displayEnumCombo("Tonemap", tonemap, operatorNames, 4);
   changed |= displayEnumCombo("Exposure mode", mode, modeNames, 2);
@@ -541,6 +574,9 @@ inline void displayViewPostProcess(vke::View& view)
 
   settings.tonemap = static_cast<vke::TonemapOperator>(tonemap);
   exposure.mode = static_cast<vke::ExposureMode>(mode);
+
+  changed |= displayEnumCombo("Debug view", debugView, debugViewNames, 2);
+  settings.debugView = static_cast<vke::PostDebugView>(debugView);
 
   if (exposure.mode == vke::ExposureMode::automatic)
   {

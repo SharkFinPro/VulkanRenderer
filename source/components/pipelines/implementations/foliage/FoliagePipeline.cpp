@@ -32,10 +32,80 @@ namespace {
 
 namespace vke {
 
+  namespace {
+
+    // The scene pass: alpha blended with alpha to coverage, drawn with Foliage.frag
+    GraphicsPipelineOptions createRasterOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                const FoliagePipelineOptions& options,
+                                                const vk::DescriptorSetLayout foliageLayout,
+                                                const vk::DescriptorSetLayout lightingLayout)
+    {
+      return {
+        .shaders {
+          .vertexShader = options.vertexShader,
+          .fragmentShader = "assets/shaders/foliage/Foliage.frag.spv"
+        },
+        .states {
+          .colorBlendState = gps::colorBlendStateFoliage,
+          .depthStencilState = gps::depthStencilState,
+          .dynamicState = gps::dynamicState,
+          .inputAssemblyState = gps::inputAssemblyStateTriangleStrip,
+          .multisampleState = gps::getMultsampleStateAlpha(logicalDevice),
+          .rasterizationState = gps::rasterizationStateNoCull,
+          .vertexInputState = gps::vertexInputStateRaw,
+          .viewportState = gps::viewportState
+        },
+        .pushConstantRanges {
+          {
+            .stageFlags = vk::ShaderStageFlagBits::eVertex,
+            .offset = 0,
+            .size = options.pushConstantSize
+          }
+        },
+        .descriptorSetLayouts { foliageLayout, lightingLayout }
+      };
+    }
+
+    // The velocity pass has no blending and no alpha to coverage: it cuts the leaf out in the shader instead
+    GraphicsPipelineOptions createVelocityOptions(const FoliagePipelineOptions& options,
+                                                  const vk::DescriptorSetLayout foliageLayout,
+                                                  const vk::DescriptorSetLayout lightingLayout,
+                                                  const vk::DescriptorSetLayout velocityLayout)
+    {
+      return {
+        .shaders {
+          .vertexShader = options.velocityVertexShader,
+          .fragmentShader = "assets/shaders/foliage/VelocityFoliage.frag.spv"
+        },
+        .states {
+          .colorBlendState = gps::colorBlendState,
+          .depthStencilState = gps::depthStencilState,
+          .dynamicState = gps::dynamicState,
+          .inputAssemblyState = gps::inputAssemblyStateTriangleStrip,
+          .multisampleState = gps::multisampleStateNone,
+          .rasterizationState = gps::rasterizationStateNoCull,
+          .vertexInputState = gps::vertexInputStateRaw,
+          .viewportState = gps::viewportState
+        },
+        .pushConstantRanges {
+          {
+            .stageFlags = vk::ShaderStageFlagBits::eVertex,
+            .offset = 0,
+            .size = options.velocityPushConstantSize
+          }
+        },
+        .descriptorSetLayouts { foliageLayout, lightingLayout, velocityLayout },
+        .colorFormat = velocityFormat
+      };
+    }
+
+  } // namespace
+
   FoliagePipeline::FoliagePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                    const vk::raii::CommandPool& commandPool,
                                    const vk::DescriptorPool descriptorPool,
                                    const std::shared_ptr<DescriptorSet>& lightingDescriptorSet,
+                                   const vk::DescriptorSetLayout velocityDescriptorSetLayout,
                                    const FoliagePipelineOptions& options)
     : m_transformUniform(std::make_shared<UniformBuffer>(logicalDevice, sizeof(ViewProjectionUniform))),
       m_lightingDescriptorSet(lightingDescriptorSet),
@@ -44,35 +114,13 @@ namespace vke {
   {
     createDescriptorSet(logicalDevice, descriptorPool);
 
-    const GraphicsPipelineOptions graphicsPipelineOptions {
-      .shaders {
-        .vertexShader = options.vertexShader,
-        .fragmentShader = "assets/shaders/foliage/Foliage.frag.spv"
-      },
-      .states {
-        .colorBlendState = gps::colorBlendStateFoliage,
-        .depthStencilState = gps::depthStencilState,
-        .dynamicState = gps::dynamicState,
-        .inputAssemblyState = gps::inputAssemblyStateTriangleStrip,
-        .multisampleState = gps::getMultsampleStateAlpha(logicalDevice),
-        .rasterizationState = gps::rasterizationStateNoCull,
-        .vertexInputState = gps::vertexInputStateRaw,
-        .viewportState = gps::viewportState
-      },
-      .pushConstantRanges {
-        {
-          .stageFlags = vk::ShaderStageFlagBits::eVertex,
-          .offset = 0,
-          .size = options.pushConstantSize
-        }
-      },
-      .descriptorSetLayouts {
-        m_foliageDescriptorSet->getDescriptorSetLayout(),
-        m_lightingDescriptorSet->getDescriptorSetLayout()
-      }
-    };
+    const vk::DescriptorSetLayout foliageLayout = m_foliageDescriptorSet->getDescriptorSetLayout();
+    const vk::DescriptorSetLayout lightingLayout = m_lightingDescriptorSet->getDescriptorSetLayout();
 
-    createPipeline(logicalDevice, graphicsPipelineOptions);
+    createPipeline(logicalDevice, createRasterOptions(logicalDevice, options, foliageLayout, lightingLayout));
+
+    m_velocityPipeline = std::make_unique<GraphicsPipeline>(
+      logicalDevice, createVelocityOptions(options, foliageLayout, lightingLayout, velocityDescriptorSetLayout));
 
     if (logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
@@ -100,6 +148,22 @@ namespace vke {
     bindDescriptorSet(renderInfo->commandBuffer, m_foliageDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);
 
     bindDescriptorSet(renderInfo->commandBuffer, m_lightingDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 1);
+  }
+
+  void FoliagePipeline::beginVelocityRendering(const RenderInfo* renderInfo,
+                                               const vk::DescriptorSet velocityDescriptorSet) const
+  {
+    m_velocityPipeline->bind(renderInfo->commandBuffer);
+
+    m_velocityPipeline->bindDescriptorSet(renderInfo->commandBuffer,
+                                          m_foliageDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);
+
+    m_velocityPipeline->bindDescriptorSet(renderInfo->commandBuffer, velocityDescriptorSet, 2);
+  }
+
+  const GraphicsPipeline& FoliagePipeline::getVelocityPipeline() const
+  {
+    return *m_velocityPipeline;
   }
 
   const FoliageGeneratorPipeline& FoliagePipeline::getGenerator() const

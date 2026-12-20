@@ -90,7 +90,7 @@ namespace vke {
     {
       throw std::invalid_argument(
         "post process settings must be finite with minEv <= maxEv, speeds, bloom intensity and threshold not negative, "
-        "bloom knee in [0, 1], bloom radius in (0, 4] and known enum values");
+        "bloom knee in [0, 1], bloom radius in (0, 4] and known enum values (debug view included)");
     }
 
     m_postProcess = settings;
@@ -99,6 +99,11 @@ namespace vke {
   const PostProcessSettings& View::getPostProcessSettings() const
   {
     return m_postProcess;
+  }
+
+  void View::resetMotionHistory()
+  {
+    m_motionHistoryReset = true;
   }
 
   void View::setCamera(std::shared_ptr<Camera> camera)

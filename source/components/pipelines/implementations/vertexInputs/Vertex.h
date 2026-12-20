@@ -78,6 +78,14 @@ namespace vke {
         }
       }};
     }
+
+    // Locations 0 and 2, as the full layout has them
+    static constexpr std::array<vk::VertexInputAttributeDescription, 2> getAttributeDescriptionsPositionAndTexCoord()
+    {
+      const auto full = getAttributeDescriptions();
+
+      return {{ full[0], full[2] }};
+    }
   };
 
 } // namespace vke

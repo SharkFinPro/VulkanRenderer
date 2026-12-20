@@ -74,6 +74,12 @@ namespace {
     makeBinding(2, vk::DescriptorType::eStorageBuffer, compute | fragment)
   }};
 
+  // The velocity and depth images are read by the debug pass and by a later compute or fragment consumer
+  constexpr std::array<vk::DescriptorSetLayoutBinding, 2> velocityImages {{
+    makeBinding(0, vk::DescriptorType::eCombinedImageSampler, fragment | compute),
+    makeBinding(1, vk::DescriptorType::eCombinedImageSampler, fragment | compute)
+  }};
+
   // Defined as the ImGui Vulkan backend defines its texture sets
   constexpr vk::DescriptorSetLayoutBinding imGuiImage = makeBinding(0, vk::DescriptorType::eSampledImage, fragment);
 
@@ -89,7 +95,8 @@ namespace vke {
       m_imGuiImageLayout(createLayout(*logicalDevice, imGuiImage)),
       m_outlineMaskLayout(createLayout(*logicalDevice, sampledImage)),
       m_rayTracingImagesLayout(createLayout(*logicalDevice, sampledImages)),
-      m_exposureLayout(createLayout(*logicalDevice, exposureBindings))
+      m_exposureLayout(createLayout(*logicalDevice, exposureBindings)),
+      m_velocityImagesLayout(createLayout(*logicalDevice, velocityImages))
   {
     // Its stages are ray tracing stages, which a device without ray tracing has none of
     if (logicalDevice->getPhysicalDevice()->supportsRayTracing())
@@ -126,6 +133,11 @@ namespace vke {
   vk::DescriptorSetLayout RenderTargetLayouts::getExposureDescriptorSetLayout() const
   {
     return *m_exposureLayout;
+  }
+
+  vk::DescriptorSetLayout RenderTargetLayouts::getVelocityImagesDescriptorSetLayout() const
+  {
+    return *m_velocityImagesLayout;
   }
 
   vk::Sampler RenderTargetLayouts::getSampler() const

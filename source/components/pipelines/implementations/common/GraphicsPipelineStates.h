@@ -374,6 +374,15 @@ namespace vke::gps {
     .pVertexAttributeDescriptions = vertexAttributeDescriptionsPositionOnly.data()
   };
 
+  inline std::array vertexAttributeDescriptionsPositionAndTexCoord = Vertex::getAttributeDescriptionsPositionAndTexCoord();
+
+  inline vk::PipelineVertexInputStateCreateInfo vertexInputStateVertexPositionAndTexCoord {
+    .vertexBindingDescriptionCount = 1,
+    .pVertexBindingDescriptions = &vertexBindingDescription,
+    .vertexAttributeDescriptionCount = static_cast<uint32_t>(vertexAttributeDescriptionsPositionAndTexCoord.size()),
+    .pVertexAttributeDescriptions = vertexAttributeDescriptionsPositionAndTexCoord.data()
+  };
+
   inline std::array vertexAttributeDescriptionsPositionAndNormal = Vertex::getAttributeDescriptionsPositionAndNormal();
 
   inline vk::PipelineVertexInputStateCreateInfo vertexInputStateVertexPositionAndNormal {

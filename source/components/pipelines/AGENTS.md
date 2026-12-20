@@ -16,6 +16,12 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   outline-mask pipelines carry only what they read. A new object pipeline follows the same numbering.
 - Push-constant payloads are a `std::variant` per pipeline type in `Renderer3D` (`PushConstantVariant`); a new
   payload's struct matches its shader's block and its range here.
+- The velocity prepass pipelines (`velocityObject`, `velocityObjectCullBack`, `velocityTexturedPlane`,
+  `velocityCurtain`, `velocityVolumeSurface`; `velocityPipelineFor` maps a main pipeline to its variant) take the scene
+  set at 0, the material set at 1 (the textured plane alone reads it) and the velocity set at 2 (previous models and the
+  two view-projections), and a variant culls as the pipelines it stands for do. Only `velocityCurtain` has a push
+  range; the others get none of the main pipeline's constants. Each foliage kind's velocity pipeline is built by its
+  `FoliagePipeline` (set 0 as its raster pipeline's, set 2 the velocity set) and is not a `PipelineType`.
 - The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`.
 - `volumeSurface` is drawn by `renderVolumeSurface` (`renderObject` rejects the volume pipelines); its set 1 is the
   surface's palette, `AssetManager::getVolumeMaterialDescriptorSetLayout`

@@ -110,6 +110,10 @@ add_subdirectory(bloom)
 add_test(NAME bloom COMMAND bloom)
 add_dependencies(build_all bloom)
 
+add_subdirectory(velocity)
+add_test(NAME velocity COMMAND velocity)
+add_dependencies(build_all velocity)
+
 add_subdirectory(frameStatistics)
 add_test(NAME frameStatistics COMMAND frameStatistics)
 add_dependencies(build_all frameStatistics)

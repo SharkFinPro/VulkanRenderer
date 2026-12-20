@@ -224,6 +224,11 @@ namespace vke {
     return m_palette.get();
   }
 
+  TransformHistory& VolumeSurface::getTransformHistory() const
+  {
+    return m_transformHistory;
+  }
+
   std::span<const DisplayedChunk> VolumeSurface::getDisplayedChunks() const
   {
     return m_displayed;

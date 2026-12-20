@@ -11,6 +11,9 @@ namespace vke {
 
   enum class ExposureMode : uint32_t { manual, automatic };
 
+  // What a view shows in place of its tonemapped image. A debug view replaces the post chain's final pass.
+  enum class PostDebugView : uint32_t { none, velocity };
+
   struct ExposureSettings {
     ExposureMode mode = ExposureMode::manual;
     // Manual: the scene is scaled by 2^exposureEv. Automatic: compensation added to the measured exposure.
@@ -42,6 +45,7 @@ namespace vke {
     TonemapOperator tonemap = TonemapOperator::clamp;
     ExposureSettings exposure;
     BloomSettings bloom;
+    PostDebugView debugView = PostDebugView::none;
   };
 
   inline constexpr float s_maxBloomRadius = 4.0f;
@@ -51,6 +55,12 @@ namespace vke {
   [[nodiscard]] constexpr bool bloomActive(const BloomSettings& bloom)
   {
     return bloom.enabled && bloom.intensity > 0.0f;
+  }
+
+  // Whether the view records a velocity pass and holds the images for it. Today only the velocity debug view asks.
+  [[nodiscard]] constexpr bool velocityWanted(const PostProcessSettings& settings)
+  {
+    return settings.debugView == PostDebugView::velocity;
   }
 
   // The exposure values stay within [-s_maxExposureEv, s_maxExposureEv], far past what a half float scene can show
@@ -76,11 +86,12 @@ namespace vke {
   }
 
   // The EVs finite and within +-s_maxExposureEv, minEv <= maxEv, speeds finite and not negative, enums in range, the
-  // bloom's values finite with intensity and threshold not negative, knee in [0, 1] and radius in (0, s_maxBloomRadius]
+  // bloom's values finite with intensity and threshold not negative, knee in [0, 1] and radius in
+  // (0, s_maxBloomRadius], the debug view a known one
   [[nodiscard]] inline bool isValidPostProcessSettings(const PostProcessSettings& settings)
   {
     return settings.tonemap <= TonemapOperator::khronosPbrNeutral && isValidExposureSettings(settings.exposure)
-      && isValidBloomSettings(settings.bloom);
+      && isValidBloomSettings(settings.bloom) && settings.debugView <= PostDebugView::velocity;
   }
 
 } // namespace vke

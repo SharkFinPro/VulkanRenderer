@@ -19,7 +19,7 @@ the test app catalog.
   `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`,
   `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`, `sceneMembership`,
   `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `texture3DSize`, `textureSlots`,
-  `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `viewMasks`, `viewRules`, `volumeScheduling`,
+  `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`,
   `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest (`add_test`), so CI runs them. Such a
   test compiles the engine-independent sources it checks instead of linking the engine (its shared library needs the
   Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to `CMAKE_CURRENT_SOURCE_DIR`, not
@@ -49,7 +49,9 @@ Each validates one system:
   `--tonemap clamp|reinhard|aces|neutral`, `--exposure EV` and `--auto-exposure` set the views' post processing, which
   the "Post Processing" section of Scene Options changes per view; `--bloom`, `--bloom-intensity F` and
   `--bloom-threshold F` turn bloom on and set it, and `--bloom-toggle N` flips bloom on the first view every N frames
-  (to validate the create and retire path).
+  (to validate the create and retire path). `--debug-view velocity` shows the views' velocity buffer, and the hidden
+  `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a curtain, a textured
+  plane and a fern, so the buffer has motion on every pipeline it draws.
 - `volumeSurface`: hold the left mouse button over the scene to add material to an edited distance field, Shift to
   carve, or tick Paint to change the material of the covered samples (a material selector over the palette). It
   starts with a textured palette of four materials from `tests/assets` (the Textured palette box returns to the
@@ -75,7 +77,10 @@ Each validates one system:
 - `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--raster` as above,
   `--profile N` times 100k particles.
 - `customTitleBar`: an application-drawn title bar; flags in its `main.cpp` header comment.
-- `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`.
+- `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
+  take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
+  whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
+  every 120 frames.
 
 ## Integration tests
 

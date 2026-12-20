@@ -56,6 +56,23 @@ namespace vke {
 
     [[nodiscard]] const vk::DescriptorBufferInfo& getDrawSlotsBufferInfo(uint32_t frame) const;
 
+    // The velocity prepass's previous model matrices, one per table entry, by the same slot. They are made only for the
+    // frames that ask: the buffer starts empty, and a frame's is first made by the first reservePrevious. As reserve,
+    // returns whether the frame's buffer was replaced, in which case the velocity set must be rewritten with
+    // getPreviousModelsBufferInfo().
+    [[nodiscard]] bool reservePrevious(uint32_t frame,
+                                       size_t objectCount);
+
+    // Retires every frame's previous models buffer, so a scene no view wants velocity of holds none. The next
+    // reservePrevious makes it again; calling this with none held does nothing.
+    void releasePrevious();
+
+    // The frame's mapped previous models, valid up to the reserved capacity and until the next reservePrevious that
+    // returns true. Null until the first reservePrevious.
+    [[nodiscard]] glm::mat4* getPreviousModels(uint32_t frame) const;
+
+    [[nodiscard]] const vk::DescriptorBufferInfo& getPreviousModelsBufferInfo(uint32_t frame) const;
+
     [[nodiscard]] size_t getCapacity(uint32_t frame) const;
 
     [[nodiscard]] size_t getDrawSlotCapacity(uint32_t frame) const;
@@ -73,6 +90,7 @@ namespace vke {
     struct Frame {
       MappedBuffer objects;
       MappedBuffer drawSlots;
+      MappedBuffer previousModels;
     };
 
     std::shared_ptr<LogicalDevice> m_logicalDevice;

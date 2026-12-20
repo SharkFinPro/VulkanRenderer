@@ -24,12 +24,18 @@ namespace vke {
     uint32_t pushConstantSize = 0;
     // The generator's push-constant block
     uint32_t generatorPushConstantSize = 0;
+    // The velocity prepass's variant of vertexShader, posing the kind at the current and the previous time
+    std::string velocityVertexShader;
+    // Its push-constant block
+    uint32_t velocityPushConstantSize = 0;
   };
 
   // What every foliage kind's pipelines share: a raster pipeline drawing its strips with Foliage.frag (set 0: the view
   // projection at binding 0 and the leaf texture at binding 1; set 1: the lighting set), the leaf texture, and the
-  // generator that writes its traced triangles. A kind derives from it and adds its submissions' draws and dispatches
-  // (docs/architecture/foliage.md).
+  // generator that writes its traced triangles, and the velocity prepass's pipeline: the kind's velocity vertex shader
+  // with VelocityFoliage.frag (set 0 as the raster pipeline's, set 1 unused, set 2 the velocity set), single sample,
+  // cut out at the same alpha the raster pass draws from. A kind derives from it and adds its submissions' draws and
+  // dispatches (docs/architecture/foliage.md).
   class FoliagePipeline : public GraphicsPipeline {
   public:
     [[nodiscard]] const std::shared_ptr<Texture2D>& getTexture() const;
@@ -43,10 +49,18 @@ namespace vke {
                     const vk::raii::CommandPool& commandPool,
                     vk::DescriptorPool descriptorPool,
                     const std::shared_ptr<DescriptorSet>& lightingDescriptorSet,
+                    vk::DescriptorSetLayout velocityDescriptorSetLayout,
                     const FoliagePipelineOptions& options);
 
     // Binds the pipeline and its sets for the scene pass; call before the kind's draws
     void beginRendering(const RenderInfo* renderInfo) const;
+
+    // Binds the velocity pipeline, set 0 and the velocity set (set 2); call before the kind's velocity draws
+    void beginVelocityRendering(const RenderInfo* renderInfo,
+                                vk::DescriptorSet velocityDescriptorSet) const;
+
+    // The pipeline beginVelocityRendering binds, for the kind's push constants
+    [[nodiscard]] const GraphicsPipeline& getVelocityPipeline() const;
 
     // Only where ray tracing is supported
     [[nodiscard]] const FoliageGeneratorPipeline& getGenerator() const;
@@ -58,6 +72,8 @@ namespace vke {
     std::shared_ptr<DescriptorSet> m_lightingDescriptorSet;
 
     std::shared_ptr<Texture2D> m_texture;
+
+    std::unique_ptr<GraphicsPipeline> m_velocityPipeline;
 
     std::unique_ptr<FoliageGeneratorPipeline> m_generator;
 

@@ -3,6 +3,7 @@
 
 #include "ImageResource.h"
 #include "PostChain.h"
+#include "PostProcess.h"
 #include "components/logicalDevice/PooledMemory.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include <vulkan/vulkan_raii.hpp>
@@ -16,6 +17,7 @@ namespace vke {
   class CommandBuffer;
   class LogicalDevice;
   class RenderTargetLayouts;
+  class VelocityTarget;
 
   // The images one view renders into and the descriptor sets that bind them, per frame in flight. It also owns the
   // view's exposure state: one histogram and one exposure buffer, shared by the frames in flight (the GPU reads and
@@ -78,9 +80,23 @@ namespace vke {
     // Null while no bloom is wanted
     [[nodiscard]] const BloomTarget* getBloomTarget() const;
 
+    // Has the velocity images exactly while the view wants them (velocityWanted): builds them the first time it does,
+    // starting its motion history, and hands them to the device's deferred destruction queue when it stops. Before the
+    // frame is recorded, since recording binds their set. The target must be sized to build them.
+    void setVelocityWanted(bool wanted);
+
+    // Null while no velocity is wanted. The view's motion history is part of it.
+    [[nodiscard]] VelocityTarget* getVelocityTarget() const;
+
+    // The debug view the post chain shows, as collectRenderedViews left it (not the live settings), so the chain and
+    // the images it reads agree.
+    void setDebugView(PostDebugView debugView);
+
+    [[nodiscard]] PostDebugView getDebugView() const;
+
     // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: the
-    // target has never been sized, or the device is idle. The bloom images are dropped, to be built again at the new
-    // size by setBloomWanted.
+    // target has never been sized, or the device is idle. The bloom and velocity images are dropped, to be built again
+    // at the new size by setBloomWanted and setVelocityWanted.
     void recreateImageResources(vk::Extent2D extent);
 
     void beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -164,6 +180,11 @@ namespace vke {
     // Null unless the view has bloom; shared so the device can retire it alone
     std::shared_ptr<BloomTarget> m_bloomTarget;
 
+    // Null unless the view wants velocity; shared so the device can retire it alone
+    std::shared_ptr<VelocityTarget> m_velocityTarget;
+
+    PostDebugView m_debugView = PostDebugView::none;
+
     vk::Extent2D m_extent{0, 0};
 
     // Depth, plus stencil when the depth format has it
@@ -205,6 +226,9 @@ namespace vke {
     void updateExposureDescriptorSets();
 
     void createOffscreenImageResources(vk::Extent2D extent);
+
+    // Drops the bloom and velocity images, which setBloomWanted and setVelocityWanted build again at the new size
+    void resetOptionalTargets();
 
     void createPostImageResources(vk::Extent2D extent);
 
