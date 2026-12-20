@@ -3,3 +3,4 @@ cmake-build-*
 *.spv
 .vs
 out
+source/include/

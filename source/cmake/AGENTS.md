@@ -19,7 +19,7 @@ notes are in [docs/architecture/build.md](../../docs/architecture/build.md).
   `<imgui_impl_vulkan.h>`.
 - `CompileShaders.cmake` globs the shaders, so adding or removing one needs a reconfigure. It defines
   `VKE_SHADER_DEBUG_INFO` itself so a host application adding the engine can set it.
-- `Headers.cmake` copies `*.h` into `include/VulkanEngine/` for FetchContent consumers.
+- `Headers.cmake` copies `*.h` into `include/VulkanEngine/` for FetchContent consumers. The mirror is git-ignored, synced by content and pruned of stale copies.
 - `source/` is exported as a PUBLIC include directory, and engine files include each other by paths rooted at it
   (`utilities/Buffers.h`), never `../`, so consumers compiling through the header copies stay under MAX_PATH. The
   copies therefore need that directory, which consumers get by linking the target.
