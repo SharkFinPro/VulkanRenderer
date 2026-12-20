@@ -50,6 +50,7 @@
   X(velocityTexturedPlane) \
   X(velocityCurtain) \
   X(velocityVolumeSurface) \
+  X(temporalResolve) \
   X(volumeSurfaceOutlineMask)
 
 namespace vke {

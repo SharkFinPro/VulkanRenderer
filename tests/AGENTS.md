@@ -18,7 +18,7 @@ the test app catalog.
   `directionalShadow`, `drawRuns`, `exposure`, `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`,
   `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`,
   `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`, `sceneMembership`,
-  `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `texture3DSize`, `textureSlots`,
+  `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `temporal`, `texture3DSize`, `textureSlots`,
   `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`,
   `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest (`add_test`), so CI runs them. Such a
   test compiles the engine-independent sources it checks instead of linking the engine (its shared library needs the
@@ -49,7 +49,10 @@ Each validates one system:
   `--tonemap clamp|reinhard|aces|neutral`, `--exposure EV` and `--auto-exposure` set the views' post processing, which
   the "Post Processing" section of Scene Options changes per view; `--bloom`, `--bloom-intensity F` and
   `--bloom-threshold F` turn bloom on and set it, and `--bloom-toggle N` flips bloom on the first view every N frames
-  (to validate the create and retire path). `--debug-view velocity` shows the views' velocity buffer, and the hidden
+  (to validate the create and retire path). `--taa` turns temporal anti-aliasing on, `--taa-weight F` (0.02 to 0.5)
+  sets its current weight, and the hidden `--taa-toggle N` flips it on the first view every N frames; the shared
+  `parsePostProcessArgs` reads `--taa` and `--taa-weight` for `cubeMap`, `magicLens`,
+  `mousePicking` and `renderObject` too. `--debug-view velocity` shows the views' velocity buffer, and the hidden
   `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a curtain, a textured
   plane and a fern, so the buffer has motion on every pipeline it draws.
 - `volumeSurface`: hold the left mouse button over the scene to add material to an edited distance field, Shift to

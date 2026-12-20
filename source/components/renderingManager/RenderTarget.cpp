@@ -3,6 +3,7 @@
 #include "ImageResource.h"
 #include "RenderTargetFormats.h"
 #include "RenderTargetLayouts.h"
+#include "TemporalTarget.h"
 #include "VelocityTarget.h"
 #include "Exposure.h"
 #include "components/commandBuffer/CommandBuffer.h"
@@ -10,6 +11,7 @@
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "utilities/Buffers.h"
 #include "utilities/Images.h"
+#include <stdexcept>
 
 namespace vke {
 
@@ -205,6 +207,13 @@ namespace vke {
     {
       case PostImage::scene: return m_sceneImageDescriptorSet->getDescriptorSet(currentFrame);
       case PostImage::pingPong: return m_pingPongImageDescriptorSet->getDescriptorSet(currentFrame);
+      case PostImage::temporal:
+        if (!m_temporalTarget)
+        {
+          throw std::logic_error("a view with no temporal history has no temporal image to read");
+        }
+
+        return m_temporalTarget->getResultDescriptorSet();
       case PostImage::display:
       case PostImage::none: break;
     }
@@ -321,6 +330,31 @@ namespace vke {
     return m_velocityTarget.get();
   }
 
+  void RenderTarget::setTemporalWanted(const bool wanted)
+  {
+    if (!wanted)
+    {
+      if (m_temporalTarget)
+      {
+        // Copied rather than moved, so the target still holds it if retire throws
+        m_logicalDevice->retire(m_temporalTarget);
+        m_temporalTarget.reset();
+      }
+
+      return;
+    }
+
+    if (!m_temporalTarget)
+    {
+      m_temporalTarget = std::make_shared<TemporalTarget>(m_logicalDevice, *m_layouts, m_extent);
+    }
+  }
+
+  TemporalTarget* RenderTarget::getTemporalTarget() const
+  {
+    return m_temporalTarget.get();
+  }
+
   void RenderTarget::setDebugView(const PostDebugView debugView)
   {
     m_debugView = debugView;
@@ -335,6 +369,7 @@ namespace vke {
   {
     m_bloomTarget.reset();
     m_velocityTarget.reset();
+    m_temporalTarget.reset();
   }
 
   void RenderTarget::recreateImageResources(const vk::Extent2D extent)
@@ -1087,6 +1122,8 @@ namespace vke {
     {
       case PostImage::scene: return m_offscreenResolveImageResources.at(currentFrame);
       case PostImage::pingPong: return m_pingPongImageResources.at(currentFrame);
+      case PostImage::temporal:
+        throw std::logic_error("the temporal image is written by the TemporalTarget, not by a post destination");
       case PostImage::display:
       case PostImage::none: break;
     }

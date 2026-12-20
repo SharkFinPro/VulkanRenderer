@@ -17,6 +17,7 @@ namespace vke {
   class CommandBuffer;
   class LogicalDevice;
   class RenderTargetLayouts;
+  class TemporalTarget;
   class VelocityTarget;
 
   // The images one view renders into and the descriptor sets that bind them, per frame in flight. It also owns the
@@ -47,7 +48,8 @@ namespace vke {
     // Samples the display image, for the swapchain blit
     [[nodiscard]] vk::DescriptorSet getOffscreenImageDescriptorSet(uint32_t currentFrame) const;
 
-    // Samples the image a post pass reads. The ping-pong image exists only when the chain needs it.
+    // Samples the image a post pass reads. The ping-pong image exists only when the chain needs it, and the temporal
+    // image (the history the frame's resolve wrote) only while the view holds a temporal target.
     [[nodiscard]] vk::DescriptorSet getPostSourceDescriptorSet(PostImage image,
                                                                uint32_t currentFrame) const;
 
@@ -88,6 +90,14 @@ namespace vke {
     // Null while no velocity is wanted. The view's motion history is part of it.
     [[nodiscard]] VelocityTarget* getVelocityTarget() const;
 
+    // Has the temporal history exactly while the view wants it (taaActive and no debug view): builds it the first time
+    // it does, with an invalid history, and hands it to the device's deferred destruction queue when it stops. Before
+    // the frame is recorded, since recording binds its sets. The target must be sized to build it.
+    void setTemporalWanted(bool wanted);
+
+    // Null while no temporal anti-aliasing is wanted. The history's state (jitter phase, validity) is part of it.
+    [[nodiscard]] TemporalTarget* getTemporalTarget() const;
+
     // The debug view the post chain shows, as collectRenderedViews left it (not the live settings), so the chain and
     // the images it reads agree.
     void setDebugView(PostDebugView debugView);
@@ -95,8 +105,8 @@ namespace vke {
     [[nodiscard]] PostDebugView getDebugView() const;
 
     // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: the
-    // target has never been sized, or the device is idle. The bloom and velocity images are dropped, to be built again
-    // at the new size by setBloomWanted and setVelocityWanted.
+    // target has never been sized, or the device is idle. The bloom, velocity and temporal images are dropped, to be
+    // built again at the new size by setBloomWanted, setVelocityWanted and setTemporalWanted.
     void recreateImageResources(vk::Extent2D extent);
 
     void beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -183,6 +193,9 @@ namespace vke {
     // Null unless the view wants velocity; shared so the device can retire it alone
     std::shared_ptr<VelocityTarget> m_velocityTarget;
 
+    // Null unless the view has temporal anti-aliasing; shared so the device can retire it alone
+    std::shared_ptr<TemporalTarget> m_temporalTarget;
+
     PostDebugView m_debugView = PostDebugView::none;
 
     vk::Extent2D m_extent{0, 0};
@@ -227,7 +240,8 @@ namespace vke {
 
     void createOffscreenImageResources(vk::Extent2D extent);
 
-    // Drops the bloom and velocity images, which setBloomWanted and setVelocityWanted build again at the new size
+    // Drops the bloom, velocity and temporal images, which setBloomWanted, setVelocityWanted and setTemporalWanted build
+    // again at the new size
     void resetOptionalTargets();
 
     void createPostImageResources(vk::Extent2D extent);

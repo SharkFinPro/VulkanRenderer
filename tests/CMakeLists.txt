@@ -114,6 +114,10 @@ add_subdirectory(velocity)
 add_test(NAME velocity COMMAND velocity)
 add_dependencies(build_all velocity)
 
+add_subdirectory(temporal)
+add_test(NAME temporal COMMAND temporal)
+add_dependencies(build_all temporal)
+
 add_subdirectory(frameStatistics)
 add_test(NAME frameStatistics COMMAND frameStatistics)
 add_dependencies(build_all frameStatistics)

@@ -136,7 +136,7 @@ namespace vke {
 
   void FoliagePipeline::recordViewUniforms(const RenderInfo& renderInfo) const
   {
-    const ViewProjectionUniform viewProjection = renderInfo.getProjectionMatrix() * renderInfo.viewMatrix;
+    const ViewProjectionUniform viewProjection = renderInfo.getJitteredProjectionMatrix() * renderInfo.viewMatrix;
 
     m_transformUniform->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &viewProjection);
   }

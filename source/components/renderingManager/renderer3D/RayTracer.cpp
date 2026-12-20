@@ -153,7 +153,7 @@ namespace vke {
   void RayTracer::recordViewUniforms(const RenderInfo& renderInfo,
                                      const uint32_t cullMask) const
   {
-    const auto projectionMatrix = renderInfo.getProjectionMatrix();
+    const auto projectionMatrix = renderInfo.getJitteredProjectionMatrix();
 
     const CameraUniformRT cameraUBORT {
       .viewInverse = glm::inverse(renderInfo.viewMatrix),

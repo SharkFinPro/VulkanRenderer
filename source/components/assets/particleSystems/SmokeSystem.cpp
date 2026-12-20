@@ -91,7 +91,7 @@ namespace vke {
 
     const ViewProjTransformUniform transformUBO {
       .view = renderInfo.viewMatrix,
-      .proj = renderInfo.getProjectionMatrix()
+      .proj = renderInfo.getJitteredProjectionMatrix()
     };
 
     m_transformUniform->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &transformUBO);

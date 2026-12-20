@@ -3,10 +3,12 @@
 
 #include "Pipeline.h"
 #include "components/renderingManager/RenderTargetFormats.h"
+#include "components/renderingManager/Temporal.h"
 #include "components/renderingManager/ViewMask.h"
 #include "shaderModules/ShaderModule.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <memory>
 #include <string>
@@ -45,6 +47,10 @@ namespace vke {
     bool velocity = false;
     glm::mat4 previousViewProjection { 1.0f };
 
+    // The sub-pixel offset of this view's projection this frame, in pixels (Temporal.h); zero unless the view records
+    // temporal anti-aliasing
+    glm::vec2 jitter { 0.0f };
+
     // Read through getProjectionMatrix(); the field is only filled on first use.
     mutable glm::mat4 projectionMatrix;
     mutable bool shouldCreateProjectionMatrix = true;
@@ -66,6 +72,13 @@ namespace vke {
       }
 
       return projectionMatrix;
+    }
+
+    // The projection of everything rasterized or traced into this view's scene color: the projection itself unless the
+    // view jitters. Culling, picking, the cascades' fit and the velocity matrices use getProjectionMatrix().
+    [[nodiscard]] glm::mat4 getJitteredProjectionMatrix() const
+    {
+      return jitterProjection(getProjectionMatrix(), jitter, extent.width, extent.height);
     }
   };
 

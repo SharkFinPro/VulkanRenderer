@@ -358,14 +358,46 @@ namespace vke {
     pipelineManager->recordParticleSort(viewInfo, m_particleSystemsToRender);
   }
 
-  void Renderer3D::recordCameraUniforms(const RenderInfo& viewInfo) const
+  void Renderer3D::recordSceneCameraJitter(const RenderInfo& viewInfo,
+                                           const bool jittered) const
+  {
+    const CommandBuffer& commandBuffer = *viewInfo.commandBuffer;
+
+    const vk::MemoryBarrier2 beforeWrite {
+      .srcStageMask = vk::PipelineStageFlagBits2::eAllGraphics | vk::PipelineStageFlagBits2::eComputeShader,
+      .srcAccessMask = vk::AccessFlagBits2::eUniformRead,
+      .dstStageMask = vk::PipelineStageFlagBits2::eAllTransfer,
+      .dstAccessMask = vk::AccessFlagBits2::eTransferWrite
+    };
+
+    commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &beforeWrite });
+
+    recordSceneCamera(viewInfo, jittered);
+
+    const vk::MemoryBarrier2 afterWrite {
+      .srcStageMask = vk::PipelineStageFlagBits2::eAllTransfer,
+      .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+      .dstStageMask = vk::PipelineStageFlagBits2::eAllGraphics,
+      .dstAccessMask = vk::AccessFlagBits2::eUniformRead
+    };
+
+    commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &afterWrite });
+  }
+
+  void Renderer3D::recordSceneCamera(const RenderInfo& viewInfo,
+                                     const bool jittered) const
   {
     const SceneCamera camera {
       .view = viewInfo.viewMatrix,
-      .proj = viewInfo.getProjectionMatrix()
+      .proj = jittered ? viewInfo.getJitteredProjectionMatrix() : viewInfo.getProjectionMatrix()
     };
 
     m_cameraUniform->recordUpdate(*viewInfo.commandBuffer, viewInfo.currentFrame, &camera);
+  }
+
+  void Renderer3D::recordCameraUniforms(const RenderInfo& viewInfo) const
+  {
+    recordSceneCamera(viewInfo, true);
 
     // A view that records no velocity leaves its block alone
     if (viewInfo.velocity)
@@ -1309,7 +1341,7 @@ namespace vke {
       0,
       SkyPushConstant {
         .viewInverse = glm::inverse(renderInfo->viewMatrix),
-        .projInverse = glm::inverse(renderInfo->getProjectionMatrix())
+        .projInverse = glm::inverse(renderInfo->getJitteredProjectionMatrix())
       }
     );
 
@@ -2200,7 +2232,7 @@ namespace vke {
     pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::grid);
 
     const GridPushConstant gridPC {
-      .viewProj = renderInfo->getProjectionMatrix() * renderInfo->viewMatrix,
+      .viewProj = renderInfo->getJitteredProjectionMatrix() * renderInfo->viewMatrix,
       .viewPosition = renderInfo->viewPosition
     };
 

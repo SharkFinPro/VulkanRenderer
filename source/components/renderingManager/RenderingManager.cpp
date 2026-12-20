@@ -7,6 +7,8 @@
 #include "PostChain.h"
 #include "RenderTarget.h"
 #include "RenderTargetLayouts.h"
+#include "Temporal.h"
+#include "TemporalTarget.h"
 #include "Velocity.h"
 #include "VelocityTarget.h"
 #include "View.h"
@@ -743,6 +745,20 @@ namespace vke {
       return target.getDebugView() == PostDebugView::velocity && target.getVelocityTarget() != nullptr;
     }
 
+    // The camera cut View::resetMotionHistory reports: the previous matrices and the temporal history start over
+    void restartHistories(const RenderTarget& target)
+    {
+      if (VelocityTarget* velocityTarget = target.getVelocityTarget())
+      {
+        velocityTarget->getMotionHistory().reset();
+      }
+
+      if (TemporalTarget* temporalTarget = target.getTemporalTarget())
+      {
+        temporalTarget->restart();
+      }
+    }
+
   } // namespace
 
   bool RenderingManager::collectRenderedViews(const uint32_t currentFrame)
@@ -782,6 +798,8 @@ namespace vke {
 
       setVelocityInfo(m_viewInfos.back(), view->m_renderTarget->getVelocityTarget());
 
+      setTemporalInfo(m_viewInfos.back(), view->m_renderTarget->getTemporalTarget());
+
       m_viewFlags.push_back(ViewFrameFlags {
         .rendered = true,
         .hovered = view->m_isHovered
@@ -801,17 +819,28 @@ namespace vke {
     // The debug view replaces the tonemap, so the bloom that would feed it has no use
     target.setBloomWanted(rendered && bloomActive(settings.bloom) && !velocityDebug);
     target.setVelocityWanted(rendered && velocityWanted(settings));
+    // Nor does the debug view show the resolve, so its history would only age
+    target.setTemporalWanted(rendered && taaActive(settings.taa) && !velocityDebug);
     target.setDebugView(velocityDebug ? PostDebugView::velocity : PostDebugView::none);
 
     if (view.m_motionHistoryReset)
     {
       view.m_motionHistoryReset = false;
 
-      if (VelocityTarget* velocityTarget = target.getVelocityTarget())
-      {
-        velocityTarget->getMotionHistory().reset();
-      }
+      restartHistories(target);
     }
+  }
+
+  void RenderingManager::setTemporalInfo(RenderInfo& info,
+                                         TemporalTarget* temporalTarget)
+  {
+    if (!temporalTarget)
+    {
+      return;
+    }
+
+    // Once per rendered frame: the jitter phase moves on and the history's images swap roles
+    info.jitter = temporalTarget->beginFrame().jitter;
   }
 
   void RenderingManager::setVelocityInfo(RenderInfo& info,
@@ -1076,11 +1105,57 @@ namespace vke {
     });
   }
 
+  void RenderingManager::recordViewTemporal(const size_t viewIndex,
+                                            const PostStep& step,
+                                            const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    const View& view = *m_renderedViews[viewIndex];
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *view.m_renderTarget;
+    TemporalTarget* temporalTarget = target.getTemporalTarget();
+    const VelocityTarget* velocityTarget = target.getVelocityTarget();
+
+    if (!temporalTarget || !velocityTarget)
+    {
+      throw std::logic_error("a view with a temporal pass in its post chain has no history or velocity images");
+    }
+
+    const PipelineType pipelineType = postPassPipeline(PostPass::temporal);
+
+    temporalTarget->beginRendering(renderInfo.commandBuffer);
+
+    pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, pipelineType);
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, pipelineType, target.getPostSourceDescriptorSet(step.source, renderInfo.currentFrame), 0);
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, pipelineType, temporalTarget->getHistoryDescriptorSet(), 1);
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, pipelineType, velocityTarget->getDescriptorSet(), 2);
+
+    // The unjittered matrices of this frame and the one before, the ones the velocity buffer is made from
+    const TemporalResolvePush push = makeTemporalResolvePush(
+      renderInfo.getProjectionMatrix() * renderInfo.viewMatrix, renderInfo.previousViewProjection,
+      view.getPostProcessSettings().taa.currentWeight, temporalTarget->getFrame().historyValid);
+
+    pipelineManager->pushGraphicsPipelineConstants(renderInfo.commandBuffer, pipelineType,
+                                                   vk::ShaderStageFlagBits::eFragment, 0, push);
+
+    renderInfo.commandBuffer->draw(3, 1, 0, 0);
+
+    temporalTarget->endRendering(renderInfo.commandBuffer);
+  }
+
   void RenderingManager::recordViewPostPass(const size_t viewIndex,
                                             const PostStep& step,
                                             const bool bloomed,
                                             const std::shared_ptr<PipelineManager>& pipelineManager)
   {
+    if (postPassKind(step.pass) == PostPassKind::temporal)
+    {
+      recordViewTemporal(viewIndex, step, pipelineManager);
+      return;
+    }
+
     const RenderInfo& renderInfo = m_viewInfos[viewIndex];
     const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
     const uint32_t currentFrame = renderInfo.currentFrame;
@@ -1134,10 +1209,11 @@ namespace vke {
     }
 
     std::array<PostPass, s_postPassCount> passes;
-    // Bloom is in the chain exactly when the target holds its images, and the velocity debug pass when it holds the
-    // velocity ones and the view's debug view is that, which collectRenderedViews decided from the settings of that
-    // moment, so a later change cannot leave the chain without images to record
+    // The temporal resolve and the bloom are in the chain exactly when the target holds their images, and the velocity
+    // debug pass when it holds the velocity ones and the view's debug view is that, which collectRenderedViews decided
+    // from the settings of that moment, so a later change cannot leave the chain without images to record
     const PostChainOptions chainOptions {
+      .temporal = target.getTemporalTarget() != nullptr,
       .bloom = target.getBloomTarget() != nullptr,
       .velocityDebug = velocityDebug
     };
@@ -1176,11 +1252,24 @@ namespace vke {
 
     const GpuProfileScope pickingScope(*renderInfo.commandBuffer, "Mouse picking");
 
+    // Picking reads the scene camera without the jitter, the passes after it with
+    const bool jittered = renderInfo.jitter != glm::vec2(0.0f);
+
+    if (jittered)
+    {
+      m_renderer3D->recordSceneCameraJitter(renderInfo, false);
+    }
+
     target.beginMousePickingRendering(renderInfo.commandBuffer, currentFrame);
 
     m_renderer3D->renderMousePicking(&renderInfo, pipelineManager);
 
     renderInfo.commandBuffer->endRendering();
+
+    if (jittered)
+    {
+      m_renderer3D->recordSceneCameraJitter(renderInfo, true);
+    }
 
     m_renderer3D->recordMousePickingReadback(
       renderInfo.commandBuffer,

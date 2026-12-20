@@ -22,6 +22,9 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   two view-projections), and a variant culls as the pipelines it stands for do. Only `velocityCurtain` has a push
   range; the others get none of the main pipeline's constants. Each foliage kind's velocity pipeline is built by its
   `FoliagePipeline` (set 0 as its raster pipeline's, set 2 the velocity set) and is not a `PipelineType`.
+- `temporalResolve` (`createTemporalResolvePipelineOptions`) is a fullscreen post pass into `sceneColorFormat` with its
+  own set use: the chain's image at set 0, the history image at set 1 (both the offscreen image layout) and the view's
+  velocity and depth at set 2 (`getVelocityImagesDescriptorSetLayout`), and its push block is `TemporalResolvePush`.
 - The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`.
 - `volumeSurface` is drawn by `renderVolumeSurface` (`renderObject` rejects the volume pipelines); its set 1 is the
   surface's palette, `AssetManager::getVolumeMaterialDescriptorSetLayout`
