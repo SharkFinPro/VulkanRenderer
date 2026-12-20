@@ -15,11 +15,20 @@ namespace vke {
     SwordfernPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                       const vk::raii::CommandPool& commandPool,
                       vk::DescriptorPool descriptorPool,
-                      const std::shared_ptr<DescriptorSet>& lightingDescriptorSet);
+                      const std::shared_ptr<DescriptorSet>& lightingDescriptorSet,
+                      vk::DescriptorSetLayout velocityDescriptorSetLayout);
 
     void render(const RenderInfo* renderInfo,
                 std::span<const Swordfern> ferns,
                 float time) const;
+
+    // The velocity prepass's draw of the ferns, each posed at time and at previousTime; velocityDescriptorSet is the
+    // frame's velocity set (set 2).
+    void renderVelocity(const RenderInfo* renderInfo,
+                        std::span<const Swordfern> ferns,
+                        vk::DescriptorSet velocityDescriptorSet,
+                        float time,
+                        float previousTime) const;
 
     // Records the generator for each fern with a range, writing its triangles at the range's first vertex of the buffer
     // at vertices. Ferns and ranges pair up by index; only where ray tracing is supported.

@@ -22,6 +22,9 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     `post/Tonemap.frag` and `post/ExposureAverage.comp` push blocks <-> `TonemapPush`, `ExposureAveragePush` there
   - `post/Bloom.glsl` and the `post/Bloom*.frag`, `post/TonemapBloom.frag` push blocks <-> `renderingManager/Bloom.h`
     (`bloom` reads them)
+  - `common/Velocity.glsl` <-> `renderingManager/Velocity.h` (`velocity` reads the shader); `post/VelocityDebug.frag`
+    and `foliage/VelocitySwordfern.vert` push blocks <-> `VelocityDebugPush` there and `swordfern::VelocityPushConstant`;
+    `common/CurtainDisplacement.glsl` is shared by `Curtain.vert` and `VelocityCurtain.vert`
   - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
     the kind's pipeline (`foliageLayout` reads these files)
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`

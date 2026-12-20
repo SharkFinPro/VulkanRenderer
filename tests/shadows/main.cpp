@@ -5,12 +5,14 @@
 #include <source/components/lighting/lights/DirectionalLight.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/camera/Camera.h>
+#include <source/components/renderingManager/renderer3D/foliage/Swordfern.h>
 #include <source/components/window/Window.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/VulkanEngine.h>
 #include <imgui.h>
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/trigonometric.hpp>
 #include <cmath>
 #include <iostream>
@@ -160,7 +162,37 @@ namespace {
     return argv[++i];
   }
 
-  // Reads --tonemap OP, --exposure EV and --auto-exposure into the settings; false when argv[i] is another flag
+  vke::PostDebugView parseDebugView(const std::string& text)
+  {
+    if (text == "none") return vke::PostDebugView::none;
+    if (text == "velocity") return vke::PostDebugView::velocity;
+
+    throw std::invalid_argument("--debug-view must be none or velocity");
+  }
+
+  // The direction a sun travels when it stands at the given elevation above the horizon, in degrees
+  glm::vec3 parseSunDirection(const std::string& value)
+  {
+    size_t used = 0;
+    const float elevation = std::stof(value, &used);
+
+    if (used != value.size())
+    {
+      throw std::invalid_argument("--sun-elevation must be a number of degrees");
+    }
+
+    if (!(elevation > 0.0f && elevation <= 90.0f))
+    {
+      throw std::invalid_argument("--sun-elevation must be greater than 0 and at most 90");
+    }
+
+    const float radians = glm::radians(elevation);
+
+    return glm::normalize(glm::vec3(std::cos(radians) * 0.8f, -std::sin(radians), std::cos(radians) * 0.6f));
+  }
+
+  // Reads --tonemap OP, --exposure EV, --auto-exposure and --debug-view none|velocity into the settings; false when
+  // argv[i] is another flag
   bool parsePostProcessFlag(const int argc,
                             char** argv,
                             int& i,
@@ -179,6 +211,10 @@ namespace {
     else if (flag == "--exposure")
     {
       settings.exposure.exposureEv = parseExposureEv(flagValue(argc, argv, i));
+    }
+    else if (flag == "--debug-view")
+    {
+      settings.debugView = parseDebugView(flagValue(argc, argv, i));
     }
     else
     {
@@ -279,20 +315,98 @@ namespace {
   }
 
   // What the post processing and bloom flags set: the views' settings, and every how many frames the first view's
-  // bloom flips (0 = never)
+  // bloom flips (0 = never); and the hidden --orbit-camera, which moves the first view's camera around the scene and
+  // spins an object so the velocity buffer has motion to show
   struct PostFlags {
     vke::PostProcessSettings settings;
     int bloomToggleFrames = 0;
+    bool orbitCamera = false;
   };
 
-  // Reads any of the post processing and bloom flags; false when argv[i] is another flag
+  // Reads any of the post processing, bloom and motion flags; false when argv[i] is another flag
   bool parsePostFlags(const int argc,
                       char** argv,
                       int& i,
                       PostFlags& flags)
   {
+    if (std::string(argv[i]) == "--orbit-camera")
+    {
+      flags.orbitCamera = true;
+
+      return true;
+    }
+
     return parsePostProcessFlag(argc, argv, i, flags.settings)
       || parseBloomFlag(argc, argv, i, flags.settings.bloom, flags.bloomToggleFrames);
+  }
+
+  // What --orbit-camera adds to the scene, so the velocity prepass meets every pipeline it draws: a curtain, a textured
+  // plane and a fern
+  struct MotionProps {
+    std::shared_ptr<vke::RenderObject> curtain;
+    std::shared_ptr<vke::RenderObject> plane;
+    vke::Swordfern fern;
+  };
+
+  // The free-fly camera, or none when --orbit-camera moves the view's camera itself
+  std::shared_ptr<vke::Camera> viewCamera(const PostFlags& flags,
+                                          const vke::VulkanEngine& renderer)
+  {
+    return flags.orbitCamera ? nullptr : renderer.getCamera();
+  }
+
+  // Empty unless --orbit-camera
+  MotionProps createMotionProps(const vke::VulkanEngine& renderer,
+                                const PostFlags& flags)
+  {
+    if (!flags.orbitCamera)
+    {
+      return {};
+    }
+
+    const auto assets = renderer.getAssetManager();
+    const auto texture = assets->loadTexture("assets/textures/white.png");
+    const auto specularMap = assets->loadTexture("assets/textures/blank_specular.png");
+    const auto model = assets->loadModel("assets/models/square.glb");
+
+    MotionProps props;
+    props.curtain = assets->loadRenderObject(texture, specularMap, model);
+    props.curtain->setPosition({ -12.0f, -8.0f, 6.0f });
+    props.curtain->setScale(0.5f);
+    props.plane = assets->loadRenderObject(texture, specularMap, model);
+    props.plane->setPosition({ 6.0f, -9.0f, -8.0f });
+    props.plane->setScale({ 1.0f, 0.2f, 1.0f });
+    props.fern.position = { -6.0f, -14.0f, 10.0f };
+
+    return props;
+  }
+
+  // With --orbit-camera, moves the first view's camera around the scene and spins the third object, so the camera, the object table's
+  // previous models and the foliage's sway all show up in the velocity buffer
+  void animateScene(const PostFlags& flags,
+                    vke::View& view,
+                    const std::vector<std::shared_ptr<vke::RenderObject>>& objects,
+                    const MotionProps& props,
+                    const vke::VulkanEngine& renderer,
+                    const int frame)
+  {
+    if (!flags.orbitCamera)
+    {
+      return;
+    }
+
+    const float angle = 0.012f * static_cast<float>(frame);
+    const glm::vec3 position(25.0f * std::cos(angle), -2.0f, 25.0f * std::sin(angle));
+
+    view.setCameraParameters(position, glm::lookAt(position, glm::vec3(0.0f, -8.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+
+    objects.at(2)->setOrientationEuler({ 0.0f, 0.02f * static_cast<float>(frame), 0.0f });
+
+    const auto r3d = renderer.getRenderingManager()->getRenderer3D();
+
+    r3d->renderObject(props.curtain, vke::PipelineType::curtain);
+    r3d->renderObject(props.plane, vke::PipelineType::texturedPlane);
+    r3d->renderSwordfern(props.fern);
   }
 
   // Every toggleFrames frames (0 = never) flips the view's bloom, which builds or retires its images while frames are
@@ -327,7 +441,7 @@ int main(const int argc,
     // looks at a pillar whose sun shadow only that view's cascades reach; --tonemap clamp|reinhard|aces|neutral picks
     // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
     // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
-    // --bloom-threshold F set it
+    // --bloom-threshold F set it; --debug-view velocity shows the views' velocity buffer instead of the scene
     PostFlags postFlags;
     bool raster = false;
     bool secondView = false;
@@ -419,22 +533,7 @@ int main(const int argc,
           throw std::invalid_argument("--sun-elevation needs a value");
         }
 
-        const std::string value = argv[++i];
-        size_t used = 0;
-        const float elevation = std::stof(value, &used);
-
-        if (used != value.size())
-        {
-          throw std::invalid_argument("--sun-elevation must be a number of degrees");
-        }
-
-        if (!(elevation > 0.0f && elevation <= 90.0f))
-        {
-          throw std::invalid_argument("--sun-elevation must be greater than 0 and at most 90");
-        }
-
-        const float radians = glm::radians(elevation);
-        sunDirection = glm::normalize(glm::vec3(std::cos(radians) * 0.8f, -std::sin(radians), std::cos(radians) * 0.6f));
+        sunDirection = parseSunDirection(argv[++i]);
       }
     }
 
@@ -457,7 +556,7 @@ int main(const int argc,
 
     const auto sceneView = renderer.getRenderingManager()->createView({
       .name = "Scene View",
-      .camera = renderer.getCamera(),
+      .camera = viewCamera(postFlags, renderer),
       .postProcess = postFlags.settings
     });
 
@@ -483,6 +582,8 @@ int main(const int argc,
     setupScene(renderer, objects, lights, lightRange, sun, cascades, shadowDistance, shadowBias, shadowFilterRadius, sunDirection,
                secondView);
 
+    const MotionProps motionProps = createMotionProps(renderer, postFlags);
+
     int frame = 0;
 
     while (renderer.isActive())
@@ -492,6 +593,8 @@ int main(const int argc,
       {
         gui->dockRight("Second View");
       }
+
+      animateScene(postFlags, *sceneView, objects, motionProps, renderer, frame);
 
       toggleBloomEvery(*sceneView, postFlags.bloomToggleFrames, frame++);
 

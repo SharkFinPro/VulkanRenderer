@@ -2,6 +2,7 @@
 #include "PipelineConfig.h"
 #include "PipelineConfig2D.h"
 #include "PipelineConfigRenderObject.h"
+#include "PipelineConfigVelocity.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "components/assets/AssetManager.h"
 #include "components/lighting/LightingManager.h"
@@ -65,6 +66,15 @@ namespace vke {
                                                 const float time) const
   {
     m_swordfernPipeline->render(renderInfo, ferns, time);
+  }
+
+  void PipelineManager::renderSwordfernVelocity(const RenderInfo* renderInfo,
+                                                const std::span<const Swordfern> ferns,
+                                                vk::DescriptorSet velocityDescriptorSet,
+                                                const float time,
+                                                const float previousTime) const
+  {
+    m_swordfernPipeline->renderVelocity(renderInfo, ferns, velocityDescriptorSet, time, previousTime);
   }
 
   const SwordfernPipeline& PipelineManager::getSwordfernPipeline() const
@@ -164,6 +174,8 @@ namespace vke {
     create2DPipelines(assetManager);
 
     createRenderObjectPipelines(assetManager, renderingManager, lightingManager);
+
+    createVelocityPipelines(assetManager, renderingManager);
 
     createMiscPipelines(assetManager, renderingManager, lightingManager);
 
@@ -282,6 +294,30 @@ namespace vke {
       PipelineConfig::createSkyPipelineOptions(m_logicalDevice));
   }
 
+  void PipelineManager::createVelocityPipelines(const std::shared_ptr<AssetManager>& assetManager,
+                                                const std::shared_ptr<RenderingManager>& renderingManager)
+  {
+    const auto renderer3D = renderingManager->getRenderer3D();
+    const auto sceneLayout = renderer3D->getSceneDescriptorSetLayout();
+    const auto materialLayout = assetManager->getMaterialDescriptorSetLayout();
+    const auto velocityLayout = renderer3D->getVelocityDescriptorSetLayout();
+
+    createGraphicsPipeline(PipelineType::velocityObject,
+      PipelineConfig::createVelocityObjectPipelineOptions(sceneLayout, materialLayout, velocityLayout));
+
+    createGraphicsPipeline(PipelineType::velocityTexturedPlane,
+      PipelineConfig::createVelocityTexturedPlanePipelineOptions(sceneLayout, materialLayout, velocityLayout));
+
+    createGraphicsPipeline(PipelineType::velocityCurtain,
+      PipelineConfig::createVelocityCurtainPipelineOptions(sceneLayout, materialLayout, velocityLayout));
+
+    createGraphicsPipeline(PipelineType::velocityVolumeSurface,
+      PipelineConfig::createVelocityVolumeSurfacePipelineOptions(sceneLayout, materialLayout, velocityLayout));
+
+    createGraphicsPipeline(PipelineType::velocityDebug,
+      PipelineConfig::createVelocityDebugPipelineOptions(renderingManager->getVelocityImagesDescriptorSetLayout()));
+  }
+
   void PipelineManager::createMiscPipelines(const std::shared_ptr<AssetManager>& assetManager,
                                             const std::shared_ptr<RenderingManager>& renderingManager,
                                             const std::shared_ptr<LightingManager>& lightingManager)
@@ -291,7 +327,8 @@ namespace vke {
     m_linePipeline = std::make_unique<LinePipeline>(m_logicalDevice);
 
     m_swordfernPipeline = std::make_unique<SwordfernPipeline>(
-      m_logicalDevice, m_commandPool, m_descriptorPool, lightingManager->getLightingDescriptorSet());
+      m_logicalDevice, m_commandPool, m_descriptorPool, lightingManager->getLightingDescriptorSet(),
+      renderingManager->getRenderer3D()->getVelocityDescriptorSetLayout());
 
     createGraphicsPipeline(PipelineType::grid,
       PipelineConfig::createGridPipelineOptions(m_logicalDevice));

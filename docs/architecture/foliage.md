@@ -34,7 +34,14 @@ foliage tracer or their shaders, and update it in the same change when that beha
   kind's vertex shader and `Foliage.frag` (set 0: view projection at binding 0, leaf texture at 1; set 1: the lighting
   set), the leaf texture, and a `FoliageGeneratorPipeline`, the kind's compute shader with a push-constant block as
   its only input (built only where ray tracing is supported).
-- A kind derives from it (`SwordfernPipeline`) and adds `render` (push its params, draw its strips) and `generate`
+- It also builds the kind's velocity prepass pipeline (`VelocityFoliage.frag` over the kind's velocity vertex shader,
+  single sample, no blending, cut out at `FOLIAGE_DISCARD_ALPHA`; set 0 as the raster pipeline's, set 2 the velocity
+  set), kept in the class rather than under a `PipelineType` since each kind brings its own. The kind's velocity vertex
+  shader evaluates its shape function twice, at the current and the previous foliage time, and its push block is the
+  raster block followed by the previous time (`swordfern::VelocityPushConstant`). See
+  [rendering.md](rendering.md#velocity-buffer).
+- A kind derives from it (`SwordfernPipeline`) and adds `render` (push its params, draw its strips),
+  `renderVelocity` (the same draws in the velocity prepass) and `generate`
   (push the vertex buffer address, the range and its params, dispatch one invocation per vertex in groups of 64).
   `PipelineManager` owns one per kind.
 

@@ -13,9 +13,9 @@ namespace vke {
 
   // The passes a view can run over its scene color, after the scene pass, in the order they appear. Engine-independent:
   // checked by the postChain headless test.
-  enum class PostPass : uint8_t { bloom, tonemap };
+  enum class PostPass : uint8_t { bloom, tonemap, velocityDebug };
 
-  inline constexpr std::array allPostPasses { PostPass::bloom, PostPass::tonemap };
+  inline constexpr std::array allPostPasses { PostPass::bloom, PostPass::tonemap, PostPass::velocityDebug };
 
   inline constexpr std::size_t s_postPassCount = allPostPasses.size();
 
@@ -39,7 +39,8 @@ namespace vke {
     switch (pass)
     {
       case PostPass::bloom: return PostPassKind::side;
-      case PostPass::tonemap: return PostPassKind::final;
+      case PostPass::tonemap:
+      case PostPass::velocityDebug: return PostPassKind::final;
     }
 
     return PostPassKind::final;
@@ -54,9 +55,11 @@ namespace vke {
 
   inline constexpr bool s_postPassesNeedPingPong = anyPostPassIsTransform();
 
-  // The passes of a view, in order, written to out, and how many: the bloom when bloom is set, then the tonemap. out
+  // The passes of a view, in order, written to out, and how many: the bloom when bloom is set, then the tonemap; with
+  // velocityDebug the chain is the velocity visualization alone, which replaces the tonemap and needs no bloom. out
   // holds at least s_postPassCount; a pass that does not fit is dropped.
   [[nodiscard]] constexpr std::size_t buildPostChain(const bool bloom,
+                                                     const bool velocityDebug,
                                                      const std::span<PostPass> out)
   {
     std::size_t count = 0;
@@ -68,6 +71,13 @@ namespace vke {
       }
     };
 
+    if (velocityDebug)
+    {
+      append(PostPass::velocityDebug);
+
+      return count;
+    }
+
     if (bloom)
     {
       append(PostPass::bloom);
@@ -78,11 +88,13 @@ namespace vke {
     return count;
   }
 
-  // The chain of a view's settings: the bloom when bloomActive
+  // The chain of a view's settings: the velocity debug view alone, else the bloom when bloomActive and the tonemap
   [[nodiscard]] constexpr std::size_t buildPostChain(const PostProcessSettings& settings,
                                                      const std::span<PostPass> out)
   {
-    return buildPostChain(bloomActive(settings.bloom), out);
+    const bool velocityDebug = settings.debugView == PostDebugView::velocity;
+
+    return buildPostChain(bloomActive(settings.bloom) && !velocityDebug, velocityDebug, out);
   }
 
   [[nodiscard]] constexpr bool postChainHas(const std::span<const PostPass> chain,
@@ -91,14 +103,17 @@ namespace vke {
     return std::find(chain.begin(), chain.end(), pass) != chain.end();
   }
 
-  // Not empty, each pass at most once, and the tonemap, the one final pass, last
+  // Not empty, each pass at most once, and exactly one final pass (the tonemap or a debug view), last
   [[nodiscard]] constexpr bool isValidPostChain(const std::span<const PostPass> chain)
   {
     const auto once = [chain](const PostPass pass) {
       return std::count(chain.begin(), chain.end(), pass) <= 1;
     };
 
-    return !chain.empty() && chain.back() == PostPass::tonemap
+    const auto finals = std::count_if(chain.begin(), chain.end(),
+                                      [](const PostPass pass) { return postPassKind(pass) == PostPassKind::final; });
+
+    return !chain.empty() && postPassKind(chain.back()) == PostPassKind::final && finals == 1
       && std::all_of(allPostPasses.begin(), allPostPasses.end(), once);
   }
 
@@ -162,13 +177,15 @@ namespace vke {
     {
       case PostPass::bloom: return "Bloom";
       case PostPass::tonemap: return "Tonemap";
+      case PostPass::velocityDebug: return "Velocity debug";
     }
 
     return "";
   }
 
   // The pipeline a pass draws with; the tonemap composites the bloom when the chain has one, and the bloom's first
-  // pipeline is its prefilter (it draws with three, see recordBloom).
+  // pipeline is its prefilter (it draws with three, see recordBloom). The velocity debug pass reads the velocity
+  // images, not the chain's image.
   [[nodiscard]] constexpr PipelineType postPassPipeline(const PostPass pass,
                                                         const bool bloomed = false)
   {
@@ -176,6 +193,7 @@ namespace vke {
     {
       case PostPass::bloom: return PipelineType::bloomPrefilter;
       case PostPass::tonemap: return bloomed ? PipelineType::tonemapBloom : PipelineType::tonemap;
+      case PostPass::velocityDebug: return PipelineType::velocityDebug;
     }
 
     return PipelineType::tonemap;
@@ -183,6 +201,7 @@ namespace vke {
 
   static_assert(isValidPostChain(std::array { PostPass::tonemap }));
   static_assert(isValidPostChain(std::array { PostPass::bloom, PostPass::tonemap }));
+  static_assert(isValidPostChain(std::array { PostPass::velocityDebug }));
 
 } // namespace vke
 

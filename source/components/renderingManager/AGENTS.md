@@ -58,6 +58,14 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
 - A view's bloom images exist only while `bloomActive` (enabled, intensity above 0), set by
   `RenderTarget::setBloomWanted` in `collectRenderedViews`; the post chain is built from whether the target holds them,
   never from the live settings, so a settings change after collection cannot leave a bloom pass without images.
+- A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (today the velocity debug view), set by
+  `RenderTarget::setVelocityWanted` in `collectRenderedViews`; the prepass and the debug pass follow the collected
+  decision (`RenderInfo::velocity`, `RenderTarget::getDebugView`), never the live settings. A view that does not want
+  velocity records no pass or barrier, writes no previous-model data and holds no image. Previous transforms follow
+  [rendering.md](../../../docs/architecture/rendering.md#velocity-buffer): the camera's in `MotionHistory`, an
+  object's in the `TransformHistory` the renderer keeps on it; never grow `ObjectData` for them. A new opaque pipeline
+  drawn in the scene pass gets a velocity variant (`velocityPipelineFor`), or the pixels it covers show the
+  background velocity.
 - A view's post processing (`PostProcessSettings`) costs nothing it does not use: a manual exposure records no pass,
   barrier or buffer write, and a per-frame descriptor set is never rewritten for it. The target still holds the two
   small exposure buffers (1 KiB histogram, 16 B state) and one exposure set per frame, and the tonemap binds set 1

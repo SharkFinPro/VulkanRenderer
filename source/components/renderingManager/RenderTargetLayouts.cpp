@@ -89,7 +89,8 @@ namespace vke {
       m_imGuiImageLayout(createLayout(*logicalDevice, imGuiImage)),
       m_outlineMaskLayout(createLayout(*logicalDevice, sampledImage)),
       m_rayTracingImagesLayout(createLayout(*logicalDevice, sampledImages)),
-      m_exposureLayout(createLayout(*logicalDevice, exposureBindings))
+      m_exposureLayout(createLayout(*logicalDevice, exposureBindings)),
+      m_velocityImagesLayout(createLayout(*logicalDevice, sampledImages))
   {
     // Its stages are ray tracing stages, which a device without ray tracing has none of
     if (logicalDevice->getPhysicalDevice()->supportsRayTracing())
@@ -126,6 +127,11 @@ namespace vke {
   vk::DescriptorSetLayout RenderTargetLayouts::getExposureDescriptorSetLayout() const
   {
     return *m_exposureLayout;
+  }
+
+  vk::DescriptorSetLayout RenderTargetLayouts::getVelocityImagesDescriptorSetLayout() const
+  {
+    return *m_velocityImagesLayout;
   }
 
   vk::Sampler RenderTargetLayouts::getSampler() const

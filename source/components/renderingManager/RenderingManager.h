@@ -31,6 +31,7 @@ namespace vke {
   class Surface;
   class SwapChain;
   class UploadQueue;
+  class VelocityTarget;
   class Window;
 
   // After shutdown() it is inert: what needs the GPU or the swapchain throws std::logic_error, and the renderers and the
@@ -79,6 +80,9 @@ namespace vke {
 
     // Set 0 of the exposure pipelines and set 1 of the tonemap pipeline: a view's scene image, histogram and exposure.
     [[nodiscard]] vk::DescriptorSetLayout getExposureDescriptorSetLayout() const;
+
+    // Set 0 of the velocity debug pipeline: a view's velocity (binding 0) and depth (binding 1) images
+    [[nodiscard]] vk::DescriptorSetLayout getVelocityImagesDescriptorSetLayout() const;
 
     [[nodiscard]] vk::Format getSwapChainImageFormat() const;
 
@@ -232,6 +236,16 @@ namespace vke {
     // Fills m_renderedViews and m_viewInfos with the views that have area this frame; returns whether there are any.
     [[nodiscard]] bool collectRenderedViews(uint32_t currentFrame);
 
+    // Makes the view's target hold exactly what the view's settings ask of this frame (bloom images, velocity images,
+    // the debug view the post chain shows) and applies a pending View::resetMotionHistory
+    void prepareViewTarget(View& view,
+                           bool rendered) const;
+
+    // Marks info as recording a velocity prepass, with the previous view-projection from the target's motion history,
+    // when the view has velocity images
+    static void setVelocityInfo(RenderInfo& info,
+                                VelocityTarget* velocityTarget);
+
     // Records everything the rendered views share, then each view's passes
     void recordViews(const std::shared_ptr<PipelineManager>& pipelineManager,
                      const std::shared_ptr<LightingManager>& lightingManager,
@@ -243,11 +257,17 @@ namespace vke {
                     const std::shared_ptr<PipelineManager>& pipelineManager,
                     const std::shared_ptr<LightingManager>& lightingManager);
 
+    // The view's velocity prepass, before its scene pass; records nothing unless collectRenderedViews found the view
+    // wanting velocity
+    void recordViewVelocity(size_t viewIndex,
+                            const std::shared_ptr<PipelineManager>& pipelineManager);
+
     // In the picking view only
     void recordViewPicking(size_t viewIndex,
                            const std::shared_ptr<PipelineManager>& pipelineManager);
 
-    // The view's scene pass: the traced image composited or the raster scene, then the overlays
+    // The view's velocity prepass when it has one, then its scene pass: the traced image composited or the raster scene,
+    // then the overlays
     void recordViewScene(size_t viewIndex,
                          bool traced,
                          const std::shared_ptr<PipelineManager>& pipelineManager,

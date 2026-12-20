@@ -191,6 +191,9 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/RenderTargetFormats.h
   components/renderingManager/RenderTargetLayouts.cpp
   components/renderingManager/RenderTargetLayouts.h
+  components/renderingManager/Velocity.h
+  components/renderingManager/VelocityTarget.cpp
+  components/renderingManager/VelocityTarget.h
   components/renderingManager/View.cpp
   components/renderingManager/View.h
   components/renderingManager/ViewMask.h
@@ -312,6 +315,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/ShutdownRegistry.h
   utilities/TextureSlots.h
   utilities/TimingSpans.h
+  utilities/TransformHistory.h
   utilities/UploadSchedule.h
 )
 

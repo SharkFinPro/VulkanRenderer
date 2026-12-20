@@ -127,6 +127,15 @@ namespace vke {
                             size_t viewIndex,
                             bool rayTracing) const;
 
+    // The velocity prepass of the view at viewIndex, inside a pass over the view's VelocityTarget: the opaque geometry
+    // of the view's own lists (the scene pass's, culled and sorted once) through the velocity pipelines, and the
+    // foliage. Particles, smoke, lines, the grid, outlines, 2D and the sky are not drawn, nor are the crosses and snake
+    // pipelines, so their pixels keep the cleared velocity and depth. Only for a view whose RenderInfo::velocity was
+    // set when updateSceneData and recordViewUniforms ran.
+    void renderVelocity(const RenderInfo* renderInfo,
+                        const std::shared_ptr<PipelineManager>& pipelineManager,
+                        size_t viewIndex) const;
+
     // Draws the point and spot light lists updateSceneData built, once per frame
     void renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
                           const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -355,6 +364,10 @@ namespace vke {
     // The scene set (set 0 of the object pipelines): the object table at binding 0, the camera at binding 1 and the draw
     // slots at binding 2.
     [[nodiscard]] vk::DescriptorSetLayout getSceneDescriptorSetLayout() const;
+
+    // Set 2 of the velocity pipelines: the previous model matrices by object table slot (binding 0, storage buffer) and
+    // the view's current and previous view-projection (binding 1, uniform buffer), vertex stage only.
+    [[nodiscard]] vk::DescriptorSetLayout getVelocityDescriptorSetLayout() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getNoiseDescriptorSetLayout() const;
 
@@ -589,6 +602,17 @@ namespace vke {
     std::chrono::steady_clock::time_point m_foliageEpoch = std::chrono::steady_clock::now();
     float m_foliageTime = 0.0f;
 
+    // The foliage time of the frame before, which the velocity prepass poses the foliage at to find its sway motion
+    float m_previousFoliageTime = 0.0f;
+    bool m_hasFoliageTime = false;
+
+    // Counts updateSceneData calls, the frames the objects' transform histories are stamped with
+    uint64_t m_sceneFrame = 0;
+
+    // Whether some rendered view of this frame records a velocity prepass, as its RenderInfo::velocity said: only then
+    // are the previous models written, in the object table's second buffer
+    bool m_velocityActive = false;
+
     std::vector<std::shared_ptr<SmokeSystem>> m_smokeSystemsToRender;
 
     std::vector<ParticleSystemSubmission> m_particleSystemsToRender;
@@ -602,6 +626,11 @@ namespace vke {
     std::shared_ptr<UniformBuffer> m_cameraUniform;
 
     std::shared_ptr<DescriptorSet> m_sceneDescriptorSet;
+
+    // The velocity set: previous models (written when a frame first needs them) and the view-projections
+    std::shared_ptr<UniformBuffer> m_velocityCameraUniform;
+
+    std::shared_ptr<DescriptorSet> m_velocityDescriptorSet;
 
     std::shared_ptr<DescriptorSet> m_noiseDescriptorSet;
 
@@ -687,12 +716,37 @@ namespace vke {
     // Fills m_tracedVolumeChunks from the chunks gatherVolumeChunks found; only frames that ray trace call it
     void gatherTracedVolumeChunks();
 
-    void writeObjectTable(uint32_t currentFrame);
+    void writeObjectTable(std::span<const RenderInfo> views,
+                          uint32_t currentFrame);
 
-    // Writes the object's table entry and records its key and world bounds, which are by slot
+    // The camera block of the scene set and, for a view that records velocity, the velocity set's
+    void recordCameraUniforms(const RenderInfo& viewInfo) const;
+
+    void advanceFoliageTime(std::chrono::steady_clock::time_point now);
+
+    // Writes the object's table entry and records its key and world bounds, which are by slot. A previousEntry gets the
+    // matrix the object had in the frame before.
     void writeObjectEntry(ObjectData& entry,
+                          glm::mat4* previousEntry,
                           const RenderObject& object,
                           uint32_t pickId);
+
+    // Counts the frame, decides m_velocityActive from the views and, when it holds, makes the frame's previous model
+    // buffer fit objectCount entries
+    void prepareVelocity(std::span<const RenderInfo> views,
+                         uint32_t currentFrame,
+                         size_t objectCount);
+
+    // Draws one velocity pipeline's runs. pipelineType is the main pass pipeline the runs belong to.
+    void renderVelocityRuns(const RenderInfo* renderInfo,
+                            const std::shared_ptr<PipelineManager>& pipelineManager,
+                            PipelineType pipelineType,
+                            PipelineType velocityType,
+                            const std::vector<DrawRun>& runs) const;
+
+    void renderVelocityVolumeSurfaces(const RenderInfo* renderInfo,
+                                      const std::shared_ptr<PipelineManager>& pipelineManager,
+                                      const ViewDrawLists& lists) const;
 
     // Fills the draw slots with every pass's runs, each list at the offset the previous one ended at. Returns the
     // number of slots written.
@@ -790,9 +844,12 @@ namespace vke {
                             bool byMaterial,
                             uint32_t maskValue);
 
+    // Pushes the pipeline type's constants through layoutType's layout, which is pipelineType's own except for the velocity
+    // variants, whose layouts carry the same ranges
     void bindPushConstant(const std::shared_ptr<PipelineManager>& pipelineManager,
                           const std::shared_ptr<CommandBuffer>& commandBuffer,
-                          PipelineType pipelineType) const;
+                          PipelineType pipelineType,
+                          PipelineType layoutType) const;
 
     void bindDescriptorSets(const std::shared_ptr<PipelineManager>& pipelineManager,
                             const std::shared_ptr<LightingManager>& lightingManager,
@@ -803,6 +860,8 @@ namespace vke {
     void createDescriptorSets();
 
     void createSceneDescriptorSet();
+
+    void createVelocityDescriptorSet();
 
     [[nodiscard]] std::array<vk::WriteDescriptorSet, 3> getSceneDescriptorWrites(vk::DescriptorSet descriptorSet,
                                                                                   size_t frame) const;

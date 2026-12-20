@@ -30,6 +30,22 @@ namespace vke {
     return objectsReplaced || slotsReplaced;
   }
 
+  bool ObjectTable::reservePrevious(const uint32_t frame,
+                                    const size_t objectCount)
+  {
+    return grow(m_frames[frame].previousModels, objectCount, sizeof(glm::mat4));
+  }
+
+  glm::mat4* ObjectTable::getPreviousModels(const uint32_t frame) const
+  {
+    return static_cast<glm::mat4*>(m_frames[frame].previousModels.mapped);
+  }
+
+  const vk::DescriptorBufferInfo& ObjectTable::getPreviousModelsBufferInfo(const uint32_t frame) const
+  {
+    return m_frames[frame].previousModels.bufferInfo;
+  }
+
   ObjectData* ObjectTable::getEntries(const uint32_t frame) const
   {
     return static_cast<ObjectData*>(m_frames[frame].objects.mapped);
@@ -71,8 +87,11 @@ namespace vke {
     }
 
     // Retired rather than destroyed, so nothing here depends on which frames could still be using it. Freeing the
-    // memory unmaps it.
-    m_logicalDevice->retireHandles(std::move(target));
+    // memory unmaps it. A buffer that was never made holds nothing to retire.
+    if (target.capacity > 0)
+    {
+      m_logicalDevice->retireHandles(std::move(target));
+    }
 
     target = {};
 

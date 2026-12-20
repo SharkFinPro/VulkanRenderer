@@ -49,6 +49,15 @@ namespace {
 
     std::array<PostPass, 1> small {};
     check(vke::buildPostChain(settings, small) == 1, "a chain that does not fit is cut to the capacity");
+
+    settings.debugView = vke::PostDebugView::velocity;
+    check(chainOf(settings) == std::vector { PostPass::velocityDebug },
+          "the velocity debug view replaces the tonemap and the bloom");
+
+    std::array<PostPass, vke::s_postPassCount> passes {};
+    check(vke::buildPostChain(true, true, passes) == 1 && passes[0] == PostPass::velocityDebug,
+          "the debug view stands alone however the bloom is held");
+    check(vke::buildPostChain(true, false, passes) == 2, "a held bloom without the debug view is the bloom and tonemap");
   }
 
   void checkValidity()
@@ -66,6 +75,11 @@ namespace {
     check(!vke::isValidPostChain(bloomLast), "the tonemap must be last");
     check(!vke::isValidPostChain(bloomTwice), "a pass at most once");
     check(!vke::isValidPostChain(bloomOnly), "a chain without the tonemap is invalid");
+    check(vke::isValidPostChain(std::array { PostPass::velocityDebug }), "the velocity debug view alone is valid");
+    check(!vke::isValidPostChain(std::array { PostPass::tonemap, PostPass::velocityDebug }),
+          "two final passes are invalid");
+    check(!vke::isValidPostChain(std::array { PostPass::velocityDebug, PostPass::tonemap }),
+          "two final passes are invalid in either order");
   }
 
   void checkBuiltChainsAreValid()
@@ -84,6 +98,7 @@ namespace {
   {
     check(vke::postPassKind(PostPass::bloom) == PostPassKind::side, "bloom is a side pass");
     check(vke::postPassKind(PostPass::tonemap) == PostPassKind::final, "the tonemap is the final pass");
+    check(vke::postPassKind(PostPass::velocityDebug) == PostPassKind::final, "the velocity debug view is a final pass");
     check(!vke::s_postPassesNeedPingPong, "no pass is a transform, so no view needs the ping-pong image");
   }
 
@@ -231,6 +246,9 @@ namespace {
     check(vke::postPassPipeline(PostPass::tonemap, true) == vke::PipelineType::tonemapBloom,
           "the tonemap with a bloom composites it");
     check(vke::postPassPipeline(PostPass::bloom) == vke::PipelineType::bloomPrefilter, "bloom starts with its prefilter");
+    check(std::string_view(vke::postPassName(PostPass::velocityDebug)) == "Velocity debug", "the debug view's span name");
+    check(vke::postPassPipeline(PostPass::velocityDebug, true) == vke::PipelineType::velocityDebug,
+          "the debug view's pipeline");
   }
 
 } // namespace

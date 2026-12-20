@@ -230,7 +230,7 @@ namespace {
     settings.bloom.intensity = 0.1f;
     check(buildPostChain(settings, passes) == 2 && passes[0] == PostPass::bloom,
           "an active bloom builds the bloom pass first");
-    check(buildPostChain(false, passes) == 1 && buildPostChain(true, passes) == 2,
+    check(buildPostChain(false, false, passes) == 1 && buildPostChain(true, false, passes) == 2,
           "the chain follows the flag it is given");
   }
 

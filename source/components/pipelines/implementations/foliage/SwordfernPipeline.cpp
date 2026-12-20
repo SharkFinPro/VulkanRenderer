@@ -31,13 +31,16 @@ namespace vke {
   SwordfernPipeline::SwordfernPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                        const vk::raii::CommandPool& commandPool,
                                        const vk::DescriptorPool descriptorPool,
-                                       const std::shared_ptr<DescriptorSet>& lightingDescriptorSet)
-    : FoliagePipeline(logicalDevice, commandPool, descriptorPool, lightingDescriptorSet, {
+                                       const std::shared_ptr<DescriptorSet>& lightingDescriptorSet,
+                                       const vk::DescriptorSetLayout velocityDescriptorSetLayout)
+    : FoliagePipeline(logicalDevice, commandPool, descriptorPool, lightingDescriptorSet, velocityDescriptorSetLayout, {
         .vertexShader = "assets/shaders/foliage/Swordfern.vert.spv",
         .generatorShader = "assets/shaders/foliage/Swordfern.comp.spv",
         .texturePath = "assets/foliage/swordfern.png",
         .pushConstantSize = sizeof(SwordfernPushConstant),
-        .generatorPushConstantSize = sizeof(SwordfernGeneratorPushConstant)
+        .generatorPushConstantSize = sizeof(SwordfernGeneratorPushConstant),
+        .velocityVertexShader = "assets/shaders/foliage/VelocitySwordfern.vert.spv",
+        .velocityPushConstantSize = sizeof(swordfern::VelocityPushConstant)
       })
   {}
 
@@ -61,6 +64,34 @@ namespace vke {
 
       pushConstants<SwordfernPushConstant>(renderInfo->commandBuffer, vk::ShaderStageFlagBits::eVertex, 0,
                                            makePushConstant(fern, time));
+
+      renderInfo->commandBuffer->draw(swordfern::stripVertexCount(fern), static_cast<uint32_t>(fern.frondCount), 0, 0);
+    }
+  }
+
+  void SwordfernPipeline::renderVelocity(const RenderInfo* renderInfo,
+                                         const std::span<const Swordfern> ferns,
+                                         const vk::DescriptorSet velocityDescriptorSet,
+                                         const float time,
+                                         const float previousTime) const
+  {
+    if (ferns.empty())
+    {
+      return;
+    }
+
+    beginVelocityRendering(renderInfo, velocityDescriptorSet);
+
+    for (const Swordfern& fern : ferns)
+    {
+      if (swordfern::isEmpty(fern))
+      {
+        continue;
+      }
+
+      getVelocityPipeline().pushConstants<swordfern::VelocityPushConstant>(
+        renderInfo->commandBuffer, vk::ShaderStageFlagBits::eVertex, 0,
+        { .fern = makePushConstant(fern, time), .previousTime = previousTime });
 
       renderInfo->commandBuffer->draw(swordfern::stripVertexCount(fern), static_cast<uint32_t>(fern.frondCount), 0, 0);
     }

@@ -50,6 +50,16 @@ namespace vke {
     static_assert(offsetof(PushConstant, time) == 76);
     static_assert(sizeof(PushConstant) == 80);
 
+    // The velocity vertex shader's block (VelocitySwordfern.vert): the pose of the draw, then the foliage time of the
+    // frame before, at which the same shape function gives each point's previous position
+    struct VelocityPushConstant {
+      PushConstant fern;
+      float previousTime;
+    };
+
+    static_assert(offsetof(VelocityPushConstant, previousTime) == 80);
+    static_assert(sizeof(VelocityPushConstant) == 84);
+
     // The generator's push-constant block in Swordfern.comp; the params start at 16, as their mat4 aligns them there
     struct GeneratorPushConstant {
       uint64_t vertices;

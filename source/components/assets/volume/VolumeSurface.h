@@ -10,6 +10,7 @@
 #include "utilities/Bounds.h"
 #include "utilities/CompletionQueue.h"
 #include "utilities/JobPool.h"
+#include "utilities/TransformHistory.h"
 #include "VolumeVertex.h"
 #include <cstdint>
 #include <deque>
@@ -98,6 +99,10 @@ namespace vke {
     // The chunks to draw, in no particular order, valid until the next update().
     [[nodiscard]] std::span<const DisplayedChunk> getDisplayedChunks() const;
 
+    // The model matrix the renderer last submitted the surface with, and the one before, for the velocity buffer; kept
+    // by the renderer, like RenderObject's.
+    [[nodiscard]] TransformHistory& getTransformHistory() const;
+
   protected:
     // Cancels the work and lets go of the meshes, the palettes and the upload queue.
     void destroyVulkanObjects() override;
@@ -129,6 +134,8 @@ namespace vke {
     bool m_cancelled = false;
 
     bool m_castsShadows = true;
+
+    mutable TransformHistory m_transformHistory;
 
     // By chunk; null where a chunk shows nothing
     std::vector<std::shared_ptr<Mesh>> m_meshes;

@@ -10,6 +10,8 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
   Plain descriptor pools are only for engine-lifetime owners (renderer, lighting, pipelines).
 - A `RenderObject` has no uniform buffer or descriptor set of its own; per-object data lives in the renderer's object
   table. Materials are shared per (texture, specular map) pair and held weakly by `AssetManager`.
+- `RenderObject` and `VolumeSurface` carry a `TransformHistory` the renderer writes while it records (the matrices of
+  the last two frames, for the velocity buffer). It is renderer state, not the application's: nothing else sets it.
 - `Model` is the synchronous path (CPU arrays, BLAS built and waited for at creation); `Mesh` is the non-blocking one
   through the upload queue, and `Mesh::draw` on a mesh that is not ready is skipped, not an error.
 - Loading a model file goes through `importModel` (`objects/ModelImport.h`), which must stay free of the engine and the

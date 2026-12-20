@@ -7,6 +7,8 @@
 #include "PostChain.h"
 #include "RenderTarget.h"
 #include "RenderTargetLayouts.h"
+#include "Velocity.h"
+#include "VelocityTarget.h"
 #include "View.h"
 #include "renderer2D/Renderer2D.h"
 #include "renderer3D/Renderer3D.h"
@@ -307,6 +309,13 @@ namespace vke {
     requireActive("RenderingManager::getExposureDescriptorSetLayout");
 
     return m_renderTargetLayouts->getExposureDescriptorSetLayout();
+  }
+
+  vk::DescriptorSetLayout RenderingManager::getVelocityImagesDescriptorSetLayout() const
+  {
+    requireActive("RenderingManager::getVelocityImagesDescriptorSetLayout");
+
+    return m_renderTargetLayouts->getVelocityImagesDescriptorSetLayout();
   }
 
   vk::Format RenderingManager::getSwapChainImageFormat() const
@@ -726,6 +735,16 @@ namespace vke {
     return m_supportedPresentModes;
   }
 
+  namespace {
+
+    // Whether the view's final post pass is the velocity debug view, as collectRenderedViews left its target
+    [[nodiscard]] bool showsVelocityDebug(const RenderTarget& target)
+    {
+      return target.getDebugView() == PostDebugView::velocity && target.getVelocityTarget() != nullptr;
+    }
+
+  } // namespace
+
   bool RenderingManager::collectRenderedViews(const uint32_t currentFrame)
   {
     m_renderedViews.clear();
@@ -736,10 +755,10 @@ namespace vke {
     {
       const bool rendered = view->m_extent.width != 0 && view->m_extent.height != 0;
 
-      // Before anything is recorded, since recording binds the bloom's sets
+      // Before anything is recorded, since recording binds the bloom's and the velocity's sets
       if (view->m_renderTarget)
       {
-        view->m_renderTarget->setBloomWanted(rendered && bloomActive(view->m_postProcess.bloom));
+        prepareViewTarget(*view, rendered);
       }
 
       if (!rendered)
@@ -761,6 +780,8 @@ namespace vke {
         .viewMask = view->getViewMask()
       });
 
+      setVelocityInfo(m_viewInfos.back(), view->m_renderTarget->getVelocityTarget());
+
       m_viewFlags.push_back(ViewFrameFlags {
         .rendered = true,
         .hovered = view->m_isHovered
@@ -768,6 +789,43 @@ namespace vke {
     }
 
     return !m_renderedViews.empty();
+  }
+
+  void RenderingManager::prepareViewTarget(View& view,
+                                           const bool rendered) const
+  {
+    RenderTarget& target = *view.m_renderTarget;
+    const PostProcessSettings& settings = view.m_postProcess;
+    const bool velocityDebug = rendered && settings.debugView == PostDebugView::velocity;
+
+    // The debug view replaces the tonemap, so the bloom that would feed it has no use
+    target.setBloomWanted(rendered && bloomActive(settings.bloom) && !velocityDebug);
+    target.setVelocityWanted(rendered && velocityWanted(settings));
+    target.setDebugView(velocityDebug ? PostDebugView::velocity : PostDebugView::none);
+
+    if (view.m_motionHistoryReset)
+    {
+      view.m_motionHistoryReset = false;
+
+      if (VelocityTarget* velocityTarget = target.getVelocityTarget())
+      {
+        velocityTarget->getMotionHistory().reset();
+      }
+    }
+  }
+
+  void RenderingManager::setVelocityInfo(RenderInfo& info,
+                                         VelocityTarget* velocityTarget)
+  {
+    if (!velocityTarget)
+    {
+      return;
+    }
+
+    // The camera's own matrices, which carry no jitter
+    info.velocity = true;
+    info.previousViewProjection =
+      velocityTarget->getMotionHistory().advance(info.getProjectionMatrix() * info.viewMatrix);
   }
 
   void RenderingManager::recordViews(const std::shared_ptr<PipelineManager>& pipelineManager,
@@ -887,6 +945,28 @@ namespace vke {
     recordViewScene(viewIndex, traced, pipelineManager, lightingManager);
 
     recordViewPost(viewIndex, pipelineManager);
+  }
+
+  void RenderingManager::recordViewVelocity(const size_t viewIndex,
+                                            const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+
+    // The collected decision, not the live settings
+    if (!renderInfo.velocity)
+    {
+      return;
+    }
+
+    const VelocityTarget& velocityTarget = *m_renderedViews[viewIndex]->m_renderTarget->getVelocityTarget();
+
+    const GpuProfileScope velocityScope(*renderInfo.commandBuffer, "Velocity");
+
+    velocityTarget.beginRendering(renderInfo.commandBuffer);
+
+    m_renderer3D->renderVelocity(&renderInfo, pipelineManager, viewIndex);
+
+    velocityTarget.endRendering(renderInfo.commandBuffer);
   }
 
   void RenderingManager::measureFrameSeconds()
@@ -1010,8 +1090,19 @@ namespace vke {
 
     pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, pipelineType);
 
-    pipelineManager->bindGraphicsPipelineDescriptorSet(
-      renderInfo.commandBuffer, pipelineType, target.getPostSourceDescriptorSet(step.source, currentFrame), 0);
+    if (step.pass == PostPass::velocityDebug)
+    {
+      pipelineManager->bindGraphicsPipelineDescriptorSet(
+        renderInfo.commandBuffer, pipelineType, target.getVelocityTarget()->getDescriptorSet(), 0);
+
+      pipelineManager->pushGraphicsPipelineConstants<VelocityDebugPush>(
+        renderInfo.commandBuffer, pipelineType, vk::ShaderStageFlagBits::eFragment, 0, VelocityDebugPush {});
+    }
+    else
+    {
+      pipelineManager->bindGraphicsPipelineDescriptorSet(
+        renderInfo.commandBuffer, pipelineType, target.getPostSourceDescriptorSet(step.source, currentFrame), 0);
+    }
 
     if (step.pass == PostPass::tonemap)
     {
@@ -1031,17 +1122,23 @@ namespace vke {
 
     const GpuProfileScope postScope(*renderInfo.commandBuffer, "Post");
 
+    const RenderTarget& target = *view.m_renderTarget;
+
+    // The debug view shows the velocity images with no use for an exposure
+    const bool velocityDebug = showsVelocityDebug(target);
+
     // A manual exposure records nothing here
-    if (view.getPostProcessSettings().exposure.mode == ExposureMode::automatic)
+    if (!velocityDebug && view.getPostProcessSettings().exposure.mode == ExposureMode::automatic)
     {
       recordViewExposure(viewIndex, pipelineManager);
     }
 
     std::array<PostPass, s_postPassCount> passes;
-    // Bloom is in the chain exactly when the target holds its images, which collectRenderedViews decided from the
-    // settings of that moment, so a later change cannot leave the chain without images to record
+    // Bloom is in the chain exactly when the target holds its images, and the velocity debug pass when it holds the
+    // velocity ones and the view's debug view is that, which collectRenderedViews decided from the settings of that
+    // moment, so a later change cannot leave the chain without images to record
     const std::span<const PostPass> chain(
-      passes.data(), buildPostChain(view.m_renderTarget->getBloomTarget() != nullptr, passes));
+      passes.data(), buildPostChain(target.getBloomTarget() != nullptr, velocityDebug, passes));
     const bool bloomed = postChainHas(chain, PostPass::bloom);
 
     for (size_t i = 0; i < chain.size(); ++i)
@@ -1094,6 +1191,8 @@ namespace vke {
                                          const std::shared_ptr<PipelineManager>& pipelineManager,
                                          const std::shared_ptr<LightingManager>& lightingManager)
   {
+    recordViewVelocity(viewIndex, pipelineManager);
+
     const RenderInfo& renderInfo = m_viewInfos[viewIndex];
     const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
     const uint32_t currentFrame = renderInfo.currentFrame;

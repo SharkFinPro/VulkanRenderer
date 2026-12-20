@@ -56,6 +56,13 @@ namespace vke {
                                  std::span<const Swordfern> ferns,
                                  float time) const;
 
+    // The velocity prepass's draw of the ferns (FoliagePipeline::velocityPipeline), with the frame's velocity set at 2
+    void renderSwordfernVelocity(const RenderInfo* renderInfo,
+                                 std::span<const Swordfern> ferns,
+                                 vk::DescriptorSet velocityDescriptorSet,
+                                 float time,
+                                 float previousTime) const;
+
     [[nodiscard]] const SwordfernPipeline& getSwordfernPipeline() const;
 
     void renderSmokePipeline(const RenderInfo* renderInfo,
@@ -142,6 +149,9 @@ namespace vke {
                          const std::shared_ptr<LightingManager>& lightingManager);
 
     void create2DPipelines(const std::shared_ptr<AssetManager>& assetManager);
+
+    void createVelocityPipelines(const std::shared_ptr<AssetManager>& assetManager,
+                                 const std::shared_ptr<RenderingManager>& renderingManager);
 
     void createRenderObjectPipelines(const std::shared_ptr<AssetManager>& assetManager,
                                      const std::shared_ptr<RenderingManager>& renderingManager,

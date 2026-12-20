@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string_view>
 
 // Every pipeline type in enum order, listed once so the enumerators and their names cannot drift apart.
@@ -36,6 +37,7 @@
   X(bloomPrefilter) \
   X(bloomDownsample) \
   X(bloomUpsample) \
+  X(velocityDebug) \
   X(pointLightShadowMap) \
   X(rect) \
   X(shadow) \
@@ -43,6 +45,10 @@
   X(volumeSurfaceShadow) \
   X(volumeSurfacePointLightShadowMap) \
   X(volumeSurfaceMousePicking) \
+  X(velocityObject) \
+  X(velocityTexturedPlane) \
+  X(velocityCurtain) \
+  X(velocityVolumeSurface) \
   X(volumeSurfaceOutlineMask)
 
 namespace vke {
@@ -91,6 +97,33 @@ namespace vke {
   [[nodiscard]] constexpr bool usesAlphaCutout(const PipelineType pipelineType)
   {
     return pipelineType == PipelineType::texturedPlane;
+  }
+
+  // The velocity prepass pipeline that draws a main pass pipeline's geometry, or none when the prepass leaves the pipeline
+  // out. Objects, curtains, the textured plane and volume surfaces are opaque and drawn; crosses and snake emit their
+  // geometry in a geometry stage, so they get no velocity and read as background there.
+  [[nodiscard]] constexpr std::optional<PipelineType> velocityPipelineFor(const PipelineType pipelineType)
+  {
+    switch (pipelineType)
+    {
+      case PipelineType::object:
+      case PipelineType::ellipticalDots:
+      case PipelineType::noisyEllipticalDots:
+      case PipelineType::magnifyWhirlMosaic:
+      case PipelineType::cubeMap:
+        return PipelineType::velocityObject;
+      case PipelineType::texturedPlane:
+        return PipelineType::velocityTexturedPlane;
+      case PipelineType::curtain:
+      case PipelineType::bumpyCurtain:
+        return PipelineType::velocityCurtain;
+      case PipelineType::volumeSurface:
+        return PipelineType::velocityVolumeSurface;
+      default:
+        break;
+    }
+
+    return std::nullopt;
   }
 
 } // namespace vke

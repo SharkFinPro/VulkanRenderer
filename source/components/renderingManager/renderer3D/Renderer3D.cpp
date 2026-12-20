@@ -28,6 +28,7 @@
 #include "components/renderingManager/ViewMask.h"
 #include "components/renderingManager/ViewRules.h"
 #include "utilities/Frustum.h"
+#include "utilities/TransformHistory.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/matrix.hpp>
 #include <algorithm>
@@ -37,6 +38,7 @@
 #include <iostream>
 #include <iterator>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -117,6 +119,13 @@ namespace {
     glm::mat4 proj;
   };
 
+  // The velocity camera block of the velocity set (VelocityCamera in shaders/common/VelocityData.glsl): the view-projection
+  // of this frame and of the one before, both without any jitter
+  struct VelocityCamera {
+    glm::mat4 viewProjection;
+    glm::mat4 previousViewProjection;
+  };
+
   [[nodiscard]] vke::ObjectData makeObjectData(const glm::mat4& model,
                                                const uint32_t pickId)
   {
@@ -175,6 +184,8 @@ namespace vke {
     shutDown(m_outlineColorsUniform);
     shutDown(m_cubeMapDescriptorSet);
     shutDown(m_noiseDescriptorSet);
+    shutDown(m_velocityDescriptorSet);
+    shutDown(m_velocityCameraUniform);
     shutDown(m_sceneDescriptorSet);
     shutDown(m_cameraUniform);
     m_objectTable.reset();
@@ -265,7 +276,7 @@ namespace vke {
       });
     }
 
-    writeObjectTable(currentFrame);
+    writeObjectTable(views, currentFrame);
 
     // Ray tracing shadows itself and has no cascade maps
     if (!directionalShadowMaps && m_rayTracer)
@@ -317,12 +328,7 @@ namespace vke {
 
     commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &beforeWrites });
 
-    const SceneCamera camera {
-      .view = viewInfo.viewMatrix,
-      .proj = viewInfo.getProjectionMatrix()
-    };
-
-    m_cameraUniform->recordUpdate(commandBuffer, viewInfo.currentFrame, &camera);
+    recordCameraUniforms(viewInfo);
 
     lightingManager->recordViewUniforms(commandBuffer, viewInfo.currentFrame, viewInfo.viewPosition);
 
@@ -350,6 +356,27 @@ namespace vke {
     commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &afterWrites });
 
     pipelineManager->recordParticleSort(viewInfo, m_particleSystemsToRender);
+  }
+
+  void Renderer3D::recordCameraUniforms(const RenderInfo& viewInfo) const
+  {
+    const SceneCamera camera {
+      .view = viewInfo.viewMatrix,
+      .proj = viewInfo.getProjectionMatrix()
+    };
+
+    m_cameraUniform->recordUpdate(*viewInfo.commandBuffer, viewInfo.currentFrame, &camera);
+
+    // A view that records no velocity leaves its block alone
+    if (viewInfo.velocity)
+    {
+      const VelocityCamera velocityCamera {
+        .viewProjection = viewInfo.getProjectionMatrix() * viewInfo.viewMatrix,
+        .previousViewProjection = viewInfo.previousViewProjection
+      };
+
+      m_velocityCameraUniform->recordUpdate(*viewInfo.commandBuffer, viewInfo.currentFrame, &velocityCamera);
+    }
   }
 
   void Renderer3D::gatherVolumeChunks()
@@ -413,35 +440,82 @@ namespace vke {
     }
   }
 
-  void Renderer3D::writeObjectTable(const uint32_t currentFrame)
+  void Renderer3D::writeObjectTable(const std::span<const RenderInfo> views,
+                                    const uint32_t currentFrame)
   {
+    prepareVelocity(views, currentFrame,
+                    m_renderObjectsToRenderFlattened.size() + m_outlineObjects.size() + m_volumeDrawChunks.size());
+
     ObjectData* entries = m_objectTable->getEntries(currentFrame);
+
+    // The previous models share the entries' slots; written only while a view records velocity
+    glm::mat4* previous = m_velocityActive ? m_objectTable->getPreviousModels(currentFrame) : nullptr;
 
     m_slotKeys.clear();
     m_slotBounds.clear();
 
     for (size_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
     {
-      writeObjectEntry(entries[slot], *m_renderObjectsToRenderFlattened[slot], m_pickIds[slot]);
+      writeObjectEntry(entries[slot], previous ? previous + slot : nullptr, *m_renderObjectsToRenderFlattened[slot],
+                       m_pickIds[slot]);
     }
 
     // The outlines' entries follow the render submissions'
     entries += m_renderObjectsToRenderFlattened.size();
+    previous = previous ? previous + m_renderObjectsToRenderFlattened.size() : nullptr;
 
     for (size_t i = 0; i < m_outlineObjects.size(); ++i)
     {
-      writeObjectEntry(entries[i], *m_outlineObjects[i].object, 0);
+      writeObjectEntry(entries[i], previous ? previous + i : nullptr, *m_outlineObjects[i].object, 0);
     }
 
     // The volume surfaces' entries, one per submission and outline, shared by all of its chunks. They are not in
     // m_slotKeys and m_slotBounds, which hold render objects' slots only; the chunks are in m_volumeChunks.
     entries += m_outlineObjects.size();
+    previous = previous ? previous + m_outlineObjects.size() : nullptr;
 
     for (size_t i = 0; i < m_volumeDrawChunks.size(); ++i)
     {
       const VolumeSurfaceDraw& draw = getVolumeDraw(i);
 
       entries[i] = makeObjectData(draw.modelMatrix, draw.pickId);
+
+      if (previous)
+      {
+        previous[i] = draw.surface->getTransformHistory().advance(draw.modelMatrix, m_sceneFrame);
+      }
+    }
+  }
+
+  void Renderer3D::prepareVelocity(const std::span<const RenderInfo> views,
+                                   const uint32_t currentFrame,
+                                   const size_t objectCount)
+  {
+    // Counted whether or not a view records velocity, so a gap in the frames is one the histories see
+    ++m_sceneFrame;
+
+    m_velocityActive = std::ranges::any_of(views, [](const RenderInfo& view) { return view.velocity; });
+
+    // A view that records no velocity makes no buffer and no write
+    if (!m_velocityActive)
+    {
+      return;
+    }
+
+    // At least one entry, so the set's buffer is valid even for a frame of foliage alone
+    if (m_objectTable->reservePrevious(currentFrame, std::max<size_t>(objectCount, 1)))
+    {
+      // Only this frame's set, as for the scene set
+      m_velocityDescriptorSet->updateDescriptorSet(currentFrame, [this](const vk::DescriptorSet descriptorSet, const size_t frame)
+      {
+        return std::array { vk::WriteDescriptorSet {
+          .dstSet = descriptorSet,
+          .dstBinding = 0,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eStorageBuffer,
+          .pBufferInfo = &m_objectTable->getPreviousModelsBufferInfo(static_cast<uint32_t>(frame))
+        }};
+      });
     }
   }
 
@@ -452,12 +526,18 @@ namespace vke {
   }
 
   void Renderer3D::writeObjectEntry(ObjectData& entry,
+                                    glm::mat4* previousEntry,
                                     const RenderObject& object,
                                     const uint32_t pickId)
   {
     const glm::mat4 model = object.getModelMatrix();
 
     entry = makeObjectData(model, pickId);
+
+    if (previousEntry)
+    {
+      *previousEntry = object.getTransformHistory().advance(model, m_sceneFrame);
+    }
 
     m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get() });
 
@@ -1256,6 +1336,92 @@ namespace vke {
     renderLinesAndGrid(renderInfo, pipelineManager);
   }
 
+  void Renderer3D::renderVelocity(const RenderInfo* renderInfo,
+                                  const std::shared_ptr<PipelineManager>& pipelineManager,
+                                  const size_t viewIndex) const
+  {
+    const ViewDrawLists& lists = m_viewLists[viewIndex];
+
+    for (const auto& [pipelineType, runs] : lists.pipelineRuns)
+    {
+      const std::optional<PipelineType> velocityType = velocityPipelineFor(pipelineType);
+
+      if (!runs.empty() && velocityType)
+      {
+        renderVelocityRuns(renderInfo, pipelineManager, pipelineType, *velocityType, runs);
+      }
+    }
+
+    renderVelocityVolumeSurfaces(renderInfo, pipelineManager, lists);
+
+    pipelineManager->renderSwordfernVelocity(renderInfo, m_swordfernsToRender,
+                                             m_velocityDescriptorSet->getDescriptorSet(renderInfo->currentFrame),
+                                             m_foliageTime, m_previousFoliageTime);
+  }
+
+  void Renderer3D::renderVelocityRuns(const RenderInfo* renderInfo,
+                                      const std::shared_ptr<PipelineManager>& pipelineManager,
+                                      const PipelineType pipelineType,
+                                      const PipelineType velocityType,
+                                      const std::vector<DrawRun>& runs) const
+  {
+    const auto& commandBuffer = renderInfo->commandBuffer;
+
+    pipelineManager->bindGraphicsPipeline(commandBuffer, velocityType);
+
+    // The curtains' own constants, which their velocity layout carries
+    bindPushConstant(pipelineManager, commandBuffer, pipelineType, velocityType);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      commandBuffer, velocityType, m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      commandBuffer, velocityType, m_velocityDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 2);
+
+    // Only the textured plane reads its material, for the alpha cutout
+    const bool readsMaterial = velocityType == PipelineType::velocityTexturedPlane;
+    const Material* boundMaterial = nullptr;
+
+    for (const DrawRun& run : runs)
+    {
+      if (readsMaterial && run.material != boundMaterial)
+      {
+        boundMaterial = run.material;
+
+        pipelineManager->bindGraphicsPipelineDescriptorSet(
+          commandBuffer, velocityType, boundMaterial->getDescriptorSet(renderInfo->currentFrame), 1);
+      }
+
+      run.model->draw(commandBuffer, run.firstInstance, run.instanceCount);
+    }
+  }
+
+  void Renderer3D::renderVelocityVolumeSurfaces(const RenderInfo* renderInfo,
+                                                const std::shared_ptr<PipelineManager>& pipelineManager,
+                                                const ViewDrawLists& lists) const
+  {
+    if (lists.volumeRuns.empty())
+    {
+      return;
+    }
+
+    constexpr auto pipelineType = PipelineType::velocityVolumeSurface;
+    const auto& commandBuffer = renderInfo->commandBuffer;
+
+    pipelineManager->bindGraphicsPipeline(commandBuffer, pipelineType);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      commandBuffer, pipelineType, m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      commandBuffer, pipelineType, m_velocityDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 2);
+
+    for (const DrawRun& run : lists.volumeRuns)
+    {
+      run.mesh->draw(commandBuffer, run.firstInstance, run.instanceCount);
+    }
+  }
+
   void Renderer3D::renderViewOnly(const RenderInfo* renderInfo,
                                   const std::shared_ptr<PipelineManager>& pipelineManager,
                                   const std::shared_ptr<LightingManager>& lightingManager,
@@ -1488,7 +1654,7 @@ namespace vke {
 
     m_swordfernsToRender.clear();
 
-    m_foliageTime = std::chrono::duration<float>(now - m_foliageEpoch).count();
+    advanceFoliageTime(now);
 
     m_volumeSurfacesToRender.clear();
     m_volumeOutlines.clear();
@@ -1504,6 +1670,16 @@ namespace vke {
     m_particleSystemsToRender.clear();
 
     m_cloudToRender.reset();
+  }
+
+  void Renderer3D::advanceFoliageTime(const std::chrono::steady_clock::time_point now)
+  {
+    const float foliageTime = std::chrono::duration<float>(now - m_foliageEpoch).count();
+
+    // The first frame has no frame before it, so the velocity prepass sees no sway
+    m_previousFoliageTime = m_hasFoliageTime ? m_foliageTime : foliageTime;
+    m_foliageTime = foliageTime;
+    m_hasFoliageTime = true;
   }
 
   void Renderer3D::enableGrid()
@@ -1866,6 +2042,11 @@ namespace vke {
     return m_sceneDescriptorSet->getDescriptorSetLayout();
   }
 
+  vk::DescriptorSetLayout Renderer3D::getVelocityDescriptorSetLayout() const
+  {
+    return m_velocityDescriptorSet->getDescriptorSetLayout();
+  }
+
   vk::DescriptorSetLayout Renderer3D::getNoiseDescriptorSetLayout() const
   {
     return m_noiseDescriptorSet->getDescriptorSetLayout();
@@ -1905,10 +2086,10 @@ namespace vke {
     std::vector<vk::DescriptorPoolSize> poolSizes {{
       {vk::DescriptorType::eCombinedImageSampler, m_logicalDevice->getMaxFramesInFlight() * (textureSlots + 2 * s_maxTracedVolumePalettes)},
       {vk::DescriptorType::eStorageImage, m_logicalDevice->getMaxFramesInFlight() * 4},
-      {vk::DescriptorType::eStorageBuffer, m_logicalDevice->getMaxFramesInFlight() * 15},
+      {vk::DescriptorType::eStorageBuffer, m_logicalDevice->getMaxFramesInFlight() * 16},
     }};
 
-    poolSizes.push_back({vk::DescriptorType::eUniformBuffer, m_logicalDevice->getMaxFramesInFlight() * 7});
+    poolSizes.push_back({vk::DescriptorType::eUniformBuffer, m_logicalDevice->getMaxFramesInFlight() * 8});
 
     if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
@@ -1916,7 +2097,7 @@ namespace vke {
     }
 
     const vk::DescriptorPoolCreateInfo poolCreateInfo {
-      .maxSets = m_logicalDevice->getMaxFramesInFlight() * 30,
+      .maxSets = m_logicalDevice->getMaxFramesInFlight() * 31,
       .poolSizeCount = static_cast<uint32_t>(poolSizes.size()),
       .pPoolSizes = poolSizes.data()
     };
@@ -2035,7 +2216,7 @@ namespace vke {
   {
     pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType);
 
-    bindPushConstant(pipelineManager, renderInfo->commandBuffer, pipelineType);
+    bindPushConstant(pipelineManager, renderInfo->commandBuffer, pipelineType, pipelineType);
 
     bindDescriptorSets(pipelineManager, lightingManager, renderInfo->commandBuffer, pipelineType, renderInfo->currentFrame);
 
@@ -2062,7 +2243,8 @@ namespace vke {
 
   void Renderer3D::bindPushConstant(const std::shared_ptr<PipelineManager>& pipelineManager,
                                     const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                    const PipelineType pipelineType) const
+                                    const PipelineType pipelineType,
+                                    const PipelineType layoutType) const
   {
     const auto it = m_pushConstants.find(pipelineType);
     if (it == m_pushConstants.end())
@@ -2073,7 +2255,7 @@ namespace vke {
     std::visit([&]<typename T>(const T& pc) {
       pipelineManager->pushGraphicsPipelineConstants<T>(
         commandBuffer,
-        pipelineType,
+        layoutType,
         it->second.stages,
         0,
         pc
@@ -2164,6 +2346,36 @@ namespace vke {
     m_sceneDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
     {
       return getSceneDescriptorWrites(descriptorSet, frame);
+    });
+
+    createVelocityDescriptorSet();
+  }
+
+  void Renderer3D::createVelocityDescriptorSet()
+  {
+    m_velocityCameraUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(VelocityCamera));
+
+    constexpr vk::DescriptorSetLayoutBinding previousModelsLayout {
+      .binding = 0,
+      .descriptorType = vk::DescriptorType::eStorageBuffer,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eVertex
+    };
+
+    constexpr vk::DescriptorSetLayoutBinding velocityCameraLayout {
+      .binding = 1,
+      .descriptorType = vk::DescriptorType::eUniformBuffer,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eVertex
+    };
+
+    m_velocityDescriptorSet = std::make_shared<DescriptorSet>(
+      m_logicalDevice, m_descriptorPool, std::vector{ previousModelsLayout, velocityCameraLayout });
+
+    // The previous models (binding 0) are written when a frame first records velocity, as the buffer is made then
+    m_velocityDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
+    {
+      return std::array { m_velocityCameraUniform->getDescriptorSet(1, descriptorSet, frame) };
     });
   }
 

@@ -101,11 +101,18 @@ namespace vke {
     // exposure snaps to its first measurement again. Bloom (enabled with an intensity above 0; an intensity of 0 is
     // off) builds its images (about 1.3 half-size images, 4 bytes a texel where the device allows) the first frame it
     // is on and records its passes every frame; a view without it holds and records nothing for it, and turning it
-    // off hands the images to the deferred destruction queue.
+    // off hands the images to the deferred destruction queue. A debug view (PostDebugView) shows an internal image in
+    // place of the tonemapped scene; the velocity one makes the view record a velocity prepass (about 8 bytes a
+    // pixel of images and one extra pass over the opaque geometry), which a view without it neither records nor holds.
     // Throws std::invalid_argument unless isValidPostProcessSettings.
     void setPostProcessSettings(const PostProcessSettings& settings);
 
     [[nodiscard]] const PostProcessSettings& getPostProcessSettings() const;
+
+    // Tells the velocity buffer the camera jumped (a cut, a teleport), so the next frame shows no motion from the
+    // pose before it instead of one frame of enormous motion. A view that keeps no velocity ignores it. Takes effect
+    // from the next frame; the first frame a view records velocity, and the first after a resize, start fresh as well.
+    void resetMotionHistory();
 
     void setDraws2D(bool draws2D);
 
@@ -168,6 +175,9 @@ namespace vke {
     bool m_draws2D;
 
     PostProcessSettings m_postProcess;
+
+    // Set by resetMotionHistory, taken by RenderingManager::collectRenderedViews
+    bool m_motionHistoryReset = false;
 
     bool m_isFocused = false;
     bool m_isHovered = false;

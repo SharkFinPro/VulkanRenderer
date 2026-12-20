@@ -1,0 +1,130 @@
+#ifndef VKE_PIPELINECONFIGVELOCITY_H
+#define VKE_PIPELINECONFIGVELOCITY_H
+
+#include "components/pipelines/implementations/common/GraphicsPipelineStates.h"
+#include "components/pipelines/GraphicsPipeline.h"
+#include "components/renderingManager/Velocity.h"
+#include "components/renderingManager/renderer3D/Renderer3DPushConstants.h"
+#include <vulkan/vulkan_raii.hpp>
+
+// The velocity prepass pipelines: single sample, a two channel velocity image and the device's depth format, depth less
+// with writes, no blending, and no culling: the main pipelines they stand for cull differently (the textured plane, the
+// magnify whirl mosaic, curtains and volume surfaces draw both sides, the others cull back faces), and a back face
+// the main pass culls is behind a front face, so it never wins the depth test. The object variants take the scene set at 0, the material set at 1 (read by the textured
+// plane alone, so the others never bind it) and the velocity set at 2 (previous models and the two view-projections,
+// Renderer3D::getVelocityDescriptorSetLayout).
+namespace vke::PipelineConfig {
+
+  inline GraphicsPipelineOptions createVelocityObjectPipelineOptions(const vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                     const vk::DescriptorSetLayout materialDescriptorSetLayout,
+                                                                     const vk::DescriptorSetLayout velocityDescriptorSetLayout)
+  {
+    return {
+      .shaders {
+        .vertexShader = "assets/shaders/renderObject/VelocityObject.vert.spv",
+        .fragmentShader = "assets/shaders/renderObject/Velocity.frag.spv"
+      },
+      .states {
+        .colorBlendState = gps::colorBlendState,
+        .depthStencilState = gps::depthStencilState,
+        .dynamicState = gps::dynamicState,
+        .inputAssemblyState = gps::inputAssemblyStateTriangleList,
+        .multisampleState = gps::multisampleStateNone,
+        .rasterizationState = gps::rasterizationStateNoCull,
+        .vertexInputState = gps::vertexInputStateVertexPositionAndTexCoord,
+        .viewportState = gps::viewportState
+      },
+      .descriptorSetLayouts {
+        sceneDescriptorSetLayout,
+        materialDescriptorSetLayout,
+        velocityDescriptorSetLayout
+      },
+      .colorFormat = velocityFormat
+    };
+  }
+
+  // Cut out by the texture's alpha as TexturedPlane.frag does, and drawn from both sides as the plane is
+  inline GraphicsPipelineOptions createVelocityTexturedPlanePipelineOptions(const vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                            const vk::DescriptorSetLayout materialDescriptorSetLayout,
+                                                                            const vk::DescriptorSetLayout velocityDescriptorSetLayout)
+  {
+    auto options = createVelocityObjectPipelineOptions(sceneDescriptorSetLayout, materialDescriptorSetLayout,
+                                                       velocityDescriptorSetLayout);
+
+    options.shaders.fragmentShader = "assets/shaders/renderObject/VelocityTexturedPlane.frag.spv";
+
+    return options;
+  }
+
+  // Curtain.vert's displacement with the push constants the curtain pipelines push (the bumpy curtain's five floats are
+  // the largest block, of which the shader reads the first three)
+  inline GraphicsPipelineOptions createVelocityCurtainPipelineOptions(const vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                      const vk::DescriptorSetLayout materialDescriptorSetLayout,
+                                                                      const vk::DescriptorSetLayout velocityDescriptorSetLayout)
+  {
+    auto options = createVelocityObjectPipelineOptions(sceneDescriptorSetLayout, materialDescriptorSetLayout,
+                                                       velocityDescriptorSetLayout);
+
+    options.shaders.vertexShader = "assets/shaders/renderObject/VelocityCurtain.vert.spv";
+    options.states.vertexInputState = gps::vertexInputStateVertexPositionOnly;
+    options.pushConstantRanges = {
+      {
+        .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
+        .offset = 0,
+        .size = sizeof(BumpyCurtainPushConstant)
+      }
+    };
+
+    return options;
+  }
+
+  inline GraphicsPipelineOptions createVelocityVolumeSurfacePipelineOptions(const vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                            const vk::DescriptorSetLayout materialDescriptorSetLayout,
+                                                                            const vk::DescriptorSetLayout velocityDescriptorSetLayout)
+  {
+    auto options = createVelocityObjectPipelineOptions(sceneDescriptorSetLayout, materialDescriptorSetLayout,
+                                                       velocityDescriptorSetLayout);
+
+    options.shaders.vertexShader = "assets/shaders/volumeSurface/VolumeSurfaceVelocity.vert.spv";
+    options.states.vertexInputState = gps::vertexInputStateVolumeVertexPositionOnly;
+
+    return options;
+  }
+
+  // The velocity debug view: a fullscreen pass writing the display image from the velocity (binding 0) and depth
+  // (binding 1) of one set
+  inline GraphicsPipelineOptions createVelocityDebugPipelineOptions(const vk::DescriptorSetLayout velocityImagesDescriptorSetLayout)
+  {
+    return {
+      .shaders {
+        .vertexShader = "assets/shaders/Outline.vert.spv",
+        .fragmentShader = "assets/shaders/post/VelocityDebug.frag.spv"
+      },
+      .states {
+        .colorBlendState = gps::colorBlendState,
+        .depthStencilState = gps::depthStencilStateNone,
+        .dynamicState = gps::dynamicState,
+        .inputAssemblyState = gps::inputAssemblyStateTriangleList,
+        .multisampleState = gps::multisampleStateNone,
+        .rasterizationState = gps::rasterizationStateNoCull,
+        .vertexInputState = gps::vertexInputStateRaw,
+        .viewportState = gps::viewportState
+      },
+      .pushConstantRanges {
+        {
+          .stageFlags = vk::ShaderStageFlagBits::eFragment,
+          .offset = 0,
+          .size = sizeof(VelocityDebugPush)
+        }
+      },
+      .descriptorSetLayouts {
+        velocityImagesDescriptorSetLayout
+      },
+      .colorFormat = displayColorFormat,
+      .hasDepthAttachment = false
+    };
+  }
+
+} // namespace vke::PipelineConfig
+
+#endif //VKE_PIPELINECONFIGVELOCITY_H

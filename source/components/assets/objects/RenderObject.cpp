@@ -82,6 +82,11 @@ namespace vke {
     return m_material;
   }
 
+  TransformHistory& RenderObject::getTransformHistory() const
+  {
+    return m_transformHistory;
+  }
+
   glm::mat4 RenderObject::getModelMatrix() const
   {
     const glm::mat4 model = glm::translate(glm::mat4(1.0f), m_position)
