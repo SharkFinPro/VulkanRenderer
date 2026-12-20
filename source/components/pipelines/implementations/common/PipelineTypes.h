@@ -31,6 +31,7 @@
   X(rayTracingCompositeColor) \
   X(sky) \
   X(offscreenToSwapchain) \
+  X(tonemap) \
   X(pointLightShadowMap) \
   X(rect) \
   X(shadow) \

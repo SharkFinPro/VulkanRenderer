@@ -1,5 +1,6 @@
 #include "RenderTarget.h"
 #include "ImageResource.h"
+#include "RenderTargetFormats.h"
 #include "RenderTargetLayouts.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
@@ -61,6 +62,70 @@ namespace vke {
       };
     }
 
+    // A post pass destination: its old contents are discarded, and the pass that last read it (a fragment shader) has
+    // finished by the time this one writes.
+    vk::ImageMemoryBarrier2 postDestinationBarrier(const vk::Image image)
+    {
+      return vk::ImageMemoryBarrier2 {
+        .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+        .srcAccessMask = vk::AccessFlagBits2::eNone,
+        .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+        .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+        .oldLayout = vk::ImageLayout::eUndefined,
+        .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = image,
+        .subresourceRange = {
+          .aspectMask = vk::ImageAspectFlagBits::eColor,
+          .baseMipLevel = 0,
+          .levelCount = 1,
+          .baseArrayLayer = 0,
+          .layerCount = 1
+        }
+      };
+    }
+
+    // A post pass output, written and now sampled: ColorAttachmentOptimal to ShaderReadOnlyOptimal
+    vk::ImageMemoryBarrier2 postOutputBarrier(const vk::Image image)
+    {
+      return vk::ImageMemoryBarrier2 {
+        .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+        .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+        .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+        .oldLayout = vk::ImageLayout::eColorAttachmentOptimal,
+        .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = image,
+        .subresourceRange = {
+          .aspectMask = vk::ImageAspectFlagBits::eColor,
+          .baseMipLevel = 0,
+          .levelCount = 1,
+          .baseArrayLayer = 0,
+          .layerCount = 1
+        }
+      };
+    }
+
+    // Writes a combined image sampler set, one frame's image per set
+    void writeSampledImageSets(const DescriptorSet& descriptorSet,
+                               const std::vector<ImageResource>& images)
+    {
+      descriptorSet.updateDescriptorSets([&images](const vk::DescriptorSet set, const size_t frame)
+      {
+        return vk::WriteDescriptorSet {
+          .dstSet = set,
+          .dstBinding = 0,
+          .dstArrayElement = 0,
+          .descriptorCount = 1,
+          .descriptorType = vk::DescriptorType::eCombinedImageSampler,
+          .pImageInfo = &images.at(frame).getDescriptorImageInfo()
+        };
+      });
+    }
+
     // Depth, plus stencil when the format has it
     vk::ImageAspectFlags depthAspectMask(const vk::Format format)
     {
@@ -81,6 +146,8 @@ namespace vke {
 
     createOffscreenImageDescriptorSet();
 
+    createPostImageDescriptorSets();
+
     createImGuiImageDescriptorSet();
 
     createOutlineMaskDescriptorSet();
@@ -96,6 +163,11 @@ namespace vke {
   ImageResource& RenderTarget::getOffscreenResolveImageResource(const uint32_t currentFrame)
   {
     return m_offscreenResolveImageResources.at(currentFrame);
+  }
+
+  ImageResource& RenderTarget::getDisplayImageResource(const uint32_t currentFrame)
+  {
+    return m_displayImageResources.at(currentFrame);
   }
 
   ImageResource& RenderTarget::getOffscreenRayTracingImageResource(const uint32_t currentFrame)
@@ -115,6 +187,19 @@ namespace vke {
 
   vk::DescriptorSet RenderTarget::getOffscreenImageDescriptorSet(const uint32_t currentFrame) const
   {
+    return m_offscreenImageDescriptorSet->getDescriptorSet(currentFrame);
+  }
+
+  vk::DescriptorSet RenderTarget::getPostSourceDescriptorSet(const PostImage image,
+                                                             const uint32_t currentFrame) const
+  {
+    switch (image)
+    {
+      case PostImage::scene: return m_sceneImageDescriptorSet->getDescriptorSet(currentFrame);
+      case PostImage::pingPong: return m_pingPongImageDescriptorSet->getDescriptorSet(currentFrame);
+      case PostImage::display: break;
+    }
+
     return m_offscreenImageDescriptorSet->getDescriptorSet(currentFrame);
   }
 
@@ -148,6 +233,8 @@ namespace vke {
     m_offscreenColorImageResources.clear();
     m_offscreenDepthImageResources.clear();
     m_offscreenResolveImageResources.clear();
+    m_pingPongImageResources.clear();
+    m_displayImageResources.clear();
 
     m_offscreenRayTracingImageResources.clear();
     m_offscreenRayTracingDepthImageResources.clear();
@@ -160,45 +247,11 @@ namespace vke {
     m_extent = extent;
 
     createOffscreenImageResources(extent);
+    createPostImageResources(extent);
     createMousePickingImageResources(extent);
     createOutlineMaskImageResources(extent);
 
-    m_offscreenImageDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
-    {
-      std::vector<vk::WriteDescriptorSet> descriptorWrites {{
-        {
-          .dstSet = descriptorSet,
-          .dstBinding = 0,
-          .dstArrayElement = 0,
-          .descriptorCount = 1,
-          .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-          .pImageInfo = &m_offscreenResolveImageResources.at(frame).getDescriptorImageInfo()
-        }
-      }};
-
-      return descriptorWrites;
-    });
-
-    m_imGuiImageInfos.clear();
-    for (const auto& resolveImageResource : m_offscreenResolveImageResources)
-    {
-      m_imGuiImageInfos.push_back({
-        .imageView = resolveImageResource.getImageView(),
-        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
-      });
-    }
-
-    m_imGuiImageDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
-    {
-      return vk::WriteDescriptorSet {
-        .dstSet = descriptorSet,
-        .dstBinding = 0,
-        .dstArrayElement = 0,
-        .descriptorCount = 1,
-        .descriptorType = vk::DescriptorType::eSampledImage,
-        .pImageInfo = &m_imGuiImageInfos.at(frame)
-      };
-    });
+    updateOffscreenImageDescriptorSets();
 
     m_outlineMaskImageInfos.clear();
     for (const auto& maskImageResource : m_outlineMaskImageResources)
@@ -371,8 +424,7 @@ namespace vke {
   {
     commandBuffer->endRendering();
 
-    // Hand the resolved image over to the swapchain pass, which samples it in the fragment
-    // shader (a view's ImGui window or the offscreenToSwapchain pipeline).
+    // Hand the resolved image over to the post chain, whose first pass samples it in the fragment shader.
     const vk::ImageMemoryBarrier2 resolveImageBarrier {
       .srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
       .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
@@ -395,6 +447,60 @@ namespace vke {
     const vk::DependencyInfo dependencyInfo {
       .imageMemoryBarrierCount = 1,
       .pImageMemoryBarriers = &resolveImageBarrier
+    };
+
+    commandBuffer->pipelineBarrier(dependencyInfo);
+  }
+
+  void RenderTarget::beginPostRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                        const uint32_t currentFrame,
+                                        const PostImage destination) const
+  {
+    const ImageResource& image = getPostImageResource(destination, currentFrame);
+
+    const vk::ImageMemoryBarrier2 imageBarrier = postDestinationBarrier(image.getImage());
+
+    const vk::DependencyInfo dependencyInfo {
+      .imageMemoryBarrierCount = 1,
+      .pImageMemoryBarriers = &imageBarrier
+    };
+
+    commandBuffer->pipelineBarrier(dependencyInfo);
+
+    // A fullscreen draw overwrites every pixel
+    const vk::RenderingAttachmentInfo colorRenderingAttachmentInfo {
+      .imageView = image.getImageView(),
+      .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+      .resolveMode = vk::ResolveModeFlagBits::eNone,
+      .loadOp = vk::AttachmentLoadOp::eDontCare,
+      .storeOp = vk::AttachmentStoreOp::eStore
+    };
+
+    const vk::RenderingInfo renderingInfo {
+      .renderArea = {
+        .offset = {0, 0},
+        .extent = m_extent,
+      },
+      .layerCount = 1,
+      .colorAttachmentCount = 1,
+      .pColorAttachments = &colorRenderingAttachmentInfo
+    };
+
+    commandBuffer->beginRendering(renderingInfo);
+  }
+
+  void RenderTarget::endPostRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                      const uint32_t currentFrame,
+                                      const PostImage destination) const
+  {
+    commandBuffer->endRendering();
+
+    const vk::ImageMemoryBarrier2 imageBarrier =
+      postOutputBarrier(getPostImageResource(destination, currentFrame).getImage());
+
+    const vk::DependencyInfo dependencyInfo {
+      .imageMemoryBarrierCount = 1,
+      .pImageMemoryBarriers = &imageBarrier
     };
 
     commandBuffer->pipelineBarrier(dependencyInfo);
@@ -614,16 +720,16 @@ namespace vke {
   {
     const uint32_t frames = m_logicalDevice->getMaxFramesInFlight();
 
-    // Per frame: the offscreen image, the mask, the two traced images sampled, the two traced images as storage and the
-    // image ImGui samples
+    // Per frame: the display image, the scene and ping-pong images, the mask and the two traced images sampled, the two
+    // traced images as storage and the image ImGui samples
     const std::array<vk::DescriptorPoolSize, 3> poolSizes {{
-      { vk::DescriptorType::eCombinedImageSampler, frames * 4 },
+      { vk::DescriptorType::eCombinedImageSampler, frames * 6 },
       { vk::DescriptorType::eStorageImage, frames * 2 },
       { vk::DescriptorType::eSampledImage, frames }
     }};
 
     const vk::DescriptorPoolCreateInfo poolCreateInfo {
-      .maxSets = frames * 5,
+      .maxSets = frames * 7,
       .poolSizeCount = static_cast<uint32_t>(poolSizes.size()),
       .pPoolSizes = poolSizes.data()
     };
@@ -635,6 +741,18 @@ namespace vke {
   {
     m_offscreenImageDescriptorSet = std::make_unique<DescriptorSet>(
       m_logicalDevice, *m_descriptorPool, m_layouts->getOffscreenImageDescriptorSetLayout());
+  }
+
+  void RenderTarget::createPostImageDescriptorSets()
+  {
+    m_sceneImageDescriptorSet = std::make_unique<DescriptorSet>(
+      m_logicalDevice, *m_descriptorPool, m_layouts->getOffscreenImageDescriptorSetLayout());
+
+    if constexpr (postChainNeedsPingPong(postChain))
+    {
+      m_pingPongImageDescriptorSet = std::make_unique<DescriptorSet>(
+        m_logicalDevice, *m_descriptorPool, m_layouts->getOffscreenImageDescriptorSetLayout());
+    }
   }
 
   void RenderTarget::createImGuiImageDescriptorSet()
@@ -667,9 +785,9 @@ namespace vke {
       .logicalDevice = m_logicalDevice,
       .extent = extent,
       .commandPool = m_commandPool,
-      .colorFormat = vk::Format::eR8G8B8A8Unorm,
+      .colorFormat = sceneColorFormat,
       .depthFormat = m_logicalDevice->getPhysicalDevice()->findDepthFormat(),
-      .resolveFormat = vk::Format::eR8G8B8A8Unorm,
+      .resolveFormat = sceneColorFormat,
       .numSamples = m_logicalDevice->getPhysicalDevice()->getMsaaSamples(),
       .sampler = m_layouts->getSampler(),
       .transitionOnCreate = false
@@ -681,7 +799,7 @@ namespace vke {
     {
       auto rayTracingImageResourceConfig = imageResourceConfig;
       rayTracingImageResourceConfig.imageResourceType = ImageResourceType::RayTracingOutput;
-      rayTracingImageResourceConfig.rayTracingFormat = vk::Format::eR8G8B8A8Unorm;
+      rayTracingImageResourceConfig.rayTracingFormat = sceneColorFormat;
       rayTracingImageResourceConfig.numSamples = vk::SampleCountFlagBits::e1;
 
       auto rayTracingDepthImageResourceConfig = rayTracingImageResourceConfig;
@@ -717,6 +835,86 @@ namespace vke {
       m_offscreenDepthImageResources.emplace_back(depthImageResourceConfig);
       m_offscreenResolveImageResources.emplace_back(resolveImageResourceConfig);
     }
+  }
+
+  void RenderTarget::createPostImageResources(const vk::Extent2D extent)
+  {
+    ImageResourceConfig imageResourceConfig {
+      .imageResourceType = ImageResourceType::Resolve,
+      .logicalDevice = m_logicalDevice,
+      .extent = extent,
+      .commandPool = m_commandPool,
+      .resolveFormat = displayColorFormat,
+      .numSamples = vk::SampleCountFlagBits::e1,
+      .sampler = m_layouts->getSampler(),
+      .transitionOnCreate = false
+    };
+
+    const auto numImages = m_logicalDevice->getMaxFramesInFlight();
+
+    m_displayImageResources.reserve(numImages);
+
+    for (size_t i = 0; i < numImages; ++i)
+    {
+      m_displayImageResources.emplace_back(imageResourceConfig);
+    }
+
+    if constexpr (postChainNeedsPingPong(postChain))
+    {
+      imageResourceConfig.resolveFormat = sceneColorFormat;
+
+      m_pingPongImageResources.reserve(numImages);
+
+      for (size_t i = 0; i < numImages; ++i)
+      {
+        m_pingPongImageResources.emplace_back(imageResourceConfig);
+      }
+    }
+  }
+
+  void RenderTarget::updateOffscreenImageDescriptorSets()
+  {
+    writeSampledImageSets(*m_sceneImageDescriptorSet, m_offscreenResolveImageResources);
+    writeSampledImageSets(*m_offscreenImageDescriptorSet, m_displayImageResources);
+
+    if (m_pingPongImageDescriptorSet)
+    {
+      writeSampledImageSets(*m_pingPongImageDescriptorSet, m_pingPongImageResources);
+    }
+
+    m_imGuiImageInfos.clear();
+    for (const auto& displayImageResource : m_displayImageResources)
+    {
+      m_imGuiImageInfos.push_back({
+        .imageView = displayImageResource.getImageView(),
+        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
+      });
+    }
+
+    m_imGuiImageDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
+    {
+      return vk::WriteDescriptorSet {
+        .dstSet = descriptorSet,
+        .dstBinding = 0,
+        .dstArrayElement = 0,
+        .descriptorCount = 1,
+        .descriptorType = vk::DescriptorType::eSampledImage,
+        .pImageInfo = &m_imGuiImageInfos.at(frame)
+      };
+    });
+  }
+
+  const ImageResource& RenderTarget::getPostImageResource(const PostImage image,
+                                                          const uint32_t currentFrame) const
+  {
+    switch (image)
+    {
+      case PostImage::scene: return m_offscreenResolveImageResources.at(currentFrame);
+      case PostImage::pingPong: return m_pingPongImageResources.at(currentFrame);
+      case PostImage::display: break;
+    }
+
+    return m_displayImageResources.at(currentFrame);
   }
 
   void RenderTarget::createMousePickingImageResources(const vk::Extent2D extent)

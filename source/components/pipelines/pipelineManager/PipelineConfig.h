@@ -60,6 +60,32 @@ namespace vke::PipelineConfig {
     };
   }
 
+  // Maps the scene color to the display image, a single-sample pass without depth.
+  inline GraphicsPipelineOptions createTonemapPipelineOptions(const vk::DescriptorSetLayout sceneImageDescriptorSetLayout)
+  {
+    return {
+      .shaders {
+        .vertexShader = "assets/shaders/Outline.vert.spv",
+        .fragmentShader = "assets/shaders/post/Tonemap.frag.spv"
+      },
+      .states {
+        .colorBlendState = gps::colorBlendState,
+        .depthStencilState = gps::depthStencilStateNone,
+        .dynamicState = gps::dynamicState,
+        .inputAssemblyState = gps::inputAssemblyStateTriangleList,
+        .multisampleState = gps::multisampleStateNone,
+        .rasterizationState = gps::rasterizationStateNoCull,
+        .vertexInputState = gps::vertexInputStateRaw,
+        .viewportState = gps::viewportState
+      },
+      .descriptorSetLayouts {
+        sceneImageDescriptorSetLayout
+      },
+      .colorFormat = displayColorFormat,
+      .hasDepthAttachment = false
+    };
+  }
+
   // Draws the ray traced color and depth into the scene pass.
   inline GraphicsPipelineOptions createRayTracingCompositePipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                                                           const vk::DescriptorSetLayout rayTracingImagesDescriptorSetLayout)

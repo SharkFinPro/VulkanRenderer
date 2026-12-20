@@ -291,6 +291,9 @@ namespace vke {
       renderingManager->getOffscreenImageDescriptorSetLayout(),
       renderingManager->getSwapChainImageFormat()));
 
+    createGraphicsPipeline(PipelineType::tonemap,
+      PipelineConfig::createTonemapPipelineOptions(renderingManager->getOffscreenImageDescriptorSetLayout()));
+
     m_smokePipeline = std::make_unique<SmokePipeline>(
       m_logicalDevice, lightingManager->getLightingDescriptorSet(),
       assetManager->getSmokeSystemDescriptorSetLayout());

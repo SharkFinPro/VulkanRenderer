@@ -17,8 +17,8 @@ the test app catalog.
 - **Headless checks** (`agentDocs`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
   `directionalShadow`, `drawRuns`, `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`,
   `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`, `particleSort`,
-  `pickRequests`, `pipelineTypeNames`, `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`,
-  `shutdownRegistry`, `surfaceExtraction`, `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P`
+  `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`,
+  `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P`
   script), `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are
   registered with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks
   instead of linking the engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers to

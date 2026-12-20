@@ -19,12 +19,12 @@ and update it in the same change when that behavior moves. Mouse picking has its
   submission to chosen views ([View masks](#view-masks)).
 - `ViewPresentation::imGuiWindow` is an ImGui window titled by the view's name, dockable
   (`ImGuiInstance::dockCenter(name)`) and detachable; with the dockspace off it floats. `mainWindow` fills the main
-  window: the swapchain pass blits it before ImGui, its input comes from `!WantCaptureMouse` and its overlay is drawn on
-  the background draw list. At most one view is `mainWindow`.
-- `ImGui::Image` draws an `imGuiWindow` view from a sampled-image set of the view's own target, laid out as the ImGui
-  Vulkan backend lays out its texture sets (`RenderTargetLayouts::getImGuiImageDescriptorSetLayout`; the backend binds
-  its own sampler), so views take nothing from ImGui's fixed pool (`EngineConfig::ImGui::maxTextures`) and any number
-  can be live.
+  window: the swapchain pass blits its display image before ImGui, its input comes from `!WantCaptureMouse` and its
+  overlay is drawn on the background draw list. At most one view is `mainWindow`.
+- `ImGui::Image` draws an `imGuiWindow` view's display image from a sampled-image set of the view's own target, laid
+  out as the ImGui Vulkan backend lays out its texture sets (`RenderTargetLayouts::getImGuiImageDescriptorSetLayout`;
+  the backend binds its own sampler), so views take nothing from ImGui's fixed pool (`EngineConfig::ImGui::maxTextures`)
+  and any number can be live.
 - Camera driving (`VulkanEngine::updateInput`): each distinct enabled `Camera` attached to a live view gets
   `processInput` once (movement while any attached view is focused, rotation while any is right-dragged) and
   `processScroll` once (while any is hovered), then its pose is copied into every attached view every frame. A view with
@@ -69,7 +69,7 @@ and update it in the same change when that behavior moves. Mouse picking has its
    geometry, TLAS, cloud uniform).
 4. For each view, in a "View" GPU span: its camera uniforms, then (raster) its directional light shadow maps, its
    viewport, picking (the picking view only), its outline mask, then the traced or raster scene into its target, the
-   overlays and, if the view draws 2D, `Renderer2D`.
+   overlays and, if the view draws 2D, `Renderer2D`, then the post chain into its display image.
 
 The camera-dependent uniforms (the scene camera, the lighting camera position, the directional lights' buffer with the
 view's cascades, the foliage view projection, the smoke transforms, the ray tracing camera) are shared by the views of a
@@ -79,6 +79,25 @@ a barrier that waits for the earlier views' reads and one that makes the writes 
 is written once per frame, before the first view. The traced color and depth images are set 2 of the ray tracing
 pipeline, allocated per frame by each view's target. A descriptor set that has been bound in the command buffer being
 recorded is never rewritten.
+
+## Scene color and the post chain
+
+- The scene pass color, its resolve image and the traced color are `sceneColorFormat` (RGBA16F, `RenderTargetFormats.h`)
+  and hold unclamped values. Every pipeline drawn in the scene pass renders into that format, which is the
+  `GraphicsPipelineOptions` default.
+- After the scene pass, outside its render pass, each view runs `postChain` (`PostChain.h`, headless test `postChain`)
+  over its own images, in a "Post" GPU span with one nested span per pass. Pass 0 reads the scene resolve image. HDR
+  passes ping-pong between it and a ping-pong image of the target, which exists only when the chain has more than one
+  pass, and the last pass, `tonemap`, writes the view's 8-bit display image (`displayColorFormat`). The display image is
+  what ImGui and the swapchain blit sample; nothing else samples the scene resolve image.
+- Each pass is a fullscreen triangle in a single-sample pass without depth that reads its source through the target's
+  sampled-image set (`RenderTarget::getPostSourceDescriptorSet`) and discards its destination's old contents
+  (`beginPostRendering`, `endPostRendering`).
+- `tonemap` clamps to [0,1] as an 8-bit target does, so the display image matches what an 8-bit scene target would hold.
+- Outlines, on-top lines and 2D are drawn in the scene pass, so they pass through the chain.
+- A new pass is an enumerator of `PostPass`, its span name and pipeline in `postPassName` and `postPassPipeline`, a
+  `PipelineType` with its pipeline (`PipelineManager::createMiscPipelines`; an HDR pass renders into
+  `sceneColorFormat`), and a place in `postChain` before `tonemap`.
 
 ## The scene set
 

@@ -2,6 +2,7 @@
 #define VKE_GRAPHICSPIPELINE_H
 
 #include "Pipeline.h"
+#include "components/renderingManager/RenderTargetFormats.h"
 #include "components/renderingManager/ViewMask.h"
 #include "shaderModules/ShaderModule.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -131,7 +132,7 @@ namespace vke {
 
     std::vector<vk::DescriptorSetLayout> descriptorSetLayouts;
 
-    vk::Format colorFormat = vk::Format::eR8G8B8A8Unorm;
+    vk::Format colorFormat = sceneColorFormat;
 
     // eUndefined selects the device's default depth format (PhysicalDevice::findDepthFormat).
     // Pipelines rendering to other depth targets (e.g. shadow maps) must set this explicitly.
