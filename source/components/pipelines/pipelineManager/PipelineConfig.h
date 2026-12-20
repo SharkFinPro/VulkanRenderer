@@ -3,8 +3,11 @@
 
 #include "components/pipelines/implementations/common/GraphicsPipelineStates.h"
 #include "components/pipelines/GraphicsPipeline.h"
+#include "components/renderingManager/Bloom.h"
 #include "components/renderingManager/Exposure.h"
 #include "components/renderingManager/renderer3D/Renderer3D.h"
+#include <utility>
+#include <vector>
 
 namespace vke::PipelineConfig {
 
@@ -61,19 +64,21 @@ namespace vke::PipelineConfig {
     };
   }
 
-  // Scales the scene color by the exposure and maps it to the display image, a single-sample pass without depth. Set 0
-  // is the scene image, set 1 the view's exposure set, of which only the exposure buffer is read.
-  inline GraphicsPipelineOptions createTonemapPipelineOptions(
-    const vk::DescriptorSetLayout sceneImageDescriptorSetLayout,
-    const vk::DescriptorSetLayout exposureDescriptorSetLayout)
+  // A fullscreen triangle (Outline.vert) into one single-sample color attachment, without depth
+  inline GraphicsPipelineOptions createFullscreenPassPipelineOptions(
+    const char* fragmentShader,
+    const vk::PipelineColorBlendStateCreateInfo& colorBlendState,
+    std::vector<vk::DescriptorSetLayout> descriptorSetLayouts,
+    const uint32_t pushConstantSize,
+    const vk::Format colorFormat)
   {
     return {
       .shaders {
         .vertexShader = "assets/shaders/Outline.vert.spv",
-        .fragmentShader = "assets/shaders/post/Tonemap.frag.spv"
+        .fragmentShader = fragmentShader
       },
       .states {
-        .colorBlendState = gps::colorBlendState,
+        .colorBlendState = colorBlendState,
         .depthStencilState = gps::depthStencilStateNone,
         .dynamicState = gps::dynamicState,
         .inputAssemblyState = gps::inputAssemblyStateTriangleList,
@@ -86,16 +91,68 @@ namespace vke::PipelineConfig {
         {
           .stageFlags = vk::ShaderStageFlagBits::eFragment,
           .offset = 0,
-          .size = sizeof(TonemapPush)
+          .size = pushConstantSize
         }
       },
-      .descriptorSetLayouts {
-        sceneImageDescriptorSetLayout,
-        exposureDescriptorSetLayout
-      },
-      .colorFormat = displayColorFormat,
+      .descriptorSetLayouts = std::move(descriptorSetLayouts),
+      .colorFormat = colorFormat,
       .hasDepthAttachment = false
     };
+  }
+
+  // Scales the scene color by the exposure and maps it to the display image, a single-sample pass without depth. Set 0
+  // is the scene image, set 1 the view's exposure set, of which only the exposure buffer is read.
+  inline GraphicsPipelineOptions createTonemapPipelineOptions(
+    const vk::DescriptorSetLayout sceneImageDescriptorSetLayout,
+    const vk::DescriptorSetLayout exposureDescriptorSetLayout)
+  {
+    return createFullscreenPassPipelineOptions("assets/shaders/post/Tonemap.frag.spv", gps::colorBlendState,
+                                               { sceneImageDescriptorSetLayout, exposureDescriptorSetLayout },
+                                               sizeof(TonemapPush), displayColorFormat);
+  }
+
+  // The tonemap with the view's bloom added before the operator: sets 0 and 1 as the tonemap's, set 2 the bloom's
+  // first level
+  inline GraphicsPipelineOptions createTonemapBloomPipelineOptions(
+    const vk::DescriptorSetLayout sceneImageDescriptorSetLayout,
+    const vk::DescriptorSetLayout exposureDescriptorSetLayout,
+    const vk::DescriptorSetLayout bloomLevelDescriptorSetLayout)
+  {
+    return createFullscreenPassPipelineOptions("assets/shaders/post/TonemapBloom.frag.spv", gps::colorBlendState,
+                                               { sceneImageDescriptorSetLayout, exposureDescriptorSetLayout,
+                                                 bloomLevelDescriptorSetLayout },
+                                               sizeof(TonemapBloomPush), displayColorFormat);
+  }
+
+  // Bloom prefilter: the exposed, thresholded scene image into level 0. Set 0 is the image, set 1 the exposure set.
+  inline GraphicsPipelineOptions createBloomPrefilterPipelineOptions(
+    const vk::DescriptorSetLayout sceneImageDescriptorSetLayout,
+    const vk::DescriptorSetLayout exposureDescriptorSetLayout,
+    const vk::Format bloomFormat)
+  {
+    return createFullscreenPassPipelineOptions("assets/shaders/post/BloomPrefilter.frag.spv", gps::colorBlendState,
+                                               { sceneImageDescriptorSetLayout, exposureDescriptorSetLayout },
+                                               sizeof(BloomPrefilterPush), bloomFormat);
+  }
+
+  // Bloom downsample: one level into the next, from set 0
+  inline GraphicsPipelineOptions createBloomDownsamplePipelineOptions(
+    const vk::DescriptorSetLayout bloomLevelDescriptorSetLayout,
+    const vk::Format bloomFormat)
+  {
+    return createFullscreenPassPipelineOptions("assets/shaders/post/BloomDownsample.frag.spv", gps::colorBlendState,
+                                               { bloomLevelDescriptorSetLayout }, sizeof(BloomDownsamplePush),
+                                               bloomFormat);
+  }
+
+  // Bloom upsample: one level, from set 0, added onto the one above it
+  inline GraphicsPipelineOptions createBloomUpsamplePipelineOptions(
+    const vk::DescriptorSetLayout bloomLevelDescriptorSetLayout,
+    const vk::Format bloomFormat)
+  {
+    return createFullscreenPassPipelineOptions("assets/shaders/post/BloomUpsample.frag.spv",
+                                               gps::colorBlendStateAdditive, { bloomLevelDescriptorSetLayout },
+                                               sizeof(BloomUpsamplePush), bloomFormat);
   }
 
   // Draws the ray traced color and depth into the scene pass.

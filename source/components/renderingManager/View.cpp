@@ -89,7 +89,8 @@ namespace vke {
     if (!isValidPostProcessSettings(settings))
     {
       throw std::invalid_argument(
-        "post process settings must be finite with minEv <= maxEv, speeds not negative and known enum values");
+        "post process settings must be finite with minEv <= maxEv, speeds, bloom intensity and threshold not negative, "
+        "bloom knee in [0, 1], bloom radius in (0, 4] and known enum values");
     }
 
     m_postProcess = settings;

@@ -32,6 +32,10 @@
   X(sky) \
   X(offscreenToSwapchain) \
   X(tonemap) \
+  X(tonemapBloom) \
+  X(bloomPrefilter) \
+  X(bloomDownsample) \
+  X(bloomUpsample) \
   X(pointLightShadowMap) \
   X(rect) \
   X(shadow) \

@@ -188,6 +188,130 @@ namespace {
     return true;
   }
 
+  // A finite number of at least 0
+  float parseNonNegative(const std::string& text,
+                         const char* flag)
+  {
+    const auto malformed = [flag] {
+      return std::invalid_argument(std::string(flag) + " needs a number of at least 0");
+    };
+
+    size_t used = 0;
+    float value = 0.0f;
+
+    try
+    {
+      value = std::stof(text, &used);
+    }
+    catch (const std::logic_error&)
+    {
+      throw malformed();
+    }
+
+    if (used != text.size() || !std::isfinite(value) || value < 0.0f)
+    {
+      throw malformed();
+    }
+
+    return value;
+  }
+
+  // A whole number of frames of at least 1
+  int parseFrameCount(const std::string& text,
+                      const char* flag)
+  {
+    const auto malformed = [flag] {
+      return std::invalid_argument(std::string(flag) + " needs a whole number of frames of at least 1");
+    };
+
+    size_t used = 0;
+    int frames = 0;
+
+    try
+    {
+      frames = std::stoi(text, &used);
+    }
+    catch (const std::logic_error&)
+    {
+      throw malformed();
+    }
+
+    if (used != text.size() || frames < 1)
+    {
+      throw malformed();
+    }
+
+    return frames;
+  }
+
+  // Reads --bloom, --bloom-intensity F, --bloom-threshold F and the hidden --bloom-toggle N (flip the first view's
+  // bloom every N frames) into the settings; false when argv[i] is another flag
+  bool parseBloomFlag(const int argc,
+                      char** argv,
+                      int& i,
+                      vke::BloomSettings& bloom,
+                      int& toggleFrames)
+  {
+    const std::string flag = argv[i];
+
+    if (flag == "--bloom")
+    {
+      bloom.enabled = true;
+    }
+    else if (flag == "--bloom-intensity")
+    {
+      bloom.intensity = parseNonNegative(flagValue(argc, argv, i), "--bloom-intensity");
+    }
+    else if (flag == "--bloom-threshold")
+    {
+      bloom.threshold = parseNonNegative(flagValue(argc, argv, i), "--bloom-threshold");
+    }
+    else if (flag == "--bloom-toggle")
+    {
+      toggleFrames = parseFrameCount(flagValue(argc, argv, i), "--bloom-toggle");
+    }
+    else
+    {
+      return false;
+    }
+
+    return true;
+  }
+
+  // What the post processing and bloom flags set: the views' settings, and every how many frames the first view's
+  // bloom flips (0 = never)
+  struct PostFlags {
+    vke::PostProcessSettings settings;
+    int bloomToggleFrames = 0;
+  };
+
+  // Reads any of the post processing and bloom flags; false when argv[i] is another flag
+  bool parsePostFlags(const int argc,
+                      char** argv,
+                      int& i,
+                      PostFlags& flags)
+  {
+    return parsePostProcessFlag(argc, argv, i, flags.settings)
+      || parseBloomFlag(argc, argv, i, flags.settings.bloom, flags.bloomToggleFrames);
+  }
+
+  // Every toggleFrames frames (0 = never) flips the view's bloom, which builds or retires its images while frames are
+  // in flight
+  void toggleBloomEvery(vke::View& view,
+                        const int toggleFrames,
+                        const int frame)
+  {
+    if (toggleFrames <= 0 || frame == 0 || frame % toggleFrames != 0)
+    {
+      return;
+    }
+
+    vke::PostProcessSettings settings = view.getPostProcessSettings();
+    settings.bloom.enabled = !settings.bloom.enabled;
+
+    view.setPostProcessSettings(settings);
+  }
+
 } // namespace
 
 int main(const int argc,
@@ -202,8 +326,9 @@ int main(const int argc,
     // --raster turns ray tracing off; --second-view adds a view far from the first, with a camera of its own, that
     // looks at a pillar whose sun shadow only that view's cascades reach; --tonemap clamp|reinhard|aces|neutral picks
     // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
-    // --auto-exposure measures the scene to set it
-    vke::PostProcessSettings postProcess;
+    // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
+    // --bloom-threshold F set it
+    PostFlags postFlags;
     bool raster = false;
     bool secondView = false;
     float lightRange = 0.0f;
@@ -215,7 +340,7 @@ int main(const int argc,
     glm::vec3 sunDirection(0.4f, -1.0f, 0.3f);
     for (int i = 1; i < argc; i++)
     {
-      if (parsePostProcessFlag(argc, argv, i, postProcess))
+      if (parsePostFlags(argc, argv, i, postFlags))
       {
         continue;
       }
@@ -333,7 +458,7 @@ int main(const int argc,
     const auto sceneView = renderer.getRenderingManager()->createView({
       .name = "Scene View",
       .camera = renderer.getCamera(),
-      .postProcess = postProcess
+      .postProcess = postFlags.settings
     });
 
     // A camera of its own, 190 units from the first view's, looking along +z at the pillar of setupScene
@@ -343,7 +468,7 @@ int main(const int argc,
     {
       const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{ .position = { 153.0f, -6.0f, 108.0f } });
 
-      secondViewHandle = renderer.getRenderingManager()->createView({ .name = "Second View", .camera = camera, .postProcess = postProcess });
+      secondViewHandle = renderer.getRenderingManager()->createView({ .name = "Second View", .camera = camera, .postProcess = postFlags.settings });
 
       // Half the window, so the view is wide enough to show the pillar and its shadow
       renderer.getImGuiInstance()->setRightDockPercent(0.5f);
@@ -368,7 +493,7 @@ int main(const int argc,
         gui->dockRight("Second View");
       }
 
-      ++frame;
+      toggleBloomEvery(*sceneView, postFlags.bloomToggleFrames, frame++);
 
       renderScene(renderer, gui, objects, lights);
     }

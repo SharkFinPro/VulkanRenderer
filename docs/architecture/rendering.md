@@ -85,11 +85,13 @@ recorded is never rewritten.
 - The scene pass color, its resolve image and the traced color are `sceneColorFormat` (RGBA16F, `RenderTargetFormats.h`)
   and hold unclamped values. Every pipeline drawn in the scene pass renders into that format, which is the
   `GraphicsPipelineOptions` default.
-- After the scene pass, outside its render pass, each view runs `postChain` (`PostChain.h`, headless test `postChain`)
-  over its own images, in a "Post" GPU span with one nested span per pass. Pass 0 reads the scene resolve image. HDR
-  passes ping-pong between it and a ping-pong image of the target, which exists only when the chain has more than one
-  pass, and the last pass, `tonemap`, writes the view's 8-bit display image (`displayColorFormat`). The display image is
-  what ImGui and the swapchain blit sample; nothing else samples the scene resolve image.
+- After the scene pass, outside its render pass, each view runs a post chain built every frame from its settings
+  (`buildPostChain` in `PostChain.h`, headless test `postChain`) over its own images, in a "Post" GPU span with one
+  nested span per pass. A pass is a transform (reads a source image, writes the next one), a side pass (writes images
+  of its own and leaves the chain's image alone, like `bloom`) or the final pass. Transforms ping-pong between the scene
+  resolve image and a ping-pong image of the target, which exists only if some pass can be a transform, and the last
+  pass, `tonemap`, writes the view's 8-bit display image (`displayColorFormat`). The display image is what ImGui and the
+  swapchain blit sample; nothing else samples the scene resolve image.
 - Each pass is a fullscreen triangle in a single-sample pass without depth that reads its source through the target's
   sampled-image set (`RenderTarget::getPostSourceDescriptorSet`) and discards its destination's old contents
   (`beginPostRendering`, `endPostRendering`).
@@ -120,13 +122,35 @@ recorded is never rewritten.
   the view's extent builds a new target (`View`), with fresh buffers, so the exposure snaps to the new measurement; a
   swapchain rebuild rebuilds the images of the target in place and keeps the adaptation. Switching back to automatic
   adapts from the last measurement.
+- Bloom (`BloomSettings`, off by default) is a side pass in a "Bloom" span after "Exposure", before the tonemap: a
+  chain of up to six mip levels of one image, level 0 half the view's extent (`bloomLevelExtent`, `bloomMipCount` in
+  `Bloom.h`, headless test `bloom`, which also reads `post/Bloom.glsl`). `bloomPrefilter` reads the scene image with a
+  13 tap, Karis weighted filter, scales by the exposure, keeps the part above `threshold` with a soft knee
+  (`bloomThresholdWeight`) and writes level 0; `bloomDownsample` filters each level into the next; `bloomUpsample` adds
+  a tent filter of `radius` texels of each level into the one above it (additive blend, so the result ends in level 0).
+  The `tonemapBloom` pipeline (`TonemapBloom.frag`, the same tail as `tonemap`) then adds level 0 times `intensity` to
+  the scaled scene color before the operator. Level barriers are in `BloomPass.cpp`.
+- Bloom is on while `bloomActive` holds: it is enabled and its intensity is above 0, so an intensity of 0 records and
+  holds nothing. The bloom values are clamped to `s_bloomMaxValue` (8192), and each scene tap is sanitized (NaN as 0,
+  clamped to that cap) before the filter, so a hot pixel cannot spread or overflow the 6 levels that add up in a
+  B10G11R11 or half float texel.
+- The bloom images (`BloomTarget`, in the view's `RenderTarget`) exist only while the view's bloom is on: they
+  are made before the frame that first records bloom (`RenderingManager::collectRenderedViews`) and retired through
+  the deferred queue when bloom turns off or the view stops rendering. When the target's images are rebuilt (the device
+  is idle) they are reset directly, and a view-extent resize takes them with the old target. The post chain is built
+  from whether the target holds them, as collection left it, so a settings change in between cannot reach a bloom pass
+  without images. A view without bloom records no bloom pass, barrier or draw, binds no bloom set and holds no bloom
+  image. There is one chain per view, not one per frame in flight: its barriers order a frame's passes after the
+  previous frame's reads. The format is `PhysicalDevice::getBloomFormat()`: `B10G11R11UfloatPack32` where it can be
+  blended and linearly filtered as a color attachment, else RGBA16F (the spec requires the B10G11R11 features, so the
+  fallback is defensive).
 - The engine shades in the values its 8-bit textures hold and writes the display image without an sRGB encoding, so
   the operators and the 0.18 middle grey reshape the range rather than manage color: a scene lit for the 8-bit look
   comes out darker under automatic exposure than in a linear-light pipeline, and `exposureEv` compensates.
 - Outlines, on-top lines and 2D are drawn in the scene pass, so they pass through the chain.
 - A new pass is an enumerator of `PostPass`, its span name and pipeline in `postPassName` and `postPassPipeline`, a
   `PipelineType` with its pipeline (`PipelineManager::createMiscPipelines`; an HDR pass renders into
-  `sceneColorFormat`), and a place in `postChain` before `tonemap`. The scene resolve image is also readable by
+  `sceneColorFormat`), and a place in `buildPostChain` before `tonemap`. The scene resolve image is also readable by
   compute (`endOffscreenRendering`), for measurements like the exposure's.
 
 ## The scene set

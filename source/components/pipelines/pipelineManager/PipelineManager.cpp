@@ -305,6 +305,8 @@ namespace vke {
       PipelineConfig::createTonemapPipelineOptions(renderingManager->getOffscreenImageDescriptorSetLayout(),
                                                    renderingManager->getExposureDescriptorSetLayout()));
 
+    createBloomPipelines(renderingManager);
+
     m_exposurePipeline = std::make_unique<ExposurePipeline>(
       m_logicalDevice, renderingManager->getExposureDescriptorSetLayout());
 
@@ -314,6 +316,25 @@ namespace vke {
 
     m_particlePipeline = std::make_unique<ParticlePipeline>(
       m_logicalDevice, *m_descriptorPool, assetManager->getParticleSystemDescriptorSetLayout());
+  }
+
+  void PipelineManager::createBloomPipelines(const std::shared_ptr<RenderingManager>& renderingManager)
+  {
+    const vk::DescriptorSetLayout imageLayout = renderingManager->getOffscreenImageDescriptorSetLayout();
+    const vk::DescriptorSetLayout exposureLayout = renderingManager->getExposureDescriptorSetLayout();
+    const vk::Format bloomFormat = m_logicalDevice->getPhysicalDevice()->getBloomFormat();
+
+    createGraphicsPipeline(PipelineType::tonemapBloom,
+      PipelineConfig::createTonemapBloomPipelineOptions(imageLayout, exposureLayout, imageLayout));
+
+    createGraphicsPipeline(PipelineType::bloomPrefilter,
+      PipelineConfig::createBloomPrefilterPipelineOptions(imageLayout, exposureLayout, bloomFormat));
+
+    createGraphicsPipeline(PipelineType::bloomDownsample,
+      PipelineConfig::createBloomDownsamplePipelineOptions(imageLayout, bloomFormat));
+
+    createGraphicsPipeline(PipelineType::bloomUpsample,
+      PipelineConfig::createBloomUpsamplePipelineOptions(imageLayout, bloomFormat));
   }
 
   void PipelineManager::createCommandPool()

@@ -14,7 +14,7 @@ the test app catalog.
   loop `while (renderer.isActive()) { GUI, submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
-- **Headless checks** (`agentDocs`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
+- **Headless checks** (`agentDocs`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
   `directionalShadow`, `drawRuns`, `exposure`, `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`,
   `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`,
   `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`, `sceneMembership`,
@@ -47,7 +47,9 @@ Each validates one system:
   `--raster` turns ray tracing off, `--second-view` docks a "Second View" with a camera of its own beside the scene
   view, 190 units away at a pillar whose sun shadow only that view's cascades reach (with `--sun --raster`).
   `--tonemap clamp|reinhard|aces|neutral`, `--exposure EV` and `--auto-exposure` set the views' post processing, which
-  the "Post Processing" section of Scene Options changes per view.
+  the "Post Processing" section of Scene Options changes per view; `--bloom`, `--bloom-intensity F` and
+  `--bloom-threshold F` turn bloom on and set it, and `--bloom-toggle N` flips bloom on the first view every N frames
+  (to validate the create and retire path).
 - `volumeSurface`: hold the left mouse button over the scene to add material to an edited distance field, Shift to
   carve, or tick Paint to change the material of the covered samples (a material selector over the palette). It
   starts with a textured palette of four materials from `tests/assets` (the Textured palette box returns to the

@@ -26,7 +26,5 @@ void main()
   // Uniform across the draw, so the branches cost no divergence
   color.rgb *= pc.automaticExposure != 0u ? exposure.scale : pc.exposureScale;
 
-  // Maps the color as an 8-bit target stores it: NaN as 0, the rest clamped to [0,1]
-  color = mix(color, vec4(0.0), isnan(color));
-  outColor = vec4(tonemap(pc.tonemapOperator, color.rgb), clamp(color.a, 0.0, 1.0));
+  outColor = tonemapToDisplay(pc.tonemapOperator, color);
 }

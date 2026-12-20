@@ -51,9 +51,13 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
   stage of the frame a `CpuProfileScope` (`wait` when it blocks); span names are string literals. The span lists in
   [profiling.md](../../../docs/architecture/profiling.md) change with them.
 - Scene-pass pipelines draw into `sceneColorFormat` (the `GraphicsPipelineOptions` default) and post passes into the
-  formats of `RenderTargetFormats.h`; a new post pass goes in `postChain` (`PostChain.h`) before `tonemap`.
+  formats of `RenderTargetFormats.h` (bloom's images into `PhysicalDevice::getBloomFormat()`); a new post pass goes in
+  `PostPass` and `buildPostChain` (`PostChain.h`) before `tonemap`.
 - Push-constant payloads are modeled as a `std::variant` per pipeline type (`PushConstantVariant` in `Renderer3D.h`,
   payloads in `Renderer3DPushConstants.h`); a payload's layout matches its shader's push-constant block.
+- A view's bloom images exist only while `bloomActive` (enabled, intensity above 0), set by
+  `RenderTarget::setBloomWanted` in `collectRenderedViews`; the post chain is built from whether the target holds them,
+  never from the live settings, so a settings change after collection cannot leave a bloom pass without images.
 - A view's post processing (`PostProcessSettings`) costs nothing it does not use: a manual exposure records no pass,
   barrier or buffer write, and a per-frame descriptor set is never rewritten for it. The target still holds the two
   small exposure buffers (1 KiB histogram, 16 B state) and one exposure set per frame, and the tonemap binds set 1

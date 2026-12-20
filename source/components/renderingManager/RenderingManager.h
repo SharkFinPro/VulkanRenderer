@@ -23,6 +23,7 @@ namespace vke {
   class LightingManager;
   class LogicalDevice;
   class PipelineManager;
+  struct PostStep;
   class Profiler;
   class RenderTargetLayouts;
   class Renderer2D;
@@ -252,16 +253,30 @@ namespace vke {
                          const std::shared_ptr<PipelineManager>& pipelineManager,
                          const std::shared_ptr<LightingManager>& lightingManager);
 
-    // The post chain over the view's scene color, ending in its display image
+    // The post chain over the view's scene color, ending in its display image: the bloom when the view's target holds
+    // bloom images (as collectRenderedViews left it), then the tonemap
     void recordViewPost(size_t viewIndex,
                         const std::shared_ptr<PipelineManager>& pipelineManager);
+
+    // One pass of the chain that is not a side pass: begins its destination, draws the fullscreen triangle with the
+    // pass's pipeline, ends it. bloomed: the chain has a bloom, which the tonemap composites.
+    void recordViewPostPass(size_t viewIndex,
+                            const PostStep& step,
+                            bool bloomed,
+                            const std::shared_ptr<PipelineManager>& pipelineManager);
 
     // The view's histogram and average passes, recorded in the post chain only for an automatic exposure
     void recordViewExposure(size_t viewIndex,
                             const std::shared_ptr<PipelineManager>& pipelineManager);
 
-    // The exposure set, push constants of the tonemap pass the pipeline is bound for
+    // The view's bloom, from the image the step reads, recorded in the post chain only when the view has bloom
+    void recordViewBloom(size_t viewIndex,
+                         const PostStep& step,
+                         const std::shared_ptr<PipelineManager>& pipelineManager);
+
+    // The exposure set, bloom set and push constants of the tonemap pass the pipeline is bound for
     void recordTonemapState(size_t viewIndex,
+                            bool bloomed,
                             const std::shared_ptr<PipelineManager>& pipelineManager);
 
     // Updates m_frameSeconds, once per doRendering

@@ -12,6 +12,7 @@
 
 namespace vke {
 
+  class BloomTarget;
   class CommandBuffer;
   class LogicalDevice;
   class RenderTargetLayouts;
@@ -69,8 +70,17 @@ namespace vke {
 
     [[nodiscard]] vk::Extent2D getExtent() const;
 
+    // Has the bloom images exactly while the view wants them (bloomActive): builds them the first time it does, and
+    // hands them to the device's deferred destruction queue when it stops. Before the frame is recorded, since
+    // recording binds their sets. The target must be sized to build them.
+    void setBloomWanted(bool wanted);
+
+    // Null while no bloom is wanted
+    [[nodiscard]] const BloomTarget* getBloomTarget() const;
+
     // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: the
-    // target has never been sized, or the device is idle.
+    // target has never been sized, or the device is idle. The bloom images are dropped, to be built again at the new
+    // size by setBloomWanted.
     void recreateImageResources(vk::Extent2D extent);
 
     void beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -150,6 +160,9 @@ namespace vke {
     vk::raii::Buffer m_exposureBuffer = nullptr;
     std::array<vk::DescriptorBufferInfo, 2> m_exposureBufferInfos;
     bool m_exposureBuffersZeroed = false;
+
+    // Null unless the view has bloom; shared so the device can retire it alone
+    std::shared_ptr<BloomTarget> m_bloomTarget;
 
     vk::Extent2D m_extent{0, 0};
 

@@ -106,6 +106,10 @@ add_subdirectory(exposure)
 add_test(NAME exposure COMMAND exposure)
 add_dependencies(build_all exposure)
 
+add_subdirectory(bloom)
+add_test(NAME bloom COMMAND bloom)
+add_dependencies(build_all bloom)
+
 add_subdirectory(frameStatistics)
 add_test(NAME frameStatistics COMMAND frameStatistics)
 add_dependencies(build_all frameStatistics)

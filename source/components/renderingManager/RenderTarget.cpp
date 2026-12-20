@@ -1,4 +1,5 @@
 #include "RenderTarget.h"
+#include "BloomTarget.h"
 #include "ImageResource.h"
 #include "RenderTargetFormats.h"
 #include "RenderTargetLayouts.h"
@@ -203,7 +204,8 @@ namespace vke {
     {
       case PostImage::scene: return m_sceneImageDescriptorSet->getDescriptorSet(currentFrame);
       case PostImage::pingPong: return m_pingPongImageDescriptorSet->getDescriptorSet(currentFrame);
-      case PostImage::display: break;
+      case PostImage::display:
+      case PostImage::none: break;
     }
 
     return m_offscreenImageDescriptorSet->getDescriptorSet(currentFrame);
@@ -268,8 +270,36 @@ namespace vke {
     return m_extent;
   }
 
+  void RenderTarget::setBloomWanted(const bool wanted)
+  {
+    if (!wanted)
+    {
+      if (m_bloomTarget)
+      {
+        // Copied rather than moved, so the target still holds it if retire throws
+        m_logicalDevice->retire(m_bloomTarget);
+        m_bloomTarget.reset();
+      }
+
+      return;
+    }
+
+    if (!m_bloomTarget)
+    {
+      m_bloomTarget = std::make_shared<BloomTarget>(m_logicalDevice, *m_layouts, m_extent);
+    }
+  }
+
+  const BloomTarget* RenderTarget::getBloomTarget() const
+  {
+    return m_bloomTarget.get();
+  }
+
   void RenderTarget::recreateImageResources(const vk::Extent2D extent)
   {
+    // The device is idle or the target has no frames in flight, so nothing needs retiring
+    m_bloomTarget.reset();
+
     m_offscreenColorImageResources.clear();
     m_offscreenDepthImageResources.clear();
     m_offscreenResolveImageResources.clear();
@@ -794,7 +824,7 @@ namespace vke {
     m_sceneImageDescriptorSet = std::make_unique<DescriptorSet>(
       m_logicalDevice, *m_descriptorPool, m_layouts->getOffscreenImageDescriptorSetLayout());
 
-    if constexpr (postChainNeedsPingPong(postChain))
+    if constexpr (s_postPassesNeedPingPong)
     {
       m_pingPongImageDescriptorSet = std::make_unique<DescriptorSet>(
         m_logicalDevice, *m_descriptorPool, m_layouts->getOffscreenImageDescriptorSetLayout());
@@ -963,7 +993,7 @@ namespace vke {
       m_displayImageResources.emplace_back(imageResourceConfig);
     }
 
-    if constexpr (postChainNeedsPingPong(postChain))
+    if constexpr (s_postPassesNeedPingPong)
     {
       imageResourceConfig.resolveFormat = sceneColorFormat;
 
@@ -1015,7 +1045,8 @@ namespace vke {
     {
       case PostImage::scene: return m_offscreenResolveImageResources.at(currentFrame);
       case PostImage::pingPong: return m_pingPongImageResources.at(currentFrame);
-      case PostImage::display: break;
+      case PostImage::display:
+      case PostImage::none: break;
     }
 
     return m_displayImageResources.at(currentFrame);
