@@ -94,6 +94,11 @@ namespace vke {
 
     [[nodiscard]] vk::Format findDepthFormat() const;
 
+    // The format of a view's bloom images, chosen once with the device: B10G11R11UfloatPack32 (4 bytes a texel) when it
+    // can be rendered to, blended into and sampled with linear filtering, else R16G16B16A16Sfloat, which the spec
+    // requires for all of that
+    [[nodiscard]] vk::Format getBloomFormat() const;
+
     [[nodiscard]] vk::Format findSupportedFormat(const std::vector<vk::Format>& candidates,
                                                  vk::ImageTiling tiling,
                                                  vk::FormatFeatureFlags features) const;
@@ -144,6 +149,8 @@ namespace vke {
     std::shared_ptr<Surface> m_surface;
 
     vk::SampleCountFlagBits m_msaaSamples = vk::SampleCountFlagBits::e1;
+
+    vk::Format m_bloomFormat = vk::Format::eR16G16B16A16Sfloat;
 
     QueueFamilyIndices m_queueFamilyIndices;
 

@@ -23,11 +23,28 @@ namespace vke {
     float darkenSpeed = 1.0f;
   };
 
-  // The defaults leave the scene as the 8-bit pipeline showed it: clamped, scaled by exactly 1
+  // A glow around the bright parts of the scene, added before the tonemapping. The threshold and the soft knee work on
+  // the exposed color, so a threshold of 1 selects what would clip.
+  struct BloomSettings {
+    bool enabled = false;
+    // How much of the blurred bright color is added to the scene
+    float intensity = 0.05f;
+    // The brightness (the largest color component) above which a color glows
+    float threshold = 1.0f;
+    // The width of the soft transition below the threshold, as a fraction of it, in [0, 1]
+    float knee = 0.5f;
+    // The footprint of the upsampling filter, in (0, s_maxBloomRadius]; larger is wider and softer
+    float radius = 1.0f;
+  };
+
+  // The defaults leave the scene as the 8-bit pipeline showed it: clamped, scaled by exactly 1, without bloom
   struct PostProcessSettings {
     TonemapOperator tonemap = TonemapOperator::clamp;
     ExposureSettings exposure;
+    BloomSettings bloom;
   };
+
+  inline constexpr float s_maxBloomRadius = 4.0f;
 
   // The exposure values stay within [-s_maxExposureEv, s_maxExposureEv], far past what a half float scene can show
   inline constexpr float s_maxExposureEv = 64.0f;
@@ -44,10 +61,19 @@ namespace vke {
       && e.darkenSpeed >= 0.0f && e.mode <= ExposureMode::automatic;
   }
 
-  // The EVs finite and within +-s_maxExposureEv, minEv <= maxEv, speeds finite and not negative, enums in range
+  [[nodiscard]] inline bool isValidBloomSettings(const BloomSettings& b)
+  {
+    return std::isfinite(b.intensity) && std::isfinite(b.threshold) && std::isfinite(b.knee) && std::isfinite(b.radius)
+      && b.intensity >= 0.0f && b.threshold >= 0.0f && b.knee >= 0.0f && b.knee <= 1.0f && b.radius > 0.0f
+      && b.radius <= s_maxBloomRadius;
+  }
+
+  // The EVs finite and within +-s_maxExposureEv, minEv <= maxEv, speeds finite and not negative, enums in range, the
+  // bloom's values finite with intensity and threshold not negative, knee in [0, 1] and radius in (0, s_maxBloomRadius]
   [[nodiscard]] inline bool isValidPostProcessSettings(const PostProcessSettings& settings)
   {
-    return settings.tonemap <= TonemapOperator::khronosPbrNeutral && isValidExposureSettings(settings.exposure);
+    return settings.tonemap <= TonemapOperator::khronosPbrNeutral && isValidExposureSettings(settings.exposure)
+      && isValidBloomSettings(settings.bloom);
   }
 
 } // namespace vke

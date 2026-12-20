@@ -29,6 +29,8 @@ keep.
   memory; a tie keeps the device enumerated first.
 - **Formats.** The fixed `R8G8B8A8Unorm`/`R8G8B8A8Uint` image formats and the scene's `R16G16B16A16Sfloat`
   (multisampled, blended and resolved color attachment, sampled, storage) are mandatory in the Vulkan spec for the uses
-  here, so they have no fallback; the depth format is chosen from supported candidates.
+  here, so they have no fallback; the depth format is chosen from supported candidates. The bloom chain's format
+  (`getBloomFormat`) is `B10G11R11UfloatPack32` when it supports blending and linear filtering as a color attachment,
+  else RGBA16F.
 - `GpuCapabilities` is public API, returned by `VulkanEngine::getGpuCapabilities()`. Keep it a plain struct on
   `vulkan.hpp`, not the RAII header, and keep the name: `DeviceCapabilities` is a `wingdi.h` macro.

@@ -70,3 +70,11 @@ vec3 tonemap(uint op, vec3 color)
       return clamp(tonemapKhronosPbrNeutral(color), 0.0, 1.0);
   }
 }
+
+// Maps the color as an 8-bit target stores it: NaN as 0, the rest clamped to [0,1]
+vec4 tonemapToDisplay(uint op, vec4 color)
+{
+  color = mix(color, vec4(0.0), isnan(color));
+
+  return vec4(tonemap(op, color.rgb), clamp(color.a, 0.0, 1.0));
+}

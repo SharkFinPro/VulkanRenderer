@@ -58,6 +58,18 @@ namespace vke {
       FeatureSpec<vk::PhysicalDeviceRayQueryFeaturesKHR>{ "rayQuery", &vk::PhysicalDeviceRayQueryFeaturesKHR::rayQuery }
     };
 
+    vk::Format chooseBloomFormat(const vk::raii::PhysicalDevice& device)
+    {
+      constexpr vk::FormatFeatureFlags features = vk::FormatFeatureFlagBits::eColorAttachment
+        | vk::FormatFeatureFlagBits::eColorAttachmentBlend | vk::FormatFeatureFlagBits::eSampledImage
+        | vk::FormatFeatureFlagBits::eSampledImageFilterLinear;
+
+      const vk::FormatProperties properties = device.getFormatProperties(vk::Format::eB10G11R11UfloatPack32);
+
+      return (properties.optimalTilingFeatures & features) == features ? vk::Format::eB10G11R11UfloatPack32
+                                                                       : vk::Format::eR16G16B16A16Sfloat;
+    }
+
     constexpr std::array relaxedExtendedInstructionFeatures {
       FeatureSpec<vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR>{ "shaderRelaxedExtendedInstruction", &vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR::shaderRelaxedExtendedInstruction }
     };
@@ -177,6 +189,11 @@ namespace vke {
       vk::ImageTiling::eOptimal,
       vk::FormatFeatureFlagBits::eDepthStencilAttachment
     );
+  }
+
+  vk::Format PhysicalDevice::getBloomFormat() const
+  {
+    return m_bloomFormat;
   }
 
   vk::Format PhysicalDevice::findSupportedFormat(const std::vector<vk::Format>& candidates,
@@ -406,6 +423,7 @@ namespace vke {
     const std::array memoryBudgetExtensions { memoryBudgetExtension };
     m_supportsMemoryBudget = findMissingExtension(best->device, memoryBudgetExtensions).empty();
     m_msaaSamples = getMaxUsableSampleCount();
+    m_bloomFormat = chooseBloomFormat(best->device);
   }
 
   std::optional<std::string> PhysicalDevice::findRejectionReason(const vk::raii::PhysicalDevice& device) const

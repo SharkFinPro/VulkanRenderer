@@ -2,6 +2,8 @@
 #include "FrameScheduler.h"
 #include "ImageResource.h"
 #include "Exposure.h"
+#include "BloomPass.h"
+#include "BloomTarget.h"
 #include "PostChain.h"
 #include "RenderTarget.h"
 #include "RenderTargetLayouts.h"
@@ -22,7 +24,9 @@
 #include <GLFW/glfw3.h>
 #include <vulkan/vulkan_raii.hpp>
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <span>
 #include <stdexcept>
 
 namespace vke {
@@ -730,7 +734,12 @@ namespace vke {
 
     for (const auto& view : m_views)
     {
-      if (view->m_extent.width == 0 || view->m_extent.height == 0)
+      const bool rendered = view->m_extent.width != 0 && view->m_extent.height != 0;
+
+      // Before anything is recorded, since recording binds the bloom's sets
+      view->m_renderTarget->setBloomWanted(rendered && view->m_postProcess.bloom.enabled);
+
+      if (!rendered)
       {
         continue;
       }
@@ -919,26 +928,96 @@ namespace vke {
   }
 
   void RenderingManager::recordTonemapState(const size_t viewIndex,
+                                            const bool bloomed,
                                             const std::shared_ptr<PipelineManager>& pipelineManager)
   {
     const View& view = *m_renderedViews[viewIndex];
     const RenderInfo& renderInfo = m_viewInfos[viewIndex];
     const PostProcessSettings& settings = view.getPostProcessSettings();
     const bool automatic = settings.exposure.mode == ExposureMode::automatic;
+    const RenderTarget& target = *view.m_renderTarget;
+    const PipelineType pipelineType = postPassPipeline(PostPass::tonemap, bloomed);
 
     // The set is bound in manual mode too, since the shader declares it; it is read only in automatic mode
     pipelineManager->bindGraphicsPipelineDescriptorSet(
-      renderInfo.commandBuffer, PipelineType::tonemap,
-      view.m_renderTarget->getExposureDescriptorSet(renderInfo.currentFrame), 1);
+      renderInfo.commandBuffer, pipelineType, target.getExposureDescriptorSet(renderInfo.currentFrame), 1);
 
-    const TonemapPush push {
+    if (!bloomed)
+    {
+      const TonemapPush push {
+        .tonemapOperator = static_cast<uint32_t>(settings.tonemap),
+        .automaticExposure = automatic ? 1u : 0u,
+        .exposureScale = exposureScale(settings.exposure.exposureEv)
+      };
+
+      pipelineManager->pushGraphicsPipelineConstants(renderInfo.commandBuffer, pipelineType,
+                                                     vk::ShaderStageFlagBits::eFragment, 0, push);
+      return;
+    }
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, pipelineType, target.getBloomTarget()->getLevelDescriptorSet(0), 2);
+
+    const TonemapBloomPush push {
       .tonemapOperator = static_cast<uint32_t>(settings.tonemap),
       .automaticExposure = automatic ? 1u : 0u,
-      .exposureScale = exposureScale(settings.exposure.exposureEv)
+      .exposureScale = exposureScale(settings.exposure.exposureEv),
+      .bloomIntensity = settings.bloom.intensity
     };
 
-    pipelineManager->pushGraphicsPipelineConstants(renderInfo.commandBuffer, PipelineType::tonemap,
+    pipelineManager->pushGraphicsPipelineConstants(renderInfo.commandBuffer, pipelineType,
                                                    vk::ShaderStageFlagBits::eFragment, 0, push);
+  }
+
+  void RenderingManager::recordViewBloom(const size_t viewIndex,
+                                         const PostStep& step,
+                                         const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    const View& view = *m_renderedViews[viewIndex];
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *view.m_renderTarget;
+
+    if (!target.getBloomTarget())
+    {
+      throw std::logic_error("a view with bloom enabled has no bloom images");
+    }
+
+    recordBloom({
+      .commandBuffer = renderInfo.commandBuffer,
+      .pipelineManager = pipelineManager,
+      .target = *target.getBloomTarget(),
+      .sourceSet = target.getPostSourceDescriptorSet(step.source, renderInfo.currentFrame),
+      .exposureSet = target.getExposureDescriptorSet(renderInfo.currentFrame),
+      .settings = view.getPostProcessSettings(),
+      .viewExtent = renderInfo.extent
+    });
+  }
+
+  void RenderingManager::recordViewPostPass(const size_t viewIndex,
+                                            const PostStep& step,
+                                            const bool bloomed,
+                                            const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+    const uint32_t currentFrame = renderInfo.currentFrame;
+    const PipelineType pipelineType = postPassPipeline(step.pass, bloomed);
+
+    target.beginPostRendering(renderInfo.commandBuffer, currentFrame, step.destination);
+
+    pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, pipelineType);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, pipelineType, target.getPostSourceDescriptorSet(step.source, currentFrame), 0);
+
+    if (step.pass == PostPass::tonemap)
+    {
+      recordTonemapState(viewIndex, bloomed, pipelineManager);
+    }
+
+    renderInfo.commandBuffer->draw(3, 1, 0, 0);
+
+    target.endPostRendering(renderInfo.commandBuffer, currentFrame, step.destination);
   }
 
   void RenderingManager::recordViewPost(const size_t viewIndex,
@@ -946,8 +1025,6 @@ namespace vke {
   {
     const RenderInfo& renderInfo = m_viewInfos[viewIndex];
     const View& view = *m_renderedViews[viewIndex];
-    const RenderTarget& target = *view.m_renderTarget;
-    const uint32_t currentFrame = renderInfo.currentFrame;
 
     const GpuProfileScope postScope(*renderInfo.commandBuffer, "Post");
 
@@ -957,31 +1034,24 @@ namespace vke {
       recordViewExposure(viewIndex, pipelineManager);
     }
 
-    for (size_t i = 0; i < postChain.size(); ++i)
+    std::array<PostPass, s_postPassCount> passes;
+    const std::span<const PostPass> chain(passes.data(), buildPostChain(view.getPostProcessSettings(), passes));
+    const bool bloomed = postChainHas(chain, PostPass::bloom);
+
+    for (size_t i = 0; i < chain.size(); ++i)
     {
-      const PostStep step = postStep(postChain, i);
+      const PostStep step = postStep(chain, i);
 
       const GpuProfileScope passScope(*renderInfo.commandBuffer, postPassName(step.pass));
 
-      target.beginPostRendering(renderInfo.commandBuffer, currentFrame, step.destination);
-
-      pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, postPassPipeline(step.pass));
-
-      pipelineManager->bindGraphicsPipelineDescriptorSet(
-        renderInfo.commandBuffer,
-        postPassPipeline(step.pass),
-        target.getPostSourceDescriptorSet(step.source, currentFrame),
-        0
-      );
-
-      if (step.pass == PostPass::tonemap)
+      if (postPassKind(step.pass) == PostPassKind::side)
       {
-        recordTonemapState(viewIndex, pipelineManager);
+        recordViewBloom(viewIndex, step, pipelineManager);
       }
-
-      renderInfo.commandBuffer->draw(3, 1, 0, 0);
-
-      target.endPostRendering(renderInfo.commandBuffer, currentFrame, step.destination);
+      else
+      {
+        recordViewPostPass(viewIndex, step, bloomed, pipelineManager);
+      }
     }
   }
 

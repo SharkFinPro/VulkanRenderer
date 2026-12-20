@@ -171,6 +171,11 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
       components/renderingManager/renderer3D/foliage/FoliageTracer.h
       components/renderingManager/renderer3D/foliage/Swordfern.h
 
+  components/renderingManager/Bloom.h
+  components/renderingManager/BloomPass.cpp
+  components/renderingManager/BloomPass.h
+  components/renderingManager/BloomTarget.cpp
+  components/renderingManager/BloomTarget.h
   components/renderingManager/Exposure.h
   components/renderingManager/FrameScheduler.cpp
   components/renderingManager/FrameScheduler.h

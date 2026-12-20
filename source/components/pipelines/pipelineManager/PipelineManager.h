@@ -151,6 +151,9 @@ namespace vke {
                              const std::shared_ptr<RenderingManager>& renderingManager,
                              const std::shared_ptr<LightingManager>& lightingManager);
 
+    // The bloom's pipelines and the tonemap that composites it; they draw only for views with bloom
+    void createBloomPipelines(const std::shared_ptr<RenderingManager>& renderingManager);
+
     void createCommandPool();
 
     void createDescriptorPool();

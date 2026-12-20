@@ -504,6 +504,25 @@ inline bool displayAutoExposureOptions(vke::ExposureSettings& exposure)
   return changed;
 }
 
+// The bloom's checkbox and, while it is on, its sliders; returns whether one changed. Every slider clamps to a valid
+// value.
+inline bool displayBloomOptions(vke::BloomSettings& bloom)
+{
+  constexpr ImGuiSliderFlags flags = ImGuiSliderFlags_AlwaysClamp;
+
+  bool changed = ImGui::Checkbox("Bloom", &bloom.enabled);
+
+  if (bloom.enabled)
+  {
+    changed |= ImGui::SliderFloat("Bloom intensity", &bloom.intensity, 0.0f, 1.0f, "%.3f", flags);
+    changed |= ImGui::SliderFloat("Bloom threshold", &bloom.threshold, 0.0f, 8.0f, "%.3f", flags);
+    changed |= ImGui::SliderFloat("Bloom knee", &bloom.knee, 0.0f, 1.0f, "%.3f", flags);
+    changed |= ImGui::SliderFloat("Bloom radius", &bloom.radius, 0.25f, vke::s_maxBloomRadius, "%.3f", flags);
+  }
+
+  return changed;
+}
+
 inline void displayViewPostProcess(vke::View& view)
 {
   static constexpr const char* operatorNames[] { "Clamp", "Reinhard", "ACES (fitted)", "Khronos PBR Neutral" };
@@ -528,13 +547,15 @@ inline void displayViewPostProcess(vke::View& view)
     changed |= displayAutoExposureOptions(exposure);
   }
 
+  changed |= displayBloomOptions(settings.bloom);
+
   if (changed)
   {
     view.setPostProcessSettings(settings);
   }
 }
 
-// One group of options per view, since each view tonemaps and exposes on its own
+// One group of options per view, since each view tonemaps, exposes and blooms on its own
 inline void displayPostProcessOptions(const std::shared_ptr<vke::RenderingManager>& renderingManager)
 {
   for (const auto& view : renderingManager->getViews())

@@ -94,11 +94,14 @@ namespace vke {
 
     [[nodiscard]] float getFarPlane() const;
 
-    // How the view's HDR scene color becomes its image: the tonemapping operator and the manual or automatic exposure.
-    // Takes effect from the next frame. Automatic exposure costs a histogram pass over every second texel and an
-    // average pass per frame; a manual one records no pass, barrier or buffer write (the target still holds the two
-    // small exposure buffers and a descriptor set per frame). A new extent builds a new target, so an automatic
-    // exposure snaps to its first measurement again. Throws std::invalid_argument unless isValidPostProcessSettings.
+    // How the view's HDR scene color becomes its image: the tonemapping operator, the manual or automatic exposure and
+    // the bloom. Takes effect from the next frame. Automatic exposure costs a histogram pass over every second texel
+    // and an average pass per frame; a manual one records no pass, barrier or buffer write (the target still holds the
+    // two small exposure buffers and a descriptor set per frame). A new extent builds a new target, so an automatic
+    // exposure snaps to its first measurement again. Bloom builds its images (about 1.3 half-size images, 4 bytes a
+    // texel where the device allows) the first frame it is enabled and records its passes every frame; a view without
+    // it holds and records nothing for it, and disabling it hands the images to the deferred destruction queue.
+    // Throws std::invalid_argument unless isValidPostProcessSettings.
     void setPostProcessSettings(const PostProcessSettings& settings);
 
     [[nodiscard]] const PostProcessSettings& getPostProcessSettings() const;
