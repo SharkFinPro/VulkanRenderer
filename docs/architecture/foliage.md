@@ -38,8 +38,9 @@ foliage tracer or their shaders, and update it in the same change when that beha
   single sample, no blending, cut out at `FOLIAGE_DISCARD_ALPHA`; set 0 as the raster pipeline's, set 2 the velocity
   set), kept in the class rather than under a `PipelineType` since each kind brings its own. The kind's velocity vertex
   shader evaluates its shape function twice, at the current and the previous foliage time, and its push block is the
-  raster block followed by the previous time (`swordfern::VelocityPushConstant`). See
-  [rendering.md](rendering.md#velocity-buffer).
+  raster block followed by the previous time (`swordfern::VelocityPushConstant`). Both evaluations use the fern's
+  current params, so the velocity covers the sway only: a param the application changes between frames (position,
+  length, pitch) is not tracked and shows no motion for that frame. See [rendering.md](rendering.md#velocity-buffer).
 - A kind derives from it (`SwordfernPipeline`) and adds `render` (push its params, draw its strips),
   `renderVelocity` (the same draws in the velocity prepass) and `generate`
   (push the vertex buffer address, the range and its params, dispatch one invocation per vertex in groups of 64).
@@ -71,10 +72,14 @@ foliage tracer or their shaders, and update it in the same change when that beha
 1. A params struct and its counts in `renderer3D/foliage/<Kind>.h`, a span for it in `FoliageSubmissions`, and
    `Renderer3D::render<Kind>` with its per-frame list (cleared in `createNewFrame`, drawn in `render`, passed to
    `doRayTracing`).
-2. `shaders/foliage/<Kind>.glsl` with the shape function, `<Kind>.vert` and `<Kind>.comp` calling it. The
-   fragment, any hit and closest hit shaders are shared and need nothing.
-3. Its push-constant structs in its header, and `<Kind>Pipeline : FoliagePipeline` with its texture and its `render`
-   and `generate`; a `PipelineManager` member, render call and getter.
+2. `shaders/foliage/<Kind>.glsl` with the shape function, `<Kind>.vert` and `<Kind>.comp` calling it, and
+   `Velocity<Kind>.vert`, which poses the shape at the current and the previous time and outputs the two clip
+   positions as `VelocitySwordfern.vert` does. The fragment, any hit, closest hit and velocity fragment shaders are
+   shared and need nothing.
+3. Its push-constant structs in its header, with the velocity block (the raster block, then the previous time) and its
+   layout check, and `<Kind>Pipeline : FoliagePipeline` with its texture, its `render`, `renderVelocity` and
+   `generate`, and the velocity vertex shader and block size in its `FoliagePipeline` options; a `PipelineManager`
+   member, render call (and its velocity one, called by `Renderer3D::renderVelocity`) and getter.
 4. In `FoliageTracer::layoutGeometries`, a loop appending the kind's ranges with its texture, and in
    `recordGenerators`, the kind's `generate`.
 5. Its counts, tables and layouts in the `foliageLayout` check, and a test app.

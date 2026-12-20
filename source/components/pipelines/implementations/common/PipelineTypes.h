@@ -46,6 +46,7 @@
   X(volumeSurfacePointLightShadowMap) \
   X(volumeSurfaceMousePicking) \
   X(velocityObject) \
+  X(velocityObjectCullBack) \
   X(velocityTexturedPlane) \
   X(velocityCurtain) \
   X(velocityVolumeSurface) \
@@ -99,26 +100,36 @@ namespace vke {
     return pipelineType == PipelineType::texturedPlane;
   }
 
-  // The velocity prepass pipeline that draws a main pass pipeline's geometry, or none when the prepass leaves the pipeline
-  // out. Objects, curtains, the textured plane and volume surfaces are opaque and drawn; crosses and snake emit their
-  // geometry in a geometry stage, so they get no velocity and read as background there.
-  [[nodiscard]] constexpr std::optional<PipelineType> velocityPipelineFor(const PipelineType pipelineType)
+  // The velocity prepass pipeline that stands for a main pass pipeline. pushesConstants says whether its layout
+  // declares the main pipeline's push constants, so the renderer pushes them (only the curtains' velocity vertex
+  // shader reads any); the other main pipelines' constants are fragment-only and have no range in the velocity layout.
+  struct VelocityVariant {
+    PipelineType type;
+    bool pushesConstants = false;
+  };
+
+  // The velocity variant that draws a main pass pipeline's geometry, or none when the prepass leaves the pipeline out.
+  // Objects, curtains, the textured plane and volume surfaces are opaque and drawn; crosses and snake emit their
+  // geometry in a geometry stage, so they get no velocity and read as background there. The variant culls back faces
+  // where the main pipeline does, so a pixel is covered by the same surfaces in both.
+  [[nodiscard]] constexpr std::optional<VelocityVariant> velocityPipelineFor(const PipelineType pipelineType)
   {
     switch (pipelineType)
     {
       case PipelineType::object:
       case PipelineType::ellipticalDots:
       case PipelineType::noisyEllipticalDots:
-      case PipelineType::magnifyWhirlMosaic:
       case PipelineType::cubeMap:
-        return PipelineType::velocityObject;
+        return VelocityVariant { PipelineType::velocityObjectCullBack };
+      case PipelineType::magnifyWhirlMosaic:
+        return VelocityVariant { PipelineType::velocityObject };
       case PipelineType::texturedPlane:
-        return PipelineType::velocityTexturedPlane;
+        return VelocityVariant { PipelineType::velocityTexturedPlane };
       case PipelineType::curtain:
       case PipelineType::bumpyCurtain:
-        return PipelineType::velocityCurtain;
+        return VelocityVariant { PipelineType::velocityCurtain, true };
       case PipelineType::volumeSurface:
-        return PipelineType::velocityVolumeSurface;
+        return VelocityVariant { PipelineType::velocityVolumeSurface };
       default:
         break;
     }

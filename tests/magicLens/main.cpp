@@ -16,7 +16,7 @@ void renderScene(vke::VulkanEngine& renderer,
                  const std::vector<std::shared_ptr<vke::Light>>& lights,
                  bool& useMagicLens);
 
-int main()
+int main(const int argc, char** argv)
 {
   try
   {
@@ -34,7 +34,7 @@ int main()
 
     vke::VulkanEngine renderer(engineConfig);
 
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera(), .postProcess = parsePostProcessArgs(argc, argv) });
 
     const auto gui = renderer.getImGuiInstance();
 

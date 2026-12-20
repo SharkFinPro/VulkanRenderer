@@ -21,10 +21,41 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+inline vke::PostDebugView parseDebugView(const std::string& text)
+{
+  if (text == "none") return vke::PostDebugView::none;
+  if (text == "velocity") return vke::PostDebugView::velocity;
+
+  throw std::invalid_argument("--debug-view must be none or velocity");
+}
+
+// The post processing a test app starts its view with: --debug-view none|velocity, other flags ignored
+inline vke::PostProcessSettings parsePostProcessArgs(const int argc,
+                                                     char** argv)
+{
+  vke::PostProcessSettings settings;
+
+  for (int i = 1; i < argc; ++i)
+  {
+    if (std::string_view(argv[i]) == "--debug-view")
+    {
+      if (i + 1 >= argc)
+      {
+        throw std::invalid_argument("--debug-view needs a value");
+      }
+
+      settings.debugView = parseDebugView(argv[++i]);
+    }
+  }
+
+  return settings;
+}
 
 inline void displaySwordfernGui(vke::Swordfern& swordfern,
                                 const int id)

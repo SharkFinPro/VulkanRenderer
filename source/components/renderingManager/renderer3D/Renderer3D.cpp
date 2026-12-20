@@ -119,8 +119,8 @@ namespace {
     glm::mat4 proj;
   };
 
-  // The velocity camera block of the velocity set (VelocityCamera in shaders/common/VelocityData.glsl): the view-projection
-  // of this frame and of the one before, both without any jitter
+  // The velocity camera block of the velocity set (VelocityCamera in shaders/common/VelocityData.glsl): the
+  // view-projection of this frame and of the one before, both without any jitter
   struct VelocityCamera {
     glm::mat4 viewProjection;
     glm::mat4 previousViewProjection;
@@ -496,9 +496,11 @@ namespace vke {
 
     m_velocityActive = std::ranges::any_of(views, [](const RenderInfo& view) { return view.velocity; });
 
-    // A view that records no velocity makes no buffer and no write
+    // No rendered view records velocity: nothing holds the previous models, which come back with the next want
     if (!m_velocityActive)
     {
+      m_objectTable->releasePrevious();
+
       return;
     }
 
@@ -506,7 +508,8 @@ namespace vke {
     if (m_objectTable->reservePrevious(currentFrame, std::max<size_t>(objectCount, 1)))
     {
       // Only this frame's set, as for the scene set
-      m_velocityDescriptorSet->updateDescriptorSet(currentFrame, [this](const vk::DescriptorSet descriptorSet, const size_t frame)
+      m_velocityDescriptorSet->updateDescriptorSet(currentFrame,
+        [this](const vk::DescriptorSet descriptorSet, const size_t frame)
       {
         return std::array { vk::WriteDescriptorSet {
           .dstSet = descriptorSet,
@@ -1344,11 +1347,11 @@ namespace vke {
 
     for (const auto& [pipelineType, runs] : lists.pipelineRuns)
     {
-      const std::optional<PipelineType> velocityType = velocityPipelineFor(pipelineType);
+      const std::optional<VelocityVariant> variant = velocityPipelineFor(pipelineType);
 
-      if (!runs.empty() && velocityType)
+      if (!runs.empty() && variant)
       {
-        renderVelocityRuns(renderInfo, pipelineManager, pipelineType, *velocityType, runs);
+        renderVelocityRuns(renderInfo, pipelineManager, pipelineType, *variant, runs);
       }
     }
 
@@ -1362,15 +1365,19 @@ namespace vke {
   void Renderer3D::renderVelocityRuns(const RenderInfo* renderInfo,
                                       const std::shared_ptr<PipelineManager>& pipelineManager,
                                       const PipelineType pipelineType,
-                                      const PipelineType velocityType,
+                                      const VelocityVariant& variant,
                                       const std::vector<DrawRun>& runs) const
   {
     const auto& commandBuffer = renderInfo->commandBuffer;
+    const PipelineType velocityType = variant.type;
 
     pipelineManager->bindGraphicsPipeline(commandBuffer, velocityType);
 
-    // The curtains' own constants, which their velocity layout carries
-    bindPushConstant(pipelineManager, commandBuffer, pipelineType, velocityType);
+    // Only a variant whose layout has the range (the curtains', whose vertex shader reads them) gets the constants
+    if (variant.pushesConstants)
+    {
+      bindPushConstant(pipelineManager, commandBuffer, pipelineType, velocityType);
+    }
 
     pipelineManager->bindGraphicsPipelineDescriptorSet(
       commandBuffer, velocityType, m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);

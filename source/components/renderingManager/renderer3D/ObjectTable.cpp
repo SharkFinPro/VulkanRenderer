@@ -36,6 +36,20 @@ namespace vke {
     return grow(m_frames[frame].previousModels, objectCount, sizeof(glm::mat4));
   }
 
+  void ObjectTable::releasePrevious()
+  {
+    for (auto& frame : m_frames)
+    {
+      // Retired rather than destroyed, as grow does: a frame in flight may still read it
+      if (frame.previousModels.capacity > 0)
+      {
+        m_logicalDevice->retireHandles(std::move(frame.previousModels));
+
+        frame.previousModels = {};
+      }
+    }
+  }
+
   glm::mat4* ObjectTable::getPreviousModels(const uint32_t frame) const
   {
     return static_cast<glm::mat4*>(m_frames[frame].previousModels.mapped);

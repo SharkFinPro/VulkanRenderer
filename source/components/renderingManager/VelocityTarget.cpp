@@ -185,9 +185,9 @@ namespace vke {
 
   void VelocityTarget::beginRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const
   {
-    // Last sampled by a fragment shader, in the previous frame or earlier in this one; both are cleared, so their old
-    // contents are discarded
-    constexpr auto lastRead = vk::PipelineStageFlagBits2::eFragmentShader;
+    // Last sampled by a fragment or compute shader, in the previous frame or earlier in this one; both are cleared, so
+    // their old contents are discarded
+    constexpr auto lastRead = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
 
     barrier(commandBuffer, {{
       imageBarrier(*m_velocityImage, vk::ImageAspectFlagBits::eColor, lastRead, vk::AccessFlagBits2::eNone,
@@ -229,11 +229,12 @@ namespace vke {
   {
     commandBuffer->endRendering();
 
-    constexpr auto sampled = vk::PipelineStageFlagBits2::eFragmentShader;
+    constexpr auto sampled = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
 
     barrier(commandBuffer, {{
-      imageBarrier(*m_velocityImage, vk::ImageAspectFlagBits::eColor, vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-                   vk::AccessFlagBits2::eColorAttachmentWrite, sampled, vk::AccessFlagBits2::eShaderSampledRead,
+      imageBarrier(*m_velocityImage, vk::ImageAspectFlagBits::eColor,
+                   vk::PipelineStageFlagBits2::eColorAttachmentOutput, vk::AccessFlagBits2::eColorAttachmentWrite,
+                   sampled, vk::AccessFlagBits2::eShaderSampledRead,
                    vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eShaderReadOnlyOptimal),
       imageBarrier(*m_depthImage, m_depthAspectMask, depthStages, vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
                    sampled, vk::AccessFlagBits2::eShaderSampledRead, vk::ImageLayout::eDepthStencilAttachmentOptimal,

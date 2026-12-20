@@ -55,9 +55,11 @@ namespace {
           "the velocity debug view replaces the tonemap and the bloom");
 
     std::array<PostPass, vke::s_postPassCount> passes {};
-    check(vke::buildPostChain(true, true, passes) == 1 && passes[0] == PostPass::velocityDebug,
+    check(vke::buildPostChain(vke::PostChainOptions { .bloom = true, .velocityDebug = true }, passes) == 1
+          && passes[0] == PostPass::velocityDebug,
           "the debug view stands alone however the bloom is held");
-    check(vke::buildPostChain(true, false, passes) == 2, "a held bloom without the debug view is the bloom and tonemap");
+    check(vke::buildPostChain(vke::PostChainOptions { .bloom = true }, passes) == 2,
+          "a held bloom without the debug view is the bloom and tonemap");
   }
 
   void checkValidity()
@@ -92,6 +94,10 @@ namespace {
     settings.bloom.enabled = true;
     const auto bloomed = chainOf(settings);
     check(vke::isValidPostChain(bloomed), "the settings with bloom build a valid chain");
+
+    settings.debugView = vke::PostDebugView::velocity;
+    const auto debug = chainOf(settings);
+    check(vke::isValidPostChain(debug), "the settings with the velocity debug view build a valid chain");
   }
 
   void checkKinds()
@@ -121,6 +127,12 @@ namespace {
     check(vke::postChainHas(bloomed, PostPass::bloom) && !vke::postChainHas(alone, PostPass::bloom),
           "postChainHas finds the bloom");
     check(!vke::postChainNeedsPingPong(bloomed), "a chain of side and final passes needs no ping-pong image");
+
+    const std::array debug { PostPass::velocityDebug };
+    const vke::PostStep debugStep = vke::postStep(debug, 0);
+
+    check(debugStep.pass == PostPass::velocityDebug && debugStep.destination == PostImage::display,
+          "the velocity debug view writes the display");
   }
 
   using Kinds = std::vector<PostPassKind>;

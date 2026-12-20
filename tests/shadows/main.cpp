@@ -162,14 +162,6 @@ namespace {
     return argv[++i];
   }
 
-  vke::PostDebugView parseDebugView(const std::string& text)
-  {
-    if (text == "none") return vke::PostDebugView::none;
-    if (text == "velocity") return vke::PostDebugView::velocity;
-
-    throw std::invalid_argument("--debug-view must be none or velocity");
-  }
-
   // The direction a sun travels when it stands at the given elevation above the horizon, in degrees
   glm::vec3 parseSunDirection(const std::string& value)
   {
@@ -381,8 +373,8 @@ namespace {
     return props;
   }
 
-  // With --orbit-camera, moves the first view's camera around the scene and spins the third object, so the camera, the object table's
-  // previous models and the foliage's sway all show up in the velocity buffer
+  // With --orbit-camera, moves the first view's camera around the scene and spins the third object, so the camera,
+  // the object table's previous models and the foliage's sway all show up in the velocity buffer
   void animateScene(const PostFlags& flags,
                     vke::View& view,
                     const std::vector<std::shared_ptr<vke::RenderObject>>& objects,

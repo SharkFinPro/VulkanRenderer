@@ -3,15 +3,17 @@
 
 #include "components/pipelines/implementations/common/GraphicsPipelineStates.h"
 #include "components/pipelines/GraphicsPipeline.h"
+#include "components/renderingManager/RenderTargetFormats.h"
 #include "components/renderingManager/Velocity.h"
 #include "components/renderingManager/renderer3D/Renderer3DPushConstants.h"
 #include <vulkan/vulkan_raii.hpp>
 
 // The velocity prepass pipelines: single sample, a two channel velocity image and the device's depth format, depth less
-// with writes, no blending, and no culling: the main pipelines they stand for cull differently (the textured plane, the
-// magnify whirl mosaic, curtains and volume surfaces draw both sides, the others cull back faces), and a back face
-// the main pass culls is behind a front face, so it never wins the depth test. The object variants take the scene set at 0, the material set at 1 (read by the textured
-// plane alone, so the others never bind it) and the velocity set at 2 (previous models and the two view-projections,
+// with writes and no blending. They cull as the main pipelines they stand for do: velocityObjectCullBack for the ones
+// that cull back faces (object, the dots, the cube map), the others for the ones that draw both sides (the textured
+// plane, the magnify whirl mosaic, curtains, volume surfaces); the front face is counter clockwise in both. The object
+// variants take the scene set at 0, the material set at 1 (read by the textured plane alone, so the others never bind
+// it) and the velocity set at 2 (previous models and the two view-projections,
 // Renderer3D::getVelocityDescriptorSetLayout).
 namespace vke::PipelineConfig {
 
@@ -43,6 +45,19 @@ namespace vke::PipelineConfig {
     };
   }
 
+  // The same shaders, culling back faces
+  inline GraphicsPipelineOptions createVelocityObjectCullBackPipelineOptions(const vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                             const vk::DescriptorSetLayout materialDescriptorSetLayout,
+                                                                             const vk::DescriptorSetLayout velocityDescriptorSetLayout)
+  {
+    auto options = createVelocityObjectPipelineOptions(sceneDescriptorSetLayout, materialDescriptorSetLayout,
+                                                       velocityDescriptorSetLayout);
+
+    options.states.rasterizationState = gps::rasterizationStateCullBack;
+
+    return options;
+  }
+
   // Cut out by the texture's alpha as TexturedPlane.frag does, and drawn from both sides as the plane is
   inline GraphicsPipelineOptions createVelocityTexturedPlanePipelineOptions(const vk::DescriptorSetLayout sceneDescriptorSetLayout,
                                                                             const vk::DescriptorSetLayout materialDescriptorSetLayout,
@@ -57,7 +72,7 @@ namespace vke::PipelineConfig {
   }
 
   // Curtain.vert's displacement with the push constants the curtain pipelines push (the bumpy curtain's five floats are
-  // the largest block, of which the shader reads the first three)
+  // the largest block, of which the shader reads the first three). The only velocity variant with a push range.
   inline GraphicsPipelineOptions createVelocityCurtainPipelineOptions(const vk::DescriptorSetLayout sceneDescriptorSetLayout,
                                                                       const vk::DescriptorSetLayout materialDescriptorSetLayout,
                                                                       const vk::DescriptorSetLayout velocityDescriptorSetLayout)

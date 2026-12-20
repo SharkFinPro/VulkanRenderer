@@ -305,6 +305,9 @@ namespace vke {
     createGraphicsPipeline(PipelineType::velocityObject,
       PipelineConfig::createVelocityObjectPipelineOptions(sceneLayout, materialLayout, velocityLayout));
 
+    createGraphicsPipeline(PipelineType::velocityObjectCullBack,
+      PipelineConfig::createVelocityObjectCullBackPipelineOptions(sceneLayout, materialLayout, velocityLayout));
+
     createGraphicsPipeline(PipelineType::velocityTexturedPlane,
       PipelineConfig::createVelocityTexturedPlanePipelineOptions(sceneLayout, materialLayout, velocityLayout));
 

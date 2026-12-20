@@ -36,8 +36,8 @@ namespace vke {
     // exposure pipelines and set 1 of the tonemap pipeline.
     [[nodiscard]] vk::DescriptorSetLayout getExposureDescriptorSetLayout() const;
 
-    // A view's velocity (binding 0) and depth (binding 1) images, sampled by the fragment stage: set 0 of the velocity
-    // debug pass, and what a later consumer of the velocity buffer binds.
+    // A view's velocity (binding 0) and depth (binding 1) images, sampled by the fragment and compute stages: set 0 of
+    // the velocity debug pass, and what a later consumer of the velocity buffer (a TAA resolve) binds.
     [[nodiscard]] vk::DescriptorSetLayout getVelocityImagesDescriptorSetLayout() const;
 
     // Linear filtering, clamped to the edge

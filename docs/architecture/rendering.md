@@ -163,26 +163,33 @@ recorded is never rewritten.
   anti-aliasing will add to it) records a velocity prepass, a "Velocity" GPU span before its "Scene" span, into a
   `VelocityTarget`: a single-sample `velocityFormat` image (RG16F) and a single-sample depth image
   (`PhysicalDevice::findDepthFormat`), at the view's extent, both sampled by later passes through one set
-  (`RenderTargetLayouts::getVelocityImagesDescriptorSetLayout`: velocity at binding 0, depth at 1). A view that does
-  not want it records no pass or barrier, writes no buffer, and holds no image, set or previous-model data.
+  (`RenderTargetLayouts::getVelocityImagesDescriptorSetLayout`: velocity at binding 0, depth at 1, readable by the
+  fragment and compute stages, so a temporal resolve can be either). A view that does not want it records no pass or
+  barrier, writes no buffer, and holds no image, set or previous-model data.
 - Convention (`shaders/common/Velocity.glsl`, mirrored by `Velocity.h`; headless test `velocity` reads both): a
   pixel's velocity is its UV now minus its UV in the previous frame, both from the unjittered view-projections (UV is
   clip xy / w * 0.5 + 0.5, origin top left), so it points from where the surface was to where it is, and one pixel is
   1 / extent. Pixels no drawn geometry covers keep the cleared velocity (0, 0) and depth 1; a consumer gets their
-  camera-only motion with `cameraVelocity`, from the depth and the two view-projections. A previous position behind
-  the camera plane gives no motion. Jitter belongs only in the matrices that place `gl_Position`; the velocity matrices
-  live apart in `VelocityCamera` (`shaders/common/VelocityData.glsl`), so a jitter added later never reaches them.
+  camera-only motion with `cameraVelocity`, from the depth and the two view-projections. A current or previous position
+  at or behind the camera plane gives no motion, and each component is clamped to +-2 UV (`s_velocityMaxUv`), so a
+  previous position just in front of the plane never overflows the half float image or gives infinity or NaN. Jitter
+  belongs only in the matrices that place `gl_Position`; the velocity matrices live apart in `VelocityCamera`
+  (`shaders/common/VelocityData.glsl`), so a jitter added later never reaches them.
 - The prepass is its own dynamic rendering pass (clear velocity to 0, depth to 1). It reuses the view's culled, sorted
   draw lists (`Renderer3D::renderVelocity`; nothing is culled or sorted again) and draws the opaque geometry through
-  the velocity pipelines (`velocityPipelineFor` in `PipelineTypes.h`): object, ellipticalDots, noisyEllipticalDots,
-  magnifyWhirlMosaic and cubeMap share `velocityObject`; texturedPlane has `velocityTexturedPlane` (alpha below
-  `ALPHA_CUTOFF` discarded, its material at set 1); curtain and bumpyCurtain have `velocityCurtain`, which displaces
-  with the same `curtainPosition` and pushes the same constants; volume surfaces have `velocityVolumeSurface`;
-  swordferns draw through the foliage pipeline's own velocity pipeline (`FoliagePipeline::beginVelocityRendering`),
-  cut out at `FOLIAGE_DISCARD_ALPHA` and posed at the current and the previous foliage time, so sway shows as motion.
-  Particles, smoke, lines, the grid, 2D, outlines and the sky are not drawn, and neither are the crosses and snake
-  pipelines (their geometry shaders emit the surface), so those pixels hold the background value. The velocity
-  pipelines do not cull (the main pipelines they stand for differ, and a culled back face is behind a front face).
+  the velocity variants (`velocityPipelineFor` in `PipelineTypes.h`, which also says whether the variant declares the
+  main pipeline's push constants): object, ellipticalDots, noisyEllipticalDots and cubeMap share
+  `velocityObjectCullBack`; magnifyWhirlMosaic has `velocityObject`; texturedPlane has `velocityTexturedPlane` (alpha
+  below `ALPHA_CUTOFF` discarded, its material at set 1); curtain and bumpyCurtain have `velocityCurtain`, which
+  displaces with the same `curtainPosition` and is the only variant that pushes the main pipeline's constants (the
+  others' are fragment-only); volume surfaces have `velocityVolumeSurface`; swordferns draw through the foliage
+  pipeline's own velocity pipeline (`FoliagePipeline::beginVelocityRendering`), cut out at `FOLIAGE_DISCARD_ALPHA` and
+  posed at the current and the previous foliage time, so sway shows as motion; the application changing a fern's params
+  between frames is not tracked ([foliage.md](foliage.md)). Particles, smoke, lines, the grid, 2D, outlines and the sky
+  are not drawn, and neither are the crosses and snake pipelines (their geometry shaders emit the surface), so those
+  pixels hold the background value. Each variant culls as the main pipelines it stands for do (back faces for
+  `velocityObjectCullBack`, none for the rest), with the same counter clockwise front face, so the prepass covers the
+  surfaces the scene pass draws.
 - Previous transforms: a view's previous unjittered view-projection is kept in the `MotionHistory` of its
   `VelocityTarget`, so it starts over (previous = current) when the target is made (velocity first wanted, or the view
   resized), when the swapchain rebuild resets the target, and after `View::resetMotionHistory()`. It reaches the
@@ -190,10 +197,14 @@ recorded is never rewritten.
   matrix is kept on the `RenderObject` and the `VolumeSurface` (`TransformHistory`, written by the renderer), not in
   `ObjectData`: `Renderer3D::updateSceneData` counts frames, and at an object's first submission in a frame its
   history gives the matrix it was submitted with the frame before, or its current one when it is new or was not
-  submitted the frame before (a gap resets it, so an object that was off screen does not streak). The previous models
-  are a second storage buffer per frame in flight, by the same table slot, written only in a frame some rendered view
-  records velocity (`ObjectTable::reservePrevious`); the velocity set (set 2 of the velocity pipelines) binds it with
-  the `VelocityCamera` uniform. A view that needs no velocity leaves both alone.
+  submitted the frame before (a gap resets it, so an object that was off screen does not streak). The first
+  submission's matrix is what the next frame's previous comes from: a later submission of the same object in a frame
+  with the same matrix gets the same previous, and one with a different matrix has no history (its previous is its own
+  matrix). The previous models are a second storage buffer per frame in flight, by the same table slot, written only
+  in a frame some rendered view records velocity (`ObjectTable::reservePrevious`) and retired when a frame has no such
+  view (`ObjectTable::releasePrevious`), so a scene that wants no velocity holds none; they are made again at the next
+  want and kept while it lasts. The velocity set (set 2 of the velocity pipelines) binds them with the `VelocityCamera`
+  uniform. A view that needs no velocity leaves both alone.
 - The velocity image is not one per frame in flight: like the bloom's it is written and read inside one command buffer,
   its barriers order a frame's passes after the previous frame's reads, and it is retired through the deferred queue
   when the view stops wanting it (`RenderTarget::setVelocityWanted`, from `collectRenderedViews`, as bloom is). The

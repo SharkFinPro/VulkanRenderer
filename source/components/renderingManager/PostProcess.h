@@ -86,8 +86,8 @@ namespace vke {
   }
 
   // The EVs finite and within +-s_maxExposureEv, minEv <= maxEv, speeds finite and not negative, enums in range, the
-  // bloom's values finite with intensity and threshold not negative, knee in [0, 1] and radius in (0, s_maxBloomRadius],
-  // the debug view a known one
+  // bloom's values finite with intensity and threshold not negative, knee in [0, 1] and radius in
+  // (0, s_maxBloomRadius], the debug view a known one
   [[nodiscard]] inline bool isValidPostProcessSettings(const PostProcessSettings& settings)
   {
     return settings.tonemap <= TonemapOperator::khronosPbrNeutral && isValidExposureSettings(settings.exposure)

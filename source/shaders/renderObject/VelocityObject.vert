@@ -18,8 +18,8 @@ void main()
   const uint object = objectSlot();
   const vec4 position = vec4(inPosition, 1.0);
 
-  currentClip = velocityCamera.viewProjection * objects[object].model * position;
-  previousClip = velocityCamera.previousViewProjection * previousModels[object] * position;
+  currentClip = velocityCamera.viewProjection * (objects[object].model * position);
+  previousClip = velocityCamera.previousViewProjection * (previousModels[object] * position);
   fragTexCoord = inTexCoord;
 
   gl_Position = scene.proj * scene.view * objects[object].model * position;

@@ -266,8 +266,8 @@ namespace vke {
     void recordViewPicking(size_t viewIndex,
                            const std::shared_ptr<PipelineManager>& pipelineManager);
 
-    // The view's velocity prepass when it has one, then its scene pass: the traced image composited or the raster scene,
-    // then the overlays
+    // The view's velocity prepass when it has one, then its scene pass: the traced image composited or the raster
+    // scene, then the overlays
     void recordViewScene(size_t viewIndex,
                          bool traced,
                          const std::shared_ptr<PipelineManager>& pipelineManager,

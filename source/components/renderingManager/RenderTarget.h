@@ -88,8 +88,8 @@ namespace vke {
     // Null while no velocity is wanted. The view's motion history is part of it.
     [[nodiscard]] VelocityTarget* getVelocityTarget() const;
 
-    // The debug view the post chain shows, as collectRenderedViews left it (not the live settings), so the chain and the
-    // images it reads agree.
+    // The debug view the post chain shows, as collectRenderedViews left it (not the live settings), so the chain and
+    // the images it reads agree.
     void setDebugView(PostDebugView debugView);
 
     [[nodiscard]] PostDebugView getDebugView() const;

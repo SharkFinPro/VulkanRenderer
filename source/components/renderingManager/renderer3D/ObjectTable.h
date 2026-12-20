@@ -63,6 +63,10 @@ namespace vke {
     [[nodiscard]] bool reservePrevious(uint32_t frame,
                                        size_t objectCount);
 
+    // Retires every frame's previous models buffer, so a scene no view wants velocity of holds none. The next
+    // reservePrevious makes it again; calling this with none held does nothing.
+    void releasePrevious();
+
     // The frame's mapped previous models, valid up to the reserved capacity and until the next reservePrevious that
     // returns true. Null until the first reservePrevious.
     [[nodiscard]] glm::mat4* getPreviousModels(uint32_t frame) const;

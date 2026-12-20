@@ -77,7 +77,10 @@ Each validates one system:
 - `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--raster` as above,
   `--profile N` times 100k particles.
 - `customTitleBar`: an application-drawn title bar; flags in its `main.cpp` header comment.
-- `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`.
+- `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
+  take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
+  whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
+  every 120 frames.
 
 ## Integration tests
 

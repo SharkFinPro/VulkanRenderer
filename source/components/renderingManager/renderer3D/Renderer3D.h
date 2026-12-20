@@ -737,11 +737,12 @@ namespace vke {
                          uint32_t currentFrame,
                          size_t objectCount);
 
-    // Draws one velocity pipeline's runs. pipelineType is the main pass pipeline the runs belong to.
+    // Draws one velocity pipeline's runs. pipelineType is the main pass pipeline the runs belong to and variant its
+    // velocity pipeline.
     void renderVelocityRuns(const RenderInfo* renderInfo,
                             const std::shared_ptr<PipelineManager>& pipelineManager,
                             PipelineType pipelineType,
-                            PipelineType velocityType,
+                            const VelocityVariant& variant,
                             const std::vector<DrawRun>& runs) const;
 
     void renderVelocityVolumeSurfaces(const RenderInfo* renderInfo,
@@ -844,8 +845,8 @@ namespace vke {
                             bool byMaterial,
                             uint32_t maskValue);
 
-    // Pushes the pipeline type's constants through layoutType's layout, which is pipelineType's own except for the velocity
-    // variants, whose layouts carry the same ranges
+    // Pushes the pipeline type's constants through layoutType's layout, which is pipelineType's own except for the
+    // velocity variants that declare the same range (VelocityVariant::pushesConstants)
     void bindPushConstant(const std::shared_ptr<PipelineManager>& pipelineManager,
                           const std::shared_ptr<CommandBuffer>& commandBuffer,
                           PipelineType pipelineType,

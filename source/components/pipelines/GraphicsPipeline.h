@@ -39,8 +39,9 @@ namespace vke {
     // The view being drawn: submissions whose mask does not include it are not drawn in it
     ViewMask viewMask;
 
-    // Whether the view records a velocity prepass this frame, and then the view-projection of the frame before (unjittered,
-    // as viewMatrix and getProjectionMatrix() are, so the velocity of a jittered projection stays that of the camera)
+    // Whether the view records a velocity prepass this frame, and then the view-projection of the frame before
+    // (unjittered, as viewMatrix and getProjectionMatrix() are, so the velocity of a jittered projection stays that of
+    // the camera)
     bool velocity = false;
     glm::mat4 previousViewProjection { 1.0f };
 

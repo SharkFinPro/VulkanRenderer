@@ -7,7 +7,9 @@
 #include <imgui.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/random.hpp>
+#include <algorithm>
 #include <iostream>
+#include <string_view>
 
 const vke::EngineConfig ENGINE_CONFIG {
   .window {
@@ -31,7 +33,10 @@ constexpr std::array AVAILABLE_PIPELINES {
 
 const char* getPipelineTypeName(vke::PipelineType type);
 
-void pipelineTypeGui(vke::PipelineType& currentPipeline);
+bool hasFlag(int argc, char** argv, std::string_view flag);
+
+// The hidden --cycle-pipelines steps through every pipeline type, so --debug-view velocity meets each one
+void pipelineTypeGui(vke::PipelineType& currentPipeline, bool cycle);
 
 void fullscreenGui(const std::shared_ptr<vke::Window>& window);
 
@@ -47,13 +52,16 @@ std::shared_ptr<vke::RenderObject> createCurtainObject(const vke::VulkanEngine& 
 
 std::shared_ptr<vke::RenderObject> createIconObject(const vke::VulkanEngine& renderer);
 
-int main()
+// The hidden --cycle-pipelines switches the pipeline type every this many frames
+constexpr int CYCLE_FRAMES = 120;
+
+int main(const int argc, char** argv)
 {
   try
   {
     vke::VulkanEngine renderer(ENGINE_CONFIG);
 
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera(), .postProcess = parsePostProcessArgs(argc, argv) });
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
@@ -83,7 +91,7 @@ int main()
     {
       displayGui(renderer.getImGuiInstance(), lights, { cubeObject, curtainObject }, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
-      pipelineTypeGui(currentPipeline);
+      pipelineTypeGui(currentPipeline, hasFlag(argc, argv, "--cycle-pipelines"));
 
       fullscreenGui(window);
 
@@ -125,8 +133,20 @@ const char* getPipelineTypeName(const vke::PipelineType type)
   }
 }
 
-void pipelineTypeGui(vke::PipelineType& currentPipeline)
+bool hasFlag(const int argc, char** argv, const std::string_view flag)
 {
+  return std::any_of(argv + 1, argv + argc, [flag](const char* arg) { return arg == flag; });
+}
+
+void pipelineTypeGui(vke::PipelineType& currentPipeline, const bool cycle)
+{
+  static int frame = 0;
+
+  if (cycle)
+  {
+    currentPipeline = AVAILABLE_PIPELINES[(frame++ / CYCLE_FRAMES) % AVAILABLE_PIPELINES.size()];
+  }
+
   ImGui::Begin("Rendering");
   if (ImGui::BeginCombo("Pipeline Type", getPipelineTypeName(currentPipeline)))
   {

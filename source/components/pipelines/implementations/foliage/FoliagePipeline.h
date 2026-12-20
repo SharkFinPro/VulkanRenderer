@@ -34,8 +34,8 @@ namespace vke {
   // projection at binding 0 and the leaf texture at binding 1; set 1: the lighting set), the leaf texture, and the
   // generator that writes its traced triangles, and the velocity prepass's pipeline: the kind's velocity vertex shader
   // with VelocityFoliage.frag (set 0 as the raster pipeline's, set 1 unused, set 2 the velocity set), single sample,
-  // cut out at the same alpha the raster pass draws from. A kind derives from it and adds its submissions' draws and dispatches
-  // (docs/architecture/foliage.md).
+  // cut out at the same alpha the raster pass draws from. A kind derives from it and adds its submissions' draws and
+  // dispatches (docs/architecture/foliage.md).
   class FoliagePipeline : public GraphicsPipeline {
   public:
     [[nodiscard]] const std::shared_ptr<Texture2D>& getTexture() const;

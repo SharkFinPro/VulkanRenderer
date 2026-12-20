@@ -105,8 +105,8 @@ namespace {
 
   void testPureTranslation()
   {
-    // A point straight ahead of the camera at distance d, the camera moving right by t: the point slides left across the
-    // image by t / (2 d tan(fov / 2) aspect) of its width, which is a negative change in u
+    // A point straight ahead of the camera at distance d, the camera moving right by t: the point slides left across
+    // the image by t / (2 d tan(fov / 2) aspect) of its width, which is a negative change in u
     constexpr float distance = 10.0f;
     constexpr float step = 0.5f;
     const float aspect = 16.0f / 9.0f;
@@ -156,6 +156,27 @@ namespace {
     check(matchesReconstruction, "the camera-only reconstruction from depth is the difference of the two projected UVs");
   }
 
+  // At depth 1 (the far plane, where the prepass leaves background) a pure rotation moves the center pixel by the
+  // tangent of the angle over the view width at unit distance, whatever the far plane's distance
+  void testCameraVelocityAtDepthOneUnderRotation()
+  {
+    constexpr float angle = 0.05f;
+    const float aspect = 16.0f / 9.0f;
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const glm::mat4 previous = projection(aspect) * glm::lookAt(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f), up);
+    const glm::mat4 current = projection(aspect)
+      * glm::lookAt(glm::vec3(0.0f), glm::vec3(std::sin(angle), 0.0f, -std::cos(angle)), up);
+
+    const glm::vec2 velocity = vke::cameraVelocity(glm::vec2(0.5f), 1.0f, glm::inverse(current), previous);
+    const float expectedU = -std::tan(angle) / (2.0f * std::tan(glm::radians(30.0f)) * aspect);
+
+    check(nearly(velocity.x, expectedU, 1e-4f) && nearly(velocity.y, 0.0f, 1e-4f),
+          "a camera yawing right moves the center pixel at depth 1 left by tan(angle) over the view width");
+
+    check(nearly(vke::cameraVelocity(glm::vec2(0.5f), 1.0f, glm::inverse(previous), previous), glm::vec2(0.0f), 1e-6f),
+          "no rotation gives no camera velocity at depth 1");
+  }
+
   void testBehindThePreviousCamera()
   {
     const glm::vec4 current(0.2f, 0.1f, 0.5f, 1.0f);
@@ -164,6 +185,49 @@ namespace {
           "a previous position on the camera plane gives no motion");
     check(nearly(vke::velocityFromClip(current, glm::vec4(3.0f, 1.0f, -1.0f, -2.0f)), glm::vec2(0.0f), 0.0f),
           "a previous position behind the camera gives no motion");
+    check(nearly(vke::velocityFromClip(glm::vec4(0.2f, 0.1f, 0.5f, -1.0f), glm::vec4(0.2f, 0.1f, 0.5f, 1.0f)),
+                 glm::vec2(0.0f), 0.0f),
+          "a current position behind the camera gives no motion");
+  }
+
+  bool finiteAndWithin(const glm::vec2& value,
+                       const float limit)
+  {
+    return std::isfinite(value.x) && std::isfinite(value.y)
+      && std::fabs(value.x) <= limit && std::fabs(value.y) <= limit;
+  }
+
+  void testClampAndNearZeroW()
+  {
+    const glm::vec4 current(0.2f, 0.1f, 0.5f, 1.0f);
+
+    // A previous position barely in front of the camera plane lands a huge distance away
+    for (const float w : { 2e-6f, 1e-5f, 1e-3f })
+    {
+      const glm::vec2 velocity = vke::velocityFromClip(current, glm::vec4(1.0f, -1.0f, 0.5f, w));
+
+      check(finiteAndWithin(velocity, vke::s_velocityMaxUv),
+            "a previous w near zero gives a finite velocity within the clamp");
+    }
+
+    check(nearly(vke::velocityFromClip(current, glm::vec4(1.0f, -1.0f, 0.5f, 1e-5f)),
+                 glm::vec2(-vke::s_velocityMaxUv, vke::s_velocityMaxUv), 0.0f),
+          "a velocity beyond the limit is clamped per component to it");
+
+    check(nearly(vke::velocityFromClip(current, glm::vec4(0.25f, 0.2f, 0.5f, 1.0f)), glm::vec2(-0.025f, -0.05f), 1e-6f),
+          "a velocity within the limit is unchanged");
+
+    check(nearly(vke::velocityFromClip(current, glm::vec4(1.0f, -1.0f, 0.5f, 0.0f)), glm::vec2(0.0f), 0.0f),
+          "a previous w of zero gives no motion");
+
+    const float notANumber = std::nanf("");
+
+    check(nearly(vke::velocityFromClip(current, glm::vec4(1.0f, -1.0f, 0.5f, notANumber)), glm::vec2(0.0f), 0.0f),
+          "a previous w that is not a number gives no motion");
+
+    // A reconstruction whose world position is at infinity (w = 0) has no reliable motion either
+    check(nearly(vke::cameraVelocity(glm::vec2(0.5f), 1.0f, glm::mat4(0.0f), glm::mat4(1.0f)), glm::vec2(0.0f), 0.0f),
+          "a world position with w of zero gives no camera velocity");
   }
 
   struct Submission {
@@ -181,12 +245,15 @@ namespace {
 
     vke::TransformHistory history;
 
+    // The first submission of a frame is the one the next frame's previous comes from
     const std::array submissions {
       Submission { a, 1, a, "the first submission has no previous and uses its own matrix" },
-      Submission { b, 1, a, "a second submission in the same frame keeps the first one's previous" },
+      Submission { a, 1, a, "a second submission in the same frame with the same matrix keeps the previous" },
       Submission { b, 2, a, "the next frame's previous is the last frame's matrix" },
-      Submission { c, 2, a, "a repeat in that frame keeps its previous" },
-      Submission { c, 3, b, "the next frame's previous is the matrix of the frame before's first submission" },
+      Submission { b, 2, a, "a repeat in that frame with the same matrix keeps its previous" },
+      Submission { c, 2, c, "a second submission in the same frame with a different matrix has no history of its own" },
+      Submission { b, 2, a, "a submission with the first matrix still keeps its previous after one that differs" },
+      Submission { c, 3, b, "the next frame after a two-matrix frame takes the first submission's matrix as previous" },
       Submission { a, 7, a, "an object missing for several frames starts over rather than streaking" }
     };
 
@@ -281,6 +348,9 @@ namespace {
     const std::string glsl = readFile(VKE_VELOCITY_GLSL);
 
     check(!glsl.empty(), "Velocity.glsl is readable");
+    check(!constantValue(glsl, "VELOCITY_MAX_UV").empty()
+          && nearly(std::stof(constantValue(glsl, "VELOCITY_MAX_UV")), vke::s_velocityMaxUv, 1e-12f),
+          "VELOCITY_MAX_UV matches s_velocityMaxUv");
     check(!constantValue(glsl, "VELOCITY_MIN_CLIP_W").empty()
           && nearly(std::stof(constantValue(glsl, "VELOCITY_MIN_CLIP_W")), vke::s_velocityMinClipW, 1e-12f),
           "VELOCITY_MIN_CLIP_W matches s_velocityMinClipW");
@@ -329,7 +399,9 @@ int main()
   testStaticCamera();
   testPureTranslation();
   testRoundTrip();
+  testCameraVelocityAtDepthOneUnderRotation();
   testBehindThePreviousCamera();
+  testClampAndNearZeroW();
   testTransformHistory();
   testMotionHistory();
   testSettings();

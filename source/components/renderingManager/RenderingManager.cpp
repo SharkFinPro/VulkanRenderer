@@ -1137,8 +1137,11 @@ namespace vke {
     // Bloom is in the chain exactly when the target holds its images, and the velocity debug pass when it holds the
     // velocity ones and the view's debug view is that, which collectRenderedViews decided from the settings of that
     // moment, so a later change cannot leave the chain without images to record
-    const std::span<const PostPass> chain(
-      passes.data(), buildPostChain(target.getBloomTarget() != nullptr, velocityDebug, passes));
+    const PostChainOptions chainOptions {
+      .bloom = target.getBloomTarget() != nullptr,
+      .velocityDebug = velocityDebug
+    };
+    const std::span<const PostPass> chain(passes.data(), buildPostChain(chainOptions, passes));
     const bool bloomed = postChainHas(chain, PostPass::bloom);
 
     for (size_t i = 0; i < chain.size(); ++i)

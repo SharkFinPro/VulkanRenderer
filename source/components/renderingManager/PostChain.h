@@ -55,11 +55,17 @@ namespace vke {
 
   inline constexpr bool s_postPassesNeedPingPong = anyPostPassIsTransform();
 
-  // The passes of a view, in order, written to out, and how many: the bloom when bloom is set, then the tonemap; with
-  // velocityDebug the chain is the velocity visualization alone, which replaces the tonemap and needs no bloom. out
-  // holds at least s_postPassCount; a pass that does not fit is dropped.
-  [[nodiscard]] constexpr std::size_t buildPostChain(const bool bloom,
-                                                     const bool velocityDebug,
+  // What decides a view's chain: whether its target holds the bloom's images, and whether it shows the velocity debug
+  // view
+  struct PostChainOptions {
+    bool bloom = false;
+    bool velocityDebug = false;
+  };
+
+  // The passes of a view, in order, written to out, and how many: the bloom when options.bloom is set, then the
+  // tonemap; with options.velocityDebug the chain is the velocity visualization alone, which replaces the tonemap and
+  // needs no bloom. out holds at least s_postPassCount; a pass that does not fit is dropped.
+  [[nodiscard]] constexpr std::size_t buildPostChain(const PostChainOptions& options,
                                                      const std::span<PostPass> out)
   {
     std::size_t count = 0;
@@ -71,14 +77,14 @@ namespace vke {
       }
     };
 
-    if (velocityDebug)
+    if (options.velocityDebug)
     {
       append(PostPass::velocityDebug);
 
       return count;
     }
 
-    if (bloom)
+    if (options.bloom)
     {
       append(PostPass::bloom);
     }
@@ -94,7 +100,12 @@ namespace vke {
   {
     const bool velocityDebug = settings.debugView == PostDebugView::velocity;
 
-    return buildPostChain(bloomActive(settings.bloom) && !velocityDebug, velocityDebug, out);
+    const PostChainOptions options {
+      .bloom = bloomActive(settings.bloom) && !velocityDebug,
+      .velocityDebug = velocityDebug
+    };
+
+    return buildPostChain(options, out);
   }
 
   [[nodiscard]] constexpr bool postChainHas(const std::span<const PostPass> chain,
