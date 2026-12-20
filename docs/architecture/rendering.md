@@ -231,8 +231,8 @@ recorded is never rewritten.
 - Jitter (`Temporal.h`, headless test `temporal`): an 8 phase Halton(2, 3) sequence, minus its mean so a cycle averages
   to no offset, in pixels within [-0.5, 0.5]. The phase advances once per rendered frame of the view
   (`TemporalHistory::advance`, in `collectRenderedViews`) and starts over with the history. `jitterProjection` moves the
-  image by the jitter, right and down for positive values: clip x and y gain ndc * w, which takes `proj[2][0]` and
-  `proj[2][1]` minus 2 * jitter / extent (a positive term would move it the other way; the Y flip is already in the
+  image by the jitter, right and down for positive values: clip x and y gain `ndc * w`, which takes `proj[2][0]` and
+  `proj[2][1]` minus `2 * jitter / extent` (a positive term would move it the other way; the Y flip is already in the
   projection, so both axes have the same form). Depth and w do not change.
 - Who is jittered: `RenderInfo::getJitteredProjectionMatrix()` is for everything that rasterizes or traces into the
   view's scene color: the scene camera uniform (so the scene pass, the outline mask and the velocity prepass's
