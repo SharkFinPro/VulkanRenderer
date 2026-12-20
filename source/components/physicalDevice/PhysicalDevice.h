@@ -96,7 +96,7 @@ namespace vke {
 
     // The format of a view's bloom images, chosen once with the device: B10G11R11UfloatPack32 (4 bytes a texel) when it
     // can be rendered to, blended into and sampled with linear filtering, else R16G16B16A16Sfloat, which the spec
-    // requires for all of that
+    // requires for all of that. The spec requires those features of B10G11R11 too, so the fallback is defensive.
     [[nodiscard]] vk::Format getBloomFormat() const;
 
     [[nodiscard]] vk::Format findSupportedFormat(const std::vector<vk::Format>& candidates,

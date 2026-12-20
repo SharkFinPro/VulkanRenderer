@@ -737,7 +737,10 @@ namespace vke {
       const bool rendered = view->m_extent.width != 0 && view->m_extent.height != 0;
 
       // Before anything is recorded, since recording binds the bloom's sets
-      view->m_renderTarget->setBloomWanted(rendered && view->m_postProcess.bloom.enabled);
+      if (view->m_renderTarget)
+      {
+        view->m_renderTarget->setBloomWanted(rendered && bloomActive(view->m_postProcess.bloom));
+      }
 
       if (!rendered)
       {
@@ -979,7 +982,7 @@ namespace vke {
 
     if (!target.getBloomTarget())
     {
-      throw std::logic_error("a view with bloom enabled has no bloom images");
+      throw std::logic_error("a view with bloom in its post chain has no bloom images");
     }
 
     recordBloom({
@@ -1035,7 +1038,10 @@ namespace vke {
     }
 
     std::array<PostPass, s_postPassCount> passes;
-    const std::span<const PostPass> chain(passes.data(), buildPostChain(view.getPostProcessSettings(), passes));
+    // Bloom is in the chain exactly when the target holds its images, which collectRenderedViews decided from the
+    // settings of that moment, so a later change cannot leave the chain without images to record
+    const std::span<const PostPass> chain(
+      passes.data(), buildPostChain(view.m_renderTarget->getBloomTarget() != nullptr, passes));
     const bool bloomed = postChainHas(chain, PostPass::bloom);
 
     for (size_t i = 0; i < chain.size(); ++i)

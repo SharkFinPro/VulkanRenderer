@@ -70,9 +70,9 @@ namespace vke {
 
     [[nodiscard]] vk::Extent2D getExtent() const;
 
-    // Has the bloom images exactly while the view wants them: builds them the first time it does, and hands them to
-    // the device's deferred destruction queue when it stops. Before the frame is recorded, since recording binds their
-    // sets. The target must be sized to build them.
+    // Has the bloom images exactly while the view wants them (bloomActive): builds them the first time it does, and
+    // hands them to the device's deferred destruction queue when it stops. Before the frame is recorded, since
+    // recording binds their sets. The target must be sized to build them.
     void setBloomWanted(bool wanted);
 
     // Null while no bloom is wanted

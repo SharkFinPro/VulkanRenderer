@@ -204,7 +204,8 @@ namespace vke {
     {
       case PostImage::scene: return m_sceneImageDescriptorSet->getDescriptorSet(currentFrame);
       case PostImage::pingPong: return m_pingPongImageDescriptorSet->getDescriptorSet(currentFrame);
-      case PostImage::display: break;
+      case PostImage::display:
+      case PostImage::none: break;
     }
 
     return m_offscreenImageDescriptorSet->getDescriptorSet(currentFrame);
@@ -1044,7 +1045,8 @@ namespace vke {
     {
       case PostImage::scene: return m_offscreenResolveImageResources.at(currentFrame);
       case PostImage::pingPong: return m_pingPongImageResources.at(currentFrame);
-      case PostImage::display: break;
+      case PostImage::display:
+      case PostImage::none: break;
     }
 
     return m_displayImageResources.at(currentFrame);

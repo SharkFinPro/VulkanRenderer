@@ -130,13 +130,20 @@ recorded is never rewritten.
   a tent filter of `radius` texels of each level into the one above it (additive blend, so the result ends in level 0).
   The `tonemapBloom` pipeline (`TonemapBloom.frag`, the same tail as `tonemap`) then adds level 0 times `intensity` to
   the scaled scene color before the operator. Level barriers are in `BloomPass.cpp`.
-- The bloom images (`BloomTarget`, in the view's `RenderTarget`) exist only while the view's bloom is enabled: they
-  are made before the frame that first records bloom (`RenderingManager::collectRenderedViews`) and retired when it is
-  disabled, the view stops rendering or the target's images are rebuilt. A view without bloom records no bloom pass,
-  barrier or draw, binds no bloom set and holds no bloom image. There is one chain per view, not one per frame in
-  flight: its barriers order a frame's passes after the previous frame's reads. The format is
-  `PhysicalDevice::getBloomFormat()`: `B10G11R11UfloatPack32` where it can be blended and linearly filtered as a color
-  attachment, else RGBA16F.
+- Bloom is on while `bloomActive` holds: it is enabled and its intensity is above 0, so an intensity of 0 records and
+  holds nothing. The bloom values are clamped to `s_bloomMaxValue` (8192), and each scene tap is sanitized (NaN as 0,
+  clamped to that cap) before the filter, so a hot pixel cannot spread or overflow the 6 levels that add up in a
+  B10G11R11 or half float texel.
+- The bloom images (`BloomTarget`, in the view's `RenderTarget`) exist only while the view's bloom is on: they
+  are made before the frame that first records bloom (`RenderingManager::collectRenderedViews`) and retired through
+  the deferred queue when bloom turns off or the view stops rendering. When the target's images are rebuilt (the device
+  is idle) they are reset directly, and a view-extent resize takes them with the old target. The post chain is built
+  from whether the target holds them, as collection left it, so a settings change in between cannot reach a bloom pass
+  without images. A view without bloom records no bloom pass, barrier or draw, binds no bloom set and holds no bloom
+  image. There is one chain per view, not one per frame in flight: its barriers order a frame's passes after the
+  previous frame's reads. The format is `PhysicalDevice::getBloomFormat()`: `B10G11R11UfloatPack32` where it can be
+  blended and linearly filtered as a color attachment, else RGBA16F (the spec requires the B10G11R11 features, so the
+  fallback is defensive).
 - The engine shades in the values its 8-bit textures hold and writes the display image without an sRGB encoding, so
   the operators and the 0.18 middle grey reshape the range rather than manage color: a scene lit for the 8-bit look
   comes out darker under automatic exposure than in a linear-light pipeline, and `exposureEv` compensates.

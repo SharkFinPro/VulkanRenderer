@@ -3,6 +3,7 @@
 
 #include "Exposure.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -63,8 +64,9 @@ namespace vke {
   // Keeps divisions by a brightness or a knee of 0 finite
   inline constexpr float s_bloomEpsilon = 1e-5f;
 
-  // The bloom's values stay below this, so no sum of levels reaches infinity in a half float
-  inline constexpr float s_bloomMaxValue = 16384.0f;
+  // The bloom's values stay at or below this. The upsample adds up to s_bloomMaxLevels levels, so a texel holds at most
+  // s_bloomMaxLevels * s_bloomMaxValue = 49152, under the 64512 B10G11R11 holds and the 65504 of a half float.
+  inline constexpr float s_bloomMaxValue = 8192.0f;
 
   // The 13 tap downsample (Jimenez, 2014): the four taps around the center weigh s_bloomCenterWeight together, and each
   // of the four overlapping 2 x 2 groups at the corners s_bloomCornerWeight
@@ -75,6 +77,44 @@ namespace vke {
   inline constexpr float s_bloomTentCorner = 0.0625f;
   inline constexpr float s_bloomTentEdge = 0.125f;
   inline constexpr float s_bloomTentCenter = 0.25f;
+
+  // The filters' taps as tables, in the order of the arrays in post/Bloom.glsl: offsets in texels of the level read
+  struct BloomTap {
+    float x;
+    float y;
+    float weight;
+  };
+
+  // The 13 taps of the downsample: a b c / d e f / g h i on the 2 texel grid, then j k / l m between them. The
+  // weights are the shares of the five groups (center j k l m; a b d e; b c e f; d e g h; e f h i) each tap is in.
+  inline constexpr std::array<BloomTap, 13> s_bloomDownsampleTaps {{
+    { -2.0f, 2.0f, s_bloomCornerWeight * 0.25f },
+    { 0.0f, 2.0f, s_bloomCornerWeight * 0.5f },
+    { 2.0f, 2.0f, s_bloomCornerWeight * 0.25f },
+    { -2.0f, 0.0f, s_bloomCornerWeight * 0.5f },
+    { 0.0f, 0.0f, s_bloomCornerWeight },
+    { 2.0f, 0.0f, s_bloomCornerWeight * 0.5f },
+    { -2.0f, -2.0f, s_bloomCornerWeight * 0.25f },
+    { 0.0f, -2.0f, s_bloomCornerWeight * 0.5f },
+    { 2.0f, -2.0f, s_bloomCornerWeight * 0.25f },
+    { -1.0f, 1.0f, s_bloomCenterWeight * 0.25f },
+    { 1.0f, 1.0f, s_bloomCenterWeight * 0.25f },
+    { -1.0f, -1.0f, s_bloomCenterWeight * 0.25f },
+    { 1.0f, -1.0f, s_bloomCenterWeight * 0.25f }
+  }};
+
+  // The 9 taps of the tent upsample: the center, the four edges, the four corners
+  inline constexpr std::array<BloomTap, 9> s_bloomTentTaps {{
+    { 0.0f, 0.0f, s_bloomTentCenter },
+    { -1.0f, 0.0f, s_bloomTentEdge },
+    { 1.0f, 0.0f, s_bloomTentEdge },
+    { 0.0f, -1.0f, s_bloomTentEdge },
+    { 0.0f, 1.0f, s_bloomTentEdge },
+    { -1.0f, -1.0f, s_bloomTentCorner },
+    { 1.0f, -1.0f, s_bloomTentCorner },
+    { -1.0f, 1.0f, s_bloomTentCorner },
+    { 1.0f, 1.0f, s_bloomTentCorner }
+  }};
 
   // The share of a color of this brightness (its largest component) that glows: 0 below threshold - knee * threshold,
   // (brightness - threshold) / brightness well above it, and a quadratic ease between
@@ -113,6 +153,9 @@ namespace vke {
     float threshold = 1.0f;
     float knee = 0.5f;
   };
+
+  // The levels stack additively in the upsample, so their sum must fit the smallest format of a chain
+  static_assert(s_bloomMaxLevels * s_bloomMaxValue < 64512.0f);
 
   static_assert(sizeof(BloomPrefilterPush) == 24 && offsetof(BloomPrefilterPush, automaticExposure) == 8
                 && offsetof(BloomPrefilterPush, knee) == 20);

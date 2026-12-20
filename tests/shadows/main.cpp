@@ -278,9 +278,34 @@ namespace {
     return true;
   }
 
-  // Flips the view's bloom, which builds or retires its images while frames are in flight
-  void toggleBloom(vke::View& view)
+  // What the post processing and bloom flags set: the views' settings, and every how many frames the first view's
+  // bloom flips (0 = never)
+  struct PostFlags {
+    vke::PostProcessSettings settings;
+    int bloomToggleFrames = 0;
+  };
+
+  // Reads any of the post processing and bloom flags; false when argv[i] is another flag
+  bool parsePostFlags(const int argc,
+                      char** argv,
+                      int& i,
+                      PostFlags& flags)
   {
+    return parsePostProcessFlag(argc, argv, i, flags.settings)
+      || parseBloomFlag(argc, argv, i, flags.settings.bloom, flags.bloomToggleFrames);
+  }
+
+  // Every toggleFrames frames (0 = never) flips the view's bloom, which builds or retires its images while frames are
+  // in flight
+  void toggleBloomEvery(vke::View& view,
+                        const int toggleFrames,
+                        const int frame)
+  {
+    if (toggleFrames <= 0 || frame == 0 || frame % toggleFrames != 0)
+    {
+      return;
+    }
+
     vke::PostProcessSettings settings = view.getPostProcessSettings();
     settings.bloom.enabled = !settings.bloom.enabled;
 
@@ -303,8 +328,7 @@ int main(const int argc,
     // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
     // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
     // --bloom-threshold F set it
-    vke::PostProcessSettings postProcess;
-    int bloomToggleFrames = 0;
+    PostFlags postFlags;
     bool raster = false;
     bool secondView = false;
     float lightRange = 0.0f;
@@ -316,8 +340,7 @@ int main(const int argc,
     glm::vec3 sunDirection(0.4f, -1.0f, 0.3f);
     for (int i = 1; i < argc; i++)
     {
-      if (parsePostProcessFlag(argc, argv, i, postProcess)
-          || parseBloomFlag(argc, argv, i, postProcess.bloom, bloomToggleFrames))
+      if (parsePostFlags(argc, argv, i, postFlags))
       {
         continue;
       }
@@ -435,7 +458,7 @@ int main(const int argc,
     const auto sceneView = renderer.getRenderingManager()->createView({
       .name = "Scene View",
       .camera = renderer.getCamera(),
-      .postProcess = postProcess
+      .postProcess = postFlags.settings
     });
 
     // A camera of its own, 190 units from the first view's, looking along +z at the pillar of setupScene
@@ -445,7 +468,7 @@ int main(const int argc,
     {
       const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{ .position = { 153.0f, -6.0f, 108.0f } });
 
-      secondViewHandle = renderer.getRenderingManager()->createView({ .name = "Second View", .camera = camera, .postProcess = postProcess });
+      secondViewHandle = renderer.getRenderingManager()->createView({ .name = "Second View", .camera = camera, .postProcess = postFlags.settings });
 
       // Half the window, so the view is wide enough to show the pillar and its shadow
       renderer.getImGuiInstance()->setRightDockPercent(0.5f);
@@ -470,12 +493,7 @@ int main(const int argc,
         gui->dockRight("Second View");
       }
 
-      if (bloomToggleFrames > 0 && frame > 0 && frame % bloomToggleFrames == 0)
-      {
-        toggleBloom(*sceneView);
-      }
-
-      ++frame;
+      toggleBloomEvery(*sceneView, postFlags.bloomToggleFrames, frame++);
 
       renderScene(renderer, gui, objects, lights);
     }

@@ -44,7 +44,7 @@ namespace vke {
           break;
       }
 
-      return { fragmentStage, vk::AccessFlagBits2::eNone,
+      return { fragmentStage, vk::AccessFlagBits2::eShaderSampledRead,
                attachmentStage, vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite,
                vk::ImageLayout::eShaderReadOnlyOptimal, vk::ImageLayout::eColorAttachmentOptimal };
     }

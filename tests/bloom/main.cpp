@@ -1,6 +1,7 @@
 // Headless checks of bloom: the size of its image chain, the soft threshold and Karis weight, the settings rules, and the
 // shader constants and push constant blocks the C++ side mirrors. No engine, no GPU: ctest runs this.
 #include "components/renderingManager/Bloom.h"
+#include "components/renderingManager/PostChain.h"
 #include "components/renderingManager/PostProcess.h"
 #include <algorithm>
 #include <array>
@@ -199,8 +200,42 @@ namespace {
 
       check(isValidBloomSettings(bloom) == c.valid && isValidPostProcessSettings(settings) == c.valid, c.name);
     }
-
   }
+
+  void testBloomActive()
+  {
+    BloomSettings bloom;
+
+    check(!bloomActive(bloom), "bloom is not active by default");
+
+    bloom.enabled = true;
+    check(bloomActive(bloom), "enabled with the default intensity is active");
+
+    bloom.intensity = 0.0f;
+    check(!bloomActive(bloom), "an intensity of 0 is off");
+
+    bloom.intensity = 0.001f;
+    check(bloomActive(bloom), "a small intensity is active");
+
+    bloom.enabled = false;
+    check(!bloomActive(bloom), "disabled is off at any intensity");
+
+    PostProcessSettings settings;
+    settings.bloom.enabled = true;
+    settings.bloom.intensity = 0.0f;
+    std::array<PostPass, s_postPassCount> passes;
+    check(buildPostChain(settings, passes) == 1 && passes[0] == PostPass::tonemap,
+          "a zero intensity builds a chain without the bloom");
+
+    settings.bloom.intensity = 0.1f;
+    check(buildPostChain(settings, passes) == 2 && passes[0] == PostPass::bloom,
+          "an active bloom builds the bloom pass first");
+    check(buildPostChain(false, passes) == 1 && buildPostChain(true, passes) == 2,
+          "the chain follows the flag it is given");
+  }
+
+  // The stacked levels must fit B10G11R11 (largest finite value 64512) and a half float (65504)
+  static_assert(s_bloomMaxLevels * s_bloomMaxValue < 64512.0f);
 
   void testSettingsExtremes()
   {
@@ -265,6 +300,141 @@ namespace {
     check(defineEquals(glsl, "BLOOM_TENT_CORNER", s_bloomTentCorner), "BLOOM_TENT_CORNER");
     check(defineEquals(glsl, "BLOOM_TENT_EDGE", s_bloomTentEdge), "BLOOM_TENT_EDGE");
     check(defineEquals(glsl, "BLOOM_TENT_CENTER", s_bloomTentCenter), "BLOOM_TENT_CENTER");
+  }
+
+  // The initializer of `const <type> name[N] = <type>[N](...);`, the text between the outer parentheses
+  std::string arrayInitializer(const std::string& text,
+                               const std::string& name)
+  {
+    const std::string head = name + "[";
+    const size_t at = text.find(head);
+    const size_t open = at == std::string::npos ? at : text.find("](", at);
+    const size_t close = open == std::string::npos ? open : text.find(");", open);
+
+    return close == std::string::npos ? std::string {} : text.substr(open + 2, close - open - 2);
+  }
+
+  std::vector<float> floatArray(const std::string& text,
+                                const std::string& name)
+  {
+    const std::string body = arrayInitializer(text, name);
+    const std::regex number("-?[0-9]+\\.?[0-9]*");
+    std::vector<float> values;
+
+    for (std::sregex_iterator it(body.begin(), body.end(), number), end; it != end; ++it)
+    {
+      values.push_back(std::stof((*it).str()));
+    }
+
+    return values;
+  }
+
+  // A vec2 array as x, y pairs
+  std::vector<float> vec2Array(const std::string& text,
+                               const std::string& name)
+  {
+    const std::string body = arrayInitializer(text, name);
+    const std::regex pair("vec2\\(\\s*(-?[0-9.]+)\\s*,\\s*(-?[0-9.]+)\\s*\\)");
+    std::vector<float> values;
+
+    for (std::sregex_iterator it(body.begin(), body.end(), pair), end; it != end; ++it)
+    {
+      values.push_back(std::stof((*it)[1].str()));
+      values.push_back(std::stof((*it)[2].str()));
+    }
+
+    return values;
+  }
+
+  template <size_t N>
+  bool tapsMatch(const std::array<BloomTap, N>& taps,
+                 const std::vector<float>& offsets,
+                 const std::vector<float>& weights)
+  {
+    bool matches = offsets.size() == 2 * N && weights.size() == N;
+
+    for (size_t i = 0; matches && i < N; ++i)
+    {
+      matches = offsets[2 * i] == taps[i].x && offsets[2 * i + 1] == taps[i].y
+        && nearly(weights[i], taps[i].weight, 1e-7f);
+    }
+
+    return matches;
+  }
+
+  // The tables' arrangement as the shader writes it
+  void testBloomGlslTables(const std::string& glsl)
+  {
+    check(tapsMatch(s_bloomDownsampleTaps, vec2Array(glsl, "BLOOM_DOWNSAMPLE_OFFSETS"),
+                    floatArray(glsl, "BLOOM_DOWNSAMPLE_WEIGHTS")),
+          "the shader's 13 downsample taps and weights match the C++ table");
+    check(tapsMatch(s_bloomTentTaps, vec2Array(glsl, "BLOOM_TENT_OFFSETS"), floatArray(glsl, "BLOOM_TENT_WEIGHTS")),
+          "the shader's 9 tent taps and weights match the C++ table");
+  }
+
+  // A filter of these taps over a field: the sum of weight * field(offset)
+  template <size_t N, typename Field>
+  float applyTaps(const std::array<BloomTap, N>& taps,
+                  const Field& field)
+  {
+    float sum = 0.0f;
+
+    for (const BloomTap& tap : taps)
+    {
+      sum += tap.weight * field(tap.x, tap.y);
+    }
+
+    return sum;
+  }
+
+  // The taps are mirror symmetric in x and y: every tap has a partner at the mirrored offset with the same weight
+  template <size_t N>
+  bool mirrorSymmetric(const std::array<BloomTap, N>& taps)
+  {
+    const auto hasPartner = [&taps](const BloomTap& tap, const float mx, const float my) {
+      return std::any_of(taps.begin(), taps.end(), [&](const BloomTap& other) {
+        return other.x == tap.x * mx && other.y == tap.y * my && nearly(other.weight, tap.weight, 1e-7f);
+      });
+    };
+
+    return std::all_of(taps.begin(), taps.end(), [&](const BloomTap& tap) {
+      return hasPartner(tap, -1.0f, 1.0f) && hasPartner(tap, 1.0f, -1.0f);
+    });
+  }
+
+  template <size_t N>
+  void testTapArrangement(const std::array<BloomTap, N>& taps,
+                          const char* name)
+  {
+    const std::string label = name;
+    const auto constant = [](const float, const float) { return 3.5f; };
+    const auto linearX = [](const float x, const float) { return 2.0f * x + 1.0f; };
+    const auto linearY = [](const float, const float y) { return 2.0f * y + 1.0f; };
+
+    float weightSum = 0.0f;
+    float momentX = 0.0f;
+    float momentY = 0.0f;
+
+    for (const BloomTap& tap : taps)
+    {
+      weightSum += tap.weight;
+      momentX += tap.weight * tap.x;
+      momentY += tap.weight * tap.y;
+    }
+
+    check(nearly(weightSum, 1.0f, 1e-6f), (label + ": the weights sum to 1").c_str());
+    check(nearly(momentX, 0.0f, 1e-6f) && nearly(momentY, 0.0f, 1e-6f),
+          (label + ": the taps are centered (weight * offset sums to 0)").c_str());
+    check(mirrorSymmetric(taps), (label + ": the taps are symmetric in x and y").c_str());
+    check(nearly(applyTaps(taps, constant), 3.5f, 1e-5f), (label + ": a constant field stays constant").c_str());
+    check(nearly(applyTaps(taps, linearX), 1.0f, 1e-5f) && nearly(applyTaps(taps, linearY), 1.0f, 1e-5f),
+          (label + ": a linear field keeps its value at the center").c_str());
+  }
+
+  void testTapTables()
+  {
+    testTapArrangement(s_bloomDownsampleTaps, "downsample");
+    testTapArrangement(s_bloomTentTaps, "tent");
   }
 
   // The same curve and weight, written out in the shader
@@ -384,6 +554,8 @@ int main()
   testHardThreshold();
   testKarisWeight();
   testFilterWeights();
+  testTapTables();
+  testBloomActive();
   testSettingsTable();
   testSettingsExtremes();
 
@@ -391,6 +563,7 @@ int main()
 
   testBloomGlsl(bloomGlsl);
   testBloomGlslFunctions(bloomGlsl);
+  testBloomGlslTables(bloomGlsl);
   testPrefilterBlock(readFile(VKE_BLOOM_PREFILTER_FRAG));
   testFilterBlocks(readFile(VKE_BLOOM_DOWNSAMPLE_FRAG), readFile(VKE_BLOOM_UPSAMPLE_FRAG));
   testCompositeBlocks(readFile(VKE_TONEMAP_BLOOM_FRAG));

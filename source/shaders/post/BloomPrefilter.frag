@@ -22,33 +22,35 @@ layout(push_constant) uniform BloomPrefilter {
 
 layout(location = 0) out vec4 outColor;
 
-vec3 sceneTap(vec2 uv, vec2 texel, vec2 offset)
+// One scene tap in exposed units, with a NaN as 0 and the rest within [0, BLOOM_MAX_VALUE], so one bad texel
+// cannot spoil the taps around it
+vec3 sceneTap(vec2 uv, vec2 texel, int tap, float scale)
 {
-  return texture(sceneImage, uv + texel * offset).rgb;
+  return bloomSanitize(texture(sceneImage, uv + texel * BLOOM_DOWNSAMPLE_OFFSETS[tap]).rgb * scale);
 }
 
 // The 13 taps as five groups, each weighted by the Karis average of its exposed color
 vec3 karisDownsample13(vec2 uv, vec2 texel, float scale)
 {
-  vec3 a = sceneTap(uv, texel, vec2(-2.0, 2.0));
-  vec3 b = sceneTap(uv, texel, vec2(0.0, 2.0));
-  vec3 c = sceneTap(uv, texel, vec2(2.0, 2.0));
-  vec3 d = sceneTap(uv, texel, vec2(-2.0, 0.0));
-  vec3 e = sceneTap(uv, texel, vec2(0.0, 0.0));
-  vec3 f = sceneTap(uv, texel, vec2(2.0, 0.0));
-  vec3 g = sceneTap(uv, texel, vec2(-2.0, -2.0));
-  vec3 h = sceneTap(uv, texel, vec2(0.0, -2.0));
-  vec3 i = sceneTap(uv, texel, vec2(2.0, -2.0));
-  vec3 j = sceneTap(uv, texel, vec2(-1.0, 1.0));
-  vec3 k = sceneTap(uv, texel, vec2(1.0, 1.0));
-  vec3 l = sceneTap(uv, texel, vec2(-1.0, -1.0));
-  vec3 m = sceneTap(uv, texel, vec2(1.0, -1.0));
+  vec3 a = sceneTap(uv, texel, 0, scale);
+  vec3 b = sceneTap(uv, texel, 1, scale);
+  vec3 c = sceneTap(uv, texel, 2, scale);
+  vec3 d = sceneTap(uv, texel, 3, scale);
+  vec3 e = sceneTap(uv, texel, 4, scale);
+  vec3 f = sceneTap(uv, texel, 5, scale);
+  vec3 g = sceneTap(uv, texel, 6, scale);
+  vec3 h = sceneTap(uv, texel, 7, scale);
+  vec3 i = sceneTap(uv, texel, 8, scale);
+  vec3 j = sceneTap(uv, texel, 9, scale);
+  vec3 k = sceneTap(uv, texel, 10, scale);
+  vec3 l = sceneTap(uv, texel, 11, scale);
+  vec3 m = sceneTap(uv, texel, 12, scale);
 
-  vec3 center = (j + k + l + m) * (0.25 * scale);
-  vec3 topLeft = (a + b + d + e) * (0.25 * scale);
-  vec3 topRight = (b + c + e + f) * (0.25 * scale);
-  vec3 bottomLeft = (d + e + g + h) * (0.25 * scale);
-  vec3 bottomRight = (e + f + h + i) * (0.25 * scale);
+  vec3 center = (j + k + l + m) * 0.25;
+  vec3 topLeft = (a + b + d + e) * 0.25;
+  vec3 topRight = (b + c + e + f) * 0.25;
+  vec3 bottomLeft = (d + e + g + h) * 0.25;
+  vec3 bottomRight = (e + f + h + i) * 0.25;
 
   float wCenter = BLOOM_CENTER_WEIGHT * bloomKarisWeight(bloomLuma(center));
   float wTopLeft = BLOOM_CORNER_WEIGHT * bloomKarisWeight(bloomLuma(topLeft));

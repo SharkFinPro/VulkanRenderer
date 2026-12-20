@@ -31,6 +31,6 @@ keep.
   (multisampled, blended and resolved color attachment, sampled, storage) are mandatory in the Vulkan spec for the uses
   here, so they have no fallback; the depth format is chosen from supported candidates. The bloom chain's format
   (`getBloomFormat`) is `B10G11R11UfloatPack32` when it supports blending and linear filtering as a color attachment,
-  else RGBA16F.
+  else RGBA16F. The spec makes those features mandatory for B10G11R11, so the RGBA16F fallback is defensive.
 - `GpuCapabilities` is public API, returned by `VulkanEngine::getGpuCapabilities()`. Keep it a plain struct on
   `vulkan.hpp`, not the RAII header, and keep the name: `DeviceCapabilities` is a `wingdi.h` macro.

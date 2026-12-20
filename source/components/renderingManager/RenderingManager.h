@@ -253,7 +253,8 @@ namespace vke {
                          const std::shared_ptr<PipelineManager>& pipelineManager,
                          const std::shared_ptr<LightingManager>& lightingManager);
 
-    // The post chain the view's settings build (buildPostChain) over its scene color, ending in its display image
+    // The post chain over the view's scene color, ending in its display image: the bloom when the view's target holds
+    // bloom images (as collectRenderedViews left it), then the tonemap
     void recordViewPost(size_t viewIndex,
                         const std::shared_ptr<PipelineManager>& pipelineManager);
 

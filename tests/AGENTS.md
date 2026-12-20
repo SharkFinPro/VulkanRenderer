@@ -48,7 +48,8 @@ Each validates one system:
   view, 190 units away at a pillar whose sun shadow only that view's cascades reach (with `--sun --raster`).
   `--tonemap clamp|reinhard|aces|neutral`, `--exposure EV` and `--auto-exposure` set the views' post processing, which
   the "Post Processing" section of Scene Options changes per view; `--bloom`, `--bloom-intensity F` and
-  `--bloom-threshold F` turn bloom on and set it.
+  `--bloom-threshold F` turn bloom on and set it, and `--bloom-toggle N` flips bloom on the first view every N frames
+  (to validate the create and retire path).
 - `volumeSurface`: hold the left mouse button over the scene to add material to an edited distance field, Shift to
   carve, or tick Paint to change the material of the covered samples (a material selector over the palette). It
   starts with a textured palette of four materials from `tests/assets` (the Textured palette box returns to the

@@ -3,6 +3,7 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "utilities/Images.h"
+#include <utility>
 
 namespace vke {
 

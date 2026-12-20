@@ -24,7 +24,7 @@ namespace vke {
   };
 
   // A glow around the bright parts of the scene, added before the tonemapping. The threshold and the soft knee work on
-  // the exposed color, so a threshold of 1 selects what would clip.
+  // the exposed color, so a threshold of 1 selects what would clip. It is on only while bloomActive.
   struct BloomSettings {
     bool enabled = false;
     // How much of the blurred bright color is added to the scene
@@ -45,6 +45,13 @@ namespace vke {
   };
 
   inline constexpr float s_maxBloomRadius = 4.0f;
+
+  // Whether a view records and holds bloom: it is enabled and adds something. An intensity of 0 is off, so it records
+  // no pass and builds no image.
+  [[nodiscard]] constexpr bool bloomActive(const BloomSettings& bloom)
+  {
+    return bloom.enabled && bloom.intensity > 0.0f;
+  }
 
   // The exposure values stay within [-s_maxExposureEv, s_maxExposureEv], far past what a half float scene can show
   inline constexpr float s_maxExposureEv = 64.0f;

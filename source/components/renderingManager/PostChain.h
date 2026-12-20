@@ -54,9 +54,9 @@ namespace vke {
 
   inline constexpr bool s_postPassesNeedPingPong = anyPostPassIsTransform();
 
-  // The passes a view's settings run, in order, written to out, and how many: the bloom when it is enabled, then the
-  // tonemap. out holds at least s_postPassCount; a pass that does not fit is dropped.
-  [[nodiscard]] constexpr std::size_t buildPostChain(const PostProcessSettings& settings,
+  // The passes of a view, in order, written to out, and how many: the bloom when bloom is set, then the tonemap. out
+  // holds at least s_postPassCount; a pass that does not fit is dropped.
+  [[nodiscard]] constexpr std::size_t buildPostChain(const bool bloom,
                                                      const std::span<PostPass> out)
   {
     std::size_t count = 0;
@@ -68,7 +68,7 @@ namespace vke {
       }
     };
 
-    if (settings.bloom.enabled)
+    if (bloom)
     {
       append(PostPass::bloom);
     }
@@ -76,6 +76,13 @@ namespace vke {
     append(PostPass::tonemap);
 
     return count;
+  }
+
+  // The chain of a view's settings: the bloom when bloomActive
+  [[nodiscard]] constexpr std::size_t buildPostChain(const PostProcessSettings& settings,
+                                                     const std::span<PostPass> out)
+  {
+    return buildPostChain(bloomActive(settings.bloom), out);
   }
 
   [[nodiscard]] constexpr bool postChainHas(const std::span<const PostPass> chain,

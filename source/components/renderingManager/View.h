@@ -98,9 +98,10 @@ namespace vke {
     // the bloom. Takes effect from the next frame. Automatic exposure costs a histogram pass over every second texel
     // and an average pass per frame; a manual one records no pass, barrier or buffer write (the target still holds the
     // two small exposure buffers and a descriptor set per frame). A new extent builds a new target, so an automatic
-    // exposure snaps to its first measurement again. Bloom builds its images (about 1.3 half-size images, 4 bytes a
-    // texel where the device allows) the first frame it is enabled and records its passes every frame; a view without
-    // it holds and records nothing for it, and disabling it hands the images to the deferred destruction queue.
+    // exposure snaps to its first measurement again. Bloom (enabled with an intensity above 0; an intensity of 0 is
+    // off) builds its images (about 1.3 half-size images, 4 bytes a texel where the device allows) the first frame it
+    // is on and records its passes every frame; a view without it holds and records nothing for it, and turning it
+    // off hands the images to the deferred destruction queue.
     // Throws std::invalid_argument unless isValidPostProcessSettings.
     void setPostProcessSettings(const PostProcessSettings& settings);
 
