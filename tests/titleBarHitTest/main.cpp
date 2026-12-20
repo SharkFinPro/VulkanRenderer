@@ -60,6 +60,16 @@ namespace {
     check(hit(708.0f, 16.0f) == WindowHit::maximizeButton, "a shared edge goes to the right-hand button");
     check(hit(400.0f, 32.0f) == WindowHit::client, "the caption's bottom edge is client");
 
+    const std::array<vke::TitleBarRect, 1> overButton {{ { 700.0f, 0.0f, 100.0f, 32.0f } }};
+    vke::TitleBarLayout covered = layout();
+    covered.interactive = overButton;
+    check(vke::hitTestWindow(covered, 730.0f, 16.0f, FRAME) == WindowHit::maximizeButton,
+          "a button wins over an interactive rectangle on it");
+
+    vke::TitleBarLayout stacked = layout();
+    stacked.minimizeButton = stacked.closeButton;
+    check(vke::hitTestWindow(stacked, 770.0f, 16.0f, FRAME) == WindowHit::closeButton, "close wins over minimize");
+
     check(hit(-1.0f, 16.0f) == WindowHit::client, "a point left of the window is client");
     check(hit(800.0f, 16.0f) == WindowHit::client, "a point at the right edge is outside");
   }
@@ -70,6 +80,9 @@ namespace {
 
     check(hit(2.0f, 300.0f) == WindowHit::resizeLeft, "left edge");
     check(hit(797.0f, 300.0f) == WindowHit::resizeRight, "right edge");
+    check(hit(792.0f, 300.0f) == WindowHit::resizeRight, "the right border starts at width - border");
+    check(hit(791.0f, 300.0f) == WindowHit::client, "and not before");
+    check(hit(400.0f, 592.0f) == WindowHit::resizeBottom, "the bottom border starts at height - border");
     check(hit(400.0f, 2.0f) == WindowHit::resizeTop, "top edge over the caption resizes");
     check(hit(400.0f, 597.0f) == WindowHit::resizeBottom, "bottom edge");
     check(hit(2.0f, 2.0f) == WindowHit::resizeTopLeft, "top left corner");
@@ -139,7 +152,9 @@ namespace {
     check(!detector.press(1.5, 102.0f, 11.0f), "a third press starts over");
     check(!detector.press(2.0, 102.0f, 11.0f), "too late is single again");
     check(!detector.press(2.1, 120.0f, 11.0f), "too far is single");
-    check(detector.press(2.2, 121.0f, 12.0f), "from the far press, a near one is double");
+    check(detector.press(2.5, 120.0f, 11.0f), "the interval's end still counts");
+    check(!detector.press(2.6, 120.0f, 11.0f), "after a double, a press starts over");
+    check(detector.press(2.7, 121.0f, 12.0f), "and a near one is double");
 
     check(!detector.press(3.0, 0.0f, 0.0f), "press");
     detector.reset();

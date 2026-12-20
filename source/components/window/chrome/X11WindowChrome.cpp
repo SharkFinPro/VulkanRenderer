@@ -3,14 +3,13 @@
 // moves or resizes the window itself, with its own snapping, edge resistance and keyboard handling.
 #include "WindowChrome.h"
 #include "components/window/Window.h"
+#include <algorithm>
 
 #define GLFW_EXPOSE_NATIVE_X11
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
 
 #include <X11/Xatom.h>
-
-#include <algorithm>
 
 namespace vke {
 

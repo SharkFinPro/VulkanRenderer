@@ -54,6 +54,7 @@ elseif (APPLE)
     SKIP_PRECOMPILE_HEADERS ON
     COMPILE_OPTIONS "-fno-objc-arc"
   )
+  set_target_properties(${PROJECT_NAME} PROPERTIES OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED ON)
 else ()
   find_package(X11 REQUIRED)
   target_link_libraries(${PROJECT_NAME} PRIVATE X11::X11)

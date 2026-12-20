@@ -129,6 +129,12 @@ namespace vke {
         // GLFW resets the style when the resizable attribute changes, and a window created fullscreen comes back
         // from it with the undecorated style GLFW gave it.
         applyStyles();
+
+        // A press on a button released outside the window reaches it as no message at all.
+        if (m_buttons.pressed() && (GetKeyState(VK_LBUTTON) & 0x8000) == 0)
+        {
+          m_buttons.cancel();
+        }
       }
 
       [[nodiscard]] TitleBarCapabilities getCapabilities() const override
@@ -317,11 +323,11 @@ namespace vke {
         switch (message)
         {
           case WM_NCCALCSIZE:
-            if (wParam == FALSE)
+            // Without wParam, lParam is the window rectangle, and leaving it as is makes it the client area too.
+            if (wParam != FALSE)
             {
-              return false;
+              calculateClientArea(*reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam));
             }
-            calculateClientArea(*reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam));
             return true;
 
           case WM_NCHITTEST:

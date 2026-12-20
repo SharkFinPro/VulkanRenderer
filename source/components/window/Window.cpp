@@ -224,6 +224,12 @@ namespace vke {
       leaveFullscreen();
     }
 
+    // The custom decoration restyles a window coming back from fullscreen now rather than on the next frame.
+    if (m_chrome)
+    {
+      m_chrome->update();
+    }
+
     if (isFullscreen() == fullscreen)
     {
       emit(FullscreenChangeEvent{fullscreen});

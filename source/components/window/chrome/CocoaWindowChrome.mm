@@ -35,17 +35,15 @@ namespace vke {
       m_nsWindow = (NSWindow*) glfwGetCocoaWindow(window);
       NSView* content = (NSView*) glfwGetCocoaView(window);
 
+      // The content view grows over the title bar; the content size is put back so the window keeps the size asked
+      // for, now all of it the application's.
+      const NSSize contentSize = [content frame].size;
       [m_nsWindow setStyleMask:[m_nsWindow styleMask] | NSWindowStyleMaskFullSizeContentView];
       [m_nsWindow setTitlebarAppearsTransparent:YES];
       [m_nsWindow setTitleVisibility:NSWindowTitleHidden];
+      [m_nsWindow setContentSize:contentSize];
 
-      if (!m_showSystemControls)
-      {
-        for (const NSWindowButton kind : { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton })
-        {
-          [[m_nsWindow standardWindowButton:kind] setHidden:YES];
-        }
-      }
+      hideSystemControls();
 
       m_view = [[VkeTitleBarView alloc] initWithFrame:[content bounds] chrome:this];
       [m_view setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
@@ -64,17 +62,32 @@ namespace vke {
 
     void update() override
     {
-      m_hovered.reset();
-
-      const NSPoint inWindow = [m_nsWindow mouseLocationOutsideOfEventStream];
-      const NSPoint point = [m_view convertPoint:inWindow fromView:nil];
-      if (NSPointInRect(point, [m_view bounds]))
+      // Outside GLFW's event polling, so objects AppKit autoreleases here need a pool of their own.
+      @autoreleasepool
       {
-        m_hovered = controlForHit(hitTestView(point));
+        // A style mask change (leaving fullscreen) can bring the buttons back.
+        hideSystemControls();
+
+        m_hovered.reset();
+
+        const NSPoint inWindow = [m_nsWindow mouseLocationOutsideOfEventStream];
+        const NSPoint point = [m_view convertPoint:inWindow fromView:nil];
+        if (NSPointInRect(point, [m_view bounds]))
+        {
+          m_hovered = controlForHit(hitTestView(point));
+        }
       }
     }
 
     [[nodiscard]] TitleBarCapabilities getCapabilities() const override
+    {
+      @autoreleasepool
+      {
+        return readCapabilities();
+      }
+    }
+
+    [[nodiscard]] TitleBarCapabilities readCapabilities() const
     {
       TitleBarCapabilities capabilities;
       capabilities.customTitleBar = true;
@@ -158,6 +171,19 @@ namespace vke {
     NSWindow* m_nsWindow = nil;
     VkeTitleBarView* m_view = nil;
     bool m_showSystemControls;
+
+    void hideSystemControls() const
+    {
+      if (m_showSystemControls)
+      {
+        return;
+      }
+
+      for (const NSWindowButton kind : { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton })
+      {
+        [[m_nsWindow standardWindowButton:kind] setHidden:YES];
+      }
+    }
 
     // What the user chose in Desktop & Dock for a double click on a title bar: zoom, minimize or nothing.
     void doubleClickCaption() const
