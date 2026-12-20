@@ -4,6 +4,19 @@
 #define EXPOSURE_MAX_LOG_LUMINANCE 12.0
 #define EXPOSURE_MIDDLE_GREY 0.18
 
+// The histogram pass: a workgroup is GROUP_SIZE x GROUP_SIZE threads (one per bin, so GROUP_SIZE squared is the bin
+// count), each over TEXELS_PER_THREAD x TEXELS_PER_THREAD samples, and a sample is taken every SAMPLE_STRIDE texels
+#define EXPOSURE_HISTOGRAM_GROUP_SIZE 16
+#define EXPOSURE_HISTOGRAM_TEXELS_PER_THREAD 4
+#define EXPOSURE_HISTOGRAM_SAMPLE_STRIDE 2
+#define EXPOSURE_HISTOGRAM_TILE_SIZE \
+  (EXPOSURE_HISTOGRAM_GROUP_SIZE * EXPOSURE_HISTOGRAM_TEXELS_PER_THREAD * EXPOSURE_HISTOGRAM_SAMPLE_STRIDE)
+
+// Rec. 709 luminance
+#define EXPOSURE_LUMINANCE_WEIGHT_R 0.2126
+#define EXPOSURE_LUMINANCE_WEIGHT_G 0.7152
+#define EXPOSURE_LUMINANCE_WEIGHT_B 0.0722
+
 // Bin 0 holds the pixels outside the range or without light; the others split the log2 range evenly
 uint luminanceBin(float luminance)
 {

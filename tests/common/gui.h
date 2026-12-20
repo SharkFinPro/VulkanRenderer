@@ -479,16 +479,27 @@ inline bool displayEnumCombo(const char* label,
   return changed;
 }
 
-// The automatic exposure's limits and adaptation speeds; returns whether one changed
+// The automatic exposure's limits and adaptation speeds; returns whether one changed. The limits never cross: the one
+// being edited pushes the other along.
 inline bool displayAutoExposureOptions(vke::ExposureSettings& exposure)
 {
-  bool changed = ImGui::SliderFloat("Min EV", &exposure.minEv, -16.0f, 16.0f);
-  changed |= ImGui::SliderFloat("Max EV", &exposure.maxEv, -16.0f, 16.0f);
-  changed |= ImGui::SliderFloat("Brighten speed", &exposure.brightenSpeed, 0.0f, 10.0f);
-  changed |= ImGui::SliderFloat("Darken speed", &exposure.darkenSpeed, 0.0f, 10.0f);
+  constexpr ImGuiSliderFlags flags = ImGuiSliderFlags_AlwaysClamp;
 
-  // The limits may not cross
-  exposure.maxEv = std::max(exposure.maxEv, exposure.minEv);
+  const bool minChanged = ImGui::SliderFloat("Min EV", &exposure.minEv, -16.0f, 16.0f, "%.3f", flags);
+  const bool maxChanged = ImGui::SliderFloat("Max EV", &exposure.maxEv, -16.0f, 16.0f, "%.3f", flags);
+
+  if (minChanged)
+  {
+    exposure.maxEv = std::max(exposure.maxEv, exposure.minEv);
+  }
+  else if (maxChanged)
+  {
+    exposure.minEv = std::min(exposure.minEv, exposure.maxEv);
+  }
+
+  bool changed = minChanged || maxChanged;
+  changed |= ImGui::SliderFloat("Brighten speed", &exposure.brightenSpeed, 0.0f, 10.0f, "%.3f", flags);
+  changed |= ImGui::SliderFloat("Darken speed", &exposure.darkenSpeed, 0.0f, 10.0f, "%.3f", flags);
 
   return changed;
 }
@@ -506,7 +517,8 @@ inline void displayViewPostProcess(vke::View& view)
 
   bool changed = displayEnumCombo("Tonemap", tonemap, operatorNames, 4);
   changed |= displayEnumCombo("Exposure mode", mode, modeNames, 2);
-  changed |= ImGui::SliderFloat(mode == 0 ? "Exposure EV" : "Compensation EV", &exposure.exposureEv, -10.0f, 10.0f);
+  changed |= ImGui::SliderFloat(mode == 0 ? "Exposure EV" : "Compensation EV", &exposure.exposureEv, -10.0f, 10.0f,
+                                "%.3f", ImGuiSliderFlags_AlwaysClamp);
 
   settings.tonemap = static_cast<vke::TonemapOperator>(tonemap);
   exposure.mode = static_cast<vke::ExposureMode>(mode);

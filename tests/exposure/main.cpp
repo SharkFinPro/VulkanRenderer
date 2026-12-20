@@ -2,8 +2,10 @@
 // mirror. No engine, no GPU: ctest runs this.
 #include "components/renderingManager/Exposure.h"
 #include "components/renderingManager/PostProcess.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
@@ -11,6 +13,8 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -85,6 +89,19 @@ namespace {
 
     check(monotonic, "bins grow with luminance and stay in range");
     check(luminanceBin(0.18f) > 1 && luminanceBin(0.18f) < 255, "middle grey is inside the range");
+  }
+
+  // The center of every bin but 0 lands in that bin
+  void testBinRoundTrip()
+  {
+    bool roundTrips = true;
+
+    for (uint32_t bin = 1; bin < s_exposureHistogramBins; ++bin)
+    {
+      roundTrips = roundTrips && luminanceBin(std::exp2(binCenterLogLuminance(bin))) == bin;
+    }
+
+    check(roundTrips, "luminanceBin(exp2(binCenterLogLuminance(b))) == b for b in 1..255");
   }
 
   void testHistogramAverage()
@@ -217,6 +234,84 @@ namespace {
     check(bright[0] == bright[1] && bright[1] == bright[2], "neutral keeps grey grey");
   }
 
+  // Each EV field beyond +-64 is rejected, the others valid
+  void testEvBounds(const float ev)
+  {
+    PostProcessSettings s;
+    s.exposure.exposureEv = ev;
+    check(!isValidPostProcessSettings(s), "an exposure EV beyond +-64 is rejected");
+
+    s = {};
+    s.exposure.minEv = ev;
+    s.exposure.maxEv = std::max(ev, 0.0f);
+    check(!isValidPostProcessSettings(s), "a min EV beyond +-64 is rejected");
+
+    s = {};
+    s.exposure.minEv = std::min(ev, 0.0f);
+    s.exposure.maxEv = ev;
+    check(!isValidPostProcessSettings(s), "a max EV beyond +-64 is rejected");
+  }
+
+  // The fitted ACES curve at 1: (1 * (2.51 + 0.03)) / (1 * (2.43 + 0.59) + 0.14) = 2.54 / 3.16
+  void testAcesGolden()
+  {
+    const float expected = 2.54f / 3.16f;
+
+    check(nearly(tonemap(TonemapOperator::acesFitted, { 1.0f, 1.0f, 1.0f })[0], expected, 1e-5f),
+          "aces of 1 is 2.54 / 3.16");
+  }
+
+  // Khronos PBR Neutral of grey (1, 1, 1): the lowest channel 1 is not under 0.08, so the offset is 0.04 and the
+  // color 0.96. The peak 0.96 is past the start 0.76, d = 1 - 0.76 = 0.24 and
+  // newPeak = 1 - 0.24^2 / (0.96 + 0.24 - 0.76) = 1 - 0.0576 / 0.44 = 1 - 0.130909... = 0.869090909. Grey scales to
+  // the new peak (newPeak / peak * 0.96) and the desaturation blends toward the new peak, which is already there.
+  void testNeutralGreyGolden()
+  {
+    const Rgb grey = tonemap(TonemapOperator::khronosPbrNeutral, { 1.0f, 1.0f, 1.0f });
+
+    check(nearly(grey[0], 0.869090909f, 1e-5f) && nearly(grey[1], 0.869090909f, 1e-5f)
+          && nearly(grey[2], 0.869090909f, 1e-5f), "neutral of grey 1 is 0.869091");
+  }
+
+  // Khronos PBR Neutral of (2.0, 0.5, 0.1), step by step:
+  //   lowest = 0.1, not under 0.08, so offset = 0.04 and the color is (1.96, 0.46, 0.06)
+  //   peak = 1.96, past the start 0.76; d = 0.24
+  //   newPeak = 1 - 0.0576 / (1.96 + 0.24 - 0.76) = 1 - 0.0576 / 1.44 = 1 - 0.04 = 0.96
+  //   the color scales by newPeak / peak = 0.96 / 1.96 = 0.489796: (0.96, 0.225306, 0.029388)
+  //   g = 1 - 1 / (0.15 * (1.96 - 0.96) + 1) = 1 - 1 / 1.15 = 0.130435
+  //   each channel moves toward newPeak by g: scaled + (0.96 - scaled) * g
+  //     r = 0.96 + 0 = 0.96
+  //     g = 0.225306 + 0.734694 * 0.130435 = 0.225306 + 0.095830 = 0.321136
+  //     b = 0.029388 + 0.930612 * 0.130435 = 0.029388 + 0.121384 = 0.150772
+  void testNeutralSaturatedGolden()
+  {
+    const Rgb color = tonemap(TonemapOperator::khronosPbrNeutral, { 2.0f, 0.5f, 0.1f });
+
+    check(nearly(color[0], 0.96f, 1e-5f), "neutral of (2, 0.5, 0.1) red is 0.96");
+    check(nearly(color[1], 0.321136f, 1e-5f), "neutral of (2, 0.5, 0.1) green is 0.321136");
+    check(nearly(color[2], 0.150772f, 1e-5f), "neutral of (2, 0.5, 0.1) blue is 0.150772");
+  }
+
+  void testSampleCount()
+  {
+    check(histogramSampleCount(1920, 1080) == 960u * 540u, "even extents sample half the texels per axis");
+    check(histogramSampleCount(1921, 1081) == 961u * 541u, "odd extents round up");
+    check(histogramSampleCount(1, 1) == 1u, "a one texel image samples its texel");
+    check(histogramSampleCount(0, 5) == 0u, "an empty image samples nothing");
+  }
+
+  void testEvLimits()
+  {
+    PostProcessSettings s;
+    s.exposure.exposureEv = s_maxExposureEv;
+    s.exposure.minEv = -s_maxExposureEv;
+    s.exposure.maxEv = s_maxExposureEv;
+    check(isValidPostProcessSettings(s), "EVs of exactly +-64 are valid");
+
+    testEvBounds(65.0f);
+    testEvBounds(-65.0f);
+  }
+
   void testSettings()
   {
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -300,6 +395,32 @@ namespace {
     check(defineEquals(glsl, "EXPOSURE_MIDDLE_GREY", s_middleGrey), "EXPOSURE_MIDDLE_GREY");
   }
 
+  void testHistogramGlsl(const std::string& glsl,
+                         const std::string& histogram)
+  {
+    check(defineEquals(glsl, "EXPOSURE_HISTOGRAM_GROUP_SIZE", static_cast<float>(s_histogramGroupSize)),
+          "EXPOSURE_HISTOGRAM_GROUP_SIZE");
+    check(defineEquals(glsl, "EXPOSURE_HISTOGRAM_TEXELS_PER_THREAD", static_cast<float>(s_histogramTexelsPerThread)),
+          "EXPOSURE_HISTOGRAM_TEXELS_PER_THREAD");
+    check(defineEquals(glsl, "EXPOSURE_HISTOGRAM_SAMPLE_STRIDE", static_cast<float>(s_histogramSampleStride)),
+          "EXPOSURE_HISTOGRAM_SAMPLE_STRIDE");
+    check(glsl.find("EXPOSURE_HISTOGRAM_GROUP_SIZE * EXPOSURE_HISTOGRAM_TEXELS_PER_THREAD"
+                    " * EXPOSURE_HISTOGRAM_SAMPLE_STRIDE") != std::string::npos,
+          "the tile size is group size * texels per thread * stride");
+
+    check(histogram.find("local_size_x = EXPOSURE_HISTOGRAM_GROUP_SIZE, local_size_y = EXPOSURE_HISTOGRAM_GROUP_SIZE")
+          != std::string::npos, "the histogram pass runs one group size square workgroup");
+    check(histogram.find("texel = tileOrigin + sampleIndex * EXPOSURE_HISTOGRAM_SAMPLE_STRIDE") != std::string::npos,
+          "the histogram pass strides its samples");
+  }
+
+  void testLuminanceWeightsGlsl(const std::string& glsl)
+  {
+    check(defineEquals(glsl, "EXPOSURE_LUMINANCE_WEIGHT_R", s_luminanceWeights[0]), "EXPOSURE_LUMINANCE_WEIGHT_R");
+    check(defineEquals(glsl, "EXPOSURE_LUMINANCE_WEIGHT_G", s_luminanceWeights[1]), "EXPOSURE_LUMINANCE_WEIGHT_G");
+    check(defineEquals(glsl, "EXPOSURE_LUMINANCE_WEIGHT_B", s_luminanceWeights[2]), "EXPOSURE_LUMINANCE_WEIGHT_B");
+  }
+
   void testTonemapGlsl(const std::string& glsl)
   {
     check(!glsl.empty(), "Tonemap.glsl is readable");
@@ -310,8 +431,104 @@ namespace {
     check(defineEquals(glsl, "TONEMAP_KHRONOS_PBR_NEUTRAL", static_cast<float>(TonemapOperator::khronosPbrNeutral)),
           "TONEMAP_KHRONOS_PBR_NEUTRAL");
     check(defineEquals(glsl, "TONEMAP_MAX_INPUT", s_maxTonemapInput), "TONEMAP_MAX_INPUT");
+  }
+
+  void testAcesGlsl(const std::string& glsl)
+  {
+    check(defineEquals(glsl, "ACES_A", s_acesA), "ACES_A");
+    check(defineEquals(glsl, "ACES_B", s_acesB), "ACES_B");
+    check(defineEquals(glsl, "ACES_C", s_acesC), "ACES_C");
+    check(defineEquals(glsl, "ACES_D", s_acesD), "ACES_D");
+    check(defineEquals(glsl, "ACES_E", s_acesE), "ACES_E");
+  }
+
+  void testNeutralGlsl(const std::string& glsl)
+  {
+    check(defineEquals(glsl, "NEUTRAL_TOE_START", s_neutralToeStart), "NEUTRAL_TOE_START");
+    check(defineEquals(glsl, "NEUTRAL_TOE_SCALE", s_neutralToeScale), "NEUTRAL_TOE_SCALE");
+    check(defineEquals(glsl, "NEUTRAL_OFFSET", s_neutralOffset), "NEUTRAL_OFFSET");
     check(defineEquals(glsl, "NEUTRAL_START_COMPRESSION", s_neutralStartCompression), "NEUTRAL_START_COMPRESSION");
     check(defineEquals(glsl, "NEUTRAL_DESATURATION", s_neutralDesaturation), "NEUTRAL_DESATURATION");
+  }
+
+  // The scalar field names of the first block `head { ... }` in the text, in order; empty when there is none
+  std::vector<std::string> blockFields(const std::string& text,
+                                       const std::string& head)
+  {
+    std::smatch block;
+
+    if (!std::regex_search(text, block, std::regex(head + "\\s*\\{([^}]*)\\}")))
+    {
+      return {};
+    }
+
+    const std::string body = block[1].str();
+    const std::regex field("\\b(?:float|uint|int)\\s+(\\w+)\\s*;");
+    std::vector<std::string> names;
+
+    for (std::sregex_iterator it(body.begin(), body.end(), field), end; it != end; ++it)
+    {
+      names.push_back((*it)[1].str());
+    }
+
+    return names;
+  }
+
+  const std::string pushBlockHead = R"(layout\(push_constant\)\s+uniform\s+\w+)";
+  const std::string exposureBlockHead = R"(buffer\s+Exposure)";
+
+  // Every field is four bytes, so field i sits at offset 4 i in a push constant block and in std430
+  void testFieldOrder(const std::vector<std::string>& found,
+                      const std::vector<std::pair<std::string, size_t>>& expected,
+                      const size_t structSize,
+                      const char* name)
+  {
+    bool matches = found.size() == expected.size() && structSize == 4 * expected.size();
+
+    for (size_t i = 0; matches && i < expected.size(); ++i)
+    {
+      matches = found[i] == expected[i].first && expected[i].second == 4 * i;
+    }
+
+    check(matches, name);
+  }
+
+  void testTonemapBlocks(const std::string& frag)
+  {
+    check(!frag.empty(), "Tonemap.frag is readable");
+
+    testFieldOrder(blockFields(frag, pushBlockHead),
+                   { { "tonemapOperator", offsetof(TonemapPush, tonemapOperator) },
+                     { "automaticExposure", offsetof(TonemapPush, automaticExposure) },
+                     { "exposureScale", offsetof(TonemapPush, exposureScale) } },
+                   sizeof(TonemapPush), "Tonemap.frag's push block matches TonemapPush");
+
+    testFieldOrder(blockFields(frag, exposureBlockHead),
+                   { { "adaptedLogLuminance", offsetof(ExposureState, adaptedLogLuminance) },
+                     { "scale", offsetof(ExposureState, scale) },
+                     { "initialized", offsetof(ExposureState, initialized) } },
+                   sizeof(ExposureState), "Tonemap.frag's exposure buffer matches ExposureState");
+  }
+
+  void testAverageBlocks(const std::string& comp)
+  {
+    check(!comp.empty(), "ExposureAverage.comp is readable");
+
+    testFieldOrder(blockFields(comp, pushBlockHead),
+                   { { "deltaSeconds", offsetof(ExposureAveragePush, deltaSeconds) },
+                     { "pixelCount", offsetof(ExposureAveragePush, pixelCount) },
+                     { "minEv", offsetof(ExposureAveragePush, minEv) },
+                     { "maxEv", offsetof(ExposureAveragePush, maxEv) },
+                     { "brightenSpeed", offsetof(ExposureAveragePush, brightenSpeed) },
+                     { "darkenSpeed", offsetof(ExposureAveragePush, darkenSpeed) },
+                     { "compensationEv", offsetof(ExposureAveragePush, compensationEv) } },
+                   sizeof(ExposureAveragePush), "ExposureAverage.comp's push block matches ExposureAveragePush");
+
+    testFieldOrder(blockFields(comp, exposureBlockHead),
+                   { { "adaptedLogLuminance", offsetof(ExposureState, adaptedLogLuminance) },
+                     { "scale", offsetof(ExposureState, scale) },
+                     { "initialized", offsetof(ExposureState, initialized) } },
+                   sizeof(ExposureState), "ExposureAverage.comp's exposure buffer matches ExposureState");
   }
 
 } // namespace
@@ -320,15 +537,31 @@ int main()
 {
   testScale();
   testLuminanceBin();
+  testBinRoundTrip();
   testHistogramAverage();
   testAdaptation();
   testAutomaticExposure();
   testClampOperator();
   testReinhard();
   testAcesAndNeutral();
+  testAcesGolden();
+  testNeutralGreyGolden();
+  testNeutralSaturatedGolden();
+  testSampleCount();
   testSettings();
-  testExposureGlsl(readFile(VKE_EXPOSURE_GLSL));
-  testTonemapGlsl(readFile(VKE_TONEMAP_GLSL));
+  testEvLimits();
+
+  const std::string exposureGlsl = readFile(VKE_EXPOSURE_GLSL);
+  const std::string tonemapGlsl = readFile(VKE_TONEMAP_GLSL);
+
+  testExposureGlsl(exposureGlsl);
+  testHistogramGlsl(exposureGlsl, readFile(VKE_EXPOSURE_HISTOGRAM_COMP));
+  testLuminanceWeightsGlsl(exposureGlsl);
+  testTonemapGlsl(tonemapGlsl);
+  testAcesGlsl(tonemapGlsl);
+  testNeutralGlsl(tonemapGlsl);
+  testTonemapBlocks(readFile(VKE_TONEMAP_FRAG));
+  testAverageBlocks(readFile(VKE_EXPOSURE_AVERAGE_COMP));
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
 

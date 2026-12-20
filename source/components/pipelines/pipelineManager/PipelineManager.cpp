@@ -117,9 +117,10 @@ namespace vke {
   void PipelineManager::recordExposure(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                        const vk::DescriptorSet exposureDescriptorSet,
                                        const vk::Extent2D extent,
-                                       const ExposureAveragePush& push) const
+                                       const ExposureAveragePush& push,
+                                       const bool buffersZeroed) const
   {
-    m_exposurePipeline->record(commandBuffer, exposureDescriptorSet, extent, push);
+    m_exposurePipeline->record(commandBuffer, exposureDescriptorSet, extent, push, buffersZeroed);
   }
 
   void PipelineManager::recordParticleSort(const RenderInfo& renderInfo,

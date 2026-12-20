@@ -55,4 +55,8 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
 - Push-constant payloads are modeled as a `std::variant` per pipeline type (`PushConstantVariant` in `Renderer3D.h`,
   payloads in `Renderer3DPushConstants.h`); a payload's layout matches its shader's push-constant block.
 - A view's post processing (`PostProcessSettings`) costs nothing it does not use: a manual exposure records no pass,
-  barrier or buffer write, and a per-frame descriptor set is never rewritten for it.
+  barrier or buffer write, and a per-frame descriptor set is never rewritten for it. The target still holds the two
+  small exposure buffers (1 KiB histogram, 16 B state) and one exposure set per frame, and the tonemap binds set 1
+  every frame. The histogram samples every second texel; the pixel count the average pass gets is the sampled count
+  (`histogramSampleCount`). A view-extent change builds a new target, so the exposure snaps; a swapchain rebuild keeps
+  it.

@@ -16,12 +16,13 @@ namespace vke {
   class LogicalDevice;
   class RenderTargetLayouts;
 
-  // The images one view renders into and the descriptor sets that bind them, per frame in flight. It also owns the view's
-  // exposure state: one histogram and one exposure buffer, shared by the frames in flight (the GPU reads and writes them
-  // in submission order, behind barriers), so a new target, as after a resize, starts the adaptation over. It owns no
-  // images until recreateImageResources gives it an extent. The images are created in UNDEFINED, without a queue
-  // submission; each begin function brings the images it uses to their layout. Once it has images it is not resized
-  // while frames in flight may use it: the view builds a new target and retires this one whole (as when the view is destroyed), so
+  // The images one view renders into and the descriptor sets that bind them, per frame in flight. It also owns the
+  // view's exposure state: one histogram and one exposure buffer, shared by the frames in flight (the GPU reads and
+  // writes them in submission order, behind barriers). A new target, as after a view's extent changes, starts the
+  // adaptation over; recreateImageResources keeps the buffers, so a swapchain rebuild keeps it. It owns no images
+  // until recreateImageResources gives it an extent. The images are created in UNDEFINED, without a queue submission;
+  // each begin function brings the images it uses to their layout. Once it has images it is not resized while frames
+  // in flight may use it: the view builds a new target and retires this one whole (as when the view is destroyed), so
   // every member must be destroyable on the device's own schedule, without anything else outliving it.
   class RenderTarget {
   public:
@@ -62,8 +63,9 @@ namespace vke {
     [[nodiscard]] vk::DescriptorSet getExposureDescriptorSet(uint32_t currentFrame) const;
 
     // Zeroes the histogram and the exposure the first time it records them, which also marks the exposure as not yet
-    // measured; later calls record nothing. Outside render passes, before the first exposure pass.
-    void zeroExposureBuffers(const std::shared_ptr<CommandBuffer>& commandBuffer);
+    // measured, behind a barrier after the earlier reads of them, and returns true; later calls record nothing and
+    // return false. Outside render passes, before the first exposure pass.
+    bool zeroExposureBuffers(const std::shared_ptr<CommandBuffer>& commandBuffer);
 
     [[nodiscard]] vk::Extent2D getExtent() const;
 

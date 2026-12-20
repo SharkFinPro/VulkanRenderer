@@ -2,11 +2,12 @@
 #extension GL_GOOGLE_include_directive : require
 #include "Exposure.glsl"
 
-// Counts the luminance of the scene image into the histogram. A workgroup covers a 64 x 64 tile: 16 x 16 threads (a
-// multiple of the subgroup size on every vendor, with neighbors on neighboring texels for coalesced reads), each over
-// 4 x 4 texels strided by 16, so the shared histogram is merged into the global one once per 4096 texels.
-// Mirrored in C++ by renderingManager/Exposure.h.
-layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+// Counts the luminance of every second texel of the scene image, in x and y, into the histogram. A workgroup covers a
+// 128 x 128 tile: 16 x 16 threads (a multiple of the subgroup size on every vendor, with neighbors on neighboring
+// samples for coalesced reads), each over 4 x 4 samples 16 samples apart, so the shared histogram is merged into the
+// global one once per 4096 samples. Mirrored in C++ by renderingManager/Exposure.h (the headless check "exposure"
+// reads the defines).
+layout(local_size_x = EXPOSURE_HISTOGRAM_GROUP_SIZE, local_size_y = EXPOSURE_HISTOGRAM_GROUP_SIZE, local_size_z = 1) in;
 
 layout(set = 0, binding = 0) uniform sampler2D sceneImage;
 
@@ -16,7 +17,8 @@ layout(std430, set = 0, binding = 1) buffer Histogram {
 
 shared uint localBins[EXPOSURE_HISTOGRAM_BINS];
 
-const vec3 luminanceWeights = vec3(0.2126, 0.7152, 0.0722);
+const vec3 luminanceWeights = vec3(EXPOSURE_LUMINANCE_WEIGHT_R, EXPOSURE_LUMINANCE_WEIGHT_G,
+                                   EXPOSURE_LUMINANCE_WEIGHT_B);
 
 void main()
 {
@@ -25,13 +27,14 @@ void main()
   barrier();
 
   ivec2 size = textureSize(sceneImage, 0);
-  ivec2 tile = ivec2(gl_WorkGroupID.xy) * 64 + ivec2(gl_LocalInvocationID.xy);
+  ivec2 tileOrigin = ivec2(gl_WorkGroupID.xy) * EXPOSURE_HISTOGRAM_TILE_SIZE;
 
-  for (int y = 0; y < 4; ++y)
+  for (int y = 0; y < EXPOSURE_HISTOGRAM_TEXELS_PER_THREAD; ++y)
   {
-    for (int x = 0; x < 4; ++x)
+    for (int x = 0; x < EXPOSURE_HISTOGRAM_TEXELS_PER_THREAD; ++x)
     {
-      ivec2 texel = tile + ivec2(x, y) * 16;
+      ivec2 sampleIndex = ivec2(gl_LocalInvocationID.xy) + ivec2(x, y) * EXPOSURE_HISTOGRAM_GROUP_SIZE;
+      ivec2 texel = tileOrigin + sampleIndex * EXPOSURE_HISTOGRAM_SAMPLE_STRIDE;
 
       if (texel.x < size.x && texel.y < size.y)
       {
@@ -43,7 +46,7 @@ void main()
 
   barrier();
 
-  // One global atomic per used bin, since most of the 256 stay empty in a tile
+  // One global atomic per used bin, since most of the bins stay empty in a tile
   uint count = localBins[index];
 
   if (count != 0u)

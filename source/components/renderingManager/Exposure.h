@@ -20,6 +20,9 @@ namespace vke {
   inline constexpr float s_maxLogLuminance = 12.0f;
   inline constexpr float s_middleGrey = 0.18f;
 
+  // Rec. 709 luminance of a linear color
+  inline constexpr std::array<float, 3> s_luminanceWeights { 0.2126f, 0.7152f, 0.0722f };
+
   // The scene color is scaled by 2^ev
   [[nodiscard]] inline float exposureScale(const float ev)
   {
@@ -110,14 +113,23 @@ namespace vke {
     return x / (1.0f + x);
   }
 
+  inline constexpr float s_acesA = 2.51f;
+  inline constexpr float s_acesB = 0.03f;
+  inline constexpr float s_acesC = 2.43f;
+  inline constexpr float s_acesD = 0.59f;
+  inline constexpr float s_acesE = 0.14f;
+
   // Narkowicz 2015, a fit of the ACES curve
   [[nodiscard]] inline float tonemapAcesFitted(const float x)
   {
-    const float mapped = (x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f);
+    const float mapped = (x * (s_acesA * x + s_acesB)) / (x * (s_acesC * x + s_acesD) + s_acesE);
 
     return std::clamp(mapped, 0.0f, 1.0f);
   }
 
+  inline constexpr float s_neutralToeStart = 0.08f;
+  inline constexpr float s_neutralToeScale = 6.25f;
+  inline constexpr float s_neutralOffset = 0.04f;
   inline constexpr float s_neutralStartCompression = 0.8f - 0.04f;
   inline constexpr float s_neutralDesaturation = 0.15f;
 
@@ -125,7 +137,7 @@ namespace vke {
   [[nodiscard]] inline Rgb tonemapKhronosPbrNeutral(Rgb color)
   {
     const float lowest = std::min({ color[0], color[1], color[2] });
-    const float offset = lowest < 0.08f ? lowest - 6.25f * lowest * lowest : 0.04f;
+    const float offset = lowest < s_neutralToeStart ? lowest - s_neutralToeScale * lowest * lowest : s_neutralOffset;
 
     for (float& channel : color)
     {
@@ -216,6 +228,7 @@ namespace vke {
   // post/ExposureAverage.comp's push constant block
   struct ExposureAveragePush {
     float deltaSeconds = 0.0f;
+    // The texels the histogram pass sampled (histogramSampleCount)
     uint32_t pixelCount = 0;
     float minEv = 0.0f;
     float maxEv = 0.0f;
@@ -236,10 +249,27 @@ namespace vke {
 
   static_assert(sizeof(ExposureState) == 12);
 
-  // The histogram pass covers 64 x 64 texels per workgroup: 16 x 16 threads, each over 4 x 4 texels strided by 16
+  // The histogram pass samples every s_histogramSampleStride-th texel in x and y. A workgroup is 16 x 16 threads, each
+  // over 4 x 4 samples 16 samples apart, so it covers a 128 x 128 tile. Each thread also zeroes one bin of the shared
+  // histogram, and the average pass runs one thread per bin.
   inline constexpr uint32_t s_histogramGroupSize = 16;
   inline constexpr uint32_t s_histogramTexelsPerThread = 4;
-  inline constexpr uint32_t s_histogramTileSize = s_histogramGroupSize * s_histogramTexelsPerThread;
+  inline constexpr uint32_t s_histogramSampleStride = 2;
+  inline constexpr uint32_t s_histogramTileSize =
+    s_histogramGroupSize * s_histogramTexelsPerThread * s_histogramSampleStride;
+
+  static_assert(s_histogramGroupSize * s_histogramGroupSize == s_exposureHistogramBins);
+
+  // The texels of a width x height image the histogram pass samples: ceil(width / stride) * ceil(height / stride)
+  [[nodiscard]] inline uint32_t histogramSampleCount(const uint32_t width,
+                                                     const uint32_t height)
+  {
+    const auto samples = [](const uint32_t extent) {
+      return (extent + s_histogramSampleStride - 1) / s_histogramSampleStride;
+    };
+
+    return samples(width) * samples(height);
+  }
 
 } // namespace vke
 

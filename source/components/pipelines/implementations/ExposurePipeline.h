@@ -21,11 +21,13 @@ namespace vke {
 
     // Records the histogram of the scene image, then the average, with the barriers between them and around them: the
     // earlier frames' average and tonemap passes before, the tonemap pass after. Outside render passes, after the scene
-    // image is readable by compute.
+    // image is readable by compute. buffersZeroed is true on the frame whose commands just zeroed the buffers
+    // (RenderTarget::zeroExposureBuffers), which the histogram pass then waits for too.
     void record(const std::shared_ptr<CommandBuffer>& commandBuffer,
                 vk::DescriptorSet exposureDescriptorSet,
                 vk::Extent2D extent,
-                const ExposureAveragePush& push) const;
+                const ExposureAveragePush& push,
+                bool buffersZeroed) const;
 
   private:
     class Pass final : public ComputePipeline {

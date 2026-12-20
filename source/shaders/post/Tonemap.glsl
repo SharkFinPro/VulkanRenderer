@@ -6,20 +6,32 @@
 
 // Colors past what a half float holds are brought back so no operator divides infinity by infinity
 #define TONEMAP_MAX_INPUT 65504.0
+
+// Narkowicz 2015: (x (A x + B)) / (x (C x + D) + E)
+#define ACES_A 2.51
+#define ACES_B 0.03
+#define ACES_C 2.43
+#define ACES_D 0.59
+#define ACES_E 0.14
+
+// The Khronos PBR Neutral operator: below TOE_START the offset follows a quadratic toe, else it is OFFSET
+#define NEUTRAL_TOE_START 0.08
+#define NEUTRAL_TOE_SCALE 6.25
+#define NEUTRAL_OFFSET 0.04
 #define NEUTRAL_START_COMPRESSION 0.76
 #define NEUTRAL_DESATURATION 0.15
 
 // Narkowicz 2015, a fit of the ACES curve
 vec3 tonemapAcesFitted(vec3 x)
 {
-  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+  return clamp((x * (ACES_A * x + ACES_B)) / (x * (ACES_C * x + ACES_D) + ACES_E), 0.0, 1.0);
 }
 
 // The Khronos PBR Neutral operator
 vec3 tonemapKhronosPbrNeutral(vec3 color)
 {
   float lowest = min(color.r, min(color.g, color.b));
-  float offset = lowest < 0.08 ? lowest - 6.25 * lowest * lowest : 0.04;
+  float offset = lowest < NEUTRAL_TOE_START ? lowest - NEUTRAL_TOE_SCALE * lowest * lowest : NEUTRAL_OFFSET;
   color -= offset;
 
   float peak = max(color.r, max(color.g, color.b));

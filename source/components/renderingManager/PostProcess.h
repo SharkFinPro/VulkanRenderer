@@ -29,16 +29,25 @@ namespace vke {
     ExposureSettings exposure;
   };
 
-  // Every value finite, minEv <= maxEv, speeds not negative, enums in range
+  // The exposure values stay within [-s_maxExposureEv, s_maxExposureEv], far past what a half float scene can show
+  inline constexpr float s_maxExposureEv = 64.0f;
+
+  [[nodiscard]] inline bool isValidEv(const float ev)
+  {
+    return ev >= -s_maxExposureEv && ev <= s_maxExposureEv;
+  }
+
+  [[nodiscard]] inline bool isValidExposureSettings(const ExposureSettings& e)
+  {
+    return isValidEv(e.exposureEv) && isValidEv(e.minEv) && isValidEv(e.maxEv) && e.minEv <= e.maxEv
+      && std::isfinite(e.brightenSpeed) && std::isfinite(e.darkenSpeed) && e.brightenSpeed >= 0.0f
+      && e.darkenSpeed >= 0.0f && e.mode <= ExposureMode::automatic;
+  }
+
+  // The EVs finite and within +-s_maxExposureEv, minEv <= maxEv, speeds finite and not negative, enums in range
   [[nodiscard]] inline bool isValidPostProcessSettings(const PostProcessSettings& settings)
   {
-    const ExposureSettings& e = settings.exposure;
-
-    const bool finite = std::isfinite(e.exposureEv) && std::isfinite(e.minEv) && std::isfinite(e.maxEv)
-      && std::isfinite(e.brightenSpeed) && std::isfinite(e.darkenSpeed);
-
-    return finite && e.minEv <= e.maxEv && e.brightenSpeed >= 0.0f && e.darkenSpeed >= 0.0f
-      && settings.tonemap <= TonemapOperator::khronosPbrNeutral && e.mode <= ExposureMode::automatic;
+    return settings.tonemap <= TonemapOperator::khronosPbrNeutral && isValidExposureSettings(settings.exposure);
   }
 
 } // namespace vke

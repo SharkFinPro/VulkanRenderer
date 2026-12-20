@@ -82,7 +82,8 @@ namespace vke {
     void recordExposure(const std::shared_ptr<CommandBuffer>& commandBuffer,
                         vk::DescriptorSet exposureDescriptorSet,
                         vk::Extent2D extent,
-                        const ExposureAveragePush& push) const;
+                        const ExposureAveragePush& push,
+                        bool buffersZeroed) const;
 
     // Uploads the frame's lines; once per frame, before any view is recorded.
     void uploadLines(uint32_t currentFrame,

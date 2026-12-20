@@ -101,17 +101,25 @@ recorded is never rewritten.
   `Exposure.h` (headless test `exposure`, which also reads the shader's constants). The operator and the manual scale
   are push constants (`TonemapPush`), so a change costs nothing and the shader's branch on the operator is uniform
   across the draw.
-- A manual exposure scales by 2^`exposureEv` and records nothing else. An automatic exposure measures the view's scene
-  image each frame in an "Exposure" GPU span before the tonemap pass: `post/ExposureHistogram.comp` counts luminance
-  into a 256 bin histogram over log2 luminance in [-12, 12] (bin 0 holds black and out of range pixels; each
-  workgroup counts a 64 x 64 tile in shared memory and adds its used bins to the global histogram), then
-  `post/ExposureAverage.comp` averages the other bins, adapts the stored log luminance toward that mean at
-  `brightenSpeed` or `darkenSpeed` per second (the frame time, at most 0.25 s) and writes the scale that brings it to
-  middle grey, plus `exposureEv` as compensation, within `minEv` and `maxEv`; it clears the histogram. The tonemap pass
-  reads that scale. `ExposurePipeline` records the passes and their barriers; the histogram and the exposure are
-  buffers of the view's `RenderTarget` (one of each, not per frame: the GPU uses them in submission order), zeroed by
-  `updateBuffer` in the first frame that measures, so a resize, which builds a new target, snaps the exposure to the
-  new measurement. Switching back to automatic adapts from the last measurement.
+- A manual exposure scales by 2^`exposureEv` and records no pass, barrier or buffer write. It is not free of state:
+  each view's `RenderTarget` still holds the two small exposure buffers (the 1 KiB histogram and the 16 B state) and
+  one exposure descriptor set per frame in flight, and the tonemap pass binds that set 1 every frame, since its shader
+  declares the buffer. An automatic exposure measures the view's scene image each frame in an "Exposure" GPU span
+  before the tonemap pass: `post/ExposureHistogram.comp` counts luminance into a 256 bin histogram over log2
+  luminance in [-12, 12] (bin 0 holds black and out of range pixels). It samples every second texel in x and y: a
+  workgroup of 16 x 16 threads, each over 4 x 4 samples, covers a 128 x 128 tile and reads a quarter of its texels,
+  counting them in shared memory and adding its used bins to the global histogram. Then `post/ExposureAverage.comp`
+  averages the other bins over the sampled texels (`histogramSampleCount`, ceil(width / 2) * ceil(height / 2)), adapts
+  the stored log luminance toward that mean at `brightenSpeed` or `darkenSpeed` per second (the frame time, at most
+  0.25 s) and writes the scale that brings it to middle grey, plus `exposureEv` as compensation, within `minEv` and
+  `maxEv`; it clears the histogram. A frame with no lit sampled texel targets the bottom of the range, so the
+  exposure rises toward `maxEv`. The tonemap pass reads the scale. `ExposurePipeline` records the passes and their
+  barriers; the histogram and the exposure are buffers of the view's `RenderTarget` (one of each, not per frame: the
+  GPU uses them in submission order), zeroed by `updateBuffer` in the first frame that measures, behind a barrier
+  after the earlier frames' reads of them, which `ExposurePipeline` then waits for in that frame only. A change of
+  the view's extent builds a new target (`View`), with fresh buffers, so the exposure snaps to the new measurement; a
+  swapchain rebuild rebuilds the images of the target in place and keeps the adaptation. Switching back to automatic
+  adapts from the last measurement.
 - The engine shades in the values its 8-bit textures hold and writes the display image without an sRGB encoding, so
   the operators and the 0.18 middle grey reshape the range rather than manage color: a scene lit for the 8-bit look
   comes out darker under automatic exposure than in a linear-light pipeline, and `exposureEv` compensates.

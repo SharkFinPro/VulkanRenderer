@@ -71,13 +71,21 @@ namespace vke {
   void ExposurePipeline::record(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                 const vk::DescriptorSet exposureDescriptorSet,
                                 const vk::Extent2D extent,
-                                const ExposureAveragePush& push) const
+                                const ExposureAveragePush& push,
+                                const bool buffersZeroed) const
   {
-    // The earlier frames' average pass (and the zeroing of a new target's buffers) before the histogram, and their
-    // tonemap reads before the average rewrites the scale
-    barrier(*commandBuffer,
-            computeStage | vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eAllTransfer,
-            storageWrite | vk::AccessFlagBits2::eTransferWrite, computeStage, storageReadWrite);
+    // The earlier frames' average pass before the histogram, and their tonemap reads before the average rewrites the
+    // scale; on the frame that zeroed the buffers, the zeroing too
+    vk::PipelineStageFlags2 srcStage = computeStage | vk::PipelineStageFlagBits2::eFragmentShader;
+    vk::AccessFlags2 srcAccess = storageWrite;
+
+    if (buffersZeroed)
+    {
+      srcStage |= vk::PipelineStageFlagBits2::eAllTransfer;
+      srcAccess |= vk::AccessFlagBits2::eTransferWrite;
+    }
+
+    barrier(*commandBuffer, srcStage, srcAccess, computeStage, storageReadWrite);
 
     m_histogram.bind(*commandBuffer, exposureDescriptorSet);
 

@@ -121,6 +121,33 @@ namespace {
     throw std::invalid_argument("--tonemap must be clamp, reinhard, aces or neutral");
   }
 
+  // A finite number of EV within the range the settings allow
+  float parseExposureEv(const std::string& text)
+  {
+    const auto malformed = [] {
+      return std::invalid_argument("--exposure needs a number of EV from -64 to 64");
+    };
+
+    size_t used = 0;
+    float ev = 0.0f;
+
+    try
+    {
+      ev = std::stof(text, &used);
+    }
+    catch (const std::logic_error&)
+    {
+      throw malformed();
+    }
+
+    if (used != text.size() || !(std::fabs(ev) <= vke::s_maxExposureEv))
+    {
+      throw malformed();
+    }
+
+    return ev;
+  }
+
   const char* flagValue(const int argc,
                         char** argv,
                         int& i)
@@ -151,7 +178,7 @@ namespace {
     }
     else if (flag == "--exposure")
     {
-      settings.exposure.exposureEv = std::stof(flagValue(argc, argv, i));
+      settings.exposure.exposureEv = parseExposureEv(flagValue(argc, argv, i));
     }
     else
     {

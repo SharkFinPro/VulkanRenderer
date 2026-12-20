@@ -234,12 +234,23 @@ namespace vke {
     return m_exposureDescriptorSet->getDescriptorSet(currentFrame);
   }
 
-  void RenderTarget::zeroExposureBuffers(const std::shared_ptr<CommandBuffer>& commandBuffer)
+  bool RenderTarget::zeroExposureBuffers(const std::shared_ptr<CommandBuffer>& commandBuffer)
   {
     if (m_exposureBuffersZeroed)
     {
-      return;
+      return false;
     }
+
+    // Earlier frames' computes may have read the buffers, and the tonemap pass reads the exposure one (manual frames
+    // bind it too); the writes wait for them (execution only, since reads need no availability)
+    const vk::MemoryBarrier2 readsDone {
+      .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
+      .srcAccessMask = vk::AccessFlagBits2::eNone,
+      .dstStageMask = vk::PipelineStageFlagBits2::eAllTransfer,
+      .dstAccessMask = vk::AccessFlagBits2::eTransferWrite
+    };
+
+    commandBuffer->pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &readsDone });
 
     constexpr std::array<uint32_t, s_exposureHistogramBins> emptyHistogram {};
     constexpr ExposureState unmeasured {};
@@ -248,6 +259,8 @@ namespace vke {
     commandBuffer->updateBuffer(*m_exposureBuffer, 0, sizeof(unmeasured), &unmeasured);
 
     m_exposureBuffersZeroed = true;
+
+    return true;
   }
 
   vk::Extent2D RenderTarget::getExtent() const
@@ -377,10 +390,11 @@ namespace vke {
   void RenderTarget::beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                              const uint32_t currentFrame) const
   {
-    // The resolve image was last sampled as SHADER_READ_ONLY_OPTIMAL (or is in its initial
-    // layout). Its contents are fully overwritten by the resolve, so discard them.
+    // The resolve image was last sampled as SHADER_READ_ONLY_OPTIMAL (by the post chain's fragment shader and the
+    // exposure's histogram compute shader), or is in its initial layout. Its contents are fully overwritten by the
+    // resolve, so discard them.
     const vk::ImageMemoryBarrier2 resolveImageBarrier {
-      .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+      .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
       .srcAccessMask = vk::AccessFlagBits2::eNone,
       .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
       .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,

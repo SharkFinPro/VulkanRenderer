@@ -902,11 +902,11 @@ namespace vke {
 
     const GpuProfileScope exposureScope(*renderInfo.commandBuffer, "Exposure");
 
-    target.zeroExposureBuffers(renderInfo.commandBuffer);
+    const bool zeroed = target.zeroExposureBuffers(renderInfo.commandBuffer);
 
     const ExposureAveragePush push {
       .deltaSeconds = m_frameSeconds,
-      .pixelCount = renderInfo.extent.width * renderInfo.extent.height,
+      .pixelCount = histogramSampleCount(renderInfo.extent.width, renderInfo.extent.height),
       .minEv = exposure.minEv,
       .maxEv = exposure.maxEv,
       .brightenSpeed = exposure.brightenSpeed,
@@ -915,7 +915,7 @@ namespace vke {
     };
 
     pipelineManager->recordExposure(renderInfo.commandBuffer, target.getExposureDescriptorSet(renderInfo.currentFrame),
-                                    renderInfo.extent, push);
+                                    renderInfo.extent, push, zeroed);
   }
 
   void RenderingManager::recordTonemapState(const size_t viewIndex,
