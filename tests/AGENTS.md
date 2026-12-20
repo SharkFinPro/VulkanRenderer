@@ -6,21 +6,19 @@ the test app catalog.
 ## Rules
 
 - Each subdirectory is one executable: a `CMakeLists.txt` (`project(name)` + `add_executable` linking
-  `VulkanEngine`) and a `main.cpp`. Register a new app in the `TESTS` list in `tests/CMakeLists.txt`, which adds the
-  subdirectory, the precompiled header reuse and the `build_all` dependency.
+  `VulkanEngine`) and a `main.cpp`. Register a new app in the `TESTS` list in `tests/CMakeLists.txt`
+  (subdirectory, precompiled header reuse, `build_all`).
 - Tests consume the public engine API only; they must not reach into engine internals or modify engine behavior to
-  work. They include engine headers by repo-relative path (`<source/...>`), enabled by the root
-  `include_directories(<repo root>)`. Tests never depend on each other.
-- Pattern (`main.cpp`): construct `vke::VulkanEngine` from an `EngineConfig`, set the ImGui context, load assets via
-  `AssetManager`, then loop `while (renderer.isActive()) { ...build GUI, submit render requests..., renderer.render(); }`,
-  all inside a try/catch on `std::exception`.
+  work. They include engine headers as `<source/...>` (the root `include_directories`). Tests never depend on each other.
+- Pattern (`main.cpp`): build `vke::VulkanEngine` from an `EngineConfig`, set the ImGui context, load assets, then
+  loop `while (renderer.isActive()) { GUI, submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
   `directionalShadow`, `drawRuns`, `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`,
   `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`, `particleSort`,
   `pickRequests`, `pipelineTypeNames`, `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`,
-  `shutdownRegistry`, `surfaceExtraction`, `texture3DSize`, `textureSlots`, `uploadSchedule`, `vcpkgPins` (a `cmake -P`
+  `shutdownRegistry`, `surfaceExtraction`, `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P`
   script), `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are
   registered with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks
   instead of linking the engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers to
@@ -72,6 +70,7 @@ Each validates one system:
   runs a scripted check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.
 - `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--raster` as above,
   `--profile N` times 100k particles.
+- `customTitleBar`: an application-drawn title bar; flags in its `main.cpp` header comment.
 - `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`.
 
 ## Integration tests

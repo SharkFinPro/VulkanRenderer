@@ -3,6 +3,7 @@ set(TESTS
   clouds
   crosses
   cubeMap
+  customTitleBar
   magicLens
   manyObjects
   meshStream
@@ -106,6 +107,10 @@ add_test(NAME jobPool COMMAND jobPool)
 # A regression that deadlocks (say, drain holding its lock while a callback pushes) fails here instead of hanging
 set_tests_properties(jobPool PROPERTIES TIMEOUT 120)
 add_dependencies(build_all jobPool)
+
+add_subdirectory(titleBarHitTest)
+add_test(NAME titleBarHitTest COMMAND titleBarHitTest)
+add_dependencies(build_all titleBarHitTest)
 
 add_subdirectory(windowPlacement)
 add_test(NAME windowPlacement COMMAND windowPlacement)

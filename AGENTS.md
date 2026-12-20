@@ -109,6 +109,8 @@
 - **Compute.** `ComputingManager` handles compute-pipeline dispatch (e.g. particle/smoke systems).
 - **Profiling.** `Profiler` (from `RenderingManager::getProfiler`) times each frame's CPU stages and GPU passes as
   nested spans and reports them with draw, resource and memory counts in `FrameStatistics`, once the GPU finishes it.
+- **Window.** `Window` wraps GLFW; with the custom decoration the application draws its own title bar and
+  native backends (`components/window/chrome/`, one per window system) keep moving, resizing and snapping native.
 - **UI.** `ImGuiInstance` integrates Dear ImGui (docking) with a configurable dockspace, the views' windows and
   detachable OS windows (multi-viewport).
 - **Utilities.** `EventSystem`, `Buffers`, `Images`, `Bounds`/`Frustum`, `FrameLimiter`, `JobPool` and
@@ -129,6 +131,7 @@ Each design note is the single home for its topic. A folder's `AGENTS.md` loads 
 | Foliage | foliage kinds, their pipelines and generators, the foliage BLAS and hit shaders, adding a kind | [foliage.md](docs/architecture/foliage.md) |
 | Resources | assets, materials, release, descriptor allocation, `Mesh`, uploads, pooled memory | [resources.md](docs/architecture/resources.md) |
 | ImGui and windows | the dockspace, detached windows, DPI, window input, fullscreen, close requests | [imgui-and-windows.md](docs/architecture/imgui-and-windows.md) |
+| Custom title bars | the custom decoration, title bar layouts, the native backends per window system | [custom-title-bars.md](docs/architecture/custom-title-bars.md) |
 | Build | presets, dependencies, shader compilation, assets, header copies, the precompiled header | [build.md](docs/architecture/build.md) |
 
 Folder rules:

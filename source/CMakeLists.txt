@@ -9,6 +9,11 @@ include(cmake/CompileShaders.cmake)
 include(cmake/Dependencies.cmake)
 include(cmake/Sources.cmake)
 
+# The macOS custom decoration backend is Objective-C++
+if (APPLE)
+  enable_language(OBJCXX)
+endif()
+
 # Create the main library
 add_library(${PROJECT_NAME} ${VULKAN_ENGINE_SOURCES})
 
@@ -38,6 +43,22 @@ target_precompile_headers(${PROJECT_NAME} PRIVATE
 
 # Link dependencies
 target_link_libraries(${PROJECT_NAME} PUBLIC ${VULKAN_ENGINE_LINK_LIBRARIES})
+
+# The custom decoration backends call the window system directly (components/window/chrome/)
+if (WIN32)
+  target_link_libraries(${PROJECT_NAME} PRIVATE comctl32 dwmapi)
+elseif (APPLE)
+  target_link_libraries(${PROJECT_NAME} PRIVATE "-framework AppKit")
+  # The precompiled header is C++ only; built without ARC, like GLFW
+  set_source_files_properties(components/window/chrome/CocoaWindowChrome.mm PROPERTIES
+    SKIP_PRECOMPILE_HEADERS ON
+    COMPILE_OPTIONS "-fno-objc-arc"
+  )
+  set_target_properties(${PROJECT_NAME} PROPERTIES OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED ON)
+else ()
+  find_package(X11 REQUIRED)
+  target_link_libraries(${PROJECT_NAME} PRIVATE X11::X11)
+endif ()
 target_include_directories(${PROJECT_NAME} PUBLIC ${VULKAN_ENGINE_INCLUDE_DIRECTORIES})
 
 # Engine files include each other by paths rooted at this directory (components/..., utilities/...), never "../".

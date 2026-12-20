@@ -1,4 +1,5 @@
 #include "Window.h"
+#include "chrome/WindowChrome.h"
 #include <stdexcept>
 #include <vector>
 
@@ -20,37 +21,16 @@ namespace vke {
     : m_closeOnEscape(config.closeOnEscape),
       m_windowedRect{ .width = static_cast<int>(config.width), .height = static_cast<int>(config.height) }
   {
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    const bool wantsCustom = config.decoration == WindowDecoration::custom &&
+                             supportsCustomDecoration(glfwGetPlatform());
 
-    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    // The custom decoration restyles the window before it is first shown, so it never appears with the system's
+    // title bar or at the wrong size.
+    createWindow(config, wantsCustom && customDecorationStartsUndecorated(glfwGetPlatform()), wantsCustom);
 
-    glfwWindowHint(GLFW_RESIZABLE, config.resizable ? GLFW_TRUE : GLFW_FALSE);
-
-    if (config.fullscreen)
+    if (wantsCustom)
     {
-      glfwWindowHint(GLFW_AUTO_ICONIFY, GL_FALSE);
-
-      GLFWmonitor* primaryMonitor = glfwGetPrimaryMonitor();
-
-      const GLFWvidmode* videoMode = glfwGetVideoMode(primaryMonitor);
-
-      m_window = glfwCreateWindow(videoMode->width, videoMode->height, config.title.c_str(), primaryMonitor, nullptr);
-    }
-    else
-    {
-      m_window = glfwCreateWindow(
-        static_cast<int>(config.width),
-        static_cast<int>(config.height),
-        config.title.c_str(),
-        nullptr,
-        nullptr
-      );
-    }
-
-    if (m_window == nullptr)
-    {
-      glfwTerminate();
-      throw std::runtime_error("Failed to create GLFW window");
+      m_chrome = createWindowChrome(*this, m_window, config.showSystemControls);
     }
 
     m_hasWindowedPosition = !config.fullscreen;
@@ -76,6 +56,61 @@ namespace vke {
     glfwSetDropCallback(m_window, dropCallback);
 
     glfwSetWindowCloseCallback(m_window, closeCallback);
+
+    glfwSetWindowIconifyCallback(m_window, iconifyCallback);
+
+    glfwSetWindowMaximizeCallback(m_window, maximizeCallback);
+
+    if (wantsCustom)
+    {
+      glfwShowWindow(m_window);
+    }
+  }
+
+  void Window::createWindow(const EngineConfig::Window& config,
+                            const bool undecorated,
+                            const bool hidden)
+  {
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+
+    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+
+    glfwWindowHint(GLFW_RESIZABLE, config.resizable ? GLFW_TRUE : GLFW_FALSE);
+
+    glfwWindowHint(GLFW_DECORATED, undecorated ? GLFW_FALSE : GLFW_TRUE);
+
+    glfwWindowHint(GLFW_VISIBLE, hidden ? GLFW_FALSE : GLFW_TRUE);
+
+    if (config.fullscreen)
+    {
+      glfwWindowHint(GLFW_AUTO_ICONIFY, GL_FALSE);
+
+      GLFWmonitor* primaryMonitor = glfwGetPrimaryMonitor();
+
+      const GLFWvidmode* videoMode = glfwGetVideoMode(primaryMonitor);
+
+      m_window = glfwCreateWindow(videoMode->width, videoMode->height, config.title.c_str(), primaryMonitor, nullptr);
+    }
+    else
+    {
+      m_window = glfwCreateWindow(
+        static_cast<int>(config.width),
+        static_cast<int>(config.height),
+        config.title.c_str(),
+        nullptr,
+        nullptr
+      );
+    }
+
+    // GLFW keeps hints for every later window, ImGui's detached ones included.
+    glfwWindowHint(GLFW_DECORATED, GLFW_TRUE);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
+
+    if (m_window == nullptr)
+    {
+      glfwTerminate();
+      throw std::runtime_error("Failed to create GLFW window");
+    }
   }
 
   Window::~Window()
@@ -85,6 +120,9 @@ namespace vke {
 
   void Window::shutdown()
   {
+    // The backend unhooks itself from the native window, which must still exist.
+    m_chrome.reset();
+
     if (m_window)
     {
       glfwDestroyWindow(m_window);
@@ -155,6 +193,11 @@ namespace vke {
 
     glfwPollEvents();
 
+    if (m_chrome)
+    {
+      m_chrome->update();
+    }
+
     m_previousMouseX = m_mouseX;
     m_previousMouseY = m_mouseY;
     glfwGetCursorPos(m_window, &m_mouseX, &m_mouseY);
@@ -179,6 +222,12 @@ namespace vke {
     else
     {
       leaveFullscreen();
+    }
+
+    // The custom decoration restyles a window coming back from fullscreen now rather than on the next frame.
+    if (m_chrome)
+    {
+      m_chrome->update();
     }
 
     if (isFullscreen() == fullscreen)
@@ -290,6 +339,88 @@ namespace vke {
     }
   }
 
+  void Window::minimize()
+  {
+    if (m_window)
+    {
+      glfwIconifyWindow(m_window);
+    }
+  }
+
+  void Window::maximize()
+  {
+    if (m_window)
+    {
+      glfwMaximizeWindow(m_window);
+    }
+  }
+
+  void Window::restore()
+  {
+    if (m_window)
+    {
+      glfwRestoreWindow(m_window);
+    }
+  }
+
+  void Window::toggleMaximize()
+  {
+    if (isMaximized())
+    {
+      restore();
+    }
+    else
+    {
+      maximize();
+    }
+  }
+
+  bool Window::isMinimized() const
+  {
+    return m_window && glfwGetWindowAttrib(m_window, GLFW_ICONIFIED) == GLFW_TRUE;
+  }
+
+  bool Window::isMaximized() const
+  {
+    return m_window && glfwGetWindowAttrib(m_window, GLFW_MAXIMIZED) == GLFW_TRUE;
+  }
+
+  WindowDecoration Window::getDecoration() const
+  {
+    return m_chrome ? WindowDecoration::custom : WindowDecoration::standard;
+  }
+
+  TitleBarCapabilities Window::getTitleBarCapabilities() const
+  {
+    return m_chrome ? m_chrome->getCapabilities() : TitleBarCapabilities{};
+  }
+
+  void Window::setTitleBarLayout(const TitleBarLayout& layout)
+  {
+    if (m_chrome)
+    {
+      m_chrome->setLayout(layout);
+    }
+  }
+
+  TitleBarControlState Window::getTitleBarControlState(const TitleBarControl control) const
+  {
+    return m_chrome ? m_chrome->getControlState(control) : TitleBarControlState{};
+  }
+
+  std::optional<WindowHit> Window::getResizeCursor() const
+  {
+    return m_chrome ? m_chrome->getResizeCursor() : std::nullopt;
+  }
+
+  void Window::attachTitleBarInput()
+  {
+    if (m_chrome)
+    {
+      m_chrome->attachInput();
+    }
+  }
+
   void Window::getFramebufferSize(int* width,
                                   int* height) const
   {
@@ -320,7 +451,9 @@ namespace vke {
       return false;
     }
 
-    if (glfwGetMouseButton(m_window, button) == GLFW_PRESS)
+    // A press that started a window system move has no release GLFW will see.
+    if (glfwGetMouseButton(m_window, button) == GLFW_PRESS &&
+        !(m_chrome && m_chrome->isButtonReleasedByWindowSystem(button)))
     {
       return true;
     }
@@ -494,5 +627,19 @@ namespace vke {
 
     // GLFW has already set the close flag, so listeners see the same state as requestClose().
     app->emitCloseRequest();
+  }
+
+  void Window::iconifyCallback(GLFWwindow* window,
+                               const int iconified)
+  {
+    const auto app = static_cast<Window*>(glfwGetWindowUserPointer(window));
+    app->emit(WindowStateEvent{ .minimized = iconified == GLFW_TRUE, .maximized = app->isMaximized() });
+  }
+
+  void Window::maximizeCallback(GLFWwindow* window,
+                                const int maximized)
+  {
+    const auto app = static_cast<Window*>(glfwGetWindowUserPointer(window));
+    app->emit(WindowStateEvent{ .minimized = app->isMinimized(), .maximized = maximized == GLFW_TRUE });
   }
 } // namespace vke
