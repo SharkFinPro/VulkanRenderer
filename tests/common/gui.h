@@ -8,7 +8,9 @@
 #include <source/components/lighting/lights/SpotLight.h>
 #include <source/components/physicalDevice/GpuCapabilities.h>
 #include <source/components/profiler/Profiler.h>
+#include <source/components/renderingManager/PostProcess.h>
 #include <source/components/renderingManager/RenderingManager.h>
+#include <source/components/renderingManager/View.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
 #include <source/components/renderingManager/renderer3D/foliage/Swordfern.h>
 #include <source/components/window/PresentMode.h>
@@ -17,6 +19,7 @@
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -451,6 +454,89 @@ inline void displayFrameCounts(const vke::FrameStatistics& statistics)
   ImGui::Text("Pending uploads %.2f MiB", statistics.pendingUploadBytes / mebibyte);
 }
 
+// A combo over the names of an enum's values; returns whether the choice changed
+inline bool displayEnumCombo(const char* label,
+                             uint32_t& value,
+                             const char* const* names,
+                             const int count)
+{
+  bool changed = false;
+
+  if (ImGui::BeginCombo(label, names[value]))
+  {
+    for (int i = 0; i < count; ++i)
+    {
+      if (ImGui::Selectable(names[i], static_cast<uint32_t>(i) == value))
+      {
+        value = static_cast<uint32_t>(i);
+        changed = true;
+      }
+    }
+
+    ImGui::EndCombo();
+  }
+
+  return changed;
+}
+
+// The automatic exposure's limits and adaptation speeds; returns whether one changed
+inline bool displayAutoExposureOptions(vke::ExposureSettings& exposure)
+{
+  bool changed = ImGui::SliderFloat("Min EV", &exposure.minEv, -16.0f, 16.0f);
+  changed |= ImGui::SliderFloat("Max EV", &exposure.maxEv, -16.0f, 16.0f);
+  changed |= ImGui::SliderFloat("Brighten speed", &exposure.brightenSpeed, 0.0f, 10.0f);
+  changed |= ImGui::SliderFloat("Darken speed", &exposure.darkenSpeed, 0.0f, 10.0f);
+
+  // The limits may not cross
+  exposure.maxEv = std::max(exposure.maxEv, exposure.minEv);
+
+  return changed;
+}
+
+inline void displayViewPostProcess(vke::View& view)
+{
+  static constexpr const char* operatorNames[] { "Clamp", "Reinhard", "ACES (fitted)", "Khronos PBR Neutral" };
+  static constexpr const char* modeNames[] { "Manual", "Automatic" };
+
+  vke::PostProcessSettings settings = view.getPostProcessSettings();
+  vke::ExposureSettings& exposure = settings.exposure;
+
+  uint32_t tonemap = static_cast<uint32_t>(settings.tonemap);
+  uint32_t mode = static_cast<uint32_t>(exposure.mode);
+
+  bool changed = displayEnumCombo("Tonemap", tonemap, operatorNames, 4);
+  changed |= displayEnumCombo("Exposure mode", mode, modeNames, 2);
+  changed |= ImGui::SliderFloat(mode == 0 ? "Exposure EV" : "Compensation EV", &exposure.exposureEv, -10.0f, 10.0f);
+
+  settings.tonemap = static_cast<vke::TonemapOperator>(tonemap);
+  exposure.mode = static_cast<vke::ExposureMode>(mode);
+
+  if (exposure.mode == vke::ExposureMode::automatic)
+  {
+    changed |= displayAutoExposureOptions(exposure);
+  }
+
+  if (changed)
+  {
+    view.setPostProcessSettings(settings);
+  }
+}
+
+// One group of options per view, since each view tonemaps and exposes on its own
+inline void displayPostProcessOptions(const std::shared_ptr<vke::RenderingManager>& renderingManager)
+{
+  for (const auto& view : renderingManager->getViews())
+  {
+    ImGui::PushID(view->getName().c_str());
+
+    ImGui::TextUnformatted(view->getName().c_str());
+
+    displayViewPostProcess(*view);
+
+    ImGui::PopID();
+  }
+}
+
 inline void displaySceneOptions(const std::shared_ptr<vke::RenderingManager>& renderingManager,
                                 const vke::GpuCapabilities& capabilities)
 {
@@ -475,6 +561,11 @@ inline void displaySceneOptions(const std::shared_ptr<vke::RenderingManager>& re
   displayRayTracingOption(renderingManager);
 
   displayFramePacingOptions(renderingManager);
+
+  if (ImGui::CollapsingHeader("Post Processing"))
+  {
+    displayPostProcessOptions(renderingManager);
+  }
 
   if (ImGui::CollapsingHeader("Frame Statistics"))
   {

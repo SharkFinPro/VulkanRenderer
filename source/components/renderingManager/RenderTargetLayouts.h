@@ -31,6 +31,11 @@ namespace vke {
     // of the ray tracing pipeline. Null on a device without ray tracing.
     [[nodiscard]] vk::DescriptorSetLayout getRayTracingOutputDescriptorSetLayout() const;
 
+    // Automatic exposure: the scene image sampled by compute (binding 0), the luminance histogram (binding 1) and the
+    // exposure the average pass writes and the tonemap pass reads (binding 2, compute and fragment). Set 0 of the
+    // exposure pipelines and set 1 of the tonemap pipeline.
+    [[nodiscard]] vk::DescriptorSetLayout getExposureDescriptorSetLayout() const;
+
     // Linear filtering, clamped to the edge
     [[nodiscard]] vk::Sampler getSampler() const;
 
@@ -51,6 +56,8 @@ namespace vke {
     vk::raii::DescriptorSetLayout m_rayTracingImagesLayout = nullptr;
 
     vk::raii::DescriptorSetLayout m_rayTracingOutputLayout = nullptr;
+
+    vk::raii::DescriptorSetLayout m_exposureLayout = nullptr;
   };
 
 } // namespace vke

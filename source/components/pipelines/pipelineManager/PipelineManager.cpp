@@ -7,6 +7,7 @@
 #include "components/lighting/LightingManager.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
+#include "components/renderingManager/Exposure.h"
 #include "components/renderingManager/RenderingManager.h"
 #include <ranges>
 
@@ -111,6 +112,14 @@ namespace vke {
   void PipelineManager::renderOnTopLinePipeline(const RenderInfo* renderInfo) const
   {
     m_linePipeline->renderOnTop(renderInfo);
+  }
+
+  void PipelineManager::recordExposure(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                       const vk::DescriptorSet exposureDescriptorSet,
+                                       const vk::Extent2D extent,
+                                       const ExposureAveragePush& push) const
+  {
+    m_exposurePipeline->record(commandBuffer, exposureDescriptorSet, extent, push);
   }
 
   void PipelineManager::recordParticleSort(const RenderInfo& renderInfo,
@@ -292,7 +301,11 @@ namespace vke {
       renderingManager->getSwapChainImageFormat()));
 
     createGraphicsPipeline(PipelineType::tonemap,
-      PipelineConfig::createTonemapPipelineOptions(renderingManager->getOffscreenImageDescriptorSetLayout()));
+      PipelineConfig::createTonemapPipelineOptions(renderingManager->getOffscreenImageDescriptorSetLayout(),
+                                                   renderingManager->getExposureDescriptorSetLayout()));
+
+    m_exposurePipeline = std::make_unique<ExposurePipeline>(
+      m_logicalDevice, renderingManager->getExposureDescriptorSetLayout());
 
     m_smokePipeline = std::make_unique<SmokePipeline>(
       m_logicalDevice, lightingManager->getLightingDescriptorSet(),

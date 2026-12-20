@@ -93,12 +93,33 @@ recorded is never rewritten.
 - Each pass is a fullscreen triangle in a single-sample pass without depth that reads its source through the target's
   sampled-image set (`RenderTarget::getPostSourceDescriptorSet`) and discards its destination's old contents
   (`beginPostRendering`, `endPostRendering`).
-- `tonemap` stores NaN as 0 and clamps the rest to [0,1], as an 8-bit target does, so the display image matches what an
-  8-bit scene target would hold.
+- `tonemap` scales the scene color by the view's exposure, stores NaN as 0 and maps the rest to [0,1] with the view's
+  operator. A view's `PostProcessSettings` (`PostProcess.h`; `ViewConfig::postProcess`, `View::setPostProcessSettings`,
+  validated by `isValidPostProcessSettings`) choose the `TonemapOperator`: `clamp`, `reinhard`, `acesFitted` (the
+  Narkowicz fit) or `khronosPbrNeutral`. The defaults, `clamp` and a manual exposure of 0 EV (a scale of exactly 1),
+  leave the image as an 8-bit scene target would hold it. The curves are in `post/Tonemap.glsl`, mirrored by
+  `Exposure.h` (headless test `exposure`, which also reads the shader's constants). The operator and the manual scale
+  are push constants (`TonemapPush`), so a change costs nothing and the shader's branch on the operator is uniform
+  across the draw.
+- A manual exposure scales by 2^`exposureEv` and records nothing else. An automatic exposure measures the view's scene
+  image each frame in an "Exposure" GPU span before the tonemap pass: `post/ExposureHistogram.comp` counts luminance
+  into a 256 bin histogram over log2 luminance in [-12, 12] (bin 0 holds black and out of range pixels; each
+  workgroup counts a 64 x 64 tile in shared memory and adds its used bins to the global histogram), then
+  `post/ExposureAverage.comp` averages the other bins, adapts the stored log luminance toward that mean at
+  `brightenSpeed` or `darkenSpeed` per second (the frame time, at most 0.25 s) and writes the scale that brings it to
+  middle grey, plus `exposureEv` as compensation, within `minEv` and `maxEv`; it clears the histogram. The tonemap pass
+  reads that scale. `ExposurePipeline` records the passes and their barriers; the histogram and the exposure are
+  buffers of the view's `RenderTarget` (one of each, not per frame: the GPU uses them in submission order), zeroed by
+  `updateBuffer` in the first frame that measures, so a resize, which builds a new target, snaps the exposure to the
+  new measurement. Switching back to automatic adapts from the last measurement.
+- The engine shades in the values its 8-bit textures hold and writes the display image without an sRGB encoding, so
+  the operators and the 0.18 middle grey reshape the range rather than manage color: a scene lit for the 8-bit look
+  comes out darker under automatic exposure than in a linear-light pipeline, and `exposureEv` compensates.
 - Outlines, on-top lines and 2D are drawn in the scene pass, so they pass through the chain.
 - A new pass is an enumerator of `PostPass`, its span name and pipeline in `postPassName` and `postPassPipeline`, a
   `PipelineType` with its pipeline (`PipelineManager::createMiscPipelines`; an HDR pass renders into
-  `sceneColorFormat`), and a place in `postChain` before `tonemap`.
+  `sceneColorFormat`), and a place in `postChain` before `tonemap`. The scene resolve image is also readable by
+  compute (`endOffscreenRendering`), for measurements like the exposure's.
 
 ## The scene set
 

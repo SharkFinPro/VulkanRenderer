@@ -17,6 +17,8 @@ namespace {
   constexpr std::size_t ROOT_MAX_BYTES = 16 * 1024;
   constexpr std::size_t ROOT_MAX_LINES = 200;
   constexpr std::size_t NESTED_MAX_BYTES = 8 * 1024;
+  // The tests catalog lists every app's flags and every headless check, so it gets more room.
+  constexpr std::size_t TESTS_MAX_BYTES = 12 * 1024;
 
   // Normalized, without a trailing separator, so paths found under it compare as repo-relative strings.
   const std::filesystem::path REPO_ROOT = std::filesystem::path { VKE_REPO_ROOT "/" }.lexically_normal().parent_path();
@@ -156,7 +158,9 @@ namespace {
     for (const auto& file : files)
     {
       const auto size = fileText(file).size();
-      check(size <= NESTED_MAX_BYTES, repoPath(file) + " is " + std::to_string(size) + " bytes");
+      const std::size_t budget = repoPath(file) == "tests/AGENTS.md" ? TESTS_MAX_BYTES : NESTED_MAX_BYTES;
+
+      check(size <= budget, repoPath(file) + " is " + std::to_string(size) + " bytes");
       check(std::ranges::find(rootTargets, repoPath(file)) != rootTargets.end(),
             repoPath(file) + " is not linked from AGENTS.md");
     }

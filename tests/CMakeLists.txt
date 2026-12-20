@@ -102,6 +102,10 @@ add_subdirectory(postChain)
 add_test(NAME postChain COMMAND postChain)
 add_dependencies(build_all postChain)
 
+add_subdirectory(exposure)
+add_test(NAME exposure COMMAND exposure)
+add_dependencies(build_all exposure)
+
 add_subdirectory(frameStatistics)
 add_test(NAME frameStatistics COMMAND frameStatistics)
 add_dependencies(build_all frameStatistics)

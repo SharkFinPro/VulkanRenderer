@@ -3,6 +3,7 @@
 
 #include "components/pipelines/implementations/common/GraphicsPipelineStates.h"
 #include "components/pipelines/GraphicsPipeline.h"
+#include "components/renderingManager/Exposure.h"
 #include "components/renderingManager/renderer3D/Renderer3D.h"
 
 namespace vke::PipelineConfig {
@@ -60,9 +61,11 @@ namespace vke::PipelineConfig {
     };
   }
 
-  // Maps the scene color to the display image, a single-sample pass without depth.
+  // Scales the scene color by the exposure and maps it to the display image, a single-sample pass without depth. Set 0
+  // is the scene image, set 1 the view's exposure set, of which only the exposure buffer is read.
   inline GraphicsPipelineOptions createTonemapPipelineOptions(
-    const vk::DescriptorSetLayout sceneImageDescriptorSetLayout)
+    const vk::DescriptorSetLayout sceneImageDescriptorSetLayout,
+    const vk::DescriptorSetLayout exposureDescriptorSetLayout)
   {
     return {
       .shaders {
@@ -79,8 +82,16 @@ namespace vke::PipelineConfig {
         .vertexInputState = gps::vertexInputStateRaw,
         .viewportState = gps::viewportState
       },
+      .pushConstantRanges {
+        {
+          .stageFlags = vk::ShaderStageFlagBits::eFragment,
+          .offset = 0,
+          .size = sizeof(TonemapPush)
+        }
+      },
       .descriptorSetLayouts {
-        sceneImageDescriptorSetLayout
+        sceneImageDescriptorSetLayout,
+        exposureDescriptorSetLayout
       },
       .colorFormat = displayColorFormat,
       .hasDepthAttachment = false
