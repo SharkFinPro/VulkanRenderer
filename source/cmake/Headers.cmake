@@ -5,7 +5,7 @@ function(install_headers)
     file(GLOB_RECURSE headers RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
     list(FILTER headers EXCLUDE REGEX "^include/")
 
-    # Compare content, not timestamps: a restored or older copy can look newer than its source
+    # Compare content, not timestamps: file(COPY) takes a copy written in the same second as its source as current
     foreach(header IN LISTS headers)
       cmake_path(GET header PARENT_PATH headerDir)
       file(MAKE_DIRECTORY "${mirrorDir}/${headerDir}")
