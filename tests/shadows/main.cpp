@@ -306,9 +306,9 @@ namespace {
     return true;
   }
 
-  // What the post processing, bloom and temporal anti-aliasing flags set: the views' settings, and every how many frames
-  // the first view's bloom and TAA flip (0 = never); and the hidden --orbit-camera, which moves the first view's camera
-  // around the scene and spins an object so the velocity buffer has motion to show
+  // What the post processing, bloom and temporal anti-aliasing flags set: the views' settings, and every how many
+  // frames the first view's bloom and TAA flip (0 = never); and the hidden --orbit-camera, which moves the first view's
+  // camera around the scene and spins an object so the velocity buffer has motion to show
   struct PostFlags {
     vke::PostProcessSettings settings;
     int bloomToggleFrames = 0;
@@ -455,8 +455,7 @@ int main(const int argc,
     // looks at a pillar whose sun shadow only that view's cascades reach; --tonemap clamp|reinhard|aces|neutral picks
     // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
     // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
-    // --bloom-threshold F set it; --taa turns temporal anti-aliasing on and --taa-weight F sets its current weight;
-    // --debug-view velocity shows the views' velocity buffer instead of the scene
+    // --bloom-threshold F set it; --taa, --taa-weight F set TAA; --debug-view velocity shows the velocity buffer
     PostFlags postFlags;
     bool raster = false;
     bool secondView = false;

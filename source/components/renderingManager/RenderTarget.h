@@ -240,8 +240,8 @@ namespace vke {
 
     void createOffscreenImageResources(vk::Extent2D extent);
 
-    // Drops the bloom, velocity and temporal images, which setBloomWanted, setVelocityWanted and setTemporalWanted build
-    // again at the new size
+    // Drops the bloom, velocity and temporal images, which setBloomWanted, setVelocityWanted and setTemporalWanted
+    // build again at the new size
     void resetOptionalTargets();
 
     void createPostImageResources(vk::Extent2D extent);

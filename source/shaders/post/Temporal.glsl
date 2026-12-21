@@ -57,26 +57,31 @@ float temporalLumaWeight(float luma)
   return 1.0 / (1.0 + luma);
 }
 
-float temporalLuma(vec3 color)
+// The luminance of a color as the display sees it, after the view's exposure scale, so the blend does not depend on how
+// bright the scene's units are
+float temporalExposedLuma(vec3 color, float exposureScale)
 {
-  return dot(color, vec3(EXPOSURE_LUMINANCE_WEIGHT_R, EXPOSURE_LUMINANCE_WEIGHT_G, EXPOSURE_LUMINANCE_WEIGHT_B));
+  return dot(color, vec3(EXPOSURE_LUMINANCE_WEIGHT_R, EXPOSURE_LUMINANCE_WEIGHT_G, EXPOSURE_LUMINANCE_WEIGHT_B))
+    * exposureScale;
 }
 
-// The share of the current color in the result: currentWeight, scaled by how dark each side is
-float temporalCurrentShare(vec3 current, vec3 history, float currentWeight)
+// The share of the current color in the result: currentWeight, scaled by how dark each side is once exposed
+float temporalCurrentShare(vec3 current, vec3 history, float currentWeight, float exposureScale)
 {
-  float currentTerm = currentWeight * temporalLumaWeight(temporalLuma(current));
-  float historyTerm = (1.0 - currentWeight) * temporalLumaWeight(temporalLuma(history));
+  float currentTerm = currentWeight * temporalLumaWeight(temporalExposedLuma(current, exposureScale));
+  float historyTerm = (1.0 - currentWeight) * temporalLumaWeight(temporalExposedLuma(history, exposureScale));
 
   return currentTerm / max(currentTerm + historyTerm, TEMPORAL_EPSILON);
 }
 
-// The camera motion of a pixel at uv and depth, from the push's two terms: cameraVelocity of Velocity.glsl in one
-// matrix product. clipToPreviousClip is previous * inverse(current) of the unjittered view-projections and worldWRow
-// the last row of inverse(current), the w the position has after the inverse.
-vec2 reprojectedVelocity(vec2 uv, float depth, mat4 clipToPreviousClip, vec4 worldWRow)
+// The motion of a pixel no opaque surface covers, which sits at infinity: only the camera's rotation moves it, never
+// its translation. clipToPreviousDirection takes a clip position at depth 1 of this frame's unjittered view-projection
+// to the previous frame's clip position of the same direction, up to the scale worldWRow gives: the last row of
+// inverse(current), the w the position has after the inverse. The pixel's own current position is its uv, since a
+// direction projects where the ray through the pixel does.
+vec2 skyVelocity(vec2 uv, mat4 clipToPreviousDirection, vec4 worldWRow)
 {
-  const vec4 clip = vec4(uv * 2.0 - 1.0, depth, 1.0);
+  const vec4 clip = vec4(uv * 2.0 - 1.0, 1.0, 1.0);
   const float worldW = dot(worldWRow, clip);
 
   if (!(abs(worldW) > VELOCITY_MIN_CLIP_W))
@@ -84,5 +89,5 @@ vec2 reprojectedVelocity(vec2 uv, float depth, mat4 clipToPreviousClip, vec4 wor
     return vec2(0.0);
   }
 
-  return velocityFromClip(clip, clipToPreviousClip * clip / worldW);
+  return velocityFromClip(clip, clipToPreviousDirection * clip / worldW);
 }

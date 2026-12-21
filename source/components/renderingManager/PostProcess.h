@@ -40,8 +40,8 @@ namespace vke {
     float radius = 1.0f;
   };
 
-  // Temporal anti-aliasing: the projection is jittered by a sub-pixel offset each frame and the frames are blended, with
-  // the history reprojected by the velocity buffer. It is on only while taaActive.
+  // Temporal anti-aliasing: the projection is jittered by a sub-pixel offset each frame and the frames are blended,
+  // with the history reprojected by the velocity buffer. It is on only while taaActive.
   struct TaaSettings {
     bool enabled = false;
     // The share of each frame's own color in the result, in [s_minTaaCurrentWeight, s_maxTaaCurrentWeight]; a smaller

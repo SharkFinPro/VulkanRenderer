@@ -106,7 +106,8 @@ namespace {
           "two final passes are invalid");
     check(!vke::isValidPostChain(std::array { PostPass::velocityDebug, PostPass::tonemap }),
           "two final passes are invalid in either order");
-    check(vke::isValidPostChain(std::array { PostPass::temporal, PostPass::tonemap }), "temporal then tonemap is valid");
+    check(vke::isValidPostChain(std::array { PostPass::temporal, PostPass::tonemap }),
+          "temporal then tonemap is valid");
     check(!vke::isValidPostChain(std::array { PostPass::temporal, PostPass::temporal, PostPass::tonemap }),
           "the temporal pass at most once");
     check(!vke::isValidPostChain(std::array { PostPass::tonemap, PostPass::temporal }),
@@ -212,7 +213,6 @@ namespace {
     constexpr PostPassKind f = PostPassKind::final;
 
     checkPlan({ f }, { { PostImage::scene, PostImage::display } }, "final alone");
-
 
     checkPlan({ t, f }, { { PostImage::scene, PostImage::pingPong }, { PostImage::pingPong, PostImage::display } },
               "a transform then the final");

@@ -85,7 +85,11 @@ namespace vke {
                                             const RenderTargetLayouts& layouts)
   {
     const vk::DescriptorPoolSize poolSize { vk::DescriptorType::eCombinedImageSampler, 2 };
-    m_descriptorPool = logicalDevice->createDescriptorPool({ .maxSets = 2, .poolSizeCount = 1, .pPoolSizes = &poolSize });
+    m_descriptorPool = logicalDevice->createDescriptorPool({
+      .maxSets = 2,
+      .poolSizeCount = 1,
+      .pPoolSizes = &poolSize
+    });
 
     const std::array setLayouts { layouts.getOffscreenImageDescriptorSetLayout(),
                                   layouts.getOffscreenImageDescriptorSetLayout() };
@@ -152,7 +156,6 @@ namespace vke {
   void TemporalTarget::beginRendering(const std::shared_ptr<CommandBuffer>& commandBuffer)
   {
     const vk::Image written = *m_images[m_frame.writeIndex];
-    const vk::Image read = *m_images[m_frame.writeIndex ^ 1u];
 
     // The written image's last reads, by the bloom and the tonemap two frames ago and the resolve of the frame before,
     // are done first, and its old contents are discarded
@@ -168,6 +171,8 @@ namespace vke {
     // layout is the one the set promises
     if (!m_readImageReady)
     {
+      const vk::Image read = *m_images[m_frame.writeIndex ^ 1u];
+
       barriers[barrierCount++] = imageBarrier(read, vk::PipelineStageFlagBits2::eNone, vk::AccessFlagBits2::eNone,
                                               fragmentStage, vk::AccessFlagBits2::eShaderSampledRead,
                                               vk::ImageLayout::eUndefined, vk::ImageLayout::eShaderReadOnlyOptimal);

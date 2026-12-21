@@ -58,7 +58,7 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
 - A view's bloom images exist only while `bloomActive` (enabled, intensity above 0), set by
   `RenderTarget::setBloomWanted` in `collectRenderedViews`; the post chain is built from whether the target holds them,
   never from the live settings, so a settings change after collection cannot leave a bloom pass without images.
-- A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (the velocity debug view and TAA), set by
+- A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (the debug view and TAA), set by
   `RenderTarget::setVelocityWanted` in `collectRenderedViews`; the prepass and the debug pass follow the collected
   decision (`RenderInfo::velocity`, `RenderTarget::getDebugView`), never the live settings. A view that does not want
   velocity records no pass or barrier, writes no previous-model data and holds no image; a frame no rendered view

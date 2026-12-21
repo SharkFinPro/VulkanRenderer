@@ -140,8 +140,8 @@ namespace vke {
       && std::all_of(allPostPasses.begin(), allPostPasses.end(), once);
   }
 
-  // The HDR image a transform writes when it reads the current one: the other of the scene and ping-pong images, and the
-  // scene image after the history (which a transform must leave alone)
+  // The HDR image a transform writes when it reads the current one: the other of the scene and ping-pong images, and
+  // the scene image after the history (which a transform must leave alone)
   [[nodiscard]] constexpr PostImage postOtherImage(const PostImage current)
   {
     return current == PostImage::scene ? PostImage::pingPong : PostImage::scene;

@@ -121,18 +121,20 @@ namespace vke {
     // camera. viewIndex is the view's place in updateSceneData's views. Every view
     // of a frame shares the frame's buffers, so they are written by commands, between a barrier that waits for the earlier
     // views' reads and one that makes the writes visible. Call once per view, outside a render pass, before its passes.
-    // The cameras take the view's jitter (RenderInfo::getJitteredProjectionMatrix).
+    // The cameras take the view's jitter (RenderInfo::getJitteredProjectionMatrix), except the scene camera of a view
+    // whose picking pass follows (picking, with picking active): that pass reads it unjittered, and
+    // recordJitteredSceneCamera writes it after the pass.
     void recordViewUniforms(const RenderInfo& viewInfo,
                             const std::shared_ptr<LightingManager>& lightingManager,
                             const std::shared_ptr<PipelineManager>& pipelineManager,
                             size_t viewIndex,
-                            bool rayTracing) const;
+                            bool rayTracing,
+                            bool picking) const;
 
-    // Rewrites the scene camera with or without the view's jitter, behind a barrier after the passes that read the
-    // earlier one and before the ones that read this one, which the picking pass uses to read it unjittered. Outside a
-    // render pass, after recordViewUniforms.
-    void recordSceneCameraJitter(const RenderInfo& viewInfo,
-                                 bool jittered) const;
+    // Rewrites the scene camera with the view's jitter, behind a barrier after every read and write of the earlier one
+    // and before the passes that read this one. Outside a render pass, after the picking pass of a view that
+    // recordViewUniforms was told picks.
+    void recordJitteredSceneCamera(const RenderInfo& viewInfo) const;
 
     // The velocity prepass of the view at viewIndex, inside a pass over the view's VelocityTarget: the opaque geometry
     // of the view's own lists (the scene pass's, culled and sorted once) through the velocity pipelines, and the
@@ -731,7 +733,8 @@ namespace vke {
                            bool jittered) const;
 
     // The scene camera and, for a view that records velocity, the velocity set's (never jittered)
-    void recordCameraUniforms(const RenderInfo& viewInfo) const;
+    void recordCameraUniforms(const RenderInfo& viewInfo,
+                              bool jittered) const;
 
     void advanceFoliageTime(std::chrono::steady_clock::time_point now);
 

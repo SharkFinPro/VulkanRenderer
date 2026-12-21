@@ -148,45 +148,65 @@ namespace vke {
     uint32_t m_phase = 0;
   };
 
-  // post/TemporalResolve.frag's push constant block. clipToPreviousClip takes a clip position of this frame's
-  // unjittered view-projection to the previous one's (previous * inverse(current)), and worldWRow is the last row of
-  // inverse(current), the w that position has after the inverse, so a pixel's camera motion is
-  // reprojectedVelocity: cameraVelocity of Velocity.h in one matrix product.
+  // post/TemporalResolve.frag's push constant block. clipToPreviousDirection takes a clip position at depth 1 of this
+  // frame's unjittered view-projection to the previous frame's clip position of the same direction at infinity (see
+  // skyVelocity), and worldWRow is the last row of inverse(current), the w that position has after the inverse. The
+  // two blend terms follow the tonemap's: automaticExposure nonzero reads the scale the exposure pass wrote, else
+  // exposureScale is it.
   struct TemporalResolvePush {
-    glm::mat4 clipToPreviousClip { 1.0f };
+    glm::mat4 clipToPreviousDirection { 1.0f };
     glm::vec4 worldWRow { 0.0f, 0.0f, 0.0f, 1.0f };
     float currentWeight = 0.1f;
     // Nonzero: the history image holds the previous frame; zero: the output is the current color
     uint32_t historyValid = 0;
+    uint32_t automaticExposure = 0;
+    float exposureScale = 1.0f;
   };
 
   static_assert(offsetof(TemporalResolvePush, worldWRow) == 64 && offsetof(TemporalResolvePush, currentWeight) == 80
-                && offsetof(TemporalResolvePush, historyValid) == 84);
+                && offsetof(TemporalResolvePush, historyValid) == 84
+                && offsetof(TemporalResolvePush, automaticExposure) == 88
+                && offsetof(TemporalResolvePush, exposureScale) == 92 && sizeof(TemporalResolvePush) == 96);
 
-  // Built in double precision, so a far pixel's reprojection keeps its digits
+  // The view's exposure as the resolve's blend reads it
+  struct TemporalExposure {
+    bool automatic = false;
+    float scale = 1.0f;
+  };
+
+  // Built in double precision. A pixel no opaque surface covers is a direction from the eye: its world position minus
+  // the eye, a point at w = 0 that the camera's translation does not move. The matrix is
+  // previous * A * inverse(current), where A takes a homogeneous world position (x, w) to (x - eye * w, 0).
   [[nodiscard]] inline TemporalResolvePush makeTemporalResolvePush(const glm::mat4& viewProjection,
                                                                    const glm::mat4& previousViewProjection,
+                                                                   const glm::vec3& eye,
                                                                    const float currentWeight,
-                                                                   const bool historyValid)
+                                                                   const bool historyValid,
+                                                                   const TemporalExposure& exposure)
   {
     const glm::dmat4 inverse = glm::inverse(glm::dmat4(viewProjection));
 
+    glm::dmat4 toDirection(1.0);
+    toDirection[3] = glm::dvec4(-glm::dvec3(eye), 0.0);
+
     return {
-      .clipToPreviousClip = glm::mat4(glm::dmat4(previousViewProjection) * inverse),
+      .clipToPreviousDirection = glm::mat4(glm::dmat4(previousViewProjection) * toDirection * inverse),
       .worldWRow = glm::vec4(static_cast<float>(inverse[0][3]), static_cast<float>(inverse[1][3]),
                              static_cast<float>(inverse[2][3]), static_cast<float>(inverse[3][3])),
       .currentWeight = currentWeight,
-      .historyValid = historyValid ? 1u : 0u
+      .historyValid = historyValid ? 1u : 0u,
+      .automaticExposure = exposure.automatic ? 1u : 0u,
+      .exposureScale = exposure.scale
     };
   }
 
-  // The camera motion of a pixel at uv and depth (what cameraVelocity gives), from the push's two terms
-  [[nodiscard]] inline glm::vec2 reprojectedVelocity(const glm::vec2& uv,
-                                                     const float depth,
-                                                     const glm::mat4& clipToPreviousClip,
-                                                     const glm::vec4& worldWRow)
+  // The motion of a pixel at uv that no opaque surface covers, which sits at infinity: only the camera's rotation moves
+  // it. The pixel's own current position is its uv, since a direction projects where the ray through the pixel does.
+  [[nodiscard]] inline glm::vec2 skyVelocity(const glm::vec2& uv,
+                                             const glm::mat4& clipToPreviousDirection,
+                                             const glm::vec4& worldWRow)
   {
-    const glm::vec4 clip(uv * 2.0f - 1.0f, depth, 1.0f);
+    const glm::vec4 clip(uv * 2.0f - 1.0f, 1.0f, 1.0f);
     const float worldW = glm::dot(worldWRow, clip);
 
     if (!(std::fabs(worldW) > s_velocityMinClipW))
@@ -194,7 +214,7 @@ namespace vke {
       return glm::vec2(0.0f);
     }
 
-    return velocityFromClip(clip, clipToPreviousClip * clip / worldW);
+    return velocityFromClip(clip, clipToPreviousDirection * clip / worldW);
   }
 
   // NaN as 0, the rest within [0, s_temporalMaxValue]
@@ -298,33 +318,48 @@ namespace vke {
     return w[2] / (w[1] + w[2]);
   }
 
+  // Where the five taps sit, in texels from the center of the first of the middle two texels, in the order of
+  // catmullRomTapWeights: the center tap stands for the middle two texels, the others are the texels around them
+  [[nodiscard]] inline std::array<glm::vec2, 5> catmullRomTapOffsets(const glm::vec2& f)
+  {
+    const glm::vec2 middle(catmullRomMiddleOffset(f.x), catmullRomMiddleOffset(f.y));
+
+    return { middle, glm::vec2(middle.x, -1.0f), glm::vec2(-1.0f, middle.y), glm::vec2(2.0f, middle.y),
+             glm::vec2(middle.x, 2.0f) };
+  }
+
   // Dark values count more than bright ones, so a bright flicker does not win the blend
   [[nodiscard]] inline float temporalLumaWeight(const float luma)
   {
     return 1.0f / (1.0f + luma);
   }
 
-  [[nodiscard]] inline float temporalLuma(const glm::vec3& color)
+  // The luminance of a color as the display sees it, after the view's exposure scale
+  [[nodiscard]] inline float temporalExposedLuma(const glm::vec3& color,
+                                                 const float exposureScale)
   {
-    return color.x * s_luminanceWeights[0] + color.y * s_luminanceWeights[1] + color.z * s_luminanceWeights[2];
+    return (color.x * s_luminanceWeights[0] + color.y * s_luminanceWeights[1] + color.z * s_luminanceWeights[2])
+      * exposureScale;
   }
 
-  // The share of the current color in the result: currentWeight, scaled by how dark each side is
+  // The share of the current color in the result: currentWeight, scaled by how dark each side is once exposed
   [[nodiscard]] inline float temporalCurrentShare(const glm::vec3& current,
                                                   const glm::vec3& history,
-                                                  const float currentWeight)
+                                                  const float currentWeight,
+                                                  const float exposureScale)
   {
-    const float currentTerm = currentWeight * temporalLumaWeight(temporalLuma(current));
-    const float historyTerm = (1.0f - currentWeight) * temporalLumaWeight(temporalLuma(history));
+    const float currentTerm = currentWeight * temporalLumaWeight(temporalExposedLuma(current, exposureScale));
+    const float historyTerm = (1.0f - currentWeight) * temporalLumaWeight(temporalExposedLuma(history, exposureScale));
 
     return currentTerm / std::max(currentTerm + historyTerm, s_temporalEpsilon);
   }
 
   [[nodiscard]] inline glm::vec3 temporalBlend(const glm::vec3& current,
                                                const glm::vec3& history,
-                                               const float currentWeight)
+                                               const float currentWeight,
+                                               const float exposureScale)
   {
-    return glm::mix(history, current, temporalCurrentShare(current, history, currentWeight));
+    return glm::mix(history, current, temporalCurrentShare(current, history, currentWeight, exposureScale));
   }
 
 } // namespace vke

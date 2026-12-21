@@ -2,25 +2,34 @@
 #extension GL_GOOGLE_include_directive : require
 #include "Temporal.glsl"
 
-// The temporal anti-aliasing resolve, a transform of the post chain: the current frame blended with its history, which
-// is reprojected with the velocity buffer, sampled with a Catmull-Rom filter and clipped to the colors around the pixel.
+// The temporal anti-aliasing resolve, a pass of the post chain: the current frame blended with its history, which is
+// reprojected with the velocity buffer, sampled with a Catmull-Rom filter and clipped to the colors around the pixel.
 layout(set = 0, binding = 0) uniform sampler2D currentImage;
 layout(set = 1, binding = 0) uniform sampler2D historyImage;
 layout(set = 2, binding = 0) uniform sampler2D velocityImage;
 layout(set = 2, binding = 1) uniform sampler2D depthImage;
 
+// The exposure the average pass wrote; read only when pc.automaticExposure is set
+layout(std430, set = 3, binding = 2) readonly buffer Exposure {
+  float adaptedLogLuminance;
+  float scale;
+  uint initialized;
+} exposure;
+
 // Mirrors TemporalResolvePush in Temporal.h
 layout(push_constant) uniform TemporalResolve {
-  mat4 clipToPreviousClip;
+  mat4 clipToPreviousDirection;
   vec4 worldWRow;
   float currentWeight;
   uint historyValid;
+  uint automaticExposure;
+  float exposureScale;
 } pc;
 
 layout(location = 0) out vec4 outColor;
 
 // The history at uv with the optimized Catmull-Rom filter: five bilinear taps, the corners dropped and the rest
-// normalized; the negative lobes can undershoot, so the result is not below 0
+// normalized; the negative lobes can undershoot, which the sanitize brings back to 0
 vec3 sampleHistory(vec2 uv)
 {
   const vec2 size = vec2(textureSize(historyImage, 0));
@@ -49,7 +58,7 @@ vec3 sampleHistory(vec2 uv)
     + texture(historyImage, vec2(after.x, middle.y)).rgb * rightWeight
     + texture(historyImage, vec2(middle.x, after.y)).rgb * downWeight;
 
-  return max(temporalSanitize(sum / (centerWeight + upWeight + leftWeight + rightWeight + downWeight)), vec3(0.0));
+  return temporalSanitize(sum / (centerWeight + upWeight + leftWeight + rightWeight + downWeight));
 }
 
 void main()
@@ -69,8 +78,9 @@ void main()
   }
 
   // The mean and deviation of the 3 x 3 colors around the pixel, and the closest of their depths
-  vec3 sum = vec3(0.0);
-  vec3 sumOfSquares = vec3(0.0);
+  const vec3 centerColor = rgbToYCoCg(current);
+  vec3 sum = centerColor;
+  vec3 sumOfSquares = centerColor * centerColor;
   float closestDepth = texelFetch(depthImage, texel, 0).x;
   ivec2 closestTexel = texel;
 
@@ -78,6 +88,11 @@ void main()
   {
     for (int x = -1; x <= 1; ++x)
     {
+      if (x == 0 && y == 0)
+      {
+        continue;
+      }
+
       const ivec2 tap = clamp(texel + ivec2(x, y), ivec2(0), lastTexel);
       const vec3 ycc = rgbToYCoCg(temporalSanitize(texelFetch(currentImage, tap, 0).rgb));
       const float depth = texelFetch(depthImage, tap, 0).x;
@@ -97,10 +112,10 @@ void main()
   const vec3 sigma = sqrt(max(sumOfSquares / 9.0 - mean * mean, vec3(0.0)));
 
   // The motion of the closest surface in the neighborhood, so an edge keeps the motion of what is in front; with no
-  // opaque surface around, the camera's own
+  // opaque surface around, the sky's, which only the camera's rotation moves
   const vec2 velocity = closestDepth < 1.0
     ? texelFetch(velocityImage, closestTexel, 0).xy
-    : reprojectedVelocity(uv, 1.0, pc.clipToPreviousClip, pc.worldWRow);
+    : skyVelocity(uv, pc.clipToPreviousDirection, pc.worldWRow);
   const vec2 previousUv = uv - velocity;
 
   // Also false for a NaN
@@ -113,6 +128,9 @@ void main()
   const vec3 history = yCoCgToRgb(clipToNeighborhood(rgbToYCoCg(sampleHistory(previousUv)), mean, sigma));
   const vec3 clippedHistory = max(history, vec3(0.0));
 
-  outColor = vec4(mix(clippedHistory, current, temporalCurrentShare(current, clippedHistory, pc.currentWeight)),
+  // Uniform across the draw, so the branch costs no divergence
+  const float scale = pc.automaticExposure != 0u ? exposure.scale : pc.exposureScale;
+
+  outColor = vec4(mix(clippedHistory, current, temporalCurrentShare(current, clippedHistory, pc.currentWeight, scale)),
                   currentTexel.a);
 }

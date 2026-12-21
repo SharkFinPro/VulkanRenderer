@@ -125,15 +125,17 @@ namespace vke::PipelineConfig {
                                                sizeof(TonemapBloomPush), displayColorFormat);
   }
 
-  // The temporal resolve: the chain's image (set 0), the history the last frame wrote (set 1) and the view's velocity
-  // and depth (set 2) into one history image, which is sceneColorFormat like the image it replaces in the chain
+  // The temporal resolve: the chain's image (set 0), the history the last frame wrote (set 1), the view's velocity and
+  // depth (set 2) and the view's exposure set (set 3, of which only the exposure buffer is read) into one history
+  // image, which is sceneColorFormat like the image it replaces in the chain
   inline GraphicsPipelineOptions createTemporalResolvePipelineOptions(
     const vk::DescriptorSetLayout sceneImageDescriptorSetLayout,
-    const vk::DescriptorSetLayout velocityImagesDescriptorSetLayout)
+    const vk::DescriptorSetLayout velocityImagesDescriptorSetLayout,
+    const vk::DescriptorSetLayout exposureDescriptorSetLayout)
   {
     return createFullscreenPassPipelineOptions("assets/shaders/post/TemporalResolve.frag.spv", gps::colorBlendState,
                                                { sceneImageDescriptorSetLayout, sceneImageDescriptorSetLayout,
-                                                 velocityImagesDescriptorSetLayout },
+                                                 velocityImagesDescriptorSetLayout, exposureDescriptorSetLayout },
                                                sizeof(TemporalResolvePush), sceneColorFormat);
   }
 

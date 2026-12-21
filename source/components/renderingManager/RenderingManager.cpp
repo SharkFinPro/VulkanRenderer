@@ -917,7 +917,7 @@ namespace vke {
     const GpuProfileScope viewScope(*renderInfo.commandBuffer, "View");
 
     // The camera uniforms are written by commands, so they are current for this view's passes alone
-    m_renderer3D->recordViewUniforms(renderInfo, lightingManager, pipelineManager, viewIndex, traced);
+    m_renderer3D->recordViewUniforms(renderInfo, lightingManager, pipelineManager, viewIndex, traced, picking);
 
     // The directional light maps hold this view's cascades, drawn by it alone; ray tracing shadows itself
     if (!m_rayTracingEnabled && m_renderer3D->hasDirectionalShadowMaps(viewIndex))
@@ -1126,16 +1126,24 @@ namespace vke {
 
     pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, pipelineType);
     pipelineManager->bindGraphicsPipelineDescriptorSet(
-      renderInfo.commandBuffer, pipelineType, target.getPostSourceDescriptorSet(step.source, renderInfo.currentFrame), 0);
+      renderInfo.commandBuffer, pipelineType,
+      target.getPostSourceDescriptorSet(step.source, renderInfo.currentFrame), 0);
     pipelineManager->bindGraphicsPipelineDescriptorSet(
       renderInfo.commandBuffer, pipelineType, temporalTarget->getHistoryDescriptorSet(), 1);
     pipelineManager->bindGraphicsPipelineDescriptorSet(
       renderInfo.commandBuffer, pipelineType, velocityTarget->getDescriptorSet(), 2);
 
+    // The exposure set is bound in manual mode too, since the shader declares it; it is read only in automatic mode
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, pipelineType, target.getExposureDescriptorSet(renderInfo.currentFrame), 3);
+
+    const PostProcessSettings& settings = view.getPostProcessSettings();
+
     // The unjittered matrices of this frame and the one before, the ones the velocity buffer is made from
     const TemporalResolvePush push = makeTemporalResolvePush(
       renderInfo.getProjectionMatrix() * renderInfo.viewMatrix, renderInfo.previousViewProjection,
-      view.getPostProcessSettings().taa.currentWeight, temporalTarget->getFrame().historyValid);
+      renderInfo.viewPosition, settings.taa.currentWeight, temporalTarget->getFrame().historyValid,
+      { settings.exposure.mode == ExposureMode::automatic, exposureScale(settings.exposure.exposureEv) });
 
     pipelineManager->pushGraphicsPipelineConstants(renderInfo.commandBuffer, pipelineType,
                                                    vk::ShaderStageFlagBits::eFragment, 0, push);
@@ -1252,23 +1260,16 @@ namespace vke {
 
     const GpuProfileScope pickingScope(*renderInfo.commandBuffer, "Mouse picking");
 
-    // Picking reads the scene camera without the jitter, the passes after it with
-    const bool jittered = renderInfo.jitter != glm::vec2(0.0f);
-
-    if (jittered)
-    {
-      m_renderer3D->recordSceneCameraJitter(renderInfo, false);
-    }
-
     target.beginMousePickingRendering(renderInfo.commandBuffer, currentFrame);
 
     m_renderer3D->renderMousePicking(&renderInfo, pipelineManager);
 
     renderInfo.commandBuffer->endRendering();
 
-    if (jittered)
+    // The scene camera was written without the jitter for this pass; the passes after it take the jittered one
+    if (renderInfo.jitter != glm::vec2(0.0f))
     {
-      m_renderer3D->recordSceneCameraJitter(renderInfo, true);
+      m_renderer3D->recordJitteredSceneCamera(renderInfo);
     }
 
     m_renderer3D->recordMousePickingReadback(

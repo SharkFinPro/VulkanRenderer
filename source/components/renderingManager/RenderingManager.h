@@ -289,8 +289,8 @@ namespace vke {
                             const PostStep& step,
                             const std::shared_ptr<PipelineManager>& pipelineManager);
 
-    // One pass of the chain that is not a side or temporal pass: begins its destination, draws the fullscreen triangle with the
-    // pass's pipeline, ends it. bloomed: the chain has a bloom, which the tonemap composites.
+    // One pass of the chain that is not a side or temporal pass: begins its destination, draws the fullscreen triangle
+    // with the pass's pipeline, ends it. bloomed: the chain has a bloom, which the tonemap composites.
     void recordViewPostPass(size_t viewIndex,
                             const PostStep& step,
                             bool bloomed,
