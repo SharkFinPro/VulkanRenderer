@@ -61,23 +61,17 @@ vec3 sampleHistory(vec2 uv)
   return temporalSanitize(sum / (centerWeight + upWeight + leftWeight + rightWeight + downWeight));
 }
 
-void main()
+// The mean and deviation in YCoCg of the 3 x 3 colors around the pixel, and the closest of their depths
+struct Neighborhood {
+  vec3 mean;
+  vec3 sigma;
+  float closestDepth;
+  ivec2 closestTexel;
+};
+
+Neighborhood gatherNeighborhood(ivec2 texel, vec3 current)
 {
-  const ivec2 texel = ivec2(gl_FragCoord.xy);
   const ivec2 lastTexel = textureSize(currentImage, 0) - 1;
-  const vec2 uv = (vec2(texel) + 0.5) / vec2(textureSize(currentImage, 0));
-
-  const vec4 currentTexel = texelFetch(currentImage, texel, 0);
-  const vec3 current = temporalSanitize(currentTexel.rgb);
-
-  // Uniform across the draw: a history that holds no frame is not read
-  if (pc.historyValid == 0u)
-  {
-    outColor = vec4(current, currentTexel.a);
-    return;
-  }
-
-  // The mean and deviation of the 3 x 3 colors around the pixel, and the closest of their depths
   const vec3 centerColor = rgbToYCoCg(current);
   vec3 sum = centerColor;
   vec3 sumOfSquares = centerColor * centerColor;
@@ -111,10 +105,30 @@ void main()
   const vec3 mean = sum / 9.0;
   const vec3 sigma = sqrt(max(sumOfSquares / 9.0 - mean * mean, vec3(0.0)));
 
+  return Neighborhood(mean, sigma, closestDepth, closestTexel);
+}
+
+void main()
+{
+  const ivec2 texel = ivec2(gl_FragCoord.xy);
+  const vec2 uv = (vec2(texel) + 0.5) / vec2(textureSize(currentImage, 0));
+
+  const vec4 currentTexel = texelFetch(currentImage, texel, 0);
+  const vec3 current = temporalSanitize(currentTexel.rgb);
+
+  // Uniform across the draw: a history that holds no frame is not read
+  if (pc.historyValid == 0u)
+  {
+    outColor = vec4(current, currentTexel.a);
+    return;
+  }
+
+  const Neighborhood around = gatherNeighborhood(texel, current);
+
   // The motion of the closest surface in the neighborhood, so an edge keeps the motion of what is in front; with no
   // opaque surface around, the sky's, which only the camera's rotation moves
-  const vec2 velocity = closestDepth < 1.0
-    ? texelFetch(velocityImage, closestTexel, 0).xy
+  const vec2 velocity = around.closestDepth < 1.0
+    ? texelFetch(velocityImage, around.closestTexel, 0).xy
     : skyVelocity(uv, pc.clipToPreviousDirection, pc.worldWRow);
   const vec2 previousUv = uv - velocity;
 
@@ -125,7 +139,7 @@ void main()
     return;
   }
 
-  const vec3 history = yCoCgToRgb(clipToNeighborhood(rgbToYCoCg(sampleHistory(previousUv)), mean, sigma));
+  const vec3 history = yCoCgToRgb(clipToNeighborhood(rgbToYCoCg(sampleHistory(previousUv)), around.mean, around.sigma));
   const vec3 clippedHistory = max(history, vec3(0.0));
 
   // Uniform across the draw, so the branch costs no divergence

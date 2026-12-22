@@ -763,7 +763,7 @@ namespace {
                                               "currentTexel.a); return; }");
 
     check(exit != std::string::npos, "a history that holds no frame outputs the current color");
-    check(exit < positionOf(frag, "texelFetch(depthImage") && exit < positionOf(frag, "texelFetch(velocityImage")
+    check(exit < positionOf(frag, "gatherNeighborhood(texel, current);") && exit < positionOf(frag, "texelFetch(velocityImage")
           && exit < positionOf(frag, "sampleHistory(previousUv)"),
           "the early exit comes before any read of the history or depth");
     check(contains(frag, "for (int y = -1; y <= 1; ++y)") && contains(frag, "for (int x = -1; x <= 1; ++x)")
@@ -773,7 +773,7 @@ namespace {
           && contains(frag, "const vec3 mean = sum / 9.0;")
           && contains(frag, "const vec3 sigma = sqrt(max(sumOfSquares / 9.0 - mean * mean, vec3(0.0)));"),
           "the mean and deviation over the nine colors");
-    check(contains(frag, "closestDepth < 1.0 ? texelFetch(velocityImage, closestTexel, 0).xy : skyVelocity(uv, "
+    check(contains(frag, "around.closestDepth < 1.0 ? texelFetch(velocityImage, around.closestTexel, 0).xy : skyVelocity(uv, "
                          "pc.clipToPreviousDirection, pc.worldWRow)"), "the closest surface's motion, else the sky's");
     check(contains(frag, "const vec2 previousUv = uv - velocity;"),
           "the history is where the pixel was: uv minus velocity");
