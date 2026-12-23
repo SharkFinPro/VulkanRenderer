@@ -31,6 +31,15 @@ namespace {
 }
 
 namespace vke {
+  namespace {
+    auto lookupIn(AssetManager& assetManager)
+    {
+      return [&assetManager](const std::string& name, const uint32_t size) {
+        return assetManager.getFont(name, size);
+      };
+    }
+  } // namespace
+
   Renderer2D::Renderer2D(std::shared_ptr<LogicalDevice> logicalDevice,
                          std::shared_ptr<AssetManager> assetManager)
     : DeviceObject(std::move(logicalDevice)),
@@ -60,13 +69,14 @@ namespace vke {
   }
 
   void Renderer2D::render(const RenderInfo* renderInfo,
+                          const glm::vec2 screenSize,
                           const std::shared_ptr<PipelineManager>& pipelineManager)
   {
     requireActive("Renderer2D::render");
 
     if (!m_runs.empty())
     {
-      drawRuns(pipelineManager, renderInfo);
+      drawRuns(pipelineManager, renderInfo, screenSize);
     }
 
     if (m_shouldDoDots)
@@ -154,25 +164,18 @@ namespace vke {
 
   void Renderer2D::textFont(const std::string& font)
   {
-    m_currentFontName = font;
-
-    updateCurrentFont();
+    m_fontSelection.select(font, m_fontSelection.size(), lookupIn(*m_assetManager));
   }
 
   void Renderer2D::textFont(const std::string& font,
                             const uint32_t size)
   {
-    m_currentFontName = font;
-    m_currentFontSize = size;
-
-    updateCurrentFont();
+    m_fontSelection.select(font, size, lookupIn(*m_assetManager));
   }
 
   void Renderer2D::textSize(const uint32_t size)
   {
-    m_currentFontSize = size;
-
-    updateCurrentFont();
+    m_fontSelection.resize(size, lookupIn(*m_assetManager));
   }
 
   void Renderer2D::rect(const float x,
@@ -205,17 +208,19 @@ namespace vke {
                         const float x,
                         const float y)
   {
-    const float maxGlyphHeight = m_currentFont->getMaxGlyphHeight();
+    const std::shared_ptr<Font>& currentFont = m_fontSelection.require("Renderer2D::text");
+
+    const float maxGlyphHeight = currentFont->getMaxGlyphHeight();
 
     float currentX = x;
 
     const auto codepoints = decodeUTF8(text);
 
-    const uint32_t font = internFont2D(m_frameFonts, m_currentFont);
+    const uint32_t font = internFont2D(m_frameFonts, currentFont);
 
     for (const auto& codepoint : codepoints)
     {
-      if (const auto glyphInfo = m_currentFont->getGlyphInfo(codepoint))
+      if (const auto glyphInfo = currentFont->getGlyphInfo(codepoint))
       {
         addShape(Shape2D::glyph,
                  { currentX + glyphInfo->bearingX, y - glyphInfo->bearingY + maxGlyphHeight,
@@ -226,11 +231,6 @@ namespace vke {
         currentX += glyphInfo->advance;
       }
     }
-  }
-
-  void Renderer2D::updateCurrentFont()
-  {
-    m_currentFont = m_assetManager->getFont(m_currentFontName, m_currentFontSize);
   }
 
   void Renderer2D::addShape(const Shape2D kind,
@@ -280,11 +280,11 @@ namespace vke {
   }
 
   void Renderer2D::drawRuns(const std::shared_ptr<PipelineManager>& pipelineManager,
-                            const RenderInfo* renderInfo) const
+                            const RenderInfo* renderInfo,
+                            const glm::vec2 screenSize) const
   {
     const auto& commandBuffer = renderInfo->commandBuffer;
     const uint32_t currentFrame = renderInfo->currentFrame;
-    const glm::vec2 screenSize(renderInfo->extent.width, renderInfo->extent.height);
 
     constexpr vk::DeviceSize offset = 0;
     commandBuffer->bindVertexBuffers(0, { *m_instanceBuffers[currentFrame].buffer }, offset);
