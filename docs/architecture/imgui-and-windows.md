@@ -26,6 +26,18 @@ and update it in the same change when that behavior moves. It covers `Window` (`
   `EngineConfig::Window::closeOnEscape` is set) emits `CloseRequestEvent`, and a listener can veto with
   `Window::cancelClose()`.
 
+## Swapchain format
+
+The engine writes finished display colors, so the swapchain must present the values unchanged. An sRGB format would
+encode them a second time and wash the image out, and some drivers list one first. `chooseSurfaceFormat`
+(`SurfaceFormat.h`, headless test `surfaceFormat`) therefore picks an 8-bit UNORM format with the sRGB nonlinear color
+space, in either channel order, and takes the surface's first entry only when there is none. The format and color space
+are printed when the first swapchain is made and again only if a rebuild changes them, with a warning when the fallback
+was taken.
+
+The swapchain pass's pipelines (`offscreenToSwapchain` and ImGui's) are built once for the first swapchain's format and
+are not rebuilt if a later swapchain has another.
+
 ## Dockspace and layout
 
 - `ImGuiInstance` integrates Dear ImGui (docking) with a configurable dockspace and the views' windows
