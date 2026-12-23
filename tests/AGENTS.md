@@ -19,7 +19,8 @@ the test app catalog.
   `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`,
   `lightShading`, `modelImport`, `particleBounds`,
   `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`,
-  `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`,
+  `presentMode`, `rayRecursion`, `refraction`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
+  `smokeMotion`,
   `surfaceExtraction`, `surfaceFormat`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`,
   `uploadSchedule`, `utf8`,
   `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`,
@@ -71,6 +72,8 @@ Each validates one system:
 - `swordfern`: two sword ferns with a GUI per fern; `--raster` starts with ray tracing off, `--mirror` stands a
   mirror behind them so the traced image shows them reflected, `--mirrors` stands two facing mirrors around them, so
   rays bounce between them up to the recursion limit.
+- `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
+  picture; `--raster`, `--main-window`, `--camera X,Y,Z`, and `--frames N` prints the GPU time of the trace.
 - `objectLoading`: `--frames N` runs N frames and exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
   texture, model, render object, light, smoke system, particle system and mesh past the engine's scope, then drops
   them, which must leave no validation error and exit code 0; `--check-inert` (implies it) also calls the held
