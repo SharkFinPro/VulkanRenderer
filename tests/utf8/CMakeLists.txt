@@ -11,15 +11,15 @@ add_executable(${PROJECT_NAME}
 if (MSVC)
   # /RTC is not allowed together with AddressSanitizer
   string(REGEX REPLACE "[/-]RTC[1csu]+" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
-  set(sanitizeCompile /fsanitize=address)
-  set(sanitizeLink /INCREMENTAL:NO)
+  set(sanitizeCompile /fsanitize=address /Zi)
+  set(sanitizeLink /INCREMENTAL:NO /DEBUG)
 else()
   set(sanitizeCompile -fsanitize=address)
   set(sanitizeLink -fsanitize=address)
 endif()
 
 include(CheckCXXSourceCompiles)
-set(CMAKE_REQUIRED_FLAGS "${sanitizeCompile}")
+list(JOIN sanitizeCompile " " CMAKE_REQUIRED_FLAGS)
 set(CMAKE_REQUIRED_LINK_OPTIONS ${sanitizeLink})
 check_cxx_source_compiles("int main() { return 0; }" VKE_HAS_ADDRESS_SANITIZER)
 
