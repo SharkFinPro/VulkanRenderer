@@ -99,6 +99,10 @@ add_subdirectory(presentMode)
 add_test(NAME presentMode COMMAND presentMode)
 add_dependencies(build_all presentMode)
 
+add_subdirectory(surfaceFormat)
+add_test(NAME surfaceFormat COMMAND surfaceFormat)
+add_dependencies(build_all surfaceFormat)
+
 add_subdirectory(fog)
 add_test(NAME fog COMMAND fog)
 add_dependencies(build_all fog)
@@ -164,6 +168,10 @@ add_dependencies(build_all lightCull)
 add_subdirectory(lightSelection)
 add_test(NAME lightSelection COMMAND lightSelection)
 add_dependencies(build_all lightSelection)
+
+add_subdirectory(lightShading)
+add_test(NAME lightShading COMMAND lightShading)
+add_dependencies(build_all lightShading)
 
 add_subdirectory(shadowBias)
 add_test(NAME shadowBias COMMAND shadowBias)
