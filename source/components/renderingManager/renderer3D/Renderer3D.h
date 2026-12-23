@@ -249,6 +249,8 @@ namespace vke {
     [[nodiscard]] std::shared_ptr<MousePicker> getMousePicker() const;
 
     // Drawn only in the views viewMask includes (also picked and outlined only there); it casts shadows into every view.
+    // pipelineType is one of bumpyCurtain, crosses, curtain, cubeMap, ellipticalDots, magnifyWhirlMosaic,
+    // noisyEllipticalDots, object, texturedPlane or snake (isObjectPipeline); any other throws std::invalid_argument.
     void renderObject(const std::shared_ptr<RenderObject>& renderObject,
                       PipelineType pipelineType,
                       bool* mousePicked = nullptr,
@@ -256,6 +258,7 @@ namespace vke {
 
     // The flag reports a frame rendered a few frames earlier (frames in flight), as getPickResult() does.
     // Pickable without a flag: read the outcome through getPickResult(). Drawn only in the views viewMask includes.
+    // Accepts the pipeline types renderObject does; any other throws std::invalid_argument.
     void renderPickableObject(const std::shared_ptr<RenderObject>& renderObject,
                               PipelineType pipelineType,
                               ViewMask viewMask = {});
