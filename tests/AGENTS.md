@@ -16,7 +16,8 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
   `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
-  `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`,
+  `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightShading`,
+  `modelImport`, `particleBounds`,
   `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`,
   `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
   `surfaceExtraction`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `utf8`,

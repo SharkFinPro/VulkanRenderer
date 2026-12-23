@@ -32,6 +32,17 @@ together.
   light is lit unshadowed, an error under half of an 8-bit step per light. Raster still shadows it, so the two agree
   to within that, not exactly.
 
+## Shading one light
+
+- `common/LightShading.glsl` holds the shading of one light from plain values: the ambient, diffuse and specular terms,
+  none of which carries the light's color, and `combineLight`, which gives
+  `(ambient + litFraction * (diffuse + specular)) * color * attenuation`. Every lit, shadowed, facing-away and
+  outside-the-cone result of the Phong shading, raster and traced, goes through it (`ambientLight` where only
+  the ambient reaches), so the color is applied exactly once. The headless check `lightShading` compiles the file as
+  C++. Smoke and foliage keep their own simpler functions in `Lighting.glsl`.
+- A highlight's viewer is the camera in raster and the ray's origin at a traced hit (`gl_WorldRayOriginEXT`), so a
+  reflection shows the highlight as seen from the mirror.
+
 ## Shadow range and binding
 
 - A shadow map covers only the light's shadow range (`Light::setShadowRange`, default 1000, matching the camera's

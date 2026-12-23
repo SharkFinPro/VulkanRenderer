@@ -83,10 +83,6 @@ layout(set = 1, binding = 6) readonly buffer DirectionalLights {
   DirectionalLight directionalLights[];
 };
 
-layout(set = 1, binding = 3) uniform Camera {
-  vec3 position;
-} camera;
-
 // Starts off the surface along the normal facing the ray, since facing culling is off and a ray from the hit point could
 // hit its own triangle again
 bool isOccluded(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
@@ -251,11 +247,11 @@ void main()
 
     if (facesLight(normal, fragPos, light.position) && !isOccluded(depth, fragPos, normal, light.position))
     {
-      result += SpecularMapPointLightAffect(light, albedo, specColor, normal, fragPos, camera.position, 32);
+      result += SpecularMapPointLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, 1.0);
     }
     else
     {
-      result += getStandardAmbient(light.ambient, albedo) * attenuation;
+      result += ambientLight(light.ambient, albedo, light.color, attenuation);
     }
   }
 
@@ -271,11 +267,11 @@ void main()
 
     if (facesLight(normal, fragPos, light.position) && !isOccluded(depth, fragPos, normal, light.position))
     {
-      result += SpecularMapSpotLightAffect(light, albedo, specColor, normal, fragPos, camera.position, 32);
+      result += SpecularMapSpotLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, 1.0);
     }
     else
     {
-      result += getStandardAmbient(light.ambient, albedo) * attenuation;
+      result += ambientLight(light.ambient, albedo, light.color, attenuation);
     }
   }
 
@@ -285,11 +281,11 @@ void main()
 
     if (facesDirectionalLight(normal, light.direction) && !isOccludedAlongDirection(depth, fragPos, normal, -light.direction))
     {
-      result += SpecularMapDirectionalLightAffect(light, albedo, specColor, normal, fragPos, camera.position, 32);
+      result += SpecularMapDirectionalLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, 1.0);
     }
     else
     {
-      result += getStandardAmbient(light.ambient, albedo);
+      result += ambientLight(light.ambient, albedo, light.color, 1.0);
     }
   }
 

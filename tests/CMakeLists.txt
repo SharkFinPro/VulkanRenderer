@@ -152,6 +152,10 @@ add_subdirectory(lightCull)
 add_test(NAME lightCull COMMAND lightCull)
 add_dependencies(build_all lightCull)
 
+add_subdirectory(lightShading)
+add_test(NAME lightShading COMMAND lightShading)
+add_dependencies(build_all lightShading)
+
 add_subdirectory(shadowBias)
 add_test(NAME shadowBias COMMAND shadowBias)
 add_dependencies(build_all shadowBias)
