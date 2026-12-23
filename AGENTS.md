@@ -130,7 +130,7 @@ Each design note is the single home for its topic. A folder's `AGENTS.md` loads 
 | Volume surfaces | sources, chunking, extraction, scheduling, palettes, traced chunks | [volume-surfaces.md](docs/architecture/volume-surfaces.md) |
 | Foliage | foliage kinds, their pipelines and generators, the foliage BLAS and hit shaders, adding a kind | [foliage.md](docs/architecture/foliage.md) |
 | Resources | assets, materials, release, descriptor allocation, `Mesh`, uploads, pooled memory | [resources.md](docs/architecture/resources.md) |
-| ImGui and windows | the dockspace, detached windows, DPI, window input, fullscreen, close requests | [imgui-and-windows.md](docs/architecture/imgui-and-windows.md) |
+| ImGui and windows | the dockspace, detached windows, DPI, window input, fullscreen, close requests, the swapchain format | [imgui-and-windows.md](docs/architecture/imgui-and-windows.md) |
 | Custom title bars | the custom decoration, title bar layouts, the native backends per window system | [custom-title-bars.md](docs/architecture/custom-title-bars.md) |
 | Build | presets, dependencies, shader compilation, assets, header copies, the precompiled header | [build.md](docs/architecture/build.md) |
 

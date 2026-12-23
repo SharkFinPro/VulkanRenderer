@@ -1,5 +1,6 @@
 #include "SwapChain.h"
 #include "Surface.h"
+#include "SurfaceFormat.h"
 #include "Window.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
@@ -8,35 +9,45 @@
 #include "utilities/Images.h"
 #include <limits>
 #include <algorithm>
+#include <iostream>
 
 namespace vke {
+
+  namespace {
+
+    // Every resize makes a new swapchain, so only the first format and a changed one are reported
+    void reportSurfaceFormat(const vk::SurfaceFormatKHR& chosen,
+                             const vk::SurfaceFormatKHR* previous)
+    {
+      if (previous && *previous == chosen)
+      {
+        return;
+      }
+
+      std::cout << "Swapchain format: " << vk::to_string(chosen.format) << ", " << vk::to_string(chosen.colorSpace)
+                << std::endl;
+
+      if (!showsDisplayColorsUnchanged(chosen))
+      {
+        std::cerr << "Warning: the surface offers no 8-bit UNORM format with the sRGB nonlinear color space; "
+                     "colors may look wrong" << std::endl;
+      }
+    }
+
+  } // namespace
 
   SwapChain::SwapChain(const std::shared_ptr<LogicalDevice>& logicalDevice,
                        const std::shared_ptr<Window>& window,
                        const std::shared_ptr<Surface>& surface,
                        const vk::CommandPool commandPool,
                        const PresentMode preference,
-                       const vk::SwapchainKHR oldSwapchain)
+                       const SwapChain* previous)
   {
-    createSwapChain(logicalDevice, window, surface, preference, oldSwapchain);
+    createSwapChain(logicalDevice, window, surface, preference, previous);
 
     createImageViews(logicalDevice);
 
     createImageResources(logicalDevice, commandPool);
-  }
-
-  vk::SurfaceFormatKHR SwapChain::chooseSwapSurfaceFormat(const std::vector<vk::SurfaceFormatKHR>& availableFormats)
-  {
-    for (const auto& availableFormat : availableFormats)
-    {
-      if (availableFormat.format == vk::Format::eR8G8B8A8Unorm &&
-          availableFormat.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear)
-      {
-        return availableFormat;
-      }
-    }
-
-    return availableFormats[0];
   }
 
   vk::Extent2D SwapChain::chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities,
@@ -76,11 +87,11 @@ namespace vke {
                                   const std::shared_ptr<Window>& window,
                                   const std::shared_ptr<Surface>& surface,
                                   const PresentMode preference,
-                                  const vk::SwapchainKHR oldSwapchain)
+                                  const SwapChain* previous)
   {
     const SwapChainSupportDetails swapChainSupport = logicalDevice->getPhysicalDevice()->getSwapChainSupport();
 
-    const vk::SurfaceFormatKHR surfaceFormat = chooseSwapSurfaceFormat(swapChainSupport.formats);
+    const vk::SurfaceFormatKHR surfaceFormat = chooseSurfaceFormat(swapChainSupport.formats);
     const vk::PresentModeKHR presentMode = choosePresentMode(preference, swapChainSupport.presentModes);
     const vk::Extent2D extent = chooseSwapExtent(swapChainSupport.capabilities, window);
     const uint32_t imageCount = chooseSwapImageCount(swapChainSupport.capabilities);
@@ -108,15 +119,17 @@ namespace vke {
       .compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque,
       .presentMode = presentMode,
       .clipped = vk::True,
-      .oldSwapchain = oldSwapchain
+      .oldSwapchain = previous ? previous->getSwapChain() : nullptr
     };
 
     m_swapchain = logicalDevice->createSwapchain(createInfo);
 
     m_swapChainImages = m_swapchain.getImages();
-    m_swapChainImageFormat = surfaceFormat.format;
+    m_surfaceFormat = surfaceFormat;
     m_swapChainExtent = extent;
     m_presentMode = presentMode;
+
+    reportSurfaceFormat(surfaceFormat, previous ? &previous->m_surfaceFormat : nullptr);
   }
 
   void SwapChain::createImageViews(const std::shared_ptr<LogicalDevice>& logicalDevice)
@@ -129,7 +142,7 @@ namespace vke {
         Images::createImageView(
           logicalDevice,
           image,
-          m_swapChainImageFormat,
+          m_surfaceFormat.format,
           vk::ImageAspectFlagBits::eColor,
           1,
           vk::ImageViewType::e2D,
@@ -146,7 +159,7 @@ namespace vke {
       .logicalDevice = logicalDevice,
       .extent = m_swapChainExtent,
       .commandPool = commandPool,
-      .colorFormat = m_swapChainImageFormat,
+      .colorFormat = m_surfaceFormat.format,
       .depthFormat = logicalDevice->getPhysicalDevice()->findDepthFormat(),
       .numSamples = logicalDevice->getPhysicalDevice()->getMsaaSamples()
     };
@@ -238,7 +251,7 @@ namespace vke {
 
   vk::Format SwapChain::getImageFormat() const
   {
-    return m_swapChainImageFormat;
+    return m_surfaceFormat.format;
   }
 
   vk::Extent2D SwapChain::getExtent() const

@@ -90,6 +90,10 @@ add_subdirectory(presentMode)
 add_test(NAME presentMode COMMAND presentMode)
 add_dependencies(build_all presentMode)
 
+add_subdirectory(surfaceFormat)
+add_test(NAME surfaceFormat COMMAND surfaceFormat)
+add_dependencies(build_all surfaceFormat)
+
 add_subdirectory(fog)
 add_test(NAME fog COMMAND fog)
 add_dependencies(build_all fog)
