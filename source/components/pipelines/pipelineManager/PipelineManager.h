@@ -4,6 +4,7 @@
 #include "components/pipelines/RayTracingPipeline.h"
 #include "components/pipelines/implementations/DotsPipeline.h"
 #include "components/pipelines/implementations/ExposurePipeline.h"
+#include "components/pipelines/implementations/FogPipeline.h"
 #include "components/pipelines/implementations/LinePipeline.h"
 #include "components/pipelines/implementations/ParticlePipeline.h"
 #include "components/pipelines/implementations/SmokePipeline.h"
@@ -92,6 +93,10 @@ namespace vke {
                         const ExposureAveragePush& push,
                         bool buffersZeroed) const;
 
+    // The compute passes of a view's volumetric fog (FogPipeline::record); once per view, in the post chain before the
+    // exposure, outside render passes.
+    void recordFog(const FogRecordInfo& info) const;
+
     // Uploads the frame's lines; once per frame, before any view is recorded.
     void uploadLines(uint32_t currentFrame,
                      const LineBatches& lines) const;
@@ -135,6 +140,8 @@ namespace vke {
 
     std::unique_ptr<ExposurePipeline> m_exposurePipeline;
 
+    std::unique_ptr<FogPipeline> m_fogPipeline;
+
     std::unique_ptr<SwordfernPipeline> m_swordfernPipeline;
 
     std::unordered_map<PipelineType, std::unique_ptr<GraphicsPipeline>> m_graphicsPipelines;
@@ -163,6 +170,9 @@ namespace vke {
 
     // The bloom's pipelines and the tonemap that composites it; they draw only for views with bloom
     void createBloomPipelines(const std::shared_ptr<RenderingManager>& renderingManager);
+
+    void createFogPipelines(const std::shared_ptr<RenderingManager>& renderingManager,
+                            const std::shared_ptr<LightingManager>& lightingManager);
 
     void createCommandPool();
 

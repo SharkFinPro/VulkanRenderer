@@ -64,60 +64,63 @@ namespace {
   static_assert(std::is_trivially_copyable_v<vke::PointLightUniform> && std::is_trivially_copyable_v<vke::SpotLightUniform> &&
                 std::is_trivially_copyable_v<vke::DirectionalLightUniform>);
 
+  // The lit fragment shaders, and the fog's compute pass
+  constexpr vk::ShaderStageFlags shadedStages = vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
+
   constexpr vk::DescriptorSetLayoutBinding lightMetadataLayout {
     .binding = 0,
     .descriptorType = vk::DescriptorType::eUniformBuffer,
     .descriptorCount = 1,
-    .stageFlags = vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eClosestHitKHR
+    .stageFlags = shadedStages | vk::ShaderStageFlagBits::eClosestHitKHR
   };
 
   constexpr vk::DescriptorSetLayoutBinding pointLightsLayout {
     .binding = 1,
     .descriptorType = vk::DescriptorType::eStorageBuffer,
     .descriptorCount = 1,
-    .stageFlags = vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eClosestHitKHR
+    .stageFlags = shadedStages | vk::ShaderStageFlagBits::eClosestHitKHR
   };
 
   constexpr vk::DescriptorSetLayoutBinding spotLightsLayout {
     .binding = 2,
     .descriptorType = vk::DescriptorType::eStorageBuffer,
     .descriptorCount = 1,
-    .stageFlags = vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eClosestHitKHR
+    .stageFlags = shadedStages | vk::ShaderStageFlagBits::eClosestHitKHR
   };
 
   constexpr vk::DescriptorSetLayoutBinding cameraLayout {
     .binding = 3,
     .descriptorType = vk::DescriptorType::eUniformBuffer,
     .descriptorCount = 1,
-    .stageFlags = vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eClosestHitKHR
+    .stageFlags = shadedStages | vk::ShaderStageFlagBits::eClosestHitKHR
   };
 
   constexpr vk::DescriptorSetLayoutBinding spotLightsSamplerLayout {
     .binding = 4,
     .descriptorType = vk::DescriptorType::eCombinedImageSampler,
     .descriptorCount = MAX_SHADOW_MAPS,
-    .stageFlags = vk::ShaderStageFlagBits::eFragment
+    .stageFlags = shadedStages
   };
 
   constexpr vk::DescriptorSetLayoutBinding pointLightsSamplerLayout {
     .binding = 5,
     .descriptorType = vk::DescriptorType::eCombinedImageSampler,
     .descriptorCount = MAX_SHADOW_MAPS,
-    .stageFlags = vk::ShaderStageFlagBits::eFragment
+    .stageFlags = shadedStages
   };
 
   constexpr vk::DescriptorSetLayoutBinding directionalLightsLayout {
     .binding = 6,
     .descriptorType = vk::DescriptorType::eStorageBuffer,
     .descriptorCount = 1,
-    .stageFlags = vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eClosestHitKHR
+    .stageFlags = shadedStages | vk::ShaderStageFlagBits::eClosestHitKHR
   };
 
   constexpr vk::DescriptorSetLayoutBinding directionalLightsSamplerLayout {
     .binding = 7,
     .descriptorType = vk::DescriptorType::eCombinedImageSampler,
     .descriptorCount = MAX_DIRECTIONAL_SHADOW_MAPS,
-    .stageFlags = vk::ShaderStageFlagBits::eFragment
+    .stageFlags = shadedStages
   };
 
   inline std::vector lightingLayoutBindings {
@@ -318,6 +321,11 @@ namespace vke {
     requireActive("LightingManager::update");
 
     updateUniforms(currentFrame);
+  }
+
+  void LightingManager::sampleShadowMapsInCompute()
+  {
+    m_shadowSampleStages |= vk::PipelineStageFlagBits2::eComputeShader;
   }
 
   void LightingManager::recordViewUniforms(const CommandBuffer& commandBuffer,
@@ -989,12 +997,12 @@ namespace vke {
   }
 
   void LightingManager::transitionShadowMapForRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                                        const std::shared_ptr<Light>& light)
+                                                        const std::shared_ptr<Light>& light) const
   {
     // The shadow map was last sampled as DEPTH_STENCIL_READ_ONLY_OPTIMAL (or is in its initial
     // layout). Every layer is cleared on load, so discard the old contents.
     const vk::ImageMemoryBarrier2 shadowMapBarrier {
-      .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+      .srcStageMask = m_shadowSampleStages,
       .srcAccessMask = vk::AccessFlagBits2::eNone,
       .dstStageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
                       vk::PipelineStageFlagBits2::eLateFragmentTests,
@@ -1062,7 +1070,7 @@ namespace vke {
   }
 
   void LightingManager::transitionShadowMapForSampling(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                                       const std::shared_ptr<Light>& light)
+                                                       const std::shared_ptr<Light>& light) const
   {
     // Hand the shadow map over to the lighting shaders, which sample it with a descriptor
     // declaring DEPTH_STENCIL_READ_ONLY_OPTIMAL.
@@ -1070,7 +1078,7 @@ namespace vke {
       .srcStageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
                       vk::PipelineStageFlagBits2::eLateFragmentTests,
       .srcAccessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-      .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
+      .dstStageMask = m_shadowSampleStages,
       .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
       .oldLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal,
       .newLayout = vk::ImageLayout::eDepthStencilReadOnlyOptimal,

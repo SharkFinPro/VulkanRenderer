@@ -1,13 +1,12 @@
 # AGENTS.md - Rendering
 
-Agents load this file when they read a file in `source/components/renderingManager/` (including `renderer3D/` and
-`renderer2D/`). It holds what a change here must keep. The full notes are in
-[docs/architecture/rendering.md](../../../docs/architecture/rendering.md) and
+Loaded with files in `source/components/renderingManager/` (and below). It holds what a change here must keep. The
+full notes are in [docs/architecture/rendering.md](../../../docs/architecture/rendering.md) and
 [docs/architecture/mouse-picking.md](../../../docs/architecture/mouse-picking.md); the present mode and frame rate
 cap are in [docs/architecture/frame-pacing.md](../../../docs/architecture/frame-pacing.md), which must stay in step
 with changes to either.
 
-Related design notes: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.md),
+Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.md),
 [volume-surfaces.md](../../../docs/architecture/volume-surfaces.md),
 [imgui-and-windows.md](../../../docs/architecture/imgui-and-windows.md).
 
@@ -58,7 +57,10 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
 - A view's bloom images exist only while `bloomActive` (enabled, intensity above 0), set by
   `RenderTarget::setBloomWanted` in `collectRenderedViews`; the post chain is built from whether the target holds them,
   never from the live settings, so a settings change after collection cannot leave a bloom pass without images.
-- A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (the debug view and TAA), set by
+- A view's fog (`FogTarget`) follows `fogActive` as collected (`setFogWanted`, after the velocity images whose depth
+  it reads; `RenderInfo::fog`), and makes a traced frame render the shadow maps
+  ([rendering.md](../../../docs/architecture/rendering.md#volumetric-fog)).
+- A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (debug view, TAA, fog), set by
   `RenderTarget::setVelocityWanted` in `collectRenderedViews`; the prepass and the debug pass follow the collected
   decision (`RenderInfo::velocity`, `RenderTarget::getDebugView`), never the live settings. A view that does not want
   velocity records no pass or barrier, writes no previous-model data and holds no image; a frame no rendered view
@@ -75,8 +77,6 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
   ([rendering.md](../../../docs/architecture/rendering.md#temporal-anti-aliasing)). A view without TAA has a zero jitter
   and gets the same matrices as before.
 - A view's post processing (`PostProcessSettings`) costs nothing it does not use: a manual exposure records no pass,
-  barrier or buffer write, and a per-frame descriptor set is never rewritten for it. The target still holds the two
-  small exposure buffers (1 KiB histogram, 16 B state) and one exposure set per frame, and the tonemap binds set 1
-  every frame. The histogram samples every second texel; the pixel count the average pass gets is the sampled count
+  barrier or buffer write. The histogram samples every second texel, and the average pass gets the sampled count
   (`histogramSampleCount`). A view-extent change builds a new target, so the exposure snaps; a swapchain rebuild keeps
   it.

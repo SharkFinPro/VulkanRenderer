@@ -1,5 +1,7 @@
 #include "RenderingManager.h"
 #include "FrameScheduler.h"
+#include "Fog.h"
+#include "FogTarget.h"
 #include "ImageResource.h"
 #include "Exposure.h"
 #include "BloomPass.h"
@@ -15,6 +17,7 @@
 #include "renderer2D/Renderer2D.h"
 #include "renderer3D/Renderer3D.h"
 #include "components/commandBuffer/CommandBuffer.h"
+#include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "components/imGui/ImGuiInstance.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
@@ -26,6 +29,7 @@
 #include "components/window/Window.h"
 #include "renderer3D/MousePicker.h"
 #include <GLFW/glfw3.h>
+#include <glm/matrix.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <algorithm>
 #include <array>
@@ -318,6 +322,13 @@ namespace vke {
     requireActive("RenderingManager::getVelocityImagesDescriptorSetLayout");
 
     return m_renderTargetLayouts->getVelocityImagesDescriptorSetLayout();
+  }
+
+  vk::DescriptorSetLayout RenderingManager::getFogDescriptorSetLayout() const
+  {
+    requireActive("RenderingManager::getFogDescriptorSetLayout");
+
+    return m_renderTargetLayouts->getFogDescriptorSetLayout();
   }
 
   vk::Format RenderingManager::getSwapChainImageFormat() const
@@ -800,6 +811,8 @@ namespace vke {
 
       setTemporalInfo(m_viewInfos.back(), view->m_renderTarget->getTemporalTarget());
 
+      m_viewInfos.back().fog = view->m_renderTarget->getFogTarget() != nullptr;
+
       m_viewFlags.push_back(ViewFrameFlags {
         .rendered = true,
         .hovered = view->m_isHovered
@@ -815,12 +828,16 @@ namespace vke {
     RenderTarget& target = *view.m_renderTarget;
     const PostProcessSettings& settings = view.m_postProcess;
     const bool velocityDebug = rendered && settings.debugView == PostDebugView::velocity;
+    // Whether the view shows the scene through its post effects, which the debug view replaces
+    const bool effects = rendered && !velocityDebug;
 
     // The debug view replaces the tonemap, so the bloom that would feed it has no use
-    target.setBloomWanted(rendered && bloomActive(settings.bloom) && !velocityDebug);
+    target.setBloomWanted(effects && bloomActive(settings.bloom));
     target.setVelocityWanted(rendered && velocityWanted(settings));
     // Nor does the debug view show the resolve, so its history would only age
-    target.setTemporalWanted(rendered && taaActive(settings.taa) && !velocityDebug);
+    target.setTemporalWanted(effects && taaActive(settings.taa));
+    // After the velocity images, whose depth it reads
+    target.setFogWanted(effects && fogActive(settings.fog));
     target.setDebugView(velocityDebug ? PostDebugView::velocity : PostDebugView::none);
 
     if (view.m_motionHistoryReset)
@@ -857,6 +874,32 @@ namespace vke {
       velocityTarget->getMotionHistory().advance(info.getProjectionMatrix() * info.viewMatrix);
   }
 
+  void RenderingManager::recordSharedShadowMaps(const std::shared_ptr<PipelineManager>& pipelineManager,
+                                                const std::shared_ptr<LightingManager>& lightingManager,
+                                                const uint32_t currentFrame) const
+  {
+    const bool anyFog = std::ranges::any_of(m_viewInfos, [](const RenderInfo& info) { return info.fog; });
+
+    // Ray tracing shadows its surfaces itself, but fog samples the maps, in compute
+    if (anyFog)
+    {
+      lightingManager->sampleShadowMapsInCompute();
+    }
+
+    if (!m_rayTracingEnabled || anyFog)
+    {
+      const GpuProfileScope shadowScope(*m_offscreenCommandBuffer, "Shadow maps");
+
+      m_renderer3D->renderShadowMaps(lightingManager, m_offscreenCommandBuffer, pipelineManager, currentFrame);
+    }
+
+    // The raster scene has the pipelines' settings windows; ray tracing has none
+    if (!m_rayTracingEnabled)
+    {
+      m_renderer3D->displayPipelineGui();
+    }
+  }
+
   void RenderingManager::recordViews(const std::shared_ptr<PipelineManager>& pipelineManager,
                                      const std::shared_ptr<LightingManager>& lightingManager,
                                      const uint32_t currentFrame)
@@ -865,7 +908,7 @@ namespace vke {
 
     // Before any pass that draws render objects, shadows included, and for ray tracing too, which rasterizes view-only
     // objects
-    m_renderer3D->updateSceneData(m_viewInfos, pickingIndex, lightingManager, pipelineManager, !m_rayTracingEnabled);
+    m_renderer3D->updateSceneData(m_viewInfos, pickingIndex, lightingManager, pipelineManager, m_rayTracingEnabled);
 
     {
       const View& pickingView = *m_renderedViews[pickingIndex];
@@ -877,16 +920,7 @@ namespace vke {
       mousePicker->setSceneHovered(pickingView.m_isHovered);
     }
 
-    // Ray tracing shadows itself
-    if (!m_rayTracingEnabled)
-    {
-      const GpuProfileScope shadowScope(*m_offscreenCommandBuffer, "Shadow maps");
-
-      m_renderer3D->renderShadowMaps(lightingManager, m_offscreenCommandBuffer, pipelineManager, currentFrame);
-
-      // The raster scene has the pipelines' settings windows; ray tracing has none
-      m_renderer3D->displayPipelineGui();
-    }
+    recordSharedShadowMaps(pipelineManager, lightingManager, currentFrame);
 
     bool traced = false;
 
@@ -919,8 +953,8 @@ namespace vke {
     // The camera uniforms are written by commands, so they are current for this view's passes alone
     m_renderer3D->recordViewUniforms(renderInfo, lightingManager, pipelineManager, viewIndex, traced, picking);
 
-    // The directional light maps hold this view's cascades, drawn by it alone; ray tracing shadows itself
-    if (!m_rayTracingEnabled && m_renderer3D->hasDirectionalShadowMaps(viewIndex))
+    // The directional light maps hold this view's cascades, drawn by it alone; a traced view has none unless it has fog
+    if (m_renderer3D->hasDirectionalShadowMaps(viewIndex))
     {
       const GpuProfileScope directionalShadowScope(*renderInfo.commandBuffer, "Directional shadow maps");
 
@@ -973,7 +1007,7 @@ namespace vke {
 
     recordViewScene(viewIndex, traced, pipelineManager, lightingManager);
 
-    recordViewPost(viewIndex, pipelineManager);
+    recordViewPost(viewIndex, pipelineManager, lightingManager);
   }
 
   void RenderingManager::recordViewVelocity(const size_t viewIndex,
@@ -1197,8 +1231,73 @@ namespace vke {
     target.endPostRendering(renderInfo.commandBuffer, currentFrame, step.destination);
   }
 
+  void RenderingManager::recordViewFog(const size_t viewIndex,
+                                       const std::shared_ptr<PipelineManager>& pipelineManager,
+                                       const std::shared_ptr<LightingManager>& lightingManager)
+  {
+    const View& view = *m_renderedViews[viewIndex];
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *view.m_renderTarget;
+    FogTarget& fogTarget = *target.getFogTarget();
+    const FogSettings& fog = view.getPostProcessSettings().fog;
+    const uint32_t currentFrame = renderInfo.currentFrame;
+    // The dither moves only where a temporal resolve averages it; elsewhere it would shimmer
+    const uint32_t ditherFrame = target.getTemporalTarget() ? fogTarget.advanceFrame() % s_fogSliceCount : 0;
+
+    const GpuProfileScope fogScope(*renderInfo.commandBuffer, "Fog");
+
+    const FogRange range = fogRange(renderInfo.nearPlane, renderInfo.farPlane, fog.maxDistance);
+
+    fogTarget.update(currentFrame, {
+      .inverseProjection = glm::inverse(renderInfo.getProjectionMatrix()),
+      .inverseView = glm::inverse(renderInfo.viewMatrix),
+      .albedoAnisotropy = { fog.albedo[0], fog.albedo[1], fog.albedo[2], fog.anisotropy },
+      .medium = { fog.density, fog.heightFalloff, fog.baseHeight, 0.0f },
+      .range = { range.start, range.end, static_cast<float>(ditherFrame), 0.0f },
+      .ambient = glm::vec4(fogSkyAmbient() * fog.ambientIntensity, 0.0f)
+    });
+
+    pipelineManager->recordFog({
+      .commandBuffer = renderInfo.commandBuffer,
+      .target = fogTarget,
+      .lightingSet = lightingManager->getLightingDescriptorSet()->getDescriptorSet(currentFrame),
+      .currentFrame = currentFrame
+    });
+
+    target.beginFogRendering(renderInfo.commandBuffer, currentFrame);
+
+    pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, PipelineType::fogApply);
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, PipelineType::fogApply, fogTarget.getDescriptorSet(currentFrame), 0);
+
+    renderInfo.commandBuffer->draw(3, 1, 0, 0);
+
+    target.endFogRendering(renderInfo.commandBuffer, currentFrame);
+  }
+
+  void RenderingManager::recordViewPreChain(const size_t viewIndex,
+                                            const bool velocityDebug,
+                                            const std::shared_ptr<PipelineManager>& pipelineManager,
+                                            const std::shared_ptr<LightingManager>& lightingManager)
+  {
+    const View& view = *m_renderedViews[viewIndex];
+
+    // Before the exposure, so an automatic exposure measures the fogged image
+    if (view.m_renderTarget->getFogTarget())
+    {
+      recordViewFog(viewIndex, pipelineManager, lightingManager);
+    }
+
+    // A manual exposure records nothing here
+    if (!velocityDebug && view.getPostProcessSettings().exposure.mode == ExposureMode::automatic)
+    {
+      recordViewExposure(viewIndex, pipelineManager);
+    }
+  }
+
   void RenderingManager::recordViewPost(const size_t viewIndex,
-                                        const std::shared_ptr<PipelineManager>& pipelineManager)
+                                        const std::shared_ptr<PipelineManager>& pipelineManager,
+                                        const std::shared_ptr<LightingManager>& lightingManager)
   {
     const RenderInfo& renderInfo = m_viewInfos[viewIndex];
     const View& view = *m_renderedViews[viewIndex];
@@ -1210,11 +1309,7 @@ namespace vke {
     // The debug view shows the velocity images with no use for an exposure
     const bool velocityDebug = showsVelocityDebug(target);
 
-    // A manual exposure records nothing here
-    if (!velocityDebug && view.getPostProcessSettings().exposure.mode == ExposureMode::automatic)
-    {
-      recordViewExposure(viewIndex, pipelineManager);
-    }
+    recordViewPreChain(viewIndex, velocityDebug, pipelineManager, lightingManager);
 
     std::array<PostPass, s_postPassCount> passes;
     // The temporal resolve and the bloom are in the chain exactly when the target holds their images, and the velocity

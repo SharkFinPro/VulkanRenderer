@@ -1,6 +1,7 @@
 #ifndef VKE_POSTPROCESS_H
 #define VKE_POSTPROCESS_H
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -49,17 +50,44 @@ namespace vke {
     float currentWeight = 0.1f;
   };
 
-  // The defaults leave the scene as the 8-bit pipeline showed it: clamped, scaled by exactly 1, without bloom or
-  // temporal anti-aliasing
+  // Volumetric fog with light shafts: a froxel volume (Fog.h) lit by the lights and their shadow maps and composited
+  // over the scene before the rest of the post chain. It is on only while fogActive.
+  struct FogSettings {
+    bool enabled = false;
+    // Extinction per world unit at baseHeight and below
+    float density = 0.005f;
+    // Above baseHeight the density is density * exp(-heightFalloff * (y - baseHeight))
+    float heightFalloff = 0.1f;
+    float baseHeight = 0.0f;
+    // Single scattering albedo, linear RGB, in [0, 1]
+    std::array<float, 3> albedo { 1.0f, 1.0f, 1.0f };
+    // Henyey-Greenstein g, in (-s_maxFogAnisotropy, s_maxFogAnisotropy)
+    float anisotropy = 0.6f;
+    // The far end of the volume in world units, bounded by the view's far plane
+    float maxDistance = 100.0f;
+    // Scales the sky's light scattered by the fog
+    float ambientIntensity = 0.25f;
+  };
+
+  // The defaults leave the scene as the 8-bit pipeline showed it: clamped, scaled by exactly 1, without bloom,
+  // temporal anti-aliasing or fog
   struct PostProcessSettings {
     TonemapOperator tonemap = TonemapOperator::clamp;
     ExposureSettings exposure;
     BloomSettings bloom;
     TaaSettings taa;
+    FogSettings fog;
     PostDebugView debugView = PostDebugView::none;
   };
 
   inline constexpr float s_maxBloomRadius = 4.0f;
+
+  inline constexpr float s_maxFogDensity = 10.0f;
+  inline constexpr float s_maxFogHeightFalloff = 10.0f;
+  inline constexpr float s_maxFogBaseHeight = 1000000.0f;
+  inline constexpr float s_maxFogAnisotropy = 0.95f;
+  inline constexpr float s_maxFogDistance = 1000000.0f;
+  inline constexpr float s_maxFogAmbientIntensity = 100.0f;
 
   inline constexpr float s_minTaaCurrentWeight = 0.02f;
   inline constexpr float s_maxTaaCurrentWeight = 0.5f;
@@ -77,11 +105,17 @@ namespace vke {
     return taa.enabled;
   }
 
-  // Whether the view records a velocity pass and holds the images for it: the velocity debug view asks, and so does
-  // temporal anti-aliasing, which reprojects its history with it
+  // Whether the view records and holds fog: it is enabled and has a density
+  [[nodiscard]] constexpr bool fogActive(const FogSettings& fog)
+  {
+    return fog.enabled && fog.density > 0.0f;
+  }
+
+  // Whether the view records the velocity prepass and holds the images for it: the velocity debug view asks, temporal
+  // anti-aliasing reprojects its history with it, and fog reads the prepass's depth
   [[nodiscard]] constexpr bool velocityWanted(const PostProcessSettings& settings)
   {
-    return settings.debugView == PostDebugView::velocity || taaActive(settings.taa);
+    return settings.debugView == PostDebugView::velocity || taaActive(settings.taa) || fogActive(settings.fog);
   }
 
   // The exposure values stay within [-s_maxExposureEv, s_maxExposureEv], far past what a half float scene can show
@@ -112,14 +146,34 @@ namespace vke {
       && t.currentWeight <= s_maxTaaCurrentWeight;
   }
 
+  // False for NaN too
+  [[nodiscard]] inline bool isWithin(const float value,
+                                     const float low,
+                                     const float high)
+  {
+    return value >= low && value <= high;
+  }
+
+  [[nodiscard]] inline bool isValidFogSettings(const FogSettings& f)
+  {
+    const bool albedo = isWithin(f.albedo[0], 0.0f, 1.0f) && isWithin(f.albedo[1], 0.0f, 1.0f)
+      && isWithin(f.albedo[2], 0.0f, 1.0f);
+    const bool medium = isWithin(f.density, 0.0f, s_maxFogDensity)
+      && isWithin(f.heightFalloff, 0.0f, s_maxFogHeightFalloff)
+      && isWithin(f.baseHeight, -s_maxFogBaseHeight, s_maxFogBaseHeight);
+
+    return albedo && medium && std::fabs(f.anisotropy) < s_maxFogAnisotropy && f.maxDistance > 0.0f
+      && f.maxDistance <= s_maxFogDistance && isWithin(f.ambientIntensity, 0.0f, s_maxFogAmbientIntensity);
+  }
+
   // The EVs finite and within +-s_maxExposureEv, minEv <= maxEv, speeds finite and not negative, enums in range, the
   // bloom's values finite with intensity and threshold not negative, knee in [0, 1] and radius in
-  // (0, s_maxBloomRadius], the TAA current weight in [s_minTaaCurrentWeight, s_maxTaaCurrentWeight], the debug view a
-  // known one
+  // (0, s_maxBloomRadius], the TAA current weight in [s_minTaaCurrentWeight, s_maxTaaCurrentWeight], the fog's values
+  // finite and in their ranges (FogSettings), the debug view a known one
   [[nodiscard]] inline bool isValidPostProcessSettings(const PostProcessSettings& settings)
   {
     return settings.tonemap <= TonemapOperator::khronosPbrNeutral && isValidExposureSettings(settings.exposure)
-      && isValidBloomSettings(settings.bloom) && isValidTaaSettings(settings.taa)
+      && isValidBloomSettings(settings.bloom) && isValidTaaSettings(settings.taa) && isValidFogSettings(settings.fog)
       && settings.debugView <= PostDebugView::velocity;
   }
 

@@ -21,6 +21,8 @@ keep. The full notes are in
   The traced path has no shadow range, so they agree only within it.
 - Binding limits: at most 16 shadow maps per point or spot light type, 4 directional lights per frame. A light with
   no map has `shadowMapIndex` -1, which the lookups treat as lit.
+- The lighting set and its lookups are also read by the fog's compute pass (`post/FogInject.comp`): a new binding is
+  visible to compute, and `SceneLighting.glsl` must not need a fragment-only builtin outside its `VKE_SHADOW_*` macros.
 - Shadow bias is world-space in shadow-map texels, with no depth bias, one scheme for all three light types. Defaults
   live in `ShadowBias.h` and `ShadowFilter.h`, not at call sites.
 - Point light shadow depth is reversed (near plane 1, shadow range 0) and sampled with its own greater-or-equal

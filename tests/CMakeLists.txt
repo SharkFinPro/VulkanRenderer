@@ -86,6 +86,10 @@ add_subdirectory(presentMode)
 add_test(NAME presentMode COMMAND presentMode)
 add_dependencies(build_all presentMode)
 
+add_subdirectory(fog)
+add_test(NAME fog COMMAND fog)
+add_dependencies(build_all fog)
+
 add_subdirectory(foliageLayout)
 add_test(NAME foliageLayout COMMAND foliageLayout)
 add_dependencies(build_all foliageLayout)

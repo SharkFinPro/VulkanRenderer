@@ -122,7 +122,7 @@ Each design note is the single home for its topic. A folder's `AGENTS.md` loads 
 
 | Topic | Read before you change | Note |
 |-------|------------------------|------|
-| Rendering | views, the scene set, draw lists, culling, ray tracing, outlines, debug lines, frame sync | [rendering.md](docs/architecture/rendering.md) |
+| Rendering | views, post chain, fog, the scene set, draw lists, culling, ray tracing, outlines, debug lines, frame sync | [rendering.md](docs/architecture/rendering.md) |
 | Mouse picking | `MousePicker`, pick modes and requests, `PickResult` | [mouse-picking.md](docs/architecture/mouse-picking.md) |
 | Frame pacing | present modes, the frame rate cap | [frame-pacing.md](docs/architecture/frame-pacing.md) |
 | Profiling | `Profiler`, CPU and GPU spans, `FrameStatistics`, command and resource counts | [profiling.md](docs/architecture/profiling.md) |

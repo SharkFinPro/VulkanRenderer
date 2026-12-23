@@ -133,5 +133,5 @@ before constructing the engine (`customTitleBar --x11`).
   the whole window, `WM_NCHITTEST` for every region and border, maximize, restore and minimize by the button messages
   Windows sends, a press released on another button doing nothing, the maximized client filling the work area, and
   close going through the close request. The Snap Layouts flyout itself needs a real hover over the maximize button.
-- macOS and X11 are built by CI; their runtime behavior, Wayland's fallback, Windows 10 and multi-monitor DPI moves
-  are not yet checked on hardware.
+- X11 is built by CI, and macOS was until its runners became unavailable (the macOS job is off the CI matrix for now);
+  their runtime behavior, Wayland's fallback, Windows 10 and multi-monitor DPI moves are not yet checked on hardware.

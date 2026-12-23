@@ -179,6 +179,28 @@ namespace vke::gps {
     .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
   };
 
+  // The fog's apply pass: the source color (in-scatter) plus the destination scaled by the source alpha
+  // (transmittance); the destination's alpha stays.
+  inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentFog {
+    .blendEnable = vk::True,
+    .srcColorBlendFactor = vk::BlendFactor::eOne,
+    .dstColorBlendFactor = vk::BlendFactor::eSrcAlpha,
+    .colorBlendOp = vk::BlendOp::eAdd,
+    .srcAlphaBlendFactor = vk::BlendFactor::eZero,
+    .dstAlphaBlendFactor = vk::BlendFactor::eOne,
+    .alphaBlendOp = vk::BlendOp::eAdd,
+    .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+                      vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
+  };
+
+  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateFog {
+    .logicOpEnable = vk::False,
+    .logicOp = vk::LogicOp::eCopy,
+    .attachmentCount = 1,
+    .pAttachments = &colorBlendAttachmentFog,
+    .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
+  };
+
   // Adds the source's color weighted by its alpha, so overlapping particles brighten; the destination's alpha stays.
   inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentParticleAdditive {
     .blendEnable = vk::True,

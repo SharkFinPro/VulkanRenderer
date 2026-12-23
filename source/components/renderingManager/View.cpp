@@ -90,7 +90,9 @@ namespace vke {
     {
       throw std::invalid_argument(
         "post process settings must be finite with minEv <= maxEv, speeds, bloom intensity and threshold not negative, "
-        "bloom knee in [0, 1], bloom radius in (0, 4], the TAA current weight in [0.02, 0.5] and known enum values "
+        "bloom knee in [0, 1], bloom radius in (0, 4], the TAA current weight in [0.02, 0.5], fog density and "
+        "height falloff in [0, 10], fog base height in [-1000000, 1000000], fog albedo in [0, 1], fog anisotropy in "
+        "(-0.95, 0.95), fog max distance in (0, 1000000], fog ambient intensity in [0, 100] and known enum values "
         "(debug view included)");
     }
 

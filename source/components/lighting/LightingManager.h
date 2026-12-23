@@ -67,6 +67,10 @@ namespace vke {
     // Writes the frame's lights, once per frame, before any view is recorded.
     void update(uint32_t currentFrame);
 
+    // The fog samples the shadow maps in compute, so their barriers must include that stage. Call before the frame's
+    // shadow maps are rendered; it stays on, since a later frame must wait for an earlier one's compute reads.
+    void sampleShadowMapsInCompute();
+
     // Records the camera position the lighting shaders read into the frame's buffer; once per view, with the barriers
     // Renderer3D::recordViewUniforms issues around it.
     void recordViewUniforms(const CommandBuffer& commandBuffer,
@@ -142,6 +146,9 @@ namespace vke {
     std::vector<std::shared_ptr<Light>> m_spotLightsToRender;
     std::vector<std::shared_ptr<Light>> m_directionalLightsToRender;
 
+    // The stages that sample the shadow maps
+    vk::PipelineStageFlags2 m_shadowSampleStages = vk::PipelineStageFlagBits2::eFragmentShader;
+
     vk::raii::CommandPool m_commandPool = nullptr;
 
     std::vector<vk::raii::DescriptorPool> m_descriptorPools;
@@ -192,8 +199,8 @@ namespace vke {
 
     void updateLightMetadataUniform(uint32_t currentFrame);
 
-    static void transitionShadowMapForRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                                const std::shared_ptr<Light>& light);
+    void transitionShadowMapForRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                         const std::shared_ptr<Light>& light) const;
 
     // Begins rendering into the depth view, cleared to clearDepth, and sets the viewport and scissor to its extent
     static void beginShadowRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -201,8 +208,8 @@ namespace vke {
                                      vk::Extent2D extent,
                                      float clearDepth);
 
-    static void transitionShadowMapForSampling(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                               const std::shared_ptr<Light>& light);
+    void transitionShadowMapForSampling(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                        const std::shared_ptr<Light>& light) const;
   };
 
 } // namespace vke
