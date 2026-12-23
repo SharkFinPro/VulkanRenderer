@@ -34,6 +34,8 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   draws such objects (`usesAlphaCutout`) with the matching `mousePickingAlphaTested` pipeline so transparent texels
   aren't pickable, and the outline mask draws it with `outlineMaskAlphaTested` for the same reason; it casts no
   shadow, being view-only.
+- A pipeline that alpha blends into the scene or a view uses `gps::colorBlendStateTransparent`; any other blending
+  state there leaves the destination's alpha alone (headless test `blendStates`, which lists them).
 - A pipeline that should be rasterized even with ray tracing on is view-only (`isViewOnlyPipeline`): it casts no
   shadow and is not traced. Scene-pass culling is opt-in (`cullsByBounds` in `Renderer3D.cpp`): list a new pipeline
   there only if the model's bounds enclose everything it draws, never one that displaces or emits geometry.

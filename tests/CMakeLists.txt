@@ -42,6 +42,10 @@ add_subdirectory(agentDocs)
 add_test(NAME agentDocs COMMAND agentDocs)
 add_dependencies(build_all agentDocs)
 
+add_subdirectory(blendStates)
+add_test(NAME blendStates COMMAND blendStates)
+add_dependencies(build_all blendStates)
+
 add_subdirectory(cameraKeys)
 add_test(NAME cameraKeys COMMAND cameraKeys)
 add_dependencies(build_all cameraKeys)

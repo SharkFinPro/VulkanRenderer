@@ -16,6 +16,71 @@
 #include <utility>
 #include <vector>
 
+// Just enough of GLSL to run Tonemap.glsl's tonemapToDisplay, extracted by CMake
+namespace glsl {
+
+  using uint = uint32_t;
+
+  struct bvec3 {
+    bool r, g, b;
+  };
+
+  struct bvec4 {
+    bvec3 rgb;
+    bool a;
+  };
+
+  struct vec3 {
+    float r, g, b;
+
+    explicit vec3(const double v) : r(static_cast<float>(v)), g(r), b(r) {}
+    vec3(const float r, const float g, const float b) : r(r), g(g), b(b) {}
+  };
+
+  struct vec4 {
+    vec3 rgb;
+    float a;
+
+    explicit vec4(const double v) : rgb(v), a(static_cast<float>(v)) {}
+    vec4(const vec3 rgb, const double a) : rgb(rgb), a(static_cast<float>(a)) {}
+  };
+
+  bvec3 isnan(const vec3 v)
+  {
+    return { std::isnan(v.r), std::isnan(v.g), std::isnan(v.b) };
+  }
+
+  bvec4 isnan(const vec4 v)
+  {
+    return { isnan(v.rgb), std::isnan(v.a) };
+  }
+
+  vec3 mix(const vec3 x, const vec3 y, const bvec3 take)
+  {
+    return { take.r ? y.r : x.r, take.g ? y.g : x.g, take.b ? y.b : x.b };
+  }
+
+  vec4 mix(const vec4 x, const vec4 y, const bvec4 take)
+  {
+    return { mix(x.rgb, y.rgb, take.rgb), take.a ? y.a : x.a };
+  }
+
+  float clamp(const float x, const double low, const double high)
+  {
+    return std::clamp(x, static_cast<float>(low), static_cast<float>(high));
+  }
+
+  vec3 tonemap(const uint op, const vec3 color)
+  {
+    const vke::Rgb mapped = vke::tonemap(static_cast<vke::TonemapOperator>(op), { color.r, color.g, color.b });
+
+    return { mapped[0], mapped[1], mapped[2] };
+  }
+
+#include "TonemapToDisplay.inl"
+
+} // namespace glsl
+
 namespace {
 
   int g_checks = 0;
@@ -357,6 +422,32 @@ namespace {
           "the defaults clamp at 0 EV, manual");
   }
 
+  // The display image is drawn alpha blended into the UI, so no scene alpha may reach it
+  void testDisplayIsOpaque()
+  {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    bool opaque = true;
+
+    for (const auto op : { TonemapOperator::clamp, TonemapOperator::reinhard, TonemapOperator::acesFitted,
+                           TonemapOperator::khronosPbrNeutral })
+    {
+      for (const float alpha : { 0.0f, 0.5f, 1.0f, nan })
+      {
+        const glsl::vec4 scene({ 0.25f, 0.5f, 0.75f }, alpha);
+
+        opaque = opaque && glsl::tonemapToDisplay(static_cast<uint32_t>(op), scene).a == 1.0f;
+      }
+    }
+
+    check(opaque, "a scene alpha of 0, 0.5, 1 or NaN gives a display alpha of 1");
+
+    const glsl::vec4 scene({ nan, 0.5f, 2.0f }, 0.0);
+    const glsl::vec4 display = glsl::tonemapToDisplay(static_cast<uint32_t>(TonemapOperator::clamp), scene);
+
+    check(display.rgb.r == 0.0f && display.rgb.g == 0.5f && display.rgb.b == 1.0f,
+          "the display mapping stores NaN as 0 and clamps the color");
+  }
+
   std::string readFile(const char* path)
   {
     std::ifstream file(path);
@@ -550,6 +641,7 @@ int main()
   testSampleCount();
   testSettings();
   testEvLimits();
+  testDisplayIsOpaque();
 
   const std::string exposureGlsl = readFile(VKE_EXPOSURE_GLSL);
   const std::string tonemapGlsl = readFile(VKE_TONEMAP_GLSL);
