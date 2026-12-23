@@ -15,18 +15,19 @@ the test app catalog.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
-  `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `frameLimiter`, `frameStatistics`,
-  `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`,
-  `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`,
-  `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `surfaceFormat`,
-  `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script),
-  `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are
-  registered with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks
-  instead of linking the engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers
-  to repo files relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under
-  FetchContent. One that compiles engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include
-  directories, since engine files include each other by paths rooted there. `agentDocs` holds the agent docs to their
-  budgets and checks their links.
+  `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
+  `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`,
+  `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`,
+  `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
+  `surfaceExtraction`, `surfaceFormat`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`,
+  `uploadSchedule`, `utf8`,
+  `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`,
+  `windowPlacement`) need no GPU and are registered with CTest
+  (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the
+  engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to
+  `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
+  engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine files include
+  each other by paths rooted there. `agentDocs` holds the agent docs to their budgets and checks their links.
 
 ## Focused feature tests
 

@@ -199,6 +199,13 @@ namespace {
     check(vke::drawSlotCapacity({}, 5) == 0, "an empty frame needs none");
   }
 
+  void checkSize2D()
+  {
+    check(vke::viewSize2D(800, 600, 1.0f) == std::array { 800.0f, 600.0f }, "at one pixel per unit the size is the extent");
+    check(vke::viewSize2D(801, 3, 2.0f) == std::array { 400.5f, 1.5f }, "a size that is not whole keeps its fraction");
+    check(vke::viewSize2D(1, 1, 2.0f) == std::array { 0.5f, 0.5f }, "a view smaller than one unit has a size above 0");
+  }
+
 } // namespace
 
 int main()
@@ -208,6 +215,7 @@ int main()
   checkPickingView();
   checkTargetResize();
   checkDrawSlotCapacity();
+  checkSize2D();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
 
