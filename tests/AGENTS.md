@@ -77,6 +77,9 @@ Each validates one system:
   public call with a null before the first frame and exits non-zero unless each throws `std::invalid_argument` naming
   the call and argument (and the documented null no-ops do not throw), then runs the frames (60 without `--frames`).
   `--check-lights` does the same with the values the light setters and create calls must refuse.
+  `--check-assets` loads a texture, a model and a font from a missing file and from a file of another kind, and a font at
+  a size no device can hold, and exits non-zero unless each throws `std::runtime_error` naming the file, then runs the
+  frames likewise.
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time, switch
   presets (Streaks and Ripples show the velocity and horizontal facings) and toggle looping. `--preset E P` (repeatable)
   starts emitter E on preset P; `--second-view` adds a second camera; `--raster` turns ray tracing off; `--frames N`

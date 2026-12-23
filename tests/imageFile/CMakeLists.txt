@@ -1,0 +1,13 @@
+project("imageFile")
+
+# Relative to this file rather than CMAKE_SOURCE_DIR, which is the consumer's root when built through FetchContent
+add_executable(${PROJECT_NAME}
+  main.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/textures/ImageFile.cpp
+)
+
+# The engine sources compiled here include each other by paths rooted at source/, which the engine target exports
+target_include_directories(${PROJECT_NAME} PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source
+  ${VKE_STB_INCLUDE_DIR}
+)

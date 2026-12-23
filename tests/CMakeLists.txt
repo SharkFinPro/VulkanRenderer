@@ -81,6 +81,10 @@ add_subdirectory(drawRuns)
 add_test(NAME drawRuns COMMAND drawRuns)
 add_dependencies(build_all drawRuns)
 
+add_subdirectory(imageFile)
+add_test(NAME imageFile COMMAND imageFile)
+add_dependencies(build_all imageFile)
+
 add_subdirectory(modelImport)
 add_test(NAME modelImport COMMAND modelImport)
 add_dependencies(build_all modelImport)
