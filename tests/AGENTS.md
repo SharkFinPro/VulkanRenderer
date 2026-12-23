@@ -15,7 +15,7 @@ the test app catalog.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
-  `directionalShadow`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `frameLimiter`, `frameStatistics`,
+  `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `frameLimiter`, `frameStatistics`,
   `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`,
   `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`,
   `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `temporal`, `texture3DSize`,
@@ -81,7 +81,11 @@ Each validates one system:
 - `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--raster` as above,
   `--profile N` times 100k particles.
 - `customTitleBar`: an application-drawn title bar; flags in its `main.cpp` header comment.
-- `cubeMap`, `2D`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
+- `2D`: 2D shapes and text over the sky. `--scene NAME` fills the main window with one small scene and no ImGui, so a
+  capture shows the scene's colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape
+  alone), `transform` (ellipses beside rectangles under the same transforms), `alpha` (each kind at half alpha on
+  black) and `order` (shapes of different kinds and text under see-through ones).
+- `cubeMap`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
   take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
   whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
   every 120 frames.

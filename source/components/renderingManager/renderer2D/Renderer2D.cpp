@@ -2,31 +2,70 @@
 #include "components/assets/AssetManager.h"
 #include "components/assets/fonts/Font.h"
 #include "components/commandBuffer/CommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
+#include "utilities/Buffers.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstring>
+
+namespace {
+
+  constexpr size_t s_minimumInstanceCapacity = 64;
+
+  struct ShapeDraw {
+    vke::PipelineType pipeline;
+    uint32_t vertexCount;
+  };
+
+  // Indexed by Shape2D
+  constexpr std::array s_shapeDraws {
+    ShapeDraw { vke::PipelineType::rect, 4 },
+    ShapeDraw { vke::PipelineType::triangle, 3 },
+    ShapeDraw { vke::PipelineType::ellipse, 4 },
+    ShapeDraw { vke::PipelineType::font, 4 }
+  };
+
+}
 
 namespace vke {
-  Renderer2D::Renderer2D(std::shared_ptr<AssetManager> assetManager)
-    : m_assetManager(std::move(assetManager))
+  Renderer2D::Renderer2D(std::shared_ptr<LogicalDevice> logicalDevice,
+                         std::shared_ptr<AssetManager> assetManager)
+    : DeviceObject(std::move(logicalDevice)),
+      m_assetManager(std::move(assetManager)),
+      m_instanceBuffers(m_logicalDevice->getMaxFramesInFlight())
   {}
+
+  void Renderer2D::destroyVulkanObjects()
+  {
+    m_instanceBuffers.clear();
+  }
+
+  void Renderer2D::upload(const uint32_t currentFrame)
+  {
+    requireActive("Renderer2D::upload");
+
+    if (m_instances.empty())
+    {
+      return;
+    }
+
+    InstanceBuffer& instanceBuffer = m_instanceBuffers[currentFrame];
+
+    reserve(instanceBuffer, m_instances.size());
+
+    std::memcpy(instanceBuffer.mapped, m_instances.data(), m_instances.size() * sizeof(Instance2D));
+  }
 
   void Renderer2D::render(const RenderInfo* renderInfo,
                           const std::shared_ptr<PipelineManager>& pipelineManager)
   {
-    if (!m_zNormalized)
+    if (!m_runs.empty())
     {
-      normalizeZValues();
-
-      m_zNormalized = true;
+      drawRuns(pipelineManager, renderInfo);
     }
-
-    renderRects(pipelineManager, renderInfo);
-
-    renderTriangles(pipelineManager, renderInfo);
-
-    renderEllipses(pipelineManager, renderInfo);
-
-    renderGlyphs(pipelineManager, renderInfo);
 
     if (m_shouldDoDots)
     {
@@ -40,17 +79,9 @@ namespace vke {
     resetMatrix();
     fill(255, 255, 255, 255);
 
-    m_currentZ = 0.0f;
-
-    m_zNormalized = false;
-
-    m_rectsToRender.clear();
-
-    m_trianglesToRender.clear();
-
-    m_ellipsesToRender.clear();
-
-    m_glyphsToRender.clear();
+    m_instances.clear();
+    m_runs.clear();
+    m_frameFonts.clear();
   }
 
   bool Renderer2D::shouldDoDots() const
@@ -147,14 +178,7 @@ namespace vke {
                         const float width,
                         const float height)
   {
-    m_rectsToRender.push_back({
-      .bounds = glm::vec4(x, y, width, height),
-      .color = m_currentFill,
-      .transform = m_currentTransform,
-      .z = m_currentZ
-    });
-
-    increaseCurrentZ();
+    addShape(Shape2D::rect, { x, y, width, height });
   }
 
   void Renderer2D::triangle(const float x1,
@@ -164,16 +188,7 @@ namespace vke {
                             const float x3,
                             const float y3)
   {
-    m_trianglesToRender.push_back({
-      .p1 = glm::vec2(x1, y1),
-      .p2 = glm::vec2(x2, y2),
-      .p3 = glm::vec2(x3, y3),
-      .color = m_currentFill,
-      .transform = m_currentTransform,
-      .z = m_currentZ
-    });
-
-    increaseCurrentZ();
+    addShape(Shape2D::triangle, { x1, y1, x2, y2 }, { x3, y3, 0.0f, 0.0f });
   }
 
   void Renderer2D::ellipse(const float x,
@@ -181,14 +196,7 @@ namespace vke {
                            const float width,
                            const float height)
   {
-    m_ellipsesToRender.push_back({
-      .bounds = glm::vec4(x, y, width, height),
-      .color = m_currentFill,
-      .transform = m_currentTransform,
-      .z = m_currentZ
-    });
-
-    increaseCurrentZ();
+    addShape(Shape2D::ellipse, { x, y, width, height });
   }
 
   void Renderer2D::text(const std::string& text,
@@ -201,33 +209,21 @@ namespace vke {
 
     const auto codepoints = decodeUTF8(text);
 
+    const uint32_t font = internFont2D(m_frameFonts, m_currentFont);
+
     for (const auto& codepoint : codepoints)
     {
       if (const auto glyphInfo = m_currentFont->getGlyphInfo(codepoint))
       {
-        m_glyphsToRender[m_currentFontName][m_currentFontSize].push_back({
-          .bounds = glm::vec4(
-            currentX + glyphInfo->bearingX,
-            y - glyphInfo->bearingY + maxGlyphHeight,
-            glyphInfo->width,
-            glyphInfo->height
-          ),
-          .color = m_currentFill,
-          .transform = m_currentTransform,
-          .uv = glm::vec4(
-            glyphInfo->u0,
-            glyphInfo->v0,
-            glyphInfo->u1,
-            glyphInfo->v1
-            ),
-          .z = m_currentZ
-        });
+        addShape(Shape2D::glyph,
+                 { currentX + glyphInfo->bearingX, y - glyphInfo->bearingY + maxGlyphHeight,
+                   glyphInfo->width, glyphInfo->height },
+                 { glyphInfo->u0, glyphInfo->v0, glyphInfo->u1, glyphInfo->v1 },
+                 font);
 
         currentX += glyphInfo->advance;
       }
     }
-
-    increaseCurrentZ();
   }
 
   void Renderer2D::updateCurrentFont()
@@ -235,168 +231,86 @@ namespace vke {
     m_currentFont = m_assetManager->getFont(m_currentFontName, m_currentFontSize);
   }
 
-  void Renderer2D::increaseCurrentZ()
+  void Renderer2D::addShape(const Shape2D kind,
+                            const glm::vec4& bounds,
+                            const glm::vec4& uv,
+                            const uint32_t font)
   {
-    m_currentZ++;
+    // Every transform the API makes is a 2D affine one, so these six values are all of the matrix
+    const glm::mat4& transform = m_currentTransform;
+
+    m_instances.push_back({
+      .axes = { transform[0][0], transform[0][1], transform[1][0], transform[1][1] },
+      .translation = { transform[3][0], transform[3][1] },
+      .bounds = bounds,
+      .uv = uv,
+      .color = m_currentFill
+    });
+
+    appendShape2D(m_runs, kind, font);
   }
 
-  void Renderer2D::normalizeZValues()
+  void Renderer2D::reserve(InstanceBuffer& instanceBuffer,
+                           const size_t count) const
   {
-    for (auto& rect : m_rectsToRender)
+    if (count <= instanceBuffer.capacity)
     {
-      rect.z /= m_currentZ;
-      rect.z = 1.0f - rect.z;
+      return;
     }
 
-    for (auto& triangle : m_trianglesToRender)
+    // Views of an earlier frame may still read it
+    if (instanceBuffer.capacity > 0)
     {
-      triangle.z /= m_currentZ;
-      triangle.z = 1.0f - triangle.z;
+      m_logicalDevice->retireHandles(std::move(instanceBuffer));
     }
 
-    for (auto& ellipse : m_ellipsesToRender)
-    {
-      ellipse.z /= m_currentZ;
-      ellipse.z = 1.0f - ellipse.z;
-    }
+    instanceBuffer = {};
 
-    for (auto& font : m_glyphsToRender)
+    const size_t capacity = std::bit_ceil(std::max(count, s_minimumInstanceCapacity));
+    const vk::DeviceSize size = capacity * sizeof(Instance2D);
+
+    Buffers::createBuffer(m_logicalDevice, size, vk::BufferUsageFlagBits::eVertexBuffer,
+                          vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
+                          instanceBuffer.buffer, instanceBuffer.memory);
+
+    instanceBuffer.mapped = instanceBuffer.memory.mapMemory(0, size);
+    instanceBuffer.capacity = capacity;
+  }
+
+  void Renderer2D::drawRuns(const std::shared_ptr<PipelineManager>& pipelineManager,
+                            const RenderInfo* renderInfo) const
+  {
+    const auto& commandBuffer = renderInfo->commandBuffer;
+    const uint32_t currentFrame = renderInfo->currentFrame;
+    const glm::vec2 screenSize(renderInfo->extent.width, renderInfo->extent.height);
+
+    constexpr vk::DeviceSize offset = 0;
+    commandBuffer->bindVertexBuffers(0, { *m_instanceBuffers[currentFrame].buffer }, offset);
+
+    for (size_t i = 0; i < m_runs.size(); ++i)
     {
-      for (auto& fontSize : font.second)
+      const Draw2DRun& run = m_runs[i];
+      const ShapeDraw& shape = s_shapeDraws[static_cast<size_t>(run.kind)];
+
+      if (i == 0 || m_runs[i - 1].kind != run.kind)
       {
-        for (auto& glyph : fontSize.second)
-        {
-          glyph.z /= m_currentZ;
-          glyph.z = 1.0f - glyph.z;
-        }
+        pipelineManager->bindGraphicsPipeline(commandBuffer, shape.pipeline);
       }
-    }
-  }
 
-  void Renderer2D::renderRects(const std::shared_ptr<PipelineManager>& pipelineManager,
-                               const RenderInfo* renderInfo) const
-  {
-    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::rect);
-
-    for (const auto& rect : m_rectsToRender)
-    {
-      renderRect(pipelineManager, renderInfo, rect);
-    }
-  }
-
-  void Renderer2D::renderRect(const std::shared_ptr<PipelineManager>& pipelineManager,
-                              const RenderInfo* renderInfo,
-                              const Rect& rect)
-  {
-    const auto rectPC = rect.createPushConstant(renderInfo->extent);
-
-    pipelineManager->pushGraphicsPipelineConstants<Rect::PushConstant>(
-      renderInfo->commandBuffer,
-      PipelineType::rect,
-      vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
-      0,
-      rectPC
-    );
-
-    renderInfo->commandBuffer->draw(4, 1, 0, 0);
-  }
-
-  void Renderer2D::renderTriangles(const std::shared_ptr<PipelineManager>& pipelineManager,
-                                   const RenderInfo* renderInfo) const
-  {
-    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::triangle);
-
-    for (const auto& triangle : m_trianglesToRender)
-    {
-      renderTriangle(pipelineManager, renderInfo, triangle);
-    }
-  }
-
-  void Renderer2D::renderTriangle(const std::shared_ptr<PipelineManager>& pipelineManager,
-                                  const RenderInfo* renderInfo,
-                                  const Triangle& triangle)
-  {
-    const auto trianglePC = triangle.createPushConstant(renderInfo->extent);
-
-    pipelineManager->pushGraphicsPipelineConstants<Triangle::PushConstant>(
-      renderInfo->commandBuffer,
-      PipelineType::triangle,
-      vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
-      0,
-      trianglePC
-    );
-
-    renderInfo->commandBuffer->draw(3, 1, 0, 0);
-  }
-
-  void Renderer2D::renderEllipses(const std::shared_ptr<PipelineManager>& pipelineManager,
-                                  const RenderInfo* renderInfo) const
-  {
-    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::ellipse);
-
-    for (const auto& ellipse : m_ellipsesToRender)
-    {
-      renderEllipse(pipelineManager, renderInfo, ellipse);
-    }
-  }
-
-  void Renderer2D::renderEllipse(const std::shared_ptr<PipelineManager>& pipelineManager,
-                                 const RenderInfo* renderInfo,
-                                 const Ellipse& ellipse)
-  {
-    const auto ellipsePC = ellipse.createPushConstant(renderInfo->extent);
-
-    pipelineManager->pushGraphicsPipelineConstants<Ellipse::PushConstant>(
-      renderInfo->commandBuffer,
-      PipelineType::ellipse,
-      vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
-      0,
-      ellipsePC
-    );
-
-    renderInfo->commandBuffer->draw(4, 1, 0, 0);
-  }
-
-  void Renderer2D::renderGlyphs(const std::shared_ptr<PipelineManager>& pipelineManager,
-                                const RenderInfo* renderInfo) const
-  {
-    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::font);
-
-    for (const auto& [fontName, fontSizes] : m_glyphsToRender)
-    {
-      for (const auto& [fontSize, text] : fontSizes)
+      // Every 2D pipeline has the same push constant range, so one push serves them all
+      if (i == 0)
       {
-        const auto descriptorSet = m_assetManager->getFont(fontName, fontSize)->getDescriptorSet(renderInfo->currentFrame);
+        pipelineManager->pushGraphicsPipelineConstants<glm::vec2>(
+          commandBuffer, shape.pipeline, vk::ShaderStageFlagBits::eVertex, 0, screenSize);
+      }
 
+      if (run.kind == Shape2D::glyph)
+      {
         pipelineManager->bindGraphicsPipelineDescriptorSet(
-          renderInfo->commandBuffer,
-          PipelineType::font,
-          descriptorSet,
-          0
-        );
-
-        for (const auto& glyph : text)
-        {
-          renderGlyph(pipelineManager, renderInfo, glyph);
-        }
+          commandBuffer, shape.pipeline, m_frameFonts[run.font]->getDescriptorSet(currentFrame), 0);
       }
+
+      commandBuffer->draw(shape.vertexCount, run.count, 0, run.first);
     }
-  }
-
-  void Renderer2D::renderGlyph(const std::shared_ptr<PipelineManager>& pipelineManager,
-                               const RenderInfo* renderInfo,
-                               const Glyph& glyph)
-  {
-    const auto glyphPC = glyph.createPushConstant(renderInfo->extent);
-
-    pipelineManager->pushGraphicsPipelineConstants<Glyph::PushConstant>(
-      renderInfo->commandBuffer,
-      PipelineType::font,
-      vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
-      0,
-      glyphPC
-    );
-
-    renderInfo->commandBuffer->draw(4, 1, 0, 0);
   }
 } // vke

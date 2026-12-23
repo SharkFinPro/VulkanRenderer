@@ -1,35 +1,21 @@
 #version 450
 
-layout(push_constant) uniform EllipsePC {
-  layout(offset = 76)
-  float x;
-  float y;
-  float width;
-  float height;
-  float r;
-  float g;
-  float b;
-  float a;
-} pc;
-
-layout(location = 0) in vec2 fragPos;
+layout(location = 0) flat in vec4 fragColor;
+layout(location = 1) in vec2 fragLocal;
 
 layout(location = 0) out vec4 outColor;
 
 void main()
 {
-  // Vector from ellipse center to fragment
-  vec2 offsetFromCenter = fragPos - vec2(pc.x, pc.y);
+  float radius = length(fragLocal);
 
-  // Scale factor to normalize ellipse to unit circle
-  vec2 ellipseScale = vec2(2.0 / pc.width, 2.0 / pc.height);
+  // About one pixel of ramp around the edge at any scale
+  float coverage = clamp((1.0 - radius) / max(fwidth(radius), 1e-6) + 0.5, 0.0, 1.0);
 
-  // Transform to normalized space where ellipse becomes a unit circle
-  vec2 normalizedPos = offsetFromCenter * ellipseScale;
+  if (coverage <= 0.0)
+  {
+    discard;
+  }
 
-  // Check if point is inside unit circle (and thus inside ellipse)
-  float isInside = step(dot(normalizedPos, normalizedPos), 1.0);
-
-  // Output color with alpha masked by ellipse shape
-  outColor = vec4(pc.r, pc.g, pc.b, pc.a * isInside);
+  outColor = vec4(fragColor.rgb, fragColor.a * coverage);
 }

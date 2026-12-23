@@ -146,8 +146,8 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - Every handed-out type is one: textures, `Model`, `Mesh`, `RenderObject`, `Material`, `Cloud`, `SmokeSystem`,
   `ParticleSystem`, `VolumeSurface`, `VolumePalette`, lights, `DescriptorSet`, `UniformBuffer`, the subsystems
   `AssetManager`, `LightingManager`, `RenderingManager`, `UploadQueue`, and the objects `RenderingManager` hands out
-  (`Renderer3D`, `MousePicker`, `FrameScheduler`, `Profiler`). `ImageResource` (shared by a light) has `release()`,
-  which its owner calls. `Font` and `Renderer2D` hold only such objects. `ImGuiInstance` and `Window` have their own
+  (`Renderer2D`, `Renderer3D`, `MousePicker`, `FrameScheduler`, `Profiler`). `ImageResource` (shared by a light) has
+  `release()`, which its owner calls. `Font` holds only such objects. `ImGuiInstance` and `Window` have their own
   idempotent `shutdown()`.
 - The destructor of `VulkanEngine` runs, with the device idle: the `JobPool` workers go first; released assets and
   retired resources are flushed; then `RenderingManager`, `PipelineManager`, the surface, `ComputingManager`,

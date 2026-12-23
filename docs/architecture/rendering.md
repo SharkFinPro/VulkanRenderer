@@ -81,6 +81,17 @@ is written once per frame, before the first view. The traced color and depth ima
 pipeline, allocated per frame by each view's target. A descriptor set that has been bound in the command buffer being
 recorded is never rewritten.
 
+## 2D shapes
+
+`Renderer2D` turns every call into one `Instance2D` (the 2D affine transform, two vectors of shape data and the fill)
+in a single list in call order, and `appendShape2D` (`Draw2DRuns.h`, headless test `draw2DRuns`) counts neighbors of
+one kind, and for glyphs one font, into a run. `upload` copies the list once per frame, before any view records, into a
+host-visible vertex buffer per frame in flight (grow-only, the replaced one retired, none until something 2D is drawn).
+Each view that draws 2D pushes its 2D screen size once and draws each run with one instanced call, so the shapes are
+painted in call order. The 2D pipelines neither test nor write depth and use no alpha to coverage: blending alone
+applies an alpha. `shaders/2D/Ellipse.frag` computes its edge coverage from the position inside the ellipse, before
+the transform.
+
 ## Scene color and the post chain
 
 - The scene pass color, its resolve image and the traced color are `sceneColorFormat` (RGBA16F, `RenderTargetFormats.h`)
