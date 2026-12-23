@@ -406,9 +406,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   does not include that view ([View masks](#view-masks)); the shadow lists take every submission.
 - The lists are culled against the view they are drawn from, using each submission's world bounds
   (`Model::getBounds` under the model matrix, computed with the object table): scene, picking and outline lists
-  against the camera; each shadow-casting spot or directional light's list against its own view-projection; each
-  shadow-casting point light's six face lists (`buildPointShadowRuns`) against its shadow range (`intersectsSphere`)
-  and then the face's frustum. Pipelines that displace or emit geometry (curtains, snake, crosses; `cullsByBounds` in
+  against the camera; the list of each spot light with a shadow map and each shadow-casting directional light against
+  its own view-projection; the six face lists of each point light with a shadow map (`buildPointShadowRuns`) against its
+  shadow range (`intersectsSphere`) and then the face's frustum. Pipelines that displace or emit geometry (curtains, snake, crosses; `cullsByBounds` in
   `Renderer3D.cpp`, default off) aren't culled in the scene pass.
 - Each view's particle systems are culled in `ParticlePipeline::render` and `recordSort` against that view's frustum,
   by the system's `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
