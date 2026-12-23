@@ -67,7 +67,7 @@ void main()
 
   for (int i = 0; i < numSpotLights; i++)
   {
-    result += StandardSpotLightAffect(spotLights[i], fragColor, fragNormal, fragPos, camera.position, pc.shininess);
+    result += StandardSpotLightAffect(spotLights[i], fragColor, n, fragPos, camera.position, pc.shininess);
   }
 
   for (int i = 0; i < numDirectionalLights; i++)

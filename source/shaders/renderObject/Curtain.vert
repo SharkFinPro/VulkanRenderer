@@ -19,11 +19,8 @@ void main()
   const vec3 pos = curtainPosition(inPosition);
   gl_Position = scene.proj * scene.view * objects[object].model * vec4(pos, 1.0);
 
-  float dzdx = pc.amplitude * (Y0 - pos.y) * (2.0 * PI / pc.period) * cos(2.0 * PI * pos.x / pc.period);
-  float dzdy = -pc.amplitude * sin(2.0 * PI * pos.x / pc.period);
-  vec3 Tx = vec3(1.0, 0.0, dzdx);
-  vec3 Ty = vec3(0.0, 1.0, dzdy);
-  fragNormal = normalize(cross(Tx, Ty));
+  // Object space; the fragment shaders move it to world space
+  fragNormal = curtainNormal(pos, pc.amplitude, pc.period);
 
   fragPos = vec3(objects[object].model * vec4(pos, 1.0));
   fragTexCoord = inTexCoord;
