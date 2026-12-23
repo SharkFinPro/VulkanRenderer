@@ -378,13 +378,20 @@ namespace {
       static_cast<void>(assets.getFont(path, 16));
     };
 
+    // Its glyph atlas would be over any device's limit
+    const auto hugeFont = [&assets](const char* path) {
+      assets.registerFont(path, path);
+      static_cast<void>(assets.getFont(path, 100000));
+    };
+
     const std::initializer_list<AssetCase> cases {
       { "AssetManager::loadTexture", "assets/textures/missing.png", texture },
       { "AssetManager::loadTexture", "assets/fonts/Roboto-VariableFont_wdth,wght.ttf", texture },
       { "AssetManager::loadModel", "assets/models/missing.obj", model },
       { "AssetManager::loadModel", "assets/textures/container.png", model },
       { "AssetManager::getFont", "assets/fonts/missing.ttf", font },
-      { "AssetManager::getFont", "assets/textures/container.png", font }
+      { "AssetManager::getFont", "assets/textures/container.png", font },
+      { "AssetManager::getFont", "assets/fonts/Roboto-VariableFont_wdth,wght.ttf", hugeFont }
     };
 
     bool ok = true;

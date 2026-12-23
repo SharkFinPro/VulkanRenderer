@@ -84,9 +84,10 @@ namespace vke {
       uint32_t maxGlyphHeight = 0;
       FT_Error loadError = 0;
 
+      // Sizes each bitmap without rendering it, so that a size far over the limit is refused at once
       for (const FT_ULong charcode : charset)
       {
-        if (const FT_Error error = FT_Load_Char(face, charcode, FT_LOAD_RENDER))
+        if (const FT_Error error = FT_Load_Char(face, charcode, FT_LOAD_BITMAP_METRICS_ONLY))
         {
           loadError = error;
           continue;
