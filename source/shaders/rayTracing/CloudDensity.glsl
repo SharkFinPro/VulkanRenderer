@@ -7,6 +7,9 @@ layout(binding = 6, set = 0) uniform CloudUniform {
   float density;
   float yScale;
   float time;
+  uint enabled;
+  vec3 translation;
+  vec3 scale;
 } cloud;
 
 //	Classic Perlin 3D Noise

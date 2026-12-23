@@ -138,16 +138,29 @@ namespace vke {
 
     recordTraceInputBarrier(renderInfo, copiedGeometry);
 
-    if (cloud)
-    {
-      const auto cloudUBO = cloud->getUniformData();
-      m_cloudUniform->update(renderInfo->currentFrame, &cloudUBO);
-    }
+    updateCloudUniform(renderInfo->currentFrame, cloud);
 
     // Before any view binds the set: a set is not rewritten once it was bound in the command buffer being recorded
     updateRTDescriptorSet(renderInfo->currentFrame);
 
     return true;
+  }
+
+  void RayTracer::updateCloudUniform(const uint32_t currentFrame,
+                                     const std::shared_ptr<Cloud>& cloud) const
+  {
+    CloudUniform uniform;
+
+    if (cloud)
+    {
+      uniform = cloud->getUniformData();
+      uniform.translation = cloud->getTranslation();
+      uniform.scale = cloud->getScale();
+      // A flat box has no inverse to march in, and no ray sees it either
+      uniform.enabled = uniform.scale.x * uniform.scale.y * uniform.scale.z != 0.0f ? 1 : 0;
+    }
+
+    m_cloudUniform->update(currentFrame, &uniform);
   }
 
   void RayTracer::recordViewUniforms(const RenderInfo& renderInfo,
@@ -433,8 +446,9 @@ namespace vke {
     {
       const glm::mat4 modelMatrix = glm::scale(glm::translate(glm::mat4(1.0f), cloud->getTranslation()), cloud->getScale());
 
-      instances[instanceIndex] = makeInstance(modelMatrix, cloud->getBLAS(), instanceIndex, 1,
-                                              s_allViewClassesMask | s_shadowCasterInstanceMask, opaque);
+      // No shadow ray meets the cloud: the receivers march its density instead (rayTracing/CloudShadow.glsl)
+      instances[instanceIndex] = makeInstance(modelMatrix, cloud->getBLAS(), instanceIndex, 1, s_allViewClassesMask,
+                                              opaque);
 
       ++instanceIndex;
     }

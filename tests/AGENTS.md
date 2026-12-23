@@ -94,7 +94,8 @@ Each validates one system:
   alone), `transform` (ellipses beside rectangles under the same transforms), `alpha` (each kind at half alpha on
   black) and `order` (shapes of different kinds and text under see-through ones).
 - `clouds`: a ray traced cloud over a ground. `--row` makes it small, with a row of cubes passing through its box,
-  `--freeze` holds it still so captures compare, `--camera X,Y,Z` sets where the camera starts.
+  `--freeze` holds it still so captures compare, `--camera X,Y,Z` sets where the camera starts. `--shadows` casts a
+  small cloud's shadow across a floor object and a volume surface; `--frames N` prints the trace's GPU time and exits.
 - `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, so a run far
   from the origin can be compared with one at it.
 - `cubeMap`, `crosses`, `magicLens`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`

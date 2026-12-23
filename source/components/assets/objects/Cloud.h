@@ -4,6 +4,8 @@
 #include "components/logicalDevice/DeviceObject.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 
 namespace vke {
@@ -16,7 +18,18 @@ namespace vke {
     float density = 0.15f;
     float yScale = 0.15f;
     float time = 0.0f;
+    // The three below are filled by the ray tracer for the shadow march; 0 when no cloud is traced
+    uint32_t enabled = 0;
+    alignas(16) glm::vec3 translation { 0.0f };
+    alignas(16) glm::vec3 scale { 1.0f };
   };
+
+  // The std140 offsets of the CloudUniform block (rayTracing/CloudDensity.glsl)
+  static_assert(offsetof(CloudUniform, time) == 16);
+  static_assert(offsetof(CloudUniform, enabled) == 20);
+  static_assert(offsetof(CloudUniform, translation) == 32);
+  static_assert(offsetof(CloudUniform, scale) == 48);
+  static_assert(sizeof(CloudUniform) == 64);
 
   class Cloud final : public DeviceObject {
   public:

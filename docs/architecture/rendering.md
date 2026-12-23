@@ -478,6 +478,11 @@ both paths show the same background, and a ray traced frame with nothing to trac
   inside, or a camera inside, leaves a part. What lies past the far plane is still drawn, averaged by itself. The march
   is `rayTracing/CloudMarch.glsl`, which the `cloudMarch` check compiles. A ray that starts inside the box spends a
   recursion level on the cloud before it reaches a surface, so mirrors inside a cloud show fewer bounces.
+- The cloud casts its shadow by being marched, not traced: its instance has no shadow caster bit, so no shadow ray
+  meets its box, and the hit shaders scale each light no solid blocks by `cloudTransmittance`
+  ([lighting-and-shadows.md](lighting-and-shadows.md#cloud-shadows)). Its uniform (`CloudUniform`, with the box's
+  translation, scale and an enabled flag) is written every frame, with or without a cloud. Raster views draw no cloud,
+  so they show no cloud shadow either.
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
   opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
 - View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced, and casting no shadow),
@@ -513,8 +518,9 @@ both paths show the same background, and a ray traced frame with nothing to trac
   `maxPipelineRayRecursionDepth`, a shader runs at the level its `payload.depth` names (primary hits are 1), and every
   `traceRayEXT` or shadow ray query (`rayQueryInitializeEXT`) outside the ray generation shader is guarded by
   `canTraceFrom(depth)`, so no ray runs a shader past the limit. A hit at the limit traces nothing: it adds no
-  reflection or continuation, its lights are unshadowed, and glass takes the sky color of the bent ray. A device whose
-  `maxRayRecursionDepth` is lower does not ray trace (`checkRayTracingSupport`).
+  reflection or continuation, no solid shadows its lights (the cloud, marched rather than traced, still does), and
+  glass takes the sky color of the bent ray. A device whose `maxRayRecursionDepth` is lower does not ray trace
+  (`checkRayTracingSupport`).
 - Glass (an object with `refractivity` above 0) bends a ray at both surfaces (`rayTracing/Refraction.glsl`, which the
   `refraction` check compiles). A ray entering it is lit and blended with what the bent ray finds by `refractivity`,
   and that ray is the one kind that does not cull back faces, so a back face hit means a ray inside glass. There the
