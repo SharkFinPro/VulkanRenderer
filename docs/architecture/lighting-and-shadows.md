@@ -153,6 +153,20 @@ pushed, and the depth is the hardware's, reversed (near plane 1, shadow range 0,
 the light uniform), treats fragments past the range's sphere (what the casters are culled to) as lit, and samples
 with a greater-or-equal comparison sampler of its own.
 
+## Cloud shadows
+
+With ray tracing on, a cloud shadows objects and volume surfaces alike, softly and in its own shape, from every kind of
+light. `rayTracing/CloudShadow.glsl`'s `cloudTransmittance` marches the cloud between the hit and the light in
+`cloudShadowSteps` fixed steps, sampled at their middles, and returns 1 minus the opacity a view ray would give that
+stretch before its horizon fade (the `cloudMarch` check compiles it). The hit shader asks for the solid shadow first and
+marches only for a light that is not blocked, that shines on the hit and, on objects, that `isShadowWorthTesting` kept.
+It then blends the shadowed and lit results by it. Foliage takes no shadows. Raster draws no cloud and casts no shadow
+from it.
+
+The steps are few, so detail finer than a step is smoothed only roughly: at a high noise frequency the shadow follows
+the cloud's large shapes but not its fine ones. Like the cloud itself, the shadow ends sharply at the faces of the box
+where the noise reaches them.
+
 ## Shadow bias
 
 - One world-space scheme for all three light types, with no depth bias: the lookup position is the fragment moved

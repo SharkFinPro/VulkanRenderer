@@ -9,6 +9,9 @@
 #include "RayCone.glsl"
 #include "RayPayload.glsl"
 #include "RayRecursion.glsl"
+#include "CloudDensity.glsl"
+#include "CloudMarch.glsl"
+#include "CloudShadow.glsl"
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
@@ -132,6 +135,25 @@ bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLight
   return isShadowed;
 }
 
+// The share of a positional light that reaches the surface: none behind a solid, else what the cloud lets through
+float litFraction(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
+{
+  if (isOccluded(depth, fragPos, normal, lightPosition))
+  {
+    return 0.0;
+  }
+
+  const vec3 toLight = lightPosition - fragPos;
+
+  return cloudTransmittance(fragPos, normalize(toLight), length(toLight));
+}
+
+// The same for a directional light
+float litFractionAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLight)
+{
+  return isOccludedAlongDirection(depth, fragPos, normal, toLight) ? 0.0 : cloudTransmittance(fragPos, toLight, 1.0e30);
+}
+
 void main()
 {
   // The level this hit runs at, read before any trace below changes the payload
@@ -241,10 +263,15 @@ void main()
       continue;
     }
 
-    if (facesLight(normal, fragPos, light.position) &&
-        !(light.shadowMapIndex != noShadowsIndex && isOccluded(depth, fragPos, normal, light.position)))
+    float lit = 0.0;
+    if (facesLight(normal, fragPos, light.position))
     {
-      result += SpecularMapPointLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, 1.0);
+      lit = light.shadowMapIndex != noShadowsIndex ? litFraction(depth, fragPos, normal, light.position) : 1.0;
+    }
+
+    if (lit > 0.0)
+    {
+      result += SpecularMapPointLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, lit);
     }
     else
     {
@@ -262,10 +289,15 @@ void main()
       continue;
     }
 
-    if (facesLight(normal, fragPos, light.position) &&
-        !(light.shadowMapIndex != noShadowsIndex && isOccluded(depth, fragPos, normal, light.position)))
+    float lit = 0.0;
+    if (isInSpotlight(light, fragPos) && facesLight(normal, fragPos, light.position))
     {
-      result += SpecularMapSpotLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, 1.0);
+      lit = light.shadowMapIndex != noShadowsIndex ? litFraction(depth, fragPos, normal, light.position) : 1.0;
+    }
+
+    if (lit > 0.0)
+    {
+      result += SpecularMapSpotLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, lit);
     }
     else
     {
@@ -277,10 +309,18 @@ void main()
   {
     const DirectionalLight light = directionalLights[i];
 
-    if (facesDirectionalLight(normal, light.direction) &&
-        !(light.shadowMapIndex != noShadowsIndex && isOccludedAlongDirection(depth, fragPos, normal, -light.direction)))
+    float lit = 0.0;
+    if (facesDirectionalLight(normal, light.direction))
     {
-      result += SpecularMapDirectionalLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, 1.0);
+      lit = light.shadowMapIndex != noShadowsIndex
+            ? litFractionAlongDirection(depth, fragPos, normal, -light.direction)
+            : 1.0;
+    }
+
+    if (lit > 0.0)
+    {
+      result += SpecularMapDirectionalLightAffect(light, albedo, specColor, normal, fragPos,
+                                                  gl_WorldRayOriginEXT, 32, lit);
     }
     else
     {

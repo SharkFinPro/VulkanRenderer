@@ -13,6 +13,9 @@
 #include "RayPayload.glsl"
 #include "RayRecursion.glsl"
 #include "Refraction.glsl"
+#include "CloudDensity.glsl"
+#include "CloudMarch.glsl"
+#include "CloudShadow.glsl"
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
@@ -81,7 +84,7 @@ layout(set = 1, binding = 6) readonly buffer DirectionalLights {
 // query rather than a traced ray: no miss shader or payload, and no call, so the values this shader keeps across a
 // shadow test stay in registers instead of being saved to and restored from local memory around it. Every instance with
 // that bit is opaque (foliage, the one that is not, casts no traced shadow), so the query forces opaque and has no
-// candidates to resolve. Past the recursion limit nothing is shadowed, as for a traced shadow ray.
+// candidates to resolve. Past the recursion limit no solid shadows anything, as for a traced shadow ray.
 bool isOccludedRay(int depth, vec3 origin, vec3 direction, float tMax)
 {
   if (!canTraceFrom(depth))
@@ -112,6 +115,18 @@ bool isOccluded(int depth, vec3 fragPos, vec3 L, float lightDist)
   return isOccludedRay(depth, fragPos, L, lightDist - 0.001);
 }
 
+// The share of a positional light that reaches the fragment: none behind a solid, else what the cloud lets through
+float litFraction(int depth, vec3 fragPos, vec3 L, float lightDist)
+{
+  return isOccluded(depth, fragPos, L, lightDist) ? 0.0 : cloudTransmittance(fragPos, L, lightDist);
+}
+
+// The same for a directional light
+float litFractionAlongDirection(int depth, vec3 fragPos, vec3 toLight)
+{
+  return isOccludedAlongDirection(depth, fragPos, toLight) ? 0.0 : cloudTransmittance(fragPos, toLight, 1.0e30);
+}
+
 // A light that can add less than this to a channel (of 1) is lit without a shadow test: a traversal costs far more than
 // an error below half of an 8-bit step, which is all the test could change. The bound is the light's strength times the
 // brightest the diffuse and the specular terms get (the texture and specular map values are at most 1).
@@ -124,8 +139,8 @@ bool isShadowWorthTesting(float attenuation, vec3 lightColor, float diffuse, flo
 
 // The shading of one light that reaches the fragment, from fields read out of the light buffer (the light structs carry
 // shadow matrices this shader never uses, so a whole-struct copy is a large wasted load). attenuation is 1 for a light
-// without a directional falloff.
-vec3 shadeLight(vec3 L, vec3 lightColor, float ambient, float diffuse, float specular, float attenuation,
+// without a directional falloff, lit the share of the light that no shadow takes.
+vec3 shadeLight(vec3 L, vec3 lightColor, float ambient, float diffuse, float specular, float attenuation, float lit,
                 vec3 texColor, vec3 specColor, vec3 normal, vec3 fragPos)
 {
   vec3 a = getStandardAmbient(ambient, texColor);
@@ -133,7 +148,7 @@ vec3 shadeLight(vec3 L, vec3 lightColor, float ambient, float diffuse, float spe
   // The viewer of a hit is the ray's origin: the camera for a primary ray, else the surface that sent it
   vec3 s = getSpecularFromDirection(L, specular, gl_WorldRayOriginEXT, fragPos, normal, 32.0) * specColor;
 
-  return combineLight(a, d, s, 1.0, lightColor, attenuation);
+  return combineLight(a, d, s, lit, lightColor, attenuation);
 }
 
 // The buffers hold at most 64 point lights and 64 spot lights (LightingManager.cpp), so a mask of one bit per light is
@@ -407,11 +422,18 @@ void main()
     float diffuse = pointLights[i].diffuse;
     float specular = pointLights[i].specular;
 
-    if (dot(fragNormal, L) > 0.0 &&
-        !(pointLights[i].shadowMapIndex != noShadowsIndex &&
-          isShadowWorthTesting(attenuation, lightColor, diffuse, specular) && isOccluded(depth, fragPos, L, lightDist)))
+    float lit = 0.0;
+    if (dot(fragNormal, L) > 0.0)
     {
-      result += shadeLight(L, lightColor, ambient, diffuse, specular, attenuation,
+      lit = pointLights[i].shadowMapIndex != noShadowsIndex &&
+            isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
+            ? litFraction(depth, fragPos, L, lightDist)
+            : 1.0;
+    }
+
+    if (lit > 0.0)
+    {
+      result += shadeLight(L, lightColor, ambient, diffuse, specular, attenuation, lit,
                            texColor, specColor, fragNormal, fragPos);
     }
     else
@@ -458,10 +480,14 @@ void main()
     float diffuse = spotLights[i].diffuse;
     float specular = spotLights[i].specular;
 
-    if (!(spotLights[i].shadowMapIndex != noShadowsIndex &&
-          isShadowWorthTesting(attenuation, lightColor, diffuse, specular) && isOccluded(depth, fragPos, L, lightDist)))
+    const float lit = spotLights[i].shadowMapIndex != noShadowsIndex &&
+                      isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
+                      ? litFraction(depth, fragPos, L, lightDist)
+                      : 1.0;
+
+    if (lit > 0.0)
     {
-      result += shadeLight(L, lightColor, ambient, diffuse, specular, attenuation,
+      result += shadeLight(L, lightColor, ambient, diffuse, specular, attenuation, lit,
                            texColor, specColor, fragNormal, fragPos);
     }
     else
@@ -476,11 +502,18 @@ void main()
     float ambient = directionalLights[i].ambient;
     vec3 lightColor = directionalLights[i].color;
 
-    if (facesDirectionalLight(fragNormal, direction) &&
-        !(directionalLights[i].shadowMapIndex != noShadowsIndex && isOccludedAlongDirection(depth, fragPos, -direction)))
+    float lit = 0.0;
+    if (facesDirectionalLight(fragNormal, direction))
+    {
+      lit = directionalLights[i].shadowMapIndex != noShadowsIndex
+            ? litFractionAlongDirection(depth, fragPos, -direction)
+            : 1.0;
+    }
+
+    if (lit > 0.0)
     {
       result += shadeLight(-direction, lightColor, ambient, directionalLights[i].diffuse,
-                           directionalLights[i].specular, 1.0, texColor, specColor, fragNormal, fragPos);
+                           directionalLights[i].specular, 1.0, lit, texColor, specColor, fragNormal, fragPos);
     }
     else
     {

@@ -191,7 +191,7 @@ namespace {
           "no hit is viewed from the camera");
     check(count(object, "getSpecularFromDirection(L, specular, gl_WorldRayOriginEXT,") == 1,
           "object.rchit views a hit from the ray's origin");
-    check(count(volume, "gl_WorldRayOriginEXT, 32, 1.0)") == 3,
+    check(count(volume, "gl_WorldRayOriginEXT, 32, lit)") == 3,
           "volume.rchit views a hit from the ray's origin for every kind of light");
   }
 

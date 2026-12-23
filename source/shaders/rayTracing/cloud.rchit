@@ -48,9 +48,10 @@ vec3 traceBehindCloud(const float end)
 
   payload.depth = currentDepth + 1;
   // Clouds are the only procedural (AABB) geometry in the TLAS, so skipping AABBs skips this one, also from inside it
+  // With the flags of the ray that hit it: inside glass it must keep seeing back faces to find its way out
   traceRayEXT(
     tlas,
-    gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsSkipAABBEXT,
+    gl_IncomingRayFlagsEXT | gl_RayFlagsSkipAABBEXT,
     payload.cullMask,
     0,
     0,

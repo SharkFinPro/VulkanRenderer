@@ -64,10 +64,8 @@ Each validates one system:
 - `swordfern`: two sword ferns with a GUI per fern; `--raster` starts with ray tracing off, `--mirror` stands a
   mirror behind them so the traced image shows them reflected, `--mirrors` stands two facing mirrors around them, so
   rays bounce between them up to the recursion limit.
-- `rayTracing`: a checkered floor at a shallow angle and a mirror on it, for traced texture filtering (`--scene
-  checker`, the default). `--raster` turns ray tracing off, `--main-window` fills the main window with the view and no
-  ImGui, `--camera X,Y,Z` places the camera, `--slide` moves it a fixed step each frame to show shimmer, and `--frames
-  N` runs N frames, prints the mean and median GPU time of the "Trace" span after 60 warm-up frames, and exits.
+- `rayTracing`: a checkered floor and a mirror on it, for traced texture filtering; `--raster`, `--main-window`,
+  `--camera X,Y,Z`, `--slide` (moves the camera, to see shimmer) and `--frames N` as in `glass`.
 - `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
   picture; `--raster`, `--main-window`, `--camera X,Y,Z`, and `--frames N` prints the GPU time of the trace.
 - `objectLoading`: `--frames N` runs N frames and exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
@@ -90,8 +88,9 @@ Each validates one system:
   capture shows the scene's colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape
   alone), `transform` (ellipses beside rectangles under the same transforms), `alpha` (each kind at half alpha on
   black) and `order` (shapes of different kinds and text under see-through ones).
-- `clouds`: a ray traced cloud over a ground. `--row` makes it small, with a row of cubes passing through its box,
-  `--freeze` holds it still so captures compare, `--camera X,Y,Z` sets where the camera starts.
+- `clouds`: a ray traced cloud over a ground. `--row` passes a row of cubes through a small one, `--shadows` casts its
+  shadow across a floor object and a volume surface, `--freeze` holds it still so captures compare; `--camera X,Y,Z`
+  and `--frames N` as in `glass`.
 - `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, so a run far
   from the origin can be compared with one at it.
 - `cubeMap`, `crosses`, `magicLens`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`

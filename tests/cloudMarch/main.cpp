@@ -1,5 +1,5 @@
-// Headless checks of the cloud march (CloudMarch.glsl, compiled here as C++) and of how the cloud shaders trace past a
-// cloud. No engine, no GPU: ctest runs this.
+// Headless checks of the cloud march (CloudMarch.glsl, compiled here as C++) and the cloud's shadow (CloudShadow.glsl),
+// and of how the ray tracing shaders trace past a cloud. No engine, no GPU: ctest runs this.
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -26,6 +26,15 @@ namespace shader {
   }
 
 #include "../../source/shaders/rayTracing/CloudMarch.glsl"
+
+  // The fields of the shaders' cloud block that the shadow reads
+  struct CloudBlock {
+    unsigned enabled = 1u;
+    vec3 translation { 0.0f };
+    vec3 scale { 1.0f };
+  } cloud;
+
+#include "../../source/shaders/rayTracing/CloudShadow.glsl"
 
 } // namespace shader
 
@@ -194,11 +203,110 @@ namespace {
     }
   }
 
+  float transmittance(const vec3 origin,
+                      const vec3 toLight,
+                      const float lightDistance = 1.0e30f)
+  {
+    return shader::cloudTransmittance(origin, glm::normalize(toLight), lightDistance);
+  }
+
+  void checkShadowMisses()
+  {
+    shader::cloud = {};
+    shader::g_density = [](const vec3) { return 1.0f; };
+
+    const vec3 below(0.0f, -3.0f, 0.0f);
+    const vec3 up(0.0f, 1.0f, 0.0f);
+
+    check(transmittance(below, up) == 0.0f, "a dense cloud lets nothing through");
+    check(transmittance(vec3(3.0f, -3.0f, 0.0f), up) == 1.0f, "a ray beside the box is not shadowed");
+    check(transmittance(below, -up) == 1.0f, "a box behind the point does not shadow it");
+    check(transmittance(below, up, 1.5f) == 1.0f, "a light before the box is not shadowed");
+
+    shader::cloud.enabled = 0u;
+    check(transmittance(below, up) == 1.0f, "without a cloud nothing is shadowed");
+  }
+
+  void checkShadowStrength()
+  {
+    shader::cloud = {};
+    float previous = 1.0f;
+    bool falls = true;
+
+    for (const float value : { 0.05f, 0.1f, 0.2f, 0.3f })
+    {
+      shader::g_density = [value](const vec3) { return value; };
+      const float light = transmittance(vec3(0.0f, -3.0f, 0.0f), vec3(0.0f, 1.0f, 0.0f));
+
+      falls = falls && light < previous && close(light, 1.0f - shader::cloudAlpha(value));
+      previous = light;
+    }
+
+    check(falls, "the light falls with the density");
+
+    // From the middle of the box, and to a light there, half the chord counts
+    shader::g_density = [](const vec3) { return 0.2f; };
+    const vec3 up(0.0f, 1.0f, 0.0f);
+
+    check(close(transmittance(vec3(0.0f), up), 0.7f), "a point inside is shadowed by the cloud above it");
+    check(close(transmittance(vec3(0.0f, -3.0f, 0.0f), up, 3.0f), 0.7f),
+          "a light inside is shadowed by the cloud below it");
+  }
+
+  // The box is moved and scaled: the march runs in its object space, over world distances
+  void checkShadowTransform()
+  {
+    shader::cloud = { .translation = vec3(10.0f, 6.0f, -4.0f), .scale = vec3(5.0f, 1.5f, 4.0f) };
+    shader::g_density = [](const vec3 p) { return p.x > 0.0f ? 0.2f : 0.0f; };
+
+    const vec3 up(0.0f, 1.0f, 0.0f);
+
+    check(close(transmittance(vec3(12.0f, 0.0f, -4.0f), up), 0.4f), "the shadow is where the box is");
+    check(transmittance(vec3(8.0f, 0.0f, -4.0f), up) == 1.0f, "the shadow has the cloud's shape");
+    check(transmittance(vec3(16.0f, 0.0f, -4.0f), up) == 1.0f, "a point beside the scaled box is not shadowed");
+    check(transmittance(vec3(12.0f, 0.0f, -4.0f), up, 4.0f) == 1.0f, "the light's distance is in world units");
+    check(close(transmittance(vec3(12.0f, 0.0f, -4.0f), up, 6.0f), 0.7f), "half the box is before the light");
+  }
+
+  // The march's few steps against the 150 of a long view ray, for densities without fine detail
+  void checkShadowSteps()
+  {
+    shader::cloud = {};
+    shader::g_density = [](const vec3 p) {
+      return 0.15f + 0.1f * std::sin(4.5f * p.x + 1.0f) * std::cos(3.0f * p.y) * std::cos(3.75f * p.z);
+    };
+
+    float worst = 0.0f;
+
+    for (int i = 0; i < 400; i++)
+    {
+      const vec3 origin(-1.2f + 0.006f * static_cast<float>(i), -3.0f, 0.9f - 0.004f * static_cast<float>(i));
+      const vec3 direction = glm::normalize(vec3(0.3f, 1.0f, -0.2f));
+      const vec2 box = shader::cloudBoxInterval(origin, direction);
+      const float reference = box.y > box.x
+        ? 1.0f - shader::cloudAlpha(shader::cloudOpticalDensity(origin, direction, box, box.x, box.y, 150))
+        : 1.0f;
+
+      worst = std::max(worst, std::fabs(transmittance(origin, direction) - reference));
+    }
+
+    check(worst <= 0.005f, "the few steps are within 0.005 of 150, worst " + std::to_string(worst));
+  }
+
+  std::string readFile(const std::filesystem::path& path)
+  {
+    std::ifstream file(path);
+
+    std::string text { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+    // A Windows checkout read elsewhere keeps its carriage returns
+    std::erase(text, '\r');
+
+    return text;
+  }
+
   std::string readShader(const std::string& name)
   {
-    std::ifstream file(std::filesystem::path(VKE_RAY_TRACING_SHADERS) / name);
-
-    return { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+    return readFile(std::filesystem::path(VKE_RAY_TRACING_SHADERS) / name);
   }
 
   bool contains(const std::string& text,
@@ -222,6 +330,46 @@ namespace {
           "the intersection shader only finds the box");
   }
 
+  int count(const std::string& text,
+            const std::string& part)
+  {
+    int found = 0;
+
+    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size()))
+    {
+      ++found;
+    }
+
+    return found;
+  }
+
+  void checkShadowSources()
+  {
+    const std::string object = readShader("object.rchit");
+    const std::string volume = readShader("volume.rchit");
+
+    // The positional lights' helper, its use for point and spot lights, and the directional lights
+    check(count(object, ": cloudTransmittance(fragPos, L, lightDist);") == 1 &&
+          count(object, "? litFraction(depth, fragPos,") == 2 &&
+          count(object, "? cloudTransmittance(fragPos, -direction,") == 1,
+          "objects take the cloud's shadow from every kind of light");
+    check(count(volume, "return cloudTransmittance(fragPos, normalize(toLight), length(toLight));") == 1 &&
+          count(volume, "? litFraction(depth, fragPos,") == 2 &&
+          count(volume, "? cloudTransmittance(fragPos, -light.direction,") == 1,
+          "volume surfaces take the cloud's shadow from every kind of light");
+    check(contains(readShader("CloudDensity.glsl"),
+                   "float time;\n  uint enabled;\n  vec3 translation;\n  vec3 scale;\n} cloud;"),
+          "the cloud block ends as CloudUniform does");
+
+    const std::string tracer = readFile(std::filesystem::path(VKE_RENDERER_SOURCES) / "RayTracer.cpp");
+    const size_t start = tracer.find("cloud->getBLAS()");
+    const std::string instance =
+      start == std::string::npos ? "" : tracer.substr(start, tracer.find(';', start) - start);
+
+    check(contains(instance, "s_allViewClassesMask"), "every view sees the cloud");
+    check(!instance.empty() && !contains(instance, "s_shadowCasterInstanceMask"), "no shadow ray meets the cloud");
+  }
+
 } // namespace
 
 int main()
@@ -234,6 +382,11 @@ int main()
   checkUnobstructed();
   checkFromInside();
   checkShaders();
+  checkShadowMisses();
+  checkShadowStrength();
+  checkShadowTransform();
+  checkShadowSteps();
+  checkShadowSources();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " cloud march checks passed\n";
 
