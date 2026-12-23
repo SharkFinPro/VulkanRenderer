@@ -179,6 +179,10 @@ add_subdirectory(lightSelection)
 add_test(NAME lightSelection COMMAND lightSelection)
 add_dependencies(build_all lightSelection)
 
+add_subdirectory(lightValues)
+add_test(NAME lightValues COMMAND lightValues)
+add_dependencies(build_all lightValues)
+
 add_subdirectory(lightShading)
 add_test(NAME lightShading COMMAND lightShading)
 add_dependencies(build_all lightShading)
@@ -214,6 +218,10 @@ add_dependencies(build_all sceneMembership)
 add_subdirectory(texture3DSize)
 add_test(NAME texture3DSize COMMAND texture3DSize)
 add_dependencies(build_all texture3DSize)
+
+add_subdirectory(pipelineParameters)
+add_test(NAME pipelineParameters COMMAND pipelineParameters)
+add_dependencies(build_all pipelineParameters)
 
 add_subdirectory(pipelineTypeNames)
 add_test(NAME pipelineTypeNames COMMAND pipelineTypeNames)

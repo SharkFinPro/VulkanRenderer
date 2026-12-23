@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/pipelineGui.h"
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/lighting/LightingManager.h>
@@ -11,7 +12,8 @@ void renderScene(vke::VulkanEngine& renderer,
                  const std::shared_ptr<vke::ImGuiInstance>& gui,
                  const std::shared_ptr<vke::RenderObject>& object,
                  const std::vector<std::shared_ptr<vke::RenderObject>>& walls,
-                 const std::shared_ptr<vke::Light>& light);
+                 const std::shared_ptr<vke::Light>& light,
+                 vke::CubeMapParameters& parameters);
 
 void setupScene(const vke::VulkanEngine& renderer,
                 std::shared_ptr<vke::RenderObject>& object,
@@ -48,9 +50,11 @@ int main(const int argc, char** argv)
 
     const auto light = renderer.getLightingManager()->createPointLight({0, 0, 0}, {1.0f, 1.0f, 1.0f}, 1.0f, 0.0f, 0.0f);
 
+    vke::CubeMapParameters parameters;
+
     while (renderer.isActive())
     {
-      renderScene(renderer, gui, object, walls, light);
+      renderScene(renderer, gui, object, walls, light, parameters);
     }
   }
   catch (const std::exception& e)
@@ -66,15 +70,18 @@ void renderScene(vke::VulkanEngine& renderer,
                  const std::shared_ptr<vke::ImGuiInstance>& gui,
                  const std::shared_ptr<vke::RenderObject>& object,
                  const std::vector<std::shared_ptr<vke::RenderObject>>& walls,
-                 const std::shared_ptr<vke::Light>& light)
+                 const std::shared_ptr<vke::Light>& light,
+                 vke::CubeMapParameters& parameters)
 {
   const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
   // Render GUI
   displayGui(gui, { light }, { object }, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
+  displayRasterParametersGui(renderer.getRenderingManager(), parameters);
+
   // Render Objects
-  r3d->renderObject(object, vke::PipelineType::cubeMap);
+  r3d->renderObject(object, vke::PipelineType::cubeMap, nullptr, {}, parameters);
 
   for (auto& wall : walls)
   {

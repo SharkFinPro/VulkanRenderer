@@ -52,8 +52,9 @@ Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.
 - Scene-pass pipelines draw into `sceneColorFormat` (the `GraphicsPipelineOptions` default) and post passes into the
   formats of `RenderTargetFormats.h` (bloom's images into `PhysicalDevice::getBloomFormat()`); a new post pass goes in
   `PostPass` and `buildPostChain` (`PostChain.h`) before `tonemap`.
-- Push-constant payloads are modeled as a `std::variant` per pipeline type (`PushConstantVariant` in `Renderer3D.h`,
-  payloads in `Renderer3DPushConstants.h`); a payload's layout matches its shader's push-constant block.
+- Object pipeline settings come per submission (`PipelineParameters.h`), never from state the renderer keeps or from
+  windows it opens. A push block (`Renderer3DPushConstants.h`) matches its shader's
+  ([rendering.md](../../../docs/architecture/rendering.md#pipeline-parameters)).
 - A view's bloom images exist only while `bloomActive` (enabled, intensity above 0), set by
   `RenderTarget::setBloomWanted` in `collectRenderedViews`; the post chain is built from whether the target holds them,
   never from the live settings, so a settings change after collection cannot leave a bloom pass without images.

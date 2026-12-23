@@ -20,6 +20,8 @@ the test app catalog.
   `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
   engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine files include
   each other by paths rooted there. `agentDocs` holds the agent docs to their budgets and checks their links.
+- The pipeline parameter sliders are `tests/common/pipelineGui.h`; an app shows them only while the raster pipeline
+  draws.
 
 ## Focused feature tests
 
@@ -76,6 +78,7 @@ Each validates one system:
   layer (and in a debug build, which asserts that nothing else holds the device). `--check-null` makes every checked
   public call with a null before the first frame and exits non-zero unless each throws `std::invalid_argument` naming
   the call and argument (and the documented null no-ops do not throw), then runs the frames (60 without `--frames`).
+  `--check-lights` does the same with the values the light setters and create calls must refuse.
   `--check-assets` loads a texture, a model and a font from a missing file and from a file of another kind, and a font at
   a size no device can hold, and exits non-zero unless each throws `std::runtime_error` naming the file, then runs the
   frames likewise.
@@ -97,7 +100,9 @@ Each validates one system:
 - `cubeMap`, `crosses`, `magicLens`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
   take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
   whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
-  every 120 frames.
+  every 120 frames. `renderObject --pipeline NAME` starts on one of its types (spelled as `pipelineTypeName` does:
+  `bumpyCurtain`, `curtain`, `ellipticalDots`, `noisyEllipticalDots`, `object`), and `--two-parameters` draws a second
+  object beside the first with the same pipeline and model but other parameters (`object` has none).
 
 ## Integration tests
 

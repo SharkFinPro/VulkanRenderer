@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/pipelineGui.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/AssetManager.h>
@@ -45,13 +46,17 @@ int main()
 
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
+    vke::CrossesParameters parameters;
+
     while (renderer.isActive())
     {
       // Render GUI
       displayGui(gui, lights, { object }, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
+      displayRasterParametersGui(renderer.getRenderingManager(), parameters);
+
       // Render Objects
-      r3d->renderObject(object, vke::PipelineType::crosses);
+      r3d->renderObject(object, vke::PipelineType::crosses, nullptr, {}, parameters);
 
       for (const auto& light : lights)
       {

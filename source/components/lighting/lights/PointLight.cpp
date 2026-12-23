@@ -10,7 +10,7 @@ namespace vke {
   PointLight::PointLight(std::shared_ptr<LogicalDevice> logicalDevice,
                          const CommonLightData& commonLightData,
                          const vk::CommandPool& commandPool)
-    : Light(std::move(logicalDevice), commonLightData)
+    : Light(std::move(logicalDevice), commonLightData, "LightingManager::createPointLight")
   {
     PointLight::createShadowMap(commandPool);
   }

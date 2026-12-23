@@ -6,7 +6,7 @@
 #include "PickResult.h"
 #include "RayViewClasses.h"
 #include "SceneMembership.h"
-#include "Renderer3DPushConstants.h"
+#include "PipelineParameters.h"
 #include "components/assets/particleSystems/ParticleSystemSubmission.h"
 #include "components/lighting/lights/DirectionalShadow.h"
 #include "components/logicalDevice/DeviceObject.h"
@@ -28,7 +28,6 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
-#include <variant>
 #include <vector>
 
 namespace vke {
@@ -54,22 +53,6 @@ namespace vke {
   class TextureCubemap;
   class UniformBuffer;
   class VolumeSurface;
-
-  using PushConstantVariant = std::variant<
-    MagnifyWhirlMosaicPushConstant,
-    EllipticalDotsPushConstant,
-    CrossesPushConstant,
-    CurtainPushConstant,
-    BumpyCurtainPushConstant,
-    SnakePushConstant,
-    NoisyEllipticalDotsPushConstant,
-    CubeMapPushConstant
-  >;
-
-  struct PushConstantEntry {
-    PushConstantVariant data;
-    vk::ShaderStageFlags stages;
-  };
 
   // How many of the displayed chunks of the submitted volume surfaces the main pass drew
   struct VolumeChunkCounts {
@@ -204,9 +187,6 @@ namespace vke {
                 const std::shared_ptr<LightingManager>& lightingManager,
                 size_t viewIndex);
 
-    // Shows the settings windows of the pipelines in use. Once per frame, with the raster scene (ray tracing has none).
-    void displayPipelineGui();
-
     // Draws the lines submitted with DebugDepth::onTop. Call after everything else in the scene pass, outlines
     // included, so that nothing covers them.
     void renderOnTopLines(const RenderInfo* renderInfo,
@@ -253,17 +233,24 @@ namespace vke {
     // A null mousePicked submits it without a flag, not pickable by it.
     // pipelineType is one of bumpyCurtain, crosses, curtain, cubeMap, ellipticalDots, magnifyWhirlMosaic,
     // noisyEllipticalDots, object, texturedPlane or snake (isObjectPipeline); any other throws std::invalid_argument.
+    // parameters apply to this submission only, and std::monostate (or none) means the pipeline's defaults; another
+    // pipeline's parameters throw std::invalid_argument. Objects with equal parameters, model and material share an
+    // instanced draw, unless many different values were submitted between them, so submit equal values together.
+    // The ray tracer, the shadow maps, picking and outlines do not read the parameters.
     void renderObject(const std::shared_ptr<RenderObject>& renderObject,
                       PipelineType pipelineType,
                       bool* mousePicked = nullptr,
-                      ViewMask viewMask = {});
+                      ViewMask viewMask = {},
+                      const PipelineParameters& parameters = {});
 
     // The flag reports a frame rendered a few frames earlier (frames in flight), as getPickResult() does.
     // Pickable without a flag: read the outcome through getPickResult(). Drawn only in the views viewMask includes.
     // Accepts the pipeline types renderObject does; any other throws std::invalid_argument.
+    // parameters are as renderObject's.
     void renderPickableObject(const std::shared_ptr<RenderObject>& renderObject,
                               PipelineType pipelineType,
-                              ViewMask viewMask = {});
+                              ViewMask viewMask = {},
+                              const PipelineParameters& parameters = {});
 
     // What the cursor was over a few frames ago: the readback is read once its frame has completed, so it never waits
     // on the GPU but arrives up to the number of frames in flight late.
@@ -426,6 +413,10 @@ namespace vke {
 
     // By slot: the views the submission is drawn, picked and outlined in. Shadows ignore it (m_slotInScene decides them).
     std::vector<ViewMask> m_slotViewMasks;
+
+    // By slot: the index of the submission's resolved pipeline parameters in m_parameterList
+    std::vector<uint32_t> m_slotParameters;
+    PipelineParameterList m_parameterList;
 
     // The objects of the scene entries, in submission order; what the ray tracer builds the TLAS from
     std::vector<std::shared_ptr<RenderObject>> m_rayTracedRenderObjects;
@@ -656,17 +647,6 @@ namespace vke {
 
     std::shared_ptr<DescriptorSet> m_outlineColorsDescriptorSet;
 
-    std::unordered_map<PipelineType, PushConstantEntry> m_pushConstants = {
-      { PipelineType::magnifyWhirlMosaic,  { MagnifyWhirlMosaicPushConstant{},  vk::ShaderStageFlagBits::eFragment } },
-      { PipelineType::ellipticalDots,      { EllipticalDotsPushConstant{},      vk::ShaderStageFlagBits::eFragment } },
-      { PipelineType::crosses,             { CrossesPushConstant{},             vk::ShaderStageFlagBits::eGeometry | vk::ShaderStageFlagBits::eFragment } },
-      { PipelineType::curtain,             { CurtainPushConstant{},             vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment } },
-      { PipelineType::bumpyCurtain,        { BumpyCurtainPushConstant{},        vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment } },
-      { PipelineType::snake,               { SnakePushConstant{},               vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eGeometry | vk::ShaderStageFlagBits::eFragment } },
-      { PipelineType::noisyEllipticalDots, { NoisyEllipticalDotsPushConstant{}, vk::ShaderStageFlagBits::eFragment } },
-      { PipelineType::cubeMap,             { CubeMapPushConstant{},             vk::ShaderStageFlagBits::eFragment } },
-    };
-
     std::unique_ptr<RayTracer> m_rayTracer;
 
     std::shared_ptr<Cloud> m_cloudToRender;
@@ -866,12 +846,14 @@ namespace vke {
                             bool byMaterial,
                             uint32_t maskValue);
 
-    // Pushes the pipeline type's constants through layoutType's layout, which is pipelineType's own except for the
-    // velocity variants that declare the same range (VelocityVariant::pushesConstants)
-    void bindPushConstant(const std::shared_ptr<PipelineManager>& pipelineManager,
-                          const std::shared_ptr<CommandBuffer>& commandBuffer,
-                          PipelineType pipelineType,
-                          PipelineType layoutType) const;
+    // Pushes the parameters at that index of m_parameterList as pipelineType's constants, through layoutType's layout,
+    // which is pipelineType's own except for the velocity variants that declare the same range
+    // (VelocityVariant::pushesConstants)
+    void pushParameters(const std::shared_ptr<PipelineManager>& pipelineManager,
+                        const RenderInfo* renderInfo,
+                        PipelineType pipelineType,
+                        PipelineType layoutType,
+                        uint32_t parameters) const;
 
     void bindDescriptorSets(const std::shared_ptr<PipelineManager>& pipelineManager,
                             const std::shared_ptr<LightingManager>& lightingManager,
@@ -887,16 +869,6 @@ namespace vke {
 
     [[nodiscard]] std::array<vk::WriteDescriptorSet, 3> getSceneDescriptorWrites(vk::DescriptorSet descriptorSet,
                                                                                   size_t frame) const;
-
-    [[nodiscard]] bool pipelineIsActive(PipelineType pipelineType) const;
-
-    void displayCrossesGui();
-
-    void displayCurtainGui();
-
-    void displayEllipticalDotsGui();
-
-    void displayMiscGui();
   };
 } // vke
 

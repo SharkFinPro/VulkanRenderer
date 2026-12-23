@@ -5,6 +5,7 @@
 #include <source/components/imGui/ImGuiInstance.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
 #include <source/components/lighting/lights/Light.h>
+#include <source/components/lighting/lights/LightValues.h>
 #include <source/components/lighting/lights/SpotLight.h>
 #include <source/components/physicalDevice/GpuCapabilities.h>
 #include <source/components/profiler/Profiler.h>
@@ -276,6 +277,19 @@ inline void displayObjectGui(const std::shared_ptr<vke::RenderObject>& object,
   ImGui::PopID();
 }
 
+// The edited value, or the current one when a component is not finite: a widget accepts a typed nan, which a light refuses
+[[nodiscard]] inline float finiteOr(const float edited,
+                                    const float current)
+{
+  return std::isfinite(edited) ? edited : current;
+}
+
+[[nodiscard]] inline glm::vec3 finiteOr(const glm::vec3& edited,
+                                        const glm::vec3& current)
+{
+  return { finiteOr(edited.x, current.x), finiteOr(edited.y, current.y), finiteOr(edited.z, current.z) };
+}
+
 inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
                             const int id)
 {
@@ -322,9 +336,9 @@ inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
     }
 
     ImGui::ColorEdit3("Color", value_ptr(color));
-    ImGui::SliderFloat("Ambient", &ambient, 0.0f, 1.0f);
-    ImGui::SliderFloat("Diffuse", &diffuse, 0.0f, 1.0f);
-    ImGui::SliderFloat("Specular", &specular, 0.0f, 1.0f);
+    ImGui::SliderFloat("Ambient", &ambient, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Diffuse", &diffuse, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Specular", &specular, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SliderFloat("Bias Constant", &shadowBias.constant, 0.0f, 8.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SliderFloat("Bias Slope", &shadowBias.slope, 0.0f, 8.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SliderFloat("Bias Normal Offset", &shadowBias.normalOffset, 0.0f, 8.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
@@ -339,9 +353,10 @@ inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
     }
     else
     {
-      ImGui::SliderFloat3("Position", value_ptr(position), -50.0f, 50.0f);
-      ImGui::SliderFloat3("Direction", value_ptr(direction), -1.0f, 1.0f);
-      ImGui::SliderFloat("Cone Angle", &coneAngle, 0.0f, 180.0f);
+      ImGui::SliderFloat3("Position", value_ptr(position), -50.0f, 50.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+      ImGui::SliderFloat3("Direction", value_ptr(direction), -1.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+      ImGui::SliderFloat("Cone Angle", &coneAngle, vke::s_minSpotConeAngle, vke::s_maxSpotConeAngle, "%.3f",
+                         ImGuiSliderFlags_AlwaysClamp);
       ImGui::SliderFloat("Shadow Range", &shadowRange, 1.0f, 2000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
       ImGui::SliderFloat("Range (0 = none)", &range, 0.0f, 200.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
     }
@@ -351,19 +366,21 @@ inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
 
   ImGui::PopID();
 
-  light->setColor(color);
-  light->setAmbient(ambient);
-  light->setDiffuse(diffuse);
-  light->setSpecular(specular);
+  light->setColor(finiteOr(color, light->getColor()));
+  light->setAmbient(finiteOr(ambient, light->getAmbient()));
+  light->setDiffuse(finiteOr(diffuse, light->getDiffuse()));
+  light->setSpecular(finiteOr(specular, light->getSpecular()));
   light->setShadowBias(shadowBias);
   light->setShadowFilterRadius(shadowFilterRadius);
 
+  // The sliders can reach a zero vector, which a direction can't be; the light then keeps the one it has
+  const bool hasDirection = glm::dot(direction, direction) > 1e-6f;
+
   if (isDirectionalLight)
   {
-    // The sliders can reach a zero vector, which a direction can't be
-    if (glm::dot(direction, direction) > 1e-6f)
+    if (hasDirection)
     {
-      directionalLight->setDirection(glm::normalize(direction));
+      directionalLight->setDirection(direction);
     }
 
     directionalLight->setCascadeCount(static_cast<uint32_t>(cascadeCount));
@@ -373,7 +390,7 @@ inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
     return;
   }
 
-  light->setPosition(position);
+  light->setPosition(finiteOr(position, light->getPosition()));
   light->setShadowRange(shadowRange);
 
   // A range in (0, near plane] is invalid; snap it to none
@@ -384,8 +401,12 @@ inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
 
   if (isSpotLight)
   {
-    spotLight->setDirection(direction);
-    spotLight->setConeAngle(coneAngle);
+    if (hasDirection)
+    {
+      spotLight->setDirection(direction);
+    }
+
+    spotLight->setConeAngle(finiteOr(coneAngle, spotLight->getConeAngle()));
   }
 }
 

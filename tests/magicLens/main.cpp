@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/pipelineGui.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/AssetManager.h>
@@ -14,7 +15,8 @@ void renderScene(vke::VulkanEngine& renderer,
                  const std::shared_ptr<vke::ImGuiInstance>& gui,
                  const std::shared_ptr<vke::RenderObject>& object,
                  const std::vector<std::shared_ptr<vke::Light>>& lights,
-                 bool& useMagicLens);
+                 bool& useMagicLens,
+                 vke::MagnifyWhirlMosaicParameters& parameters);
 
 int main(const int argc, char** argv)
 {
@@ -50,10 +52,11 @@ int main(const int argc, char** argv)
     createLights(renderer, lights);
 
     bool useMagicLens = true;
+    vke::MagnifyWhirlMosaicParameters parameters;
 
     while (renderer.isActive())
     {
-      renderScene(renderer, gui, object, lights, useMagicLens);
+      renderScene(renderer, gui, object, lights, useMagicLens, parameters);
     }
   }
   catch (const std::exception& e)
@@ -82,7 +85,8 @@ void renderScene(vke::VulkanEngine& renderer,
                  const std::shared_ptr<vke::ImGuiInstance>& gui,
                  const std::shared_ptr<vke::RenderObject>& object,
                  const std::vector<std::shared_ptr<vke::Light>>& lights,
-                 bool& useMagicLens)
+                 bool& useMagicLens,
+                 vke::MagnifyWhirlMosaicParameters& parameters)
 {
   const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
@@ -94,7 +98,15 @@ void renderScene(vke::VulkanEngine& renderer,
 
 
   // Render Objects
-  r3d->renderObject(object, useMagicLens ? vke::PipelineType::magnifyWhirlMosaic : vke::PipelineType::object);
+  if (useMagicLens)
+  {
+    displayRasterParametersGui(renderer.getRenderingManager(), parameters);
+    r3d->renderObject(object, vke::PipelineType::magnifyWhirlMosaic, nullptr, {}, parameters);
+  }
+  else
+  {
+    r3d->renderObject(object, vke::PipelineType::object);
+  }
 
   for (const auto& light : lights)
   {

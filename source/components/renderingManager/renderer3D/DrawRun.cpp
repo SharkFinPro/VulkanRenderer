@@ -10,7 +10,7 @@ namespace vke {
                                  const DrawItem& b)
     {
       return a.model == b.model && a.material == b.material && a.mesh == b.mesh &&
-             a.maskValue == b.maskValue;
+             a.maskValue == b.maskValue && a.parameters == b.parameters;
     }
 
   } // namespace
@@ -24,6 +24,11 @@ namespace vke {
     if (a.maskValue != b.maskValue)
     {
       return a.maskValue < b.maskValue;
+    }
+
+    if (a.parameters != b.parameters)
+    {
+      return a.parameters < b.parameters;
     }
 
     if (a.material != b.material)
@@ -68,7 +73,8 @@ namespace vke {
 
       if (next == offset || !sharesRun(items[next - offset - 1], item))
       {
-        runs.push_back({ item.model, item.material, item.maskValue, next, 0, item.mesh, item.palette });
+        runs.push_back({ item.model, item.material, item.maskValue, next, 0, item.parameters, item.mesh,
+                         item.palette });
       }
 
       ++runs.back().instanceCount;

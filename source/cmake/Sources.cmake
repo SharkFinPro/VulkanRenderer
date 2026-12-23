@@ -113,6 +113,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/lighting/lights/LightCull.h
     components/lighting/lights/LightRange.h
     components/lighting/lights/LightSelection.h
+    components/lighting/lights/LightValues.h
     components/lighting/lights/PointLight.cpp
     components/lighting/lights/PointLight.h
     components/lighting/lights/ShadowBias.h
@@ -166,6 +167,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/ObjectTable.h
     components/renderingManager/renderer3D/PickRequests.h
     components/renderingManager/renderer3D/PickResult.h
+    components/renderingManager/renderer3D/PipelineParameters.h
+    components/renderingManager/renderer3D/PushConstantStages.h
     components/renderingManager/renderer3D/RayTracer.cpp
     components/renderingManager/renderer3D/RayTracer.h
     components/renderingManager/renderer3D/RayViewClasses.h
