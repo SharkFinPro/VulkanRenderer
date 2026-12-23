@@ -52,6 +52,10 @@ add_subdirectory(cameraKeys)
 add_test(NAME cameraKeys COMMAND cameraKeys)
 add_dependencies(build_all cameraKeys)
 
+add_subdirectory(cloudMarch)
+add_test(NAME cloudMarch COMMAND cloudMarch)
+add_dependencies(build_all cloudMarch)
+
 add_subdirectory(cullingMath)
 add_test(NAME cullingMath COMMAND cullingMath)
 add_dependencies(build_all cullingMath)
@@ -165,6 +169,10 @@ add_dependencies(build_all lightCull)
 add_subdirectory(lightSelection)
 add_test(NAME lightSelection COMMAND lightSelection)
 add_dependencies(build_all lightSelection)
+
+add_subdirectory(lightShading)
+add_test(NAME lightShading COMMAND lightShading)
+add_dependencies(build_all lightShading)
 
 add_subdirectory(shadowBias)
 add_test(NAME shadowBias COMMAND shadowBias)

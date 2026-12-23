@@ -1,56 +1,102 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_tracing : require
-#include "RayCone.glsl"
+#extension GL_EXT_ray_flags_primitive_culling : require
+#include "../common/Sky.glsl"
 #include "RayPayload.glsl"
 #include "RayRecursion.glsl"
+#include "CloudDensity.glsl"
+#include "CloudMarch.glsl"
 
-struct CloudHitAttribute {
-  vec4 color;
-  float exit;
-};
+layout(primitive_culling);
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
+layout(binding = 2, set = 0) uniform RayTracingCamera {
+  mat4 viewInverse;
+  mat4 projInverse;
+  mat4 projection;
+  vec3 position;
+  float nearPlane;
+  float farPlane;
+  uint cullMask;
+} rtCamera;
+
 layout(location = 0) rayPayloadInEXT RayPayload payload;
 
-hitAttributeEXT CloudHitAttribute cloudHit;
-
-void main()
+// Where this ray was traced to: the far plane for a camera ray (object.rgen), and the length every hit shader gives its
+// rays otherwise. gl_RayTmaxEXT is the hit's own distance here, and in the intersection shader that of the nearest
+// surface found so far, which depends on the traversal order.
+float rayEnd()
 {
-  vec3 result = cloudHit.color.xyz;
+  return payload.depth == 1
+         ? rtCamera.farPlane / dot(gl_WorldRayDirectionEXT, -rtCamera.viewInverse[2].xyz)
+         : 10000.0;
+}
 
-  int currentDepth = payload.depth;
+// What this ray sees without the cloud; payload.hitDistance is left at the surface it found, -1 where there is none
+vec3 traceBehindCloud(const float end)
+{
+  const int currentDepth = payload.depth;
 
   payload.hitDistance = -1.0;
 
-  if (canTraceFrom(currentDepth))
+  if (!canTraceFrom(currentDepth))
   {
-    payload.depth = currentDepth + 1;
-    payload.coneWidth = coneWidthAt(payload.coneWidth, payload.coneSpread, cloudHit.exit + 0.001);
-    traceRayEXT(
-      tlas,
-      gl_RayFlagsCullBackFacingTrianglesEXT,
-      payload.cullMask,
-      0,
-      0,
-      0,
-      gl_WorldRayOriginEXT + gl_WorldRayDirectionEXT * (cloudHit.exit + 0.001),
-      0.001,
-      gl_WorldRayDirectionEXT,
-      10000.0,
-      0
-    );
-
-    result = mix(payload.color, result, cloudHit.color.a);
-
-    // The cloud is translucent, so the depth is that of whatever is seen through it, measured from this ray's origin.
-    if (payload.hitDistance >= 0.0)
-    {
-      payload.hitDistance += cloudHit.exit + 0.001;
-    }
+    return skyColor(gl_WorldRayDirectionEXT);
   }
 
-  payload.color = result;
+  payload.depth = currentDepth + 1;
+  // Clouds are the only procedural (AABB) geometry in the TLAS, so skipping AABBs skips this one, also from inside it
+  traceRayEXT(
+    tlas,
+    gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsSkipAABBEXT,
+    payload.cullMask,
+    0,
+    0,
+    0,
+    gl_WorldRayOriginEXT,
+    gl_RayTminEXT, // Nothing is nearer than the cloud, and a surface on the face of its box is not skipped
+    gl_WorldRayDirectionEXT,
+    end,
+    0
+  );
   payload.depth = currentDepth;
+
+  return payload.color;
+}
+
+// Blends the cloud between from and to over color. part is the stretch of the box the opacity is averaged over.
+vec3 blendCloud(const vec3 color, const vec2 part, const float from, const float to, const float fade)
+{
+  const float density = cloudOpticalDensity(gl_ObjectRayOriginEXT, gl_ObjectRayDirectionEXT, part, from, to,
+                                            cloudStepCount(part.y - part.x));
+
+  return mix(color, vec3(cloudBrightness(density)), cloudAlpha(density) * fade);
+}
+
+void main()
+{
+  const float rayLength = rayEnd();
+  const vec2 box = cloudBoxInterval(gl_ObjectRayOriginEXT, gl_ObjectRayDirectionEXT);
+
+  vec3 color = traceBehindCloud(rayLength);
+  const bool blocked = payload.hitDistance >= 0.0;
+
+  // A cloud reaches past the far plane. That part is averaged by itself, so it does not thin the part before it.
+  if (!blocked && box.y > rayLength)
+  {
+    color = blendCloud(color, vec2(rayLength, box.y), rayLength, box.y, 1.0);
+  }
+
+  const vec2 part = vec2(box.x, min(box.y, rayLength));
+
+  // The cloud ends at the nearest surface inside its box
+  const float end = blocked ? min(part.y, payload.hitDistance) : part.y;
+
+  const float maxDist = 10000.0;
+  const float dNorm = clamp(gl_HitTEXT / maxDist, 0.0, 1.0);
+  const float horizonFade = pow(1.0 - dNorm, 6.0);
+
+  payload.color = blendCloud(color, part, gl_HitTEXT, end, horizonFade);
 }

@@ -75,10 +75,6 @@ layout(set = 1, binding = 6) readonly buffer DirectionalLights {
   DirectionalLight directionalLights[];
 };
 
-layout(set = 1, binding = 3) uniform Camera {
-  vec3 position;
-} camera;
-
 // Whether anything that casts traced shadows (instance mask bit shadowCasterMask) lies along the ray, as an inline ray
 // query rather than a traced ray: no miss shader or payload, and no call, so the values this shader keeps across a
 // shadow test stay in registers instead of being saved to and restored from local memory around it. Every instance with
@@ -132,9 +128,10 @@ vec3 shadeLight(vec3 L, vec3 lightColor, float ambient, float diffuse, float spe
 {
   vec3 a = getStandardAmbient(ambient, texColor);
   vec3 d = getDiffuseFromDirection(L, diffuse, normal, texColor);
-  vec3 s = getSpecularFromDirection(L, specular, lightColor, camera.position, fragPos, normal, 32.0) * specColor;
+  // The viewer of a hit is the ray's origin: the camera for a primary ray, else the surface that sent it
+  vec3 s = getSpecularFromDirection(L, specular, gl_WorldRayOriginEXT, fragPos, normal, 32.0) * specColor;
 
-  return (a + d + s) * lightColor * attenuation;
+  return combineLight(a, d, s, 1.0, lightColor, attenuation);
 }
 
 // The buffers hold at most 64 point lights and 64 spot lights (LightingManager.cpp), so a mask of one bit per light is
@@ -347,7 +344,7 @@ void main()
     }
     else
     {
-      result += getStandardAmbient(ambient, texColor) * attenuation;
+      result += ambientLight(ambient, texColor, lightColor, attenuation);
     }
   }
 
@@ -375,14 +372,14 @@ void main()
 
     if (dot(fragNormal, L) <= 0.0)
     {
-      result += getStandardAmbient(ambient, texColor) * attenuation;
+      result += ambientLight(ambient, texColor, lightColor, attenuation);
       continue;
     }
 
     // Outside the cone the light adds only ambient, so no shadow ray is needed to know that
     if (dot(-L, normalize(spotLights[i].direction)) < cos(spotLights[i].coneAngle))
     {
-      result += getStandardAmbient(ambient, texColor) * lightColor * attenuation;
+      result += ambientLight(ambient, texColor, lightColor, attenuation);
       continue;
     }
 
@@ -396,7 +393,7 @@ void main()
     }
     else
     {
-      result += getStandardAmbient(ambient, texColor) * attenuation;
+      result += ambientLight(ambient, texColor, lightColor, attenuation);
     }
   }
 
@@ -404,15 +401,16 @@ void main()
   {
     vec3 direction = directionalLights[i].direction;
     float ambient = directionalLights[i].ambient;
+    vec3 lightColor = directionalLights[i].color;
 
     if (facesDirectionalLight(fragNormal, direction) && !isOccludedAlongDirection(depth, fragPos, -direction))
     {
-      result += shadeLight(-direction, directionalLights[i].color, ambient, directionalLights[i].diffuse,
+      result += shadeLight(-direction, lightColor, ambient, directionalLights[i].diffuse,
                            directionalLights[i].specular, 1.0, texColor, specColor, fragNormal, fragPos);
     }
     else
     {
-      result += getStandardAmbient(ambient, texColor);
+      result += ambientLight(ambient, texColor, lightColor, 1.0);
     }
   }
 

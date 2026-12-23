@@ -89,12 +89,11 @@ void main()
     }
 
     float shadow = facesLight(normal, fragPos, pointLights[i].position) ? pointLightShadow(i, fragPos, normal) : 0.0;
-    vec3 shadowed = getStandardAmbient(pointLights[i].ambient, albedo) * attenuation;
 
-    // The shadow is a fraction, so the edge of a shadow blends from one result to the other
+    // The shadow is a fraction, so the edge of a shadow blends from the shadowed result to the lit one
     result += shadow > 0.0
-      ? mix(shadowed, SpecularMapPointLightAffect(pointLights[i], albedo, specColor, normal, fragPos, camera.position, 32), shadow)
-      : shadowed;
+      ? SpecularMapPointLightAffect(pointLights[i], albedo, specColor, normal, fragPos, camera.position, 32, shadow)
+      : ambientLight(pointLights[i].ambient, albedo, pointLights[i].color, attenuation);
   }
 
   for (int i = 0; i < numSpotLights; i++)
@@ -109,11 +108,10 @@ void main()
     float shadow = !facesLight(normal, fragPos, spotLights[i].position) ? 0.0
                  : !isInSpotlight(spotLights[i], fragPos)               ? 1.0
                                                                          : spotLightShadow(i, fragPos, normal);
-    vec3 shadowed = getStandardAmbient(spotLights[i].ambient, albedo) * attenuation;
 
     result += shadow > 0.0
-      ? mix(shadowed, SpecularMapSpotLightAffect(spotLights[i], albedo, specColor, normal, fragPos, camera.position, 32), shadow)
-      : shadowed;
+      ? SpecularMapSpotLightAffect(spotLights[i], albedo, specColor, normal, fragPos, camera.position, 32, shadow)
+      : ambientLight(spotLights[i].ambient, albedo, spotLights[i].color, attenuation);
   }
 
   for (int i = 0; i < numDirectionalLights; i++)
@@ -121,11 +119,10 @@ void main()
     DirectionalLight light = directionalLights[i];
 
     float shadow = facesDirectionalLight(normal, light.direction) ? directionalLightShadow(i, fragPos, normal) : 0.0;
-    vec3 shadowed = getStandardAmbient(light.ambient, albedo);
 
     result += shadow > 0.0
-      ? mix(shadowed, SpecularMapDirectionalLightAffect(light, albedo, specColor, normal, fragPos, camera.position, 32), shadow)
-      : shadowed;
+      ? SpecularMapDirectionalLightAffect(light, albedo, specColor, normal, fragPos, camera.position, 32, shadow)
+      : ambientLight(light.ambient, albedo, light.color, 1.0);
   }
 
   outColor = vec4(result, 1.0);

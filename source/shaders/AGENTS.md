@@ -14,6 +14,9 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   - `Lighting.glsl` light structs <-> `lighting/lights/Light.h` (offset `static_assert`s); `lightAttenuation` <->
     `LightRange.h` (`lightRange`); `outOfRange` and `nearBox` <-> `LightCull.h` (`lightCull`);
     `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`)
+  - `LightShading.glsl` is GLSL that also compiles as C++ (`lightShading` includes it): `vec3` and `float` functions
+    only, with no swizzles, `inout`, `layout` or resources. Phong surface shading applies a light's color and attenuation
+    only in its `combineLight`
   - `SceneLighting.glsl` filter disc and constants <-> `ShadowFilter.h` (`shadowFilter` reads this file)
   - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials` reads this file)
   - `particles/ParticleParams.glsl` <-> `assets/particleSystems/ParticleParams.h` (`particleParams` reads this file);
@@ -32,6 +35,7 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     and `foliage/VelocitySwordfern.vert` push blocks <-> `VelocityDebugPush` there and
     `swordfern::VelocityPushConstant`; `common/CurtainDisplacement.glsl` is shared by `Curtain.vert` and
     `VelocityCurtain.vert`
+  - `rayTracing/CloudMarch.glsl` is compiled as C++ by `cloudMarch`, which also reads `cloud.rchit` and `cloud.rint`
   - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
     the kind's pipeline (`foliageLayout` reads these files)
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`
@@ -50,8 +54,9 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   [rendering.md](../../docs/architecture/rendering.md).
 - A hit shader samples with `textureGrad`, its gradients from `rayTracing/RayCone.glsl`: `texture()` there reads mip
   0. A shader that traces a color ray first sets `payload.coneWidth` to the width at the new origin, from the value
-  read before any trace, since the nested hits write the payload. The `rayCone` check compiles `RayCone.glsl` (GLSL and
-  GLM subset) and scans for both.
+  read before any trace, since the nested hits write the payload; one that starts at its own ray's origin, as
+  `cloud.rchit` does, keeps the width. The `rayCone` check compiles `RayCone.glsl` (GLSL and GLM subset) and scans for
+  both.
 - Raster and ray traced lighting must agree; see
   [lighting-and-shadows.md](../../docs/architecture/lighting-and-shadows.md).
 - Push-constant blocks match their C++ payload in `Renderer3DPushConstants.h`.

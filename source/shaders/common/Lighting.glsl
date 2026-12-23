@@ -1,3 +1,5 @@
+#include "LightShading.glsl"
+
 // PointLight and SpotLight mirror PointLightUniform and SpotLightUniform (lights/Light.h): the fields a hit shader reads
 // per light come first, so one light's hot data is one cache line, and the stride is a multiple of 64 bytes.
 struct PointLight {
@@ -120,50 +122,14 @@ bool facesDirectionalLight(vec3 normal, vec3 lightDirection)
   return dot(normal, -lightDirection) > 0.0;
 }
 
-vec3 getStandardAmbient(float lightAmbient, vec3 color)
-{
-  vec3 ambient = lightAmbient * color;
-
-  return ambient;
-}
-
-// lightDir points from the fragment toward the light, normalized
-vec3 getDiffuseFromDirection(vec3 lightDir, float lightDiffuse, vec3 normal, vec3 color)
-{
-  float d = max(dot(normal, lightDir), 0.0);
-  vec3 diffuse = lightDiffuse * d * color;
-
-  return diffuse;
-}
-
-vec3 getSpecularFromDirection(vec3 lightDir, float lightSpecular, vec3 lightColor, vec3 cameraPosition, vec3 fragPos, vec3 normal, float shininess)
-{
-  vec3 specular = vec3(0);
-
-  float d = max(dot(normal, lightDir), 0.0);
-  if(d > 0.0) // only do specular if the light can see the point
-  {
-    vec3 viewDir = normalize(cameraPosition - fragPos);
-    vec3 reflectDir = normalize(reflect(-lightDir, normal));
-    float cosphi = dot(viewDir, reflectDir);
-
-    if (cosphi > 0.0)
-    {
-      specular = pow(cosphi, shininess) * lightSpecular * lightColor;
-    }
-  }
-
-  return specular;
-}
-
 vec3 getStandardDiffuse(vec3 lightPosition, float lightDiffuse, vec3 fragPos, vec3 normal, vec3 color)
 {
   return getDiffuseFromDirection(normalize(lightPosition - fragPos), lightDiffuse, normal, color);
 }
 
-vec3 getStandardSpecular(vec3 lightPosition, float lightSpecular, vec3 lightColor, vec3 cameraPosition, vec3 fragPos, vec3 normal, float shininess)
+vec3 getStandardSpecular(vec3 lightPosition, float lightSpecular, vec3 cameraPosition, vec3 fragPos, vec3 normal, float shininess)
 {
-  return getSpecularFromDirection(normalize(lightPosition - fragPos), lightSpecular, lightColor, cameraPosition, fragPos, normal, shininess);
+  return getSpecularFromDirection(normalize(lightPosition - fragPos), lightSpecular, cameraPosition, fragPos, normal, shininess);
 }
 
 vec3 StandardPointLightAffect(PointLight light,
@@ -184,9 +150,9 @@ vec3 StandardPointLightAffect(PointLight light,
 
   vec3 ambient = getStandardAmbient(light.ambient, color);
   vec3 diffuse = getStandardDiffuse(light.position, light.diffuse, fragPos, normalizedNormal, color);
-  vec3 specular = getStandardSpecular(light.position, light.specular, light.color, cameraPosition, fragPos, normalizedNormal, shininess);
+  vec3 specular = getStandardSpecular(light.position, light.specular, cameraPosition, fragPos, normalizedNormal, shininess);
 
-  return (ambient + diffuse + specular) * light.color * attenuation;
+  return combineLight(ambient, diffuse, specular, 1.0, light.color, attenuation);
 }
 
 vec3 StandardSpotLightAffect(SpotLight light,
@@ -205,18 +171,16 @@ vec3 StandardSpotLightAffect(SpotLight light,
 
   if (!isInSpotlight(light, fragPos))
   {
-    vec3 ambient = getStandardAmbient(light.ambient, color);
-
-    return ambient * light.color * attenuation;
+    return ambientLight(light.ambient, color, light.color, attenuation);
   }
 
   vec3 normalizedNormal = normalize(normal);
 
   vec3 ambient = getStandardAmbient(light.ambient, color);
   vec3 diffuse = getStandardDiffuse(light.position, light.diffuse, fragPos, normalizedNormal, color);
-  vec3 specular = getStandardSpecular(light.position, light.specular, light.color, cameraPosition, fragPos, normalizedNormal, shininess);
+  vec3 specular = getStandardSpecular(light.position, light.specular, cameraPosition, fragPos, normalizedNormal, shininess);
 
-  return (ambient + diffuse + specular) * light.color * attenuation;
+  return combineLight(ambient, diffuse, specular, 1.0, light.color, attenuation);
 }
 
 vec3 SpecularMapPointLightAffect(PointLight light,
@@ -225,7 +189,8 @@ vec3 SpecularMapPointLightAffect(PointLight light,
                                  vec3 normal,
                                  vec3 fragPos,
                                  vec3 cameraPosition,
-                                 float shininess)
+                                 float shininess,
+                                 float litFraction)
 {
   float attenuation = lightAttenuation(light.range, light.position, fragPos);
 
@@ -238,9 +203,9 @@ vec3 SpecularMapPointLightAffect(PointLight light,
 
   vec3 ambient = getStandardAmbient(light.ambient, color);
   vec3 diffuse = getStandardDiffuse(light.position, light.diffuse, fragPos, normalizedNormal, color);
-  vec3 specular = getStandardSpecular(light.position, light.specular, light.color, cameraPosition, fragPos, normalizedNormal, shininess) * specColor;
+  vec3 specular = getStandardSpecular(light.position, light.specular, cameraPosition, fragPos, normalizedNormal, shininess) * specColor;
 
-  return (ambient + diffuse + specular) * light.color * attenuation;
+  return combineLight(ambient, diffuse, specular, litFraction, light.color, attenuation);
 }
 
 vec3 SpecularMapSpotLightAffect(SpotLight light,
@@ -249,7 +214,8 @@ vec3 SpecularMapSpotLightAffect(SpotLight light,
                                  vec3 normal,
                                  vec3 fragPos,
                                  vec3 cameraPosition,
-                                 float shininess)
+                                 float shininess,
+                                 float litFraction)
 {
   float attenuation = lightAttenuation(light.range, light.position, fragPos);
 
@@ -260,18 +226,16 @@ vec3 SpecularMapSpotLightAffect(SpotLight light,
 
   if (!isInSpotlight(light, fragPos))
   {
-    vec3 ambient = getStandardAmbient(light.ambient, color);
-
-    return ambient * light.color * attenuation;
+    return ambientLight(light.ambient, color, light.color, attenuation);
   }
 
   vec3 normalizedNormal = normalize(normal);
 
   vec3 ambient = getStandardAmbient(light.ambient, color);
   vec3 diffuse = getStandardDiffuse(light.position, light.diffuse, fragPos, normalizedNormal, color);
-  vec3 specular = getStandardSpecular(light.position, light.specular, light.color, cameraPosition, fragPos, normalizedNormal, shininess) * specColor;
+  vec3 specular = getStandardSpecular(light.position, light.specular, cameraPosition, fragPos, normalizedNormal, shininess) * specColor;
 
-  return (ambient + diffuse + specular) * light.color * attenuation;
+  return combineLight(ambient, diffuse, specular, litFraction, light.color, attenuation);
 }
 
 vec3 SmokePointLightAffect(PointLight light, vec3 color, vec3 fragPos)
@@ -318,9 +282,9 @@ vec3 StandardDirectionalLightAffect(DirectionalLight light,
 
   vec3 ambient = getStandardAmbient(light.ambient, color);
   vec3 diffuse = getDiffuseFromDirection(lightDir, light.diffuse, normalizedNormal, color);
-  vec3 specular = getSpecularFromDirection(lightDir, light.specular, light.color, cameraPosition, fragPos, normalizedNormal, shininess);
+  vec3 specular = getSpecularFromDirection(lightDir, light.specular, cameraPosition, fragPos, normalizedNormal, shininess);
 
-  return (ambient + diffuse + specular) * light.color;
+  return combineLight(ambient, diffuse, specular, 1.0, light.color, 1.0);
 }
 
 vec3 SpecularMapDirectionalLightAffect(DirectionalLight light,
@@ -329,16 +293,17 @@ vec3 SpecularMapDirectionalLightAffect(DirectionalLight light,
                                        vec3 normal,
                                        vec3 fragPos,
                                        vec3 cameraPosition,
-                                       float shininess)
+                                       float shininess,
+                                       float litFraction)
 {
   vec3 lightDir = -light.direction;
   vec3 normalizedNormal = normalize(normal);
 
   vec3 ambient = getStandardAmbient(light.ambient, color);
   vec3 diffuse = getDiffuseFromDirection(lightDir, light.diffuse, normalizedNormal, color);
-  vec3 specular = getSpecularFromDirection(lightDir, light.specular, light.color, cameraPosition, fragPos, normalizedNormal, shininess) * specColor;
+  vec3 specular = getSpecularFromDirection(lightDir, light.specular, cameraPosition, fragPos, normalizedNormal, shininess) * specColor;
 
-  return (ambient + diffuse + specular) * light.color;
+  return combineLight(ambient, diffuse, specular, litFraction, light.color, 1.0);
 }
 
 vec3 SmokeDirectionalLightAffect(DirectionalLight light, vec3 color)

@@ -310,7 +310,22 @@ namespace {
     return false;
   }
 
-  // Each color ray a closest hit shader traces has its cone width set since the trace before it
+  // Whether the traced ray starts where the shader's own ray did, so it has the same cone
+  bool restartsRay(const std::vector<std::string>& lines,
+                   const size_t start)
+  {
+    for (size_t i = start; i < lines.size() && !contains(lines[i], ");"); i++)
+    {
+      if (contains(lines[i], " gl_WorldRayOriginEXT,"))
+      {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  // Each color ray a closest hit shader traces has its cone width set since the trace before it, or needs no other
   int checkTracedWidths(const std::vector<std::string>& lines,
                         const std::string& name)
   {
@@ -323,7 +338,7 @@ namespace {
 
       if (contains(lines[i], "traceRayEXT(") && isColorTrace(lines, i))
       {
-        check(set, name + " line " + std::to_string(i + 1) + ": the traced ray's cone width is set");
+        check(set || restartsRay(lines, i), name + " line " + std::to_string(i + 1) + ": the traced ray's cone width is set");
         set = false;
         ++traces;
       }
