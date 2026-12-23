@@ -9,6 +9,9 @@ struct RayPayload {
   float hitDistance;
   // The cull mask of the view's rays; a hit shader traces its secondary rays with it, so they see what the view sees
   uint cullMask;
+  // The pixel's ray cone (RayCone.glsl): its width at this ray's origin and its growth per unit distance
+  float coneWidth;
+  float coneSpread;
 };
 
 #endif

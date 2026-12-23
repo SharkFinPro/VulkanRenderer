@@ -100,8 +100,9 @@ All `VolumeSurface` and `AssetManager` calls stay on the frame thread.
   binding 9 of the ray tracing set (`volumePaletteArrays[64]`, 2i and 2i + 1, partially bound; the object textures
   are binding 11), and each `VolumeChunkInfo` (32 bytes) carries the palette index and the device address of its
   uniform block.
-- `volume.rchit` blends the corner weights by barycentrics and samples with `textureLod` at a ray-cone LOD (an
-  approximation for primary rays), with the triplanar math shared with the raster shader in
+- `volume.rchit` blends the corner weights by barycentrics and samples with `textureGrad`, its gradients the ray
+  cone's footprint projected per axis ([rendering.md](rendering.md#ray-tracing)), with the triplanar math shared with
+  the raster shader in
   `common/VolumeMaterial.glsl`.
 - The instance mask's bits 0..6 are the view classes that see the chunk (its submission's view mask) and bit 7 casts
   traced shadows (set unless `setCastsShadows(false)`); shadow rays use that bit
