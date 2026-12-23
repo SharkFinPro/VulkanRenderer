@@ -21,7 +21,7 @@ namespace vke {
   };
 
   // Throws std::runtime_error naming the path: with the reason if the file cannot be read or decoded, or with both
-  // sizes if it is wider or higher than maxDimension, which is found out before it is decoded.
+  // sizes if it is wider or higher than maxDimension, which its header usually tells before it is decoded.
   [[nodiscard]] ImageFile loadImageFile(const std::string& path,
                                         uint32_t maxDimension);
 

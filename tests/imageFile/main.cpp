@@ -56,6 +56,41 @@ namespace {
     return ppmHeader(width, height) + std::string(static_cast<std::size_t>(width) * height * 3, '\x40');
   }
 
+  std::string littleEndian(const uint32_t value,
+                           const int bytes)
+  {
+    std::string text;
+
+    for (int i = 0; i < bytes; ++i)
+    {
+      text += static_cast<char>(value >> (8 * i) & 0xff);
+    }
+
+    return text;
+  }
+
+  // A 24 bit BMP one pixel wide, whose rows are padded to 4 bytes; a negative height stores the top row first
+  std::string bmp(const int height,
+                  const std::string& rows)
+  {
+    return "BM" + littleEndian(54 + static_cast<uint32_t>(rows.size()), 4) + littleEndian(0, 4) + littleEndian(54, 4) +
+           littleEndian(40, 4) + littleEndian(1, 4) + littleEndian(static_cast<uint32_t>(height), 4) +
+           littleEndian(1, 2) + littleEndian(24, 2) + std::string(24, '\0') + rows;
+  }
+
+  // The signature and header chunk of an RGBA PNG without any data
+  std::string pngHeader(const uint32_t width,
+                        const uint32_t height)
+  {
+    const auto bigEndian = [](const uint32_t value) {
+      const std::string text = littleEndian(value, 4);
+      return std::string(text.rbegin(), text.rend());
+    };
+
+    return "\x89PNG\r\n\x1a\n" + bigEndian(13) + "IHDR" + bigEndian(width) + bigEndian(height) +
+           std::string { 8, 6, 0, 0, 0 } + bigEndian(0);
+  }
+
   // The message of the std::runtime_error that call throws, or nothing
   template <typename Call>
   std::string errorOf(Call&& call)
@@ -106,6 +141,39 @@ namespace {
 
     const vke::ImageFile large { .pixels = nullptr, .width = 65536, .height = 65536 };
     check(large.byteCount() == (uint64_t{ 1 } << 34), "byte count past 32 bits is exact");
+  }
+
+  void checkTopDownBmp(const std::filesystem::path& directory)
+  {
+    // Blue, green, red, padding
+    const std::string rows { '\x01', '\x02', '\x03', '\x00', '\x04', '\x05', '\x06', '\x00' };
+    const auto topDown = vke::loadImageFile(writeFile(directory, "top_down.bmp", bmp(-2, rows)), 16);
+    const auto bottomUp = vke::loadImageFile(writeFile(directory, "bottom_up.bmp", bmp(2, rows)), 16);
+
+    check(topDown.width == 1 && topDown.height == 2, "top-down BMP: size");
+    check(topDown.pixels.get()[0] == 3 && topDown.pixels.get()[4] == 6, "top-down BMP: first row on top");
+    check(bottomUp.pixels.get()[0] == 6 && bottomUp.pixels.get()[4] == 3, "bottom-up BMP: last row on top");
+
+    const auto high = writeFile(directory, "top_down_high.bmp", bmp(-9, ""));
+    check(contains(loadError(high, 8), "is 1 x 9, larger than"), "top-down BMP too high: refused with its size");
+
+    check(contains(loadError(writeFile(directory, "no_rows.bmp", bmp(0, ""))), "1 x 0"), "BMP without rows: refused");
+  }
+
+  void checkPngReasons(const std::filesystem::path& directory)
+  {
+    // More pixels than stb_image takes, which it reports without the size
+    const auto large = writeFile(directory, "large.png", pngHeader(20000, 20000));
+
+    check(loadError(large, 16384) == "Image " + large +
+                                       " is 20000 x 20000, larger than the device's limit of 16384 x 16384",
+          "large PNG: refused with both sizes");
+    check(contains(loadError(large, 32768), "too large"), "large PNG within the limit: stb_image's reason");
+
+    auto badDepth = pngHeader(4, 4);
+    badDepth[24] = 3;
+    check(contains(loadError(writeFile(directory, "bad_depth.png", badDepth)), "8/16-bit only"),
+          "PNG of a wrong bit depth: stb_image's reason, not an unknown type");
   }
 
   void checkUnreadable(const std::filesystem::path& directory)
@@ -187,6 +255,8 @@ int main()
   try
   {
     checkValidImage(directory);
+    checkTopDownBmp(directory);
+    checkPngReasons(directory);
     checkUnreadable(directory);
     checkLimit(directory);
     checkCubeFaces();

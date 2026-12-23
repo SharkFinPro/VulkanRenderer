@@ -81,7 +81,10 @@ namespace {
       const std::string message = e.what();
       std::cout << "  (threw: " << message << ")\n";
 
-      return message.find(path) != std::string::npos && message.size() > path.size() + std::string("(): ").size();
+      const std::string named = "(" + path + "): ";
+      const auto at = message.find(named);
+
+      return at != std::string::npos && message.size() > at + named.size();
     }
 
     return false;

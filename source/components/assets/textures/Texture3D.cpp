@@ -4,6 +4,7 @@
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "utilities/Buffers.h"
 #include "utilities/Images.h"
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -11,6 +12,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 
 namespace vke {
 
@@ -44,10 +46,12 @@ namespace vke {
                                                  int* height,
                                                  int* depth)
   {
+    errno = 0;
     const std::unique_ptr<FILE, int(*)(FILE*)> fp(fopen(filename, "rb"), &fclose);
     if (!fp)
     {
-      throw std::runtime_error("Cannot find the file " + std::string(filename));
+      const std::string reason = std::generic_category().message(errno);
+      throw std::runtime_error("Cannot open the file " + std::string(filename) + " (" + reason + ")");
     }
 
     int nums, numt, nump;
