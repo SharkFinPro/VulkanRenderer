@@ -28,7 +28,7 @@ namespace {
         .fragmentShader = "assets/shaders/Line.frag.spv"
       },
       .states {
-        .colorBlendState = gps::colorBlendStateLine,
+        .colorBlendState = gps::colorBlendStateTransparent,
         .depthStencilState = depthStencilState,
         .dynamicState = gps::dynamicState,
         .inputAssemblyState = gps::inputAssemblyStateTriangleList,

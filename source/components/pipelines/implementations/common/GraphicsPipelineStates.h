@@ -50,88 +50,6 @@ namespace vke::gps {
     .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
   };
 
-  inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentDots {
-    .blendEnable = vk::True,
-    .srcColorBlendFactor = vk::BlendFactor::eSrcAlpha,
-    .dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
-    .colorBlendOp = vk::BlendOp::eAdd,
-    .srcAlphaBlendFactor = vk::BlendFactor::eSrcAlpha,
-    .dstAlphaBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
-    .alphaBlendOp = vk::BlendOp::eAdd,
-    .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                      vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
-  };
-
-  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateDots {
-    .logicOpEnable = vk::False,
-    .logicOp = vk::LogicOp::eCopy,
-    .attachmentCount = 1,
-    .pAttachments = &colorBlendAttachmentDots,
-    .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
-  };
-
-  // Blends color by source alpha but keeps the destination's alpha opaque, since the scene image is itself drawn
-  // alpha blended into the UI.
-  inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentLine {
-    .blendEnable = vk::True,
-    .srcColorBlendFactor = vk::BlendFactor::eSrcAlpha,
-    .dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
-    .colorBlendOp = vk::BlendOp::eAdd,
-    .srcAlphaBlendFactor = vk::BlendFactor::eOne,
-    .dstAlphaBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
-    .alphaBlendOp = vk::BlendOp::eAdd,
-    .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                      vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
-  };
-
-  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateLine {
-    .logicOpEnable = vk::False,
-    .logicOp = vk::LogicOp::eCopy,
-    .attachmentCount = 1,
-    .pAttachments = &colorBlendAttachmentLine,
-    .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
-  };
-
-  inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentSmoke {
-    .blendEnable = vk::True,
-    .srcColorBlendFactor = vk::BlendFactor::eSrcAlpha,
-    .dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
-    .colorBlendOp = vk::BlendOp::eAdd,
-    .srcAlphaBlendFactor = vk::BlendFactor::eSrcAlpha,
-    .dstAlphaBlendFactor = vk::BlendFactor::eOne,
-    .alphaBlendOp = vk::BlendOp::eAdd,
-    .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                      vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
-  };
-
-  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateSmoke {
-    .logicOpEnable = vk::False,
-    .logicOp = vk::LogicOp::eCopy,
-    .attachmentCount = 1,
-    .pAttachments = &colorBlendAttachmentSmoke,
-    .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
-  };
-
-  inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentFoliage {
-    .blendEnable = vk::True,
-    .srcColorBlendFactor = vk::BlendFactor::eSrcAlpha,
-    .dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
-    .colorBlendOp = vk::BlendOp::eAdd,
-    .srcAlphaBlendFactor = vk::BlendFactor::eOne,
-    .dstAlphaBlendFactor = vk::BlendFactor::eZero,
-    .alphaBlendOp = vk::BlendOp::eAdd,
-    .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                      vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
-  };
-
-  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateFoliage {
-    .logicOpEnable = vk::False,
-    .logicOp = vk::LogicOp::eCopy,
-    .attachmentCount = 1,
-    .pAttachments = &colorBlendAttachmentFoliage,
-    .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
-  };
-
   inline vk::PipelineColorBlendStateCreateInfo colorBlendStateShadow {
     .logicOpEnable = vk::False,
     .attachmentCount = 0,
@@ -139,6 +57,8 @@ namespace vke::gps {
     .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
   };
 
+  // Blends color by source alpha and accumulates coverage in alpha, so what is opaque stays opaque. Every pipeline that
+  // alpha blends into the scene or a view uses it.
   inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentTransparent {
     .blendEnable = vk::True,
     .srcColorBlendFactor = vk::BlendFactor::eSrcAlpha,

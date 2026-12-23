@@ -16,6 +16,50 @@
 #include <utility>
 #include <vector>
 
+// Just enough of GLSL to run Tonemap.glsl's tonemapToDisplay, extracted by CMake
+namespace glsl {
+
+  using uint = uint32_t;
+
+  struct bvec3 {
+    bool r, g, b;
+  };
+
+  struct vec3 {
+    float r, g, b;
+
+    explicit vec3(const double v) : r(static_cast<float>(v)), g(r), b(r) {}
+    vec3(const float r, const float g, const float b) : r(r), g(g), b(b) {}
+  };
+
+  struct vec4 {
+    vec3 rgb;
+    float a;
+
+    vec4(const vec3 rgb, const double a) : rgb(rgb), a(static_cast<float>(a)) {}
+  };
+
+  bvec3 isnan(const vec3 v)
+  {
+    return { std::isnan(v.r), std::isnan(v.g), std::isnan(v.b) };
+  }
+
+  vec3 mix(const vec3 x, const vec3 y, const bvec3 take)
+  {
+    return { take.r ? y.r : x.r, take.g ? y.g : x.g, take.b ? y.b : x.b };
+  }
+
+  vec3 tonemap(const uint op, const vec3 color)
+  {
+    const vke::Rgb mapped = vke::tonemap(static_cast<vke::TonemapOperator>(op), { color.r, color.g, color.b });
+
+    return { mapped[0], mapped[1], mapped[2] };
+  }
+
+#include "TonemapToDisplay.inl"
+
+} // namespace glsl
+
 namespace {
 
   int g_checks = 0;
@@ -357,6 +401,32 @@ namespace {
           "the defaults clamp at 0 EV, manual");
   }
 
+  // The display image is drawn alpha blended into the UI, so no scene alpha may reach it
+  void testDisplayIsOpaque()
+  {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    bool opaque = true;
+
+    for (const auto op : { TonemapOperator::clamp, TonemapOperator::reinhard, TonemapOperator::acesFitted,
+                           TonemapOperator::khronosPbrNeutral })
+    {
+      for (const float alpha : { 0.0f, 0.5f, 1.0f, nan })
+      {
+        const glsl::vec4 scene({ 0.25f, 0.5f, 0.75f }, alpha);
+
+        opaque = opaque && glsl::tonemapToDisplay(static_cast<uint32_t>(op), scene).a == 1.0f;
+      }
+    }
+
+    check(opaque, "a scene alpha of 0, 0.5, 1 or NaN gives a display alpha of 1");
+
+    const glsl::vec4 scene({ nan, 0.5f, 2.0f }, 0.0);
+    const glsl::vec4 display = glsl::tonemapToDisplay(static_cast<uint32_t>(TonemapOperator::clamp), scene);
+
+    check(display.rgb.r == 0.0f && display.rgb.g == 0.5f && display.rgb.b == 1.0f,
+          "the display mapping stores NaN as 0 and clamps the color");
+  }
+
   std::string readFile(const char* path)
   {
     std::ifstream file(path);
@@ -531,6 +601,14 @@ namespace {
                    sizeof(ExposureState), "ExposureAverage.comp's exposure buffer matches ExposureState");
   }
 
+  void testDisplayWrites(const std::string& frag,
+                         const char* name)
+  {
+    const size_t write = frag.find("outColor = tonemapToDisplay(");
+
+    check(write != std::string::npos && frag.find("outColor =") == write && frag.rfind("outColor") == write, name);
+  }
+
 } // namespace
 
 int main()
@@ -550,6 +628,7 @@ int main()
   testSampleCount();
   testSettings();
   testEvLimits();
+  testDisplayIsOpaque();
 
   const std::string exposureGlsl = readFile(VKE_EXPOSURE_GLSL);
   const std::string tonemapGlsl = readFile(VKE_TONEMAP_GLSL);
@@ -561,6 +640,8 @@ int main()
   testAcesGlsl(tonemapGlsl);
   testNeutralGlsl(tonemapGlsl);
   testTonemapBlocks(readFile(VKE_TONEMAP_FRAG));
+  testDisplayWrites(readFile(VKE_TONEMAP_FRAG), "Tonemap.frag writes only what tonemapToDisplay returns");
+  testDisplayWrites(readFile(VKE_TONEMAP_BLOOM_FRAG), "TonemapBloom.frag writes only what tonemapToDisplay returns");
   testAverageBlocks(readFile(VKE_EXPOSURE_AVERAGE_COMP));
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

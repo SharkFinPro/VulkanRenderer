@@ -46,7 +46,7 @@ namespace vke {
           .fragmentShader = "assets/shaders/foliage/Foliage.frag.spv"
         },
         .states {
-          .colorBlendState = gps::colorBlendStateFoliage,
+          .colorBlendState = gps::colorBlendStateTransparent,
           .depthStencilState = gps::depthStencilState,
           .dynamicState = gps::dynamicState,
           .inputAssemblyState = gps::inputAssemblyStateTriangleStrip,
