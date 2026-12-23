@@ -18,6 +18,7 @@ namespace vke {
   class Instance;
   class LogicalDevice;
 
+  // A null pointer argument to a dock call or to setDockedWindowMinimumSize() throws std::invalid_argument.
   class ImGuiInstance {
   public:
     ImGuiInstance(const std::shared_ptr<Window>& window,

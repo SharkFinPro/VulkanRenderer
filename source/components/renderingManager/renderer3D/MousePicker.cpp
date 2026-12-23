@@ -8,6 +8,7 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
 #include "utilities/Buffers.h"
+#include "utilities/RequireArgument.h"
 #include <glm/matrix.hpp>
 #include <cmath>
 #include <cstring>
@@ -76,6 +77,7 @@ namespace vke {
   void MousePicker::requestPick(PickCallback callback)
   {
     requireActive("MousePicker::requestPick");
+    requireArgument(callback, "MousePicker::requestPick", "callback");
 
     m_pickRequests.request(std::move(callback));
   }

@@ -14,6 +14,7 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorAllocator.h"
 #include "components/physicalDevice/PhysicalDevice.h"
+#include "utilities/RequireArgument.h"
 #include <algorithm>
 #include <array>
 #include <stdexcept>
@@ -92,6 +93,7 @@ namespace vke {
                                                        const bool repeat)
   {
     requireActive("AssetManager::loadTexture");
+    requireArgument(path, "AssetManager::loadTexture", "path");
 
     return std::make_shared<Texture2D>(
       m_logicalDevice,
@@ -105,6 +107,7 @@ namespace vke {
                                                  glm::vec3 rotation)
   {
     requireActive("AssetManager::loadModel");
+    requireArgument(path, "AssetManager::loadModel", "path");
 
     return std::make_shared<Model>(
       m_logicalDevice,
@@ -138,6 +141,7 @@ namespace vke {
                                                                    std::shared_ptr<const VolumeSource> source)
   {
     requireActive("AssetManager::createVolumeSurface");
+    requireArgument(source, "AssetManager::createVolumeSurface", "source");
 
     const VolumePaletteContext paletteContext {
       .logicalDevice = m_logicalDevice,
@@ -169,6 +173,9 @@ namespace vke {
     const std::shared_ptr<Model>& model)
   {
     requireActive("AssetManager::loadRenderObject");
+    requireArgument(texture, "AssetManager::loadRenderObject", "texture");
+    requireArgument(specularMap, "AssetManager::loadRenderObject", "specularMap");
+    requireArgument(model, "AssetManager::loadRenderObject", "model");
 
     return std::make_shared<RenderObject>(
       m_logicalDevice,

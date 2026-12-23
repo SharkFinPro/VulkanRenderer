@@ -7,6 +7,8 @@ the home of the utility semantics below.
   `Frustum.cpp` (`cullingMath`), `FrameLimiter.cpp` (`frameLimiter`), `JobPool.cpp` (`jobPool`), `ComputeDispatch.h`
   (`computeDispatch`), `UploadSchedule.h` (`uploadSchedule`), `TextureSlots.h` (`textureSlots`). Keep those free of
   Vulkan and engine includes.
+- `requireArgument` (`RequireArgument.h`, engine independent) is the null check of public calls. It builds its message
+  only when it throws, so it is free to use on per-frame paths.
 - `EventSystem` is header-only with typed listener tuples (e.g. `FramebufferResizeEvent`). Listeners may add or
   remove listeners during emission: removals take effect immediately, additions from the next emission.
 - `Buffers` and `Images` are the low-level VkBuffer/VkImage helpers. `Buffers::createPooledBuffer` binds to a
