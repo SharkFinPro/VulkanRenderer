@@ -523,7 +523,7 @@ both paths show the same background, and a ray traced frame with nothing to trac
   refractivity seen from behind inside glass is lit as its other side. A pane takes three recursion levels (entry,
   exit, what is behind) and two in a row take five, so what is behind both is at the limit.
 - Glass must be a closed mesh with outward winding: a single-sided sheet has no exit surface, so the ray keeps the
-  bent direction and goes on seeing back faces. A leaf's continuation keeps the flags of the ray that hit it, so it
+  bent direction and goes on seeing back faces. A leaf or a cloud passes the ray on with the flags it came with, so it
   finds the exit too. There is no record of nested media: leaving any glass object puts a ray back in air, and between
   two touching panes it bends once more, as if entering from air. A ray going on inside starts `glassRayOffset` past
   the surface, so a pane thinner than that loses its exit; one going on outside starts that much before it. Where
