@@ -17,13 +17,12 @@ the test app catalog.
 - **Headless checks** (`agentDocs`, `blendStates`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`,
   `deviceRanking`, `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
   `frameLimiter`, `frameStatistics`, `frameTimeline`, `imageFile`, `jobPool`, `lightCull`, `lightRange`,
-  `lightSelection`, `modelImport`, `particleBounds`,
-  `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`,
-  `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`,
-  `surfaceExtraction`, `surfaceFormat`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`,
-  `uploadSchedule`, `utf8`,
-  `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`,
-  `windowPlacement`) need no GPU and are registered with CTest
+  `lightSelection`, `lightShading`, `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`,
+  `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`, `sceneMembership`,
+  `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`, `surfaceExtraction`, `surfaceFormat`, `temporal`,
+  `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `utf8`, `vcpkgPins` (a `cmake -P` script),
+  `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are
+  registered with CTest
   (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the
   engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to
   `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
