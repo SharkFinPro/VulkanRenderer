@@ -15,11 +15,11 @@ the test app catalog.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `blendStates`, `bloom`, `cameraKeys`, `cloudMarch`, `computeDispatch`,
-  `cullingMath`, `deviceRanking`, `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`,
-  `fontSelection`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`,
-  `lightSelection`, `lightShading`, `lightValues`, `modelImport`, `particleBounds`, `particleEmitter`,
-  `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`,
-  `refraction`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`,
+  `cullingMath`, `curtainNormals`, `deviceRanking`, `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`,
+  `foliageLayout`, `fontSelection`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`,
+  `lightRange`, `lightSelection`, `lightShading`, `lightValues`, `modelImport`, `particleBounds`, `particleEmitter`,
+  `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayCone`,
+  `rayRecursion`, `refraction`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`,
   `surfaceExtraction`, `surfaceFormat`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`,
   `uploadSchedule`, `utf8`, `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`,
   `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest
@@ -70,6 +70,10 @@ Each validates one system:
 - `swordfern`: two sword ferns with a GUI per fern; `--raster` starts with ray tracing off, `--mirror` stands a
   mirror behind them so the traced image shows them reflected, `--mirrors` stands two facing mirrors around them, so
   rays bounce between them up to the recursion limit.
+- `rayTracing`: a checkered floor at a shallow angle and a mirror on it, for traced texture filtering (`--scene
+  checker`, the default). `--raster` turns ray tracing off, `--main-window` fills the main window with the view and no
+  ImGui, `--camera X,Y,Z` places the camera, `--slide` moves it a fixed step each frame to show shimmer, and `--frames
+  N` runs N frames, prints the mean and median GPU time of the "Trace" span after 60 warm-up frames, and exits.
 - `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
   picture; `--raster`, `--main-window`, `--camera X,Y,Z`, and `--frames N` prints the GPU time of the trace.
 - `objectLoading`: `--frames N` runs N frames and exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a

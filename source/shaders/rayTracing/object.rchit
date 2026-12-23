@@ -9,6 +9,7 @@
 #include "../common/Lighting.glsl"
 #include "../common/Sky.glsl"
 #include "InstanceMasks.glsl"
+#include "RayCone.glsl"
 #include "RayPayload.glsl"
 #include "RayRecursion.glsl"
 #include "Refraction.glsl"
@@ -278,8 +279,9 @@ bool isTouched(int depth, vec3 position)
   return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
 
-// Traces on from a glass surface into payload.color; the sky stands in past the recursion limit
-void traceThroughGlass(int depth, vec3 position, Bend bend)
+// Traces on from a glass surface into payload.color; the sky stands in past the recursion limit. coneWidth is the ray
+// cone's width at the surface.
+void traceThroughGlass(int depth, vec3 position, float coneWidth, Bend bend)
 {
   if (!canTraceFrom(depth))
   {
@@ -288,6 +290,7 @@ void traceThroughGlass(int depth, vec3 position, Bend bend)
   }
 
   payload.depth = depth + 1;
+  payload.coneWidth = coneWidth;
   traceRayEXT(
     tlas,
     bend.insideGlass ? gl_RayFlagsNoneEXT : gl_RayFlagsCullBackFacingTrianglesEXT,
@@ -307,6 +310,8 @@ void main()
 {
   // The level this hit runs at, read before any trace below changes the payload
   const int depth = payload.depth;
+  // The cone's width at the hit, also read now: it is the width where the secondary rays start
+  const float hitWidth = coneWidthAt(payload.coneWidth, payload.coneSpread, gl_HitTEXT);
 
   vec3 bary = vec3(1.0 - barycentrics.x - barycentrics.y,
   barycentrics.x,
@@ -338,8 +343,18 @@ void main()
   vec3 normal = normalize(bary.x * v0.normal   + bary.y * v1.normal   + bary.z * v2.normal);
   vec2 texCoord = bary.x * v0.texCoord + bary.y * v1.texCoord + bary.z * v2.texCoord;
 
-  vec3 texColor = texture(textures[nonuniformEXT(info.textureIndex)], texCoord).rgb;
-  vec3 specColor = texture(textures[nonuniformEXT(info.specularIndex)], texCoord).rgb;
+  // The pixel's footprint on the triangle, as texture gradients for the anisotropic filtering raster has
+  const mat3 objectToWorld = mat3(gl_ObjectToWorldEXT);
+  const vec3 edge1 = objectToWorld * (v1.pos - v0.pos);
+  const vec3 edge2 = objectToWorld * (v2.pos - v0.pos);
+  const vec3 faceNormal = normalize(cross(edge1, edge2));
+  const vec3 across = coneAcrossAxis(gl_WorldRayDirectionEXT, faceNormal, hitWidth);
+  const vec3 along = coneAlongAxis(gl_WorldRayDirectionEXT, faceNormal, hitWidth);
+  const vec2 gradAcross = footprintGradient(across, edge1, edge2, v1.texCoord - v0.texCoord, v2.texCoord - v0.texCoord);
+  const vec2 gradAlong = footprintGradient(along, edge1, edge2, v1.texCoord - v0.texCoord, v2.texCoord - v0.texCoord);
+
+  vec3 texColor = textureGrad(textures[nonuniformEXT(info.textureIndex)], texCoord, gradAcross, gradAlong).rgb;
+  vec3 specColor = textureGrad(textures[nonuniformEXT(info.specularIndex)], texCoord, gradAcross, gradAlong).rgb;
 
   vec3 localPos = bary.x * v0.pos + bary.y * v1.pos + bary.z * v2.pos;
   vec3 fragPos = vec3(gl_ObjectToWorldEXT * vec4(localPos, 1.0));
@@ -357,7 +372,7 @@ void main()
       const Bend bend = isTouched(depth, fragPos)
                         ? Bend(gl_WorldRayDirectionEXT, false)
                         : bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, false);
-      traceThroughGlass(depth, fragPos, bend);
+      traceThroughGlass(depth, fragPos, hitWidth, bend);
 
       payload.depth = depth;
       payload.hitDistance = gl_HitTEXT;
@@ -475,6 +490,7 @@ void main()
     vec3 reflectDir = reflect(gl_WorldRayDirectionEXT, fragNormal);
 
     payload.depth = depth + 1;
+    payload.coneWidth = hitWidth;
     traceRayEXT(
       tlas,
       gl_RayFlagsCullBackFacingTrianglesEXT,
@@ -494,7 +510,8 @@ void main()
 
   if (info.refractivity > 0.0)
   {
-    traceThroughGlass(depth, fragPos, bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, true));
+    traceThroughGlass(depth, fragPos, hitWidth,
+                      bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, true));
 
     result = mix(result, payload.color, info.refractivity);
   }

@@ -14,6 +14,7 @@ set(TESTS
   objectLoading
   particleEmitters
   particleSimulation
+  rayTracing
   renderObject
   shadows
   smoke
@@ -55,6 +56,10 @@ add_dependencies(build_all cameraKeys)
 add_subdirectory(cloudMarch)
 add_test(NAME cloudMarch COMMAND cloudMarch)
 add_dependencies(build_all cloudMarch)
+
+add_subdirectory(curtainNormals)
+add_test(NAME curtainNormals COMMAND curtainNormals)
+add_dependencies(build_all curtainNormals)
 
 add_subdirectory(cullingMath)
 add_test(NAME cullingMath COMMAND cullingMath)
@@ -181,6 +186,10 @@ add_dependencies(build_all lightShading)
 add_subdirectory(shadowBias)
 add_test(NAME shadowBias COMMAND shadowBias)
 add_dependencies(build_all shadowBias)
+
+add_subdirectory(rayCone)
+add_test(NAME rayCone COMMAND rayCone)
+add_dependencies(build_all rayCone)
 
 add_subdirectory(refraction)
 add_test(NAME refraction COMMAND refraction)

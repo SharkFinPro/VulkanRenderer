@@ -4,6 +4,7 @@
 // The surface a ray hit on traced foliage, shared by its any hit (alpha cutout) and closest hit (lighting) shaders. The
 // foliage BLAS holds one geometry per traced submission, each a non-indexed triangle list of world-space vertices.
 #include "../foliage/FoliageVertex.glsl"
+#include "RayCone.glsl"
 
 // Mirrors FoliageGeometryInfo in FoliageTracer.h: 16 bytes
 struct FoliageGeometryInfo {
@@ -18,22 +19,13 @@ layout(binding = 10, set = 0) readonly buffer FoliageGeometryBuffer {
 
 layout(binding = 11, set = 0) uniform sampler2D textures[];
 
-layout(binding = 2, set = 0) uniform RayTracingCamera {
-  mat4 viewInverse;
-  mat4 projInverse;
-  mat4 projection;
-  vec3 position;
-  float nearPlane;
-  float farPlane;
-  uint cullMask;
-} rtCamera;
-
 struct FoliageSurface {
   vec3 position;
   vec4 color;
 };
 
-FoliageSurface foliageSurface(vec2 barycentrics)
+// coneWidth is the ray cone's width at the hit
+FoliageSurface foliageSurface(vec2 barycentrics, const float coneWidth)
 {
   FoliageGeometryInfo geometry = foliageGeometries[gl_GeometryIndexEXT];
   const uint first = geometry.firstVertex + 3 * gl_PrimitiveID;
@@ -55,23 +47,17 @@ FoliageSurface foliageSurface(vec2 barycentrics)
   surface.position = bary.x * p0 + bary.y * p1 + bary.z * p2;
   const vec2 texCoord = bary.x * t0 + bary.y * t1 + bary.z * t2;
 
-  // A mip level from a ray cone: the pixel's spread over the hit distance against the triangle's texels per unit of
-  // world area. Unlike volume.rchit it is not widened at grazing angles, since raster samples the leaves with
-  // anisotropic filtering, which takes its mip from the footprint's short axis.
+  // The pixel's footprint on the triangle, as texture gradients for the anisotropic filtering raster has
   const uint textureIndex = geometry.textureIndex;
-  const vec2 textureExtent = vec2(max(textureSize(textures[nonuniformEXT(textureIndex)], 0), ivec2(1)));
+  const vec3 edge1 = p1 - p0;
+  const vec3 edge2 = p2 - p0;
+  const vec3 faceNormal = normalize(cross(edge1, edge2));
+  const vec3 across = coneAcrossAxis(gl_WorldRayDirectionEXT, faceNormal, coneWidth);
+  const vec3 along = coneAlongAxis(gl_WorldRayDirectionEXT, faceNormal, coneWidth);
+  const vec2 gradAcross = footprintGradient(across, edge1, edge2, t1 - t0, t2 - t0);
+  const vec2 gradAlong = footprintGradient(along, edge1, edge2, t1 - t0, t2 - t0);
 
-  const vec3 worldCross = cross(p1 - p0, p2 - p0);
-  const vec2 texelEdge1 = (t1 - t0) * textureExtent;
-  const vec2 texelEdge2 = (t2 - t0) * textureExtent;
-  const float worldArea = max(length(worldCross), 1e-12);
-  const float texelArea = abs(texelEdge1.x * texelEdge2.y - texelEdge1.y * texelEdge2.x);
-
-  const float spread = 2.0 / (abs(rtCamera.projection[1][1]) * float(gl_LaunchSizeEXT.y));
-  const float footprint = gl_HitTEXT * spread;
-  const float lod = log2(max(footprint * sqrt(texelArea / worldArea), 1e-6));
-
-  surface.color = textureLod(textures[nonuniformEXT(textureIndex)], texCoord, lod);
+  surface.color = textureGrad(textures[nonuniformEXT(textureIndex)], texCoord, gradAcross, gradAlong);
 
   return surface;
 }
