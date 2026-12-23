@@ -17,7 +17,8 @@ the test app catalog.
 - **Headless checks** (`agentDocs`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
   `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `frameLimiter`, `frameStatistics`,
   `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`,
-  `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`,
+  `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayCone`,
+  `rayRecursion`,
   `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `temporal`, `texture3DSize`,
   `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`,
   `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest
@@ -68,6 +69,10 @@ Each validates one system:
 - `swordfern`: two sword ferns with a GUI per fern; `--raster` starts with ray tracing off, `--mirror` stands a
   mirror behind them so the traced image shows them reflected, `--mirrors` stands two facing mirrors around them, so
   rays bounce between them up to the recursion limit.
+- `rayTracing`: a checkered floor at a shallow angle and a mirror on it, for traced texture filtering (`--scene
+  checker`, the default). `--raster` turns ray tracing off, `--main-window` fills the main window with the view and no
+  ImGui, `--camera X,Y,Z` places the camera, `--slide` moves it a fixed step each frame to show shimmer, and `--frames
+  N` runs N frames, prints the mean and median GPU time of the "Trace" span after 60 warm-up frames, and exits.
 - `objectLoading`: `--frames N` runs N frames and exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
   texture, model, render object, light, smoke system, particle system and mesh past the engine's scope, then drops
   them, which must leave no validation error and exit code 0; `--check-inert` (implies it) also calls the held

@@ -19,7 +19,9 @@ hitAttributeEXT vec2 barycentrics;
 // leaf's opacity there is alpha squared
 void main()
 {
-  const FoliageSurface surface = foliageSurface(barycentrics);
+  // Read before the trace below, whose hit shaders write the payload
+  const float coneWidth = payload.coneWidth;
+  const FoliageSurface surface = foliageSurface(barycentrics, coneWidthAt(coneWidth, payload.coneSpread, gl_HitTEXT));
 
   vec3 result = foliageLighting(surface.color.rgb, surface.position);
 
@@ -30,6 +32,7 @@ void main()
   if (opacity < 1.0 && canTraceFrom(currentDepth))
   {
     payload.depth = currentDepth + 1;
+    payload.coneWidth = coneWidthAt(coneWidth, payload.coneSpread, gl_HitTEXT + 0.001);
     traceRayEXT(
       tlas,
       gl_RayFlagsCullBackFacingTrianglesEXT,

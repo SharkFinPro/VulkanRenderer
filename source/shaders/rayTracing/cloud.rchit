@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_tracing : require
+#include "RayCone.glsl"
 #include "RayPayload.glsl"
 #include "RayRecursion.glsl"
 
@@ -26,6 +27,7 @@ void main()
   if (canTraceFrom(currentDepth))
   {
     payload.depth = currentDepth + 1;
+    payload.coneWidth = coneWidthAt(payload.coneWidth, payload.coneSpread, cloudHit.exit + 0.001);
     traceRayEXT(
       tlas,
       gl_RayFlagsCullBackFacingTrianglesEXT,

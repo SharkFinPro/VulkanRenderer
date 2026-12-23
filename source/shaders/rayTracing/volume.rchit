@@ -6,6 +6,7 @@
 #include "../common/Lighting.glsl"
 #include "../common/VolumeMaterial.glsl"
 #include "InstanceMasks.glsl"
+#include "RayCone.glsl"
 #include "RayPayload.glsl"
 #include "RayRecursion.glsl"
 
@@ -54,16 +55,6 @@ layout(binding = 8, set = 0) readonly buffer VolumeChunkBuffer {
 
 // Albedo and specular arrays of this frame's palettes: palette i is at 2i and 2i + 1
 layout(binding = 9, set = 0) uniform sampler2DArray volumePaletteArrays[64];
-
-layout(binding = 2, set = 0) uniform RayTracingCamera {
-  mat4 viewInverse;
-  mat4 projInverse;
-  mat4 projection;
-  vec3 position;
-  float nearPlane;
-  float farPlane;
-  uint cullMask;
-} rtCamera;
 
 layout(set = 1, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
@@ -167,6 +158,11 @@ void main()
 
   const vec3 fragPos = vec3(gl_ObjectToWorldEXT * vec4(localPos, 1.0));
 
+  const mat3 objectToWorld = mat3(gl_ObjectToWorldEXT);
+  const vec3 edge1 = objectToWorld * (vec3(v1.px, v1.py, v1.pz) - vec3(v0.px, v0.py, v0.pz));
+  const vec3 edge2 = objectToWorld * (vec3(v2.px, v2.py, v2.pz) - vec3(v0.px, v0.py, v0.pz));
+  const vec3 faceNormal = normalize(cross(edge1, edge2));
+
   vec3 normal = normalize(localNormal * mat3(gl_WorldToObjectEXT));
 
   // Double-sided: a back face (the surface seen from inside the solid) is lit as its other side. Which side the ray hit is
@@ -190,15 +186,13 @@ void main()
 
   const vec3 axisWeights = triplanarWeights(normal);
 
-  // An approximation of the mip level from a ray cone: the pixel's spread angle over the hit distance, widened where
-  // the surface is seen at a grazing angle. Exact for primary rays; a secondary ray only knows its own hit distance.
-  const float spread = 2.0 / (abs(rtCamera.projection[1][1]) * float(gl_LaunchSizeEXT.y));
-  const float footprint = gl_HitTEXT * spread / max(abs(dot(normal, gl_WorldRayDirectionEXT)), 0.25);
+  // The pixel's footprint on the triangle, projected like the position for each triplanar axis
+  const float width = coneWidthAt(payload.coneWidth, payload.coneSpread, gl_HitTEXT);
+  const vec3 across = coneAcrossAxis(gl_WorldRayDirectionEXT, faceNormal, width);
+  const vec3 along = coneAlongAxis(gl_WorldRayDirectionEXT, faceNormal, width);
 
   const uint albedoArrayIndex = 2 * chunk.paletteIndex;
   const uint specularArrayIndex = albedoArrayIndex + 1;
-  const vec2 albedoSize = vec2(max(textureSize(volumePaletteArrays[nonuniformEXT(albedoArrayIndex)], 0).xy, ivec2(1)));
-  const vec2 specularSize = vec2(max(textureSize(volumePaletteArrays[nonuniformEXT(specularArrayIndex)], 0).xy, ivec2(1)));
 
   vec3 albedo = vec3(0.0);
   vec3 specColor = vec3(0.0);
@@ -224,12 +218,14 @@ void main()
       }
 
       const vec2 uv = projectAxis(axis, fragPos) * scale;
+      const vec2 gradAcross = projectAxis(axis, across) * scale;
+      const vec2 gradAlong = projectAxis(axis, along) * scale;
       const float weight = materialWeight * axisWeights[axis];
-      const float albedoLod = log2(max(footprint * scale * max(albedoSize.x, albedoSize.y), 1e-6));
-      const float specularLod = log2(max(footprint * scale * max(specularSize.x, specularSize.y), 1e-6));
 
-      albedo += weight * textureLod(volumePaletteArrays[nonuniformEXT(albedoArrayIndex)], vec3(uv, layer), albedoLod).rgb;
-      specColor += weight * textureLod(volumePaletteArrays[nonuniformEXT(specularArrayIndex)], vec3(uv, layer), specularLod).rgb;
+      albedo += weight *
+        textureGrad(volumePaletteArrays[nonuniformEXT(albedoArrayIndex)], vec3(uv, layer), gradAcross, gradAlong).rgb;
+      specColor += weight *
+        textureGrad(volumePaletteArrays[nonuniformEXT(specularArrayIndex)], vec3(uv, layer), gradAcross, gradAlong).rgb;
     }
 
     totalWeight += materialWeight;

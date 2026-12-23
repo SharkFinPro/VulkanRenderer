@@ -63,9 +63,9 @@ foliage tracer or their shaders, and update it in the same change when that beha
 - `foliage.rahit` ignores hits on texels below `FOLIAGE_DISCARD_ALPHA`, as `Foliage.frag` discards them.
   `foliage.rchit` lights the hit with `foliageLighting` and blends it over a continuation ray by alpha squared, the
   opacity alpha to coverage and blending give a raster texel together, while reporting the leaf's own hit distance as
-  raster writes its depth. The mip level comes from a ray cone without the grazing-angle widening, matching raster's
-  anisotropic filtering (`FoliageHit.glsl`); secondary rays reuse the camera's pixel spread, so their mips are only
-  approximate.
+  raster writes its depth. Both hit shaders sample with gradients from the ray cone, which gives them raster's
+  anisotropic filtering on camera and secondary rays alike
+  ([rendering.md](rendering.md#ray-tracing); `FoliageHit.glsl`).
 
 ## Adding a kind (grass, trees)
 
