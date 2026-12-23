@@ -4,6 +4,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     # Fonts
     components/assets/fonts/Font.cpp
     components/assets/fonts/Font.h
+    components/assets/fonts/GlyphAtlasLayout.h
     components/assets/fonts/Utf8.cpp
     components/assets/fonts/Utf8.h
 
@@ -41,6 +42,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/particleSystems/SmokeSystem.h
 
     # Textures
+    components/assets/textures/ImageFile.cpp
+    components/assets/textures/ImageFile.h
     components/assets/textures/Texture.cpp
     components/assets/textures/Texture.h
     components/assets/textures/Texture2D.cpp

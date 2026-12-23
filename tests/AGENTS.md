@@ -16,8 +16,8 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `blendStates`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`,
   `deviceRanking`, `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
-  `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`,
-  `modelImport`, `particleBounds`,
+  `frameLimiter`, `frameStatistics`, `frameTimeline`, `imageFile`, `jobPool`, `lightCull`, `lightRange`,
+  `lightSelection`, `modelImport`, `particleBounds`,
   `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`,
   `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`,
   `surfaceExtraction`, `surfaceFormat`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`,
@@ -79,6 +79,8 @@ Each validates one system:
   layer (and in a debug build, which asserts that nothing else holds the device). `--check-null` makes every checked
   public call with a null before the first frame and exits non-zero unless each throws `std::invalid_argument` naming
   the call and argument (and the documented null no-ops do not throw), then runs the frames (60 without `--frames`).
+  `--check-assets` loads a texture, a model and a font from a missing file and from a file of another kind, and exits
+  non-zero unless each throws `std::runtime_error` naming the file, then runs the frames likewise.
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time, switch
   presets (Streaks and Ripples show the velocity and horizontal facings) and toggle looping. `--preset E P` (repeatable)
   starts emitter E on preset P; `--second-view` adds a second camera; `--raster` turns ray tracing off; `--frames N`

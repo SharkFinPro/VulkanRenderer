@@ -1,13 +1,122 @@
 #include "Font.h"
 #include "components/assets/textures/TextureGlyph.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
-#include <cmath>
+#include <freetype/fterrors.h>
+#include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <fstream>
 #include <stdexcept>
+#include <system_error>
 #include <utility>
 
 namespace vke {
+
+  namespace {
+
+    using FreeTypeLibrary = std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)>;
+    using FreeTypeFace = std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)>;
+
+    std::runtime_error fontFailure(const std::string& fileName,
+                                   const std::string& reason)
+    {
+      return std::runtime_error("Failed to load font " + fileName + ": " + reason);
+    }
+
+    std::string freeTypeReason(const std::string& what,
+                               const FT_Error error)
+    {
+      std::string reason = what + " (FreeType error " + std::to_string(error);
+
+      if (const char* text = FT_Error_String(error))
+      {
+        reason += std::string(", ") + text;
+      }
+
+      return reason + ")";
+    }
+
+    FreeTypeLibrary createLibrary(const std::string& fileName)
+    {
+      FT_Library library = nullptr;
+
+      if (const FT_Error error = FT_Init_FreeType(&library))
+      {
+        throw fontFailure(fileName, freeTypeReason("FreeType did not initialize", error));
+      }
+
+      return { library, &FT_Done_FreeType };
+    }
+
+    // The buffer must outlive the face
+    FreeTypeFace createFace(const FT_Library library,
+                            const std::string& fileName,
+                            const std::vector<uint8_t>& fontBuffer,
+                            const uint32_t fontSize)
+    {
+      FT_Face newFace = nullptr;
+
+      if (const FT_Error error = FT_New_Memory_Face(library, fontBuffer.data(),
+                                                    static_cast<FT_Long>(fontBuffer.size()), 0, &newFace))
+      {
+        throw fontFailure(fileName, freeTypeReason("not a font FreeType can read", error));
+      }
+
+      FreeTypeFace face { newFace, &FT_Done_Face };
+
+      if (const FT_Error error = FT_Set_Pixel_Sizes(face.get(), 0, fontSize))
+      {
+        throw fontFailure(fileName, freeTypeReason("cannot set the font size " + std::to_string(fontSize), error));
+      }
+
+      return face;
+    }
+
+    GlyphAtlasLayout measureAtlas(const FT_Face face,
+                                  const std::vector<FT_ULong>& charset,
+                                  const std::string& fileName,
+                                  const uint32_t fontSize,
+                                  const uint32_t maxDimension)
+    {
+      uint32_t maxGlyphWidth = 0;
+      uint32_t maxGlyphHeight = 0;
+      FT_Error loadError = 0;
+
+      for (const FT_ULong charcode : charset)
+      {
+        if (const FT_Error error = FT_Load_Char(face, charcode, FT_LOAD_RENDER))
+        {
+          loadError = error;
+          continue;
+        }
+        maxGlyphWidth = std::max(maxGlyphWidth, face->glyph->bitmap.width);
+        maxGlyphHeight = std::max(maxGlyphHeight, face->glyph->bitmap.rows);
+      }
+
+      const GlyphAtlasLayout layout = layoutGlyphAtlas(charset.size(), maxGlyphWidth, maxGlyphHeight);
+
+      if (layout.width == 0 || layout.height == 0)
+      {
+        const std::string reason = "no glyphs to draw at size " + std::to_string(fontSize);
+
+        throw fontFailure(fileName, loadError ? freeTypeReason(reason, loadError) : reason);
+      }
+
+      if (layout.width > maxDimension || layout.height > maxDimension)
+      {
+        const std::string limit = std::to_string(maxDimension);
+
+        throw fontFailure(fileName, "the glyph atlas at size " + std::to_string(fontSize) + " is " +
+                                    std::to_string(layout.width) + " x " + std::to_string(layout.height) +
+                                    ", larger than the device's limit of " + limit + " x " + limit);
+      }
+
+      return layout;
+    }
+
+  } // namespace
 
   Font::Font(const std::shared_ptr<LogicalDevice>& logicalDevice,
              const std::string& fileName,
@@ -18,7 +127,7 @@ namespace vke {
   {
     const auto fontBuffer = loadFontFromFile(fileName);
 
-    createGlyphAtlas(logicalDevice, commandPool, fontBuffer, fontSize);
+    createGlyphAtlas(logicalDevice, commandPool, fileName, fontBuffer, fontSize);
 
     createDescriptorSet(logicalDevice, descriptorAllocator, descriptorSetLayout);
   }
@@ -42,11 +151,12 @@ namespace vke {
 
   std::vector<uint8_t> Font::loadFontFromFile(const std::string& fileName)
   {
+    errno = 0;
     std::ifstream file(fileName, std::ios::ate | std::ios::binary);
 
     if (!file.is_open())
     {
-      throw std::runtime_error("Failed to open file: " + fileName);
+      throw fontFailure(fileName, "cannot open the file (" + std::generic_category().message(errno) + ")");
     }
 
     file.seekg(0);
@@ -54,7 +164,7 @@ namespace vke {
 
     if (!file)
     {
-      throw std::runtime_error("Failed to read file: " + fileName);
+      throw fontFailure(fileName, "cannot read the file");
     }
 
     file.close();
@@ -64,46 +174,33 @@ namespace vke {
 
   void Font::createGlyphAtlas(const std::shared_ptr<LogicalDevice>& logicalDevice,
                               const vk::CommandPool commandPool,
+                              const std::string& fileName,
                               const std::vector<uint8_t>& fontBuffer,
                               const uint32_t fontSize)
   {
-    FT_Library ft;
-    if (FT_Init_FreeType(&ft))
-    {
-      throw std::runtime_error("Failed to initialize FreeType");
-    }
+    const uint32_t maxDimension = logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension2D;
 
-    FT_Face face;
-    if (FT_New_Memory_Face(ft, fontBuffer.data(), static_cast<FT_Long>(fontBuffer.size()), 0, &face))
-    {
-      FT_Done_FreeType(ft);
-      throw std::runtime_error("Failed to load font from memory");
-    }
+    // The face is declared after the library, so it is released first
+    const FreeTypeLibrary library = createLibrary(fileName);
+    const FreeTypeFace face = createFace(library.get(), fileName, fontBuffer, fontSize);
 
-    FT_Set_Pixel_Sizes(face, 0, fontSize);
+    const auto charset = getCharset(face.get());
 
-    const auto charset = getCharset(face);
+    const GlyphAtlasLayout layout = measureAtlas(face.get(), charset, fileName, fontSize, maxDimension);
 
-    uint32_t maxGlyphWidth, maxGlyphHeight, glyphsPerRow, atlasWidth, atlasHeight;
-    auto atlasBuffer = createAtlasBuffer(face, charset, maxGlyphWidth, maxGlyphHeight,
-                                         glyphsPerRow, atlasWidth, atlasHeight);
+    std::vector<uint8_t> atlasBuffer(layout.width * layout.height, 0);
 
-
-    populateAtlasBuffer(face, charset, atlasBuffer, maxGlyphWidth, maxGlyphHeight,
-                        glyphsPerRow, atlasWidth, atlasHeight);
+    populateAtlasBuffer(face.get(), charset, atlasBuffer, layout);
 
     m_glyphTexture = std::make_shared<TextureGlyph>(
       logicalDevice,
       commandPool,
       atlasBuffer.data(),
-      atlasWidth,
-      atlasHeight
+      static_cast<uint32_t>(layout.width),
+      static_cast<uint32_t>(layout.height)
     );
 
-    m_maxGlyphHeight = static_cast<float>(maxGlyphHeight);
-
-    FT_Done_Face(face);
-    FT_Done_FreeType(ft);
+    m_maxGlyphHeight = static_cast<float>(layout.glyphHeight);
   }
 
   std::vector<FT_ULong> Font::getCharset(const FT_Face face)
@@ -121,45 +218,14 @@ namespace vke {
     return charset;
   }
 
-  std::vector<uint8_t> Font::createAtlasBuffer(const FT_Face face,
-                                               const std::vector<FT_ULong>& charset,
-                                               uint32_t& maxGlyphWidth,
-                                               uint32_t& maxGlyphHeight,
-                                               uint32_t& glyphsPerRow,
-                                               uint32_t& atlasWidth,
-                                               uint32_t& atlasHeight)
-  {
-    maxGlyphWidth = 0;
-    maxGlyphHeight = 0;
-
-    for (const FT_ULong charcode : charset)
-    {
-      if (FT_Load_Char(face, charcode, FT_LOAD_RENDER))
-      {
-        continue;
-      }
-      maxGlyphWidth = std::max(maxGlyphWidth, face->glyph->bitmap.width);
-      maxGlyphHeight = std::max(maxGlyphHeight, face->glyph->bitmap.rows);
-    }
-
-    glyphsPerRow = static_cast<uint32_t>(std::ceil(std::sqrt(charset.size())));
-    atlasWidth = glyphsPerRow * maxGlyphWidth;
-    atlasHeight = glyphsPerRow * maxGlyphHeight;
-
-    std::vector<uint8_t> atlasBuffer(atlasWidth * atlasHeight, 0);
-
-    return atlasBuffer;
-  }
-
   void Font::populateAtlasBuffer(const FT_Face face,
                                  const std::vector<FT_ULong>& charset,
                                  std::vector<uint8_t>& atlasBuffer,
-                                 const uint32_t maxGlyphWidth,
-                                 const uint32_t maxGlyphHeight,
-                                 const uint32_t glyphsPerRow,
-                                 const uint32_t atlasWidth,
-                                 const uint32_t atlasHeight)
+                                 const GlyphAtlasLayout& layout)
   {
+    const auto atlasWidth = static_cast<uint32_t>(layout.width);
+    const auto atlasHeight = static_cast<uint32_t>(layout.height);
+
     uint32_t x = 0;
     uint32_t y = 0;
     uint32_t currentGlyph = 0;
@@ -196,13 +262,13 @@ namespace vke {
         .advance = static_cast<float>(face->glyph->advance.x >> 6)
       });
 
-      x += maxGlyphWidth;
+      x += layout.glyphWidth;
       currentGlyph++;
 
-      if (currentGlyph % glyphsPerRow == 0)
+      if (currentGlyph % layout.glyphsPerRow == 0)
       {
         x = 0;
-        y += maxGlyphHeight;
+        y += layout.glyphHeight;
       }
     }
   }

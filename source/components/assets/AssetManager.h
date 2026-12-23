@@ -65,9 +65,12 @@ namespace vke {
                  std::shared_ptr<UploadQueue> uploadQueue,
                  const std::shared_ptr<JobPool>& jobPool);
 
+    // Throws std::runtime_error with the path and reason if the file cannot be read or decoded, or if the image is
+    // larger than the device allows.
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
                                                          bool repeat = true);
 
+    // Throws std::runtime_error with the path and reason if the file cannot be read or has nothing to draw.
     [[nodiscard]] std::shared_ptr<Model> loadModel(const char* path,
                                                    glm::vec3 rotation = { 0, 0, 0 });
 
@@ -124,6 +127,8 @@ namespace vke {
     void registerFont(std::string fontName,
                       std::string fontPath);
 
+    // Throws std::runtime_error naming an unregistered font, or with the file's path and reason if a font cannot be
+    // built from it at this size.
     [[nodiscard]] std::shared_ptr<Font> getFont(const std::string& fontName,
                                                 uint32_t fontSize);
 
