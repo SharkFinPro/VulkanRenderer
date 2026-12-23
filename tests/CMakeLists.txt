@@ -196,6 +196,10 @@ add_subdirectory(uploadSchedule)
 add_test(NAME uploadSchedule COMMAND uploadSchedule)
 add_dependencies(build_all uploadSchedule)
 
+add_subdirectory(smokeMotion)
+add_test(NAME smokeMotion COMMAND smokeMotion)
+add_dependencies(build_all smokeMotion)
+
 add_subdirectory(surfaceExtraction)
 add_test(NAME surfaceExtraction COMMAND surfaceExtraction)
 add_dependencies(build_all surfaceExtraction)

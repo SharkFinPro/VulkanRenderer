@@ -6,20 +6,33 @@
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/VulkanEngine.h>
 #include <imgui.h>
+#include <cmath>
 #include <iostream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+// --offset D: how far along x the whole scene stands, so runs far from and at the origin can be compared
+float parseOffset(int argc,
+                  char* argv[]);
 
 void createLights(const vke::VulkanEngine& renderer,
-                  std::vector<std::shared_ptr<vke::Light>>& lights);
+                  std::vector<std::shared_ptr<vke::Light>>& lights,
+                  float offset);
 
-std::vector<std::shared_ptr<vke::SmokeSystem>> createSmokeSystems(const vke::VulkanEngine& renderer);
+std::vector<std::shared_ptr<vke::SmokeSystem>> createSmokeSystems(const vke::VulkanEngine& renderer,
+                                                                  float offset);
 
 void displaySmokeSystemGui(const std::shared_ptr<vke::SmokeSystem>& smokeSystem,
                            uint32_t id);
 
-int main()
+int main(const int argc,
+         char* argv[])
 {
   try
   {
+    const float offset = parseOffset(argc, argv);
+
     const vke::EngineConfig engineConfig {
       .window {
         .width = 800,
@@ -28,7 +41,7 @@ int main()
         .closeOnEscape = true
       },
       .camera {
-        .position = { 0.0f, 5.0f, -15.0f }
+        .position = { offset, 5.0f, -15.0f }
       }
     };
 
@@ -45,12 +58,12 @@ int main()
     const auto model = renderer.getAssetManager()->loadModel("assets/models/square.glb");
 
     const auto object = renderer.getAssetManager()->loadRenderObject(texture, specularMap, model);
-    object->setPosition({ 0, 0, 0 });
+    object->setPosition({ offset, 0, 0 });
 
     std::vector<std::shared_ptr<vke::Light>> lights;
-    createLights(renderer, lights);
+    createLights(renderer, lights, offset);
 
-    const auto smokeSystems = createSmokeSystems(renderer);
+    const auto smokeSystems = createSmokeSystems(renderer, offset);
 
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
@@ -89,31 +102,71 @@ int main()
   return EXIT_SUCCESS;
 }
 
-void createLights(const vke::VulkanEngine& renderer,
-                  std::vector<std::shared_ptr<vke::Light>>& lights)
+float parseOffset(const int argc,
+                  char* argv[])
 {
-  lights.push_back(renderer.getLightingManager()->createPointLight({0, 1.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.1f, 0.5f, 1.0f));
+  if (argc == 1)
+  {
+    return 0.0f;
+  }
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, 1.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.5f, 1.0f));
+  const auto malformed = [] {
+    return std::invalid_argument("usage: smoke [--offset D], D a finite number");
+  };
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, 1.5f, -5.0f}, {0.5f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
+  if (argc != 3 || std::string_view(argv[1]) != "--offset")
+  {
+    throw malformed();
+  }
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, 1.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.5f, 1.0f));
+  const std::string text = argv[2];
+  size_t used = 0;
+  float offset = 0.0f;
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, 1.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
+  try
+  {
+    offset = std::stof(text, &used);
+  }
+  catch (const std::logic_error&)
+  {
+    throw malformed();
+  }
+
+  if (used != text.size() || !std::isfinite(offset))
+  {
+    throw malformed();
+  }
+
+  return offset;
 }
 
-std::vector<std::shared_ptr<vke::SmokeSystem>> createSmokeSystems(const vke::VulkanEngine& renderer)
+void createLights(const vke::VulkanEngine& renderer,
+                  std::vector<std::shared_ptr<vke::Light>>& lights,
+                  const float offset)
+{
+  lights.push_back(renderer.getLightingManager()->createPointLight({offset, 1.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.1f, 0.5f, 1.0f));
+
+  lights.push_back(renderer.getLightingManager()->createPointLight({offset + 5.0f, 1.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.5f, 1.0f));
+
+  lights.push_back(renderer.getLightingManager()->createPointLight({offset - 5.0f, 1.5f, -5.0f}, {0.5f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
+
+  lights.push_back(renderer.getLightingManager()->createPointLight({offset + 5.0f, 1.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.5f, 1.0f));
+
+  lights.push_back(renderer.getLightingManager()->createPointLight({offset - 5.0f, 1.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
+}
+
+std::vector<std::shared_ptr<vke::SmokeSystem>> createSmokeSystems(const vke::VulkanEngine& renderer,
+                                                                  const float offset)
 {
   std::vector<std::shared_ptr<vke::SmokeSystem>> systems;
 
   constexpr uint32_t numParticles = 2'500'000;
 
-  systems.push_back(renderer.getAssetManager()->createSmokeSystem({0, 0.95f, 0}, numParticles));
-  systems.push_back(renderer.getAssetManager()->createSmokeSystem({-5, 0.95f, -5}, numParticles * 2));
-  systems.push_back(renderer.getAssetManager()->createSmokeSystem({-5, 0.95f, 5}, numParticles / 2));
-  systems.push_back(renderer.getAssetManager()->createSmokeSystem({5, .95f, 5}, numParticles * 2));
-  systems.push_back(renderer.getAssetManager()->createSmokeSystem({5, 0.95f, -5}, numParticles / 2));
+  systems.push_back(renderer.getAssetManager()->createSmokeSystem({offset, 0.95f, 0}, numParticles));
+  systems.push_back(renderer.getAssetManager()->createSmokeSystem({offset - 5, 0.95f, -5}, numParticles * 2));
+  systems.push_back(renderer.getAssetManager()->createSmokeSystem({offset - 5, 0.95f, 5}, numParticles / 2));
+  systems.push_back(renderer.getAssetManager()->createSmokeSystem({offset + 5, .95f, 5}, numParticles * 2));
+  systems.push_back(renderer.getAssetManager()->createSmokeSystem({offset + 5, 0.95f, -5}, numParticles / 2));
 
   return systems;
 }

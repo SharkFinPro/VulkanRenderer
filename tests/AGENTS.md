@@ -18,14 +18,15 @@ the test app catalog.
   `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `frameLimiter`, `frameStatistics`,
   `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`,
   `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`,
-  `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `temporal`, `texture3DSize`,
-  `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`,
-  `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest
-  (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the
-  engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to
-  `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
-  engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine files include
-  each other by paths rooted there. `agentDocs` holds the agent docs to their budgets and checks their links.
+  `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`, `surfaceExtraction`, `temporal`,
+  `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `velocity`,
+  `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered
+  with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of
+  linking the engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files
+  relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One
+  that compiles engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine
+  files include each other by paths rooted there. `agentDocs` holds the agent docs to their budgets and checks their
+  links.
 
 ## Focused feature tests
 
@@ -85,7 +86,9 @@ Each validates one system:
   capture shows the scene's colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape
   alone), `transform` (ellipses beside rectangles under the same transforms), `alpha` (each kind at half alpha on
   black) and `order` (shapes of different kinds and text under see-through ones).
-- `cubeMap`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
+- `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, so a run far
+  from the origin can be compared with one at it.
+- `cubeMap`, `crosses`, `magicLens`, `clouds`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
   take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
   whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
   every 120 frames.
