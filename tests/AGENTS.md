@@ -15,6 +15,7 @@ the test app catalog.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `blendStates`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`,
+  `curtainNormals`,
   `deviceRanking`, `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
   `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`,
   `modelImport`, `particleBounds`,

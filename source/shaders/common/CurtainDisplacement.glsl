@@ -6,12 +6,11 @@ layout(push_constant) uniform CurtainPC {
   float shininess;
 } pc;
 
-const float PI = 3.14;
-const float Y0 = 5;
+#include "CurtainWave.glsl"
 
 vec3 curtainPosition(vec3 position)
 {
-  position.z = pc.amplitude * (Y0 - position.y) * sin ( 2. * PI * position.x * pc.period);
+  position.z = curtainWave(position, pc.amplitude, pc.period);
 
   return position;
 }
