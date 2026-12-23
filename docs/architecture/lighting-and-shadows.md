@@ -58,14 +58,16 @@ shadow map. `lights/LightSelection.h` holds the one rule for all of these (headl
 - With no more lights than fit, all are used at full strength, in submission order.
 - Otherwise the best scored are used, ties going to the one submitted first, still in submission order. A point or spot
   light's score is its brightness (largest color channel times the sum of its intensities) over `1 + d * d`, `d` being
-  its distance to the camera, taking the best over the rendered views' cameras, so each view keeps the lights near its
-  own. The light's range does not count: lights that all hold the camera in range, or have none, still go by nearness.
+  its distance to the camera, taking the best over the rendered views' cameras: the views share the slots, so a view
+  among many near lights can take the ones another would use. The light's range does not count: lights that all hold the camera in range, or have none, still go by nearness.
   A directional light scores its brightness.
 - A chosen light has a strength: 1 from the score of rank three quarters of the limit up, falling to 0 at the score of
   the best light left out. So a light is at 0 when it swaps with another, and nothing pops as the camera moves, while
   the best three quarters stay full. The strength scales the light's ambient, diffuse and specular in its uniform (not
   its color), so raster, fog and ray tracing fade alike.
-- The shadow maps go by the same rule among the chosen lights that cast shadows, and fade by the map's shadow strength.
+- The shadow maps go by the same rule among all the submitted lights that cast shadows, and fade by the map's shadow
+  strength. A light that wins a map without being used leaves it undrawn, so a frame can draw fewer than 16; ranking
+  only the used casters would make shadows pop when one enters.
 - The fade needs scores that differ: when more than a quarter of the limit, up to the cut, score the same (equal lights
   equally far from the camera), they are full or off. Going from as many lights as fit to one more also
   starts the fade at once, for the lights or casters below three quarters.

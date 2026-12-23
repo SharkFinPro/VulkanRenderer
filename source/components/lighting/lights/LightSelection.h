@@ -136,44 +136,59 @@ namespace vke {
     uint32_t count = 0;
   };
 
-  // Gives the maps to the casters among the lights in the light buffer, chosen and faded by chooseLights, in slot order.
-  // castsShadows(slot) says whether the light in a slot casts shadows; score(slot) is its score, asked for only when there
-  // are more casters than maps.
+  // Reused between frames, so that a warm frame allocates nothing
+  struct ShadowMapScratch {
+    std::vector<uint32_t> casters;
+    std::vector<float> scores;
+    std::vector<uint32_t> order;
+  };
+
+  // Gives the maps to the best of all the submitted casters, chosen and faded by chooseLights, in submission order; one
+  // that is not in the light buffer leaves its map unused. Ranking only the casters in the buffer would make the shadows
+  // pop when a caster enters it. chosen holds the submitted light in each slot of the buffer, ascending. castsShadows(i)
+  // and score(i) are about submitted light i; the score is asked for only when there are more casters than maps.
   template <typename CastsShadows, typename Score>
-  [[nodiscard]] ShadowMapAssignment assignShadowMaps(const size_t lights,
+  [[nodiscard]] ShadowMapAssignment assignShadowMaps(const size_t submittedLights,
+                                                     const std::span<const uint32_t> chosen,
                                                      CastsShadows&& castsShadows,
                                                      Score&& score,
-                                                     std::vector<uint32_t>& scratch)
+                                                     ShadowMapScratch& scratch)
   {
-    std::array<uint32_t, s_maxLightsPerType> casters {};
-    size_t casterCount = 0;
+    scratch.casters.clear();
 
-    for (size_t slot = 0; slot < std::min(lights, s_maxLightsPerType); ++slot)
+    for (size_t light = 0; light < submittedLights; ++light)
     {
-      if (castsShadows(slot))
+      if (castsShadows(light))
       {
-        casters[casterCount++] = static_cast<uint32_t>(slot);
+        scratch.casters.push_back(static_cast<uint32_t>(light));
       }
     }
 
-    std::array<float, s_maxLightsPerType> scores {};
+    scratch.scores.assign(scratch.casters.size(), 0.0f);
 
-    for (size_t i = 0; casterCount > s_maxShadowMapsPerType && i < casterCount; ++i)
+    for (size_t i = 0; scratch.casters.size() > s_maxShadowMapsPerType && i < scratch.casters.size(); ++i)
     {
-      scores[i] = score(casters[i]);
+      scratch.scores[i] = score(scratch.casters[i]);
     }
 
-    const auto choice = chooseLights<s_maxShadowMapsPerType>(std::span<const float>(scores).first(casterCount), scratch);
+    const auto choice = chooseLights<s_maxShadowMapsPerType>(scratch.scores, scratch.order);
 
     ShadowMapAssignment assignment;
-    assignment.count = choice.count;
 
-    for (uint32_t map = 0; map < choice.count; ++map)
+    for (uint32_t i = 0; i < choice.count; ++i)
     {
-      const uint32_t slot = casters[choice.lights[map]];
-      assignment.mapOf[slot] = static_cast<int32_t>(map);
-      assignment.strengthOf[slot] = choice.strengths[map];
-      assignment.lightOf[map] = slot;
+      const uint32_t light = scratch.casters[choice.lights[i]];
+      const auto found = std::lower_bound(chosen.begin(), chosen.end(), light);
+
+      if (found == chosen.end() || *found != light)
+      {
+        continue;
+      }
+
+      const auto slot = static_cast<uint32_t>(found - chosen.begin());
+      assignment.mapOf[slot] = static_cast<int32_t>(assignment.count);
+      assignment.strengthOf[slot] = choice.strengths[i];
+      assignment.lightOf[assignment.count++] = slot;
     }
 
     return assignment;

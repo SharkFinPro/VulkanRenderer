@@ -166,6 +166,7 @@ namespace vke {
     // Reused by update(), so that a warm frame allocates nothing
     std::vector<float> m_scores;
     std::vector<uint32_t> m_choiceScratch;
+    ShadowMapScratch m_shadowMapScratch;
 
     // The stages that sample the shadow maps
     vk::PipelineStageFlags2 m_shadowSampleStages = vk::PipelineStageFlagBits2::eFragmentShader;

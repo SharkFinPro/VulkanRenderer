@@ -436,10 +436,11 @@ namespace vke {
     const auto choice = chooseType<s_maxLightsPerType>(submitted, chosen, type);
 
     chosen.shadows = assignShadowMaps(
-      chosen.lights.size(),
-      [&chosen](const size_t slot) { return chosen.lights[slot]->castsShadows(); },
-      [this, &choice](const size_t slot) { return m_scores[choice.lights[slot]]; },
-      m_choiceScratch);
+      submitted.size(),
+      std::span<const uint32_t>(choice.lights).first(choice.count),
+      [&submitted](const size_t light) { return submitted[light]->castsShadows(); },
+      [this](const size_t light) { return m_scores[light]; },
+      m_shadowMapScratch);
 
     shadowed.clear();
 

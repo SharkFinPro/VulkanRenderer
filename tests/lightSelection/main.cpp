@@ -10,6 +10,8 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <numeric>
+#include <span>
 #include <vector>
 
 namespace {
@@ -288,22 +290,105 @@ namespace {
     return mapped == assignment.count && assignment.count <= vke::s_maxShadowMapsPerType;
   }
 
+  std::span<const uint32_t> used(const vke::LightChoice<maxLights>& choice)
+  {
+    return std::span<const uint32_t>(choice.lights).first(choice.count);
+  }
+
+  std::vector<uint32_t> firstLights(const uint32_t count)
+  {
+    std::vector<uint32_t> lights(count);
+    std::iota(lights.begin(), lights.end(), 0u);
+
+    return lights;
+  }
+
+  // Every fourth light casts shadows. How much shadow each light shows, its own strength times its map's: ranked among
+  // all the casters, or as a control among those in the light buffer alone
+  std::vector<float> shownShadows(const std::vector<float>& scores,
+                                  const bool rankAll)
+  {
+    std::vector<uint32_t> order;
+    vke::ShadowMapScratch scratch;
+    const auto choice = vke::chooseLights<maxLights>(scores, order);
+    const auto casts = [](const size_t light) { return light % 4 == 0; };
+
+    const auto assignment = rankAll
+      ? vke::assignShadowMaps(scores.size(), used(choice), casts, [&](const size_t i) { return scores[i]; }, scratch)
+      : vke::assignShadowMaps(choice.count, firstLights(choice.count),
+                              [&](const size_t slot) { return casts(choice.lights[slot]); },
+                              [&](const size_t slot) { return scores[choice.lights[slot]]; }, scratch);
+
+    std::vector<float> shown(scores.size(), 0.0f);
+
+    for (uint32_t slot = 0; slot < choice.count; ++slot)
+    {
+      shown[choice.lights[slot]] = choice.strengths[slot] * assignment.strengthOf[slot];
+    }
+
+    return shown;
+  }
+
+  float largestShadowChange(const bool rankAll)
+  {
+    const std::vector<Point> lights = grid(200);
+    std::vector<float> previous = shownShadows(scoreAll(lights, { { -20.0f, 1.3f } }), rankAll);
+    float largest = 0.0f;
+
+    for (int step = 1; step <= 4000; ++step)
+    {
+      const std::vector<float> current =
+        shownShadows(scoreAll(lights, { { -20.0f + static_cast<float>(step) * 0.01f, 1.3f } }), rankAll);
+
+      for (size_t i = 0; i < lights.size(); ++i)
+      {
+        largest = std::max(largest, std::abs(current[i] - previous[i]));
+      }
+
+      previous = current;
+    }
+
+    return largest;
+  }
+
+  void testShadowContinuity()
+  {
+    constexpr float bound = 0.03f;
+    const float ranked = largestShadowChange(true);
+    const float control = largestShadowChange(false);
+
+    std::cout << "Largest shadow change in a step: " << ranked << ", ranking only the used casters: " << control << '\n';
+
+    check(ranked <= bound, "no shadow jumps when a caster enters or leaves the lights in use");
+    check(control > bound, "ranking only the casters in use would pop");
+  }
+
+  void testCasterNotInUse()
+  {
+    // Ten casters, three of them past the lights in use
+    vke::ShadowMapScratch scratch;
+    const auto assignment = vke::assignShadowMaps(100, firstLights(maxLights), [](const size_t i) { return i % 10 == 0; },
+                                                  [](size_t) { return 1.0f; }, scratch);
+
+    check(assignment.count == 7 && isConsistent(assignment), "casters that are not in use get no map");
+  }
+
   void testShadowMapsWithinTheLimit()
   {
-    std::vector<uint32_t> scratch;
+    vke::ShadowMapScratch scratch;
     int asked = 0;
     const auto score = [&asked](size_t) {
       ++asked;
       return notANumber;
     };
 
-    const auto assignment = vke::assignShadowMaps(40, [](const size_t i) { return i % 4 == 1; }, score, scratch);
+    const auto assignment = vke::assignShadowMaps(40, firstLights(40), [](const size_t i) { return i % 4 == 1; }, score, scratch);
 
     check(assignment.count == 10 && isConsistent(assignment), "only casters get maps");
     check(assignment.mapOf[1] == 0 && assignment.mapOf[5] == 1 && assignment.strengthOf[5] == 1.0f,
           "maps follow slot order at full strength");
     check(asked == 0, "scores are not asked for when every caster has a map");
-    check(vke::assignShadowMaps(0, [](size_t) { return true; }, score, scratch).count == 0, "no lights get no maps");
+    check(vke::assignShadowMaps(0, {}, [](size_t) { return true; }, score, scratch).count == 0, "no lights get no maps");
   }
 
   void testShadowMapsOfChosenLights()
@@ -311,9 +396,10 @@ namespace {
     const std::vector<float> scores = scoreAll(grid(200), { { 0.0f, 0.0f } });
     std::vector<uint32_t> scratch;
     const auto choice = vke::chooseLights<maxLights>(scores, scratch);
-    const auto casts = [&choice](const size_t slot) { return choice.lights[slot] % 2 == 0; };
-    const auto assignment = vke::assignShadowMaps(choice.count, casts,
-                                                  [&](const size_t slot) { return scores[choice.lights[slot]]; }, scratch);
+    const auto casts = [](const size_t light) { return light % 2 == 0; };
+    vke::ShadowMapScratch shadowScratch;
+    const auto assignment = vke::assignShadowMaps(scores.size(), used(choice), casts,
+                                                  [&](const size_t light) { return scores[light]; }, shadowScratch);
 
     check(assignment.count == 16 && isConsistent(assignment), "more casters than maps fill the maps");
 
@@ -326,10 +412,10 @@ namespace {
 
       if (assignment.mapOf[slot] >= 0)
       {
-        check(casts(slot), "a light with a map casts shadows");
+        check(casts(choice.lights[slot]), "a light with a map casts shadows");
         weakestMapped = std::min(weakestMapped, value);
       }
-      else if (casts(slot))
+      else if (casts(choice.lights[slot]))
       {
         strongestLeft = std::max(strongestLeft, value);
       }
@@ -370,6 +456,8 @@ int main()
   testScores();
   testOddScores();
   testTwoViews();
+  testShadowContinuity();
+  testCasterNotInUse();
   testShadowMapsWithinTheLimit();
   testShadowMapsOfChosenLights();
   testAThousandLights();
