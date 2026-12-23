@@ -16,16 +16,17 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
   `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `frameLimiter`, `frameStatistics`,
-  `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`,
-  `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`,
-  `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `temporal`, `texture3DSize`,
-  `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`,
-  `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest
-  (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the
-  engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to
-  `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
-  engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine files include
-  each other by paths rooted there. `agentDocs` holds the agent docs to their budgets and checks their links.
+  `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`, `modelImport`, `particleBounds`,
+  `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`,
+  `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `temporal`,
+  `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `velocity`,
+  `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are
+  registered with CTest (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks
+  instead of linking the engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers to
+  repo files relative to `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under
+  FetchContent. One that compiles engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include
+  directories, since engine files include each other by paths rooted there. `agentDocs` holds the agent docs to their
+  budgets and checks their links.
 
 ## Focused feature tests
 
@@ -105,6 +106,10 @@ engine profiler's CPU stages and GPU passes, and exits.
   `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
+- `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` (default 0) shadow casting lights over a
+  grid of cubes. `--raster` turns ray tracing off; `--frames N` prints device memory and the point and spot shadow maps
+  drawn per frame with their GPU time, and exits non-zero above 16 of a type, or in raster below one per light up to 16.
+  It does not take the flags above except `--frames`.
 - `meshStream` streams small procedural meshes through `createMesh` (or `createModel` with `--blocking`) while a
   small scene renders (`--per-frame N`, `--lifetime N` frames), reporting create-call and frame time and frames until
   ready, and exits non-zero if a mesh never became ready or stays alive after release.
