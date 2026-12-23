@@ -1,5 +1,6 @@
 #include "Camera.h"
 #include "components/window/Window.h"
+#include "utilities/RequireArgument.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 
@@ -57,6 +58,8 @@ namespace vke {
 
   void Camera::processInput(const std::shared_ptr<Window>& window, const bool move, const bool rotate)
   {
+    requireArgument(window, "Camera::processInput", "window");
+
     const auto currentTime = std::chrono::steady_clock::now();
     const auto dt = std::chrono::duration<float>(currentTime - m_previousTime).count() * 1000.0f;
     m_previousTime = currentTime;
@@ -71,6 +74,8 @@ namespace vke {
 
   void Camera::processScroll(const std::shared_ptr<Window>& window)
   {
+    requireArgument(window, "Camera::processScroll", "window");
+
     handleZoom(window);
   }
 

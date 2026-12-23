@@ -62,7 +62,8 @@ namespace vke {
     [[nodiscard]] std::shared_ptr<View> createView(ViewConfig config);
 
     // Stops rendering the view and retires its GPU resources through the deferred destruction queue, so the device is
-    // never idled; the view is inert afterwards. Call between frames. Destroying a view that is not live is a no-op.
+    // never idled; the view is inert afterwards. Call between frames. Destroying null or a view that is not live is a
+    // no-op.
     // createView and destroyView throw std::logic_error when called from an overlay callback, while views are laid out.
     void destroyView(const std::shared_ptr<View>& view);
 
