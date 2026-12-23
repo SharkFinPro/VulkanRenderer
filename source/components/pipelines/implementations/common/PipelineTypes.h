@@ -120,7 +120,7 @@ namespace vke {
   }
 
   // Throws std::invalid_argument, naming function, unless pipelineType draws a render object. Any other pipeline reads
-  // different sets and vertex data, or draws in another pass, so binding it for an object crashes.
+  // different sets and vertex data, or draws in another pass, so binding it for an object is invalid.
   inline void requireObjectPipeline(const PipelineType pipelineType,
                                     const char* function)
   {
