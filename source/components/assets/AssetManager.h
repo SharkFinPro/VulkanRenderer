@@ -1,6 +1,7 @@
 #ifndef VKE_ASSETMANAGER_H
 #define VKE_ASSETMANAGER_H
 
+#include "particleSystems/SmokeCapacity.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include <glm/vec3.hpp>
@@ -127,8 +128,11 @@ namespace vke {
     [[nodiscard]] std::shared_ptr<Font> getFont(const std::string& fontName,
                                                 uint32_t fontSize);
 
+    // numParticles must be at least 1 and fit the device's maxStorageBufferRange and maxMemoryAllocationSize (32 bytes
+    // a particle) and maxComputeWorkGroupCount (256 particles a group), or it throws std::invalid_argument. The default
+    // fits the smallest limits Vulkan guarantees.
     [[nodiscard]] std::shared_ptr<SmokeSystem> createSmokeSystem(glm::vec3 position = glm::vec3(0.0f),
-                                                                 uint32_t numParticles = 5'000'000);
+                                                                 uint32_t numParticles = SMOKE_DEFAULT_PARTICLES);
 
     // Validates the description (std::invalid_argument listing every problem) and creates a particle system that
     // emits as it says. seed makes its random numbers repeat; see ParticleSystem.

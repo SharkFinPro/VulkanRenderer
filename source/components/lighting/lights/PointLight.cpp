@@ -8,7 +8,7 @@ namespace vke {
 
   PointLight::PointLight(std::shared_ptr<LogicalDevice> logicalDevice,
                          const CommonLightData& commonLightData)
-    : Light(std::move(logicalDevice), commonLightData)
+    : Light(std::move(logicalDevice), commonLightData, "LightingManager::createPointLight")
   {}
 
   LightType PointLight::getLightType() const

@@ -1,4 +1,5 @@
 #include "SpotLight.h"
+#include "LightValues.h"
 #include "components/logicalDevice/LogicalDevice.h"
 
 #include <glm/ext/matrix_transform.hpp>
@@ -8,7 +9,7 @@ namespace vke {
 
   SpotLight::SpotLight(std::shared_ptr<LogicalDevice> logicalDevice,
                        const CommonLightData& commonLightData)
-    : Light(std::move(logicalDevice), commonLightData)
+    : Light(std::move(logicalDevice), commonLightData, "LightingManager::createSpotLight")
   {}
 
   glm::vec3 SpotLight::getDirection() const
@@ -23,11 +24,13 @@ namespace vke {
 
   void SpotLight::setDirection(const glm::vec3& direction)
   {
-    m_direction = direction;
+    m_direction = normalizedLightDirection(direction, "SpotLight::setDirection");
   }
 
   void SpotLight::setConeAngle(const float coneAngle)
   {
+    requireSpotConeAngle(coneAngle, "SpotLight::setConeAngle");
+
     m_coneAngle = coneAngle;
   }
 

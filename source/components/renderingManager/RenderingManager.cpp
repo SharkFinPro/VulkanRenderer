@@ -888,12 +888,6 @@ namespace vke {
 
       m_renderer3D->renderShadowMaps(lightingManager, m_offscreenCommandBuffer, pipelineManager, currentFrame);
     }
-
-    // The raster scene has the pipelines' settings windows; ray tracing has none
-    if (!m_rayTracingEnabled)
-    {
-      m_renderer3D->displayPipelineGui();
-    }
   }
 
   void RenderingManager::recordViews(const std::shared_ptr<PipelineManager>& pipelineManager,

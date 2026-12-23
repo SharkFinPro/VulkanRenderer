@@ -144,8 +144,10 @@ namespace vke {
     // Side of a point light's cube faces and of a spot light's shadow map, in texels
     static constexpr uint32_t s_shadowMapSize = 1024;
 
+    // Throws std::invalid_argument, naming function, for a non-finite value in commonLightData
     Light(std::shared_ptr<LogicalDevice> logicalDevice,
-          const CommonLightData& commonLightData);
+          const CommonLightData& commonLightData,
+          const char* function);
 
     [[nodiscard]] glm::vec3 getPosition() const;
     [[nodiscard]] glm::vec3 getColor() const;
@@ -153,6 +155,7 @@ namespace vke {
     [[nodiscard]] float getDiffuse() const;
     [[nodiscard]] float getSpecular() const;
 
+    // These throw std::invalid_argument for a non-finite value and leave the light as it was
     void setPosition(const glm::vec3& position);
     void setColor(const glm::vec3& color);
     void setAmbient(float ambient);

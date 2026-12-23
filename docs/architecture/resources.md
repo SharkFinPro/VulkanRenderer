@@ -127,6 +127,8 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   `setDescription` also refuse a capacity past the device's `maxStorageBufferRange`, workgroup count or
   `maxMemoryAllocationSize` (`findParticleCapacityProblem`, `std::invalid_argument`), the allocation counting the sort
   list.
+- `createSmokeSystem` refuses 0 particles, or more than those limits allow, the same way (`findSmokeCapacityProblem`,
+  `SmokeCapacity.h`); its default count fits the smallest limits Vulkan guarantees.
 
 ## Release and deferred destruction
 

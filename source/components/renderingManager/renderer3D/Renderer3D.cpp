@@ -1,6 +1,8 @@
 #include "Renderer3D.h"
 #include "MousePicker.h"
 #include "ObjectTable.h"
+#include "PushConstantStages.h"
+#include "Renderer3DPushConstants.h"
 #include "components/assets/AssetManager.h"
 #include "components/assets/objects/Material.h"
 #include "components/assets/objects/Model.h"
@@ -42,6 +44,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace {
@@ -724,7 +727,7 @@ namespace vke {
         distance = glm::dot(toBounds, toBounds);
       }
 
-      m_drawItems.push_back({ nullptr, nullptr, draw.maskValue, m_volumeDrawChunks[drawIndex].slot, chunk.mesh, distance, draw.surface->getPalette() });
+      m_drawItems.push_back({ nullptr, nullptr, draw.maskValue, m_volumeDrawChunks[drawIndex].slot, chunk.mesh, distance, 0, draw.surface->getPalette() });
     };
 
     if (firstDraw == 0 && drawCount == m_volumeSurfacesToRender.size())
@@ -1069,6 +1072,11 @@ namespace vke {
         }
       }
 
+      for (DrawItem& item : m_drawItems)
+      {
+        item.parameters = m_slotParameters[item.slot];
+      }
+
       offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
     }
 
@@ -1345,9 +1353,6 @@ namespace vke {
   {
     const ViewDrawLists& lists = m_viewLists[viewIndex];
 
-    auto& cubeMapPC = std::get<CubeMapPushConstant>(m_pushConstants.at(PipelineType::cubeMap).data);
-    cubeMapPC.position = renderInfo->viewPosition;
-
     renderRenderObjectsByPipeline(renderInfo, pipelineManager, lightingManager, lists);
 
     renderVolumeSurfaces(renderInfo, pipelineManager, lightingManager, lists);
@@ -1395,12 +1400,6 @@ namespace vke {
 
     pipelineManager->bindGraphicsPipeline(commandBuffer, velocityType);
 
-    // Only a variant whose layout has the range (the curtains', whose vertex shader reads them) gets the constants
-    if (variant.pushesConstants)
-    {
-      bindPushConstant(pipelineManager, commandBuffer, pipelineType, velocityType);
-    }
-
     pipelineManager->bindGraphicsPipelineDescriptorSet(
       commandBuffer, velocityType, m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);
 
@@ -1410,9 +1409,17 @@ namespace vke {
     // Only the textured plane reads its material, for the alpha cutout
     const bool readsMaterial = velocityType == PipelineType::velocityTexturedPlane;
     const Material* boundMaterial = nullptr;
+    std::optional<uint32_t> pushedParameters;
 
     for (const DrawRun& run : runs)
     {
+      // Only a variant whose layout has the range (the curtains', whose vertex shader reads them) gets the constants
+      if (variant.pushesConstants && run.parameters != pushedParameters)
+      {
+        pushedParameters = run.parameters;
+        pushParameters(pipelineManager, renderInfo, pipelineType, velocityType, run.parameters);
+      }
+
       if (readsMaterial && run.material != boundMaterial)
       {
         boundMaterial = run.material;
@@ -1664,6 +1671,8 @@ namespace vke {
     m_pickIds.clear();
     m_slotInScene.clear();
     m_slotViewMasks.clear();
+    m_slotParameters.clear();
+    m_parameterList.clear();
     m_sceneMembership.clear();
     m_rayTracedRenderObjects.clear();
     m_rayTracedViewMasks.clear();
@@ -1734,13 +1743,19 @@ namespace vke {
   void Renderer3D::renderObject(const std::shared_ptr<RenderObject>& renderObject,
                                 const PipelineType pipelineType,
                                 bool* mousePicked,
-                                const ViewMask viewMask)
+                                const ViewMask viewMask,
+                                const PipelineParameters& parameters)
   {
     requireActive("Renderer3D::renderObject");
     requireArgument(renderObject, "Renderer3D::renderObject", "renderObject");
     requireObjectPipeline(pipelineType, "Renderer3D::renderObject");
 
+    // Throws for another pipeline's parameters, before anything is recorded of the submission
+    const PipelineParameters resolved = resolvePipelineParameters(pipelineType, parameters);
+
     const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size());
+
+    m_slotParameters.push_back(m_parameterList.add(resolved));
 
     m_renderObjectsToRender[pipelineType].slots.push_back(slot);
 
@@ -1775,13 +1790,14 @@ namespace vke {
 
   void Renderer3D::renderPickableObject(const std::shared_ptr<RenderObject>& renderObject,
                                         const PipelineType pipelineType,
-                                        const ViewMask viewMask)
+                                        const ViewMask viewMask,
+                                        const PipelineParameters& parameters)
   {
     requireActive("Renderer3D::renderPickableObject");
     requireArgument(renderObject, "Renderer3D::renderPickableObject", "renderObject");
     requireObjectPipeline(pipelineType, "Renderer3D::renderPickableObject");
 
-    this->renderObject(renderObject, pipelineType, nullptr, viewMask);
+    this->renderObject(renderObject, pipelineType, nullptr, viewMask, parameters);
 
     const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size() - 1);
 
@@ -2238,15 +2254,20 @@ namespace vke {
   {
     pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType);
 
-    bindPushConstant(pipelineManager, renderInfo->commandBuffer, pipelineType, pipelineType);
-
     bindDescriptorSets(pipelineManager, lightingManager, renderInfo->commandBuffer, pipelineType, renderInfo->currentFrame);
 
     // The runs are sorted by material, so a material's set is bound once however many models use it
     const Material* boundMaterial = nullptr;
+    std::optional<uint32_t> pushedParameters;
 
     for (const DrawRun& run : runs)
     {
+      if (run.parameters != pushedParameters)
+      {
+        pushedParameters = run.parameters;
+        pushParameters(pipelineManager, renderInfo, pipelineType, pipelineType, run.parameters);
+      }
+
       if (run.material != boundMaterial)
       {
         boundMaterial = run.material;
@@ -2263,26 +2284,23 @@ namespace vke {
     }
   }
 
-  void Renderer3D::bindPushConstant(const std::shared_ptr<PipelineManager>& pipelineManager,
-                                    const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                    const PipelineType pipelineType,
-                                    const PipelineType layoutType) const
+  void Renderer3D::pushParameters(const std::shared_ptr<PipelineManager>& pipelineManager,
+                                  const RenderInfo* renderInfo,
+                                  const PipelineType pipelineType,
+                                  const PipelineType layoutType,
+                                  const uint32_t parameters) const
   {
-    const auto it = m_pushConstants.find(pipelineType);
-    if (it == m_pushConstants.end())
-    {
-      return;
-    }
+    const vk::ShaderStageFlags stages = pushConstantStages(pipelineType);
 
-    std::visit([&]<typename T>(const T& pc) {
-      pipelineManager->pushGraphicsPipelineConstants<T>(
-        commandBuffer,
-        layoutType,
-        it->second.stages,
-        0,
-        pc
-      );
-    }, it->second.data);
+    std::visit([&]<typename T>(const T& values) {
+      if constexpr (!std::is_same_v<T, std::monostate>)
+      {
+        const auto block = makePushConstant(values, renderInfo->viewPosition);
+
+        pipelineManager->pushGraphicsPipelineConstants<std::remove_cv_t<decltype(block)>>(
+          renderInfo->commandBuffer, layoutType, stages, 0, block);
+      }
+    }, m_parameterList[parameters]);
   }
 
   void Renderer3D::bindDescriptorSets(const std::shared_ptr<PipelineManager>& pipelineManager,
@@ -2501,180 +2519,6 @@ namespace vke {
 
       return descriptorWrites;
     });
-  }
-
-  bool Renderer3D::pipelineIsActive(const PipelineType pipelineType) const
-  {
-    return m_renderObjectsToRender.contains(pipelineType) && !m_renderObjectsToRender.at(pipelineType).slots.empty();
-  }
-
-  void Renderer3D::displayPipelineGui()
-  {
-    displayCrossesGui();
-    
-    displayCurtainGui();
-
-    displayEllipticalDotsGui();
-
-    displayMiscGui();
-  }
-
-  void Renderer3D::displayCrossesGui()
-  {
-    if (pipelineIsActive(PipelineType::crosses))
-    {
-      auto& crossesPC = std::get<CrossesPushConstant>(m_pushConstants.at(PipelineType::crosses).data);
-
-      ImGui::Begin("Crosses");
-
-      ImGui::SliderInt("Level", &crossesPC.level, 0, 3);
-
-      ImGui::SliderFloat("Quantize", &crossesPC.quantize, 2.0f, 50.0f);
-
-      ImGui::SliderFloat("Size", &crossesPC.size, 0.0001f, 0.1f);
-
-      ImGui::SliderFloat("Shininess", &crossesPC.shininess, 2.0f, 50.0f);
-
-      ImGui::Separator();
-
-      ImGui::Text("Chroma Depth");
-
-      bool useChromaDepth = crossesPC.useChromaDepth;
-      ImGui::Checkbox("Use Chroma Depth", &useChromaDepth);
-      crossesPC.useChromaDepth = useChromaDepth;
-
-      ImGui::SliderFloat("Blue Depth", &crossesPC.blueDepth, 0.0f, 50.0f);
-
-      ImGui::SliderFloat("Red Depth", &crossesPC.redDepth, 0.0f, 50.0f);
-
-      ImGui::End();
-    }
-  }
-
-  void Renderer3D::displayCurtainGui()
-  {
-    if (pipelineIsActive(PipelineType::bumpyCurtain))
-    {
-      auto& bumpyCurtainPC = std::get<BumpyCurtainPushConstant>(m_pushConstants.at(PipelineType::bumpyCurtain).data);
-
-      ImGui::Begin("Bumpy Curtain");
-
-      ImGui::SliderFloat("Amplitude", &bumpyCurtainPC.amplitude, 0.001f, 3.0f);
-      ImGui::SliderFloat("Period", &bumpyCurtainPC.period, 0.1f, 10.0f);
-      ImGui::SliderFloat("Shininess", &bumpyCurtainPC.shininess, 1.0f, 100.0f);
-
-      ImGui::Separator();
-
-      ImGui::SliderFloat("Noise Amplitude", &bumpyCurtainPC.noiseAmplitude, 0.0f, 10.0f);
-      ImGui::SliderFloat("Noise Frequency", &bumpyCurtainPC.noiseFrequency, 0.1f, 10.0f);
-
-      ImGui::End();
-    }
-
-    if (pipelineIsActive(PipelineType::curtain))
-    {
-      auto& curtainPC = std::get<CurtainPushConstant>(m_pushConstants.at(PipelineType::curtain).data);
-
-      ImGui::Begin("Curtain");
-
-      ImGui::SliderFloat("Amplitude", &curtainPC.amplitude, 0.001f, 3.0f);
-      ImGui::SliderFloat("Period", &curtainPC.period, 0.1f, 10.0f);
-      ImGui::SliderFloat("Shininess", &curtainPC.shininess, 1.0f, 100.0f);
-
-      ImGui::End();
-    }
-  }
-
-  void Renderer3D::displayEllipticalDotsGui()
-  {
-    if (pipelineIsActive(PipelineType::ellipticalDots))
-    {
-      auto& ellipticalDotsPC = std::get<EllipticalDotsPushConstant>(m_pushConstants.at(PipelineType::ellipticalDots).data);
-
-      ImGui::Begin("Elliptical Dots");
-
-      ImGui::SliderFloat("Shininess", &ellipticalDotsPC.shininess, 1.0f, 25.0f);
-      ImGui::SliderFloat("S Diameter", &ellipticalDotsPC.sDiameter, 0.001f, 0.5f);
-      ImGui::SliderFloat("T Diameter", &ellipticalDotsPC.tDiameter, 0.001f, 0.5f);
-      ImGui::SliderFloat("blendFactor", &ellipticalDotsPC.blendFactor, 0.0f, 1.0f);
-
-      ImGui::End();
-    }
-
-    if (pipelineIsActive(PipelineType::noisyEllipticalDots))
-    {
-      auto& noisyEllipticalDotsPC = std::get<NoisyEllipticalDotsPushConstant>(m_pushConstants.at(PipelineType::noisyEllipticalDots).data);
-
-      ImGui::Begin("Noisy Elliptical Dots");
-
-      ImGui::SliderFloat("Shininess", &noisyEllipticalDotsPC.shininess, 1.0f, 25.0f);
-      ImGui::SliderFloat("S Diameter", &noisyEllipticalDotsPC.sDiameter, 0.001f, 0.5f);
-      ImGui::SliderFloat("T Diameter", &noisyEllipticalDotsPC.tDiameter, 0.001f, 0.5f);
-      ImGui::SliderFloat("blendFactor", &noisyEllipticalDotsPC.blendFactor, 0.0f, 1.0f);
-
-      ImGui::Separator();
-
-      ImGui::SliderFloat("Noise Amplitude", &noisyEllipticalDotsPC.noiseAmplitude, 0.0f, 1.0f);
-      ImGui::SliderFloat("Noise Frequency", &noisyEllipticalDotsPC.noiseFrequency, 0.0f, 10.0f);
-
-      ImGui::End();
-    }
-  }
-
-  void Renderer3D::displayMiscGui()
-  {
-    if (pipelineIsActive(PipelineType::magnifyWhirlMosaic))
-    {
-      auto& magnifyWhirlMosaicPC = std::get<MagnifyWhirlMosaicPushConstant>(m_pushConstants.at(PipelineType::magnifyWhirlMosaic).data);
-
-      ImGui::Begin("Magnify Whirl Mosaic");
-
-      ImGui::SliderFloat("Lens S Center", &magnifyWhirlMosaicPC.lensS, 0.0f, 1.0f);
-      ImGui::SliderFloat("Lens T Center", &magnifyWhirlMosaicPC.lensT, 0.0f, 1.0f);
-      ImGui::SliderFloat("Lens Radius", &magnifyWhirlMosaicPC.lensRadius, 0.01f, 0.75f);
-
-      ImGui::Separator();
-
-      ImGui::SliderFloat("Magnification", &magnifyWhirlMosaicPC.magnification, 0.1f, 7.5f);
-      ImGui::SliderFloat("Whirl", &magnifyWhirlMosaicPC.whirl, -30.0f, 30.0f);
-      ImGui::SliderFloat("Mosaic", &magnifyWhirlMosaicPC.mosaic, 0.001f, 0.1f);
-
-      ImGui::End();
-    }
-
-    if (pipelineIsActive(PipelineType::snake))
-    {
-      auto& snakePC = std::get<SnakePushConstant>(m_pushConstants.at(PipelineType::snake).data);
-
-      ImGui::Begin("Snake");
-
-      ImGui::SliderFloat("Wiggle", &snakePC.wiggle, -1.0f, 1.0f);
-
-      ImGui::End();
-
-      static float w = 0.0f;
-      w += 0.025f;
-
-      snakePC.wiggle = sin(w);
-    }
-
-    if (pipelineIsActive(PipelineType::cubeMap))
-    {
-      auto& cubeMapPC = std::get<CubeMapPushConstant>(m_pushConstants.at(PipelineType::cubeMap).data);
-
-      ImGui::Begin("Cube Map");
-
-      ImGui::SliderFloat("Refract | Reflect -> Blend", &cubeMapPC.mix, 0.0f, 1.0f);
-      ImGui::SliderFloat("Index of Refraction", &cubeMapPC.refractionIndex, 0.0f, 5.0f);
-      ImGui::SliderFloat("White Mix", &cubeMapPC.whiteMix, 0.0f, 1.0f);
-
-      ImGui::Separator();
-
-      ImGui::SliderFloat("Noise Amplitude", &cubeMapPC.noiseAmplitude, 0.0f, 5.0f);
-      ImGui::SliderFloat("Noise Frequency", &cubeMapPC.noiseFrequency, 0.0f, 0.5f);
-
-      ImGui::End();
-    }
   }
 
 } // vke

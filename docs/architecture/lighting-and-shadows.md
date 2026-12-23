@@ -8,6 +8,8 @@ together.
 ## Lights and range
 
 - `LightingManager` owns `PointLight`/`SpotLight`/`DirectionalLight` (`Light` base) and drives shadow-map data.
+- Setters and create calls refuse non-finite values (`std::invalid_argument`, the light unchanged); directions must
+  also be non-zero and are stored normalized, and a spot cone's half angle is 0.1 to 89.9 degrees (`LightValues.h`).
 - A light has an optional range (`Light::setRange`, 0 = unbounded and unattenuated, the default) with windowed
   inverse-square attenuation, applied identically in raster and ray tracing (`lightAttenuation` in
   `common/Lighting.glsl`, mirrored by `LightRange.h`). Fragments at or beyond the range get nothing from the light,

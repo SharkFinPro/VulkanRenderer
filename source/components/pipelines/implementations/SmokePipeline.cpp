@@ -1,17 +1,13 @@
 #include "SmokePipeline.h"
 #include "common/GraphicsPipelineStates.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
+#include "components/assets/particleSystems/SmokeCapacity.h"
 #include "components/assets/particleSystems/SmokeSystem.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "utilities/ComputeDispatch.h"
 
 namespace vke {
-
-  namespace {
-    // Equals local_size_x in Smoke.comp
-    constexpr uint32_t WORKGROUP_SIZE = 256;
-  } // namespace
 
   SmokePipeline::SmokePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                const std::shared_ptr<DescriptorSet>& lightingDescriptorSet,
@@ -68,7 +64,7 @@ namespace vke {
         { system->getSmokeSystemDescriptorSet()->getDescriptorSet(currentFrame) }
       );
 
-      commandBuffer->dispatch(dispatchGroupCount(system->getNumParticles(), WORKGROUP_SIZE), 1, 1);
+      commandBuffer->dispatch(dispatchGroupCount(system->getNumParticles(), SMOKE_WORKGROUP_SIZE), 1, 1);
     }
   }
 

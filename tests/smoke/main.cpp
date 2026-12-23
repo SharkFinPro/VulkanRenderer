@@ -168,7 +168,7 @@ std::vector<std::shared_ptr<vke::SmokeSystem>> createSmokeSystems(const vke::Vul
 {
   std::vector<std::shared_ptr<vke::SmokeSystem>> systems;
 
-  constexpr uint32_t numParticles = 2'500'000;
+  constexpr uint32_t numParticles = 2'000'000;
 
   systems.push_back(renderer.getAssetManager()->createSmokeSystem({offset, 0.95f, 0}, numParticles));
   systems.push_back(renderer.getAssetManager()->createSmokeSystem({offset - 5, 0.95f, -5}, numParticles * 2));

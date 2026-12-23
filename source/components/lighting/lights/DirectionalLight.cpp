@@ -1,43 +1,19 @@
 #include "DirectionalLight.h"
+#include "LightValues.h"
 #include "components/logicalDevice/LogicalDevice.h"
 
 #include <algorithm>
 #include <cmath>
-#include <glm/geometric.hpp>
 #include <stdexcept>
+#include <string>
 
 namespace vke {
-
-  namespace {
-
-    [[nodiscard]] bool isFinite(const glm::vec3& v)
-    {
-      return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-    }
-
-    [[nodiscard]] glm::vec3 normalizedDirection(const glm::vec3& direction)
-    {
-      if (!isFinite(direction))
-      {
-        throw std::invalid_argument("DirectionalLight: the direction must be finite");
-      }
-
-      const float length = glm::length(direction);
-
-      if (!std::isfinite(length) || !(length > 0.0f))
-      {
-        throw std::invalid_argument("DirectionalLight: the direction must not have zero length");
-      }
-
-      return direction / length;
-    }
-
-  } // namespace
 
   DirectionalLight::DirectionalLight(std::shared_ptr<LogicalDevice> logicalDevice,
                                      const CommonLightData& commonLightData,
                                      const glm::vec3 direction)
-    : Light(std::move(logicalDevice), commonLightData), m_direction(normalizedDirection(direction))
+    : Light(std::move(logicalDevice), commonLightData, "LightingManager::createDirectionalLight"),
+      m_direction(normalizedLightDirection(direction, "LightingManager::createDirectionalLight"))
   {
     m_shadowMapExtent.width = s_shadowMapSize;
     m_shadowMapExtent.height = s_shadowMapSize;
@@ -50,7 +26,7 @@ namespace vke {
 
   void DirectionalLight::setDirection(const glm::vec3& direction)
   {
-    m_direction = normalizedDirection(direction);
+    m_direction = normalizedLightDirection(direction, "DirectionalLight::setDirection");
   }
 
   uint32_t DirectionalLight::getCascadeCount() const
@@ -62,7 +38,8 @@ namespace vke {
   {
     if (count < 1 || count > s_maxShadowCascades)
     {
-      throw std::invalid_argument("DirectionalLight::setCascadeCount: the count must be from 1 to the most cascades");
+      throw std::invalid_argument("DirectionalLight::setCascadeCount: the count must be from 1 to " +
+                                  std::to_string(s_maxShadowCascades));
     }
 
     m_cascadeCount = count;
