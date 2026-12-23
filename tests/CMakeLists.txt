@@ -239,6 +239,10 @@ add_subdirectory(uploadSchedule)
 add_test(NAME uploadSchedule COMMAND uploadSchedule)
 add_dependencies(build_all uploadSchedule)
 
+add_subdirectory(smokeCapacity)
+add_test(NAME smokeCapacity COMMAND smokeCapacity)
+add_dependencies(build_all smokeCapacity)
+
 add_subdirectory(smokeMotion)
 add_test(NAME smokeMotion COMMAND smokeMotion)
 add_dependencies(build_all smokeMotion)
