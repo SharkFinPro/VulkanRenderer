@@ -1,6 +1,8 @@
 // Many shadow casting point and spot lights over a grid of cubes: how much memory they take and how many shadow maps a
-// frame draws. --point-lights N (default 100), --spot-lights N (default 0), --raster turns ray tracing off, --frames N
-// runs N frames, prints the numbers and exits non-zero when a frame drew other shadow maps than the binding limit allows.
+// frame draws. --point-lights N (default 100), --spot-lights N (default 0), --directional-lights N (default 0), --raster
+// turns ray tracing off, --camera-x F moves the fixed camera and its target along x, --reverse submits the lights in
+// reverse order, --frames N runs N frames, prints the numbers and exits non-zero when a frame drew other shadow maps than
+// the binding limit allows.
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
@@ -41,8 +43,11 @@ namespace {
   struct Options {
     uint32_t pointLights = 100;
     uint32_t spotLights = 0;
+    uint32_t directionalLights = 0;
     uint32_t frames = 0;
+    float cameraX = 0.0f;
     bool raster = false;
+    bool reverse = false;
   };
 
   // The last frames the profiler published
@@ -77,6 +82,33 @@ namespace {
     return value;
   }
 
+  float parseNumber(const int argc,
+                    char** argv,
+                    int& i)
+  {
+    const std::string flag = argv[i];
+    const std::string text = i + 1 < argc ? argv[++i] : "";
+    char* end = nullptr;
+    const float value = std::strtof(text.c_str(), &end);
+
+    if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(value))
+    {
+      throw std::invalid_argument(flag + " needs a number");
+    }
+
+    return value;
+  }
+
+  // The flags without a value
+  bool parseSwitch(const std::string_view flag,
+                   Options& options)
+  {
+    options.raster = options.raster || flag == "--raster";
+    options.reverse = options.reverse || flag == "--reverse";
+
+    return flag == "--raster" || flag == "--reverse";
+  }
+
   Options parseOptions(const int argc,
                        char** argv)
   {
@@ -94,15 +126,19 @@ namespace {
       {
         options.spotLights = parseCount(argc, argv, i, 0);
       }
+      else if (flag == "--directional-lights")
+      {
+        options.directionalLights = parseCount(argc, argv, i, 0);
+      }
       else if (flag == "--frames")
       {
         options.frames = parseCount(argc, argv, i, 1);
       }
-      else if (flag == "--raster")
+      else if (flag == "--camera-x")
       {
-        options.raster = true;
+        options.cameraX = parseNumber(argc, argv, i);
       }
-      else
+      else if (!parseSwitch(flag, options))
       {
         throw std::invalid_argument("unknown argument " + std::string(flag));
       }
@@ -148,7 +184,22 @@ namespace {
     return { 0.6f + 0.4f * std::cos(hue), 0.6f + 0.4f * std::cos(hue - 2.094f), 0.6f + 0.4f * std::cos(hue + 2.094f) };
   }
 
-  // The point lights first, then the spot lights (which point down), on one grid over the cubes
+  // Dim lights, each a little brighter than the one before and from another side
+  void addDirectionalLights(vke::LightingManager& lighting,
+                            const uint32_t count,
+                            std::vector<std::shared_ptr<vke::Light>>& lights)
+  {
+    for (uint32_t i = 0; i < count; ++i)
+    {
+      const float angle = static_cast<float>(i) * 2.4f;
+      const glm::vec3 direction(std::cos(angle), 1.0f, std::sin(angle));
+
+      lights.push_back(lighting.createDirectionalLight(direction, lightColor(i), 0.0f,
+                                                       0.05f + 0.02f * static_cast<float>(i), 0.0f));
+    }
+  }
+
+  // The point lights first, then the spot lights (which point down), on one grid over the cubes, then the directional ones
   std::vector<std::shared_ptr<vke::Light>> createLights(const vke::VulkanEngine& renderer,
                                                         const Options& options)
   {
@@ -178,15 +229,24 @@ namespace {
       lights.push_back(light);
     }
 
+    addDirectionalLights(*lighting, options.directionalLights, lights);
+
+    if (options.reverse)
+    {
+      std::ranges::reverse(lights);
+    }
+
     return lights;
   }
 
-  std::shared_ptr<vke::View> createSceneView(const vke::VulkanEngine& renderer)
+  std::shared_ptr<vke::View> createSceneView(const vke::VulkanEngine& renderer,
+                                             const float cameraX)
   {
     // No camera drives it, so input cannot move it and two runs are comparable
     auto view = renderer.getRenderingManager()->createView({ .name = "Scene View" });
-    const glm::vec3 position(0.0f, 55.0f, -75.0f);
-    view->setCameraParameters(position, glm::lookAt(position, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+    const glm::vec3 position(cameraX, 55.0f, -75.0f);
+    const glm::vec3 target(cameraX, 0.0f, 0.0f);
+    view->setCameraParameters(position, glm::lookAt(position, target, glm::vec3(0.0f, 1.0f, 0.0f)));
 
     return view;
   }
@@ -281,7 +341,8 @@ namespace {
   {
     std::cout << "Device local memory before the lights: " << megabytes(bytesBefore) << " MiB, at the end: "
               << megabytes(bytesAfter) << " MiB\n"
-              << "Lights: " << options.pointLights << " point, " << options.spotLights << " spot\n";
+              << "Lights: " << options.pointLights << " point, " << options.spotLights << " spot, "
+              << options.directionalLights << " directional\n";
 
     if (samples.pointMaps.empty())
     {
@@ -331,7 +392,7 @@ namespace {
       }
     });
 
-    const auto view = createSceneView(renderer);
+    const auto view = createSceneView(renderer, options.cameraX);
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
     const auto profiler = renderer.getRenderingManager()->getProfiler();
@@ -355,7 +416,8 @@ namespace {
       }
 
       renderFrame(renderer, scene);
-      record(profiler->getFrameStatistics(), options.pointLights + options.spotLights, samples);
+      record(profiler->getFrameStatistics(),
+             options.pointLights + options.spotLights + options.directionalLights, samples);
     }
 
     return options.frames == 0 ||

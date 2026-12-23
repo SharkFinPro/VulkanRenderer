@@ -230,8 +230,8 @@ float pointShadowSample(int i, int shadowMap, vec3 lookup)
   return texture(pointLightShadowMaps[nonuniformEXT(shadowMap)], vec4(fragToLight, ref));
 }
 
-// 1 where the fragment is lit by the point light, 0 where its shadow map hides it
-float pointLightShadow(int i, vec3 fragPos, vec3 normal)
+// The lit fraction its shadow map alone gives
+float pointLightMapShadow(int i, vec3 fragPos, vec3 normal)
 {
   int shadowMap = pointLights[i].shadowMapIndex;
 
@@ -312,7 +312,7 @@ float spotShadowSample(int i, int shadowMap, vec3 lookup)
   return texture(spotLightShadowMaps[nonuniformEXT(shadowMap)], projCoords);
 }
 
-float spotLightShadow(int i, vec3 fragPos, vec3 normal)
+float spotLightMapShadow(int i, vec3 fragPos, vec3 normal)
 {
   int shadowMap = spotLights[i].shadowMapIndex;
 
@@ -364,6 +364,36 @@ float spotLightShadow(int i, vec3 fragPos, vec3 normal)
   }
 
   return sum / float(shadowFilterTaps);
+}
+
+// 1 where the fragment is lit by the point light, 0 where its shadow map hides it. A map fades in and out with its
+// strength (shadowFilter.y): no lookup at 0, and the map's own result at 1.
+float pointLightShadow(int i, vec3 fragPos, vec3 normal)
+{
+  float strength = pointLights[i].shadowFilter.y;
+
+  if (strength <= 0.0)
+  {
+    return 1.0;
+  }
+
+  float lit = pointLightMapShadow(i, fragPos, normal);
+
+  return strength >= 1.0 ? lit : mix(1.0, lit, strength);
+}
+
+float spotLightShadow(int i, vec3 fragPos, vec3 normal)
+{
+  float strength = spotLights[i].shadowFilter.y;
+
+  if (strength <= 0.0)
+  {
+    return 1.0;
+  }
+
+  float lit = spotLightMapShadow(i, fragPos, normal);
+
+  return strength >= 1.0 ? lit : mix(1.0, lit, strength);
 }
 
 // A directional light's shadow lookup in the light's view, which every cascade shares (Lighting.glsl, DirectionalLight):

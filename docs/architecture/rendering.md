@@ -56,7 +56,9 @@ and update it in the same change when that behavior moves. Mouse picking has its
 
 ## One frame, several views
 
-`recordOffscreenCommandBuffer` records, in order:
+Before recording, when any view is rendered, `LightingManager::update` chooses and writes the frame's lights for the
+rendered views' cameras ([lighting-and-shadows.md](lighting-and-shadows.md#which-lights-are-used)).
+`recordOffscreenCommandBuffer` then records, in order:
 
 1. Uploads, even with no view.
 2. `Renderer3D::updateSceneData` once for all rendered views: the object table, the point and spot light shadow lists,
@@ -486,6 +488,13 @@ both paths show the same background, and a ray traced frame with nothing to trac
   `RenderInfo::getJitteredProjectionMatrix()`, whose depth is the unjittered projection's; a translucent cloud reports
   what is behind it), and a composite pass
   (`PipelineType::rayTracingComposite`) writes the traced color and depth into the same multisampled scene pass.
+- A cloud is a box in the acceleration structure (AABB geometry, the only one). `cloud.rint` only finds it;
+  `cloud.rchit` first traces the same ray with AABBs skipped (`rayTraversalPrimitiveCulling`), then marches from the
+  entry to the nearer of the exit and the surface found, and blends over what that ray saw (over the sky at the
+  recursion limit). The opacity follows the average density over the ray's whole way through the box, of which a surface
+  inside, or a camera inside, leaves a part. What lies past the far plane is still drawn, averaged by itself. The march
+  is `rayTracing/CloudMarch.glsl`, which the `cloudMarch` check compiles. A ray that starts inside the box spends a
+  recursion level on the cloud before it reaches a surface, so mirrors inside a cloud show fewer bounces.
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
   opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
 - View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced, and casting no shadow),
@@ -521,8 +530,22 @@ both paths show the same background, and a ray traced frame with nothing to trac
   `maxPipelineRayRecursionDepth`, a shader runs at the level its `payload.depth` names (primary hits are 1), and every
   `traceRayEXT` or shadow ray query (`rayQueryInitializeEXT`) outside the ray generation shader is guarded by
   `canTraceFrom(depth)`, so no ray runs a shader past the limit. A hit at the limit traces nothing: it adds no
-  reflection, refraction or continuation, and its lights are unshadowed. A device whose `maxRayRecursionDepth` is
-  lower does not ray trace (`checkRayTracingSupport`).
+  reflection or continuation, its lights are unshadowed, and glass takes the sky color of the bent ray. A device whose
+  `maxRayRecursionDepth` is lower does not ray trace (`checkRayTracingSupport`).
+- Glass (an object with `refractivity` above 0) bends a ray at both surfaces (`rayTracing/Refraction.glsl`, which the
+  `refraction` check compiles). A ray entering it is lit and blended with what the bent ray finds by `refractivity`,
+  and that ray is the one kind that does not cull back faces, so a back face hit means a ray inside glass. There the
+  normal is flipped, and a refractive object only transmits: no lights, reflection or blend. The ray that goes on out
+  culls back faces again; one reflected past the critical angle stays inside and does not. An object without
+  refractivity seen from behind inside glass is lit as its other side. A pane takes three recursion levels (entry,
+  exit, what is behind) and two in a row take five, so what is behind both is at the limit.
+- Glass must be a closed mesh with outward winding: a single-sided sheet has no exit surface, so the ray keeps the
+  bent direction and goes on seeing back faces. A leaf's continuation keeps the flags of the ray that hit it, so it
+  finds the exit too. There is no record of nested media: leaving any glass object puts a ray back in air, and between
+  two touching panes it bends once more, as if entering from air. A ray going on inside starts `glassRayOffset` past
+  the surface, so a pane thinner than that loses its exit; one going on outside starts that much before it. Where
+  something touches the glass, such as the floor it stands on, a short ray query finds it (`isTouched`) and the ray
+  goes straight on to it, since the two surfaces are in one plane and either could be hit first.
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
   them, grow-only), records the TLAS build into the frame's command buffer, and re-merges model geometry only when a
   model it hasn't merged is traced, so a steady scene allocates nothing and never waits on the queue. It rewrites
