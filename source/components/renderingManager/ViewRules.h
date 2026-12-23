@@ -2,6 +2,7 @@
 #define VKE_VIEWRULES_H
 
 #include "ViewMask.h"
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -145,6 +146,15 @@ namespace vke {
     }
 
     return ViewTargetResize::replace;
+  }
+
+  // A view's width and height in 2D units. Kept as fractions: whole units would stretch 2D content, and a view smaller
+  // than one unit would have a size of 0, which the 2D shaders divide by.
+  [[nodiscard]] constexpr std::array<float, 2> viewSize2D(const uint32_t width,
+                                                          const uint32_t height,
+                                                          const float pixelsPerUnit)
+  {
+    return { static_cast<float>(width) / pixelsPerUnit, static_cast<float>(height) / pixelsPerUnit };
   }
 
   // What the frame's draw lists hold, whose total is the draw slot capacity

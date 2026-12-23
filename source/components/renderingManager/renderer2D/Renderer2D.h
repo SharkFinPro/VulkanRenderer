@@ -2,9 +2,11 @@
 #define VULKANPROJECT_RENDERER2D_H
 
 #include "Draw2DRuns.h"
+#include "FontSelection.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/vertexInputs/Instance2D.h"
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
@@ -28,6 +30,7 @@ namespace vke {
 
     // Draws the uploaded shapes in call order, then the dots if wanted.
     void render(const RenderInfo* renderInfo,
+                glm::vec2 screenSize,
                 const std::shared_ptr<PipelineManager>& pipelineManager);
 
     void createNewFrame();
@@ -114,13 +117,9 @@ namespace vke {
     // Indexed by frame in flight
     std::vector<InstanceBuffer> m_instanceBuffers;
 
-    std::shared_ptr<Font> m_currentFont;
-    std::string m_currentFontName;
-    uint32_t m_currentFontSize = 12;
+    FontSelection<Font> m_fontSelection;
 
     bool m_shouldDoDots = false;
-
-    void updateCurrentFont();
 
     void addShape(Shape2D kind,
                   const glm::vec4& bounds,
@@ -132,7 +131,8 @@ namespace vke {
                  size_t count) const;
 
     void drawRuns(const std::shared_ptr<PipelineManager>& pipelineManager,
-                  const RenderInfo* renderInfo) const;
+                  const RenderInfo* renderInfo,
+                  glm::vec2 screenSize) const;
   };
 } // vke
 
