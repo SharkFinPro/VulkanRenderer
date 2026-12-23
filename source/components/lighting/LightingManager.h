@@ -7,7 +7,9 @@
 #include "lights/LightSelection.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
@@ -53,7 +55,7 @@ namespace vke {
                                                          float diffuse,
                                                          float specular = 1.0f);
 
-    // At most 4 directional lights are taken per frame; later ones are ignored.
+    // At most 4 directional lights are used per frame, the brightest (see update).
     [[nodiscard]] std::shared_ptr<Light> createDirectionalLight(glm::vec3 direction,
                                                                 glm::vec3 color,
                                                                 float ambient,
@@ -66,8 +68,11 @@ namespace vke {
 
     void clearLightsToRender();
 
-    // Chooses which lights get shadow maps and writes the frame's lights, once per frame, before any view is recorded.
-    void update(uint32_t currentFrame);
+    // Chooses the frame's lights and shadow maps and writes them, once per frame, before any view is recorded. Of more
+    // lights of a type than it holds, the ones brightest at the nearest of viewPositions (the rendered views' cameras) are
+    // used, fading out as they come to the cut (LightSelection.h).
+    void update(uint32_t currentFrame,
+                std::span<const glm::vec3> viewPositions);
 
     // The fog samples the shadow maps in compute, so their barriers must include that stage. Call before the frame's
     // shadow maps are rendered; it stays on, since a later frame must wait for an earlier one's compute reads.
@@ -87,11 +92,7 @@ namespace vke {
                                  uint32_t currentFrame,
                                  std::span<const DirectionalCascades> cascades) const;
 
-    // The lights submitted this frame. Whether each casts shadows is up to the caller to ask (castsShadows).
-    [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getPointLightsToRender() const;
-
-    [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getSpotLightsToRender() const;
-
+    // The directional lights chosen by update(), in submission order, the ones drawn and lit by. Empty before it.
     [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getDirectionalLightsToRender() const;
 
     // The point and spot lights that have a shadow map this frame, entry m being the light of map m (see
@@ -147,11 +148,25 @@ namespace vke {
     std::vector<std::shared_ptr<Light>> m_spotLightsToRender;
     std::vector<std::shared_ptr<Light>> m_directionalLightsToRender;
 
-    // Chosen by update(); the vectors keep their storage between frames
-    ShadowMapAssignment m_pointShadowAssignment;
-    ShadowMapAssignment m_spotShadowAssignment;
+    // What update() chose of a type's submissions
+    struct ChosenLights {
+      // In the order of the light buffer
+      std::vector<std::shared_ptr<Light>> lights;
+      std::array<float, s_maxLightsPerType> strengths {};
+      ShadowMapAssignment shadows; // Unused by directional lights, which all have a map if they cast shadows
+      bool reportedLimit = false;
+    };
+
+    ChosenLights m_pointLights;
+    ChosenLights m_spotLights;
+    ChosenLights m_directionalLights;
     std::vector<std::shared_ptr<PointLight>> m_shadowedPointLights;
     std::vector<std::shared_ptr<SpotLight>> m_shadowedSpotLights;
+
+    // Reused by update(), so that a warm frame allocates nothing
+    std::vector<float> m_scores;
+    std::vector<uint32_t> m_choiceScratch;
+    ShadowMapScratch m_shadowMapScratch;
 
     // The stages that sample the shadow maps
     vk::PipelineStageFlags2 m_shadowSampleStages = vk::PipelineStageFlagBits2::eFragmentShader;
@@ -171,7 +186,25 @@ namespace vke {
 
     void createDescriptorSet();
 
-    void selectShadowedLights();
+    // Fills m_scores with each light's score: its best over the views
+    void scoreLights(const std::vector<std::shared_ptr<Light>>& submitted,
+                     std::span<const glm::vec3> viewPositions);
+
+    // Fills chosen with the lights and strengths, going by m_scores when there are more than Slots
+    template <size_t Slots>
+    LightChoice<Slots> chooseType(const std::vector<std::shared_ptr<Light>>& submitted,
+                                  ChosenLights& chosen,
+                                  const char* type);
+
+    // chooseType for point or spot lights, then their shadow maps
+    template <typename ShadowedLight>
+    void chooseShadowedType(const std::vector<std::shared_ptr<Light>>& submitted,
+                            std::span<const glm::vec3> viewPositions,
+                            ChosenLights& chosen,
+                            std::vector<std::shared_ptr<ShadowedLight>>& shadowed,
+                            const char* type);
+
+    void chooseDirectionalLights();
 
     void updateUniforms(uint32_t currentFrame);
 
