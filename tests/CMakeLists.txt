@@ -175,6 +175,10 @@ add_subdirectory(lightSelection)
 add_test(NAME lightSelection COMMAND lightSelection)
 add_dependencies(build_all lightSelection)
 
+add_subdirectory(lightValues)
+add_test(NAME lightValues COMMAND lightValues)
+add_dependencies(build_all lightValues)
+
 add_subdirectory(lightShading)
 add_test(NAME lightShading COMMAND lightShading)
 add_dependencies(build_all lightShading)

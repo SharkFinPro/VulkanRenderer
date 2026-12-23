@@ -11,10 +11,16 @@ namespace vke {
               const CommonLightData& commonLightData,
               vk::CommandPool commandPool);
 
+    // The way the light points, normalized
     [[nodiscard]] glm::vec3 getDirection() const;
+
+    // In degrees, from the axis to the edge of the cone
     [[nodiscard]] float getConeAngle() const;
 
+    // Throws std::invalid_argument for a zero-length or non-finite direction
     void setDirection(const glm::vec3& direction);
+
+    // Throws std::invalid_argument outside [s_minSpotConeAngle, s_maxSpotConeAngle] (see LightValues.h)
     void setConeAngle(float coneAngle);
 
     [[nodiscard]] LightType getLightType() const override;
