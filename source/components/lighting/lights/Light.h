@@ -136,8 +136,10 @@ namespace vke {
 
     static constexpr float s_defaultShadowRange = 1000.0f;
 
+    // Throws std::invalid_argument, naming function, for a non-finite value in commonLightData
     Light(std::shared_ptr<LogicalDevice> logicalDevice,
-          const CommonLightData& commonLightData);
+          const CommonLightData& commonLightData,
+          const char* function);
 
     ~Light() override;
 
@@ -147,6 +149,7 @@ namespace vke {
     [[nodiscard]] float getDiffuse() const;
     [[nodiscard]] float getSpecular() const;
 
+    // These throw std::invalid_argument for a non-finite value and leave the light as it was
     void setPosition(const glm::vec3& position);
     void setColor(const glm::vec3& color);
     void setAmbient(float ambient);

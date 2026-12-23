@@ -17,7 +17,7 @@ the test app catalog.
 - **Headless checks** (`agentDocs`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
   `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
   `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`,
-  `modelImport`, `particleBounds`,
+  `lightValues`, `modelImport`, `particleBounds`,
   `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`,
   `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`,
   `surfaceExtraction`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `utf8`,

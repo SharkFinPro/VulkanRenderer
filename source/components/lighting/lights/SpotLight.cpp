@@ -1,4 +1,5 @@
 #include "SpotLight.h"
+#include "LightValues.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/renderingManager/ImageResource.h"
 
@@ -10,7 +11,7 @@ namespace vke {
   SpotLight::SpotLight(std::shared_ptr<LogicalDevice> logicalDevice,
                        const CommonLightData& commonLightData,
                        const vk::CommandPool commandPool)
-    : Light(std::move(logicalDevice), commonLightData)
+    : Light(std::move(logicalDevice), commonLightData, "LightingManager::createSpotLight")
   {
     SpotLight::createShadowMap(commandPool);
   }
@@ -27,11 +28,13 @@ namespace vke {
 
   void SpotLight::setDirection(const glm::vec3& direction)
   {
-    m_direction = direction;
+    m_direction = normalizedLightDirection(direction, "SpotLight::setDirection");
   }
 
   void SpotLight::setConeAngle(const float coneAngle)
   {
+    requireSpotConeAngle(coneAngle, "SpotLight::setConeAngle");
+
     m_coneAngle = coneAngle;
   }
 

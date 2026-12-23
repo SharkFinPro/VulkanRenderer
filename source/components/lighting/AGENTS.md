@@ -11,6 +11,8 @@ keep. The full notes are in
   `receiverPlaneTapOffset` (test `shadowFilter`, which also reads the disc and constants out of
   `shaders/common/SceneLighting.glsl`), and `DirectionalShadow.h` is the cascade fit (test `directionalShadow`).
   Keep these headers free of Vulkan and engine includes so the tests compile them alone.
+- What the light setters and constructors accept is checked by `lights/LightValues.h` (test `lightValues`): a light
+  never holds a non-finite value, its direction is unit length and a spot cone stays inside the two limits.
 - The light uniform structs in `lights/Light.h` mirror the GLSL structs in `shaders/common/Lighting.glsl`, pinned by
   `static_assert`s on their offsets; change a field on both sides and update the asserts.
 - `LightMetadataUniform` (`LightingManager.cpp`) is binding 0 of the light set: the counts, then each point and spot
