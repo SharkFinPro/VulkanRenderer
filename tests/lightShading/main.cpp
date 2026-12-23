@@ -154,32 +154,54 @@ namespace {
     return found;
   }
 
-  // A shader adds a light's ambient only through ambientLight or combineLight, which apply the color, and a traced hit's
-  // viewer is its ray's origin, not the camera
-  void testShaders()
+  // A shader adds a light's ambient only through ambientLight or combineLight, which apply the color
+  void testAmbientIsShared()
   {
     for (const char* name : { "renderObject/objects.frag", "volumeSurface/VolumeSurface.frag",
                               "rayTracing/object.rchit", "rayTracing/volume.rchit" })
     {
       const std::string source = readShader(name);
 
-      check(count(source, "getStandardAmbient") == count(source, "vec3 a = getStandardAmbient"),
+      check(count(source, "getStandardAmbient") == count(source, "vec3 a = getStandardAmbient")
+              && count(source, "mbient *") == 0,
             std::string(name) + " adds no ambient of its own");
       check(count(source, "ambientLight(") > 0, std::string(name) + " uses the shared ambient result");
     }
+  }
 
+  // Only smoke and foliage, which have no highlight, apply a light's color outside LightShading.glsl
+  void testColorIsShared()
+  {
     const std::string lighting = readShader("common/Lighting.glsl");
-    check(count(lighting, "(ambient + diffuse + specular)") == 0, "Lighting.glsl sums no light terms of its own");
 
-    const std::string objectHit = readShader("rayTracing/object.rchit");
-    check(count(objectHit, "return combineLight(a, d, s,") == 1, "object.rchit combines its terms in combineLight");
+    check(count(lighting, "return combineLight(") == 6, "the six Phong functions return what combineLight gives");
+    check(count(lighting, "* light.color") == count(lighting, "* color * light.color"),
+          "no Phong term is multiplied by the light's color");
+    check(count(readShader("rayTracing/object.rchit"), "return combineLight(a, d, s,") == 1,
+          "object.rchit combines its terms in combineLight");
+  }
 
-    for (const char* name : { "rayTracing/object.rchit", "rayTracing/volume.rchit" })
+  // A traced hit's viewer is its ray's origin, not the camera
+  void testHitViewer()
+  {
+    const std::string object = readShader("rayTracing/object.rchit");
+    const std::string volume = readShader("rayTracing/volume.rchit");
+
+    check(count(object, "amera.position") == 0 && count(volume, "amera.position") == 0,
+          "no hit is viewed from the camera");
+    check(count(object, "getSpecularFromDirection(L, specular, gl_WorldRayOriginEXT,") == 1,
+          "object.rchit views a hit from the ray's origin");
+    check(count(volume, "gl_WorldRayOriginEXT, 32, 1.0)") == 3,
+          "volume.rchit views a hit from the ray's origin for every kind of light");
+  }
+
+  // Soft shadow edges need the shadow itself as the lit fraction, for every kind of light
+  void testShadowIsTheLitFraction()
+  {
+    for (const char* name : { "renderObject/objects.frag", "volumeSurface/VolumeSurface.frag" })
     {
-      const std::string source = readShader(name);
-
-      check(count(source, "camera.position") == 0, std::string(name) + " does not view a hit from the camera");
-      check(count(source, "gl_WorldRayOriginEXT, ") > 0, std::string(name) + " views a hit from the ray's origin");
+      check(count(readShader(name), "camera.position, 32, shadow)") == 3,
+            std::string(name) + " passes the shadow as the lit fraction");
     }
   }
 
@@ -191,7 +213,10 @@ int main()
   testViewer();
   testColors();
   testLitFraction();
-  testShaders();
+  testAmbientIsShared();
+  testColorIsShared();
+  testHitViewer();
+  testShadowIsTheLitFraction();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " checks passed\n";
 

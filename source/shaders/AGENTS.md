@@ -15,8 +15,8 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     `LightRange.h` (`lightRange`); `outOfRange` and `nearBox` <-> `LightCull.h` (`lightCull`);
     `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`)
   - `LightShading.glsl` is GLSL that also compiles as C++ (`lightShading` includes it): `vec3` and `float` functions
-    only, with no swizzles, `inout`, `layout` or resources. A light's color and attenuation are applied only in its
-    `combineLight`
+    only, with no swizzles, `inout`, `layout` or resources. Phong surface shading applies a light's color and attenuation
+    only in its `combineLight`
   - `SceneLighting.glsl` filter disc and constants <-> `ShadowFilter.h` (`shadowFilter` reads this file)
   - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials` reads this file)
   - `particles/ParticleParams.glsl` <-> `assets/particleSystems/ParticleParams.h` (`particleParams` reads this file);
