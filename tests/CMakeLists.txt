@@ -14,6 +14,7 @@ set(TESTS
   objectLoading
   particleEmitters
   particleSimulation
+  rayTracing
   renderObject
   shadows
   smoke
@@ -177,6 +178,10 @@ add_dependencies(build_all lightShading)
 add_subdirectory(shadowBias)
 add_test(NAME shadowBias COMMAND shadowBias)
 add_dependencies(build_all shadowBias)
+
+add_subdirectory(rayCone)
+add_test(NAME rayCone COMMAND rayCone)
+add_dependencies(build_all rayCone)
 
 add_subdirectory(refraction)
 add_test(NAME refraction COMMAND refraction)

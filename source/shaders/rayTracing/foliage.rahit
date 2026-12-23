@@ -5,14 +5,19 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #include "../foliage/FoliageShading.glsl"
 #include "FoliageHit.glsl"
+#include "RayPayload.glsl"
 
 // Passes the rays through the leaf texture's clear texels, as Foliage.frag discards them; foliage.rchit blends the rest
+
+layout(location = 0) rayPayloadInEXT RayPayload payload;
 
 hitAttributeEXT vec2 barycentrics;
 
 void main()
 {
-  if (foliageSurface(barycentrics).color.a < FOLIAGE_DISCARD_ALPHA)
+  const float width = coneWidthAt(payload.coneWidth, payload.coneSpread, gl_HitTEXT);
+
+  if (foliageSurface(barycentrics, width).color.a < FOLIAGE_DISCARD_ALPHA)
   {
     ignoreIntersectionEXT;
   }
