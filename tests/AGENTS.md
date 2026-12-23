@@ -19,7 +19,8 @@ the test app catalog.
   `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`,
   `lightShading`, `modelImport`, `particleBounds`,
   `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`,
-  `presentMode`, `rayCone`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
+  `presentMode`, `rayCone`, `rayRecursion`, `refraction`, `sceneMembership`, `shadowBias`,
+  `shadowFilter`, `shutdownRegistry`,
   `smokeMotion`,
   `surfaceExtraction`, `surfaceFormat`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`,
   `uploadSchedule`, `utf8`,
@@ -76,6 +77,8 @@ Each validates one system:
   checker`, the default). `--raster` turns ray tracing off, `--main-window` fills the main window with the view and no
   ImGui, `--camera X,Y,Z` places the camera, `--slide` moves it a fixed step each frame to show shimmer, and `--frames
   N` runs N frames, prints the mean and median GPU time of the "Trace" span after 60 warm-up frames, and exits.
+- `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
+  picture; `--raster`, `--main-window`, `--camera X,Y,Z`, and `--frames N` prints the GPU time of the trace.
 - `objectLoading`: `--frames N` runs N frames and exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
   texture, model, render object, light, smoke system, particle system and mesh past the engine's scope, then drops
   them, which must leave no validation error and exit code 0; `--check-inert` (implies it) also calls the held

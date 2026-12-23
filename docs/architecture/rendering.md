@@ -511,8 +511,22 @@ both paths show the same background, and a ray traced frame with nothing to trac
   `maxPipelineRayRecursionDepth`, a shader runs at the level its `payload.depth` names (primary hits are 1), and every
   `traceRayEXT` or shadow ray query (`rayQueryInitializeEXT`) outside the ray generation shader is guarded by
   `canTraceFrom(depth)`, so no ray runs a shader past the limit. A hit at the limit traces nothing: it adds no
-  reflection, refraction or continuation, and its lights are unshadowed. A device whose `maxRayRecursionDepth` is
-  lower does not ray trace (`checkRayTracingSupport`).
+  reflection or continuation, its lights are unshadowed, and glass takes the sky color of the bent ray. A device whose
+  `maxRayRecursionDepth` is lower does not ray trace (`checkRayTracingSupport`).
+- Glass (an object with `refractivity` above 0) bends a ray at both surfaces (`rayTracing/Refraction.glsl`, which the
+  `refraction` check compiles). A ray entering it is lit and blended with what the bent ray finds by `refractivity`,
+  and that ray is the one kind that does not cull back faces, so a back face hit means a ray inside glass. There the
+  normal is flipped, and a refractive object only transmits: no lights, reflection or blend. The ray that goes on out
+  culls back faces again; one reflected past the critical angle stays inside and does not. An object without
+  refractivity seen from behind inside glass is lit as its other side. A pane takes three recursion levels (entry,
+  exit, what is behind) and two in a row take five, so what is behind both is at the limit.
+- Glass must be a closed mesh with outward winding: a single-sided sheet has no exit surface, so the ray keeps the
+  bent direction and goes on seeing back faces. A leaf's continuation keeps the flags of the ray that hit it, so it
+  finds the exit too. There is no record of nested media: leaving any glass object puts a ray back in air, and between
+  two touching panes it bends once more, as if entering from air. A ray going on inside starts `glassRayOffset` past
+  the surface, so a pane thinner than that loses its exit; one going on outside starts that much before it. Where
+  something touches the glass, such as the floor it stands on, a short ray query finds it (`isTouched`) and the ray
+  goes straight on to it, since the two surfaces are in one plane and either could be hit first.
 - Traced textures are filtered as in raster. Every color ray carries a ray cone in its payload (`coneWidth` at its
   origin, `coneSpread` per unit distance; `rayTracing/RayCone.glsl`, headless test `rayCone`). The ray generation
   shader starts it at width 0 with the spread of raster's pixel footprint, which depends on view depth, so the spread

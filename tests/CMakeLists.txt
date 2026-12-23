@@ -4,6 +4,7 @@ set(TESTS
   crosses
   cubeMap
   customTitleBar
+  glass
   magicLens
   manyLights
   manyObjects
@@ -181,6 +182,10 @@ add_dependencies(build_all shadowBias)
 add_subdirectory(rayCone)
 add_test(NAME rayCone COMMAND rayCone)
 add_dependencies(build_all rayCone)
+
+add_subdirectory(refraction)
+add_test(NAME refraction COMMAND refraction)
+add_dependencies(build_all refraction)
 
 add_subdirectory(rayRecursion)
 add_test(NAME rayRecursion COMMAND rayRecursion)
