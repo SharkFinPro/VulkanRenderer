@@ -51,7 +51,7 @@ namespace vke {
       m_uploadQueue(std::move(uploadQueue)),
       m_surface(std::move(surface)),
       m_window(std::move(window)),
-      m_renderer2D(std::make_shared<Renderer2D>(assetManager)),
+      m_renderer2D(std::make_shared<Renderer2D>(m_logicalDevice, assetManager)),
       m_rayTracingEnabled(rayTracingEnabled && m_logicalDevice->getPhysicalDevice()->supportsRayTracing()),
       m_presentModePreference(presentMode)
   {
@@ -105,8 +105,9 @@ namespace vke {
     m_renderedViews.clear();
     m_viewInfos.clear();
 
-    // The 3D renderer and the frame scheduler stay, inert, for whoever got them from the getters
+    // The renderers and the frame scheduler stay, inert, for whoever got them from the getters
     m_renderer3D->shutdown();
+    m_renderer2D->shutdown();
 
     m_swapChain.reset();
     m_swapchainCommandBuffer.reset();
@@ -910,6 +911,11 @@ namespace vke {
     // objects
     m_renderer3D->updateSceneData(m_viewInfos, pickingIndex, lightingManager, pipelineManager, m_rayTracingEnabled);
 
+    if (std::ranges::any_of(m_renderedViews, [](const View* view) { return view->m_draws2D; }))
+    {
+      m_renderer2D->upload(currentFrame);
+    }
+
     {
       const View& pickingView = *m_renderedViews[pickingIndex];
       const auto mousePicker = m_renderer3D->getMousePicker();
@@ -1434,22 +1440,6 @@ namespace vke {
 
     if (view.m_draws2D)
     {
-      constexpr vk::ClearAttachment clearAttachment{
-        .aspectMask = vk::ImageAspectFlagBits::eDepth,
-        .clearValue = vk::ClearValue{ {1.0f, 0} }
-      };
-
-      const vk::ClearRect clearRect{
-        .rect = {
-          .offset = { 0, 0 },
-          .extent = renderInfo.extent
-        },
-        .baseArrayLayer = 0,
-        .layerCount = 1
-      };
-
-      renderInfo.commandBuffer->clearAttachments({ clearAttachment }, { clearRect });
-
       RenderInfo renderInfo2D = renderInfo;
       renderInfo2D.extent = vk::Extent2D{
         .width = static_cast<uint32_t>(static_cast<float>(view.m_extent.width) / view.m_pixelsPer2DUnit),

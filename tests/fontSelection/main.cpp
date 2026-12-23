@@ -72,7 +72,7 @@ namespace {
              const std::string& name,
              const uint32_t size)
   {
-    const auto& font = selection.require("check");
+    const auto& font = *selection.require("check");
 
     return selection.name() == name && selection.size() == size && font.name == name && font.size == size;
   }

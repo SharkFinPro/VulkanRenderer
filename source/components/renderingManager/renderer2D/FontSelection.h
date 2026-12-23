@@ -40,14 +40,14 @@ namespace vke {
       m_size = size;
     }
 
-    [[nodiscard]] FontType& require(const char* caller) const
+    [[nodiscard]] const std::shared_ptr<FontType>& require(const char* caller) const
     {
       if (!m_font)
       {
         throw std::logic_error(std::string(caller) + ": no font is selected, call textFont first");
       }
 
-      return *m_font;
+      return m_font;
     }
 
     [[nodiscard]] const std::string& name() const { return m_name; }

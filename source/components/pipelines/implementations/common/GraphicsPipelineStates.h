@@ -1,6 +1,7 @@
 #ifndef VKE_GRAPHICSPIPELINESTATES_H
 #define VKE_GRAPHICSPIPELINESTATES_H
 
+#include "components/pipelines/implementations/vertexInputs/Instance2D.h"
 #include "components/pipelines/implementations/vertexInputs/LineInstance.h"
 #include "components/pipelines/implementations/vertexInputs/Particle.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
@@ -144,7 +145,7 @@ namespace vke::gps {
     .dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
     .colorBlendOp = vk::BlendOp::eAdd,
     .srcAlphaBlendFactor = vk::BlendFactor::eOne,
-    .dstAlphaBlendFactor = vk::BlendFactor::eZero,
+    .dstAlphaBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
     .alphaBlendOp = vk::BlendOp::eAdd,
     .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
                       vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
@@ -441,6 +442,16 @@ namespace vke::gps {
     .pVertexBindingDescriptions = &lineInstanceBindingDescription,
     .vertexAttributeDescriptionCount = static_cast<uint32_t>(lineInstanceAttributeDescriptions.size()),
     .pVertexAttributeDescriptions = lineInstanceAttributeDescriptions.data()
+  };
+
+  inline vk::VertexInputBindingDescription instance2DBindingDescription = Instance2D::getBindingDescription();
+  inline std::array instance2DAttributeDescriptions = Instance2D::getAttributeDescriptions();
+
+  inline vk::PipelineVertexInputStateCreateInfo vertexInputStateInstance2D {
+    .vertexBindingDescriptionCount = 1,
+    .pVertexBindingDescriptions = &instance2DBindingDescription,
+    .vertexAttributeDescriptionCount = static_cast<uint32_t>(instance2DAttributeDescriptions.size()),
+    .pVertexAttributeDescriptions = instance2DAttributeDescriptions.data()
   };
 
   inline vk::VertexInputBindingDescription particleBindingDescription = Particle::getBindingDescription();

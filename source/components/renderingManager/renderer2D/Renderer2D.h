@@ -1,13 +1,15 @@
 #ifndef VULKANPROJECT_RENDERER2D_H
 #define VULKANPROJECT_RENDERER2D_H
 
+#include "Draw2DRuns.h"
 #include "FontSelection.h"
-#include "Primitives2D.h"
+#include "components/logicalDevice/DeviceObject.h"
+#include "components/pipelines/implementations/vertexInputs/Instance2D.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
+#include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace vke {
@@ -17,10 +19,15 @@ namespace vke {
   class PipelineManager;
   struct RenderInfo;
 
-  class Renderer2D {
+  class Renderer2D final : public DeviceObject {
   public:
-    explicit Renderer2D(std::shared_ptr<AssetManager> assetManager);
+    Renderer2D(std::shared_ptr<LogicalDevice> logicalDevice,
+               std::shared_ptr<AssetManager> assetManager);
 
+    // Copies the frame's shapes into its instance buffer; once per frame, before any view is recorded.
+    void upload(uint32_t currentFrame);
+
+    // Draws the uploaded shapes in call order, then the dots if wanted.
     void render(const RenderInfo* renderInfo,
                 const std::shared_ptr<PipelineManager>& pipelineManager);
 
@@ -79,7 +86,19 @@ namespace vke {
               float x,
               float y);
 
+  protected:
+    void destroyVulkanObjects() override;
+
   private:
+    // One frame in flight's host-visible, persistently mapped instances. The memory is declared first, so the buffer
+    // is destroyed before it.
+    struct InstanceBuffer {
+      vk::raii::DeviceMemory memory = nullptr;
+      vk::raii::Buffer buffer = nullptr;
+      void* mapped = nullptr;
+      size_t capacity = 0;
+    };
+
     std::shared_ptr<AssetManager> m_assetManager;
 
     glm::vec4 m_currentFill = glm::vec4(1.0f, 1.0f, 1.0f, 1.0f);
@@ -88,54 +107,29 @@ namespace vke {
 
     std::vector<glm::mat4> m_transformStack;
 
-    std::vector<Rect> m_rectsToRender;
+    // The frame's shapes in call order, the runs they are drawn in and the fonts those runs name
+    std::vector<Instance2D> m_instances;
+    std::vector<Draw2DRun> m_runs;
+    std::vector<std::shared_ptr<Font>> m_frameFonts;
 
-    std::vector<Triangle> m_trianglesToRender;
-
-    std::vector<Ellipse> m_ellipsesToRender;
-
-    std::unordered_map<std::string, std::unordered_map<uint32_t, std::vector<Glyph>>> m_glyphsToRender;
+    // Indexed by frame in flight
+    std::vector<InstanceBuffer> m_instanceBuffers;
 
     FontSelection<Font> m_fontSelection;
 
-    float m_currentZ = 0.0f;
-
     bool m_shouldDoDots = false;
 
-    // Whether this frame's depths were normalized, which render() does for the first view only
-    bool m_zNormalized = false;
+    void addShape(Shape2D kind,
+                  const glm::vec4& bounds,
+                  const glm::vec4& uv = glm::vec4(0.0f),
+                  uint32_t font = 0);
 
-    void increaseCurrentZ();
+    // Grows the buffer to hold count instances, retiring the one it replaces
+    void reserve(InstanceBuffer& instanceBuffer,
+                 size_t count) const;
 
-    void normalizeZValues();
-
-    void renderRects(const std::shared_ptr<PipelineManager>& pipelineManager,
-                    const RenderInfo* renderInfo) const;
-
-    static void renderRect(const std::shared_ptr<PipelineManager>& pipelineManager,
-                           const RenderInfo* renderInfo,
-                           const Rect& rect);
-
-    void renderTriangles(const std::shared_ptr<PipelineManager>& pipelineManager,
-                         const RenderInfo* renderInfo) const;
-
-    static void renderTriangle(const std::shared_ptr<PipelineManager>& pipelineManager,
-                               const RenderInfo* renderInfo,
-                               const Triangle& triangle);
-
-    void renderEllipses(const std::shared_ptr<PipelineManager>& pipelineManager,
-                        const RenderInfo* renderInfo) const;
-
-    static void renderEllipse(const std::shared_ptr<PipelineManager>& pipelineManager,
-                              const RenderInfo* renderInfo,
-                              const Ellipse& ellipse);
-
-    void renderGlyphs(const std::shared_ptr<PipelineManager>& pipelineManager,
-                      const RenderInfo* renderInfo) const;
-
-    static void renderGlyph(const std::shared_ptr<PipelineManager>& pipelineManager,
-                            const RenderInfo* renderInfo,
-                            const Glyph& glyph);
+    void drawRuns(const std::shared_ptr<PipelineManager>& pipelineManager,
+                  const RenderInfo* renderInfo) const;
   };
 } // vke
 
