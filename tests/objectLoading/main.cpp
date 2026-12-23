@@ -430,9 +430,11 @@ namespace {
     ok &= checkLightSetters(*spot, *sun);
 
     const bool kept = spot->getDirection() == glm::vec3(0, -1, 0) && spot->getConeAngle() == 30.0f &&
-                      spot->getPosition() == glm::vec3(0, 5, 0) && spot->getColor() == glm::vec3(1.0f);
+                      spot->getPosition() == glm::vec3(0, 5, 0) && spot->getColor() == glm::vec3(1.0f) &&
+                      spot->getAmbient() == 0.1f && spot->getDiffuse() == 0.5f && spot->getSpecular() == 1.0f &&
+                      sun->getDirection() == glm::vec3(0, -1, 0);
 
-    (kept ? std::cout : std::cerr) << (kept ? "ok" : "FAIL") << ": the light keeps its values, its direction normalized"
+    (kept ? std::cout : std::cerr) << (kept ? "ok" : "FAIL") << ": the lights keep their values, directions normalized"
                                    << std::endl;
 
     return ok && kept;

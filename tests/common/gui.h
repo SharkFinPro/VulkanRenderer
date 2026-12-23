@@ -277,6 +277,19 @@ inline void displayObjectGui(const std::shared_ptr<vke::RenderObject>& object,
   ImGui::PopID();
 }
 
+// The edited value, or the current one when a component is not finite: a widget accepts a typed nan, which a light refuses
+[[nodiscard]] inline float finiteOr(const float edited,
+                                    const float current)
+{
+  return std::isfinite(edited) ? edited : current;
+}
+
+[[nodiscard]] inline glm::vec3 finiteOr(const glm::vec3& edited,
+                                        const glm::vec3& current)
+{
+  return { finiteOr(edited.x, current.x), finiteOr(edited.y, current.y), finiteOr(edited.z, current.z) };
+}
+
 inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
                             const int id)
 {
@@ -353,10 +366,10 @@ inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
 
   ImGui::PopID();
 
-  light->setColor(color);
-  light->setAmbient(ambient);
-  light->setDiffuse(diffuse);
-  light->setSpecular(specular);
+  light->setColor(finiteOr(color, light->getColor()));
+  light->setAmbient(finiteOr(ambient, light->getAmbient()));
+  light->setDiffuse(finiteOr(diffuse, light->getDiffuse()));
+  light->setSpecular(finiteOr(specular, light->getSpecular()));
   light->setShadowBias(shadowBias);
   light->setShadowFilterRadius(shadowFilterRadius);
 
@@ -377,7 +390,7 @@ inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
     return;
   }
 
-  light->setPosition(position);
+  light->setPosition(finiteOr(position, light->getPosition()));
   light->setShadowRange(shadowRange);
 
   // A range in (0, near plane] is invalid; snap it to none
@@ -393,7 +406,7 @@ inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
       spotLight->setDirection(direction);
     }
 
-    spotLight->setConeAngle(coneAngle);
+    spotLight->setConeAngle(finiteOr(coneAngle, spotLight->getConeAngle()));
   }
 }
 
