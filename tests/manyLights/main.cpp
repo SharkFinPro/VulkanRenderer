@@ -209,10 +209,12 @@ namespace {
     renderer.render();
   }
 
+  // Statistics arrive a few frames late, so the first ones after the lights are made still describe frames without them
   void record(const vke::FrameStatistics& statistics,
+              const uint32_t lights,
               Samples& samples)
   {
-    if (statistics.frameNumber == samples.lastFrame)
+    if (statistics.frameNumber == samples.lastFrame || statistics.resources.lights < lights)
     {
       return;
     }
@@ -281,6 +283,12 @@ namespace {
               << megabytes(bytesAfter) << " MiB\n"
               << "Lights: " << options.pointLights << " point, " << options.spotLights << " spot\n";
 
+    if (samples.pointMaps.empty())
+    {
+      std::cout << "FAIL: no frame with the lights finished; run more --frames\n";
+      return false;
+    }
+
     if (!samples.gpuAvailable)
     {
       std::cout << "GPU timing is not available; the shadow map counts are not checked\n";
@@ -347,7 +355,7 @@ namespace {
       }
 
       renderFrame(renderer, scene);
-      record(profiler->getFrameStatistics(), samples);
+      record(profiler->getFrameStatistics(), options.pointLights + options.spotLights, samples);
     }
 
     return options.frames == 0 ||
