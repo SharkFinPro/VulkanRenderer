@@ -1,5 +1,7 @@
 #include "SmokeSystem.h"
+#include "SmokeCapacity.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/GraphicsPipeline.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
@@ -8,6 +10,8 @@
 #include <imgui.h>
 #include <cstring>
 #include <random>
+#include <stdexcept>
+#include <string>
 
 namespace {
 
@@ -15,6 +19,26 @@ namespace {
     alignas(16) glm::mat4 view;
     alignas(16) glm::mat4 proj;
   };
+
+  static_assert(sizeof(vke::SmokeParticle) == vke::SMOKE_PARTICLE_BYTES);
+
+  void requireSmokeCapacity(const vke::LogicalDevice& logicalDevice,
+                            const uint32_t numParticles)
+  {
+    const auto physicalDevice = logicalDevice.getPhysicalDevice();
+    const vk::PhysicalDeviceLimits limits = physicalDevice->getDeviceProperties().limits;
+
+    const std::string problem = vke::findSmokeCapacityProblem(numParticles, {
+      .maxStorageBufferRange = limits.maxStorageBufferRange,
+      .maxComputeWorkGroupCountX = limits.maxComputeWorkGroupCount[0],
+      .maxMemoryAllocationSize = physicalDevice->getMaxMemoryAllocationSize()
+    });
+
+    if (!problem.empty())
+    {
+      throw std::invalid_argument("AssetManager::createSmokeSystem: " + problem);
+    }
+  }
 
 }
 
@@ -29,6 +53,8 @@ namespace vke {
       m_previousTime(std::chrono::steady_clock::now()),
       m_numParticles(numParticles)
   {
+    requireSmokeCapacity(*logicalDevice, numParticles);
+
     m_smokeUBO.systemPosition = position;
 
     createUniforms(logicalDevice);

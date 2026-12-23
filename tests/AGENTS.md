@@ -20,7 +20,7 @@ the test app catalog.
   `lightShading`, `modelImport`, `particleBounds`,
   `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`,
   `presentMode`, `rayRecursion`, `refraction`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
-  `smokeMotion`,
+  `smokeCapacity`, `smokeMotion`,
   `surfaceExtraction`, `surfaceFormat`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`,
   `uploadSchedule`, `utf8`,
   `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`,
