@@ -57,6 +57,10 @@ add_subdirectory(cloudMarch)
 add_test(NAME cloudMarch COMMAND cloudMarch)
 add_dependencies(build_all cloudMarch)
 
+add_subdirectory(curtainNormals)
+add_test(NAME curtainNormals COMMAND curtainNormals)
+add_dependencies(build_all curtainNormals)
+
 add_subdirectory(cullingMath)
 add_test(NAME cullingMath COMMAND cullingMath)
 add_dependencies(build_all cullingMath)

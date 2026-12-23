@@ -14,7 +14,8 @@ the test app catalog.
   loop `while (renderer.isActive()) { GUI, submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
-- **Headless checks** (`agentDocs`, `blendStates`, `bloom`, `cameraKeys`, `cloudMarch`, `computeDispatch`, `cullingMath`,
+- **Headless checks** (`agentDocs`, `blendStates`, `bloom`, `cameraKeys`, `cloudMarch`, `computeDispatch`,
+  `cullingMath`, `curtainNormals`,
   `deviceRanking`, `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
   `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`,
   `lightShading`, `modelImport`, `particleBounds`,
