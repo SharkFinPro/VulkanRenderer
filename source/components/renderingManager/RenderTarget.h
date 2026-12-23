@@ -115,8 +115,8 @@ namespace vke {
     [[nodiscard]] PostDebugView getDebugView() const;
 
     // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: the
-    // target has never been sized, or the device is idle. The bloom, velocity, temporal and fog images are dropped, to be
-    // built again at the new size by setBloomWanted, setVelocityWanted, setTemporalWanted and setFogWanted.
+    // target has never been sized, or the device is idle. The bloom, velocity, temporal and fog images are dropped, to
+    // be built again at the new size by setBloomWanted, setVelocityWanted, setTemporalWanted and setFogWanted.
     void recreateImageResources(vk::Extent2D extent);
 
     void beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -126,6 +126,13 @@ namespace vke {
                                uint32_t currentFrame) const;
 
     // Renders one post pass into destination, whose contents are discarded.
+    // The fog's apply pass, which blends into the scene image in place, between the scene pass and its readers
+    void beginFogRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                           uint32_t currentFrame) const;
+
+    void endFogRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                         uint32_t currentFrame) const;
+
     void beginPostRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                             uint32_t currentFrame,
                             PostImage destination) const;

@@ -150,8 +150,7 @@ recorded is never rewritten.
   the operators and the 0.18 middle grey reshape the range rather than manage color: a scene lit for the 8-bit look
   comes out darker under automatic exposure than in a linear-light pipeline, and `exposureEv` compensates.
 - Outlines, on-top lines and 2D are drawn in the scene pass, so they pass through the chain.
-- [Volumetric fog](#volumetric-fog), off by default, is composited into the scene image in place, before the
-  exposure.
+- [Volumetric fog](#volumetric-fog), off by default, is blended into the scene image in place, before the exposure.
 - A debug view (`PostProcessSettings::debugView`, `PostDebugView`) replaces the tonemap as the chain's only pass with a
   fullscreen pass that shows an internal image; `PostPass::velocityDebug` shows the velocity buffer
   ([Velocity buffer](#velocity-buffer)). While one is shown the chain has no bloom and the automatic exposure is not
@@ -167,7 +166,8 @@ recorded is never rewritten.
 ## Velocity buffer
 
 - A view that wants velocity (`velocityWanted(settings)` in `PostProcess.h`: the velocity debug view, temporal
-  anti-aliasing and fog, which reads only its depth) records a velocity prepass, a "Velocity" GPU span before its "Scene" span, into a
+  anti-aliasing and fog, which reads only its depth) records a velocity prepass, a "Velocity" GPU span before its
+  "Scene" span, into a
   `VelocityTarget`: a single-sample `velocityFormat` image (RG16F) and a single-sample depth image
   (`PhysicalDevice::findDepthFormat`), at the view's extent, both sampled by later passes through one set
   (`RenderTargetLayouts::getVelocityImagesDescriptorSetLayout`: velocity at binding 0, depth at 1, readable by the
@@ -303,9 +303,10 @@ near plane to `maxDistance`, cut at the far plane. Two RGBA16F 3D images hold it
 frame in flight, since barriers order a frame's passes after the previous frame's. They are built and retired like the
 bloom images.
 
-**Passes**, all compute (`FogPipeline`), in a "Fog" span inside "Post", before the exposure, so automatic exposure
-measures the fogged image. They are not a `PostPass`: the chain's planner describes images flowing between graphics
-passes, and the fog rewrites the scene image in place.
+**Passes**, in a "Fog" span inside "Post", before the exposure, so automatic exposure measures the fogged image: two
+compute passes (`FogPipeline`) and a fragment pass (`PipelineType::fogApply`). They are not a `PostPass`: the chain's
+planner describes passes that each write a new image from the last one, and the fog blends into the scene image in
+place.
 
 1. Inject (`FogInject.comp`), one thread per froxel, at its center: extinction is
    `density * exp(-heightFalloff * max(y - baseHeight, 0))`, scattering is that times `albedo`, and the image holds the
@@ -314,34 +315,49 @@ passes, and the fog rewrites the scene image in place.
 2. Integrate (`FogIntegrate.comp`), one thread per column, near to far: each slice's in-scatter is integrated
    analytically against its own extinction (Hillaire 2015), `(S - S * exp(-e * dz)) / e`, taken as `S * dz` for a
    small `e * dz`. A texel holds the in-scatter and transmittance up to the far side of its slice.
-3. Apply (`FogApply.comp`), one thread per pixel: reads the prepass depth, takes the distance to the surface (the far
-   end of the volume for the sky), samples the volume trilinearly at that distance, dithered by a quarter slice either
-   way (interleaved gradient noise that changes each frame), and writes `color * transmittance + inScatter` into the
-   scene image, which therefore has storage usage. The image goes `SHADER_READ_ONLY` to `GENERAL` and back, for fog
-   views only.
+3. Apply (`FogApply.frag`), one fullscreen triangle into the scene image, loaded: reads the prepass depth, takes the
+   distance to the surface (the far end of the volume for the sky), samples the volume trilinearly at that distance,
+   dithered by a quarter slice either way (interleaved gradient noise), and outputs the in-scatter and transmittance,
+   which the blend composes as `inScatter + color * transmittance`, keeping the image's alpha. With temporal
+   anti-aliasing the noise changes each frame, for the resolve to average; without it the noise stays still, since a
+   moving one would shimmer. For fog views only, the image goes `SHADER_READ_ONLY` to the attachment layout and back
+   (`RenderTarget::beginFogRendering`, `endFogRendering`).
 
 **Lighting.** Every light is evaluated for every froxel: a point or spot light out of range costs one distance test,
-one in range its attenuation, a Henyey-Greenstein phase value and, when it casts, one comparison sample. Attenuation,
-the spot cone and the shadow lookups are the surfaces' own (`SceneLighting.glsl`), with the filter radius taken as 0
-(one hardware 2x2 sample instead of 16 taps; the volume's trilinear filtering softens the rest) and the direction to
-the light as the normal of the shadow bias. A light scatters `color * diffuse * pi * phase`: a diffuse intensity lights
-a facing surface to `albedo * diffuse`, so the irradiance it stands for is pi times that. A light's `ambient` term does
-not scatter. Surfaces have no sky ambient (their ambient is each light's `ambient`), so the fog's ambient is the mean
-of `skyColor` (`common/Sky.glsl`, 16 directions) times `ambientIntensity`; a change to the sky reaches it.
+one in range its attenuation, a Henyey-Greenstein phase value and, when it casts, one comparison sample (a directional
+light in the cascade blend band takes two). Attenuation, the spot cone and the shadow lookups are the surfaces' own
+(`SceneLighting.glsl`), with the filter radius taken as 0 (one hardware 2x2 sample instead of 16 taps; the volume's
+trilinear filtering softens the rest) and the direction to the light as the normal of the shadow bias. A light
+scatters `color * diffuse * pi * phase`: a diffuse intensity lights a facing surface to `albedo * diffuse`, so the
+irradiance it stands for is pi times that. A light's `ambient` term does not scatter. Surfaces have no sky ambient
+(their ambient is each light's `ambient`), so the fog's ambient is the mean of the sky's color over 16 directions times
+`ambientIntensity`, computed on the CPU into the uniform block (`fogSkyAmbient` in `Fog.h`, which mirrors `skyColor` of
+`common/Sky.glsl`; a change to the sky changes both).
 
 **Ray-traced views.** Traced surfaces shadow with rays, but the fog samples shadow maps, the same lookups as raster.
 While any view has fog, a traced frame also renders the point and spot shadow maps once, and fits cascades, culls and
 renders the directional maps for each fog view. The fog therefore has the maps' limits (shadow range, shadow distance,
 no foliage casters) where traced surfaces do not.
 
-**Cost.** At 3840 x 2160 the grid is 240 x 135 x 64, about 2.1 million froxels, and the two images about 33 MB, plus
-the velocity prepass images (8 bytes per pixel) if nothing else wanted them. The inject cost grows with the froxels
-times the lights; apply is one volume sample per pixel.
+**Cost.** At 3840 x 2160 the grid is 240 x 135 x 64, about 2.1 million froxels, and the two volumes about 33 MB. The
+inject cost grows with the froxels times the lights; apply is one volume sample and one blend per pixel. The scene
+image needs no usage a view without fog would not give it.
 
-**Known limits.** What writes no prepass depth (particles, smoke, lines, the grid, 2D, outlines, clouds, crosses and
-snake) is fogged at the distance of the opaque surface behind it, or at the volume's far end against the sky. There is
-no temporal reprojection of the froxels, so a shaft's edge is as sharp and as aliased as the grid. There is no light
-culling.
+Fog reads the depth of the whole [velocity prepass](#velocity-buffer), so a fog view pays for all of it even when
+nothing else wants velocity: an extra raster pass over the opaque geometry that also writes the RG16F velocity, the
+previous-transform uploads, and the two images (8 bytes per pixel). In a traced view it is the only raster pass over
+the whole opaque geometry. A depth-only variant of the prepass is a possible follow-up.
+
+**Known limits.**
+
+- What writes no prepass depth (particles, smoke, lines, the grid, clouds, crosses and snake) is fogged at the
+  distance of the opaque surface behind it, or at the volume's far end against the sky.
+- Overlays drawn into the scene image (2D, text, outlines, on-top lines) are fogged the same way; over the sky they are
+  fogged at `maxDistance`.
+- With MSAA a silhouette pixel takes the one depth of the single-sample prepass, so an edge that blends a near and a far
+  surface gets one amount of fog. Temporal anti-aliasing partly hides it.
+- There is no temporal reprojection of the froxels, so a shaft's edge is as sharp and as aliased as the grid.
+- There is no light culling.
 
 ## The scene set
 

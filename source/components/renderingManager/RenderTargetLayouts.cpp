@@ -80,13 +80,12 @@ namespace {
     makeBinding(1, vk::DescriptorType::eCombinedImageSampler, fragment | compute)
   }};
 
-  constexpr std::array<vk::DescriptorSetLayoutBinding, 6> fogBindings {{
-    makeBinding(0, vk::DescriptorType::eUniformBuffer, compute),
+  constexpr std::array<vk::DescriptorSetLayoutBinding, 5> fogBindings {{
+    makeBinding(0, vk::DescriptorType::eUniformBuffer, fragment | compute),
     makeBinding(1, vk::DescriptorType::eStorageImage, compute),
     makeBinding(2, vk::DescriptorType::eStorageImage, compute),
-    makeBinding(3, vk::DescriptorType::eCombinedImageSampler, compute),
-    makeBinding(4, vk::DescriptorType::eCombinedImageSampler, compute),
-    makeBinding(5, vk::DescriptorType::eStorageImage, compute)
+    makeBinding(3, vk::DescriptorType::eCombinedImageSampler, fragment),
+    makeBinding(4, vk::DescriptorType::eCombinedImageSampler, fragment)
   }};
 
   // Defined as the ImGui Vulkan backend defines its texture sets

@@ -7,8 +7,8 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(set = 0, binding = 1, rgba16f) uniform readonly image3D scatteringImage;
 layout(set = 0, binding = 2, rgba16f) uniform writeonly image3D integratedImage;
 
-// One step of a column, front to back: the light scattered per unit length, integrated analytically over the step against
-// its own extinction. inScatter and transmittance are the path's up to the step.
+// One step of a column, front to back: the light scattered per unit length, integrated analytically over the step
+// against its own extinction. inScatter and transmittance are the path's up to the step.
 void integrateStep(vec4 scattering, float stepLength, inout vec3 inScatter, inout float transmittance)
 {
   float opticalDepth = scattering.a * stepLength;

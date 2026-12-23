@@ -1241,6 +1241,8 @@ namespace vke {
     FogTarget& fogTarget = *target.getFogTarget();
     const FogSettings& fog = view.getPostProcessSettings().fog;
     const uint32_t currentFrame = renderInfo.currentFrame;
+    // The dither moves only where a temporal resolve averages it; elsewhere it would shimmer
+    const uint32_t ditherFrame = target.getTemporalTarget() ? fogTarget.advanceFrame() % s_fogSliceCount : 0;
 
     const GpuProfileScope fogScope(*renderInfo.commandBuffer, "Fog");
 
@@ -1250,18 +1252,27 @@ namespace vke {
       .inverseProjection = glm::inverse(renderInfo.getProjectionMatrix()),
       .inverseView = glm::inverse(renderInfo.viewMatrix),
       .albedoAnisotropy = { fog.albedo[0], fog.albedo[1], fog.albedo[2], fog.anisotropy },
-      .medium = { fog.density, fog.heightFalloff, fog.baseHeight, fog.ambientIntensity },
-      .range = { range.start, range.end, static_cast<float>(fogTarget.advanceFrame() % s_fogSliceCount), 0.0f }
+      .medium = { fog.density, fog.heightFalloff, fog.baseHeight, 0.0f },
+      .range = { range.start, range.end, static_cast<float>(ditherFrame), 0.0f },
+      .ambient = glm::vec4(fogSkyAmbient() * fog.ambientIntensity, 0.0f)
     });
 
     pipelineManager->recordFog({
       .commandBuffer = renderInfo.commandBuffer,
       .target = fogTarget,
       .lightingSet = lightingManager->getLightingDescriptorSet()->getDescriptorSet(currentFrame),
-      .currentFrame = currentFrame,
-      .sceneImage = view.m_renderTarget->getOffscreenResolveImageResource(currentFrame).getImage(),
-      .extent = renderInfo.extent
+      .currentFrame = currentFrame
     });
+
+    target.beginFogRendering(renderInfo.commandBuffer, currentFrame);
+
+    pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, PipelineType::fogApply);
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, PipelineType::fogApply, fogTarget.getDescriptorSet(currentFrame), 0);
+
+    renderInfo.commandBuffer->draw(3, 1, 0, 0);
+
+    target.endFogRendering(renderInfo.commandBuffer, currentFrame);
   }
 
   void RenderingManager::recordViewPreChain(const size_t viewIndex,

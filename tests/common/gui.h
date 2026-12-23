@@ -104,8 +104,8 @@ inline float parseFogValue(const std::string& text,
 {
   const auto malformed = [flag] {
     return std::invalid_argument(std::string(flag)
-                                 + " needs a number FogSettings accepts: a density or ambient intensity of at "
-                                   "least 0, an anisotropy within (-0.95, 0.95)");
+                                 + " needs a number FogSettings accepts: a density in [0, 10], an ambient intensity "
+                                   "in [0, 100], an anisotropy within (-0.95, 0.95)");
   };
 
   size_t used = 0;

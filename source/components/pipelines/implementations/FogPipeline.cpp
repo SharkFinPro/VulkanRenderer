@@ -4,16 +4,14 @@
 #include "components/renderingManager/Fog.h"
 #include "components/renderingManager/FogTarget.h"
 #include "utilities/ComputeDispatch.h"
-#include <array>
 #include <utility>
-#include <vector>
 
 namespace vke {
 
   namespace {
 
     constexpr vk::PipelineStageFlags2 computeStage = vk::PipelineStageFlagBits2::eComputeShader;
-    constexpr vk::PipelineStageFlags2 sceneReaders = computeStage | vk::PipelineStageFlagBits2::eFragmentShader;
+    constexpr vk::PipelineStageFlags2 fragmentStage = vk::PipelineStageFlagBits2::eFragmentShader;
     constexpr vk::AccessFlags2 storageRead = vk::AccessFlagBits2::eShaderStorageRead;
     constexpr vk::AccessFlags2 storageWrite = vk::AccessFlagBits2::eShaderStorageWrite;
     constexpr vk::AccessFlags2 sampledRead = vk::AccessFlagBits2::eShaderSampledRead;
@@ -51,7 +49,10 @@ namespace vke {
     void barrier(const CommandBuffer& commandBuffer,
                  const vk::ArrayProxy<const vk::ImageMemoryBarrier2>& images)
     {
-      commandBuffer.pipelineBarrier({ .imageMemoryBarrierCount = images.size(), .pImageMemoryBarriers = images.data() });
+      commandBuffer.pipelineBarrier({
+        .imageMemoryBarrierCount = images.size(),
+        .pImageMemoryBarriers = images.data()
+      });
     }
 
     constexpr vk::ImageLayout general = vk::ImageLayout::eGeneral;
@@ -62,24 +63,12 @@ namespace vke {
     void beginVolumes(const CommandBuffer& commandBuffer,
                       const FogTarget& target)
     {
-      const Scope before { computeStage, {}, vk::ImageLayout::eUndefined };
+      const Scope integratedBefore { computeStage | fragmentStage, {}, vk::ImageLayout::eUndefined };
+      const Scope scatteringBefore { computeStage, {}, vk::ImageLayout::eUndefined };
       const Scope write { computeStage, storageWrite, general };
 
-      barrier(commandBuffer, { imageBarrier(target.getScatteringImage(), before, write),
-                               imageBarrier(target.getIntegratedImage(), before, write) });
-    }
-
-    // The integrate pass's result to the apply pass, and the scene image to storage. Its earlier barrier made the scene
-    // writes available to compute, which this chains from
-    void beginApply(const CommandBuffer& commandBuffer,
-                    const FogTarget& target,
-                    const vk::Image sceneImage)
-    {
-      barrier(commandBuffer, {
-        imageBarrier(target.getIntegratedImage(), { computeStage, storageWrite, general },
-                     { computeStage, sampledRead, sampled }),
-        imageBarrier(sceneImage, { computeStage, {}, sampled }, { computeStage, storageRead | storageWrite, general })
-      });
+      barrier(commandBuffer, { imageBarrier(target.getScatteringImage(), scatteringBefore, write),
+                               imageBarrier(target.getIntegratedImage(), integratedBefore, write) });
     }
 
   } // namespace
@@ -119,8 +108,7 @@ namespace vke {
     : m_inject(logicalDevice, { fogDescriptorSetLayout, lightingDescriptorSetLayout },
                "assets/shaders/post/FogInject.comp.spv", "fogInject"),
       m_integrate(logicalDevice, { fogDescriptorSetLayout }, "assets/shaders/post/FogIntegrate.comp.spv",
-                  "fogIntegrate"),
-      m_apply(logicalDevice, { fogDescriptorSetLayout }, "assets/shaders/post/FogApply.comp.spv", "fogApply")
+                  "fogIntegrate")
   {
   }
 
@@ -146,15 +134,8 @@ namespace vke {
 
     commandBuffer.dispatch(columnsX, columnsY, 1);
 
-    beginApply(commandBuffer, target, info.sceneImage);
-
-    m_apply.bind(commandBuffer, fogSet);
-
-    commandBuffer.dispatch(dispatchGroupCount(info.extent.width, s_fogGroupSize),
-                           dispatchGroupCount(info.extent.height, s_fogGroupSize), 1);
-
-    barrier(commandBuffer, imageBarrier(info.sceneImage, { computeStage, storageWrite, general },
-                                        { sceneReaders, sampledRead, sampled }));
+    barrier(commandBuffer, imageBarrier(target.getIntegratedImage(), { computeStage, storageWrite, general },
+                                        { fragmentStage, sampledRead, sampled }));
   }
 
 } // namespace vke

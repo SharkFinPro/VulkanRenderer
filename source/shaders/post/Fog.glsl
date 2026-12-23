@@ -11,8 +11,9 @@ layout(set = 0, binding = 0) uniform Fog {
   mat4 inverseProjection; // Unjittered; NDC to view space
   mat4 inverseView;
   vec4 albedoAnisotropy;  // Albedo, Henyey-Greenstein g
-  vec4 medium;            // Density, height falloff, base height, ambient intensity
+  vec4 medium;            // Density, height falloff, base height, 0
   vec4 range;             // Near and far end of the volume, dither frame, 0
+  vec4 ambient;           // The sky's mean color times the ambient intensity, 0
 } fog;
 
 float fogSliceDistance(float slice)

@@ -51,6 +51,7 @@
   X(velocityCurtain) \
   X(velocityVolumeSurface) \
   X(temporalResolve) \
+  X(fogApply) \
   X(volumeSurfaceOutlineMask)
 
 namespace vke {

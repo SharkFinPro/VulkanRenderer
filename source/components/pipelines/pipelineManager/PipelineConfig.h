@@ -139,6 +139,19 @@ namespace vke::PipelineConfig {
                                                sizeof(TemporalResolvePush), sceneColorFormat);
   }
 
+  // The fog's apply pass, blended into the scene image. Set 0 is the view's fog set.
+  inline GraphicsPipelineOptions createFogApplyPipelineOptions(const vk::DescriptorSetLayout fogDescriptorSetLayout)
+  {
+    GraphicsPipelineOptions options = createFullscreenPassPipelineOptions(
+      "assets/shaders/post/FogApply.frag.spv", gps::colorBlendStateFog, { fogDescriptorSetLayout }, 0,
+      sceneColorFormat);
+
+    // It reads everything from its set
+    options.pushConstantRanges.clear();
+
+    return options;
+  }
+
   // Bloom prefilter: the exposed, thresholded scene image into level 0. Set 0 is the image, set 1 the exposure set.
   inline GraphicsPipelineOptions createBloomPrefilterPipelineOptions(
     const vk::DescriptorSetLayout sceneImageDescriptorSetLayout,

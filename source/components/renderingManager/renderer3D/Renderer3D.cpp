@@ -295,7 +295,8 @@ namespace vke {
 
     const size_t slotCount = drawSlotCapacity({
       .shadowLists = countShadowLists(*lightingManager),
-      .directionalShadowLists = anySamplesShadowMaps(views, rayTraced) ? countDirectionalShadowLists(*lightingManager) : 0,
+      .directionalShadowLists =
+        anySamplesShadowMaps(views, rayTraced) ? countDirectionalShadowLists(*lightingManager) : 0,
       .submissions = m_renderObjectsToRenderFlattened.size(),
       .pickable = m_mousePicker->m_renderObjectsToMousePick.size(),
       .outlines = m_outlineObjects.size(),

@@ -4,6 +4,7 @@
 #include "components/pipelines/ComputePipeline.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
+#include <vector>
 
 namespace vke {
 
@@ -17,20 +18,18 @@ namespace vke {
     FogTarget& target;                // The view's volumes and sets, its uniform block already written for the frame
     vk::DescriptorSet lightingSet;    // The frame's lighting set, with the view's cascades recorded
     uint32_t currentFrame;
-    vk::Image sceneImage;             // In ShaderReadOnlyOptimal, readable by compute
-    vk::Extent2D extent;
   };
 
-  // The volumetric fog's three compute passes: inject the scattering into the froxels, integrate it along each column
-  // from the eye outward, and apply the result to the scene image in place.
+  // The volumetric fog's two compute passes: inject the scattering into the froxels, then integrate it along each
+  // column from the eye outward. The apply pass is a graphics one (PipelineType::fogApply).
   class FogPipeline final {
   public:
     FogPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                 vk::DescriptorSetLayout fogDescriptorSetLayout,
                 vk::DescriptorSetLayout lightingDescriptorSetLayout);
 
-    // Outside render passes, after the prepass depth, the shadow maps and the scene image are readable by compute. Leaves
-    // the scene image in ShaderReadOnlyOptimal for the fragment and compute stages.
+    // Outside render passes, after the shadow maps are readable by compute. Leaves the integrated volume in
+    // ShaderReadOnlyOptimal for the fragment stage.
     void record(const FogRecordInfo& info) const;
 
   private:
@@ -49,7 +48,6 @@ namespace vke {
 
     Pass m_inject;
     Pass m_integrate;
-    Pass m_apply;
   };
 
 } // namespace vke

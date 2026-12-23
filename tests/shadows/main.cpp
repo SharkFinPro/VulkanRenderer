@@ -307,8 +307,8 @@ namespace {
   }
 
   // What the post processing, bloom, temporal anti-aliasing and fog flags set: the views' settings, and every how many
-  // frames the first view's bloom, TAA and fog flip (0 = never); and the hidden --orbit-camera, which moves the first view's
-  // camera around the scene and spins an object so the velocity buffer has motion to show
+  // frames the first view's bloom, TAA and fog flip (0 = never); and the hidden --orbit-camera, which moves the first
+  // view's camera around the scene and spins an object so the velocity buffer has motion to show
   struct PostFlags {
     vke::PostProcessSettings settings;
     int bloomToggleFrames = 0;

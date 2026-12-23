@@ -40,9 +40,8 @@ namespace vke {
     // the velocity debug pass, and what a later consumer of the velocity buffer (a TAA resolve) binds.
     [[nodiscard]] vk::DescriptorSetLayout getVelocityImagesDescriptorSetLayout() const;
 
-    // The fog's passes, compute only (FogTarget): the uniform block (binding 0), the scattering and integrated volumes as
-    // storage images (1 and 2), the integrated volume and the prepass depth sampled (3 and 4) and the scene image as a
-    // storage image (5)
+    // The fog's passes (FogTarget): the uniform block (binding 0), the scattering and integrated volumes as storage
+    // images for compute (1 and 2), and the integrated volume and the prepass depth sampled by the apply pass (3 and 4)
     [[nodiscard]] vk::DescriptorSetLayout getFogDescriptorSetLayout() const;
 
     // Linear filtering, clamped to the edge

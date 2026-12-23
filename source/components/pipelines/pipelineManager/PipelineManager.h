@@ -93,8 +93,8 @@ namespace vke {
                         const ExposureAveragePush& push,
                         bool buffersZeroed) const;
 
-    // A view's volumetric fog (FogPipeline::record); once per view, in the post chain before the exposure, outside render
-    // passes.
+    // The compute passes of a view's volumetric fog (FogPipeline::record); once per view, in the post chain before the
+    // exposure, outside render passes.
     void recordFog(const FogRecordInfo& info) const;
 
     // Uploads the frame's lines; once per frame, before any view is recorded.
@@ -170,6 +170,9 @@ namespace vke {
 
     // The bloom's pipelines and the tonemap that composites it; they draw only for views with bloom
     void createBloomPipelines(const std::shared_ptr<RenderingManager>& renderingManager);
+
+    void createFogPipelines(const std::shared_ptr<RenderingManager>& renderingManager,
+                            const std::shared_ptr<LightingManager>& lightingManager);
 
     void createCommandPool();
 

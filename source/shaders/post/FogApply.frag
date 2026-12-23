@@ -2,11 +2,11 @@
 #extension GL_GOOGLE_include_directive : require
 #include "Fog.glsl"
 
-layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
-
 layout(set = 0, binding = 3) uniform sampler3D integratedVolume;
 layout(set = 0, binding = 4) uniform sampler2D depthImage;
-layout(set = 0, binding = 5, rgba16f) uniform image2D sceneImage;
+
+// The in-scatter (rgb) and transmittance (a), which the blend composes as inScatter + scene * transmittance
+layout(location = 0) out vec4 outColor;
 
 // The distance from the eye to what the pixel shows; the volume's far end for the sky
 float viewDistance(ivec2 pixel, vec2 uv)
@@ -23,7 +23,7 @@ float viewDistance(ivec2 pixel, vec2 uv)
   return length(position.xyz / position.w);
 }
 
-// A value in [0, 1) that varies from pixel to pixel and frame to frame
+// A value in [0, 1) that varies from pixel to pixel, and with the frame in fog.range.z
 float ditherNoise(ivec2 pixel)
 {
   vec2 coord = vec2(pixel) + 5.588238 * fog.range.z;
@@ -42,18 +42,10 @@ vec4 pathTo(vec2 uv, float slice)
 
 void main()
 {
-  ivec2 size = imageSize(sceneImage);
-  ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-
-  if (any(greaterThanEqual(pixel, size)))
-  {
-    return;
-  }
-
-  vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+  ivec2 pixel = ivec2(gl_FragCoord.xy);
+  vec2 uv = gl_FragCoord.xy / vec2(textureSize(depthImage, 0));
   float slice = fogDistanceSlice(viewDistance(pixel, uv)) + (ditherNoise(pixel) - 0.5) * FOG_DITHER_SLICES;
   vec4 path = pathTo(uv, clamp(slice, 0.0, FOG_SLICES));
-  vec4 color = imageLoad(sceneImage, pixel);
 
-  imageStore(sceneImage, pixel, vec4(color.rgb * path.a + path.rgb, color.a));
+  outColor = vec4(path.rgb, path.a);
 }

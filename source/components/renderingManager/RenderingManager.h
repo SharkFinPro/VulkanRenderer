@@ -253,12 +253,12 @@ namespace vke {
     static void setTemporalInfo(RenderInfo& info,
                                 TemporalTarget* temporalTarget);
 
-    // Records everything the rendered views share, then each view's passes
     // The shadow maps every view shares, which a traced frame renders only when a view has fog
     void recordSharedShadowMaps(const std::shared_ptr<PipelineManager>& pipelineManager,
                                 const std::shared_ptr<LightingManager>& lightingManager,
                                 uint32_t currentFrame) const;
 
+    // Records everything the rendered views share, then each view's passes
     void recordViews(const std::shared_ptr<PipelineManager>& pipelineManager,
                      const std::shared_ptr<LightingManager>& lightingManager,
                      uint32_t currentFrame);
@@ -286,13 +286,14 @@ namespace vke {
                          const std::shared_ptr<LightingManager>& lightingManager);
 
     // The post chain over the view's scene color, ending in its display image: the fog, the exposure, then the chain's
-    // passes, with the fog and the bloom when the view's target holds their images (as collectRenderedViews left it)
+    // passes, with the temporal resolve and the bloom when the view's target holds their images (as
+    // collectRenderedViews left it)
     void recordViewPost(size_t viewIndex,
                         const std::shared_ptr<PipelineManager>& pipelineManager,
                         const std::shared_ptr<LightingManager>& lightingManager);
 
     // The steps of the post chain that are not passes of it, since they write no image of the chain: the fog, which
-    // rewrites the scene image in place, then the exposure measurement
+    // blends into the scene image in place, then the exposure measurement
     void recordViewPreChain(size_t viewIndex,
                             bool velocityDebug,
                             const std::shared_ptr<PipelineManager>& pipelineManager,

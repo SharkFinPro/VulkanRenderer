@@ -12,12 +12,11 @@ namespace vke {
 
   namespace {
 
-    // Bindings 1 to 5, in RenderTargetLayouts' order
-    std::array<vk::DescriptorImageInfo, 5> fogImages(const RenderTargetLayouts& layouts,
+    // Bindings 1 to 4, in RenderTargetLayouts' order
+    std::array<vk::DescriptorImageInfo, 4> fogImages(const RenderTargetLayouts& layouts,
                                                      const vk::ImageView scattering,
                                                      const vk::ImageView integrated,
-                                                     const vk::ImageView depthView,
-                                                     const vk::ImageView sceneView)
+                                                     const vk::ImageView depthView)
     {
       const auto general = vk::ImageLayout::eGeneral;
 
@@ -33,8 +32,7 @@ namespace vke {
           .sampler = layouts.getMaskSampler(),
           .imageView = depthView,
           .imageLayout = vk::ImageLayout::eDepthStencilReadOnlyOptimal
-        },
-        { .imageView = sceneView, .imageLayout = general }
+        }
       }};
     }
 
@@ -44,8 +42,7 @@ namespace vke {
   FogTarget::FogTarget(const std::shared_ptr<LogicalDevice>& logicalDevice,
                        const RenderTargetLayouts& layouts,
                        const vk::Extent2D viewExtent,
-                       const vk::ImageView depthView,
-                       const std::span<const vk::ImageView> sceneViews)
+                       const vk::ImageView depthView)
     : m_grid(fogGrid(viewExtent.width, viewExtent.height)),
       m_scattering(createVolume(logicalDevice, vk::ImageUsageFlagBits::eStorage)),
       m_integrated(createVolume(logicalDevice,
@@ -54,11 +51,11 @@ namespace vke {
     logicalDevice->setObjectName(*m_scattering.image, "fogScattering");
     logicalDevice->setObjectName(*m_integrated.image, "fogIntegrated");
 
-    createFrames(logicalDevice, layouts, sceneViews.size());
+    createFrames(logicalDevice, layouts);
 
-    for (size_t i = 0; i < m_frames.size(); ++i)
+    for (const Frame& frame : m_frames)
     {
-      writeDescriptorSet(*logicalDevice, layouts, m_frames[i], depthView, sceneViews[i]);
+      writeDescriptorSet(*logicalDevice, layouts, frame, depthView);
     }
   }
 
@@ -89,14 +86,13 @@ namespace vke {
   }
 
   void FogTarget::createFrames(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                               const RenderTargetLayouts& layouts,
-                               const size_t frameCount)
+                               const RenderTargetLayouts& layouts)
   {
-    const auto count = static_cast<uint32_t>(frameCount);
+    const uint32_t count = logicalDevice->getMaxFramesInFlight();
 
     const std::array<vk::DescriptorPoolSize, 3> poolSizes {{
       { vk::DescriptorType::eUniformBuffer, count },
-      { vk::DescriptorType::eStorageImage, 3 * count },
+      { vk::DescriptorType::eStorageImage, 2 * count },
       { vk::DescriptorType::eCombinedImageSampler, 2 * count }
     }};
 
@@ -108,9 +104,9 @@ namespace vke {
 
     const vk::DescriptorSetLayout setLayout = layouts.getFogDescriptorSetLayout();
 
-    m_frames.reserve(frameCount);
+    m_frames.reserve(count);
 
-    for (size_t i = 0; i < frameCount; ++i)
+    for (uint32_t i = 0; i < count; ++i)
     {
       Frame& frame = m_frames.emplace_back();
 
@@ -134,19 +130,18 @@ namespace vke {
   void FogTarget::writeDescriptorSet(const LogicalDevice& logicalDevice,
                                      const RenderTargetLayouts& layouts,
                                      const Frame& frame,
-                                     const vk::ImageView depthView,
-                                     const vk::ImageView sceneView) const
+                                     const vk::ImageView depthView) const
   {
     const vk::DescriptorBufferInfo uniform { .buffer = *frame.buffer, .offset = 0, .range = sizeof(FogUniform) };
 
-    const auto images = fogImages(layouts, *m_scattering.view, *m_integrated.view, depthView, sceneView);
+    const auto images = fogImages(layouts, *m_scattering.view, *m_integrated.view, depthView);
 
     constexpr std::array types {
       vk::DescriptorType::eStorageImage, vk::DescriptorType::eStorageImage, vk::DescriptorType::eCombinedImageSampler,
-      vk::DescriptorType::eCombinedImageSampler, vk::DescriptorType::eStorageImage
+      vk::DescriptorType::eCombinedImageSampler
     };
 
-    std::array<vk::WriteDescriptorSet, 6> writes;
+    std::array<vk::WriteDescriptorSet, 5> writes;
     writes[0] = {
       .dstSet = frame.descriptorSet,
       .dstBinding = 0,

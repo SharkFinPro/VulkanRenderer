@@ -1,6 +1,7 @@
 // Headless checks of the volumetric fog: the froxel slice mapping, the integration step, the phase function, the height
-// density (Fog.h, mirrored by shaders/post/Fog.glsl), the settings rules, and the shader constants and uniform block the
-// C++ side mirrors. No engine, no GPU: ctest runs this.
+// density (Fog.h, mirrored by shaders/post/Fog.glsl), the sky's ambient, the settings rules and defaults, the apply
+// pass's blend, and the shader constants, expressions and uniform block the C++ side relies on. No engine, no GPU:
+// ctest runs this.
 #include "components/renderingManager/Fog.h"
 #include "components/renderingManager/PostProcess.h"
 #include <glm/geometric.hpp>
@@ -65,7 +66,8 @@ namespace {
     {
       const FogRange range = fogRange(c[0], c[1], c[2]);
 
-      check(nearly(range.start, c[3]) && nearly(range.end, c[4]), "the near plane to maxDistance, cut at the far plane");
+      check(nearly(range.start, c[3]) && nearly(range.end, c[4]),
+            "the near plane to maxDistance, cut at the far plane");
     }
   }
 
@@ -76,6 +78,8 @@ namespace {
 
     check(nearly(fogSliceDistance(0.0f, range), range.start), "slice 0 is the near end");
     check(nearly(fogSliceDistance(slices, range), range.end, 1e-3f), "the last slice ends at the far end");
+    check(nearly(fogSliceDistance(32.0f, range), std::sqrt(range.start * range.end), 1e-4f),
+          "the middle slice is at the geometric mean, not the arithmetic one");
     check(fogDistanceSlice(0.01f, range) == 0.0f, "nearer than the volume clamps to 0");
     check(fogDistanceSlice(1000.0f, range) == slices, "beyond the volume clamps to the last slice");
   }
@@ -186,6 +190,23 @@ namespace {
     check(fogHeightDensity(0.02f, 0.1f, 5.0f, 5.0f) == 0.02f, "the density at the base height");
     check(nearly(fogHeightDensity(0.02f, 0.1f, 5.0f, 15.0f), 0.02f * std::exp(-1.0f), 1e-7f), "exponential above");
     check(fogHeightDensity(0.02f, 0.0f, 5.0f, 500.0f) == 0.02f, "no falloff is homogeneous");
+  }
+
+  void testDefaults()
+  {
+    const FogSettings fog;
+
+    check(fog.density == 0.005f && fog.ambientIntensity == 0.25f, "the default density and ambient intensity");
+  }
+
+  // The sphere's mean of the sky: 1 - |y| is uniform over it, so the mean of its sixth power is 1 / 7
+  void testSkyAmbient()
+  {
+    const glm::vec3 horizon = fogSkyColor({ 1.0f, 0.0f, 0.0f });
+    const glm::vec3 zenith = fogSkyColor({ 0.0f, 1.0f, 0.0f });
+    const glm::vec3 expected = zenith + (horizon - zenith) / 7.0f;
+
+    check(glm::distance(fogSkyAmbient(), expected) < 0.02f, "the sky's ambient is its mean over the sphere");
   }
 
   void testFogActive()
@@ -321,11 +342,78 @@ namespace {
     check(contains(comp, "inScatter += scattering.rgb * (weight * transmittance);")
           && contains(comp, "transmittance *= passed;"), "front to back");
 
-    const std::string apply = readFile(VKE_FOG_APPLY_COMP);
+  }
 
-    check(contains(apply, "color.rgb * path.a + path.rgb"), "the composite");
-    check(contains(apply, "(ditherNoise(pixel) - 0.5) * FOG_DITHER_SLICES"),
-          "the dither");
+  void testShaderInject()
+  {
+    const std::string comp = readFile(VKE_FOG_INJECT_COMP);
+
+    check(contains(comp, "henyeyGreenstein(dot(viewDirection, toLight), fog.albedoAnisotropy.w)"),
+          "the phase's angle is between the view ray and the direction to the light");
+    check(contains(comp, "(vec2(froxel.xy) + 0.5) / vec2(size.xy)")
+          && contains(comp, "fogSliceDistance(float(froxel.z) + 0.5)"), "a froxel is lit at its center");
+    check(contains(comp, "color * (diffuse * FOG_LIGHT_IRRADIANCE * phase)"), "the irradiance factor");
+    check(contains(comp, "vec3 scattering = fog.albedoAnisotropy.rgb * extinction;")
+          && contains(comp, "vec4(light * scattering, extinction)"), "scattering is albedo times extinction");
+    check(contains(comp, "vec3 light = fog.ambient.rgb;"), "the sky's ambient comes from the uniform block");
+  }
+
+  void testShaderGroupSize()
+  {
+    const std::string expected = "layout(local_size_x = " + std::to_string(s_fogGroupSize)
+      + ", local_size_y = " + std::to_string(s_fogGroupSize) + ",";
+
+    for (const char* path : { VKE_FOG_INJECT_COMP, VKE_FOG_INTEGRATE_COMP })
+    {
+      check(contains(readFile(path), expected.c_str()), "the dispatch's group size is the shader's");
+    }
+  }
+
+  void testShaderApply()
+  {
+    const std::string frag = readFile(VKE_FOG_APPLY_FRAG);
+
+    check(contains(frag, "if (depth >= 1.0) { return fog.range.y; }"), "the sky is at the volume's far end");
+    check(contains(frag, "return length(position.xyz / position.w);"), "a surface is at its radial distance");
+    check(contains(frag, "(ditherNoise(pixel) - 0.5) * FOG_DITHER_SLICES"), "the dither");
+    check(contains(frag, "outColor = vec4(path.rgb, path.a);"), "the output is in-scatter and transmittance");
+  }
+
+  // The apply pass's blend, with the factors checked below
+  glm::vec4 blendFog(const glm::vec4& source,
+                     const glm::vec4& destination)
+  {
+    return { glm::vec3(source) + glm::vec3(destination) * source.a, destination.a };
+  }
+
+  void testBlend()
+  {
+    const std::string states = squash(readFile(VKE_PIPELINE_STATES_H));
+    const size_t begin = states.find("colorBlendAttachmentFog{");
+    const std::string fog =
+      begin == std::string::npos ? std::string() : states.substr(begin, states.find('}', begin) - begin);
+
+    check(contains(fog, ".srcColorBlendFactor = vk::BlendFactor::eOne,")
+          && contains(fog, ".dstColorBlendFactor = vk::BlendFactor::eSrcAlpha,"), "the color factors");
+    check(contains(fog, ".srcAlphaBlendFactor = vk::BlendFactor::eZero,")
+          && contains(fog, ".dstAlphaBlendFactor = vk::BlendFactor::eOne,"), "the destination keeps its alpha");
+
+    const FogPath path = integrateFogStep({}, glm::vec3(0.2f, 0.3f, 0.4f), 0.5f, 2.0f);
+    const glm::vec4 color(1.0f, 2.0f, 3.0f, 0.75f);
+    const glm::vec4 result = blendFog({ path.inScatter, path.transmittance }, color);
+
+    check(glm::distance(glm::vec3(result), glm::vec3(color) * path.transmittance + path.inScatter) < 1e-6f
+          && result.a == color.a, "the blend composes color * transmittance + inScatter");
+  }
+
+  void testShaderSky()
+  {
+    const std::string sky = readFile(VKE_SKY_GLSL);
+
+    check(contains(sky, "horizonColor = vec3(230, 242, 255) / 255.0f;")
+          && contains(sky, "zenithColor = vec3(30, 125, 200) / 255.0f;"), "the sky's colors");
+    check(contains(sky, "float horizon = 1.0 - abs(rayDir.y);") && contains(sky, "horizon = pow(horizon, 6.0);")
+          && contains(sky, "return mix(zenithColor, horizonColor, horizon);"), "the sky's gradient");
   }
 
   // The names of the uniform block's members, in order
@@ -354,7 +442,8 @@ namespace {
   void testShaderBlock()
   {
     check((blockFields(readFile(VKE_FOG_GLSL))
-           == std::vector<std::string> { "inverseProjection", "inverseView", "albedoAnisotropy", "medium", "range" }),
+           == std::vector<std::string> { "inverseProjection", "inverseView", "albedoAnisotropy", "medium", "range",
+                                        "ambient" }),
           "the uniform block's fields, in the order of FogUniform");
   }
 
@@ -372,12 +461,19 @@ int main()
   testStepOrder();
   testPhase();
   testHeightDensity();
+  testDefaults();
+  testSkyAmbient();
   testFogActive();
   testSettingsFields();
   testAlbedo();
   testShaderConstants();
   testShaderFunctions();
   testShaderIntegration();
+  testShaderInject();
+  testShaderGroupSize();
+  testShaderApply();
+  testBlend();
+  testShaderSky();
   testShaderBlock();
 
   if (g_failures == 0)

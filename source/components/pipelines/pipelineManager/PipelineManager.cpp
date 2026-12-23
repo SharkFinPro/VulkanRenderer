@@ -360,9 +360,7 @@ namespace vke {
     m_exposurePipeline = std::make_unique<ExposurePipeline>(
       m_logicalDevice, renderingManager->getExposureDescriptorSetLayout());
 
-    m_fogPipeline = std::make_unique<FogPipeline>(
-      m_logicalDevice, renderingManager->getFogDescriptorSetLayout(),
-      lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout());
+    createFogPipelines(renderingManager, lightingManager);
 
     m_smokePipeline = std::make_unique<SmokePipeline>(
       m_logicalDevice, lightingManager->getLightingDescriptorSet(),
@@ -389,6 +387,17 @@ namespace vke {
 
     createGraphicsPipeline(PipelineType::bloomUpsample,
       PipelineConfig::createBloomUpsamplePipelineOptions(imageLayout, bloomFormat));
+  }
+
+  void PipelineManager::createFogPipelines(const std::shared_ptr<RenderingManager>& renderingManager,
+                                           const std::shared_ptr<LightingManager>& lightingManager)
+  {
+    const vk::DescriptorSetLayout fogLayout = renderingManager->getFogDescriptorSetLayout();
+
+    m_fogPipeline = std::make_unique<FogPipeline>(
+      m_logicalDevice, fogLayout, lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout());
+
+    createGraphicsPipeline(PipelineType::fogApply, PipelineConfig::createFogApplyPipelineOptions(fogLayout));
   }
 
   void PipelineManager::createCommandPool()

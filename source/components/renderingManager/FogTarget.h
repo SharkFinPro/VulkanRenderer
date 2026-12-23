@@ -4,7 +4,6 @@
 #include "Fog.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
-#include <span>
 #include <vector>
 
 namespace vke {
@@ -13,21 +12,19 @@ namespace vke {
   class RenderTargetLayouts;
 
   // What a view's fog holds: two RGBA16F froxel volumes (fogGrid by s_fogSliceCount), one of scattering and extinction
-  // written by the inject pass and one of integrated in-scatter and transmittance written by the integrate pass, and per
-  // frame in flight a uniform buffer and a set (RenderTargetLayouts::getFogDescriptorSetLayout) that also binds the
-  // view's prepass depth and that frame's scene image. A view has one pair of volumes, not one per frame in flight: they
-  // are written and read inside one command buffer, where barriers order a frame's passes after the previous frame's.
-  // The images start in UNDEFINED. The sets are written at construction, so the target is created before the frame that
-  // uses it is recorded, and retired whole (LogicalDevice::retire) once the view stops using it.
+  // written by the inject pass and one of integrated in-scatter and transmittance written by the integrate pass, and
+  // per frame in flight a uniform buffer and a set (RenderTargetLayouts::getFogDescriptorSetLayout) that also binds the
+  // view's prepass depth. A view has one pair of volumes, not one per frame in flight: they are written and read inside
+  // one command buffer, where barriers order a frame's passes after the previous frame's. The images start in
+  // UNDEFINED. The sets are written at construction, so the target is created before the frame that uses it is
+  // recorded, and retired whole (LogicalDevice::retire) once the view stops using it.
   class FogTarget {
   public:
-    // depthView is the prepass depth (DepthStencilReadOnlyOptimal when read) and sceneViews the scene image of each frame
-    // in flight (General when written); both outlive every use of the sets
+    // depthView is the prepass depth (DepthStencilReadOnlyOptimal when read), which outlives every use of the sets
     FogTarget(const std::shared_ptr<LogicalDevice>& logicalDevice,
               const RenderTargetLayouts& layouts,
               vk::Extent2D viewExtent,
-              vk::ImageView depthView,
-              std::span<const vk::ImageView> sceneViews);
+              vk::ImageView depthView);
 
     [[nodiscard]] FogGrid getGrid() const;
 
@@ -41,7 +38,7 @@ namespace vke {
     void update(uint32_t currentFrame,
                 const FogUniform& uniform) const;
 
-    // Counts the frames recorded, for the dither
+    // Counts the frames whose dither moves
     [[nodiscard]] uint32_t advanceFrame();
 
   private:
@@ -62,14 +59,12 @@ namespace vke {
                                       vk::ImageUsageFlags usage) const;
 
     void createFrames(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                      const RenderTargetLayouts& layouts,
-                      size_t frameCount);
+                      const RenderTargetLayouts& layouts);
 
     void writeDescriptorSet(const LogicalDevice& logicalDevice,
                             const RenderTargetLayouts& layouts,
                             const Frame& frame,
-                            vk::ImageView depthView,
-                            vk::ImageView sceneView) const;
+                            vk::ImageView depthView) const;
 
     FogGrid m_grid;
     uint32_t m_frame = 0;

@@ -1,6 +1,6 @@
-// The lighting set (set 2 of the lit object pipelines) and the shadow lookups on it. A shader that binds the set elsewhere
-// defines VKE_LIGHTING_SET before the include; one with no gl_FragCoord defines VKE_SHADOW_NOISE_COORD, and one that wants
-// single sample lookups defines VKE_SHADOW_SINGLE_TAP (the fog). The including shader enables
+// The lighting set (set 2 of the lit object pipelines) and the shadow lookups on it. A shader that binds the set
+// elsewhere defines VKE_LIGHTING_SET before the include; one with no gl_FragCoord defines VKE_SHADOW_NOISE_COORD, and
+// one that wants single sample lookups defines VKE_SHADOW_SINGLE_TAP (the fog). The including shader enables
 // GL_EXT_nonuniform_qualifier, GL_EXT_texture_shadow_lod (textureLod on the directional maps' array shadow sampler),
 // GL_EXT_control_flow_attributes ([[unroll]] on the filter's tap loops) and GL_GOOGLE_include_directive. A shader that
 // uses the subgroup light cull below also enables GL_KHR_shader_subgroup_ballot and GL_KHR_shader_subgroup_arithmetic.

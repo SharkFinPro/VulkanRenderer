@@ -1,6 +1,8 @@
 #ifndef VKE_FOG_H
 #define VKE_FOG_H
 
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
@@ -9,9 +11,9 @@
 #include <cstddef>
 #include <cstdint>
 
-// The math of the volumetric fog (shaders/post/Fog.glsl mirrors it), free of Vulkan so the fog headless test compiles it
-// alone. The froxel volume is a grid of s_fogTileSize pixel columns and s_fogSliceCount slices, spaced exponentially in
-// distance from the eye between the near plane and the fog's far end.
+// The math of the volumetric fog (shaders/post/Fog.glsl mirrors it), free of Vulkan so the fog headless test compiles
+// it alone. The froxel volume is a grid of s_fogTileSize pixel columns and s_fogSliceCount slices, spaced exponentially
+// in distance from the eye between the near plane and the fog's far end.
 namespace vke {
 
   inline constexpr uint32_t s_fogTileSize = 16;
@@ -28,17 +30,22 @@ namespace vke {
   // The dither of the lookup into the volume, in slices
   inline constexpr float s_fogDitherSlices = 0.5f;
 
+  // The directions the sky's ambient is averaged over
+  inline constexpr int s_fogSkySamples = 16;
+
   // The uniform block of the fog shaders
   struct FogUniform {
     glm::mat4 inverseProjection; // Unjittered; NDC to view space
     glm::mat4 inverseView;
     glm::vec4 albedoAnisotropy;  // Albedo, Henyey-Greenstein g
-    glm::vec4 medium;            // Density, height falloff, base height, ambient intensity
+    glm::vec4 medium;            // Density, height falloff, base height, 0
     glm::vec4 range;             // Near and far end of the volume, dither frame, 0
+    glm::vec4 ambient;           // The sky's mean color times the ambient intensity, 0
   };
 
-  static_assert(sizeof(FogUniform) == 176 && offsetof(FogUniform, albedoAnisotropy) == 128
-                && offsetof(FogUniform, medium) == 144 && offsetof(FogUniform, range) == 160);
+  static_assert(sizeof(FogUniform) == 192 && offsetof(FogUniform, albedoAnisotropy) == 128
+                && offsetof(FogUniform, medium) == 144 && offsetof(FogUniform, range) == 160
+                && offsetof(FogUniform, ambient) == 176);
 
   struct FogGrid {
     uint32_t width = 0;
@@ -55,6 +62,34 @@ namespace vke {
     glm::vec3 inScatter { 0.0f };
     float transmittance = 1.0f;
   };
+
+  // skyColor of shaders/common/Sky.glsl
+  [[nodiscard]] inline glm::vec3 fogSkyColor(const glm::vec3& direction)
+  {
+    const glm::vec3 horizonColor = glm::vec3(230.0f, 242.0f, 255.0f) / 255.0f;
+    const glm::vec3 zenithColor = glm::vec3(30.0f, 125.0f, 200.0f) / 255.0f;
+    const float horizon = std::pow(1.0f - std::fabs(glm::normalize(direction).y), 6.0f);
+
+    return glm::mix(zenithColor, horizonColor, horizon);
+  }
+
+  // The mean of the sky's color over the sphere, which an isotropic phase function scatters into every direction
+  [[nodiscard]] inline glm::vec3 fogSkyAmbient()
+  {
+    constexpr float goldenAngle = 2.39996323f;
+    glm::vec3 sum { 0.0f };
+
+    for (int i = 0; i < s_fogSkySamples; ++i)
+    {
+      const float y = 1.0f - (2.0f * static_cast<float>(i) + 1.0f) / static_cast<float>(s_fogSkySamples);
+      const float radius = std::sqrt(1.0f - y * y);
+      const float angle = goldenAngle * static_cast<float>(i);
+
+      sum += fogSkyColor({ std::cos(angle) * radius, y, std::sin(angle) * radius });
+    }
+
+    return sum / static_cast<float>(s_fogSkySamples);
+  }
 
   [[nodiscard]] constexpr FogGrid fogGrid(const uint32_t width,
                                           const uint32_t height)
