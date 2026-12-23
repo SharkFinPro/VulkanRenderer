@@ -24,6 +24,7 @@ namespace vke {
 
     // Keyboard movement (when move) and rotation. Rotation is applied only when rotate is true; the engine passes
     // whether a right-drag started over the scene. The wheel is separate because it should follow the cursor, not focus.
+    // Both throw std::invalid_argument on a null window.
     void processInput(const std::shared_ptr<Window>& window, bool move, bool rotate);
 
     void processScroll(const std::shared_ptr<Window>& window);

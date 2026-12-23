@@ -1,5 +1,6 @@
 #include "Window.h"
 #include "chrome/WindowChrome.h"
+#include "utilities/RequireArgument.h"
 #include <stdexcept>
 #include <vector>
 
@@ -424,6 +425,9 @@ namespace vke {
   void Window::getFramebufferSize(int* width,
                                   int* height) const
   {
+    requireArgument(width, "Window::getFramebufferSize", "width");
+    requireArgument(height, "Window::getFramebufferSize", "height");
+
     if (!m_window)
     {
       *width = 0;

@@ -512,8 +512,9 @@ both paths show the same background, and a ray traced frame with nothing to trac
   refractivity seen from behind inside glass is lit as its other side. A pane takes three recursion levels (entry,
   exit, what is behind).
 - Glass must be a closed mesh with outward winding: a single-sided sheet has no exit surface, so the ray keeps the
-  bent direction. A leaf's continuation keeps the flags of the ray that hit it, so it finds the exit too. There is no record of nested media: leaving any glass object puts a ray back in air. The ray starts
-  `glassRayOffset` past a glass surface, so a pane thinner than that loses its exit.
+  bent direction. A leaf's continuation keeps the flags of the ray that hit it, so it finds the exit too. There is no
+  record of nested media: leaving any glass object puts a ray back in air. The ray starts `glassRayOffset` past a
+  glass surface, so a pane thinner than that loses its exit.
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
   them, grow-only), records the TLAS build into the frame's command buffer, and re-merges model geometry only when a
   model it hasn't merged is traced, so a steady scene allocates nothing and never waits on the queue. It rewrites

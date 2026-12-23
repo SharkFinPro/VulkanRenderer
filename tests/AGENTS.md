@@ -19,7 +19,7 @@ the test app catalog.
   `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`,
   `modelImport`, `particleBounds`,
   `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`,
-  `presentMode`, `rayRecursion`, `refraction`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
+  `presentMode`, `rayRecursion`, `refraction`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`,
   `surfaceExtraction`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `utf8`,
   `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`,
   `windowPlacement`) need no GPU and are registered with CTest
@@ -77,7 +77,9 @@ Each validates one system:
   them, which must leave no validation error and exit code 0; `--check-inert` (implies it) also calls the held
   subsystems after the engine is gone and exits non-zero unless the calls that need the GPU (including a particle
   system's `prepareSimulation` and reallocating `setDescription`) throw `std::logic_error`. Run it with the validation
-  layer (and in a debug build, which asserts that nothing else holds the device).
+  layer (and in a debug build, which asserts that nothing else holds the device). `--check-null` makes every checked
+  public call with a null before the first frame and exits non-zero unless each throws `std::invalid_argument` naming
+  the call and argument (and the documented null no-ops do not throw), then runs the frames (60 without `--frames`).
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time, switch
   presets (Streaks and Ripples show the velocity and horizontal facings) and toggle looping. `--preset E P` (repeatable)
   starts emitter E on preset P; `--second-view` adds a second camera; `--raster` turns ray tracing off; `--frames N`
@@ -89,7 +91,9 @@ Each validates one system:
   capture shows the scene's colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape
   alone), `transform` (ellipses beside rectangles under the same transforms), `alpha` (each kind at half alpha on
   black) and `order` (shapes of different kinds and text under see-through ones).
-- `cubeMap`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
+- `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, so a run far
+  from the origin can be compared with one at it.
+- `cubeMap`, `crosses`, `magicLens`, `clouds`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
   take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
   whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
   every 120 frames.
