@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_EVENTSYSTEM_H
 #define VULKANPROJECT_EVENTSYSTEM_H
 
+#include "RequireArgument.h"
 #include <algorithm>
 #include <functional>
 #include <memory>
@@ -17,11 +18,13 @@ namespace vke {
   template<typename... EventTypes>
   class EventSystem {
   public:
+    // Throws std::invalid_argument on a null or empty callback, which emit() could not call.
     template<typename EventType, typename Callback>
     [[nodiscard]] EventListener<EventType> on(Callback&& callback)
     {
       auto& listeners = getListeners<EventType>();
       const auto pCallback = std::make_shared<std::function<void(const EventType&)>>(std::forward<Callback>(callback));
+      requireArgument(*pCallback, "EventSystem::on", "callback");
 
       listeners.push_back(pCallback);
 

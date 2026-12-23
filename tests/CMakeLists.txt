@@ -5,6 +5,7 @@ set(TESTS
   cubeMap
   customTitleBar
   magicLens
+  manyLights
   manyObjects
   meshStream
   mousePicking
@@ -152,6 +153,10 @@ add_subdirectory(lightCull)
 add_test(NAME lightCull COMMAND lightCull)
 add_dependencies(build_all lightCull)
 
+add_subdirectory(lightSelection)
+add_test(NAME lightSelection COMMAND lightSelection)
+add_dependencies(build_all lightSelection)
+
 add_subdirectory(shadowBias)
 add_test(NAME shadowBias COMMAND shadowBias)
 add_dependencies(build_all shadowBias)
@@ -196,6 +201,10 @@ add_subdirectory(uploadSchedule)
 add_test(NAME uploadSchedule COMMAND uploadSchedule)
 add_dependencies(build_all uploadSchedule)
 
+add_subdirectory(smokeMotion)
+add_test(NAME smokeMotion COMMAND smokeMotion)
+add_dependencies(build_all smokeMotion)
+
 add_subdirectory(surfaceExtraction)
 add_test(NAME surfaceExtraction COMMAND surfaceExtraction)
 add_dependencies(build_all surfaceExtraction)
@@ -207,6 +216,19 @@ add_dependencies(build_all volumeMaterials)
 # vcpkg.json must pin what External.cmake fetches; a script check, so no executable and no build_all entry
 add_test(NAME vcpkgPins
   COMMAND ${CMAKE_COMMAND} -DVKE_REPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/.. -P ${CMAKE_CURRENT_SOURCE_DIR}/vcpkgPins/CheckPins.cmake)
+
+add_subdirectory(utf8)
+add_test(NAME utf8 COMMAND utf8)
+# The MSVC AddressSanitizer runtime is a DLL beside the compiler
+if (MSVC AND VKE_HAS_ADDRESS_SANITIZER)
+  get_filename_component(compilerDir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+  set_tests_properties(utf8 PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${compilerDir}")
+endif()
+add_dependencies(build_all utf8)
+
+add_subdirectory(fontSelection)
+add_test(NAME fontSelection COMMAND fontSelection)
+add_dependencies(build_all fontSelection)
 
 add_subdirectory(viewRules)
 add_test(NAME viewRules COMMAND viewRules)

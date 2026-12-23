@@ -4,6 +4,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     # Fonts
     components/assets/fonts/Font.cpp
     components/assets/fonts/Font.h
+    components/assets/fonts/Utf8.cpp
+    components/assets/fonts/Utf8.h
 
     # Objects - Renderable objects and data structures
     components/assets/objects/Cloud.cpp
@@ -107,6 +109,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/lighting/lights/Light.h
     components/lighting/lights/LightCull.h
     components/lighting/lights/LightRange.h
+    components/lighting/lights/LightSelection.h
     components/lighting/lights/PointLight.cpp
     components/lighting/lights/PointLight.h
     components/lighting/lights/ShadowBias.h
@@ -145,6 +148,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   # Rendering Manager
     # Renderer2D
     components/renderingManager/renderer2D/Draw2DRuns.h
+    components/renderingManager/renderer2D/FontSelection.h
     components/renderingManager/renderer2D/Renderer2D.cpp
     components/renderingManager/renderer2D/Renderer2D.h
 
@@ -322,6 +326,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/Images.h
   utilities/JobPool.cpp
   utilities/JobPool.h
+  utilities/RequireArgument.h
   utilities/ShutdownRegistry.h
   utilities/TextureSlots.h
   utilities/TimingSpans.h

@@ -88,6 +88,7 @@ namespace vke {
   };
 
   // After shutdown() it is inert: submitting anything to render throws std::logic_error.
+  // Submitting null throws std::invalid_argument unless the call says what null means.
   class Renderer3D final : public DeviceObject {
   public:
     // The mask holds a color's index plus one in 8 bits
@@ -249,6 +250,7 @@ namespace vke {
     [[nodiscard]] std::shared_ptr<MousePicker> getMousePicker() const;
 
     // Drawn only in the views viewMask includes (also picked and outlined only there); it casts shadows into every view.
+    // A null mousePicked submits it without a flag, not pickable by it.
     // pipelineType is one of bumpyCurtain, crosses, curtain, cubeMap, ellipticalDots, magnifyWhirlMosaic,
     // noisyEllipticalDots, object, texturedPlane or snake (isObjectPipeline); any other throws std::invalid_argument.
     void renderObject(const std::shared_ptr<RenderObject>& renderObject,
@@ -367,7 +369,7 @@ namespace vke {
     // Simulates and draws a particle system this frame under the model matrix, which places its emitter. Drawn over the
     // scene, rasterized in every view (also over a ray traced image), depth tested and not written. A system submitted
     // twice in a frame is simulated and drawn once, with the last matrix and the last mask. Drawn only in the views
-    // viewMask includes. Throws std::invalid_argument for null.
+    // viewMask includes.
     void renderParticleSystem(const std::shared_ptr<ParticleSystem>& system,
                               const glm::mat4& modelMatrix = glm::mat4(1.0f),
                               ViewMask viewMask = {});
@@ -388,6 +390,7 @@ namespace vke {
 
     [[nodiscard]] vk::DescriptorSetLayout getOutlineColorsDescriptorSetLayout() const;
 
+    // A null cloud draws no cloud.
     void setCloudToRender(std::shared_ptr<Cloud> cloud);
 
   protected:
@@ -480,9 +483,9 @@ namespace vke {
 
     std::vector<ViewDrawLists> m_viewLists;
 
-    // Six lists per shadow-casting point light (one per cube face, in face order) in the order LightingManager draws them,
-    // and the volume surface lists of the same faces by the same index. Only the first m_pointShadowListCount are current;
-    // the rest are kept so that their storage is reused.
+    // Six lists per point light with a shadow map (one per cube face, in face order) in the order of
+    // getShadowedPointLights, and the volume surface lists of the same faces by the same index. Only the first
+    // m_pointShadowListCount are current; the rest are kept so that their storage is reused.
     std::vector<std::vector<DrawRun>> m_pointShadowFaceRuns;
     std::vector<std::vector<DrawRun>> m_volumePointShadowFaceRuns;
     size_t m_pointShadowListCount = 0;
@@ -490,8 +493,8 @@ namespace vke {
     // Scratch: the slots within the current point light's shadow range
     std::vector<uint32_t> m_shadowCandidates;
 
-    // One list per shadow-casting spot light in the order LightingManager draws them. Only the first m_spotShadowCount are
-    // current; the rest are kept so that their storage is reused.
+    // One list per spot light with a shadow map, in the order of getShadowedSpotLights. Only the first
+    // m_spotShadowCount are current; the rest are kept so that their storage is reused.
     std::vector<std::vector<DrawRun>> m_spotShadowRuns;
     size_t m_spotShadowCount = 0;
 
