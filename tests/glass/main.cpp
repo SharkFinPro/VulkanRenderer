@@ -1,6 +1,7 @@
 // Traced glass: black bars behind a thick glass slab that covers their lower half, turned so they are seen through it
-// at an angle, and a glass ball in front of a picture. Through the slab the bars are shifted but stay straight and
-// parallel, and the ball shows the picture upside down.
+// at an angle, and a glass ball in front of a picture. The slab stands on a floor, which shows through its
+// bottom. Through the slab the bars are shifted but stay straight and parallel, and the ball shows the picture upside
+// down.
 //
 // --raster           draws without ray tracing
 // --main-window      the view fills the window, with no ImGui
@@ -273,6 +274,16 @@ namespace {
     return mesh;
   }
 
+  // The slab stands on it, so the bottom of the glass and the floor are in the same plane
+  Mesh createFloor()
+  {
+    Mesh mesh;
+    appendQuad(mesh, {{ { 6.0f, 0.0f, -4.0f }, { -6.0f, 0.0f, -4.0f }, { -6.0f, 0.0f, 6.0f }, { 6.0f, 0.0f, 6.0f } }},
+               { 0.0f, 1.0f, 0.0f });
+
+    return mesh;
+  }
+
   Scene createScene(const vke::VulkanEngine& renderer)
   {
     const auto assets = renderer.getAssetManager();
@@ -283,6 +294,7 @@ namespace {
         // The black specular map serves as the bars' color
         createObject(*assets, "assets/textures/blank_specular.png", createBars()),
         createObject(*assets, "assets/textures/texture.jpg", createPicture()),
+        createObject(*assets, "assets/textures/white.png", createFloor()),
         createGlass(*assets, createBox({ 1.6f, 1.0f, 0.0f }, { 1.5f, 1.0f, 0.4f }, s_slabYawDegrees)),
         createGlass(*assets, createSphere({ -1.5f, 2.0f, 0.0f }, 0.9f))
       },

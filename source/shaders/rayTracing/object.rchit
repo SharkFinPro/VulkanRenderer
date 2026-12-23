@@ -258,8 +258,28 @@ uvec2 spotLightsInRange(vec3 pos)
   return mask;
 }
 
+// Whether a surface touches the glass where the ray leaves it. The two are in one plane, so which of them the ray hit is
+// down to rounding: this lets the ray find the other surface either way. Foliage, the only geometry that is not opaque,
+// does not count.
+bool isTouched(int depth, vec3 position)
+{
+  if (!canTraceFrom(depth))
+  {
+    return false;
+  }
+
+  rayQueryEXT query;
+  rayQueryInitializeEXT(query, tlas,
+                        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsCullNoOpaqueEXT,
+                        payload.cullMask, position - gl_WorldRayDirectionEXT * glassRayOffset, 0.0,
+                        gl_WorldRayDirectionEXT, 2.0 * glassRayOffset);
+  rayQueryProceedEXT(query);
+
+  return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
 // Traces on from a glass surface into payload.color; the sky stands in past the recursion limit
-void traceThroughGlass(int depth, vec3 origin, Bend bend)
+void traceThroughGlass(int depth, vec3 position, Bend bend)
 {
   if (!canTraceFrom(depth))
   {
@@ -275,8 +295,8 @@ void traceThroughGlass(int depth, vec3 origin, Bend bend)
     0,
     0,
     0,
-    origin,
-    glassRayOffset,
+    glassRayOrigin(position, bend),
+    0.0,
     bend.direction,
     10000.0,
     0
@@ -334,7 +354,10 @@ void main()
     // Where the ray leaves the glass it only transmits: no lights, reflection or blend
     if (info.refractivity > 0.0)
     {
-      traceThroughGlass(depth, fragPos, bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, false));
+      const Bend bend = isTouched(depth, fragPos)
+                        ? Bend(gl_WorldRayDirectionEXT, false)
+                        : bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, false);
+      traceThroughGlass(depth, fragPos, bend);
 
       payload.depth = depth;
       payload.hitDistance = gl_HitTEXT;
@@ -468,7 +491,7 @@ void main()
     result = mix(result, payload.color, info.reflectivity);
   }
 
-  if (info.refractivity > 0.0 && canTraceFrom(depth))
+  if (info.refractivity > 0.0)
   {
     traceThroughGlass(depth, fragPos, bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, true));
 

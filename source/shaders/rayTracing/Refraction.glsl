@@ -4,8 +4,7 @@
 // How a ray bends at a surface of a glass object. Written in what GLSL and GLM share: the refraction check compiles
 // this file as C++.
 
-// Where a ray leaving a glass surface starts: far enough not to hit that surface again, near enough to find the far side
-// of a thin pane
+// How far from a glass surface its rays start, see glassRayOrigin
 const float glassRayOffset = 0.001;
 
 struct Bend {
@@ -50,6 +49,14 @@ Bend bendAtSurface(const vec3 direction, const vec3 normal, const float indexOfR
   }
 
   return bend;
+}
+
+// Where the ray that goes on from a glass surface starts, with no minimum distance. A ray inside starts past the
+// surface, which it would hit again. A ray outside starts before it: it culls that surface's back face, and so still
+// finds what touches the glass, such as the floor the glass stands on.
+vec3 glassRayOrigin(const vec3 position, const Bend bend)
+{
+  return position + bend.direction * (bend.insideGlass ? glassRayOffset : -glassRayOffset);
 }
 
 #endif

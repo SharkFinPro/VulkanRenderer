@@ -191,7 +191,22 @@ namespace {
       check(near(bend.direction, incoming(30.0f)), "an index of 0 or less bends nothing");
     }
 
-    check(shader::glassRayOffset > 0.0f && shader::glassRayOffset < 0.005f, "the exit of a thin pane is not skipped");
+  }
+
+  void checkOrigins()
+  {
+    const glm::vec3 up { 0.0f, 1.0f, 0.0f };
+    const auto entering = shader::bendAtSurface(incoming(30.0f), up, 1.5f, true);
+    const auto leaving = shader::bendAtSurface(incoming(30.0f), up, 1.5f, false);
+    const auto reflected = shader::bendAtSurface(incoming(60.0f), up, 1.5f, false);
+
+    // The surface is the plane y = 0
+    const float inside = shader::glassRayOrigin(glm::vec3(0.0f), entering).y;
+    check(inside < 0.0f && inside > -0.005f, "an entering ray starts past the surface, near enough for a thin pane");
+    check(shader::glassRayOrigin(glm::vec3(0.0f), leaving).y > 0.0f,
+          "a leaving ray starts before the surface, so it hits what touches the glass");
+    check(shader::glassRayOrigin(glm::vec3(0.0f), reflected).y > 0.0f,
+          "a ray reflected inside starts off the surface, on the side it came from");
   }
 
   std::string readFile(const char* path)
@@ -225,8 +240,10 @@ namespace {
 
     check(contains(text, "bend.insideGlass ? gl_RayFlagsNoneEXT : gl_RayFlagsCullBackFacingTrianglesEXT"),
           "a ray that goes on inside glass does not cull back faces");
-    check(contains(text, "glassRayOffset,"), "the ray leaving a glass surface starts at the glass offset");
+    check(contains(text, "glassRayOrigin(position, bend),"), "the ray going on starts where Refraction.glsl says");
+    check(!contains(body, "info.refractivity > 0.0 &&"), "glass hit at the recursion limit still shows the sky");
     check(contains(body, "info.indexOfRefraction, true)"), "the entering ray is bent and traced");
+    check(contains(body, "isTouched(depth, fragPos)"), "a surface touching the glass is looked for where a ray leaves");
     check(contains(body, "fragNormal = -fragNormal;"), "a back face is shaded as its other side");
 
     const size_t leaving = body.find("info.indexOfRefraction, false)");
@@ -248,6 +265,7 @@ int main()
   }
 
   checkLimits();
+  checkOrigins();
   checkHitShader();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " refraction checks passed\n";
