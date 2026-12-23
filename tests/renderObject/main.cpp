@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/pipelineGui.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
@@ -8,7 +9,10 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/random.hpp>
 #include <algorithm>
+#include <array>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 
 const vke::EngineConfig ENGINE_CONFIG {
@@ -31,9 +35,35 @@ constexpr std::array AVAILABLE_PIPELINES {
   vke::PipelineType::object
 };
 
+// One per available pipeline, kept while another is selected
+using ParameterSet = std::array<vke::PipelineParameters, AVAILABLE_PIPELINES.size()>;
+
+// The objects a pipeline can draw; the second ones are null without --two-parameters
+struct SceneObjects {
+  std::shared_ptr<vke::RenderObject> cube;
+  std::shared_ptr<vke::RenderObject> curtain;
+  std::shared_ptr<vke::RenderObject> secondCube;
+  std::shared_ptr<vke::RenderObject> secondCurtain;
+};
+
 const char* getPipelineTypeName(vke::PipelineType type);
 
 bool hasFlag(int argc, char** argv, std::string_view flag);
+
+// The type --pipeline NAME starts on, spelled as pipelineTypeName does; object without the flag
+vke::PipelineType parsePipeline(int argc, char** argv);
+
+ParameterSet createDefaultParameters();
+
+// Visibly different from the defaults, for the second object
+vke::PipelineParameters secondParameters(vke::PipelineType type);
+
+SceneObjects createSceneObjects(const vke::VulkanEngine& renderer, bool twoParameters);
+
+void renderSelectedObjects(const std::shared_ptr<vke::RenderingManager>& renderingManager,
+                           vke::PipelineType type,
+                           const SceneObjects& objects,
+                           ParameterSet& parameters);
 
 // The hidden --cycle-pipelines steps through every pipeline type, so --debug-view velocity meets each one
 void pipelineTypeGui(vke::PipelineType& currentPipeline, bool cycle);
@@ -65,16 +95,16 @@ int main(const int argc, char** argv)
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
-    const auto cubeObject = createCubeObject(renderer);
-
-    const auto curtainObject = createCurtainObject(renderer);
+    const auto objects = createSceneObjects(renderer, hasFlag(argc, argv, "--two-parameters"));
 
     // Rasterized over the ray traced image, so the floor hides its lower half in both modes
     const auto iconObject = createIconObject(renderer);
 
     const auto lights = createLights(renderer);
 
-    auto currentPipeline = vke::PipelineType::object;
+    auto currentPipeline = parsePipeline(argc, argv);
+
+    auto parameters = createDefaultParameters();
 
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
@@ -89,7 +119,8 @@ int main(const int argc, char** argv)
 
     while (renderer.isActive())
     {
-      displayGui(renderer.getImGuiInstance(), lights, { cubeObject, curtainObject }, renderer.getRenderingManager(), renderer.getGpuCapabilities());
+      displayGui(renderer.getImGuiInstance(), lights, { objects.cube, objects.curtain }, renderer.getRenderingManager(),
+                 renderer.getGpuCapabilities());
 
       pipelineTypeGui(currentPipeline, hasFlag(argc, argv, "--cycle-pipelines"));
 
@@ -97,7 +128,7 @@ int main(const int argc, char** argv)
 
       linesGui(r3d);
 
-      r3d->renderObject(isCurtainPipeline(currentPipeline) ? curtainObject : cubeObject, currentPipeline);
+      renderSelectedObjects(renderer.getRenderingManager(), currentPipeline, objects, parameters);
 
       r3d->renderObject(iconObject, vke::PipelineType::texturedPlane);
 
@@ -136,6 +167,102 @@ const char* getPipelineTypeName(const vke::PipelineType type)
 bool hasFlag(const int argc, char** argv, const std::string_view flag)
 {
   return std::any_of(argv + 1, argv + argc, [flag](const char* arg) { return arg == flag; });
+}
+
+vke::PipelineType parsePipeline(const int argc, char** argv)
+{
+  for (int i = 1; i < argc; ++i)
+  {
+    if (std::string_view(argv[i]) != "--pipeline")
+    {
+      continue;
+    }
+
+    const std::string_view name = i + 1 < argc ? argv[i + 1] : "";
+    const auto type = std::ranges::find(AVAILABLE_PIPELINES, name, vke::pipelineTypeName);
+
+    if (type == AVAILABLE_PIPELINES.end())
+    {
+      throw std::invalid_argument("--pipeline needs one of this app's pipeline types, not \"" + std::string(name) +
+                                  "\"");
+    }
+
+    return *type;
+  }
+
+  return vke::PipelineType::object;
+}
+
+ParameterSet createDefaultParameters()
+{
+  ParameterSet parameters;
+  std::ranges::transform(AVAILABLE_PIPELINES, parameters.begin(), vke::defaultPipelineParameters);
+
+  return parameters;
+}
+
+vke::PipelineParameters secondParameters(const vke::PipelineType type)
+{
+  switch (type)
+  {
+    case vke::PipelineType::bumpyCurtain:
+      return vke::BumpyCurtainParameters { .amplitude = 0.4f, .period = 0.5f, .noiseAmplitude = 3.0f };
+    case vke::PipelineType::curtain:
+      return vke::CurtainParameters { .amplitude = 0.4f, .period = 0.5f };
+    case vke::PipelineType::ellipticalDots:
+      return vke::EllipticalDotsParameters { .sDiameter = 0.1f, .tDiameter = 0.05f, .blendFactor = 0.5f };
+    case vke::PipelineType::noisyEllipticalDots:
+      return vke::NoisyEllipticalDotsParameters { .sDiameter = 0.1f, .tDiameter = 0.1f, .noiseAmplitude = 0.1f };
+    default:
+      return {};
+  }
+}
+
+SceneObjects createSceneObjects(const vke::VulkanEngine& renderer, const bool twoParameters)
+{
+  SceneObjects objects { .cube = createCubeObject(renderer), .curtain = createCurtainObject(renderer) };
+
+  if (!twoParameters)
+  {
+    return objects;
+  }
+
+  objects.secondCube = createCubeObject(renderer);
+  objects.secondCurtain = createCurtainObject(renderer);
+
+  // Shrunk and set side by side, so both fit in the view
+  const auto place = [](const std::shared_ptr<vke::RenderObject>& object, const float x, const float scale) {
+    object->setPosition({ x, object->getPosition().y, object->getPosition().z });
+    object->setScale(scale);
+  };
+
+  place(objects.cube, 4.0f, 0.35f);
+  place(objects.secondCube, -4.0f, 0.35f);
+  place(objects.curtain, 3.5f, 0.6f);
+  place(objects.secondCurtain, -3.5f, 0.6f);
+
+  return objects;
+}
+
+void renderSelectedObjects(const std::shared_ptr<vke::RenderingManager>& renderingManager,
+                           const vke::PipelineType type,
+                           const SceneObjects& objects,
+                           ParameterSet& parameters)
+{
+  const auto index = std::ranges::find(AVAILABLE_PIPELINES, type) - AVAILABLE_PIPELINES.begin();
+  vke::PipelineParameters& selected = parameters[static_cast<size_t>(index)];
+
+  displayRasterParametersGui(renderingManager, selected);
+
+  const bool curtain = isCurtainPipeline(type);
+  const auto r3d = renderingManager->getRenderer3D();
+
+  r3d->renderObject(curtain ? objects.curtain : objects.cube, type, nullptr, {}, selected);
+
+  if (const auto& second = curtain ? objects.secondCurtain : objects.secondCube)
+  {
+    r3d->renderObject(second, type, nullptr, {}, secondParameters(type));
+  }
 }
 
 void pipelineTypeGui(vke::PipelineType& currentPipeline, const bool cycle)

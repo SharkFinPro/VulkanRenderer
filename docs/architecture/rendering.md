@@ -394,7 +394,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   view-only pipeline is one scene entry. A TLAS instance carries only the object's model, matrix and material, never
   the pipeline, so there is nothing for two scene submissions to disagree on; the first one fixes its place in the list.
 - Each pass draws from its own list, sorted so equal keys are adjacent: shadow maps and plain picking by model; the
-  main pass per `PipelineType` by material then model (view-only pipelines use the same lists) and its volume surface
+  main pass per `PipelineType` by [parameters](#pipeline-parameters), material then model (view-only pipelines use the
+  same lists) and its volume surface
   chunks nearest first (`sortRunsFrontToBack`, so the early depth test rejects hidden chunk fragments before the lit
   shader runs; each chunk is its own draw, so the order merges nothing); alpha-tested picking by material then model;
   the outline mask by mask value then model, opaque outlines first and then the alpha-tested ones by mask value,
@@ -453,6 +454,20 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   fragment stage that needs the object takes the slot as a `flat` varying).
 - So no pass rewrites a per-object buffer or rebinds a per-object set, and draws within a pass are no longer in
   submission order (the pipelines don't blend, so only exact depth ties can change).
+
+## Pipeline parameters
+
+- A pipeline with settings has a parameter struct (`PipelineParameters.h`, header-only, headless test
+  `pipelineParameters`) that the application passes to `renderObject` or `renderPickableObject` for that submission;
+  without one it draws with the pipeline's defaults, and another pipeline's struct throws. The library keeps no settings
+  of its own and opens no window but its views'; the test apps show sliders (`tests/common/pipelineGui.h`).
+- `Renderer3D` resolves each submission's parameters and keeps the frame's distinct ones in a `PipelineParameterList`,
+  which looks only at its latest entries for an equal one, so equal values far apart may cost an extra run.
+- The scene pass's runs group by the entry's index, and the constants are pushed when it changes, in the scene pass and
+  in the velocity prepass for the variants that declare them. The shadow, picking and outline lists ignore it.
+- The blocks are the parameter structs themselves except for crosses and the cube map, whose blocks start with a
+  position (`makePushConstant`, `Renderer3DPushConstants.h`); the cube map's is the camera position of the view being
+  drawn.
 
 ## Sky
 

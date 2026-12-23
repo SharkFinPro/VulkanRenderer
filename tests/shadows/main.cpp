@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/pipelineGui.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/renderingManager/PostProcess.h>
 #include <source/components/renderingManager/View.h>
@@ -356,6 +357,7 @@ namespace {
     std::shared_ptr<vke::RenderObject> curtain;
     std::shared_ptr<vke::RenderObject> plane;
     vke::Swordfern fern;
+    vke::CurtainParameters curtainParameters;
   };
 
   // The free-fly camera, or none when --orbit-camera moves the view's camera itself
@@ -396,7 +398,7 @@ namespace {
   void animateScene(const PostFlags& flags,
                     vke::View& view,
                     const std::vector<std::shared_ptr<vke::RenderObject>>& objects,
-                    const MotionProps& props,
+                    MotionProps& props,
                     const vke::VulkanEngine& renderer,
                     const int frame)
   {
@@ -414,7 +416,8 @@ namespace {
 
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
-    r3d->renderObject(props.curtain, vke::PipelineType::curtain);
+    displayRasterParametersGui(renderer.getRenderingManager(), props.curtainParameters);
+    r3d->renderObject(props.curtain, vke::PipelineType::curtain, nullptr, {}, props.curtainParameters);
     r3d->renderObject(props.plane, vke::PipelineType::texturedPlane);
     r3d->renderSwordfern(props.fern);
   }
@@ -610,7 +613,7 @@ int main(const int argc,
     setupScene(renderer, objects, lights, lightRange, sun, cascades, shadowDistance, shadowBias, shadowFilterRadius, sunDirection,
                secondView);
 
-    const MotionProps motionProps = createMotionProps(renderer, postFlags);
+    MotionProps motionProps = createMotionProps(renderer, postFlags);
 
     int frame = 0;
 

@@ -1,14 +1,20 @@
 #include "../common/gui.h"
+#include "../common/pipelineGui.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/VulkanEngine.h>
 #include <imgui.h>
+#include <cmath>
 #include <iostream>
 
 void populateLights(const vke::VulkanEngine& renderer,
                     std::vector<std::shared_ptr<vke::Light>>& lights);
+
+// Shows the sliders, then steps the wiggle animation that overrides them
+void animateWiggle(const std::shared_ptr<vke::RenderingManager>& renderingManager,
+                   vke::SnakeParameters& parameters);
 
 int main()
 {
@@ -45,6 +51,8 @@ int main()
 
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
+    vke::SnakeParameters parameters;
+
     while (renderer.isActive())
     {
       auto x = object->getPosition().x;
@@ -53,8 +61,10 @@ int main()
 
       displayGui(gui, lights, { object }, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
+      animateWiggle(renderer.getRenderingManager(), parameters);
+
       // Render Objects
-      r3d->renderObject(object, vke::PipelineType::snake);
+      r3d->renderObject(object, vke::PipelineType::snake, nullptr, {}, parameters);
 
       for (const auto& light : lights)
       {
@@ -72,6 +82,23 @@ int main()
   }
 
   return EXIT_SUCCESS;
+}
+
+void animateWiggle(const std::shared_ptr<vke::RenderingManager>& renderingManager,
+                   vke::SnakeParameters& parameters)
+{
+  // The ray tracer doesn't wiggle, so the animation waits for the raster pipeline
+  if (renderingManager->isRayTracingEnabled())
+  {
+    return;
+  }
+
+  displayParametersGui(parameters);
+
+  static float w = 0.0f;
+  w += 0.025f;
+
+  parameters.wiggle = std::sin(w);
 }
 
 void populateLights(const vke::VulkanEngine& renderer,

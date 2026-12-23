@@ -145,6 +145,34 @@ namespace {
     check(runs.size() == 2 && runs[1].instanceCount == 2, "equal mask values and models share a run");
   }
 
+  void checkParametersBreakRuns()
+  {
+    // Equal but for the parameters, and the materials ordered against them
+    std::vector<vke::DrawItem> items {
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 0, .parameters = 2 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 1, .parameters = 1 },
+      { .model = model(0), .material = material(1), .maskValue = 0, .slot = 2, .parameters = 1 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 3, .parameters = 2 }
+    };
+    std::vector<vke::DrawRun> runs;
+    std::array<uint32_t, 4> slots {};
+
+    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 0, runs);
+
+    check(runs.size() == 3, "different parameters start a new run");
+    check(runs.size() == 3 && runs[0].parameters == 1 && runs[1].parameters == 1 && runs[2].parameters == 2,
+          "runs are ordered by parameters before material");
+    check(runs.size() == 3 && runs[2].instanceCount == 2 && slots[2] == 0 && slots[3] == 3,
+          "equal parameters share a run");
+
+    std::vector<vke::DrawItem> plain { { model(0), nullptr, 0, 0 }, { model(0), nullptr, 0, 1 } };
+    std::vector<vke::DrawRun> plainRuns;
+
+    [[maybe_unused]] const uint32_t plainEnd = vke::buildDrawRuns(plain, slots, 0, plainRuns);
+
+    check(plainRuns.size() == 1 && plainRuns[0].parameters == 0, "items left at the default parameters group together");
+  }
+
   void checkAppendsToRuns()
   {
     // Each pass's runs go into their own vector, but buildDrawRuns appends, so earlier runs survive.
@@ -233,9 +261,9 @@ namespace {
     const auto* paletteA = reinterpret_cast<const vke::VolumePalette*>(&slots[0]);
     const auto* paletteB = reinterpret_cast<const vke::VolumePalette*>(&slots[1]);
     std::vector<vke::DrawItem> palettes {
-      { nullptr, nullptr, 0, 1, mesh(0), 1.0f, paletteA },
-      { nullptr, nullptr, 0, 2, mesh(0), 2.0f, paletteB },
-      { nullptr, nullptr, 0, 3, mesh(1), 3.0f, paletteB }
+      { nullptr, nullptr, 0, 1, mesh(0), 1.0f, 0, paletteA },
+      { nullptr, nullptr, 0, 2, mesh(0), 2.0f, 0, paletteB },
+      { nullptr, nullptr, 0, 3, mesh(1), 3.0f, 0, paletteB }
     };
     std::vector<vke::DrawRun> paletteRuns;
 
@@ -352,6 +380,7 @@ int main()
   checkGroupsByMaterialThenModel();
   checkMaskValueBreaksRuns();
   checkAppendsToRuns();
+  checkParametersBreakRuns();
   checkMeshBreaksRuns();
   checkSameMeshSharesRun();
 

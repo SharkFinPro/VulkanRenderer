@@ -1,51 +1,40 @@
 #ifndef VULKANPROJECT_RENDERER3DPUSHCONSTANTS_H
 #define VULKANPROJECT_RENDERER3DPUSHCONSTANTS_H
 
+#include "PipelineParameters.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
+#include <cstddef>
+#include <cstdint>
 
 namespace vke {
 
-  struct BumpyCurtainPushConstant {
-    float amplitude = 0.1f;
-    float period = 1.0f;
-    float shininess = 10.0f;
-    float noiseAmplitude = 0.5f;
-    float noiseFrequency = 1.0f;
-  };
+  // Blocks of floats alone are the parameters themselves
+  using BumpyCurtainPushConstant = BumpyCurtainParameters;
+  using CurtainPushConstant = CurtainParameters;
+  using EllipticalDotsPushConstant = EllipticalDotsParameters;
+  using MagnifyWhirlMosaicPushConstant = MagnifyWhirlMosaicParameters;
+  using NoisyEllipticalDotsPushConstant = NoisyEllipticalDotsParameters;
+  using SnakePushConstant = SnakeParameters;
 
   struct CrossesPushConstant {
-    glm::vec3 position = glm::vec3(0.0f);
-    float quantize = 50.0f;
-    float size = 0.01f;
-    float shininess = 10.0f;
-    float blueDepth = 4.4f;
-    float redDepth = 1.0f;
-    int level = 1;
-    uint32_t useChromaDepth = false;
+    // No shader reads it
+    glm::vec3 position;
+    float quantize;
+    float size;
+    float shininess;
+    float blueDepth;
+    float redDepth;
+    int level;
+    // A uint in the shader, so that no padding follows a bool
+    uint32_t useChromaDepth;
   };
 
   struct CubeMapPushConstant {
-    glm::vec3 position = glm::vec3(0.0f);
-    float mix = 0.0f;
-    float refractionIndex = 1.4f;
-    float whiteMix = 0.2f;
-    float noiseAmplitude = 0.0f;
-    float noiseFrequency = 0.1f;
-  };
-
-  struct CurtainPushConstant {
-    float amplitude = 0.1f;
-    float period = 1.0f;
-    float shininess = 10.0f;
-  };
-
-  struct EllipticalDotsPushConstant {
-    float shininess = 10.0f;
-    float sDiameter = 0.025f;
-    float tDiameter = 0.025f;
-    float blendFactor = 0.0f;
+    // The camera position of the view being drawn
+    glm::vec3 position;
+    CubeMapParameters parameters;
   };
 
   struct GridPushConstant {
@@ -53,28 +42,51 @@ namespace vke {
     glm::vec3 viewPosition;
   };
 
-  struct MagnifyWhirlMosaicPushConstant {
-    float lensS = 0.5f;
-    float lensT = 0.5f;
-    float lensRadius = 0.25f;
-    float magnification = 1.0f;
-    float whirl = 0.0f;
-    float mosaic = 0.001f;
-  };
+  static_assert(sizeof(BumpyCurtainPushConstant) == 20);
+  static_assert(sizeof(CurtainPushConstant) == 12);
+  static_assert(sizeof(EllipticalDotsPushConstant) == 16);
+  static_assert(sizeof(MagnifyWhirlMosaicPushConstant) == 24);
+  static_assert(sizeof(NoisyEllipticalDotsPushConstant) == 24);
+  static_assert(sizeof(SnakePushConstant) == 4);
+  static_assert(offsetof(CrossesPushConstant, quantize) == 12);
+  static_assert(offsetof(CrossesPushConstant, level) == 32);
+  static_assert(offsetof(CrossesPushConstant, useChromaDepth) == 36);
+  static_assert(sizeof(CrossesPushConstant) == 40);
+  static_assert(offsetof(CubeMapPushConstant, parameters) == 12);
+  static_assert(sizeof(CubeMapPushConstant) == 32);
 
-  struct NoisyEllipticalDotsPushConstant {
-    float shininess = 10.0f;
-    float sDiameter = 0.025f;
-    float tDiameter = 0.025f;
-    float blendFactor = 0.0f;
-    float noiseAmplitude = 0.5f;
-    float noiseFrequency = 1.0f;
-  };
+  // The block a pipeline's parameters are pushed as. viewPosition is the camera position of the view being drawn.
+  template <typename Parameters>
+  [[nodiscard]] Parameters makePushConstant(const Parameters& parameters,
+                                            const glm::vec3& /*viewPosition*/)
+  {
+    return parameters;
+  }
 
-  struct SnakePushConstant {
-    float wiggle = 0.0f;
-  };
+  [[nodiscard]] inline CrossesPushConstant makePushConstant(const CrossesParameters& parameters,
+                                                            const glm::vec3& /*viewPosition*/)
+  {
+    return {
+      .position = glm::vec3(0.0f),
+      .quantize = parameters.quantize,
+      .size = parameters.size,
+      .shininess = parameters.shininess,
+      .blueDepth = parameters.blueDepth,
+      .redDepth = parameters.redDepth,
+      .level = parameters.level,
+      .useChromaDepth = parameters.useChromaDepth
+    };
+  }
 
-} // vke
+  [[nodiscard]] inline CubeMapPushConstant makePushConstant(const CubeMapParameters& parameters,
+                                                            const glm::vec3& viewPosition)
+  {
+    return {
+      .position = viewPosition,
+      .parameters = parameters
+    };
+  }
+
+} // namespace vke
 
 #endif //VULKANPROJECT_RENDERER3DPUSHCONSTANTS_H

@@ -17,8 +17,9 @@ the test app catalog.
 - **Headless checks** (`agentDocs`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
   `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `frameLimiter`, `frameStatistics`,
   `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`,
-  `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`,
-  `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `temporal`, `texture3DSize`,
+  `particleParams`, `particleSort`, `pickRequests`, `pipelineParameters`, `pipelineTypeNames`, `postChain`,
+  `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
+  `surfaceExtraction`, `temporal`, `texture3DSize`,
   `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`,
   `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest
   (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the
@@ -26,6 +27,8 @@ the test app catalog.
   `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
   engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine files include
   each other by paths rooted there. `agentDocs` holds the agent docs to their budgets and checks their links.
+- The pipeline parameter sliders are `tests/common/pipelineGui.h`; an app shows them only while the raster pipeline
+  draws.
 
 ## Focused feature tests
 
@@ -88,7 +91,9 @@ Each validates one system:
 - `cubeMap`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
   take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
   whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
-  every 120 frames.
+  every 120 frames. `renderObject --pipeline NAME` starts on one of its types (spelled as `pipelineTypeName` does:
+  `bumpyCurtain`, `curtain`, `ellipticalDots`, `noisyEllipticalDots`, `object`), and `--two-parameters` draws a second
+  object beside the first with the same pipeline and model but other parameters (`object` has none).
 
 ## Integration tests
 

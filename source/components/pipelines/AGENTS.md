@@ -14,8 +14,10 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
 - The object pipelines share one set numbering: set 0 is the scene set, set 1 the material set (texture and specular
   map), then the pipeline-specific sets (lighting or cube map at 2, noise at 3). The shadow, picking and
   outline-mask pipelines carry only what they read. A new object pipeline follows the same numbering.
-- Push-constant payloads are a `std::variant` per pipeline type in `Renderer3D` (`PushConstantVariant`); a new
-  payload's struct matches its shader's block and its range here.
+- An object pipeline's settings are a struct in the `PipelineParameters` variant
+  (`renderingManager/renderer3D/PipelineParameters.h`): a new one needs its case in `defaultPipelineParameters`, its
+  block in `Renderer3DPushConstants.h` matching the shader's and the range here, its stages in `pushConstantStages`
+  (`Renderer3D.cpp`) and a layout check in `tests/pipelineParameters`.
 - The velocity prepass pipelines (`velocityObject`, `velocityObjectCullBack`, `velocityTexturedPlane`,
   `velocityCurtain`, `velocityVolumeSurface`; `velocityPipelineFor` maps a main pipeline to its variant) take the scene
   set at 0, the material set at 1 (the textured plane alone reads it) and the velocity set at 2 (previous models and the

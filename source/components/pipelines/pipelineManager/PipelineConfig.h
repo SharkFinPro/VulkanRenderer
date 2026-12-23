@@ -7,6 +7,7 @@
 #include "components/renderingManager/Exposure.h"
 #include "components/renderingManager/Temporal.h"
 #include "components/renderingManager/renderer3D/Renderer3D.h"
+#include "components/renderingManager/renderer3D/Renderer3DPushConstants.h"
 #include <utility>
 #include <vector>
 

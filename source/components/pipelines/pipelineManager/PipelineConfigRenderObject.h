@@ -5,6 +5,7 @@
 #include "components/pipelines/GraphicsPipeline.h"
 #include "components/lighting/lights/Light.h"
 #include "components/renderingManager/renderer3D/Renderer3D.h"
+#include "components/renderingManager/renderer3D/Renderer3DPushConstants.h"
 
 namespace vke::PipelineConfig {
 
