@@ -201,12 +201,17 @@ namespace {
     const auto reflected = shader::bendAtSurface(incoming(60.0f), up, 1.5f, false);
 
     // The surface is the plane y = 0
-    const float inside = shader::glassRayOrigin(glm::vec3(0.0f), entering).y;
+    const float inside = shader::glassRayOrigin(glm::vec3(0.0f), incoming(30.0f), entering).y;
     check(inside < 0.0f && inside > -0.005f, "an entering ray starts past the surface, near enough for a thin pane");
-    check(shader::glassRayOrigin(glm::vec3(0.0f), leaving).y > 0.0f,
+    check(shader::glassRayOrigin(glm::vec3(0.0f), incoming(30.0f), leaving).y > 0.0f,
           "a leaving ray starts before the surface, so it hits what touches the glass");
-    check(shader::glassRayOrigin(glm::vec3(0.0f), reflected).y > 0.0f,
+    check(shader::glassRayOrigin(glm::vec3(0.0f), incoming(60.0f), reflected).y > 0.0f,
           "a ray reflected inside starts off the surface, on the side it came from");
+
+    // A smooth normal can bend a leaving ray slightly back into the glass
+    const shader::Bend skimming { glm::normalize(glm::vec3(1.0f, 0.01f, 0.0f)), false };
+    check(shader::glassRayOrigin(glm::vec3(0.0f), incoming(41.0f), skimming).y > 0.0f,
+          "a leaving ray that skims the glass does not start outside, where it would enter again");
   }
 
   std::string readFile(const char* path)
@@ -240,7 +245,8 @@ namespace {
 
     check(contains(text, "bend.insideGlass ? gl_RayFlagsNoneEXT : gl_RayFlagsCullBackFacingTrianglesEXT"),
           "a ray that goes on inside glass does not cull back faces");
-    check(contains(text, "glassRayOrigin(position, bend),"), "the ray going on starts where Refraction.glsl says");
+    check(contains(text, "glassRayOrigin(position, gl_WorldRayDirectionEXT, bend),"),
+          "the ray going on starts where Refraction.glsl says");
     check(!contains(body, "info.refractivity > 0.0 &&"), "glass hit at the recursion limit still shows the sky");
     check(contains(body, "info.indexOfRefraction, true)"), "the entering ray is bent and traced");
     check(contains(body, "isTouched(depth, fragPos)"), "a surface touching the glass is looked for where a ray leaves");

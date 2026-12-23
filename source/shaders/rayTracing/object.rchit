@@ -273,7 +273,10 @@ bool isTouched(int depth, vec3 position)
                         gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsCullNoOpaqueEXT,
                         payload.cullMask, position - gl_WorldRayDirectionEXT * glassRayOffset, 0.0,
                         gl_WorldRayDirectionEXT, 2.0 * glassRayOffset);
-  rayQueryProceedEXT(query);
+
+  while (rayQueryProceedEXT(query))
+  {
+  }
 
   return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
@@ -295,7 +298,7 @@ void traceThroughGlass(int depth, vec3 position, Bend bend)
     0,
     0,
     0,
-    glassRayOrigin(position, bend),
+    glassRayOrigin(position, gl_WorldRayDirectionEXT, bend),
     0.0,
     bend.direction,
     10000.0,

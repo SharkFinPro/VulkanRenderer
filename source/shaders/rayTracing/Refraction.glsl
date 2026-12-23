@@ -52,11 +52,11 @@ Bend bendAtSurface(const vec3 direction, const vec3 normal, const float indexOfR
 }
 
 // Where the ray that goes on from a glass surface starts, with no minimum distance. A ray inside starts past the
-// surface, which it would hit again. A ray outside starts before it: it culls that surface's back face, and so still
-// finds what touches the glass, such as the floor the glass stands on.
-vec3 glassRayOrigin(const vec3 position, const Bend bend)
+// surface, which it would hit again. A ray outside starts before it, back along the incoming ray: it culls that surface's
+// back face, and so still finds what touches the glass, such as the floor the glass stands on.
+vec3 glassRayOrigin(const vec3 position, const vec3 incoming, const Bend bend)
 {
-  return position + bend.direction * (bend.insideGlass ? glassRayOffset : -glassRayOffset);
+  return bend.insideGlass ? position + bend.direction * glassRayOffset : position - incoming * glassRayOffset;
 }
 
 #endif

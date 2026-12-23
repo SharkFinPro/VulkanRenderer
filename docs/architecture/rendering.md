@@ -512,11 +512,11 @@ both paths show the same background, and a ray traced frame with nothing to trac
   exit, what is behind) and two in a row take five, so what is behind both is at the limit.
 - Glass must be a closed mesh with outward winding: a single-sided sheet has no exit surface, so the ray keeps the
   bent direction and goes on seeing back faces. A leaf's continuation keeps the flags of the ray that hit it, so it
-  finds the exit too. There is no record of nested media: leaving any glass object puts a ray back in air. A ray going
-  on inside starts `glassRayOffset` past the surface, so a pane thinner than that loses its exit; one going on outside
-  starts that much before it. Where something touches the glass, such as the floor it stands on, a short ray query
-  finds it (`isTouched`) and the ray goes straight on to it, since the two surfaces are in one plane and either could
-  be hit first.
+  finds the exit too. There is no record of nested media: leaving any glass object puts a ray back in air, and between
+  two touching panes it bends once more, as if entering from air. A ray going on inside starts `glassRayOffset` past
+  the surface, so a pane thinner than that loses its exit; one going on outside starts that much before it. Where
+  something touches the glass, such as the floor it stands on, a short ray query finds it (`isTouched`) and the ray
+  goes straight on to it, since the two surfaces are in one plane and either could be hit first.
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
   them, grow-only), records the TLAS build into the frame's command buffer, and re-merges model geometry only when a
   model it hasn't merged is traced, so a steady scene allocates nothing and never waits on the queue. It rewrites
