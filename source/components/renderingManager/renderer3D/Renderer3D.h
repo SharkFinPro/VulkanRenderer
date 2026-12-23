@@ -88,7 +88,7 @@ namespace vke {
   };
 
   // After shutdown() it is inert: submitting anything to render throws std::logic_error.
-  // A null pointer argument throws std::invalid_argument unless the call says what null means.
+  // Submitting null throws std::invalid_argument unless the call says what null means.
   class Renderer3D final : public DeviceObject {
   public:
     // The mask holds a color's index plus one in 8 bits

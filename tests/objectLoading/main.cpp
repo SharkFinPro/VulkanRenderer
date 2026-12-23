@@ -17,7 +17,6 @@
 #include <source/components/renderingManager/renderer3D/MousePicker.h>
 #include <source/components/window/Window.h>
 #include <source/VulkanEngine.h>
-#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -134,12 +133,12 @@ namespace {
     });
   }
 
-  // Whether call throws an Error whose message contains every one of mentions
+  // Whether call throws an Error whose message contains mention
   template <typename Error, typename Call>
   [[nodiscard]] bool throwsError(const std::string& what,
                                  const char* errorName,
                                  Call&& call,
-                                 const std::initializer_list<const char*> mentions = {})
+                                 const std::string& mention = {})
   {
     try
     {
@@ -147,9 +146,7 @@ namespace {
     }
     catch (const Error& error)
     {
-      const bool named = std::ranges::all_of(mentions, [&error](const char* mention) {
-        return std::strstr(error.what(), mention) != nullptr;
-      });
+      const bool named = std::string(error.what()).find(mention) != std::string::npos;
 
       (named ? std::cout : std::cerr) << (named ? "ok: " : "FAIL: ") << what << " throws: " << error.what()
                                       << std::endl;
@@ -248,7 +245,7 @@ namespace {
     {
       ok &= throwsError<std::invalid_argument>(
         std::string(nullCase.function) + " with a null " + nullCase.argument, "std::invalid_argument", nullCase.call,
-        { nullCase.function, nullCase.argument });
+        std::string(nullCase.function) + ": " + nullCase.argument + " ");
     }
 
     return ok;
@@ -328,6 +325,7 @@ namespace {
     {
       renderer.getAssetManager()->release(std::shared_ptr<vke::Model>{});
       renderer.getRenderingManager()->getRenderer3D()->setCloudToRender(nullptr);
+      renderer.getRenderingManager()->destroyView(nullptr);
     }
     catch (const std::exception& error)
     {
@@ -335,7 +333,7 @@ namespace {
       return false;
     }
 
-    std::cout << "ok: releasing a null model and setting a null cloud are accepted" << std::endl;
+    std::cout << "ok: a null model to release, cloud to render and view to destroy are accepted" << std::endl;
     return true;
   }
 
