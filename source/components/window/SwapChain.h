@@ -21,7 +21,7 @@ namespace vke {
               const std::shared_ptr<Surface>& surface,
               vk::CommandPool commandPool,
               PresentMode preference,
-              vk::SwapchainKHR oldSwapchain = nullptr);
+              const SwapChain* previous = nullptr);
 
     // The mode in use, which differs from the requested preference when the surface lacks it.
     [[nodiscard]] PresentMode getPresentMode() const;
@@ -45,15 +45,13 @@ namespace vke {
   private:
     vk::raii::SwapchainKHR m_swapchain = nullptr;
     std::vector<vk::Image> m_swapChainImages;
-    vk::Format m_swapChainImageFormat = vk::Format::eUndefined;
+    vk::SurfaceFormatKHR m_surfaceFormat{};
     vk::Extent2D m_swapChainExtent{};
     vk::PresentModeKHR m_presentMode = vk::PresentModeKHR::eFifo;
     std::vector<vk::raii::ImageView> m_swapChainImageViews;
 
     std::vector<ImageResource> m_colorImageResources;
     std::vector<ImageResource> m_depthImageResources;
-
-    static vk::SurfaceFormatKHR chooseSwapSurfaceFormat(const std::vector<vk::SurfaceFormatKHR>& availableFormats);
 
     [[nodiscard]] static vk::Extent2D chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities,
                                                        const std::shared_ptr<Window>& window);
@@ -64,7 +62,7 @@ namespace vke {
                          const std::shared_ptr<Window>& window,
                          const std::shared_ptr<Surface>& surface,
                          PresentMode preference,
-                         vk::SwapchainKHR oldSwapchain);
+                         const SwapChain* previous);
 
     void createImageViews(const std::shared_ptr<LogicalDevice>& logicalDevice);
 

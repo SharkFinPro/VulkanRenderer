@@ -66,7 +66,7 @@ namespace vke {
         .fragmentShader = "assets/shaders/dots.frag.spv"
       },
       .states {
-        .colorBlendState = gps::colorBlendStateDots,
+        .colorBlendState = gps::colorBlendStateTransparent,
         .depthStencilState = gps::depthStencilStateNone,
         .dynamicState = gps::dynamicState,
         .inputAssemblyState = gps::inputAssemblyStatePointList,
