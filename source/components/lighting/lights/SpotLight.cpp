@@ -1,6 +1,5 @@
 #include "SpotLight.h"
 #include "components/logicalDevice/LogicalDevice.h"
-#include "components/renderingManager/ImageResource.h"
 
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -8,12 +7,9 @@
 namespace vke {
 
   SpotLight::SpotLight(std::shared_ptr<LogicalDevice> logicalDevice,
-                       const CommonLightData& commonLightData,
-                       const vk::CommandPool commandPool)
+                       const CommonLightData& commonLightData)
     : Light(std::move(logicalDevice), commonLightData)
-  {
-    SpotLight::createShadowMap(commandPool);
-  }
+  {}
 
   glm::vec3 SpotLight::getDirection() const
   {
@@ -51,7 +47,7 @@ namespace vke {
       .specular = m_specular,
       .coneAngle = glm::radians(m_coneAngle),
       .shadowRange = getEffectiveShadowRange(),
-      .shadowMapIndex = -1,
+      .shadowMapIndex = unmappedShadowIndex(),
       .range = m_range,
       .shadowBias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset,
                               spotShadowTexelPerDepth(m_coneAngle * 2.0f, static_cast<float>(m_shadowMapExtent.width))),
@@ -83,25 +79,6 @@ namespace vke {
     proj[1][1] *= -1;
 
     return proj * view;
-  }
-
-  void SpotLight::createShadowMap(const vk::CommandPool commandPool)
-  {
-    if (!m_castsShadows)
-    {
-      return;
-    }
-
-    ImageResourceConfig imageResourceConfig {
-      .imageResourceType = ImageResourceType::Depth,
-      .logicalDevice = m_logicalDevice,
-      .extent = m_shadowMapExtent,
-      .commandPool = commandPool,
-      .depthFormat = s_shadowMapFormat,
-      .numSamples = vk::SampleCountFlagBits::e1
-    };
-
-    m_shadowMapDepthImageResource = std::make_shared<ImageResource>(imageResourceConfig);
   }
 
 } // vke

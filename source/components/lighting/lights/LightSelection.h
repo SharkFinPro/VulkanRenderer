@@ -74,15 +74,21 @@ namespace vke {
   // With no more lights than slots, all of them at full strength, and neither the scores nor the scratch is touched.
   // Otherwise the best scored (of equals, the one submitted first), with strengths that reach 0 at the score of the best
   // light left out and 1 at the score of rank Slots * 3 / 4, so a light is at 0 when it swaps with another and nothing
-  // pops. The scores must not be NaN (lightScore gives none).
+  // pops. The scores must not be NaN (lightScore gives none). slots, at most Slots, uses fewer; a single slot has no
+  // better rank to fade toward, so its light is always full.
   template <size_t Slots>
   [[nodiscard]] LightChoice<Slots> chooseLights(const std::span<const float> scores,
-                                                std::vector<uint32_t>& scratch)
+                                                std::vector<uint32_t>& scratch,
+                                                const size_t slots = Slots)
   {
-    static_assert(Slots >= 4);
     LightChoice<Slots> choice;
 
-    if (scores.size() <= Slots)
+    if (slots == 0)
+    {
+      return choice;
+    }
+
+    if (scores.size() <= slots)
     {
       choice.count = static_cast<uint32_t>(scores.size());
       std::iota(choice.lights.begin(), choice.lights.begin() + choice.count, 0u);
@@ -98,19 +104,19 @@ namespace vke {
       return scores[a] != scores[b] ? scores[a] > scores[b] : a < b;
     };
 
-    // The best Slots, then the best light left out
-    std::nth_element(scratch.begin(), scratch.begin() + Slots, scratch.end(), better);
-    const float cut = scores[scratch[Slots]];
+    // The best ones, then the best light left out
+    std::nth_element(scratch.begin(), scratch.begin() + slots, scratch.end(), better);
+    const float cut = scores[scratch[slots]];
 
-    constexpr size_t fullRank = Slots * 3 / 4;
-    std::nth_element(scratch.begin(), scratch.begin() + (fullRank - 1), scratch.begin() + Slots, better);
+    const size_t fullRank = std::max<size_t>(slots * 3 / 4, 1);
+    std::nth_element(scratch.begin(), scratch.begin() + (fullRank - 1), scratch.begin() + slots, better);
     const float full = scores[scratch[fullRank - 1]];
 
-    std::sort(scratch.begin(), scratch.begin() + Slots);
+    std::sort(scratch.begin(), scratch.begin() + slots);
 
-    choice.count = static_cast<uint32_t>(Slots);
+    choice.count = static_cast<uint32_t>(slots);
 
-    for (size_t slot = 0; slot < Slots; ++slot)
+    for (size_t slot = 0; slot < slots; ++slot)
     {
       const float score = scores[scratch[slot]];
       choice.lights[slot] = scratch[slot];
@@ -143,17 +149,25 @@ namespace vke {
     std::vector<uint32_t> order;
   };
 
-  // Gives the maps to the best of all the submitted casters, chosen and faded by chooseLights, in submission order; one
+  // Gives the maps, maxMaps at most, to the best of all the submitted casters, chosen and faded by chooseLights, in submission order; one
   // that is not in the light buffer leaves its map unused. Ranking only the casters in the buffer would make the shadows
   // pop when a caster enters it. chosen holds the submitted light in each slot of the buffer, ascending. castsShadows(i)
   // and score(i) are about submitted light i; the score is asked for only when there are more casters than maps.
   template <typename CastsShadows, typename Score>
-  [[nodiscard]] ShadowMapAssignment assignShadowMaps(const size_t submittedLights,
+  [[nodiscard]] ShadowMapAssignment assignShadowMaps(const size_t maxMaps,
+                                                     const size_t submittedLights,
                                                      const std::span<const uint32_t> chosen,
                                                      CastsShadows&& castsShadows,
                                                      Score&& score,
                                                      ShadowMapScratch& scratch)
   {
+    ShadowMapAssignment assignment;
+
+    if (maxMaps == 0)
+    {
+      return assignment;
+    }
+
     scratch.casters.clear();
 
     for (size_t light = 0; light < submittedLights; ++light)
@@ -166,14 +180,12 @@ namespace vke {
 
     scratch.scores.assign(scratch.casters.size(), 0.0f);
 
-    for (size_t i = 0; scratch.casters.size() > s_maxShadowMapsPerType && i < scratch.casters.size(); ++i)
+    for (size_t i = 0; scratch.casters.size() > maxMaps && i < scratch.casters.size(); ++i)
     {
       scratch.scores[i] = score(scratch.casters[i]);
     }
 
-    const auto choice = chooseLights<s_maxShadowMapsPerType>(scratch.scores, scratch.order);
-
-    ShadowMapAssignment assignment;
+    const auto choice = chooseLights<s_maxShadowMapsPerType>(scratch.scores, scratch.order, maxMaps);
 
     for (uint32_t i = 0; i < choice.count; ++i)
     {

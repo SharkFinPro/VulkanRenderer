@@ -1,6 +1,5 @@
 #include "PointLight.h"
 #include "components/logicalDevice/LogicalDevice.h"
-#include "components/renderingManager/ImageResource.h"
 
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
@@ -8,12 +7,9 @@
 namespace vke {
 
   PointLight::PointLight(std::shared_ptr<LogicalDevice> logicalDevice,
-                         const CommonLightData& commonLightData,
-                         const vk::CommandPool& commandPool)
+                         const CommonLightData& commonLightData)
     : Light(std::move(logicalDevice), commonLightData)
-  {
-    PointLight::createShadowMap(commandPool);
-  }
+  {}
 
   LightType PointLight::getLightType() const
   {
@@ -26,7 +22,7 @@ namespace vke {
       .position = m_position,
       .shadowNearPlane = s_shadowNearPlane,
       .color = m_color,
-      .shadowMapIndex = -1,
+      .shadowMapIndex = unmappedShadowIndex(),
       .ambient = m_ambient,
       .diffuse = m_diffuse,
       .specular = m_specular,
@@ -71,26 +67,6 @@ namespace vke {
       projection * viewMatrices[4],
       projection * viewMatrices[5],
     };
-  }
-
-  void PointLight::createShadowMap(const vk::CommandPool commandPool)
-  {
-    if (!m_castsShadows)
-    {
-      return;
-    }
-
-    ImageResourceConfig imageResourceConfig {
-      .imageResourceType = ImageResourceType::Depth,
-      .logicalDevice = m_logicalDevice,
-      .extent = m_shadowMapExtent,
-      .commandPool = commandPool,
-      .depthFormat = s_shadowMapFormat,
-      .numSamples = vk::SampleCountFlagBits::e1,
-      .isCubeMap = true
-    };
-
-    m_shadowMapDepthImageResource = std::make_shared<ImageResource>(imageResourceConfig);
   }
 
 } // vke

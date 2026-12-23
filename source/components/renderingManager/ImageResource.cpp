@@ -35,11 +35,6 @@ namespace vke {
 
     ImageResource::~ImageResource()
     {
-      release();
-    }
-
-    void ImageResource::release()
-    {
       m_layerImageViews.clear();
       m_imageView.clear();
       m_image.clear();

@@ -152,14 +152,13 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   (`requireActive`) throws `std::logic_error`. Only plain CPU state getters (transforms, names,
   capabilities) and `AssetManager::release` stay harmless. Getters of descriptor sets and GPU resources must not be
   called after shutdown; `LightingManager::getLightingDescriptorSet` and `UniformBuffer::getDescriptorSet` throw, the
-  rest (`DescriptorSet::getDescriptorSet`, `DescriptorSet::updateDescriptorSet`, `UploadQueue::record`,
-  `Light::getShadowMapDepthImageResource`) read cleared state. Shutdown runs on the frame thread only.
+  rest (`DescriptorSet::getDescriptorSet`, `DescriptorSet::updateDescriptorSet`, `UploadQueue::record`)
+  read cleared state. Shutdown runs on the frame thread only.
 - Every handed-out type is one: textures, `Model`, `Mesh`, `RenderObject`, `Material`, `Cloud`, `SmokeSystem`,
   `ParticleSystem`, `VolumeSurface`, `VolumePalette`, lights, `DescriptorSet`, `UniformBuffer`, the subsystems
   `AssetManager`, `LightingManager`, `RenderingManager`, `UploadQueue`, and the objects `RenderingManager` hands out
-  (`Renderer2D`, `Renderer3D`, `MousePicker`, `FrameScheduler`, `Profiler`). `ImageResource` (shared by a light) has
-  `release()`, which its owner calls. `Font` holds only such objects. `ImGuiInstance` and `Window` have their own
-  idempotent `shutdown()`.
+  (`Renderer2D`, `Renderer3D`, `MousePicker`, `FrameScheduler`, `Profiler`). `Font` holds only such
+  objects. `ImGuiInstance` and `Window` have their own idempotent `shutdown()`.
 - The destructor of `VulkanEngine` runs, with the device idle: the `JobPool` workers go first; released assets and
   retired resources are flushed; then `RenderingManager`, `PipelineManager`, the surface, `ComputingManager`,
   `LightingManager`, `AssetManager` and `UploadQueue` shut down; the queue is drained again; `shutdownObjects()` shuts

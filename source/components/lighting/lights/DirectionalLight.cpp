@@ -1,6 +1,5 @@
 #include "DirectionalLight.h"
 #include "components/logicalDevice/LogicalDevice.h"
-#include "components/renderingManager/ImageResource.h"
 
 #include <algorithm>
 #include <cmath>
@@ -37,14 +36,11 @@ namespace vke {
 
   DirectionalLight::DirectionalLight(std::shared_ptr<LogicalDevice> logicalDevice,
                                      const CommonLightData& commonLightData,
-                                     const glm::vec3 direction,
-                                     const vk::CommandPool commandPool)
+                                     const glm::vec3 direction)
     : Light(std::move(logicalDevice), commonLightData), m_direction(normalizedDirection(direction))
   {
     m_shadowMapExtent.width = s_shadowMapSize;
     m_shadowMapExtent.height = s_shadowMapSize;
-
-    DirectionalLight::createShadowMap(commandPool);
   }
 
   glm::vec3 DirectionalLight::getDirection() const
@@ -159,31 +155,11 @@ namespace vke {
     uniform.color = m_color;
     uniform.diffuse = m_diffuse;
     uniform.specular = m_specular;
-    uniform.shadowMapIndex = -1;
+    uniform.shadowMapIndex = unmappedShadowIndex();
     uniform.cascadeCount = static_cast<int32_t>(cascades.count);
     uniform.shadowDistance = cascades.shadowDistance;
 
     return uniform;
-  }
-
-  void DirectionalLight::createShadowMap(const vk::CommandPool commandPool)
-  {
-    if (!m_castsShadows)
-    {
-      return;
-    }
-
-    ImageResourceConfig imageResourceConfig {
-      .imageResourceType = ImageResourceType::Depth,
-      .logicalDevice = m_logicalDevice,
-      .extent = m_shadowMapExtent,
-      .commandPool = commandPool,
-      .depthFormat = s_shadowMapFormat,
-      .numSamples = vk::SampleCountFlagBits::e1,
-      .layerCount = s_maxShadowCascades
-    };
-
-    m_shadowMapDepthImageResource = std::make_shared<ImageResource>(imageResourceConfig);
   }
 
 } // namespace vke

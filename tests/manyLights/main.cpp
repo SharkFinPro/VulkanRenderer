@@ -1,7 +1,8 @@
 // Many shadow casting point and spot lights over a grid of cubes: how much memory they take and how many shadow maps a
 // frame draws. --point-lights N (default 100), --spot-lights N (default 0), --directional-lights N (default 0), --raster
 // turns ray tracing off, --camera-x F moves the fixed camera and its target along x, --reverse submits the lights in
-// reverse order, --frames N runs N frames, prints the numbers and exits non-zero when a frame drew other shadow maps than
+// reverse order. --no-shadows makes the lights cast none, --shadow-maps N limits the maps of each type, --late-shadow-maps
+// N sets that limit halfway through the frames, --toggle-shadows N switches the shadows every N frames. --frames N runs N frames, prints the numbers and exits non-zero when a frame drew other shadow maps than
 // the binding limit allows.
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -19,6 +20,7 @@
 #include <imgui.h>
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -26,16 +28,17 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
 
-  // The engine binds at most this many shadow maps of a type
-  constexpr uint32_t maxShadowMaps = 16;
   constexpr size_t sampledFrames = 60;
+  constexpr uint32_t warmUpFrames = 60;
 
   constexpr float areaSize = 80.0f;
   constexpr int cubesPerSide = 8;
@@ -46,6 +49,10 @@ namespace {
     uint32_t directionalLights = 0;
     uint32_t frames = 0;
     float cameraX = 0.0f;
+    uint32_t shadowMaps = 16;
+    std::optional<uint32_t> lateShadowMaps;
+    uint32_t toggleShadows = 0;
+    bool noShadows = false;
     bool raster = false;
     bool reverse = false;
   };
@@ -105,8 +112,9 @@ namespace {
   {
     options.raster = options.raster || flag == "--raster";
     options.reverse = options.reverse || flag == "--reverse";
+    options.noShadows = options.noShadows || flag == "--no-shadows";
 
-    return flag == "--raster" || flag == "--reverse";
+    return flag == "--raster" || flag == "--reverse" || flag == "--no-shadows";
   }
 
   Options parseOptions(const int argc,
@@ -129,6 +137,18 @@ namespace {
       else if (flag == "--directional-lights")
       {
         options.directionalLights = parseCount(argc, argv, i, 0);
+      }
+      else if (flag == "--shadow-maps")
+      {
+        options.shadowMaps = parseCount(argc, argv, i, 0);
+      }
+      else if (flag == "--late-shadow-maps")
+      {
+        options.lateShadowMaps = parseCount(argc, argv, i, 0);
+      }
+      else if (flag == "--toggle-shadows")
+      {
+        options.toggleShadows = parseCount(argc, argv, i, 1);
       }
       else if (flag == "--frames")
       {
@@ -236,6 +256,11 @@ namespace {
       std::ranges::reverse(lights);
     }
 
+    for (const auto& light : lights)
+    {
+      light->setCastsShadows(!options.noShadows);
+    }
+
     return lights;
   }
 
@@ -326,12 +351,33 @@ namespace {
     return static_cast<double>(bytes) / (1024.0 * 1024.0);
   }
 
-  // Ray tracing draws no shadow maps, so only a raster run must reach the limit
+  vke::ShadowMapLimits limitsOf(const uint32_t maps)
+  {
+    return { .pointLights = maps, .spotLights = maps, .directionalLights = std::min(maps, 4u) };
+  }
+
+  // Ray tracing draws no shadow maps and shadows that are switched come and go, so only a steady raster run must reach
+  // the limit
   bool countIsRight(const uint32_t drawn,
                     const uint32_t lights,
-                    const bool raster)
+                    const Options& options)
   {
-    return drawn <= maxShadowMaps && (!raster || drawn >= std::min(maxShadowMaps, lights));
+    const uint32_t most = options.noShadows ? 0 : std::min(options.lateShadowMaps.value_or(options.shadowMaps), lights);
+
+    return drawn <= most && (!options.raster || options.toggleShadows > 0 || drawn == most);
+  }
+
+  // The frames after the first ones, which make the pipelines' and views' resources
+  void reportFrameTimes(std::vector<double> milliseconds)
+  {
+    if (milliseconds.empty())
+    {
+      return;
+    }
+
+    std::ranges::sort(milliseconds);
+    std::cout << "Frame time on the CPU: median " << milliseconds[milliseconds.size() / 2] << " ms, longest "
+              << milliseconds.back() << " ms\n";
   }
 
   bool report(const Options& options,
@@ -362,13 +408,12 @@ namespace {
     std::cout << "Shadow maps drawn: " << pointMaps << " point, " << spotMaps << " spot, "
               << median(samples.shadowMilliseconds) << " ms\n";
 
-    const bool passed = countIsRight(pointMaps, options.pointLights, options.raster) &&
-                        countIsRight(spotMaps, options.spotLights, options.raster);
+    const bool passed = countIsRight(pointMaps, options.pointLights, options) &&
+                        countIsRight(spotMaps, options.spotLights, options);
 
     if (!passed)
     {
-      std::cout << "FAIL: each type must draw at most " << maxShadowMaps
-                << " maps, and in raster one per light up to that\n";
+      std::cout << "FAIL: each type must draw at most its limit of maps, and in raster one per light up to that\n";
     }
 
     return passed;
@@ -388,7 +433,8 @@ namespace {
         .detachableWindows = false
       },
       .rendering {
-        .rayTracingEnabled = !options.raster
+        .rayTracingEnabled = !options.raster,
+        .shadowMapLimits = limitsOf(options.shadowMaps)
       }
     });
 
@@ -399,6 +445,7 @@ namespace {
     Scene scene { .objects = createObjects(renderer), .lights = {} };
     Samples samples;
     uint64_t bytesBefore = 0;
+    std::vector<double> frameTimes;
 
     for (uint32_t frame = 0; renderer.isActive() && (options.frames == 0 || frame < options.frames); ++frame)
     {
@@ -415,10 +462,32 @@ namespace {
         scene.lights = createLights(renderer, options);
       }
 
+      if (options.lateShadowMaps && frame == options.frames / 2)
+      {
+        renderer.getLightingManager()->setShadowMapLimits(limitsOf(*options.lateShadowMaps));
+      }
+
+      if (options.toggleShadows > 0 && frame % options.toggleShadows == 0)
+      {
+        for (const auto& light : scene.lights)
+        {
+          light->setCastsShadows(!light->castsShadows());
+        }
+      }
+
+      const auto start = std::chrono::steady_clock::now();
       renderFrame(renderer, scene);
+
+      if (options.frames > 0 && frame >= warmUpFrames)
+      {
+        frameTimes.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+      }
+
       record(profiler->getFrameStatistics(),
              options.pointLights + options.spotLights + options.directionalLights, samples);
     }
+
+    reportFrameTimes(std::move(frameTimes));
 
     return options.frames == 0 ||
            report(options, samples, bytesBefore, profiler->getFrameStatistics().memory.deviceLocalUsageBytes);

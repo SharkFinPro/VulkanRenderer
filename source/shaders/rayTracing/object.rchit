@@ -408,7 +408,8 @@ void main()
     float specular = pointLights[i].specular;
 
     if (dot(fragNormal, L) > 0.0 &&
-        !(isShadowWorthTesting(attenuation, lightColor, diffuse, specular) && isOccluded(depth, fragPos, L, lightDist)))
+        !(pointLights[i].shadowMapIndex != noShadowsIndex &&
+          isShadowWorthTesting(attenuation, lightColor, diffuse, specular) && isOccluded(depth, fragPos, L, lightDist)))
     {
       result += shadeLight(L, lightColor, ambient, diffuse, specular, attenuation,
                            texColor, specColor, fragNormal, fragPos);
@@ -457,7 +458,8 @@ void main()
     float diffuse = spotLights[i].diffuse;
     float specular = spotLights[i].specular;
 
-    if (!(isShadowWorthTesting(attenuation, lightColor, diffuse, specular) && isOccluded(depth, fragPos, L, lightDist)))
+    if (!(spotLights[i].shadowMapIndex != noShadowsIndex &&
+          isShadowWorthTesting(attenuation, lightColor, diffuse, specular) && isOccluded(depth, fragPos, L, lightDist)))
     {
       result += shadeLight(L, lightColor, ambient, diffuse, specular, attenuation,
                            texColor, specColor, fragNormal, fragPos);
@@ -474,7 +476,8 @@ void main()
     float ambient = directionalLights[i].ambient;
     vec3 lightColor = directionalLights[i].color;
 
-    if (facesDirectionalLight(fragNormal, direction) && !isOccludedAlongDirection(depth, fragPos, -direction))
+    if (facesDirectionalLight(fragNormal, direction) &&
+        !(directionalLights[i].shadowMapIndex != noShadowsIndex && isOccludedAlongDirection(depth, fragPos, -direction)))
     {
       result += shadeLight(-direction, lightColor, ambient, directionalLights[i].diffuse,
                            directionalLights[i].specular, 1.0, texColor, specColor, fragNormal, fragPos);

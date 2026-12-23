@@ -5,6 +5,8 @@
 #include "components/renderingManager/renderer3D/DrawRun.h"
 #include "lights/DirectionalShadow.h"
 #include "lights/LightSelection.h"
+#include "lights/ShadowMapLimits.h"
+#include "ShadowMapPool.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
@@ -18,6 +20,7 @@ namespace vke {
 
   class CommandBuffer;
   class DescriptorSet;
+  class ImageResource;
   class Light;
   class PointLight;
   class SpotLight;
@@ -41,7 +44,15 @@ namespace vke {
   // std::invalid_argument.
   class LightingManager final : public DeviceObject {
   public:
-    explicit LightingManager(std::shared_ptr<LogicalDevice> logicalDevice);
+    // Throws std::invalid_argument for limits past what the shaders can read (isValidShadowMapLimits)
+    explicit LightingManager(std::shared_ptr<LogicalDevice> logicalDevice,
+                             const ShadowMapLimits& shadowMapLimits = {});
+
+    [[nodiscard]] ShadowMapLimits getShadowMapLimits() const;
+
+    // Takes effect in the next frame; maps past a lowered limit are freed as soon as the GPU is done with them, without
+    // waiting for it. Throws std::invalid_argument like the constructor. Call between frames, not while one is rendered.
+    void setShadowMapLimits(const ShadowMapLimits& limits);
 
     [[nodiscard]] std::shared_ptr<Light> createPointLight(glm::vec3 position,
                                                           glm::vec3 color,
@@ -70,9 +81,11 @@ namespace vke {
 
     // Chooses the frame's lights and shadow maps and writes them, once per frame, before any view is recorded. Of more
     // lights of a type than it holds, the ones brightest at the nearest of viewPositions (the rendered views' cameras) are
-    // used, fading out as they come to the cut (LightSelection.h).
+    // used, fading out as they come to the cut (LightSelection.h). drawsShadowMaps says whether the frame draws the shadow
+    // maps: only then are they lent to lights, since a lent map holds another light's depth until it is drawn.
     void update(uint32_t currentFrame,
-                std::span<const glm::vec3> viewPositions);
+                std::span<const glm::vec3> viewPositions,
+                bool drawsShadowMaps);
 
     // The fog samples the shadow maps in compute, so their barriers must include that stage. Call before the frame's
     // shadow maps are rendered; it stays on, since a later frame must wait for an earlier one's compute reads.
@@ -84,9 +97,8 @@ namespace vke {
                             uint32_t currentFrame,
                             glm::vec3 viewPosition) const;
 
-    // Records the directional lights' storage buffer for one view, and gives each shadow-casting light its shadow map
-    // index. cascades holds the fit of each shadow-casting directional light for that view, in the order of
-    // getDirectionalLightsToRender (a light without an entry has none fitted). Once per view, with the barriers
+    // Records the directional lights' storage buffer for one view, with each light's shadow map index. cascades
+    // holds the fit of each light in getShadowedDirectionalLights for that view, in that order (a light without an entry has none fitted). Once per view, with the barriers
     // Renderer3D::recordViewUniforms issues around it; update() does not write it.
     void recordDirectionalLights(const CommandBuffer& commandBuffer,
                                  uint32_t currentFrame,
@@ -95,15 +107,13 @@ namespace vke {
     // The directional lights chosen by update(), in submission order, the ones drawn and lit by. Empty before it.
     [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getDirectionalLightsToRender() const;
 
-    // The point and spot lights that have a shadow map this frame, entry m being the light of map m (see
+    // The lights that have a shadow map this frame, entry m being the light of map m (see
     // LightSelection.h): the only ones whose maps are drawn and bound. Valid from update() until the lights are cleared.
     [[nodiscard]] const std::vector<std::shared_ptr<PointLight>>& getShadowedPointLights() const;
 
     [[nodiscard]] const std::vector<std::shared_ptr<SpotLight>>& getShadowedSpotLights() const;
 
-    // The light as a directional light if it is one that casts shadows, else null. The one filter both the shadow passes
-    // and whoever builds their per-light draw lists use, so the i-th list always goes to the i-th such light.
-    [[nodiscard]] static std::shared_ptr<DirectionalLight> asShadowCastingDirectionalLight(const std::shared_ptr<Light>& light);
+    [[nodiscard]] const std::vector<std::shared_ptr<DirectionalLight>>& getShadowedDirectionalLights() const;
 
     // Draws into each face of the cube map of every light in getShadowedPointLights its own entry of pointLightFaceRuns
     // (six per light, in that order, then in face order), and into the map of each light in getShadowedSpotLights its own
@@ -116,9 +126,9 @@ namespace vke {
                           vk::DescriptorSet sceneDescriptorSet,
                           uint32_t currentFrame) const;
 
-    // Draws into each fitted cascade of each shadow-casting directional light's map (the one array every view reuses) its
+    // Draws into each fitted cascade of the map of each light in getShadowedDirectionalLights (the array every view reuses) its
     // own entry of directionalLightRuns (s_maxShadowCascades per light, so cascade c of the n-th light is entry
-    // n * s_maxShadowCascades + c), with the lights in the order of getDirectionalLightsToRender and cascades[n] the fit
+    // n * s_maxShadowCascades + c), with the lights in that order and cascades[n] the fit
     // of the n-th (a light, or a cascade past its fitted count, without an entry draws nothing). The volume lists are
     // drawn after each cascade's, with the volume surface pipelines. Once per raster view, from the view's own fit and
     // lists, before the view's passes that sample the maps.
@@ -153,7 +163,7 @@ namespace vke {
       // In the order of the light buffer
       std::vector<std::shared_ptr<Light>> lights;
       std::array<float, s_maxLightsPerType> strengths {};
-      ShadowMapAssignment shadows; // Unused by directional lights, which all have a map if they cast shadows
+      ShadowMapAssignment shadows;
       bool reportedLimit = false;
     };
 
@@ -162,6 +172,12 @@ namespace vke {
     ChosenLights m_directionalLights;
     std::vector<std::shared_ptr<PointLight>> m_shadowedPointLights;
     std::vector<std::shared_ptr<SpotLight>> m_shadowedSpotLights;
+    std::vector<std::shared_ptr<DirectionalLight>> m_shadowedDirectionalLights;
+
+    ShadowMapLimits m_shadowMapLimits;
+    ShadowMapPool m_pointShadowMaps;
+    ShadowMapPool m_spotShadowMaps;
+    ShadowMapPool m_directionalShadowMaps;
 
     // Reused by update(), so that a warm frame allocates nothing
     std::vector<float> m_scores;
@@ -170,8 +186,6 @@ namespace vke {
 
     // The stages that sample the shadow maps
     vk::PipelineStageFlags2 m_shadowSampleStages = vk::PipelineStageFlagBits2::eFragmentShader;
-
-    vk::raii::CommandPool m_commandPool = nullptr;
 
     std::vector<vk::raii::DescriptorPool> m_descriptorPools;
     uint32_t m_descriptorPoolSize = 30;
@@ -186,7 +200,7 @@ namespace vke {
 
     void createDescriptorSet();
 
-    // Fills m_scores with each light's score: its best over the views
+    // Fills m_scores with each light's score: its best over the views, or its brightness for directional lights
     void scoreLights(const std::vector<std::shared_ptr<Light>>& submitted,
                      std::span<const glm::vec3> viewPositions);
 
@@ -196,30 +210,27 @@ namespace vke {
                                   ChosenLights& chosen,
                                   const char* type);
 
-    // chooseType for point or spot lights, then their shadow maps
-    template <typename ShadowedLight>
+    // chooseType, then the lights that get a shadow map, maxMaps at most
+    template <size_t Slots, typename ShadowedLight>
     void chooseShadowedType(const std::vector<std::shared_ptr<Light>>& submitted,
                             std::span<const glm::vec3> viewPositions,
+                            size_t maxMaps,
                             ChosenLights& chosen,
                             std::vector<std::shared_ptr<ShadowedLight>>& shadowed,
                             const char* type);
-
-    void chooseDirectionalLights();
 
     void updateUniforms(uint32_t currentFrame);
 
     void updatePointLightUniforms(uint32_t currentFrame);
 
-    // Binds the maps of the chosen lights, in order, to the sampler array at binding
-    template <typename ShadowedLight>
+    // Binds the first count maps of the pool, in order, to the sampler array at binding
     void writeShadowMaps(uint32_t currentFrame,
                          uint32_t binding,
                          vk::Sampler sampler,
-                         const std::vector<std::shared_ptr<ShadowedLight>>& lights) const;
+                         const ShadowMapPool& pool,
+                         size_t count) const;
 
     void updateSpotLightUniforms(uint32_t currentFrame);
-
-    void updateDirectionalLightShadowMaps(uint32_t currentFrame) const;
 
     void createShadowMapSampler();
 
@@ -236,8 +247,6 @@ namespace vke {
                                    vk::DescriptorSet sceneDescriptorSet,
                                    uint32_t currentFrame) const;
 
-    void createCommandPool();
-
     void createDescriptorPool();
 
     [[nodiscard]] vk::DescriptorPool getDescriptorPool();
@@ -245,7 +254,7 @@ namespace vke {
     void updateLightMetadataUniform(uint32_t currentFrame);
 
     void transitionShadowMapForRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                         const std::shared_ptr<Light>& light) const;
+                                         const ImageResource& shadowMap) const;
 
     // Begins rendering into the depth view, cleared to clearDepth, and sets the viewport and scissor to its extent
     static void beginShadowRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -254,7 +263,7 @@ namespace vke {
                                      float clearDepth);
 
     void transitionShadowMapForSampling(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                        const std::shared_ptr<Light>& light) const;
+                                        const ImageResource& shadowMap) const;
   };
 
 } // namespace vke

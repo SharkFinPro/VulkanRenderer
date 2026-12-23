@@ -1,6 +1,5 @@
 #include "Light.h"
 #include "components/logicalDevice/LogicalDevice.h"
-#include "components/renderingManager/ImageResource.h"
 
 #include <cmath>
 #include <stdexcept>
@@ -13,22 +12,8 @@ namespace vke {
       m_color(commonLightData.color), m_ambient(commonLightData.ambient), m_diffuse(commonLightData.diffuse), m_specular(commonLightData.specular)
   {}
 
-  Light::~Light()
-  {
-    if (m_logicalDevice)
-    {
-      m_logicalDevice->retire(std::move(m_shadowMapDepthImageResource));
-    }
-  }
-
   void Light::destroyVulkanObjects()
-  {
-    if (m_shadowMapDepthImageResource)
-    {
-      m_shadowMapDepthImageResource->release();
-      m_shadowMapDepthImageResource.reset();
-    }
-  }
+  {}
 
   glm::vec3 Light::getPosition() const
   {
@@ -150,14 +135,19 @@ namespace vke {
     m_shadowFilterRadius = texels;
   }
 
-  std::shared_ptr<ImageResource> Light::getShadowMapDepthImageResource() const
-  {
-    return m_shadowMapDepthImageResource;
-  }
-
   bool Light::castsShadows() const
   {
     return m_castsShadows;
+  }
+
+  void Light::setCastsShadows(const bool castsShadows)
+  {
+    m_castsShadows = castsShadows;
+  }
+
+  int32_t Light::unmappedShadowIndex() const
+  {
+    return m_castsShadows ? s_noShadowMap : s_castsNoShadows;
   }
 
 } // namespace vke

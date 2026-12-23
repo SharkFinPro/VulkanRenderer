@@ -92,17 +92,14 @@ namespace {
   }
 
   // How many lists one view's directional light shadow maps need: one per configured cascade of each directional light
-  // that casts shadows (at least the fitted ones)
+  // that has a map (at least the fitted ones)
   [[nodiscard]] size_t countDirectionalShadowLists(const vke::LightingManager& lightingManager)
   {
     size_t cascades = 0;
 
-    for (const std::shared_ptr<vke::Light>& light : lightingManager.getDirectionalLightsToRender())
+    for (const std::shared_ptr<vke::DirectionalLight>& light : lightingManager.getShadowedDirectionalLights())
     {
-      if (const auto directionalLight = vke::LightingManager::asShadowCastingDirectionalLight(light))
-      {
-        cascades += directionalLight->getCascadeCount();
-      }
+      cascades += light->getCascadeCount();
     }
 
     return cascades;
@@ -996,16 +993,9 @@ namespace vke {
       .nearPlane = view.nearPlane
     };
 
-    // The order and the filter are the ones LightingManager draws the lists in
-    for (const std::shared_ptr<Light>& light : lightingManager.getDirectionalLightsToRender())
+    // The order is the one LightingManager draws the lists in
+    for (const std::shared_ptr<DirectionalLight>& directionalLight : lightingManager.getShadowedDirectionalLights())
     {
-      const auto directionalLight = LightingManager::asShadowCastingDirectionalLight(light);
-
-      if (!directionalLight)
-      {
-        continue;
-      }
-
       const DirectionalCascades& fitted = lists.directionalCascades.emplace_back(
         directionalLight->fitCascades(cascadeCamera, view.farPlane, casterBounds));
 

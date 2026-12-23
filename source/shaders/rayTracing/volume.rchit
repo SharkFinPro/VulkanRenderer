@@ -241,7 +241,8 @@ void main()
       continue;
     }
 
-    if (facesLight(normal, fragPos, light.position) && !isOccluded(depth, fragPos, normal, light.position))
+    if (facesLight(normal, fragPos, light.position) &&
+        !(light.shadowMapIndex != noShadowsIndex && isOccluded(depth, fragPos, normal, light.position)))
     {
       result += SpecularMapPointLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, 1.0);
     }
@@ -261,7 +262,8 @@ void main()
       continue;
     }
 
-    if (facesLight(normal, fragPos, light.position) && !isOccluded(depth, fragPos, normal, light.position))
+    if (facesLight(normal, fragPos, light.position) &&
+        !(light.shadowMapIndex != noShadowsIndex && isOccluded(depth, fragPos, normal, light.position)))
     {
       result += SpecularMapSpotLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, 1.0);
     }
@@ -275,7 +277,8 @@ void main()
   {
     const DirectionalLight light = directionalLights[i];
 
-    if (facesDirectionalLight(normal, light.direction) && !isOccludedAlongDirection(depth, fragPos, normal, -light.direction))
+    if (facesDirectionalLight(normal, light.direction) &&
+        !(light.shadowMapIndex != noShadowsIndex && isOccludedAlongDirection(depth, fragPos, normal, -light.direction)))
     {
       result += SpecularMapDirectionalLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, 1.0);
     }
