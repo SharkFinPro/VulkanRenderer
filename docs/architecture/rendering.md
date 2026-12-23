@@ -546,6 +546,15 @@ both paths show the same background, and a ray traced frame with nothing to trac
   the surface, so a pane thinner than that loses its exit; one going on outside starts that much before it. Where
   something touches the glass, such as the floor it stands on, a short ray query finds it (`isTouched`) and the ray
   goes straight on to it, since the two surfaces are in one plane and either could be hit first.
+- Traced textures are filtered as in raster. Every color ray carries a ray cone in its payload (`coneWidth` at its
+  origin, `coneSpread` per unit distance; `rayTracing/RayCone.glsl`, headless test `rayCone`). The ray generation
+  shader starts it at width 0 with the spread of raster's pixel footprint, which depends on view depth, so the spread
+  is scaled by the ray's depth per unit distance. A shader that traces a color ray sets `coneWidth` to the width at
+  the new origin and leaves the spread, so a reflection is filtered for the whole path; a cloud traces its own ray
+  again from the same origin and so leaves both. The object, volume surface and foliage hit shaders cut the cone with
+  the triangle's plane and give the ellipse's two axes to `textureGrad` as gradients, so the sampler filters
+  anisotropically. No hit shader calls `texture()`, which would read mip 0. Known limit: curved mirrors and glass do
+  not widen or narrow the cone.
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
   them, grow-only), records the TLAS build into the frame's command buffer, and re-merges model geometry only when a
   model it hasn't merged is traced, so a steady scene allocates nothing and never waits on the queue. It rewrites
