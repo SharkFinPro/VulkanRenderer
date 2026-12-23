@@ -62,6 +62,8 @@ namespace vke {
   void Renderer2D::render(const RenderInfo* renderInfo,
                           const std::shared_ptr<PipelineManager>& pipelineManager)
   {
+    requireActive("Renderer2D::render");
+
     if (!m_runs.empty())
     {
       drawRuns(pipelineManager, renderInfo);
