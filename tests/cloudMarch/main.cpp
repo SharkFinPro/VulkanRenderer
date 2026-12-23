@@ -359,6 +359,15 @@ namespace {
           count(volume, ": cloudTransmittance(fragPos, toLight, 1.0e30);") == 1 &&
           count(volume, "? litFractionAlongDirection(depth, fragPos,") == 1,
           "volume surfaces take the cloud's shadow from every kind of light");
+
+    // A light that casts no shadows is tested for none, whatever its type
+    const auto light = readFile(std::filesystem::path(VKE_RENDERER_SOURCES) / "../../lighting/lights/Light.h");
+    check(contains(light, "s_castsNoShadows = -2;") &&
+          contains(readShader("../common/Lighting.glsl"), "noShadowsIndex = -2;"),
+          "the shaders know a light that casts no shadows by the engine's index");
+    check(count(object, ".shadowMapIndex != noShadowsIndex") == 3 &&
+          count(volume, ".shadowMapIndex != noShadowsIndex") == 3,
+          "every kind of light can have its traced shadows switched off");
     check(contains(readShader("CloudDensity.glsl"),
                    "float time;\n  uint enabled;\n  vec3 translation;\n  vec3 scale;\n} cloud;"),
           "the cloud block ends as CloudUniform does");

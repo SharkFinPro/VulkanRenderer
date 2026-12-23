@@ -118,8 +118,8 @@ engine profiler's CPU stages and GPU passes, and exits.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes,
   and adds `--directional-lights N` dim suns; the top of its `main.cpp` lists the flags for the camera, the submission
   order, and limiting or switching the shadows. `--raster` turns ray tracing off. `--frames N` prints device memory, the
-  shadow maps drawn per frame and the CPU frame time, and exits non-zero when a type drew more maps than its limit, or
-  in raster fewer than it should. It does not take the flags above except `--frames`.
+  shadow maps drawn per frame and the CPU frame time, and exits non-zero when point or spot lights drew more maps
+  than their limit, or in raster fewer than they should. It does not take the flags above except `--frames`.
 - `meshStream` streams small procedural meshes through `createMesh` (or `createModel` with `--blocking`) while a
   small scene renders (`--per-frame N`, `--lifetime N` frames), reporting create-call and frame time and frames until
   ready, and exits non-zero if a mesh never became ready or stays alive after release.

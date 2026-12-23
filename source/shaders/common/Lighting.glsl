@@ -1,7 +1,8 @@
 #include "LightShading.glsl"
 
 // The shadowMapIndex of a light that casts no shadows (s_castsNoShadows in lights/Light.h), for which no shadow ray is
-// traced and no cloud is marched either. Any other index below 0 is a light that casts shadows but has no map: lit in raster, traced as usual.
+// traced and no cloud is marched either. Any other index below 0 is a light that casts shadows
+// but has no map: lit in raster, traced as usual.
 const int noShadowsIndex = -2;
 
 // PointLight and SpotLight mirror PointLightUniform and SpotLightUniform (lights/Light.h): the fields a hit shader reads

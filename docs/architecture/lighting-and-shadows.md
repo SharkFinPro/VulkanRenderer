@@ -63,8 +63,9 @@ together.
   ([rendering.md](rendering.md)).
 - Shadows ignore view masks: every shadow-casting submission shadows every view, whichever views draw it
   ([rendering.md](rendering.md#view-masks)).
-- The ray traced path has no shadow range and no limit of shadow maps (every chosen light that faces a surface is
-  shadowed, at full strength), so raster and traced shadows agree only within the range, on the lights with a map.
+- The ray traced path has no shadow range and no limit of shadow maps (every chosen light that casts shadows
+  and faces a surface is shadowed, at full strength), so raster and traced shadows agree only within the
+  range, on the lights with a map.
 
 ## Shadow map pool
 
@@ -77,8 +78,8 @@ the lights chosen for it ([below](#which-lights-are-used)), the light of map m d
   shadow in raster; ray traced shadows need no map.
 - A map is made when a frame first needs it, and freed after `s_shadowMapIdleFrames` rendered frames without use,
   one a frame (`ShadowMapUsage`, headless test `lightSelection`), or at once when a limit is lowered below it. Neither
-  waits for the GPU: a new image is not transitioned on creation (its first barrier starts from `UNDEFINED`), and a freed one is
-  retired. A lowered limit's maps therefore live until the frames in flight end.
+  waits for the GPU: a new image is not transitioned on creation (its first barrier starts from `UNDEFINED`), and a freed
+  one is retired. A lowered limit's maps therefore live until the frames in flight end.
 - A lent map holds another light's depth until it is drawn, so maps are lent only in a frame that draws them
   (`RenderingManager::drawsShadowMaps`: raster, or a traced frame in which a view has fog), and every lent map is
   cleared and drawn before any pass samples it. In other frames no light has a map.
@@ -132,8 +133,8 @@ cleared. A frame with no rendered view does not choose.
   its own cascades (`LightingManager::recordDirectionalLights`, in `Renderer3D::recordViewUniforms`); the descriptor
   writes stay in `update`. Every raster view then renders its cascades into the one map array
   (`LightingManager::renderDirectionalShadowMaps`, a "Directional shadow maps" span in the view) before its passes
-  sample it, so the maps are rewritten for each view. Ray tracing traces its shadows, so with it enabled no cascade is
-  fitted and no cascade list is built: the buffer carries no cascades and the lookups read lit.
+  sample it, so the maps are rewritten for each view. A ray traced view traces its shadows, so without fog, which
+  samples the maps, no cascade is fitted for it and no cascade list is built: its buffer carries no cascades.
   The cost is the directional passes per raster view; the point and spot maps are rendered once per frame.
 - Each cascade of each view draws its own culled list (`s_maxShadowCascades` lists per light and view), and the lookup
   takes the first cascade containing the fragment, blends into the next over 5% of the cascade edge, and fades to lit

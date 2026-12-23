@@ -160,10 +160,10 @@ namespace vke {
   // What the frame's draw lists hold, whose total is the draw slot capacity
   struct DrawSlotCounts {
     // Lists the point and spot light shadow maps draw, shared by every view: one per point light cube face and spot light
-    // that casts
+    // with a map
     size_t shadowLists = 0;
     // Lists one view draws the directional light shadow maps from: one per configured cascade of each directional light
-    // that casts. Every view builds its own, since its cascades are fitted to its camera.
+    // with a map. Every view builds its own, since its cascades are fitted to its camera.
     size_t directionalShadowLists = 0;
     // Render submissions
     size_t submissions = 0;

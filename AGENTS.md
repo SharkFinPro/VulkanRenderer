@@ -104,8 +104,9 @@
   and per-frame triangles in a rebuilt BLAS, alpha cut out by an any hit shader, when ray tracing.
 - **Volume surfaces.** A signed distance field the application owns (`VolumeSource`), meshed per chunk on `JobPool`
   workers and drawn, shadowed, picked, outlined and traced like a model.
-- **Lighting.** `LightingManager` owns point, spot and directional lights with ranges, shadow maps lent from a bounded pool (cascaded for
-  directional lights), one world-space shadow bias scheme and PCF filtering, matching between raster and ray tracing.
+- **Lighting.** `LightingManager` owns point, spot and directional lights with ranges, shadow maps lent
+  from a bounded pool (cascaded for directional lights), one world-space shadow bias scheme and PCF filtering, matching
+  between raster and ray tracing.
 - **Compute.** `ComputingManager` handles compute-pipeline dispatch (e.g. particle/smoke systems).
 - **Profiling.** `Profiler` (from `RenderingManager::getProfiler`) times each frame's CPU stages and GPU passes as
   nested spans and reports them with draw, resource and memory counts in `FrameStatistics`, once the GPU finishes it.

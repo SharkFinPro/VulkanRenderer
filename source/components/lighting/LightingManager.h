@@ -98,8 +98,9 @@ namespace vke {
                             glm::vec3 viewPosition) const;
 
     // Records the directional lights' storage buffer for one view, with each light's shadow map index. cascades
-    // holds the fit of each light in getShadowedDirectionalLights for that view, in that order (a light without an entry has none fitted). Once per view, with the barriers
-    // Renderer3D::recordViewUniforms issues around it; update() does not write it.
+    // holds the fit of each light in getShadowedDirectionalLights for that view, in that order (a light without an entry
+    // has none fitted). Once per view, with the barriers Renderer3D::recordViewUniforms issues around it; update() does
+    // not write it.
     void recordDirectionalLights(const CommandBuffer& commandBuffer,
                                  uint32_t currentFrame,
                                  std::span<const DirectionalCascades> cascades) const;
@@ -126,8 +127,8 @@ namespace vke {
                           vk::DescriptorSet sceneDescriptorSet,
                           uint32_t currentFrame) const;
 
-    // Draws into each fitted cascade of the map of each light in getShadowedDirectionalLights (the array every view reuses) its
-    // own entry of directionalLightRuns (s_maxShadowCascades per light, so cascade c of the n-th light is entry
+    // Draws into each fitted cascade of the map of each light in getShadowedDirectionalLights (the array every view
+    // reuses) its own entry of directionalLightRuns (s_maxShadowCascades per light, so cascade c of the n-th light is entry
     // n * s_maxShadowCascades + c), with the lights in that order and cascades[n] the fit
     // of the n-th (a light, or a cascade past its fitted count, without an entry draws nothing). The volume lists are
     // drawn after each cascade's, with the volume surface pipelines. Once per raster view, from the view's own fit and

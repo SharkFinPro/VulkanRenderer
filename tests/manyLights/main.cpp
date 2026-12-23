@@ -414,7 +414,8 @@ namespace {
 
     if (!passed)
     {
-      std::cout << "FAIL: each type must draw at most its limit of maps, and in raster one per light up to that\n";
+      std::cout << "FAIL: point and spot lights must each draw at most their limit of maps, and in raster "
+                   "one per light up to that\n";
     }
 
     return passed;

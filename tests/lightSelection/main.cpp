@@ -1,5 +1,5 @@
-// Headless checks of which lights are used and which get shadow maps (LightSelection.h, ShadowMapLimits.h). No engine, no GPU: ctest runs
-// this.
+// Headless checks of which lights are used and which get shadow maps (LightSelection.h, ShadowMapLimits.h). No engine,
+// no GPU: ctest runs this.
 #include "source/components/lighting/lights/LightSelection.h"
 #include "source/components/lighting/lights/ShadowMapLimits.h"
 #include <algorithm>

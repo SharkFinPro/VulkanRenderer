@@ -149,10 +149,41 @@ namespace vke {
     std::vector<uint32_t> order;
   };
 
-  // Gives the maps, maxMaps at most, to the best of all the submitted casters, chosen and faded by chooseLights, in submission order; one
-  // that is not in the light buffer leaves its map unused. Ranking only the casters in the buffer would make the shadows
-  // pop when a caster enters it. chosen holds the submitted light in each slot of the buffer, ascending. castsShadows(i)
-  // and score(i) are about submitted light i; the score is asked for only when there are more casters than maps.
+  // Fills casters with the lights that compete for the shadow maps, ascending
+  template <typename CastsShadows>
+  void collectShadowCasters(const size_t maxMaps,
+                            const size_t submittedLights,
+                            const std::span<const uint32_t> chosen,
+                            CastsShadows&& castsShadows,
+                            std::vector<uint32_t>& casters)
+  {
+    casters.clear();
+
+    const auto addCaster = [&](const uint32_t light) {
+      if (castsShadows(light))
+      {
+        casters.push_back(light);
+      }
+    };
+
+    if (chosen.size() <= maxMaps)
+    {
+      // Every light in the buffer can have a map, so none needs to be ranked or faded
+      std::ranges::for_each(chosen, addCaster);
+      return;
+    }
+
+    for (uint32_t light = 0; light < submittedLights; ++light)
+    {
+      addCaster(light);
+    }
+  }
+
+  // Gives the maps, maxMaps at most, to the best of all the submitted casters, chosen and faded by chooseLights, in
+  // submission order; one that is not in the light buffer leaves its map unused. Ranking only the casters in the buffer
+  // would make the shadows pop when a caster enters it. chosen holds the submitted light in each slot of the
+  // buffer, ascending. castsShadows(i) and score(i) are about submitted light i; the score is asked for only when there
+  // are more casters than maps.
   template <typename CastsShadows, typename Score>
   [[nodiscard]] ShadowMapAssignment assignShadowMaps(const size_t maxMaps,
                                                      const size_t submittedLights,
@@ -168,27 +199,7 @@ namespace vke {
       return assignment;
     }
 
-    scratch.casters.clear();
-
-    const auto addCaster = [&](const uint32_t light) {
-      if (castsShadows(light))
-      {
-        scratch.casters.push_back(light);
-      }
-    };
-
-    if (chosen.size() <= maxMaps)
-    {
-      // Every light in the buffer can have a map, so none needs to be ranked or faded
-      std::ranges::for_each(chosen, addCaster);
-    }
-    else
-    {
-      for (uint32_t light = 0; light < submittedLights; ++light)
-      {
-        addCaster(light);
-      }
-    }
+    collectShadowCasters(maxMaps, submittedLights, chosen, castsShadows, scratch.casters);
 
     scratch.scores.assign(scratch.casters.size(), 0.0f);
 
