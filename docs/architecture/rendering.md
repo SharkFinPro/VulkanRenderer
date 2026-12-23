@@ -471,7 +471,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   entry to the nearer of the exit and the surface found, and blends over what that ray saw (over the sky at the
   recursion limit). The opacity follows the average density over the ray's whole way through the box, of which a surface
   inside, or a camera inside, leaves a part. What lies past the far plane is still drawn, averaged by itself. The march
-  is `rayTracing/CloudMarch.glsl`, which the `cloudMarch` check compiles.
+  is `rayTracing/CloudMarch.glsl`, which the `cloudMarch` check compiles. A ray that starts inside the box spends a
+  recursion level on the cloud before it reaches a surface, so mirrors inside a cloud show fewer bounces.
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
   opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
 - View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced, and casting no shadow),

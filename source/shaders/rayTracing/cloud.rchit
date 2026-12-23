@@ -56,7 +56,7 @@ vec3 traceBehindCloud(const float end)
     0,
     0,
     gl_WorldRayOriginEXT,
-    max(gl_HitTEXT, 0.001),
+    gl_RayTminEXT, // Nothing is nearer than the cloud, and a surface on the face of its box is not skipped
     gl_WorldRayDirectionEXT,
     end,
     0
