@@ -123,6 +123,7 @@ namespace vke {
     // Called by the engine once ImGui has installed its GLFW callbacks.
     void attachTitleBarInput();
 
+    // Throws std::invalid_argument on a null width or height.
     void getFramebufferSize(int* width,
                             int* height) const;
 

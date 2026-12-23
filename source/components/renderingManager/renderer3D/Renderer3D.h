@@ -71,6 +71,7 @@ namespace vke {
   };
 
   // After shutdown() it is inert: submitting anything to render throws std::logic_error.
+  // Submitting null throws std::invalid_argument unless the call says what null means.
   class Renderer3D final : public DeviceObject {
   public:
     // The mask holds a color's index plus one in 8 bits
@@ -229,6 +230,7 @@ namespace vke {
     [[nodiscard]] std::shared_ptr<MousePicker> getMousePicker() const;
 
     // Drawn only in the views viewMask includes (also picked and outlined only there); it casts shadows into every view.
+    // A null mousePicked submits it without a flag, not pickable by it.
     // parameters apply to this submission only, and std::monostate (or none) means the pipeline's defaults; another
     // pipeline's parameters throw std::invalid_argument. Objects with equal parameters, model and material share an
     // instanced draw, unless many different values were submitted between them, so submit equal values together.
@@ -351,7 +353,7 @@ namespace vke {
     // Simulates and draws a particle system this frame under the model matrix, which places its emitter. Drawn over the
     // scene, rasterized in every view (also over a ray traced image), depth tested and not written. A system submitted
     // twice in a frame is simulated and drawn once, with the last matrix and the last mask. Drawn only in the views
-    // viewMask includes. Throws std::invalid_argument for null.
+    // viewMask includes.
     void renderParticleSystem(const std::shared_ptr<ParticleSystem>& system,
                               const glm::mat4& modelMatrix = glm::mat4(1.0f),
                               ViewMask viewMask = {});
@@ -372,6 +374,7 @@ namespace vke {
 
     [[nodiscard]] vk::DescriptorSetLayout getOutlineColorsDescriptorSetLayout() const;
 
+    // A null cloud draws no cloud.
     void setCloudToRender(std::shared_ptr<Cloud> cloud);
 
   protected:
