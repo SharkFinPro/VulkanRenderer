@@ -231,8 +231,8 @@ namespace vke {
     // Drawn only in the views viewMask includes (also picked and outlined only there); it casts shadows into every view.
     // parameters apply to this submission only, and std::monostate (or none) means the pipeline's defaults; another
     // pipeline's parameters throw std::invalid_argument. Objects with equal parameters, model and material share an
-    // instanced draw, unless many different values were submitted between them. The ray tracer, the shadow maps, picking
-    // and outlines do not read the parameters.
+    // instanced draw, unless many different values were submitted between them, so submit equal values together.
+    // The ray tracer, the shadow maps, picking and outlines do not read the parameters.
     void renderObject(const std::shared_ptr<RenderObject>& renderObject,
                       PipelineType pipelineType,
                       bool* mousePicked = nullptr,

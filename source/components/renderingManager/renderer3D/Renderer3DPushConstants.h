@@ -5,6 +5,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
@@ -73,7 +74,7 @@ namespace vke {
       .shininess = parameters.shininess,
       .blueDepth = parameters.blueDepth,
       .redDepth = parameters.redDepth,
-      .level = parameters.level,
+      .level = std::clamp(parameters.level, 0, CrossesParameters::s_maxLevel),
       .useChromaDepth = parameters.useChromaDepth
     };
   }

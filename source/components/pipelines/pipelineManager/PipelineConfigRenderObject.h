@@ -5,6 +5,7 @@
 #include "components/pipelines/GraphicsPipeline.h"
 #include "components/lighting/lights/Light.h"
 #include "components/renderingManager/renderer3D/Renderer3D.h"
+#include "components/renderingManager/renderer3D/PushConstantStages.h"
 #include "components/renderingManager/renderer3D/Renderer3DPushConstants.h"
 
 namespace vke::PipelineConfig {
@@ -56,7 +57,7 @@ namespace vke::PipelineConfig {
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = pushConstantStages(PipelineType::magnifyWhirlMosaic),
           .offset = 0,
           .size = sizeof(MagnifyWhirlMosaicPushConstant)
         }
@@ -203,7 +204,7 @@ namespace vke::PipelineConfig {
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = pushConstantStages(PipelineType::ellipticalDots),
           .offset = 0,
           .size = sizeof(EllipticalDotsPushConstant)
         }
@@ -239,7 +240,7 @@ namespace vke::PipelineConfig {
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eGeometry | vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = pushConstantStages(PipelineType::crosses),
           .offset = 0,
           .size = sizeof(CrossesPushConstant)
         }
@@ -274,7 +275,7 @@ namespace vke::PipelineConfig {
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = pushConstantStages(PipelineType::curtain),
           .offset = 0,
           .size = sizeof(CurtainPushConstant)
         }
@@ -423,7 +424,7 @@ namespace vke::PipelineConfig {
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eGeometry | vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = pushConstantStages(PipelineType::snake),
           .offset = 0,
           .size = sizeof(SnakePushConstant)
         }
@@ -459,7 +460,7 @@ namespace vke::PipelineConfig {
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = pushConstantStages(PipelineType::noisyEllipticalDots),
           .offset = 0,
           .size = sizeof(NoisyEllipticalDotsPushConstant)
         }
@@ -496,7 +497,7 @@ namespace vke::PipelineConfig {
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = pushConstantStages(PipelineType::bumpyCurtain),
           .offset = 0,
           .size = sizeof(BumpyCurtainPushConstant)
         }
@@ -532,7 +533,7 @@ namespace vke::PipelineConfig {
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = pushConstantStages(PipelineType::cubeMap),
           .offset = 0,
           .size = sizeof(CubeMapPushConstant)
         }

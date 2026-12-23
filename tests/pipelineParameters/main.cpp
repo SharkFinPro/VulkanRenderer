@@ -290,6 +290,10 @@ namespace {
     check(crossesBlock.blueDepth == 5.0f && crossesBlock.redDepth == 6.0f, "the crosses block takes its depths");
     check(crossesBlock.level == 2 && crossesBlock.useChromaDepth == 1, "the crosses block takes its integers");
 
+    check(vke::makePushConstant(vke::CrossesParameters { .level = -1 }, viewPosition).level == 0 &&
+          vke::makePushConstant(vke::CrossesParameters { .level = 30 }, viewPosition).level == 3,
+          "the crosses level stays in the shader's range");
+
     const vke::CubeMapParameters cubeMap { .mix = 0.5f };
     const vke::CubeMapPushConstant cubeMapBlock = vke::makePushConstant(cubeMap, viewPosition);
 

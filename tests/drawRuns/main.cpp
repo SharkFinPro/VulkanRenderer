@@ -165,6 +165,16 @@ namespace {
     check(runs.size() == 3 && runs[2].instanceCount == 2 && slots[2] == 0 && slots[3] == 3,
           "equal parameters share a run");
 
+    std::vector<vke::DrawItem> alike {
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 0, .parameters = 1 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 1, .parameters = 2 }
+    };
+    std::vector<vke::DrawRun> alikeRuns;
+
+    [[maybe_unused]] const uint32_t alikeEnd = vke::buildDrawRuns(alike, slots, 0, alikeRuns);
+
+    check(alikeRuns.size() == 2, "items that differ only in parameters do not share a run");
+
     std::vector<vke::DrawItem> plain { { model(0), nullptr, 0, 0 }, { model(0), nullptr, 0, 1 } };
     std::vector<vke::DrawRun> plainRuns;
 

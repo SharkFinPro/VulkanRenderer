@@ -17,7 +17,7 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
 - An object pipeline's settings are a struct in the `PipelineParameters` variant
   (`renderingManager/renderer3D/PipelineParameters.h`): a new one needs its case in `defaultPipelineParameters`, its
   block in `Renderer3DPushConstants.h` matching the shader's and the range here, its stages in `pushConstantStages`
-  (`Renderer3D.cpp`) and a layout check in `tests/pipelineParameters`.
+  (`PushConstantStages.h`) and a layout check in `tests/pipelineParameters`.
 - The velocity prepass pipelines (`velocityObject`, `velocityObjectCullBack`, `velocityTexturedPlane`,
   `velocityCurtain`, `velocityVolumeSurface`; `velocityPipelineFor` maps a main pipeline to its variant) take the scene
   set at 0, the material set at 1 (the textured plane alone reads it) and the velocity set at 2 (previous models and the

@@ -27,7 +27,9 @@ namespace vke {
 
   // The model drawn as three dimensional crosses at points spread over its triangles
   struct CrossesParameters {
-    // The crosses snap to a grid of this many cells per model unit
+    static constexpr int s_maxLevel = 3;
+
+    // The crosses snap to a grid of this many cells per model unit; not 0
     float quantize = 50.0f;
     // Half the length of a cross arm, in model units
     float size = 0.01f;
@@ -35,7 +37,8 @@ namespace vke {
     // The view depths chroma depth colors blue and red
     float blueDepth = 4.4f;
     float redDepth = 1.0f;
-    // Each triangle edge is split into 2^level parts
+    // Each triangle edge is split into 2^level parts, up to the 13 crosses the shader can emit per triangle, which
+    // cuts levels above 1 short. Clamped to 0 through s_maxLevel, since the shader's loop grows as 4^level
     int level = 1;
     // Colors the crosses by view depth
     bool useChromaDepth = false;

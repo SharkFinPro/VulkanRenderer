@@ -462,7 +462,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   without one it draws with the pipeline's defaults, and another pipeline's struct throws. The library keeps no settings
   of its own and opens no window but its views'; the test apps show sliders (`tests/common/pipelineGui.h`).
 - `Renderer3D` resolves each submission's parameters and keeps the frame's distinct ones in a `PipelineParameterList`,
-  which looks only at its latest entries for an equal one, so equal values far apart may cost an extra run.
+  which looks only at its latest entries for an equal one, so equal values far apart start a new run. An
+  application that rotates through more distinct values than that look-back (across all pipelines) gets a draw per
+  object; submitting equal values together avoids it.
 - The scene pass's runs group by the entry's index, and the constants are pushed when it changes, in the scene pass and
   in the velocity prepass for the variants that declare them. The shadow, picking and outline lists ignore it.
 - The blocks are the parameter structs themselves except for crosses and the cube map, whose blocks start with a

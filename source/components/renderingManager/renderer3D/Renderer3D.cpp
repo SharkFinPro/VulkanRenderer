@@ -1,6 +1,7 @@
 #include "Renderer3D.h"
 #include "MousePicker.h"
 #include "ObjectTable.h"
+#include "PushConstantStages.h"
 #include "Renderer3DPushConstants.h"
 #include "components/assets/AssetManager.h"
 #include "components/assets/objects/Material.h"
@@ -82,32 +83,6 @@ namespace {
         return true;
       default:
         return false;
-    }
-  }
-
-  // The stages of each object pipeline's push constant range; none for a pipeline without parameters
-  [[nodiscard]] constexpr vk::ShaderStageFlags pushConstantStages(const vke::PipelineType pipelineType)
-  {
-    constexpr auto vertex = vk::ShaderStageFlagBits::eVertex;
-    constexpr auto geometry = vk::ShaderStageFlagBits::eGeometry;
-    constexpr auto fragment = vk::ShaderStageFlagBits::eFragment;
-
-    switch (pipelineType)
-    {
-      case vke::PipelineType::cubeMap:
-      case vke::PipelineType::ellipticalDots:
-      case vke::PipelineType::magnifyWhirlMosaic:
-      case vke::PipelineType::noisyEllipticalDots:
-        return fragment;
-      case vke::PipelineType::bumpyCurtain:
-      case vke::PipelineType::curtain:
-        return vertex | fragment;
-      case vke::PipelineType::crosses:
-        return geometry | fragment;
-      case vke::PipelineType::snake:
-        return vertex | geometry | fragment;
-      default:
-        return {};
     }
   }
 
