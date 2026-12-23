@@ -17,8 +17,8 @@
 #include "components/profiler/Profiler.h"
 #include "components/renderingManager/ImageResource.h"
 #include "components/renderingManager/renderer3D/DrawRun.h"
-#include <glm/geometric.hpp>
 #include "utilities/RequireArgument.h"
+#include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <cassert>
