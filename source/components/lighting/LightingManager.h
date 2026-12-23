@@ -4,6 +4,7 @@
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/renderingManager/renderer3D/DrawRun.h"
 #include "lights/DirectionalShadow.h"
+#include "lights/LightSelection.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
@@ -24,7 +25,7 @@ namespace vke {
   class UniformBuffer;
 
   // What the point and spot light shadow passes draw: runs of render objects and runs of volume surface chunks, six lists
-  // per shadow-casting point light (one per cube face, in face order) and one per shadow-casting spot light (see
+  // per point light with a shadow map (one per cube face, in face order) and one per spot light with one (see
   // renderShadowMaps). The directional lights' are per view; see renderDirectionalShadowMaps.
   struct ShadowDrawLists {
     std::span<const std::vector<DrawRun>> pointLightFaceRuns;
@@ -64,7 +65,7 @@ namespace vke {
 
     void clearLightsToRender();
 
-    // Writes the frame's lights, once per frame, before any view is recorded.
+    // Chooses which lights get shadow maps and writes the frame's lights, once per frame, before any view is recorded.
     void update(uint32_t currentFrame);
 
     // The fog samples the shadow maps in compute, so their barriers must include that stage. Call before the frame's
@@ -92,22 +93,21 @@ namespace vke {
 
     [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getDirectionalLightsToRender() const;
 
-    // The light as a spot light if it is one that casts shadows, else null. The one filter both the shadow passes and
-    // whoever builds their per-light draw lists use, so the i-th list always goes to the i-th such light.
-    [[nodiscard]] static std::shared_ptr<SpotLight> asShadowCastingSpotLight(const std::shared_ptr<Light>& light);
+    // The point and spot lights that have a shadow map this frame, entry m being the light of map m (see
+    // LightSelection.h): the only ones whose maps are drawn and bound. Valid from update() until the lights are cleared.
+    [[nodiscard]] const std::vector<std::shared_ptr<PointLight>>& getShadowedPointLights() const;
 
-    // The same for point lights, whose lists come six to a light
-    [[nodiscard]] static std::shared_ptr<PointLight> asShadowCastingPointLight(const std::shared_ptr<Light>& light);
+    [[nodiscard]] const std::vector<std::shared_ptr<SpotLight>>& getShadowedSpotLights() const;
 
-    // The same for directional lights
+    // The light as a directional light if it is one that casts shadows, else null. The one filter both the shadow passes
+    // and whoever builds their per-light draw lists use, so the i-th list always goes to the i-th such light.
     [[nodiscard]] static std::shared_ptr<DirectionalLight> asShadowCastingDirectionalLight(const std::shared_ptr<Light>& light);
 
-    // Draws into each face of every shadow-casting point light's cube map its own entry of pointLightFaceRuns (six per
-    // light, in the order of getPointLightsToRender with the non-casting lights skipped, then in face order), and into each
-    // shadow-casting spot light's map its own entry of spotLightRuns, in the order of getSpotLightsToRender likewise (a
-    // light or face without an entry draws nothing). The volume lists are drawn the same way after them, with the volume
-    // surface pipelines. The runs' first instances index the draw slots the scene descriptor set (set 0 of the shadow
-    // pipelines) binds.
+    // Draws into each face of the cube map of every light in getShadowedPointLights its own entry of pointLightFaceRuns
+    // (six per light, in that order, then in face order), and into the map of each light in getShadowedSpotLights its own
+    // entry of spotLightRuns, in that order (a light or face without an entry draws nothing). The volume lists are drawn
+    // the same way after them, with the volume surface pipelines. The runs' first instances index the draw slots the
+    // scene descriptor set (set 0 of the shadow pipelines) binds.
     void renderShadowMaps(const std::shared_ptr<CommandBuffer>& commandBuffer,
                           const std::shared_ptr<PipelineManager>& pipelineManager,
                           const ShadowDrawLists& lists,
@@ -146,6 +146,12 @@ namespace vke {
     std::vector<std::shared_ptr<Light>> m_spotLightsToRender;
     std::vector<std::shared_ptr<Light>> m_directionalLightsToRender;
 
+    // Chosen by update(); the vectors keep their storage between frames
+    ShadowMapAssignment m_pointShadowAssignment;
+    ShadowMapAssignment m_spotShadowAssignment;
+    std::vector<std::shared_ptr<PointLight>> m_shadowedPointLights;
+    std::vector<std::shared_ptr<SpotLight>> m_shadowedSpotLights;
+
     // The stages that sample the shadow maps
     vk::PipelineStageFlags2 m_shadowSampleStages = vk::PipelineStageFlagBits2::eFragmentShader;
 
@@ -164,15 +170,20 @@ namespace vke {
 
     void createDescriptorSet();
 
+    void selectShadowedLights();
+
     void updateUniforms(uint32_t currentFrame);
 
     void updatePointLightUniforms(uint32_t currentFrame);
 
-    void updatePointLightShadowMaps(uint32_t currentFrame) const;
+    // Binds the maps of the chosen lights, in order, to the sampler array at binding
+    template <typename ShadowedLight>
+    void writeShadowMaps(uint32_t currentFrame,
+                         uint32_t binding,
+                         vk::Sampler sampler,
+                         const std::vector<std::shared_ptr<ShadowedLight>>& lights) const;
 
     void updateSpotLightUniforms(uint32_t currentFrame);
-
-    void updateSpotLightShadowMaps(uint32_t currentFrame) const;
 
     void updateDirectionalLightShadowMaps(uint32_t currentFrame) const;
 
