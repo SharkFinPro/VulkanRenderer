@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_RENDERER2D_H
 #define VULKANPROJECT_RENDERER2D_H
 
+#include "FontSelection.h"
 #include "Primitives2D.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
@@ -95,9 +96,7 @@ namespace vke {
 
     std::unordered_map<std::string, std::unordered_map<uint32_t, std::vector<Glyph>>> m_glyphsToRender;
 
-    std::shared_ptr<Font> m_currentFont;
-    std::string m_currentFontName;
-    uint32_t m_currentFontSize = 12;
+    FontSelection<Font> m_fontSelection;
 
     float m_currentZ = 0.0f;
 
@@ -105,8 +104,6 @@ namespace vke {
 
     // Whether this frame's depths were normalized, which render() does for the first view only
     bool m_zNormalized = false;
-
-    void updateCurrentFont();
 
     void increaseCurrentZ();
 

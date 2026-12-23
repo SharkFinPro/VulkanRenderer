@@ -6,6 +6,15 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace vke {
+  namespace {
+    auto lookupIn(AssetManager& assetManager)
+    {
+      return [&assetManager](const std::string& name, const uint32_t size) {
+        return assetManager.getFont(name, size);
+      };
+    }
+  } // namespace
+
   Renderer2D::Renderer2D(std::shared_ptr<AssetManager> assetManager)
     : m_assetManager(std::move(assetManager))
   {}
@@ -121,25 +130,18 @@ namespace vke {
 
   void Renderer2D::textFont(const std::string& font)
   {
-    m_currentFontName = font;
-
-    updateCurrentFont();
+    m_fontSelection.select(font, m_fontSelection.size(), lookupIn(*m_assetManager));
   }
 
   void Renderer2D::textFont(const std::string& font,
                             const uint32_t size)
   {
-    m_currentFontName = font;
-    m_currentFontSize = size;
-
-    updateCurrentFont();
+    m_fontSelection.select(font, size, lookupIn(*m_assetManager));
   }
 
   void Renderer2D::textSize(const uint32_t size)
   {
-    m_currentFontSize = size;
-
-    updateCurrentFont();
+    m_fontSelection.resize(size, lookupIn(*m_assetManager));
   }
 
   void Renderer2D::rect(const float x,
@@ -195,7 +197,9 @@ namespace vke {
                         const float x,
                         const float y)
   {
-    const float maxGlyphHeight = m_currentFont->getMaxGlyphHeight();
+    Font& font = m_fontSelection.require("Renderer2D::text");
+
+    const float maxGlyphHeight = font.getMaxGlyphHeight();
 
     float currentX = x;
 
@@ -203,9 +207,9 @@ namespace vke {
 
     for (const auto& codepoint : codepoints)
     {
-      if (const auto glyphInfo = m_currentFont->getGlyphInfo(codepoint))
+      if (const auto glyphInfo = font.getGlyphInfo(codepoint))
       {
-        m_glyphsToRender[m_currentFontName][m_currentFontSize].push_back({
+        m_glyphsToRender[m_fontSelection.name()][m_fontSelection.size()].push_back({
           .bounds = glm::vec4(
             currentX + glyphInfo->bearingX,
             y - glyphInfo->bearingY + maxGlyphHeight,
@@ -228,11 +232,6 @@ namespace vke {
     }
 
     increaseCurrentZ();
-  }
-
-  void Renderer2D::updateCurrentFont()
-  {
-    m_currentFont = m_assetManager->getFont(m_currentFontName, m_currentFontSize);
   }
 
   void Renderer2D::increaseCurrentZ()

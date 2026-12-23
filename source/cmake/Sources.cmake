@@ -4,6 +4,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     # Fonts
     components/assets/fonts/Font.cpp
     components/assets/fonts/Font.h
+    components/assets/fonts/Utf8.cpp
+    components/assets/fonts/Utf8.h
 
     # Objects - Renderable objects and data structures
     components/assets/objects/Cloud.cpp
@@ -144,6 +146,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
 
   # Rendering Manager
     # Renderer2D
+    components/renderingManager/renderer2D/FontSelection.h
     components/renderingManager/renderer2D/Renderer2D.cpp
     components/renderingManager/renderer2D/Renderer2D.h
 
