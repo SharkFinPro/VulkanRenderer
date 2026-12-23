@@ -14,13 +14,14 @@ the test app catalog.
   loop `while (renderer.isActive()) { GUI, submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
-- **Headless checks** (`agentDocs`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
-  `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
+- **Headless checks** (`agentDocs`, `blendStates`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`,
+  `deviceRanking`, `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
   `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`,
   `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`,
   `pipelineParameters`, `pipelineTypeNames`, `postChain`,
   `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`,
-  `surfaceExtraction`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `utf8`,
+  `surfaceExtraction`, `surfaceFormat`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`,
+  `uploadSchedule`, `utf8`,
   `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`,
   `windowPlacement`) need no GPU and are registered with CTest
   (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the

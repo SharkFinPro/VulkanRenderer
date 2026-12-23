@@ -20,7 +20,7 @@ foliage tracer or their shaders, and update it in the same change when that beha
   params, time) to a world-space point and texture coordinate (`swordfernPoint` returns a `FoliagePoint`).
 - **Raster:** `<Kind>.vert` calls it with `gl_VertexIndex` and `gl_InstanceIndex` and draws triangle strips with no
   vertex input; the shared `Foliage.frag` samples the leaf texture, discards texels below
-  `FOLIAGE_DISCARD_ALPHA`, and blends the rest with alpha to coverage (`colorBlendStateFoliage`).
+  `FOLIAGE_DISCARD_ALPHA`, and blends the rest with alpha to coverage (`colorBlendStateTransparent`).
 - **Ray tracing:** `<Kind>.comp` calls it once per traced vertex and writes a non-indexed triangle list of world-space
   `FoliageVertex` (`FoliageVertex.glsl`, mirrored in `FoliageLayout.h`) through a buffer reference.
 - The counts both sides are sized with (`stripVertexCount`, `tracedVertexCount`) and the strip-to-triangle table

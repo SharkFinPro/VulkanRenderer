@@ -1758,11 +1758,7 @@ namespace vke {
   {
     requireActive("Renderer3D::renderObject");
     requireArgument(renderObject, "Renderer3D::renderObject", "renderObject");
-
-    if (isVolumeSurfacePipeline(pipelineType))
-    {
-      throw std::invalid_argument("Volume surface pipelines draw volume surfaces; use renderVolumeSurface.");
-    }
+    requireObjectPipeline(pipelineType, "Renderer3D::renderObject");
 
     // Throws for another pipeline's parameters, before anything is recorded of the submission
     const PipelineParameters resolved = resolvePipelineParameters(pipelineType, parameters);
@@ -1809,6 +1805,7 @@ namespace vke {
   {
     requireActive("Renderer3D::renderPickableObject");
     requireArgument(renderObject, "Renderer3D::renderPickableObject", "renderObject");
+    requireObjectPipeline(pipelineType, "Renderer3D::renderPickableObject");
 
     this->renderObject(renderObject, pipelineType, nullptr, viewMask, parameters);
 

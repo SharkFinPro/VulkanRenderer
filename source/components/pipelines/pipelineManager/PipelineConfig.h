@@ -21,7 +21,7 @@ namespace vke::PipelineConfig {
         .fragmentShader = "assets/shaders/Grid.frag.spv"
       },
       .states {
-        .colorBlendState = gps::colorBlendStateDots,
+        .colorBlendState = gps::colorBlendStateTransparent,
         .depthStencilState = gps::depthStencilState,
         .dynamicState = gps::dynamicState,
         .inputAssemblyState = gps::inputAssemblyStateTriangleStrip,
