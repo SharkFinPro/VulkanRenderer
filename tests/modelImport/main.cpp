@@ -69,6 +69,37 @@ namespace {
     return false;
   }
 
+  // Whether the import throws std::runtime_error with the path as given and some reason besides it
+  bool failureNamesPath(const std::string& path)
+  {
+    try
+    {
+      (void)vke::importModel(path, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    }
+    catch (const std::runtime_error& e)
+    {
+      const std::string message = e.what();
+      std::cout << "  (threw: " << message << ")\n";
+
+      const std::string named = "(" + path + "): ";
+      const auto at = message.find(named);
+
+      return at != std::string::npos && message.size() > at + named.size();
+    }
+
+    return false;
+  }
+
+  void checkFailureMessages(const std::filesystem::path& directory)
+  {
+    check(failureNamesPath((directory / "absent.obj").string()), "missing file: message has the path and a reason");
+    check(failureNamesPath(writeObj(directory, "broken.glb", "not a model\n").string()),
+          "broken glb: message has the path and a reason");
+    check(failureNamesPath(writeObj(directory, "broken.obj", "not a model\n").string()),
+          "broken obj: message has the path and a reason");
+    check(failureNamesPath(""), "empty path: message has a reason");
+  }
+
   bool indicesInRange(const vke::ImportedModel& model)
   {
     for (const uint32_t index : model.indices)
@@ -225,6 +256,7 @@ int main()
     checkLinesAndPoints(directory);
     checkNothingToDraw(directory);
     checkTextureCoordinates(directory);
+    checkFailureMessages(directory);
   }
   catch (const std::exception& e)
   {

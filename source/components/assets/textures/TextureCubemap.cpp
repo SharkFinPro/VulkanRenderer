@@ -1,10 +1,11 @@
 #include "TextureCubemap.h"
+#include "ImageFile.h"
 #include "components/commandBuffer/SingleUseCommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include "utilities/Buffers.h"
 #include "utilities/Images.h"
-#include <stb_image.h>
-#include <stdexcept>
+#include <cstring>
 
 namespace vke {
 
@@ -22,20 +23,19 @@ namespace vke {
                                           const vk::raii::CommandPool& commandPool,
                                           const std::array<std::string, 6>& paths)
   {
-    int texWidth, texHeight;
-    std::array<stbi_uc*, 6> pixels{};
+    const uint32_t maxDimension = logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxImageDimensionCube;
 
-    for (size_t i = 0; i < pixels.size(); ++i)
+    std::array<ImageFile, 6> faces;
+
+    for (size_t i = 0; i < faces.size(); ++i)
     {
-      pixels[i] = stbi_load(paths[i].c_str(), &texWidth, &texHeight, nullptr, STBI_rgb_alpha);
-      if (!pixels[i])
-      {
-        throw std::runtime_error("failed to load texture image: " + paths[i]);
-      }
+      faces[i] = loadImageFile(paths[i], maxDimension);
+
+      requireCubeFace(paths[i], faces[i].width, faces[i].height, faces[0].width);
     }
 
-    const vk::DeviceSize imageSize = texWidth * texHeight * 4;
-    const vk::DeviceSize totalSize = imageSize * paths.size();
+    const vk::DeviceSize imageSize = faces[0].byteCount();
+    const vk::DeviceSize totalSize = imageSize * faces.size();
 
     vk::raii::Buffer stagingBuffer = nullptr;
     vk::raii::DeviceMemory stagingBufferMemory = nullptr;
@@ -43,16 +43,16 @@ namespace vke {
                           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                           stagingBuffer, stagingBufferMemory);
 
-    Buffers::doMappedMemoryOperation(stagingBufferMemory, [pixels, imageSize](void* data) {
-      for (size_t i = 0; i < pixels.size(); ++i)
+    Buffers::doMappedMemoryOperation(stagingBufferMemory, [&faces, imageSize](void* data) {
+      for (size_t i = 0; i < faces.size(); ++i)
       {
         const vk::DeviceSize offset = i * imageSize;
-        memcpy(static_cast<uint8_t*>(data) + offset, pixels[i], imageSize);
-        stbi_image_free(pixels[i]);
+        memcpy(static_cast<uint8_t*>(data) + offset, faces[i].pixels.get(), imageSize);
+        faces[i].pixels.reset();
       }
     });
 
-    createImage(logicalDevice, stagingBuffer, commandPool, imageSize, texWidth, texHeight);
+    createImage(logicalDevice, stagingBuffer, commandPool, imageSize, faces[0].width, faces[0].height);
   }
 
   void TextureCubemap::createImage(const std::shared_ptr<LogicalDevice>& logicalDevice,

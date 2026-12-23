@@ -9,6 +9,11 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - `AssetManager` loads and owns textures (`Texture2D/Texture2DArray/3D/Cubemap/Glyph`), models, `RenderObject`s,
   fonts (`Font`), smoke and particle systems, clouds and volume surfaces ([volume-surfaces.md](volume-surfaces.md)).
   It manages descriptor set layouts and a pooled descriptor allocator.
+- An asset file that cannot be loaded throws `std::runtime_error` with its path and the reason. Image files are read
+  through `loadImageFile` (`textures/ImageFile.h`, engine-independent), which refuses an image over the device's
+  limit, naming both sizes, before decoding it; nothing is downscaled. Cube map faces must be square and of one size,
+  and 3D textures and glyph atlases (`GlyphAtlasLayout.h`) are held to their limits the same way. The `imageFile`
+  check covers the reader, the face rule and the atlas layout.
 - A `Model` comes from a file via Assimp (`importModel` in `ModelImport.h`, engine-independent and covered by the
   `modelImport` check), which merges every mesh of the file into one vertex and index array, so a model stays one draw
   and one BLAS. Only triangle faces are kept, a missing texture coordinate is zero, a missing normal is up, and a

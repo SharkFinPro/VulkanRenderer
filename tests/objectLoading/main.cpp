@@ -45,10 +45,18 @@ namespace {
     bool checkInert = false;
     // Makes every checked public call with a null before the first frame and expects std::invalid_argument
     bool checkNull = false;
+    // Loads missing and wrong files before the first frame and expects std::runtime_error naming each
+    bool checkAssets = false;
     // Passes every light setter and create call a value it must refuse and expects std::invalid_argument
     bool checkLights = false;
     // 0 runs until the window closes; holdSubsystems and the checks without it run a few frames
     uint64_t frames = 0;
+
+    // Whether an option asks for a run that must end by itself
+    [[nodiscard]] bool unattended() const
+    {
+      return holdSubsystems || checkNull || checkLights || checkAssets;
+    }
   };
 
   [[nodiscard]] bool parseOptions(const int argc,
@@ -70,6 +78,10 @@ namespace {
       {
         options.checkNull = true;
       }
+      else if (std::strcmp(argv[i], "--check-assets") == 0)
+      {
+        options.checkAssets = true;
+      }
       else if (std::strcmp(argv[i], "--check-lights") == 0)
       {
         options.checkLights = true;
@@ -84,7 +96,7 @@ namespace {
       }
     }
 
-    if ((options.holdSubsystems || options.checkNull || options.checkLights) && options.frames == 0)
+    if (options.unattended() && options.frames == 0)
     {
       options.frames = 60;
     }
@@ -358,6 +370,51 @@ namespace {
     return ok;
   }
 
+  // A file that cannot be loaded as what the call asks for, which the exception must name
+  struct AssetCase {
+    const char* function;
+    const char* path;
+    std::function<void(const char*)> load;
+  };
+
+  [[nodiscard]] bool checkAssets(vke::AssetManager& assets)
+  {
+    const auto texture = [&assets](const char* path) { static_cast<void>(assets.loadTexture(path)); };
+    const auto model = [&assets](const char* path) { static_cast<void>(assets.loadModel(path)); };
+    const auto font = [&assets](const char* path) {
+      // Registered under its own path, so every case has a name of its own
+      assets.registerFont(path, path);
+      static_cast<void>(assets.getFont(path, 16));
+    };
+
+    // Its glyph atlas would be over any device's limit
+    const auto hugeFont = [&assets](const char* path) {
+      assets.registerFont(path, path);
+      static_cast<void>(assets.getFont(path, 100000));
+    };
+
+    const std::initializer_list<AssetCase> cases {
+      { "AssetManager::loadTexture", "assets/textures/missing.png", texture },
+      { "AssetManager::loadTexture", "assets/fonts/Roboto-VariableFont_wdth,wght.ttf", texture },
+      { "AssetManager::loadModel", "assets/models/missing.obj", model },
+      { "AssetManager::loadModel", "assets/textures/container.png", model },
+      { "AssetManager::getFont", "assets/fonts/missing.ttf", font },
+      { "AssetManager::getFont", "assets/textures/container.png", font },
+      { "AssetManager::getFont", "assets/fonts/Roboto-VariableFont_wdth,wght.ttf", hugeFont }
+    };
+
+    bool ok = true;
+
+    for (const AssetCase& assetCase : cases)
+    {
+      ok &= throwsError<std::runtime_error>(
+        std::string(assetCase.function) + " of " + assetCase.path, "std::runtime_error",
+        [&assetCase] { assetCase.load(assetCase.path); }, assetCase.path);
+    }
+
+    return ok;
+  }
+
   struct RefusedCase {
     // What the message must contain
     const char* mention;
@@ -499,6 +556,7 @@ namespace {
 
     // Before the first render(), so the refused submissions would land in the first frame had they left anything
     const bool nullsRefused = !options.checkNull || checkNull(renderer, held);
+    const bool assetsRefused = !options.checkAssets || checkAssets(*renderer.getAssetManager());
     const bool lightsRefused = !options.checkLights || checkLights(renderer);
 
     runScene(renderer, options, held);
@@ -512,7 +570,7 @@ namespace {
       held = {};
     }
 
-    return nullsRefused && lightsRefused;
+    return nullsRefused && lightsRefused && assetsRefused;
   }
 
   // Drops what outlived the engine, calling it first with checkInert
@@ -540,12 +598,13 @@ int main(const int argc,
   if (!parseOptions(argc, argv, options))
   {
     std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null] [--check-lights]"
+              << " [--check-assets]"
               << std::endl;
     return EXIT_FAILURE;
   }
 
 #ifdef _MSC_VER
-  if (options.holdSubsystems || options.checkNull)
+  if (options.unattended())
   {
     // A failed assertion or an abort must end the run, not wait on a dialog
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
@@ -558,11 +617,11 @@ int main(const int argc,
   {
     Held held;
 
-    const bool nullsRefused = runEngine(options, held);
+    const bool checksPassed = runEngine(options, held);
 
     const bool heldHarmless = !options.holdSubsystems || dropHeld(options, held);
 
-    return nullsRefused && heldHarmless ? EXIT_SUCCESS : EXIT_FAILURE;
+    return checksPassed && heldHarmless ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   catch (const std::exception& e)
   {

@@ -1,26 +1,57 @@
 #include "Texture3D.h"
 #include "Texture3DSize.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include "utilities/Buffers.h"
 #include "utilities/Images.h"
+#include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 
 namespace vke {
 
-  unsigned char* ReadTexture3D(const char* filename,
-                               int* width,
-                               int* height,
-                               int* depth)
+  namespace {
+
+    void requireVolumeWithinLimit(const char* filename,
+                                  const int width,
+                                  const int height,
+                                  const int depth,
+                                  const uint32_t maxDimension)
+    {
+      const auto tooLarge = [maxDimension](const int extent) {
+        return static_cast<uint32_t>(extent) > maxDimension;
+      };
+
+      if (tooLarge(width) || tooLarge(height) || tooLarge(depth))
+      {
+        const std::string limit = std::to_string(maxDimension);
+
+        throw std::runtime_error("3D texture " + std::string(filename) + " is " + std::to_string(width) + " x " +
+                                 std::to_string(height) + " x " + std::to_string(depth) +
+                                 ", larger than the device's limit of " + limit + " x " + limit + " x " + limit);
+      }
+    }
+
+  } // namespace
+
+  std::unique_ptr<unsigned char[]> ReadTexture3D(const char* filename,
+                                                 const uint32_t maxDimension,
+                                                 int* width,
+                                                 int* height,
+                                                 int* depth)
   {
+    errno = 0;
     const std::unique_ptr<FILE, int(*)(FILE*)> fp(fopen(filename, "rb"), &fclose);
     if (!fp)
     {
-      throw std::runtime_error("Cannot find the file " + std::string(filename));
+      const std::string reason = std::generic_category().message(errno);
+      throw std::runtime_error("Cannot open the file " + std::string(filename) + " (" + reason + ")");
     }
 
     int nums, numt, nump;
@@ -36,6 +67,8 @@ namespace vke {
     {
       throw std::runtime_error("Invalid 3D texture dimensions in " + std::string(filename));
     }
+
+    requireVolumeWithinLimit(filename, nums, numt, nump, maxDimension);
 
     // A header can claim far more than the file holds; refuse before allocating
     constexpr std::uintmax_t headerBytes = 12;
@@ -56,7 +89,7 @@ namespace vke {
     *height = numt;
     *depth  = nump;
 
-    return texture.release();
+    return texture;
   }
 
   Texture3D::Texture3D(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -77,7 +110,8 @@ namespace vke {
     m_mipLevels = 1;
 
     int width, height, depth;
-    const auto imageData = ReadTexture3D(path, &width, &height, &depth);
+    const uint32_t maxDimension = logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension3D;
+    auto imageData = ReadTexture3D(path, maxDimension, &width, &height, &depth);
 
     const vk::DeviceSize imageSize = *texture3DByteCount(width, height, depth);
 
@@ -87,11 +121,11 @@ namespace vke {
                           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                           stagingBuffer, stagingBufferMemory);
 
-    Buffers::doMappedMemoryOperation(stagingBufferMemory, [imageData, imageSize](void* data) {
-      memcpy(data, imageData, imageSize);
+    Buffers::doMappedMemoryOperation(stagingBufferMemory, [&imageData, imageSize](void* data) {
+      memcpy(data, imageData.get(), imageSize);
     });
 
-    delete[] imageData;
+    imageData.reset();
 
     auto [image, imageMemory] = Images::createImage(
       logicalDevice,
