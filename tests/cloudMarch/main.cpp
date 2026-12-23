@@ -297,7 +297,11 @@ namespace {
   {
     std::ifstream file(path);
 
-    return { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+    std::string text { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+    // A Windows checkout read elsewhere keeps its carriage returns
+    std::erase(text, '\r');
+
+    return text;
   }
 
   std::string readShader(const std::string& name)
@@ -326,10 +330,33 @@ namespace {
           "the intersection shader only finds the box");
   }
 
+  int count(const std::string& text,
+            const std::string& part)
+  {
+    int found = 0;
+
+    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size()))
+    {
+      ++found;
+    }
+
+    return found;
+  }
+
   void checkShadowSources()
   {
-    check(contains(readShader("object.rchit"), "cloudTransmittance("), "objects take the cloud's shadow");
-    check(contains(readShader("volume.rchit"), "cloudTransmittance("), "volume surfaces take the cloud's shadow");
+    const std::string object = readShader("object.rchit");
+    const std::string volume = readShader("volume.rchit");
+
+    // The positional lights' helper, its use for point and spot lights, and the directional lights
+    check(count(object, ": cloudTransmittance(fragPos, L, lightDist);") == 1 &&
+          count(object, "? litFraction(depth, fragPos,") == 2 &&
+          count(object, "? cloudTransmittance(fragPos, -direction,") == 1,
+          "objects take the cloud's shadow from every kind of light");
+    check(count(volume, "return cloudTransmittance(fragPos, normalize(toLight), length(toLight));") == 1 &&
+          count(volume, "? litFraction(depth, fragPos,") == 2 &&
+          count(volume, "? cloudTransmittance(fragPos, -light.direction,") == 1,
+          "volume surfaces take the cloud's shadow from every kind of light");
     check(contains(readShader("CloudDensity.glsl"),
                    "float time;\n  uint enabled;\n  vec3 translation;\n  vec3 scale;\n} cloud;"),
           "the cloud block ends as CloudUniform does");

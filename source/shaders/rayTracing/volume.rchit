@@ -281,7 +281,7 @@ void main()
       continue;
     }
 
-    const float lit = facesLight(normal, fragPos, light.position)
+    const float lit = isInSpotlight(light, fragPos) && facesLight(normal, fragPos, light.position)
                       ? litFraction(depth, fragPos, normal, light.position)
                       : 0.0;
 
