@@ -120,7 +120,7 @@ namespace {
     .stageFlags = shadedStages
   };
 
-  inline std::vector lightingLayoutBindings {
+  constexpr std::array lightingLayoutBindings {
     lightMetadataLayout,
     pointLightsLayout,
     spotLightsLayout,
@@ -130,6 +130,22 @@ namespace {
     directionalLightsLayout,
     directionalLightsSamplerLayout
   };
+
+  // The entries of a shadow map array past the maps in use are unwritten, or still name a map that was freed since, while
+  // a frame in flight has the set bound. No lookup reads them, which partially bound makes valid.
+  constexpr auto lightingBindingFlags = [] {
+    std::array<vk::DescriptorBindingFlags, lightingLayoutBindings.size()> flags {};
+
+    for (size_t i = 0; i < flags.size(); ++i)
+    {
+      if (lightingLayoutBindings[i].descriptorType == vk::DescriptorType::eCombinedImageSampler)
+      {
+        flags[i] = vk::DescriptorBindingFlagBits::ePartiallyBound;
+      }
+    }
+
+    return flags;
+  }();
 
 }
 
@@ -234,6 +250,7 @@ namespace vke {
 
     // The set before the pools it was allocated from, which also free its sets
     shutDown(m_lightingDescriptorSet);
+    m_lightingDescriptorSetLayout.clear();
     shutDown(m_lightMetadataUniform);
     shutDown(m_spotLightsUniform);
     shutDown(m_pointLightsUniform);
@@ -560,7 +577,19 @@ namespace vke {
 
   void LightingManager::createDescriptorSet()
   {
-    m_lightingDescriptorSet = std::make_shared<DescriptorSet>(m_logicalDevice, getDescriptorPool(), lightingLayoutBindings);
+    const vk::DescriptorSetLayoutBindingFlagsCreateInfo flagsInfo {
+      .bindingCount = static_cast<uint32_t>(lightingBindingFlags.size()),
+      .pBindingFlags = lightingBindingFlags.data()
+    };
+
+    m_lightingDescriptorSetLayout = m_logicalDevice->createDescriptorSetLayout({
+      .pNext = &flagsInfo,
+      .bindingCount = static_cast<uint32_t>(lightingLayoutBindings.size()),
+      .pBindings = lightingLayoutBindings.data()
+    });
+
+    m_lightingDescriptorSet = std::make_shared<DescriptorSet>(m_logicalDevice, getDescriptorPool(),
+                                                              *m_lightingDescriptorSetLayout);
     m_lightingDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
     {
       std::vector descriptorWrites{{

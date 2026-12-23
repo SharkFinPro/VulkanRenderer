@@ -41,7 +41,8 @@ namespace vke {
 
       m_held = m_held < count ? count : m_held;
 
-      while (m_held > count && m_idleFrames[m_held - 1] > s_shadowMapIdleFrames)
+      // One a frame, since freeing the memory takes the driver a while
+      if (m_held > count && m_idleFrames[m_held - 1] > s_shadowMapIdleFrames)
       {
         --m_held;
       }

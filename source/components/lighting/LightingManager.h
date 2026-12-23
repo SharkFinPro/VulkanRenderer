@@ -143,6 +143,7 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
+    vk::raii::DescriptorSetLayout m_lightingDescriptorSetLayout = nullptr;
     std::shared_ptr<DescriptorSet> m_lightingDescriptorSet;
 
     std::shared_ptr<UniformBuffer> m_lightMetadataUniform;

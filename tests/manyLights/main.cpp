@@ -2,8 +2,9 @@
 // frame draws. --point-lights N (default 100), --spot-lights N (default 0), --directional-lights N (default 0), --raster
 // turns ray tracing off, --camera-x F moves the fixed camera and its target along x, --reverse submits the lights in
 // reverse order. --no-shadows makes the lights cast none, --shadow-maps N limits the maps of each type, --late-shadow-maps
-// N sets that limit halfway through the frames, --toggle-shadows N switches the shadows every N frames. --frames N runs N frames, prints the numbers and exits non-zero when a frame drew other shadow maps than
-// the binding limit allows.
+// N sets that limit halfway through the frames, --toggle-shadows N switches the shadows every N frames. --frames N runs N
+// frames, prints the numbers and exits non-zero when a frame drew more shadow maps than the limit allows, or in raster
+// fewer than it should.
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>

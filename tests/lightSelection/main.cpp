@@ -444,6 +444,21 @@ namespace {
     check(none.count == 0 && isConsistent(none), "a limit of no maps gives none");
   }
 
+  void testMapForEveryLight()
+  {
+    // Six suns for four slots, all of which can have a map
+    const std::vector<float> scores { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f };
+    std::vector<uint32_t> order;
+    vke::ShadowMapScratch scratch;
+    const auto choice = vke::chooseLights<vke::s_maxDirectionalLights>(scores, order);
+    const auto assignment = vke::assignShadowMaps(4, scores.size(), choice.lights, [](size_t) { return true; },
+                                                  [&scores](const size_t light) { return scores[light]; }, scratch);
+
+    check(choice.strengths[0] < 1.0f, "the last light in use is fading");
+    check(assignment.count == 4 && isConsistent(assignment) && assignment.strengthOf[0] == 1.0f,
+          "but its shadow is not, when every light in use can have a map");
+  }
+
   void testLimits()
   {
     check(vke::isValidShadowMapLimits({}) && vke::isValidShadowMapLimits({ 0, 0, 0 }), "the defaults and no maps are valid");
@@ -461,7 +476,8 @@ namespace {
       static_cast<void>(usage.use(2));
     }
 
-    check(usage.use(2) == 2, "and freed once it was idle long enough");
+    check(usage.use(2) == 4 && usage.use(2) == 3 && usage.use(2) == 2 && usage.use(2) == 2,
+          "and freed once it was idle long enough, one a frame");
 
     bool held = true;
     static_cast<void>(usage.use(6));
@@ -513,6 +529,7 @@ int main()
   testShadowMapsWithinTheLimit();
   testShadowMapsOfChosenLights();
   testFewerMaps();
+  testMapForEveryLight();
   testLimits();
   testMapUsage();
   testAThousandLights();

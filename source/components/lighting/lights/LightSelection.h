@@ -170,11 +170,23 @@ namespace vke {
 
     scratch.casters.clear();
 
-    for (size_t light = 0; light < submittedLights; ++light)
-    {
+    const auto addCaster = [&](const uint32_t light) {
       if (castsShadows(light))
       {
-        scratch.casters.push_back(static_cast<uint32_t>(light));
+        scratch.casters.push_back(light);
+      }
+    };
+
+    if (chosen.size() <= maxMaps)
+    {
+      // Every light in the buffer can have a map, so none needs to be ranked or faded
+      std::ranges::for_each(chosen, addCaster);
+    }
+    else
+    {
+      for (uint32_t light = 0; light < submittedLights; ++light)
+      {
+        addCaster(light);
       }
     }
 

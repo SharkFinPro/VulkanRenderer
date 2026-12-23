@@ -73,13 +73,15 @@ the lights chosen for it ([below](#which-lights-are-used)), the light of map m d
   the most maps of each type, and so the most memory: 24 MiB per point light, 4 MiB per spot light and 64 MiB per
   directional light. The default is what the shaders can read, 16, 16 and 4 (704 MiB). Lights beyond a limit have no
   shadow in raster; ray traced shadows need no map.
-- A map is made when a frame first needs it, and freed after `s_shadowMapIdleFrames` rendered frames without use
-  (`ShadowMapUsage`, headless test `lightSelection`), or at once when a limit is lowered below it. Neither waits for the
-  GPU: a new image is not transitioned on creation (its first barrier starts from `UNDEFINED`), and a freed one is
+- A map is made when a frame first needs it, and freed after `s_shadowMapIdleFrames` rendered frames without use,
+  one a frame (`ShadowMapUsage`, headless test `lightSelection`), or at once when a limit is lowered below it. Neither
+  waits for the GPU: a new image is not transitioned on creation (its first barrier starts from `UNDEFINED`), and a freed one is
   retired. A lowered limit's maps therefore live until the frames in flight end.
 - A lent map holds another light's depth until it is drawn, so maps are lent only in a frame that draws them
   (`RenderingManager::drawsShadowMaps`: raster, or a traced frame in which a view has fog), and every lent map is
   cleared and drawn before any pass samples it. In other frames no light has a map.
+- The shadow map bindings are partially bound: the entries past the maps in use may name a freed map while a frame in
+  flight has the set bound, and no lookup reads them.
 
 ## Which lights are used
 
@@ -100,7 +102,8 @@ the [limits](#shadow-map-pool) allow. `lights/LightSelection.h` holds the one ru
 - The shadow maps go by the same rule among all the submitted lights that cast shadows, and fade by the map's shadow
   strength. A light that wins a map without being used leaves it undrawn, so a frame can draw fewer than the limit;
   ranking only the used casters would make shadows pop when one enters. With a limit of one map there is no better rank
-  to fade toward, so its shadow is always full and can pop.
+  to fade toward, so its shadow is always full and can pop. When every light in use can have a map (directional lights
+  by default), all of them do, at full strength.
 - The fade needs scores that differ: when more than a quarter of the limit, up to the cut, score the same (equal lights
   equally far from the camera), they are full or off. Going from as many lights as fit to one more also
   starts the fade at once, for the lights or casters below three quarters.
