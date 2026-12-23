@@ -58,6 +58,7 @@ namespace vke {
 
   // After shutdown() it is inert: every call that loads or creates a resource throws std::logic_error, releasing is
   // a no-op, and the layout getters return null handles. What it created is shut down with it (see DeviceObject).
+  // A null pointer argument throws std::invalid_argument, except to release().
   class AssetManager final : public DeviceObject {
   public:
     AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
@@ -98,7 +99,7 @@ namespace vke {
     // Hands over the caller's reference. Nothing is destroyed here, so this is safe at any point in the frame: the
     // resource is destroyed after the last frame that could use it has finished on the GPU, once nothing else holds
     // it (a render object keeps its texture and model alive). Handles taken from it, such as an ImTextureID from
-    // getImGuiTexture(), must not be used after the frame it is released in.
+    // getImGuiTexture(), must not be used after the frame it is released in. Releasing null does nothing, like delete.
     void release(std::shared_ptr<RenderObject> renderObject);
 
     void release(std::shared_ptr<Model> model);
