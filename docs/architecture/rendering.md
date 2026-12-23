@@ -501,8 +501,19 @@ both paths show the same background, and a ray traced frame with nothing to trac
   `maxPipelineRayRecursionDepth`, a shader runs at the level its `payload.depth` names (primary hits are 1), and every
   `traceRayEXT` or shadow ray query (`rayQueryInitializeEXT`) outside the ray generation shader is guarded by
   `canTraceFrom(depth)`, so no ray runs a shader past the limit. A hit at the limit traces nothing: it adds no
-  reflection, refraction or continuation, and its lights are unshadowed. A device whose `maxRayRecursionDepth` is
-  lower does not ray trace (`checkRayTracingSupport`).
+  reflection, refraction or continuation, and its lights are unshadowed; a ray leaving glass there takes the sky color
+  of its outgoing direction. A device whose `maxRayRecursionDepth` is lower does not ray trace
+  (`checkRayTracingSupport`).
+- Glass (an object with `refractivity` above 0) bends a ray at both surfaces (`rayTracing/Refraction.glsl`, which the
+  `refraction` check compiles). A ray entering it is lit and blended with what the bent ray finds by `refractivity`,
+  and that ray is the one kind that does not cull back faces, so a back face hit means a ray inside glass. There the
+  normal is flipped, and a refractive object only transmits: no lights, reflection or blend. The ray that goes on out
+  culls back faces again; one reflected past the critical angle stays inside and does not. An object without
+  refractivity seen from behind inside glass is lit as its other side. A pane takes three recursion levels (entry,
+  exit, what is behind).
+- Glass must be a closed mesh with outward winding: a single-sided sheet has no exit surface, so the ray keeps the
+  bent direction. A leaf's continuation keeps the flags of the ray that hit it, so it finds the exit too. There is no record of nested media: leaving any glass object puts a ray back in air. The ray starts
+  `glassRayOffset` past a glass surface, so a pane thinner than that loses its exit.
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
   them, grow-only), records the TLAS build into the frame's command buffer, and re-merges model geometry only when a
   model it hasn't merged is traced, so a steady scene allocates nothing and never waits on the queue. It rewrites

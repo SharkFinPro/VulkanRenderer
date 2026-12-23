@@ -30,9 +30,10 @@ void main()
   if (opacity < 1.0 && canTraceFrom(currentDepth))
   {
     payload.depth = currentDepth + 1;
+    // With the flags of the ray that hit the leaf: inside glass it must keep seeing back faces to find its way out
     traceRayEXT(
       tlas,
-      gl_RayFlagsCullBackFacingTrianglesEXT,
+      gl_IncomingRayFlagsEXT,
       payload.cullMask,
       0,
       0,
