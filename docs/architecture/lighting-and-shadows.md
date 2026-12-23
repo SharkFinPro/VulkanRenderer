@@ -48,9 +48,12 @@ together.
 - A shadow map covers only the light's shadow range (`Light::setShadowRange`, default 1000, matching the camera's
   default far plane, and clamped to the light's range by `getEffectiveShadowRange`; the far plane of its shadow
   projections, passed to the lit shaders in the light uniforms), and fragments beyond it are lit, not shadowed.
-- Shadow maps are bound only for shadow-casting lights, at most 16 per point or spot light type, in submission order;
-  each light's uniform carries its `shadowMapIndex` into that array (-1 when it has no map, which the lookups treat
-  as lit).
+- A frame takes at most 64 point and 64 spot lights (later submissions are ignored), and of each type the first 16
+  among them that cast shadows get a map, in submission order (`assignShadowMaps` in `LightSelection.h`, headless test
+  `lightSelection`). Only those maps are drawn and bound; each light's uniform carries its `shadowMapIndex` into the
+  array (-1 when it has no map, which the lookups treat as lit).
+- `LightingManager::update` chooses once per frame, and the chosen lights (`getShadowedPointLights`,
+  `getShadowedSpotLights`) stay until the lights are cleared.
 - Only scene entries cast shadows, in the maps and in the traced path alike: a view-only submission (an unlit icon,
   `isViewOnlyPipeline`) never does, and an object submitted with several pipelines is drawn into each map once
   ([rendering.md](rendering.md)).

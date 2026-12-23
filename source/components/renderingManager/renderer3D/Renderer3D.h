@@ -477,9 +477,9 @@ namespace vke {
 
     std::vector<ViewDrawLists> m_viewLists;
 
-    // Six lists per shadow-casting point light (one per cube face, in face order) in the order LightingManager draws them,
-    // and the volume surface lists of the same faces by the same index. Only the first m_pointShadowListCount are current;
-    // the rest are kept so that their storage is reused.
+    // Six lists per point light with a shadow map (one per cube face, in face order) in the order of
+    // getShadowedPointLights, and the volume surface lists of the same faces by the same index. Only the first
+    // m_pointShadowListCount are current; the rest are kept so that their storage is reused.
     std::vector<std::vector<DrawRun>> m_pointShadowFaceRuns;
     std::vector<std::vector<DrawRun>> m_volumePointShadowFaceRuns;
     size_t m_pointShadowListCount = 0;
@@ -487,8 +487,8 @@ namespace vke {
     // Scratch: the slots within the current point light's shadow range
     std::vector<uint32_t> m_shadowCandidates;
 
-    // One list per shadow-casting spot light in the order LightingManager draws them. Only the first m_spotShadowCount are
-    // current; the rest are kept so that their storage is reused.
+    // One list per spot light with a shadow map, in the order of getShadowedSpotLights. Only the first
+    // m_spotShadowCount are current; the rest are kept so that their storage is reused.
     std::vector<std::vector<DrawRun>> m_spotShadowRuns;
     size_t m_spotShadowCount = 0;
 
