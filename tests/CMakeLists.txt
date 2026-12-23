@@ -5,6 +5,7 @@ set(TESTS
   cubeMap
   customTitleBar
   magicLens
+  manyLights
   manyObjects
   meshStream
   mousePicking
@@ -153,6 +154,10 @@ add_subdirectory(lightCull)
 add_test(NAME lightCull COMMAND lightCull)
 add_dependencies(build_all lightCull)
 
+add_subdirectory(lightSelection)
+add_test(NAME lightSelection COMMAND lightSelection)
+add_dependencies(build_all lightSelection)
+
 add_subdirectory(shadowBias)
 add_test(NAME shadowBias COMMAND shadowBias)
 add_dependencies(build_all shadowBias)
@@ -200,6 +205,10 @@ add_dependencies(build_all shutdownRegistry)
 add_subdirectory(uploadSchedule)
 add_test(NAME uploadSchedule COMMAND uploadSchedule)
 add_dependencies(build_all uploadSchedule)
+
+add_subdirectory(smokeMotion)
+add_test(NAME smokeMotion COMMAND smokeMotion)
+add_dependencies(build_all smokeMotion)
 
 add_subdirectory(surfaceExtraction)
 add_test(NAME surfaceExtraction COMMAND surfaceExtraction)

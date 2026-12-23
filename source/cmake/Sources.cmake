@@ -109,6 +109,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/lighting/lights/Light.h
     components/lighting/lights/LightCull.h
     components/lighting/lights/LightRange.h
+    components/lighting/lights/LightSelection.h
     components/lighting/lights/PointLight.cpp
     components/lighting/lights/PointLight.h
     components/lighting/lights/ShadowBias.h
@@ -325,6 +326,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/Images.h
   utilities/JobPool.cpp
   utilities/JobPool.h
+  utilities/RequireArgument.h
   utilities/ShutdownRegistry.h
   utilities/TextureSlots.h
   utilities/TimingSpans.h

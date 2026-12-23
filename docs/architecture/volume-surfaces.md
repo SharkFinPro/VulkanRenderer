@@ -62,8 +62,8 @@ All `VolumeSurface` and `AssetManager` calls stay on the frame thread.
 - A submission has one object table entry shared by all its chunks (after the render submissions' and outlines'),
   and every pass's draw items are the chunks of the displayed meshes (`DrawItem::mesh`, drawn with `Mesh::draw`),
   culled per chunk by its world bounds, computed once per frame: against the camera in the scene, picking and outline
-  lists, against each shadow-casting spot or directional light's frustum, and against each point light cube face's
-  frustum.
+  lists, against the frustum of each spot light with a shadow map and each shadow-casting directional light, and
+  against each cube face's frustum of each point light with a shadow map.
 - `VolumeSurface::setCastsShadows` (default true) controls whether it casts into shadow maps; it always receives
   them.
 - A non-null flag makes it pickable (`PickResult::volumeSurface` is set instead of `renderObject`, and

@@ -58,7 +58,7 @@ namespace vke {
     // very next frame. Callbacks still queued when the picker is destroyed are dropped without firing, so one that
     // captures a shared_ptr back to the engine would keep it alive forever. getPickResult and the flags describe a
     // pick only in the application iteration right after the render() that resolved it, so in onRequest mode read the
-    // result in the callback.
+    // result in the callback. Throws std::invalid_argument for an empty callback.
     void requestPick(PickCallback callback);
 
     // Whether the cursor was over the picking view's image in the most recently rendered frame, whether or not anything pickable

@@ -14,16 +14,16 @@
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
+#include "components/profiler/Profiler.h"
 #include "components/renderingManager/ImageResource.h"
 #include "components/renderingManager/renderer3D/DrawRun.h"
+#include "utilities/RequireArgument.h"
 
 #include <algorithm>
 #include <cassert>
 #include <limits>
 
 namespace {
-
-  constexpr uint32_t MAX_SHADOW_MAPS = 16;
 
   // One instanced draw per run; the runs' first instances index the draw slots the shadow shaders read. The scene set is
   // bound by the caller.
@@ -46,11 +46,9 @@ namespace {
     }
   }
 
-  // The point/spot light storage buffers are allocated once at these capacities and never
+  // The point/spot light storage buffers are allocated once at s_maxLightsPerType and never
   // resized, so the descriptor sets that reference them are written once and stay valid for
-  // in-flight frames. Lights beyond the cap are ignored.
-  constexpr uint32_t MAX_POINT_LIGHTS = 64;
-  constexpr uint32_t MAX_SPOT_LIGHTS = 64;
+  // in-flight frames.
   constexpr uint32_t MAX_DIRECTIONAL_LIGHTS = 4;
 
   // Each directional light that casts shadows has a map, so every light can have one
@@ -98,14 +96,14 @@ namespace {
   constexpr vk::DescriptorSetLayoutBinding spotLightsSamplerLayout {
     .binding = 4,
     .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-    .descriptorCount = MAX_SHADOW_MAPS,
+    .descriptorCount = vke::s_maxShadowMapsPerType,
     .stageFlags = shadedStages
   };
 
   constexpr vk::DescriptorSetLayoutBinding pointLightsSamplerLayout {
     .binding = 5,
     .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-    .descriptorCount = MAX_SHADOW_MAPS,
+    .descriptorCount = vke::s_maxShadowMapsPerType,
     .stageFlags = shadedStages
   };
 
@@ -148,12 +146,12 @@ namespace {
     int numSpotLights;
     int numDirectionalLights;
     int padding;
-    std::array<glm::vec4, MAX_POINT_LIGHTS> pointLightCull;
-    std::array<glm::vec4, MAX_SPOT_LIGHTS> spotLightCull;
+    std::array<glm::vec4, vke::s_maxLightsPerType> pointLightCull;
+    std::array<glm::vec4, vke::s_maxLightsPerType> spotLightCull;
   };
 
   static_assert(offsetof(LightMetadataUniform, pointLightCull) == 16 &&
-                offsetof(LightMetadataUniform, spotLightCull) == 16 + MAX_POINT_LIGHTS * sizeof(glm::vec4) &&
+                offsetof(LightMetadataUniform, spotLightCull) == 16 + vke::s_maxLightsPerType * sizeof(glm::vec4) &&
                 sizeof(LightMetadataUniform) <= 65536);
 
   using CameraUniform = glm::vec3;
@@ -286,6 +284,8 @@ namespace vke {
 
   void LightingManager::renderLight(const std::shared_ptr<Light>& light)
   {
+    requireArgument(light, "LightingManager::renderLight", "light");
+
     const auto lightType = light->getLightType();
 
     if (lightType == LightType::spotLight)
@@ -314,13 +314,43 @@ namespace vke {
     m_pointLightsToRender.clear();
     m_spotLightsToRender.clear();
     m_directionalLightsToRender.clear();
+
+    m_pointShadowAssignment = {};
+    m_spotShadowAssignment = {};
+    m_shadowedPointLights.clear();
+    m_shadowedSpotLights.clear();
   }
 
   void LightingManager::update(const uint32_t currentFrame)
   {
     requireActive("LightingManager::update");
 
+    selectShadowedLights();
+
     updateUniforms(currentFrame);
+  }
+
+  void LightingManager::selectShadowedLights()
+  {
+    // renderLight sorted the lights by type, so the casts are exact
+    const auto select = []<typename ShadowedLight>(const std::vector<std::shared_ptr<Light>>& submitted,
+                                                   std::vector<std::shared_ptr<ShadowedLight>>& shadowed) {
+      const ShadowMapAssignment assignment = assignShadowMaps(submitted.size(), [&submitted](const size_t i) {
+        return submitted[i]->castsShadows();
+      });
+
+      shadowed.clear();
+
+      for (uint32_t map = 0; map < assignment.count; ++map)
+      {
+        shadowed.push_back(std::static_pointer_cast<ShadowedLight>(submitted[assignment.lightOf[map]]));
+      }
+
+      return assignment;
+    };
+
+    m_pointShadowAssignment = select(m_pointLightsToRender, m_shadowedPointLights);
+    m_spotShadowAssignment = select(m_spotLightsToRender, m_shadowedSpotLights);
   }
 
   void LightingManager::sampleShadowMapsInCompute()
@@ -354,18 +384,14 @@ namespace vke {
     return m_directionalLightsToRender;
   }
 
-  std::shared_ptr<PointLight> LightingManager::asShadowCastingPointLight(const std::shared_ptr<Light>& light)
+  const std::vector<std::shared_ptr<PointLight>>& LightingManager::getShadowedPointLights() const
   {
-    auto pointLight = std::dynamic_pointer_cast<PointLight>(light);
-
-    return pointLight && pointLight->castsShadows() ? pointLight : nullptr;
+    return m_shadowedPointLights;
   }
 
-  std::shared_ptr<SpotLight> LightingManager::asShadowCastingSpotLight(const std::shared_ptr<Light>& light)
+  const std::vector<std::shared_ptr<SpotLight>>& LightingManager::getShadowedSpotLights() const
   {
-    auto spotLight = std::dynamic_pointer_cast<SpotLight>(light);
-
-    return spotLight && spotLight->castsShadows() ? spotLight : nullptr;
+    return m_shadowedSpotLights;
   }
 
   std::shared_ptr<DirectionalLight> LightingManager::asShadowCastingDirectionalLight(const std::shared_ptr<Light>& light)
@@ -392,9 +418,9 @@ namespace vke {
   {
     m_lightMetadataUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(LightMetadataUniform));
 
-    m_pointLightsUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(PointLightUniform) * MAX_POINT_LIGHTS);
+    m_pointLightsUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(PointLightUniform) * s_maxLightsPerType);
 
-    m_spotLightsUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(SpotLightUniform) * MAX_SPOT_LIGHTS);
+    m_spotLightsUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(SpotLightUniform) * s_maxLightsPerType);
 
     m_directionalLightsUniform = std::make_shared<UniformBuffer>(m_logicalDevice,
                                                                  sizeof(DirectionalLightUniform) * MAX_DIRECTIONAL_LIGHTS);
@@ -441,63 +467,54 @@ namespace vke {
       return;
     }
 
-    const size_t count = std::min<size_t>(m_pointLightsToRender.size(), MAX_POINT_LIGHTS);
+    const size_t count = std::min<size_t>(m_pointLightsToRender.size(), s_maxLightsPerType);
 
     // Sized to the buffer's fixed capacity: UniformBuffer::update() copies the whole buffer, so
     // the source must cover it. Unused entries stay zeroed and are ignored via the light count.
-    m_lightUniformScratch.assign(sizeof(PointLightUniform) * MAX_POINT_LIGHTS, std::byte{0});
+    m_lightUniformScratch.assign(sizeof(PointLightUniform) * s_maxLightsPerType, std::byte{0});
     auto* lightUniforms = reinterpret_cast<PointLightUniform*>(m_lightUniformScratch.data());
-    // The maps are written in this order by updatePointLightShadowMaps, so a caster's index is its place among them
-    int32_t shadowMapCount = 0;
     for (size_t i = 0; i < count; i++)
     {
       lightUniforms[i] = std::get<PointLightUniform>(m_pointLightsToRender[i]->getUniform());
 
-      if (m_pointLightsToRender[i]->castsShadows() && shadowMapCount < static_cast<int32_t>(MAX_SHADOW_MAPS))
+      if (const int32_t map = m_pointShadowAssignment.mapOf[i]; map >= 0)
       {
-        lightUniforms[i].shadowMapIndex = shadowMapCount++;
+        lightUniforms[i].shadowMapIndex = map;
       }
     }
 
     m_pointLightsUniform->update(currentFrame, lightUniforms);
 
-    updatePointLightShadowMaps(currentFrame);
+    writeShadowMaps(currentFrame, 5, m_pointShadowMapSampler, m_shadowedPointLights);
   }
 
-  void LightingManager::updatePointLightShadowMaps(const uint32_t currentFrame) const
+  template <typename ShadowedLight>
+  void LightingManager::writeShadowMaps(const uint32_t currentFrame,
+                                        const uint32_t binding,
+                                        const vk::Sampler sampler,
+                                        const std::vector<std::shared_ptr<ShadowedLight>>& lights) const
   {
-    std::array<vk::DescriptorImageInfo, MAX_SHADOW_MAPS> imageInfos;
-    size_t imageInfoCount = 0;
-
-    for (auto& light : m_pointLightsToRender)
-    {
-      if (!light->castsShadows())
-      {
-        continue;
-      }
-
-      imageInfos[imageInfoCount++] = {
-        m_pointShadowMapSampler,
-        light->getShadowMapDepthImageResource()->getImageView(),
-        vk::ImageLayout::eDepthStencilReadOnlyOptimal
-      };
-
-      if (imageInfoCount >= MAX_SHADOW_MAPS)
-      {
-        break;
-      }
-    }
-
-    if (imageInfoCount == 0)
+    if (lights.empty())
     {
       return;
     }
 
+    std::array<vk::DescriptorImageInfo, s_maxShadowMapsPerType> imageInfos;
+
+    for (size_t map = 0; map < lights.size(); ++map)
+    {
+      imageInfos[map] = {
+        sampler,
+        lights[map]->getShadowMapDepthImageResource()->getImageView(),
+        vk::ImageLayout::eDepthStencilReadOnlyOptimal
+      };
+    }
+
     const vk::WriteDescriptorSet samplerWrite {
       .dstSet = m_lightingDescriptorSet->getDescriptorSet(currentFrame),
-      .dstBinding = 5,
+      .dstBinding = binding,
       .dstArrayElement = 0,
-      .descriptorCount = static_cast<uint32_t>(imageInfoCount),
+      .descriptorCount = static_cast<uint32_t>(lights.size()),
       .descriptorType = vk::DescriptorType::eCombinedImageSampler,
       .pImageInfo = imageInfos.data(),
     };
@@ -512,68 +529,25 @@ namespace vke {
       return;
     }
 
-    const size_t count = std::min<size_t>(m_spotLightsToRender.size(), MAX_SPOT_LIGHTS);
+    const size_t count = std::min<size_t>(m_spotLightsToRender.size(), s_maxLightsPerType);
 
     // Sized to the buffer's fixed capacity: UniformBuffer::update() copies the whole buffer, so
     // the source must cover it. Unused entries stay zeroed and are ignored via the light count.
-    m_lightUniformScratch.assign(sizeof(SpotLightUniform) * MAX_SPOT_LIGHTS, std::byte{0});
+    m_lightUniformScratch.assign(sizeof(SpotLightUniform) * s_maxLightsPerType, std::byte{0});
     auto* lightUniforms = reinterpret_cast<SpotLightUniform*>(m_lightUniformScratch.data());
-    // The maps are written in this order by updateSpotLightShadowMaps, so a caster's index is its place among them
-    int32_t shadowMapCount = 0;
     for (size_t i = 0; i < count; i++)
     {
       lightUniforms[i] = std::get<SpotLightUniform>(m_spotLightsToRender[i]->getUniform());
 
-      if (m_spotLightsToRender[i]->castsShadows() && shadowMapCount < static_cast<int32_t>(MAX_SHADOW_MAPS))
+      if (const int32_t map = m_spotShadowAssignment.mapOf[i]; map >= 0)
       {
-        lightUniforms[i].shadowMapIndex = shadowMapCount++;
+        lightUniforms[i].shadowMapIndex = map;
       }
     }
 
     m_spotLightsUniform->update(currentFrame, lightUniforms);
 
-    updateSpotLightShadowMaps(currentFrame);
-  }
-
-  void LightingManager::updateSpotLightShadowMaps(const uint32_t currentFrame) const
-  {
-    std::array<vk::DescriptorImageInfo, MAX_SHADOW_MAPS> imageInfos;
-    size_t imageInfoCount = 0;
-
-    for (auto& light : m_spotLightsToRender)
-    {
-      if (!light->castsShadows())
-      {
-        continue;
-      }
-
-      imageInfos[imageInfoCount++] = {
-        m_shadowMapSampler,
-        light->getShadowMapDepthImageResource()->getImageView(),
-        vk::ImageLayout::eDepthStencilReadOnlyOptimal
-      };
-
-      if (imageInfoCount >= MAX_SHADOW_MAPS)
-      {
-        break;
-      }
-    }
-
-    if (imageInfoCount == 0)
-    {
-      return;
-    }
-
-    const vk::WriteDescriptorSet samplerWrite {
-      .dstSet = m_lightingDescriptorSet->getDescriptorSet(currentFrame),
-      .dstBinding = 4,
-      .dstArrayElement = 0,
-      .descriptorCount = static_cast<uint32_t>(imageInfoCount),
-      .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-      .pImageInfo = imageInfos.data(),
-    };
-
-    m_logicalDevice->updateDescriptorSets({ samplerWrite });
+    writeShadowMaps(currentFrame, 4, m_shadowMapSampler, m_shadowedSpotLights);
   }
 
   void LightingManager::recordDirectionalLights(const CommandBuffer& commandBuffer,
@@ -694,21 +668,17 @@ namespace vke {
                                                    const std::span<const std::vector<DrawRun>> volumeFaceRuns,
                                                    const vk::DescriptorSet sceneDescriptorSet) const
   {
-    size_t shadowCaster = 0;
-
-    for (auto& light : m_pointLightsToRender)
+    for (size_t map = 0; map < m_shadowedPointLights.size(); ++map)
     {
-      const auto pointLight = asShadowCastingPointLight(light);
-      if (!pointLight)
-      {
-        continue;
-      }
+      const std::shared_ptr<PointLight>& light = m_shadowedPointLights[map];
 
-      // Renderer3D builds six lists per shadow-casting light, in this order and in face order
-      const size_t firstList = shadowCaster++ * 6;
+      const GpuProfileScope lightScope(*commandBuffer, "Point light shadow map");
+
+      // Renderer3D builds six lists per light, in this order and in face order
+      const size_t firstList = map * 6;
 
       const auto shadowExtent = light->getShadowMapExtent();
-      const auto viewProjections = pointLight->getLightViewProjectionMatrices();
+      const auto viewProjections = light->getLightViewProjectionMatrices();
       const auto& shadowMap = light->getShadowMapDepthImageResource();
 
       transitionShadowMapForRendering(commandBuffer, light);
@@ -771,24 +741,19 @@ namespace vke {
                                                   const vk::DescriptorSet sceneDescriptorSet,
                                                   const uint32_t currentFrame) const
   {
-    size_t shadowCaster = 0;
-
-    for (auto& light : m_spotLightsToRender)
+    for (size_t map = 0; map < m_shadowedSpotLights.size(); ++map)
     {
-      const auto spotLight = asShadowCastingSpotLight(light);
-      if (!spotLight)
-      {
-        continue;
-      }
+      const std::shared_ptr<SpotLight>& light = m_shadowedSpotLights[map];
 
-      // Renderer3D builds one list per shadow-casting light, in this order
-      const std::span<const DrawRun> runs = shadowCaster < spotLightRuns.size()
-                                            ? std::span<const DrawRun>(spotLightRuns[shadowCaster])
+      // Renderer3D builds one list per light, in this order
+      const std::span<const DrawRun> runs = map < spotLightRuns.size()
+                                            ? std::span<const DrawRun>(spotLightRuns[map])
                                             : std::span<const DrawRun>();
-      const std::span<const DrawRun> volumeRuns = shadowCaster < volumeSpotLightRuns.size()
-                                                  ? std::span<const DrawRun>(volumeSpotLightRuns[shadowCaster])
+      const std::span<const DrawRun> volumeRuns = map < volumeSpotLightRuns.size()
+                                                  ? std::span<const DrawRun>(volumeSpotLightRuns[map])
                                                   : std::span<const DrawRun>();
-      ++shadowCaster;
+
+      const GpuProfileScope lightScope(*commandBuffer, "Spot light shadow map");
 
       const auto shadowExtent = light->getShadowMapExtent();
 
@@ -800,7 +765,7 @@ namespace vke {
         .commandBuffer = commandBuffer,
         .currentFrame = currentFrame,
         .viewPosition = light->getPosition(),
-        .viewMatrix = spotLight->getLightViewProjectionMatrix(),
+        .viewMatrix = light->getLightViewProjectionMatrix(),
         .extent = shadowExtent
       };
 
@@ -939,7 +904,8 @@ namespace vke {
     const std::array<vk::DescriptorPoolSize, 3> poolSizes {{
       {vk::DescriptorType::eUniformBuffer, m_logicalDevice->getMaxFramesInFlight() * m_descriptorPoolSize},
       {vk::DescriptorType::eCombinedImageSampler,
-       m_logicalDevice->getMaxFramesInFlight() * (MAX_SHADOW_MAPS * 2 + MAX_DIRECTIONAL_SHADOW_MAPS)},
+       m_logicalDevice->getMaxFramesInFlight() *
+         static_cast<uint32_t>(s_maxShadowMapsPerType * 2 + MAX_DIRECTIONAL_SHADOW_MAPS)},
       {vk::DescriptorType::eStorageBuffer, m_logicalDevice->getMaxFramesInFlight() * 20}
     }};
 
@@ -967,8 +933,8 @@ namespace vke {
 
   void LightingManager::updateLightMetadataUniform(const uint32_t currentFrame)
   {
-    const size_t numPointLights = std::min<size_t>(m_pointLightsToRender.size(), MAX_POINT_LIGHTS);
-    const size_t numSpotLights = std::min<size_t>(m_spotLightsToRender.size(), MAX_SPOT_LIGHTS);
+    const size_t numPointLights = std::min<size_t>(m_pointLightsToRender.size(), s_maxLightsPerType);
+    const size_t numSpotLights = std::min<size_t>(m_spotLightsToRender.size(), s_maxLightsPerType);
 
     const size_t numDirectionalLights = std::min<size_t>(m_directionalLightsToRender.size(), MAX_DIRECTIONAL_LIGHTS);
 

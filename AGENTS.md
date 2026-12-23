@@ -159,6 +159,8 @@ Folder rules:
   Vulkan arrays, so `{ x }` and single values don't build a vector; use `constexpr`/`std::array`/reused member scratch
   rather than local vectors; take templates (as `DescriptorSet::updateDescriptorSets` does) rather than
   `std::function` for callbacks run each frame.
+- **Null arguments:** a pointer the application passes to the public API is checked on entry with `requireArgument`
+  (`utilities/RequireArgument.h`), which throws `std::invalid_argument`, unless the header says what null means.
 - **`[[nodiscard]]`** on getters/queries is standard. Prefer `const` accessors.
 - **Separation:** one class per subsystem directory; managers coordinate, components do the work.
 - **Testable seams:** pure math and scheduling logic lives in engine-independent sources with a headless check, and

@@ -16,9 +16,11 @@ the test app catalog.
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
   `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
-  `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`,
+  `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`,
+  `modelImport`, `particleBounds`,
   `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`,
   `presentMode`, `rayCone`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`,
+  `smokeMotion`,
   `surfaceExtraction`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `utf8`,
   `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`,
   `windowPlacement`) need no GPU and are registered with CTest
@@ -78,7 +80,9 @@ Each validates one system:
   them, which must leave no validation error and exit code 0; `--check-inert` (implies it) also calls the held
   subsystems after the engine is gone and exits non-zero unless the calls that need the GPU (including a particle
   system's `prepareSimulation` and reallocating `setDescription`) throw `std::logic_error`. Run it with the validation
-  layer (and in a debug build, which asserts that nothing else holds the device).
+  layer (and in a debug build, which asserts that nothing else holds the device). `--check-null` makes every checked
+  public call with a null before the first frame and exits non-zero unless each throws `std::invalid_argument` naming
+  the call and argument (and the documented null no-ops do not throw), then runs the frames (60 without `--frames`).
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time, switch
   presets (Streaks and Ripples show the velocity and horizontal facings) and toggle looping. `--preset E P` (repeatable)
   starts emitter E on preset P; `--second-view` adds a second camera; `--raster` turns ray tracing off; `--frames N`
@@ -90,7 +94,9 @@ Each validates one system:
   capture shows the scene's colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape
   alone), `transform` (ellipses beside rectangles under the same transforms), `alpha` (each kind at half alpha on
   black) and `order` (shapes of different kinds and text under see-through ones).
-- `cubeMap`, `crosses`, `magicLens`, `clouds`, `smoke`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
+- `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, so a run far
+  from the origin can be compared with one at it.
+- `cubeMap`, `crosses`, `magicLens`, `clouds`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
   take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
   whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
   every 120 frames.
@@ -110,6 +116,10 @@ engine profiler's CPU stages and GPU passes, and exits.
   `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
+- `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` (default 0) shadow casting lights over a
+  grid of cubes. `--raster` turns ray tracing off; `--frames N` prints device memory and the point and spot shadow maps
+  drawn per frame with their GPU time, and exits non-zero above 16 of a type, or in raster below one per light up to 16.
+  It does not take the flags above except `--frames`.
 - `meshStream` streams small procedural meshes through `createMesh` (or `createModel` with `--blocking`) while a
   small scene renders (`--per-frame N`, `--lifetime N` frames), reporting create-call and frame time and frames until
   ready, and exits non-zero if a mesh never became ready or stays alive after release.

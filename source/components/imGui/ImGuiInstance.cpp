@@ -4,6 +4,7 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/window/Window.h"
+#include "utilities/RequireArgument.h"
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_vulkan.h>
 #include <imgui_internal.h>
@@ -202,6 +203,7 @@ namespace vke {
   void ImGuiInstance::dockTop(const char* widget) const
   {
     requireActive("ImGuiInstance::dockTop");
+    requireArgument(widget, "ImGuiInstance::dockTop", "widget");
 
     if (!m_mainDock)
     {
@@ -214,6 +216,7 @@ namespace vke {
   void ImGuiInstance::dockBottom(const char* widget) const
   {
     requireActive("ImGuiInstance::dockBottom");
+    requireArgument(widget, "ImGuiInstance::dockBottom", "widget");
 
     if (!m_mainDock)
     {
@@ -226,6 +229,7 @@ namespace vke {
   void ImGuiInstance::dockLeft(const char* widget) const
   {
     requireActive("ImGuiInstance::dockLeft");
+    requireArgument(widget, "ImGuiInstance::dockLeft", "widget");
 
     if (!m_mainDock)
     {
@@ -238,6 +242,7 @@ namespace vke {
   void ImGuiInstance::dockRight(const char* widget) const
   {
     requireActive("ImGuiInstance::dockRight");
+    requireArgument(widget, "ImGuiInstance::dockRight", "widget");
 
     if (!m_mainDock)
     {
@@ -250,6 +255,7 @@ namespace vke {
   void ImGuiInstance::dockCenter(const char* widget) const
   {
     requireActive("ImGuiInstance::dockCenter");
+    requireArgument(widget, "ImGuiInstance::dockCenter", "widget");
 
     if (!m_mainDock)
     {
@@ -310,6 +316,8 @@ namespace vke {
   void ImGuiInstance::setDockedWindowMinimumSize(const char* widget,
                                                  const ImVec2 minimumSize)
   {
+    requireArgument(widget, "ImGuiInstance::setDockedWindowMinimumSize", "widget");
+
     if (minimumSize.x <= 0.0f && minimumSize.y <= 0.0f)
     {
       m_dockedWindowMinimumSizes.erase(ImHashStr(widget));
