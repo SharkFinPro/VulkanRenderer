@@ -3,7 +3,7 @@
 
 #include "components/pipelines/implementations/common/GraphicsPipelineStates.h"
 #include "components/pipelines/GraphicsPipeline.h"
-#include "components/renderingManager/renderer2D/Primitives2D.h"
+#include <glm/vec2.hpp>
 
 namespace vke::PipelineConfig {
 
@@ -16,19 +16,19 @@ namespace vke::PipelineConfig {
       },
       .states {
         .colorBlendState = gps::colorBlendStateTransparent,
-        .depthStencilState = gps::depthStencilState,
+        .depthStencilState = gps::depthStencilStateNone,
         .dynamicState = gps::dynamicState,
         .inputAssemblyState = gps::inputAssemblyStateTriangleStrip,
-        .multisampleState = gps::getMultsampleStateAlpha(logicalDevice),
+        .multisampleState = gps::getMultsampleState(logicalDevice),
         .rasterizationState = gps::rasterizationStateNoCull,
-        .vertexInputState = gps::vertexInputStateRaw,
+        .vertexInputState = gps::vertexInputStateInstance2D,
         .viewportState = gps::viewportState
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = vk::ShaderStageFlagBits::eVertex,
           .offset = 0,
-          .size = sizeof(Rect::PushConstant)
+          .size = sizeof(glm::vec2)
         }
       }
     };
@@ -43,19 +43,19 @@ namespace vke::PipelineConfig {
       },
       .states {
         .colorBlendState = gps::colorBlendStateTransparent,
-        .depthStencilState = gps::depthStencilState,
+        .depthStencilState = gps::depthStencilStateNone,
         .dynamicState = gps::dynamicState,
         .inputAssemblyState = gps::inputAssemblyStateTriangleList,
-        .multisampleState = gps::getMultsampleStateAlpha(logicalDevice),
+        .multisampleState = gps::getMultsampleState(logicalDevice),
         .rasterizationState = gps::rasterizationStateNoCull,
-        .vertexInputState = gps::vertexInputStateRaw,
+        .vertexInputState = gps::vertexInputStateInstance2D,
         .viewportState = gps::viewportState
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = vk::ShaderStageFlagBits::eVertex,
           .offset = 0,
-          .size = sizeof(Triangle::PushConstant)
+          .size = sizeof(glm::vec2)
         }
       }
     };
@@ -70,19 +70,19 @@ namespace vke::PipelineConfig {
       },
       .states {
         .colorBlendState = gps::colorBlendStateTransparent,
-        .depthStencilState = gps::depthStencilState,
+        .depthStencilState = gps::depthStencilStateNone,
         .dynamicState = gps::dynamicState,
         .inputAssemblyState = gps::inputAssemblyStateTriangleStrip,
-        .multisampleState = gps::getMultsampleStateAlpha(logicalDevice),
+        .multisampleState = gps::getMultsampleState(logicalDevice),
         .rasterizationState = gps::rasterizationStateNoCull,
-        .vertexInputState = gps::vertexInputStateRaw,
+        .vertexInputState = gps::vertexInputStateInstance2D,
         .viewportState = gps::viewportState
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = vk::ShaderStageFlagBits::eVertex,
           .offset = 0,
-          .size = sizeof(Ellipse::PushConstant)
+          .size = sizeof(glm::vec2)
         }
       }
     };
@@ -98,19 +98,19 @@ namespace vke::PipelineConfig {
       },
       .states {
         .colorBlendState = gps::colorBlendStateTransparent,
-        .depthStencilState = gps::depthStencilState,
+        .depthStencilState = gps::depthStencilStateNone,
         .dynamicState = gps::dynamicState,
         .inputAssemblyState = gps::inputAssemblyStateTriangleStrip,
-        .multisampleState = gps::getMultsampleStateAlpha(logicalDevice),
+        .multisampleState = gps::getMultsampleState(logicalDevice),
         .rasterizationState = gps::rasterizationStateNoCull,
-        .vertexInputState = gps::vertexInputStateRaw,
+        .vertexInputState = gps::vertexInputStateInstance2D,
         .viewportState = gps::viewportState
       },
       .pushConstantRanges {
         {
-          .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
+          .stageFlags = vk::ShaderStageFlagBits::eVertex,
           .offset = 0,
-          .size = sizeof(Glyph::PushConstant)
+          .size = sizeof(glm::vec2)
         }
       },
       .descriptorSetLayouts {

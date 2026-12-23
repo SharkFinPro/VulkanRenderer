@@ -144,6 +144,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
 
   # Rendering Manager
     # Renderer2D
+    components/renderingManager/renderer2D/Draw2DRuns.h
     components/renderingManager/renderer2D/Renderer2D.cpp
     components/renderingManager/renderer2D/Renderer2D.h
 
@@ -297,6 +298,7 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   components/pipelines/implementations/common/PipelineTypes.h
 
   # Vertex Input States
+  components/pipelines/implementations/vertexInputs/Instance2D.h
   components/pipelines/implementations/vertexInputs/LineInstance.h
   components/pipelines/implementations/vertexInputs/Particle.h
   components/pipelines/implementations/vertexInputs/SmokeParticle.h

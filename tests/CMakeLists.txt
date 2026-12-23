@@ -50,6 +50,10 @@ add_subdirectory(cullingMath)
 add_test(NAME cullingMath COMMAND cullingMath)
 add_dependencies(build_all cullingMath)
 
+add_subdirectory(draw2DRuns)
+add_test(NAME draw2DRuns COMMAND draw2DRuns)
+add_dependencies(build_all draw2DRuns)
+
 add_subdirectory(directionalShadow)
 add_test(NAME directionalShadow COMMAND directionalShadow)
 add_dependencies(build_all directionalShadow)

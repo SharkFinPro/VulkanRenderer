@@ -10,6 +10,7 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   (`common/SceneData.glsl`); a later stage that needs it takes the slot as a `flat` varying.
 - `common/` files are shared, and several are mirrored in C++ with headless tests. Change both sides together:
   - `SceneData.glsl` <-> `renderingManager/renderer3D/ObjectTable.h`
+  - `2D/Instance2D.glsl` <-> `pipelines/implementations/vertexInputs/Instance2D.h`
   - `Lighting.glsl` light structs <-> `lighting/lights/Light.h` (offset `static_assert`s); `lightAttenuation` <->
     `LightRange.h` (`lightRange`); `outOfRange` and `nearBox` <-> `LightCull.h` (`lightCull`);
     `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`)
