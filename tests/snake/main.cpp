@@ -12,7 +12,7 @@
 void populateLights(const vke::VulkanEngine& renderer,
                     std::vector<std::shared_ptr<vke::Light>>& lights);
 
-// Shows the sliders, then steps the wiggle animation that overrides them
+// Shows the sliders, then steps the wiggle animation that overrides them, for the next frame
 void animateWiggle(const std::shared_ptr<vke::RenderingManager>& renderingManager,
                    vke::SnakeParameters& parameters);
 
@@ -61,10 +61,10 @@ int main()
 
       displayGui(gui, lights, { object }, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
-      animateWiggle(renderer.getRenderingManager(), parameters);
-
       // Render Objects
       r3d->renderObject(object, vke::PipelineType::snake, nullptr, {}, parameters);
+
+      animateWiggle(renderer.getRenderingManager(), parameters);
 
       for (const auto& light : lights)
       {
