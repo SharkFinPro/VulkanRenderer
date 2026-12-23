@@ -35,8 +35,11 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     and `foliage/VelocitySwordfern.vert` push blocks <-> `VelocityDebugPush` there and
     `swordfern::VelocityPushConstant`; `common/CurtainDisplacement.glsl` is shared by `Curtain.vert` and
     `VelocityCurtain.vert`
+  - `rayTracing/CloudMarch.glsl` is compiled as C++ by `cloudMarch`, which also reads `cloud.rchit` and `cloud.rint`
   - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
     the kind's pipeline (`foliageLayout` reads these files)
+- `rayTracing/Refraction.glsl` holds how glass bends a ray, in the subset GLSL and GLM share: the `refraction` check
+  compiles it as C++ and reads `object.rchit`.
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`
   by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike. Keep them shared, as foliage
   shares its shape (`foliage/<Kind>.glsl`, vertex and generator shaders) and shading (`foliage/FoliageShading.glsl`,

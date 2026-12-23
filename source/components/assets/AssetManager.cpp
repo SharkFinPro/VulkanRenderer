@@ -579,7 +579,7 @@ namespace vke {
         .binding = 6,
         .descriptorType = vk::DescriptorType::eUniformBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eIntersectionKHR
+        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
       },
       vk::DescriptorSetLayoutBinding { // Vertex and index addresses of the volume surface chunks
         .binding = 8,

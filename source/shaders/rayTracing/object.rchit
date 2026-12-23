@@ -7,9 +7,11 @@
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_nonuniform_qualifier  : require
 #include "../common/Lighting.glsl"
+#include "../common/Sky.glsl"
 #include "InstanceMasks.glsl"
 #include "RayPayload.glsl"
 #include "RayRecursion.glsl"
+#include "Refraction.glsl"
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
@@ -253,6 +255,54 @@ uvec2 spotLightsInRange(vec3 pos)
   return mask;
 }
 
+// Whether a surface touches the glass where the ray leaves it. The two are in one plane, so which of them the ray hit is
+// down to rounding: this lets the ray find the other surface either way. Foliage, the only geometry that is not opaque,
+// does not count.
+bool isTouched(int depth, vec3 position)
+{
+  if (!canTraceFrom(depth))
+  {
+    return false;
+  }
+
+  rayQueryEXT query;
+  rayQueryInitializeEXT(query, tlas,
+                        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsCullNoOpaqueEXT,
+                        payload.cullMask, position - gl_WorldRayDirectionEXT * glassRayOffset, 0.0,
+                        gl_WorldRayDirectionEXT, 2.0 * glassRayOffset);
+
+  while (rayQueryProceedEXT(query))
+  {
+  }
+
+  return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+// Traces on from a glass surface into payload.color; the sky stands in past the recursion limit
+void traceThroughGlass(int depth, vec3 position, Bend bend)
+{
+  if (!canTraceFrom(depth))
+  {
+    payload.color = skyColor(bend.direction);
+    return;
+  }
+
+  payload.depth = depth + 1;
+  traceRayEXT(
+    tlas,
+    bend.insideGlass ? gl_RayFlagsNoneEXT : gl_RayFlagsCullBackFacingTrianglesEXT,
+    payload.cullMask,
+    0,
+    0,
+    0,
+    glassRayOrigin(position, gl_WorldRayDirectionEXT, bend),
+    0.0,
+    bend.direction,
+    10000.0,
+    0
+  );
+}
+
 void main()
 {
   // The level this hit runs at, read before any trace below changes the payload
@@ -295,6 +345,25 @@ void main()
   vec3 fragPos = vec3(gl_ObjectToWorldEXT * vec4(localPos, 1.0));
 
   vec3 fragNormal = normalize(normal * mat3(gl_WorldToObjectEXT));
+
+  // Only a ray inside glass hits a back face, every other ray culls them
+  if (gl_HitKindEXT == gl_HitKindBackFacingTriangleEXT)
+  {
+    fragNormal = -fragNormal;
+
+    // Where the ray leaves the glass it only transmits: no lights, reflection or blend
+    if (info.refractivity > 0.0)
+    {
+      const Bend bend = isTouched(depth, fragPos)
+                        ? Bend(gl_WorldRayDirectionEXT, false)
+                        : bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, false);
+      traceThroughGlass(depth, fragPos, bend);
+
+      payload.depth = depth;
+      payload.hitDistance = gl_HitTEXT;
+      return;
+    }
+  }
 
   vec3 result = vec3(0);
   for (int i = popLight(pointToVisit); i >= 0; i = popLight(pointToVisit))
@@ -423,35 +492,9 @@ void main()
     result = mix(result, payload.color, info.reflectivity);
   }
 
-  if (info.refractivity > 0.0 && canTraceFrom(depth))
+  if (info.refractivity > 0.0)
   {
-    float eta = gl_HitKindEXT == gl_HitKindFrontFacingTriangleEXT
-                ? (1.0 / info.indexOfRefraction)   // entering the object
-                : info.indexOfRefraction;          // exiting the object
-
-    vec3 refractNormal = gl_HitKindEXT == gl_HitKindFrontFacingTriangleEXT ? fragNormal : -fragNormal;
-
-    vec3 refractDir = refract(gl_WorldRayDirectionEXT, refractNormal, eta);
-
-    if (length(refractDir) < 0.001)
-    {
-      refractDir = reflect(gl_WorldRayDirectionEXT, refractNormal);
-    }
-
-    payload.depth = depth + 1;
-    traceRayEXT(
-      tlas,
-      gl_RayFlagsCullBackFacingTrianglesEXT,
-      payload.cullMask,
-      0,
-      0,
-      0,
-      fragPos,
-      0.01,
-      refractDir,
-      10000.0,
-      0
-    );
+    traceThroughGlass(depth, fragPos, bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, true));
 
     result = mix(result, payload.color, info.refractivity);
   }
