@@ -6,6 +6,7 @@
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/vertexInputs/Instance2D.h"
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
@@ -29,6 +30,7 @@ namespace vke {
 
     // Draws the uploaded shapes in call order, then the dots if wanted.
     void render(const RenderInfo* renderInfo,
+                glm::vec2 screenSize,
                 const std::shared_ptr<PipelineManager>& pipelineManager);
 
     void createNewFrame();
@@ -129,7 +131,8 @@ namespace vke {
                  size_t count) const;
 
     void drawRuns(const std::shared_ptr<PipelineManager>& pipelineManager,
-                  const RenderInfo* renderInfo) const;
+                  const RenderInfo* renderInfo,
+                  glm::vec2 screenSize) const;
   };
 } // vke
 

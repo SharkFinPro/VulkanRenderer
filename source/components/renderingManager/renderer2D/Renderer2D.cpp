@@ -69,13 +69,14 @@ namespace vke {
   }
 
   void Renderer2D::render(const RenderInfo* renderInfo,
+                          const glm::vec2 screenSize,
                           const std::shared_ptr<PipelineManager>& pipelineManager)
   {
     requireActive("Renderer2D::render");
 
     if (!m_runs.empty())
     {
-      drawRuns(pipelineManager, renderInfo);
+      drawRuns(pipelineManager, renderInfo, screenSize);
     }
 
     if (m_shouldDoDots)
@@ -279,11 +280,11 @@ namespace vke {
   }
 
   void Renderer2D::drawRuns(const std::shared_ptr<PipelineManager>& pipelineManager,
-                            const RenderInfo* renderInfo) const
+                            const RenderInfo* renderInfo,
+                            const glm::vec2 screenSize) const
   {
     const auto& commandBuffer = renderInfo->commandBuffer;
     const uint32_t currentFrame = renderInfo->currentFrame;
-    const glm::vec2 screenSize(renderInfo->extent.width, renderInfo->extent.height);
 
     constexpr vk::DeviceSize offset = 0;
     commandBuffer->bindVertexBuffers(0, { *m_instanceBuffers[currentFrame].buffer }, offset);
