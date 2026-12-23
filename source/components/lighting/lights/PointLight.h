@@ -9,8 +9,7 @@ namespace vke {
   class PointLight final : public Light {
   public:
     PointLight(std::shared_ptr<LogicalDevice> logicalDevice,
-               const CommonLightData& commonLightData,
-               const vk::CommandPool& commandPool);
+               const CommonLightData& commonLightData);
 
     [[nodiscard]] LightType getLightType() const override;
 
@@ -20,9 +19,6 @@ namespace vke {
     // 0, so the 32-bit float depth keeps its precision across the whole range (see pointLightShadow in
     // shaders/common/SceneLighting.glsl, which rebuilds the same depth).
     [[nodiscard]] std::array<glm::mat4, 6> getLightViewProjectionMatrices() const;
-
-  private:
-    void createShadowMap(vk::CommandPool commandPool) override;
   };
 
 } // vke

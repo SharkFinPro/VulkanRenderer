@@ -19,8 +19,13 @@
 
 namespace vke {
 
-  class ImageResource;
   class LogicalDevice;
+
+  // The shadowMapIndex of a light without a shadow map: raster lights it unshadowed, ray tracing still traces its shadows
+  inline constexpr int32_t s_noShadowMap = -1;
+
+  // The shadowMapIndex of a light that casts no shadows, traced or not (noShadowsIndex in shaders/common/Lighting.glsl)
+  inline constexpr int32_t s_castsNoShadows = -2;
 
   // The fields a ray tracing hit shader reads for every light (position, range, color, the three intensities, and a
   // spot light's direction and cone) come first, in the first 64 bytes, and the stride is a multiple of 64, so one
@@ -29,7 +34,7 @@ namespace vke {
     glm::vec3 position;
     float shadowNearPlane;
     glm::vec3 color;
-    int32_t shadowMapIndex; // Into the point light shadow maps, or -1 when the light has none
+    int32_t shadowMapIndex; // Into the point light shadow maps, or s_noShadowMap or s_castsNoShadows
 
     float ambient;
     float diffuse;
@@ -54,7 +59,7 @@ namespace vke {
     float specular;
     float coneAngle;
     float shadowRange;
-    int32_t shadowMapIndex; // Into the spot light shadow maps, or -1 when the light has none
+    int32_t shadowMapIndex; // Into the spot light shadow maps, or s_noShadowMap or s_castsNoShadows
     float range; // 0 when the light has no range
 
     alignas(16) glm::vec4 shadowBias; // The ShadowBias (constant, slope, normal offset), then the world size of a texel per unit of view depth
@@ -76,12 +81,12 @@ namespace vke {
     glm::vec3 color;
     float diffuse;
     float specular;
-    int32_t shadowMapIndex; // Into the directional light shadow maps, or -1 when the light has none
+    int32_t shadowMapIndex; // Into the directional light shadow maps, or s_noShadowMap or s_castsNoShadows
     int32_t cascadeCount; // The fitted cascades, 0 when none
     float shadowDistance; // Fragments farther than this from the camera are lit; the last cascade ends here
 
     alignas(16) glm::vec4 shadowBias; // The ShadowBias (constant, slope, normal offset), then 0
-    alignas(16) glm::vec4 shadowFilter; // The filter radius in texels, then 0
+    alignas(16) glm::vec4 shadowFilter; // The filter radius in texels, the strength of the map's shadow (1 full), 0, 0
   };
 
   // All three are arrays in shader storage buffers, mirrored by the structs in shaders/common/Lighting.glsl
@@ -136,12 +141,13 @@ namespace vke {
 
     static constexpr float s_defaultShadowRange = 1000.0f;
 
+    // Side of a point light's cube faces and of a spot light's shadow map, in texels
+    static constexpr uint32_t s_shadowMapSize = 1024;
+
     // Throws std::invalid_argument, naming function, for a non-finite value in commonLightData
     Light(std::shared_ptr<LogicalDevice> logicalDevice,
           const CommonLightData& commonLightData,
           const char* function);
-
-    ~Light() override;
 
     [[nodiscard]] glm::vec3 getPosition() const;
     [[nodiscard]] glm::vec3 getColor() const;
@@ -185,19 +191,21 @@ namespace vke {
     [[nodiscard]] float getShadowFilterRadius() const;
     void setShadowFilterRadius(float texels);
 
+    // Whether the light casts shadows (default true), in raster and ray tracing alike. A light that does not gets no
+    // shadow map. Takes effect in the next frame, at no cost beyond the maps the frame then draws.
     [[nodiscard]] bool castsShadows() const;
+    void setCastsShadows(bool castsShadows);
 
     [[nodiscard]] virtual LightType getLightType() const = 0;
 
     [[nodiscard]] virtual LightUniform getUniform() const = 0;
 
-    [[nodiscard]] std::shared_ptr<ImageResource> getShadowMapDepthImageResource() const;
-
   protected:
-    // The shadow map goes now, also when other holders have its ImageResource.
+    // A light owns none: LightingManager lends it a shadow map
     void destroyVulkanObjects() override;
 
-    std::shared_ptr<ImageResource> m_shadowMapDepthImageResource;
+    // The shadowMapIndex before a map is lent
+    [[nodiscard]] int32_t unmappedShadowIndex() const;
 
     bool m_castsShadows = true;
     float m_shadowRange = s_defaultShadowRange;
@@ -205,8 +213,8 @@ namespace vke {
     ShadowBias m_shadowBias;
     float m_shadowFilterRadius = s_defaultShadowFilterRadius;
     vk::Extent2D m_shadowMapExtent = {
-      1024,
-      1024
+      s_shadowMapSize,
+      s_shadowMapSize
     };
 
     glm::vec3 m_position;
@@ -214,8 +222,6 @@ namespace vke {
     float m_ambient;
     float m_diffuse;
     float m_specular;
-
-    virtual void createShadowMap(vk::CommandPool commandPool) = 0;
   };
 
 } // namespace vke

@@ -1,6 +1,7 @@
 #ifndef VKE_ENGINECONFIG_H
 #define VKE_ENGINECONFIG_H
 
+#include "components/lighting/lights/ShadowMapLimits.h"
 #include "components/window/PresentMode.h"
 #include "components/window/TitleBar.h"
 #include <glm/vec3.hpp>
@@ -56,6 +57,8 @@ namespace vke {
       // Bytes of mesh data copied to the GPU per frame; the rest waits for the next frame, oldest first. An upload larger
       // than this goes alone in a frame of its own. RenderingManager::setUploadBytesPerFrame changes it at runtime.
       uint64_t uploadBytesPerFrame = 8ull * 1024 * 1024;
+      // Bounds the memory of the shadow maps. LightingManager::setShadowMapLimits changes it at runtime.
+      ShadowMapLimits shadowMapLimits;
     } rendering;
 
     struct Jobs {

@@ -877,13 +877,12 @@ namespace vke {
   {
     const bool anyFog = std::ranges::any_of(m_viewInfos, [](const RenderInfo& info) { return info.fog; });
 
-    // Ray tracing shadows its surfaces itself, but fog samples the maps, in compute
     if (anyFog)
     {
       lightingManager->sampleShadowMapsInCompute();
     }
 
-    if (!m_rayTracingEnabled || anyFog)
+    if (drawsShadowMaps())
     {
       const GpuProfileScope shadowScope(*m_offscreenCommandBuffer, "Shadow maps");
 
@@ -1487,7 +1486,13 @@ namespace vke {
       m_viewPositions.push_back(info.viewPosition);
     }
 
-    lightingManager.update(currentFrame, m_viewPositions);
+    lightingManager.update(currentFrame, m_viewPositions, drawsShadowMaps());
+  }
+
+  bool RenderingManager::drawsShadowMaps() const
+  {
+    // Ray tracing shadows its surfaces itself, but fog samples the maps
+    return !m_rayTracingEnabled || std::ranges::any_of(m_viewInfos, [](const RenderInfo& info) { return info.fog; });
   }
 
   void RenderingManager::recordSwapchainCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,

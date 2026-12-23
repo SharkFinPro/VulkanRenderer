@@ -136,7 +136,7 @@ namespace vke {
                           const std::shared_ptr<PipelineManager>& pipelineManager,
                           uint32_t currentFrame) const;
 
-    // Whether the view has a shadow-casting directional light to draw the maps of
+    // Whether the view has a directional light with a shadow map to draw
     [[nodiscard]] bool hasDirectionalShadowMaps(size_t viewIndex) const;
 
     // Draws the directional light cascades fitted to the view, from the view's lists, into the lights' maps; once per
@@ -455,7 +455,7 @@ namespace vke {
     struct ViewDrawLists {
       // The view's own mask, which a submission's must include to be in the lists below
       ViewMask viewMask;
-      // The fit of each shadow-casting directional light to this view's camera, in the order LightingManager draws them
+      // The fit of each directional light with a shadow map to this view's camera, in the order LightingManager draws them
       std::vector<DirectionalCascades> directionalCascades;
       // Those lights' lists: s_maxShadowCascades each (one per cascade, in cascade order; the unfitted ones are empty), and
       // the volume surface lists by the same index. Only the first directionalShadowCount are current; the rest are kept
@@ -774,8 +774,8 @@ namespace vke {
     // The world box of everything that casts shadows, which the cascades' depth ranges reach back to
     [[nodiscard]] AABB computeCasterBounds() const;
 
-    // Fits each shadow-casting directional light's cascades to the view's camera, then builds each cascade's lists, into
-    // the view's lists
+    // Fits the cascades of each directional light with a shadow map to the view's camera, then builds each cascade's lists,
+    // into the view's lists
     [[nodiscard]] uint32_t buildDirectionalShadowRuns(std::span<uint32_t> drawSlots,
                                                       uint32_t offset,
                                                       const RenderInfo& view,

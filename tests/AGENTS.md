@@ -118,12 +118,11 @@ engine profiler's CPU stages and GPU passes, and exits.
   `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
-- `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` (default 0) shadow casting lights over a
-  grid of cubes, and adds `--directional-lights N` dim suns. `--camera-x F` moves the fixed camera along x, `--reverse`
-  submits the lights in reverse order (the image should match), `--raster` turns ray tracing off; `--frames N` prints
-  device memory and the point and spot shadow maps drawn per frame with their GPU time, and exits non-zero above 16 of
-  a type, or in raster below one per light up to 16.
-  It does not take the flags above except `--frames`.
+- `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes,
+  and adds `--directional-lights N` dim suns; the top of its `main.cpp` lists the flags for the camera, the submission
+  order, and limiting or switching the shadows. `--raster` turns ray tracing off. `--frames N` prints device memory, the
+  shadow maps drawn per frame and the CPU frame time, and exits non-zero when point or spot lights drew more maps
+  than their limit, or in raster fewer than they should. It does not take the flags above except `--frames`.
 - `meshStream` streams small procedural meshes through `createMesh` (or `createModel` with `--blocking`) while a
   small scene renders (`--per-frame N`, `--lifetime N` frames), reporting create-call and frame time and frames until
   ready, and exits non-zero if a mesh never became ready or stays alive after release.

@@ -1,12 +1,17 @@
 #include "LightShading.glsl"
 
+// The shadowMapIndex of a light that casts no shadows (s_castsNoShadows in lights/Light.h), for which no shadow ray is
+// traced and no cloud is marched either. Any other index below 0 is a light that casts shadows
+// but has no map: lit in raster, traced as usual.
+const int noShadowsIndex = -2;
+
 // PointLight and SpotLight mirror PointLightUniform and SpotLightUniform (lights/Light.h): the fields a hit shader reads
 // per light come first, so one light's hot data is one cache line, and the stride is a multiple of 64 bytes.
 struct PointLight {
   vec3 position;
   float shadowNearPlane; // Near plane of the shadow projections
   vec3 color;
-  int shadowMapIndex; // Into pointLightShadowMaps, or -1 when the light has none
+  int shadowMapIndex; // Into pointLightShadowMaps, or below 0 when the light has none (noShadowsIndex)
   float ambient;
   float diffuse;
   float specular;
@@ -27,7 +32,7 @@ struct SpotLight {
   float specular;
   float coneAngle;
   float shadowRange; // Distance the shadow map covers; lit beyond it
-  int shadowMapIndex; // Into spotLightShadowMaps, or -1 when the light has none
+  int shadowMapIndex; // Into spotLightShadowMaps, or below 0 when the light has none (noShadowsIndex)
   float range; // 0 when the light has no range
   vec4 shadowBias; // ShadowBias (constant, slope, normal offset, all in texels), then the world size of a texel per unit of view depth
   vec4 shadowFilter; // The filter radius in texels, the strength of the map's shadow (1 full), 0, 0
@@ -46,11 +51,11 @@ struct DirectionalLight {
   vec3 color;
   float diffuse;
   float specular;
-  int shadowMapIndex; // Into directionalLightShadowMaps, or -1 when the light has none
+  int shadowMapIndex; // Into directionalLightShadowMaps, or below 0 when the light has none (noShadowsIndex)
   int cascadeCount; // The fitted cascades, 0 when none
   float shadowDistance; // Fragments farther than this from the camera are lit
   vec4 shadowBias; // ShadowBias (constant, slope, normal offset, all in texels), then 0
-  vec4 shadowFilter; // The filter radius in texels, then 0
+  vec4 shadowFilter; // The filter radius in texels, the strength of the map's shadow (1 full), 0, 0
 };
 
 // 1 for a light without a range (0). Otherwise inverse square in world units, windowed smoothly to 0 at the range;

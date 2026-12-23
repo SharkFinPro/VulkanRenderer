@@ -8,8 +8,7 @@ namespace vke {
   class SpotLight final : public Light {
   public:
     SpotLight(std::shared_ptr<LogicalDevice> logicalDevice,
-              const CommonLightData& commonLightData,
-              vk::CommandPool commandPool);
+              const CommonLightData& commonLightData);
 
     // The way the light points, normalized
     [[nodiscard]] glm::vec3 getDirection() const;
@@ -32,8 +31,6 @@ namespace vke {
   private:
     glm::vec3 m_direction = glm::vec3(0, -1, 0);
     float m_coneAngle = 15;
-
-    void createShadowMap(vk::CommandPool commandPool) override;
   };
 
 } // vke

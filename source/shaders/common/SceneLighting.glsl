@@ -505,10 +505,10 @@ float directionalCascadeShadow(int i, int shadowMap, int c, vec3 coords, Directi
   return sum / float(shadowFilterTaps);
 }
 
-// 1 where the fragment is lit by the directional light, 0 where its shadow map hides it. The map has one layer per
+// The lit fraction the directional light's shadow map alone gives. The map has one layer per
 // cascade (DirectionalLight): the first cascade that contains the fragment is sampled, blended with the next near its
 // edge, and the shadow fades out over the last tenth of the shadow distance. Fragments beyond it, or in no cascade, are lit.
-float directionalLightShadow(int i, vec3 fragPos, vec3 normal)
+float directionalLightMapShadow(int i, vec3 fragPos, vec3 normal)
 {
   int shadowMap = directionalLights[i].shadowMapIndex;
   int cascadeCount = directionalLights[i].cascadeCount;
@@ -561,4 +561,19 @@ float directionalLightShadow(int i, vec3 fragPos, vec3 normal)
   }
 
   return 1.0;
+}
+
+// 1 where the fragment is lit by the directional light, 0 where its shadow map hides it, with the map's strength as above
+float directionalLightShadow(int i, vec3 fragPos, vec3 normal)
+{
+  float strength = directionalLights[i].shadowFilter.y;
+
+  if (strength <= 0.0)
+  {
+    return 1.0;
+  }
+
+  float lit = directionalLightMapShadow(i, fragPos, normal);
+
+  return strength >= 1.0 ? lit : mix(1.0, lit, strength);
 }

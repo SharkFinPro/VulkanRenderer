@@ -17,8 +17,7 @@ namespace vke {
 
     DirectionalLight(std::shared_ptr<LogicalDevice> logicalDevice,
                      const CommonLightData& commonLightData,
-                     glm::vec3 direction,
-                     vk::CommandPool commandPool);
+                     glm::vec3 direction);
 
     // The way the light travels, normalized
     [[nodiscard]] glm::vec3 getDirection() const;
@@ -59,8 +58,6 @@ namespace vke {
     uint32_t m_cascadeCount = s_maxShadowCascades;
     float m_shadowDistance = 100.0f;
     float m_cascadeSplitLambda = 0.75f;
-
-    void createShadowMap(vk::CommandPool commandPool) override;
   };
 
 } // namespace vke

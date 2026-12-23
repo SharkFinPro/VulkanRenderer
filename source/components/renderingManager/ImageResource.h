@@ -45,10 +45,6 @@ namespace vke {
 
     ~ImageResource();
 
-    // Destroys the image, its views and memory now. The device must be idle. The shutdown of whatever owns the image
-    // calls it, since the image can be shared.
-    void release();
-
     [[nodiscard]] vk::Image getImage() const;
 
     [[nodiscard]] vk::ImageView getImageView() const;

@@ -121,6 +121,12 @@ float litFraction(int depth, vec3 fragPos, vec3 L, float lightDist)
   return isOccluded(depth, fragPos, L, lightDist) ? 0.0 : cloudTransmittance(fragPos, L, lightDist);
 }
 
+// The same for a directional light
+float litFractionAlongDirection(int depth, vec3 fragPos, vec3 toLight)
+{
+  return isOccludedAlongDirection(depth, fragPos, toLight) ? 0.0 : cloudTransmittance(fragPos, toLight, 1.0e30);
+}
+
 // A light that can add less than this to a channel (of 1) is lit without a shadow test: a traversal costs far more than
 // an error below half of an 8-bit step, which is all the test could change. The bound is the light's strength times the
 // brightest the diffuse and the specular terms get (the texture and specular map values are at most 1).
@@ -419,7 +425,8 @@ void main()
     float lit = 0.0;
     if (dot(fragNormal, L) > 0.0)
     {
-      lit = isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
+      lit = pointLights[i].shadowMapIndex != noShadowsIndex &&
+            isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
             ? litFraction(depth, fragPos, L, lightDist)
             : 1.0;
     }
@@ -473,7 +480,8 @@ void main()
     float diffuse = spotLights[i].diffuse;
     float specular = spotLights[i].specular;
 
-    const float lit = isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
+    const float lit = spotLights[i].shadowMapIndex != noShadowsIndex &&
+                      isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
                       ? litFraction(depth, fragPos, L, lightDist)
                       : 1.0;
 
@@ -494,10 +502,13 @@ void main()
     float ambient = directionalLights[i].ambient;
     vec3 lightColor = directionalLights[i].color;
 
-    const float lit = facesDirectionalLight(fragNormal, direction) &&
-                      !isOccludedAlongDirection(depth, fragPos, -direction)
-                      ? cloudTransmittance(fragPos, -direction, 1.0e30)
-                      : 0.0;
+    float lit = 0.0;
+    if (facesDirectionalLight(fragNormal, direction))
+    {
+      lit = directionalLights[i].shadowMapIndex != noShadowsIndex
+            ? litFractionAlongDirection(depth, fragPos, -direction)
+            : 1.0;
+    }
 
     if (lit > 0.0)
     {

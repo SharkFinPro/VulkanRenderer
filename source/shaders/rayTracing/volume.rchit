@@ -148,6 +148,12 @@ float litFraction(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
   return cloudTransmittance(fragPos, normalize(toLight), length(toLight));
 }
 
+// The same for a directional light
+float litFractionAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLight)
+{
+  return isOccludedAlongDirection(depth, fragPos, normal, toLight) ? 0.0 : cloudTransmittance(fragPos, toLight, 1.0e30);
+}
+
 void main()
 {
   // The level this hit runs at, read before any trace below changes the payload
@@ -257,9 +263,11 @@ void main()
       continue;
     }
 
-    const float lit = facesLight(normal, fragPos, light.position)
-                      ? litFraction(depth, fragPos, normal, light.position)
-                      : 0.0;
+    float lit = 0.0;
+    if (facesLight(normal, fragPos, light.position))
+    {
+      lit = light.shadowMapIndex != noShadowsIndex ? litFraction(depth, fragPos, normal, light.position) : 1.0;
+    }
 
     if (lit > 0.0)
     {
@@ -281,9 +289,11 @@ void main()
       continue;
     }
 
-    const float lit = isInSpotlight(light, fragPos) && facesLight(normal, fragPos, light.position)
-                      ? litFraction(depth, fragPos, normal, light.position)
-                      : 0.0;
+    float lit = 0.0;
+    if (isInSpotlight(light, fragPos) && facesLight(normal, fragPos, light.position))
+    {
+      lit = light.shadowMapIndex != noShadowsIndex ? litFraction(depth, fragPos, normal, light.position) : 1.0;
+    }
 
     if (lit > 0.0)
     {
@@ -299,10 +309,13 @@ void main()
   {
     const DirectionalLight light = directionalLights[i];
 
-    const float lit = facesDirectionalLight(normal, light.direction) &&
-                      !isOccludedAlongDirection(depth, fragPos, normal, -light.direction)
-                      ? cloudTransmittance(fragPos, -light.direction, 1.0e30)
-                      : 0.0;
+    float lit = 0.0;
+    if (facesDirectionalLight(normal, light.direction))
+    {
+      lit = light.shadowMapIndex != noShadowsIndex
+            ? litFractionAlongDirection(depth, fragPos, normal, -light.direction)
+            : 1.0;
+    }
 
     if (lit > 0.0)
     {

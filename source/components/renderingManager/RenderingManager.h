@@ -261,6 +261,9 @@ namespace vke {
     static void setTemporalInfo(RenderInfo& info,
                                 TemporalTarget* temporalTarget);
 
+    // Whether this frame draws shadow maps, for the views in m_viewInfos. Lights are lent maps only then.
+    [[nodiscard]] bool drawsShadowMaps() const;
+
     // The shadow maps every view shares, which a traced frame renders only when a view has fog
     void recordSharedShadowMaps(const std::shared_ptr<PipelineManager>& pipelineManager,
                                 const std::shared_ptr<LightingManager>& lightingManager,

@@ -293,7 +293,7 @@ namespace vke {
       m_uploadQueue
     );
 
-    m_lightingManager = std::make_shared<LightingManager>(m_logicalDevice);
+    m_lightingManager = std::make_shared<LightingManager>(m_logicalDevice, engineConfig.rendering.shadowMapLimits);
 
     m_pipelineManager = std::make_shared<PipelineManager>(
       m_logicalDevice,
