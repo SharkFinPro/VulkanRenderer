@@ -51,6 +51,10 @@ add_subdirectory(cameraKeys)
 add_test(NAME cameraKeys COMMAND cameraKeys)
 add_dependencies(build_all cameraKeys)
 
+add_subdirectory(cloudMarch)
+add_test(NAME cloudMarch COMMAND cloudMarch)
+add_dependencies(build_all cloudMarch)
+
 add_subdirectory(cullingMath)
 add_test(NAME cullingMath COMMAND cullingMath)
 add_dependencies(build_all cullingMath)

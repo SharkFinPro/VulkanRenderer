@@ -50,7 +50,9 @@ namespace vke {
     };
 
     constexpr std::array rayTracingPipelineFeatures {
-      FeatureSpec<vk::PhysicalDeviceRayTracingPipelineFeaturesKHR>{ "rayTracingPipeline", &vk::PhysicalDeviceRayTracingPipelineFeaturesKHR::rayTracingPipeline }
+      FeatureSpec<vk::PhysicalDeviceRayTracingPipelineFeaturesKHR>{ "rayTracingPipeline", &vk::PhysicalDeviceRayTracingPipelineFeaturesKHR::rayTracingPipeline },
+      // The cloud hit shader skips AABBs; the spec guarantees this where ray queries are supported too
+      FeatureSpec<vk::PhysicalDeviceRayTracingPipelineFeaturesKHR>{ "rayTraversalPrimitiveCulling", &vk::PhysicalDeviceRayTracingPipelineFeaturesKHR::rayTraversalPrimitiveCulling }
     };
 
     // Shadow rays in the object hit shader are inline ray queries.

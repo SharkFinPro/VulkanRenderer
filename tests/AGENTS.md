@@ -14,7 +14,7 @@ the test app catalog.
   loop `while (renderer.isActive()) { GUI, submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
-- **Headless checks** (`agentDocs`, `blendStates`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`,
+- **Headless checks** (`agentDocs`, `blendStates`, `bloom`, `cameraKeys`, `cloudMarch`, `computeDispatch`, `cullingMath`,
   `deviceRanking`, `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
   `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`,
   `lightShading`, `modelImport`, `particleBounds`,
@@ -90,9 +90,11 @@ Each validates one system:
   capture shows the scene's colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape
   alone), `transform` (ellipses beside rectangles under the same transforms), `alpha` (each kind at half alpha on
   black) and `order` (shapes of different kinds and text under see-through ones).
+- `clouds`: a ray traced cloud over a ground. `--row` makes it small, with a row of cubes passing through its box,
+  `--freeze` holds it still so captures compare, `--camera X,Y,Z` sets where the camera starts.
 - `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, so a run far
   from the origin can be compared with one at it.
-- `cubeMap`, `crosses`, `magicLens`, `clouds`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
+- `cubeMap`, `crosses`, `magicLens`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
   take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
   whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
   every 120 frames.
