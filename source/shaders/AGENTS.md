@@ -36,7 +36,9 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     and `foliage/VelocitySwordfern.vert` push blocks <-> `VelocityDebugPush` there and
     `swordfern::VelocityPushConstant`; `common/CurtainDisplacement.glsl` is shared by `Curtain.vert` and
     `VelocityCurtain.vert`
-  - `rayTracing/CloudMarch.glsl` is compiled as C++ by `cloudMarch`, which also reads `cloud.rchit` and `cloud.rint`
+  - `rayTracing/CloudMarch.glsl` and `CloudShadow.glsl` are compiled as C++ by `cloudMarch`, which also reads the cloud
+    and hit shaders; `CloudDensity.glsl`'s uniform block <-> `CloudUniform` (`assets/objects/Cloud.h`, offset
+    `static_assert`s)
   - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
     the kind's pipeline (`foliageLayout` reads these files)
 - `rayTracing/Refraction.glsl` holds how glass bends a ray, in the subset GLSL and GLM share: the `refraction` check

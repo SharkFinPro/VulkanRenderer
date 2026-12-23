@@ -190,6 +190,10 @@ namespace vke {
     static void recordTraceInputBarrier(const RenderInfo* renderInfo,
                                         bool copiedGeometry);
 
+    // Written every frame, so a frame without a cloud says so and nothing is shadowed by the last one
+    void updateCloudUniform(uint32_t currentFrame,
+                            const std::shared_ptr<Cloud>& cloud) const;
+
     // Records a build of this frame's TLAS into the frame's command buffer.
     void buildTLAS(const RenderInfo* renderInfo,
                    const std::vector<std::shared_ptr<RenderObject>>& renderObjects,

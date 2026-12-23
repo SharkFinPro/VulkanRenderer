@@ -2,12 +2,23 @@
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Cloud.h>
+#include <source/components/assets/volume/VolumeMaterial.h>
+#include <source/components/assets/volume/VolumeSource.h>
+#include <source/components/assets/volume/VolumeSurface.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
+#include <source/components/profiler/Profiler.h>
 #include <source/VulkanEngine.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
+#include <numeric>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -24,10 +35,54 @@ const vke::EngineConfig ENGINE_CONFIG {
   }
 };
 
+constexpr uint64_t WARMUP_FRAMES = 60;
+
 struct Options {
   bool row = false;
   bool freeze = false;
-  glm::vec3 camera = ENGINE_CONFIG.camera.position;
+  bool shadows = false;
+  uint32_t frames = 0;
+  std::optional<glm::vec3> camera;
+};
+
+// A plane at a constant height in cells, for the volume surface ground of --shadows
+class PlaneSource final : public vke::VolumeSource {
+public:
+  static constexpr float height = 2.5f;
+
+  void fill(const vke::VolumeRegion& region,
+            uint32_t,
+            std::span<float> distance,
+            std::span<uint8_t> material) const override
+  {
+    const glm::ivec3 size = vke::extent(region);
+
+    for (size_t i = 0; i < distance.size(); i++)
+    {
+      const auto y = region.min.y + static_cast<int>(i / static_cast<size_t>(size.x) % static_cast<size_t>(size.y));
+
+      distance[i] = static_cast<float>(y) - height;
+      material[i] = 0;
+    }
+  }
+
+  [[nodiscard]] vke::VolumeRegion bounds() const override
+  {
+    return { { 0, 0, 0 }, { 21, 5, 41 } };
+  }
+};
+
+struct Scene {
+  std::vector<std::shared_ptr<vke::RenderObject>> objects;
+  std::vector<std::shared_ptr<vke::Light>> lights;
+  std::shared_ptr<vke::Cloud> cloud;
+  std::shared_ptr<vke::VolumeSurface> surface;
+};
+
+// The "Trace" span's times, one for each frame the profiler has published since the warm-up
+struct TraceTimes {
+  uint64_t lastFrame = WARMUP_FRAMES;
+  std::vector<double> milliseconds;
 };
 
 Options parseArguments(int argc, char** argv);
@@ -44,51 +99,29 @@ std::vector<std::shared_ptr<vke::Light>> createLights(const vke::VulkanEngine& r
 
 std::shared_ptr<vke::RenderObject> createCubeObject(const vke::VulkanEngine& renderer);
 
-void displayCloudGUI(const vke::VulkanEngine& renderer,
-                     const std::shared_ptr<vke::Cloud>& cloud,
-                     bool freeze);
+Scene createSkyScene(const vke::VulkanEngine& renderer, bool row);
+
+Scene createShadowScene(const vke::VulkanEngine& renderer);
+
+std::shared_ptr<vke::View> createView(const vke::VulkanEngine& renderer, bool shadows);
+
+void submitScene(const vke::VulkanEngine& renderer, const Scene& scene);
+
+float displayCloudGUI(const std::shared_ptr<vke::Cloud>& cloud);
+
+void animateCloud(const std::shared_ptr<vke::Cloud>& cloud, float speed);
+
+void recordTraceTime(const vke::VulkanEngine& renderer, TraceTimes& times);
+
+void printTraceTimes(std::vector<double>& values);
+
+void run(const Options& options);
 
 int main(const int argc, char** argv)
 {
   try
   {
-    const Options options = parseArguments(argc, argv);
-
-    vke::EngineConfig config = ENGINE_CONFIG;
-    config.camera.position = options.camera;
-
-    vke::VulkanEngine renderer(config);
-
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
-
-    ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
-
-    const auto objects = createObjects(renderer, options.row);
-
-    const auto lights = createLights(renderer);
-
-    const auto r3d = renderer.getRenderingManager()->getRenderer3D();
-
-    const auto cloud = createCloud(renderer, options.row);
-
-    while (renderer.isActive())
-    {
-      displayGui(renderer.getImGuiInstance(), lights, objects, renderer.getRenderingManager(), renderer.getGpuCapabilities());
-
-      displayCloudGUI(renderer, cloud, options.freeze);
-
-      for (const auto& object : objects)
-      {
-        r3d->renderObject(object, vke::PipelineType::object);
-      }
-
-      for (const auto& light : lights)
-      {
-        renderer.getLightingManager()->renderLight(light);
-      }
-
-      renderer.render();
-    }
+    run(parseArguments(argc, argv));
   }
   catch (const std::exception& e)
   {
@@ -99,8 +132,52 @@ int main(const int argc, char** argv)
   return EXIT_SUCCESS;
 }
 
-// --row puts a small cloud over a row of cubes that passes through it, --freeze holds the cloud still so captures
-// can be compared, and --camera X,Y,Z sets where the camera starts
+void run(const Options& options)
+{
+  vke::EngineConfig config = ENGINE_CONFIG;
+  config.camera.position = options.camera.value_or(config.camera.position);
+
+  vke::VulkanEngine renderer(config);
+
+  const auto view = createView(renderer, options.shadows);
+
+  ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
+
+  const Scene scene = options.shadows ? createShadowScene(renderer) : createSkyScene(renderer, options.row);
+  const glm::vec3 eye = options.camera.value_or(glm::vec3(0.0f, 4.0f, -9.0f));
+  TraceTimes times;
+
+  for (uint32_t frame = 0; renderer.isActive() && (options.frames == 0 || frame < options.frames); ++frame)
+  {
+    float speed = 1.0f;
+
+    if (options.shadows)
+    {
+      view->setCameraParameters(eye, glm::lookAt(eye, glm::vec3(0.0f), { 0.0f, 1.0f, 0.0f }));
+    }
+    else
+    {
+      displayGui(renderer.getImGuiInstance(), scene.lights, scene.objects, renderer.getRenderingManager(),
+                 renderer.getGpuCapabilities());
+      speed = displayCloudGUI(scene.cloud);
+    }
+
+    animateCloud(scene.cloud, options.freeze ? 0.0f : speed);
+    submitScene(renderer, scene);
+    renderer.render();
+    recordTraceTime(renderer, times);
+  }
+
+  if (options.frames > 0)
+  {
+    printTraceTimes(times.milliseconds);
+  }
+}
+
+// --row puts a small cloud over a row of cubes that passes through it, --shadows a small cloud under a sun over a floor
+// object and a volume surface ground side by side, filling the window. --freeze holds the cloud still so captures can
+// be compared, --camera X,Y,Z sets where the camera starts, and --frames N runs N frames, prints the GPU time of the
+// "Trace" span after a warm-up, and exits
 Options parseArguments(const int argc, char** argv)
 {
   Options options;
@@ -113,9 +190,17 @@ Options parseArguments(const int argc, char** argv)
     {
       options.row = true;
     }
+    else if (argument == "--shadows")
+    {
+      options.shadows = true;
+    }
     else if (argument == "--freeze")
     {
       options.freeze = true;
+    }
+    else if (argument == "--frames" && i + 1 < argc)
+    {
+      options.frames = static_cast<uint32_t>(std::stoul(argv[++i]));
     }
     else if (argument == "--camera" && i + 1 < argc)
     {
@@ -238,13 +323,80 @@ std::shared_ptr<vke::RenderObject> createCubeObject(const vke::VulkanEngine& ren
   return cubeObject;
 }
 
-void displayCloudGUI(const vke::VulkanEngine& renderer,
-                     const std::shared_ptr<vke::Cloud>& cloud,
-                     const bool freeze)
+std::shared_ptr<vke::View> createView(const vke::VulkanEngine& renderer, const bool shadows)
+{
+  if (shadows)
+  {
+    return renderer.getRenderingManager()->createView({ .name = "Scene View",
+                                                        .presentation = vke::ViewPresentation::mainWindow });
+  }
+
+  return renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+}
+
+Scene createSkyScene(const vke::VulkanEngine& renderer, const bool row)
+{
+  return {
+    .objects = createObjects(renderer, row),
+    .lights = createLights(renderer),
+    .cloud = createCloud(renderer, row)
+  };
+}
+
+// The floor object covers x below 0 and the volume surface x above it, both with their tops at y = 0 and both white, so
+// the cloud's shadow crosses from one to the other
+Scene createShadowScene(const vke::VulkanEngine& renderer)
+{
+  const auto assets = renderer.getAssetManager();
+  const auto texture = assets->loadTexture("assets/textures/white.png");
+  const auto specularMap = assets->loadTexture("assets/textures/blank_specular.png");
+
+  const auto floor = assets->loadRenderObject(texture, specularMap, assets->loadModel("assets/models/cube.obj"));
+  floor->setPosition({ -5.0f, -0.5f, 0.0f });
+  floor->setScale({ 10.0f, 1.0f, 20.0f });
+
+  const auto surface = assets->createVolumeSurface({ .cellSize = 0.5f }, std::make_shared<PlaneSource>());
+  const std::vector<vke::VolumeMaterial> palette { { .specular = specularMap } };
+  surface->setPalette(palette);
+
+  const auto cloud = assets->createCloud();
+  cloud->setTranslation({ 0.0f, 6.0f, 4.0f });
+  cloud->setScale({ 5.0f, 1.5f, 4.0f });
+  cloud->setFrequency(5.0f);
+  cloud->setDensity(0.1f);
+
+  renderer.getRenderingManager()->getRenderer3D()->disableGrid();
+
+  const auto sun = renderer.getLightingManager()->createDirectionalLight({ 0.0f, -1.0f, -0.6f }, { 1.0f, 1.0f, 1.0f },
+                                                                         0.25f, 0.65f, 0.0f);
+
+  return { .objects = { floor }, .lights = { sun }, .cloud = cloud, .surface = surface };
+}
+
+void submitScene(const vke::VulkanEngine& renderer, const Scene& scene)
 {
   const auto r3d = renderer.getRenderingManager()->getRenderer3D();
-  r3d->setCloudToRender(cloud);
+  r3d->setCloudToRender(scene.cloud);
 
+  for (const auto& object : scene.objects)
+  {
+    r3d->renderObject(object, vke::PipelineType::object);
+  }
+
+  if (scene.surface)
+  {
+    const glm::vec3 offset(0.0f, -0.5f * PlaneSource::height, -10.0f);
+    r3d->renderVolumeSurface(scene.surface, glm::translate(glm::mat4(1.0f), offset));
+  }
+
+  for (const auto& light : scene.lights)
+  {
+    renderer.getLightingManager()->renderLight(light);
+  }
+}
+
+float displayCloudGUI(const std::shared_ptr<vke::Cloud>& cloud)
+{
   ImGui::Begin("Clouds");
 
   auto frequency = cloud->getFrequency();
@@ -276,14 +428,53 @@ void displayCloudGUI(const vke::VulkanEngine& renderer,
 
   ImGui::End();
 
+  return speed;
+}
+
+void animateCloud(const std::shared_ptr<vke::Cloud>& cloud, const float speed)
+{
   static std::chrono::time_point<std::chrono::steady_clock> previousTime = std::chrono::steady_clock::now();
 
   const auto currentTime = std::chrono::steady_clock::now();
   const float dt = std::chrono::duration<float>(currentTime - previousTime).count() / 250.0f;
   previousTime = currentTime;
 
-  if (!freeze)
+  cloud->setTime(cloud->getTime() + dt * speed);
+}
+
+void recordTraceTime(const vke::VulkanEngine& renderer,
+                     TraceTimes& times)
+{
+  const auto& statistics = renderer.getRenderingManager()->getProfiler()->getFrameStatistics();
+
+  if (statistics.frameNumber <= times.lastFrame)
   {
-    cloud->setTime(cloud->getTime() + dt * speed);
+    return;
   }
+
+  times.lastFrame = statistics.frameNumber;
+
+  for (const auto& span : statistics.gpu.spans)
+  {
+    if (span.name == "Trace")
+    {
+      times.milliseconds.push_back(span.durationMilliseconds);
+    }
+  }
+}
+
+void printTraceTimes(std::vector<double>& values)
+{
+  if (values.empty())
+  {
+    std::cout << "no Trace span timed (raster, too few frames, or no GPU timing)\n";
+    return;
+  }
+
+  std::ranges::sort(values);
+
+  const double mean = std::accumulate(values.begin(), values.end(), 0.0) / static_cast<double>(values.size());
+  const double median = 0.5 * (values[(values.size() - 1) / 2] + values[values.size() / 2]);
+
+  std::cout << "Trace over " << values.size() << " frames: mean " << mean << " ms, median " << median << " ms\n";
 }
