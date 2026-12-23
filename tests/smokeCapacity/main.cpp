@@ -20,11 +20,6 @@ namespace {
     .maxMemoryAllocationSize = 1ULL << 30
   };
 
-  // AssetManager::createSmokeSystem's default
-  constexpr uint32_t DEFAULT_PARTICLES = 4'000'000;
-
-  static_assert(DEFAULT_PARTICLES <= vke::maxSmokeParticles(MINIMUM_LIMITS));
-
   void check(const bool condition,
              const char* name)
   {
@@ -69,8 +64,17 @@ namespace {
     checkBoundary({ .maxStorageBufferRange = 1ULL << 27, .maxComputeWorkGroupCountX = 2, .maxMemoryAllocationSize = 1ULL << 30 },
                   512, "maxComputeWorkGroupCount of 2", "workgroup count decides");
 
-    checkBoundary({ .maxStorageBufferRange = 1ULL << 27, .maxComputeWorkGroupCountX = 65535, .maxMemoryAllocationSize = 6400 },
-                  200, "maxMemoryAllocationSize of 6400", "allocation size decides");
+    checkBoundary({ .maxStorageBufferRange = 1ULL << 27, .maxComputeWorkGroupCountX = 65535, .maxMemoryAllocationSize = 6400 + 65536 },
+                  200, "maxMemoryAllocationSize of 71936", "allocation size decides");
+
+    const std::string groups = vke::findSmokeCapacityProblem(513, {
+      .maxStorageBufferRange = 1ULL << 27, .maxComputeWorkGroupCountX = 2, .maxMemoryAllocationSize = 1ULL << 30
+    });
+
+    check(contains(groups, "needs 3 workgroups,"), "the workgroup limit is compared with workgroups");
+
+    check(vke::maxSmokeParticles({ .maxStorageBufferRange = 1ULL << 27, .maxComputeWorkGroupCountX = 65535, .maxMemoryAllocationSize = 1 }) == 0,
+          "an allocation limit under the slack allows none");
   }
 
   void checkMinimumLimits()
@@ -82,7 +86,7 @@ namespace {
     check(contains(problem, "160000000 bytes"), "5,000,000 names the bytes it needs");
     check(contains(problem, "4194304"), "5,000,000 is refused and names the largest");
 
-    check(vke::findSmokeCapacityProblem(DEFAULT_PARTICLES, MINIMUM_LIMITS).empty(), "the default fits");
+    check(vke::findSmokeCapacityProblem(vke::SMOKE_DEFAULT_PARTICLES, MINIMUM_LIMITS).empty(), "the default fits");
   }
 
   void checkExtremes()

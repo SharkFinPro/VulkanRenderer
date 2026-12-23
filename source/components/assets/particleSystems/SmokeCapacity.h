@@ -14,6 +14,12 @@ namespace vke {
   // Equals local_size_x in Smoke.comp
   inline constexpr uint32_t SMOKE_WORKGROUP_SIZE = 256;
 
+  // Fits the smallest limits Vulkan guarantees (134,217,728 bytes of storage buffer hold 4,194,304 particles)
+  inline constexpr uint32_t SMOKE_DEFAULT_PARTICLES = 4'000'000;
+
+  // A buffer's allocation may be this much larger than the buffer
+  inline constexpr uint64_t SMOKE_ALLOCATION_SLACK = 64 * 1024;
+
   // The device limits a smoke system's particle count must fit
   struct SmokeDeviceLimits {
     uint64_t maxStorageBufferRange = 0;
@@ -25,16 +31,20 @@ namespace vke {
     const char* name;
     uint64_t value;
     uint64_t particles; // the most this limit allows
+    bool countsWorkgroups; // or bytes
   };
 
   [[nodiscard]] constexpr SmokeLimit tightestSmokeLimit(const SmokeDeviceLimits& limits)
   {
+    const uint64_t allocatable =
+      limits.maxMemoryAllocationSize - std::min(limits.maxMemoryAllocationSize, SMOKE_ALLOCATION_SLACK);
+
     const std::array<SmokeLimit, 3> all {{
-      { "maxStorageBufferRange", limits.maxStorageBufferRange, limits.maxStorageBufferRange / SMOKE_PARTICLE_BYTES },
+      { "maxStorageBufferRange", limits.maxStorageBufferRange, limits.maxStorageBufferRange / SMOKE_PARTICLE_BYTES,
+        false },
       { "maxComputeWorkGroupCount", limits.maxComputeWorkGroupCountX,
-        static_cast<uint64_t>(limits.maxComputeWorkGroupCountX) * SMOKE_WORKGROUP_SIZE },
-      { "maxMemoryAllocationSize", limits.maxMemoryAllocationSize,
-        limits.maxMemoryAllocationSize / SMOKE_PARTICLE_BYTES }
+        static_cast<uint64_t>(limits.maxComputeWorkGroupCountX) * SMOKE_WORKGROUP_SIZE, true },
+      { "maxMemoryAllocationSize", limits.maxMemoryAllocationSize, allocatable / SMOKE_PARTICLE_BYTES, false }
     }};
 
     return *std::min_element(all.begin(), all.end(), [](const SmokeLimit& a, const SmokeLimit& b) {
@@ -65,10 +75,13 @@ namespace vke {
     }
 
     const SmokeLimit limit = tightestSmokeLimit(limits);
-    const uint64_t bytes = static_cast<uint64_t>(numParticles) * SMOKE_PARTICLE_BYTES;
+    const uint64_t count = numParticles;
+    const std::string need = limit.countsWorkgroups
+      ? std::to_string((count + SMOKE_WORKGROUP_SIZE - 1) / SMOKE_WORKGROUP_SIZE) + " workgroups"
+      : std::to_string(count * SMOKE_PARTICLE_BYTES) + " bytes a buffer";
 
-    return "numParticles " + std::to_string(numParticles) + " needs " + std::to_string(bytes) +
-           " bytes of storage buffer, over the device's " + limit.name + " of " + std::to_string(limit.value) +
+    return "numParticles " + std::to_string(numParticles) + " needs " + need + ", too many for the device's " +
+           limit.name + " of " + std::to_string(limit.value) +
            "; the largest number allowed is " + std::to_string(largest);
   }
 
