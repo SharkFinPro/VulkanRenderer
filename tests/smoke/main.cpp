@@ -16,12 +16,17 @@
 float parseOffset(int argc,
                   char* argv[]);
 
+std::shared_ptr<vke::RenderObject> createFloor(const vke::VulkanEngine& renderer,
+                                               float offset);
+
 void createLights(const vke::VulkanEngine& renderer,
                   std::vector<std::shared_ptr<vke::Light>>& lights,
                   float offset);
 
 std::vector<std::shared_ptr<vke::SmokeSystem>> createSmokeSystems(const vke::VulkanEngine& renderer,
                                                                   float offset);
+
+void displaySmokeSystemsGui(const std::vector<std::shared_ptr<vke::SmokeSystem>>& smokeSystems);
 
 void displaySmokeSystemGui(const std::shared_ptr<vke::SmokeSystem>& smokeSystem,
                            uint32_t id);
@@ -53,12 +58,7 @@ int main(const int argc,
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
-    const auto texture = renderer.getAssetManager()->loadTexture("assets/textures/white.png");
-    const auto specularMap = renderer.getAssetManager()->loadTexture("assets/textures/blank_specular.png");
-    const auto model = renderer.getAssetManager()->loadModel("assets/models/square.glb");
-
-    const auto object = renderer.getAssetManager()->loadRenderObject(texture, specularMap, model);
-    object->setPosition({ offset, 0, 0 });
+    const auto object = createFloor(renderer, offset);
 
     std::vector<std::shared_ptr<vke::Light>> lights;
     createLights(renderer, lights, offset);
@@ -71,12 +71,7 @@ int main(const int argc,
     {
       displayGui(gui, lights, { object }, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
-      ImGui::Begin("Smoke Systems");
-      for (uint32_t i = 0; i < smokeSystems.size(); ++i)
-      {
-        displaySmokeSystemGui(smokeSystems[i], i + 1);
-      }
-      ImGui::End();
+      displaySmokeSystemsGui(smokeSystems);
 
       r3d->renderObject(object, vke::PipelineType::object);
 
@@ -140,6 +135,19 @@ float parseOffset(const int argc,
   return offset;
 }
 
+std::shared_ptr<vke::RenderObject> createFloor(const vke::VulkanEngine& renderer,
+                                               const float offset)
+{
+  const auto texture = renderer.getAssetManager()->loadTexture("assets/textures/white.png");
+  const auto specularMap = renderer.getAssetManager()->loadTexture("assets/textures/blank_specular.png");
+  const auto model = renderer.getAssetManager()->loadModel("assets/models/square.glb");
+
+  const auto object = renderer.getAssetManager()->loadRenderObject(texture, specularMap, model);
+  object->setPosition({ offset, 0, 0 });
+
+  return object;
+}
+
 void createLights(const vke::VulkanEngine& renderer,
                   std::vector<std::shared_ptr<vke::Light>>& lights,
                   const float offset)
@@ -169,6 +177,16 @@ std::vector<std::shared_ptr<vke::SmokeSystem>> createSmokeSystems(const vke::Vul
   systems.push_back(renderer.getAssetManager()->createSmokeSystem({offset + 5, 0.95f, -5}, numParticles / 2));
 
   return systems;
+}
+
+void displaySmokeSystemsGui(const std::vector<std::shared_ptr<vke::SmokeSystem>>& smokeSystems)
+{
+  ImGui::Begin("Smoke Systems");
+  for (uint32_t i = 0; i < smokeSystems.size(); ++i)
+  {
+    displaySmokeSystemGui(smokeSystems[i], i + 1);
+  }
+  ImGui::End();
 }
 
 void displaySmokeSystemGui(const std::shared_ptr<vke::SmokeSystem>& smokeSystem,
