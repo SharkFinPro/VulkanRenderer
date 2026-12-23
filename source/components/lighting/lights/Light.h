@@ -38,7 +38,7 @@ namespace vke {
     float range; // 0 when the light has no range
 
     alignas(16) glm::vec4 shadowBias; // The ShadowBias (constant, slope, normal offset), then the world size of a texel per unit of view depth
-    alignas(16) glm::vec4 shadowFilter; // The filter radius in texels, then 0
+    alignas(16) glm::vec4 shadowFilter; // The filter radius in texels, the strength of the map's shadow (1 full), 0, 0
 
     std::array<glm::mat4, 6> lightViewProjections;
 
@@ -58,7 +58,7 @@ namespace vke {
     float range; // 0 when the light has no range
 
     alignas(16) glm::vec4 shadowBias; // The ShadowBias (constant, slope, normal offset), then the world size of a texel per unit of view depth
-    alignas(16) glm::vec4 shadowFilter; // The filter radius in texels, then 0
+    alignas(16) glm::vec4 shadowFilter; // The filter radius in texels, the strength of the map's shadow (1 full), 0, 0
 
     glm::mat4 lightViewProjection;
 

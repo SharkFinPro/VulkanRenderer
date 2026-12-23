@@ -7,6 +7,7 @@
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/window/PresentMode.h"
 #include "utilities/FrameLimiter.h"
+#include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <chrono>
 #include <memory>
@@ -176,6 +177,8 @@ namespace vke {
     std::vector<View*> m_renderedViews;
     std::vector<RenderInfo> m_viewInfos;
     std::vector<ViewFrameFlags> m_viewFlags;
+    // The rendered views' camera positions, which the lights are chosen for
+    std::vector<glm::vec3> m_viewPositions;
 
     vk::raii::CommandPool m_commandPool = nullptr;
 
@@ -235,6 +238,10 @@ namespace vke {
     void recordOffscreenCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
                                       const std::shared_ptr<LightingManager>& lightingManager,
                                       uint32_t currentFrame);
+
+    // Chooses and writes the frame's lights for the cameras in m_viewInfos
+    void updateLighting(LightingManager& lightingManager,
+                        uint32_t currentFrame);
 
     // Fills m_renderedViews and m_viewInfos with the views that have area this frame; returns whether there are any.
     [[nodiscard]] bool collectRenderedViews(uint32_t currentFrame);
