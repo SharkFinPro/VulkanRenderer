@@ -208,6 +208,19 @@ add_dependencies(build_all volumeMaterials)
 add_test(NAME vcpkgPins
   COMMAND ${CMAKE_COMMAND} -DVKE_REPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/.. -P ${CMAKE_CURRENT_SOURCE_DIR}/vcpkgPins/CheckPins.cmake)
 
+add_subdirectory(utf8)
+add_test(NAME utf8 COMMAND utf8)
+# The MSVC AddressSanitizer runtime is a DLL beside the compiler
+if (MSVC AND VKE_HAS_ADDRESS_SANITIZER)
+  get_filename_component(compilerDir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+  set_tests_properties(utf8 PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${compilerDir}")
+endif()
+add_dependencies(build_all utf8)
+
+add_subdirectory(fontSelection)
+add_test(NAME fontSelection COMMAND fontSelection)
+add_dependencies(build_all fontSelection)
+
 add_subdirectory(viewRules)
 add_test(NAME viewRules COMMAND viewRules)
 add_dependencies(build_all viewRules)

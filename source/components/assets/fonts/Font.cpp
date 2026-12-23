@@ -25,7 +25,7 @@ namespace vke {
 
   GlyphInfo* Font::getGlyphInfo(const uint32_t codepoint)
   {
-    const auto it = m_glyphMap.find(codepoint);
+    const auto it = findGlyph(m_glyphMap, codepoint);
 
     return it != m_glyphMap.end() ? &it->second : nullptr;
   }

@@ -2,6 +2,7 @@
 #define VULKANPROJECT_RENDERER2D_H
 
 #include "Draw2DRuns.h"
+#include "FontSelection.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/vertexInputs/Instance2D.h"
 #include <glm/mat4x4.hpp>
@@ -114,13 +115,9 @@ namespace vke {
     // Indexed by frame in flight
     std::vector<InstanceBuffer> m_instanceBuffers;
 
-    std::shared_ptr<Font> m_currentFont;
-    std::string m_currentFontName;
-    uint32_t m_currentFontSize = 12;
+    FontSelection<Font> m_fontSelection;
 
     bool m_shouldDoDots = false;
-
-    void updateCurrentFont();
 
     void addShape(Shape2D kind,
                   const glm::vec4& bounds,
