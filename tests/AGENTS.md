@@ -73,7 +73,9 @@ Each validates one system:
   them, which must leave no validation error and exit code 0; `--check-inert` (implies it) also calls the held
   subsystems after the engine is gone and exits non-zero unless the calls that need the GPU (including a particle
   system's `prepareSimulation` and reallocating `setDescription`) throw `std::logic_error`. Run it with the validation
-  layer (and in a debug build, which asserts that nothing else holds the device).
+  layer (and in a debug build, which asserts that nothing else holds the device). `--check-null` makes every checked
+  public call with a null before the first frame and exits non-zero unless each throws `std::invalid_argument` naming
+  the call and argument (and the documented null no-ops do not throw), then runs the frames (60 without `--frames`).
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time, switch
   presets (Streaks and Ripples show the velocity and horizontal facings) and toggle looping. `--preset E P` (repeatable)
   starts emitter E on preset P; `--second-view` adds a second camera; `--raster` turns ray tracing off; `--frames N`

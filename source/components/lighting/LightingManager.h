@@ -34,7 +34,8 @@ namespace vke {
   };
 
   // After shutdown() it is inert: creating a light or updating throws std::logic_error. Lights it created stay valid
-  // objects (shut down with it) that no longer own any GPU resource.
+  // objects (shut down with it) that no longer own any GPU resource. A null pointer argument to renderLight() throws
+  // std::invalid_argument.
   class LightingManager final : public DeviceObject {
   public:
     explicit LightingManager(std::shared_ptr<LogicalDevice> logicalDevice);

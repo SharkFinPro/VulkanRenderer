@@ -7,6 +7,9 @@
 #include <source/components/assets/particleSystems/ParticleSystem.h>
 #include <source/components/assets/particleSystems/SmokeSystem.h>
 #include <source/components/assets/textures/Texture2D.h>
+#include <source/components/assets/volume/VolumeSource.h>
+#include <source/components/assets/volume/VolumeSurface.h>
+#include <source/components/imGui/ImGuiInstance.h>
 #include <source/components/camera/Camera.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/components/renderingManager/FrameScheduler.h>
@@ -14,14 +17,18 @@
 #include <source/components/renderingManager/renderer3D/MousePicker.h>
 #include <source/components/window/Window.h>
 #include <source/VulkanEngine.h>
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <initializer_list>
 #include <iostream>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #ifdef _MSC_VER
 #include <crtdbg.h>
@@ -34,7 +41,9 @@ namespace {
     bool holdSubsystems = false;
     // With holdSubsystems: also calls the held subsystems after the engine is gone and expects std::logic_error
     bool checkInert = false;
-    // 0 runs until the window closes; holdSubsystems without it runs a few frames
+    // Makes every checked public call with a null before the first frame and expects std::invalid_argument
+    bool checkNull = false;
+    // 0 runs until the window closes; holdSubsystems and checkNull without it run a few frames
     uint64_t frames = 0;
   };
 
@@ -53,6 +62,10 @@ namespace {
         options.holdSubsystems = true;
         options.checkInert = true;
       }
+      else if (std::strcmp(argv[i], "--check-null") == 0)
+      {
+        options.checkNull = true;
+      }
       else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc)
       {
         options.frames = std::stoull(argv[++i]);
@@ -63,7 +76,7 @@ namespace {
       }
     }
 
-    if (options.holdSubsystems && options.frames == 0)
+    if ((options.holdSubsystems || options.checkNull) && options.frames == 0)
     {
       options.frames = 60;
     }
@@ -121,27 +134,42 @@ namespace {
     });
   }
 
-  template <typename Call>
-  [[nodiscard]] bool throwsLogicError(const char* what,
-                                      Call&& call)
+  // Whether call throws an Error whose message contains every one of mentions
+  template <typename Error, typename Call>
+  [[nodiscard]] bool throwsError(const std::string& what,
+                                 const char* errorName,
+                                 Call&& call,
+                                 const std::initializer_list<const char*> mentions = {})
   {
     try
     {
       call();
     }
-    catch (const std::logic_error& error)
+    catch (const Error& error)
     {
-      std::cout << "ok: " << what << " throws: " << error.what() << std::endl;
-      return true;
+      const bool named = std::ranges::all_of(mentions, [&error](const char* mention) {
+        return std::strstr(error.what(), mention) != nullptr;
+      });
+
+      (named ? std::cout : std::cerr) << (named ? "ok: " : "FAIL: ") << what << " throws: " << error.what()
+                                      << std::endl;
+      return named;
     }
     catch (...)
     {
-      std::cerr << "FAIL: " << what << " threw something other than std::logic_error" << std::endl;
+      std::cerr << "FAIL: " << what << " threw something other than " << errorName << std::endl;
       return false;
     }
 
     std::cerr << "FAIL: " << what << " did not throw" << std::endl;
     return false;
+  }
+
+  template <typename Call>
+  [[nodiscard]] bool throwsLogicError(const char* what,
+                                      Call&& call)
+  {
+    return throwsError<std::logic_error>(what, "std::logic_error", std::forward<Call>(call));
   }
 
   // The engine is gone: what needs the GPU must throw, and what only reads CPU state or releases must be harmless
@@ -205,6 +233,124 @@ namespace {
     held.light = renderer.getLightingManager()->createPointLight({ 0, 3.5f, 0 }, { 1.0f, 1.0f, 1.0f }, 0.1f, 0.5f, 1.0f);
   }
 
+  // A public call made with a null, and the names its exception must mention
+  struct NullCase {
+    const char* function;
+    const char* argument;
+    std::function<void()> call;
+  };
+
+  [[nodiscard]] bool throwsOnNull(const std::initializer_list<NullCase> cases)
+  {
+    bool ok = true;
+
+    for (const NullCase& nullCase : cases)
+    {
+      ok &= throwsError<std::invalid_argument>(
+        std::string(nullCase.function) + " with a null " + nullCase.argument, "std::invalid_argument", nullCase.call,
+        { nullCase.function, nullCase.argument });
+    }
+
+    return ok;
+  }
+
+  [[nodiscard]] bool checkNullAssets(const Held& held,
+                                     vke::AssetManager& assets)
+  {
+    const std::shared_ptr<vke::Texture2D> noTexture;
+
+    return throwsOnNull({
+      { "AssetManager::loadTexture", "path", [&] { static_cast<void>(assets.loadTexture(nullptr)); } },
+      { "AssetManager::loadModel", "path", [&] { static_cast<void>(assets.loadModel(nullptr)); } },
+      { "AssetManager::loadRenderObject", "texture",
+        [&] { static_cast<void>(assets.loadRenderObject(noTexture, held.specular, held.model)); } },
+      { "AssetManager::loadRenderObject", "specularMap",
+        [&] { static_cast<void>(assets.loadRenderObject(held.texture, noTexture, held.model)); } },
+      { "AssetManager::loadRenderObject", "model",
+        [&] { static_cast<void>(assets.loadRenderObject(held.texture, held.specular, nullptr)); } },
+      { "AssetManager::createVolumeSurface", "source",
+        [&] { static_cast<void>(assets.createVolumeSurface({}, nullptr)); } }
+    });
+  }
+
+  // Submissions, so made while a frame is being built
+  [[nodiscard]] bool checkNullSubmissions(vke::VulkanEngine& renderer)
+  {
+    const auto r3d = renderer.getRenderingManager()->getRenderer3D();
+    const std::shared_ptr<vke::RenderObject> noObject;
+    const std::shared_ptr<vke::VolumeSurface> noSurface;
+    constexpr auto pipeline = vke::PipelineType::object;
+
+    return throwsOnNull({
+      { "Renderer3D::renderObject", "renderObject", [&] { r3d->renderObject(noObject, pipeline); } },
+      { "Renderer3D::renderPickableObject", "renderObject", [&] { r3d->renderPickableObject(noObject, pipeline); } },
+      { "Renderer3D::renderOutline", "renderObject", [&] { r3d->renderOutline(noObject, glm::vec4(1.0f)); } },
+      { "Renderer3D::renderOutline", "surface",
+        [&] { r3d->renderOutline(noSurface, glm::mat4(1.0f), glm::vec4(1.0f)); } },
+      { "Renderer3D::renderVolumeSurface", "surface",
+        [&] { r3d->renderVolumeSurface(noSurface, glm::mat4(1.0f)); } },
+      { "Renderer3D::renderSmokeSystem", "smokeSystem", [&] { r3d->renderSmokeSystem(nullptr); } },
+      { "Renderer3D::renderParticleSystem", "system", [&] { r3d->renderParticleSystem(nullptr); } },
+      { "LightingManager::renderLight", "light",
+        [&] { renderer.getLightingManager()->renderLight(nullptr); } },
+      { "MousePicker::requestPick", "callback", [&] { r3d->getMousePicker()->requestPick({}); } }
+    });
+  }
+
+  [[nodiscard]] bool checkNullWindowAndGui(vke::VulkanEngine& renderer)
+  {
+    const auto gui = renderer.getImGuiInstance();
+    const auto camera = renderer.getCamera();
+    const auto window = renderer.getWindow();
+    int size = 0;
+
+    return throwsOnNull({
+      { "ImGuiInstance::dockTop", "widget", [&] { gui->dockTop(nullptr); } },
+      { "ImGuiInstance::dockBottom", "widget", [&] { gui->dockBottom(nullptr); } },
+      { "ImGuiInstance::dockLeft", "widget", [&] { gui->dockLeft(nullptr); } },
+      { "ImGuiInstance::dockRight", "widget", [&] { gui->dockRight(nullptr); } },
+      { "ImGuiInstance::dockCenter", "widget", [&] { gui->dockCenter(nullptr); } },
+      { "ImGuiInstance::setDockedWindowMinimumSize", "widget",
+        [&] { gui->setDockedWindowMinimumSize(nullptr, { 1.0f, 1.0f }); } },
+      { "Camera::processInput", "window", [&] { camera->processInput(nullptr, true, true); } },
+      { "Camera::processScroll", "window", [&] { camera->processScroll(nullptr); } },
+      { "Window::getFramebufferSize", "width", [&] { window->getFramebufferSize(nullptr, &size); } },
+      { "Window::getFramebufferSize", "height", [&] { window->getFramebufferSize(&size, nullptr); } },
+      { "EventSystem::on", "callback",
+        [&] { static_cast<void>(window->on<vke::ScrollEvent>(std::function<void(const vke::ScrollEvent&)>{})); } }
+    });
+  }
+
+  // The nulls with a documented meaning must be accepted
+  [[nodiscard]] bool acceptsDocumentedNulls(vke::VulkanEngine& renderer)
+  {
+    try
+    {
+      renderer.getAssetManager()->release(std::shared_ptr<vke::Model>{});
+      renderer.getRenderingManager()->getRenderer3D()->setCloudToRender(nullptr);
+    }
+    catch (const std::exception& error)
+    {
+      std::cerr << "FAIL: a documented null threw: " << error.what() << std::endl;
+      return false;
+    }
+
+    std::cout << "ok: releasing a null model and setting a null cloud are accepted" << std::endl;
+    return true;
+  }
+
+  [[nodiscard]] bool checkNull(vke::VulkanEngine& renderer,
+                               const Held& held)
+  {
+    bool ok = checkNullAssets(held, *renderer.getAssetManager());
+
+    ok &= checkNullSubmissions(renderer);
+    ok &= checkNullWindowAndGui(renderer);
+    ok &= acceptsDocumentedNulls(renderer);
+
+    return ok;
+  }
+
   void runScene(vke::VulkanEngine& renderer,
                 const Options& options,
                 const Held& held)
@@ -238,9 +384,9 @@ namespace {
   }
 
   // Runs the engine in its own scope. With --hold-subsystems the application's references outlive it, which the
-  // engine must survive: it destroys the device whatever is still held.
-  void runEngine(const Options& options,
-                 Held& held)
+  // engine must survive: it destroys the device whatever is still held. Returns false when a null check failed.
+  [[nodiscard]] bool runEngine(const Options& options,
+                               Held& held)
   {
     const vke::EngineConfig engineConfig {
       .window {
@@ -262,6 +408,9 @@ namespace {
 
     createScene(renderer, held);
 
+    // Before the first render(), so the refused submissions would land in the first frame had they left anything
+    const bool nullsRefused = !options.checkNull || checkNull(renderer, held);
+
     runScene(renderer, options, held);
 
     if (options.holdSubsystems)
@@ -272,6 +421,23 @@ namespace {
     {
       held = {};
     }
+
+    return nullsRefused;
+  }
+
+  // Drops what outlived the engine, calling it first with checkInert
+  [[nodiscard]] bool dropHeld(const Options& options,
+                              Held& held)
+  {
+    std::cout << "engine destroyed; holding " << (held.assets ? "its subsystems" : "nothing") << std::endl;
+
+    const bool ok = !options.checkInert || checkInert(held);
+
+    held = {};
+
+    std::cout << "held resources dropped" << std::endl;
+
+    return ok;
   }
 
 } // namespace
@@ -283,12 +449,12 @@ int main(const int argc,
 
   if (!parseOptions(argc, argv, options))
   {
-    std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert]" << std::endl;
+    std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null]" << std::endl;
     return EXIT_FAILURE;
   }
 
 #ifdef _MSC_VER
-  if (options.holdSubsystems)
+  if (options.holdSubsystems || options.checkNull)
   {
     // A failed assertion or an abort must end the run, not wait on a dialog
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
@@ -301,26 +467,15 @@ int main(const int argc,
   {
     Held held;
 
-    runEngine(options, held);
+    const bool nullsRefused = runEngine(options, held);
 
-    if (options.holdSubsystems)
-    {
-      std::cout << "engine destroyed; holding " << (held.assets ? "its subsystems" : "nothing") << std::endl;
+    const bool heldHarmless = !options.holdSubsystems || dropHeld(options, held);
 
-      const bool ok = !options.checkInert || checkInert(held);
-
-      held = {};
-
-      std::cout << "held resources dropped" << std::endl;
-
-      return ok ? EXIT_SUCCESS : EXIT_FAILURE;
-    }
+    return nullsRefused && heldHarmless ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   catch (const std::exception& e)
   {
     std::cerr << e.what() << std::endl;
     return EXIT_FAILURE;
   }
-
-  return EXIT_SUCCESS;
 }

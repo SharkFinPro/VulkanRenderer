@@ -28,6 +28,7 @@
 #include "components/renderingManager/ViewMask.h"
 #include "components/renderingManager/ViewRules.h"
 #include "utilities/Frustum.h"
+#include "utilities/RequireArgument.h"
 #include "utilities/TransformHistory.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/matrix.hpp>
@@ -1766,6 +1767,7 @@ namespace vke {
                                 const ViewMask viewMask)
   {
     requireActive("Renderer3D::renderObject");
+    requireArgument(renderObject, "Renderer3D::renderObject", "renderObject");
 
     if (isVolumeSurfacePipeline(pipelineType))
     {
@@ -1809,6 +1811,9 @@ namespace vke {
                                         const PipelineType pipelineType,
                                         const ViewMask viewMask)
   {
+    requireActive("Renderer3D::renderPickableObject");
+    requireArgument(renderObject, "Renderer3D::renderPickableObject", "renderObject");
+
     this->renderObject(renderObject, pipelineType, nullptr, viewMask);
 
     const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size() - 1);
@@ -1826,6 +1831,7 @@ namespace vke {
                                  const ViewMask viewMask)
   {
     requireActive("Renderer3D::renderOutline");
+    requireArgument(renderObject, "Renderer3D::renderOutline", "renderObject");
 
     m_outlineObjects.push_back({ renderObject, getOutlineMaskValue(color), viewMask });
   }
@@ -1836,11 +1842,9 @@ namespace vke {
                                  const ViewMask viewMask)
   {
     requireActive("Renderer3D::renderOutline");
+    requireArgument(surface, "Renderer3D::renderOutline", "surface");
 
-    if (surface)
-    {
-      m_volumeOutlines.push_back({ surface, modelMatrix, 0, getOutlineMaskValue(color), viewMask });
-    }
+    m_volumeOutlines.push_back({ surface, modelMatrix, 0, getOutlineMaskValue(color), viewMask });
   }
 
   uint32_t Renderer3D::getOutlineMaskValue(const glm::vec4 color)
@@ -2031,11 +2035,7 @@ namespace vke {
                                        const ViewMask viewMask)
   {
     requireActive("Renderer3D::renderVolumeSurface");
-
-    if (!surface)
-    {
-      return;
-    }
+    requireArgument(surface, "Renderer3D::renderVolumeSurface", "surface");
 
     const uint32_t pickId = mousePicked ? m_mousePicker->renderVolumeSurface(surface, mousePicked) : 0;
 
@@ -2057,6 +2057,7 @@ namespace vke {
   void Renderer3D::renderSmokeSystem(const std::shared_ptr<SmokeSystem>& smokeSystem)
   {
     requireActive("Renderer3D::renderSmokeSystem");
+    requireArgument(smokeSystem, "Renderer3D::renderSmokeSystem", "smokeSystem");
 
     m_smokeSystemsToRender.push_back(smokeSystem);
   }
@@ -2071,11 +2072,7 @@ namespace vke {
                                         const ViewMask viewMask)
   {
     requireActive("Renderer3D::renderParticleSystem");
-
-    if (!system)
-    {
-      throw std::invalid_argument("Renderer3D::renderParticleSystem needs a particle system");
-    }
+    requireArgument(system, "Renderer3D::renderParticleSystem", "system");
 
     const auto submitted = std::ranges::find(m_particleSystemsToRender, system, &ParticleSystemSubmission::system);
 

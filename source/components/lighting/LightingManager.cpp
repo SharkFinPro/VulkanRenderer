@@ -16,6 +16,7 @@
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
 #include "components/renderingManager/ImageResource.h"
 #include "components/renderingManager/renderer3D/DrawRun.h"
+#include "utilities/RequireArgument.h"
 
 #include <algorithm>
 #include <cassert>
@@ -286,6 +287,8 @@ namespace vke {
 
   void LightingManager::renderLight(const std::shared_ptr<Light>& light)
   {
+    requireArgument(light, "LightingManager::renderLight", "light");
+
     const auto lightType = light->getLightType();
 
     if (lightType == LightType::spotLight)
