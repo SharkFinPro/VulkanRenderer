@@ -46,7 +46,7 @@ namespace {
       throw std::runtime_error("Failed to load the font");
     }
 
-    return std::make_shared<FakeFont>(name, size);
+    return std::make_shared<FakeFont>(FakeFont { name, size });
   }
 
   template<typename Error, typename Call>
