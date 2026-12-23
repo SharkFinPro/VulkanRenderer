@@ -5,6 +5,7 @@
 #include "components/pipelines/GraphicsPipeline.h"
 #include "components/renderingManager/Bloom.h"
 #include "components/renderingManager/Exposure.h"
+#include "components/renderingManager/Temporal.h"
 #include "components/renderingManager/renderer3D/Renderer3D.h"
 #include <utility>
 #include <vector>
@@ -122,6 +123,20 @@ namespace vke::PipelineConfig {
                                                { sceneImageDescriptorSetLayout, exposureDescriptorSetLayout,
                                                  bloomLevelDescriptorSetLayout },
                                                sizeof(TonemapBloomPush), displayColorFormat);
+  }
+
+  // The temporal resolve: the chain's image (set 0), the history the last frame wrote (set 1), the view's velocity and
+  // depth (set 2) and the view's exposure set (set 3, of which only the exposure buffer is read) into one history
+  // image, which is sceneColorFormat like the image it replaces in the chain
+  inline GraphicsPipelineOptions createTemporalResolvePipelineOptions(
+    const vk::DescriptorSetLayout sceneImageDescriptorSetLayout,
+    const vk::DescriptorSetLayout velocityImagesDescriptorSetLayout,
+    const vk::DescriptorSetLayout exposureDescriptorSetLayout)
+  {
+    return createFullscreenPassPipelineOptions("assets/shaders/post/TemporalResolve.frag.spv", gps::colorBlendState,
+                                               { sceneImageDescriptorSetLayout, sceneImageDescriptorSetLayout,
+                                                 velocityImagesDescriptorSetLayout, exposureDescriptorSetLayout },
+                                               sizeof(TemporalResolvePush), sceneColorFormat);
   }
 
   // Bloom prefilter: the exposed, thresholded scene image into level 0. Set 0 is the image, set 1 the exposure set.

@@ -132,7 +132,7 @@ namespace vke {
     renderInfo->commandBuffer->bindVertexBuffers(0, { m_vertexBuffers[renderInfo->currentFrame] }, offsets);
 
     const LinePC pushConstants {
-      .viewProjection = renderInfo->getProjectionMatrix() * renderInfo->viewMatrix,
+      .viewProjection = renderInfo->getJitteredProjectionMatrix() * renderInfo->viewMatrix,
       .viewportSize = { static_cast<float>(renderInfo->extent.width), static_cast<float>(renderInfo->extent.height) },
       .alphaScale = alphaScale,
       .viewMask = renderInfo->viewMask.getBits()

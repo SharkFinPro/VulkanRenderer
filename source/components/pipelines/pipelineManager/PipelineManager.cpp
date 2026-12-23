@@ -319,6 +319,11 @@ namespace vke {
 
     createGraphicsPipeline(PipelineType::velocityDebug,
       PipelineConfig::createVelocityDebugPipelineOptions(renderingManager->getVelocityImagesDescriptorSetLayout()));
+
+    createGraphicsPipeline(PipelineType::temporalResolve,
+      PipelineConfig::createTemporalResolvePipelineOptions(renderingManager->getOffscreenImageDescriptorSetLayout(),
+                                                           renderingManager->getVelocityImagesDescriptorSetLayout(),
+                                                           renderingManager->getExposureDescriptorSetLayout()));
   }
 
   void PipelineManager::createMiscPipelines(const std::shared_ptr<AssetManager>& assetManager,

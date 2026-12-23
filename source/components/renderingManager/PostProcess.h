@@ -40,15 +40,29 @@ namespace vke {
     float radius = 1.0f;
   };
 
-  // The defaults leave the scene as the 8-bit pipeline showed it: clamped, scaled by exactly 1, without bloom
+  // Temporal anti-aliasing: the projection is jittered by a sub-pixel offset each frame and the frames are blended,
+  // with the history reprojected by the velocity buffer. It is on only while taaActive.
+  struct TaaSettings {
+    bool enabled = false;
+    // The share of each frame's own color in the result, in [s_minTaaCurrentWeight, s_maxTaaCurrentWeight]; a smaller
+    // share is smoother and lags more
+    float currentWeight = 0.1f;
+  };
+
+  // The defaults leave the scene as the 8-bit pipeline showed it: clamped, scaled by exactly 1, without bloom or
+  // temporal anti-aliasing
   struct PostProcessSettings {
     TonemapOperator tonemap = TonemapOperator::clamp;
     ExposureSettings exposure;
     BloomSettings bloom;
+    TaaSettings taa;
     PostDebugView debugView = PostDebugView::none;
   };
 
   inline constexpr float s_maxBloomRadius = 4.0f;
+
+  inline constexpr float s_minTaaCurrentWeight = 0.02f;
+  inline constexpr float s_maxTaaCurrentWeight = 0.5f;
 
   // Whether a view records and holds bloom: it is enabled and adds something. An intensity of 0 is off, so it records
   // no pass and builds no image.
@@ -57,10 +71,17 @@ namespace vke {
     return bloom.enabled && bloom.intensity > 0.0f;
   }
 
-  // Whether the view records a velocity pass and holds the images for it. Today only the velocity debug view asks.
+  // Whether the view jitters its projection and records the temporal resolve
+  [[nodiscard]] constexpr bool taaActive(const TaaSettings& taa)
+  {
+    return taa.enabled;
+  }
+
+  // Whether the view records a velocity pass and holds the images for it: the velocity debug view asks, and so does
+  // temporal anti-aliasing, which reprojects its history with it
   [[nodiscard]] constexpr bool velocityWanted(const PostProcessSettings& settings)
   {
-    return settings.debugView == PostDebugView::velocity;
+    return settings.debugView == PostDebugView::velocity || taaActive(settings.taa);
   }
 
   // The exposure values stay within [-s_maxExposureEv, s_maxExposureEv], far past what a half float scene can show
@@ -85,13 +106,21 @@ namespace vke {
       && b.radius <= s_maxBloomRadius;
   }
 
+  [[nodiscard]] inline bool isValidTaaSettings(const TaaSettings& t)
+  {
+    return std::isfinite(t.currentWeight) && t.currentWeight >= s_minTaaCurrentWeight
+      && t.currentWeight <= s_maxTaaCurrentWeight;
+  }
+
   // The EVs finite and within +-s_maxExposureEv, minEv <= maxEv, speeds finite and not negative, enums in range, the
   // bloom's values finite with intensity and threshold not negative, knee in [0, 1] and radius in
-  // (0, s_maxBloomRadius], the debug view a known one
+  // (0, s_maxBloomRadius], the TAA current weight in [s_minTaaCurrentWeight, s_maxTaaCurrentWeight], the debug view a
+  // known one
   [[nodiscard]] inline bool isValidPostProcessSettings(const PostProcessSettings& settings)
   {
     return settings.tonemap <= TonemapOperator::khronosPbrNeutral && isValidExposureSettings(settings.exposure)
-      && isValidBloomSettings(settings.bloom) && settings.debugView <= PostDebugView::velocity;
+      && isValidBloomSettings(settings.bloom) && isValidTaaSettings(settings.taa)
+      && settings.debugView <= PostDebugView::velocity;
   }
 
 } // namespace vke

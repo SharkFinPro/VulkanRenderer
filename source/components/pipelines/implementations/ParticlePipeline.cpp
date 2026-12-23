@@ -134,7 +134,7 @@ namespace vke {
   {
     const CameraUniform camera {
       .view = renderInfo.viewMatrix,
-      .proj = renderInfo.getProjectionMatrix()
+      .proj = renderInfo.getJitteredProjectionMatrix()
     };
 
     m_cameraUniform->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &camera);

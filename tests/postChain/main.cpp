@@ -1,6 +1,7 @@
 // Headless checks of the post chain plan: how a view's settings build its chain, which chains are valid, and which image
 // each pass reads and writes for chains of any length and mix of kinds. No engine, no GPU: ctest runs this.
 #include "source/components/renderingManager/PostChain.h"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <iostream>
@@ -60,6 +61,29 @@ namespace {
           "the debug view stands alone however the bloom is held");
     check(vke::buildPostChain(vke::PostChainOptions { .bloom = true }, passes) == 2,
           "a held bloom without the debug view is the bloom and tonemap");
+
+    settings = {};
+    settings.taa.enabled = true;
+    check(chainOf(settings) == std::vector { PostPass::temporal, PostPass::tonemap },
+          "temporal anti-aliasing resolves before the tonemap");
+
+    settings.bloom.enabled = true;
+    check(chainOf(settings) == std::vector { PostPass::temporal, PostPass::bloom, PostPass::tonemap },
+          "the bloom reads the resolved image: temporal, bloom, tonemap");
+
+    settings.debugView = vke::PostDebugView::velocity;
+    check(chainOf(settings) == std::vector { PostPass::velocityDebug },
+          "the debug view replaces the temporal resolve too");
+
+    check(vke::buildPostChain(vke::PostChainOptions { .temporal = true, .velocityDebug = true }, passes) == 1,
+          "the debug view stands alone however the history is held");
+    check(vke::buildPostChain(vke::PostChainOptions { .temporal = true }, passes) == 2,
+          "a held history without the debug view is the resolve and tonemap");
+
+    settings = {};
+    settings.taa.enabled = false;
+    settings.taa.currentWeight = 0.3f;
+    check(chainOf(settings) == std::vector { PostPass::tonemap }, "a disabled TAA adds no pass");
   }
 
   void checkValidity()
@@ -82,6 +106,12 @@ namespace {
           "two final passes are invalid");
     check(!vke::isValidPostChain(std::array { PostPass::velocityDebug, PostPass::tonemap }),
           "two final passes are invalid in either order");
+    check(vke::isValidPostChain(std::array { PostPass::temporal, PostPass::tonemap }),
+          "temporal then tonemap is valid");
+    check(!vke::isValidPostChain(std::array { PostPass::temporal, PostPass::temporal, PostPass::tonemap }),
+          "the temporal pass at most once");
+    check(!vke::isValidPostChain(std::array { PostPass::tonemap, PostPass::temporal }),
+          "the temporal pass must come before the final pass");
   }
 
   void checkBuiltChainsAreValid()
@@ -95,6 +125,10 @@ namespace {
     const auto bloomed = chainOf(settings);
     check(vke::isValidPostChain(bloomed), "the settings with bloom build a valid chain");
 
+    settings.taa.enabled = true;
+    const auto resolved = chainOf(settings);
+    check(vke::isValidPostChain(resolved), "the settings with TAA and bloom build a valid chain");
+
     settings.debugView = vke::PostDebugView::velocity;
     const auto debug = chainOf(settings);
     check(vke::isValidPostChain(debug), "the settings with the velocity debug view build a valid chain");
@@ -105,6 +139,7 @@ namespace {
     check(vke::postPassKind(PostPass::bloom) == PostPassKind::side, "bloom is a side pass");
     check(vke::postPassKind(PostPass::tonemap) == PostPassKind::final, "the tonemap is the final pass");
     check(vke::postPassKind(PostPass::velocityDebug) == PostPassKind::final, "the velocity debug view is a final pass");
+    check(vke::postPassKind(PostPass::temporal) == PostPassKind::temporal, "the resolve is a temporal pass");
     check(!vke::s_postPassesNeedPingPong, "no pass is a transform, so no view needs the ping-pong image");
   }
 
@@ -127,6 +162,19 @@ namespace {
     check(vke::postChainHas(bloomed, PostPass::bloom) && !vke::postChainHas(alone, PostPass::bloom),
           "postChainHas finds the bloom");
     check(!vke::postChainNeedsPingPong(bloomed), "a chain of side and final passes needs no ping-pong image");
+
+    const std::array resolved { PostPass::temporal, PostPass::bloom, PostPass::tonemap };
+    const vke::PostStep resolve = vke::postStep(resolved, 0);
+    const vke::PostStep resolvedBloom = vke::postStep(resolved, 1);
+    const vke::PostStep resolvedTonemap = vke::postStep(resolved, 2);
+
+    check(resolve.source == PostImage::scene && resolve.destination == PostImage::temporal,
+          "the resolve reads the scene and writes the history image");
+    check(resolvedBloom.source == PostImage::temporal && resolvedBloom.destination == PostImage::none,
+          "the bloom after the resolve reads the history image");
+    check(resolvedTonemap.source == PostImage::temporal && resolvedTonemap.destination == PostImage::display,
+          "the tonemap after the resolve reads the history image");
+    check(!vke::postChainNeedsPingPong(resolved), "the resolve needs no ping-pong image: it writes the history");
 
     const std::array debug { PostPass::velocityDebug };
     const vke::PostStep debugStep = vke::postStep(debug, 0);
@@ -191,6 +239,32 @@ namespace {
               "side passes between transforms keep the alternation");
   }
 
+  void checkTemporalSequences()
+  {
+    constexpr PostPassKind t = PostPassKind::transform;
+    constexpr PostPassKind s = PostPassKind::side;
+    constexpr PostPassKind f = PostPassKind::final;
+    constexpr PostPassKind h = PostPassKind::temporal;
+
+    checkPlan({ h, f }, { { PostImage::scene, PostImage::temporal }, { PostImage::temporal, PostImage::display } },
+              "a temporal pass then the final reads the history");
+
+    checkPlan({ s, h, s, f },
+              { { PostImage::scene, PostImage::none }, { PostImage::scene, PostImage::temporal },
+                { PostImage::temporal, PostImage::none }, { PostImage::temporal, PostImage::display } },
+              "a side pass before the temporal pass reads the scene, one after it the history");
+
+    checkPlan({ t, h, f },
+              { { PostImage::scene, PostImage::pingPong }, { PostImage::pingPong, PostImage::temporal },
+                { PostImage::temporal, PostImage::display } },
+              "a temporal pass after a transform reads its image");
+
+    checkPlan({ h, t, f },
+              { { PostImage::scene, PostImage::temporal }, { PostImage::temporal, PostImage::scene },
+                { PostImage::scene, PostImage::display } },
+              "a transform after the temporal pass writes the scene image, never the history");
+  }
+
   struct ChainProperties {
     bool chained = true;
     bool noSelfCopy = true;
@@ -214,29 +288,44 @@ namespace {
       totals.sidesKeep = totals.sidesKeep && (kinds[i] != PostPassKind::side || destination == PostImage::none);
       totals.displayOnlyLast = totals.displayOnlyLast && (destination == PostImage::display) == (i + 1 == kinds.size());
 
-      if (kinds[i] == PostPassKind::transform)
+      if (kinds[i] == PostPassKind::transform || kinds[i] == PostPassKind::temporal)
       {
         current = destination;
       }
     }
   }
 
-  // Properties over every chain of up to six passes of the three kinds that ends in the final pass
+  // Properties over every chain of up to six passes of the four kinds that ends in the final pass and has at most one
+  // temporal pass, which a valid chain has
   void checkProperties()
   {
+    constexpr std::array nonFinal { PostPassKind::transform, PostPassKind::side, PostPassKind::temporal };
+
     ChainProperties totals;
 
     for (std::size_t length = 1; length <= 6; ++length)
     {
-      const std::size_t combinations = std::size_t { 1 } << (length - 1);
+      std::size_t combinations = 1;
 
-      for (std::size_t bits = 0; bits < combinations; ++bits)
+      for (std::size_t i = 0; i + 1 < length; ++i)
+      {
+        combinations *= nonFinal.size();
+      }
+
+      for (std::size_t code = 0; code < combinations; ++code)
       {
         Kinds kinds;
+        std::size_t rest = code;
 
         for (std::size_t i = 0; i + 1 < length; ++i)
         {
-          kinds.push_back((bits >> i) & 1 ? PostPassKind::side : PostPassKind::transform);
+          kinds.push_back(nonFinal[rest % nonFinal.size()]);
+          rest /= nonFinal.size();
+        }
+
+        if (std::count(kinds.begin(), kinds.end(), PostPassKind::temporal) > 1)
+        {
+          continue;
         }
 
         kinds.push_back(PostPassKind::final);
@@ -252,6 +341,8 @@ namespace {
 
   void checkNames()
   {
+    check(std::string_view(vke::postPassName(PostPass::temporal)) == "Temporal", "the resolve's span name");
+    check(vke::postPassPipeline(PostPass::temporal) == vke::PipelineType::temporalResolve, "the resolve's pipeline");
     check(std::string_view(vke::postPassName(PostPass::bloom)) == "Bloom", "bloom's span name");
     check(std::string_view(vke::postPassName(PostPass::tonemap)) == "Tonemap", "tonemap's span name");
     check(vke::postPassPipeline(PostPass::tonemap) == vke::PipelineType::tonemap, "tonemap's pipeline");
@@ -273,6 +364,7 @@ int main()
   checkKinds();
   checkPlannedChains();
   checkTransformSequences();
+  checkTemporalSequences();
   checkProperties();
   checkNames();
 

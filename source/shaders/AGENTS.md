@@ -22,6 +22,8 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     `post/Tonemap.frag` and `post/ExposureAverage.comp` push blocks <-> `TonemapPush`, `ExposureAveragePush` there
   - `post/Bloom.glsl` and the `post/Bloom*.frag`, `post/TonemapBloom.frag` push blocks <-> `renderingManager/Bloom.h`
     (`bloom` reads them)
+  - `post/Temporal.glsl` and the `post/TemporalResolve.frag` push block <-> `renderingManager/Temporal.h`
+    (`temporal` reads them; the jitter sequence and the projection offset are C++ only, in `jitterProjection`)
   - `common/Velocity.glsl` <-> `renderingManager/Velocity.h` (`velocity` reads the shader); `post/VelocityDebug.frag`
     and `foliage/VelocitySwordfern.vert` push blocks <-> `VelocityDebugPush` there and
     `swordfern::VelocityPushConstant`; `common/CurtainDisplacement.glsl` is shared by `Curtain.vert` and

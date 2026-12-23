@@ -62,6 +62,17 @@ namespace {
     }
   }
 
+  std::shared_ptr<vke::View> createSceneView(const vke::VulkanEngine& renderer,
+                                             const int argc,
+                                             char** argv)
+  {
+    return renderer.getRenderingManager()->createView({
+      .name = "Scene View",
+      .camera = renderer.getCamera(),
+      .postProcess = parsePostProcessArgs(argc, argv)
+    });
+  }
+
   // A frame and crosshair over the scene view
   void addSceneOverlay(vke::View& sceneView)
   {
@@ -183,7 +194,7 @@ int main(const int argc,
 
     vke::VulkanEngine renderer(engineConfig);
 
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+    const auto sceneView = createSceneView(renderer, argc, argv);
 
     const auto gui = renderer.getImGuiInstance();
 

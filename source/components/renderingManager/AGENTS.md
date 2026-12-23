@@ -58,7 +58,7 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
 - A view's bloom images exist only while `bloomActive` (enabled, intensity above 0), set by
   `RenderTarget::setBloomWanted` in `collectRenderedViews`; the post chain is built from whether the target holds them,
   never from the live settings, so a settings change after collection cannot leave a bloom pass without images.
-- A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (today the velocity debug view), set by
+- A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (the debug view and TAA), set by
   `RenderTarget::setVelocityWanted` in `collectRenderedViews`; the prepass and the debug pass follow the collected
   decision (`RenderInfo::velocity`, `RenderTarget::getDebugView`), never the live settings. A view that does not want
   velocity records no pass or barrier, writes no previous-model data and holds no image; a frame no rendered view
@@ -67,6 +67,13 @@ Related design notes: [lighting-and-shadows.md](../../../docs/architecture/light
   object's in the `TransformHistory` the renderer keeps on it; never grow `ObjectData` for them. A new opaque pipeline
   drawn in the scene pass gets a velocity variant (`velocityPipelineFor`) that culls as it does and says whether it
   declares its push constants, or the pixels it covers show the background velocity.
+- A view's temporal anti-aliasing (`TemporalTarget`, `Temporal.h`) exists only while `taaActive`, set by
+  `RenderTarget::setTemporalWanted` in `collectRenderedViews`, and the chain and the jitter follow that collected
+  decision. Everything that rasterizes or traces into the scene color uses `RenderInfo::getJitteredProjectionMatrix()`;
+  culling, picking, the cascades' fit and the velocity view-projections use the unjittered `getProjectionMatrix()`, or
+  the velocity gets the jitter and the picking and culling drift. A new user of the projection picks one on purpose
+  ([rendering.md](../../../docs/architecture/rendering.md#temporal-anti-aliasing)). A view without TAA has a zero jitter
+  and gets the same matrices as before.
 - A view's post processing (`PostProcessSettings`) costs nothing it does not use: a manual exposure records no pass,
   barrier or buffer write, and a per-frame descriptor set is never rewritten for it. The target still holds the two
   small exposure buffers (1 KiB histogram, 16 B state) and one exposure set per frame, and the tonemap binds set 1

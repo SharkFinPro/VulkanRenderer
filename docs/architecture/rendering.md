@@ -87,11 +87,12 @@ recorded is never rewritten.
   `GraphicsPipelineOptions` default.
 - After the scene pass, outside its render pass, each view runs a post chain built every frame from its settings
   (`buildPostChain` in `PostChain.h`, headless test `postChain`) over its own images, in a "Post" GPU span with one
-  nested span per pass. A pass is a transform (reads a source image, writes the next one), a side pass (writes images
-  of its own and leaves the chain's image alone, like `bloom`) or the final pass. Transforms ping-pong between the scene
-  resolve image and a ping-pong image of the target, which exists only if some pass can be a transform, and the last
-  pass, `tonemap`, writes the view's 8-bit display image (`displayColorFormat`). The display image is what ImGui and the
-  swapchain blit sample; nothing else samples the scene resolve image.
+  nested span per pass. A pass is a transform (reads a source image, writes the next one), a temporal pass (reads the
+  chain's image and writes the view's history image, which then is the chain's image), a side pass (writes images of
+  its own and leaves the chain's image alone, like `bloom`) or the final pass. Transforms ping-pong between the scene
+  resolve image and a ping-pong image of the target, which exists only if some pass can be a transform (none can
+  today), and the last pass, `tonemap`, writes the view's 8-bit display image (`displayColorFormat`). The display
+  image is what ImGui and the swapchain blit sample; nothing else samples the scene resolve image.
 - Each pass is a fullscreen triangle in a single-sample pass without depth that reads its source through the target's
   sampled-image set (`RenderTarget::getPostSourceDescriptorSet`) and discards its destination's old contents
   (`beginPostRendering`, `endPostRendering`).
@@ -152,6 +153,9 @@ recorded is never rewritten.
   fullscreen pass that shows an internal image; `PostPass::velocityDebug` shows the velocity buffer
   ([Velocity buffer](#velocity-buffer)). While one is shown the chain has no bloom and the automatic exposure is not
   measured, since nothing reads them.
+- Temporal anti-aliasing (`TaaSettings`, off by default) is a pass of its own kind, `PostPassKind::temporal`, not a
+  transform: a "Temporal" span between "Exposure" and "Bloom" that writes the view's history image, so the bloom and the
+  tonemap read its output; [Temporal anti-aliasing](#temporal-anti-aliasing) has it.
 - A new pass is an enumerator of `PostPass`, its span name and pipeline in `postPassName` and `postPassPipeline`, a
   `PipelineType` with its pipeline (`PipelineManager::createMiscPipelines`; an HDR pass renders into
   `sceneColorFormat`), and a place in `buildPostChain` before `tonemap`. The scene resolve image is also readable by
@@ -159,13 +163,13 @@ recorded is never rewritten.
 
 ## Velocity buffer
 
-- A view that wants velocity (`velocityWanted(settings)` in `PostProcess.h`: today the velocity debug view; temporal
-  anti-aliasing will add to it) records a velocity prepass, a "Velocity" GPU span before its "Scene" span, into a
+- A view that wants velocity (`velocityWanted(settings)` in `PostProcess.h`: the velocity debug view and temporal
+  anti-aliasing) records a velocity prepass, a "Velocity" GPU span before its "Scene" span, into a
   `VelocityTarget`: a single-sample `velocityFormat` image (RG16F) and a single-sample depth image
   (`PhysicalDevice::findDepthFormat`), at the view's extent, both sampled by later passes through one set
   (`RenderTargetLayouts::getVelocityImagesDescriptorSetLayout`: velocity at binding 0, depth at 1, readable by the
-  fragment and compute stages, so a temporal resolve can be either). A view that does not want it records no pass or
-  barrier, writes no buffer, and holds no image, set or previous-model data.
+  fragment and compute stages; the temporal resolve reads it in the fragment stage). A view that does not want it
+  records no pass or barrier, writes no buffer, and holds no image, set or previous-model data.
 - Convention (`shaders/common/Velocity.glsl`, mirrored by `Velocity.h`; headless test `velocity` reads both): a
   pixel's velocity is its UV now minus its UV in the previous frame, both from the unjittered view-projections (UV is
   clip xy / w * 0.5 + 0.5, origin top left), so it points from where the surface was to where it is, and one pixel is
@@ -174,7 +178,8 @@ recorded is never rewritten.
   at or behind the camera plane gives no motion, and each component is clamped to +-2 UV (`s_velocityMaxUv`), so a
   previous position just in front of the plane never overflows the half float image or gives infinity or NaN. Jitter
   belongs only in the matrices that place `gl_Position`; the velocity matrices live apart in `VelocityCamera`
-  (`shaders/common/VelocityData.glsl`), so a jitter added later never reaches them.
+  (`shaders/common/VelocityData.glsl`), so the jitter of temporal anti-aliasing never reaches them; the prepass's
+  `gl_Position` takes the jittered scene camera, so its depth lines up with the scene's pixels.
 - The prepass is its own dynamic rendering pass (clear velocity to 0, depth to 1). It reuses the view's culled, sorted
   draw lists (`Renderer3D::renderVelocity`; nothing is culled or sorted again) and draws the opaque geometry through
   the velocity variants (`velocityPipelineFor` in `PipelineTypes.h`, which also says whether the variant declares the
@@ -216,6 +221,72 @@ recorded is never rewritten.
   app) shows motion as color: the hue is the direction in the image (red toward +x, the right, a quarter turn on
   toward +y, down), the brightness the length in pixels as sqrt(pixels / 4) up to 1. Geometry with no motion is dark
   grey and background is black.
+
+## Temporal anti-aliasing
+
+- A view with `TaaSettings::enabled` (`taaActive`) jitters its projection, resolves each frame against its history and
+  so averages the sub-pixel samples of several frames. It also wants velocity ([Velocity buffer](#velocity-buffer)), so
+  it records the prepass and holds the velocity images. `RenderingManager::prepareViewTarget` decides it per view, like
+  bloom and velocity (`RenderTarget::setTemporalWanted`, not with the velocity debug view), and the recording follows
+  that collected decision (the target holds a `TemporalTarget`, `RenderInfo::jitter`), never the live settings. A view
+  without it records no pass or barrier, holds no image and has a zero jitter, so its matrices are what they were.
+- Jitter (`Temporal.h`, headless test `temporal`): an 8 phase Halton(2, 3) sequence, minus its mean so a cycle averages
+  to no offset, in pixels within [-0.5, 0.5]. The phase advances once per rendered frame of the view
+  (`TemporalHistory::advance`, in `collectRenderedViews`) and starts over with the history. `jitterProjection` moves the
+  image by the jitter, right and down for positive values: clip x and y gain `ndc * w`, which takes `proj[2][0]` and
+  `proj[2][1]` minus `2 * jitter / extent` (a positive term would move it the other way; the Y flip is already in the
+  projection, so both axes have the same form). Depth and w do not change.
+- Who is jittered: `RenderInfo::getJitteredProjectionMatrix()` is for everything that rasterizes or traces into the
+  view's scene color: the scene camera uniform (so the scene pass, the outline mask and the velocity prepass's
+  `gl_Position`), the grid, the sky pass's `projInverse`, lines, the foliage view projection, particles, smoke and the
+  ray tracing camera (primary rays go through the jittered `projInverse`). `getProjectionMatrix()` stays unjittered,
+  and is what culling (scene, picking and outline lists, particle systems), mouse picking, the directional cascades'
+  fit to the camera frustum and the velocity camera's view-projections use, so the velocity carries no jitter. The
+  picking pass reads the scene camera unjittered: a view that picks writes the camera unjittered first and the
+  jittered one after the picking pass (`Renderer3D::recordJitteredSceneCamera`, behind a barrier that also waits for
+  the first write), and a view that does not pick writes it once. A change that adds a user of the projection chooses
+  one of the two on purpose.
+- The resolve (`post/TemporalResolve.frag`, `post/Temporal.glsl`, mirrored by `Temporal.h`) reads the chain's image (the
+  scene resolve), the history and the view's velocity and depth. It takes the velocity of the closest depth in the 3 x 3
+  neighborhood, so an edge keeps the motion of what is in front. Where nothing opaque is around (depth 1) the pixel is
+  sky, a direction at infinity, so only the camera's rotation moves it (`skyVelocity`): its world position minus the
+  eye is a point at w = 0 that a translation of the camera does not move, reprojected with the previous
+  view-projection through the push constants `clipToPreviousDirection` and `worldWRow` (built in double precision by
+  `makeTemporalResolvePush`; `cameraVelocity` and the velocity buffer keep their own convention, which places that
+  background at a finite distance). It samples the history at `uv - velocity` with an optimized Catmull-Rom filter
+  (five bilinear taps, not below 0) and clips it, in YCoCg, along the line to the mean into the box of the 3 x 3 mean
+  plus and minus one deviation of the current frame. The result blends the current color in by `currentWeight`, scaled
+  by 1 / (1 + luma) of each side so a bright flicker does not win, where luma is the exposed luminance (the color's
+  luminance times this frame's exposure scale), so the blend does not depend on the scale of the scene's units. The
+  scale is the manual one in the push (`exposureScale`) or, with automatic exposure, the exposure buffer the pass before
+  wrote, read from the exposure set bound at set 3 as the bloom prefilter and the tonemap read it. A previous
+  position outside the image, or a history that holds no frame, gives the current color. The current taps are
+  sanitized (NaN as 0, within [0, `s_temporalMaxValue`]) and so is the history sample, so a NaN or infinity in the
+  scene never enters the history.
+- History (`TemporalTarget`): two `sceneColorFormat` images at the view's extent, made the first frame TAA is on and
+  retired through the deferred queue when it turns off, with a set for each written once. Each frame the resolve writes
+  one and reads the other, then they swap, and `PostImage::temporal` makes the chain go on from the one just written
+  (`postSource`, `postDestination`), so the history needs no copy and the ping-pong image still does not exist. There
+  is one pair per view, not per frame in flight: the barriers order a frame's passes after the previous frames' reads.
+  The written image goes from UNDEFINED to the attachment layout after its last reads (fragment stage), then to
+  shader read for the bloom, the tonemap and the next frame's resolve; the first frame also gives the image it reads a
+  readable layout. The velocity images are read in the fragment stage after the prepass's end barrier.
+- The history holds no frame (the resolve outputs the current color) in the first frame of a new target, which is the
+  first TAA frame, one after a resize or a swapchain rebuild (both build a new target), and the first frame after
+  `View::resetMotionHistory()`, which also restarts the jitter phase. A history is never read before it is written.
+- Chain order: velocity prepass, scene, then post: exposure, temporal, bloom, tonemap. The automatic exposure measures
+  the scene image before the resolve, which is as good as after it (the resolve keeps the energy of a frame). The
+  velocity debug view has no temporal pass.
+- MSAA: the resolve works on the MSAA-resolved scene image, so the device-wide sample count is as it was; with 1 sample
+  the jitter alone gives the anti-aliasing, and with more it smooths what the samples left.
+- Cost: one fullscreen pass over a 3 x 3 neighborhood of the scene image and of depth, five history taps and one
+  velocity fetch, plus the velocity prepass, which is an extra pass over the opaque geometry, and two RGBA16F images (16
+  bytes a pixel, 133 MB at 4K) on top of the velocity images (8 bytes a pixel).
+- Known limits: anything the velocity prepass does not draw (particles, smoke, lines, the grid, 2D, the cloud, the
+  crosses and snake pipelines, and what ray tracing draws without a raster twin) has the camera's own motion, so a
+  moving one smears or ghosts until the clip catches up, and a transparent effect behind which the history shows
+  ghosts; a fern whose params the application changes between frames is not tracked ([foliage.md](foliage.md)); and
+  a ray traced view is anti-aliased by one sample a frame, so its edges settle over the 8 phases.
 
 ## The scene set
 
@@ -310,7 +381,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
 ## Ray tracing
 
 - With ray tracing on, the ray generation shader also writes the primary hit's depth (the value raster would write,
-  `RenderInfo::getProjectionMatrix()`; a translucent cloud reports what is behind it), and a composite pass
+  `RenderInfo::getJitteredProjectionMatrix()`, whose depth is the unjittered projection's; a translucent cloud reports
+  what is behind it), and a composite pass
   (`PipelineType::rayTracingComposite`) writes the traced color and depth into the same multisampled scene pass.
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
   opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
@@ -392,8 +464,10 @@ an outlined object that isn't submitted is outlined as opaque, and one submitted
 ## Projection
 
 Each view's field of view and clip planes are set with `View::setProjectionParameters` and travel in
-`RenderInfo`, whose `getProjectionMatrix()` is the camera projection for raster and mouse picking. Ray tracing takes
-its field of view and clip planes, cutting camera rays at the planes' view-space depth (lights have their own
+`RenderInfo`, whose `getProjectionMatrix()` is the camera projection for culling, mouse picking and the velocity
+matrices and whose `getJitteredProjectionMatrix()` is what rasterizing and tracing into the scene color use (the same
+matrix unless the view has temporal anti-aliasing, [Temporal anti-aliasing](#temporal-anti-aliasing)). Ray tracing
+takes its field of view and clip planes, cutting camera rays at the planes' view-space depth (lights have their own
 projections).
 
 ## Present mode and frame rate cap

@@ -110,8 +110,10 @@ namespace vke {
     [[nodiscard]] const PostProcessSettings& getPostProcessSettings() const;
 
     // Tells the velocity buffer the camera jumped (a cut, a teleport), so the next frame shows no motion from the
-    // pose before it instead of one frame of enormous motion. A view that keeps no velocity ignores it. Takes effect
-    // from the next frame; the first frame a view records velocity, and the first after a resize, start fresh as well.
+    // pose before it instead of one frame of enormous motion. It also restarts the temporal anti-aliasing history
+    // (the next resolve shows the current frame alone) and its jitter phase. A view that keeps no velocity or history
+    // ignores it. Takes effect from the next frame; the first frame a view records velocity, and the first after a
+    // resize, start fresh as well.
     void resetMotionHistory();
 
     void setDraws2D(bool draws2D);

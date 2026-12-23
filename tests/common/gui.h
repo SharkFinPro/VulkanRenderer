@@ -35,7 +35,70 @@ inline vke::PostDebugView parseDebugView(const std::string& text)
   throw std::invalid_argument("--debug-view must be none or velocity");
 }
 
-// The post processing a test app starts its view with: --debug-view none|velocity, other flags ignored
+// The value of --taa-weight: a finite number within the weights TaaSettings accepts
+inline float parseTaaWeight(const std::string& text)
+{
+  const auto malformed = [] {
+    return std::invalid_argument("--taa-weight needs a number from " + std::to_string(vke::s_minTaaCurrentWeight)
+                                 + " to " + std::to_string(vke::s_maxTaaCurrentWeight));
+  };
+
+  size_t used = 0;
+  float weight = 0.0f;
+
+  try
+  {
+    weight = std::stof(text, &used);
+  }
+  catch (const std::logic_error&)
+  {
+    throw malformed();
+  }
+
+  vke::TaaSettings taa;
+  taa.currentWeight = weight;
+
+  if (used != text.size() || !vke::isValidTaaSettings(taa))
+  {
+    throw malformed();
+  }
+
+  return weight;
+}
+
+// Reads --taa and --taa-weight F at argv[i] into taa, leaving i on the last argument it used; false when argv[i] is
+// another flag
+inline bool parseTaaFlag(const int argc,
+                         char** argv,
+                         int& i,
+                         vke::TaaSettings& taa)
+{
+  const std::string_view flag = argv[i];
+
+  if (flag == "--taa")
+  {
+    taa.enabled = true;
+
+    return true;
+  }
+
+  if (flag != "--taa-weight")
+  {
+    return false;
+  }
+
+  if (i + 1 >= argc)
+  {
+    throw std::invalid_argument("--taa-weight needs a value");
+  }
+
+  taa.currentWeight = parseTaaWeight(argv[++i]);
+
+  return true;
+}
+
+// The post processing a test app starts its view with: --debug-view none|velocity, --taa and --taa-weight F, other
+// flags ignored
 inline vke::PostProcessSettings parsePostProcessArgs(const int argc,
                                                      char** argv)
 {
@@ -51,6 +114,10 @@ inline vke::PostProcessSettings parsePostProcessArgs(const int argc,
       }
 
       settings.debugView = parseDebugView(argv[++i]);
+    }
+    else
+    {
+      parseTaaFlag(argc, argv, i, settings.taa);
     }
   }
 
@@ -554,6 +621,21 @@ inline bool displayBloomOptions(vke::BloomSettings& bloom)
   return changed;
 }
 
+// The temporal anti-aliasing checkbox and, while it is on, its weight; returns whether one changed. The slider clamps
+// to a valid value.
+inline bool displayTaaOptions(vke::TaaSettings& taa)
+{
+  bool changed = ImGui::Checkbox("Temporal AA", &taa.enabled);
+
+  if (taa.enabled)
+  {
+    changed |= ImGui::SliderFloat("TAA current weight", &taa.currentWeight, vke::s_minTaaCurrentWeight,
+                                  vke::s_maxTaaCurrentWeight, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+  }
+
+  return changed;
+}
+
 inline void displayViewPostProcess(vke::View& view)
 {
   static constexpr const char* operatorNames[] { "Clamp", "Reinhard", "ACES (fitted)", "Khronos PBR Neutral" };
@@ -585,13 +667,15 @@ inline void displayViewPostProcess(vke::View& view)
 
   changed |= displayBloomOptions(settings.bloom);
 
+  changed |= displayTaaOptions(settings.taa);
+
   if (changed)
   {
     view.setPostProcessSettings(settings);
   }
 }
 
-// One group of options per view, since each view tonemaps, exposes and blooms on its own
+// One group of options per view, since each view tonemaps, exposes, blooms and anti-aliases on its own
 inline void displayPostProcessOptions(const std::shared_ptr<vke::RenderingManager>& renderingManager)
 {
   for (const auto& view : renderingManager->getViews())

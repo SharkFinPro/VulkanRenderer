@@ -139,6 +139,23 @@ namespace {
     };
   }
 
+  // A memory barrier from one scope to another, recorded now
+  void recordMemoryBarrier(const vke::CommandBuffer& commandBuffer,
+                           const vk::PipelineStageFlags2 srcStage,
+                           const vk::AccessFlags2 srcAccess,
+                           const vk::PipelineStageFlags2 dstStage,
+                           const vk::AccessFlags2 dstAccess)
+  {
+    const vk::MemoryBarrier2 barrier {
+      .srcStageMask = srcStage,
+      .srcAccessMask = srcAccess,
+      .dstStageMask = dstStage,
+      .dstAccessMask = dstAccess
+    };
+
+    commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+  }
+
 } // namespace
 
 namespace vke {
@@ -307,7 +324,8 @@ namespace vke {
                                       const std::shared_ptr<LightingManager>& lightingManager,
                                       const std::shared_ptr<PipelineManager>& pipelineManager,
                                       const size_t viewIndex,
-                                      const bool rayTracing) const
+                                      const bool rayTracing,
+                                      const bool picking) const
   {
     const CommandBuffer& commandBuffer = *viewInfo.commandBuffer;
 
@@ -318,17 +336,14 @@ namespace vke {
       shaderStages |= vk::PipelineStageFlagBits2::eRayTracingShaderKHR;
     }
 
+    constexpr vk::AccessFlags2 reads = vk::AccessFlagBits2::eUniformRead | vk::AccessFlagBits2::eShaderStorageRead;
+
     // Earlier views' reads of the uniforms finish before the writes
-    const vk::MemoryBarrier2 beforeWrites {
-      .srcStageMask = shaderStages,
-      .srcAccessMask = vk::AccessFlagBits2::eUniformRead | vk::AccessFlagBits2::eShaderStorageRead,
-      .dstStageMask = vk::PipelineStageFlagBits2::eAllTransfer,
-      .dstAccessMask = vk::AccessFlagBits2::eTransferWrite
-    };
+    recordMemoryBarrier(commandBuffer, shaderStages, reads, vk::PipelineStageFlagBits2::eAllTransfer,
+                        vk::AccessFlagBits2::eTransferWrite);
 
-    commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &beforeWrites });
-
-    recordCameraUniforms(viewInfo);
+    // The picking pass reads the scene camera without the jitter, which recordJitteredSceneCamera then adds
+    recordCameraUniforms(viewInfo, !(picking && isMousePickingActive()));
 
     lightingManager->recordViewUniforms(commandBuffer, viewInfo.currentFrame, viewInfo.viewPosition);
 
@@ -346,26 +361,44 @@ namespace vke {
       m_rayTracer->recordViewUniforms(viewInfo, m_rayViewClasses.getCullMask(viewIndex));
     }
 
-    const vk::MemoryBarrier2 afterWrites {
-      .srcStageMask = vk::PipelineStageFlagBits2::eAllTransfer,
-      .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
-      .dstStageMask = shaderStages,
-      .dstAccessMask = vk::AccessFlagBits2::eUniformRead | vk::AccessFlagBits2::eShaderStorageRead
-    };
-
-    commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &afterWrites });
+    recordMemoryBarrier(commandBuffer, vk::PipelineStageFlagBits2::eAllTransfer, vk::AccessFlagBits2::eTransferWrite,
+                        shaderStages, reads);
 
     pipelineManager->recordParticleSort(viewInfo, m_particleSystemsToRender);
   }
 
-  void Renderer3D::recordCameraUniforms(const RenderInfo& viewInfo) const
+  void Renderer3D::recordJitteredSceneCamera(const RenderInfo& viewInfo) const
+  {
+    const CommandBuffer& commandBuffer = *viewInfo.commandBuffer;
+
+    // The earlier write of the camera is in the source scope too, so the two writes are ordered with no draw between
+    recordMemoryBarrier(commandBuffer,
+                        vk::PipelineStageFlagBits2::eAllGraphics | vk::PipelineStageFlagBits2::eComputeShader
+                          | vk::PipelineStageFlagBits2::eAllTransfer,
+                        vk::AccessFlagBits2::eUniformRead | vk::AccessFlagBits2::eTransferWrite,
+                        vk::PipelineStageFlagBits2::eAllTransfer, vk::AccessFlagBits2::eTransferWrite);
+
+    recordSceneCamera(viewInfo, true);
+
+    recordMemoryBarrier(commandBuffer, vk::PipelineStageFlagBits2::eAllTransfer, vk::AccessFlagBits2::eTransferWrite,
+                        vk::PipelineStageFlagBits2::eAllGraphics, vk::AccessFlagBits2::eUniformRead);
+  }
+
+  void Renderer3D::recordSceneCamera(const RenderInfo& viewInfo,
+                                     const bool jittered) const
   {
     const SceneCamera camera {
       .view = viewInfo.viewMatrix,
-      .proj = viewInfo.getProjectionMatrix()
+      .proj = jittered ? viewInfo.getJitteredProjectionMatrix() : viewInfo.getProjectionMatrix()
     };
 
     m_cameraUniform->recordUpdate(*viewInfo.commandBuffer, viewInfo.currentFrame, &camera);
+  }
+
+  void Renderer3D::recordCameraUniforms(const RenderInfo& viewInfo,
+                                        const bool jittered) const
+  {
+    recordSceneCamera(viewInfo, jittered);
 
     // A view that records no velocity leaves its block alone
     if (viewInfo.velocity)
@@ -1309,7 +1342,7 @@ namespace vke {
       0,
       SkyPushConstant {
         .viewInverse = glm::inverse(renderInfo->viewMatrix),
-        .projInverse = glm::inverse(renderInfo->getProjectionMatrix())
+        .projInverse = glm::inverse(renderInfo->getJitteredProjectionMatrix())
       }
     );
 
@@ -2200,7 +2233,7 @@ namespace vke {
     pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::grid);
 
     const GridPushConstant gridPC {
-      .viewProj = renderInfo->getProjectionMatrix() * renderInfo->viewMatrix,
+      .viewProj = renderInfo->getJitteredProjectionMatrix() * renderInfo->viewMatrix,
       .viewPosition = renderInfo->viewPosition
     };
 

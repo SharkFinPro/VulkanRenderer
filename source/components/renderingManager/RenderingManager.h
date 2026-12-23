@@ -30,6 +30,7 @@ namespace vke {
   class Renderer3D;
   class Surface;
   class SwapChain;
+  class TemporalTarget;
   class UploadQueue;
   class VelocityTarget;
   class Window;
@@ -237,7 +238,7 @@ namespace vke {
     [[nodiscard]] bool collectRenderedViews(uint32_t currentFrame);
 
     // Makes the view's target hold exactly what the view's settings ask of this frame (bloom images, velocity images,
-    // the debug view the post chain shows) and applies a pending View::resetMotionHistory
+    // the temporal history, the debug view the post chain shows) and applies a pending View::resetMotionHistory
     void prepareViewTarget(View& view,
                            bool rendered) const;
 
@@ -245,6 +246,10 @@ namespace vke {
     // when the view has velocity images
     static void setVelocityInfo(RenderInfo& info,
                                 VelocityTarget* velocityTarget);
+
+    // Gives info the jitter of the frame from the target's history, and moves the history on, when the view has one
+    static void setTemporalInfo(RenderInfo& info,
+                                TemporalTarget* temporalTarget);
 
     // Records everything the rendered views share, then each view's passes
     void recordViews(const std::shared_ptr<PipelineManager>& pipelineManager,
@@ -278,8 +283,14 @@ namespace vke {
     void recordViewPost(size_t viewIndex,
                         const std::shared_ptr<PipelineManager>& pipelineManager);
 
-    // One pass of the chain that is not a side pass: begins its destination, draws the fullscreen triangle with the
-    // pass's pipeline, ends it. bloomed: the chain has a bloom, which the tonemap composites.
+    // The view's temporal resolve: the chain's image, the history and the velocity images into the history's other
+    // image, which the rest of the chain reads
+    void recordViewTemporal(size_t viewIndex,
+                            const PostStep& step,
+                            const std::shared_ptr<PipelineManager>& pipelineManager);
+
+    // One pass of the chain that is not a side or temporal pass: begins its destination, draws the fullscreen triangle
+    // with the pass's pipeline, ends it. bloomed: the chain has a bloom, which the tonemap composites.
     void recordViewPostPass(size_t viewIndex,
                             const PostStep& step,
                             bool bloomed,
