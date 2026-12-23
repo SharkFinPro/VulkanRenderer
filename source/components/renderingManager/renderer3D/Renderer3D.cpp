@@ -83,17 +83,11 @@ namespace {
     }
   }
 
-  [[nodiscard]] bool castsShadows(const std::shared_ptr<vke::Light>& light)
-  {
-    return light->castsShadows();
-  }
-
-  // How many lists the point and spot light shadow maps need: one per cube face of each point light that casts shadows and
-  // one per spot light that does
+  // How many lists the point and spot light shadow maps need: one per cube face of each point light that has a map and
+  // one per spot light that has one
   [[nodiscard]] size_t countShadowLists(const vke::LightingManager& lightingManager)
   {
-    return 6 * static_cast<size_t>(std::ranges::count_if(lightingManager.getPointLightsToRender(), castsShadows)) +
-           static_cast<size_t>(std::ranges::count_if(lightingManager.getSpotLightsToRender(), castsShadows));
+    return 6 * lightingManager.getShadowedPointLights().size() + lightingManager.getShadowedSpotLights().size();
   }
 
   // How many lists one view's directional light shadow maps need: one per configured cascade of each directional light
@@ -854,16 +848,9 @@ namespace vke {
   {
     m_pointShadowListCount = 0;
 
-    // The order and the filter are the ones LightingManager draws the lists in
-    for (const std::shared_ptr<Light>& light : lightingManager.getPointLightsToRender())
+    // The order LightingManager draws the lists in
+    for (const std::shared_ptr<PointLight>& pointLight : lightingManager.getShadowedPointLights())
     {
-      const auto pointLight = LightingManager::asShadowCastingPointLight(light);
-
-      if (!pointLight)
-      {
-        continue;
-      }
-
       // The submissions within the shadow range; each face draws those of them in its frustum
       const glm::vec3 position = pointLight->getPosition();
       const float range = pointLight->getEffectiveShadowRange();
@@ -919,16 +906,9 @@ namespace vke {
   {
     m_spotShadowCount = 0;
 
-    // The order and the filter are the ones LightingManager draws the lists in
-    for (const std::shared_ptr<Light>& light : lightingManager.getSpotLightsToRender())
+    // The order LightingManager draws the lists in
+    for (const std::shared_ptr<SpotLight>& spotLight : lightingManager.getShadowedSpotLights())
     {
-      const auto spotLight = LightingManager::asShadowCastingSpotLight(light);
-
-      if (!spotLight)
-      {
-        continue;
-      }
-
       if (m_spotShadowCount == m_spotShadowRuns.size())
       {
         m_spotShadowRuns.emplace_back();
