@@ -220,6 +220,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/window/PresentMode.h
   components/window/Surface.cpp
   components/window/Surface.h
+  components/window/SurfaceFormat.cpp
+  components/window/SurfaceFormat.h
   components/window/SwapChain.cpp
   components/window/SwapChain.h
   components/window/TitleBar.cpp

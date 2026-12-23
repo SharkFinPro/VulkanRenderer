@@ -1,12 +1,16 @@
 #ifndef VKE_PIPELINETYPES_H
 #define VKE_PIPELINETYPES_H
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 
-// Every pipeline type in enum order, listed once so the enumerators and their names cannot drift apart.
+// Every pipeline type in enum order, listed once so the enumerators and their names cannot drift apart. The group before
+// the blank line is what Renderer3D::renderObject draws (isObjectPipeline); the renderer binds the rest itself.
 #define VKE_PIPELINE_TYPES(X) \
   X(bumpyCurtain) \
   X(crosses) \
@@ -18,8 +22,8 @@
   X(object) \
   X(texturedPlane) \
   X(snake) \
-  X(volumeSurface) \
   \
+  X(volumeSurface) \
   X(ellipse) \
   X(font) \
   X(grid) \
@@ -79,6 +83,25 @@ namespace vke {
     return index < pipelineTypeCount ? pipelineTypeNames[index] : std::string_view{};
   }
 
+  // The pipelines that draw a render object. An allow list, so a pipeline type is refused until it is added here.
+  inline constexpr std::array objectPipelineTypes {
+    PipelineType::bumpyCurtain,
+    PipelineType::crosses,
+    PipelineType::curtain,
+    PipelineType::cubeMap,
+    PipelineType::ellipticalDots,
+    PipelineType::magnifyWhirlMosaic,
+    PipelineType::noisyEllipticalDots,
+    PipelineType::object,
+    PipelineType::texturedPlane,
+    PipelineType::snake
+  };
+
+  [[nodiscard]] constexpr bool isObjectPipeline(const PipelineType pipelineType)
+  {
+    return std::ranges::find(objectPipelineTypes, pipelineType) != objectPipelineTypes.end();
+  }
+
   // View-only pipelines draw aids the ray tracer does not model, drawn by raster over the traced image.
   [[nodiscard]] constexpr bool isViewOnlyPipeline(const PipelineType pipelineType)
   {
@@ -94,6 +117,39 @@ namespace vke {
            pipelineType == PipelineType::volumeSurfacePointLightShadowMap ||
            pipelineType == PipelineType::volumeSurfaceMousePicking ||
            pipelineType == PipelineType::volumeSurfaceOutlineMask;
+  }
+
+  // Throws std::invalid_argument, naming function, unless pipelineType draws a render object. Any other pipeline reads
+  // different sets and vertex data, or draws in another pass, so binding it for an object is invalid.
+  inline void requireObjectPipeline(const PipelineType pipelineType,
+                                    const char* function)
+  {
+    if (isObjectPipeline(pipelineType))
+    {
+      return;
+    }
+
+    const auto name = pipelineTypeName(pipelineType);
+    std::string message = std::string(function) + ": pipeline type " +
+                          (name.empty() ? std::to_string(static_cast<int>(pipelineType)) : std::string(name)) +
+                          " does not draw a render object; ";
+
+    if (isVolumeSurfacePipeline(pipelineType))
+    {
+      throw std::invalid_argument(message + "draw volume surfaces with renderVolumeSurface.");
+    }
+
+    message += "pass one of";
+    const char* separator = " ";
+
+    for (const auto accepted : objectPipelineTypes)
+    {
+      message += separator;
+      message += pipelineTypeName(accepted);
+      separator = ", ";
+    }
+
+    throw std::invalid_argument(message + ".");
   }
 
   // Whether the pipeline discards texels below the alpha cutoff, so picking and the outline mask must cut out the same shape.

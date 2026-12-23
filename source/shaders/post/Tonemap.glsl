@@ -71,10 +71,11 @@ vec3 tonemap(uint op, vec3 color)
   }
 }
 
-// Maps the color as an 8-bit target stores it: NaN as 0, the rest clamped to [0,1]
+// Maps the color as an 8-bit target stores it: NaN as 0, the rest clamped to [0,1]. The result is the image the UI
+// draws alpha blended, so it is opaque whatever alpha the scene holds.
 vec4 tonemapToDisplay(uint op, vec4 color)
 {
-  color = mix(color, vec4(0.0), isnan(color));
+  vec3 rgb = mix(color.rgb, vec3(0.0), isnan(color.rgb));
 
-  return vec4(tonemap(op, color.rgb), clamp(color.a, 0.0, 1.0));
+  return vec4(tonemap(op, rgb), 1.0);
 }

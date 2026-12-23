@@ -43,6 +43,10 @@ add_subdirectory(agentDocs)
 add_test(NAME agentDocs COMMAND agentDocs)
 add_dependencies(build_all agentDocs)
 
+add_subdirectory(blendStates)
+add_test(NAME blendStates COMMAND blendStates)
+add_dependencies(build_all blendStates)
+
 add_subdirectory(cameraKeys)
 add_test(NAME cameraKeys COMMAND cameraKeys)
 add_dependencies(build_all cameraKeys)
@@ -90,6 +94,10 @@ add_dependencies(build_all particleSort)
 add_subdirectory(presentMode)
 add_test(NAME presentMode COMMAND presentMode)
 add_dependencies(build_all presentMode)
+
+add_subdirectory(surfaceFormat)
+add_test(NAME surfaceFormat COMMAND surfaceFormat)
+add_dependencies(build_all surfaceFormat)
 
 add_subdirectory(fog)
 add_test(NAME fog COMMAND fog)
@@ -160,6 +168,10 @@ add_dependencies(build_all lightSelection)
 add_subdirectory(lightValues)
 add_test(NAME lightValues COMMAND lightValues)
 add_dependencies(build_all lightValues)
+
+add_subdirectory(lightShading)
+add_test(NAME lightShading COMMAND lightShading)
+add_dependencies(build_all lightShading)
 
 add_subdirectory(shadowBias)
 add_test(NAME shadowBias COMMAND shadowBias)

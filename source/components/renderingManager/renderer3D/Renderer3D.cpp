@@ -1748,11 +1748,7 @@ namespace vke {
   {
     requireActive("Renderer3D::renderObject");
     requireArgument(renderObject, "Renderer3D::renderObject", "renderObject");
-
-    if (isVolumeSurfacePipeline(pipelineType))
-    {
-      throw std::invalid_argument("Volume surface pipelines draw volume surfaces; use renderVolumeSurface.");
-    }
+    requireObjectPipeline(pipelineType, "Renderer3D::renderObject");
 
     const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size());
 
@@ -1793,6 +1789,7 @@ namespace vke {
   {
     requireActive("Renderer3D::renderPickableObject");
     requireArgument(renderObject, "Renderer3D::renderPickableObject", "renderObject");
+    requireObjectPipeline(pipelineType, "Renderer3D::renderPickableObject");
 
     this->renderObject(renderObject, pipelineType, nullptr, viewMask);
 
