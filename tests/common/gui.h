@@ -97,6 +97,90 @@ inline bool parseTaaFlag(const int argc,
   return true;
 }
 
+// The value of --fog-density, --fog-anisotropy or --fog-ambient: a number FogSettings accepts for the field
+inline float parseFogValue(const std::string& text,
+                           const char* flag,
+                           float vke::FogSettings::* field)
+{
+  const auto malformed = [flag] {
+    return std::invalid_argument(std::string(flag)
+                                 + " needs a number FogSettings accepts: a density or ambient intensity of at "
+                                   "least 0, an anisotropy within (-0.95, 0.95)");
+  };
+
+  size_t used = 0;
+  float value = 0.0f;
+
+  try
+  {
+    value = std::stof(text, &used);
+  }
+  catch (const std::logic_error&)
+  {
+    throw malformed();
+  }
+
+  vke::FogSettings fog;
+  fog.*field = value;
+
+  if (used != text.size() || !vke::isValidFogSettings(fog))
+  {
+    throw malformed();
+  }
+
+  return value;
+}
+
+// The FogSettings field a valued fog flag sets, or null for any other flag
+inline float vke::FogSettings::* fogFlagField(const std::string_view flag)
+{
+  if (flag == "--fog-density")
+  {
+    return &vke::FogSettings::density;
+  }
+
+  if (flag == "--fog-anisotropy")
+  {
+    return &vke::FogSettings::anisotropy;
+  }
+
+  return flag == "--fog-ambient" ? &vke::FogSettings::ambientIntensity : nullptr;
+}
+
+// Reads --fog, --fog-density F, --fog-anisotropy F and --fog-ambient F at argv[i] into fog, leaving i on the last
+// argument it used; false when argv[i] is another flag
+inline bool parseFogFlag(const int argc,
+                         char** argv,
+                         int& i,
+                         vke::FogSettings& fog)
+{
+  const std::string_view flag = argv[i];
+
+  if (flag == "--fog")
+  {
+    fog.enabled = true;
+
+    return true;
+  }
+
+  float vke::FogSettings::* field = fogFlagField(flag);
+
+  if (field == nullptr)
+  {
+    return false;
+  }
+
+  if (i + 1 >= argc)
+  {
+    throw std::invalid_argument(std::string(flag) + " needs a value");
+  }
+
+  const char* name = argv[i];
+  fog.*field = parseFogValue(argv[++i], name, field);
+
+  return true;
+}
+
 // The post processing a test app starts its view with: --debug-view none|velocity, --taa and --taa-weight F, other
 // flags ignored
 inline vke::PostProcessSettings parsePostProcessArgs(const int argc,
@@ -115,9 +199,9 @@ inline vke::PostProcessSettings parsePostProcessArgs(const int argc,
 
       settings.debugView = parseDebugView(argv[++i]);
     }
-    else
+    else if (!parseTaaFlag(argc, argv, i, settings.taa))
     {
-      parseTaaFlag(argc, argv, i, settings.taa);
+      parseFogFlag(argc, argv, i, settings.fog);
     }
   }
 
@@ -636,6 +720,27 @@ inline bool displayTaaOptions(vke::TaaSettings& taa)
   return changed;
 }
 
+// The fog's checkbox and, while it is on, its sliders; returns whether one changed. Every slider clamps to a valid
+// value.
+inline bool displayFogOptions(vke::FogSettings& fog)
+{
+  constexpr ImGuiSliderFlags flags = ImGuiSliderFlags_AlwaysClamp;
+
+  bool changed = ImGui::Checkbox("Fog", &fog.enabled);
+
+  if (fog.enabled)
+  {
+    changed |= ImGui::SliderFloat("Fog density", &fog.density, 0.0f, 0.2f, "%.4f", flags);
+    changed |= ImGui::SliderFloat("Fog height falloff", &fog.heightFalloff, 0.0f, 1.0f, "%.3f", flags);
+    changed |= ImGui::SliderFloat("Fog base height", &fog.baseHeight, -50.0f, 50.0f, "%.2f", flags);
+    changed |= ImGui::SliderFloat("Fog anisotropy", &fog.anisotropy, -0.94f, 0.94f, "%.3f", flags);
+    changed |= ImGui::SliderFloat("Fog max distance", &fog.maxDistance, 1.0f, 1000.0f, "%.1f", flags);
+    changed |= ImGui::SliderFloat("Fog ambient intensity", &fog.ambientIntensity, 0.0f, 4.0f, "%.3f", flags);
+  }
+
+  return changed;
+}
+
 inline void displayViewPostProcess(vke::View& view)
 {
   static constexpr const char* operatorNames[] { "Clamp", "Reinhard", "ACES (fitted)", "Khronos PBR Neutral" };
@@ -668,6 +773,8 @@ inline void displayViewPostProcess(vke::View& view)
   changed |= displayBloomOptions(settings.bloom);
 
   changed |= displayTaaOptions(settings.taa);
+
+  changed |= displayFogOptions(settings.fog);
 
   if (changed)
   {

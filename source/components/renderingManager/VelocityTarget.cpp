@@ -178,6 +178,11 @@ namespace vke {
     return m_descriptorSet;
   }
 
+  vk::ImageView VelocityTarget::getDepthImageView() const
+  {
+    return *m_depthView;
+  }
+
   MotionHistory& VelocityTarget::getMotionHistory()
   {
     return m_motionHistory;

@@ -107,13 +107,14 @@ namespace vke {
     // view; the shadow lists and the TLAS's shadow bit take every submission.
     // Everything is written before the first pass records, since the buffers must not be replaced afterwards. Call once
     // per frame, after the frame's command buffer slot is known to be free and before the first pass that draws objects.
-    // views is not empty. Without directionalShadowMaps (ray tracing, which shadows with rays) no cascade is fitted and
-    // no cascade list is built, so the directional lights read as having no map.
+    // views is not empty. When rayTraced (which shadows with rays) a view without fog has no cascade fitted and no
+    // cascade list built, so its directional lights read as having no map; a fog view has them, for the fog samples the
+    // maps.
     void updateSceneData(std::span<const RenderInfo> views,
                          size_t pickingView,
                          const std::shared_ptr<LightingManager>& lightingManager,
                          const std::shared_ptr<PipelineManager>& pipelineManager,
-                         bool directionalShadowMaps);
+                         bool rayTraced);
 
     // Records the uniforms that depend on the view into its command buffer: the scene camera, the lighting camera
     // position, the directional lights (with the view's cascades), the foliage view projection, the smoke transforms and,
@@ -769,7 +770,7 @@ namespace vke {
                                           std::span<const RenderInfo> views,
                                           size_t pickingView,
                                           const LightingManager& lightingManager,
-                                          bool directionalShadowMaps);
+                                          bool rayTraced);
 
     // The point and spot light lists, shared by every view
     [[nodiscard]] uint32_t buildShadowRuns(std::span<uint32_t> drawSlots,

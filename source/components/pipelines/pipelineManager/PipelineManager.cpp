@@ -133,6 +133,11 @@ namespace vke {
     m_exposurePipeline->record(commandBuffer, exposureDescriptorSet, extent, push, buffersZeroed);
   }
 
+  void PipelineManager::recordFog(const FogRecordInfo& info) const
+  {
+    m_fogPipeline->record(info);
+  }
+
   void PipelineManager::recordParticleSort(const RenderInfo& renderInfo,
                                            const std::vector<ParticleSystemSubmission>& submissions) const
   {
@@ -354,6 +359,10 @@ namespace vke {
 
     m_exposurePipeline = std::make_unique<ExposurePipeline>(
       m_logicalDevice, renderingManager->getExposureDescriptorSetLayout());
+
+    m_fogPipeline = std::make_unique<FogPipeline>(
+      m_logicalDevice, renderingManager->getFogDescriptorSetLayout(),
+      lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout());
 
     m_smokePipeline = std::make_unique<SmokePipeline>(
       m_logicalDevice, lightingManager->getLightingDescriptorSet(),

@@ -306,13 +306,14 @@ namespace {
     return true;
   }
 
-  // What the post processing, bloom and temporal anti-aliasing flags set: the views' settings, and every how many
-  // frames the first view's bloom and TAA flip (0 = never); and the hidden --orbit-camera, which moves the first view's
+  // What the post processing, bloom, temporal anti-aliasing and fog flags set: the views' settings, and every how many
+  // frames the first view's bloom, TAA and fog flip (0 = never); and the hidden --orbit-camera, which moves the first view's
   // camera around the scene and spins an object so the velocity buffer has motion to show
   struct PostFlags {
     vke::PostProcessSettings settings;
     int bloomToggleFrames = 0;
     int taaToggleFrames = 0;
+    int fogToggleFrames = 0;
     bool orbitCamera = false;
   };
 
@@ -336,9 +337,17 @@ namespace {
       return true;
     }
 
+    if (std::string(argv[i]) == "--fog-toggle")
+    {
+      flags.fogToggleFrames = parseFrameCount(flagValue(argc, argv, i), "--fog-toggle");
+
+      return true;
+    }
+
     return parsePostProcessFlag(argc, argv, i, flags.settings)
       || parseBloomFlag(argc, argv, i, flags.settings.bloom, flags.bloomToggleFrames)
-      || parseTaaFlag(argc, argv, i, flags.settings.taa);
+      || parseTaaFlag(argc, argv, i, flags.settings.taa)
+      || parseFogFlag(argc, argv, i, flags.settings.fog);
   }
 
   // What --orbit-camera adds to the scene, so the velocity prepass meets every pipeline it draws: a curtain, a textured
@@ -410,7 +419,7 @@ namespace {
     r3d->renderSwordfern(props.fern);
   }
 
-  // Every toggleFrames frames (0 = never) flips the view's bloom and its TAA, which build or retire their images while
+  // Every toggleFrames frames (0 = never) flips the view's bloom, TAA and fog, which build or retire their images while
   // frames are in flight
   void toggleEffectsEvery(vke::View& view,
                           const PostFlags& flags,
@@ -420,7 +429,7 @@ namespace {
       return toggleFrames > 0 && frame != 0 && frame % toggleFrames == 0;
     };
 
-    if (!due(flags.bloomToggleFrames) && !due(flags.taaToggleFrames))
+    if (!due(flags.bloomToggleFrames) && !due(flags.taaToggleFrames) && !due(flags.fogToggleFrames))
     {
       return;
     }
@@ -435,6 +444,11 @@ namespace {
     if (due(flags.taaToggleFrames))
     {
       settings.taa.enabled = !settings.taa.enabled;
+    }
+
+    if (due(flags.fogToggleFrames))
+    {
+      settings.fog.enabled = !settings.fog.enabled;
     }
 
     view.setPostProcessSettings(settings);
@@ -455,7 +469,7 @@ int main(const int argc,
     // looks at a pillar whose sun shadow only that view's cascades reach; --tonemap clamp|reinhard|aces|neutral picks
     // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
     // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
-    // --bloom-threshold F set it; --taa, --taa-weight F set TAA; --debug-view velocity shows the velocity buffer
+    // --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view velocity shows the velocity buffer
     PostFlags postFlags;
     bool raster = false;
     bool secondView = false;

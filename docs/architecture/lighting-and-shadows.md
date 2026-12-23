@@ -108,3 +108,11 @@ with a greater-or-equal comparison sampler of its own.
   hardware 2x2 comparison sample. The headless test `shadowFilter` also reads the shader's own copies of the disc and
   constants out of `SceneLighting.glsl`.
 - Directional lights filter within the chosen cascade with its own texel.
+
+## Fog
+
+The volumetric fog's inject pass ([rendering.md](rendering.md#volumetric-fog)) includes `SceneLighting.glsl` with the
+lighting set at set 1, so attenuation, the spot cone and all three shadow lookups are the surfaces' own, with every
+filter radius taken as 0 and the noise coordinate fixed (`VKE_SHADOW_SINGLE_TAP`, `VKE_SHADOW_NOISE_COORD`). So the
+set's bindings are visible to compute, and the shadow map barriers include the compute stage once a view has had fog
+(`LightingManager::sampleShadowMapsInCompute`).

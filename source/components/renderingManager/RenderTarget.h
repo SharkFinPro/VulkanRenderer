@@ -15,6 +15,7 @@ namespace vke {
 
   class BloomTarget;
   class CommandBuffer;
+  class FogTarget;
   class LogicalDevice;
   class RenderTargetLayouts;
   class TemporalTarget;
@@ -98,6 +99,15 @@ namespace vke {
     // Null while no temporal anti-aliasing is wanted. The history's state (jitter phase, validity) is part of it.
     [[nodiscard]] TemporalTarget* getTemporalTarget() const;
 
+    // Has the fog's volumes and sets exactly while the view wants them (fogActive and no debug view): builds them the
+    // first time it does and hands them to the device's deferred destruction queue when it stops. After
+    // setVelocityWanted, since fog reads the prepass depth. Before the frame is recorded. The target must be sized to
+    // build them.
+    void setFogWanted(bool wanted);
+
+    // Null while no fog is wanted
+    [[nodiscard]] FogTarget* getFogTarget() const;
+
     // The debug view the post chain shows, as collectRenderedViews left it (not the live settings), so the chain and
     // the images it reads agree.
     void setDebugView(PostDebugView debugView);
@@ -105,8 +115,8 @@ namespace vke {
     [[nodiscard]] PostDebugView getDebugView() const;
 
     // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: the
-    // target has never been sized, or the device is idle. The bloom, velocity and temporal images are dropped, to be
-    // built again at the new size by setBloomWanted, setVelocityWanted and setTemporalWanted.
+    // target has never been sized, or the device is idle. The bloom, velocity, temporal and fog images are dropped, to be
+    // built again at the new size by setBloomWanted, setVelocityWanted, setTemporalWanted and setFogWanted.
     void recreateImageResources(vk::Extent2D extent);
 
     void beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -196,6 +206,9 @@ namespace vke {
     // Null unless the view has temporal anti-aliasing; shared so the device can retire it alone
     std::shared_ptr<TemporalTarget> m_temporalTarget;
 
+    // Null unless the view has fog; shared so the device can retire it alone
+    std::shared_ptr<FogTarget> m_fogTarget;
+
     PostDebugView m_debugView = PostDebugView::none;
 
     vk::Extent2D m_extent{0, 0};
@@ -240,8 +253,8 @@ namespace vke {
 
     void createOffscreenImageResources(vk::Extent2D extent);
 
-    // Drops the bloom, velocity and temporal images, which setBloomWanted, setVelocityWanted and setTemporalWanted
-    // build again at the new size
+    // Drops the bloom, velocity, temporal and fog images, which their set...Wanted functions build again at the new
+    // size
     void resetOptionalTargets();
 
     void createPostImageResources(vk::Extent2D extent);

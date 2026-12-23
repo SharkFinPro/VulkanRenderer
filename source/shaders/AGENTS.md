@@ -20,6 +20,7 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     `particles/ParticleSort.comp` compare-exchange and passes <-> `ParticleSort.h` (`particleSort`, `particleSimulation`)
   - `post/Exposure.glsl` and `post/Tonemap.glsl` <-> `renderingManager/Exposure.h` (`exposure` reads both files);
     `post/Tonemap.frag` and `post/ExposureAverage.comp` push blocks <-> `TonemapPush`, `ExposureAveragePush` there
+  - `post/Fog.glsl`, `post/FogIntegrate.comp`'s step and the fog uniform block <-> `renderingManager/Fog.h` (`fog`)
   - `post/Bloom.glsl` and the `post/Bloom*.frag`, `post/TonemapBloom.frag` push blocks <-> `renderingManager/Bloom.h`
     (`bloom` reads them)
   - `post/Temporal.glsl` and the `post/TemporalResolve.frag` push block <-> `renderingManager/Temporal.h`

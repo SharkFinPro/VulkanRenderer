@@ -1,0 +1,44 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "Fog.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 1, rgba16f) uniform readonly image3D scatteringImage;
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image3D integratedImage;
+
+// One step of a column, front to back: the light scattered per unit length, integrated analytically over the step against
+// its own extinction. inScatter and transmittance are the path's up to the step.
+void integrateStep(vec4 scattering, float stepLength, inout vec3 inScatter, inout float transmittance)
+{
+  float opticalDepth = scattering.a * stepLength;
+  float passed = exp(-opticalDepth);
+  float weight = opticalDepth < FOG_THIN_STEP ? stepLength : (1.0 - passed) / scattering.a;
+
+  inScatter += scattering.rgb * (weight * transmittance);
+  transmittance *= passed;
+}
+
+void main()
+{
+  ivec3 size = imageSize(integratedImage);
+  ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+
+  if (any(greaterThanEqual(column, size.xy)))
+  {
+    return;
+  }
+
+  vec3 inScatter = vec3(0.0);
+  float transmittance = 1.0;
+  float near = fogSliceDistance(0.0);
+
+  for (int slice = 0; slice < size.z; slice++)
+  {
+    float far = fogSliceDistance(float(slice + 1));
+
+    integrateStep(imageLoad(scatteringImage, ivec3(column, slice)), far - near, inScatter, transmittance);
+    imageStore(integratedImage, ivec3(column, slice), vec4(inScatter, transmittance));
+    near = far;
+  }
+}

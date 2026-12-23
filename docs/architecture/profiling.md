@@ -65,8 +65,9 @@ region, with or without a profiler ([Debug labels and names](#debug-labels-and-n
 command buffer, Compute (Particles), Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps
 (point and spot lights), Ray tracing setup (Foliage, Acceleration structures), one View per rendered view (Particle
 sort, Directional shadow maps (raster), Mouse picking, Outline mask, Ray tracing (Trace), Velocity (only for a view
-that wants velocity), Scene (Particles), Overlays, Post (Exposure when automatic, Temporal when TAA is on, Bloom when
-enabled, Tonemap, or Velocity debug in its place)) and ImGui.
+that wants velocity), Scene (Particles), Overlays, Post (Fog only for a view with fog,
+Exposure when automatic, Temporal when TAA is on, Bloom when enabled, Tonemap, or Velocity debug in its place)) and
+ImGui.
 
 - The begin timestamp is written at the top of the pipe and the end one once all earlier commands complete, so a span
   can include time the GPU was still finishing earlier work, and pipelined passes can overlap.

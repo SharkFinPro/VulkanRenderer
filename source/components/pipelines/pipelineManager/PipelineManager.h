@@ -4,6 +4,7 @@
 #include "components/pipelines/RayTracingPipeline.h"
 #include "components/pipelines/implementations/DotsPipeline.h"
 #include "components/pipelines/implementations/ExposurePipeline.h"
+#include "components/pipelines/implementations/FogPipeline.h"
 #include "components/pipelines/implementations/LinePipeline.h"
 #include "components/pipelines/implementations/ParticlePipeline.h"
 #include "components/pipelines/implementations/SmokePipeline.h"
@@ -92,6 +93,10 @@ namespace vke {
                         const ExposureAveragePush& push,
                         bool buffersZeroed) const;
 
+    // A view's volumetric fog (FogPipeline::record); once per view, in the post chain before the exposure, outside render
+    // passes.
+    void recordFog(const FogRecordInfo& info) const;
+
     // Uploads the frame's lines; once per frame, before any view is recorded.
     void uploadLines(uint32_t currentFrame,
                      const LineBatches& lines) const;
@@ -134,6 +139,8 @@ namespace vke {
     std::unique_ptr<LinePipeline> m_linePipeline;
 
     std::unique_ptr<ExposurePipeline> m_exposurePipeline;
+
+    std::unique_ptr<FogPipeline> m_fogPipeline;
 
     std::unique_ptr<SwordfernPipeline> m_swordfernPipeline;
 

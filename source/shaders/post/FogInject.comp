@@ -1,0 +1,141 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_texture_shadow_lod : require
+#extension GL_EXT_control_flow_attributes : require
+
+// The lighting set the lit shaders read, at set 1, with one comparison sample per lookup and no pixel to rotate it by
+#define VKE_LIGHTING_SET 1
+#define VKE_SHADOW_NOISE_COORD vec2(0.0)
+#define VKE_SHADOW_SINGLE_TAP
+#include "../common/SceneLighting.glsl"
+#include "../common/Sky.glsl"
+#include "Fog.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image3D scatteringImage;
+
+// The mean of the sky's color over the sphere, which an isotropic phase function scatters into every direction
+vec3 skyAmbient()
+{
+  const int samples = 16;
+  const float goldenAngle = 2.39996323;
+  vec3 sum = vec3(0.0);
+
+  [[unroll]] for (int i = 0; i < samples; i++)
+  {
+    float y = 1.0 - (2.0 * float(i) + 1.0) / float(samples);
+    float radius = sqrt(1.0 - y * y);
+    float angle = goldenAngle * float(i);
+
+    sum += skyColor(vec3(cos(angle) * radius, y, sin(angle) * radius));
+  }
+
+  return sum / float(samples);
+}
+
+// What a light of this color and diffuse intensity scatters toward the eye, per unit of scattering coefficient
+vec3 scatteredLight(vec3 color, float diffuse, vec3 toLight, vec3 viewDirection)
+{
+  float phase = henyeyGreenstein(dot(viewDirection, toLight), fog.albedoAnisotropy.w);
+
+  return color * (diffuse * FOG_LIGHT_IRRADIANCE * phase);
+}
+
+vec3 pointLightScattering(vec3 position, vec3 viewDirection)
+{
+  vec3 sum = vec3(0.0);
+
+  for (int i = 0; i < numPointLights; i++)
+  {
+    if (outOfRange(pointLightCull[i], position))
+    {
+      continue;
+    }
+
+    PointLight light = pointLights[i];
+    float attenuation = lightAttenuation(light.range, light.position, position);
+
+    if (attenuation <= 0.0)
+    {
+      continue;
+    }
+
+    vec3 toLight = (light.position - position) / max(length(light.position - position), 1e-4);
+
+    sum += scatteredLight(light.color, light.diffuse, toLight, viewDirection)
+      * (attenuation * pointLightShadow(i, position, toLight));
+  }
+
+  return sum;
+}
+
+// Outside its cone a spot light gives a surface only its ambient, which the sky's ambient stands for here
+vec3 spotLightScattering(vec3 position, vec3 viewDirection)
+{
+  vec3 sum = vec3(0.0);
+
+  for (int i = 0; i < numSpotLights; i++)
+  {
+    if (outOfRange(spotLightCull[i], position) || !isInSpotlight(spotLights[i], position))
+    {
+      continue;
+    }
+
+    float attenuation = lightAttenuation(spotLights[i].range, spotLights[i].position, position);
+
+    if (attenuation <= 0.0)
+    {
+      continue;
+    }
+
+    vec3 offset = spotLights[i].position - position;
+    vec3 toLight = offset / max(length(offset), 1e-4);
+
+    sum += scatteredLight(spotLights[i].color, spotLights[i].diffuse, toLight, viewDirection)
+      * (attenuation * spotLightShadow(i, position, toLight));
+  }
+
+  return sum;
+}
+
+vec3 directionalLightScattering(vec3 position, vec3 viewDirection)
+{
+  vec3 sum = vec3(0.0);
+
+  for (int i = 0; i < numDirectionalLights; i++)
+  {
+    vec3 toLight = -directionalLights[i].direction;
+
+    sum += scatteredLight(directionalLights[i].color, directionalLights[i].diffuse, toLight, viewDirection)
+      * directionalLightShadow(i, position, toLight);
+  }
+
+  return sum;
+}
+
+void main()
+{
+  ivec3 size = imageSize(scatteringImage);
+  ivec3 froxel = ivec3(gl_GlobalInvocationID);
+
+  if (any(greaterThanEqual(froxel, size)))
+  {
+    return;
+  }
+
+  vec2 uv = (vec2(froxel.xy) + 0.5) / vec2(size.xy);
+  vec3 viewDirection = normalize(mat3(fog.inverseView) * fogViewDirection(uv));
+  vec3 position = fog.inverseView[3].xyz + viewDirection * fogSliceDistance(float(froxel.z) + 0.5);
+
+  float extinction = fogHeightDensity(position.y);
+  vec3 scattering = fog.albedoAnisotropy.rgb * extinction;
+
+  vec3 light = skyAmbient() * fog.medium.w;
+  light += pointLightScattering(position, viewDirection);
+  light += spotLightScattering(position, viewDirection);
+  light += directionalLightScattering(position, viewDirection);
+
+  imageStore(scatteringImage, froxel, vec4(light * scattering, extinction));
+}

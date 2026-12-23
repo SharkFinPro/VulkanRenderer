@@ -1,0 +1,391 @@
+// Headless checks of the volumetric fog: the froxel slice mapping, the integration step, the phase function, the height
+// density (Fog.h, mirrored by shaders/post/Fog.glsl), the settings rules, and the shader constants and uniform block the
+// C++ side mirrors. No engine, no GPU: ctest runs this.
+#include "components/renderingManager/Fog.h"
+#include "components/renderingManager/PostProcess.h"
+#include <glm/geometric.hpp>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <regex>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+  using namespace vke;
+
+  int g_checks = 0;
+  int g_failures = 0;
+
+  void check(const bool condition,
+             const char* name)
+  {
+    ++g_checks;
+
+    if (!condition)
+    {
+      ++g_failures;
+      std::cout << "FAIL: " << name << '\n';
+    }
+  }
+
+  bool nearly(const float a,
+              const float b,
+              const float tolerance = 1e-5f)
+  {
+    return std::fabs(a - b) <= tolerance;
+  }
+
+  void testGrid()
+  {
+    const FogGrid exact = fogGrid(1920, 1088);
+    const FogGrid rounded = fogGrid(3840, 2160);
+    const FogGrid tiny = fogGrid(1, 1);
+
+    check(exact.width == 120 && exact.height == 68, "a multiple of the tile size");
+    check(rounded.width == 240 && rounded.height == 135, "4K");
+    check(tiny.width == 1 && tiny.height == 1, "a partial tile is a tile");
+  }
+
+  void testRange()
+  {
+    // Near, far, max distance, start, end
+    constexpr std::array<std::array<float, 5>, 3> cases {{
+      { 0.1f, 1000.0f, 100.0f, 0.1f, 100.0f },
+      { 0.1f, 50.0f, 100.0f, 0.1f, 50.0f },
+      { 1.0f, 1000.0f, 0.5f, 1.0f, 2.0f }
+    }};
+
+    for (const auto& c : cases)
+    {
+      const FogRange range = fogRange(c[0], c[1], c[2]);
+
+      check(nearly(range.start, c[3]) && nearly(range.end, c[4]), "the near plane to maxDistance, cut at the far plane");
+    }
+  }
+
+  void testSliceEnds()
+  {
+    constexpr FogRange range { 0.1f, 100.0f };
+    constexpr float slices = static_cast<float>(s_fogSliceCount);
+
+    check(nearly(fogSliceDistance(0.0f, range), range.start), "slice 0 is the near end");
+    check(nearly(fogSliceDistance(slices, range), range.end, 1e-3f), "the last slice ends at the far end");
+    check(fogDistanceSlice(0.01f, range) == 0.0f, "nearer than the volume clamps to 0");
+    check(fogDistanceSlice(1000.0f, range) == slices, "beyond the volume clamps to the last slice");
+  }
+
+  void testSliceRoundTrip()
+  {
+    constexpr FogRange range { 0.1f, 100.0f };
+    bool roundTrip = true;
+    bool monotonic = true;
+    float previous = 0.0f;
+
+    for (uint32_t i = 0; i <= 2 * s_fogSliceCount; ++i)
+    {
+      const float slice = 0.5f * static_cast<float>(i);
+      const float distance = fogSliceDistance(slice, range);
+
+      roundTrip = roundTrip && nearly(fogDistanceSlice(distance, range), slice, 1e-3f);
+      monotonic = monotonic && distance > previous;
+      previous = distance;
+    }
+
+    check(roundTrip, "distance to slice inverts slice to distance");
+    check(monotonic, "the distance grows with the slice");
+  }
+
+  void testSampleCoordinate()
+  {
+    constexpr float slices = static_cast<float>(s_fogSliceCount);
+
+    check(nearly(fogSampleCoordinate(1.0f), 0.5f / slices), "the end of slice 0 is the first texel's center");
+    check(nearly(fogSampleCoordinate(0.25f), 0.5f / slices), "before it, the first texel");
+    check(nearly(fogSampleCoordinate(slices), 1.0f - 0.5f / slices), "the far end is the last texel's center");
+  }
+
+  void testThinStep()
+  {
+    const FogPath empty = integrateFogStep({}, glm::vec3(2.0f), 0.0f, 3.0f);
+    const FogPath thin = integrateFogStep({}, glm::vec3(2.0f), 1e-7f, 3.0f);
+
+    check(empty.inScatter.x == 6.0f && empty.transmittance == 1.0f, "without extinction the step is S * dz");
+    check(nearly(thin.inScatter.x, 6.0f) && nearly(thin.transmittance, 1.0f), "and so as extinction goes to 0");
+  }
+
+  void testHomogeneousMedium()
+  {
+    constexpr float extinction = 0.3f;
+    constexpr float scattering = 0.2f;
+    constexpr int steps = 16;
+    constexpr float length = 0.75f;
+    FogPath path;
+
+    for (int i = 0; i < steps; ++i)
+    {
+      path = integrateFogStep(path, glm::vec3(scattering), extinction, length);
+    }
+
+    const float passed = std::exp(-extinction * length * steps);
+
+    check(nearly(path.transmittance, passed), "the transmittance is the product of the steps'");
+    check(nearly(path.inScatter.x, scattering * (1.0f - passed) / extinction, 1e-4f),
+          "a homogeneous medium matches the closed form");
+  }
+
+  void testStepOrder()
+  {
+    const FogPath near = integrateFogStep({}, glm::vec3(1.0f), 0.5f, 1.0f);
+    const FogPath both = integrateFogStep(near, glm::vec3(1.0f), 2.0f, 1.0f);
+    const FogPath far = integrateFogStep({}, glm::vec3(1.0f), 2.0f, 1.0f);
+
+    check(nearly(both.transmittance, near.transmittance * far.transmittance), "transmittances multiply");
+    check(nearly(both.inScatter.x, near.inScatter.x + near.transmittance * far.inScatter.x),
+          "the farther step is dimmed by the nearer");
+  }
+
+  // The integral over the sphere by the midpoint rule in cos(theta)
+  float phaseIntegral(const float g)
+  {
+    constexpr int steps = 20000;
+    double sum = 0.0;
+
+    for (int i = 0; i < steps; ++i)
+    {
+      const float cosTheta = -1.0f + 2.0f * (static_cast<float>(i) + 0.5f) / steps;
+
+      sum += henyeyGreenstein(cosTheta, g);
+    }
+
+    return static_cast<float>(sum * (2.0 / steps) * 2.0 * 3.14159265358979);
+  }
+
+  void testPhase()
+  {
+    for (const float g : { -0.9f, -0.3f, 0.0f, 0.6f, 0.9f })
+    {
+      check(nearly(phaseIntegral(g), 1.0f, 1e-3f), "the phase integrates to 1, an average of 1 / (4 pi)");
+    }
+
+    const float isotropic = 1.0f / (4.0f * 3.14159265f);
+
+    check(nearly(henyeyGreenstein(-1.0f, 0.0f), isotropic) && nearly(henyeyGreenstein(1.0f, 0.0f), isotropic),
+          "g = 0 is isotropic");
+    check(henyeyGreenstein(1.0f, 0.6f) > henyeyGreenstein(-1.0f, 0.6f), "positive g scatters toward the light");
+  }
+
+  void testHeightDensity()
+  {
+    check(fogHeightDensity(0.02f, 0.1f, 5.0f, -10.0f) == 0.02f, "constant below the base height");
+    check(fogHeightDensity(0.02f, 0.1f, 5.0f, 5.0f) == 0.02f, "the density at the base height");
+    check(nearly(fogHeightDensity(0.02f, 0.1f, 5.0f, 15.0f), 0.02f * std::exp(-1.0f), 1e-7f), "exponential above");
+    check(fogHeightDensity(0.02f, 0.0f, 5.0f, 500.0f) == 0.02f, "no falloff is homogeneous");
+  }
+
+  void testFogActive()
+  {
+    FogSettings fog;
+
+    check(!fogActive(fog) && !velocityWanted(PostProcessSettings {}), "off by default");
+
+    fog.enabled = true;
+    check(fogActive(fog), "enabled with a density");
+
+    PostProcessSettings settings;
+    settings.fog = fog;
+    check(velocityWanted(settings), "fog wants the depth prepass");
+
+    fog.density = 0.0f;
+    check(!fogActive(fog), "no density, no fog");
+  }
+
+  struct Field {
+    float FogSettings::* member;
+    float value;
+    bool valid;
+  };
+
+  void testSettingsFields()
+  {
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+
+    const std::vector<Field> fields {
+      { &FogSettings::density, 0.0f, true }, { &FogSettings::density, -0.1f, false },
+      { &FogSettings::density, nan, false }, { &FogSettings::density, 11.0f, false },
+      { &FogSettings::heightFalloff, -0.1f, false }, { &FogSettings::heightFalloff, 0.0f, true },
+      { &FogSettings::baseHeight, -100.0f, true }, { &FogSettings::baseHeight, infinity, false },
+      { &FogSettings::anisotropy, -0.94f, true }, { &FogSettings::anisotropy, 0.95f, false },
+      { &FogSettings::anisotropy, -0.95f, false }, { &FogSettings::anisotropy, nan, false },
+      { &FogSettings::maxDistance, 0.0f, false }, { &FogSettings::maxDistance, infinity, false },
+      { &FogSettings::ambientIntensity, 0.0f, true }, { &FogSettings::ambientIntensity, -1.0f, false }
+    };
+
+    for (const Field& field : fields)
+    {
+      PostProcessSettings settings;
+      settings.fog.*field.member = field.value;
+
+      check(isValidPostProcessSettings(settings) == field.valid, "a fog field against its range");
+    }
+  }
+
+  void testAlbedo()
+  {
+    FogSettings fog;
+
+    for (const float value : { -0.1f, 1.1f, std::numeric_limits<float>::quiet_NaN() })
+    {
+      fog.albedo = { 1.0f, value, 1.0f };
+      check(!isValidFogSettings(fog), "albedo lies in [0, 1]");
+    }
+  }
+
+  std::string readFile(const char* path)
+  {
+    std::ifstream file(path);
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+
+    return buffer.str();
+  }
+
+  // The text without whitespace, so a check does not depend on the layout
+  std::string squash(const std::string& text)
+  {
+    std::string result;
+
+    for (const char c : text)
+    {
+      if (!std::isspace(static_cast<unsigned char>(c)))
+      {
+        result += c;
+      }
+    }
+
+    return result;
+  }
+
+  bool contains(const std::string& text,
+                const char* part)
+  {
+    return squash(text).find(squash(part)) != std::string::npos;
+  }
+
+  bool constantEquals(const std::string& glsl,
+                      const std::string& name,
+                      const float value)
+  {
+    const std::regex pattern("const\\s+float\\s+" + name + "\\s*=\\s*([0-9.e+-]+)\\s*;");
+    std::smatch match;
+
+    return std::regex_search(glsl, match, pattern) && std::fabs(std::stof(match[1].str()) - value) <= value * 1e-6f;
+  }
+
+  void testShaderConstants()
+  {
+    const std::string glsl = readFile(VKE_FOG_GLSL);
+
+    check(!glsl.empty(), "Fog.glsl is readable");
+    check(constantEquals(glsl, "FOG_SLICES", static_cast<float>(s_fogSliceCount)), "FOG_SLICES");
+    check(constantEquals(glsl, "FOG_THIN_STEP", s_fogThinStep), "FOG_THIN_STEP");
+    check(constantEquals(glsl, "FOG_LIGHT_IRRADIANCE", s_fogLightIrradiance), "FOG_LIGHT_IRRADIANCE");
+    check(constantEquals(glsl, "FOG_DITHER_SLICES", s_fogDitherSlices), "FOG_DITHER_SLICES");
+  }
+
+  void testShaderFunctions()
+  {
+    const std::string glsl = readFile(VKE_FOG_GLSL);
+
+    check(contains(glsl, "fog.range.x * pow(fog.range.y / fog.range.x, slice / FOG_SLICES)"), "slice to distance");
+    check(contains(glsl, "FOG_SLICES * log(max(dist, fog.range.x) / fog.range.x) / log(fog.range.y / fog.range.x)")
+          && contains(glsl, "return min(slice, FOG_SLICES);"), "distance to slice");
+    check(contains(glsl, "(max(slice, 1.0) - 0.5) / FOG_SLICES"), "the sample coordinate");
+    check(contains(glsl, "fog.medium.x * exp(-fog.medium.y * max(y - fog.medium.z, 0.0))"), "the height density");
+    check(contains(glsl, "1.0 + g * g - 2.0 * g * cosTheta")
+          && contains(glsl, "(1.0 - g * g) / (4.0 * FOG_PI * base * sqrt(base))"), "the phase function");
+  }
+
+  void testShaderIntegration()
+  {
+    const std::string comp = readFile(VKE_FOG_INTEGRATE_COMP);
+
+    check(contains(comp, "opticalDepth < FOG_THIN_STEP ? stepLength : (1.0 - passed) / scattering.a"),
+          "the step's weight, guarded as extinction goes to 0");
+    check(contains(comp, "inScatter += scattering.rgb * (weight * transmittance);")
+          && contains(comp, "transmittance *= passed;"), "front to back");
+
+    const std::string apply = readFile(VKE_FOG_APPLY_COMP);
+
+    check(contains(apply, "color.rgb * path.a + path.rgb"), "the composite");
+    check(contains(apply, "(ditherNoise(pixel) - 0.5) * FOG_DITHER_SLICES"),
+          "the dither");
+  }
+
+  // The names of the uniform block's members, in order
+  std::vector<std::string> blockFields(const std::string& glsl)
+  {
+    const std::regex block(R"(uniform\s+Fog\s*\{([^}]*)\}\s*fog;)");
+    std::smatch body;
+
+    if (!std::regex_search(glsl, body, block))
+    {
+      return {};
+    }
+
+    const std::string members = body[1].str();
+    const std::regex member(R"((mat4|vec4)\s+(\w+)\s*;)");
+    std::vector<std::string> names;
+
+    for (std::sregex_iterator it(members.begin(), members.end(), member), end; it != end; ++it)
+    {
+      names.push_back((*it)[2].str());
+    }
+
+    return names;
+  }
+
+  void testShaderBlock()
+  {
+    check((blockFields(readFile(VKE_FOG_GLSL))
+           == std::vector<std::string> { "inverseProjection", "inverseView", "albedoAnisotropy", "medium", "range" }),
+          "the uniform block's fields, in the order of FogUniform");
+  }
+
+} // namespace
+
+int main()
+{
+  testGrid();
+  testRange();
+  testSliceEnds();
+  testSliceRoundTrip();
+  testSampleCoordinate();
+  testThinStep();
+  testHomogeneousMedium();
+  testStepOrder();
+  testPhase();
+  testHeightDensity();
+  testFogActive();
+  testSettingsFields();
+  testAlbedo();
+  testShaderConstants();
+  testShaderFunctions();
+  testShaderIntegration();
+  testShaderBlock();
+
+  if (g_failures == 0)
+  {
+    std::cout << "fog: " << g_checks << " checks passed\n";
+    return 0;
+  }
+
+  std::cout << "fog: " << g_failures << " of " << g_checks << " checks failed\n";
+  return 1;
+}

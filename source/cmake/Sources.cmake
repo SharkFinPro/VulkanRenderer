@@ -177,6 +177,9 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/BloomTarget.cpp
   components/renderingManager/BloomTarget.h
   components/renderingManager/Exposure.h
+  components/renderingManager/Fog.h
+  components/renderingManager/FogTarget.cpp
+  components/renderingManager/FogTarget.h
   components/renderingManager/FrameScheduler.cpp
   components/renderingManager/FrameScheduler.h
   components/renderingManager/FrameTimeline.h
@@ -270,6 +273,8 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   components/pipelines/implementations/DotsPipeline.h
   components/pipelines/implementations/ExposurePipeline.cpp
   components/pipelines/implementations/ExposurePipeline.h
+  components/pipelines/implementations/FogPipeline.cpp
+  components/pipelines/implementations/FogPipeline.h
   components/pipelines/implementations/LinePipeline.cpp
   components/pipelines/implementations/LinePipeline.h
   components/pipelines/implementations/ParticlePipeline.cpp

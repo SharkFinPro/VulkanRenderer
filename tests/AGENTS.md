@@ -15,17 +15,17 @@ the test app catalog.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** (`agentDocs`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`, `deviceRanking`,
-  `directionalShadow`, `drawRuns`, `exposure`, `foliageLayout`, `frameLimiter`, `frameStatistics`, `frameTimeline`,
-  `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`,
-  `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`, `sceneMembership`,
-  `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `temporal`, `texture3DSize`, `textureSlots`,
-  `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`,
-  `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest (`add_test`), so CI runs them. Such a
-  test compiles the engine-independent sources it checks instead of linking the engine (its shared library needs the
-  Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to `CMAKE_CURRENT_SOURCE_DIR`, not
-  `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles engine headers adds
-  `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine files include each other by paths
-  rooted there. `agentDocs` holds the agent docs to their budgets and checks their links.
+  `directionalShadow`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `frameLimiter`, `frameStatistics`,
+  `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `modelImport`, `particleBounds`, `particleEmitter`,
+  `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`,
+  `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `surfaceExtraction`, `temporal`, `texture3DSize`,
+  `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`,
+  `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest
+  (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the
+  engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to
+  `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
+  engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine files include
+  each other by paths rooted there. `agentDocs` holds the agent docs to their budgets and checks their links.
 
 ## Focused feature tests
 
@@ -41,20 +41,21 @@ Each validates one system:
   resizes an undocked one every frame for 60 frames and prints the count, mean and max CPU time of the profiler's
   "Views" span over those frames, then closes the window after about 320 frames. `--preview` docks a "Preview" view
   that alone draws one cube and draws none of the scene (view masks); `--no-masks` is the control.
-- `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
-  `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
-  `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,
-  `--raster` turns ray tracing off, `--second-view` docks a "Second View" with a camera of its own beside the scene
-  view, 190 units away at a pillar whose sun shadow only that view's cascades reach (with `--sun --raster`).
-  `--tonemap clamp|reinhard|aces|neutral`, `--exposure EV` and `--auto-exposure` set the views' post processing, which
-  the "Post Processing" section of Scene Options changes per view; `--bloom`, `--bloom-intensity F` and
-  `--bloom-threshold F` turn bloom on and set it, and `--bloom-toggle N` flips bloom on the first view every N frames
-  (to validate the create and retire path). `--taa` turns temporal anti-aliasing on, `--taa-weight F` (0.02 to 0.5)
-  sets its current weight, and the hidden `--taa-toggle N` flips it on the first view every N frames; the shared
-  `parsePostProcessArgs` reads `--taa` and `--taa-weight` for `cubeMap`, `magicLens`,
-  `mousePicking` and `renderObject` too. `--debug-view velocity` shows the views' velocity buffer, and the hidden
-  `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a curtain, a textured
-  plane and a fern, so the buffer has motion on every pipeline it draws.
+- `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades, `--light-range
+  R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias, `--shadow-filter R` its
+  filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon, `--raster` turns ray tracing off,
+  `--second-view` docks a "Second View" with a camera of its own beside the scene view, 190 units away at a pillar whose
+  sun shadow only that view's cascades reach (with `--sun --raster`). `--tonemap clamp|reinhard|aces|neutral`,
+  `--exposure EV` and `--auto-exposure` set the views' post processing, which the "Post Processing" section of Scene
+  Options changes per view; `--bloom`, `--bloom-intensity F` and `--bloom-threshold F` turn bloom on and set it, and
+  `--bloom-toggle N` flips bloom on the first view every N frames (to validate the create and retire path). `--taa`
+  turns temporal anti-aliasing on, `--taa-weight F` (0.02 to 0.5) sets its current weight, and the hidden `--taa-toggle
+  N` flips it on the first view every N frames; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for
+  `cubeMap`, `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
+  `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, the shared parser reads them too, and the
+  hidden `--fog-toggle N` flips it on the first view every N frames. `--debug-view velocity` shows the views' velocity
+  buffer, and the hidden `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a
+  curtain, a textured plane and a fern, so the buffer has motion on every pipeline it draws.
 - `volumeSurface`: hold the left mouse button over the scene to add material to an edited distance field, Shift to
   carve, or tick Paint to change the material of the covered samples (a material selector over the palette). It
   starts with a textured palette of four materials from `tests/assets` (the Textured palette box returns to the

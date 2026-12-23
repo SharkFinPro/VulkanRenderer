@@ -45,6 +45,8 @@ namespace vke {
     // (unjittered, as viewMatrix and getProjectionMatrix() are, so the velocity of a jittered projection stays that of
     // the camera)
     bool velocity = false;
+    // Whether the view holds fog this frame
+    bool fog = false;
     glm::mat4 previousViewProjection { 1.0f };
 
     // The sub-pixel offset of this view's projection this frame, in pixels (Temporal.h); zero unless the view records

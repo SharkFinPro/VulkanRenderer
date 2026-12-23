@@ -133,7 +133,7 @@ namespace vke {
           .numSamples = config.numSamples,
           .format = getFormat(config),
           .tiling = vk::ImageTiling::eOptimal,
-          .usage = imageUsageFlags,
+          .usage = imageUsageFlags | config.extraUsage,
           .imageType = vk::ImageType::e2D,
           .layerCount = getLayerCount(config),
           .properties = vk::MemoryPropertyFlagBits::eDeviceLocal

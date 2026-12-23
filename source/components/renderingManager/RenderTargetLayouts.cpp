@@ -80,6 +80,15 @@ namespace {
     makeBinding(1, vk::DescriptorType::eCombinedImageSampler, fragment | compute)
   }};
 
+  constexpr std::array<vk::DescriptorSetLayoutBinding, 6> fogBindings {{
+    makeBinding(0, vk::DescriptorType::eUniformBuffer, compute),
+    makeBinding(1, vk::DescriptorType::eStorageImage, compute),
+    makeBinding(2, vk::DescriptorType::eStorageImage, compute),
+    makeBinding(3, vk::DescriptorType::eCombinedImageSampler, compute),
+    makeBinding(4, vk::DescriptorType::eCombinedImageSampler, compute),
+    makeBinding(5, vk::DescriptorType::eStorageImage, compute)
+  }};
+
   // Defined as the ImGui Vulkan backend defines its texture sets
   constexpr vk::DescriptorSetLayoutBinding imGuiImage = makeBinding(0, vk::DescriptorType::eSampledImage, fragment);
 
@@ -96,7 +105,8 @@ namespace vke {
       m_outlineMaskLayout(createLayout(*logicalDevice, sampledImage)),
       m_rayTracingImagesLayout(createLayout(*logicalDevice, sampledImages)),
       m_exposureLayout(createLayout(*logicalDevice, exposureBindings)),
-      m_velocityImagesLayout(createLayout(*logicalDevice, velocityImages))
+      m_velocityImagesLayout(createLayout(*logicalDevice, velocityImages)),
+      m_fogLayout(createLayout(*logicalDevice, fogBindings))
   {
     // Its stages are ray tracing stages, which a device without ray tracing has none of
     if (logicalDevice->getPhysicalDevice()->supportsRayTracing())
@@ -138,6 +148,11 @@ namespace vke {
   vk::DescriptorSetLayout RenderTargetLayouts::getVelocityImagesDescriptorSetLayout() const
   {
     return *m_velocityImagesLayout;
+  }
+
+  vk::DescriptorSetLayout RenderTargetLayouts::getFogDescriptorSetLayout() const
+  {
+    return *m_fogLayout;
   }
 
   vk::Sampler RenderTargetLayouts::getSampler() const

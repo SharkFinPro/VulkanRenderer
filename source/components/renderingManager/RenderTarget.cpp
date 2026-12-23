@@ -1,5 +1,6 @@
 #include "RenderTarget.h"
 #include "BloomTarget.h"
+#include "FogTarget.h"
 #include "ImageResource.h"
 #include "RenderTargetFormats.h"
 #include "RenderTargetLayouts.h"
@@ -16,6 +17,17 @@
 namespace vke {
 
   namespace {
+
+    // The scene image: single sampled, and written in place by the fog's apply pass (RGBA16F storage support is
+    // mandatory)
+    ImageResourceConfig sceneResolveConfig(ImageResourceConfig config)
+    {
+      config.imageResourceType = ImageResourceType::Resolve;
+      config.numSamples = vk::SampleCountFlagBits::e1;
+      config.extraUsage = vk::ImageUsageFlagBits::eStorage;
+
+      return config;
+    }
 
     // An attachment image whose contents the pass clears: UNDEFINED to ColorAttachmentOptimal
     vk::ImageMemoryBarrier2 colorAttachmentBarrier(const vk::Image image,
@@ -355,6 +367,40 @@ namespace vke {
     return m_temporalTarget.get();
   }
 
+  void RenderTarget::setFogWanted(const bool wanted)
+  {
+    if (!wanted)
+    {
+      if (m_fogTarget)
+      {
+        // Copied rather than moved, so the target still holds it if retire throws
+        m_logicalDevice->retire(m_fogTarget);
+        m_fogTarget.reset();
+      }
+
+      return;
+    }
+
+    if (!m_fogTarget)
+    {
+      std::vector<vk::ImageView> sceneViews;
+      sceneViews.reserve(m_offscreenResolveImageResources.size());
+
+      for (const ImageResource& image : m_offscreenResolveImageResources)
+      {
+        sceneViews.push_back(image.getImageView());
+      }
+
+      m_fogTarget = std::make_shared<FogTarget>(m_logicalDevice, *m_layouts, m_extent,
+                                                m_velocityTarget->getDepthImageView(), sceneViews);
+    }
+  }
+
+  FogTarget* RenderTarget::getFogTarget() const
+  {
+    return m_fogTarget.get();
+  }
+
   void RenderTarget::setDebugView(const PostDebugView debugView)
   {
     m_debugView = debugView;
@@ -370,6 +416,7 @@ namespace vke {
     m_bloomTarget.reset();
     m_velocityTarget.reset();
     m_temporalTarget.reset();
+    m_fogTarget.reset();
   }
 
   void RenderTarget::recreateImageResources(const vk::Extent2D extent)
@@ -1032,9 +1079,7 @@ namespace vke {
     auto depthImageResourceConfig = imageResourceConfig;
     depthImageResourceConfig.imageResourceType = ImageResourceType::Depth;
 
-    auto resolveImageResourceConfig = imageResourceConfig;
-    resolveImageResourceConfig.imageResourceType = ImageResourceType::Resolve;
-    resolveImageResourceConfig.numSamples = vk::SampleCountFlagBits::e1;
+    const auto resolveImageResourceConfig = sceneResolveConfig(imageResourceConfig);
 
     m_offscreenColorImageResources.reserve(numImages);
     m_offscreenDepthImageResources.reserve(numImages);

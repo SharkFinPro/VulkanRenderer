@@ -85,6 +85,8 @@ namespace vke {
     // Set 0 of the velocity debug pipeline: a view's velocity (binding 0) and depth (binding 1) images
     [[nodiscard]] vk::DescriptorSetLayout getVelocityImagesDescriptorSetLayout() const;
 
+    [[nodiscard]] vk::DescriptorSetLayout getFogDescriptorSetLayout() const;
+
     [[nodiscard]] vk::Format getSwapChainImageFormat() const;
 
     // Returns false, leaving the swapchain for a later frame, while the window is minimized.
@@ -252,6 +254,11 @@ namespace vke {
                                 TemporalTarget* temporalTarget);
 
     // Records everything the rendered views share, then each view's passes
+    // The shadow maps every view shares, which a traced frame renders only when a view has fog
+    void recordSharedShadowMaps(const std::shared_ptr<PipelineManager>& pipelineManager,
+                                const std::shared_ptr<LightingManager>& lightingManager,
+                                uint32_t currentFrame) const;
+
     void recordViews(const std::shared_ptr<PipelineManager>& pipelineManager,
                      const std::shared_ptr<LightingManager>& lightingManager,
                      uint32_t currentFrame);
@@ -278,10 +285,24 @@ namespace vke {
                          const std::shared_ptr<PipelineManager>& pipelineManager,
                          const std::shared_ptr<LightingManager>& lightingManager);
 
-    // The post chain over the view's scene color, ending in its display image: the bloom when the view's target holds
-    // bloom images (as collectRenderedViews left it), then the tonemap
+    // The post chain over the view's scene color, ending in its display image: the fog, the exposure, then the chain's
+    // passes, with the fog and the bloom when the view's target holds their images (as collectRenderedViews left it)
     void recordViewPost(size_t viewIndex,
-                        const std::shared_ptr<PipelineManager>& pipelineManager);
+                        const std::shared_ptr<PipelineManager>& pipelineManager,
+                        const std::shared_ptr<LightingManager>& lightingManager);
+
+    // The steps of the post chain that are not passes of it, since they write no image of the chain: the fog, which
+    // rewrites the scene image in place, then the exposure measurement
+    void recordViewPreChain(size_t viewIndex,
+                            bool velocityDebug,
+                            const std::shared_ptr<PipelineManager>& pipelineManager,
+                            const std::shared_ptr<LightingManager>& lightingManager);
+
+    // The view's volumetric fog, composited into its scene image before the rest of the post chain; recorded only when
+    // the view's target holds fog
+    void recordViewFog(size_t viewIndex,
+                       const std::shared_ptr<PipelineManager>& pipelineManager,
+                       const std::shared_ptr<LightingManager>& lightingManager);
 
     // The view's temporal resolve: the chain's image, the history and the velocity images into the history's other
     // image, which the rest of the chain reads

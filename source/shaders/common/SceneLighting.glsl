@@ -1,10 +1,26 @@
-// The lighting set (set 2) of the lit object pipelines and the shadow lookups on it. The including shader enables
+// The lighting set (set 2 of the lit object pipelines) and the shadow lookups on it. A shader that binds the set elsewhere
+// defines VKE_LIGHTING_SET before the include; one with no gl_FragCoord defines VKE_SHADOW_NOISE_COORD, and one that wants
+// single sample lookups defines VKE_SHADOW_SINGLE_TAP (the fog). The including shader enables
 // GL_EXT_nonuniform_qualifier, GL_EXT_texture_shadow_lod (textureLod on the directional maps' array shadow sampler),
 // GL_EXT_control_flow_attributes ([[unroll]] on the filter's tap loops) and GL_GOOGLE_include_directive. A shader that
 // uses the subgroup light cull below also enables GL_KHR_shader_subgroup_ballot and GL_KHR_shader_subgroup_arithmetic.
 #include "Lighting.glsl"
 
-layout(set = 2, binding = 0) uniform PointLightsMetadata {
+#ifndef VKE_LIGHTING_SET
+#define VKE_LIGHTING_SET 2
+#endif
+
+#ifndef VKE_SHADOW_NOISE_COORD
+#define VKE_SHADOW_NOISE_COORD gl_FragCoord.xy
+#endif
+
+#ifdef VKE_SHADOW_SINGLE_TAP
+#define VKE_SHADOW_RADIUS(radius) 0.0
+#else
+#define VKE_SHADOW_RADIUS(radius) (radius)
+#endif
+
+layout(set = VKE_LIGHTING_SET, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
   int numSpotLights;
   int numDirectionalLights;
@@ -74,27 +90,27 @@ int popLane(inout uvec2 lanes)
   return -1;
 }
 
-layout(set = 2, binding = 1) readonly buffer PointLights {
+layout(set = VKE_LIGHTING_SET, binding = 1) readonly buffer PointLights {
   PointLight pointLights[];
 };
 
-layout(set = 2, binding = 2) readonly buffer SpotLights {
+layout(set = VKE_LIGHTING_SET, binding = 2) readonly buffer SpotLights {
   SpotLight spotLights[];
 };
 
-layout(set = 2, binding = 3) uniform Camera {
+layout(set = VKE_LIGHTING_SET, binding = 3) uniform Camera {
   vec3 position;
 } camera;
 
-layout(set = 2, binding = 4) uniform sampler2DShadow[] spotLightShadowMaps;
+layout(set = VKE_LIGHTING_SET, binding = 4) uniform sampler2DShadow[] spotLightShadowMaps;
 
-layout(set = 2, binding = 5) uniform samplerCubeShadow[] pointLightShadowMaps;
+layout(set = VKE_LIGHTING_SET, binding = 5) uniform samplerCubeShadow[] pointLightShadowMaps;
 
-layout(set = 2, binding = 6) readonly buffer DirectionalLights {
+layout(set = VKE_LIGHTING_SET, binding = 6) readonly buffer DirectionalLights {
   DirectionalLight directionalLights[];
 };
 
-layout(set = 2, binding = 7) uniform sampler2DArrayShadow[] directionalLightShadowMaps;
+layout(set = VKE_LIGHTING_SET, binding = 7) uniform sampler2DArrayShadow[] directionalLightShadowMaps;
 
 // The shadow lookups below move the fragment off its surface with shadowLookupPosition (the light's ShadowBias, in texels
 // of the map at the fragment), so no depth bias is needed. normal is the unit shading normal. They return the lit
@@ -127,7 +143,7 @@ float interleavedGradientNoise(vec2 fragCoord)
 // (cos, sin) of this pixel's rotation of the disc
 vec2 shadowFilterRotation()
 {
-  float angle = interleavedGradientNoise(gl_FragCoord.xy) * 6.28318530718;
+  float angle = interleavedGradientNoise(VKE_SHADOW_NOISE_COORD) * 6.28318530718;
 
   return vec2(cos(angle), sin(angle));
 }
@@ -243,7 +259,7 @@ float pointLightShadow(int i, vec3 fragPos, vec3 normal)
   vec3 unitToLight = toLight / dist;
   vec3 lookup = shadowLookupPosition(fragPos, normal, unitToLight, texel, pointLights[i].shadowBias.xyz);
 
-  float radius = pointLights[i].shadowFilter.x;
+  float radius = VKE_SHADOW_RADIUS(pointLights[i].shadowFilter.x);
 
   if (radius <= 0.0)
   {
@@ -313,7 +329,7 @@ float spotLightShadow(int i, vec3 fragPos, vec3 normal)
   vec3 unitToLight = normalize(toLight);
   vec3 lookup = shadowLookupPosition(fragPos, normal, unitToLight, texel, spotLights[i].shadowBias.xyz);
 
-  float radius = spotLights[i].shadowFilter.x;
+  float radius = VKE_SHADOW_RADIUS(spotLights[i].shadowFilter.x);
 
   if (radius <= 0.0)
   {
@@ -417,7 +433,7 @@ float directionalShadowSample(int shadowMap, int c, vec3 coords)
 // The filtered lit fraction in cascade c, given the lookup's coordinates there
 float directionalCascadeShadow(int i, int shadowMap, int c, vec3 coords, DirectionalShadowView shadowView, vec2 rotation)
 {
-  float radius = directionalLights[i].shadowFilter.x;
+  float radius = VKE_SHADOW_RADIUS(directionalLights[i].shadowFilter.x);
 
   if (radius <= 0.0)
   {

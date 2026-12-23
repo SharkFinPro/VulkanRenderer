@@ -160,6 +160,25 @@ namespace {
 
 namespace vke {
 
+  namespace {
+
+    // Whether the view samples directional shadow maps: every raster view does, a traced one only for its fog
+    [[nodiscard]] bool samplesShadowMaps(const RenderInfo& view,
+                                         const bool rayTraced)
+    {
+      return !rayTraced || view.fog;
+    }
+
+    [[nodiscard]] bool anySamplesShadowMaps(const std::span<const RenderInfo> views,
+                                            const bool rayTraced)
+    {
+      return std::ranges::any_of(views, [rayTraced](const RenderInfo& view) {
+        return samplesShadowMaps(view, rayTraced);
+      });
+    }
+
+  } // namespace
+
   Renderer3D::Renderer3D(std::shared_ptr<LogicalDevice> logicalDevice,
                          std::shared_ptr<AssetManager> assetManager)
     : DeviceObject(std::move(logicalDevice)), m_assetManager(std::move(assetManager))
@@ -256,7 +275,7 @@ namespace vke {
                                    const size_t pickingView,
                                    const std::shared_ptr<LightingManager>& lightingManager,
                                    const std::shared_ptr<PipelineManager>& pipelineManager,
-                                   const bool directionalShadowMaps)
+                                   const bool rayTraced)
   {
     assert(!views.empty() && pickingView < views.size());
 
@@ -276,7 +295,7 @@ namespace vke {
 
     const size_t slotCount = drawSlotCapacity({
       .shadowLists = countShadowLists(*lightingManager),
-      .directionalShadowLists = directionalShadowMaps ? countDirectionalShadowLists(*lightingManager) : 0,
+      .directionalShadowLists = anySamplesShadowMaps(views, rayTraced) ? countDirectionalShadowLists(*lightingManager) : 0,
       .submissions = m_renderObjectsToRenderFlattened.size(),
       .pickable = m_mousePicker->m_renderObjectsToMousePick.size(),
       .outlines = m_outlineObjects.size(),
@@ -295,16 +314,14 @@ namespace vke {
 
     writeObjectTable(views, currentFrame);
 
-    // Ray tracing shadows itself and has no cascade maps
-    if (!directionalShadowMaps && m_rayTracer)
+    if (rayTraced && m_rayTracer)
     {
       assignRayViewClasses(views);
     }
 
     // The lists are cut short at the buffer's end (buildDrawRuns), which the capacity formula never reaches
     [[maybe_unused]] const uint32_t slotsWritten = buildDrawLists(m_objectTable->getDrawSlots(currentFrame), views,
-                                                                  pickingView, *lightingManager,
-                                                                  directionalShadowMaps);
+                                                                  pickingView, *lightingManager, rayTraced);
 
     // What every view draws from the same buffers, written once rather than per view
     if (!m_outlineColors.empty())
@@ -584,7 +601,7 @@ namespace vke {
                                       const std::span<const RenderInfo> views,
                                       const size_t pickingView,
                                       const LightingManager& lightingManager,
-                                      const bool directionalShadowMaps)
+                                      const bool rayTraced)
   {
     sortDrawCandidates();
 
@@ -592,7 +609,7 @@ namespace vke {
 
     uint32_t offset = buildShadowRuns(drawSlots, 0, lightingManager);
 
-    const AABB casterBounds = directionalShadowMaps ? computeCasterBounds() : AABB{};
+    const AABB casterBounds = anySamplesShadowMaps(views, rayTraced) ? computeCasterBounds() : AABB{};
 
     // The picking lists, once, against the view the picking pass draws
     offset = buildPickLists(drawSlots, offset, views[pickingView]);
@@ -612,7 +629,7 @@ namespace vke {
       // against
       const Frustum camera = Frustum::fromViewProjection(views[i].getProjectionMatrix() * views[i].viewMatrix);
 
-      if (directionalShadowMaps)
+      if (samplesShadowMaps(views[i], rayTraced))
       {
         offset = buildDirectionalShadowRuns(drawSlots, offset, views[i], casterBounds, lightingManager, lists);
       }

@@ -31,6 +31,9 @@ namespace vke {
     // Velocity at binding 0 and depth at binding 1, in the layouts endRendering leaves them in
     [[nodiscard]] vk::DescriptorSet getDescriptorSet() const;
 
+    // The depth aspect alone, in DepthStencilReadOnlyOptimal after endRendering
+    [[nodiscard]] vk::ImageView getDepthImageView() const;
+
     [[nodiscard]] MotionHistory& getMotionHistory();
 
     // Brings both images to their attachment layouts, discarding their contents, and begins a pass that clears velocity
