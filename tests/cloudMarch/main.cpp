@@ -351,11 +351,13 @@ namespace {
     // The positional lights' helper, its use for point and spot lights, and the directional lights
     check(count(object, ": cloudTransmittance(fragPos, L, lightDist);") == 1 &&
           count(object, "? litFraction(depth, fragPos,") == 2 &&
-          count(object, "? cloudTransmittance(fragPos, -direction,") == 1,
+          count(object, ": cloudTransmittance(fragPos, toLight, 1.0e30);") == 1 &&
+          count(object, "? litFractionAlongDirection(depth, fragPos,") == 1,
           "objects take the cloud's shadow from every kind of light");
     check(count(volume, "return cloudTransmittance(fragPos, normalize(toLight), length(toLight));") == 1 &&
           count(volume, "? litFraction(depth, fragPos,") == 2 &&
-          count(volume, "? cloudTransmittance(fragPos, -light.direction,") == 1,
+          count(volume, ": cloudTransmittance(fragPos, toLight, 1.0e30);") == 1 &&
+          count(volume, "? litFractionAlongDirection(depth, fragPos,") == 1,
           "volume surfaces take the cloud's shadow from every kind of light");
     check(contains(readShader("CloudDensity.glsl"),
                    "float time;\n  uint enabled;\n  vec3 translation;\n  vec3 scale;\n} cloud;"),

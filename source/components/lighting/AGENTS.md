@@ -28,7 +28,7 @@ keep. The full notes are in
   the lights with a map). A light's strength scales its intensities (never its color, which the shadowed branches
   skip) and a map's goes in `shadowFilter.y`; a change to the choice must keep strengths continuous as the camera
   moves. A light with no map has a `shadowMapIndex` below 0, which the lookups treat as lit; -2 also stops traced
-  shadows (`setCastsShadows`), so every new shadow ray must test for it.
+  shadows (`setCastsShadows`), so every new shadow test in a hit shader must check for it.
 - Lights own no shadow map: `ShadowMapPool` lends one per frame, still holding another light's depth. Lend only in a
   frame that draws the maps (`drawsShadowMaps`), and clear every lent map before it is sampled. Making and freeing maps
   must never submit or wait.
