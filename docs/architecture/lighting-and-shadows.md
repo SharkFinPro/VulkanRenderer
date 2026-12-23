@@ -50,25 +50,52 @@ together.
 - A shadow map covers only the light's shadow range (`Light::setShadowRange`, default 1000, matching the camera's
   default far plane, and clamped to the light's range by `getEffectiveShadowRange`; the far plane of its shadow
   projections, passed to the lit shaders in the light uniforms), and fragments beyond it are lit, not shadowed.
-- A frame takes at most 64 point and 64 spot lights (later submissions are ignored), and of each type the first 16
-  among them that cast shadows get a map, in submission order (`assignShadowMaps` in `LightSelection.h`, headless test
-  `lightSelection`). Only those maps are drawn and bound; each light's uniform carries its `shadowMapIndex` into the
-  array (-1 when it has no map, which the lookups treat as lit).
-- `LightingManager::update` chooses once per frame, and the chosen lights (`getShadowedPointLights`,
-  `getShadowedSpotLights`) stay until the lights are cleared.
+- Only the lights with a map have it drawn and bound, and only the chosen lights (below) can have one. Each light's
+  uniform carries its `shadowMapIndex` into the array (-1 when it has no map, which the lookups treat as lit) and, in
+  `shadowFilter.y`, the strength of the map's shadow: `pointLightShadow` and `spotLightShadow` mix from lit toward the
+  map's result by it, do no lookup at 0 and return the map's result unchanged at 1.
 - Only scene entries cast shadows, in the maps and in the traced path alike: a view-only submission (an unlit icon,
   `isViewOnlyPipeline`) never does, and an object submitted with several pipelines is drawn into each map once
   ([rendering.md](rendering.md)).
 - Shadows ignore view masks: every shadow-casting submission shadows every view, whichever views draw it
   ([rendering.md](rendering.md#view-masks)).
-- The ray traced path has no shadow range, so raster and traced shadows agree only within it.
+- The ray traced path has no shadow range and no limit of shadow maps (every chosen light that faces a surface is
+  shadowed, at full strength), so raster and traced shadows agree only within the range, on the lights with a map.
+
+## Which lights are used
+
+A frame uses at most 64 point, 64 spot and 4 directional lights, and of each point and spot type at most 16 have a
+shadow map. `lights/LightSelection.h` holds the one rule for all of these (headless test `lightSelection`), and
+`LightingManager::update` applies it once per frame:
+
+- With no more lights than fit, all are used at full strength, in submission order.
+- Otherwise the best scored are used, ties going to the one submitted first, still in submission order. A point or spot
+  light's score is its brightness (largest color channel times the sum of its intensities) over `1 + d * d`, `d` being
+  its distance to the camera, taking the best over the rendered views' cameras: the views share the slots, so a view
+  among many near lights can take the ones another would use. The light's range does not count: lights that all hold the camera in range, or have none, still go by nearness.
+  A directional light scores its brightness.
+- A chosen light has a strength: 1 from the score of rank three quarters of the limit up, falling to 0 at the score of
+  the best light left out. So a light is at 0 when it swaps with another, and nothing pops as the camera moves, while
+  the best three quarters stay full. The strength scales the light's ambient, diffuse and specular in its uniform (not
+  its color), so raster, fog and ray tracing fade alike.
+- The shadow maps go by the same rule among all the submitted lights that cast shadows, and fade by the map's shadow
+  strength. A light that wins a map without being used leaves it undrawn, so a frame can draw fewer than 16; ranking
+  only the used casters would make shadows pop when one enters.
+- The fade needs scores that differ: when more than a quarter of the limit, up to the cut, score the same (equal lights
+  equally far from the camera), they are full or off. Going from as many lights as fit to one more also
+  starts the fade at once, for the lights or casters below three quarters.
+- Each type over its limit is reported once on `std::cerr`.
+
+The chosen directional lights (`getDirectionalLightsToRender`) and the shadowed point and spot lights
+(`getShadowedPointLights`, `getShadowedSpotLights`) stay until the lights are cleared. A frame with no rendered view
+does not choose.
 
 ## Directional lights and cascades
 
-- A `DirectionalLight` (`createDirectionalLight`; a sun with a direction and no position or range) takes up to 4 per
-  frame (more are ignored), all of which can have a shadow map: cascaded, with `setCascadeCount` (1 to 4, default 4),
-  `setShadowDistance` (default 100, cut to the camera far plane) and `setCascadeSplitLambda` (default 0.75,
-  log/uniform blend).
+- A `DirectionalLight` (`createDirectionalLight`; a sun with a direction and no position or range). Of those a frame
+  uses, up to 4 ([above](#which-lights-are-used)), all can have a shadow map: cascaded, with `setCascadeCount` (1 to
+  4, default 4), `setShadowDistance` (default 100, cut to the camera far plane) and `setCascadeSplitLambda` (default
+  0.75, log/uniform blend).
 - The cascades are fitted per view. `Renderer3D::updateSceneData` calls `DirectionalLight::fitCascades` for each view
   and each shadow-casting light; the fit is a value (`DirectionalCascades`), not light state. It fits each slice of
   that view's camera frustum (`fitShadowCascade` in `DirectionalShadow.h`, pure math with a headless test) with an

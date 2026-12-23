@@ -180,8 +180,6 @@ namespace vke {
       throw std::runtime_error("failed to acquire swap chain image!");
     }
 
-    lightingManager->update(currentFrame);
-
     {
       const CpuProfileScope viewsScope(*m_profiler, "Views");
 
@@ -409,8 +407,6 @@ namespace vke {
 
       return;
     }
-
-    lightingManager->update(currentFrame);
 
     // A view may be in one of the detached windows.
     {
@@ -1458,6 +1454,12 @@ namespace vke {
 
     const bool anyViewRendered = collectRenderedViews(currentFrame);
 
+    // Before recording, since it writes the lighting set. A frame without a view draws nothing that reads the lights.
+    if (anyViewRendered)
+    {
+      updateLighting(*lightingManager, currentFrame);
+    }
+
     m_offscreenCommandBuffer->record([this, currentFrame, anyViewRendered, &pipelineManager, &lightingManager]
     {
       const GpuProfileScope offscreenScope(*m_offscreenCommandBuffer, "Offscreen");
@@ -1479,6 +1481,19 @@ namespace vke {
     });
 
     m_frameScheduler->submitOffscreenCommandBuffer(m_offscreenCommandBuffer->getCommandBuffer());
+  }
+
+  void RenderingManager::updateLighting(LightingManager& lightingManager,
+                                        const uint32_t currentFrame)
+  {
+    m_viewPositions.clear();
+
+    for (const RenderInfo& info : m_viewInfos)
+    {
+      m_viewPositions.push_back(info.viewPosition);
+    }
+
+    lightingManager.update(currentFrame, m_viewPositions);
   }
 
   void RenderingManager::recordSwapchainCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,

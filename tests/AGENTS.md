@@ -14,15 +14,15 @@ the test app catalog.
   loop `while (renderer.isActive()) { GUI, submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
-- **Headless checks** (`agentDocs`, `blendStates`, `bloom`, `cameraKeys`, `computeDispatch`, `cullingMath`,
-  `deviceRanking`, `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`, `fontSelection`,
-  `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`, `lightSelection`,
-  `lightShading`, `lightValues`, `modelImport`, `particleBounds`, `particleEmitter`, `particleParams`, `particleSort`,
-  `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`,
-  `shadowFilter`, `shutdownRegistry`, `smokeMotion`, `surfaceExtraction`, `surfaceFormat`, `temporal`,
-  `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `utf8`, `vcpkgPins` (a `cmake -P` script),
-  `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are
-  registered with CTest
+- **Headless checks** (`agentDocs`, `blendStates`, `bloom`, `cameraKeys`, `cloudMarch`, `computeDispatch`,
+  `cullingMath`, `deviceRanking`, `directionalShadow`, `draw2DRuns`, `drawRuns`, `exposure`, `fog`, `foliageLayout`,
+  `fontSelection`, `frameLimiter`, `frameStatistics`, `frameTimeline`, `jobPool`, `lightCull`, `lightRange`,
+  `lightSelection`, `lightShading`, `lightValues`, `modelImport`, `particleBounds`, `particleEmitter`,
+  `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`, `presentMode`, `rayRecursion`,
+  `refraction`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`,
+  `surfaceExtraction`, `surfaceFormat`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`,
+  `uploadSchedule`, `utf8`, `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`,
+  `volumeScheduling`, `volumeMaterials`, `windowPlacement`) need no GPU and are registered with CTest
   (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the
   engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to
   `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
@@ -70,6 +70,8 @@ Each validates one system:
 - `swordfern`: two sword ferns with a GUI per fern; `--raster` starts with ray tracing off, `--mirror` stands a
   mirror behind them so the traced image shows them reflected, `--mirrors` stands two facing mirrors around them, so
   rays bounce between them up to the recursion limit.
+- `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
+  picture; `--raster`, `--main-window`, `--camera X,Y,Z`, and `--frames N` prints the GPU time of the trace.
 - `objectLoading`: `--frames N` runs N frames and exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
   texture, model, render object, light, smoke system, particle system and mesh past the engine's scope, then drops
   them, which must leave no validation error and exit code 0; `--check-inert` (implies it) also calls the held
@@ -90,9 +92,11 @@ Each validates one system:
   capture shows the scene's colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape
   alone), `transform` (ellipses beside rectangles under the same transforms), `alpha` (each kind at half alpha on
   black) and `order` (shapes of different kinds and text under see-through ones).
+- `clouds`: a ray traced cloud over a ground. `--row` makes it small, with a row of cubes passing through its box,
+  `--freeze` holds it still so captures compare, `--camera X,Y,Z` sets where the camera starts.
 - `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, so a run far
   from the origin can be compared with one at it.
-- `cubeMap`, `crosses`, `magicLens`, `clouds`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
+- `cubeMap`, `crosses`, `magicLens`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
   take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
   whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
   every 120 frames.
@@ -113,8 +117,10 @@ engine profiler's CPU stages and GPU passes, and exits.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` (default 0) shadow casting lights over a
-  grid of cubes. `--raster` turns ray tracing off; `--frames N` prints device memory and the point and spot shadow maps
-  drawn per frame with their GPU time, and exits non-zero above 16 of a type, or in raster below one per light up to 16.
+  grid of cubes, and adds `--directional-lights N` dim suns. `--camera-x F` moves the fixed camera along x, `--reverse`
+  submits the lights in reverse order (the image should match), `--raster` turns ray tracing off; `--frames N` prints
+  device memory and the point and spot shadow maps drawn per frame with their GPU time, and exits non-zero above 16 of
+  a type, or in raster below one per light up to 16.
   It does not take the flags above except `--frames`.
 - `meshStream` streams small procedural meshes through `createMesh` (or `createModel` with `--blocking`) while a
   small scene renders (`--per-frame N`, `--lifetime N` frames), reporting create-call and frame time and frames until
