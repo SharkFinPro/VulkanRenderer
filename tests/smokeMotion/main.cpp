@@ -169,6 +169,8 @@ namespace {
     check(found(R"(smokeWind\(offset,)"), "the wind takes the offset");
     check(found(R"(smokeSpreadForce\(offset,)"), "the spread force takes the offset");
     check(!found(R"(smoke(Wind|SpreadDirection|SpreadForce)\s*\(\s*position\b)"), "no motion takes the position");
+    check(found(R"(position = smokeInitialOffset\(seed\) \+ smoke\.systemPosition;)"),
+          "a respawned particle starts at the system");
     check(!found(R"(position\.x \+ position\.y)"), "the respawn seed is not taken from the position");
   }
 
