@@ -1,9 +1,14 @@
 // Headless check of the alpha rule of the blend states that draw into the scene or a view: what is opaque stays
-// opaque. No engine, no GPU: ctest runs this.
+// opaque. It also reads the pipelines' sources, so a state no case covers fails. No engine, no GPU: ctest runs this.
 #include "components/pipelines/implementations/common/GraphicsPipelineStates.h"
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <iterator>
+#include <regex>
+#include <set>
+#include <string>
 
 namespace {
 
@@ -43,6 +48,33 @@ namespace {
     return opaque;
   }
 
+  // The blend states the pipelines name, without "colorBlendState"
+  std::set<std::string> usedStates()
+  {
+    const std::regex use("gps::colorBlendState([A-Za-z]*)");
+    std::set<std::string> names;
+
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(VKE_PIPELINES_DIR))
+    {
+      const auto extension = entry.path().extension();
+
+      if (extension != ".h" && extension != ".cpp")
+      {
+        continue;
+      }
+
+      std::ifstream file(entry.path());
+      const std::string source{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+
+      for (std::sregex_iterator match(source.begin(), source.end(), use); match != std::sregex_iterator(); ++match)
+      {
+        names.insert((*match)[1].str());
+      }
+    }
+
+    return names;
+  }
+
 } // namespace
 
 int main()
@@ -54,18 +86,21 @@ int main()
     const char* name;
   };
 
-  // colorBlendStateAdditive is left out: it only adds the bloom's levels
   const Case cases[] {
-    { gps::colorBlendStateTransparent, "transparent" },
-    { gps::colorBlendStateOverlay, "overlay" },
-    { gps::colorBlendStateFog, "fog" },
-    { gps::colorBlendStateParticleAdditive, "particle additive" },
+    { gps::colorBlendStateTransparent, "Transparent" },
+    { gps::colorBlendStateOverlay, "Overlay" },
+    { gps::colorBlendStateFog, "Fog" },
+    { gps::colorBlendStateParticleAdditive, "ParticleAdditive" },
   };
 
+  // The plain state does not blend, Additive only adds the bloom's levels and Shadow has no color attachment
+  std::set<std::string> covered { "", "Additive", "Shadow" };
   int failures = 0;
 
   for (const Case& c : cases)
   {
+    covered.insert(c.name);
+
     if (!keepsOpaque(c.state))
     {
       ++failures;
@@ -73,7 +108,24 @@ int main()
     }
   }
 
-  std::cout << std::size(cases) << " checks, " << failures << " failures\n";
+  const std::set<std::string> used = usedStates();
+
+  if (!used.contains("Transparent"))
+  {
+    ++failures;
+    std::cout << "FAIL: found no pipeline that uses colorBlendStateTransparent in " << VKE_PIPELINES_DIR << '\n';
+  }
+
+  for (const std::string& name : used)
+  {
+    if (!covered.contains(name))
+    {
+      ++failures;
+      std::cout << "FAIL: a pipeline uses colorBlendState" << name << ", which no case covers\n";
+    }
+  }
+
+  std::cout << std::size(cases) << " states, " << used.size() << " in use, " << failures << " failures\n";
 
   return failures == 0 ? 0 : 1;
 }

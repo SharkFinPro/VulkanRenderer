@@ -9,6 +9,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE Vulkan::Headers glm::glm-header-on
 target_compile_definitions(${PROJECT_NAME} PRIVATE
   VULKAN_HPP_NO_STRUCT_CONSTRUCTORS
   VULKAN_HPP_DISPATCH_LOADER_DYNAMIC
+  VKE_PIPELINES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/pipelines"
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../source)

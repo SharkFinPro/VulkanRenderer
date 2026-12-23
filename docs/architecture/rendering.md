@@ -111,7 +111,8 @@ the transform.
 - `tonemap` scales the scene color by the view's exposure, stores NaN as 0 and maps the rest to [0,1] with the view's
   operator. It writes alpha 1: `ImGui::Image` draws the display image alpha blended, so every final pass writes it
   opaque. Blending in the scene pass keeps an opaque pixel opaque too
-  ([pipeline rules](../../source/components/pipelines/AGENTS.md)); nothing reads the scene's alpha. A view's `PostProcessSettings` (`PostProcess.h`; `ViewConfig::postProcess`, `View::setPostProcessSettings`,
+  ([pipeline rules](../../source/components/pipelines/AGENTS.md)); nothing reads the scene's alpha.
+  A view's `PostProcessSettings` (`PostProcess.h`; `ViewConfig::postProcess`, `View::setPostProcessSettings`,
   validated by `isValidPostProcessSettings`) choose the `TonemapOperator`: `clamp`, `reinhard`, `acesFitted` (the
   Narkowicz fit) or `khronosPbrNeutral`. The defaults, `clamp` and a manual exposure of 0 EV (a scale of exactly 1),
   leave the image as an 8-bit scene target would hold it. The curves are in `post/Tonemap.glsl`, mirrored by

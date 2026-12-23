@@ -25,11 +25,6 @@ namespace glsl {
     bool r, g, b;
   };
 
-  struct bvec4 {
-    bvec3 rgb;
-    bool a;
-  };
-
   struct vec3 {
     float r, g, b;
 
@@ -41,7 +36,6 @@ namespace glsl {
     vec3 rgb;
     float a;
 
-    explicit vec4(const double v) : rgb(v), a(static_cast<float>(v)) {}
     vec4(const vec3 rgb, const double a) : rgb(rgb), a(static_cast<float>(a)) {}
   };
 
@@ -50,24 +44,9 @@ namespace glsl {
     return { std::isnan(v.r), std::isnan(v.g), std::isnan(v.b) };
   }
 
-  bvec4 isnan(const vec4 v)
-  {
-    return { isnan(v.rgb), std::isnan(v.a) };
-  }
-
   vec3 mix(const vec3 x, const vec3 y, const bvec3 take)
   {
     return { take.r ? y.r : x.r, take.g ? y.g : x.g, take.b ? y.b : x.b };
-  }
-
-  vec4 mix(const vec4 x, const vec4 y, const bvec4 take)
-  {
-    return { mix(x.rgb, y.rgb, take.rgb), take.a ? y.a : x.a };
-  }
-
-  float clamp(const float x, const double low, const double high)
-  {
-    return std::clamp(x, static_cast<float>(low), static_cast<float>(high));
   }
 
   vec3 tonemap(const uint op, const vec3 color)
@@ -622,6 +601,14 @@ namespace {
                    sizeof(ExposureState), "ExposureAverage.comp's exposure buffer matches ExposureState");
   }
 
+  void testDisplayWrites(const std::string& frag,
+                         const char* name)
+  {
+    const size_t write = frag.find("outColor = tonemapToDisplay(");
+
+    check(write != std::string::npos && frag.find("outColor =") == write && frag.rfind("outColor") == write, name);
+  }
+
 } // namespace
 
 int main()
@@ -653,6 +640,8 @@ int main()
   testAcesGlsl(tonemapGlsl);
   testNeutralGlsl(tonemapGlsl);
   testTonemapBlocks(readFile(VKE_TONEMAP_FRAG));
+  testDisplayWrites(readFile(VKE_TONEMAP_FRAG), "Tonemap.frag writes only what tonemapToDisplay returns");
+  testDisplayWrites(readFile(VKE_TONEMAP_BLOOM_FRAG), "TonemapBloom.frag writes only what tonemapToDisplay returns");
   testAverageBlocks(readFile(VKE_EXPOSURE_AVERAGE_COMP));
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
