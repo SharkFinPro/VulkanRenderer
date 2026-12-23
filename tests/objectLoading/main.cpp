@@ -1,5 +1,7 @@
 #include "../common/gui.h"
 #include <source/components/lighting/LightingManager.h>
+#include <source/components/lighting/lights/DirectionalLight.h>
+#include <source/components/lighting/lights/SpotLight.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Mesh.h>
@@ -24,6 +26,7 @@
 #include <functional>
 #include <initializer_list>
 #include <iostream>
+#include <limits>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -42,7 +45,9 @@ namespace {
     bool checkInert = false;
     // Makes every checked public call with a null before the first frame and expects std::invalid_argument
     bool checkNull = false;
-    // 0 runs until the window closes; holdSubsystems and checkNull without it run a few frames
+    // Passes every light setter and create call a value it must refuse and expects std::invalid_argument
+    bool checkLights = false;
+    // 0 runs until the window closes; holdSubsystems and the checks without it run a few frames
     uint64_t frames = 0;
   };
 
@@ -65,6 +70,10 @@ namespace {
       {
         options.checkNull = true;
       }
+      else if (std::strcmp(argv[i], "--check-lights") == 0)
+      {
+        options.checkLights = true;
+      }
       else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc)
       {
         options.frames = std::stoull(argv[++i]);
@@ -75,7 +84,7 @@ namespace {
       }
     }
 
-    if ((options.holdSubsystems || options.checkNull) && options.frames == 0)
+    if ((options.holdSubsystems || options.checkNull || options.checkLights) && options.frames == 0)
     {
       options.frames = 60;
     }
@@ -349,6 +358,86 @@ namespace {
     return ok;
   }
 
+  struct RefusedCase {
+    // What the message must contain
+    const char* mention;
+    std::function<void()> call;
+  };
+
+  [[nodiscard]] bool throwsOnRefused(const std::initializer_list<RefusedCase> cases)
+  {
+    bool ok = true;
+
+    for (const RefusedCase& refused : cases)
+    {
+      ok &= throwsError<std::invalid_argument>(refused.mention, "std::invalid_argument", refused.call, refused.mention);
+    }
+
+    return ok;
+  }
+
+  [[nodiscard]] bool checkLightCreation(vke::LightingManager& lighting)
+  {
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr glm::vec3 fine(1.0f);
+
+    return throwsOnRefused({
+      { "LightingManager::createPointLight: position",
+        [&] { static_cast<void>(lighting.createPointLight({ nan, 0, 0 }, fine, 0.1f, 0.5f)); } },
+      { "LightingManager::createSpotLight: ambient",
+        [&] { static_cast<void>(lighting.createSpotLight(fine, fine, nan, 0.5f)); } },
+      { "LightingManager::createDirectionalLight: diffuse",
+        [&] { static_cast<void>(lighting.createDirectionalLight(fine, fine, 0.1f, nan)); } },
+      { "LightingManager::createDirectionalLight: the direction",
+        [&] { static_cast<void>(lighting.createDirectionalLight(glm::vec3(0.0f), fine, 0.1f, 0.5f)); } }
+    });
+  }
+
+  [[nodiscard]] bool checkLightSetters(vke::SpotLight& spot,
+                                       vke::DirectionalLight& sun)
+  {
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    constexpr glm::vec3 infinite(infinity, 0.0f, 0.0f);
+
+    return throwsOnRefused({
+      { "SpotLight::setDirection: the direction", [&] { spot.setDirection(glm::vec3(0.0f)); } },
+      { "SpotLight::setDirection: the direction", [&] { spot.setDirection(infinite); } },
+      { "SpotLight::setConeAngle: the cone angle", [&] { spot.setConeAngle(0.0f); } },
+      { "SpotLight::setConeAngle: the cone angle", [&] { spot.setConeAngle(90.0f); } },
+      { "DirectionalLight::setDirection: the direction", [&] { sun.setDirection(glm::vec3(0.0f)); } },
+      { "Light::setPosition: position", [&] { spot.setPosition(infinite); } },
+      { "Light::setColor: color", [&] { spot.setColor(infinite); } },
+      { "Light::setAmbient: ambient", [&] { spot.setAmbient(infinity); } },
+      { "Light::setDiffuse: diffuse", [&] { spot.setDiffuse(infinity); } },
+      { "Light::setSpecular: specular", [&] { spot.setSpecular(infinity); } }
+    });
+  }
+
+  // Every light call that must refuse a value does, names itself and leaves the light as it was
+  [[nodiscard]] bool checkLights(vke::VulkanEngine& renderer)
+  {
+    const auto lighting = renderer.getLightingManager();
+    const auto spot = std::dynamic_pointer_cast<vke::SpotLight>(
+      lighting->createSpotLight({ 0, 5, 0 }, glm::vec3(1.0f), 0.1f, 0.5f));
+    const auto sun = std::dynamic_pointer_cast<vke::DirectionalLight>(
+      lighting->createDirectionalLight({ 0, -1, 0 }, glm::vec3(1.0f), 0.1f, 0.5f));
+
+    // Short and vertical, which gave the shadow matrix a parallel up vector
+    spot->setDirection({ 0.0f, -0.5f, 0.0f });
+    spot->setConeAngle(30.0f);
+
+    bool ok = checkLightCreation(*lighting);
+    ok &= checkLightSetters(*spot, *sun);
+
+    const bool kept = spot->getDirection() == glm::vec3(0, -1, 0) && spot->getConeAngle() == 30.0f &&
+                      spot->getPosition() == glm::vec3(0, 5, 0) && spot->getColor() == glm::vec3(1.0f);
+
+    (kept ? std::cout : std::cerr) << (kept ? "ok" : "FAIL") << ": the light keeps its values, its direction normalized"
+                                   << std::endl;
+
+    return ok && kept;
+  }
+
   void runScene(vke::VulkanEngine& renderer,
                 const Options& options,
                 const Held& held)
@@ -382,7 +471,7 @@ namespace {
   }
 
   // Runs the engine in its own scope. With --hold-subsystems the application's references outlive it, which the
-  // engine must survive: it destroys the device whatever is still held. Returns false when a null check failed.
+  // engine must survive: it destroys the device whatever is still held. Returns false when a check failed.
   [[nodiscard]] bool runEngine(const Options& options,
                                Held& held)
   {
@@ -408,6 +497,7 @@ namespace {
 
     // Before the first render(), so the refused submissions would land in the first frame had they left anything
     const bool nullsRefused = !options.checkNull || checkNull(renderer, held);
+    const bool lightsRefused = !options.checkLights || checkLights(renderer);
 
     runScene(renderer, options, held);
 
@@ -420,7 +510,7 @@ namespace {
       held = {};
     }
 
-    return nullsRefused;
+    return nullsRefused && lightsRefused;
   }
 
   // Drops what outlived the engine, calling it first with checkInert
@@ -447,7 +537,8 @@ int main(const int argc,
 
   if (!parseOptions(argc, argv, options))
   {
-    std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null]" << std::endl;
+    std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null] [--check-lights]"
+              << std::endl;
     return EXIT_FAILURE;
   }
 
