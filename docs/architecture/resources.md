@@ -1,7 +1,7 @@
 # Resources and GPU memory
 
 The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes,
-and update it in the same change when that behavior moves. It covers `AssetManager`, materials, descriptor
+and update it in the same change when that behavior moves. It covers `AssetManager`, materials, fonts, descriptor
 allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 
 ## AssetManager
@@ -21,6 +21,17 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - A `Material` holds a texture and specular map with the descriptor set that binds them. `AssetManager` keeps one per
   (texture, specular map) pair (weakly, so it lives as long as a render object uses it), and draws bind a material's
   set only when it changes.
+
+## Fonts and text
+
+- `AssetManager::registerFont` names a file; `getFont(name, size)` builds and keeps one `Font` (a glyph atlas) per pair
+  and throws `std::runtime_error` for a name that was never registered.
+- `Renderer2D` holds its font in `FontSelection`: `textFont` and `textSize` look the font up first and commit only on
+  success, so a failed call changes nothing. A size of 0 throws `std::invalid_argument`. `textSize` before any
+  `textFont` only stores the size, and `text` before any `textFont` throws `std::logic_error`.
+- `text` takes UTF-8 (`decodeUTF8` in `Utf8.h`, engine-independent). Each maximal ill-formed subpart becomes one
+  U+FFFD, which a font without that glyph draws as `?`. Any other glyph the font lacks is skipped.
+- The headless checks `utf8` and `fontSelection` cover both.
 
 ## Particle emitters
 

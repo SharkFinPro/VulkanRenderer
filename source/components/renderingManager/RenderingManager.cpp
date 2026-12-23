@@ -1434,13 +1434,9 @@ namespace vke {
 
     if (view.m_draws2D)
     {
-      RenderInfo renderInfo2D = renderInfo;
-      renderInfo2D.extent = vk::Extent2D{
-        .width = static_cast<uint32_t>(static_cast<float>(view.m_extent.width) / view.m_pixelsPer2DUnit),
-        .height = static_cast<uint32_t>(static_cast<float>(view.m_extent.height) / view.m_pixelsPer2DUnit),
-      };
+      const auto [width, height] = viewSize2D(view.m_extent.width, view.m_extent.height, view.m_pixelsPer2DUnit);
 
-      m_renderer2D->render(&renderInfo2D, pipelineManager);
+      m_renderer2D->render(&renderInfo, { width, height }, pipelineManager);
     }
   }
 
