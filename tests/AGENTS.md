@@ -20,7 +20,8 @@ the test app catalog.
   `modelImport`, `particleBounds`,
   `particleEmitter`, `particleParams`, `particleSort`, `pickRequests`, `pipelineTypeNames`, `postChain`,
   `presentMode`, `rayRecursion`, `sceneMembership`, `shadowBias`, `shadowFilter`, `shutdownRegistry`, `smokeMotion`,
-  `surfaceExtraction`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`, `uploadSchedule`, `utf8`,
+  `surfaceExtraction`, `surfaceFormat`, `temporal`, `texture3DSize`, `textureSlots`, `titleBarHitTest`,
+  `uploadSchedule`, `utf8`,
   `vcpkgPins` (a `cmake -P` script), `velocity`, `viewMasks`, `viewRules`, `volumeScheduling`, `volumeMaterials`,
   `windowPlacement`) need no GPU and are registered with CTest
   (`add_test`), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the
