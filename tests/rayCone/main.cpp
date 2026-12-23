@@ -145,23 +145,21 @@ namespace {
     check(nearly(glm::length(along), 20.0f, 1e-3f), "a ray in the plane stays finite");
   }
 
-  // A triangle of a tilted floor, with texture coordinates that stretch and shear
+  // A triangle of a tilted floor. Its texture coordinates are a linear map of the position that stretches and shears, so
+  // what a step across it changes them by is known without the shader's math.
   struct Triangle {
     vec3 p0 { -4.0f, -0.4f, -12.0f };
     vec3 p1 { 5.0f, 0.5f, -11.0f };
     vec3 p2 { 0.0f, -0.2f, -30.0f };
-    vec2 t0 { 0.0f, 0.0f };
-    vec2 t1 { 7.0f, 1.0f };
-    vec2 t2 { 2.0f, 9.0f };
 
     [[nodiscard]] Plane plane() const
     {
       return { p0, glm::normalize(glm::cross(p1 - p0, p2 - p0)) };
     }
 
-    [[nodiscard]] vec2 uv(const vec3 point) const
+    [[nodiscard]] static vec2 uvChange(const vec3 step)
     {
-      return t0 + shader::footprintGradient(point - p0, p1 - p0, p2 - p0, t1 - t0, t2 - t0);
+      return { glm::dot(step, vec3(0.7f, 0.1f, 0.2f)), glm::dot(step, vec3(-0.3f, 0.0f, 0.5f)) };
     }
   };
 
@@ -186,14 +184,22 @@ namespace {
           name + ": the cone's axes are the pixel footprint's");
 
     const auto gradient = [&](const vec3 axis) {
-      return vec3(shader::footprintGradient(axis, edge1, edge2, triangle.t1 - triangle.t0, triangle.t2 - triangle.t0),
-                  0.0f);
+      return shader::footprintGradient(axis, edge1, edge2, Triangle::uvChange(edge1), Triangle::uvChange(edge2));
     };
-    const vec2 texture = axisLengths(gradient(across), gradient(along));
-    const vec2 bruteTexture = axisLengths(gradient(pixelSteps.first), gradient(pixelSteps.second));
+    const vec2 texture = axisLengths(vec3(gradient(across), 0.0f), vec3(gradient(along), 0.0f));
+    const vec2 bruteTexture = axisLengths(vec3(Triangle::uvChange(pixelSteps.first), 0.0f),
+                                          vec3(Triangle::uvChange(pixelSteps.second), 0.0f));
 
     check(nearly(texture.x, bruteTexture.x, 0.04f) && nearly(texture.y, bruteTexture.y, 0.04f),
           name + ": the gradients are the neighboring pixels' texture coordinate changes");
+
+    for (const vec3 axis : { across, along })
+    {
+      const vec2 expected = Triangle::uvChange(axis);
+
+      check(glm::length(gradient(axis) - expected) <= 1e-3f * glm::length(expected),
+            name + ": a gradient is the texture coordinate's change along its axis");
+    }
   }
 
   void testAgainstNeighborRays()
@@ -292,9 +298,12 @@ namespace {
     {
       if (contains(lines[i], ");"))
       {
-        const std::string& argument = lines[i - 1];
+        // Without the comment, and without the carriage return of a Windows checkout read elsewhere
+        const std::string argument = lines[i - 1].substr(0, lines[i - 1].find("//"));
+        const size_t first = argument.find_first_not_of(" \t\r");
 
-        return argument.substr(argument.find_first_not_of(" \t")) == "0";
+        return first != std::string::npos
+               && argument.substr(first, argument.find_last_not_of(" \t\r") - first + 1) == "0";
       }
     }
 
