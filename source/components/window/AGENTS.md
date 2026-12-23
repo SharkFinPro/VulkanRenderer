@@ -4,8 +4,9 @@ Agents load this file when they read a file in `source/components/window/`. It h
 The full notes are in [docs/architecture/imgui-and-windows.md](../../../docs/architecture/imgui-and-windows.md); the
 present mode is in [docs/architecture/frame-pacing.md](../../../docs/architecture/frame-pacing.md).
 
-- Pure logic stays engine-independent with a headless test: `WindowPlacement` (test `windowPlacement`) and
-  `PresentMode.cpp`'s `choosePresentMode` (test `presentMode`), whose fallback order ends in FIFO.
+- Pure logic stays engine-independent with a headless test: `WindowPlacement` (test `windowPlacement`),
+  `PresentMode.cpp`'s `choosePresentMode` (test `presentMode`), whose fallback order ends in FIFO, and
+  `SurfaceFormat.cpp`'s `chooseSurfaceFormat` (test `surfaceFormat`).
 - Closing is a request: the close button (and Escape only with `EngineConfig::Window::closeOnEscape`) emits
   `CloseRequestEvent`, and a listener may veto with `cancelClose()`. Don't close the window directly.
 - A config-derived windowed size (window created fullscreen) is scaled by the monitor content scale once, only on

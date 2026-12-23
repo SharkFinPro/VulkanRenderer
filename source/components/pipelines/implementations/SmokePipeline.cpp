@@ -35,7 +35,7 @@ namespace vke {
         .fragmentShader = "assets/shaders/Smoke.frag.spv"
       },
       .states {
-        .colorBlendState = gps::colorBlendStateSmoke,
+        .colorBlendState = gps::colorBlendStateTransparent,
         .depthStencilState = gps::depthStencilState,
         .dynamicState = gps::dynamicState,
         .inputAssemblyState = gps::inputAssemblyStatePointList,

@@ -355,7 +355,7 @@ namespace vke {
     m_supportedPresentModes = supportedPresentModes(m_logicalDevice->getPhysicalDevice()->getSwapChainSupport().presentModes);
 
     auto newSwapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_commandPool,
-                                                    m_presentModePreference, m_swapChain->getSwapChain());
+                                                    m_presentModePreference, m_swapChain.get());
     m_swapChain = std::move(newSwapChain);
 
     m_frameScheduler->updateRenderFinishedSemaphores(static_cast<uint32_t>(m_swapChain->getImages().size()));
