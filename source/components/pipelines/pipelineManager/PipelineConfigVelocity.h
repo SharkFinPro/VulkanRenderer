@@ -5,6 +5,7 @@
 #include "components/pipelines/GraphicsPipeline.h"
 #include "components/renderingManager/RenderTargetFormats.h"
 #include "components/renderingManager/Velocity.h"
+#include "components/renderingManager/renderer3D/PushConstantStages.h"
 #include "components/renderingManager/renderer3D/Renderer3DPushConstants.h"
 #include <vulkan/vulkan_raii.hpp>
 
@@ -84,7 +85,7 @@ namespace vke::PipelineConfig {
     options.states.vertexInputState = gps::vertexInputStateVertexPositionOnly;
     options.pushConstantRanges = {
       {
-        .stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
+        .stageFlags = pushConstantStages(PipelineType::bumpyCurtain),
         .offset = 0,
         .size = sizeof(BumpyCurtainPushConstant)
       }
