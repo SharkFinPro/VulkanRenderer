@@ -337,9 +337,18 @@ namespace vke {
     m_menuBarHeight = height;
   }
 
-  void ImGuiInstance::render(const std::shared_ptr<CommandBuffer>& commandBuffer)
+  void ImGuiInstance::render(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                             const vk::Extent2D extent)
   {
     ImGui::Render();
+
+    // The frame was laid out before events were polled, so while the window is resized the image already has another
+    // size. ImGui's viewport and scissors have to fit the image; the layout catches up in the next frame.
+    if (ImDrawData* drawData = ImGui::GetDrawData())
+    {
+      drawData->DisplaySize = ImVec2(static_cast<float>(extent.width) / drawData->FramebufferScale.x,
+                                     static_cast<float>(extent.height) / drawData->FramebufferScale.y);
+    }
 
     renderDrawData(commandBuffer);
 

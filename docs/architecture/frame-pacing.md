@@ -43,7 +43,7 @@ are not synchronized for use from other threads.
 
 - `setPresentMode(mode)` stores the preference and returns the mode **expected** to be used, judged from the surface
   support read at the last swapchain rebuild. A request that falls back is reported this way, not silently.
-- The swapchain is rebuilt at the end of the next frame, through the same path as a window resize. A request that would
+- The swapchain is rebuilt at the start of the next frame, through the same path as a window resize. A request that would
   not change the mode in use does not by itself schedule a rebuild. While the main window is minimized, the rebuild
   waits until it is restored.
 - `getPresentMode()` is the stored preference. `getActivePresentMode()` is the mode the current swapchain uses.

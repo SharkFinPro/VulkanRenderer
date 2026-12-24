@@ -49,8 +49,7 @@ and update it in the same change when that behavior moves. Mouse picking has its
   deferred destruction queue, so the device is not idled. A resize does the same: a target that already has images is
   replaced by a new target at the new size and retired, while one that was never sized (a new view's first layout) is
   sized in place (`chooseViewTargetResize`). A target's images are created without a queue submission and transitioned
-  from UNDEFINED by the frame that first renders them. Only a swapchain rebuild, which idles the device, rebuilds a
-  target that has images in place.
+  from UNDEFINED by the frame that first renders them. A swapchain rebuild leaves the views' targets alone.
 - A view with no area (a collapsed or zero-sized window) is not rendered. With no rendered view the frame still records
   the uploads and nothing else.
 
@@ -138,7 +137,7 @@ the transform.
   GPU uses them in submission order), zeroed by `updateBuffer` in the first frame that measures, behind a barrier
   after the earlier frames' reads of them, which `ExposurePipeline` then waits for in that frame only. A change of
   the view's extent builds a new target (`View`), with fresh buffers, so the exposure snaps to the new measurement; a
-  swapchain rebuild rebuilds the images of the target in place and keeps the adaptation. Switching back to automatic
+  swapchain rebuild that leaves the view's extent as it was keeps the adaptation. Switching back to automatic
   adapts from the last measurement.
 - Bloom (`BloomSettings`, off by default) is a side pass in a "Bloom" span after "Exposure", before the tonemap: a
   chain of up to six mip levels of one image, level 0 half the view's extent (`bloomLevelExtent`, `bloomMipCount` in
@@ -154,8 +153,8 @@ the transform.
   B10G11R11 or half float texel.
 - The bloom images (`BloomTarget`, in the view's `RenderTarget`) exist only while the view's bloom is on: they
   are made before the frame that first records bloom (`RenderingManager::collectRenderedViews`) and retired through
-  the deferred queue when bloom turns off or the view stops rendering. When the target's images are rebuilt (the device
-  is idle) they are reset directly, and a view-extent resize takes them with the old target. The post chain is built
+  the deferred queue when bloom turns off or the view stops rendering. A view-extent resize takes them with the old
+  target. The post chain is built
   from whether the target holds them, as collection left it, so a settings change in between cannot reach a bloom pass
   without images. A view without bloom records no bloom pass, barrier or draw, binds no bloom set and holds no bloom
   image. There is one chain per view, not one per frame in flight: its barriers order a frame's passes after the
@@ -216,7 +215,7 @@ the transform.
   surfaces the scene pass draws.
 - Previous transforms: a view's previous unjittered view-projection is kept in the `MotionHistory` of its
   `VelocityTarget`, so it starts over (previous = current) when the target is made (velocity first wanted, or the view
-  resized), when the swapchain rebuild resets the target, and after `View::resetMotionHistory()`. It reaches the
+  resized) and after `View::resetMotionHistory()`. It reaches the
   shaders in `RenderInfo::previousViewProjection`, uploaded per view with the scene camera. An object's previous model
   matrix is kept on the `RenderObject` and the `VolumeSurface` (`TransformHistory`, written by the renderer), not in
   `ObjectData`: `Renderer3D::updateSceneData` counts frames, and at an object's first submission in a frame its
@@ -291,7 +290,7 @@ the transform.
   shader read for the bloom, the tonemap and the next frame's resolve; the first frame also gives the image it reads a
   readable layout. The velocity images are read in the fragment stage after the prepass's end barrier.
 - The history holds no frame (the resolve outputs the current color) in the first frame of a new target, which is the
-  first TAA frame, one after a resize or a swapchain rebuild (both build a new target), and the first frame after
+  first TAA frame, one after a view-extent resize (which builds a new target), and the first frame after
   `View::resetMotionHistory()`, which also restarts the jitter phase. A history is never read before it is written.
 - Chain order: velocity prepass, scene, then post: exposure, temporal, bloom, tonemap. The automatic exposure measures
   the scene image before the resolve, which is as good as after it (the resolve keeps the energy of a frame). The
@@ -629,6 +628,11 @@ frame rate cap (`EngineConfig::Rendering::frameRateLimit`, `RenderingManager::se
   submitted later in the frame is not dispatched that frame. The particle systems' parameters
   (`ParticleSystem::prepareSimulation`), the smoke systems' and the dots' per-frame uniforms are written before the
   compute is recorded, since compute is submitted before the frame's other updates run.
+- A resize reaches the engine while events are polled, at the start of `render()`. The swapchain is rebuilt then, before
+  an image is acquired, because an image of the old size can no longer be presented: during a drag every frame would be
+  lost. ImGui laid the frame out for the old size, so `ImGuiInstance::render` fits its draw data to the new image and the
+  layout follows one frame later. The swapchain pass's multisampled attachments are sized up to a multiple of 256 pixels
+  and handed from swapchain to swapchain while they fit, since allocating them costs far more than the swapchain.
 - While the main window is minimized, frames skip the swapchain pass and end with
   `submitFrameEndWithoutSwapchain`: detached windows (possibly a view) keep rendering, and with none on
   screen the loop waits for window events instead.

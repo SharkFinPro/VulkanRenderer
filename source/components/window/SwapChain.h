@@ -16,12 +16,14 @@ namespace vke {
 
   class SwapChain {
   public:
+    // previous is the swapchain this one replaces, on an idle device. Its attachments may move into this one, so all
+    // that is left to do with it is destroy it.
     SwapChain(const std::shared_ptr<LogicalDevice>& logicalDevice,
               const std::shared_ptr<Window>& window,
               const std::shared_ptr<Surface>& surface,
               vk::CommandPool commandPool,
               PresentMode preference,
-              const SwapChain* previous = nullptr);
+              SwapChain* previous = nullptr);
 
     // The mode in use, which differs from the requested preference when the surface lacks it.
     [[nodiscard]] PresentMode getPresentMode() const;
@@ -50,6 +52,8 @@ namespace vke {
     vk::PresentModeKHR m_presentMode = vk::PresentModeKHR::eFifo;
     std::vector<vk::raii::ImageView> m_swapChainImageViews;
 
+    // The multisampled images the pass draws into, one per swapchain image. They may be larger than the swapchain.
+    vk::Extent2D m_attachmentExtent{};
     std::vector<ImageResource> m_colorImageResources;
     std::vector<ImageResource> m_depthImageResources;
 
@@ -67,7 +71,11 @@ namespace vke {
     void createImageViews(const std::shared_ptr<LogicalDevice>& logicalDevice);
 
     void createImageResources(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                              vk::CommandPool commandPool);
+                              vk::CommandPool commandPool,
+                              SwapChain* previous);
+
+    // Takes the previous swapchain's attachments if they fit this one.
+    [[nodiscard]] bool reuseImageResources(SwapChain& previous);
 
     static void transitionImagePreRender(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                          vk::Image image);

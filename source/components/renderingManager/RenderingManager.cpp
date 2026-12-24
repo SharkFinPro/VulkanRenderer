@@ -150,6 +150,14 @@ namespace vke {
       return;
     }
 
+    // The window's size changes as events are polled, before this. Images of the old size could no longer be presented,
+    // so during a resize no frame would ever show.
+    if (m_framebufferResized)
+    {
+      m_framebufferResized = false;
+      recreateSwapChain();
+    }
+
     uint32_t imageIndex;
     vk::Result result;
 
@@ -195,10 +203,10 @@ namespace vke {
       result = m_frameScheduler->queuePresent(m_swapChain->getSwapChain(), imageIndex);
     }
 
-    if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR || m_framebufferResized)
+    if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR)
     {
-      m_framebufferResized = false;
-      recreateSwapChain();
+      // Rebuilt by the next frame, at the size the window has by then
+      m_framebufferResized = true;
     }
     else if (result != vk::Result::eSuccess)
     {
@@ -358,15 +366,6 @@ namespace vke {
     m_swapChain = std::move(newSwapChain);
 
     m_frameScheduler->updateRenderFinishedSemaphores(static_cast<uint32_t>(m_swapChain->getImages().size()));
-
-    // The device is idle, so every view's images can be rebuilt
-    for (const auto& view : m_views)
-    {
-      if (view->m_extent.width != 0 && view->m_extent.height != 0)
-      {
-        view->m_renderTarget->recreateImageResources(view->m_extent);
-      }
-    }
 
     return true;
   }
@@ -1555,7 +1554,7 @@ namespace vke {
       {
         const GpuProfileScope imGuiScope(*renderInfo.commandBuffer, "ImGui");
 
-        ImGuiInstance::render(renderInfo.commandBuffer);
+        ImGuiInstance::render(renderInfo.commandBuffer, renderInfo.extent);
       }
 
       m_swapChain->endRendering(imageIndex, renderInfo.commandBuffer);

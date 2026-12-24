@@ -10,10 +10,19 @@
 #include <limits>
 #include <algorithm>
 #include <iostream>
+#include <utility>
 
 namespace vke {
 
   namespace {
+
+    // Attachment sizes are rounded up to a multiple of this, so most steps of a window resize can keep them
+    constexpr uint32_t ATTACHMENT_SIZE_STEP = 256;
+
+    uint32_t roundAttachmentSize(const uint32_t size)
+    {
+      return (size + ATTACHMENT_SIZE_STEP - 1) / ATTACHMENT_SIZE_STEP * ATTACHMENT_SIZE_STEP;
+    }
 
     // Every resize makes a new swapchain, so only the first format and a changed one are reported
     void reportSurfaceFormat(const vk::SurfaceFormatKHR& chosen,
@@ -41,13 +50,13 @@ namespace vke {
                        const std::shared_ptr<Surface>& surface,
                        const vk::CommandPool commandPool,
                        const PresentMode preference,
-                       const SwapChain* previous)
+                       SwapChain* previous)
   {
     createSwapChain(logicalDevice, window, surface, preference, previous);
 
     createImageViews(logicalDevice);
 
-    createImageResources(logicalDevice, commandPool);
+    createImageResources(logicalDevice, commandPool, previous);
   }
 
   vk::Extent2D SwapChain::chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities,
@@ -153,11 +162,22 @@ namespace vke {
   }
 
   void SwapChain::createImageResources(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                       const vk::CommandPool commandPool)
+                                       const vk::CommandPool commandPool,
+                                       SwapChain* previous)
   {
+    m_attachmentExtent = vk::Extent2D {
+      .width = roundAttachmentSize(m_swapChainExtent.width),
+      .height = roundAttachmentSize(m_swapChainExtent.height)
+    };
+
+    if (previous && reuseImageResources(*previous))
+    {
+      return;
+    }
+
     const ImageResourceConfig imageResourceConfig {
       .logicalDevice = logicalDevice,
-      .extent = m_swapChainExtent,
+      .extent = m_attachmentExtent,
       .commandPool = commandPool,
       .colorFormat = m_surfaceFormat.format,
       .depthFormat = logicalDevice->getPhysicalDevice()->findDepthFormat(),
@@ -179,6 +199,21 @@ namespace vke {
       m_colorImageResources.emplace_back(colorImageResourceConfig);
       m_depthImageResources.emplace_back(depthImageResourceConfig);
     }
+  }
+
+  bool SwapChain::reuseImageResources(SwapChain& previous)
+  {
+    if (previous.m_attachmentExtent != m_attachmentExtent ||
+        previous.m_surfaceFormat.format != m_surfaceFormat.format ||
+        previous.m_colorImageResources.size() < m_swapChainImages.size())
+    {
+      return false;
+    }
+
+    m_colorImageResources = std::move(previous.m_colorImageResources);
+    m_depthImageResources = std::move(previous.m_depthImageResources);
+
+    return true;
   }
 
   void SwapChain::transitionImagePreRender(const std::shared_ptr<CommandBuffer>& commandBuffer,
