@@ -20,6 +20,9 @@
 #include <windowsx.h>
 
 #include <chrono>
+#include <exception>
+#include <iostream>
+#include <utility>
 #include <vector>
 
 namespace vke {
@@ -41,6 +44,11 @@ namespace vke {
       {
         cancelModalLoop();
 
+        if (m_cancelException)
+        {
+          std::cerr << "An event listener threw while its window closed; no event call is left to report it to\n";
+        }
+
         for (const HWND hwnd : m_windows)
         {
           RemoveWindowSubclass(hwnd, subclassProc, SUBCLASS_ID);
@@ -50,14 +58,14 @@ namespace vke {
       void poll() override
       {
         m_framesWanted = true;
-        m_call.run(glfwPollEvents);
+        processEvents(glfwPollEvents);
       }
 
       void wait() override
       {
         // No frame is drawn, so a modal loop is left to wait for input, with only the timer to suspend it.
         m_framesWanted = false;
-        m_call.run(glfwWaitEvents);
+        processEvents(glfwWaitEvents);
       }
 
       void addWindow(GLFWwindow* window) override
@@ -92,9 +100,33 @@ namespace vke {
       // The window being moved or resized, or null.
       HWND m_modalWindow = nullptr;
 
+      // What a listener threw while a modal loop was canceled.
+      std::exception_ptr m_cancelException;
+
       bool m_framesWanted = true;
       std::chrono::steady_clock::time_point m_resumeTime;
 
+      void processEvents(void (*call)())
+      {
+        if (m_cancelException)
+        {
+          std::rethrow_exception(std::exchange(m_cancelException, nullptr));
+        }
+
+        try
+        {
+          m_call.run(call);
+        }
+        catch (...)
+        {
+          // The exception unwound any modal loop, so its end is never announced.
+          leaveModalLoop();
+          throw;
+        }
+      }
+
+      // Ending the loop delivers pending events. This runs while a window or the engine is torn down, so what a listener
+      // throws waits for the next poll.
       void cancelModalLoop()
       {
         for (int i = 0; i < MAX_CANCEL_ATTEMPTS && m_call.isSuspended(); ++i)
@@ -104,7 +136,15 @@ namespace vke {
             SendMessageW(m_modalWindow, WM_CANCELMODE, 0, 0);
           }
 
-          m_call.run(glfwPollEvents);
+          try
+          {
+            processEvents(glfwPollEvents);
+          }
+          catch (...)
+          {
+            m_cancelException = std::current_exception();
+            return;
+          }
         }
       }
 
@@ -120,8 +160,11 @@ namespace vke {
 
       void leaveModalLoop()
       {
-        KillTimer(m_modalWindow, TIMER_ID);
-        m_modalWindow = nullptr;
+        if (m_modalWindow != nullptr)
+        {
+          KillTimer(m_modalWindow, TIMER_ID);
+          m_modalWindow = nullptr;
+        }
       }
 
       // Windows hands out WM_PAINT only when no input is waiting, so the modal loop handles its input first, as a poll

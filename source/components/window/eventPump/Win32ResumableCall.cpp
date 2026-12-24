@@ -7,12 +7,16 @@
 
 #include "Win32ResumableCall.h"
 #include <windows.h>
+#include <cassert>
 #include <utility>
 
 namespace vke {
 
   Win32ResumableCall::~Win32ResumableCall()
   {
+    // Deleting the running fiber would end the thread.
+    assert(!isInside() && "a resumable call was destroyed from inside itself");
+
     if (m_fiber != nullptr)
     {
       DeleteFiber(m_fiber);

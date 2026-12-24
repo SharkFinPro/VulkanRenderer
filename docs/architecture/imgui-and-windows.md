@@ -43,7 +43,7 @@ move or resize, with either decoration:
   The pump posts a mouse move to end that wait.
 - Event listeners run on the fiber's stack but on the same thread, and what they throw reaches the caller of `update()`.
 - Destroying a window, or the engine, during its move or resize first cancels the modal loop (`removeInputWindow`,
-  `Window::shutdown`).
+  `Window::shutdown`). What a listener throws then reaches the next `update()`, since the teardown must finish.
 - Detached windows are covered too: `addInputWindow` registers them with the pump.
 
 X11 and Wayland leave moves and resizes to the window manager, so there the pump calls GLFW directly. So it does on

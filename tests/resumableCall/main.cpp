@@ -38,7 +38,7 @@ namespace {
     check(!call.isInside() && !call.isSuspended(), "nothing is left suspended after it");
 
     call.suspend();
-    check(true, "suspending outside the call does nothing");
+    check(!call.isSuspended(), "suspending outside the call does nothing");
   }
 
   // The shape of a modal loop: one call that stays inside for several frames.

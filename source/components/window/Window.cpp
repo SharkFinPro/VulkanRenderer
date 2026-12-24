@@ -190,7 +190,7 @@ namespace vke {
 
   void Window::update()
   {
-    if (!m_window)
+    if (!m_window || !m_eventPump)
     {
       return;
     }
@@ -211,7 +211,7 @@ namespace vke {
 
   void Window::waitForEvents()
   {
-    if (m_window)
+    if (m_window && m_eventPump)
     {
       m_eventPump->wait();
     }
