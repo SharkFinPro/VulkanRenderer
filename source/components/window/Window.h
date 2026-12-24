@@ -16,6 +16,7 @@
 namespace vke {
 
   struct WindowConfig;
+  class EventPump;
   class WindowChrome;
 
   struct ContentScaleEvent {
@@ -78,7 +79,13 @@ namespace vke {
     // Closes without emitting CloseRequestEvent, for when the application has already confirmed.
     void close();
 
+    // Processes the pending events. Returns also while the user is still moving or resizing a window, on every
+    // platform but macOS, where a resize holds it until it ends.
     void update();
+
+    // Waits for an event and processes it, for a frame loop with nothing to draw. Events are never processed by
+    // calling GLFW directly: on Windows that would take the input of a move or resize in progress.
+    void waitForEvents();
 
     // Enters fullscreen at the current video mode of the monitor the window overlaps most, or leaves it for the
     // windowed placement it had before (centered on the monitor instead when that placement is no longer on any
@@ -153,7 +160,8 @@ namespace vke {
                                   int mods);
 
     // Registers a GLFW window (a detached ImGui viewport) whose mouse buttons buttonIsPressed() should also check.
-    // GLFW tracks per-window button state regardless of callbacks, so no event needs forwarding for it.
+    // GLFW tracks per-window button state regardless of callbacks, so no event needs forwarding for it. Moving or
+    // resizing the window then doesn't hold up the frame loop either.
     void addInputWindow(GLFWwindow* window);
 
     // Unregisters the window, releasing (through handleKey(), so KeyCallbackEvent still fires) every key still
@@ -189,6 +197,8 @@ namespace vke {
 
     // The custom decoration's native side; null with the standard decoration.
     std::unique_ptr<WindowChrome> m_chrome;
+
+    std::unique_ptr<EventPump> m_eventPump;
 
     double m_previousMouseX;
     double m_previousMouseY;

@@ -167,6 +167,12 @@ add_subdirectory(windowPlacement)
 add_test(NAME windowPlacement COMMAND windowPlacement)
 add_dependencies(build_all windowPlacement)
 
+if (WIN32)
+  add_subdirectory(resumableCall)
+  add_test(NAME resumableCall COMMAND resumableCall)
+  add_dependencies(build_all resumableCall)
+endif()
+
 add_subdirectory(lightRange)
 add_test(NAME lightRange COMMAND lightRange)
 add_dependencies(build_all lightRange)

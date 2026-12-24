@@ -28,7 +28,6 @@
 #include "components/window/SwapChain.h"
 #include "components/window/Window.h"
 #include "renderer3D/MousePicker.h"
-#include <GLFW/glfw3.h>
 #include <glm/matrix.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <algorithm>
@@ -397,12 +396,12 @@ namespace vke {
       {
         while (isMinimized())
         {
-          glfwWaitEvents();
+          m_window->waitForEvents();
         }
       }
       else
       {
-        glfwWaitEvents();
+        m_window->waitForEvents();
       }
 
       return;

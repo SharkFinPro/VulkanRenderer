@@ -26,6 +26,30 @@ and update it in the same change when that behavior moves. It covers `Window` (`
   `EngineConfig::Window::closeOnEscape` is set) emits `CloseRequestEvent`, and a listener can veto with
   `Window::cancelClose()`.
 
+## Frames while a window moves or resizes
+
+Windows runs a modal loop inside `DefWindowProc` for as long as the user drags a window's title bar or edge, so a plain
+`glfwPollEvents` would not return until the button is released. `Window` therefore processes events through an
+`EventPump` (`source/components/window/eventPump/`), and the application's frame loop carries on unchanged through a
+move or resize, with either decoration:
+
+- The Windows pump makes the GLFW call on a fiber of the frame loop's thread (`Win32ResumableCall`, headless test
+  `resumableCall`). While a modal loop runs, a window subclass suspends the call, `Window::update()` returns, a frame is
+  drawn, and the next `update()` carries on inside the modal loop. Moving and snapping stay Windows' own.
+- The turn comes from `WM_PAINT`, which the pump requests again each time (`RDW_INTERNALPAINT`). Windows delivers it only
+  once no input is waiting, so each frame sees all pending input and the frame rate is not tied to a timer. Two
+  fallbacks cover its absence: a timer, and `WM_MOVING`/`WM_SIZING` once input has kept the loop busy for 8 ms.
+- After a press on the caption, Windows waits up to half a second for the mouse to move before the modal loop starts.
+  The pump posts a mouse move to end that wait.
+- Event listeners run on the fiber's stack but on the same thread, and what they throw reaches the caller of `update()`.
+- Destroying a window, or the engine, during its move or resize first cancels the modal loop (`removeInputWindow`,
+  `Window::shutdown`).
+- Detached windows are covered too: `addInputWindow` registers them with the pump.
+
+X11 and Wayland leave moves and resizes to the window manager, so there the pump calls GLFW directly. So it does on
+macOS, where AppKit still holds the event call during a live resize and frames stop until it ends. On Windows, an open
+system menu (Alt+Space, or a right-click on the caption) still holds the frame loop until it closes.
+
 ## Swapchain format
 
 The engine writes finished display colors, so the swapchain must present the values unchanged. An sRGB format would
