@@ -16,6 +16,7 @@
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/View.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
+#include <source/components/window/PresentMode.h>
 #include <source/VulkanEngine.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
@@ -434,8 +435,10 @@ namespace {
       .imGui {
         .detachableWindows = false
       },
+      // Vsync would hold the timings to the display rate
       .rendering {
         .rayTracingEnabled = !options.raster,
+        .presentMode = vke::PresentMode::mailbox,
         .shadowMapLimits = limitsOf(options.shadowMaps)
       }
     });

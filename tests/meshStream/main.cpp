@@ -626,6 +626,10 @@ vke::EngineConfig createConfig()
     // A detached window would change what is rendered and presented between runs
     .imGui {
       .detachableWindows = false
+    },
+    // Vsync would hold the timings to the display rate
+    .rendering {
+      .presentMode = vke::PresentMode::mailbox
     }
   };
 }

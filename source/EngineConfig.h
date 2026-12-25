@@ -49,9 +49,9 @@ namespace vke {
       // Initial ray tracing state; only takes effect when the hardware supports ray tracing.
       // Can be changed at runtime via RenderingManager::enableRayTracing()/disableRayTracing().
       bool rayTracingEnabled = true;
-      // Initial present mode preference; falls back per choosePresentMode when the surface lacks it.
-      // RenderingManager::setPresentMode changes it at runtime.
-      PresentMode presentMode = PresentMode::mailbox;
+      // Initial present mode preference; falls back per choosePresentMode when the surface lacks it. Vsync by default, so
+      // no frame is drawn that the display can't show. RenderingManager::setPresentMode changes it at runtime.
+      PresentMode presentMode = PresentMode::fifo;
       // Frames per second; 0 = unlimited. RenderingManager::setFrameRateLimit changes it at runtime.
       double frameRateLimit = 0.0;
       // Bytes of mesh data copied to the GPU per frame; the rest waits for the next frame, oldest first. An upload larger

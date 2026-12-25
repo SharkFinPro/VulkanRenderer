@@ -20,6 +20,7 @@
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/View.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
+#include <source/components/window/PresentMode.h>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
@@ -127,8 +128,10 @@ namespace {
       .imGui {
         .useDockspace = !options.mainWindow
       },
+      // A GPU held to the display rate may lower its clocks, which would skew the trace time --frames prints
       .rendering {
-        .rayTracingEnabled = !options.raster
+        .rayTracingEnabled = !options.raster,
+        .presentMode = options.frames > 0 ? vke::PresentMode::mailbox : vke::PresentMode::fifo
       }
     };
   }

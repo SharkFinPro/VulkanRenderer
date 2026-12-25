@@ -1,4 +1,5 @@
-// Headless checks of the present mode fallback orders. No engine, no GPU: ctest runs this.
+// Headless checks of the default present mode and the fallback orders. No engine, no GPU: ctest runs this.
+#include "source/EngineConfig.h"
 #include "source/components/window/PresentMode.h"
 #include <algorithm>
 #include <array>
@@ -30,6 +31,11 @@ namespace {
                                                    PresentMode::immediate };
 
   constexpr std::array<Vk, 4> ALL_AVAILABLE { Vk::eFifo, Vk::eFifoRelaxed, Vk::eMailbox, Vk::eImmediate };
+
+  void checkDefault()
+  {
+    check(vke::EngineConfig {}.rendering.presentMode == PresentMode::fifo, "an application that asks for nothing gets vsync");
+  }
 
   void checkChoice()
   {
@@ -99,6 +105,7 @@ namespace {
 
 int main()
 {
+  checkDefault();
   checkChoice();
   checkSupported();
   checkConversion();
