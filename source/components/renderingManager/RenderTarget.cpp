@@ -426,7 +426,7 @@ namespace vke {
 
   void RenderTarget::recreateImageResources(const vk::Extent2D extent)
   {
-    // The device is idle or the target has no frames in flight, so nothing needs retiring
+    // The target has no frames in flight, so nothing needs retiring
     resetOptionalTargets();
 
     m_offscreenColorImageResources.clear();

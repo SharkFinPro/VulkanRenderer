@@ -24,7 +24,7 @@ namespace vke {
   // The images one view renders into and the descriptor sets that bind them, per frame in flight. It also owns the
   // view's exposure state: one histogram and one exposure buffer, shared by the frames in flight (the GPU reads and
   // writes them in submission order, behind barriers). A new target, as after a view's extent changes, starts the
-  // adaptation over; recreateImageResources keeps the buffers, so a swapchain rebuild keeps it. It owns no images
+  // adaptation over; a swapchain rebuild does not touch the target. It owns no images
   // until recreateImageResources gives it an extent. The images are created in UNDEFINED, without a queue submission;
   // each begin function brings the images it uses to their layout. Once it has images it is not resized while frames
   // in flight may use it: the view builds a new target and retires this one whole (as when the view is destroyed), so
@@ -114,8 +114,8 @@ namespace vke {
 
     [[nodiscard]] PostDebugView getDebugView() const;
 
-    // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: the
-    // target has never been sized, or the device is idle. The bloom, velocity, temporal and fog images are dropped, to
+    // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: a
+    // target in use is replaced instead (View::resizeRenderTarget). The bloom, velocity, temporal and fog images are dropped, to
     // be built again at the new size by setBloomWanted, setVelocityWanted, setTemporalWanted and setFogWanted.
     void recreateImageResources(vk::Extent2D extent);
 

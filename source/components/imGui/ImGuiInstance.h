@@ -65,7 +65,9 @@ namespace vke {
 
     void setMenuBarHeight(float height);
 
-    static void render(const std::shared_ptr<CommandBuffer>& commandBuffer);
+    // extent is the size of the image drawn into, in pixels.
+    static void render(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                       vk::Extent2D extent);
 
     // Ends the frame and draws only the detached windows, for frames where the main window can't be drawn to.
     static void renderDetachedWindows();

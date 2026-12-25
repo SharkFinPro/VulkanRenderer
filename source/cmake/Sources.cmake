@@ -243,10 +243,19 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     # Custom decoration backends: the shared base here, one window system each below
     components/window/chrome/WindowChrome.cpp
     components/window/chrome/WindowChrome.h
+
+    # Event processing: the shared base here, the Windows implementation below
+    components/window/eventPump/EventPump.cpp
+    components/window/eventPump/EventPump.h
 )
 
 if(WIN32)
-  list(APPEND VULKAN_ENGINE_SOURCES_COMPONENTS components/window/chrome/Win32WindowChrome.cpp)
+  list(APPEND VULKAN_ENGINE_SOURCES_COMPONENTS
+    components/window/chrome/Win32WindowChrome.cpp
+    components/window/eventPump/Win32EventPump.cpp
+    components/window/eventPump/Win32ResumableCall.cpp
+    components/window/eventPump/Win32ResumableCall.h
+  )
 elseif(APPLE)
   list(APPEND VULKAN_ENGINE_SOURCES_COMPONENTS components/window/chrome/CocoaWindowChrome.mm)
 else()

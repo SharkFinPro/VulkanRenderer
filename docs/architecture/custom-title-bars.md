@@ -120,8 +120,6 @@ before constructing the engine (`customTitleBar --x11`).
 
 ## Limits
 
-- Dragging and resizing on Windows run Windows' modal move loop, so frames stop until the mouse is released, as with
-  the standard decoration.
 - A maximized window that fills a monitor with an auto-hidden taskbar can cover the taskbar's reveal edge.
 - Detached ImGui windows keep their own decorations; the custom decoration is the main window's.
 

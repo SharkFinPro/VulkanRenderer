@@ -15,6 +15,10 @@ present mode is in [docs/architecture/frame-pacing.md](../../../docs/architectur
   so the frame may overhang.
 - `Window::shutdown()` (also the destructor) destroys the GLFW window, and the engine calls it before `glfwTerminate`;
   a `Window` the application keeps then reads as closed and does nothing.
+- Process events only through `EventPump` (`Window::update`, `Window::waitForEvents`), never by calling
+  `glfwPollEvents` or `glfwWaitEvents`: on Windows the frame loop also runs while a window's modal move loop is
+  suspended, and pumping past it takes that loop's input. `removeInputWindow` comes before a window is destroyed, and
+  `Window::shutdown` drops the pump first, because a suspended loop is inside the window's procedure.
 - The swapchain follows a fullscreen switch through the framebuffer resize, not a separate path.
 - The custom decoration ([custom-title-bars.md](../../../docs/architecture/custom-title-bars.md)): platform code lives
   only in `chrome/`, one backend per window system behind `WindowChrome`, and no native type reaches a public header.

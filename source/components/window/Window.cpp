@@ -1,5 +1,6 @@
 #include "Window.h"
 #include "chrome/WindowChrome.h"
+#include "eventPump/EventPump.h"
 #include "utilities/RequireArgument.h"
 #include <stdexcept>
 #include <vector>
@@ -34,6 +35,9 @@ namespace vke {
       m_chrome = createWindowChrome(*this, m_window, config.showSystemControls);
     }
 
+    m_eventPump = createEventPump();
+    m_eventPump->addWindow(m_window);
+
     m_hasWindowedPosition = !config.fullscreen;
     m_windowedSizeIsConfig = config.fullscreen;
 
@@ -53,9 +57,7 @@ namespace vke {
     glfwSetKeyCallback(m_window, keyCallback);
 
     glfwSetWindowContentScaleCallback(m_window, contentScaleCallback);
-
     glfwSetDropCallback(m_window, dropCallback);
-
     glfwSetWindowCloseCallback(m_window, closeCallback);
 
     glfwSetWindowIconifyCallback(m_window, iconifyCallback);
@@ -121,6 +123,9 @@ namespace vke {
 
   void Window::shutdown()
   {
+    // First: a move or resize still in progress has to end while the window and its backend exist.
+    m_eventPump.reset();
+
     // The backend unhooks itself from the native window, which must still exist.
     m_chrome.reset();
 
@@ -185,14 +190,14 @@ namespace vke {
 
   void Window::update()
   {
-    if (!m_window)
+    if (!m_window || !m_eventPump)
     {
       return;
     }
 
     m_scroll = 0;
 
-    glfwPollEvents();
+    m_eventPump->poll();
 
     if (m_chrome)
     {
@@ -202,6 +207,14 @@ namespace vke {
     m_previousMouseX = m_mouseX;
     m_previousMouseY = m_mouseY;
     glfwGetCursorPos(m_window, &m_mouseX, &m_mouseY);
+  }
+
+  void Window::waitForEvents()
+  {
+    if (m_window && m_eventPump)
+    {
+      m_eventPump->wait();
+    }
   }
 
   void Window::setFullscreen(const bool fullscreen)
@@ -521,10 +534,20 @@ namespace vke {
   void Window::addInputWindow(GLFWwindow* window)
   {
     m_inputWindows.push_back(window);
+
+    if (m_eventPump)
+    {
+      m_eventPump->addWindow(window);
+    }
   }
 
   void Window::removeInputWindow(GLFWwindow* window)
   {
+    if (m_eventPump)
+    {
+      m_eventPump->removeWindow(window);
+    }
+
     std::erase(m_inputWindows, window);
 
     // GLFW will not deliver release events for a window it is about to destroy, so any key still recorded as held
