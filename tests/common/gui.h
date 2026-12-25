@@ -305,7 +305,7 @@ inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
   vke::ShadowBias shadowBias = light->getShadowBias();
   float shadowFilterRadius = light->getShadowFilterRadius();
   float range = light->getRange();
-  bool isSpotLight = light->getLightType() == vke::LightType::spotLight;
+  const bool isSpotLight = light->getLightType() == vke::LightType::spotLight;
 
   if (isSpotLight)
   {
@@ -330,10 +330,7 @@ inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
 
   if (ImGui::CollapsingHeader(("Light " + std::to_string(id)).c_str()))
   {
-    if (!isDirectionalLight)
-    {
-      ImGui::Checkbox("Spot Light", &isSpotLight);
-    }
+    ImGui::Text("Type: %s", isSpotLight ? "Spot" : isDirectionalLight ? "Directional" : "Point");
 
     ImGui::ColorEdit3("Color", value_ptr(color));
     ImGui::SliderFloat("Ambient", &ambient, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
