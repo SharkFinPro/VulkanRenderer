@@ -5,6 +5,7 @@
 #include <source/components/profiler/Profiler.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
+#include <source/components/window/PresentMode.h>
 #include <source/VulkanEngine.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
@@ -136,7 +137,11 @@ namespace {
 void runParticleProfile(const bool raster,
                         const uint32_t frames)
 {
-  vke::VulkanEngine renderer(createParticleEngineConfig(raster));
+  vke::EngineConfig config = createParticleEngineConfig(raster);
+  // A GPU held to the display rate may lower its clocks, which would skew the timings
+  config.rendering.presentMode = vke::PresentMode::mailbox;
+
+  vke::VulkanEngine renderer(config);
 
   const auto sceneView = renderer.getRenderingManager()->createView({
     .name = "Scene View",

@@ -7,6 +7,7 @@
 #include <source/components/assets/volume/VolumeSurface.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/components/profiler/Profiler.h>
+#include <source/components/window/PresentMode.h>
 #include <source/VulkanEngine.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
@@ -136,6 +137,12 @@ void run(const Options& options)
 {
   vke::EngineConfig config = ENGINE_CONFIG;
   config.camera.position = options.camera.value_or(config.camera.position);
+
+  if (options.frames > 0)
+  {
+    // A GPU held to the display rate may lower its clocks, which would skew the trace time
+    config.rendering.presentMode = vke::PresentMode::mailbox;
+  }
 
   vke::VulkanEngine renderer(config);
 

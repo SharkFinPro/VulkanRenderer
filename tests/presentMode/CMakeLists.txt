@@ -8,7 +8,8 @@ add_executable(${PROJECT_NAME}
 
 # Vulkan headers only: the check never calls into the loader. Imported targets are directory-scoped, so find it here.
 find_package(Vulkan REQUIRED)
-target_link_libraries(${PROJECT_NAME} PRIVATE Vulkan::Headers)
+# EngineConfig.h needs GLM. Header-only: glm::glm is a shared library here (BUILD_SHARED_LIBS)
+target_link_libraries(${PROJECT_NAME} PRIVATE Vulkan::Headers glm::glm-header-only)
 target_compile_definitions(${PROJECT_NAME} PRIVATE
   VULKAN_HPP_NO_STRUCT_CONSTRUCTORS
   VULKAN_HPP_DISPATCH_LOADER_DYNAMIC

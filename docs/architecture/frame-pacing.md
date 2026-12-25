@@ -14,8 +14,8 @@ Both are set at construction in `EngineConfig::Rendering`. Both can be changed a
 ```cpp
 vke::VulkanEngine engine(vke::EngineConfig {
   .rendering {
-    .presentMode = vke::PresentMode::fifo, // vsync on
-    .frameRateLimit = 0.0                  // unlimited
+    .presentMode = vke::PresentMode::mailbox, // the default is fifo, vsync
+    .frameRateLimit = 144.0                   // the default is 0, unlimited
   }
 });
 
@@ -23,7 +23,7 @@ const auto rendering = engine.getRenderingManager();
 
 // Later, between frames:
 const vke::PresentMode expected = rendering->setPresentMode(vke::PresentMode::immediate);
-const double cap = rendering->setFrameRateLimit(144.0);
+const double cap = rendering->setFrameRateLimit(60.0);
 ```
 
 Call the setters and getters from the thread that runs the frame loop, between calls to `VulkanEngine::render()`. They
@@ -33,10 +33,14 @@ are not synchronized for use from other threads.
 
 | `PresentMode` | Vsync | May tear | Blocks the loop | Falls back to |
 |---|---|---|---|---|
-| `fifo` | yes | no | yes, at the display rate | (always supported) |
+| `fifo` (default) | yes | no | yes, at the display rate | (always supported) |
 | `fifoRelaxed` | yes, unless a frame is late | when a frame is late | yes, unless a frame is late | `fifo` |
-| `mailbox` (default) | shown at vertical blank, but the loop is not held to it; the newest frame replaces a queued one | no | no | `fifo` |
+| `mailbox` | shown at vertical blank, but the loop is not held to it; the newest frame replaces a queued one | no | no | `fifo` |
 | `immediate` | no | yes | no | `mailbox`, then `fifo` |
+
+The default is `fifo`, so an application that asks for nothing draws no frame the display can't show. `mailbox` and
+`immediate` run the CPU and GPU flat out unless a frame rate cap holds them; an application opts into them for lower
+latency or to measure.
 
 `mailbox` never falls back to a mode that tears. The choice is made by `choosePresentMode`
 (`source/components/window/PresentMode.h`), a pure function of the preference and the modes the surface reports.
@@ -102,8 +106,9 @@ timer). Values are mean loop times; p95 in parentheses.
 | fifo, 170 Hz display | 240 | 5.887 (6.016) | no-op |
 | fifo, 170 Hz display | 30 | 33.332 (33.605) | 33.333 |
 
-Reproduce with `--present-mode` and `--frame-rate-limit`. Linux and macOS were not measured. There the accuracy depends
-on how far `sleep_for` overshoots; overshoot within the 1 ms spin margin costs nothing.
+Reproduce with `--present-mode` and `--frame-rate-limit`; the benchmarks ask for `mailbox` when no
+mode is given. Linux and macOS were not measured. There the accuracy depends on how far `sleep_for` overshoots;
+overshoot within the 1 ms spin margin costs nothing.
 
 ### Caveats
 

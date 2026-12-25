@@ -386,8 +386,10 @@ vke::EngineConfig createConfig(const Options& options)
     .imGui {
       .detachableWindows = false
     },
+    // Vsync would hold the timings to the display rate
     .rendering {
-      .rayTracingEnabled = options.rayTracing
+      .rayTracingEnabled = options.rayTracing,
+      .presentMode = vke::PresentMode::mailbox
     }
   };
 }

@@ -494,9 +494,11 @@ namespace {
       .imGui {
         .detachableWindows = false
       },
-      // Off at first: the lit and shadowed raster path is the point of this app; the window has a checkbox
+      // Ray tracing is off at first: the lit and shadowed raster path is the point of this app; the window has a checkbox.
+      // Vsync would hold the timings to the display rate.
       .rendering {
-        .rayTracingEnabled = false
+        .rayTracingEnabled = false,
+        .presentMode = vke::PresentMode::mailbox
       }
     };
   }
