@@ -4,9 +4,9 @@
 // reverse order. --no-shadows makes the lights cast none, --shadow-maps N limits the maps of each type, --late-shadow-maps
 // N sets that limit halfway through the frames, --toggle-shadows N switches the shadows every N frames. --light-range R
 // sets the range of point and spot lights (default 12, 0 for none), --moving circles them by frame index, --overdraw N
-// hides N slabs under the ground, drawn before it, so raster shades its pixels up to N + 1 times. --frames N runs N
-// frames, prints the numbers, GPU times included, and exits non-zero when a frame drew more shadow maps than the limit
-// allows, or in raster fewer than it should.
+// hides N slabs under the ground, drawn before it, so raster shades its pixels up to N + 1 times (they cast shadows too,
+// so compare the scene time, or add --no-shadows). --frames N runs N frames, prints the numbers, GPU times included, and
+// exits non-zero when a frame drew more shadow maps than the limit allows, or in raster fewer than it should.
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
@@ -52,7 +52,7 @@ namespace {
   constexpr float orbitStep = 0.05f; // Radians per frame
 
   // GPU spans whose times are printed
-  constexpr std::array<std::string_view, 3> timedSpans { "Shadow maps", "Scene", "Trace" };
+  constexpr std::array<std::string_view, 4> timedSpans { "Shadow maps", "Scene", "Trace", "Directional shadow maps" };
 
   struct Options {
     uint32_t pointLights = 100;
