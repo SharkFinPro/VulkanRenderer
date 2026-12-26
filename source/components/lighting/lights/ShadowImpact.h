@@ -74,6 +74,13 @@ namespace vke {
     return left * left;
   }
 
+  // A directional light reaches everything the views see, so its impact is its brightness. Always finite and not
+  // negative; a NaN gives 0.
+  [[nodiscard]] inline float directionalShadowImpact(const float brightness)
+  {
+    return brightness > 0.0f ? std::min(brightness, std::numeric_limits<float>::max()) : 0.0f;
+  }
+
   // How much a point or spot light's shadows matter to the views, the most to any of them; 0 when none can see them. A
   // light with a range counts by its falloff summed over the range; one without (range 0) lights the whole picture, and
   // its nearness only separates equal lights. Always finite and not negative; a NaN gives 0.

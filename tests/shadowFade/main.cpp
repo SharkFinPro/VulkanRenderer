@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
-#include <numeric>
 #include <random>
 #include <unordered_map>
 #include <vector>
@@ -45,24 +44,20 @@ namespace {
     bool casts = true;
   };
 
-  // One type's frames as LightingManager makes them: the first lights of the submission are the ones lit
+  // One type's frames as LightingManager makes them
   struct Frames {
     vke::ShadowFade fade;
     vke::ShadowMapScratch scratch;
     vke::ShadowMapAssignment target;
     vke::ShadowMapAssignment shown;
-    size_t slots = vke::s_maxLightsPerType;
 
     void next(const std::vector<Light>& lights,
               const size_t maxMaps,
               const float seconds = frameSeconds)
     {
-      std::vector<uint32_t> lit(std::min(lights.size(), slots));
-      std::iota(lit.begin(), lit.end(), 0u);
-
-      vke::assignShadowMaps(maxMaps, lights.size(), lit, [&](const size_t i) { return lights[i].casts; },
+      vke::assignShadowMaps(maxMaps, lights.size(), [&](const size_t i) { return lights[i].casts; },
                             [&](const size_t i) { return lights[i].impact; }, scratch, target);
-      fade.apply(maxMaps, lit, target, scratch, [&](const size_t i) { return lights[i].id; }, seconds, shown);
+      fade.apply(maxMaps, target, scratch, [&](const size_t i) { return lights[i].id; }, seconds, shown);
     }
   };
 
@@ -312,7 +307,7 @@ namespace {
   // More maps than the default, from fewer than the lights in the buffer to more than there are
   void testManyMaps()
   {
-    for (const size_t maxMaps : { size_t{ 40 }, vke::s_maxLightsPerType, size_t{ 200 } })
+    for (const size_t maxMaps : { size_t{ 40 }, size_t{ 100 }, size_t{ 200 } })
     {
       std::vector<Light> lights;
 
@@ -323,10 +318,10 @@ namespace {
 
       Frames frames;
       frames.next(lights, maxMaps);
-      const size_t most = std::min(maxMaps, vke::s_maxLightsPerType);
+      const size_t most = std::min(maxMaps, lights.size());
       check(frames.shown.count() == most && isConsistent(frames.shown, most), "a map for each light up to the limit");
 
-      // The first light in the buffer gives its map to none, the rest keep theirs
+      // The first light gives its map to none, the rest keep theirs
       lights[0].casts = false;
       frames.next(lights, maxMaps);
       check(frames.shown.mapOf[0] < 0 && isConsistent(frames.shown, most) && strengthOf(frames.shown, 1) == 1.0f,
@@ -334,7 +329,7 @@ namespace {
     }
   }
 
-  // Nothing but the constants limits the lights to 64: hundreds of lights and maps fade as a few do
+  // Hundreds of lights and maps fade as a few do
   void testSeveralHundred()
   {
     constexpr size_t maxMaps = 300;
@@ -346,7 +341,6 @@ namespace {
     }
 
     Frames frames;
-    frames.slots = 500;
     frames.next(lights, maxMaps);
     check(frames.shown.count() == maxMaps && isConsistent(frames.shown, maxMaps), "three hundred maps are shown");
 

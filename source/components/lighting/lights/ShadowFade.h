@@ -18,7 +18,7 @@ namespace vke {
   // strength is 0, so a map changes hands unseen. Lights are told apart by ids that are never reused.
   //
   // There is no fade where it would not be seen or would be wrong. A light that no view can see (impact 0), casts no
-  // shadows or is not in the light buffer gives its map up at once. One that was so in the frame before, and every
+  // shadows or is not submitted gives its map up at once. One that was so in the frame before, and every
   // light after reset(), starts at what is asked for.
   class ShadowFade {
   public:
@@ -28,13 +28,11 @@ namespace vke {
       m_previous.clear();
     }
 
-    // chosen holds the submitted light in each slot of the light buffer, ascending, and target and rated are what
-    // assignShadowMaps made of them with the same maxMaps. idOf(i) is the id of submitted light i. seconds is the time
-    // since the frame before. With no maps, as in a frame that draws none, this resets. shown, which is not target,
-    // gets what the frame shows.
+    // target and rated are what assignShadowMaps made of the frame's lights with the same maxMaps. idOf(i) is the id of
+    // submitted light i. seconds is the time since the frame before. With no maps, as in a frame that draws none, this
+    // resets. shown, which is not target, gets what the frame shows.
     template <typename IdOf>
     void apply(const size_t maxMaps,
-               const std::span<const uint32_t> chosen,
                const ShadowMapAssignment& target,
                const ShadowMapScratch& rated,
                IdOf&& idOf,
@@ -44,29 +42,29 @@ namespace vke {
       if (maxMaps == 0)
       {
         reset();
-        shown.reset(chosen.size());
+        shown.reset(target.mapOf.size());
         return;
       }
 
-      gather(chosen, target, rated, idOf);
+      gather(target, rated, idOf);
 
       const float step = seconds / s_shadowFadeSeconds;
       grantMaps(maxMaps - keepHolders(maxMaps, step), step);
 
-      show(chosen.size(), shown);
+      show(target.mapOf.size(), shown);
     }
 
   private:
     struct Entry {
       uint64_t id = 0;
-      uint32_t slot = 0;
+      uint32_t light = 0;
       float shown = 0.0f;
       bool holds = false;
       // Taken over by a light of the next frame
       bool claimed = false;
     };
 
-    // A light in the buffer that the views can see the shadows of
+    // A light that the views can see the shadows of
     struct Current {
       Entry entry;
       float impact = 0.0f;
@@ -74,7 +72,7 @@ namespace vke {
       const Entry* previous = nullptr;
     };
 
-    // Sorted by id, then slot
+    // Sorted by id, then light
     std::vector<Entry> m_previous;
     // Reused between frames, so that a warm frame allocates nothing
     std::vector<Current> m_current;
@@ -101,30 +99,22 @@ namespace vke {
     }
 
     template <typename IdOf>
-    void gather(const std::span<const uint32_t> chosen,
-                const ShadowMapAssignment& target,
+    void gather(const ShadowMapAssignment& target,
                 const ShadowMapScratch& rated,
                 IdOf&& idOf)
     {
       m_current.clear();
 
-      for (uint32_t slot = 0; slot < chosen.size(); ++slot)
+      for (size_t caster = 0; caster < rated.casters.size(); ++caster)
       {
-        const auto caster = std::ranges::lower_bound(rated.casters, chosen[slot]);
+        const uint32_t light = rated.casters[caster];
 
-        if (caster == rated.casters.end() || *caster != chosen[slot])
+        if (const float impact = rated.scores[caster]; impact > 0.0f)
         {
-          continue;
-        }
-
-        const float impact = rated.scores[static_cast<size_t>(caster - rated.casters.begin())];
-
-        if (impact > 0.0f)
-        {
-          const uint64_t id = idOf(chosen[slot]);
-          m_current.push_back({ .entry = { .id = id, .slot = slot },
+          const uint64_t id = idOf(light);
+          m_current.push_back({ .entry = { .id = id, .light = light },
                                 .impact = impact,
-                                .target = target.mapOf[slot] >= 0 ? target.strengthOf[slot] : 0.0f,
+                                .target = target.mapOf[light] >= 0 ? target.strengthOf[light] : 0.0f,
                                 .previous = claim(id) });
         }
       }
@@ -184,25 +174,25 @@ namespace vke {
       }
     }
 
-    // Keeps the frame's lights for the next one and numbers the held maps in slot order
-    void show(const size_t slots,
+    // Keeps the frame's lights for the next one and numbers the held maps in submission order
+    void show(const size_t lights,
               ShadowMapAssignment& shown)
     {
-      shown.reset(slots);
+      shown.reset(lights);
       m_previous.clear();
 
       for (const Current& light : m_current)
       {
         m_previous.push_back(light.entry);
 
-        if (light.entry.holds && light.entry.slot < slots)
+        if (light.entry.holds)
         {
-          shown.give(light.entry.slot, light.entry.shown);
+          shown.give(light.entry.light, light.entry.shown);
         }
       }
 
       std::ranges::sort(m_previous, [](const Entry& a, const Entry& b) {
-        return a.id != b.id ? a.id < b.id : a.slot < b.slot;
+        return a.id != b.id ? a.id < b.id : a.light < b.light;
       });
     }
   };

@@ -1,7 +1,6 @@
 #ifndef VKE_SHADOWMAPLIMITS_H
 #define VKE_SHADOWMAPLIMITS_H
 
-#include "LightSelection.h"
 #include "utilities/TextureSlots.h"
 #include <algorithm>
 #include <cstddef>
@@ -15,8 +14,7 @@ namespace vke {
   // 4 MiB per spot light and 64 MiB per directional light. Maps are made only for lights that cast shadows, so a limit
   // is a ceiling and not a cost. When more lights cast shadows, those whose shadows matter most to the views get the
   // maps (ShadowImpact.h); with 0 a type has no shadows. Ray traced shadows need no maps, so the limits do not apply to
-  // them. The defaults (704 MiB) can be raised to what the device can bind (GpuCapabilities::maxShadowMaps). A map in
-  // use belongs to a lit light, so no more are in use than the lights a frame holds (LightSelection.h).
+  // them. The defaults (704 MiB) can be raised to what the device can bind (GpuCapabilities::maxShadowMaps).
   struct ShadowMapLimits {
     uint32_t pointLights = 16;
     uint32_t spotLights = 16;

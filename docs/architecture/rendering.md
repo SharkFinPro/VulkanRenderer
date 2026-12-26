@@ -55,8 +55,9 @@ and update it in the same change when that behavior moves. Mouse picking has its
 
 ## One frame, several views
 
-Before recording, when any view is rendered, `LightingManager::update` chooses and writes the frame's lights for the
-rendered views' cameras ([lighting-and-shadows.md](lighting-and-shadows.md#which-lights-are-used)).
+Before recording, when any view is rendered, `LightingManager::update` writes the frame's lights and chooses their
+shadow maps for the rendered views' cameras
+([lighting-and-shadows.md](lighting-and-shadows.md#which-lights-get-a-shadow-map)).
 `recordOffscreenCommandBuffer` then records, in order:
 
 1. Uploads, even with no view.

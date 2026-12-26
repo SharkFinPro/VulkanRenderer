@@ -1,23 +1,24 @@
 // Many shadow casting point and spot lights over a grid of cubes: how much memory they take and how many shadow maps a
-// frame draws. --point-lights N (default 100), --spot-lights N (default 0), --directional-lights N (default 0),
-// --raster turns ray tracing off, --camera-x F moves the fixed camera and its target along x, --inside puts it in the
-// middle of the lights at head height, looking along +z, so that about half of them are behind it, --reverse submits
-// the lights in reverse order. --no-shadows makes the lights cast none, --shadow-maps N sets the limit of maps of each
-// type (at most 4 for directional lights), --late-shadow-maps N sets that limit halfway through the frames,
-// --toggle-shadows N switches the shadows every N frames, --growing submits one light, then one more each frame up to
-// all of them and back, again and again, so the light buffers grow with frames in flight. --light-range R sets the
-// range of point and spot lights (default 12, 0 for none), --moving circles them by frame index, --overdraw N hides N
-// slabs under the ground, drawn before it, so raster shades its pixels up to N + 1 times (they cast shadows too, so
-// compare the scene time, or add --no-shadows). --frames N runs N frames, prints the numbers, GPU times included, and
-// exits non-zero when a frame drew more shadow maps than the limit allows, or in raster fewer than it should (with
-// --inside, where lights out of view get no map, none at all; with --camera-x or --growing there is no lower bound).
-// --debug-view lightTiles|lightTilesWalked shows the view's light tiles (PostDebugView) and adds their pass's CPU time.
+// frame draws. --point-lights N (default 100), --spot-lights N (default 0), --directional-lights N (default 0): every
+// one of them is lit, a thousand as well as ten. --raster turns ray tracing off, --camera-x F moves the fixed camera
+// and its target along x, --inside puts it in the middle of the lights at head height, looking along +z, so that about
+// half of them are behind it, --reverse submits the lights in reverse order. --no-shadows makes the lights cast none,
+// --shadow-maps N sets the limit of maps of each type (at most 4 for directional lights), --late-shadow-maps N sets
+// that limit halfway through the frames, --toggle-shadows N switches the shadows every N frames, --growing submits one
+// light, then each frame a hundredth of them (at least one) more up to all of them and back, again and again, so the
+// light buffers grow with frames in flight. --light-range R sets the range of point and spot lights (default 12, 0 for
+// none), --light-height H the height they hover at (default 6; lower, with a short range, they overlap little),
+// --intensity F scales how bright they are, --moving circles them by frame index, --overdraw N hides N slabs under the
+// ground, drawn before it, so raster shades its pixels up to N + 1 times (they cast shadows too, so compare the scene
+// time, or add --no-shadows). --frames N runs N frames, prints the numbers, GPU times included, and exits non-zero when
+// a frame drew more shadow maps than the limit allows, or in raster fewer than it should (with --inside, where lights
+// out of view get no map, none at all; with --camera-x or --growing there is no lower bound). --debug-view
+// lightTiles|lightTilesWalked shows the view's light tiles (PostDebugView) and adds their pass's CPU time.
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/lighting/lights/Light.h>
-#include <source/components/lighting/lights/LightSelection.h>
 #include <source/components/lighting/lights/SpotLight.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/components/profiler/Profiler.h>
@@ -72,6 +73,8 @@ namespace {
     std::optional<uint32_t> lateShadowMaps;
     uint32_t toggleShadows = 0;
     float lightRange = 12.0f;
+    float lightHeight = 6.0f;
+    float intensity = 1.0f;
     uint32_t overdraw = 0;
     bool moving = false;
     bool growing = false;
@@ -239,6 +242,21 @@ namespace {
     return true;
   }
 
+  float parseAtLeastZero(const int argc,
+                         char** argv,
+                         int& i)
+  {
+    const std::string flag = argv[i];
+    const float value = parseNumber(argc, argv, i);
+
+    if (value < 0.0f)
+    {
+      throw std::invalid_argument(flag + " needs a number of at least 0");
+    }
+
+    return value;
+  }
+
   bool parseMeasure(const int argc,
                     char** argv,
                     int& i,
@@ -256,12 +274,15 @@ namespace {
     }
     else if (flag == "--light-range")
     {
-      options.lightRange = parseNumber(argc, argv, i);
-
-      if (options.lightRange < 0.0f)
-      {
-        throw std::invalid_argument("--light-range needs a number of at least 0");
-      }
+      options.lightRange = parseAtLeastZero(argc, argv, i);
+    }
+    else if (flag == "--light-height")
+    {
+      options.lightHeight = parseNumber(argc, argv, i);
+    }
+    else if (flag == "--intensity")
+    {
+      options.intensity = parseAtLeastZero(argc, argv, i);
     }
     else
     {
@@ -353,16 +374,17 @@ namespace {
 
   // Dim lights, each a little brighter than the one before and from another side
   void addDirectionalLights(vke::LightingManager& lighting,
-                            const uint32_t count,
+                            const Options& options,
                             std::vector<std::shared_ptr<vke::Light>>& lights)
   {
-    for (uint32_t i = 0; i < count; ++i)
+    for (uint32_t i = 0; i < options.directionalLights; ++i)
     {
       const float angle = static_cast<float>(i) * 2.4f;
       const glm::vec3 direction(std::cos(angle), 1.0f, std::sin(angle));
 
       lights.push_back(lighting.createDirectionalLight(direction, lightColor(i), 0.0f,
-                                                       0.05f + 0.02f * static_cast<float>(i), 0.0f));
+                                                       (0.05f + 0.02f * static_cast<float>(i)) * options.intensity,
+                                                       0.0f));
     }
   }
 
@@ -378,12 +400,14 @@ namespace {
 
     for (uint32_t i = 0; i < total; ++i)
     {
-      const glm::vec3 position((static_cast<float>(i % side) + 0.5f) * spacing - areaSize * 0.5f, 6.0f,
+      const glm::vec3 position((static_cast<float>(i % side) + 0.5f) * spacing - areaSize * 0.5f, options.lightHeight,
                                (static_cast<float>(i / side) + 0.5f) * spacing - areaSize * 0.5f);
 
       const auto light = i < options.pointLights
-        ? lighting->createPointLight(position, lightColor(i), 0.0f, 24.0f, 6.0f)
-        : lighting->createSpotLight(position, lightColor(i), 0.0f, 36.0f, 6.0f);
+        ? lighting->createPointLight(position, lightColor(i), 0.0f, 24.0f * options.intensity,
+                                     6.0f * options.intensity)
+        : lighting->createSpotLight(position, lightColor(i), 0.0f, 36.0f * options.intensity,
+                                    6.0f * options.intensity);
 
       light->setRange(options.lightRange);
 
@@ -396,7 +420,7 @@ namespace {
       scene.orbits.push_back({ light, position });
     }
 
-    addDirectionalLights(*lighting, options.directionalLights, scene.lights);
+    addDirectionalLights(*lighting, options, scene.lights);
 
     if (options.reverse)
     {
@@ -436,7 +460,7 @@ namespace {
     return view;
   }
 
-  // All the lights, or with --growing from 1 up to all of them and back, one a frame
+  // All the lights, or with --growing from 1 up to all of them and back
   size_t submittedLights(const Options& options,
                          const size_t lights,
                          const uint32_t frame)
@@ -447,7 +471,8 @@ namespace {
     }
 
     const size_t top = lights - 1;
-    const size_t step = frame % (2 * top);
+    const size_t stride = std::max<size_t>(lights / 100, 1);
+    const size_t step = frame * stride % (2 * top);
 
     return 1 + std::min(step, 2 * top - step);
   }
@@ -555,9 +580,7 @@ namespace {
                     const uint32_t lights,
                     const Options& options)
   {
-    // A map in use belongs to a lit light, of which a frame holds only so many
-    const uint32_t lit = std::min(lights, static_cast<uint32_t>(vke::s_maxLightsPerType));
-    const uint32_t most = options.noShadows ? 0 : std::min(options.lateShadowMaps.value_or(options.shadowMaps), lit);
+    const uint32_t most = options.noShadows ? 0 : std::min(options.lateShadowMaps.value_or(options.shadowMaps), lights);
 
     const bool allInView = !options.inside && options.cameraX == 0.0f;
     const bool enough = allInView ? drawn == most : drawn > 0 || most == 0 || !options.inside;

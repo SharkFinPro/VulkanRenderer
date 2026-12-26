@@ -62,6 +62,9 @@ namespace vke {
     // std::invalid_argument like the constructor. Call between frames, not while one is rendered.
     void setShadowMapLimits(const ShadowMapLimits& limits);
 
+    // Every light submitted in a frame is lit. A directional light, and a point or spot light without a range
+    // (Light::setRange), reaches everything, so every pixel pays for it; a light with a range costs by what it reaches
+    // (docs/architecture/lighting-and-shadows.md has the figures). A new point or spot light has no range.
     [[nodiscard]] std::shared_ptr<Light> createPointLight(glm::vec3 position,
                                                           glm::vec3 color,
                                                           float ambient,
@@ -74,7 +77,6 @@ namespace vke {
                                                          float diffuse,
                                                          float specular = 1.0f);
 
-    // At most 4 directional lights are used per frame, the brightest (see update).
     [[nodiscard]] std::shared_ptr<Light> createDirectionalLight(glm::vec3 direction,
                                                                 glm::vec3 color,
                                                                 float ambient,
@@ -87,23 +89,22 @@ namespace vke {
 
     void clearLightsToRender();
 
-    // Chooses the frame's lights and shadow maps and writes them, once per frame, before any view is recorded. Of more
-    // lights of a type than it holds, the ones brightest at the nearest camera of views (the rendered views) are used,
-    // fading out as they come to the cut (LightSelection.h). The shadow maps go to the casters whose shadows matter most
-    // to the views (ShadowImpact.h). drawsShadowMaps says whether the frame draws the shadow maps: only then are they
-    // lent to lights, since a lent map holds another light's depth until it is drawn. A map moves from one light to
-    // another over a fraction of a second, by the time between calls (ShadowFade.h).
+    // Chooses the frame's shadow maps and writes them with every submitted light, once per frame, before any view is
+    // recorded. The maps go to the casters whose shadows matter most to views, the rendered views (ShadowImpact.h),
+    // fading as they come to the limit (LightSelection.h). drawsShadowMaps says whether the frame draws the shadow
+    // maps: only then are they lent to lights, since a lent map holds another light's depth until it is drawn. A map
+    // moves from one light to another over a fraction of a second, by the time between calls (ShadowFade.h).
     void update(uint32_t currentFrame,
                 std::span<const CameraView> views,
                 bool drawsShadowMaps);
 
-    // For a ray traced frame: builds the trees over the lit point and spot lights (lights/LightHierarchy.h) into the
+    // For a ray traced frame: builds the trees over the point and spot lights (lights/LightHierarchy.h) into the
     // frame's buffer and names it in the light metadata, which update() leaves saying there is none. Call after update
-    // and before the frame is submitted. It does nothing on a device without ray tracing, or while every lit light has
-    // a cull entry (s_lightCulls).
+    // and before the frame is submitted. It does nothing on a device without ray tracing, or while every light has a
+    // cull entry (s_lightCulls).
     void prepareLightHierarchy(uint32_t currentFrame);
 
-    // Orders the frame's lit point and spot lights for the screen tiles of each of these cameras and writes the lists,
+    // Orders the frame's point and spot lights for the screen tiles of each of these cameras and writes the lists,
     // which the light tile pass completes (lights/LightTiles.h) and the lighting set binds. Call after update, before the
     // frame records anything that binds the set; with no camera it costs nothing, and in time gives the buffers up.
     void prepareLightTiles(uint32_t currentFrame,
@@ -134,11 +135,11 @@ namespace vke {
                                   uint32_t currentFrame,
                                   std::span<const DirectionalCascades> cascades);
 
-    // The directional lights chosen by update(), in submission order, the ones drawn and lit by. Empty before it.
+    // The directional lights submitted since the lights were last cleared, in order: the ones lit by
     [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getDirectionalLightsToRender() const;
 
-    // The lights that have a shadow map this frame, entry m being the light of map m (see
-    // LightSelection.h): the only ones whose maps are drawn and bound. Valid from update() until the lights are cleared.
+    // The lights that have a shadow map this frame, entry m being the light of map m: the only ones whose maps are
+    // drawn and bound. Valid from update() until the lights are cleared.
     [[nodiscard]] const std::vector<std::shared_ptr<PointLight>>& getShadowedPointLights() const;
 
     [[nodiscard]] const std::vector<std::shared_ptr<SpotLight>>& getShadowedSpotLights() const;
@@ -176,7 +177,7 @@ namespace vke {
     vk::raii::DescriptorSetLayout m_lightingDescriptorSetLayout = nullptr;
     std::shared_ptr<DescriptorSet> m_lightingDescriptorSet;
 
-    // One frame's light entries, which grow to the lights in use (MappedStorageBuffer)
+    // One frame's light entries, which grow to the lights submitted (MappedStorageBuffer)
     struct LightBuffers {
       MappedStorageBuffer pointLights;
       MappedStorageBuffer spotLights;
@@ -200,7 +201,7 @@ namespace vke {
 
     std::shared_ptr<LightTileBuffers> m_lightTileBuffers;
     LightHierarchy m_lightHierarchy;
-    // Reused to hand the lit lights to the tiles and the hierarchy
+    // Reused to hand the lights to the tiles and the hierarchy
     std::vector<LightSphere> m_pointSpheres;
     std::vector<LightSphere> m_spotSpheres;
 
@@ -211,25 +212,19 @@ namespace vke {
     std::vector<std::shared_ptr<Light>> m_spotLightsToRender;
     std::vector<std::shared_ptr<Light>> m_directionalLightsToRender;
 
-    // What update() chose of a type's submissions
-    struct ChosenLights {
-      // The most lights of the type that are lit
-      size_t slots = 0;
-      // The submissions lit, and their strengths, in the order of the light buffer
-      LightChoice choice {};
-      std::vector<std::shared_ptr<Light>> lights {};
+    // The shadow maps update() gave a type's submissions
+    struct LightShadows {
       // What the frame asks for (assignShadowMaps), and what it shows of that (ShadowFade)
       ShadowMapAssignment target {};
-      ShadowMapAssignment shadows {};
+      ShadowMapAssignment maps {};
       // How many maps the casters could use if the views saw them all
       size_t wantedMaps = 0;
       ShadowFade fade {};
-      bool reportedLimit = false;
     };
 
-    ChosenLights m_pointLights;
-    ChosenLights m_spotLights;
-    ChosenLights m_directionalLights;
+    LightShadows m_pointLights;
+    LightShadows m_spotLights;
+    LightShadows m_directionalLights;
     std::vector<std::shared_ptr<PointLight>> m_shadowedPointLights;
     std::vector<std::shared_ptr<SpotLight>> m_shadowedSpotLights;
     std::vector<std::shared_ptr<DirectionalLight>> m_shadowedDirectionalLights;
@@ -242,8 +237,6 @@ namespace vke {
     ShadowMapPool m_directionalShadowMaps;
 
     // Reused by update(), so that a warm frame allocates nothing
-    std::vector<float> m_scores;
-    std::vector<uint32_t> m_choiceScratch;
     ShadowMapScratch m_shadowMapScratch;
 
     // When update() last ran, which its fades go by
@@ -265,32 +258,22 @@ namespace vke {
 
     void createDescriptorSet();
 
-    // Fills m_scores with each light's score: its best over the views, or its brightness for directional lights
-    void scoreLights(const std::vector<std::shared_ptr<Light>>& submitted,
-                     std::span<const CameraView> views);
-
-    // Fills chosen with the lights and strengths, going by m_scores when there are more than its slots
-    void chooseType(const std::vector<std::shared_ptr<Light>>& submitted,
-                    ChosenLights& chosen,
-                    const char* type);
-
-    // chooseType, then the lights that get a shadow map, maxMaps at most, faded over seconds, and their maps from pool
+    // Gives the lights a shadow map, maxMaps at most, faded over seconds, and their maps from pool
     template <typename ShadowedLight>
-    void chooseShadowedType(const std::vector<std::shared_ptr<Light>>& submitted,
-                            std::span<const CameraView> views,
-                            size_t maxMaps,
-                            float seconds,
-                            ChosenLights& chosen,
-                            std::vector<std::shared_ptr<ShadowedLight>>& shadowed,
-                            ShadowMapPool& pool);
+    void chooseShadows(const std::vector<std::shared_ptr<Light>>& lights,
+                       std::span<const CameraView> views,
+                       size_t maxMaps,
+                       float seconds,
+                       LightShadows& shadows,
+                       std::vector<std::shared_ptr<ShadowedLight>>& shadowed,
+                       ShadowMapPool& pool);
 
-    // Sets chosen's shadows, among the lit submitted lights
-    void assignMaps(const std::vector<std::shared_ptr<Light>>& submitted,
+    // Sets shadows' maps among the lights
+    void assignMaps(const std::vector<std::shared_ptr<Light>>& lights,
                     std::span<const CameraView> views,
-                    std::span<const uint32_t> lit,
                     size_t maxMaps,
                     float seconds,
-                    ChosenLights& chosen);
+                    LightShadows& shadows);
 
     // Since the update before, in seconds and at most a tenth of one
     [[nodiscard]] float secondsSinceUpdate();
@@ -300,17 +283,16 @@ namespace vke {
 
     void updateUniforms(uint32_t currentFrame);
 
-    // Makes the frame's light buffers hold the chosen lights; returns whether one was replaced
+    // Makes the frame's light buffers hold the submitted lights; returns whether one was replaced
     [[nodiscard]] bool reserveLightBuffers(uint32_t currentFrame);
 
     // Points the frame's set at its light buffers
     void writeLightBufferDescriptors(uint32_t currentFrame) const;
 
-
     // Points the frame's set at its light tile buffer
     void writeLightTileDescriptor(uint32_t currentFrame) const;
 
-    // Fills m_pointSpheres and m_spotSpheres with the lit lights, in their buffers' order
+    // Fills m_pointSpheres and m_spotSpheres with the point and spot lights, in their buffers' order
     void gatherLightSpheres();
 
     void updatePointLightUniforms(uint32_t currentFrame);
@@ -345,7 +327,7 @@ namespace vke {
 
     [[nodiscard]] vk::DescriptorPool getDescriptorPool();
 
-    // The metadata's counts of lit lights, the rest zero
+    // The metadata's counts of lights, the rest zero
     [[nodiscard]] LightMetadataUniform lightCounts() const;
 
     void updateLightMetadataUniform(uint32_t currentFrame);

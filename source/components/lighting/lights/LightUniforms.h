@@ -22,7 +22,7 @@ namespace vke {
   // more lights, and past that walks the light hierarchy (shaders/rayTracing/HitLights.glsl).
   inline constexpr uint32_t s_lightCulls = 64;
 
-  // Binding 0 of the light set, a uniform block: the counts of lit lights, then where a ray traced frame's light
+  // Binding 0 of the light set, a uniform block: the counts of lights, then where a ray traced frame's light
   // hierarchy is (LightHierarchy.h), then the cull entries of the first point and spot lights, whose ranges a hit tests
   // from the constant cache. The entries past a count are zero. A shader may declare only the members
   // up to the last it reads.

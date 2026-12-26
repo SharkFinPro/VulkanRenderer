@@ -1,5 +1,5 @@
-// Headless checks of which lights are used and which get shadow maps (LightSelection.h, ShadowMapLimits.h). No engine,
-// no GPU: ctest runs this.
+// Headless checks of which lights get shadow maps (LightSelection.h, ShadowMapLimits.h). No engine, no GPU: ctest runs
+// this.
 #include "source/components/lighting/lights/LightSelection.h"
 #include "source/components/lighting/lights/ShadowMapLimits.h"
 #include <algorithm>
@@ -8,16 +8,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <functional>
 #include <iostream>
 #include <limits>
-#include <numeric>
 #include <span>
 #include <vector>
 
 namespace {
 
-  constexpr size_t maxLights = vke::s_maxLightsPerType;
+  // Enough slots that a fade spans many lights
+  constexpr size_t manySlots = 64;
   constexpr size_t defaultMaps = vke::ShadowMapLimits{}.pointLights;
   constexpr uint32_t largest = std::numeric_limits<uint32_t>::max();
   constexpr float infinity = std::numeric_limits<float>::infinity();
@@ -62,6 +61,7 @@ namespace {
     return lights;
   }
 
+  // The inverse square, the best over the views
   std::vector<float> scoreAll(const std::vector<Point>& lights,
                               const std::vector<Point>& views)
   {
@@ -69,32 +69,48 @@ namespace {
 
     for (const Point light : lights)
     {
-      scores.push_back(vke::bestLightScore(1.0f, views, [light](const Point view) { return distance(view, light); }));
+      float best = 0.0f;
+
+      for (const Point view : views)
+      {
+        const float away = distance(view, light);
+        best = std::max(best, 1.0f / (1.0f + away * away));
+      }
+
+      scores.push_back(best);
     }
 
     return scores;
   }
 
-  vke::LightChoice choose(const std::vector<float>& scores,
-                          std::vector<uint32_t>& scratch,
-                          const size_t slots = maxLights)
+  struct Choice {
+    std::vector<uint32_t> lights;
+    std::vector<float> strengths;
+  };
+
+  Choice choose(const std::vector<float>& scores,
+                std::vector<uint32_t>& scratch,
+                const size_t slots = manySlots)
   {
-    vke::LightChoice choice;
-    vke::chooseLights(scores, scratch, slots, choice);
+    Choice choice;
+    choice.lights.resize(std::min(slots, scores.size()));
+    choice.strengths.resize(choice.lights.size());
+    const uint32_t count = vke::chooseLightSlots(scores, scratch, slots, choice.lights, choice.strengths);
+    choice.lights.resize(count);
+    choice.strengths.resize(count);
 
     return choice;
   }
 
   template <typename CastsShadows, typename Score>
   vke::ShadowMapAssignment assign(const size_t maxMaps,
-                                  const size_t submittedLights,
-                                  const std::span<const uint32_t> chosen,
+                                  const size_t lights,
                                   CastsShadows&& castsShadows,
                                   Score&& score,
                                   vke::ShadowMapScratch& scratch)
   {
     vke::ShadowMapAssignment assignment;
-    vke::assignShadowMaps(maxMaps, submittedLights, chosen, castsShadows, score, scratch, assignment);
+    vke::assignShadowMaps(maxMaps, lights, castsShadows, score, scratch, assignment);
 
     return assignment;
   }
@@ -104,7 +120,7 @@ namespace {
                                         std::vector<uint32_t>& scratch,
                                         const bool fade = true)
   {
-    const vke::LightChoice choice = choose(scores, scratch);
+    const Choice choice = choose(scores, scratch);
     std::vector<float> strengths(scores.size(), 0.0f);
 
     for (uint32_t slot = 0; slot < choice.lights.size(); ++slot)
@@ -115,7 +131,7 @@ namespace {
     return strengths;
   }
 
-  bool isAllInOrder(const vke::LightChoice& choice,
+  bool isAllInOrder(const Choice& choice,
                     const size_t count)
   {
     bool right = choice.lights.size() == count && choice.strengths.size() == count;
@@ -132,18 +148,14 @@ namespace {
   {
     std::vector<uint32_t> scratch;
 
-    for (const size_t count : { size_t{ 0 }, size_t{ 5 }, maxLights })
+    for (const size_t count : { size_t{ 0 }, size_t{ 5 }, manySlots })
     {
       // NaNs would spoil the result if the scores were read
       const std::vector<float> scores(count, notANumber);
-      check(isAllInOrder(choose(scores, scratch), count), "lights within the limit are all used");
+      check(isAllInOrder(choose(scores, scratch), count), "lights within the limit are all chosen");
     }
 
     check(scratch.empty(), "lights within the limit need no scratch");
-
-    const std::vector<float> directional { notANumber, notANumber, notANumber, notANumber };
-    check(isAllInOrder(choose(directional, scratch, vke::s_maxDirectionalLights), 4),
-          "four directional lights are all used");
   }
 
   bool nearOnesAreFull(const std::vector<Point>& lights,
@@ -171,7 +183,7 @@ namespace {
     const auto near = std::ranges::count_if(lights, [camera](const Point light) { return distance(light, camera) < 15.0f; });
     check(near > 20 && near < 48, "the radius holds a fair number of lights");
 
-    check(nearOnesAreFull(lights, camera, radius), "every near light is used at full strength");
+    check(nearOnesAreFull(lights, camera, radius), "every near light is chosen at full strength");
 
     std::ranges::reverse(lights);
     check(nearOnesAreFull(lights, camera, radius), "also when they are submitted in reverse");
@@ -225,49 +237,41 @@ namespace {
     const std::vector<float> scores(100, 0.5f);
     const auto choice = choose(scores, scratch);
 
-    check(isAllInOrder(choice, maxLights), "of equals, the first submitted are used at full strength");
+    check(isAllInOrder(choice, manySlots), "of equals, the first submitted are chosen at full strength");
 
     const auto again = choose(scores, scratch);
     check(again.lights == choice.lights && again.strengths == choice.strengths, "the choice among equals is stable");
   }
 
-  void testScores()
+  void testBrightness()
   {
-    check(vke::lightScore(2.0f, 0.0f) == 2.0f, "a light at the camera counts in full");
-    check(vke::lightScore(2.0f, 1.0f) == 1.0f && vke::lightScore(2.0f, 3.0f) == 0.2f, "and by the inverse square away from it");
-    check(vke::lightScore(notANumber, 1.0f) == 0.0f && vke::lightScore(1.0f, notANumber) == 0.0f, "a NaN scores nothing");
-    check(vke::lightScore(infinity, 1.0f) == std::numeric_limits<float>::max(), "an infinite score is clamped");
-    check(vke::lightScore(infinity, infinity) == 0.0f && vke::lightScore(1.0f, infinity) == 0.0f,
-          "an infinitely far light scores nothing");
-    check(vke::lightScore(-1.0f, 0.0f) == 0.0f && vke::lightScore(0.0f, 0.0f) == 0.0f,
-          "a score is never negative");
     check(vke::lightBrightness(0.5f, -2.0f, 1.0f, -1.0f, 2.0f, 3.0f) == 12.0f,
           "brightness takes the largest channel and every intensity");
   }
 
   void testOddScores()
   {
-    const std::array<float, 5> odd { notANumber, infinity, -5.0f, 0.0f, 1e38f };
+    const std::array<float, 4> odd { std::numeric_limits<float>::max(), -0.0f, 0.0f, 1e38f };
     std::vector<float> scores;
 
     for (size_t i = 0; i < 100; ++i)
     {
-      scores.push_back(vke::lightScore(odd[i % odd.size()], 0.0f));
+      scores.push_back(odd[i % odd.size()]);
     }
 
     std::vector<uint32_t> scratch;
     const auto choice = choose(scores, scratch);
-    bool inRange = choice.lights.size() == maxLights;
+    bool inRange = choice.lights.size() == manySlots;
 
-    for (uint32_t slot = 0; slot < choice.lights.size(); ++slot)
+    for (const float strength : choice.strengths)
     {
-      inRange = inRange && choice.strengths[slot] >= 0.0f && choice.strengths[slot] <= 1.0f;
+      inRange = inRange && strength >= 0.0f && strength <= 1.0f;
     }
 
-    check(inRange, "odd intensities give strengths between 0 and 1");
+    check(inRange, "huge and zero scores give strengths between 0 and 1");
     const auto bright = std::count_if(choice.lights.begin(), choice.lights.end(),
                                       [&scores](const uint32_t light) { return scores[light] > 0.0f; });
-    check(bright == 40, "the infinite and huge lights all come before the NaN, negative and zero ones");
+    check(bright == 50, "the huge scores all come before the zero ones");
   }
 
   void testTwoViews()
@@ -316,84 +320,71 @@ namespace {
     return mapped == assignment.count() && assignment.count() <= assignment.mapOf.size();
   }
 
-  std::vector<uint32_t> firstLights(const uint32_t count)
+  // A thousand casters and more: every one is ranked, wherever it was submitted
+  void testEveryCasterIsRanked()
   {
-    std::vector<uint32_t> lights(count);
-    std::iota(lights.begin(), lights.end(), 0u);
+    std::vector<float> scores(4000, 1.0f);
 
-    return lights;
+    for (size_t i = 0; i < 16; ++i)
+    {
+      scores[scores.size() - 1 - i * 3] = 2.0f + static_cast<float>(i);
+    }
+
+    vke::ShadowMapScratch scratch;
+    const auto assignment = assign(defaultMaps, scores.size(), [](size_t) { return true; },
+                                   [&scores](const size_t light) { return scores[light]; }, scratch);
+    bool best = assignment.count() == defaultMaps && assignment.mapOf.size() == scores.size() &&
+                isConsistent(assignment);
+
+    for (size_t i = 0; i < 16; ++i)
+    {
+      best = best && assignment.mapOf[scores.size() - 1 - i * 3] >= 0;
+    }
+
+    check(best, "the last submitted of thousands get the maps when they score best");
+    check(scratch.casters.size() == scores.size(), "and all of them competed");
   }
 
-  // Every fourth light casts shadows. How much shadow each light shows, its own strength times its map's: ranked among
-  // all the casters, or as a control among those in the light buffer alone
-  std::vector<float> shownShadows(const std::vector<float>& scores,
-                                  const bool rankAll)
+  // Every fourth light casts shadows
+  std::vector<float> shownShadows(const std::vector<float>& scores)
   {
-    std::vector<uint32_t> order;
     vke::ShadowMapScratch scratch;
-    const auto choice = choose(scores, order);
-    const auto casts = [](const size_t light) { return light % 4 == 0; };
-
-    const auto assignment = rankAll
-      ? assign(defaultMaps, scores.size(), choice.lights, casts,
-                              [&](const size_t i) { return scores[i]; }, scratch)
-      : assign(defaultMaps, choice.lights.size(), firstLights(static_cast<uint32_t>(choice.lights.size())),
-                              [&](const size_t slot) { return casts(choice.lights[slot]); },
-                              [&](const size_t slot) { return scores[choice.lights[slot]]; }, scratch);
-
+    const auto assignment = assign(defaultMaps, scores.size(), [](const size_t light) { return light % 4 == 0; },
+                                   [&scores](const size_t light) { return scores[light]; }, scratch);
     std::vector<float> shown(scores.size(), 0.0f);
 
-    for (uint32_t slot = 0; slot < choice.lights.size(); ++slot)
+    for (size_t light = 0; light < scores.size(); ++light)
     {
-      shown[choice.lights[slot]] = choice.strengths[slot] * assignment.strengthOf[slot];
+      shown[light] = assignment.mapOf[light] >= 0 ? assignment.strengthOf[light] : 0.0f;
     }
 
     return shown;
   }
 
-  float largestShadowChange(const bool rankAll)
+  void testShadowContinuity()
   {
     const std::vector<Point> lights = grid(200);
-    std::vector<float> previous = shownShadows(scoreAll(lights, { { -20.0f, 1.3f } }), rankAll);
+    std::vector<float> previous = shownShadows(scoreAll(lights, { { -20.0f, 1.3f } }));
     float largest = 0.0f;
+    size_t swaps = 0;
 
     for (int step = 1; step <= 4000; ++step)
     {
       const std::vector<float> current =
-        shownShadows(scoreAll(lights, { { -20.0f + static_cast<float>(step) * 0.01f, 1.3f } }), rankAll);
+        shownShadows(scoreAll(lights, { { -20.0f + static_cast<float>(step) * 0.01f, 1.3f } }));
 
       for (size_t i = 0; i < lights.size(); ++i)
       {
         largest = std::max(largest, std::abs(current[i] - previous[i]));
+        swaps += (current[i] > 0.0f) != (previous[i] > 0.0f) ? 1 : 0;
       }
 
       previous = current;
     }
 
-    return largest;
-  }
+    std::cout << "Largest shadow change in a step: " << largest << ", swaps: " << swaps << '\n';
 
-  void testShadowContinuity()
-  {
-    constexpr float bound = 0.03f;
-    const float ranked = largestShadowChange(true);
-    const float control = largestShadowChange(false);
-
-    std::cout << "Largest shadow change in a step: " << ranked << ", ranking only the used casters: " << control << '\n';
-
-    check(ranked <= bound, "no shadow jumps when a caster enters or leaves the lights in use");
-    check(control > bound, "ranking only the casters in use would pop");
-  }
-
-  void testCasterNotInUse()
-  {
-    // Ten casters, three of them past the lights in use
-    vke::ShadowMapScratch scratch;
-    const auto assignment = assign(defaultMaps, 100, firstLights(maxLights),
-                                                  [](const size_t i) { return i % 10 == 0; },
-                                                  [](size_t) { return 1.0f; }, scratch);
-
-    check(assignment.count() == 7 && isConsistent(assignment), "casters that are not in use get no map");
+    check(swaps > 20 && largest <= 0.03f, "no shadow jumps as maps change hands");
   }
 
   void testShadowMapsWithinTheLimit()
@@ -405,47 +396,44 @@ namespace {
       return 1.0f;
     };
 
-    const auto assignment = assign(defaultMaps, 40, firstLights(40),
-                                                  [](const size_t i) { return i % 4 == 1; }, score, scratch);
+    const auto assignment = assign(defaultMaps, 40, [](const size_t i) { return i % 4 == 1; }, score, scratch);
 
     check(assignment.count() == 10 && isConsistent(assignment), "only casters get maps");
     check(assignment.mapOf[1] == 0 && assignment.mapOf[5] == 1 && assignment.strengthOf[5] == 1.0f,
-          "maps follow slot order at full strength");
+          "maps follow submission order at full strength");
     check(asked == 10, "every caster is rated");
-    check(assign(defaultMaps, 0, {}, [](size_t) { return true; }, score, scratch).count() == 0,
+    check(assign(defaultMaps, 0, [](size_t) { return true; }, score, scratch).count() == 0,
           "no lights get no maps");
   }
 
-  void testShadowMapsOfChosenLights()
+  void testMapsGoToTheBest()
   {
     const std::vector<float> scores = scoreAll(grid(200), { { 0.0f, 0.0f } });
-    std::vector<uint32_t> scratch;
-    const auto choice = choose(scores, scratch);
     const auto casts = [](const size_t light) { return light % 2 == 0; };
-    vke::ShadowMapScratch shadowScratch;
-    const auto assignment = assign(defaultMaps, scores.size(), choice.lights, casts,
-                                                  [&](const size_t light) { return scores[light]; }, shadowScratch);
+    vke::ShadowMapScratch scratch;
+    const auto assignment = assign(defaultMaps, scores.size(), casts,
+                                   [&scores](const size_t light) { return scores[light]; }, scratch);
 
     check(assignment.count() == 16 && isConsistent(assignment), "more casters than maps fill the maps");
 
     float weakestMapped = infinity;
     float strongestLeft = 0.0f;
+    bool onlyCasters = true;
 
-    for (size_t slot = 0; slot < maxLights; ++slot)
+    for (size_t light = 0; light < scores.size(); ++light)
     {
-      const float value = scores[choice.lights[slot]];
-
-      if (assignment.mapOf[slot] >= 0)
+      if (assignment.mapOf[light] >= 0)
       {
-        check(casts(choice.lights[slot]), "a light with a map casts shadows");
-        weakestMapped = std::min(weakestMapped, value);
+        onlyCasters = onlyCasters && casts(light);
+        weakestMapped = std::min(weakestMapped, scores[light]);
       }
-      else if (casts(choice.lights[slot]))
+      else if (casts(light))
       {
-        strongestLeft = std::max(strongestLeft, value);
+        strongestLeft = std::max(strongestLeft, scores[light]);
       }
     }
 
+    check(onlyCasters, "a light with a map casts shadows");
     check(weakestMapped >= strongestLeft, "the maps go to the best scored casters");
   }
 
@@ -453,9 +441,8 @@ namespace {
   {
     const std::vector<float> scores { 1.0f, 0.0f, 3.0f, 0.0f, 2.0f };
     vke::ShadowMapScratch scratch;
-    const auto assignment = assign(defaultMaps, scores.size(), firstLights(5),
-                                                  [](size_t) { return true; },
-                                                  [&scores](const size_t light) { return scores[light]; }, scratch);
+    const auto assignment = assign(defaultMaps, scores.size(), [](size_t) { return true; },
+                                   [&scores](const size_t light) { return scores[light]; }, scratch);
 
     check(assignment.count() == 3 && isConsistent(assignment) && assignment.mapOf[1] == -1 && assignment.mapOf[3] == -1,
           "a caster that scores nothing gets no map, though one is free");
@@ -471,17 +458,17 @@ namespace {
     const auto score = [&scores](const size_t light) { return scores[light]; };
     vke::ShadowMapScratch scratch;
 
-    const auto ranked = assign(2, scores.size(), firstLights(3), casts, score, scratch);
+    const auto ranked = assign(2, scores.size(), casts, score, scratch);
     check(ranked.count() == 2 && ranked.strengthOf[0] == 1.0f && ranked.strengthOf[1] == 0.8f,
           "a caster that scores nothing still counts in the ranking the others fade by");
 
     scores = { 0.0f, 5.0f, 0.0f };
-    const auto one = assign(2, scores.size(), firstLights(3), casts, score, scratch);
+    const auto one = assign(2, scores.size(), casts, score, scratch);
     check(one.count() == 1 && isConsistent(one) && one.lightOf[0] == 1 && one.mapOf[0] == -1,
           "but wins no map");
 
     scores = { 0.0f, 0.0f, 0.0f };
-    check(assign(2, scores.size(), firstLights(3), casts, score, scratch).count() == 0,
+    check(assign(2, scores.size(), casts, score, scratch).count() == 0,
           "and casters that all score nothing leave every map unused");
   }
 
@@ -492,74 +479,35 @@ namespace {
     const auto score = [&scores](const size_t light) { return scores[light]; };
     vke::ShadowMapScratch scratch;
 
-    const auto two = assign(2, scores.size(), firstLights(5), casts, score, scratch);
+    const auto two = assign(2, scores.size(), casts, score, scratch);
     check(two.count() == 2 && isConsistent(two) && two.lightOf[0] == 1 && two.lightOf[1] == 3,
           "with two maps the two best casters get them");
     check(two.strengthOf[1] == 1.0f && two.strengthOf[3] == 0.5f, "and the second fades toward the third");
 
-    const auto one = assign(1, scores.size(), firstLights(5), casts, score, scratch);
+    const auto one = assign(1, scores.size(), casts, score, scratch);
     check(one.count() == 1 && one.lightOf[0] == 1 && one.strengthOf[1] == 1.0f,
           "a single map goes to the best, in full");
 
-    const auto none = assign(0, scores.size(), firstLights(5), casts, score, scratch);
+    const auto none = assign(0, scores.size(), casts, score, scratch);
     check(none.count() == 0 && isConsistent(none), "a limit of no maps gives none");
   }
 
-  void testMapForEveryLight()
-  {
-    // Six suns for four slots, all of which can have a map
-    const std::vector<float> scores { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f };
-    std::vector<uint32_t> order;
-    vke::ShadowMapScratch scratch;
-    const auto choice = choose(scores, order, vke::s_maxDirectionalLights);
-    const auto assignment = assign(4, scores.size(), choice.lights, [](size_t) { return true; },
-                                                  [&scores](const size_t light) { return scores[light]; }, scratch);
-
-    check(choice.strengths[0] < 1.0f, "the last light in use is fading");
-    check(assignment.count() == 4 && isConsistent(assignment) && assignment.strengthOf[0] == 1.0f,
-          "but its shadow is not, when every light in use can have a map");
-  }
-
-  void testMoreThanTheDefaultMaps()
+  void testMapForEveryCaster()
   {
     const std::vector<float> scores = scoreAll(grid(300), { { 0.0f, 0.0f } });
-    std::vector<uint32_t> order;
-    const auto choice = choose(scores, order);
     const auto casts = [](size_t) { return true; };
     const auto score = [&scores](const size_t light) { return scores[light]; };
     vke::ShadowMapScratch scratch;
 
-    for (const size_t maps : { maxLights, size_t{ 200 } })
+    for (const size_t maps : { scores.size(), size_t{ 1000 } })
     {
-      const auto all = assign(maps, scores.size(), choice.lights, casts, score, scratch);
-      check(all.count() == maxLights && isConsistent(all) && all.strengthOf[maxLights - 1] == 1.0f,
-            "with a map for every light in use each has one, in full");
+      const auto all = assign(maps, scores.size(), casts, score, scratch);
+      check(all.count() == scores.size() && isConsistent(all) && all.strengthOf.back() == 1.0f,
+            "with a map for every caster each has one, in full");
     }
 
-    const auto most = assign(40, scores.size(), choice.lights, casts, score, scratch);
-    check(most.count() == 40 && isConsistent(most), "a limit between the default and the lights in use is kept to");
-  }
-
-  // Nothing but the constants limits a choice to 64
-  void testSeveralHundredSlots()
-  {
-    constexpr size_t slots = 500;
-    constexpr size_t maps = 300;
-    const std::vector<float> scores = scoreAll(grid(800), { { 0.0f, 100.0f } });
-    std::vector<uint32_t> order;
-    const vke::LightChoice choice = choose(scores, order, slots);
-    vke::ShadowMapScratch scratch;
-    const auto assignment = assign(maps, scores.size(), choice.lights, [](size_t) { return true; },
-                                   [&scores](const size_t light) { return scores[light]; }, scratch);
-
-    check(choice.lights.size() == slots && std::is_sorted(choice.lights.begin(), choice.lights.end()),
-          "five hundred slots take five hundred lights");
-    check(assignment.count() == maps && assignment.mapOf.size() == slots && isConsistent(assignment),
-          "and three hundred maps go to three hundred of them");
-
-    const auto all = assign(1000, scores.size(), choice.lights, [](size_t) { return true; },
-                            [&scores](const size_t light) { return scores[light]; }, scratch);
-    check(all.count() == slots && isConsistent(all), "or one to each, with more maps than that");
+    const auto most = assign(256, scores.size(), casts, score, scratch);
+    check(most.count() == 256 && isConsistent(most), "a limit past the default is kept to");
   }
 
   void testLimits()
@@ -725,27 +673,6 @@ namespace {
     check(usage.use(0, 5) == 5, "and freed down to what the lights left could use");
   }
 
-  void testAThousandLights()
-  {
-    const std::vector<float> scores = scoreAll(grid(1000), { { 0.0f, 100.0f } });
-    std::vector<uint32_t> scratch;
-    const auto choice = choose(scores, scratch);
-    const std::vector<float> strengths = effectiveStrengths(scores, scratch);
-
-    std::vector<float> sorted = scores;
-    std::ranges::sort(sorted, std::greater{});
-
-    bool best = choice.lights.size() == maxLights &&
-                std::is_sorted(choice.lights.begin(), choice.lights.end());
-
-    for (size_t i = 0; i < scores.size(); ++i)
-    {
-      best = best && (scores[i] > sorted[maxLights] || strengths[i] == 0.0f) && (scores[i] < sorted[47] || strengths[i] == 1.0f);
-    }
-
-    check(best, "of a thousand lights the best are used, in submission order");
-  }
-
 } // namespace
 
 int main()
@@ -754,19 +681,17 @@ int main()
   testNearLights();
   testContinuity();
   testTies();
-  testScores();
+  testBrightness();
   testOddScores();
   testTwoViews();
+  testEveryCasterIsRanked();
   testShadowContinuity();
-  testCasterNotInUse();
   testShadowMapsWithinTheLimit();
-  testShadowMapsOfChosenLights();
+  testMapsGoToTheBest();
   testZeroScoresWithMapsToSpare();
   testZeroScoresPastTheLimit();
   testFewerMaps();
-  testMapForEveryLight();
-  testMoreThanTheDefaultMaps();
-  testSeveralHundredSlots();
+  testMapForEveryCaster();
   testLimits();
   testDeviceMaximum();
   testMapUsage();
@@ -775,7 +700,6 @@ int main()
   testFailureWhileMapsAreFreed();
   testMapsUsedNowAndThen();
   testMapsKeptOutOfView();
-  testAThousandLights();
 
   std::cout << g_checks - g_failures << " of " << g_checks << " checks passed\n";
 

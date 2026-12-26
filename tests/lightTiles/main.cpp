@@ -824,6 +824,56 @@ namespace {
     check(walked < 2.5 * reaching + 2.0, "what is walked stays near what reaches the point");
   }
 
+  // Every ranged light of a type whose position is in view is in the order once, order[first, last) being that type's
+  void checkListedOnce(const Scene& scene,
+                       const std::vector<uint32_t>& data,
+                       const std::vector<vke::LightSphere>& lights,
+                       const uint32_t first,
+                       const uint32_t last)
+  {
+    std::vector<uint32_t> listed(lights.size(), 0);
+
+    for (uint32_t i = first; i < last; ++i)
+    {
+      ++listed[data[data[vke::s_lightOrderOffset] + i]];
+    }
+
+    size_t inView = 0;
+    bool once = true;
+
+    for (size_t light = 0; light < lights.size(); ++light)
+    {
+      Sample sample {};
+
+      if (lights[light].range > 0.0f && pixelOf(scene.camera, lights[light].position, sample))
+      {
+        ++inView;
+        once = once && listed[light] == 1;
+      }
+    }
+
+    check(inView > 1000 && once, "every light in view is in the order once");
+  }
+
+  // Thousands of lights: each in view is in the order once, and each without a range is listed
+  void checkThousandsAreListed()
+  {
+    Scene scene = gridScene(64, 4.0f);
+
+    for (int i = 0; i < 200; ++i)
+    {
+      (i % 2 == 0 ? scene.points : scene.spots).push_back({ glm::vec3(0.0f), 0.0f });
+    }
+
+    const std::vector<uint32_t> data = buildData(scene);
+    const uint32_t points = data[vke::s_lightPointCount];
+
+    check(data[vke::s_lightRangelessPointCount] == 100 && data[vke::s_lightRangelessSpotCount] == 100,
+          "every light without a range is listed");
+    checkListedOnce(scene, data, scene.points, 0, points);
+    checkListedOnce(scene, data, scene.spots, points, points + data[vke::s_lightSpotCount]);
+  }
+
   // With one range for all, a bin's lights are exactly those whose depths meet it, so a fragment walks no other
   void checkBinsAreTight()
   {
@@ -1016,6 +1066,7 @@ int main()
   checkEqualDepths();
   checkBinsAreTight();
   checkGridIsTight();
+  checkThousandsAreListed();
   checkScaledViews();
   checkRandomScenes();
   checkFog();

@@ -52,8 +52,6 @@ namespace vke {
     // The most maps there is memory for, as far as is known
     [[nodiscard]] size_t getMost() const;
 
-    [[nodiscard]] const char* getType() const;
-
     // Destroys every map now; the device must be idle.
     void release();
 

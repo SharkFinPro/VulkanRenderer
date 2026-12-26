@@ -59,11 +59,6 @@ namespace vke {
     return m_usage.getMost();
   }
 
-  const char* ShadowMapPool::getType() const
-  {
-    return m_type;
-  }
-
   std::shared_ptr<ImageResource> ShadowMapPool::makeMap(const std::shared_ptr<LogicalDevice>& logicalDevice) const
   {
     return std::make_shared<ImageResource>(ImageResourceConfig {
