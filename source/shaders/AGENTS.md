@@ -12,9 +12,8 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   - `SceneData.glsl` <-> `renderingManager/renderer3D/ObjectTable.h`
   - `2D/Instance2D.glsl` <-> `pipelines/implementations/vertexInputs/Instance2D.h`
   - `Lighting.glsl` light and shadow structs <-> `lighting/lights/LightUniforms.h` (`lightLayout`);
-    `lightAttenuation` <->
-    `LightRange.h` (`lightRange`); `outOfRange` and `nearBox` <-> `LightCull.h` (`lightCull`);
-    `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`)
+    `lightAttenuation` and `softLightAttenuation` <-> `LightRange.h` (`lightRange`);
+    `outOfRange` and `nearBox` <-> `LightCull.h` (`lightCull`); `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`)
   - `LightShading.glsl` is GLSL that also compiles as C++ (`lightShading` includes it): `vec3` and `float` functions
     only, with no swizzles, `inout`, `layout` or resources. Phong surface shading applies a light's color and attenuation
     only in its `combineLight`

@@ -260,14 +260,23 @@ vec3 SpecularMapSpotLightAffect(SpotLight light,
   return combineLight(ambient, diffuse, specular, litFraction, light.color, attenuation);
 }
 
+// How a light reaches smoke and foliage: as it reaches surfaces when it has a range, else by a fixed falloff.
+// LightRange.h mirrors it on the CPU.
+float softLightAttenuation(float range, vec3 lightPosition, vec3 fragPos)
+{
+  if (range > 0.0)
+  {
+    return lightAttenuation(range, lightPosition, fragPos);
+  }
+
+  float dist = length(lightPosition - fragPos);
+
+  return 1.0 / (1.0 + 0.09 * dist + 0.032 * dist * dist);
+}
+
 vec3 SmokePointLightAffect(PointLight light, vec3 color, vec3 fragPos)
 {
-  // Calculate distance
-  vec3 lightToFrag = light.position - fragPos;
-  float dist = length(lightToFrag);
-
-  // Calculate attenuation
-  float attenuation = 1.0 / (1.0 + 0.09 * dist + 0.032 * dist * dist);
+  float attenuation = softLightAttenuation(light.range, light.position, fragPos);
 
   // Combined Output
   return (light.ambient + light.diffuse) * color * light.color * attenuation; // Color * Color for brighter color
@@ -275,12 +284,7 @@ vec3 SmokePointLightAffect(PointLight light, vec3 color, vec3 fragPos)
 
 vec3 SmokeSpotLightAffect(SpotLight light, vec3 color, vec3 fragPos)
 {
-  // Calculate distance
-  vec3 lightToFrag = light.position - fragPos;
-  float dist = length(lightToFrag);
-
-  // Calculate attenuation
-  float attenuation = 1.0 / (1.0 + 0.09 * dist + 0.032 * dist * dist);
+  float attenuation = softLightAttenuation(light.range, light.position, fragPos);
 
   if (!isInSpotlight(light, fragPos))
   {

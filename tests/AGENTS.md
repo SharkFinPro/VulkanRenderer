@@ -63,7 +63,7 @@ Each validates one system:
   with `--no-apron` as one-sided differences; `--frames N` prints the seams' screen positions and exits.
 - `swordfern`: two sword ferns with a GUI per fern; `--raster` starts with ray tracing off, `--mirror` stands a
   mirror behind them so the traced image shows them reflected, `--mirrors` stands two facing mirrors around them, so
-  rays bounce between them up to the recursion limit.
+  rays bounce between them up to the recursion limit. `--light-range R` gives the lights a range.
 - `rayTracing`: a checkered floor and a mirror on it, for traced texture filtering; `--raster`, `--main-window`,
   `--camera X,Y,Z`, `--slide` (moves the camera, to see shimmer) and `--frames N` as in `glass`.
 - `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
@@ -96,7 +96,7 @@ Each validates one system:
   and `--frames N` as in `glass`.
 - `sky`: a Sky window switches presets and edits every `SkySettings` value; flags in its `main.cpp` header comment.
 - `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, so a run far
-  from the origin can be compared with one at it.
+  from the origin can be compared with one at it; `--light-range R` gives the lights a range.
 - `cubeMap`, `crosses`, `magicLens`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
   take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
   whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types

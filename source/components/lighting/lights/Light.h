@@ -74,7 +74,8 @@ namespace vke {
     [[nodiscard]] vk::Extent2D getShadowMapExtent() const;
 
     // Distance the light reaches; 0 means unbounded and unattenuated. With a range the light falls off with inverse
-    // square, windowed smoothly to zero at the range.
+    // square, windowed smoothly to zero at the range. Without one, smoke and foliage still take less light the farther
+    // away it is.
     [[nodiscard]] float getRange() const;
 
     // Throws std::invalid_argument unless range is 0 or finite and greater than s_shadowNearPlane
