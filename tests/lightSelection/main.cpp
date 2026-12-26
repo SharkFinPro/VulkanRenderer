@@ -514,7 +514,11 @@ namespace {
 
     check(usage.use(2, 2) == 4 && usage.use(2, 2) == 3 && usage.use(2, 2) == 2 && usage.use(2, 2) == 2,
           "and freed once it was idle long enough, one a frame");
+  }
 
+  void testMapsUsedNowAndThen()
+  {
+    vke::ShadowMapUsage usage;
     bool held = true;
     static_cast<void>(usage.use(6, 6));
 
@@ -592,6 +596,7 @@ int main()
   testMapForEveryLight();
   testLimits();
   testMapUsage();
+  testMapsUsedNowAndThen();
   testMapsKeptOutOfView();
   testAThousandLights();
 
