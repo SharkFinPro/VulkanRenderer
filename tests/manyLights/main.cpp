@@ -8,7 +8,7 @@
 // hides N slabs under the ground, drawn before it, so raster shades its pixels up to N + 1 times (they cast shadows too,
 // so compare the scene time, or add --no-shadows). --frames N runs N frames, prints the numbers, GPU times included, and
 // exits non-zero when a frame drew more shadow maps than the limit allows, or in raster fewer than it should (with
-// --inside, where lights out of view get no map, none at all).
+// --inside, where lights out of view get no map, none at all; with --camera-x there is no lower bound).
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
@@ -495,14 +495,15 @@ namespace {
   }
 
   // Ray tracing draws no shadow maps and shadows that are switched come and go, so only a steady raster run must reach
-  // the limit. From inside the lights, those out of view have none, so it must only draw some.
+  // the limit. Lights out of view have none, so with the camera moved it must only draw some, or none when moved aside.
   bool countIsRight(const uint32_t drawn,
                     const uint32_t lights,
                     const Options& options)
   {
     const uint32_t most = options.noShadows ? 0 : std::min(options.lateShadowMaps.value_or(options.shadowMaps), lights);
 
-    const bool enough = options.inside ? drawn > 0 || most == 0 : drawn == most;
+    const bool allInView = !options.inside && options.cameraX == 0.0f;
+    const bool enough = allInView ? drawn == most : drawn > 0 || most == 0 || !options.inside;
 
     return drawn <= most && (!options.raster || options.toggleShadows > 0 || enough);
   }

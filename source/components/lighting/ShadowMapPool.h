@@ -15,7 +15,7 @@ namespace vke {
 
   // The shadow maps of one light type, lent to the lights that have one in a frame: the light of map m draws into map m.
   // A map goes from one light to another, so whoever is lent one must clear and draw it before anything samples it, in
-  // the same frame. Maps are made when first needed and never wait for the GPU: a new one is left in the UNDEFINED layout
+  // the same frame. Maps are made as lights need them and never wait for the GPU: a new one is left in the UNDEFINED layout
   // for its first barrier, and one that is no longer needed is retired.
   class ShadowMapPool {
   public:
@@ -27,8 +27,8 @@ namespace vke {
 
     explicit ShadowMapPool(const MapShape& shape);
 
-    // Makes maps 0 to count - 1 usable this frame, and keeps those already made up to wanted. Once per frame, also with
-    // 0, so that idle maps are freed in time.
+    // Makes maps 0 to count - 1 usable this frame, and works toward holding wanted, one more a frame. Once per frame,
+    // also with 0, so that idle maps are freed in time.
     void lend(const std::shared_ptr<LogicalDevice>& logicalDevice,
               size_t count,
               size_t wanted);

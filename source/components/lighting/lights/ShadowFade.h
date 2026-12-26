@@ -57,30 +57,45 @@ namespace vke {
   private:
     struct Entry {
       uint64_t id = 0;
+      uint32_t slot = 0;
       float shown = 0.0f;
       bool holds = false;
+      // Taken over by a light of the next frame
+      bool claimed = false;
     };
 
     // A light in the buffer that the views can see the shadows of
     struct Current {
       Entry entry;
-      uint32_t slot = 0;
       float impact = 0.0f;
       float target = 0.0f;
       const Entry* previous = nullptr;
     };
 
-    // Sorted by id
+    // Sorted by id, then slot
     std::vector<Entry> m_previous;
     // Reused between frames, so that a warm frame allocates nothing
     std::vector<Current> m_current;
     std::vector<uint32_t> m_waiting;
 
-    [[nodiscard]] const Entry* find(const uint64_t id) const
+    // The light's entry of the frame before, if it had one. A light submitted twice has two, one for each.
+    [[nodiscard]] const Entry* claim(const uint64_t id)
     {
-      const auto found = std::ranges::lower_bound(m_previous, id, {}, &Entry::id);
+      auto found = std::ranges::lower_bound(m_previous, id, {}, &Entry::id);
 
-      return found != m_previous.end() && found->id == id ? &*found : nullptr;
+      while (found != m_previous.end() && found->id == id && found->claimed)
+      {
+        ++found;
+      }
+
+      if (found == m_previous.end() || found->id != id)
+      {
+        return nullptr;
+      }
+
+      found->claimed = true;
+
+      return &*found;
     }
 
     template <typename IdOf>
@@ -105,11 +120,10 @@ namespace vke {
         if (impact > 0.0f)
         {
           const uint64_t id = idOf(chosen[slot]);
-          m_current.push_back({ .entry = { .id = id },
-                                .slot = slot,
+          m_current.push_back({ .entry = { .id = id, .slot = slot },
                                 .impact = impact,
                                 .target = target.mapOf[slot] >= 0 ? target.strengthOf[slot] : 0.0f,
-                                .previous = find(id) });
+                                .previous = claim(id) });
         }
       }
     }
@@ -178,15 +192,17 @@ namespace vke {
       {
         m_previous.push_back(light.entry);
 
-        if (light.entry.holds && light.slot < slots)
+        if (light.entry.holds && light.entry.slot < slots)
         {
-          shown.mapOf[light.slot] = static_cast<int32_t>(shown.count);
-          shown.strengthOf[light.slot] = light.entry.shown;
-          shown.lightOf[shown.count++] = light.slot;
+          shown.mapOf[light.entry.slot] = static_cast<int32_t>(shown.count);
+          shown.strengthOf[light.entry.slot] = light.entry.shown;
+          shown.lightOf[shown.count++] = light.entry.slot;
         }
       }
 
-      std::ranges::sort(m_previous, {}, &Entry::id);
+      std::ranges::sort(m_previous, [](const Entry& a, const Entry& b) {
+        return a.id != b.id ? a.id < b.id : a.slot < b.slot;
+      });
 
       return shown;
     }

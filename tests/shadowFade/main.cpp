@@ -236,6 +236,36 @@ namespace {
     check(frames.shown.mapOf[2] >= 0 && frames.shown.mapOf[1] < 0, "a free map goes to the light of most impact");
   }
 
+  void testSubmittedTwice()
+  {
+    Frames frames;
+    frames.next({ { .id = 1, .impact = 2.0f }, { .id = 2, .impact = 3.0f } }, 2);
+
+    const std::vector<Light> lights {
+      { .id = 1, .impact = 2.0f }, { .id = 1, .impact = 2.0f }, { .id = 2, .impact = 3.0f }
+    };
+    bool kept = true;
+
+    for (int frame = 0; frame < 60; ++frame)
+    {
+      frames.next(lights, 2);
+      kept = kept && strengthOf(frames.shown, 2) == 1.0f && isConsistent(frames.shown, 2);
+    }
+
+    check(kept, "a light submitted twice takes no map from another");
+
+    Frames steady;
+    bool full = true;
+
+    for (int frame = 0; frame < 10; ++frame)
+    {
+      steady.next(lights, 3);
+      full = full && strengthOf(steady.shown, 0) == 1.0f && strengthOf(steady.shown, 1) == 1.0f;
+    }
+
+    check(full, "and has a shadow for each time while there are maps");
+  }
+
   void testReordered()
   {
     std::mt19937 random(5);
@@ -421,6 +451,7 @@ int main()
   testShownAtOnce();
   testNewLightAtTheSameAddress();
   testFreeMapsGoByImpact();
+  testSubmittedTwice();
   testReordered();
   testTurning();
   testSettles();

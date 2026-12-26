@@ -535,7 +535,8 @@ namespace {
   void testMapsKeptOutOfView()
   {
     vke::ShadowMapUsage usage;
-    check(usage.use(0, 8) == 0 && usage.use(3, 8) == 3, "maps are made for the lights in view alone");
+    check(usage.use(0, 8) == 1 && usage.use(3, 8) == 3 && usage.use(3, 8) == 4,
+          "maps are made at once for the lights in view, and one a frame for the others");
 
     bool held = usage.use(8, 8) == 8;
 

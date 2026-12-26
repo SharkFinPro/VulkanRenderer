@@ -90,10 +90,10 @@ the lights chosen for it ([below](#which-lights-are-used)), the light of map m d
   the most maps of each type, and so the most memory: 24 MiB per point light, 4 MiB per spot light and 64 MiB per
   directional light. The default is what the shaders can read, 16, 16 and 4 (704 MiB). Lights beyond a limit have no
   shadow in raster; ray traced shadows need no map.
-- A map is made when a frame first needs it, and freed after `s_shadowMapIdleFrames` rendered frames in which there
-  are too few shadow casting lights to use it, one a frame (`ShadowMapUsage`, headless test `lightSelection`), or at
-  once when a limit is lowered below it. A map is kept while its light is only out of view, since making many at once
-  stalls a frame when the camera turns back. Neither
+- A map is made when a frame needs it, or ahead of that, one a frame, while there are more shadow casting lights than
+  maps, wherever they are: making many at once stalls a frame, which would show when the camera turns to them. It is
+  freed after `s_shadowMapIdleFrames` rendered frames in which there are too few such lights to use it, one a frame
+  (`ShadowMapUsage`, headless test `lightSelection`), or at once when a limit is lowered below it. Neither
   waits for the GPU: a new image is not transitioned on creation (its first barrier starts from `UNDEFINED`), and a freed
   one is retired. A lowered limit's maps therefore live until the frames in flight end.
 - A lent map holds another light's depth until it is drawn, so maps are lent only in a frame that draws them
@@ -123,7 +123,7 @@ the picture ([below](#which-shadows-matter)).
 - The shadow maps go by the same rule among all the submitted lights that cast shadows, scored by
   [impact](#which-shadows-matter), and fade by the map's shadow strength. A light that wins a map without being used
   leaves it undrawn, so a frame can draw fewer than the limit; ranking only the used casters would make shadows pop when
-  one enters. With a limit of one map there is no better rank to fade toward, so its shadow is always full and can pop.
+  one enters. With a limit of one map there is no better rank to fade toward, so its shadow is always asked for in full.
   When every light in use can have a map (directional lights by default), all of them that matter do, at full strength.
   What is shown follows over [time](#fading-over-time).
 - The fade needs scores that differ: when more than a quarter of the limit, up to the cut, score the same (equal lights
@@ -152,10 +152,13 @@ cleared. A frame with no rendered view does not choose.
   without one; ray tracing still traces its shadow. With more casters than maps it is ranked with the others all the
   same, and dropped afterwards, so that the number of casters, which the fade depends on, does not change as the camera
   turns.
-- Only what a view shows samples the maps (raster surfaces and fog, both inside its frustum), so nothing loses a shadow.
+- Only what a view shows samples the maps (raster surfaces and fog), so nothing loses a shadow. Fog starts at the near
+  plane's distance along each ray, so toward the corners it begins slightly before that plane, and a light reaching
+  only there has no shadow in it; this could show only with a distant near plane.
   A new kind of lookup outside the frustum would have to widen this rule.
 
-The maps in use therefore change as the camera turns, but the pool keeps those it has made ([above](#shadow-map-pool)).
+The maps in use therefore change as the camera turns, but the pool holds one for every caster it can
+([above](#shadow-map-pool)).
 
 ### Fading over time
 
@@ -172,8 +175,8 @@ moves what is shown toward it:
 - A light that was any of those in the frame before shows its target at once, given a free map, and so does every light
   in the first frame that draws maps, after a frame that drew none and after the limits change. So a still scene looks
   the same from its first frame, and `setCastsShadows` and `setShadowMapLimits` take effect in the next frame.
-- A camera cut is not told apart. Lights the old view could not see show at once and those the new one cannot see drop
-  out, so only lights seen from both places fade to their new strengths, over 0.25 s.
+- A camera cut is not told apart. Lights the old view could not see show at once, given a free map, and those the new
+  one cannot see drop out, so only lights seen from both places fade to their new strengths, over 0.25 s.
 
 Lights are told apart by `Light::getId`, which is never reused.
 
