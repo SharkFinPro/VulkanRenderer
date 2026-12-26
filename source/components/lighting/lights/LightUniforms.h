@@ -14,7 +14,7 @@
 namespace vke {
 
   // The elements of the light set's std430 storage buffers, mirrored by the structs in shaders/common/Lighting.glsl, and
-  // its uniform block, mirrored by SceneLighting.glsl and object.rchit (checked by the lightLayout test). A light's entry
+  // its uniform blocks, mirrored by SceneLighting.glsl and object.rchit (checked by the lightLayout test). A light's entry
   // holds what every shader reads for it, in one 64 byte cache line. What only a shadow lookup reads is in its type's
   // shadow array, entry m belonging to shadow map m.
 
@@ -31,6 +31,12 @@ namespace vke {
     int32_t padding;
     std::array<glm::vec4, s_hitShaderLights> pointLightCull;
     std::array<glm::vec4, s_hitShaderLights> spotLightCull;
+  };
+
+  // Binding 3 of the light set, a uniform block written for each view (SceneLighting.glsl mirrors it)
+  struct CameraUniform {
+    glm::vec3 position;
+    uint32_t lightTileBase; // The view's first word of light tile data, when it reads light tiles (lights/LightTiles.h)
   };
 
   struct alignas(16) PointLightUniform {
@@ -99,6 +105,7 @@ namespace vke {
     float strength;
   };
 
+  static_assert(sizeof(CameraUniform) == 16 && offsetof(CameraUniform, lightTileBase) == 12);
   static_assert(sizeof(PointLightUniform) == 64 && sizeof(SpotLightUniform) == 64 &&
                 sizeof(DirectionalLightUniform) == 64);
   static_assert(sizeof(PointLightShadowUniform) == 32 && sizeof(SpotLightShadowUniform) == 96 &&

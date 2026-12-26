@@ -8,8 +8,7 @@ keep.
   enables (`PhysicalDevice::makeEnabledFeatures`). A new feature goes in a table, never straight into
   `LogicalDevice`, or a GPU without it passes selection and fails in `vkCreateDevice`.
 - **Suitability.** A GPU qualifies with Vulkan 1.3, graphics, compute and present queue families,
-  `deviceExtensions`, a swapchain format and present mode for the window surface, subgroup ballot and arithmetic
-  operations in the fragment stage (the lit fragment shaders cull lights per subgroup), `storageBuffersPerStage`
+  `deviceExtensions`, a swapchain format and present mode for the window surface, `storageBuffersPerStage`
   storage buffers per stage (raise it with a binding added to the fullest stage), and every required feature. If none
   qualifies, startup throws one line per device naming the first thing it lacks; keep that message built without
   `std::format`, which CI's Linux standard library lacks.

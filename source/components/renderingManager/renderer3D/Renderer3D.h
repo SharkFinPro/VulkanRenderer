@@ -181,6 +181,10 @@ namespace vke {
     void renderSky(const RenderInfo* renderInfo,
                    const std::shared_ptr<PipelineManager>& pipelineManager) const;
 
+    // Whether render() draws anything in the view at viewIndex whose fragments read the view's light tiles, after
+    // updateSceneData. renderViewOnly draws nothing lit.
+    [[nodiscard]] bool drawsWithLightTiles(size_t viewIndex) const;
+
     // The scene pass of the view at viewIndex
     void render(const RenderInfo* renderInfo,
                 const std::shared_ptr<PipelineManager>& pipelineManager,

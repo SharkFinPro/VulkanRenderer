@@ -117,12 +117,20 @@ namespace {
     .stageFlags = shadedStages
   };
 
-  // The position and squared range of every lit point and spot light, which the raster and fog shaders cull by
-  constexpr vk::DescriptorSetLayoutBinding lightCullsLayout {
+  // The frame's light tile data (LightTileBuffers), which the lit fragment shaders walk their lights by
+  constexpr vk::DescriptorSetLayoutBinding lightTilesLayout {
     .binding = 11,
     .descriptorType = vk::DescriptorType::eStorageBuffer,
     .descriptorCount = 1,
-    .stageFlags = shadedStages
+    .stageFlags = vk::ShaderStageFlagBits::eFragment
+  };
+
+  // The position and squared range of every lit point and spot light, which the fog's compute pass culls by
+  constexpr vk::DescriptorSetLayoutBinding lightCullsLayout {
+    .binding = 12,
+    .descriptorType = vk::DescriptorType::eStorageBuffer,
+    .descriptorCount = 1,
+    .stageFlags = vk::ShaderStageFlagBits::eCompute
   };
 
   constexpr vk::DescriptorSetLayoutBinding shadowMapLayout(const uint32_t binding,
@@ -137,7 +145,7 @@ namespace {
   }
 
   // The maps' arrays are as long as the most maps the device can bind
-  constexpr std::array<vk::DescriptorSetLayoutBinding, 12> lightingLayoutBindings(const vke::ShadowMapLimits& maps)
+  constexpr std::array<vk::DescriptorSetLayoutBinding, 13> lightingLayoutBindings(const vke::ShadowMapLimits& maps)
   {
     return {
       lightMetadataLayout,
@@ -151,6 +159,7 @@ namespace {
       pointShadowsLayout,
       spotShadowsLayout,
       directionalShadowsLayout,
+      lightTilesLayout,
       lightCullsLayout
     };
   }
@@ -178,8 +187,6 @@ namespace {
 }
 
 namespace {
-
-  using CameraUniform = glm::vec3;
 
   // A light reaches a point when its squared distance is below the squared range, so a light without a range (0)
   // carries the largest float, and an entry of zeros reaches nowhere
@@ -526,6 +533,33 @@ namespace vke {
     }
 
     m_lightTileBuffers->prepare(currentFrame, cameras, m_pointSpheres, m_spotSpheres);
+
+    if (!cameras.empty())
+    {
+      writeLightTileDescriptor(currentFrame);
+    }
+  }
+
+  void LightingManager::writeLightTileDescriptor(const uint32_t currentFrame) const
+  {
+    // Every time, since the buffer is replaced as it grows and made again after it was given up
+    const vk::DescriptorBufferInfo bufferInfo {
+      .buffer = m_lightTileBuffers->getFrame(currentFrame).buffer,
+      .offset = 0,
+      .range = vk::WholeSize
+    };
+
+    m_lightingDescriptorSet->updateDescriptorSet(currentFrame,
+      [&bufferInfo](const vk::DescriptorSet descriptorSet, const size_t)
+      {
+        return std::array { vk::WriteDescriptorSet {
+          .dstSet = descriptorSet,
+          .dstBinding = lightTilesLayout.binding,
+          .descriptorCount = 1,
+          .descriptorType = lightTilesLayout.descriptorType,
+          .pBufferInfo = &bufferInfo
+        } };
+      });
   }
 
   const LightTileBuffers& LightingManager::getLightTileBuffers() const
@@ -701,11 +735,12 @@ namespace vke {
 
   void LightingManager::recordViewUniforms(const CommandBuffer& commandBuffer,
                                            const uint32_t currentFrame,
-                                           const glm::vec3 viewPosition) const
+                                           const glm::vec3 viewPosition,
+                                           const uint32_t lightTileBase) const
   {
     requireActive("LightingManager::recordViewUniforms");
 
-    const CameraUniform cameraUBO = viewPosition;
+    const CameraUniform cameraUBO { viewPosition, lightTileBase };
 
     m_cameraUniform->recordUpdate(commandBuffer, currentFrame, &cameraUBO);
   }

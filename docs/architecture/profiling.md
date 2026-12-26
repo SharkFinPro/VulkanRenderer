@@ -43,7 +43,7 @@ it:
 | Input | Window events and the camera |
 | Begin frame | `FrameScheduler::beginFrame` (Wait for GPU: the frame slot's previous frame), uploads, volume surfaces |
 | Compute | Recording and submitting the compute pass |
-| Rendering | Acquire, Views (ImGui layout of the views), Record offscreen (Light tiles, only for views showing them), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
+| Rendering | Acquire, Views (ImGui layout of the views), Record offscreen (Light tiles, only for views reading them), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
 | New frame | ImGui's next frame, clearing the frame's lights and render requests |
 | Release resources | Resources the application released |
 | Application | Everything until the next `render()`, with the application's own spans nested in it |
@@ -64,7 +64,7 @@ profiler; buffers without one record no timestamps). The scope also labels its c
 region, with or without a profiler ([Debug labels and names](#debug-labels-and-names)). The top-level spans are one
 per command buffer, Compute (Particles), Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps
 (one Point light shadow map per cube, all six faces, then one Spot light shadow map per map drawn), Ray tracing setup
-(Foliage, Acceleration structures), Light tiles (only for views showing them), one View per rendered view (Particle sort, Directional shadow maps (raster, or a
+(Foliage, Acceleration structures), Light tiles (only for views reading them), one View per rendered view (Particle sort, Directional shadow maps (raster, or a
 traced view with fog), Mouse picking, Outline mask, Ray tracing (Trace), Velocity (only for a view that wants
 velocity), Scene (Particles), Overlays, Post (Fog only for a view with fog, its compute passes and apply draw
 together, Exposure when automatic, Temporal when TAA is on, Bloom when enabled, Tonemap, or Velocity debug or Light tile debug

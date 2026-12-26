@@ -1,6 +1,7 @@
 // Headless checks of the light tiles (LightTiles.h): over many scenes and cameras, what a fragment walks (its tile's
 // mask within its depth bin, and the lights with no range) holds every light that reaches it, and not much more.
-// shaders/common/LightTiles.glsl, compiled as C++, must write the same masks and walk the same lights. No engine, no
+// shaders/common/LightTiles.glsl, compiled as C++, must write the same masks, and the walk the lit shaders loop over
+// must give the same lights. No engine, no
 // GPU: ctest runs this.
 #include "components/lighting/lights/LightCull.h"
 #include "components/lighting/lights/LightTiles.h"
@@ -9,6 +10,7 @@
 #include <glm/exponential.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/integer.hpp>
 #include <glm/matrix.hpp>
 #include <algorithm>
 #include <array>
@@ -461,34 +463,38 @@ namespace {
     return words;
   }
 
-  // The slots of one type that a fragment at the sample walks, by the shader's functions, sorted
+  // The slots of one type that a fragment at the sample walks, by the loop the lit shaders run, sorted
   void shaderWalk(const Sample& sample,
                   const bool spot,
                   std::vector<uint32_t>& slots)
   {
-    const uint32_t first = spot ? shader::lightTiles[s_base + shader::lightRangelessPointCount] : 0;
-    const uint32_t count = shader::lightTiles[s_base + (spot ? shader::lightRangelessSpotCount
-                                                             : shader::lightRangelessPointCount)];
+    const float depth = shader::lightViewDepth(s_base, sample.world);
+    shader::LightWalk lights = shader::startLightWalk(s_base, sample.pixel, depth, spot);
     slots.clear();
 
-    for (uint32_t i = first; i < first + count; ++i)
+    for (int i = shader::nextLight(lights); i >= 0; i = shader::nextLight(lights))
     {
-      slots.push_back(shader::lightRangelessSlot(s_base, i));
+      slots.push_back(static_cast<uint32_t>(i));
     }
 
-    const uint32_t bin = shader::lightDepthBin(s_base, shader::lightViewDepth(s_base, sample.world));
-    const glm::uvec2 range = shader::lightBinRange(s_base, bin, spot);
-    const uint32_t mask = shader::lightTileMask(s_base, sample.pixel);
-
-    for (uint32_t word = range.x / 32; range.x <= range.y && word <= range.y / 32; ++word)
-    {
-      for (uint32_t bits = shader::lightMaskBits(mask, word, range); bits != 0; bits &= bits - 1)
-      {
-        slots.push_back(shader::lightSlot(s_base, word * 32 + static_cast<uint32_t>(std::countr_zero(bits))));
-      }
-    }
-
+    check(shader::nextLight(lights) == -1, "a finished walk stays finished");
     std::ranges::sort(slots);
+  }
+
+  // A helper invocation can lie past the view, where it walks as the edge pixel does
+  void checkOutsideView(const Scene& scene,
+                        const Sample& sample)
+  {
+    std::vector<uint32_t> inside;
+    std::vector<uint32_t> outside;
+    const glm::uvec2 last(scene.camera.width - 1, scene.camera.height - 1);
+
+    for (const bool spot : { false, true })
+    {
+      shaderWalk({ sample.world, last }, spot, inside);
+      shaderWalk({ sample.world, last + 1u }, spot, outside);
+      check(inside == outside, [&] { return scene.name + ": a pixel past the view walks as its edge"; });
+    }
   }
 
   void checkShaderAgrees(const Scene& scene,
@@ -511,6 +517,8 @@ namespace {
         shaderWalk(sample, spot, slots);
         check(slots == expected, [&] { return scene.name + ": the shader walks the lights C++ does"; });
       }
+
+      checkOutsideView(scene, sample);
     }
   }
 
@@ -804,6 +812,10 @@ namespace {
           "the compute pass's workgroup is as many tiles as the dispatch assumes");
     check(compute.find("lightMaskWord(base, tile, word, lightTileCone(base, tile))") != std::string::npos,
           "the compute pass writes the include's mask words");
+
+    // The shaders' loop walks from the fragment's own pixel and depth
+    check(readFile(VKE_LIGHT_WALK_GLSL).find("startLightWalk(base, uvec2(gl_FragCoord.xy), lightViewDepth(base, fragPos), spot)")
+          != std::string::npos, "LightWalk.glsl starts the walk at the fragment");
 
     const std::regex push(R"(uniform LightTileDebug \{\s*uint base;[^\n]*\s*uint walked;\s*float fullScaleLights;)"
                           R"(\s*float depthScale;[^\n]*\s*float depthOffset;\s*\})");

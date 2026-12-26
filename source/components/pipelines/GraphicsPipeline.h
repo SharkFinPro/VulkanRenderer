@@ -51,6 +51,8 @@ namespace vke {
     bool velocity = false;
     // Whether the view holds fog this frame
     bool fog = false;
+    // The view's first word of light tile data, when it reads light tiles (lighting/lights/LightTiles.h)
+    uint32_t lightTileBase = 0;
     glm::mat4 previousViewProjection { 1.0f };
 
     // The sub-pixel offset of this view's projection this frame, in pixels (Temporal.h); zero unless the view records

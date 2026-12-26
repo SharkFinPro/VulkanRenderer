@@ -10,6 +10,9 @@ namespace {
   // The fewest words a buffer is made for
   constexpr size_t minimumWords = 1024;
 
+  // The frames in a row without a view that reads tiles after which the buffers are given up
+  constexpr uint32_t idleFramesKept = 120;
+
   // Where a view's data goes, its input words starting at stagingWords of the staging buffer and words of the other
   vke::LightTileView viewOf(const vke::LightTileList& list,
                             const vke::LightTileCamera& camera,
@@ -61,9 +64,17 @@ namespace vke {
   {
     if (cameras.empty())
     {
-      release();
+      m_frames[currentFrame].views.clear();
+
+      if (m_idleFrames < idleFramesKept && ++m_idleFrames == idleFramesKept)
+      {
+        release();
+      }
+
       return;
     }
+
+    m_idleFrames = 0;
 
     if (m_lists.size() < cameras.size())
     {

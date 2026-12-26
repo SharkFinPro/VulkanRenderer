@@ -10,7 +10,8 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE GLM_FORCE_DEPTH_ZERO_TO_ONE)
 set(VKE_SHADERS "${CMAKE_CURRENT_SOURCE_DIR}/../../source/shaders")
 target_compile_definitions(${PROJECT_NAME} PRIVATE
   VKE_LIGHT_TILES_COMP="${VKE_SHADERS}/lighting/LightTiles.comp"
-  VKE_LIGHT_TILE_DEBUG_FRAG="${VKE_SHADERS}/post/LightTileDebug.frag")
+  VKE_LIGHT_TILE_DEBUG_FRAG="${VKE_SHADERS}/post/LightTileDebug.frag"
+  VKE_LIGHT_WALK_GLSL="${VKE_SHADERS}/common/LightWalk.glsl")
 
 # Header-only: glm::glm is a shared library here (BUILD_SHARED_LIBS), which the engine does not use either
 target_link_libraries(${PROJECT_NAME} PRIVATE glm::glm-header-only)

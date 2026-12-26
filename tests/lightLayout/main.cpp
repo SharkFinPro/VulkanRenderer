@@ -1,6 +1,6 @@
 // Headless check that the light and shadow structs of Lighting.glsl, laid out by std430, match the C++ ones of
-// LightUniforms.h field by field, and that the light set's metadata block and cull buffer are declared to match in the
-// shaders that cull by them. No engine, no GPU: ctest runs this.
+// LightUniforms.h field by field, and that the light set's metadata and camera blocks, cull buffer and light tile
+// binding are declared to match in the shaders that read them. No engine, no GPU: ctest runs this.
 #include "source/components/lighting/lights/LightUniforms.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
@@ -38,6 +38,7 @@ namespace {
   template <typename T> constexpr std::string_view glslType = "";
   template <> constexpr std::string_view glslType<float> = "float";
   template <> constexpr std::string_view glslType<int32_t> = "int";
+  template <> constexpr std::string_view glslType<uint32_t> = "uint";
   template <> constexpr std::string_view glslType<glm::vec2> = "vec2";
   template <> constexpr std::string_view glslType<glm::vec3> = "vec3";
   template <> constexpr std::string_view glslType<glm::vec4> = "vec4";
@@ -56,7 +57,7 @@ namespace {
 
   // The std430 size and base alignment of the types the structs use
   constexpr std::array glslTypes {
-    GlslType{ "float", 4, 4 }, GlslType{ "int", 4, 4 }, GlslType{ "vec2", 8, 8 },
+    GlslType{ "float", 4, 4 }, GlslType{ "int", 4, 4 }, GlslType{ "uint", 4, 4 }, GlslType{ "vec2", 8, 8 },
     GlslType{ "vec3", 12, 16 }, GlslType{ "vec4", 16, 16 }, GlslType{ "mat4", 64, 16 }
   };
 
@@ -71,7 +72,7 @@ namespace {
                         const std::string& opening)
   {
     const size_t start = source.find(opening);
-    const size_t end = source.find("\n};", start);
+    const size_t end = source.find("\n}", start); // "};", or a block's instance name
 
     if (start == std::string::npos || end == std::string::npos)
     {
@@ -233,7 +234,33 @@ namespace {
     return 1;
   }
 
-  // Binding 0, of which the raster and fog shaders declare the counts alone, and the buffer they cull from
+  // The block recorded for each view, whose last word tells the fragment shaders where its light tiles start
+  int checkViewDeclarations()
+  {
+    using C = vke::CameraUniform;
+
+    const std::string lighting = readFile(VKE_SCENE_LIGHTING_GLSL);
+    const Layout camera { { VKE_FIELD(C, position), VKE_FIELD(C, lightTileBase) }, sizeof(C) };
+    const Layout actual = parseLayout(lighting, "uniform Camera {");
+    int failures = 0;
+
+    if (actual.fields != camera.fields || actual.size != camera.size)
+    {
+      std::cerr << "FAIL: the camera block does not match\n";
+      ++failures;
+    }
+
+    // The lighting set's binding of the light tile buffer (LightingManager.cpp)
+    if (readFile(VKE_LIGHT_WALK_GLSL).find("#define VKE_LIGHT_TILE_BINDING 11\n") == std::string::npos)
+    {
+      std::cerr << "FAIL: the light tiles are not read from binding 11\n";
+      ++failures;
+    }
+
+    return failures;
+  }
+
+  // Binding 0, of which the raster and fog shaders declare the counts alone, and the buffer the fog culls from
   int checkCullDeclarations()
   {
     using M = vke::LightMetadataUniform;
@@ -246,9 +273,9 @@ namespace {
 
     int failures = checkBlock(VKE_SCENE_LIGHTING_GLSL, { counts }) + checkBlock(VKE_OBJECT_HIT_SHADER, { all });
 
-    const std::string culls = "binding = 11) readonly buffer LightCulls {\n  vec4 lightCulls[];\n};";
+    const std::string culls = "binding = 12) readonly buffer LightCulls {\n  vec4 lightCulls[];\n};";
 
-    if (readFile(VKE_SCENE_LIGHTING_GLSL).find(culls) == std::string::npos)
+    if (readFile(VKE_FOG_INJECT_SHADER).find(culls) == std::string::npos)
     {
       std::cerr << "FAIL: the cull buffer is not declared as it is written\n";
       ++failures;
@@ -269,9 +296,10 @@ int main()
     return EXIT_FAILURE;
   }
 
-  const int failures = checkLightEntries(source) + checkShadowEntries(source) + checkCullDeclarations();
+  const int failures = checkLightEntries(source) + checkShadowEntries(source) + checkCullDeclarations() +
+                       checkViewDeclarations();
 
-  std::cout << 9 - failures << "/9 light layouts match\n";
+  std::cout << 11 - failures << "/11 light layouts match\n";
 
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

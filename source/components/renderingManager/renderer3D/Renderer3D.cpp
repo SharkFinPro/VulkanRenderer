@@ -68,6 +68,13 @@ namespace {
     }
   }
 
+  // The lit pipelines whose fragments read their lights from the view's light tiles. The crosses shade in object space,
+  // which the tiles of the pixels they cover do not hold, so they test every light (common/LightWalk.glsl).
+  [[nodiscard]] bool readsLightTiles(const vke::PipelineType pipelineType)
+  {
+    return usesLightingSet(pipelineType) && pipelineType != vke::PipelineType::crosses;
+  }
+
   // The pipelines whose vertex stage places every vertex by the model matrix alone, so the model's bounds under that
   // matrix enclose everything they draw and the main pass can cull them against the camera. Others displace vertices
   // (curtains, snake) or emit geometry from a geometry stage (crosses, snake), which can reach past the bounds; a pipeline
@@ -364,7 +371,8 @@ namespace vke {
 
     m_skyUniform->recordUpdate(commandBuffer, viewInfo.currentFrame, &sky);
 
-    lightingManager->recordViewUniforms(commandBuffer, viewInfo.currentFrame, viewInfo.viewPosition);
+    lightingManager->recordViewUniforms(commandBuffer, viewInfo.currentFrame, viewInfo.viewPosition,
+                                        viewInfo.lightTileBase);
 
     lightingManager->recordDirectionalShadows(commandBuffer, viewInfo.currentFrame, m_viewLists[viewIndex].directionalCascades);
 
@@ -1353,6 +1361,15 @@ namespace vke {
     );
 
     renderInfo->commandBuffer->draw(3, 1, 0, 0);
+  }
+
+  bool Renderer3D::drawsWithLightTiles(const size_t viewIndex) const
+  {
+    const ViewDrawLists& lists = m_viewLists[viewIndex];
+
+    return !lists.volumeRuns.empty() || std::ranges::any_of(lists.pipelineRuns, [](const auto& entry) {
+      return !entry.second.empty() && readsLightTiles(entry.first);
+    });
   }
 
   void Renderer3D::render(const RenderInfo* renderInfo,

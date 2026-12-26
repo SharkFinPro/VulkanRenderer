@@ -15,6 +15,20 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(set = 0, binding = 1, rgba16f) uniform writeonly image3D scatteringImage;
 
+// xyz a light's position, w its squared range (lightAttenuation's cutoff; huge when the light has no range), so a light
+// out of range is rejected from 16 bytes of it. Point light i is at i, spot light i at numPointLights + i.
+layout(set = VKE_LIGHTING_SET, binding = 12) readonly buffer LightCulls {
+  vec4 lightCulls[];
+};
+
+// True when lightAttenuation would be 0 for this light: the point is at or beyond its range (LightCull.h mirrors it)
+bool outOfRange(vec4 cull, vec3 position)
+{
+  vec3 toLight = cull.xyz - position;
+
+  return dot(toLight, toLight) >= cull.w;
+}
+
 // What a light of this color and diffuse intensity scatters toward the eye, per unit of scattering coefficient
 vec3 scatteredLight(vec3 color, float diffuse, vec3 toLight, vec3 viewDirection)
 {

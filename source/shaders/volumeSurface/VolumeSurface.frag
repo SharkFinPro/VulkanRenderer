@@ -4,6 +4,7 @@
 #extension GL_EXT_texture_shadow_lod : require
 #extension GL_EXT_control_flow_attributes : require
 #include "../common/SceneLighting.glsl"
+#include "../common/LightWalk.glsl"
 #include "../common/VolumeMaterial.glsl"
 
 layout(location = 0) in vec3 fragPos;
@@ -80,7 +81,9 @@ void main()
   }
 
   vec3 result = vec3(0);
-  for (int i = 0; i < numPointLights; i++)
+  LightWalk points = pointLightWalk(fragPos);
+
+  for (int i = nextLight(points); i >= 0; i = nextLight(points))
   {
     float attenuation = lightAttenuation(pointLights[i].range, pointLights[i].position, fragPos);
     if (attenuation <= 0.0)
@@ -96,7 +99,9 @@ void main()
       : ambientLight(pointLights[i].ambient, albedo, pointLights[i].color, attenuation);
   }
 
-  for (int i = 0; i < numSpotLights; i++)
+  LightWalk spots = spotLightWalk(fragPos);
+
+  for (int i = nextLight(spots); i >= 0; i = nextLight(spots))
   {
     float attenuation = lightAttenuation(spotLights[i].range, spotLights[i].position, fragPos);
     if (attenuation <= 0.0)

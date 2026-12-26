@@ -917,10 +917,13 @@ namespace vke {
       mousePicker->setSceneHovered(pickingView.m_isHovered);
     }
 
+    // Needs the views' draw lists, and writes the lighting set, so before anything binds it
+    prepareLightTiles(*lightingManager, currentFrame);
+
     recordSharedShadowMaps(pipelineManager, lightingManager, currentFrame);
 
     // Every view's, before the first pass of any that reads them
-    if (!m_lightTileViews.empty())
+    if (!m_lightTileCameras.empty())
     {
       const GpuProfileScope tileScope(*m_offscreenCommandBuffer, "Light tiles");
 
@@ -1469,12 +1472,11 @@ namespace vke {
     if (anyViewRendered)
     {
       updateLighting(*lightingManager, currentFrame);
-      prepareLightTiles(*lightingManager, currentFrame);
     }
     else
     {
       lightingManager->skipShadowFrame();
-      prepareLightTiles(*lightingManager, currentFrame);
+      lightingManager->prepareLightTiles(currentFrame, {});
     }
 
     m_offscreenCommandBuffer->record([this, currentFrame, anyViewRendered, &pipelineManager, &lightingManager]
@@ -1525,7 +1527,10 @@ namespace vke {
 
     for (size_t i = 0; i < m_renderedViews.size(); ++i)
     {
-      if (!showsLightTiles(shownDebugView(*m_renderedViews[i]->m_renderTarget)))
+      // Ray tracing rasterizes nothing lit
+      const bool lit = !m_rayTracingEnabled && m_renderer3D->drawsWithLightTiles(i);
+
+      if (!lit && !showsLightTiles(shownDebugView(*m_renderedViews[i]->m_renderTarget)))
       {
         continue;
       }
@@ -1552,6 +1557,13 @@ namespace vke {
     const CpuProfileScope tileScope(*m_profiler, "Light tiles");
 
     lightingManager.prepareLightTiles(currentFrame, m_lightTileCameras);
+
+    const LightTileFrame frame = lightingManager.getLightTileBuffers().getFrame(currentFrame);
+
+    for (size_t i = 0; i < m_lightTileViews.size(); ++i)
+    {
+      m_viewInfos[m_lightTileViews[i]].lightTileBase = frame.views[i].base;
+    }
   }
 
   void RenderingManager::recordLightTileDebug(const size_t viewIndex,
@@ -1561,7 +1573,6 @@ namespace vke {
     const RenderInfo& renderInfo = m_viewInfos[viewIndex];
     const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
     const LightTileFrame frame = lightingManager->getLightTileBuffers().getFrame(renderInfo.currentFrame);
-    const auto tileView = static_cast<size_t>(std::ranges::find(m_lightTileViews, viewIndex) - m_lightTileViews.begin());
     const glm::mat4& projection = renderInfo.getProjectionMatrix();
 
     pipelineManager->bindGraphicsPipelineDescriptorSet(
@@ -1570,7 +1581,7 @@ namespace vke {
       renderInfo.commandBuffer, PipelineType::lightTileDebug, frame.descriptorSet, 2);
 
     const LightTileDebugPush push {
-      .base = frame.views[tileView].base,
+      .base = renderInfo.lightTileBase,
       .walked = target.getDebugView() == PostDebugView::lightTilesWalked ? 1u : 0u,
       .fullScaleLights = s_lightTileHeatLights,
       .depthScale = projection[2][2],

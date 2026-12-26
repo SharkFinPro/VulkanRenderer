@@ -29,7 +29,8 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   own set use: the chain's image at set 0, the history image at set 1 (both the offscreen image layout), the view's
   velocity and depth at set 2 (`getVelocityImagesDescriptorSetLayout`) and the view's exposure set at 3, and its push
   block is `TemporalResolvePush`.
-- The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`.
+- The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`, and the
+  loop over point and spot lights in `shaders/common/LightWalk.glsl`.
 - `volumeSurface` is drawn by `renderVolumeSurface` (`renderObject` rejects the volume pipelines); its set 1 is the
   surface's palette, `AssetManager::getVolumeMaterialDescriptorSetLayout`
   ([volume-surfaces.md](../../../docs/architecture/volume-surfaces.md)).
