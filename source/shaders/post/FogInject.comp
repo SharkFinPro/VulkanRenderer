@@ -29,7 +29,7 @@ vec3 pointLightScattering(vec3 position, vec3 viewDirection)
 
   for (int i = 0; i < numPointLights; i++)
   {
-    if (outOfRange(pointLightCull[i], position))
+    if (outOfRange(lightCulls[i], position))
     {
       continue;
     }
@@ -58,7 +58,7 @@ vec3 spotLightScattering(vec3 position, vec3 viewDirection)
 
   for (int i = 0; i < numSpotLights; i++)
   {
-    if (outOfRange(spotLightCull[i], position) || !isInSpotlight(spotLights[i], position))
+    if (outOfRange(lightCulls[numPointLights + i], position) || !isInSpotlight(spotLights[i], position))
     {
       continue;
     }

@@ -20,15 +20,17 @@ buffer structs): change both sides together.
   shadow rays, since such a light adds no diffuse or specular there anyway.
 - The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`
   (`objects.frag` and the volume surface fragment shader include it).
-- Culling by range. The light metadata uniform carries each point and spot light's position and squared range
-  (`LightMetadataUniform`, written every frame), so a shader rejects a light out of range from uniform data without
-  reading its storage buffer entry. `objects.frag` spreads the lights across a subgroup: each lane tests one light
-  against the box around the subgroup's fragments (`nearBox`, conservative), a ballot gathers the survivors, and each
-  fragment then runs the exact `outOfRange` test on those alone, so the lit result is that of testing every light.
+- Culling by range. Each lit point and spot light's position and squared range is packed into one storage buffer (the
+  cull buffer, binding 11: the point lights' entries, then the spot lights'), so a shader rejects a light out of range
+  from 16 bytes, without reading its entry. `objects.frag` spreads the lights across a subgroup: each lane tests one
+  light against the box around the subgroup's fragments (`nearBox`, conservative), a ballot gathers the survivors, and
+  each fragment then runs the exact `outOfRange` test on those alone, so the lit result is that of testing every light.
   `LightCull.h` mirrors both tests (`lightCull`, which checks the box never rejects a light that reaches a fragment in
-  it). The hit shader culls its lights with the same data. Both rely on subgroup operations (`PhysicalDevice` checks
-  them: fragment stage for raster, closest hit for ray tracing). The subgroup's lanes deal the lights out by rank among
-  the active lanes, so a partly filled subgroup still tests every light.
+  it). The hit shader culls the same data from `LightMetadataUniform`, the uniform block at binding 0 (the counts, then
+  room for 64 point and 64 spot entries), since traced frames take longer when it reads the cull buffer. Both rely on
+  subgroup operations (`PhysicalDevice` checks them: fragment stage for raster, closest hit for ray tracing). The
+  subgroup's lanes deal the lights out by rank among the active lanes, so a partly filled subgroup still tests every
+  light.
 - The hit shader skips the shadow ray for a light that can add less than 1/512 to a channel (its attenuation times
   the brightest color times diffuse plus specular, `isShadowWorthTesting` in `rayTracing/object.rchit`): such a
   light is lit unshadowed, an error under half of an 8-bit step per light. Raster still shadows it, so the two agree
@@ -45,8 +47,13 @@ the shader's and compares every field).
 - What only a shadow lookup reads (bias, filter radius, strength of the map's shadow, projections or cascades) is in a
   second array per type, bindings 8, 9 and 10, whose entry m belongs to shadow map m. Only lights with a map have one,
   so a lookup tests `shadowMapIndex` before reading it. The ray tracing hit shaders read none of them.
-- `LightingManager::update` writes the entries and the point and spot shadow arrays once a frame, from the host. The
-  directional shadow array holds a view's cascades and is recorded per view (below).
+- `LightingManager::update` writes the entries, the cull data and the point and spot shadow arrays once a frame, from
+  the host. The directional shadow array holds a view's cascades and is recorded per view (below).
+- The entry buffers and the cull buffer are one per frame in flight and hold the lights lit, not the most that can be:
+  they start small and grow to the next power of two (`MappedStorageBuffer`, `utilities/BufferGrowth.h`), never
+  shrinking. `update` replaces only the current frame's, retiring the old one through the deferred queue, and rewrites
+  that frame's descriptor set, so it runs before anything that binds the set is recorded. The shadow arrays are sized
+  once, to the most maps the device allows.
 
 ## Shading one light
 

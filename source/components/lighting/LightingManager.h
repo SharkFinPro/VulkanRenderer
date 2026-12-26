@@ -2,16 +2,17 @@
 #define VKE_LIGHTINGMANAGER_H
 
 #include "components/logicalDevice/DeviceObject.h"
+#include "components/pipelines/uniformBuffers/MappedStorageBuffer.h"
 #include "components/renderingManager/renderer3D/DrawRun.h"
 #include "lights/DirectionalShadow.h"
 #include "lights/LightSelection.h"
+#include "lights/LightUniforms.h"
 #include "lights/ShadowFade.h"
 #include "lights/ShadowImpact.h"
 #include "lights/ShadowMapLimits.h"
 #include "ShadowMapPool.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -112,7 +113,7 @@ namespace vke {
     // with the barriers Renderer3D::recordViewUniforms issues around it; update() does not write it.
     void recordDirectionalShadows(const CommandBuffer& commandBuffer,
                                   uint32_t currentFrame,
-                                  std::span<const DirectionalCascades> cascades) const;
+                                  std::span<const DirectionalCascades> cascades);
 
     // The directional lights chosen by update(), in submission order, the ones drawn and lit by. Empty before it.
     [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getDirectionalLightsToRender() const;
@@ -156,17 +157,30 @@ namespace vke {
     vk::raii::DescriptorSetLayout m_lightingDescriptorSetLayout = nullptr;
     std::shared_ptr<DescriptorSet> m_lightingDescriptorSet;
 
+    // One frame's light entries and cull entries, which grow to the lights in use (MappedStorageBuffer)
+    struct LightBuffers {
+      MappedStorageBuffer pointLights;
+      MappedStorageBuffer spotLights;
+      MappedStorageBuffer directionalLights;
+      // The point lights' cull entries, then the spot lights'
+      MappedStorageBuffer culls;
+    };
+
+    std::vector<LightBuffers> m_lightBuffers;
+
     std::shared_ptr<UniformBuffer> m_lightMetadataUniform;
-    std::shared_ptr<UniformBuffer> m_spotLightsUniform;
-    std::shared_ptr<UniformBuffer> m_pointLightsUniform;
-    std::shared_ptr<UniformBuffer> m_directionalLightsUniform;
     std::shared_ptr<UniformBuffer> m_pointShadowsUniform;
     std::shared_ptr<UniformBuffer> m_spotShadowsUniform;
     std::shared_ptr<UniformBuffer> m_directionalShadowsUniform;
     std::shared_ptr<UniformBuffer> m_cameraUniform;
 
-    // Reused every frame to stage the point or spot light array before it is copied into its uniform buffer.
-    std::vector<std::byte> m_lightUniformScratch;
+    // Reused every frame to stage a shadow array before it is copied into its buffer
+    std::vector<PointLightShadowUniform> m_pointShadowEntries;
+    std::vector<SpotLightShadowUniform> m_spotShadowEntries;
+    std::vector<DirectionalLightShadowUniform> m_directionalShadowEntries;
+
+    // Reused to write the maps' descriptors
+    std::vector<vk::DescriptorImageInfo> m_shadowImageInfos;
 
     std::vector<std::shared_ptr<Light>> m_pointLightsToRender;
     std::vector<std::shared_ptr<Light>> m_spotLightsToRender;
@@ -174,13 +188,17 @@ namespace vke {
 
     // What update() chose of a type's submissions
     struct ChosenLights {
-      // In the order of the light buffer
-      std::vector<std::shared_ptr<Light>> lights;
-      std::array<float, s_maxLightsPerType> strengths {};
-      ShadowMapAssignment shadows;
+      // The most lights of the type that are lit
+      size_t slots = 0;
+      // The submissions lit, and their strengths, in the order of the light buffer
+      LightChoice choice {};
+      std::vector<std::shared_ptr<Light>> lights {};
+      // What the frame asks for (assignShadowMaps), and what it shows of that (ShadowFade)
+      ShadowMapAssignment target {};
+      ShadowMapAssignment shadows {};
       // How many maps the casters could use if the views saw them all
       size_t wantedMaps = 0;
-      ShadowFade fade;
+      ShadowFade fade {};
       bool reportedLimit = false;
     };
 
@@ -226,14 +244,13 @@ namespace vke {
     void scoreLights(const std::vector<std::shared_ptr<Light>>& submitted,
                      std::span<const CameraView> views);
 
-    // Fills chosen with the lights and strengths, going by m_scores when there are more than Slots
-    template <size_t Slots>
-    LightChoice<Slots> chooseType(const std::vector<std::shared_ptr<Light>>& submitted,
-                                  ChosenLights& chosen,
-                                  const char* type);
+    // Fills chosen with the lights and strengths, going by m_scores when there are more than its slots
+    void chooseType(const std::vector<std::shared_ptr<Light>>& submitted,
+                    ChosenLights& chosen,
+                    const char* type);
 
     // chooseType, then the lights that get a shadow map, maxMaps at most, faded over seconds, and their maps from pool
-    template <size_t Slots, typename ShadowedLight>
+    template <typename ShadowedLight>
     void chooseShadowedType(const std::vector<std::shared_ptr<Light>>& submitted,
                             std::span<const CameraView> views,
                             size_t maxMaps,
@@ -258,6 +275,14 @@ namespace vke {
 
     void updateUniforms(uint32_t currentFrame);
 
+    // Makes the frame's light buffers hold the chosen lights; returns whether one was replaced
+    [[nodiscard]] bool reserveLightBuffers(uint32_t currentFrame);
+
+    // Points the frame's set at its light buffers
+    void writeLightBufferDescriptors(uint32_t currentFrame) const;
+
+    void updateLightCulls(uint32_t currentFrame) const;
+
     void updatePointLightUniforms(uint32_t currentFrame);
 
     // Binds the first count maps of the pool, in order, to the sampler array at binding
@@ -265,7 +290,7 @@ namespace vke {
                          uint32_t binding,
                          vk::Sampler sampler,
                          const ShadowMapPool& pool,
-                         size_t count) const;
+                         size_t count);
 
     void updateSpotLightUniforms(uint32_t currentFrame);
 

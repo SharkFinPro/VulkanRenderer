@@ -4,12 +4,13 @@
 // middle of the lights at head height, looking along +z, so that about half of them are behind it, --reverse submits
 // the lights in reverse order. --no-shadows makes the lights cast none, --shadow-maps N sets the limit of maps of each
 // type (at most 4 for directional lights), --late-shadow-maps N sets that limit halfway through the frames,
-// --toggle-shadows N switches the shadows every N frames. --light-range R sets the range of point and spot lights
-// (default 12, 0 for none), --moving circles them by frame index, --overdraw N hides N slabs under the ground, drawn
-// before it, so raster shades its pixels up to N + 1 times (they cast shadows too, so compare the scene time, or add
-// --no-shadows). --frames N runs N frames, prints the numbers, GPU times included, and exits non-zero when a frame
-// drew more shadow maps than the limit allows, or in raster fewer than it should (with --inside, where lights out of
-// view get no map, none at all; with --camera-x there is no lower bound).
+// --toggle-shadows N switches the shadows every N frames, --growing submits one light, then one more each frame up to
+// all of them and back, again and again, so the light buffers grow with frames in flight. --light-range R sets the
+// range of point and spot lights (default 12, 0 for none), --moving circles them by frame index, --overdraw N hides N
+// slabs under the ground, drawn before it, so raster shades its pixels up to N + 1 times (they cast shadows too, so
+// compare the scene time, or add --no-shadows). --frames N runs N frames, prints the numbers, GPU times included, and
+// exits non-zero when a frame drew more shadow maps than the limit allows, or in raster fewer than it should (with
+// --inside, where lights out of view get no map, none at all; with --camera-x or --growing there is no lower bound).
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
@@ -71,6 +72,7 @@ namespace {
     float lightRange = 12.0f;
     uint32_t overdraw = 0;
     bool moving = false;
+    bool growing = false;
     bool noShadows = false;
     bool raster = false;
     bool reverse = false;
@@ -145,10 +147,11 @@ namespace {
     options.reverse = options.reverse || flag == "--reverse";
     options.noShadows = options.noShadows || flag == "--no-shadows";
     options.moving = options.moving || flag == "--moving";
+    options.growing = options.growing || flag == "--growing";
     options.inside = options.inside || flag == "--inside";
 
     return flag == "--raster" || flag == "--reverse" || flag == "--no-shadows" || flag == "--moving" ||
-           flag == "--inside";
+           flag == "--inside" || flag == "--growing";
   }
 
   bool parseSceneCount(const int argc,
@@ -405,8 +408,25 @@ namespace {
     return view;
   }
 
+  // All the lights, or with --growing from 1 up to all of them and back, one a frame
+  size_t submittedLights(const Options& options,
+                         const size_t lights,
+                         const uint32_t frame)
+  {
+    if (!options.growing || lights < 2)
+    {
+      return lights;
+    }
+
+    const size_t top = lights - 1;
+    const size_t step = frame % (2 * top);
+
+    return 1 + std::min(step, 2 * top - step);
+  }
+
   void renderFrame(vke::VulkanEngine& renderer,
-                   const Scene& scene)
+                   const Scene& scene,
+                   const size_t submitted)
   {
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
@@ -415,9 +435,9 @@ namespace {
       r3d->renderObject(object, vke::PipelineType::object);
     }
 
-    for (const auto& light : scene.lights)
+    for (size_t i = 0; i < submitted; ++i)
     {
-      renderer.getLightingManager()->renderLight(light);
+      renderer.getLightingManager()->renderLight(scene.lights[i]);
     }
 
     renderer.render();
@@ -509,7 +529,9 @@ namespace {
     const bool allInView = !options.inside && options.cameraX == 0.0f;
     const bool enough = allInView ? drawn == most : drawn > 0 || most == 0 || !options.inside;
 
-    return drawn <= most && (!options.raster || options.toggleShadows > 0 || enough);
+    const bool steady = options.toggleShadows == 0 && !options.growing;
+
+    return drawn <= most && (!options.raster || !steady || enough);
   }
 
   // The frames after the first ones, which make the pipelines' and views' resources
@@ -663,7 +685,7 @@ namespace {
       updateScene(renderer, options, frame, scene);
 
       const auto start = std::chrono::steady_clock::now();
-      renderFrame(renderer, scene);
+      renderFrame(renderer, scene, submittedLights(options, scene.lights.size(), frame));
 
       if (options.frames > 0 && frame >= warmUpFrames)
       {

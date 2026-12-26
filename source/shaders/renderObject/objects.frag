@@ -38,13 +38,13 @@ void main()
   for (int base = 0; base < numPointLights; base += activeCount)
   {
     const int candidate = base + activeRank;
-    uvec2 lanes = subgroupBallot(candidate < numPointLights && nearBox(pointLightCull[candidate], boxMin, boxMax)).xy;
+    uvec2 lanes = subgroupBallot(candidate < numPointLights && nearBox(lightCulls[candidate], boxMin, boxMax)).xy;
 
     for (int lane = popLane(lanes); lane >= 0; lane = popLane(lanes))
     {
       const int i = base + rankOfLane(activeLanes, lane);
 
-      if (outOfRange(pointLightCull[i], fragPos))
+      if (outOfRange(lightCulls[i], fragPos))
       {
         continue;
       }
@@ -69,13 +69,14 @@ void main()
   for (int base = 0; base < numSpotLights; base += activeCount)
   {
     const int candidate = base + activeRank;
-    uvec2 lanes = subgroupBallot(candidate < numSpotLights && nearBox(spotLightCull[candidate], boxMin, boxMax)).xy;
+    const bool near = candidate < numSpotLights && nearBox(lightCulls[numPointLights + candidate], boxMin, boxMax);
+    uvec2 lanes = subgroupBallot(near).xy;
 
     for (int lane = popLane(lanes); lane >= 0; lane = popLane(lanes))
     {
       const int i = base + rankOfLane(activeLanes, lane);
 
-      if (outOfRange(spotLightCull[i], fragPos))
+      if (outOfRange(lightCulls[numPointLights + i], fragPos))
       {
         continue;
       }

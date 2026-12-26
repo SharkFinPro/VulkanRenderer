@@ -291,7 +291,9 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES
   components/pipelines/shaderModules/ShaderModule.cpp
   components/pipelines/shaderModules/ShaderModule.h
 
-  # Uniform Buffers
+  # Uniform and storage buffers
+  components/pipelines/uniformBuffers/MappedStorageBuffer.cpp
+  components/pipelines/uniformBuffers/MappedStorageBuffer.h
   components/pipelines/uniformBuffers/UniformBuffer.cpp
   components/pipelines/uniformBuffers/UniformBuffer.h
 )
@@ -338,6 +340,7 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
 # Utilities - Helper functions and common operations
 set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/Bounds.h
+  utilities/BufferGrowth.h
   utilities/Buffers.cpp
   utilities/Buffers.h
   utilities/CompletionQueue.h

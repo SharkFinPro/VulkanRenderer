@@ -1,5 +1,6 @@
 // Headless check that the light and shadow structs of Lighting.glsl, laid out by std430, match the C++ ones of
-// LightUniforms.h field by field. No engine, no GPU: ctest runs this.
+// LightUniforms.h field by field, and that the light set's metadata block and cull buffer are declared to match in the
+// shaders that cull by them. No engine, no GPU: ctest runs this.
 #include "source/components/lighting/lights/LightUniforms.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
@@ -42,6 +43,7 @@ namespace {
   template <> constexpr std::string_view glslType<glm::vec4> = "vec4";
   template <> constexpr std::string_view glslType<glm::mat4> = "mat4";
   template <> constexpr std::string_view glslType<std::array<glm::vec4, 4>> = "vec4[4]";
+  template <> constexpr std::string_view glslType<std::array<glm::vec4, vke::s_hitShaderLights>> = "vec4[64]";
 
 #define VKE_FIELD(Struct, member) \
   Field { std::string(glslType<decltype(Struct::member)>), #member, offsetof(Struct, member), sizeof(Struct::member) }
@@ -64,11 +66,10 @@ namespace {
     return (value + alignment - 1) / alignment * alignment;
   }
 
-  // The declarations between the braces of a struct, without comments; empty when there is no such struct
-  std::string structBody(const std::string& source,
-                         const std::string& name)
+  // The declarations between the braces after opening, without comments; empty when there is no such block
+  std::string blockBody(const std::string& source,
+                        const std::string& opening)
   {
-    const std::string opening = "\nstruct " + name + " {";
     const size_t start = source.find(opening);
     const size_t end = source.find("\n};", start);
 
@@ -88,11 +89,12 @@ namespace {
     return body;
   }
 
-  // The std430 layout of the struct; no fields when it is missing or uses a type this check does not know
+  // The std430 layout of the block's members, which for members of 4 bytes is also the std140 one; no fields when it is
+  // missing or uses a type this check does not know
   Layout parseLayout(const std::string& source,
-                     const std::string& name)
+                     const std::string& opening)
   {
-    std::istringstream declarations(structBody(source, name));
+    std::istringstream declarations(blockBody(source, opening));
     Layout layout;
     size_t alignment = 1;
 
@@ -135,6 +137,16 @@ namespace {
     return layout;
   }
 
+  // Without carriage returns; empty when the file cannot be read
+  std::string readFile(const std::string& path)
+  {
+    std::ifstream file(path);
+    std::string text{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+    std::erase(text, '\r');
+
+    return text;
+  }
+
   std::string describe(const Field& field)
   {
     return field.type + ' ' + field.name + " at " + std::to_string(field.offset) + ", " + std::to_string(field.size) +
@@ -145,7 +157,7 @@ namespace {
                   const std::string& name,
                   const Layout& expected)
   {
-    const Layout actual = parseLayout(source, name);
+    const Layout actual = parseLayout(source, "\nstruct " + name + " {");
 
     if (actual.fields == expected.fields && actual.size == expected.size)
     {
@@ -206,12 +218,50 @@ namespace {
                            VKE_FIELD(D, filterRadius), VKE_FIELD(D, strength) }, sizeof(D) });
   }
 
+  int checkBlock(const std::string& path,
+                 const Layout& expected)
+  {
+    const Layout actual = parseLayout(readFile(path), "uniform PointLightsMetadata {");
+
+    if (actual.fields == expected.fields)
+    {
+      return 0;
+    }
+
+    std::cerr << "FAIL: the metadata block of " << path << " does not match\n";
+
+    return 1;
+  }
+
+  // Binding 0, of which the raster and fog shaders declare the counts alone, and the buffer they cull from
+  int checkCullDeclarations()
+  {
+    using M = vke::LightMetadataUniform;
+
+    const std::vector<Field> counts { VKE_FIELD(M, numPointLights), VKE_FIELD(M, numSpotLights),
+                                      VKE_FIELD(M, numDirectionalLights) };
+    std::vector<Field> all = counts;
+    all.insert(all.end(), { Field { "int", "metadataPadding", offsetof(M, padding), sizeof(M::padding) },
+                            VKE_FIELD(M, pointLightCull), VKE_FIELD(M, spotLightCull) });
+
+    int failures = checkBlock(VKE_SCENE_LIGHTING_GLSL, { counts }) + checkBlock(VKE_OBJECT_HIT_SHADER, { all });
+
+    const std::string culls = "binding = 11) readonly buffer LightCulls {\n  vec4 lightCulls[];\n};";
+
+    if (readFile(VKE_SCENE_LIGHTING_GLSL).find(culls) == std::string::npos)
+    {
+      std::cerr << "FAIL: the cull buffer is not declared as it is written\n";
+      ++failures;
+    }
+
+    return failures;
+  }
+
 } // namespace
 
 int main()
 {
-  std::ifstream file(VKE_LIGHTING_GLSL);
-  const std::string source{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+  const std::string source = readFile(VKE_LIGHTING_GLSL);
 
   if (source.empty())
   {
@@ -219,9 +269,9 @@ int main()
     return EXIT_FAILURE;
   }
 
-  const int failures = checkLightEntries(source) + checkShadowEntries(source);
+  const int failures = checkLightEntries(source) + checkShadowEntries(source) + checkCullDeclarations();
 
-  std::cout << 6 - failures << "/6 light layouts match\n";
+  std::cout << 9 - failures << "/9 light layouts match\n";
 
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

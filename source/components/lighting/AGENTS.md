@@ -16,9 +16,13 @@ keep. The full notes are in
 - The structs of `lights/LightUniforms.h` mirror the GLSL ones in `shaders/common/Lighting.glsl`; change both sides
   (test `lightLayout`, so keep the header free of Vulkan). A light's entry stays 64 bytes: what only a shadow lookup
   reads goes in the shadow array, indexed by `shadowMapIndex`, which exists only for lights with a map.
-- `LightMetadataUniform` (`LightingManager.cpp`) is binding 0 of the light set: the counts, then each point and spot
-  light's position and squared range packed for the ray tracing hit shader's cull (`object.rchit` mirrors it, std140).
-  It is written every frame for the current frame, since lights move; other shaders declare only the counts, a prefix.
+- `LightMetadataUniform` (`lights/LightUniforms.h`) is binding 0 of the light set: the counts, then 64 point and 64
+  spot cull entries for the ray tracing hit shader (`object.rchit` mirrors it, std140; test `lightLayout`). Its reach
+  is fixed: lighting more needs that shader changed. Other shaders declare only the counts and cull from the storage
+  buffer at binding 11. Both are written every frame, since lights move.
+- The light entry and cull buffers grow with the lights lit (`MappedStorageBuffer`). Only the current frame's buffer
+  and descriptor set change, in `update`, before the frame records anything that binds the set. Per-light scratch is
+  reused between frames; test `lightBuffers` checks that choosing the lights and maps allocates nothing once warm.
 - Raster and ray tracing must light alike: range attenuation, `facesLight` and the shadowed-when-facing-away rule
   apply in both (the one exception, a negligible light's shadow ray skipped in the hit shader, is in the design note).
   The traced path has no shadow range, so they agree only within it.

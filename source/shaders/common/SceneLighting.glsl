@@ -20,16 +20,18 @@
 #define VKE_SHADOW_RADIUS(radius) (radius)
 #endif
 
+// The counts at the start of LightMetadataUniform (lights/LightUniforms.h)
 layout(set = VKE_LIGHTING_SET, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
   int numSpotLights;
   int numDirectionalLights;
-  int metadataPadding;
-  // xyz the light's position, w its squared range (lightAttenuation's cutoff; huge when the light has no range). Uniform
-  // loads, so the per-fragment loop rejects a light out of range without touching its storage buffer entry. Mirrors
-  // LightMetadataUniform in LightingManager.cpp.
-  vec4 pointLightCull[64];
-  vec4 spotLightCull[64];
+};
+
+// xyz a light's position, w its squared range (lightAttenuation's cutoff; huge when the light has no range), so the
+// per-fragment loop rejects a light out of range from 16 bytes of it. Point light i is at i, spot light i at
+// numPointLights + i.
+layout(set = VKE_LIGHTING_SET, binding = 11) readonly buffer LightCulls {
+  vec4 lightCulls[];
 };
 
 // True when lightAttenuation would be 0 for this light: the fragment is at or beyond its range
