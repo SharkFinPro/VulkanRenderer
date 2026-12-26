@@ -1,7 +1,8 @@
 // Which lights can reach each part of a view's screen: the layout, the tile test and the depth bin of
 // lighting/lights/LightTiles.h, which describes the scheme (headless test lightTiles). One view's words start at a base
 // the includer gives. It defines VKE_LIGHT_TILE_SET before the include; the buffer is binding 0 of that set, read only
-// unless VKE_LIGHT_TILE_ACCESS is defined to something else.
+// unless VKE_LIGHT_TILE_ACCESS is defined to something else. The lightTiles test compiles this file as C++, with
+// VKE_LIGHT_TILES_CPP defined and the words declared by itself, so float literals carry an f.
 
 const uint lightTileSize = 32u;
 const uint lightDepthBins = 64u;
@@ -29,6 +30,7 @@ const uint lightRecordWords = 8u;
 
 const float lightConeSlack = 1e-6;
 
+#ifndef VKE_LIGHT_TILES_CPP
 #ifndef VKE_LIGHT_TILE_ACCESS
 #define VKE_LIGHT_TILE_ACCESS readonly
 #endif
@@ -36,6 +38,7 @@ const float lightConeSlack = 1e-6;
 layout(std430, set = VKE_LIGHT_TILE_SET, binding = 0) VKE_LIGHT_TILE_ACCESS buffer LightTiles {
   uint lightTiles[];
 };
+#endif
 
 float lightTileFloat(uint word)
 {
@@ -48,15 +51,15 @@ float lightViewDepth(uint base, vec3 position)
   const uint at = base + lightDepthPlane;
 
   return dot(vec4(lightTileFloat(at), lightTileFloat(at + 1u), lightTileFloat(at + 2u), lightTileFloat(at + 3u)),
-             vec4(position, 1.0));
+             vec4(position, 1.0f));
 }
 
 uint lightDepthBin(uint base, float depth)
 {
-  const float bin = floor(log(max(depth, 1e-30)) * lightTileFloat(base + lightDepthScale)
+  const float bin = floor(log(max(depth, 1e-30f)) * lightTileFloat(base + lightDepthScale)
                           + lightTileFloat(base + lightDepthBias));
 
-  return uint(clamp(bin, 0.0, float(lightDepthBins - 1u)));
+  return uint(clamp(bin, 0.0f, float(lightDepthBins - 1u)));
 }
 
 // The first and last ordered index a fragment in this bin walks, the first past the last when there are none
@@ -109,9 +112,9 @@ uint lightRangelessSlot(uint base, uint index)
 
 vec3 lightTileRay(vec2 pixel, vec2 extent, vec4 projection)
 {
-  const vec2 ndc = pixel / extent * 2.0 - 1.0;
+  const vec2 ndc = pixel / extent * 2.0f - 1.0f;
 
-  return normalize(vec3((ndc.x + projection.z) / projection.x, (ndc.y + projection.w) / projection.y, -1.0));
+  return normalize(vec3((ndc.x + projection.z) / projection.x, (ndc.y + projection.w) / projection.y, -1.0f));
 }
 
 struct LightTileCone {
@@ -129,8 +132,8 @@ LightTileCone lightTileCone(uint base, uvec2 tile)
   const vec4 projection = vec4(lightTileFloat(at), lightTileFloat(at + 1u), lightTileFloat(at + 2u),
                                lightTileFloat(at + 3u));
   const vec2 corner = vec2(tile * lightTileSize);
-  const vec2 low = corner - 1.0;
-  const vec2 high = min(corner + float(lightTileSize), extent) + 1.0;
+  const vec2 low = corner - 1.0f;
+  const vec2 high = min(corner + float(lightTileSize), extent) + 1.0f;
   const vec3 a = lightTileRay(low, extent, projection);
   const vec3 b = lightTileRay(vec2(high.x, low.y), extent, projection);
   const vec3 c = lightTileRay(vec2(low.x, high.y), extent, projection);
@@ -161,7 +164,7 @@ bool lightInCone(uint base, uint ordered, LightTileCone tile)
 {
   const uint at = base + lightTiles[base + lightRecordOffset] + ordered * lightRecordWords + 2u;
   // A tile cone of a right angle or more (a very wide view) does not bound the tile: its rectangle alone decides
-  if (tile.cosine <= 0.0)
+  if (tile.cosine <= 0.0f)
   {
     return true;
   }
@@ -170,4 +173,23 @@ bool lightInCone(uint base, uint ordered, LightTileCone tile)
 
   return dot(direction, tile.axis) >=
          lightTileFloat(at + 3u) * tile.cosine - lightTileFloat(at + 4u) * tile.sine - lightConeSlack;
+}
+
+// The mask word `word` of a tile, whose cone is `cone`: a bit for each of the word's 32 ordered lights that could reach
+// a point of the tile
+uint lightMaskWord(uint base, uvec2 tile, uint word, LightTileCone cone)
+{
+  const uint first = word * 32u;
+  const uint lights = lightTiles[base + lightPointCount] + lightTiles[base + lightSpotCount];
+  uint bits = 0u;
+
+  for (uint i = first; i < min(first + 32u, lights); ++i)
+  {
+    if (lightInTile(base, i, tile) && lightInCone(base, i, cone))
+    {
+      bits |= 1u << (i - first);
+    }
+  }
+
+  return bits;
 }

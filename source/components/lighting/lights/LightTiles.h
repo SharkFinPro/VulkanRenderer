@@ -3,7 +3,9 @@
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/matrix.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
@@ -199,8 +201,24 @@ namespace vke {
       return range;
     }
 
-    // A light's sphere in view space: its center, depth and radius, the radius widened by what the shader's float
-    // distance to it can be off by
+    // The most the view matrix lengthens a world vector, or somewhat more: 1 for a rotation or a mirror. An upper bound
+    // on the largest singular value of its upper 3x3, from the largest absolute row sum of its Gram matrix.
+    [[nodiscard]] inline double viewStretch(const glm::mat4& view)
+    {
+      const glm::dmat3 linear(view);
+      const glm::dmat3 gram = glm::transpose(linear) * linear;
+      double largest = 0.0;
+
+      for (int i = 0; i < 3; ++i)
+      {
+        largest = std::max(largest, std::abs(gram[i].x) + std::abs(gram[i].y) + std::abs(gram[i].z));
+      }
+
+      return std::sqrt(largest);
+    }
+
+    // A sphere that holds a light's sphere in view space: its center, depth and radius, the radius widened by what the
+    // shader's float distance to the light can be off by
     struct ViewSphere {
       glm::dvec3 center;
       double radius;
@@ -212,13 +230,14 @@ namespace vke {
     };
 
     [[nodiscard]] inline ViewSphere viewSphere(const LightSphere& light,
-                                               const glm::mat4& view)
+                                               const glm::mat4& view,
+                                               const double stretch)
     {
       const glm::vec3 size = glm::abs(light.position);
-      const double magnitude = std::max(std::max(size.x, size.y), size.z) + glm::length(glm::vec3(view[3]));
+      const double magnitude = stretch * std::max(std::max(size.x, size.y), size.z) + glm::length(glm::vec3(view[3]));
       const glm::dvec4 center = glm::dmat4(view) * glm::dvec4(light.position, 1.0);
 
-      return { glm::dvec3(center), light.range * (1.0 + 1e-5) + 1e-6 * magnitude };
+      return { glm::dvec3(center), stretch * light.range * (1.0 + 1e-5) + 1e-6 * magnitude };
     }
 
     [[nodiscard]] inline uint32_t packTiles(const double x,
@@ -450,6 +469,7 @@ namespace vke {
                const std::span<const LightSphere> spots)
     {
       m_camera = camera;
+      m_stretch = light_tiles::viewStretch(camera.view);
       m_ordered.clear();
       m_rangeless.clear();
       m_bins.fill({ s_lightNoFirst, 0 });
@@ -520,6 +540,7 @@ namespace vke {
     };
 
     LightTileCamera m_camera {};
+    double m_stretch = 1.0;
     float m_scale = 0.0f;
     float m_bias = 0.0f;
     uint32_t m_points = 0;
@@ -542,7 +563,7 @@ namespace vke {
           continue;
         }
 
-        const light_tiles::ViewSphere sphere = light_tiles::viewSphere(lights[slot], m_camera.view);
+        const light_tiles::ViewSphere sphere = light_tiles::viewSphere(lights[slot], m_camera.view, m_stretch);
         Ordered light {
           .depth = static_cast<float>(sphere.depth()),
           .nearest = static_cast<float>((sphere.depth() - sphere.radius) * (1.0 - 1e-5)),

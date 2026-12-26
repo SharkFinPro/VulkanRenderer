@@ -43,7 +43,7 @@ it:
 | Input | Window events and the camera |
 | Begin frame | `FrameScheduler::beginFrame` (Wait for GPU: the frame slot's previous frame), uploads, volume surfaces |
 | Compute | Recording and submitting the compute pass |
-| Rendering | Acquire, Views (ImGui layout of the views), Record offscreen, Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
+| Rendering | Acquire, Views (ImGui layout of the views), Record offscreen (Light tiles, only for views showing them), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
 | New frame | ImGui's next frame, clearing the frame's lights and render requests |
 | Release resources | Resources the application released |
 | Application | Everything until the next `render()`, with the application's own spans nested in it |

@@ -1474,6 +1474,7 @@ namespace vke {
     else
     {
       lightingManager->skipShadowFrame();
+      prepareLightTiles(*lightingManager, currentFrame);
     }
 
     m_offscreenCommandBuffer->record([this, currentFrame, anyViewRendered, &pipelineManager, &lightingManager]

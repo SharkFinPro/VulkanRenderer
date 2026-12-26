@@ -282,7 +282,8 @@ where the noise reaches them.
 
 For each view that asks, `LightingManager::prepareLightTiles` and a compute pass find which point and spot lights can
 reach each part of the screen. No lit shader reads the result yet: the only reader is the
-[debug views](rendering.md#scene-color-and-the-post-chain), and a frame where no view shows one builds, records and holds nothing.
+[debug views](rendering.md#scene-color-and-the-post-chain), and a frame where no view shows one builds, records and
+holds nothing.
 `lights/LightTiles.h` holds the math and the layout of a view's data, `shaders/common/LightTiles.glsl` mirrors it
 (headless test `lightTiles`).
 
@@ -293,8 +294,12 @@ reach each part of the screen. No lit shader reads the result yet: the only read
   tile's mask between its bin's indices (`walkLightTile`). A mask cannot overflow, so no light is dropped, and its
   size needs no readback. Lights without a range are in a list of their own, which every fragment walks whole.
 - Everything comes from the lights in use and their count, not from the per-type limits.
+- The tiles cover only points inside the view, so a reading shader must not walk them for a secondary ray hit (a
+  mirror, glass), which can lie outside it.
 - A light's bound is its range sphere, for a spot light too: outside its cone a spot light still adds its ambient, so
   a cone bound would be wrong.
+- The view matrix may scale or mirror: the sphere's radius in view space is the range times a bound on the most the
+  matrix lengthens a vector (1 for a rigid view).
 - On the CPU each light gets the tile rectangle of its sphere's projection, cut at the near plane, and the cone from
   the eye around the sphere. The compute pass sets a tile's bit when the tile is in the rectangle and its cone meets
   that cone. Both are widened by a pixel, against rounding between this math and the rasterizer's, and the GPU's
@@ -306,9 +311,10 @@ reach each part of the screen. No lit shader reads the result yet: the only read
 - A view's region is 280 words, 9 per ordered light and, per tile, one word per 32 ordered lights. At 1920x1080
   (2040 tiles) that is about 10 KB for 16 lights, 37 KB for 128 and 290 KB for 1000, before the buffers round up to a
   power of two.
-- Measured with `manyLights` at 1920x1080, one view: the "Light tiles" GPU span is about 0.008, 0.012 and 0.023 ms for
-  16, 128 and 1000 lights, and the CPU's about 0.005, 0.015 and 0.12 ms. Tiles of 16 pixels walk about an eighth
-  fewer lights but cost the pass three times as much at 1000 lights; tiles of 64 walk about a fifth more.
+- Measured with `manyLights` at 1920x1080, one view, half point and half spot lights: the "Light tiles" GPU span is
+  about 0.008 and 0.012 ms for 16 and 128 lights, and the CPU's about 0.005 and 0.015 ms. Tiles of 16 pixels walk
+  about an eighth fewer lights for four times the mask memory, and tiles of 64 about a fifth more (the `lightTiles`
+  test's grid of 1024 lights, with the tile size changed).
 
 ## Fog
 

@@ -53,10 +53,12 @@ namespace vke {
 
     barrier(commandBuffer, vk::PipelineStageFlagBits2::eAllTransfer, vk::AccessFlagBits2::eTransferWrite,
             vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eFragmentShader,
-            vk::AccessFlagBits2::eShaderStorageRead);
+            vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite);
 
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, m_pipeline);
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, m_pipelineLayout, 0, { frame.descriptorSet });
+
+    bool dispatched = false;
 
     for (const LightTileView& view : frame.views)
     {
@@ -64,6 +66,16 @@ namespace vke {
       {
         continue;
       }
+
+      // The views write regions of their own, but of one buffer, which synchronization validation tracks as a whole
+      if (dispatched)
+      {
+        barrier(commandBuffer, vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderStorageWrite,
+                vk::PipelineStageFlagBits2::eComputeShader,
+                vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite);
+      }
+
+      dispatched = true;
 
       commandBuffer.pushConstants<uint32_t>(m_pipelineLayout, vk::ShaderStageFlagBits::eCompute, 0, view.base);
       commandBuffer.dispatch(view.groupsX, view.groupsY, view.maskWords);

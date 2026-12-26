@@ -245,9 +245,8 @@ namespace vke {
                                       const std::shared_ptr<LightingManager>& lightingManager,
                                       uint32_t currentFrame);
 
-    // Chooses and writes the frame's lights for the cameras in m_viewInfos
     // The light tiles of the rendered views that read them; after updateLighting's choice of lights, and before
-    // anything is recorded. No view, no work.
+    // anything is recorded. No view, no work, and the buffers are given up.
     void prepareLightTiles(LightingManager& lightingManager,
                            uint32_t currentFrame);
 
@@ -255,6 +254,7 @@ namespace vke {
                               const std::shared_ptr<PipelineManager>& pipelineManager,
                               const std::shared_ptr<LightingManager>& lightingManager) const;
 
+    // Chooses and writes the frame's lights for the cameras in m_viewInfos
     void updateLighting(LightingManager& lightingManager,
                         uint32_t currentFrame);
 

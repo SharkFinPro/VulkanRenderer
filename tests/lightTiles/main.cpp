@@ -1,9 +1,13 @@
 // Headless checks of the light tiles (LightTiles.h): over many scenes and cameras, what a fragment walks (its tile's
-// mask within its depth bin, and the lights with no range) holds every light that reaches it, and not much more; and
-// shaders/common/LightTiles.glsl and its users hold the same constants. No engine, no GPU: ctest runs this.
+// mask within its depth bin, and the lights with no range) holds every light that reaches it, and not much more.
+// shaders/common/LightTiles.glsl, compiled as C++, must write the same masks and walk the same lights. No engine, no
+// GPU: ctest runs this.
 #include "components/lighting/lights/LightCull.h"
 #include "components/lighting/lights/LightTiles.h"
 #include "components/renderingManager/Temporal.h"
+#include <glm/common.hpp>
+#include <glm/exponential.hpp>
+#include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/matrix.hpp>
 #include <algorithm>
@@ -20,24 +24,47 @@
 #include <regex>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <vector>
 
+// The shader's include, with the buffer it declares for itself given here
+namespace shader {
+  using namespace glm;
+  using uint = std::uint32_t;
+
+  uint* lightTiles = nullptr;
+
+#define VKE_LIGHT_TILES_CPP
+#include "shaders/common/LightTiles.glsl"
+} // namespace shader
+
 namespace {
+
+  // Where a view's words start in the shader's buffer here
+  constexpr uint32_t s_base = 17;
 
   int g_checks = 0;
   int g_failures = 0;
 
+  // name is text, or a function that makes it, called only for a failure
+  template <typename Name>
   void check(const bool condition,
-             const std::string& name)
+             const Name& name)
   {
     ++g_checks;
 
-    if (!condition)
+    if (condition || ++g_failures > 20)
     {
-      if (++g_failures <= 20)
-      {
-        std::cout << "FAIL: " << name << '\n';
-      }
+      return;
+    }
+
+    if constexpr (std::is_invocable_v<const Name&>)
+    {
+      std::cout << "FAIL: " << name() << '\n';
+    }
+    else
+    {
+      std::cout << "FAIL: " << name << '\n';
     }
   }
 
@@ -167,12 +194,17 @@ namespace {
     return { glm::vec3(toWorld(scene, view)), static_cast<float>(reach) };
   }
 
+  // viewScale scales the camera's view space, worldScale the world before it
   [[nodiscard]] Scene randomScene(Random& random,
                                   const uint32_t points,
-                                  const uint32_t spots)
+                                  const uint32_t spots,
+                                  const glm::mat4& viewScale = glm::mat4(1.0f),
+                                  const glm::mat4& worldScale = glm::mat4(1.0f))
   {
     Scene scene { .name = "random " + std::to_string(points) + "+" + std::to_string(spots) };
     scene.camera = randomCamera(random, scene.eye);
+    scene.camera.view = viewScale * scene.camera.view * worldScale;
+    scene.eye = toWorld(scene, glm::dvec3(0.0));
 
     for (uint32_t i = 0; i < points + spots; ++i)
     {
@@ -304,12 +336,12 @@ namespace {
     return !vke::outOfRange(entry, { world.x, world.y, world.z });
   }
 
-  // The slots of one type that a fragment at the sample walks
-  [[nodiscard]] std::vector<uint32_t> walk(const std::span<const uint32_t> data,
-                                           const Sample& sample,
-                                           const bool spot)
+  // The slots of one type that a fragment at the sample walks, replacing what slots held
+  void walk(const std::span<const uint32_t> data,
+            const Sample& sample,
+            const bool spot,
+            std::vector<uint32_t>& slots)
   {
-    std::vector<uint32_t> slots;
     const uint32_t first = data[vke::s_lightRangelessOffset] + (spot ? data[vke::s_lightRangelessPointCount] : 0);
     const uint32_t count = data[spot ? vke::s_lightRangelessSpotCount : vke::s_lightRangelessPointCount];
     slots.assign(data.begin() + first, data.begin() + first + count);
@@ -320,8 +352,6 @@ namespace {
       check(ordered >= lightsFirst && ordered < lightsFirst + lights, "a bin holds only its own type's lights");
       slots.push_back(data[data[vke::s_lightOrderOffset] + ordered]);
     });
-
-    return slots;
   }
 
   void checkType(const Scene& scene,
@@ -331,21 +361,24 @@ namespace {
                  Totals& totals)
   {
     const std::vector<vke::LightSphere>& lights = spot ? scene.spots : scene.points;
-    std::vector<uint32_t> slots = walk(data, sample, spot);
+    static std::vector<uint32_t> slots;
+    walk(data, sample, spot, slots);
     totals.walked += slots.size();
     std::ranges::sort(slots);
-    check(std::ranges::adjacent_find(slots) == slots.end(), scene.name + ": no light is walked twice");
+    check(std::ranges::adjacent_find(slots) == slots.end(),
+          [&] { return scene.name + ": no light is walked twice"; });
 
     for (uint32_t slot = 0; slot < lights.size(); ++slot)
     {
       if (reaches(lights[slot], sample.world))
       {
         ++totals.reaching;
-        check(std::ranges::binary_search(slots, slot),
-              scene.name + ": light " + std::to_string(slot) + (spot ? " (spot)" : " (point)") +
-              " reaches a point in pixel " + std::to_string(sample.pixel.x) + "," + std::to_string(sample.pixel.y) +
-              " of " + std::to_string(scene.camera.width) + "x" + std::to_string(scene.camera.height) +
-              " at depth " + std::to_string(depthOf(data, sample.world)) + " and is not walked");
+        check(std::ranges::binary_search(slots, slot), [&] {
+          return scene.name + ": light " + std::to_string(slot) + (spot ? " (spot)" : " (point)") +
+                 " reaches a point in pixel " + std::to_string(sample.pixel.x) + "," + std::to_string(sample.pixel.y) +
+                 " of " + std::to_string(scene.camera.width) + "x" + std::to_string(scene.camera.height) +
+                 " at depth " + std::to_string(depthOf(data, sample.world)) + " and is not walked";
+        });
       }
     }
   }
@@ -391,12 +424,92 @@ namespace {
             i < data[vke::s_lightPointCount] ? scene.points[slot] : scene.spots[slot];
           const glm::dvec3 center(view * glm::dvec4(light.position, 1.0));
           const double distance = glm::length(center);
-          const double radius = light.range * 1.001 + 1e-5 * (glm::length(scene.eye) + distance);
+          const double stretch = vke::light_tiles::viewStretch(camera.view);
+          const double radius = light.range * stretch * 1.001 + 1e-5 * (glm::length(scene.eye) * stretch + distance);
           const double angle = std::acos(std::clamp(glm::dot(axis, center / distance), -1.0, 1.0));
 
           check(distance <= radius || half > 1.4 || angle <= std::asin(radius / distance) + half + 3e-3,
-                scene.name + ": a tile's mask holds a light far from the tile's rays");
+                [&] { return scene.name + ": a tile's mask holds a light far from the tile's rays"; });
         }
+      }
+    }
+  }
+
+  // The compute pass as the shader has it, over one view's words at s_base
+  [[nodiscard]] std::vector<uint32_t> shaderData(const std::span<const uint32_t> data)
+  {
+    std::vector<uint32_t> words(s_base, 0u);
+    words.insert(words.end(), data.begin(), data.end());
+    std::fill(words.begin() + s_base + data[vke::s_lightMaskOffset], words.end(), 0xdeadbeefu);
+    shader::lightTiles = words.data();
+
+    for (uint32_t y = 0; y < data[vke::s_lightTilesY]; ++y)
+    {
+      for (uint32_t x = 0; x < data[vke::s_lightTilesX]; ++x)
+      {
+        const glm::uvec2 tile(x, y);
+        const shader::LightTileCone cone = shader::lightTileCone(s_base, tile);
+
+        for (uint32_t word = 0; word < data[vke::s_lightTileWords]; ++word)
+        {
+          words[shader::lightTileMask(s_base, tile * shader::lightTileSize) + word] =
+            shader::lightMaskWord(s_base, tile, word, cone);
+        }
+      }
+    }
+
+    return words;
+  }
+
+  // The slots of one type that a fragment at the sample walks, by the shader's functions, sorted
+  void shaderWalk(const Sample& sample,
+                  const bool spot,
+                  std::vector<uint32_t>& slots)
+  {
+    const uint32_t first = spot ? shader::lightTiles[s_base + shader::lightRangelessPointCount] : 0;
+    const uint32_t count = shader::lightTiles[s_base + (spot ? shader::lightRangelessSpotCount
+                                                             : shader::lightRangelessPointCount)];
+    slots.clear();
+
+    for (uint32_t i = first; i < first + count; ++i)
+    {
+      slots.push_back(shader::lightRangelessSlot(s_base, i));
+    }
+
+    const uint32_t bin = shader::lightDepthBin(s_base, shader::lightViewDepth(s_base, sample.world));
+    const glm::uvec2 range = shader::lightBinRange(s_base, bin, spot);
+    const uint32_t mask = shader::lightTileMask(s_base, sample.pixel);
+
+    for (uint32_t word = range.x / 32; range.x <= range.y && word <= range.y / 32; ++word)
+    {
+      for (uint32_t bits = shader::lightMaskBits(mask, word, range); bits != 0; bits &= bits - 1)
+      {
+        slots.push_back(shader::lightSlot(s_base, word * 32 + static_cast<uint32_t>(std::countr_zero(bits))));
+      }
+    }
+
+    std::ranges::sort(slots);
+  }
+
+  void checkShaderAgrees(const Scene& scene,
+                         const std::span<const uint32_t> data,
+                         const std::span<const Sample> samples)
+  {
+    const std::vector<uint32_t> words = shaderData(data);
+    check(std::equal(data.begin(), data.end(), words.begin() + s_base),
+          [&] { return scene.name + ": the shader writes the C++ masks"; });
+
+    std::vector<uint32_t> expected;
+    std::vector<uint32_t> slots;
+
+    for (const Sample& sample : samples)
+    {
+      for (const bool spot : { false, true })
+      {
+        walk(data, sample, spot, expected);
+        std::ranges::sort(expected);
+        shaderWalk(sample, spot, slots);
+        check(slots == expected, [&] { return scene.name + ": the shader walks the lights C++ does"; });
       }
     }
   }
@@ -407,7 +520,9 @@ namespace {
   {
     const std::vector<uint32_t> data = buildData(scene);
 
-    for (const Sample& sample : samplesOf(random, scene))
+    const std::vector<Sample> samples = samplesOf(random, scene);
+
+    for (const Sample& sample : samples)
     {
       ++totals.samples;
       checkType(scene, data, sample, false, totals);
@@ -415,6 +530,7 @@ namespace {
     }
 
     checkMasksAreTight(scene, data);
+    checkShaderAgrees(scene, data, samples);
   }
 
   void checkRandomScenes()
@@ -442,6 +558,57 @@ namespace {
     check(totals.walked < totals.reaching * 3 / 2, "what is walked stays near what reaches the point");
     std::cout << "Random scenes: " << totals.samples << " points, " << totals.reaching << " lights reaching them, "
               << totals.walked << " walked\n";
+  }
+
+  [[nodiscard]] glm::mat4 scaleBy(const double x,
+                                  const double y,
+                                  const double z)
+  {
+    return glm::scale(glm::mat4(1.0f), glm::vec3(x, y, z));
+  }
+
+  // The stretch bound holds every direction, and is 1 for a view that only turns, moves or mirrors
+  void checkStretch(Random& random,
+                    const Scene& scene,
+                    const bool rigid)
+  {
+    const double stretch = vke::light_tiles::viewStretch(scene.camera.view);
+
+    for (int i = 0; i < 100; ++i)
+    {
+      const double length = glm::length(glm::dmat3(glm::mat4(scene.camera.view)) * random.direction());
+      check(length <= stretch * (1.0 + 1e-9), "no direction is stretched past the bound");
+    }
+
+    check(!rigid || std::abs(stretch - 1.0) < 1e-5, "a rigid or mirrored view is not stretched");
+  }
+
+  // Views that mirror or scale the world, evenly or not, which raster draws as they are
+  void checkScaledViews()
+  {
+    Random random;
+    Totals mirrored;
+    Totals scaled;
+
+    for (int i = 0; i < 60; ++i)
+    {
+      const int kind = i % 4;
+      const double even = random.logUniform(0.02, 50.0);
+      const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), static_cast<float>(random.uniform(0.0, 6.0)),
+                                         glm::vec3(random.direction()));
+      const glm::mat4 uneven = scaleBy(random.logUniform(0.1, 10.0), -random.logUniform(0.1, 10.0),
+                                       random.logUniform(0.1, 10.0)) * turn;
+      const glm::mat4 world = kind == 0 ? scaleBy(-1.0, 1.0, 1.0) : kind == 1 ? scaleBy(even, even, even) : uneven;
+      const bool onView = kind == 3;
+      const Scene scene = randomScene(random, random.below(40), random.below(40), onView ? world : glm::mat4(1.0f),
+                                      onView ? glm::mat4(1.0f) : world);
+
+      checkStretch(random, scene, kind == 0);
+      checkScene(random, scene, kind == 0 ? mirrored : scaled);
+    }
+
+    check(scaled.reaching > 1000 && mirrored.reaching > 1000, "scaled views reach their points");
+    std::cout << "Scaled views: " << scaled.reaching << " lights reaching points, " << scaled.walked << " walked\n";
   }
 
   // A camera like a test app's, over lights of one range on a ground plane
@@ -523,7 +690,10 @@ namespace {
         const double low = bin == 0 ? -1e30 : std::exp((bin - bias) / scale);
         const double high = bin + 1 == vke::s_lightDepthBins ? 1e30 : std::exp((bin + 1 - bias) / scale);
 
-        for (const uint32_t slot : walk(data, sample, false))
+        std::vector<uint32_t> slots;
+        walk(data, sample, false, slots);
+
+        for (const uint32_t slot : slots)
         {
           const double center = -(glm::dmat4(scene.camera.view) * glm::dvec4(scene.points[slot].position, 1.0)).z;
           const double reach = range * 1.01 + 1e-4 * glm::length(scene.eye);
@@ -602,45 +772,38 @@ namespace {
     return { std::istreambuf_iterator(file), std::istreambuf_iterator<char>() };
   }
 
-  void checkConstant(const std::string& source,
-                     const std::string& name,
-                     const double value)
-  {
-    const std::regex pattern("const (?:uint|float) " + name + " = ([0-9.e+-]+)u?;");
-    std::smatch match;
-
-    check(std::regex_search(source, match, pattern) && std::abs(std::stod(match[1]) - value) <= value * 1e-6,
-          "LightTiles.glsl's " + name + " is the C++ one");
-  }
-
   void checkShaderConstants()
   {
-    const std::string source = readFile(VKE_LIGHT_TILES_GLSL);
-    const std::array<std::pair<const char*, double>, 23> constants {{
-      { "lightTileSize", vke::s_lightTileSize }, { "lightDepthBins", vke::s_lightDepthBins },
-      { "lightTilesX", vke::s_lightTilesX },
-      { "lightTilesY", vke::s_lightTilesY }, { "lightTileWords", vke::s_lightTileWords },
-      { "lightPointCount", vke::s_lightPointCount }, { "lightSpotCount", vke::s_lightSpotCount },
-      { "lightRangelessPointCount", vke::s_lightRangelessPointCount },
-      { "lightRangelessSpotCount", vke::s_lightRangelessSpotCount }, { "lightOrderOffset", vke::s_lightOrderOffset },
-      { "lightRangelessOffset", vke::s_lightRangelessOffset }, { "lightRecordOffset", vke::s_lightRecordOffset },
-      { "lightMaskOffset", vke::s_lightMaskOffset }, { "lightViewWidth", vke::s_lightViewWidth },
-      { "lightViewHeight", vke::s_lightViewHeight }, { "lightDepthScale", vke::s_lightDepthScale },
-      { "lightDepthBias", vke::s_lightDepthBias }, { "lightDepthPlane", vke::s_lightDepthPlane },
-      { "lightProjection", vke::s_lightProjection }, { "lightBinOffset", vke::s_lightBinOffset },
-      { "lightBinWords", vke::s_lightBinWords }, { "lightRecordWords", vke::s_lightRecordWords },
-      { "lightConeSlack", vke::s_lightConeSlack }
+    const std::array<std::pair<uint32_t, uint32_t>, 22> words {{
+      { shader::lightTileSize, vke::s_lightTileSize }, { shader::lightDepthBins, vke::s_lightDepthBins },
+      { shader::lightTilesX, vke::s_lightTilesX }, { shader::lightTilesY, vke::s_lightTilesY },
+      { shader::lightTileWords, vke::s_lightTileWords }, { shader::lightPointCount, vke::s_lightPointCount },
+      { shader::lightSpotCount, vke::s_lightSpotCount },
+      { shader::lightRangelessPointCount, vke::s_lightRangelessPointCount },
+      { shader::lightRangelessSpotCount, vke::s_lightRangelessSpotCount },
+      { shader::lightOrderOffset, vke::s_lightOrderOffset },
+      { shader::lightRangelessOffset, vke::s_lightRangelessOffset },
+      { shader::lightRecordOffset, vke::s_lightRecordOffset }, { shader::lightMaskOffset, vke::s_lightMaskOffset },
+      { shader::lightViewWidth, vke::s_lightViewWidth }, { shader::lightViewHeight, vke::s_lightViewHeight },
+      { shader::lightDepthScale, vke::s_lightDepthScale }, { shader::lightDepthBias, vke::s_lightDepthBias },
+      { shader::lightDepthPlane, vke::s_lightDepthPlane }, { shader::lightProjection, vke::s_lightProjection },
+      { shader::lightBinOffset, vke::s_lightBinOffset }, { shader::lightBinWords, vke::s_lightBinWords },
+      { shader::lightRecordWords, vke::s_lightRecordWords }
     }};
 
-    for (const auto& [name, value] : constants)
+    for (const auto& [glsl, cpp] : words)
     {
-      checkConstant(source, name, value);
+      check(glsl == cpp, "LightTiles.glsl's layout is the C++ one");
     }
+
+    check(shader::lightConeSlack == vke::s_lightConeSlack, "LightTiles.glsl's cone slack is the C++ one");
 
     const std::string compute = readFile(VKE_LIGHT_TILES_COMP);
     const std::string size = std::to_string(vke::s_lightTileGroup);
     check(compute.find("local_size_x = " + size + ", local_size_y = " + size) != std::string::npos,
           "the compute pass's workgroup is as many tiles as the dispatch assumes");
+    check(compute.find("lightMaskWord(base, tile, word, lightTileCone(base, tile))") != std::string::npos,
+          "the compute pass writes the include's mask words");
 
     const std::regex push(R"(uniform LightTileDebug \{\s*uint base;[^\n]*\s*uint walked;\s*float fullScaleLights;)"
                           R"(\s*float depthScale;[^\n]*\s*float depthOffset;\s*\})");
@@ -658,6 +821,7 @@ int main()
   checkEqualDepths();
   checkBinsAreTight();
   checkGridIsTight();
+  checkScaledViews();
   checkRandomScenes();
 
   std::cout << g_checks - g_failures << " of " << g_checks << " checks passed\n";

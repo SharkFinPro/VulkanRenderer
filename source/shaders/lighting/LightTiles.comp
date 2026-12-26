@@ -24,18 +24,7 @@ void main()
   }
 
   const uint word = gl_WorkGroupID.z;
-  const uint first = word * 32u;
-  const uint lights = lightTiles[base + lightPointCount] + lightTiles[base + lightSpotCount];
-  const LightTileCone cone = lightTileCone(base, tile);
-  uint bits = 0u;
 
-  for (uint i = first; i < min(first + 32u, lights); ++i)
-  {
-    if (lightInTile(base, i, tile) && lightInCone(base, i, cone))
-    {
-      bits |= 1u << (i - first);
-    }
-  }
-
-  lightTiles[lightTileMask(base, tile * lightTileSize) + word] = bits;
+  lightTiles[lightTileMask(base, tile * lightTileSize) + word] =
+    lightMaskWord(base, tile, word, lightTileCone(base, tile));
 }
