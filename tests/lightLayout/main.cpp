@@ -47,7 +47,7 @@ namespace {
   template <> constexpr std::string_view glslType<glm::vec4> = "vec4";
   template <> constexpr std::string_view glslType<glm::mat4> = "mat4";
   template <> constexpr std::string_view glslType<std::array<glm::vec4, 4>> = "vec4[4]";
-  template <> constexpr std::string_view glslType<std::array<glm::vec4, vke::s_hitShaderLights>> = "vec4[64]";
+  template <> constexpr std::string_view glslType<std::array<glm::vec4, vke::s_lightCulls>> = "vec4[64]";
 
 #define VKE_FIELD(Struct, member) \
   Field { std::string(glslType<decltype(Struct::member)>), #member, offsetof(Struct, member), sizeof(Struct::member) }
@@ -268,6 +268,21 @@ namespace {
     return failures;
   }
 
+  // The hit shaders walk the light hierarchy past this many lights, which is when the engine builds it
+  int checkCullCount()
+  {
+    const std::string count = std::to_string(vke::s_lightCulls);
+
+    if (readFile(VKE_HIT_LIGHTS_GLSL).find("const int lightCulls = " + count + ";") != std::string::npos)
+    {
+      return 0;
+    }
+
+    std::cerr << "FAIL: the hit shaders do not take " << count << " cull entries of a type\n";
+
+    return 1;
+  }
+
   // Binding 0, of which the raster and fog shaders declare the counts alone
   int checkMetadataDeclarations()
   {
@@ -283,7 +298,7 @@ namespace {
                             VKE_FIELD(M, pointLightCull), VKE_FIELD(M, spotLightCull) });
 
     return checkBlock(VKE_SCENE_LIGHTING_GLSL, { counts }) + checkBlock(VKE_FOLIAGE_SHADING_GLSL, { counts }) +
-           checkBlock(VKE_OBJECT_HIT_SHADER, { all });
+           checkBlock(VKE_HIT_LIGHTS_GLSL, { all });
   }
 
 } // namespace
@@ -299,9 +314,9 @@ int main()
   }
 
   const int failures = checkLightEntries(source) + checkShadowEntries(source) + checkMetadataDeclarations() +
-                       checkViewDeclarations();
+                       checkViewDeclarations() + checkCullCount();
 
-  std::cout << 12 - failures << "/12 light layouts match\n";
+  std::cout << 13 - failures << "/13 light layouts match\n";
 
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

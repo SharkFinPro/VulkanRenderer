@@ -3,8 +3,9 @@
 #extension GL_EXT_ray_tracing : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 // Hits can lie outside the view, which the light tiles do not cover
-#define VKE_LIGHTS_UNTILED
+#define VKE_LIGHTS_RAY_HIT
 #include "../foliage/FoliageShading.glsl"
 #include "FoliageHit.glsl"
 #include "RayPayload.glsl"

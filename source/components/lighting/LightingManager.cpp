@@ -24,6 +24,7 @@
 #include <array>
 #include <iostream>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 
@@ -50,8 +51,6 @@ namespace {
     }
   }
 
-  // Lighting more lights than the ray tracing hit shader reaches needs that shader changed first
-  static_assert(vke::s_maxLightsPerType <= vke::s_hitShaderLights);
   static_assert(sizeof(vke::LightMetadataUniform) <= 65536);
 
   // The fewest entries a light buffer is made for, and the fewest nodes the light hierarchy's is
@@ -191,10 +190,10 @@ namespace {
     return glm::vec4(light.getPosition(), vke::cullRangeSquared(range));
   }
 
-  void writeCulls(glm::vec4* culls,
+  void writeCulls(const std::span<glm::vec4> culls,
                   const std::vector<std::shared_ptr<vke::Light>>& lights)
   {
-    for (size_t i = 0; i < lights.size(); ++i)
+    for (size_t i = 0; i < std::min(lights.size(), culls.size()); ++i)
     {
       culls[i] = makeLightCull(*lights[i]);
     }
@@ -543,8 +542,10 @@ namespace vke {
   {
     requireActive("LightingManager::prepareLightHierarchy");
 
-    // Buffer device addresses are enabled for ray tracing alone
-    if (!m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
+    // Hits test the cull entries while every light has one. Buffer device addresses are enabled for ray tracing alone.
+    const bool culled = m_pointLights.lights.size() <= s_lightCulls && m_spotLights.lights.size() <= s_lightCulls;
+
+    if (culled || !m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
       return;
     }
@@ -1328,8 +1329,8 @@ namespace vke {
   {
     LightMetadataUniform metadata = lightCounts();
 
-    writeCulls(metadata.pointLightCull.data(), m_pointLights.lights);
-    writeCulls(metadata.spotLightCull.data(), m_spotLights.lights);
+    writeCulls(metadata.pointLightCull, m_pointLights.lights);
+    writeCulls(metadata.spotLightCull, m_spotLights.lights);
 
     m_lightMetadataUniform->update(currentFrame, &metadata);
   }

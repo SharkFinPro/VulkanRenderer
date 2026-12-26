@@ -17,11 +17,12 @@ keep. The full notes are in
   (test `lightLayout`, so keep the header free of Vulkan). A light's entry stays 64 bytes: what only a shadow lookup
   reads goes in the shadow array, indexed by `shadowMapIndex`, which exists only for lights with a map.
 - `LightMetadataUniform` (`lights/LightUniforms.h`) is binding 0 of the light set: the counts, the light hierarchy's
-  address and counts, then 64 point and 64 spot cull entries for `object.rchit` (std140; test `lightLayout`), whose
-  reach is fixed: lighting more needs that shader changed. Other shaders declare only the counts. Written every frame.
+  address and counts, then 64 point and 64 spot cull entries (std140; test `lightLayout`). The closest hit shaders
+  declare it whole (`shaders/rayTracing/HitLights.glsl`), others only the counts. Written every frame.
 - The light hierarchy (`lights/LightHierarchy.h`, mirrored by `shaders/common/LightHierarchy.glsl`; test
-  `lightHierarchy`) is built by `prepareLightHierarchy` in ray traced frames and never misses a light that reaches a
-  point. `update` leaves the metadata naming no buffer; only the call that filled one names it
+  `lightHierarchy`) is built by `prepareLightHierarchy` in ray traced frames that light more of a type than there are
+  cull entries (`s_lightCulls`, which `HitLights.glsl` repeats), and never misses a light that reaches a point.
+  `update` leaves the metadata naming no buffer; only the call that filled one names it
   ([Light hierarchy](../../../docs/architecture/lighting-and-shadows.md#light-hierarchy)).
 - The light entry buffers grow with the lights lit (`MappedStorageBuffer`); only the current frame's buffer and
   descriptor set change, in `update`, before anything binds the set. Per-light scratch is reused between frames

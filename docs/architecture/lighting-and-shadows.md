@@ -24,13 +24,15 @@ and `lightLayout` for the buffer structs): change both sides together.
 - Culling by range. A fragment of an object, volume surface, curtain, dots, snake or foliage, and a froxel of the
   [fog](#fog), walks only the lights of its [light tile](#light-tiles) and the lights without a range, then tests each
   against its own range (`lightAttenuation`, from the light's entry), so the lit result is that of testing every light.
-  Crosses and the foliage hit shaders loop over every light. So does the smoke, once per particle in `Smoke.vert`: a
+  Crosses loop over every light. So does the smoke, once per particle in `Smoke.vert`: a
   point sprite covers tiles away from the center it is lit at, and its light is the same for all its pixels. A particle
   whose sprite cannot show is not lit.
-- The object hit shader culls every light by its cull entry in `LightMetadataUniform`, the uniform block at binding 0
-  (the counts, then room for 64 point and 64 spot entries, each a position and squared range, `LightCull.h`, test
-  `lightCull`), since traced frames take longer when it reads them from a storage buffer. It steps through the lights
-  in step across a subgroup (`PhysicalDevice` checks for the closest hit stage).
+- The closest hit shaders share `rayTracing/HitLights.glsl`. While neither type has more lights than there are cull
+  entries in `LightMetadataUniform`, the uniform block at binding 0 (room for 64 point and 64 spot entries, each a
+  position and squared range, `LightCull.h`, test `lightCull`), `object.rchit` culls every light by its entry, since
+  traced frames take longer when it reads them from a storage buffer, and `volume.rchit` and `foliage.rchit` loop over
+  every light. Past that all three take their lights from the [light hierarchy](#light-hierarchy). `object.rchit` steps
+  through its lights in step across a subgroup either way (`PhysicalDevice` checks for the closest hit stage).
 - The hit shader skips the shadow ray for a light that can add less than 1/512 to a channel (its attenuation times
   the brightest color times diffuse plus specular, `isShadowWorthTesting` in `rayTracing/object.rchit`): such a
   light is lit unshadowed, an error under half of an 8-bit step per light. Raster still shadows it, so the two agree
@@ -341,22 +343,25 @@ frames in a row without a reader.
 
 ## Light hierarchy
 
-A ray traced hit can lie anywhere, so the [light tiles](#light-tiles) cannot serve it. For ray traced frames
-`LightingManager::prepareLightHierarchy` builds a tree of bounds over the lit point lights with a range and another over
-the spot lights, so a shader can find the lights that reach any world space point. No hit shader walks them yet:
-`object.rchit` tests its cull entries, and the other hit shaders every light. `lights/LightHierarchy.h` holds the build
-and the layout, `shaders/common/LightHierarchy.glsl` the walk (headless test `lightHierarchy`, which compiles it as
-C++).
+A ray traced hit can lie anywhere, so the [light tiles](#light-tiles) cannot serve it. For ray traced frames with more
+point or spot lights than there are cull entries, `LightingManager::prepareLightHierarchy` builds a tree of bounds over
+the lit point lights with a range and another over the spot lights, so a hit finds the lights that reach it without
+testing every light. `lights/LightHierarchy.h` holds the build and the layout, `shaders/common/LightHierarchy.glsl` the
+walk (headless test `lightHierarchy`, which compiles it as C++), and `rayTracing/HitLights.glsl` gives it to the hit
+shaders.
 
 - A node is 32 bytes and a leaf holds one light: its position, squared range and index in its type's light buffer. An
   interior node holds the box around its lights' range spheres; a spot light is its sphere too, since it adds ambient
   outside its cone. n lights make 2n - 1 nodes.
 - Nodes are in depth first order with a skip link, so a walk is one index and no stack: a node that holds the point
-  leads to the next one, any other to the first node past its subtree. The index only grows, so a subgroup can walk
-  together, each step loading the least node any invocation waits at (`visitLightNode`).
-- It never misses a light that adds anything. A leaf holds a point within its squared range times 1.0001, as
-  `object.rchit` does, and each box is wide enough for that in float math. A range whose square overflows holds every
-  point. A caller that walks with a point other than the one it shades tests the light again at that one.
+  leads to the next one, any other to the first node past its subtree.
+- A walk of one type gives the lights without a range, then the tree's, and the index only grows. So `object.rchit`
+  keeps a subgroup's shading together: each invocation walks on its own, and shades its next light once no other has
+  one earlier in the walk, which traces nearby hits' shadow rays toward the same light at the same time. The volume
+  surface and foliage hits walk on their own.
+- It never misses a light that adds anything. A leaf holds a point within its squared range times 1.0001, as the
+  test of a cull entry does, and each box is wide enough for that in float math. A range whose square overflows holds
+  every point. A caller that walks with a point other than the one it shades tests the light again at that one.
 - One buffer per frame in flight holds the point lights' nodes, the spot lights' nodes, and then the indices of the
   lights without a range, points and then spots, which a hit walks whole. It grows as the light buffers do
   (`MappedStorageBuffer`), is read through its device address, so it takes no descriptor binding, and the metadata
@@ -367,8 +372,14 @@ C++).
   then visited up to a quarter more nodes, the most with lights in clusters. It is deterministic and allocates nothing
   once warm.
 - It is built on the render thread (CPU profiler span "Light hierarchy"). In Release, half point and half spot lights
-  take about 0.02 to 0.04 ms for 128, the most that are lit today, 0.2 to 0.4 ms for 1000 and 2.5 to 4.5 ms for 10000
-  (the `lightHierarchy` test, which prints them with the nodes a walk visits).
+  take about 0.2 to 0.4 ms for 1000 and 2.5 to 4.5 ms for 10000 (the `lightHierarchy` test, which prints them with the
+  nodes a walk visits).
+- The cull entries stay while every light has one: at those counts the tree is no faster. Trace time in ms at 64 point
+  and 64 spot lights with `tests/manyLights`, entries against tree, on an RTX 3070 Ti in Release: 0.63 against 0.64, and
+  0.43 against 0.50 with `--inside`. Swordferns with 8 of each take 0.25 against 0.29.
+- Past them it pays. With 500 of each, which takes raising `s_maxLightsPerType`, testing every light against the tree:
+  objects 7.3 against 3.6, with `--light-range 4` 6.0 against 0.30, volume surfaces 12.9 against 1.7, swordferns 4.6
+  against 0.57.
 
 ## Fog
 

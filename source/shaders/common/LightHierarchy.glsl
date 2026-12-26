@@ -61,32 +61,18 @@ bool lightNodeHolds(LightNode node, vec3 position)
   return all(greaterThanEqual(position, node.boundsMin)) && all(lessThanEqual(position, node.boundsMax));
 }
 
-// Takes the walk over node `at`, loaded as `node`, when the walk waits there, and returns its light when it is a leaf
-// that holds the position, else -1. A walk that waits further on is left as it is, so a subgroup can walk together: it
-// loads the least node any of its invocations waits at, until that is the end.
-int visitLightNode(LightNode node, uint at, vec3 position, VKE_INOUT(LightTreeWalk) walk)
-{
-  if (walk.node != at)
-  {
-    return -1;
-  }
-
-  const bool held = lightNodeHolds(node, position);
-  walk.node = held ? at + 1u : node.next;
-
-  return held ? node.light : -1;
-}
-
 // The next light of the tree that holds the position, its index in its type's light buffer, or -1 when there is none left
 int nextTreeLight(LightNodes tree, VKE_INOUT(LightTreeWalk) walk, vec3 position)
 {
   while (walk.node < walk.end)
   {
-    const int light = visitLightNode(tree.nodes[walk.node], walk.node, position, walk);
+    const LightNode node = tree.nodes[walk.node];
+    const bool held = lightNodeHolds(node, position);
+    walk.node = held ? walk.node + 1u : node.next;
 
-    if (light >= 0)
+    if (held && node.light >= 0)
     {
-      return light;
+      return node.light;
     }
   }
 
@@ -97,4 +83,43 @@ int nextTreeLight(LightNodes tree, VKE_INOUT(LightTreeWalk) walk, vec3 position)
 uint rangelessTreeLight(LightWords lists, uint pointNodes, uint spotNodes, uint pointRangeless, bool spot, uint k)
 {
   return lists.words[(pointNodes + spotNodes) * lightNodeWords + (spot ? pointRangeless : 0u) + k];
+}
+
+// A walk over all the lights of one type that may reach a position: those without a range, then those of its tree
+struct LightTypeWalk {
+  bool spot;
+  uint listed;    // The lights without a range given so far
+  uint listedEnd;
+  LightTreeWalk tree;
+  uint place;     // Where the light given stands in an order all positions share, 0xFFFFFFFF past the last
+};
+
+LightTypeWalk startLightTypeWalk(uint pointNodes, uint spotNodes, uint pointRangeless, uint spotRangeless, bool spot)
+{
+  LightTypeWalk walk;
+  walk.spot = spot;
+  walk.listed = 0u;
+  walk.listedEnd = spot ? spotRangeless : pointRangeless;
+  walk.tree = startLightTree(pointNodes, spotNodes, spot);
+  walk.place = 0u;
+
+  return walk;
+}
+
+// The next light, its index in its type's light buffer, or -1 when there is none left. The buffer is read only for a
+// count that is not 0.
+int nextLightOfType(LightNodes tree, LightWords lists, uint pointNodes, uint spotNodes, uint pointRangeless,
+                    VKE_INOUT(LightTypeWalk) walk, vec3 position)
+{
+  if (walk.listed < walk.listedEnd)
+  {
+    walk.place = walk.listed;
+
+    return int(rangelessTreeLight(lists, pointNodes, spotNodes, pointRangeless, walk.spot, walk.listed++));
+  }
+
+  const int light = nextTreeLight(tree, walk.tree, position);
+  walk.place = light < 0 ? 0xFFFFFFFFu : walk.listedEnd + walk.tree.node;
+
+  return light;
 }

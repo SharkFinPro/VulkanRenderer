@@ -1,7 +1,8 @@
 // Headless checks of the light hierarchy (LightHierarchy.h): over many scenes, walking its trees with
 // shaders/common/LightHierarchy.glsl, compiled as C++, gives every light that reaches a point, each once, and no light
-// the point is outside of by more than the leaf's slack. It also checks the trees' form, the walk a subgroup takes
-// together, that building again allocates nothing, and prints build times and nodes visited. No engine, no GPU.
+// the point is outside of by more than the leaf's slack. It also checks the trees' form, the walk over one type's
+// lights that the hit shaders take, alone and shading in step across a subgroup, that building again allocates nothing,
+// and prints build times and nodes visited. No engine, no GPU.
 #include "Allocations.h"
 #include "components/lighting/lights/LightHierarchy.h"
 #include "components/lighting/lights/LightRange.h"
@@ -342,70 +343,84 @@ namespace {
     }
   }
 
-  // One step of a walk the subgroup takes together: every invocation visits the node the least of them waits at
-  void stepTogether(const Scene& scene,
+  // The earliest place in the walk any invocation waits at, as shadeHierarchyLights (object.rchit) finds it
+  [[nodiscard]] uint32_t earliestPlace(const std::span<const shader::LightTypeWalk> walks)
+  {
+    uint32_t first = 0xFFFFFFFFu;
+
+    for (const shader::LightTypeWalk& walk : walks)
+    {
+      first = std::min(first, walk.place);
+    }
+
+    return first;
+  }
+
+  // What each invocation of a walk in step found, against walking alone
+  void checkAsAlone(const Scene& scene,
                     const Buffer& buffer,
                     const std::span<const glm::vec3> positions,
-                    const uint32_t at,
-                    std::vector<shader::LightTreeWalk>& walks,
-                    std::vector<std::vector<uint32_t>>& found)
+                    const bool spot,
+                    const std::span<const std::vector<uint32_t>> found)
   {
-    for (size_t i = 0; i < walks.size(); ++i)
-    {
-      const shader::uint waiting = walks[i].node;
-      const int light = shader::visitLightNode(buffer.nodes[at], at, positions[i], walks[i]);
-      check(waiting == at || (light < 0 && walks[i].node == waiting), scene.name,
-            "a walk waiting further on is left as it is");
+    std::vector<uint32_t> alone;
 
-      if (light >= 0)
-      {
-        found[i].push_back(static_cast<uint32_t>(light));
-      }
+    for (size_t i = 0; i < positions.size(); ++i)
+    {
+      lightsAt(buffer, positions[i], spot, alone);
+      check(found[i] == alone, scene.name, "a walk in step finds what a walk alone does");
     }
   }
 
-  // The least node any of them waits at, or the end
-  [[nodiscard]] uint32_t leastWaiting(const std::span<const shader::LightTreeWalk> walks)
-  {
-    uint32_t least = walks.front().end;
-
-    for (const shader::LightTreeWalk& walk : walks)
-    {
-      least = std::min(least, walk.node);
-    }
-
-    return least;
-  }
-
-  // Invocations that walk together, as a subgroup, find what each finds alone
-  void checkSharedWalk(const Scene& scene,
+  // Invocations that shade in step, as a subgroup does, are each given what a walk alone finds, and each light in one
+  // step for all that reach it
+  void checkInStepWalk(const Scene& scene,
                        const Buffer& buffer,
                        const std::span<const glm::vec3> positions,
                        const bool spot)
   {
-    std::vector<shader::LightTreeWalk> walks(positions.size(),
-                                             shader::startLightTree(buffer.pointNodes, buffer.spotNodes, spot));
-    std::vector<std::vector<uint32_t>> found(positions.size());
-    const uint32_t end = walks.front().end;
-    uint32_t previous = 0;
-    uint32_t loads = 0;
+    const shader::LightNodes tree { buffer.nodes.data() };
+    const shader::LightWords lists { buffer.words.data() };
+    const auto next = [&](shader::LightTypeWalk& walk, const glm::vec3& position) {
+      return shader::nextLightOfType(tree, lists, buffer.pointNodes, buffer.spotNodes, buffer.pointRangeless, walk,
+                                     position);
+    };
 
-    for (uint32_t at = leastWaiting(walks); at < end; at = leastWaiting(walks))
-    {
-      check(loads++ == 0 || at > previous, scene.name, "a shared walk only moves forward");
-      previous = at;
-      stepTogether(scene, buffer, positions, at, walks, found);
-    }
-
-    std::vector<uint32_t> alone;
-    const uint32_t listed = spot ? buffer.spotRangeless : buffer.pointRangeless;
+    std::vector<shader::LightTypeWalk> walks(positions.size(),
+      shader::startLightTypeWalk(buffer.pointNodes, buffer.spotNodes, buffer.pointRangeless, buffer.spotRangeless,
+                                 spot));
+    std::vector<int> waiting;
 
     for (size_t i = 0; i < walks.size(); ++i)
     {
-      lightsAt(buffer, positions[i], spot, alone);
-      check(std::equal(found[i].begin(), found[i].end(), alone.begin() + listed, alone.end()), scene.name,
-            "a shared walk finds what a walk alone does");
+      waiting.push_back(next(walks[i], positions[i]));
     }
+
+    std::vector<std::vector<uint32_t>> found(positions.size());
+    std::vector<uint32_t> steps;
+
+    for (uint32_t first = earliestPlace(walks); first != 0xFFFFFFFFu; first = earliestPlace(walks))
+    {
+      std::vector<uint32_t> shaded;
+
+      for (size_t i = 0; i < walks.size(); ++i)
+      {
+        if (walks[i].place == first)
+        {
+          shaded.push_back(static_cast<uint32_t>(waiting[i]));
+          found[i].push_back(static_cast<uint32_t>(waiting[i]));
+          waiting[i] = next(walks[i], positions[i]);
+        }
+      }
+
+      check(std::ranges::count(shaded, shaded.front()) == std::ssize(shaded), scene.name, "a step shades one light");
+      steps.push_back(shaded.front());
+    }
+
+    checkAsAlone(scene, buffer, positions, spot, found);
+
+    std::ranges::sort(steps);
+    check(std::ranges::adjacent_find(steps) == steps.end(), scene.name, "a light is shaded in one step");
   }
 
   void checkScene(Random& random,
@@ -443,8 +458,8 @@ namespace {
     for (size_t first = 0; first + 8 <= samples.size() && first < 400; first += 8)
     {
       const std::span together = std::span(samples).subspan(first, 8);
-      checkSharedWalk(scene, buffer, together, false);
-      checkSharedWalk(scene, buffer, together, true);
+      checkInStepWalk(scene, buffer, together, false);
+      checkInStepWalk(scene, buffer, together, true);
     }
 
     // The same lights give the same buffer, whatever was built before
@@ -571,11 +586,12 @@ namespace {
 
     for (const bool spot : { false, true })
     {
-      shader::LightTreeWalk walk = shader::startLightTree(buffer.pointNodes, buffer.spotNodes, spot);
+      const uint32_t first = spot ? buffer.pointNodes : 0u;
+      const uint32_t end = first + (spot ? buffer.spotNodes : buffer.pointNodes);
 
-      for (; walk.node < walk.end; ++count)
+      for (uint32_t node = first; node < end; ++count)
       {
-        static_cast<void>(shader::visitLightNode(buffer.nodes[walk.node], walk.node, position, walk));
+        node = shader::lightNodeHolds(buffer.nodes[node], position) ? node + 1 : buffer.nodes[node].next;
       }
     }
 

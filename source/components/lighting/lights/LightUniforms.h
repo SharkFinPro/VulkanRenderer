@@ -14,16 +14,17 @@
 namespace vke {
 
   // The elements of the light set's std430 storage buffers, mirrored by the structs in shaders/common/Lighting.glsl, and
-  // its uniform blocks, mirrored by SceneLighting.glsl and object.rchit (checked by the lightLayout test). A light's entry
-  // holds what every shader reads for it, in one 64 byte cache line. What only a shadow lookup reads is in its type's
-  // shadow array, entry m belonging to shadow map m.
+  // its uniform blocks, mirrored by SceneLighting.glsl and HitLights.glsl (checked by the lightLayout test). A light's
+  // entry holds what every shader reads for it, in one 64 byte cache line. What only a shadow lookup reads is in its
+  // type's shadow array, entry m belonging to shadow map m.
 
-  // The point lights, and the spot lights, the ray tracing hit shader reaches (object.rchit)
-  inline constexpr uint32_t s_hitShaderLights = 64;
+  // The point lights, and the spot lights, the cull entries hold. A ray traced hit tests them while neither type has
+  // more lights, and past that walks the light hierarchy (shaders/rayTracing/HitLights.glsl).
+  inline constexpr uint32_t s_lightCulls = 64;
 
   // Binding 0 of the light set, a uniform block: the counts of lit lights, then where a ray traced frame's light
-  // hierarchy is (LightHierarchy.h), then the cull entries of the point and spot lights the hit shader reaches, which
-  // tests their ranges from the constant cache. The entries past a count are zero. A shader may declare only the members
+  // hierarchy is (LightHierarchy.h), then the cull entries of the first point and spot lights, whose ranges a hit tests
+  // from the constant cache. The entries past a count are zero. A shader may declare only the members
   // up to the last it reads.
   struct LightMetadataUniform {
     int32_t numPointLights;
@@ -36,8 +37,8 @@ namespace vke {
     uint32_t rangelessPointLights;  // The listed lights, which have no range
     uint32_t rangelessSpotLights;
     glm::uvec2 lightHierarchyPadding;
-    std::array<glm::vec4, s_hitShaderLights> pointLightCull;
-    std::array<glm::vec4, s_hitShaderLights> spotLightCull;
+    std::array<glm::vec4, s_lightCulls> pointLightCull;
+    std::array<glm::vec4, s_lightCulls> spotLightCull;
   };
 
   // Binding 3 of the light set, a uniform block written for each view (SceneLighting.glsl mirrors it)
