@@ -99,7 +99,8 @@ namespace vke {
 
     // For a ray traced frame: builds the trees over the lit point and spot lights (lights/LightHierarchy.h) into the
     // frame's buffer and names it in the light metadata, which update() leaves saying there is none. Call after update
-    // and before the frame is submitted. It does nothing on a device without ray tracing.
+    // and before the frame is submitted. It does nothing on a device without ray tracing, or while every lit light has
+    // a cull entry (s_lightCulls).
     void prepareLightHierarchy(uint32_t currentFrame);
 
     // Orders the frame's lit point and spot lights for the screen tiles of each of these cameras and writes the lists,

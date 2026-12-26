@@ -6,6 +6,8 @@
 #extension GL_KHR_shader_subgroup_arithmetic : require
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_nonuniform_qualifier  : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #include "../common/Lighting.glsl"
 #include "../common/Sky.glsl"
 #include "InstanceMasks.glsl"
@@ -56,25 +58,6 @@ layout(binding = 5, set = 0) readonly buffer MeshInfoBuffer {
 };
 
 layout(binding = 11, set = 0) uniform sampler2D textures[];
-
-// LightMetadataUniform (lights/LightUniforms.h). The cull arrays hold each light's position (xyz) and squared range (w)
-// packed, for testing every light from the constant cache: traced frames take longer when this shader reads them from
-// a storage buffer instead. So this shader reaches 64 point and 64 spot lights.
-layout(set = 1, binding = 0) uniform PointLightsMetadata {
-  int numPointLights;
-  int numSpotLights;
-  int numDirectionalLights;
-  int metadataPadding;
-  // Where the frame's light hierarchy is (common/LightHierarchy.glsl), which this shader does not walk
-  uvec2 lightHierarchyAddress;
-  uint pointLightNodes;
-  uint spotLightNodes;
-  uint rangelessPointLights;
-  uint rangelessSpotLights;
-  uvec2 lightHierarchyPadding;
-  vec4 pointLightCull[64];
-  vec4 spotLightCull[64];
-};
 
 layout(set = 1, binding = 1) readonly buffer PointLights {
   PointLight pointLights[];
@@ -158,10 +141,141 @@ vec3 shadeLight(vec3 L, vec3 lightColor, float ambient, float diffuse, float spe
   return combineLight(a, d, s, lit, lightColor, attenuation);
 }
 
-// The cull arrays and these masks, of one bit per light in two words, hold 64 point lights and 64 spot lights
-// (s_hitShaderLights). LightingManager.cpp asserts that no more are lit; before that limit rises, they must change.
+// What the point and spot lights shade: the hit, and the level it runs at
+struct Surface {
+  int depth;
+  vec3 position;
+  vec3 normal;
+  vec3 color;
+  vec3 specular;
+};
 
-// Whether bit i of mask is set
+// What one point light adds at the surface
+vec3 shadePointLight(int i, Surface surface)
+{
+  const int depth = surface.depth;
+  const vec3 fragPos = surface.position;
+  const vec3 fragNormal = surface.normal;
+  const vec3 texColor = surface.color;
+  const vec3 specColor = surface.specular;
+
+  vec3 lightPosition = pointLights[i].position;
+
+  float attenuation = lightAttenuation(pointLights[i].range, lightPosition, fragPos);
+  if (attenuation <= 0.0)
+  {
+    return vec3(0);
+  }
+
+  vec3 lightColor = pointLights[i].color;
+  float ambient = pointLights[i].ambient;
+
+  vec3 toLight = lightPosition - fragPos;
+  float lightDist = length(toLight);
+  vec3 L = toLight / lightDist;
+
+  float diffuse = pointLights[i].diffuse;
+  float specular = pointLights[i].specular;
+
+  float lit = 0.0;
+  if (dot(fragNormal, L) > 0.0)
+  {
+    lit = pointLights[i].shadowMapIndex != noShadowsIndex &&
+          isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
+          ? litFraction(depth, fragPos, L, lightDist)
+          : 1.0;
+  }
+
+  if (lit > 0.0)
+  {
+    return shadeLight(L, lightColor, ambient, diffuse, specular, attenuation, lit,
+                      texColor, specColor, fragNormal, fragPos);
+  }
+  else
+  {
+    return ambientLight(ambient, texColor, lightColor, attenuation);
+  }
+}
+
+// What one spot light adds at the surface
+vec3 shadeSpotLight(int i, Surface surface)
+{
+  const int depth = surface.depth;
+  const vec3 fragPos = surface.position;
+  const vec3 fragNormal = surface.normal;
+  const vec3 texColor = surface.color;
+  const vec3 specColor = surface.specular;
+
+  vec3 lightPosition = spotLights[i].position;
+
+  float attenuation = lightAttenuation(spotLights[i].range, lightPosition, fragPos);
+  if (attenuation <= 0.0)
+  {
+    return vec3(0);
+  }
+
+  vec3 lightColor = spotLights[i].color;
+  float ambient = spotLights[i].ambient;
+
+  vec3 toLight = lightPosition - fragPos;
+  float lightDist = length(toLight);
+  vec3 L = toLight / lightDist;
+
+  if (dot(fragNormal, L) <= 0.0)
+  {
+    return ambientLight(ambient, texColor, lightColor, attenuation);
+  }
+
+  // Outside the cone the light adds only ambient, so no shadow ray is needed to know that
+  if (dot(-L, normalize(spotLights[i].direction)) < cos(spotLights[i].coneAngle))
+  {
+    return ambientLight(ambient, texColor, lightColor, attenuation);
+  }
+
+  float diffuse = spotLights[i].diffuse;
+  float specular = spotLights[i].specular;
+
+  const float lit = spotLights[i].shadowMapIndex != noShadowsIndex &&
+                    isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
+                    ? litFraction(depth, fragPos, L, lightDist)
+                    : 1.0;
+
+  if (lit > 0.0)
+  {
+    return shadeLight(L, lightColor, ambient, diffuse, specular, attenuation, lit,
+                      texColor, specColor, fragNormal, fragPos);
+  }
+  else
+  {
+    return ambientLight(ambient, texColor, lightColor, attenuation);
+  }
+}
+
+#include "HitLights.glsl"
+
+// What the hierarchy's lights of one type add. Each invocation walks the tree on its own, and shades its next light
+// once no other invocation of the subgroup has one earlier in the walk, so nearby hits trace their shadow rays toward
+// the same light together, as the loops over the cull masks do. Every invocation of the subgroup must call this
+// together.
+vec3 shadeHierarchyLights(bool spot, Surface surface)
+{
+  vec3 result = vec3(0);
+  LightTypeWalk walk = startHitLights(spot);
+  int i = nextHitLight(walk, surface.position);
+
+  for (uint first = subgroupMin(walk.place); first != 0xFFFFFFFFu; first = subgroupMin(walk.place))
+  {
+    if (walk.place == first)
+    {
+      result += spot ? shadeSpotLight(i, surface) : shadePointLight(i, surface);
+      i = nextHitLight(walk, surface.position);
+    }
+  }
+
+  return result;
+}
+
+// Whether bit i of mask, of one bit per light in two words, is set
 bool reachesLight(uvec2 mask, int i)
 {
   return ((i < 32 ? mask.x : mask.y) & (1u << (i & 31))) != 0u;
@@ -196,7 +310,7 @@ bool reaches(vec4 cull, vec3 pos)
 {
   vec3 toLight = cull.xyz - pos;
 
-  return dot(toLight, toLight) < cull.w * 1.0001;
+  return dot(toLight, toLight) < cull.w * lightLeafSlack;
 }
 
 // Which lights reach pos, one bit per light, tested with no branch and no trace. Run on its own, the tests are
@@ -343,9 +457,10 @@ void main()
 
   // The lights that reach the hit, found while the load above is in flight. The hit point from the ray is only for
   // this cull; the shading below uses the interpolated position and drops a light that does not reach it.
+  const bool culled = lightsFitCullEntries();
   const vec3 cullPos = gl_WorldRayOriginEXT + gl_WorldRayDirectionEXT * gl_HitTEXT;
-  const uvec2 pointMask = pointLightsInRange(cullPos);
-  const uvec2 spotMask = spotLightsInRange(cullPos);
+  const uvec2 pointMask = culled ? pointLightsInRange(cullPos) : uvec2(0u);
+  const uvec2 spotMask = culled ? spotLightsInRange(cullPos) : uvec2(0u);
 
   // The light loops below step through every light any invocation of the subgroup reaches, in the same order, and an
   // invocation does nothing for a light it does not reach. Nearby hits then trace their shadow rays toward the same
@@ -402,104 +517,31 @@ void main()
     }
   }
 
+  const Surface surface = Surface(depth, fragPos, fragNormal, texColor, specColor);
+
   vec3 result = vec3(0);
-  for (int i = popLight(pointToVisit); i >= 0; i = popLight(pointToVisit))
+  if (culled)
   {
-    if (!reachesLight(pointMask, i))
+    for (int i = popLight(pointToVisit); i >= 0; i = popLight(pointToVisit))
     {
-      continue;
+      if (reachesLight(pointMask, i))
+      {
+        result += shadePointLight(i, surface);
+      }
     }
 
-    vec3 lightPosition = pointLights[i].position;
-
-    float attenuation = lightAttenuation(pointLights[i].range, lightPosition, fragPos);
-    if (attenuation <= 0.0)
+    for (int i = popLight(spotToVisit); i >= 0; i = popLight(spotToVisit))
     {
-      continue;
-    }
-
-    vec3 lightColor = pointLights[i].color;
-    float ambient = pointLights[i].ambient;
-
-    vec3 toLight = lightPosition - fragPos;
-    float lightDist = length(toLight);
-    vec3 L = toLight / lightDist;
-
-    float diffuse = pointLights[i].diffuse;
-    float specular = pointLights[i].specular;
-
-    float lit = 0.0;
-    if (dot(fragNormal, L) > 0.0)
-    {
-      lit = pointLights[i].shadowMapIndex != noShadowsIndex &&
-            isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
-            ? litFraction(depth, fragPos, L, lightDist)
-            : 1.0;
-    }
-
-    if (lit > 0.0)
-    {
-      result += shadeLight(L, lightColor, ambient, diffuse, specular, attenuation, lit,
-                           texColor, specColor, fragNormal, fragPos);
-    }
-    else
-    {
-      result += ambientLight(ambient, texColor, lightColor, attenuation);
+      if (reachesLight(spotMask, i))
+      {
+        result += shadeSpotLight(i, surface);
+      }
     }
   }
-
-  for (int i = popLight(spotToVisit); i >= 0; i = popLight(spotToVisit))
+  else
   {
-    if (!reachesLight(spotMask, i))
-    {
-      continue;
-    }
-
-    vec3 lightPosition = spotLights[i].position;
-
-    float attenuation = lightAttenuation(spotLights[i].range, lightPosition, fragPos);
-    if (attenuation <= 0.0)
-    {
-      continue;
-    }
-
-    vec3 lightColor = spotLights[i].color;
-    float ambient = spotLights[i].ambient;
-
-    vec3 toLight = lightPosition - fragPos;
-    float lightDist = length(toLight);
-    vec3 L = toLight / lightDist;
-
-    if (dot(fragNormal, L) <= 0.0)
-    {
-      result += ambientLight(ambient, texColor, lightColor, attenuation);
-      continue;
-    }
-
-    // Outside the cone the light adds only ambient, so no shadow ray is needed to know that
-    if (dot(-L, normalize(spotLights[i].direction)) < cos(spotLights[i].coneAngle))
-    {
-      result += ambientLight(ambient, texColor, lightColor, attenuation);
-      continue;
-    }
-
-    float diffuse = spotLights[i].diffuse;
-    float specular = spotLights[i].specular;
-
-    const float lit = spotLights[i].shadowMapIndex != noShadowsIndex &&
-                      isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
-                      ? litFraction(depth, fragPos, L, lightDist)
-                      : 1.0;
-
-    if (lit > 0.0)
-    {
-      result += shadeLight(L, lightColor, ambient, diffuse, specular, attenuation, lit,
-                           texColor, specColor, fragNormal, fragPos);
-    }
-    else
-    {
-      result += ambientLight(ambient, texColor, lightColor, attenuation);
-    }
+    result = shadeHierarchyLights(false, surface);
+    result += shadeHierarchyLights(true, surface);
   }
 
   for (int i = 0; i < numDirectionalLights; i++)

@@ -67,6 +67,9 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   read before any trace, since the nested hits write the payload; one that starts at its own ray's origin, as
   `cloud.rchit` does, keeps the width. The `rayCone` check compiles `RayCone.glsl` (GLSL and GLM subset) and scans for
   both.
+- A closest hit shader takes its point and spot lights through `rayTracing/HitLights.glsl`, which holds for any number
+  of lights: no hit shader may rely on a fixed one. `object.rchit`'s loops use subgroup operations, so every invocation
+  of a subgroup must reach them together. An any hit shader must not include it.
 - Raster and ray traced lighting must agree; see
   [lighting-and-shadows.md](../../docs/architecture/lighting-and-shadows.md).
 - Push-constant blocks match their C++ payload in `Renderer3DPushConstants.h`.

@@ -47,7 +47,7 @@ namespace {
   template <> constexpr std::string_view glslType<glm::vec4> = "vec4";
   template <> constexpr std::string_view glslType<glm::mat4> = "mat4";
   template <> constexpr std::string_view glslType<std::array<glm::vec4, 4>> = "vec4[4]";
-  template <> constexpr std::string_view glslType<std::array<glm::vec4, vke::s_hitShaderLights>> = "vec4[64]";
+  template <> constexpr std::string_view glslType<std::array<glm::vec4, vke::s_lightCulls>> = "vec4[64]";
 
 #define VKE_FIELD(Struct, member) \
   Field { std::string(glslType<decltype(Struct::member)>), #member, offsetof(Struct, member), sizeof(Struct::member) }
@@ -283,7 +283,7 @@ namespace {
                             VKE_FIELD(M, pointLightCull), VKE_FIELD(M, spotLightCull) });
 
     return checkBlock(VKE_SCENE_LIGHTING_GLSL, { counts }) + checkBlock(VKE_FOLIAGE_SHADING_GLSL, { counts }) +
-           checkBlock(VKE_OBJECT_HIT_SHADER, { all });
+           checkBlock(VKE_HIT_LIGHTS_GLSL, { all });
   }
 
 } // namespace

@@ -3,6 +3,7 @@
 #extension GL_EXT_ray_tracing : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #include "../common/Lighting.glsl"
 #include "../common/VolumeMaterial.glsl"
 #include "InstanceMasks.glsl"
@@ -58,12 +59,6 @@ layout(binding = 8, set = 0) readonly buffer VolumeChunkBuffer {
 
 // Albedo and specular arrays of this frame's palettes: palette i is at 2i and 2i + 1
 layout(binding = 9, set = 0) uniform sampler2DArray volumePaletteArrays[64];
-
-layout(set = 1, binding = 0) uniform PointLightsMetadata {
-  int numPointLights;
-  int numSpotLights;
-  int numDirectionalLights;
-};
 
 layout(set = 1, binding = 1) readonly buffer PointLights {
   PointLight pointLights[];
@@ -153,6 +148,83 @@ float litFractionAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLig
 {
   return isOccludedAlongDirection(depth, fragPos, normal, toLight) ? 0.0 : cloudTransmittance(fragPos, toLight, 1.0e30);
 }
+
+// What the point and spot lights shade: the hit, and the level it runs at
+struct Surface {
+  int depth;
+  vec3 position;
+  vec3 normal;
+  vec3 albedo;
+  vec3 specular;
+};
+
+// What one point light adds at the surface
+vec3 shadePointLight(int i, Surface surface)
+{
+  const int depth = surface.depth;
+  const vec3 fragPos = surface.position;
+  const vec3 normal = surface.normal;
+  const vec3 albedo = surface.albedo;
+  const vec3 specColor = surface.specular;
+
+  const PointLight light = pointLights[i];
+
+  float attenuation = lightAttenuation(light.range, light.position, fragPos);
+  if (attenuation <= 0.0)
+  {
+    return vec3(0);
+  }
+
+  float lit = 0.0;
+  if (facesLight(normal, fragPos, light.position))
+  {
+    lit = light.shadowMapIndex != noShadowsIndex ? litFraction(depth, fragPos, normal, light.position) : 1.0;
+  }
+
+  if (lit > 0.0)
+  {
+    return SpecularMapPointLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, lit);
+  }
+  else
+  {
+    return ambientLight(light.ambient, albedo, light.color, attenuation);
+  }
+}
+
+// What one spot light adds at the surface
+vec3 shadeSpotLight(int i, Surface surface)
+{
+  const int depth = surface.depth;
+  const vec3 fragPos = surface.position;
+  const vec3 normal = surface.normal;
+  const vec3 albedo = surface.albedo;
+  const vec3 specColor = surface.specular;
+
+  const SpotLight light = spotLights[i];
+
+  float attenuation = lightAttenuation(light.range, light.position, fragPos);
+  if (attenuation <= 0.0)
+  {
+    return vec3(0);
+  }
+
+  float lit = 0.0;
+  if (isInSpotlight(light, fragPos) && facesLight(normal, fragPos, light.position))
+  {
+    lit = light.shadowMapIndex != noShadowsIndex ? litFraction(depth, fragPos, normal, light.position) : 1.0;
+  }
+
+  if (lit > 0.0)
+  {
+    return SpecularMapSpotLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, lit);
+  }
+  else
+  {
+    return ambientLight(light.ambient, albedo, light.color, attenuation);
+  }
+}
+
+#include "HitLights.glsl"
 
 void main()
 {
@@ -252,56 +324,33 @@ void main()
   albedo = totalWeight > 0.0 ? albedo / totalWeight : vec3(1.0);
   specColor = totalWeight > 0.0 ? specColor / totalWeight : vec3(1.0);
 
+  const Surface surface = Surface(depth, fragPos, normal, albedo, specColor);
+
   vec3 result = vec3(0);
-  for (int i = 0; i < numPointLights; i++)
+  if (lightsFitCullEntries())
   {
-    const PointLight light = pointLights[i];
-
-    float attenuation = lightAttenuation(light.range, light.position, fragPos);
-    if (attenuation <= 0.0)
+    for (int i = 0; i < numPointLights; i++)
     {
-      continue;
+      result += shadePointLight(i, surface);
     }
 
-    float lit = 0.0;
-    if (facesLight(normal, fragPos, light.position))
+    for (int i = 0; i < numSpotLights; i++)
     {
-      lit = light.shadowMapIndex != noShadowsIndex ? litFraction(depth, fragPos, normal, light.position) : 1.0;
-    }
-
-    if (lit > 0.0)
-    {
-      result += SpecularMapPointLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, lit);
-    }
-    else
-    {
-      result += ambientLight(light.ambient, albedo, light.color, attenuation);
+      result += shadeSpotLight(i, surface);
     }
   }
-
-  for (int i = 0; i < numSpotLights; i++)
+  else
   {
-    const SpotLight light = spotLights[i];
-
-    float attenuation = lightAttenuation(light.range, light.position, fragPos);
-    if (attenuation <= 0.0)
+    LightTypeWalk points = startHitLights(false);
+    for (int i = nextHitLight(points, fragPos); i >= 0; i = nextHitLight(points, fragPos))
     {
-      continue;
+      result += shadePointLight(i, surface);
     }
 
-    float lit = 0.0;
-    if (isInSpotlight(light, fragPos) && facesLight(normal, fragPos, light.position))
+    LightTypeWalk spots = startHitLights(true);
+    for (int i = nextHitLight(spots, fragPos); i >= 0; i = nextHitLight(spots, fragPos))
     {
-      lit = light.shadowMapIndex != noShadowsIndex ? litFraction(depth, fragPos, normal, light.position) : 1.0;
-    }
-
-    if (lit > 0.0)
-    {
-      result += SpecularMapSpotLightAffect(light, albedo, specColor, normal, fragPos, gl_WorldRayOriginEXT, 32, lit);
-    }
-    else
-    {
-      result += ambientLight(light.ambient, albedo, light.color, attenuation);
+      result += shadeSpotLight(i, surface);
     }
   }
 

@@ -61,8 +61,10 @@ foliage tracer or their shaders, and update it in the same change when that beha
   geometry's first vertex and its texture's index in the binding 11 array); the hit shaders find theirs with
   `gl_GeometryIndexEXT`.
 - `foliage.rahit` ignores hits on texels below `FOLIAGE_DISCARD_ALPHA`, as `Foliage.frag` discards them.
-  `foliage.rchit` lights the hit with `foliageLighting`, testing every light, since a hit can lie outside the view and
-  its [light tiles](lighting-and-shadows.md#light-tiles) (which `Foliage.frag` walks), and blends it over a continuation ray by alpha squared, the
+  `foliage.rchit` lights the hit with `foliageLighting`, taking its lights as
+  [every hit does](lighting-and-shadows.md#light-hierarchy), since a hit can lie outside the view and its
+  [light tiles](lighting-and-shadows.md#light-tiles) (which `Foliage.frag` walks), and blends it over a continuation
+  ray by alpha squared, the
   opacity alpha to coverage and blending give a raster texel together, while reporting the leaf's own hit distance as
   raster writes its depth. Both hit shaders sample with gradients from the ray cone, which gives them raster's
   anisotropic filtering on camera and secondary rays alike

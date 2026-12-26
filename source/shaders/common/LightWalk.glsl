@@ -8,7 +8,7 @@
 // a point of the view seen through that pixel. pointLightWalk takes the fragment's pixel, so fragPos must be the world
 // space point seen through it. A shader without gl_FragCoord defines VKE_LIGHTS_NO_FRAG_COORD and gives the pixel to
 // pointLightWalkAt. One whose shading points can lie outside the view defines VKE_LIGHTS_UNTILED and walks every light
-// (Crosses.frag, which shades in object space, and the foliage hit shaders).
+// (Crosses.frag, which shades in object space). Closest hit shaders use rayTracing/HitLights.glsl instead.
 #ifndef VKE_LIGHTS_UNTILED
 #define VKE_LIGHT_TILE_SET VKE_LIGHTING_SET
 #define VKE_LIGHT_TILE_BINDING 11
