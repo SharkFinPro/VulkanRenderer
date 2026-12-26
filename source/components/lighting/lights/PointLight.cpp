@@ -20,18 +20,24 @@ namespace vke {
   {
     return PointLightUniform {
       .position = m_position,
-      .shadowNearPlane = s_shadowNearPlane,
+      .range = m_range,
       .color = m_color,
       .shadowMapIndex = unmappedShadowIndex(),
       .ambient = m_ambient,
       .diffuse = m_diffuse,
-      .specular = m_specular,
-      .shadowRange = getEffectiveShadowRange(),
-      .range = m_range,
-      .shadowBias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset,
-                              pointShadowTexelPerDepth(static_cast<float>(m_shadowMapExtent.width))),
-      .shadowFilter = glm::vec4(m_shadowFilterRadius, 0.0f, 0.0f, 0.0f),
-      .lightViewProjections = getLightViewProjectionMatrices()
+      .specular = m_specular
+    };
+  }
+
+  PointLightShadowUniform PointLight::getShadowUniform(const float strength) const
+  {
+    return {
+      .bias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset,
+                        pointShadowTexelPerDepth(static_cast<float>(m_shadowMapExtent.width))),
+      .nearPlane = s_shadowNearPlane,
+      .range = getEffectiveShadowRange(),
+      .filterRadius = m_shadowFilterRadius,
+      .strength = strength
     };
   }
 

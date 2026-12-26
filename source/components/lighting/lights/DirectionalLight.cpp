@@ -107,12 +107,20 @@ namespace vke {
 
   LightUniform DirectionalLight::getUniform() const
   {
-    return getUniform(DirectionalCascades{});
+    return DirectionalLightUniform {
+      .direction = m_direction,
+      .color = m_color,
+      .shadowMapIndex = unmappedShadowIndex(),
+      .ambient = m_ambient,
+      .diffuse = m_diffuse,
+      .specular = m_specular
+    };
   }
 
-  DirectionalLightUniform DirectionalLight::getUniform(const DirectionalCascades& cascades) const
+  DirectionalLightShadowUniform DirectionalLight::getShadowUniform(const DirectionalCascades& cascades,
+                                                                   const float strength) const
   {
-    DirectionalLightUniform uniform {};
+    DirectionalLightShadowUniform uniform {};
 
     // The view every cascade's fit used
     uniform.lightView = directionalLightView(m_direction);
@@ -125,16 +133,11 @@ namespace vke {
       uniform.cascadeOffsets[cascade] = glm::vec4(fitted.mapOffset, 0.0f);
     }
 
-    uniform.shadowBias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset, 0.0f);
-    uniform.shadowFilter = glm::vec4(m_shadowFilterRadius, 0.0f, 0.0f, 0.0f);
-    uniform.direction = m_direction;
-    uniform.ambient = m_ambient;
-    uniform.color = m_color;
-    uniform.diffuse = m_diffuse;
-    uniform.specular = m_specular;
-    uniform.shadowMapIndex = unmappedShadowIndex();
+    uniform.bias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset, 0.0f);
     uniform.cascadeCount = static_cast<int32_t>(cascades.count);
     uniform.shadowDistance = cascades.shadowDistance;
+    uniform.filterRadius = m_shadowFilterRadius;
+    uniform.strength = strength;
 
     return uniform;
   }

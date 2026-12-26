@@ -15,6 +15,9 @@ namespace vke {
 
     [[nodiscard]] LightUniform getUniform() const override;
 
+    // The entry of the light's shadow map, whose shadow has that strength
+    [[nodiscard]] PointLightShadowUniform getShadowUniform(float strength) const;
+
     // One view-projection per cube face, in face order. Reversed depth: the near plane maps to 1 and the shadow range to
     // 0, so the 32-bit float depth keeps its precision across the whole range (see pointLightShadow in
     // shaders/common/SceneLighting.glsl, which rebuilds the same depth).
