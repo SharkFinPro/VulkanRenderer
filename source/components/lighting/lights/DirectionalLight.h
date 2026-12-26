@@ -45,12 +45,12 @@ namespace vke {
                                                   float farPlane,
                                                   const AABB& casterBounds) const;
 
-    // The light's uniform with the cascades a fit gave it
-    [[nodiscard]] DirectionalLightUniform getUniform(const DirectionalCascades& cascades) const;
+    // The entry of the light's shadow map, with the cascades a fit gave it and a shadow of that strength
+    [[nodiscard]] DirectionalLightShadowUniform getShadowUniform(const DirectionalCascades& cascades,
+                                                                float strength) const;
 
     [[nodiscard]] LightType getLightType() const override;
 
-    // With no cascades fitted
     [[nodiscard]] LightUniform getUniform() const override;
 
   private:

@@ -26,6 +26,9 @@ namespace vke {
 
     [[nodiscard]] LightUniform getUniform() const override;
 
+    // The entry of the light's shadow map, whose shadow has that strength
+    [[nodiscard]] SpotLightShadowUniform getShadowUniform(float strength) const;
+
     [[nodiscard]] glm::mat4 getLightViewProjectionMatrix() const;
 
   private:

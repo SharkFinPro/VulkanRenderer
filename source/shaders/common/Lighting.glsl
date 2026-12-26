@@ -5,57 +5,74 @@
 // but has no map: lit in raster, traced as usual.
 const int noShadowsIndex = -2;
 
-// PointLight and SpotLight mirror PointLightUniform and SpotLightUniform (lights/Light.h): the fields a hit shader reads
-// per light come first, so one light's hot data is one cache line, and the stride is a multiple of 64 bytes.
+// The six structs below mirror the uniform structs of lights/LightUniforms.h (std430; the lightLayout test compares them).
+// A light's entry holds what every shader reads for it, in 64 bytes, and what only a shadow lookup reads is in its type's
+// shadow array, entry m belonging to shadow map m.
 struct PointLight {
   vec3 position;
-  float shadowNearPlane; // Near plane of the shadow projections
+  float range; // 0 when the light has no range
   vec3 color;
-  int shadowMapIndex; // Into pointLightShadowMaps, or below 0 when the light has none (noShadowsIndex)
+  int shadowMapIndex; // Into pointLightShadowMaps and pointLightShadows, or below 0 when the light has none (noShadowsIndex)
   float ambient;
   float diffuse;
   float specular;
-  float shadowRange; // Distance the shadow map covers; lit beyond it
-  float range; // 0 when the light has no range
-  vec4 shadowBias; // ShadowBias (constant, slope, normal offset, all in texels), then the world size of a texel per unit of view depth
-  vec4 shadowFilter; // The filter radius in texels, the strength of the map's shadow (1 full), 0, 0
-  mat4[6] lightViewProjections;
-  vec4 padding[2]; // The stride up to a multiple of 64 bytes
+  float padding;
+  vec4 tailPadding; // The stride up to 64 bytes
 };
 
 struct SpotLight {
   vec3 position;
-  float ambient;
-  vec3 color;
-  float diffuse;
-  vec3 direction;
-  float specular;
-  float coneAngle;
-  float shadowRange; // Distance the shadow map covers; lit beyond it
-  int shadowMapIndex; // Into spotLightShadowMaps, or below 0 when the light has none (noShadowsIndex)
   float range; // 0 when the light has no range
-  vec4 shadowBias; // ShadowBias (constant, slope, normal offset, all in texels), then the world size of a texel per unit of view depth
-  vec4 shadowFilter; // The filter radius in texels, the strength of the map's shadow (1 full), 0, 0
-  mat4 lightViewProjection;
-  vec4 padding[2]; // The stride up to a multiple of 64 bytes
+  vec3 color;
+  int shadowMapIndex; // Into spotLightShadowMaps and spotLightShadows, or below 0 when the light has none (noShadowsIndex)
+  vec3 direction;
+  float coneAngle;
+  float ambient;
+  float diffuse;
+  float specular;
+  float padding;
 };
 
 struct DirectionalLight {
+  vec3 direction; // The direction the light travels, normalized
+  float padding;
+  vec3 color;
+  // Into directionalLightShadowMaps and directionalLightShadows, or below 0 when the light has none (noShadowsIndex)
+  int shadowMapIndex;
+  float ambient;
+  float diffuse;
+  float specular;
+  float padding2;
+  vec4 tailPadding; // The stride up to 64 bytes
+};
+
+struct PointLightShadow {
+  vec4 bias; // ShadowBias (constant, slope, normal offset, all in texels), then the world size of a texel per unit of view depth
+  float nearPlane; // Near plane of the shadow projections
+  float range; // Distance the shadow map covers; lit beyond it
+  float filterRadius; // In texels
+  float strength; // Of the map's shadow, 1 full
+};
+
+struct SpotLightShadow {
+  mat4 lightViewProjection;
+  vec4 bias; // As PointLightShadow
+  float filterRadius;
+  float strength;
+  vec2 padding;
+};
+
+struct DirectionalLightShadow {
   // A world point's map coordinates in cascade c (xy in [0, 1], z the depth) are
   // (lightView * p).xyz * cascadeScales[c].xyz + cascadeOffsets[c].xyz: one view for the light, a scale and offset per cascade
   mat4 lightView;
   vec4 cascadeScales[4]; // xyz the scale, w the world size of a texel in the cascade
   vec4 cascadeOffsets[4]; // xyz the offset, then 0
-  vec3 direction; // The direction the light travels, normalized
-  float ambient;
-  vec3 color;
-  float diffuse;
-  float specular;
-  int shadowMapIndex; // Into directionalLightShadowMaps, or below 0 when the light has none (noShadowsIndex)
+  vec4 bias; // ShadowBias (constant, slope, normal offset, all in texels), then 0
   int cascadeCount; // The fitted cascades, 0 when none
   float shadowDistance; // Fragments farther than this from the camera are lit
-  vec4 shadowBias; // ShadowBias (constant, slope, normal offset, all in texels), then 0
-  vec4 shadowFilter; // The filter radius in texels, the strength of the map's shadow (1 full), 0, 0
+  float filterRadius;
+  float strength;
 };
 
 // 1 for a light without a range (0). Otherwise inverse square in world units, windowed smoothly to 0 at the range;

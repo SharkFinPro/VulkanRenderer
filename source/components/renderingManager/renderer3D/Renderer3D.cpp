@@ -366,7 +366,7 @@ namespace vke {
 
     lightingManager->recordViewUniforms(commandBuffer, viewInfo.currentFrame, viewInfo.viewPosition);
 
-    lightingManager->recordDirectionalLights(commandBuffer, viewInfo.currentFrame, m_viewLists[viewIndex].directionalCascades);
+    lightingManager->recordDirectionalShadows(commandBuffer, viewInfo.currentFrame, m_viewLists[viewIndex].directionalCascades);
 
     pipelineManager->recordViewUniforms(viewInfo);
 

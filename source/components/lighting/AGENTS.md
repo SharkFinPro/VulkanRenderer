@@ -13,8 +13,9 @@ keep. The full notes are in
   Keep these headers free of Vulkan and engine includes so the tests compile them alone.
 - What the light setters and constructors accept is checked by `lights/LightValues.h` (test `lightValues`): a light
   never holds a non-finite value, its direction is unit length and a spot cone stays inside the two limits.
-- The light uniform structs in `lights/Light.h` mirror the GLSL structs in `shaders/common/Lighting.glsl`, pinned by
-  `static_assert`s on their offsets; change a field on both sides and update the asserts.
+- The structs of `lights/LightUniforms.h` mirror the GLSL ones in `shaders/common/Lighting.glsl`; change both sides
+  (test `lightLayout`, so keep the header free of Vulkan). A light's entry stays 64 bytes: what only a shadow lookup
+  reads goes in the shadow array, indexed by `shadowMapIndex`, which exists only for lights with a map.
 - `LightMetadataUniform` (`LightingManager.cpp`) is binding 0 of the light set: the counts, then each point and spot
   light's position and squared range packed for the ray tracing hit shader's cull (`object.rchit` mirrors it, std140).
   It is written every frame for the current frame, since lights move; other shaders declare only the counts, a prefix.
@@ -26,8 +27,8 @@ keep. The full notes are in
   which needs the rendered views' cameras. Submissions are not what is lit: uniforms, cull entries, draw lists and maps
   use the chosen lights in slot order (`getDirectionalLightsToRender`, and `getShadowedPointLights` and the like for
   the lights with a map). A light's strength scales its intensities (never its color, which the shadowed branches
-  skip) and a map's goes in `shadowFilter.y`; a change to the choice must keep strengths continuous as the camera
-  moves. A light with no map has a `shadowMapIndex` below 0, which the lookups treat as lit; -2 also stops traced
+  skip) and a map's goes in its shadow entry's `strength`; a change to the choice must keep strengths continuous as the
+  camera moves. A light with no map has a `shadowMapIndex` below 0, which the lookups treat as lit; -2 also stops traced
   shadows (`setCastsShadows`), so every new shadow test in a hit shader must check for it.
 - Lights own no shadow map: `ShadowMapPool` lends one per frame, still holding another light's depth. Lend only in a
   frame that draws the maps (`drawsShadowMaps`), and clear every lent map before it is sampled. Making and freeing maps
@@ -39,9 +40,9 @@ keep. The full notes are in
 - Point light shadow depth is reversed (near plane 1, shadow range 0) and sampled with its own greater-or-equal
   comparison sampler.
 - The directional cascades are fitted per view (`DirectionalLight::fitCascades`, a value, from
-  `Renderer3D::updateSceneData`). The storage buffer is recorded per view with that view's fit
-  (`recordDirectionalLights`, from `Renderer3D::recordViewUniforms`) and the maps are rendered per raster view
-  (`renderDirectionalShadowMaps`); the descriptor writes stay in `update`. Never write the buffer from the host while
-  recording.
+  `Renderer3D::updateSceneData`). The directional shadow array is recorded per view with that view's fit
+  (`recordDirectionalShadows`, from `Renderer3D::recordViewUniforms`) and the maps are rendered per raster view
+  (`renderDirectionalShadowMaps`). The light entries, the other shadow arrays and the descriptor writes stay in
+  `update`. Never write the recorded array from the host.
 - Shadow maps are retired through the deferred destruction queue, not destroyed directly. A light
   and the `LightingManager` are `DeviceObject`s, shut down by the engine's destructor (see the logicalDevice rules).

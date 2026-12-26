@@ -1,18 +1,14 @@
 #ifndef VKE_LIGHT_H
 #define VKE_LIGHT_H
 
-#include "DirectionalShadow.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "LightRange.h"
+#include "LightUniforms.h"
 #include "ShadowBias.h"
 #include "ShadowFilter.h"
 
 #include <glm/vec3.hpp>
-#include <glm/vec4.hpp>
-#include <glm/mat4x4.hpp>
 #include <vulkan/vulkan_raii.hpp>
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <variant>
@@ -26,93 +22,6 @@ namespace vke {
 
   // The shadowMapIndex of a light that casts no shadows, traced or not (noShadowsIndex in shaders/common/Lighting.glsl)
   inline constexpr int32_t s_castsNoShadows = -2;
-
-  // The fields a ray tracing hit shader reads for every light (position, range, color, the three intensities, and a
-  // spot light's direction and cone) come first, in the first 64 bytes, and the stride is a multiple of 64, so one
-  // light's hot data is one cache line; the shadow data and matrices a hit shader never reads follow.
-  struct alignas(16) PointLightUniform {
-    glm::vec3 position;
-    float shadowNearPlane;
-    glm::vec3 color;
-    int32_t shadowMapIndex; // Into the point light shadow maps, or s_noShadowMap or s_castsNoShadows
-
-    float ambient;
-    float diffuse;
-    float specular;
-    float shadowRange;
-    float range; // 0 when the light has no range
-
-    alignas(16) glm::vec4 shadowBias; // The ShadowBias (constant, slope, normal offset), then the world size of a texel per unit of view depth
-    alignas(16) glm::vec4 shadowFilter; // The filter radius in texels, the strength of the map's shadow (1 full), 0, 0
-
-    std::array<glm::mat4, 6> lightViewProjections;
-
-    std::array<float, 8> padding{}; // The stride up to a multiple of 64
-  };
-
-  struct alignas(16) SpotLightUniform {
-    glm::vec3 position;
-    float ambient;
-    glm::vec3 color;
-    float diffuse;
-    glm::vec3 direction;
-    float specular;
-    float coneAngle;
-    float shadowRange;
-    int32_t shadowMapIndex; // Into the spot light shadow maps, or s_noShadowMap or s_castsNoShadows
-    float range; // 0 when the light has no range
-
-    alignas(16) glm::vec4 shadowBias; // The ShadowBias (constant, slope, normal offset), then the world size of a texel per unit of view depth
-    alignas(16) glm::vec4 shadowFilter; // The filter radius in texels, the strength of the map's shadow (1 full), 0, 0
-
-    glm::mat4 lightViewProjection;
-
-    std::array<float, 8> padding{}; // The stride up to a multiple of 64
-  };
-
-  struct alignas(16) DirectionalLightUniform {
-    // The shadow lookups take the light's view once and then a per-axis scale and offset per cascade, rather than a full
-    // matrix per cascade (ShadowCascade::mapScale): map coordinates = (lightView * p).xyz * scale.xyz + offset.xyz
-    glm::mat4 lightView; // Shared by every cascade
-    std::array<glm::vec4, s_maxShadowCascades> cascadeScales; // xyz mapScale, w the world size of a texel; unfitted ones 0
-    std::array<glm::vec4, s_maxShadowCascades> cascadeOffsets; // xyz mapOffset, then 0
-    glm::vec3 direction; // The way the light travels, normalized
-    float ambient;
-    glm::vec3 color;
-    float diffuse;
-    float specular;
-    int32_t shadowMapIndex; // Into the directional light shadow maps, or s_noShadowMap or s_castsNoShadows
-    int32_t cascadeCount; // The fitted cascades, 0 when none
-    float shadowDistance; // Fragments farther than this from the camera are lit; the last cascade ends here
-
-    alignas(16) glm::vec4 shadowBias; // The ShadowBias (constant, slope, normal offset), then 0
-    alignas(16) glm::vec4 shadowFilter; // The filter radius in texels, the strength of the map's shadow (1 full), 0, 0
-  };
-
-  // All three are arrays in shader storage buffers, mirrored by the structs in shaders/common/Lighting.glsl
-  static_assert(sizeof(PointLightUniform) == 512 && offsetof(PointLightUniform, position) == 0 &&
-                offsetof(PointLightUniform, color) == 16 && offsetof(PointLightUniform, shadowMapIndex) == 28 &&
-                offsetof(PointLightUniform, ambient) == 32 && offsetof(PointLightUniform, shadowRange) == 44 &&
-                offsetof(PointLightUniform, range) == 48 && offsetof(PointLightUniform, shadowBias) == 64 &&
-                offsetof(PointLightUniform, shadowFilter) == 80 &&
-                offsetof(PointLightUniform, lightViewProjections) == 96);
-  static_assert(sizeof(DirectionalLightUniform) == 272 && s_maxShadowCascades == 4 &&
-                offsetof(DirectionalLightUniform, cascadeScales) == 64 &&
-                offsetof(DirectionalLightUniform, cascadeOffsets) == 128 &&
-                offsetof(DirectionalLightUniform, direction) == 192 && offsetof(DirectionalLightUniform, ambient) == 204 &&
-                offsetof(DirectionalLightUniform, color) == 208 && offsetof(DirectionalLightUniform, diffuse) == 220 &&
-                offsetof(DirectionalLightUniform, specular) == 224 &&
-                offsetof(DirectionalLightUniform, shadowMapIndex) == 228 &&
-                offsetof(DirectionalLightUniform, cascadeCount) == 232 &&
-                offsetof(DirectionalLightUniform, shadowDistance) == 236 &&
-                offsetof(DirectionalLightUniform, shadowBias) == 240 &&
-                offsetof(DirectionalLightUniform, shadowFilter) == 256);
-  static_assert(sizeof(SpotLightUniform) == 192 && offsetof(SpotLightUniform, position) == 0 &&
-                offsetof(SpotLightUniform, color) == 16 && offsetof(SpotLightUniform, direction) == 32 &&
-                offsetof(SpotLightUniform, coneAngle) == 48 && offsetof(SpotLightUniform, shadowRange) == 52 &&
-                offsetof(SpotLightUniform, shadowMapIndex) == 56 && offsetof(SpotLightUniform, range) == 60 &&
-                offsetof(SpotLightUniform, shadowBias) == 64 && offsetof(SpotLightUniform, shadowFilter) == 80 &&
-                offsetof(SpotLightUniform, lightViewProjection) == 96);
 
   using LightUniform = std::variant<PointLightUniform, SpotLightUniform, DirectionalLightUniform>;
 

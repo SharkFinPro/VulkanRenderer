@@ -1,0 +1,93 @@
+#ifndef VKE_LIGHTUNIFORMS_H
+#define VKE_LIGHTUNIFORMS_H
+
+#include "DirectionalShadow.h"
+
+#include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace vke {
+
+  // The elements of the light set's std430 storage buffers, mirrored by the structs in shaders/common/Lighting.glsl
+  // (checked by the lightLayout test). A light's entry holds what every shader reads for it, in one 64 byte cache line.
+  // What only a shadow lookup reads is in its type's shadow array, entry m belonging to shadow map m.
+
+  struct alignas(16) PointLightUniform {
+    glm::vec3 position;
+    float range; // 0 when the light has no range
+    glm::vec3 color;
+    int32_t shadowMapIndex; // Into the point light shadow maps and shadows, or s_noShadowMap or s_castsNoShadows
+    float ambient;
+    float diffuse;
+    float specular;
+    float padding = 0.0f;
+    glm::vec4 tailPadding {}; // The stride up to 64
+  };
+
+  struct alignas(16) SpotLightUniform {
+    glm::vec3 position;
+    float range; // 0 when the light has no range
+    glm::vec3 color;
+    int32_t shadowMapIndex; // Into the spot light shadow maps and shadows, or s_noShadowMap or s_castsNoShadows
+    glm::vec3 direction;
+    float coneAngle; // In radians
+    float ambient;
+    float diffuse;
+    float specular;
+    float padding = 0.0f;
+  };
+
+  struct alignas(16) DirectionalLightUniform {
+    glm::vec3 direction; // The way the light travels, normalized
+    float padding = 0.0f;
+    glm::vec3 color;
+    int32_t shadowMapIndex; // Into the directional light shadow maps and shadows, or s_noShadowMap or s_castsNoShadows
+    float ambient;
+    float diffuse;
+    float specular;
+    float padding2 = 0.0f;
+    glm::vec4 tailPadding {}; // The stride up to 64
+  };
+
+  struct alignas(16) PointLightShadowUniform {
+    glm::vec4 bias; // The ShadowBias (constant, slope, normal offset), then the world size of a texel per unit of view depth
+    float nearPlane; // Of the shadow projections
+    float range; // Distance the shadow map covers; lit beyond it
+    float filterRadius; // In texels
+    float strength; // Of the map's shadow, 1 full
+  };
+
+  struct alignas(16) SpotLightShadowUniform {
+    glm::mat4 lightViewProjection;
+    glm::vec4 bias; // As PointLightShadowUniform
+    float filterRadius;
+    float strength;
+    glm::vec2 padding {};
+  };
+
+  struct alignas(16) DirectionalLightShadowUniform {
+    // The shadow lookups take the light's view once and then a per-axis scale and offset per cascade, rather than a full
+    // matrix per cascade (ShadowCascade::mapScale): map coordinates = (lightView * p).xyz * scale.xyz + offset.xyz
+    glm::mat4 lightView; // Shared by every cascade
+    std::array<glm::vec4, s_maxShadowCascades> cascadeScales; // xyz mapScale, w the world size of a texel; unfitted ones 0
+    std::array<glm::vec4, s_maxShadowCascades> cascadeOffsets; // xyz mapOffset, then 0
+    glm::vec4 bias; // The ShadowBias (constant, slope, normal offset), then 0
+    int32_t cascadeCount; // The fitted cascades, 0 when none
+    float shadowDistance; // Fragments farther than this from the camera are lit; the last cascade ends here
+    float filterRadius;
+    float strength;
+  };
+
+  static_assert(sizeof(PointLightUniform) == 64 && sizeof(SpotLightUniform) == 64 &&
+                sizeof(DirectionalLightUniform) == 64);
+  static_assert(sizeof(PointLightShadowUniform) == 32 && sizeof(SpotLightShadowUniform) == 96 &&
+                sizeof(DirectionalLightShadowUniform) == 224 && s_maxShadowCascades == 4);
+
+} // namespace vke
+
+#endif //VKE_LIGHTUNIFORMS_H

@@ -43,19 +43,25 @@ namespace vke {
   {
     return SpotLightUniform {
       .position = m_position,
-      .ambient = m_ambient,
-      .color = m_color,
-      .diffuse = m_diffuse,
-      .direction = m_direction,
-      .specular = m_specular,
-      .coneAngle = glm::radians(m_coneAngle),
-      .shadowRange = getEffectiveShadowRange(),
-      .shadowMapIndex = unmappedShadowIndex(),
       .range = m_range,
-      .shadowBias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset,
-                              spotShadowTexelPerDepth(m_coneAngle * 2.0f, static_cast<float>(m_shadowMapExtent.width))),
-      .shadowFilter = glm::vec4(m_shadowFilterRadius, 0.0f, 0.0f, 0.0f),
-      .lightViewProjection = getLightViewProjectionMatrix()
+      .color = m_color,
+      .shadowMapIndex = unmappedShadowIndex(),
+      .direction = m_direction,
+      .coneAngle = glm::radians(m_coneAngle),
+      .ambient = m_ambient,
+      .diffuse = m_diffuse,
+      .specular = m_specular
+    };
+  }
+
+  SpotLightShadowUniform SpotLight::getShadowUniform(const float strength) const
+  {
+    return {
+      .lightViewProjection = getLightViewProjectionMatrix(),
+      .bias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset,
+                        spotShadowTexelPerDepth(m_coneAngle * 2.0f, static_cast<float>(m_shadowMapExtent.width))),
+      .filterRadius = m_shadowFilterRadius,
+      .strength = strength
     };
   }
 
