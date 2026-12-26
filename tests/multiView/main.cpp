@@ -20,6 +20,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,7 +31,9 @@
 // --raster turns ray tracing off, --main-window runs without the dockspace and shows one view filling the main window,
 // and --script adds and removes views by itself, then adds one that is not docked and gives its window a new size every
 // frame for 60 frames (a resize builds a new render target and never idles the device), prints the count, mean and max
-// CPU time of the profiler's "Views" span over those frames, and closes the window, so a run needs no input.
+// CPU time of the profiler's "Views" span over those frames, and closes the window, so a run needs no input. Before that
+// it destroys the last and then the first view (the Scene View) by passing destroyView the live list's own entry, and
+// exits non-zero if another view than that one changed.
 //
 // --preview adds a "Preview" view with a camera of its own, docked on the right. It shows one cube the other views do
 // not, and none of the scene's cubes: the scene is submitted to every view but the preview and the cube to the preview
@@ -102,6 +105,11 @@ namespace {
   constexpr int scriptResizeFrame = 150;
   constexpr int scriptResizeStart = scriptResizeFrame + 4;
   constexpr int scriptResizeFrames = 60;
+
+  // Destroying views through getViews()'s own entries, once the resize frames' statistics have arrived
+  constexpr int scriptAddUnownedFrame = 250;
+  constexpr int scriptDestroyLastFrame = 270;
+  constexpr int scriptDestroyFirstFrame = 290;
 
   // The CPU cost of the "Views" stage (the views' ImGui layout, where a resize happens) over the resize frames. The
   // statistics of a frame arrive a few frames after it, so each is counted once, by its frame number.
@@ -331,6 +339,65 @@ namespace {
     statistics.maxMilliseconds = std::max(statistics.maxMilliseconds, views->durationMilliseconds);
   }
 
+  // Passes destroyView a reference into the live list, whose entry goes away during the call. Throws unless that view is
+  // the one destroyed and the others stay as they were.
+  void destroyListedView(vke::RenderingManager& rendering,
+                         const bool first)
+  {
+    const std::vector<std::shared_ptr<vke::View>>& views = rendering.getViews();
+
+    const size_t index = first ? 0 : views.size() - 1;
+    const std::weak_ptr<vke::View> destroyed = views[index];
+
+    // Copies of the others only, so a view the application does not hold has the list as its one owner
+    std::vector<std::shared_ptr<vke::View>> others;
+    std::vector<vk::Extent2D> extents;
+
+    for (size_t i = 0; i < views.size(); ++i)
+    {
+      if (i != index)
+      {
+        others.push_back(views[i]);
+        extents.push_back(views[i]->getExtent());
+      }
+    }
+
+    rendering.destroyView(first ? views.front() : views.back());
+
+    const std::string which = first ? "first" : "last";
+
+    if (!std::ranges::equal(views, others))
+    {
+      throw std::runtime_error("destroying the " + which + " listed view left the wrong views in the list");
+    }
+
+    if (!std::ranges::equal(others, extents, {}, [](const auto& view) { return view->getExtent(); }))
+    {
+      throw std::runtime_error("destroying the " + which + " listed view shut down another view");
+    }
+
+    if (const auto view = destroyed.lock(); view && view->getExtent() != vk::Extent2D{})
+    {
+      throw std::runtime_error("destroying the " + which + " listed view did not shut it down");
+    }
+  }
+
+  void runDestroyPhase(vke::VulkanEngine& renderer,
+                       int& nextNumber,
+                       const int frame)
+  {
+    if (frame == scriptAddUnownedFrame)
+    {
+      // Only the engine's list owns this one
+      static_cast<void>(addView(renderer, nextNumber++));
+    }
+
+    if (frame == scriptDestroyLastFrame || frame == scriptDestroyFirstFrame)
+    {
+      destroyListedView(*renderer.getRenderingManager(), frame == scriptDestroyFirstFrame);
+    }
+  }
+
   // The preview: a camera of its own, placed so the scene's cubes would show behind its cube if masks were ignored, and
   // the cube between the main camera (at z = -8) and the scene's cubes, so the Scene View would show it too
   Preview createPreview(const vke::VulkanEngine& renderer)
@@ -459,6 +526,7 @@ namespace {
     if (options.script)
     {
       runResizePhase(renderer, state.extraViews, state.nextNumber, state.resizeStatistics, state.resizeName, frame);
+      runDestroyPhase(renderer, state.nextNumber, frame);
     }
   }
 
