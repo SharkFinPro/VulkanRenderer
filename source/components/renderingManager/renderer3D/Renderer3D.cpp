@@ -1405,17 +1405,17 @@ namespace vke {
 
     for (const auto& [pipelineType, runs] : lists.pipelineRuns)
     {
-      const std::optional<VelocityVariant> variant = velocityPipelineFor(pipelineType);
+      const std::optional<VelocityVariant> variant = velocityPassPipelineFor(pipelineType, renderInfo->gbuffer);
 
-      if (!runs.empty() && variant && !(renderInfo->gbuffer && gbufferPipelineFor(pipelineType)))
+      if (!runs.empty() && variant)
       {
         renderPrepassRuns(renderInfo, pipelineManager, pipelineType, *variant, runs);
       }
     }
 
-    if (!(renderInfo->gbuffer && gbufferPipelineFor(PipelineType::volumeSurface)))
+    if (const auto variant = velocityPassPipelineFor(PipelineType::volumeSurface, renderInfo->gbuffer))
     {
-      renderPrepassVolumeSurfaces(renderInfo, pipelineManager, PipelineType::velocityVolumeSurface, lists);
+      renderPrepassVolumeSurfaces(renderInfo, pipelineManager, variant->type, lists);
     }
 
     pipelineManager->renderSwordfernVelocity(renderInfo, m_swordfernsToRender,
@@ -1446,10 +1446,10 @@ namespace vke {
   }
 
   void Renderer3D::renderPrepassRuns(const RenderInfo* renderInfo,
-                                      const std::shared_ptr<PipelineManager>& pipelineManager,
-                                      const PipelineType pipelineType,
-                                      const VelocityVariant& variant,
-                                      const std::vector<DrawRun>& runs) const
+                                     const std::shared_ptr<PipelineManager>& pipelineManager,
+                                     const PipelineType pipelineType,
+                                     const VelocityVariant& variant,
+                                     const std::vector<DrawRun>& runs) const
   {
     const auto& commandBuffer = renderInfo->commandBuffer;
     const PipelineType velocityType = variant.type;

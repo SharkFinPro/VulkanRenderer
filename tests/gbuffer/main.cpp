@@ -2,6 +2,7 @@
 // the two half floats of its image, which pipelines the pass takes, and which views want it and show it. No engine, no
 // GPU: ctest runs this.
 #include "components/pipelines/implementations/common/PipelineTypes.h"
+#include "components/renderingManager/GBuffer.h"
 #include "components/renderingManager/PostChain.h"
 #include "components/renderingManager/PostProcess.h"
 #include <glm/common.hpp>
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -130,6 +132,11 @@ namespace {
 
       // Whatever it takes would otherwise be in the velocity prepass, so the two passes cover what the prepass did
       check(!taken || vke::velocityPipelineFor(type).has_value(), "what the G-buffer takes has a velocity variant");
+
+      const bool hasVariant = vke::velocityPipelineFor(type).has_value();
+      check(vke::velocityPassPipelineFor(type, false).has_value() == hasVariant
+            && vke::velocityPassPipelineFor(type, true).has_value() == (hasVariant && !expected),
+            "the velocity pass draws everything without a G-buffer, and with one only what it does not hold");
     }
 
     check(vke::gbufferPipelineFor(PipelineType::object) == PipelineType::gbufferObject
@@ -211,6 +218,18 @@ namespace {
       check(channel == i && shader.find(line) != std::string::npos, std::string("GBufferDebug.frag has ") + names[i]);
     }
 
+    // The push block's fields in GBufferDebugPush's order, each of 4 bytes
+    std::size_t place = shader.find("layout(push_constant)");
+
+    for (const char* field : { "uint channel;", "float depthScale;", "float depthOffset;", "float farPlane;" })
+    {
+      place = place == std::string::npos ? place : shader.find(field, place);
+      check(place != std::string::npos, std::string("GBufferDebug.frag's push block has, in order, ") + field);
+    }
+
+    check(offsetof(vke::GBufferDebugPush, channel) == 0 && offsetof(vke::GBufferDebugPush, depthScale) == 4
+          && offsetof(vke::GBufferDebugPush, depthOffset) == 8 && offsetof(vke::GBufferDebugPush, farPlane) == 12
+          && sizeof(vke::GBufferDebugPush) == 16, "and GBufferDebugPush places them so");
   }
 
 } // namespace

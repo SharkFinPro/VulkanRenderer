@@ -1,6 +1,6 @@
 #include "GBufferTarget.h"
 #include "AttachmentImages.h"
-#include "GBuffer.h"
+#include "RenderTargetFormats.h"
 #include "RenderTargetLayouts.h"
 #include "VelocityTarget.h"
 #include "components/commandBuffer/CommandBuffer.h"

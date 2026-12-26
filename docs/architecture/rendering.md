@@ -188,11 +188,10 @@ the transform.
 
 ## Velocity buffer
 
-- A view that wants velocity (`velocityWanted(settings)` in `PostProcess.h`: a debug view, temporal
-  anti-aliasing, fog, which reads only its depth, and the [G-buffer](#g-buffer)) records a velocity prepass, a "Velocity" GPU span before its
-  "Scene" span, into a
-  `VelocityTarget`: a single-sample `velocityFormat` image (RG16F) and a single-sample depth image
-  (`PhysicalDevice::findDepthFormat`), at the view's extent, both sampled by later passes through one set
+- A view that wants velocity (`velocityWanted(settings)` in `PostProcess.h`: a debug view, temporal anti-aliasing, fog,
+  which reads only its depth, and the [G-buffer](#g-buffer)) records a velocity prepass, a "Velocity" GPU span before
+  its "Scene" span, into a `VelocityTarget`: a single-sample `velocityFormat` image (RG16F) and a single-sample depth
+  image (`PhysicalDevice::findDepthFormat`), at the view's extent, both sampled by later passes through one set
   (`RenderTargetLayouts::getVelocityImagesDescriptorSetLayout`: velocity at binding 0, depth at 1, readable by the
   fragment and compute stages; the temporal resolve reads it in the fragment stage). A view that does not want it
   records no pass or barrier, writes no buffer, and holds no image, set or previous-model data.
@@ -253,10 +252,10 @@ the transform.
 
 - What a view's surfaces hold for a full-screen pass to light them from. A view has one while `gbufferWanted(settings)`
   (`PostProcess.h`) holds, which only its debug views make true; `collectRenderedViews` decides it once per frame
-  (`RenderInfo::gbuffer`). A view without one records no pass or barrier for it and holds no image or set. It is raster
-  only, single sample, at the view's extent.
+  (`RenderInfo::gbuffer`). A view without one records no pass or barrier for it and holds no image or set. It is
+  rasterized, for a ray traced view too, single sample, at the view's extent.
 - It implies velocity: the velocity and depth images are those of the view's `VelocityTarget`, so there are no variants
-  without them. `GBufferTarget` adds three images (`GBuffer.h`), for 20 bytes a pixel in all:
+  without them. `GBufferTarget` adds three images (`RenderTargetFormats.h`), for 20 bytes a pixel in all:
 
   | Image | Format | Holds |
   |-------|--------|-------|
@@ -266,12 +265,13 @@ the transform.
   | velocity | RG16F | as in the [velocity buffer](#velocity-buffer) |
   | depth | `findDepthFormat` | as in the velocity buffer |
 
-  The colors are the values the textures hold, not converted from sRGB, which is what the forward shaders light with,
-  so 8 bits keep them exactly. RG16F is used because the spec requires it as a color attachment, which it does not for
-  the 16 bit normalized formats. A stored normal is within about 0.001 radians of the one encoded. A zero normal
-  encodes as +Z.
+  The colors are the values the textures hold, not converted from sRGB, which is what the forward shaders light with, so
+  8 bits keep them to within half a step (filtering blends texels). RG16F is used because the spec requires it as a
+  color attachment, which it does not for the 16 bit normalized formats. A stored normal is within about 0.001 radians
+  of the one encoded. A zero normal encodes as +Z.
 - Two passes take the place of the one velocity prepass, both from the view's culled, sorted draw lists:
-  1. the velocity pass ("Velocity" span) clears velocity and depth and draws only what the G-buffer does not hold;
+  1. the velocity pass ("Velocity" span) clears velocity and depth and draws only what the G-buffer does not hold
+     (`velocityPassPipelineFor`);
   2. the G-buffer pass ("G-buffer" span) loads both, clears the other three images and draws what
      `gbufferPipelineFor` (`PipelineTypes.h`) takes: the `object` pipeline and the volume surfaces.
 

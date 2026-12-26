@@ -217,6 +217,14 @@ namespace vke {
     return std::nullopt;
   }
 
+  // The velocity variant the velocity prepass draws a main pass pipeline's geometry with, or none when it has none or
+  // the view's G-buffer pass draws it instead
+  [[nodiscard]] constexpr std::optional<VelocityVariant> velocityPassPipelineFor(const PipelineType pipelineType,
+                                                                                 const bool gbuffer)
+  {
+    return gbuffer && gbufferPipelineFor(pipelineType) ? std::nullopt : velocityPipelineFor(pipelineType);
+  }
+
 } // namespace vke
 
 #endif //VKE_PIPELINETYPES_H
