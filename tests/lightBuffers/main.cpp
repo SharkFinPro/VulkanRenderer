@@ -1,44 +1,15 @@
 // Headless checks of how the light buffers grow (BufferGrowth.h) and that choosing a warm frame's lights and shadow
 // maps (LightSelection.h, ShadowFade.h) allocates nothing. No engine, no GPU: ctest runs this.
+#include "Allocations.h"
 #include "source/components/lighting/lights/LightSelection.h"
 #include "source/components/lighting/lights/ShadowFade.h"
 #include "source/utilities/BufferGrowth.h"
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
-#include <new>
 #include <span>
 #include <vector>
-
-namespace {
-  std::atomic<size_t> g_allocations = 0;
-}
-
-// Counts every allocation of the program; the other forms of new and delete go through these two
-void* operator new(const size_t size)
-{
-  ++g_allocations;
-
-  if (void* memory = std::malloc(size > 0 ? size : 1))
-  {
-    return memory;
-  }
-
-  throw std::bad_alloc();
-}
-
-void operator delete(void* memory) noexcept
-{
-  std::free(memory);
-}
-
-void operator delete(void* memory,
-                     size_t) noexcept
-{
-  std::free(memory);
-}
 
 namespace {
 
@@ -122,19 +93,19 @@ namespace {
     };
 
     run();
-    const size_t before = g_allocations;
+    const size_t before = allocationCount();
     run();
 
-    return g_allocations - before;
+    return allocationCount() - before;
   }
 
   void testWarmFrames()
   {
-    const size_t before = g_allocations;
+    const size_t before = allocationCount();
     // Static, so that the compiler can't remove the allocation as unused
     static std::vector<int> probe;
     probe.resize(100);
-    check(g_allocations > before, "allocations are counted");
+    check(allocationCount() > before, "allocations are counted");
 
     check(warmAllocations(40, 64, 16) == 0, "lights within the limit allocate nothing once warm");
     check(warmAllocations(200, 64, 16) == 0, "nor do more than the limit");
