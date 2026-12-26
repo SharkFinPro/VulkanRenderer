@@ -79,6 +79,7 @@ void main()
 
   if (isOutOfSight(gl_Position))
   {
+    fragColor = vec4(0.0);
     return;
   }
 

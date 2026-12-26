@@ -973,19 +973,35 @@ namespace {
     check(walk.find("lightWalkAt(uvec2(gl_FragCoord.xy), fragPos, spot)") != std::string::npos,
           "LightWalk.glsl walks a fragment from its own pixel");
 
-    const std::string fog = readFile(VKE_FOG_INJECT_COMP);
-
-    for (const char* line : { "uvec2 pixel = lightTilePixel(camera.lightTileBase, direction);",
-                              "vec3 direction = fogViewDirection(uv);", "pointLightWalkAt(pixel, position)",
-                              "spotLightWalkAt(pixel, position)" })
-    {
-      check(fog.find(line) != std::string::npos, "the fog walks the tile its froxel's sample point is seen in");
-    }
-
     const std::regex push(R"(uniform LightTileDebug \{\s*uint base;[^\n]*\s*uint walked;\s*float fullScaleLights;)"
                           R"(\s*float depthScale;[^\n]*\s*float depthOffset;\s*\})");
     check(std::regex_search(readFile(VKE_LIGHT_TILE_DEBUG_FRAG), push),
           "the debug shader's push block is LightTileDebugPush");
+  }
+
+  // What checkFog assumes of the fog's shader, and of the engine, which has to give each view with fog tiles that hold its
+  // froxels
+  void checkFogSources()
+  {
+    const std::string fog = readFile(VKE_FOG_INJECT_COMP);
+
+    for (const char* line : { "uvec2 pixel = lightTilePixel(camera.lightTileBase, direction);",
+                              "vec3 direction = fogViewDirection(uv);",
+                              "position = fog.inverseView[3].xyz + viewDirection * "
+                              "fogSliceDistance(float(froxel.z) + 0.5);",
+                              "pointLightWalkAt(pixel, position)", "spotLightWalkAt(pixel, position)" })
+    {
+      check(fog.find(line) != std::string::npos, "the fog walks the tile its froxel's sample point is seen in");
+    }
+
+    const std::string manager = readFile(VKE_RENDERING_MANAGER_CPP);
+
+    for (const char* line : { "if (!lit && !info.fog && !showsLightTiles(",
+                              "m_lightTileCameras.push_back(lightTileCamera(i));",
+                              "return coveringRayDistances(camera, range.start, range.end);" })
+    {
+      check(manager.find(line) != std::string::npos, "a view with fog gets light tiles that hold its froxels");
+    }
   }
 
 } // namespace
@@ -993,6 +1009,7 @@ namespace {
 int main()
 {
   checkShaderConstants();
+  checkFogSources();
   checkOrder();
   checkEmpty();
   checkEqualDepths();
