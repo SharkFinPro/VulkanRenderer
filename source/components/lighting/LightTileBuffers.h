@@ -42,8 +42,9 @@ namespace vke {
     LightTileBuffers(std::shared_ptr<LogicalDevice> logicalDevice,
                      vk::DescriptorPool descriptorPool);
 
-    // Builds each view's lists, in the cameras' order, and writes them for the frame. With no camera it gives the
-    // buffers up.
+    // Builds each view's lists, in the cameras' order, and writes them for the frame. With no camera it does nothing,
+    // and gives the buffers up after many such frames in a row, so lit objects leaving the view and returning don't
+    // reallocate them.
     void prepare(uint32_t currentFrame,
                  std::span<const LightTileCamera> cameras,
                  std::span<const LightSphere> points,
@@ -72,6 +73,7 @@ namespace vke {
     std::shared_ptr<DescriptorSet> m_descriptorSet;
     std::vector<Frame> m_frames;
     std::vector<LightTileList> m_lists; // One per view, reused
+    uint32_t m_idleFrames = 0;
 
     void release();
 

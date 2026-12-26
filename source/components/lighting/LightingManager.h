@@ -98,7 +98,7 @@ namespace vke {
 
     // Orders the frame's lit point and spot lights for the screen tiles of each of these cameras and writes the lists,
     // which the light tile pass completes (lights/LightTiles.h) and the lighting set binds. Call after update, before the
-    // frame records anything that binds the set; with no camera it gives the buffers up and costs nothing.
+    // frame records anything that binds the set; with no camera it costs nothing, and in time gives the buffers up.
     void prepareLightTiles(uint32_t currentFrame,
                            std::span<const LightTileCamera> cameras);
 

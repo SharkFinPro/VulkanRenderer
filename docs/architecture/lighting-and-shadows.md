@@ -21,9 +21,10 @@ buffer structs): change both sides together.
 - The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`, and their
   fragment shaders the loop over point and spot lights in `shaders/common/LightWalk.glsl`, each plugging in its own
   shading.
-- Culling by range. A raster surface fragment walks only the lights of its [light tile](#light-tiles) and the lights
-  without a range, then tests each against its own range (`lightAttenuation`, from the light's entry), so the lit
-  result is that of testing every light. The fog tests every light instead, from the cull buffer (binding 12): each lit
+- Culling by range. A fragment of an object, volume surface, curtain, dots or snake walks only the lights of its
+  [light tile](#light-tiles) and the lights without a range, then tests each against its own range
+  (`lightAttenuation`, from the light's entry), so the lit result is that of testing every light. Crosses, foliage and
+  smoke loop over every light. So does the fog, from the cull buffer (binding 12): each lit
   point and spot light's position and squared range, the point lights' entries first, so a light out of range costs 16
   bytes (`outOfRange` in `post/FogInject.comp`, mirrored by `LightCull.h`, test `lightCull`). The hit shader culls the
   same data from `LightMetadataUniform`, the uniform block at binding 0 (the counts, then room for 64 point and 64 spot
@@ -279,10 +280,11 @@ where the noise reaches them.
 ## Light tiles
 
 For each view that reads them, `LightingManager::prepareLightTiles` and a compute pass find which point and spot lights
-can reach each part of the screen. The readers are the raster lit surface shaders and the
+can reach each part of the screen. The readers are the shaders that include
+`shaders/common/LightWalk.glsl`, crosses excepted, and the
 [debug views](rendering.md#scene-color-and-the-post-chain). A view reads them when it rasterizes something lit
 (`Renderer3D::drawsWithLightTiles`) or shows one of those views; ray tracing rasterizes nothing lit, so a traced frame
-without a debug view builds, records and holds nothing.
+without a debug view builds and records nothing. The buffers are given up after 120 frames in a row without a reader.
 `lights/LightTiles.h` holds the math and the layout of a view's data, `shaders/common/LightTiles.glsl` mirrors it
 (headless test `lightTiles`).
 
