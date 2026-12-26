@@ -523,15 +523,21 @@ namespace {
 
     if (frame == 0)
     {
-      // A layout saved by another run could dock the window
+      // This size is not a layout to keep for the next run
       ImGui::GetIO().IniFilename = nullptr;
       return;
     }
 
     const ImVec2 padding = ImGui::GetStyle().WindowPadding;
-    ImGui::SetWindowSize("Scene View", ImVec2(static_cast<float>(options.viewWidth) + 2.0f * padding.x,
-                                              static_cast<float>(options.viewHeight) + 2.0f * padding.y
-                                                + ImGui::GetFrameHeight()));
+    // ImGui's units are points where the window system scales coordinates; the view covers their pixels
+    const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
+    const ImVec2 size(static_cast<float>(options.viewWidth) / scale.x,
+                      static_cast<float>(options.viewHeight) / scale.y);
+
+    // The layout a run before this one saved can hold the window collapsed
+    ImGui::SetWindowCollapsed("Scene View", false);
+    ImGui::SetWindowSize("Scene View", ImVec2(size.x + 2.0f * padding.x,
+                                              size.y + 2.0f * padding.y + ImGui::GetFrameHeight()));
   }
 
   // All the lights, or with --growing from 1 up to all of them and back
