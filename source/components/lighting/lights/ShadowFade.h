@@ -81,12 +81,10 @@ namespace vke {
     // The light's entry of the frame before, if it had one. A light submitted twice has two, one for each.
     [[nodiscard]] const Entry* claim(const uint64_t id)
     {
-      auto found = std::ranges::lower_bound(m_previous, id, {}, &Entry::id);
-
-      while (found != m_previous.end() && found->id == id && found->claimed)
-      {
-        ++found;
-      }
+      // The claimed entries of an id come before its others
+      const auto found = std::ranges::partition_point(m_previous, [id](const Entry& entry) {
+        return entry.id < id || (entry.id == id && entry.claimed);
+      });
 
       if (found == m_previous.end() || found->id != id)
       {

@@ -810,12 +810,16 @@ namespace vke {
     const size_t maxRange =
       m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxStorageBufferRange;
 
-    const auto reserve = [this, maxRange](MappedStorageBuffer& buffer, const size_t count, const size_t elementSize) {
-      const size_t needed = std::max<size_t>(count, 1);
-      requireStorageRange(grownCapacity(buffer.getCapacity(), needed, minimumLightCapacity), elementSize, maxRange,
+    // Before any buffer is replaced, since a refusal must not leave the set naming a retired one
+    for (const auto* lights : { &m_pointLightsToRender, &m_spotLightsToRender, &m_directionalLightsToRender })
+    {
+      // The entries of every type are the same size
+      requireStorageRange(grownCapacity(0, lights->size(), minimumLightCapacity), sizeof(PointLightUniform), maxRange,
                           "lights of a type");
+    }
 
-      return buffer.reserve(m_logicalDevice, needed, elementSize, minimumLightCapacity);
+    const auto reserve = [this](MappedStorageBuffer& buffer, const size_t count, const size_t elementSize) {
+      return buffer.reserve(m_logicalDevice, std::max<size_t>(count, 1), elementSize, minimumLightCapacity);
     };
 
     LightBuffers& buffers = m_lightBuffers[currentFrame];

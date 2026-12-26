@@ -78,8 +78,9 @@ A frame has no limit on lights but memory and what the device binds in one stora
 - A buffer that would pass the device's `maxStorageBufferRange` is refused with `std::runtime_error`, out of
   `VulkanEngine::render()`. The tile masks get there first: a bit per ranged light in view and 32 pixel tile, so at
   3840x2160 the 128 MiB every device binds holds about 130,000 such lights in one view (the rendered views share the
-  buffer), and the light entries 2 million of a type. A desktop GPU that binds 4 GiB holds about 2 million and 16
-  million. Frame times give out long before.
+  buffer), and the light entries 2 million of a type. A desktop GPU that binds 4 GiB holds about 2 million and 33
+  million, as the buffers grow in powers of two. Frame times give out long before: the tile pass tests each ranged
+  light in view at every tile, 0.05 ms for 4000 at 1600x900.
 
 ## Shading one light
 

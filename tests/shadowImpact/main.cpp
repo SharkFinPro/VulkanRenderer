@@ -211,6 +211,10 @@ namespace {
     check(finite, "extreme lights give finite impacts, never negative");
     check(pointImpact(notANumber, 8.0f, { 0.0f, 0.0f, 5.0f }, views) == 0.0f, "a NaN scores nothing");
     check(pointImpact(infinity, 8.0f, { 0.0f, 0.0f, 5.0f }, views) == largest, "an infinite impact is clamped");
+    check(vke::directionalShadowImpact(2.5f) == 2.5f && vke::directionalShadowImpact(infinity) == largest,
+          "a directional light's impact is its brightness, clamped");
+    check(vke::directionalShadowImpact(notANumber) == 0.0f && vke::directionalShadowImpact(-1.0f) == 0.0f,
+          "and is never negative or a NaN");
 
     const vke::ShadowVolume wide = vke::spotShadowVolume({}, { 0.0f, 0.0f, 1.0f }, largest, 0.0f, glm::radians(89.9f));
     check(std::isfinite(wide.radius) && std::isfinite(wide.center.z) && wide.radius > 0.0f,
