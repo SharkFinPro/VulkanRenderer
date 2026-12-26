@@ -308,7 +308,7 @@ the transform.
 
 ## Deferred shading
 
-- `View::setShading` (`ViewConfig::shading`) picks `ViewShading::forward`, the default, or `deferred`, from the next
+- `View::setShading` (`ViewConfig::shading`) picks `ViewShading::deferred`, the default, or `forward`, from the next
   frame on. `collectRenderedViews` decides it once per frame (`effectiveShading` in `ViewRules.h`,
   `RenderInfo::deferred`); recording never reads the view's setting. A ray traced view is shaded forward.
 - A deferred view draws what `gbufferPipelineFor` takes (the `object` pipeline and the volume surfaces) into its
@@ -335,14 +335,15 @@ the transform.
 - Other effects of the one depth per pixel: a deferred surface's edge can reach into the uncovered samples of a forward
   edge beside it, and lines and the grid lying on a deferred surface test against the depth at the pixel's center for
   every sample.
-- **When to choose it.** Deferred shading lights each pixel once, whatever the overdraw. It pays where many lights reach
-  the same pixels, where surfaces are drawn over one another, or where objects are small on screen. It costs a fixed
-  time per pixel, the G-buffer's memory and the multisampling of the silhouettes, so a scene of few lights, or of lights
-  that hardly overlap, is better left forward unless it has much overdraw.
+- **When to choose forward.** Deferred shading lights each pixel once, whatever the overdraw. It is the default because
+  it keeps complex scenes fast: where many lights reach the same pixels, where surfaces are drawn over one another, or
+  where objects are small on screen. It costs a fixed time per pixel, the G-buffer's memory and the multisampling of the
+  silhouettes, so forward shading suits a simple view that must keep those edges without temporal anti-aliasing, or
+  that is short of memory.
 
-  GPU ms a frame, forward / deferred, with `manyLights --raster --no-shadows` in Release on an RTX 3070 Ti (half point,
-  half spot lights, no temporal anti-aliasing). `--overdraw` N hides N layers under the ground and draws them first, the
-  worst order for forward shading:
+  GPU ms a frame, forward / deferred, with `manyLights --raster --no-shadows` (and `--forward`) in Release on an
+  RTX 3070 Ti (half point, half spot lights, no temporal anti-aliasing). `--overdraw` N hides N layers under the ground
+  and draws them first, the worst order for forward shading:
 
   | Size, overdraw | 16 lights, range 12 | 256, range 12 | 1000, range 12 | 1000, range 4 | 4000, range 4 |
   |----------------|------|------|------|------|------|

@@ -4,16 +4,16 @@
 #include <source/components/renderingManager/ViewRules.h>
 #include <string_view>
 
-// Reads --deferred, which gives the app's views deferred shading (View::setShading); false for any other flag
+// Reads --forward, which gives the app's views forward shading (View::setShading); false for any other flag
 inline bool parseShadingFlag(const std::string_view flag,
                              vke::ViewShading& shading)
 {
-  if (flag != "--deferred")
+  if (flag != "--forward")
   {
     return false;
   }
 
-  shading = vke::ViewShading::deferred;
+  shading = vke::ViewShading::forward;
 
   return true;
 }

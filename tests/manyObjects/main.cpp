@@ -51,7 +51,7 @@ struct Options {
   uint32_t frameRateLimit = 0;
   uint32_t uniqueTextures = 0;
   bool rayTracing = false;
-  vke::ViewShading shading = vke::ViewShading::forward;
+  vke::ViewShading shading = vke::ViewShading::deferred;
   std::optional<vke::PresentMode> presentMode;
 };
 
@@ -170,7 +170,7 @@ int main(int argc, char** argv)
     if (!parseOptions(argc, argv, options))
     {
       std::cerr << "Usage: manyObjects [--objects N (>= 1)] [--frames N] [--warmup N] [--frame-rate-limit N (0 = unlimited)]"
-                << " [--unique-textures N] [--ray-tracing] [--deferred]"
+                << " [--unique-textures N] [--ray-tracing] [--forward]"
                 << " [--present-mode fifo|fifoRelaxed|mailbox|immediate]" << std::endl;
       return EXIT_FAILURE;
     }

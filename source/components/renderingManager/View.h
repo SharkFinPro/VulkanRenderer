@@ -43,8 +43,8 @@ namespace vke {
     float farPlane = 1000.0f;
     // Whether Renderer2D's submissions are drawn over this view
     bool draws2D = true;
-    // Forward or deferred shading (View::setShading). createView throws std::invalid_argument for an unknown value.
-    ViewShading shading = ViewShading::forward;
+    // Deferred or forward shading (View::setShading). createView throws std::invalid_argument for an unknown value.
+    ViewShading shading = ViewShading::deferred;
     // The tonemapping operator and exposure (View::setPostProcessSettings); the defaults show the scene unscaled and
     // clamped. createView throws std::invalid_argument unless isValidPostProcessSettings.
     PostProcessSettings postProcess;
@@ -130,13 +130,13 @@ namespace vke {
     // resize, start fresh as well.
     void resetMotionHistory();
 
-    // How the view's objects (the object pipeline) and volume surfaces are lit, from the next frame. deferred draws
-    // them into a G-buffer, which the view then holds (20 bytes a pixel with the velocity and depth it records too),
-    // and lights each pixel once in a full screen pass: worth it where many lights reach surfaces that are overdrawn or
-    // made of many small triangles, not where few lights or little geometry make forward cheap. Their opaque
-    // silhouettes get no multisampling; temporal anti-aliasing smooths them. Everything else is drawn forward, on top.
-    // While ray tracing is on the view ignores this: a traced view records no lighting pass and holds no G-buffer for
-    // it. Throws std::invalid_argument for an unknown value.
+    // How the view's objects (the object pipeline) and volume surfaces are lit, from the next frame. deferred, the
+    // default, draws them into a G-buffer, which the view then holds (20 bytes a pixel with the velocity and depth it
+    // records too), and lights each pixel once in a full screen pass, so many lights and overdraw stay cheap. Their
+    // opaque silhouettes get no multisampling; temporal anti-aliasing (TaaSettings) smooths them. forward lights them
+    // as they are drawn: multisampled, without that memory, and a little faster in a simple scene. Everything else is
+    // drawn forward, on top, in both. While ray tracing is on the view ignores this: a traced view records no lighting
+    // pass and holds no G-buffer for it. Throws std::invalid_argument for an unknown value.
     void setShading(ViewShading shading);
 
     [[nodiscard]] ViewShading getShading() const;
@@ -201,7 +201,7 @@ namespace vke {
 
     bool m_draws2D;
 
-    ViewShading m_shading = ViewShading::forward;
+    ViewShading m_shading = ViewShading::deferred;
 
     PostProcessSettings m_postProcess;
 

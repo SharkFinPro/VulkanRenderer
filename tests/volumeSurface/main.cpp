@@ -81,7 +81,7 @@ namespace {
     uint32_t pause = 90;
     std::optional<vke::PresentMode> presentMode;
     std::optional<bool> rayTracing;
-    vke::ViewShading shading = vke::ViewShading::forward;
+    vke::ViewShading shading = vke::ViewShading::deferred;
   };
 
   struct Brush {
@@ -1120,7 +1120,7 @@ int main(int argc, char** argv)
     {
       std::cerr << "Usage: volumeSurface [--frames N] [--warmup N] [--burst N (>= 1)] [--pause N]"
                 << " [--frame-rate-limit N (0 = unlimited)] [--present-mode fifo|fifoRelaxed|mailbox|immediate]"
-                << " [--ray-tracing on|off] [--deferred]" << std::endl;
+                << " [--ray-tracing on|off] [--forward]" << std::endl;
       return EXIT_FAILURE;
     }
 

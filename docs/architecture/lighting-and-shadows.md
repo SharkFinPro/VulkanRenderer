@@ -69,11 +69,12 @@ A frame has no limit on lights but memory and what the device binds in one stora
   place cost as much as lights without a range there.
 - A light without a range, and every directional light, reaches everything and cannot be culled, so every shaded
   pixel, froxel, hit and smoke particle pays for it. On an RTX 3070 Ti, with geometry over about half of a 1600x900
-  view (`manyLights`, Release), each light without a range adds about 24 us of GPU time to a raster frame, 22 us to a
-  traced one and 115 to 130 us to a traced one with shadows: 1000 of them take 24, 22 and 117 ms. A directional light
+  view (`manyLights`, Release), each light without a range adds about 24 us of GPU time to a forward raster frame, 22
+  us to a traced one and 115 to 130 us to a traced one with shadows: 1000 of them take 24, 22 and 117 ms. A directional light
   adds about 9 us in raster, 7 us traced and 11 us with its shadow rays.
 - Ranged lights that hardly overlap cost far less than their count: 16 and 4000 of them draw in 0.30 and 0.41 ms in
-  raster and trace in 0.27 and 0.45 ms. With range 12 over the same 40 m square, 4000 take 6.9 and 7.9 ms.
+  forward raster and trace in 0.27 and 0.45 ms. With range 12 over the same 40 m square, 4000 take 6.9 and 7.9 ms.
+  [Deferred shading](rendering.md#deferred-shading), the default, has its own table.
 - `Smoke.vert` and `Crosses.frag` walk every light, ranged or not.
 - A buffer that would pass the device's `maxStorageBufferRange` is refused with `std::runtime_error`, out of
   `VulkanEngine::render()`. The tile masks get there first: a bit per ranged light in view and 32 pixel tile, so at
