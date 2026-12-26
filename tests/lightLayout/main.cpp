@@ -268,6 +268,21 @@ namespace {
     return failures;
   }
 
+  // The hit shaders walk the light hierarchy past this many lights, which is when the engine builds it
+  int checkCullCount()
+  {
+    const std::string count = std::to_string(vke::s_lightCulls);
+
+    if (readFile(VKE_HIT_LIGHTS_GLSL).find("const int lightCulls = " + count + ";") != std::string::npos)
+    {
+      return 0;
+    }
+
+    std::cerr << "FAIL: the hit shaders do not take " << count << " cull entries of a type\n";
+
+    return 1;
+  }
+
   // Binding 0, of which the raster and fog shaders declare the counts alone
   int checkMetadataDeclarations()
   {
@@ -299,9 +314,9 @@ int main()
   }
 
   const int failures = checkLightEntries(source) + checkShadowEntries(source) + checkMetadataDeclarations() +
-                       checkViewDeclarations();
+                       checkViewDeclarations() + checkCullCount();
 
-  std::cout << 12 - failures << "/12 light layouts match\n";
+  std::cout << 13 - failures << "/13 light layouts match\n";
 
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -255,8 +255,8 @@ vec3 shadeSpotLight(int i, Surface surface)
 
 // What the hierarchy's lights of one type add. Each invocation walks the tree on its own, and shades its next light
 // once no other invocation of the subgroup has one earlier in the walk, so nearby hits trace their shadow rays toward
-// the same light together, as the loops over the cull masks do. Every invocation of the subgroup must call this
-// together.
+// the same light together, as the loops over the cull masks do. Whichever invocations of the subgroup are here,
+// each is given all of its own lights.
 vec3 shadeHierarchyLights(bool spot, Surface surface)
 {
   vec3 result = vec3(0);

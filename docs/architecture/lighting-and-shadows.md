@@ -361,8 +361,7 @@ shaders.
   surface and foliage hits walk on their own.
 - It never misses a light that adds anything. A leaf holds a point within its squared range times 1.0001, as the
   test of a cull entry does, and each box is wide enough for that in float math. A range whose square overflows holds
-  every
-  point. A caller that walks with a point other than the one it shades tests the light again at that one.
+  every point. A caller that walks with a point other than the one it shades tests the light again at that one.
 - One buffer per frame in flight holds the point lights' nodes, the spot lights' nodes, and then the indices of the
   lights without a range, points and then spots, which a hit walks whole. It grows as the light buffers do
   (`MappedStorageBuffer`), is read through its device address, so it takes no descriptor binding, and the metadata
