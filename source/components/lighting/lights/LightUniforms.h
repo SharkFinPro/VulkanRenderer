@@ -14,9 +14,9 @@
 namespace vke {
 
   // The light set's uniform block, and the elements of its std430 storage buffers, mirrored by the structs in
-  // shaders/common/Lighting.glsl
-  // (checked by the lightLayout test). A light's entry holds what every shader reads for it, in one 64 byte cache line.
-  // What only a shadow lookup reads is in its type's shadow array, entry m belonging to shadow map m.
+  // shaders/common/Lighting.glsl (checked by the lightLayout test). A light's entry holds what every shader reads for
+  // it, in one 64 byte cache line. What only a shadow lookup reads is in its type's shadow array, entry m belonging to
+  // shadow map m.
 
   // The point lights, and the spot lights, the ray tracing hit shader reaches (object.rchit)
   inline constexpr uint32_t s_hitShaderLights = 64;
