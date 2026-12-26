@@ -45,23 +45,24 @@ namespace {
     bool casts = true;
   };
 
-  // One type's frames as LightingManager makes them: the first lights of the submission are the ones in the buffer
+  // One type's frames as LightingManager makes them: the first lights of the submission are the ones lit
   struct Frames {
     vke::ShadowFade fade;
     vke::ShadowMapScratch scratch;
     vke::ShadowMapAssignment target;
     vke::ShadowMapAssignment shown;
+    size_t slots = vke::s_maxLightsPerType;
 
     void next(const std::vector<Light>& lights,
               const size_t maxMaps,
               const float seconds = frameSeconds)
     {
-      std::vector<uint32_t> lit(std::min(lights.size(), vke::s_maxLightsPerType));
+      std::vector<uint32_t> lit(std::min(lights.size(), slots));
       std::iota(lit.begin(), lit.end(), 0u);
 
-      target = vke::assignShadowMaps(maxMaps, lights.size(), lit, [&](const size_t i) { return lights[i].casts; },
-                                     [&](const size_t i) { return lights[i].impact; }, scratch);
-      shown = fade.apply(maxMaps, lit, target, scratch, [&](const size_t i) { return lights[i].id; }, seconds);
+      vke::assignShadowMaps(maxMaps, lights.size(), lit, [&](const size_t i) { return lights[i].casts; },
+                            [&](const size_t i) { return lights[i].impact; }, scratch, target);
+      fade.apply(maxMaps, lit, target, scratch, [&](const size_t i) { return lights[i].id; }, seconds, shown);
     }
   };
 
@@ -87,7 +88,7 @@ namespace {
     {
       const int32_t map = assignment.mapOf[slot];
 
-      if (map >= 0 && (static_cast<uint32_t>(map) >= assignment.count || assignment.lightOf[map] != slot))
+      if (map >= 0 && (static_cast<uint32_t>(map) >= assignment.count() || assignment.lightOf[map] != slot))
       {
         return false;
       }
@@ -95,7 +96,7 @@ namespace {
       mapped += map >= 0 ? 1 : 0;
     }
 
-    return mapped == assignment.count && assignment.count <= maxMaps;
+    return mapped == assignment.count() && assignment.count() <= maxMaps;
   }
 
   // Two lights for one map, the first at full strength
@@ -194,7 +195,7 @@ namespace {
     Frames frames = settledPair(lights);
     std::swap(lights[0].impact, lights[1].impact);
     frames.next(lights, 0);
-    check(frames.shown.count == 0, "a frame that draws no maps shows none");
+    check(frames.shown.count() == 0, "a frame that draws no maps shows none");
 
     frames.next(lights, 1);
     check(strengthOf(frames.shown, 1) == 1.0f, "and the next shows its own at once");
@@ -214,7 +215,7 @@ namespace {
     lights[0].id = 3;
     frames.next(lights, 1);
 
-    check(strengthOf(frames.shown, 0) == 1.0f && frames.shown.count == 1, "a new light starts as new");
+    check(strengthOf(frames.shown, 0) == 1.0f && frames.shown.count() == 1, "a new light starts as new");
 
     lights[0] = { .id = 4, .impact = 0.5f };
     frames.next(lights, 1);
@@ -323,7 +324,7 @@ namespace {
       Frames frames;
       frames.next(lights, maxMaps);
       const size_t most = std::min(maxMaps, vke::s_maxLightsPerType);
-      check(frames.shown.count == most && isConsistent(frames.shown, most), "a map for each light up to the limit");
+      check(frames.shown.count() == most && isConsistent(frames.shown, most), "a map for each light up to the limit");
 
       // The first light in the buffer gives its map to none, the rest keep theirs
       lights[0].casts = false;
@@ -331,6 +332,40 @@ namespace {
       check(frames.shown.mapOf[0] < 0 && isConsistent(frames.shown, most) && strengthOf(frames.shown, 1) == 1.0f,
             "and one that stops casting gives it up");
     }
+  }
+
+  // Nothing but the constants limits the lights to 64: hundreds of lights and maps fade as a few do
+  void testSeveralHundred()
+  {
+    constexpr size_t maxMaps = 300;
+    std::vector<Light> lights;
+
+    for (uint64_t id = 1; id <= 700; ++id)
+    {
+      lights.push_back({ id, static_cast<float>(701 - id) });
+    }
+
+    Frames frames;
+    frames.slots = 500;
+    frames.next(lights, maxMaps);
+    check(frames.shown.count() == maxMaps && isConsistent(frames.shown, maxMaps), "three hundred maps are shown");
+
+    for (size_t i = 0; i < 100; ++i)
+    {
+      lights[i].impact = 0.5f;
+    }
+
+    frames.next(lights, maxMaps);
+    check(isConsistent(frames.shown, maxMaps) && isNear(strengthOf(frames.shown, 0), 1.0f - step) &&
+            strengthOf(frames.shown, 300) == 0.0f, "a hundred of them hand theirs over a step at a time");
+
+    for (int frame = 0; frame < 60; ++frame)
+    {
+      frames.next(lights, maxMaps);
+    }
+
+    check(frames.shown.mapOf[0] < 0 && strengthOf(frames.shown, 300) == 1.0f && isConsistent(frames.shown, maxMaps),
+          "and end with them handed over");
   }
 
   struct Caster {
@@ -457,7 +492,7 @@ namespace {
       frames.next(seenFrom(casters, 270.0f), defaultMaps);
     }
 
-    bool plain = frames.shown.count > 0;
+    bool plain = frames.shown.count() > 0;
 
     for (size_t slot = 0; slot < casters.size(); ++slot)
     {
@@ -480,6 +515,7 @@ int main()
   testSubmittedTwice();
   testReordered();
   testManyMaps();
+  testSeveralHundred();
   testTurning();
   testSettles();
 

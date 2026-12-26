@@ -186,6 +186,10 @@ add_subdirectory(lightSelection)
 add_test(NAME lightSelection COMMAND lightSelection)
 add_dependencies(build_all lightSelection)
 
+add_subdirectory(lightBuffers)
+add_test(NAME lightBuffers COMMAND lightBuffers)
+add_dependencies(build_all lightBuffers)
+
 add_subdirectory(shadowFade)
 add_test(NAME shadowFade COMMAND shadowFade)
 add_dependencies(build_all shadowFade)
