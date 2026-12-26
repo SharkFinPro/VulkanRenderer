@@ -62,18 +62,16 @@ Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.
   it reads; `RenderInfo::fog`), and makes a traced frame render the shadow maps
   ([rendering.md](../../../docs/architecture/rendering.md#volumetric-fog)).
 - A view's G-buffer images (`GBufferTarget`) exist only while `gbufferWanted`, set by `setGBufferWanted` after the
-  velocity images it shares; recording follows `RenderInfo::gbuffer`. A change to how a forward shader gets albedo,
+  velocity images it shares; recording follows `RenderInfo::gbuffer`, and
+  [deferred shading](../../../docs/architecture/rendering.md#deferred-shading) `RenderInfo::deferred`. A change to how a forward shader gets albedo,
   specular color or normal goes in the include the G-buffer shader shares
   ([rendering.md](../../../docs/architecture/rendering.md#g-buffer)).
 - A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (debug view, TAA, fog, G-buffer), set by
-  `RenderTarget::setVelocityWanted` in `collectRenderedViews`; the prepass and the debug pass follow the collected
-  decision (`RenderInfo::velocity`, `RenderTarget::getDebugView`), never the live settings. A view that does not want
-  velocity records no pass or barrier, writes no previous-model data and holds no image; a frame no rendered view
-  wants it for retires the previous-model buffers (`ObjectTable::releasePrevious`). Previous transforms follow
-  [rendering.md](../../../docs/architecture/rendering.md#velocity-buffer): the camera's in `MotionHistory`, an
-  object's in the `TransformHistory` the renderer keeps on it; never grow `ObjectData` for them. A new opaque pipeline
-  drawn in the scene pass gets a velocity variant (`velocityPipelineFor`) that culls as it does and says whether it
-  declares its push constants, or the pixels it covers show the background velocity.
+  `RenderTarget::setVelocityWanted` in `collectRenderedViews`; recording follows the collected decision
+  (`RenderInfo::velocity`, `RenderTarget::getDebugView`), never the live settings. A new opaque pipeline drawn in the
+  scene pass gets a velocity variant (`velocityPipelineFor`), or the pixels it covers show the background velocity. For
+  previous transforms and what a variant must declare see
+  [rendering.md](../../../docs/architecture/rendering.md#velocity-buffer); never grow `ObjectData` for them.
 - A view's temporal anti-aliasing (`TemporalTarget`, `Temporal.h`) exists only while `taaActive`, set by
   `RenderTarget::setTemporalWanted` in `collectRenderedViews`, and the chain and the jitter follow that collected
   decision. Everything that rasterizes or traces into the scene color uses `RenderInfo::getJitteredProjectionMatrix()`;

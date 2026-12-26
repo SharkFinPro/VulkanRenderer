@@ -316,9 +316,10 @@ namespace {
     int taaToggleFrames = 0;
     int fogToggleFrames = 0;
     bool orbitCamera = false;
+    vke::ViewShading shading = vke::ViewShading::forward;
   };
 
-  // Reads any of the post processing, bloom and motion flags; false when argv[i] is another flag
+  // Reads any of the shading, post processing, bloom and motion flags; false when argv[i] is another flag
   bool parsePostFlags(const int argc,
                       char** argv,
                       int& i,
@@ -345,7 +346,8 @@ namespace {
       return true;
     }
 
-    return parsePostProcessFlag(argc, argv, i, flags.settings)
+    return parseShadingFlag(argv[i], flags.shading)
+      || parsePostProcessFlag(argc, argv, i, flags.settings)
       || parseBloomFlag(argc, argv, i, flags.settings.bloom, flags.bloomToggleFrames)
       || parseTaaFlag(argc, argv, i, flags.settings.taa)
       || parseFogFlag(argc, argv, i, flags.settings.fog);
@@ -473,7 +475,7 @@ int main(const int argc,
     // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
     // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
     // --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view NAME (velocity,
-    // gbufferNormal...) shows a buffer
+    // gbufferNormal...) shows a buffer; --deferred shades the views deferred (raster)
     PostFlags postFlags;
     bool raster = false;
     bool secondView = false;
@@ -589,6 +591,7 @@ int main(const int argc,
     const auto sceneView = renderer.getRenderingManager()->createView({
       .name = "Scene View",
       .camera = viewCamera(postFlags, renderer),
+      .shading = postFlags.shading,
       .postProcess = postFlags.settings
     });
 
@@ -599,7 +602,8 @@ int main(const int argc,
     {
       const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{ .position = { 153.0f, -6.0f, 108.0f } });
 
-      secondViewHandle = renderer.getRenderingManager()->createView({ .name = "Second View", .camera = camera, .postProcess = postFlags.settings });
+      secondViewHandle = renderer.getRenderingManager()->createView(
+        { .name = "Second View", .camera = camera, .shading = postFlags.shading, .postProcess = postFlags.settings });
 
       // Half the window, so the view is wide enough to show the pillar and its shadow
       renderer.getImGuiInstance()->setRightDockPercent(0.5f);

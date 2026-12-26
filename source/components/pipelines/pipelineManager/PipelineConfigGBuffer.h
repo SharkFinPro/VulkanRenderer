@@ -4,13 +4,14 @@
 #include "PipelineConfigVelocity.h"
 #include "components/pipelines/implementations/common/GraphicsPipelineStates.h"
 #include "components/pipelines/GraphicsPipeline.h"
+#include "components/renderingManager/Deferred.h"
 #include "components/renderingManager/GBuffer.h"
 #include "components/renderingManager/RenderTargetFormats.h"
 #include <vulkan/vulkan_raii.hpp>
 
 // The G-buffer pipelines: single sample, the velocity image and the three G-buffer images as color attachments, the
 // depth test and culling of the main pipelines they stand for. They take the velocity pipelines' sets (scene at 0,
-// velocity at 2) with the main pipeline's material set at 1.
+// velocity at 2) with the main pipeline's material set at 1. The lighting pass that reads them is here too.
 namespace vke::PipelineConfig {
 
   inline void useGBufferAttachments(GraphicsPipelineOptions& options)
@@ -65,6 +66,42 @@ namespace vke::PipelineConfig {
     };
 
     return options;
+  }
+
+  // The deferred lighting pass (lighting/DeferredLighting.frag): a fullscreen pass in the multisampled scene pass that
+  // writes color and depth, reading the G-buffer at set 0 and the lighting set at set 1
+  inline GraphicsPipelineOptions createDeferredLightingPipelineOptions(
+    const std::shared_ptr<LogicalDevice>& logicalDevice,
+    const vk::DescriptorSetLayout gbufferLayout,
+    const vk::DescriptorSetLayout lightingLayout)
+  {
+    return {
+      .shaders {
+        .vertexShader = "assets/shaders/Outline.vert.spv",
+        .fragmentShader = "assets/shaders/lighting/DeferredLighting.frag.spv"
+      },
+      .states {
+        .colorBlendState = gps::colorBlendState,
+        .depthStencilState = gps::depthStencilStateWriteAlways,
+        .dynamicState = gps::dynamicState,
+        .inputAssemblyState = gps::inputAssemblyStateTriangleList,
+        .multisampleState = gps::getMultsampleState(logicalDevice),
+        .rasterizationState = gps::rasterizationStateNoCull,
+        .vertexInputState = gps::vertexInputStateRaw,
+        .viewportState = gps::viewportState
+      },
+      .pushConstantRanges {
+        {
+          .stageFlags = vk::ShaderStageFlagBits::eFragment,
+          .offset = 0,
+          .size = sizeof(DeferredLightingPush)
+        }
+      },
+      .descriptorSetLayouts {
+        gbufferLayout,
+        lightingLayout
+      }
+    };
   }
 
 } // namespace vke::PipelineConfig

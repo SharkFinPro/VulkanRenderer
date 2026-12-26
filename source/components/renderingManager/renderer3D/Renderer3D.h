@@ -189,14 +189,18 @@ namespace vke {
                    const std::shared_ptr<PipelineManager>& pipelineManager) const;
 
     // Whether render() draws anything in the view at viewIndex whose fragments read the view's light tiles, after
-    // updateSceneData. renderViewOnly draws nothing that does.
+    // updateSceneData, the deferred lighting pass of what the view's G-buffer holds included. renderViewOnly draws
+    // nothing that does.
     [[nodiscard]] bool drawsWithLightTiles(size_t viewIndex) const;
 
-    // The scene pass of the view at viewIndex
+    // The scene pass of the view at viewIndex. In a deferred view (RenderInfo::deferred) its objects and volume
+    // surfaces are lit by a full screen pass from gbufferSet (GBufferTarget), drawn first, and the rest is drawn forward
+    // over it; gbufferSet is null otherwise.
     void render(const RenderInfo* renderInfo,
                 const std::shared_ptr<PipelineManager>& pipelineManager,
                 const std::shared_ptr<LightingManager>& lightingManager,
-                size_t viewIndex);
+                size_t viewIndex,
+                vk::DescriptorSet gbufferSet);
 
     // Draws the lines submitted with DebugDepth::onTop. Call after everything else in the scene pass, outlines
     // included, so that nothing covers them.
@@ -673,6 +677,16 @@ namespace vke {
 
     // Empties every view's lists of the frame
     void clearViewLists();
+
+    // Whether the G-buffer holds anything of the lists (gbufferPipelineFor), which the lighting pass then lights
+    [[nodiscard]] static bool hasGBufferDraws(const ViewDrawLists& lists);
+
+    // The deferred lighting pass: a full screen triangle that lights the pixels the G-buffer marks and writes their
+    // depth (shaders/lighting/DeferredLighting.frag)
+    void renderDeferredLighting(const RenderInfo* renderInfo,
+                                const std::shared_ptr<PipelineManager>& pipelineManager,
+                                const std::shared_ptr<LightingManager>& lightingManager,
+                                vk::DescriptorSet gbufferSet) const;
 
     void renderRenderObjectsByPipeline(const RenderInfo* renderInfo,
                                        const std::shared_ptr<PipelineManager>& pipelineManager,

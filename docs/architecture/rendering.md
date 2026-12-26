@@ -188,8 +188,8 @@ the transform.
 
 ## Velocity buffer
 
-- A view that wants velocity (`velocityWanted(settings)` in `PostProcess.h`: a debug view, temporal anti-aliasing, fog,
-  which reads only its depth, and the [G-buffer](#g-buffer)) records a velocity prepass, a "Velocity" GPU span before
+- A view that wants velocity (`velocityWanted(settings, shading)` in `PostProcess.h`: a debug view, temporal
+  anti-aliasing, fog, which reads only its depth, and the [G-buffer](#g-buffer)) records a velocity prepass, a "Velocity" GPU span before
   its "Scene" span, into a `VelocityTarget`: a single-sample `velocityFormat` image (RG16F) and a single-sample depth
   image (`PhysicalDevice::findDepthFormat`), at the view's extent, both sampled by later passes through one set
   (`RenderTargetLayouts::getVelocityImagesDescriptorSetLayout`: velocity at binding 0, depth at 1, readable by the
@@ -250,8 +250,9 @@ the transform.
 
 ## G-buffer
 
-- What a view's surfaces hold for a full-screen pass to light them from. A view has one while `gbufferWanted(settings)`
-  (`PostProcess.h`) holds, which only its debug views make true; `collectRenderedViews` decides it once per frame
+- What a view's surfaces hold for a full-screen pass to light them from. A view has one while
+  `gbufferWanted(settings, shading)` (`PostProcess.h`) holds, for [deferred shading](#deferred-shading) and for its
+  G-buffer debug views; `collectRenderedViews` decides it once per frame
   (`RenderInfo::gbuffer`). A view without one records no pass or barrier for it and holds no image or set. It is
   rasterized, for a ray traced view too, single sample, at the view's extent.
 - It implies velocity: the velocity and depth images are those of the view's `VelocityTarget`, so there are no variants
@@ -288,6 +289,42 @@ the transform.
   `gbufferSpecular`, `gbufferNormal` or `gbufferDepth`) show the color, the specular color, the normal as
   0.5 + 0.5 n, and the distance in front of the camera on a log scale up to the far plane. Unmarked pixels are
   magenta: bright over geometry, dark over the background, and in the depth view a tint over their shade.
+
+## Deferred shading
+
+- `View::setShading` (`ViewConfig::shading`) picks `ViewShading::forward`, the default, or `deferred`, from the next
+  frame on. `collectRenderedViews` decides it once per frame (`effectiveShading` in `ViewRules.h`,
+  `RenderInfo::deferred`); recording never reads the view's setting. A ray traced view is shaded forward.
+- A deferred view draws what `gbufferPipelineFor` takes (the `object` pipeline and the volume surfaces) into its
+  [G-buffer](#g-buffer) only. In the scene pass a fullscreen triangle (`lighting/DeferredLighting.frag`,
+  `PipelineType::deferredLighting`, the "Deferred lighting" span inside "Scene") lights each marked pixel once and
+  writes its depth to every sample, before everything else, which is drawn forward over it as in a forward view. A
+  frame with nothing for the G-buffer draws no lighting pass.
+- The lights are summed by `common/SurfaceLighting.glsl`, which `objects.frag` and `VolumeSurface.frag` use too, from
+  the same shadow maps and the same [light tiles](lighting-and-shadows.md#light-tiles).
+- The position is rebuilt from the depth (`common/DeferredPosition.glsl`, `Deferred.h`, headless test `deferred`): the
+  view depth from the projection's terms, then the ray through the pixel's center, rotated into the world by a matrix
+  composed in double precision from the jittered projection that rasterized it. What limits it is the depth image: a
+  32 bit float depth moves a point along its ray by about d² / near / 2^25 at view depth d, so with near 0.1 and far
+  1000 about 0.00004 world units at 10, 0.004 at 100 and 0.7 at the far plane. A 24 bit depth, where the device has no
+  float one, costs about half as much again at the far plane and nothing near the camera. Raising the near plane
+  shrinks both.
+- What differs from forward shading, away from silhouettes, is rounding: that of the position, and of the 8 bit
+  colors and the octahedral normal. It shows where a light is decided by a hard step (the edge of a spot light's cone,
+  a shadow map comparison), which can fall to the other side in single pixels.
+- **Silhouettes have no multisampling.** The G-buffer is single sample, so the edges of deferred surfaces alias; use
+  temporal anti-aliasing with a deferred view.
+- A pixel whose center something drawn forward covers is unmarked, yet some of its samples may show what lies behind.
+  Where such a pixel has geometry and one of its 3x3 neighbors is marked and farther, the pass lights it as that
+  neighbor, at the neighbor's position and depth (`common/DeferredNeighbor.glsl`: edge neighbors before diagonal ones,
+  the nearest of them first). Inside dense forward geometry, where no neighbor is marked, such samples keep what the
+  sky pass left, so fine foliage in front of a deferred surface can show specks of sky.
+- Other effects of the one depth per pixel: a deferred surface's edge can reach into the uncovered samples of a forward
+  edge beside it, and lines and the grid lying on a deferred surface test against the depth at the pixel's center for
+  every sample.
+- **When to choose it.** Deferred shading lights each pixel once, whatever the overdraw, so it can gain where many
+  lights meet surfaces drawn over one another. It costs the G-buffer's memory (20 bytes a pixel) and passes, and the
+  multisampling of the silhouettes, so a scene with little overdraw or few lights is better left forward.
 
 ## Temporal anti-aliasing
 

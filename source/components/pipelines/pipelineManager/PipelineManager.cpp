@@ -190,7 +190,7 @@ namespace vke {
 
     createVelocityPipelines(assetManager, renderingManager);
 
-    createGBufferPipelines(assetManager, renderingManager);
+    createGBufferPipelines(assetManager, renderingManager, lightingManager);
 
     createMiscPipelines(assetManager, renderingManager, lightingManager);
 
@@ -342,7 +342,8 @@ namespace vke {
   }
 
   void PipelineManager::createGBufferPipelines(const std::shared_ptr<AssetManager>& assetManager,
-                                               const std::shared_ptr<RenderingManager>& renderingManager)
+                                               const std::shared_ptr<RenderingManager>& renderingManager,
+                                               const std::shared_ptr<LightingManager>& lightingManager)
   {
     const auto renderer3D = renderingManager->getRenderer3D();
     const auto sceneLayout = renderer3D->getSceneDescriptorSetLayout();
@@ -358,6 +359,11 @@ namespace vke {
 
     createGraphicsPipeline(PipelineType::gbufferDebug,
       PipelineConfig::createGBufferDebugPipelineOptions(renderingManager->getGBufferDescriptorSetLayout()));
+
+    createGraphicsPipeline(PipelineType::deferredLighting,
+      PipelineConfig::createDeferredLightingPipelineOptions(m_logicalDevice,
+        renderingManager->getGBufferDescriptorSetLayout(),
+        lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout()));
   }
 
   void PipelineManager::createMiscPipelines(const std::shared_ptr<AssetManager>& assetManager,

@@ -20,6 +20,7 @@
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/lighting/lights/Light.h>
 #include <source/components/lighting/lights/SpotLight.h>
+#include "../common/shading.h"
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
@@ -80,6 +81,7 @@ namespace {
     uint32_t pause = 90;
     std::optional<vke::PresentMode> presentMode;
     std::optional<bool> rayTracing;
+    vke::ViewShading shading = vke::ViewShading::forward;
   };
 
   struct Brush {
@@ -463,6 +465,11 @@ namespace {
         }
 
         options.rayTracing = std::strcmp(argv[++i], "on") == 0;
+        continue;
+      }
+
+      if (parseShadingFlag(argv[i], options.shading))
+      {
         continue;
       }
 
@@ -1019,7 +1026,8 @@ namespace {
   {
     vke::VulkanEngine renderer(createConfig());
 
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+    const auto sceneView = renderer.getRenderingManager()->createView(
+      { .name = "Scene View", .camera = renderer.getCamera(), .shading = options.shading });
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
@@ -1112,7 +1120,7 @@ int main(int argc, char** argv)
     {
       std::cerr << "Usage: volumeSurface [--frames N] [--warmup N] [--burst N (>= 1)] [--pause N]"
                 << " [--frame-rate-limit N (0 = unlimited)] [--present-mode fifo|fifoRelaxed|mailbox|immediate]"
-                << " [--ray-tracing on|off]" << std::endl;
+                << " [--ray-tracing on|off] [--deferred]" << std::endl;
       return EXIT_FAILURE;
     }
 

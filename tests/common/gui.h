@@ -1,6 +1,7 @@
 #ifndef VKE_TESTS_GUI_H
 #define VKE_TESTS_GUI_H
 
+#include "shading.h"
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
@@ -766,6 +767,17 @@ inline bool displayFogOptions(vke::FogSettings& fog)
   return changed;
 }
 
+// Ignored while ray tracing is on
+inline void displayViewShading(vke::View& view)
+{
+  bool deferred = view.getShading() == vke::ViewShading::deferred;
+
+  if (ImGui::Checkbox("Deferred shading", &deferred))
+  {
+    view.setShading(deferred ? vke::ViewShading::deferred : vke::ViewShading::forward);
+  }
+}
+
 inline void displayViewPostProcess(vke::View& view)
 {
   static constexpr const char* operatorNames[] { "Clamp", "Reinhard", "ACES (fitted)", "Khronos PBR Neutral" };
@@ -808,6 +820,8 @@ inline void displayViewPostProcess(vke::View& view)
   {
     view.setPostProcessSettings(settings);
   }
+
+  displayViewShading(view);
 }
 
 // One group of options per view, since each view tonemaps, exposes, blooms and anti-aliases on its own

@@ -39,6 +39,8 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   - `common/CurtainWave.glsl`, the curtains' wave and normal, is compiled as C++ (`curtainNormals`)
   - `common/GBufferNormal.glsl` is compiled as C++ (`gbuffer`); `post/GBufferDebug.frag`'s push block <->
     `GBufferDebugPush` (`renderingManager/GBuffer.h`), and its channel constants follow `PostDebugView`
+  - `common/DeferredPosition.glsl` and `common/DeferredNeighbor.glsl` are compiled as C++ (`deferred`);
+    `lighting/DeferredLighting.frag`'s push block <-> `DeferredLightingPush` (`renderingManager/Deferred.h`)
   - `common/Velocity.glsl` <-> `renderingManager/Velocity.h` (`velocity` reads the shader); `post/VelocityDebug.frag`
     and `foliage/VelocitySwordfern.vert` push blocks <-> `VelocityDebugPush` there and
     `swordfern::VelocityPushConstant`; `common/CurtainDisplacement.glsl` is shared by `Curtain.vert` and
@@ -50,6 +52,8 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     the kind's pipeline (`foliageLayout` reads these files)
 - `rayTracing/Refraction.glsl` holds how glass bends a ray, in the subset GLSL and GLM share: the `refraction` check
   compiles it as C++ and reads `object.rchit`.
+- The light loops of `objects.frag`, `VolumeSurface.frag` and the deferred lighting pass are
+  `common/SurfaceLighting.glsl`; keep them there, so forward and deferred views light alike.
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`
   by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike (and `ObjectMaterial.glsl` and
   `VolumeSurfaceMaterial.glsl` by the forward and G-buffer shaders). Keep them shared, as foliage

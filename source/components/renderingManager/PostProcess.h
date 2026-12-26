@@ -1,6 +1,7 @@
 #ifndef VKE_POSTPROCESS_H
 #define VKE_POSTPROCESS_H
 
+#include "ViewRules.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -126,20 +127,22 @@ namespace vke {
     return fog.enabled && fog.density > 0.0f;
   }
 
-  // Whether the view records the G-buffer pass and holds its images (GBuffer.h): only its debug views ask so far. A
-  // view's choice of a deferred lighting path belongs here.
-  [[nodiscard]] constexpr bool gbufferWanted(const PostProcessSettings& settings)
+  // Whether the view records the G-buffer pass and holds its images (GBuffer.h): deferred shading lights from them, and
+  // the G-buffer debug views show them. shading is the effective one (effectiveShading).
+  [[nodiscard]] constexpr bool gbufferWanted(const PostProcessSettings& settings,
+                                             const ViewShading shading)
   {
-    return showsGBuffer(settings.debugView);
+    return shading == ViewShading::deferred || showsGBuffer(settings.debugView);
   }
 
   // Whether the view records the velocity prepass and holds the images for it: the velocity debug view asks, temporal
   // anti-aliasing reprojects its history with it, fog and the light tile debug views read the prepass's depth, and the
   // G-buffer shares both images
-  [[nodiscard]] constexpr bool velocityWanted(const PostProcessSettings& settings)
+  [[nodiscard]] constexpr bool velocityWanted(const PostProcessSettings& settings,
+                                              const ViewShading shading)
   {
     return settings.debugView != PostDebugView::none || taaActive(settings.taa) || fogActive(settings.fog)
-      || gbufferWanted(settings);
+      || gbufferWanted(settings, shading);
   }
 
   // The exposure values stay within [-s_maxExposureEv, s_maxExposureEv], far past what a half float scene can show

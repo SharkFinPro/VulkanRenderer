@@ -94,7 +94,8 @@
 - **Rendering.** `RenderingManager` renders the application's `View`s (created and destroyed at runtime; the engine
   creates none) offscreen, each in an ImGui window or filling the main window, plus the swapchain pass, and delegates to
   `Renderer3D` and `Renderer2D`. Every pass reads objects from one per-frame scene set and draws sorted, culled,
-  instanced runs; optional ray tracing composites into the same pass. `FrameScheduler` owns all frame synchronization
+  instanced runs; a view can light its objects and volume surfaces deferred, and optional ray tracing composites into
+  the same pass. `FrameScheduler` owns all frame synchronization
   (one timeline semaphore).
 - **Pipelines.** `PipelineManager` builds and owns pipelines keyed by the `PipelineType` enum, the central key tying
   render requests to pipelines, with one shared descriptor set numbering.
@@ -123,7 +124,7 @@ Each design note is the single home for its topic. A folder's `AGENTS.md` loads 
 
 | Topic | Read before you change | Note |
 |-------|------------------------|------|
-| Rendering | views, post chain, fog, the scene set, draw lists, culling, G-buffer, ray tracing, outlines, debug lines, frame sync | [rendering.md](docs/architecture/rendering.md) |
+| Rendering | views, post chain, fog, the scene set, draw lists, culling, G-buffer, deferred shading, ray tracing, outlines, debug lines, frame sync | [rendering.md](docs/architecture/rendering.md) |
 | Mouse picking | `MousePicker`, pick modes and requests, `PickResult` | [mouse-picking.md](docs/architecture/mouse-picking.md) |
 | Frame pacing | present modes, the frame rate cap | [frame-pacing.md](docs/architecture/frame-pacing.md) |
 | Profiling | `Profiler`, CPU and GPU spans, `FrameStatistics`, command and resource counts | [profiling.md](docs/architecture/profiling.md) |

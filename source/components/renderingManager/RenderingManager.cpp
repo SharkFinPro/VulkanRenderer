@@ -838,11 +838,14 @@ namespace vke {
     // Whether the view shows the scene through its post effects, which a debug view replaces
     const bool effects = rendered && !debug;
 
+    const ViewShading shading = effectiveShading(view.m_shading, m_rayTracingEnabled);
+
     // The debug view replaces the tonemap, so the bloom that would feed it has no use
     target.setBloomWanted(effects && bloomActive(settings.bloom));
-    target.setVelocityWanted(rendered && velocityWanted(settings));
+    target.setVelocityWanted(rendered && velocityWanted(settings, shading));
     // After the velocity images, which it shares
-    target.setGBufferWanted(rendered && gbufferWanted(settings));
+    target.setGBufferWanted(rendered && gbufferWanted(settings, shading));
+    target.setDeferred(shading == ViewShading::deferred);
     // Nor does the debug view show the resolve, so its history would only age
     target.setTemporalWanted(effects && taaActive(settings.taa));
     // After the velocity images, whose depth it reads
@@ -866,6 +869,7 @@ namespace vke {
 
     info.fog = target.getFogTarget() != nullptr;
     info.gbuffer = target.getGBufferTarget() != nullptr;
+    info.deferred = info.gbuffer && target.isDeferred();
   }
 
   void RenderingManager::setTemporalInfo(RenderInfo& info,
@@ -1500,7 +1504,10 @@ namespace vke {
     {
       m_renderer3D->renderSky(&renderInfo, pipelineManager);
 
-      m_renderer3D->render(&renderInfo, pipelineManager, lightingManager, viewIndex);
+      const vk::DescriptorSet gbufferSet =
+        renderInfo.deferred ? target.getGBufferTarget()->getDescriptorSet() : vk::DescriptorSet {};
+
+      m_renderer3D->render(&renderInfo, pipelineManager, lightingManager, viewIndex, gbufferSet);
     }
 
     recordSceneOverlays(viewIndex, pipelineManager);

@@ -146,6 +146,10 @@ add_subdirectory(gbuffer)
 add_test(NAME gbuffer COMMAND gbuffer)
 add_dependencies(build_all gbuffer)
 
+add_subdirectory(deferred)
+add_test(NAME deferred COMMAND deferred)
+add_dependencies(build_all deferred)
+
 add_subdirectory(velocity)
 add_test(NAME velocity COMMAND velocity)
 add_dependencies(build_all velocity)

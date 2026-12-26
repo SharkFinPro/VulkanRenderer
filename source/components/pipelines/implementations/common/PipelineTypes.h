@@ -60,7 +60,8 @@
   X(volumeSurfaceOutlineMask) \
   X(gbufferObject) \
   X(gbufferVolumeSurface) \
-  X(gbufferDebug)
+  X(gbufferDebug) \
+  X(deferredLighting)
 
 namespace vke {
 

@@ -561,16 +561,16 @@ namespace {
 
     check(!settings.taa.enabled && settings.taa.currentWeight == 0.1f && isValidPostProcessSettings(settings),
           "TAA is off by default, with a weight of 0.1");
-    check(!taaActive(settings.taa) && !velocityWanted(settings), "a view without TAA wants no velocity");
+    check(!taaActive(settings.taa) && !velocityWanted(settings, ViewShading::forward), "a view without TAA wants no velocity");
 
     settings.taa.enabled = true;
 
-    check(taaActive(settings.taa) && velocityWanted(settings), "TAA is active and wants velocity");
+    check(taaActive(settings.taa) && velocityWanted(settings, ViewShading::forward), "TAA is active and wants velocity");
 
     settings.taa.enabled = false;
     settings.debugView = PostDebugView::velocity;
 
-    check(velocityWanted(settings), "the velocity debug view still wants velocity");
+    check(velocityWanted(settings, ViewShading::forward), "the velocity debug view still wants velocity");
 
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();

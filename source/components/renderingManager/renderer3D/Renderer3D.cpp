@@ -27,6 +27,8 @@
 #include "components/pipelines/implementations/common/PipelineTypes.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
+#include "components/profiler/Profiler.h"
+#include "components/renderingManager/Deferred.h"
 #include "components/renderingManager/Sky.h"
 #include "components/renderingManager/ViewMask.h"
 #include "components/renderingManager/ViewRules.h"
@@ -1380,13 +1382,23 @@ namespace vke {
   void Renderer3D::render(const RenderInfo* renderInfo,
                           const std::shared_ptr<PipelineManager>& pipelineManager,
                           const std::shared_ptr<LightingManager>& lightingManager,
-                          const size_t viewIndex)
+                          const size_t viewIndex,
+                          const vk::DescriptorSet gbufferSet)
   {
     const ViewDrawLists& lists = m_viewLists[viewIndex];
 
+    // First, since it writes depth without testing it
+    if (renderInfo->deferred && hasGBufferDraws(lists))
+    {
+      renderDeferredLighting(renderInfo, pipelineManager, lightingManager, gbufferSet);
+    }
+
     renderRenderObjectsByPipeline(renderInfo, pipelineManager, lightingManager, lists);
 
-    renderVolumeSurfaces(renderInfo, pipelineManager, lightingManager, lists);
+    if (!renderInfo->deferred)
+    {
+      renderVolumeSurfaces(renderInfo, pipelineManager, lightingManager, lists);
+    }
 
     pipelineManager->renderSwordfernPipeline(renderInfo, m_swordfernsToRender, m_foliageTime);
 
@@ -1395,6 +1407,44 @@ namespace vke {
     renderParticleSystems(renderInfo, pipelineManager);
 
     renderLinesAndGrid(renderInfo, pipelineManager);
+  }
+
+  bool Renderer3D::hasGBufferDraws(const ViewDrawLists& lists)
+  {
+    return !lists.volumeRuns.empty() || std::ranges::any_of(lists.pipelineRuns, [](const auto& entry) {
+      return !entry.second.empty() && gbufferPipelineFor(entry.first).has_value();
+    });
+  }
+
+  void Renderer3D::renderDeferredLighting(const RenderInfo* renderInfo,
+                                          const std::shared_ptr<PipelineManager>& pipelineManager,
+                                          const std::shared_ptr<LightingManager>& lightingManager,
+                                          const vk::DescriptorSet gbufferSet) const
+  {
+    constexpr auto pipelineType = PipelineType::deferredLighting;
+    const auto& commandBuffer = renderInfo->commandBuffer;
+    const GpuProfileScope lightingScope(*commandBuffer, "Deferred lighting");
+
+    pipelineManager->bindGraphicsPipeline(commandBuffer, pipelineType);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(commandBuffer, pipelineType, gbufferSet, 0);
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      commandBuffer,
+      pipelineType,
+      lightingManager->getLightingDescriptorSet()->getDescriptorSet(renderInfo->currentFrame),
+      1
+    );
+
+    // The jittered projection, which rasterized the G-buffer
+    const DeferredLightingPush push = makeDeferredLightingPush(renderInfo->getJitteredProjectionMatrix(),
+                                                               renderInfo->viewMatrix, renderInfo->extent.width,
+                                                               renderInfo->extent.height);
+
+    pipelineManager->pushGraphicsPipelineConstants(commandBuffer, pipelineType, vk::ShaderStageFlagBits::eFragment, 0,
+                                                   push);
+
+    commandBuffer->draw(3, 1, 0, 0);
   }
 
   void Renderer3D::renderVelocity(const RenderInfo* renderInfo,
@@ -2219,7 +2269,8 @@ namespace vke {
   {
     for (const auto& [pipelineType, runs] : lists.pipelineRuns)
     {
-      if (runs.empty())
+      // In a deferred view the lighting pass has drawn what the G-buffer holds
+      if (runs.empty() || (renderInfo->deferred && gbufferPipelineFor(pipelineType)))
       {
         continue;
       }

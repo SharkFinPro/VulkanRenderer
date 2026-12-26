@@ -222,6 +222,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/TemporalTarget.h
   components/renderingManager/AttachmentImages.cpp
   components/renderingManager/AttachmentImages.h
+  components/renderingManager/Deferred.h
   components/renderingManager/GBuffer.h
   components/renderingManager/GBufferTarget.cpp
   components/renderingManager/GBufferTarget.h
