@@ -29,6 +29,7 @@
 #include "components/window/SwapChain.h"
 #include "components/window/Window.h"
 #include "renderer3D/MousePicker.h"
+#include "utilities/Frustum.h"
 #include <glm/matrix.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <algorithm>
@@ -1452,6 +1453,10 @@ namespace vke {
     {
       updateLighting(*lightingManager, currentFrame);
     }
+    else
+    {
+      lightingManager->skipShadowFrame();
+    }
 
     m_offscreenCommandBuffer->record([this, currentFrame, anyViewRendered, &pipelineManager, &lightingManager]
     {
@@ -1479,14 +1484,18 @@ namespace vke {
   void RenderingManager::updateLighting(LightingManager& lightingManager,
                                         const uint32_t currentFrame)
   {
-    m_viewPositions.clear();
+    m_cameraViews.clear();
 
     for (const RenderInfo& info : m_viewInfos)
     {
-      m_viewPositions.push_back(info.viewPosition);
+      // The frustum the view's draws are culled to (Renderer3D::buildDrawLists)
+      m_cameraViews.push_back({
+        .position = info.viewPosition,
+        .frustum = Frustum::fromViewProjection(info.getProjectionMatrix() * info.viewMatrix)
+      });
     }
 
-    lightingManager.update(currentFrame, m_viewPositions, drawsShadowMaps());
+    lightingManager.update(currentFrame, m_cameraViews, drawsShadowMaps());
   }
 
   bool RenderingManager::drawsShadowMaps() const

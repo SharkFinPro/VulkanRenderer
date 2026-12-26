@@ -4,10 +4,10 @@
 #include "View.h"
 #include "ViewRules.h"
 #include "utilities/EventSystem.h"
+#include "components/lighting/lights/ShadowImpact.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/window/PresentMode.h"
 #include "utilities/FrameLimiter.h"
-#include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <chrono>
 #include <memory>
@@ -178,8 +178,8 @@ namespace vke {
     std::vector<View*> m_renderedViews;
     std::vector<RenderInfo> m_viewInfos;
     std::vector<ViewFrameFlags> m_viewFlags;
-    // The rendered views' camera positions, which the lights are chosen for
-    std::vector<glm::vec3> m_viewPositions;
+    // The rendered views' cameras, which the lights and shadow maps are chosen for
+    std::vector<CameraView> m_cameraViews;
 
     vk::raii::CommandPool m_commandPool = nullptr;
 

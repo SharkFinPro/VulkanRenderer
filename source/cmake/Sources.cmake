@@ -119,7 +119,9 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/lighting/lights/PointLight.cpp
     components/lighting/lights/PointLight.h
     components/lighting/lights/ShadowBias.h
+    components/lighting/lights/ShadowFade.h
     components/lighting/lights/ShadowFilter.h
+    components/lighting/lights/ShadowImpact.h
     components/lighting/lights/ShadowMapLimits.h
     components/lighting/lights/SpotLight.cpp
     components/lighting/lights/SpotLight.h

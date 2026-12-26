@@ -90,8 +90,10 @@ the lights chosen for it ([below](#which-lights-are-used)), the light of map m d
   the most maps of each type, and so the most memory: 24 MiB per point light, 4 MiB per spot light and 64 MiB per
   directional light. The default is what the shaders can read, 16, 16 and 4 (704 MiB). Lights beyond a limit have no
   shadow in raster; ray traced shadows need no map.
-- A map is made when a frame first needs it, and freed after `s_shadowMapIdleFrames` rendered frames without use,
-  one a frame (`ShadowMapUsage`, headless test `lightSelection`), or at once when a limit is lowered below it. Neither
+- A map is made when a frame needs it, or ahead of that, one a frame, while there are more shadow casting lights than
+  maps, wherever they are: making many at once stalls a frame, which would show when the camera turns to them. It is
+  freed after `s_shadowMapIdleFrames` rendered frames in which there are too few such lights to use it, one a frame
+  (`ShadowMapUsage`, headless test `lightSelection`), or at once when a limit is lowered below it. Neither
   waits for the GPU: a new image is not transitioned on creation (its first barrier starts from `UNDEFINED`), and a freed
   one is retired. A lowered limit's maps therefore live until the frames in flight end.
 - A lent map holds another light's depth until it is drawn, so maps are lent only in a frame that draws them
@@ -103,8 +105,10 @@ the lights chosen for it ([below](#which-lights-are-used)), the light of map m d
 ## Which lights are used
 
 A frame uses at most 64 point, 64 spot and 4 directional lights, and gives at most as many shadow maps of each type as
-the [limits](#shadow-map-pool) allow. `lights/LightSelection.h` holds the one rule for all of these (headless test
-`lightSelection`), and `LightingManager::update` applies it once per frame:
+the [limits](#shadow-map-pool) allow. `lights/LightSelection.h` holds the one rule for choosing among more (headless
+test `lightSelection`), and `LightingManager::update` applies it once per frame. Which lights are lit goes by nearness,
+since ray traced mirrors show lights behind the camera; which get a shadow map goes by how much their shadows matter in
+the picture ([below](#which-shadows-matter)).
 
 - With no more lights than fit, all are used at full strength, in submission order.
 - Otherwise the best scored are used, ties going to the one submitted first, still in submission order. A point or spot
@@ -116,19 +120,65 @@ the [limits](#shadow-map-pool) allow. `lights/LightSelection.h` holds the one ru
   the best light left out. So a light is at 0 when it swaps with another, and nothing pops as the camera moves, while
   the best three quarters stay full. The strength scales the light's ambient, diffuse and specular in its uniform (not
   its color), so raster, fog and ray tracing fade alike.
-- The shadow maps go by the same rule among all the submitted lights that cast shadows, and fade by the map's shadow
-  strength. A light that wins a map without being used leaves it undrawn, so a frame can draw fewer than the limit;
-  ranking only the used casters would make shadows pop when one enters. With a limit of one map there is no better rank
-  to fade toward, so its shadow is always full and can pop. When every light in use can have a map (directional lights
-  by default), all of them do, at full strength.
+- The shadow maps go by the same rule among all the submitted lights that cast shadows, scored by
+  [impact](#which-shadows-matter), and fade by the map's shadow strength. A light that wins a map without being used
+  leaves it undrawn, so a frame can draw fewer than the limit; ranking only the used casters would make shadows pop when
+  one enters. With a limit of one map there is no better rank to fade toward, so its shadow is always asked for in full.
+  When every light in use can have a map (directional lights by default), all of them that matter do, at full strength.
+  What is shown follows over [time](#fading-over-time).
 - The fade needs scores that differ: when more than a quarter of the limit, up to the cut, score the same (equal lights
   equally far from the camera), they are full or off. Going from as many lights as fit to one more also
-  starts the fade at once, for the lights or casters below three quarters.
+  starts the fade at once, for the lights or casters below three quarters. Where the scores around the cut lie close
+  together, a fade is complete within a small camera move.
 - Each type over its limit is reported once on `std::cerr`.
 
 The chosen directional lights (`getDirectionalLightsToRender`) and the lights with a map
 (`getShadowedPointLights`, `getShadowedSpotLights`, `getShadowedDirectionalLights`) stay until the lights are
 cleared. A frame with no rendered view does not choose.
+
+### Which shadows matter
+
+`lights/ShadowImpact.h` rates a shadow casting light against the rendered views (headless test `shadowImpact`):
+
+- Its shadows can only appear in a sphere: for a point light its effective shadow range around it, for a spot light the
+  smallest sphere around its cone, which ends at the light's range or else flat at the shadow range.
+- Its visibility in a view is 1 while the sphere's center is inside the frustum the view culls to, and falls to 0 as the
+  center gets a radius outside a plane, where the sphere no longer touches it.
+- Its impact is visibility times brightness times `ln(1 + R * R) / (1 + d * d)` for a light of range `R` at distance `d`
+  from the camera (its falloff summed over what it covers), or times `1 + 1 / (1 + d * d)` for one without a range (it
+  lights the whole picture, and nearness only separates equal lights). The best over the views counts. A directional
+  light's impact is its brightness.
+- A light of impact 0 (no view can see its shadows) gets no map, even when maps are free, and is drawn like any light
+  without one; ray tracing still traces its shadow. With more casters than maps it is ranked with the others all the
+  same, and dropped afterwards, so that the number of casters, which the fade depends on, does not change as the camera
+  turns.
+- Only what a view shows samples the maps (raster surfaces and fog), so nothing loses a shadow. Fog starts at the near
+  plane's distance along each ray, so toward the corners it begins slightly before that plane, and a light reaching
+  only there has no shadow in it; this could show only with a distant near plane.
+  A new kind of lookup outside the frustum would have to widen this rule.
+
+The maps in use therefore change as the camera turns, but the pool holds one for every caster it can
+([above](#shadow-map-pool)).
+
+### Fading over time
+
+The ranking can change faster than the eye should see: the fade by score can finish within a fraction of a degree of
+turning. So what it asks for is only a target, and `lights/ShadowFade.h` (headless test `shadowFade`), one per type,
+moves what is shown toward it:
+
+- A shown shadow strength changes by at most the frame time over `s_shadowFadeSeconds` (0.25 s), the time from the call
+  before to `LightingManager::update`, cut to 0.1 s. The shown strength is what goes in the uniform.
+- A light keeps its map until its strength is 0, even when the ranking no longer chooses it, so a map changes hands
+  unseen and there are never more maps than the limit. Free maps go to the chosen lights without one, those of most
+  impact first, which fade in from 0.
+- A light that no view can see (impact 0), stopped casting, or is no longer lit or submitted gives its map up at once.
+- A light that was any of those in the frame before shows its target at once, given a free map, and so does every light
+  in the first frame that draws maps, after a frame that drew none and after the limits change. So a still scene looks
+  the same from its first frame, and `setCastsShadows` and `setShadowMapLimits` take effect in the next frame.
+- A camera cut is not told apart. Lights the old view could not see show at once, given a free map, and those the new
+  one cannot see drop out, so only lights seen from both places fade to their new strengths, over 0.25 s.
+
+Lights are told apart by `Light::getId`, which is never reused.
 
 ## Directional lights and cascades
 

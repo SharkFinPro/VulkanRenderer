@@ -10,11 +10,13 @@ namespace vke {
   {}
 
   void ShadowMapPool::lend(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                           const size_t count)
+                           const size_t count,
+                           const size_t wanted)
   {
-    shrink(*logicalDevice, m_usage.use(count));
+    const size_t held = m_usage.use(count, wanted);
+    shrink(*logicalDevice, held);
 
-    while (m_maps.size() < count)
+    while (m_maps.size() < held)
     {
       m_maps.push_back(std::make_shared<ImageResource>(ImageResourceConfig {
         .imageResourceType = ImageResourceType::Depth,
