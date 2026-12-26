@@ -40,6 +40,9 @@ namespace {
   template <> constexpr std::string_view glslType<int32_t> = "int";
   template <> constexpr std::string_view glslType<uint32_t> = "uint";
   template <> constexpr std::string_view glslType<glm::vec2> = "vec2";
+  template <> constexpr std::string_view glslType<glm::uvec2> = "uvec2";
+  // A buffer device address
+  template <> constexpr std::string_view glslType<uint64_t> = "uvec2";
   template <> constexpr std::string_view glslType<glm::vec3> = "vec3";
   template <> constexpr std::string_view glslType<glm::vec4> = "vec4";
   template <> constexpr std::string_view glslType<glm::mat4> = "mat4";
@@ -58,6 +61,7 @@ namespace {
   // The std430 size and base alignment of the types the structs use
   constexpr std::array glslTypes {
     GlslType{ "float", 4, 4 }, GlslType{ "int", 4, 4 }, GlslType{ "uint", 4, 4 }, GlslType{ "vec2", 8, 8 },
+    GlslType{ "uvec2", 8, 8 },
     GlslType{ "vec3", 12, 16 }, GlslType{ "vec4", 16, 16 }, GlslType{ "mat4", 64, 16 }
   };
 
@@ -273,6 +277,9 @@ namespace {
                                       VKE_FIELD(M, numDirectionalLights) };
     std::vector<Field> all = counts;
     all.insert(all.end(), { Field { "int", "metadataPadding", offsetof(M, padding), sizeof(M::padding) },
+                            VKE_FIELD(M, lightHierarchyAddress), VKE_FIELD(M, pointLightNodes),
+                            VKE_FIELD(M, spotLightNodes), VKE_FIELD(M, rangelessPointLights),
+                            VKE_FIELD(M, rangelessSpotLights), VKE_FIELD(M, lightHierarchyPadding),
                             VKE_FIELD(M, pointLightCull), VKE_FIELD(M, spotLightCull) });
 
     return checkBlock(VKE_SCENE_LIGHTING_GLSL, { counts }) + checkBlock(VKE_FOLIAGE_SHADING_GLSL, { counts }) +

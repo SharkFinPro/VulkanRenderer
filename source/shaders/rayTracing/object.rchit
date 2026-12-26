@@ -65,6 +65,13 @@ layout(set = 1, binding = 0) uniform PointLightsMetadata {
   int numSpotLights;
   int numDirectionalLights;
   int metadataPadding;
+  // Where the frame's light hierarchy is (common/LightHierarchy.glsl), which this shader does not walk
+  uvec2 lightHierarchyAddress;
+  uint pointLightNodes;
+  uint spotLightNodes;
+  uint rangelessPointLights;
+  uint rangelessSpotLights;
+  uvec2 lightHierarchyPadding;
   vec4 pointLightCull[64];
   vec4 spotLightCull[64];
 };

@@ -21,14 +21,21 @@ namespace vke {
   // The point lights, and the spot lights, the ray tracing hit shader reaches (object.rchit)
   inline constexpr uint32_t s_hitShaderLights = 64;
 
-  // Binding 0 of the light set, a uniform block: the counts of lit lights, then the cull entries of the point and spot
-  // lights the hit shader reaches, which tests their ranges from the constant cache. The entries past a count are zero.
-  // A shader may declare only the counts.
+  // Binding 0 of the light set, a uniform block: the counts of lit lights, then where a ray traced frame's light
+  // hierarchy is (LightHierarchy.h), then the cull entries of the point and spot lights the hit shader reaches, which
+  // tests their ranges from the constant cache. The entries past a count are zero. A shader may declare only the members
+  // up to the last it reads.
   struct LightMetadataUniform {
     int32_t numPointLights;
     int32_t numSpotLights;
     int32_t numDirectionalLights;
     int32_t padding;
+    uint64_t lightHierarchyAddress; // The buffer's device address (a uvec2 in GLSL), 0 when the frame has none
+    uint32_t pointLightNodes;       // Of the point lights' tree, and below of the spot lights'
+    uint32_t spotLightNodes;
+    uint32_t rangelessPointLights;  // The listed lights, which have no range
+    uint32_t rangelessSpotLights;
+    glm::uvec2 lightHierarchyPadding;
     std::array<glm::vec4, s_hitShaderLights> pointLightCull;
     std::array<glm::vec4, s_hitShaderLights> spotLightCull;
   };
@@ -105,6 +112,8 @@ namespace vke {
     float strength;
   };
 
+  static_assert(offsetof(LightMetadataUniform, lightHierarchyAddress) == 16 &&
+                offsetof(LightMetadataUniform, pointLightCull) == 48);
   static_assert(sizeof(CameraUniform) == 16 && offsetof(CameraUniform, lightTileBase) == 12);
   static_assert(sizeof(PointLightUniform) == 64 && sizeof(SpotLightUniform) == 64 &&
                 sizeof(DirectionalLightUniform) == 64);

@@ -112,6 +112,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/lighting/lights/Light.cpp
     components/lighting/lights/Light.h
     components/lighting/lights/LightCull.h
+    components/lighting/lights/LightHierarchy.h
     components/lighting/lights/LightRange.h
     components/lighting/lights/LightSelection.h
     components/lighting/lights/LightTiles.h

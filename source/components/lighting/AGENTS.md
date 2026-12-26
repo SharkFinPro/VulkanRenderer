@@ -16,13 +16,16 @@ keep. The full notes are in
 - The structs of `lights/LightUniforms.h` mirror the GLSL ones in `shaders/common/Lighting.glsl`; change both sides
   (test `lightLayout`, so keep the header free of Vulkan). A light's entry stays 64 bytes: what only a shadow lookup
   reads goes in the shadow array, indexed by `shadowMapIndex`, which exists only for lights with a map.
-- `LightMetadataUniform` (`lights/LightUniforms.h`) is binding 0 of the light set: the counts, then 64 point and 64
-  spot cull entries for the ray tracing hit shader (`object.rchit` mirrors it, std140; test `lightLayout`). Its reach
-  is fixed: lighting more needs that shader changed. Other shaders declare only the counts. It is written every
-  frame, since lights move.
-- The light entry buffers grow with the lights lit (`MappedStorageBuffer`). Only the current frame's buffer
-  and descriptor set change, in `update`, before the frame records anything that binds the set. Per-light scratch is
-  reused between frames; test `lightBuffers` checks that choosing the lights and maps allocates nothing once warm.
+- `LightMetadataUniform` (`lights/LightUniforms.h`) is binding 0 of the light set: the counts, the light hierarchy's
+  address and counts, then 64 point and 64 spot cull entries for `object.rchit` (std140; test `lightLayout`), whose
+  reach is fixed: lighting more needs that shader changed. Other shaders declare only the counts. Written every frame.
+- The light hierarchy (`lights/LightHierarchy.h`, mirrored by `shaders/common/LightHierarchy.glsl`; test
+  `lightHierarchy`) is built by `prepareLightHierarchy` in ray traced frames and never misses a light that reaches a
+  point. `update` leaves the metadata naming no buffer; only the call that filled one names it
+  ([Light hierarchy](../../../docs/architecture/lighting-and-shadows.md#light-hierarchy)).
+- The light entry buffers grow with the lights lit (`MappedStorageBuffer`); only the current frame's buffer and
+  descriptor set change, in `update`, before anything binds the set. Per-light scratch is reused between frames
+  (test `lightBuffers`: choosing the lights and maps allocates nothing once warm).
 - The light tiles (`lights/LightTiles.h`, mirrored by `shaders/common/LightTiles.glsl`; test `lightTiles`) must never
   miss a light that reaches a point in view. A lit surface shader and the fog loop over their point and spot lights with
   `shaders/common/LightWalk.glsl`, which reads the tiles at binding 11 and needs the pixel and the world space point it

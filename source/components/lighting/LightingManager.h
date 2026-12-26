@@ -5,6 +5,7 @@
 #include "components/pipelines/uniformBuffers/MappedStorageBuffer.h"
 #include "components/renderingManager/renderer3D/DrawRun.h"
 #include "lights/DirectionalShadow.h"
+#include "lights/LightHierarchy.h"
 #include "lights/LightSelection.h"
 #include "lights/LightTiles.h"
 #include "lights/LightUniforms.h"
@@ -96,6 +97,11 @@ namespace vke {
                 std::span<const CameraView> views,
                 bool drawsShadowMaps);
 
+    // For a ray traced frame: builds the trees over the lit point and spot lights (lights/LightHierarchy.h) into the
+    // frame's buffer and names it in the light metadata, which update() leaves saying there is none. Call after update
+    // and before the frame is submitted. It does nothing on a device without ray tracing.
+    void prepareLightHierarchy(uint32_t currentFrame);
+
     // Orders the frame's lit point and spot lights for the screen tiles of each of these cameras and writes the lists,
     // which the light tile pass completes (lights/LightTiles.h) and the lighting set binds. Call after update, before the
     // frame records anything that binds the set; with no camera it costs nothing, and in time gives the buffers up.
@@ -174,6 +180,8 @@ namespace vke {
       MappedStorageBuffer pointLights;
       MappedStorageBuffer spotLights;
       MappedStorageBuffer directionalLights;
+      // Read through its device address, and only made by a ray traced frame
+      MappedStorageBuffer lightHierarchy;
     };
 
     std::vector<LightBuffers> m_lightBuffers;
@@ -190,7 +198,8 @@ namespace vke {
     std::vector<DirectionalLightShadowUniform> m_directionalShadowEntries;
 
     std::shared_ptr<LightTileBuffers> m_lightTileBuffers;
-    // Reused to hand the lit lights to the tiles
+    LightHierarchy m_lightHierarchy;
+    // Reused to hand the lit lights to the tiles and the hierarchy
     std::vector<LightSphere> m_pointSpheres;
     std::vector<LightSphere> m_spotSpheres;
 
@@ -300,6 +309,9 @@ namespace vke {
     // Points the frame's set at its light tile buffer
     void writeLightTileDescriptor(uint32_t currentFrame) const;
 
+    // Fills m_pointSpheres and m_spotSpheres with the lit lights, in their buffers' order
+    void gatherLightSpheres();
+
     void updatePointLightUniforms(uint32_t currentFrame);
 
     // Binds the first count maps of the pool, in order, to the sampler array at binding
@@ -331,6 +343,9 @@ namespace vke {
     void createDescriptorPool();
 
     [[nodiscard]] vk::DescriptorPool getDescriptorPool();
+
+    // The metadata's counts of lit lights, the rest zero
+    [[nodiscard]] LightMetadataUniform lightCounts() const;
 
     void updateLightMetadataUniform(uint32_t currentFrame);
 

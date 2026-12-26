@@ -1517,6 +1517,13 @@ namespace vke {
     }
 
     lightingManager.update(currentFrame, m_cameraViews, drawsShadowMaps());
+
+    if (m_rayTracingEnabled)
+    {
+      const CpuProfileScope hierarchyScope(*m_profiler, "Light hierarchy");
+
+      lightingManager.prepareLightHierarchy(currentFrame);
+    }
   }
 
   void RenderingManager::prepareLightTiles(LightingManager& lightingManager,

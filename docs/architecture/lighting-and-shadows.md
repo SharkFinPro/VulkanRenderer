@@ -2,8 +2,8 @@
 
 The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes, and
 update it in the same change when that behavior moves. Several rules here have a C++ mirror of shader math with a
-headless test (`lightRange`, `shadowBias`, `shadowFilter`, `directionalShadow`, and `lightLayout` for the
-buffer structs): change both sides together.
+headless test (`lightRange`, `shadowBias`, `shadowFilter`, `directionalShadow`, `lightTiles`, `lightHierarchy`,
+and `lightLayout` for the buffer structs): change both sides together.
 
 ## Lights and range
 
@@ -338,6 +338,37 @@ frames in a row without a reader.
   every leaf the walk costs more than a plain loop: up to a quarter more with 128 lights without a range.
 - Lit once per particle, 12 million smoke particles with 128 ranged lights take 4.6 ms where lighting each pixel took
   30 ms (far view, 1000x600).
+
+## Light hierarchy
+
+A ray traced hit can lie anywhere, so the [light tiles](#light-tiles) cannot serve it. For ray traced frames
+`LightingManager::prepareLightHierarchy` builds a tree of bounds over the lit point lights with a range and another over
+the spot lights, so a shader can find the lights that reach any world space point. No hit shader walks them yet:
+`object.rchit` tests its cull entries, and the other hit shaders every light. `lights/LightHierarchy.h` holds the build
+and the layout, `shaders/common/LightHierarchy.glsl` the walk (headless test `lightHierarchy`, which compiles it as
+C++).
+
+- A node is 32 bytes and a leaf holds one light: its position, squared range and index in its type's light buffer. An
+  interior node holds the box around its lights' range spheres; a spot light is its sphere too, since it adds ambient
+  outside its cone. n lights make 2n - 1 nodes.
+- Nodes are in depth first order with a skip link, so a walk is one index and no stack: a node that holds the point
+  leads to the next one, any other to the first node past its subtree. The index only grows, so a subgroup can walk
+  together, each step loading the least node any invocation waits at (`visitLightNode`).
+- It never misses a light that adds anything. A leaf holds a point within its squared range times 1.0001, as
+  `object.rchit` does, and each box is wide enough for that in float math. A range whose square overflows holds every
+  point. A caller that walks with a point other than the one it shades tests the light again at that one.
+- One buffer per frame in flight holds the point lights' nodes, the spot lights' nodes, and then the indices of the
+  lights without a range, points and then spots, which a hit walks whole. It grows as the light buffers do
+  (`MappedStorageBuffer`), is read through its device address, so it takes no descriptor binding, and the metadata
+  block holds that address and the four counts. An address of 0 says there is none: `update` leaves it so, and a frame
+  that is not ray traced builds and allocates nothing. The buffers are kept after ray tracing is turned off.
+- Each split is the one of least summed box area times light count among 8 bins along each axis (a binned surface area
+  heuristic). A median split built about twice as fast and a Morton order split about four times, but a point's walk
+  then visited up to a quarter more nodes, the most with lights in clusters. It is deterministic and allocates nothing
+  once warm.
+- It is built on the render thread (CPU profiler span "Light hierarchy"). In Release, half point and half spot lights
+  take about 0.02 to 0.04 ms for 128, 0.2 to 0.4 ms for 1000 and 2.5 to 4.5 ms for 10000 (the `lightHierarchy` test,
+  which prints them with the nodes a walk visits).
 
 ## Fog
 
