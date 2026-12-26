@@ -70,7 +70,7 @@ jobs:
         if: ${{ matrix.os == 'ubuntu-22.04' }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dev ninja-build
+          sudo apt-get install -y libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dev ninja-build ccache
 
       # TEMPORARY: never runs while macOS is off the matrix; kept for when it returns.
       - name: Install Ninja (macOS)
@@ -129,6 +129,67 @@ jobs:
           key: vcpkg-${{ matrix.os }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-${{ matrix.os }}-
 
+      - name: Set up ccache (Linux)
+        # The sloppiness and the two compiler flags are what ccache needs to handle precompiled headers: clang otherwise
+        # stores the headers' times in one and rejects it on a fresh checkout.
+        # ccache splits the size limit over 16 directories, so it has to be far above the total for the large
+        # precompiled headers not to evict each other.
+        if: ${{ startsWith(matrix.os, 'ubuntu') }}
+        shell: bash
+        run: |
+          {
+            echo "CCACHE_DIR=$RUNNER_TEMP/ccache"
+            echo "CCACHE_MAXSIZE=4G"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime"
+          } >> "$GITHUB_ENV"
+          case "${{ matrix.c_compiler }}" in
+            clang) pch_flags='-Xclang -fno-pch-timestamp' ;;
+            *) pch_flags='-fpch-preprocess' ;;
+          esac
+          echo "VKE_COMPILE_ARGS=-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache '-DCMAKE_CXX_FLAGS=$pch_flags'" >> "$GITHUB_ENV"
+
+      - name: Set up ccache (Windows)
+        # The settings of the Linux step above. The version is pinned because ccache before 4.14.4 can reuse a stale MSVC
+        # precompiled header after a macro changes, which would hide a broken build.
+        # Depend mode takes the headers from the compiler's own list. Without it ccache preprocesses each file it has to
+        # compile, which makes a build with an empty cache much slower.
+        # ccache cannot cache /Zi, so a build type with debug information would also need an empty
+        # CMAKE_MSVC_DEBUG_INFORMATION_FORMAT. Release has none.
+        if: ${{ matrix.os == 'windows-latest' }}
+        shell: bash
+        env:
+          CCACHE_VERSION: 4.14.4
+          CCACHE_SHA256: e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e
+        run: |
+          name="ccache-$CCACHE_VERSION-windows-x86_64"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o ccache.zip "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/$name.zip"
+          echo "$CCACHE_SHA256  ccache.zip" | sha256sum --check
+          7z x -bso0 -bsp0 ccache.zip
+          echo "$RUNNER_TEMP\\$name" >> "$GITHUB_PATH"
+          {
+            echo "CCACHE_DIR=$RUNNER_TEMP\\ccache"
+            echo "CCACHE_MAXSIZE=4G"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_DEPEND=1"
+            echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime"
+          } >> "$GITHUB_ENV"
+          echo "VKE_COMPILE_ARGS=-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+
+      - name: Restore compiled objects
+        if: ${{ env.CCACHE_DIR }}
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ matrix.os }}-${{ matrix.c_compiler }}-${{ matrix.build_type }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.os }}-${{ matrix.c_compiler }}-${{ matrix.build_type }}-
+
+      - name: Reset the compiler cache statistics
+        # The restored cache carries the counters of the run that saved it.
+        if: ${{ env.CCACHE_DIR }}
+        run: ccache --zero-stats
+
       - name: Configure CMake
         id: configure
         run: >
@@ -140,6 +201,7 @@ jobs:
           -DVCPKG_TARGET_TRIPLET=${{ env.VKE_VCPKG_TRIPLET }}
           -DVKE_VCPKG_REQUIRED=ON
           "-DVCPKG_OVERLAY_TRIPLETS=${{ github.workspace }}/source/cmake/vcpkg-triplets"
+          ${{ env.VKE_COMPILE_ARGS }}
           -S ${{ github.workspace }}
 
       - name: Name the vcpkg cache
@@ -161,6 +223,25 @@ jobs:
 
       - name: Build
         run: cmake --build ${{ steps.strings.outputs.build-output-dir }}
+
+      - name: Report the compiler cache
+        if: ${{ env.CCACHE_DIR }}
+        run: ccache --show-stats
+
+      - name: Drop unused compiled objects
+        # Using an entry renews its age, so this leaves what this build used. Without it every save would be larger than
+        # the last, up to the size limit.
+        if: ${{ env.CCACHE_DIR && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: ccache --evict-older-than 3600s
+
+      - name: Save compiled objects
+        # Only a push to main saves, so every branch starts from main's objects and pull requests do not crowd each other
+        # out of the cache allowance.
+        if: ${{ env.CCACHE_DIR && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ matrix.os }}-${{ matrix.c_compiler }}-${{ matrix.build_type }}-${{ github.run_id }}
 
       - name: Test
         working-directory: ${{ steps.strings.outputs.build-output-dir }}
