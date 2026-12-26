@@ -367,8 +367,8 @@ C++).
   then visited up to a quarter more nodes, the most with lights in clusters. It is deterministic and allocates nothing
   once warm.
 - It is built on the render thread (CPU profiler span "Light hierarchy"). In Release, half point and half spot lights
-  take about 0.02 to 0.04 ms for 128, 0.2 to 0.4 ms for 1000 and 2.5 to 4.5 ms for 10000 (the `lightHierarchy` test,
-  which prints them with the nodes a walk visits).
+  take about 0.02 to 0.04 ms for 128, the most that are lit today, 0.2 to 0.4 ms for 1000 and 2.5 to 4.5 ms for 10000
+  (the `lightHierarchy` test, which prints them with the nodes a walk visits).
 
 ## Fog
 

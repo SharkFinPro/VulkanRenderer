@@ -650,6 +650,9 @@ int main()
 {
   Random random;
 
+  // No walk on the CPU shows the slack missing: it is for the GPU, which may round a distance otherwise
+  check(shader::lightLeafSlack == 1.0001f, "leaf", "a leaf keeps its slack");
+
   checkFewLights(random);
   checkHardScenes(random);
   checkRandomScenes(random);
