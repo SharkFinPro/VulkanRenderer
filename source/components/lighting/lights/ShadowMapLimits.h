@@ -8,11 +8,11 @@
 
 namespace vke {
 
-  // The most shadow maps of each light type that may exist, which bounds the memory they take: 24 MiB per point light, 4
-  // MiB per spot light and 64 MiB per directional light. A map is made when a light first needs it, so a limit is a
-  // ceiling and not a cost. When more lights cast shadows, the brightest at the camera get the maps (LightSelection.h);
-  // with 0 a type has no shadows. Ray traced shadows need no maps, so the limits do not apply to them. The defaults are
-  // the most the shaders can read (704 MiB).
+  // The most shadow maps of each light type that may exist, which bounds the memory they take: 24 MiB per point light,
+  // 4 MiB per spot light and 64 MiB per directional light. A map is made when a light first needs it, so a limit is a
+  // ceiling and not a cost. When more lights cast shadows, those whose shadows matter most to the views get the maps
+  // (ShadowImpact.h); with 0 a type has no shadows. Ray traced shadows need no maps, so the limits do not apply to
+  // them. The defaults are the most the shaders can read (704 MiB).
   struct ShadowMapLimits {
     uint32_t pointLights = static_cast<uint32_t>(s_maxShadowMapsPerType);
     uint32_t spotLights = static_cast<uint32_t>(s_maxShadowMapsPerType);
@@ -31,18 +31,23 @@ namespace vke {
   // How many maps of a type to hold. A frame uses the first maps, so the last ones are idle the longest.
   class ShadowMapUsage {
   public:
-    // Counts a frame that uses this many maps (at most s_maxShadowMapsPerType); returns how many to hold
-    size_t use(const size_t count)
+    // Counts a frame that uses count maps and could use up to wanted, both at most s_maxShadowMapsPerType, if the views
+    // turned to every light. Only the maps past both are idle, so turning the camera does not free and remake maps.
+    // Returns how many to hold, which grows with count alone.
+    size_t use(const size_t count,
+               const size_t wanted)
     {
+      const size_t busy = count > wanted ? count : wanted;
+
       for (size_t map = 0; map < m_idleFrames.size(); ++map)
       {
-        m_idleFrames[map] = map < count ? 0 : m_idleFrames[map] + 1;
+        m_idleFrames[map] = map < busy ? 0 : m_idleFrames[map] + 1;
       }
 
       m_held = m_held < count ? count : m_held;
 
       // One a frame, since freeing the memory takes the driver a while
-      if (m_held > count && m_idleFrames[m_held - 1] > s_shadowMapIdleFrames)
+      if (m_held > busy && m_idleFrames[m_held - 1] > s_shadowMapIdleFrames)
       {
         --m_held;
       }

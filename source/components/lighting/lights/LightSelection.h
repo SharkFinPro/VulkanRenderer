@@ -181,9 +181,10 @@ namespace vke {
 
   // Gives the maps, maxMaps at most, to the best of all the submitted casters, chosen and faded by chooseLights, in
   // submission order; one that is not in the light buffer leaves its map unused. Ranking only the casters in the buffer
-  // would make the shadows pop when a caster enters it. chosen holds the submitted light in each slot of the
-  // buffer, ascending. castsShadows(i) and score(i) are about submitted light i; the score is asked for only when there
-  // are more casters than maps.
+  // would make the shadows pop when a caster enters it. A caster that scores 0 gets no map, even when one is free, but
+  // is ranked all the same: leaving it out beforehand would change the number of casters, and with it the fade, as
+  // scores come and go. chosen holds the submitted light in each slot of the buffer, ascending. castsShadows(i) and
+  // score(i) are about submitted light i; scores must not be NaN.
   template <typename CastsShadows, typename Score>
   [[nodiscard]] ShadowMapAssignment assignShadowMaps(const size_t maxMaps,
                                                      const size_t submittedLights,
@@ -201,9 +202,9 @@ namespace vke {
 
     collectShadowCasters(maxMaps, submittedLights, chosen, castsShadows, scratch.casters);
 
-    scratch.scores.assign(scratch.casters.size(), 0.0f);
+    scratch.scores.resize(scratch.casters.size());
 
-    for (size_t i = 0; scratch.casters.size() > maxMaps && i < scratch.casters.size(); ++i)
+    for (size_t i = 0; i < scratch.casters.size(); ++i)
     {
       scratch.scores[i] = score(scratch.casters[i]);
     }
@@ -215,7 +216,7 @@ namespace vke {
       const uint32_t light = scratch.casters[choice.lights[i]];
       const auto found = std::lower_bound(chosen.begin(), chosen.end(), light);
 
-      if (found == chosen.end() || *found != light)
+      if (found == chosen.end() || *found != light || scratch.scores[choice.lights[i]] <= 0.0f)
       {
         continue;
       }

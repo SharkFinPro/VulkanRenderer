@@ -10,9 +10,10 @@ namespace vke {
   {}
 
   void ShadowMapPool::lend(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                           const size_t count)
+                           const size_t count,
+                           const size_t wanted)
   {
-    shrink(*logicalDevice, m_usage.use(count));
+    shrink(*logicalDevice, m_usage.use(count, wanted));
 
     while (m_maps.size() < count)
     {

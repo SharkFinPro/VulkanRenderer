@@ -5,11 +5,14 @@
 #include "components/renderingManager/renderer3D/DrawRun.h"
 #include "lights/DirectionalShadow.h"
 #include "lights/LightSelection.h"
+#include "lights/ShadowFade.h"
+#include "lights/ShadowImpact.h"
 #include "lights/ShadowMapLimits.h"
 #include "ShadowMapPool.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -80,12 +83,18 @@ namespace vke {
     void clearLightsToRender();
 
     // Chooses the frame's lights and shadow maps and writes them, once per frame, before any view is recorded. Of more
-    // lights of a type than it holds, the ones brightest at the nearest of viewPositions (the rendered views' cameras) are
-    // used, fading out as they come to the cut (LightSelection.h). drawsShadowMaps says whether the frame draws the shadow
-    // maps: only then are they lent to lights, since a lent map holds another light's depth until it is drawn.
+    // lights of a type than it holds, the ones brightest at the nearest camera of views (the rendered views) are used,
+    // fading out as they come to the cut (LightSelection.h). The shadow maps go to the casters whose shadows matter most
+    // to the views (ShadowImpact.h). drawsShadowMaps says whether the frame draws the shadow maps: only then are they
+    // lent to lights, since a lent map holds another light's depth until it is drawn. A map moves from one light to
+    // another over a fraction of a second, by the time between calls (ShadowFade.h).
     void update(uint32_t currentFrame,
-                std::span<const glm::vec3> viewPositions,
+                std::span<const CameraView> views,
                 bool drawsShadowMaps);
+
+    // For a rendered frame that calls no update, having no view: it draws no shadow map, so the next shows its shadows
+    // at once
+    void skipShadowFrame();
 
     // The fog samples the shadow maps in compute, so their barriers must include that stage. Call before the frame's
     // shadow maps are rendered; it stays on, since a later frame must wait for an earlier one's compute reads.
@@ -166,6 +175,9 @@ namespace vke {
       std::vector<std::shared_ptr<Light>> lights;
       std::array<float, s_maxLightsPerType> strengths {};
       ShadowMapAssignment shadows;
+      // How many maps the casters could use if the views saw them all
+      size_t wantedMaps = 0;
+      ShadowFade fade;
       bool reportedLimit = false;
     };
 
@@ -186,6 +198,9 @@ namespace vke {
     std::vector<uint32_t> m_choiceScratch;
     ShadowMapScratch m_shadowMapScratch;
 
+    // When update() last ran, which its fades go by
+    std::chrono::steady_clock::time_point m_previousUpdate;
+
     // The stages that sample the shadow maps
     vk::PipelineStageFlags2 m_shadowSampleStages = vk::PipelineStageFlagBits2::eFragmentShader;
 
@@ -204,7 +219,7 @@ namespace vke {
 
     // Fills m_scores with each light's score: its best over the views, or its brightness for directional lights
     void scoreLights(const std::vector<std::shared_ptr<Light>>& submitted,
-                     std::span<const glm::vec3> viewPositions);
+                     std::span<const CameraView> views);
 
     // Fills chosen with the lights and strengths, going by m_scores when there are more than Slots
     template <size_t Slots>
@@ -212,14 +227,21 @@ namespace vke {
                                   ChosenLights& chosen,
                                   const char* type);
 
-    // chooseType, then the lights that get a shadow map, maxMaps at most
+    // chooseType, then the lights that get a shadow map, maxMaps at most, faded over seconds
     template <size_t Slots, typename ShadowedLight>
     void chooseShadowedType(const std::vector<std::shared_ptr<Light>>& submitted,
-                            std::span<const glm::vec3> viewPositions,
+                            std::span<const CameraView> views,
                             size_t maxMaps,
+                            float seconds,
                             ChosenLights& chosen,
                             std::vector<std::shared_ptr<ShadowedLight>>& shadowed,
                             const char* type);
+
+    // Since the update before, in seconds and at most a tenth of one
+    [[nodiscard]] float secondsSinceUpdate();
+
+    // Every type's next shadows are shown without a fade
+    void resetShadowFades();
 
     void updateUniforms(uint32_t currentFrame);
 

@@ -2,6 +2,7 @@
 #include "LightValues.h"
 #include "components/logicalDevice/LogicalDevice.h"
 
+#include <atomic>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -23,6 +24,18 @@ namespace vke {
 
   void Light::destroyVulkanObjects()
   {}
+
+  uint64_t Light::getId() const
+  {
+    return m_id;
+  }
+
+  uint64_t Light::takeId()
+  {
+    static std::atomic<uint64_t> next { 1 };
+
+    return next++;
+  }
 
   glm::vec3 Light::getPosition() const
   {

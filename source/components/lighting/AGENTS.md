@@ -23,12 +23,15 @@ keep. The full notes are in
   The traced path has no shadow range, so they agree only within it.
 - Limits: 64 point, 64 spot and 4 directional lights per frame, and `ShadowMapLimits` shadow maps of each type.
   `lights/LightSelection.h` (test `lightSelection`) is the one rule that chooses among more, applied once in `update`,
-  which needs the rendered views' cameras. Submissions are not what is lit: uniforms, cull entries, draw lists and maps
-  use the chosen lights in slot order (`getDirectionalLightsToRender`, and `getShadowedPointLights` and the like for
-  the lights with a map). A light's strength scales its intensities (never its color, which the shadowed branches
-  skip) and a map's goes in `shadowFilter.y`; a change to the choice must keep strengths continuous as the camera
-  moves. A light with no map has a `shadowMapIndex` below 0, which the lookups treat as lit; -2 also stops traced
-  shadows (`setCastsShadows`), so every new shadow test in a hit shader must check for it.
+  which needs the rendered views' cameras and frustums. Lit lights go by nearness, shadow maps by `ShadowImpact.h`
+  (test `shadowImpact`): a shadow lookup outside every view's frustum would break it. `ShadowFade.h` (test
+  `shadowFade`) then moves the maps between lights over time, telling lights apart by `Light::getId`.
+- Submissions are not what is lit: uniforms, cull entries, draw lists and maps use the chosen lights in slot order
+  (`getDirectionalLightsToRender`, and `getShadowedPointLights` and the like for the lights with a map). A light's
+  strength scales its intensities (never its color, which the shadowed branches skip) and a map's goes in
+  `shadowFilter.y`; a change to the choice must keep strengths continuous as the camera moves or turns. A light with no
+  map has a `shadowMapIndex` below 0, which the lookups treat as lit; -2 also stops traced shadows
+  (`setCastsShadows`), so every new shadow test in a hit shader must check for it.
 - Lights own no shadow map: `ShadowMapPool` lends one per frame, still holding another light's depth. Lend only in a
   frame that draws the maps (`drawsShadowMaps`), and clear every lent map before it is sampled. Making and freeing maps
   must never submit or wait.

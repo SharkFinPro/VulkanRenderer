@@ -19,6 +19,7 @@
 #include "components/renderingManager/renderer3D/DrawRun.h"
 #include "utilities/RequireArgument.h"
 #include <glm/geometric.hpp>
+#include <glm/trigonometric.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -280,6 +281,13 @@ namespace vke {
       throw std::invalid_argument("LightingManager::setShadowMapLimits: at most 16 point, 16 spot and 4 directional maps");
     }
 
+    // New limits take effect at once
+    if (limits.pointLights != m_shadowMapLimits.pointLights || limits.spotLights != m_shadowMapLimits.spotLights ||
+        limits.directionalLights != m_shadowMapLimits.directionalLights)
+    {
+      resetShadowFades();
+    }
+
     m_shadowMapLimits = limits;
 
     m_pointShadowMaps.limit(*m_logicalDevice, limits.pointLights);
@@ -405,29 +413,84 @@ namespace vke {
   }
 
   void LightingManager::update(const uint32_t currentFrame,
-                               const std::span<const glm::vec3> viewPositions,
+                               const std::span<const CameraView> views,
                                const bool drawsShadowMaps)
   {
     requireActive("LightingManager::update");
 
     const ShadowMapLimits limits = drawsShadowMaps ? m_shadowMapLimits : ShadowMapLimits{ 0, 0, 0 };
+    const float seconds = secondsSinceUpdate();
 
-    chooseShadowedType<s_maxLightsPerType>(m_pointLightsToRender, viewPositions, limits.pointLights, m_pointLights,
+    chooseShadowedType<s_maxLightsPerType>(m_pointLightsToRender, views, limits.pointLights, seconds, m_pointLights,
                                            m_shadowedPointLights, "point");
-    chooseShadowedType<s_maxLightsPerType>(m_spotLightsToRender, viewPositions, limits.spotLights, m_spotLights,
+    chooseShadowedType<s_maxLightsPerType>(m_spotLightsToRender, views, limits.spotLights, seconds, m_spotLights,
                                            m_shadowedSpotLights, "spot");
-    chooseShadowedType<s_maxDirectionalLights>(m_directionalLightsToRender, viewPositions, limits.directionalLights,
+    chooseShadowedType<s_maxDirectionalLights>(m_directionalLightsToRender, views, limits.directionalLights, seconds,
                                                m_directionalLights, m_shadowedDirectionalLights, "directional");
 
-    m_pointShadowMaps.lend(m_logicalDevice, m_shadowedPointLights.size());
-    m_spotShadowMaps.lend(m_logicalDevice, m_shadowedSpotLights.size());
-    m_directionalShadowMaps.lend(m_logicalDevice, m_shadowedDirectionalLights.size());
+    m_pointShadowMaps.lend(m_logicalDevice, m_shadowedPointLights.size(), m_pointLights.wantedMaps);
+    m_spotShadowMaps.lend(m_logicalDevice, m_shadowedSpotLights.size(), m_spotLights.wantedMaps);
+    m_directionalShadowMaps.lend(m_logicalDevice, m_shadowedDirectionalLights.size(), m_directionalLights.wantedMaps);
 
     updateUniforms(currentFrame);
   }
 
+  void LightingManager::skipShadowFrame()
+  {
+    requireActive("LightingManager::skipShadowFrame");
+
+    resetShadowFades();
+  }
+
+  float LightingManager::secondsSinceUpdate()
+  {
+    const auto now = std::chrono::steady_clock::now();
+    const float seconds = std::chrono::duration<float>(now - m_previousUpdate).count();
+    m_previousUpdate = now;
+
+    return std::clamp(seconds, 0.0f, 0.1f);
+  }
+
+  void LightingManager::resetShadowFades()
+  {
+    for (ChosenLights* chosen : { &m_pointLights, &m_spotLights, &m_directionalLights })
+    {
+      chosen->fade.reset();
+    }
+  }
+
+  namespace {
+
+    ShadowVolume shadowVolumeOf(const Light& light)
+    {
+      if (light.getLightType() != LightType::spotLight)
+      {
+        return { light.getPosition(), light.getEffectiveShadowRange() };
+      }
+
+      const auto& spot = static_cast<const SpotLight&>(light);
+
+      return spotShadowVolume(spot.getPosition(), spot.getDirection(), spot.getEffectiveShadowRange(), spot.getRange(),
+                              glm::radians(spot.getConeAngle()));
+    }
+
+    // How much the light's shadows matter to the views
+    float shadowImpactOf(const Light& light,
+                         const std::span<const CameraView> views)
+    {
+      // Reaches everything the views see
+      if (light.getLightType() == LightType::directionalLight)
+      {
+        return lightScore(brightnessOf(light), 0.0f);
+      }
+
+      return shadowImpact(brightnessOf(light), light.getRange(), shadowVolumeOf(light), light.getPosition(), views);
+    }
+
+  } // namespace
+
   void LightingManager::scoreLights(const std::vector<std::shared_ptr<Light>>& submitted,
-                                    const std::span<const glm::vec3> viewPositions)
+                                    const std::span<const CameraView> views)
   {
     m_scores.resize(submitted.size());
 
@@ -444,8 +507,9 @@ namespace vke {
 
       const glm::vec3 position = light.getPosition();
 
-      m_scores[i] = bestLightScore(brightnessOf(light), viewPositions,
-                                   [position](const glm::vec3& view) { return glm::distance(view, position); });
+      m_scores[i] = bestLightScore(brightnessOf(light), views, [position](const CameraView& view) {
+        return glm::distance(view.position, position);
+      });
     }
   }
 
@@ -478,30 +542,32 @@ namespace vke {
 
   template <size_t Slots, typename ShadowedLight>
   void LightingManager::chooseShadowedType(const std::vector<std::shared_ptr<Light>>& submitted,
-                                           const std::span<const glm::vec3> viewPositions,
+                                           const std::span<const CameraView> views,
                                            const size_t maxMaps,
+                                           const float seconds,
                                            ChosenLights& chosen,
                                            std::vector<std::shared_ptr<ShadowedLight>>& shadowed,
                                            const char* type)
   {
-    const auto casters = std::ranges::count_if(submitted, [](const std::shared_ptr<Light>& light) {
-      return light->castsShadows();
-    });
-
-    if (submitted.size() > Slots || (maxMaps > 0 && static_cast<size_t>(casters) > maxMaps))
+    if (submitted.size() > Slots)
     {
-      scoreLights(submitted, viewPositions);
+      scoreLights(submitted, views);
     }
 
     const auto choice = chooseType<Slots>(submitted, chosen, type);
 
-    chosen.shadows = assignShadowMaps(
+    const auto lit = std::span<const uint32_t>(choice.lights).first(choice.count);
+    const ShadowMapAssignment target = assignShadowMaps(
       maxMaps,
       submitted.size(),
-      std::span<const uint32_t>(choice.lights).first(choice.count),
+      lit,
       [&submitted](const size_t light) { return submitted[light]->castsShadows(); },
-      [this](const size_t light) { return m_scores[light]; },
+      [&submitted, views](const size_t light) { return shadowImpactOf(*submitted[light], views); },
       m_shadowMapScratch);
+
+    chosen.wantedMaps = maxMaps > 0 ? std::min(maxMaps, m_shadowMapScratch.casters.size()) : 0;
+    chosen.shadows = chosen.fade.apply(maxMaps, lit, target, m_shadowMapScratch,
+                                       [&submitted](const size_t light) { return submitted[light]->getId(); }, seconds);
 
     shadowed.clear();
 

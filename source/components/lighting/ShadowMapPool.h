@@ -27,9 +27,11 @@ namespace vke {
 
     explicit ShadowMapPool(const MapShape& shape);
 
-    // Makes maps 0 to count - 1 usable this frame. Once per frame, also with 0, so that idle maps are freed in time.
+    // Makes maps 0 to count - 1 usable this frame, and keeps those already made up to wanted. Once per frame, also with
+    // 0, so that idle maps are freed in time.
     void lend(const std::shared_ptr<LogicalDevice>& logicalDevice,
-              size_t count);
+              size_t count,
+              size_t wanted);
 
     // Frees the maps from most on. Must not be called between lend and the end of the frame's recording.
     void limit(LogicalDevice& logicalDevice,

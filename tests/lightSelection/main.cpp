@@ -380,7 +380,7 @@ namespace {
     int asked = 0;
     const auto score = [&asked](size_t) {
       ++asked;
-      return notANumber;
+      return 1.0f;
     };
 
     const auto assignment = vke::assignShadowMaps(vke::s_maxShadowMapsPerType, 40, firstLights(40), [](const size_t i) { return i % 4 == 1; }, score, scratch);
@@ -388,7 +388,7 @@ namespace {
     check(assignment.count == 10 && isConsistent(assignment), "only casters get maps");
     check(assignment.mapOf[1] == 0 && assignment.mapOf[5] == 1 && assignment.strengthOf[5] == 1.0f,
           "maps follow slot order at full strength");
-    check(asked == 0, "scores are not asked for when every caster has a map");
+    check(asked == 10, "every caster is rated");
     check(vke::assignShadowMaps(vke::s_maxShadowMapsPerType, 0, {}, [](size_t) { return true; }, score, scratch).count == 0, "no lights get no maps");
   }
 
@@ -423,6 +423,42 @@ namespace {
     }
 
     check(weakestMapped >= strongestLeft, "the maps go to the best scored casters");
+  }
+
+  void testZeroScoresWithMapsToSpare()
+  {
+    const std::vector<float> scores { 1.0f, 0.0f, 3.0f, 0.0f, 2.0f };
+    vke::ShadowMapScratch scratch;
+    const auto assignment = vke::assignShadowMaps(vke::s_maxShadowMapsPerType, scores.size(), firstLights(5),
+                                                  [](size_t) { return true; },
+                                                  [&scores](const size_t light) { return scores[light]; }, scratch);
+
+    check(assignment.count == 3 && isConsistent(assignment) && assignment.mapOf[1] == -1 && assignment.mapOf[3] == -1,
+          "a caster that scores nothing gets no map, though one is free");
+    check(assignment.lightOf[0] == 0 && assignment.lightOf[1] == 2 && assignment.lightOf[2] == 4 &&
+            assignment.strengthOf[0] == 1.0f && assignment.strengthOf[2] == 1.0f && assignment.strengthOf[4] == 1.0f,
+          "and the others are numbered without gaps, at full strength");
+  }
+
+  void testZeroScoresPastTheLimit()
+  {
+    std::vector<float> scores { 5.0f, 4.0f, 0.0f };
+    const auto casts = [](size_t) { return true; };
+    const auto score = [&scores](const size_t light) { return scores[light]; };
+    vke::ShadowMapScratch scratch;
+
+    const auto ranked = vke::assignShadowMaps(2, scores.size(), firstLights(3), casts, score, scratch);
+    check(ranked.count == 2 && ranked.strengthOf[0] == 1.0f && ranked.strengthOf[1] == 0.8f,
+          "a caster that scores nothing still counts in the ranking the others fade by");
+
+    scores = { 0.0f, 5.0f, 0.0f };
+    const auto one = vke::assignShadowMaps(2, scores.size(), firstLights(3), casts, score, scratch);
+    check(one.count == 1 && isConsistent(one) && one.lightOf[0] == 1 && one.mapOf[0] == -1,
+          "but wins no map");
+
+    scores = { 0.0f, 0.0f, 0.0f };
+    check(vke::assignShadowMaps(2, scores.size(), firstLights(3), casts, score, scratch).count == 0,
+          "and casters that all score nothing leave every map unused");
   }
 
   void testFewerMaps()
@@ -469,27 +505,49 @@ namespace {
   void testMapUsage()
   {
     vke::ShadowMapUsage usage;
-    check(usage.use(0) == 0 && usage.use(5) == 5 && usage.use(2) == 5, "an unused map is held for a while");
+    check(usage.use(0, 0) == 0 && usage.use(5, 5) == 5 && usage.use(2, 2) == 5, "an unused map is held for a while");
 
     for (uint32_t frame = 0; frame < vke::s_shadowMapIdleFrames - 1; ++frame)
     {
-      static_cast<void>(usage.use(2));
+      static_cast<void>(usage.use(2, 2));
     }
 
-    check(usage.use(2) == 4 && usage.use(2) == 3 && usage.use(2) == 2 && usage.use(2) == 2,
+    check(usage.use(2, 2) == 4 && usage.use(2, 2) == 3 && usage.use(2, 2) == 2 && usage.use(2, 2) == 2,
           "and freed once it was idle long enough, one a frame");
 
     bool held = true;
-    static_cast<void>(usage.use(6));
+    static_cast<void>(usage.use(6, 6));
 
     for (uint32_t frame = 0; frame < 3 * vke::s_shadowMapIdleFrames; ++frame)
     {
-      held = held && usage.use(frame % 50 == 0 ? 6 : 0) == 6;
+      held = held && usage.use(frame % 50 == 0 ? 6 : 0, 0) == 6;
     }
 
     check(held, "maps used now and then are kept");
-    check(usage.limit(3) == 3 && usage.use(1) == 3, "a lowered limit frees the maps past it at once");
+    check(usage.limit(3) == 3 && usage.use(1, 1) == 3, "a lowered limit frees the maps past it at once");
     check(usage.limit(16) == 3, "a raised limit makes none");
+  }
+
+  void testMapsKeptOutOfView()
+  {
+    vke::ShadowMapUsage usage;
+    check(usage.use(0, 8) == 0 && usage.use(3, 8) == 3, "maps are made for the lights in view alone");
+
+    bool held = usage.use(8, 8) == 8;
+
+    for (uint32_t frame = 0; frame < 3 * vke::s_shadowMapIdleFrames; ++frame)
+    {
+      held = held && usage.use(0, 8) == 8;
+    }
+
+    check(held, "maps are kept while their lights are only out of view");
+
+    for (uint32_t frame = 0; frame < 2 * vke::s_shadowMapIdleFrames; ++frame)
+    {
+      static_cast<void>(usage.use(0, 5));
+    }
+
+    check(usage.use(0, 5) == 5, "and freed down to what the lights left could use");
   }
 
   void testAThousandLights()
@@ -528,10 +586,13 @@ int main()
   testCasterNotInUse();
   testShadowMapsWithinTheLimit();
   testShadowMapsOfChosenLights();
+  testZeroScoresWithMapsToSpare();
+  testZeroScoresPastTheLimit();
   testFewerMaps();
   testMapForEveryLight();
   testLimits();
   testMapUsage();
+  testMapsKeptOutOfView();
   testAThousandLights();
 
   std::cout << g_checks - g_failures << " of " << g_checks << " checks passed\n";

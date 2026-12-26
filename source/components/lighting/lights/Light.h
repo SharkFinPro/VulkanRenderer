@@ -196,6 +196,9 @@ namespace vke {
     [[nodiscard]] bool castsShadows() const;
     void setCastsShadows(bool castsShadows);
 
+    // Never reused, so that it tells a light from one destroyed before it
+    [[nodiscard]] uint64_t getId() const;
+
     [[nodiscard]] virtual LightType getLightType() const = 0;
 
     [[nodiscard]] virtual LightUniform getUniform() const = 0;
@@ -222,6 +225,11 @@ namespace vke {
     float m_ambient;
     float m_diffuse;
     float m_specular;
+
+  private:
+    uint64_t m_id = takeId();
+
+    [[nodiscard]] static uint64_t takeId();
   };
 
 } // namespace vke
