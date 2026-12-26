@@ -4,6 +4,7 @@
 #include "View.h"
 #include "ViewRules.h"
 #include "utilities/EventSystem.h"
+#include "components/lighting/lights/LightTiles.h"
 #include "components/lighting/lights/ShadowImpact.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/window/PresentMode.h"
@@ -181,6 +182,10 @@ namespace vke {
     // The rendered views' cameras, which the lights and shadow maps are chosen for
     std::vector<CameraView> m_cameraViews;
 
+    // The rendered views that read light tiles this frame, by index, and their cameras in the same order
+    std::vector<size_t> m_lightTileViews;
+    std::vector<LightTileCamera> m_lightTileCameras;
+
     vk::raii::CommandPool m_commandPool = nullptr;
 
     std::shared_ptr<CommandBuffer> m_offscreenCommandBuffer;
@@ -241,6 +246,15 @@ namespace vke {
                                       uint32_t currentFrame);
 
     // Chooses and writes the frame's lights for the cameras in m_viewInfos
+    // The light tiles of the rendered views that read them; after updateLighting's choice of lights, and before
+    // anything is recorded. No view, no work.
+    void prepareLightTiles(LightingManager& lightingManager,
+                           uint32_t currentFrame);
+
+    void recordLightTileDebug(size_t viewIndex,
+                              const std::shared_ptr<PipelineManager>& pipelineManager,
+                              const std::shared_ptr<LightingManager>& lightingManager) const;
+
     void updateLighting(LightingManager& lightingManager,
                         uint32_t currentFrame);
 
@@ -306,7 +320,7 @@ namespace vke {
     // The steps of the post chain that are not passes of it, since they write no image of the chain: the fog, which
     // blends into the scene image in place, then the exposure measurement
     void recordViewPreChain(size_t viewIndex,
-                            bool velocityDebug,
+                            bool debug,
                             const std::shared_ptr<PipelineManager>& pipelineManager,
                             const std::shared_ptr<LightingManager>& lightingManager);
 
@@ -327,7 +341,8 @@ namespace vke {
     void recordViewPostPass(size_t viewIndex,
                             const PostStep& step,
                             bool bloomed,
-                            const std::shared_ptr<PipelineManager>& pipelineManager);
+                            const std::shared_ptr<PipelineManager>& pipelineManager,
+                            const std::shared_ptr<LightingManager>& lightingManager);
 
     // The view's histogram and average passes, recorded in the post chain only for an automatic exposure
     void recordViewExposure(size_t viewIndex,

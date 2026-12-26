@@ -10,7 +10,8 @@ namespace vke {
   bool MappedStorageBuffer::reserve(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                     const size_t count,
                                     const size_t elementSize,
-                                    const size_t minimumCapacity)
+                                    const size_t minimumCapacity,
+                                    const vk::BufferUsageFlags extraUsage)
   {
     if (count <= m_capacity)
     {
@@ -20,7 +21,7 @@ namespace vke {
     const size_t capacity = grownCapacity(m_capacity, count, minimumCapacity);
 
     release(*logicalDevice);
-    allocate(logicalDevice, capacity, elementSize);
+    allocate(logicalDevice, capacity, elementSize, extraUsage);
 
     return true;
   }
@@ -49,11 +50,12 @@ namespace vke {
 
   void MappedStorageBuffer::allocate(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                      const size_t capacity,
-                                     const size_t elementSize)
+                                     const size_t elementSize,
+                                     const vk::BufferUsageFlags extraUsage)
   {
     const vk::DeviceSize size = capacity * elementSize;
 
-    constexpr auto usage = vk::BufferUsageFlagBits::eStorageBuffer;
+    const vk::BufferUsageFlags usage = vk::BufferUsageFlagBits::eStorageBuffer | extraUsage;
     constexpr auto hostAccess = vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent;
 
     // Device-local memory the host can write (resizable BAR, unified memory) puts the data where the GPU reads it

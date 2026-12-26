@@ -1,0 +1,41 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Writes the tile masks of one view (common/LightTiles.glsl). An invocation tests one tile against the 32 lights of one
+// mask word. Dispatched as (workgroups across, workgroups down, words per tile).
+#define VKE_LIGHT_TILE_SET 0
+#define VKE_LIGHT_TILE_ACCESS
+#include "../common/LightTiles.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(push_constant) uniform LightTilePush {
+  uint base; // Of the view's words
+} pc;
+
+void main()
+{
+  const uint base = pc.base;
+  const uvec2 tile = gl_GlobalInvocationID.xy;
+
+  if (tile.x >= lightTiles[base + lightTilesX] || tile.y >= lightTiles[base + lightTilesY])
+  {
+    return;
+  }
+
+  const uint word = gl_WorkGroupID.z;
+  const uint first = word * 32u;
+  const uint lights = lightTiles[base + lightPointCount] + lightTiles[base + lightSpotCount];
+  const LightTileCone cone = lightTileCone(base, tile);
+  uint bits = 0u;
+
+  for (uint i = first; i < min(first + 32u, lights); ++i)
+  {
+    if (lightInTile(base, i, tile) && lightInCone(base, i, cone))
+    {
+      bits |= 1u << (i - first);
+    }
+  }
+
+  lightTiles[lightTileMask(base, tile * lightTileSize) + word] = bits;
+}

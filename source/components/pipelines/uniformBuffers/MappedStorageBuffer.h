@@ -19,7 +19,8 @@ namespace vke {
     [[nodiscard]] bool reserve(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                size_t count,
                                size_t elementSize,
-                               size_t minimumCapacity);
+                               size_t minimumCapacity,
+                               vk::BufferUsageFlags extraUsage = {});
 
     // Retires the buffer, if there is one
     void release(LogicalDevice& logicalDevice);
@@ -45,7 +46,8 @@ namespace vke {
 
     void allocate(const std::shared_ptr<LogicalDevice>& logicalDevice,
                   size_t capacity,
-                  size_t elementSize);
+                  size_t elementSize,
+                  vk::BufferUsageFlags extraUsage);
   };
 
 } // namespace vke

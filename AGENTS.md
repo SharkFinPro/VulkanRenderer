@@ -127,7 +127,7 @@ Each design note is the single home for its topic. A folder's `AGENTS.md` loads 
 | Mouse picking | `MousePicker`, pick modes and requests, `PickResult` | [mouse-picking.md](docs/architecture/mouse-picking.md) |
 | Frame pacing | present modes, the frame rate cap | [frame-pacing.md](docs/architecture/frame-pacing.md) |
 | Profiling | `Profiler`, CPU and GPU spans, `FrameStatistics`, command and resource counts | [profiling.md](docs/architecture/profiling.md) |
-| Lighting and shadows | lights, ranges, shadow maps, cascades, bias, filtering | [lighting-and-shadows.md](docs/architecture/lighting-and-shadows.md) |
+| Lighting and shadows | lights, ranges, light tiles, shadow maps, cascades, bias, filtering | [lighting-and-shadows.md](docs/architecture/lighting-and-shadows.md) |
 | Volume surfaces | sources, chunking, extraction, scheduling, palettes, traced chunks | [volume-surfaces.md](docs/architecture/volume-surfaces.md) |
 | Foliage | foliage kinds, their pipelines and generators, the foliage BLAS and hit shaders, adding a kind | [foliage.md](docs/architecture/foliage.md) |
 | Resources | assets, materials, release, descriptor allocation, `Mesh`, uploads, pooled memory | [resources.md](docs/architecture/resources.md) |

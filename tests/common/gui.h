@@ -32,8 +32,10 @@ inline vke::PostDebugView parseDebugView(const std::string& text)
 {
   if (text == "none") return vke::PostDebugView::none;
   if (text == "velocity") return vke::PostDebugView::velocity;
+  if (text == "lightTiles") return vke::PostDebugView::lightTiles;
+  if (text == "lightTilesWalked") return vke::PostDebugView::lightTilesWalked;
 
-  throw std::invalid_argument("--debug-view must be none or velocity");
+  throw std::invalid_argument("--debug-view must be none, velocity, lightTiles or lightTilesWalked");
 }
 
 // The value of --taa-weight: a finite number within the weights TaaSettings accepts
@@ -182,7 +184,7 @@ inline bool parseFogFlag(const int argc,
   return true;
 }
 
-// The post processing a test app starts its view with: --debug-view none|velocity, --taa and --taa-weight F, other
+// The post processing a test app starts its view with: --debug-view none|velocity|lightTiles|lightTilesWalked, --taa and --taa-weight F, other
 // flags ignored
 inline vke::PostProcessSettings parsePostProcessArgs(const int argc,
                                                      char** argv)
@@ -763,7 +765,7 @@ inline void displayViewPostProcess(vke::View& view)
 {
   static constexpr const char* operatorNames[] { "Clamp", "Reinhard", "ACES (fitted)", "Khronos PBR Neutral" };
   static constexpr const char* modeNames[] { "Manual", "Automatic" };
-  static constexpr const char* debugViewNames[] { "None", "Velocity" };
+  static constexpr const char* debugViewNames[] { "None", "Velocity", "Light tiles", "Light tiles walked" };
 
   vke::PostProcessSettings settings = view.getPostProcessSettings();
   vke::ExposureSettings& exposure = settings.exposure;
@@ -780,7 +782,7 @@ inline void displayViewPostProcess(vke::View& view)
   settings.tonemap = static_cast<vke::TonemapOperator>(tonemap);
   exposure.mode = static_cast<vke::ExposureMode>(mode);
 
-  changed |= displayEnumCombo("Debug view", debugView, debugViewNames, 2);
+  changed |= displayEnumCombo("Debug view", debugView, debugViewNames, 4);
   settings.debugView = static_cast<vke::PostDebugView>(debugView);
 
   if (exposure.mode == vke::ExposureMode::automatic)

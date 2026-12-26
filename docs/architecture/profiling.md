@@ -64,11 +64,11 @@ profiler; buffers without one record no timestamps). The scope also labels its c
 region, with or without a profiler ([Debug labels and names](#debug-labels-and-names)). The top-level spans are one
 per command buffer, Compute (Particles), Offscreen and Swapchain, with the passes nested in them: Uploads, Shadow maps
 (one Point light shadow map per cube, all six faces, then one Spot light shadow map per map drawn), Ray tracing setup
-(Foliage, Acceleration structures), one View per rendered view (Particle sort, Directional shadow maps (raster, or a
+(Foliage, Acceleration structures), Light tiles (only for views showing them), one View per rendered view (Particle sort, Directional shadow maps (raster, or a
 traced view with fog), Mouse picking, Outline mask, Ray tracing (Trace), Velocity (only for a view that wants
 velocity), Scene (Particles), Overlays, Post (Fog only for a view with fog, its compute passes and apply draw
-together, Exposure when automatic, Temporal when TAA is on, Bloom when enabled, Tonemap, or Velocity debug in its
-place)) and ImGui.
+together, Exposure when automatic, Temporal when TAA is on, Bloom when enabled, Tonemap, or Velocity debug or Light tile debug
+in its place)) and ImGui.
 
 - The begin timestamp is written at the top of the pipe and the end one once all earlier commands complete, so a span
   can include time the GPU was still finishing earlier work, and pipelined passes can overlap.

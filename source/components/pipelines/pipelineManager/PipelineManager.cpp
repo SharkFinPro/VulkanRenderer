@@ -8,6 +8,7 @@
 #include "components/lighting/LightingManager.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
+#include "components/lighting/LightTileBuffers.h"
 #include "components/renderingManager/Exposure.h"
 #include "components/renderingManager/RenderingManager.h"
 #include <ranges>
@@ -136,6 +137,12 @@ namespace vke {
   void PipelineManager::recordFog(const FogRecordInfo& info) const
   {
     m_fogPipeline->record(info);
+  }
+
+  void PipelineManager::recordLightTiles(const CommandBuffer& commandBuffer,
+                                         const LightTileFrame& frame) const
+  {
+    m_lightTilePipeline->record(commandBuffer, frame);
   }
 
   void PipelineManager::recordParticleSort(const RenderInfo& renderInfo,
@@ -362,6 +369,8 @@ namespace vke {
 
     createFogPipelines(renderingManager, lightingManager);
 
+    createLightTilePipelines(renderingManager, lightingManager);
+
     m_smokePipeline = std::make_unique<SmokePipeline>(
       m_logicalDevice, lightingManager->getLightingDescriptorSet(),
       assetManager->getSmokeSystemDescriptorSetLayout());
@@ -387,6 +396,19 @@ namespace vke {
 
     createGraphicsPipeline(PipelineType::bloomUpsample,
       PipelineConfig::createBloomUpsamplePipelineOptions(imageLayout, bloomFormat));
+  }
+
+  void PipelineManager::createLightTilePipelines(const std::shared_ptr<RenderingManager>& renderingManager,
+                                                 const std::shared_ptr<LightingManager>& lightingManager)
+  {
+    const vk::DescriptorSetLayout tileLayout = lightingManager->getLightTileBuffers().getDescriptorSetLayout();
+
+    m_lightTilePipeline = std::make_unique<LightTilePipeline>(m_logicalDevice, tileLayout);
+
+    createGraphicsPipeline(PipelineType::lightTileDebug,
+      PipelineConfig::createLightTileDebugPipelineOptions(renderingManager->getOffscreenImageDescriptorSetLayout(),
+                                                          renderingManager->getVelocityImagesDescriptorSetLayout(),
+                                                          tileLayout));
   }
 
   void PipelineManager::createFogPipelines(const std::shared_ptr<RenderingManager>& renderingManager,

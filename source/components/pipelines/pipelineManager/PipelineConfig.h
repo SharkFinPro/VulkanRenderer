@@ -3,6 +3,7 @@
 
 #include "components/pipelines/implementations/common/GraphicsPipelineStates.h"
 #include "components/pipelines/GraphicsPipeline.h"
+#include "components/lighting/lights/LightTiles.h"
 #include "components/renderingManager/Bloom.h"
 #include "components/renderingManager/Exposure.h"
 #include "components/renderingManager/Temporal.h"
@@ -151,6 +152,19 @@ namespace vke::PipelineConfig {
     options.pushConstantRanges.clear();
 
     return options;
+  }
+
+  // The light tile debug views into the display image: the scene image at set 0, the velocity images, for their depth,
+  // at set 1, and the light tile buffer at set 2
+  inline GraphicsPipelineOptions createLightTileDebugPipelineOptions(
+    const vk::DescriptorSetLayout sceneImageDescriptorSetLayout,
+    const vk::DescriptorSetLayout velocityImagesDescriptorSetLayout,
+    const vk::DescriptorSetLayout lightTileDescriptorSetLayout)
+  {
+    return createFullscreenPassPipelineOptions(
+      "assets/shaders/post/LightTileDebug.frag.spv", gps::colorBlendState,
+      { sceneImageDescriptorSetLayout, velocityImagesDescriptorSetLayout, lightTileDescriptorSetLayout },
+      sizeof(LightTileDebugPush), displayColorFormat);
   }
 
   // Bloom prefilter: the exposed, thresholded scene image into level 0. Set 0 is the image, set 1 the exposure set.

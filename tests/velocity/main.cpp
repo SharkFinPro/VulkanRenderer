@@ -295,7 +295,15 @@ namespace {
     check(vke::velocityWanted(settings) && vke::isValidPostProcessSettings(settings),
           "the velocity debug view wants velocity and is valid");
 
-    settings.debugView = static_cast<vke::PostDebugView>(2);
+    for (const vke::PostDebugView view : { vke::PostDebugView::lightTiles, vke::PostDebugView::lightTilesWalked })
+    {
+      settings.debugView = view;
+
+      check(vke::velocityWanted(settings) && vke::isValidPostProcessSettings(settings),
+            "a light tile debug view wants the depth and is valid");
+    }
+
+    settings.debugView = static_cast<vke::PostDebugView>(4);
 
     check(!vke::isValidPostProcessSettings(settings), "an unknown debug view is invalid");
   }
