@@ -1,5 +1,6 @@
 #include "LightTileBuffers.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "utilities/BufferGrowth.h"
 #include "utilities/Buffers.h"
@@ -153,6 +154,9 @@ namespace vke {
 
     DeviceBuffer tiles;
     tiles.capacity = grownCapacity(frame.tiles.capacity, words, minimumWords);
+    requireStorageRange(tiles.capacity, sizeof(uint32_t),
+                        m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxStorageBufferRange,
+                        "light tiles");
 
     Buffers::createPooledBuffer(m_logicalDevice, tiles.capacity * sizeof(uint32_t),
                                 vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst,

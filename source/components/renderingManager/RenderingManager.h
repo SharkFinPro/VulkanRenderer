@@ -179,7 +179,7 @@ namespace vke {
     std::vector<View*> m_renderedViews;
     std::vector<RenderInfo> m_viewInfos;
     std::vector<ViewFrameFlags> m_viewFlags;
-    // The rendered views' cameras, which the lights and shadow maps are chosen for
+    // The rendered views' cameras, which the shadow maps are chosen for
     std::vector<CameraView> m_cameraViews;
 
     // The rendered views that read light tiles this frame, by index, and their cameras in the same order

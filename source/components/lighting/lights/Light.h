@@ -75,7 +75,8 @@ namespace vke {
 
     // Distance the light reaches; 0 means unbounded and unattenuated. With a range the light falls off with inverse
     // square, windowed smoothly to zero at the range. Without one, smoke and foliage still take less light the farther
-    // away it is.
+    // away it is. A light without a range cannot be culled, so it costs every pixel, froxel and particle it lights;
+    // give lights a range when there are many.
     [[nodiscard]] float getRange() const;
 
     // Throws std::invalid_argument unless range is 0 or finite and greater than s_shadowNearPlane

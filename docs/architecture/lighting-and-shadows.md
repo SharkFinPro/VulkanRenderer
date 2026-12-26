@@ -8,6 +8,9 @@ and `lightLayout` for the buffer structs): change both sides together.
 ## Lights and range
 
 - `LightingManager` owns `PointLight`/`SpotLight`/`DirectionalLight` (`Light` base) and drives shadow-map data.
+- Every light submitted in a frame is lit, in submission order, whatever their number; only the
+  [shadow maps](#which-lights-get-a-shadow-map) are limited.
+  [What a light costs](#what-a-light-costs) depends on whether it has a range.
 - Setters and create calls refuse non-finite values (`std::invalid_argument`, the light unchanged); directions must
   also be non-zero and are stored normalized, and a spot cone's half angle is 0.1 to 89.9 degrees (`LightValues.h`).
 - A light has an optional range (`Light::setRange`, 0 = unbounded and unattenuated, the default) with windowed
@@ -51,11 +54,33 @@ the shader's and compares every field).
   so a lookup tests `shadowMapIndex` before reading it. The ray tracing hit shaders read none of them.
 - `LightingManager::update` writes the entries, the hit shader's cull data and the point and spot shadow arrays once a frame, from
   the host. The directional shadow array holds a view's cascades and is recorded per view (below).
-- The entry buffers are one per frame in flight and hold the lights lit, not the most that can be:
+- The entry buffers are one per frame in flight and hold one entry per submitted light:
   they start small and grow to the next power of two (`MappedStorageBuffer`, `utilities/BufferGrowth.h`), never
   shrinking. `update` replaces only the current frame's, retiring the old one through the deferred queue, and rewrites
   that frame's descriptor set, so it runs before anything that binds the set is recorded. The shadow arrays are sized
   once, to the most maps the device allows.
+
+## What a light costs
+
+A frame has no limit on lights but memory and what the device binds in one storage buffer (below).
+
+- A point or spot light with a range costs about what it reaches: the [light tiles](#light-tiles) and the
+  [hierarchy](#light-hierarchy) leave a pixel or hit only the lights near it. Many ranged lights that reach the same
+  place cost as much as lights without a range there.
+- A light without a range, and every directional light, reaches everything and cannot be culled, so every shaded
+  pixel, froxel, hit and smoke particle pays for it. On an RTX 3070 Ti, with geometry over about half of a 1600x900
+  view (`manyLights`, Release), each light without a range adds about 24 us of GPU time to a raster frame, 22 us to a
+  traced one and 115 to 130 us to a traced one with shadows: 1000 of them take 24, 22 and 117 ms. A directional light
+  adds about 9 us in raster, 7 us traced and 11 us with its shadow rays.
+- Ranged lights that hardly overlap cost far less than their count: 16 and 4000 of them draw in 0.30 and 0.41 ms in
+  raster and trace in 0.27 and 0.45 ms. With range 12 over the same 40 m square, 4000 take 6.9 and 7.9 ms.
+- `Smoke.vert` and `Crosses.frag` walk every light, ranged or not.
+- A buffer that would pass the device's `maxStorageBufferRange` is refused with `std::runtime_error`, out of
+  `VulkanEngine::render()`. The tile masks get there first: a bit per ranged light in view and 32 pixel tile, so at
+  3840x2160 the 128 MiB every device binds holds about 130,000 such lights in one view (the rendered views share the
+  buffer), and the light entries 2 million of a type. A desktop GPU that binds 4 GiB holds about 2 million and 33
+  million, as the buffers grow in powers of two. Frame times give out long before: the tile pass tests each ranged
+  light in view at every tile, 0.05 ms for 4000 at 1600x900.
 
 ## Shading one light
 
@@ -73,7 +98,7 @@ the shader's and compares every field).
 - A shadow map covers only the light's shadow range (`Light::setShadowRange`, default 1000, matching the camera's
   default far plane, and clamped to the light's range by `getEffectiveShadowRange`; the far plane of its shadow
   projections), and fragments beyond it are lit, not shadowed.
-- Only the lights with a map have it drawn and bound, and only the chosen lights (below) can have one. Each light's
+- Only the lights with a map have it drawn and bound. Each light's
   entry carries its `shadowMapIndex` into the maps and the shadow array (below 0 when it has no map, which the lookups
   treat as lit). The shadow entry carries the `strength` of the map's shadow: the three lookups (`pointLightShadow` and
   the like) mix from lit toward the map's result by it, do no lookup at 0 and return the map's result unchanged at 1.
@@ -86,14 +111,14 @@ the shader's and compares every field).
   ([rendering.md](rendering.md)).
 - Shadows ignore view masks: every shadow-casting submission shadows every view, whichever views draw it
   ([rendering.md](rendering.md#view-masks)).
-- The ray traced path has no shadow range and no limit of shadow maps (every chosen light that casts shadows
+- The ray traced path has no shadow range and no limit of shadow maps (every light that casts shadows
   and faces a surface is shadowed, at full strength), so raster and traced shadows agree only within the
   range, on the lights with a map.
 
 ## Shadow map pool
 
 Lights own no shadow map. `LightingManager` holds a `ShadowMapPool` per light type and lends its maps for one frame to
-the lights chosen for it ([below](#which-lights-are-used)), the light of map m drawing into map m of its pool.
+the lights chosen for it ([below](#which-lights-get-a-shadow-map)), the light of map m drawing into map m of its pool.
 
 - `ShadowMapLimits` (`EngineConfig::Rendering::shadowMapLimits`, `LightingManager::setShadowMapLimits` at runtime) is
   the most maps of each type, and so the most memory: 24 MiB per point light, 4 MiB per spot light and 64 MiB per
@@ -104,14 +129,15 @@ the lights chosen for it ([below](#which-lights-are-used)), the light of map m d
   `maxShadowMapLimits` (`lights/ShadowMapLimits.h`) gives from its sampler, sampled image and per stage resource
   limits: never below the defaults, the maps taking half of what a reserve for the other bindings leaves. The lighting
   set's arrays and the shadow arrays are sized to it once; it says nothing about how much memory there is.
-- A map in use belongs to a lit light, so no more are in use than the [lights a frame holds](#which-lights-are-used):
-  64 point, 64 spot and 4 directional, whatever the limits allow.
+- Each map has a memory allocation of its own, so even the ceilings (576 maps) stay well within the 4096 allocations
+  a device may be limited to.
 - When there is no memory for a map (`vk::OutOfDeviceMemoryError` or `vk::OutOfHostMemoryError` while making it), the
   pool keeps the maps it has and reports it once per type on `std::cerr`. The frame goes on with those, going to the
-  lights of most impact, and the others have no map. No more are asked for, so no later frame retries, until
-  `setShadowMapLimits` is called, which tries again even with the same limits. In the few frames after that call a
-  failure is tried again each frame, since maps the call freed keep their memory until the frames in flight end. A driver
-  that pages device memory instead of failing (common on Windows) never gets here; the limits are what bound the
+  lights of most impact, and the others have no map. The pool can take the device's last memory, so that a later
+  allocation of something else fails with its usual exception. No more maps are asked for, so no later frame retries,
+  until `setShadowMapLimits` is called, which tries again even with the same limits. In the few frames after that call a
+  failure is tried again each frame, since maps the call freed keep their memory until the frames in flight end. A
+  driver that pages device memory instead of failing (common on Windows) never gets here; the limits are what bound the
   memory there.
 - A map is made when a frame needs it, or ahead of that, one a frame, while there are more shadow casting lights than
   maps, wherever they are: making many at once stalls a frame, which would show when the camera turns to them. It is
@@ -125,39 +151,26 @@ the lights chosen for it ([below](#which-lights-are-used)), the light of map m d
 - The shadow map bindings are partially bound: the entries past the maps in use may name a freed map while a frame in
   flight has the set bound, and no lookup reads them.
 
-## Which lights are used
+## Which lights get a shadow map
 
-A frame uses at most 64 point, 64 spot and 4 directional lights, and gives at most as many shadow maps of each type as
-the [limits](#shadow-map-pool) allow. `lights/LightSelection.h` holds the one rule for choosing among more (headless
-test `lightSelection`), and `LightingManager::update` applies it once per frame. Which lights are lit goes by nearness,
-since ray traced mirrors show lights behind the camera; which get a shadow map goes by how much their shadows matter in
-the picture ([below](#which-shadows-matter)).
+A frame gives at most as many shadow maps of each type as the [limits](#shadow-map-pool) allow.
+`lights/LightSelection.h` holds the one rule for choosing among more casters (headless test `lightSelection`), and
+`LightingManager::update` applies it once per frame. The maps go by how much the lights' shadows matter in the picture
+([below](#which-shadows-matter)). A light without a map is lit all the same, unshadowed in raster.
 
-- With no more lights than fit, all are used at full strength, in submission order.
-- Otherwise the best scored are used, ties going to the one submitted first, still in submission order. A point or spot
-  light's score is its brightness (largest color channel times the sum of its intensities) over `1 + d * d`, `d` being
-  its distance to the camera, taking the best over the rendered views' cameras: the views share the slots, so a view
-  among many near lights can take the ones another would use. The light's range does not count: lights that all hold
-  the camera in range, or have none, still go by nearness. A directional light scores its brightness.
-- A chosen light has a strength: 1 from the score of rank three quarters of the limit up, falling to 0 at the score of
-  the best light left out. So a light is at 0 when it swaps with another, and nothing pops as the camera moves, while
-  the best three quarters stay full. The strength scales the light's ambient, diffuse and specular in its uniform (not
-  its color), so raster, fog and ray tracing fade alike.
-- The shadow maps go by the same rule among all the submitted lights that cast shadows, scored by
-  [impact](#which-shadows-matter), and fade by the map's shadow strength. A light that wins a map without being used
-  leaves it undrawn, so a frame can draw fewer than the limit; ranking only the used casters would make shadows pop when
-  one enters. With a limit of one map there is no better rank to fade toward, so its shadow is always asked for in full.
-  When every light in use can have a map (directional lights by default), all of them that matter do, at full strength.
-  What is shown follows over [time](#fading-over-time).
+- With no more casters than maps, each that matters has one, and its shadow is shown in full.
+- Otherwise the best scored have them, ties going to the one submitted first. A chosen shadow has a strength: 1 from
+  the score of rank three quarters of the limit up, falling to 0 at the score of the best caster left out. So a shadow
+  is at 0 when its map goes to another light, and nothing pops as the camera moves, while the best three quarters stay
+  full. With a limit of one map there is no better rank to fade toward, so its shadow is always asked for in full.
 - The fade needs scores that differ: when more than a quarter of the limit, up to the cut, score the same (equal lights
-  equally far from the camera), they are full or off. Going from as many lights as fit to one more also
-  starts the fade at once, for the lights or casters below three quarters. Where the scores around the cut lie close
-  together, a fade is complete within a small camera move.
-- Each type over its limit is reported once on `std::cerr`.
+  equally far from the camera), they are full or off. Going from as many casters as maps to one more also starts the
+  fade at once, for the casters below three quarters. Where the scores around the cut lie close together, a fade is
+  complete within a small camera move.
+- What is shown follows over [time](#fading-over-time).
 
-The chosen directional lights (`getDirectionalLightsToRender`) and the lights with a map
-(`getShadowedPointLights`, `getShadowedSpotLights`, `getShadowedDirectionalLights`) stay until the lights are
-cleared. A frame with no rendered view does not choose.
+The lights with a map (`getShadowedPointLights`, `getShadowedSpotLights`, `getShadowedDirectionalLights`) stay until
+the lights are cleared. A frame with no rendered view does not choose.
 
 ### Which shadows matter
 
@@ -194,7 +207,7 @@ moves what is shown toward it:
 - A light keeps its map until its strength is 0, even when the ranking no longer chooses it, so a map changes hands
   unseen and there are never more maps than the limit. Free maps go to the chosen lights without one, those of most
   impact first, which fade in from 0.
-- A light that no view can see (impact 0), stopped casting, or is no longer lit or submitted gives its map up at once.
+- A light that no view can see (impact 0), stopped casting, or is no longer submitted gives its map up at once.
 - A light that was any of those in the frame before shows its target at once, given a free map, and so does every light
   in the first frame that draws maps, after a frame that drew none, after the limits change and when a map of its type
   could not be made. So a still scene looks the same from its first frame, and `setCastsShadows` and
@@ -206,8 +219,9 @@ Lights are told apart by `Light::getId`, which is never reused.
 
 ## Directional lights and cascades
 
-- A `DirectionalLight` (`createDirectionalLight`; a sun with a direction and no position or range). Of those a frame
-  uses, up to 4 ([above](#which-lights-are-used)), all can have a shadow map by default: cascaded, with
+- A `DirectionalLight` (`createDirectionalLight`; a sun with a direction and no position or range). Up to 4 casters
+  have a shadow map by default (`ShadowMapLimits::directionalLights`), the brightest
+  ([above](#which-lights-get-a-shadow-map)): cascaded, with
   `setCascadeCount` (1 to 4, default 4), `setShadowDistance` (default 100, cut to the camera far plane) and
   `setCascadeSplitLambda` (default 0.75, log/uniform blend).
 - The cascades are fitted per view. `Renderer3D::updateSceneData` calls `DirectionalLight::fitCascades` for each view
@@ -312,7 +326,6 @@ frames in a row without a reader.
   far plane when the planes are close together. A view with fog therefore builds its tiles between depth planes widened
   to hold every sample point of the fog's range (`coveringRayDistances`). That bins the same lights a little
   differently for its surfaces, which changes no result.
-- Everything comes from the lights in use and their count, not from the per-type limits.
 - The tiles cover only points inside the view, so a reading shader must not walk them for a secondary ray hit (a
   mirror, glass, traced foliage), which can lie outside it.
 - A light's bound is its range sphere, for a spot light too: outside its cone a spot light still adds its ambient, so
@@ -329,7 +342,7 @@ frames in a row without a reader.
   it is recorded before the first view's passes. With no ranged light in view there is nothing to mask and no dispatch.
 - A view's region is 280 words, 9 per ordered light and, per tile, one word per 32 ordered lights. At 1920x1080
   (2040 tiles) that is about 10 KB for 16 lights, 37 KB for 128 and 290 KB for 1000, before the buffers round up to a
-  power of two.
+  power of two. A buffer past `maxStorageBufferRange` is [refused](#what-a-light-costs).
 - Measured with `manyLights` at 1920x1080, one view, half point and half spot lights: the "Light tiles" GPU span is
   about 0.008 and 0.012 ms for 16 and 128 lights, and the CPU's about 0.005 and 0.015 ms. Tiles of 16 pixels walk
   about an eighth fewer lights for four times the mask memory, and tiles of 64 about a fifth more (the `lightTiles`
@@ -345,7 +358,7 @@ frames in a row without a reader.
 
 A ray traced hit can lie anywhere, so the [light tiles](#light-tiles) cannot serve it. For ray traced frames with more
 point or spot lights than there are cull entries, `LightingManager::prepareLightHierarchy` builds a tree of bounds over
-the lit point lights with a range and another over the spot lights, so a hit finds the lights that reach it without
+the point lights with a range and another over the spot lights, so a hit finds the lights that reach it without
 testing every light. `lights/LightHierarchy.h` holds the build and the layout, `shaders/common/LightHierarchy.glsl` the
 walk (headless test `lightHierarchy`, which compiles it as C++), and `rayTracing/HitLights.glsl` gives it to the hit
 shaders.
@@ -376,10 +389,10 @@ shaders.
   nodes a walk visits).
 - The cull entries stay while every light has one: at those counts the tree is no faster. Trace time in ms at 64 point
   and 64 spot lights with `tests/manyLights`, entries against tree, on an RTX 3070 Ti in Release: 0.63 against 0.64, and
-  0.43 against 0.50 with `--inside`. Swordferns with 8 of each take 0.25 against 0.29.
-- Past them it pays. With 500 of each, which takes raising `s_maxLightsPerType`, testing every light against the tree:
-  objects 7.3 against 3.6, with `--light-range 4` 6.0 against 0.30, volume surfaces 12.9 against 1.7, swordferns 4.6
-  against 0.57.
+  0.43 against 0.50 with `--inside`. Swordferns with 8 of each take 0.25 against 0.29. The step at the switch is small:
+  65 of each trace in 0.65 ms against 0.63 for 64, and in 0.49 against 0.44 without shadows.
+- Past them it pays. With 500 point and 500 spot lights (`manyLights`) a trace takes 3.6 ms against 14.1 testing every
+  light, and with `--light-range 4` 0.30 against 12.8.
 
 ## Fog
 

@@ -24,9 +24,10 @@ keep. The full notes are in
   cull entries (`s_lightCulls`, which `HitLights.glsl` repeats), and never misses a light that reaches a point.
   `update` leaves the metadata naming no buffer; only the call that filled one names it
   ([Light hierarchy](../../../docs/architecture/lighting-and-shadows.md#light-hierarchy)).
-- The light entry buffers grow with the lights lit (`MappedStorageBuffer`); only the current frame's buffer and
+- The light entry buffers grow with the lights submitted (`MappedStorageBuffer`); only the current frame's buffer and
   descriptor set change, in `update`, before anything binds the set. Per-light scratch is reused between frames
-  (test `lightBuffers`: choosing the lights and maps allocates nothing once warm).
+  (test `lightBuffers`: choosing the maps allocates nothing once warm). A buffer bound whole is checked against
+  `maxStorageBufferRange` (`requireStorageRange`).
 - The light tiles (`lights/LightTiles.h`, mirrored by `shaders/common/LightTiles.glsl`; test `lightTiles`) must never
   miss a light that reaches a point in view. A lit surface shader and the fog loop over their point and spot lights with
   `shaders/common/LightWalk.glsl`, which reads the tiles at binding 11 and needs the pixel and the world space point it
@@ -36,19 +37,15 @@ keep. The full notes are in
 - Raster and ray tracing must light alike: range attenuation, `facesLight` and the shadowed-when-facing-away rule
   apply in both (the one exception, a negligible light's shadow ray skipped in the hit shader, is in the design note).
   The traced path has no shadow range, so they agree only within it.
-- Limits: 64 point, 64 spot and 4 directional lights per frame, and `ShadowMapLimits` shadow maps of each type, up to
-  what the device binds (`maxShadowMapLimits`). The limits can exceed 64, but the maps in
-  use never exceed the lit lights, which is what sizes per-map arrays.
-  `lights/LightSelection.h` (test `lightSelection`) is the one rule that chooses among more, applied once in `update`,
-  which needs the rendered views' cameras and frustums. Lit lights go by nearness, shadow maps by `ShadowImpact.h`
-  (test `shadowImpact`): a shadow lookup outside every view's frustum would break it. `ShadowFade.h` (test
-  `shadowFade`) then moves the maps between lights over time, telling lights apart by `Light::getId`.
-- Submissions are not what is lit: uniforms, cull entries, draw lists and maps use the chosen lights in slot order
-  (`getDirectionalLightsToRender`, and `getShadowedPointLights` and the like for the lights with a map). A light's
-  strength scales its intensities (never its color, which the shadowed branches skip) and a map's goes in its shadow
-  entry's `strength`; a change to the choice must keep strengths continuous as the camera moves or turns. A light with
-  no map has a `shadowMapIndex` below 0, which the lookups treat as lit; -2 also stops traced shadows
-  (`setCastsShadows`), so every new shadow test in a hit shader must check for it.
+- Every submitted light is lit, in submission order (entries, cull entries, tiles, hierarchy): nothing may assume a
+  most lights. Only the shadow maps are limited (`ShadowMapLimits`, up to `maxShadowMapLimits`), which sizes per-map
+  arrays. `lights/LightSelection.h` (test `lightSelection`) is the one rule that chooses among more casters, applied
+  once in `update`, which needs the rendered views' cameras and frustums. Maps go by `ShadowImpact.h` (test
+  `shadowImpact`): a shadow lookup outside every view's frustum would break it. `ShadowFade.h` (test `shadowFade`)
+  then moves them between lights over time, telling lights apart by `Light::getId`.
+- A map's strength goes in its shadow entry's `strength`; a change to the choice must keep strengths continuous as the
+  camera moves or turns. A light with no map has a `shadowMapIndex` below 0, which the lookups treat as lit; -2 also
+  stops traced shadows (`setCastsShadows`), so every new shadow test in a hit shader must check for it.
 - Lights own no shadow map: `ShadowMapPool` lends one per frame, still holding another light's depth. Lend only in a
   frame that draws the maps (`drawsShadowMaps`), and clear every lent map before it is sampled. Making and freeing maps
   must never submit or wait. A map there is no memory for stops the pool until the limits are set again.
