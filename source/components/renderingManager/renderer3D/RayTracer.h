@@ -68,9 +68,11 @@ namespace vke {
 
   class RayTracer {
   public:
-    explicit RayTracer(std::shared_ptr<LogicalDevice> logicalDevice,
-                       const std::shared_ptr<AssetManager>& assetManager,
-                       vk::DescriptorPool descriptorPool);
+    // skyUniform is the renderer's, which it records for each view before the view is traced
+    RayTracer(std::shared_ptr<LogicalDevice> logicalDevice,
+              const std::shared_ptr<AssetManager>& assetManager,
+              vk::DescriptorPool descriptorPool,
+              std::shared_ptr<UniformBuffer> skyUniform);
 
     ~RayTracer();
 
@@ -155,6 +157,8 @@ namespace vke {
 
     std::shared_ptr<UniformBuffer> m_cameraUniformRT;
 
+    std::shared_ptr<UniformBuffer> m_skyUniform;
+
     std::shared_ptr<DescriptorSet> m_rayTracingDescriptorSet;
 
     // Merged geometry of every model traced since the last rebuild, shared by all frames in flight. Rebuilt
@@ -178,8 +182,8 @@ namespace vke {
     std::vector<const VolumePalette*> m_volumePalettes;
     std::array<vk::DescriptorImageInfo, 2 * s_maxTracedVolumePalettes> m_volumePaletteImageInfos{};
 
-    // Scratch for updateRTDescriptorSet, which runs every frame: 8 fixed bindings, the palette arrays and the texture array.
-    std::array<vk::WriteDescriptorSet, 10> m_descriptorWrites{};
+    // Scratch for updateRTDescriptorSet, which runs every frame: 9 fixed bindings, the palette arrays and the texture array.
+    std::array<vk::WriteDescriptorSet, 11> m_descriptorWrites{};
 
     std::shared_ptr<UniformBuffer> m_cloudUniform;
 

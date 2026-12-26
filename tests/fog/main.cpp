@@ -1,9 +1,10 @@
 // Headless checks of the volumetric fog: the froxel slice mapping, the integration step, the phase function, the height
-// density (Fog.h, mirrored by shaders/post/Fog.glsl), the sky's ambient, the settings rules and defaults, the apply
+// density (Fog.h, mirrored by shaders/post/Fog.glsl), the ambient from the sky, the settings rules and defaults, the apply
 // pass's blend, and the shader constants, expressions and uniform block the C++ side relies on. No engine, no GPU:
 // ctest runs this.
 #include "components/renderingManager/Fog.h"
 #include "components/renderingManager/PostProcess.h"
+#include "components/renderingManager/Sky.h"
 #include <glm/geometric.hpp>
 #include <array>
 #include <cctype>
@@ -202,11 +203,19 @@ namespace {
   // The sphere's mean of the sky: 1 - |y| is uniform over it, so the mean of its sixth power is 1 / 7
   void testSkyAmbient()
   {
-    const glm::vec3 horizon = fogSkyColor({ 1.0f, 0.0f, 0.0f });
-    const glm::vec3 zenith = fogSkyColor({ 0.0f, 1.0f, 0.0f });
-    const glm::vec3 expected = zenith + (horizon - zenith) / 7.0f;
+    SkySettings sky;
+    const glm::vec3 expected = sky.zenithColor + (sky.horizonColor - sky.zenithColor) / 7.0f;
 
-    check(glm::distance(fogSkyAmbient(), expected) < 0.02f, "the sky's ambient is its mean over the sphere");
+    check(glm::distance(fogSkyAmbient(sky), expected) < 0.02f, "the sky's ambient is its mean over the sphere");
+
+    sky.groundColor = glm::vec3(0.0f);
+    check(glm::distance(fogSkyAmbient(sky), expected - glm::vec3(3.0f / 7.0f) * sky.zenithColor) < 0.02f,
+          "the ground color fills its lower half");
+
+    const glm::vec3 before = fogSkyAmbient(sky);
+    sky.disc = { .enabled = true, .color = glm::vec3(100.0f), .glowIntensity = 1.0f, .glowFalloff = 1.0f };
+    sky.stars.enabled = true;
+    check(fogSkyAmbient(sky) == before, "the disc and the stars leave it alone");
   }
 
   void testFogActive()
@@ -406,16 +415,6 @@ namespace {
           && result.a == color.a, "the blend composes color * transmittance + inScatter");
   }
 
-  void testShaderSky()
-  {
-    const std::string sky = readFile(VKE_SKY_GLSL);
-
-    check(contains(sky, "horizonColor = vec3(230, 242, 255) / 255.0f;")
-          && contains(sky, "zenithColor = vec3(30, 125, 200) / 255.0f;"), "the sky's colors");
-    check(contains(sky, "float horizon = 1.0 - abs(rayDir.y);") && contains(sky, "horizon = pow(horizon, 6.0);")
-          && contains(sky, "return mix(zenithColor, horizonColor, horizon);"), "the sky's gradient");
-  }
-
   // The names of the uniform block's members, in order
   std::vector<std::string> blockFields(const std::string& glsl)
   {
@@ -473,7 +472,6 @@ int main()
   testShaderGroupSize();
   testShaderApply();
   testBlend();
-  testShaderSky();
   testShaderBlock();
 
   if (g_failures == 0)

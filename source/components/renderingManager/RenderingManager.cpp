@@ -9,6 +9,7 @@
 #include "PostChain.h"
 #include "RenderTarget.h"
 #include "RenderTargetLayouts.h"
+#include "Sky.h"
 #include "Temporal.h"
 #include "TemporalTarget.h"
 #include "Velocity.h"
@@ -799,7 +800,8 @@ namespace vke {
         .fieldOfView = view->m_fieldOfView,
         .nearPlane = view->m_nearPlane,
         .farPlane = view->m_farPlane,
-        .viewMask = view->getViewMask()
+        .viewMask = view->getViewMask(),
+        .sky = &view->m_sky
       });
 
       setVelocityInfo(m_viewInfos.back(), view->m_renderTarget->getVelocityTarget());
@@ -1247,7 +1249,7 @@ namespace vke {
       .albedoAnisotropy = { fog.albedo[0], fog.albedo[1], fog.albedo[2], fog.anisotropy },
       .medium = { fog.density, fog.heightFalloff, fog.baseHeight, 0.0f },
       .range = { range.start, range.end, static_cast<float>(ditherFrame), 0.0f },
-      .ambient = glm::vec4(fogSkyAmbient() * fog.ambientIntensity, 0.0f)
+      .ambient = glm::vec4(fogSkyAmbient(view.getSkySettings()) * fog.ambientIntensity, 0.0f)
     });
 
     pipelineManager->recordFog({

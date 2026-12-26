@@ -94,6 +94,7 @@ Each validates one system:
 - `clouds`: a ray traced cloud over a ground. `--row` passes a row of cubes through a small one, `--shadows` casts its
   shadow across a floor object and a volume surface, `--freeze` holds it still so captures compare; `--camera X,Y,Z`
   and `--frames N` as in `glass`.
+- `sky`: a Sky window switches presets and edits every `SkySettings` value; flags in its `main.cpp` header comment.
 - `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, so a run far
   from the origin can be compared with one at it.
 - `cubeMap`, `crosses`, `magicLens`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`

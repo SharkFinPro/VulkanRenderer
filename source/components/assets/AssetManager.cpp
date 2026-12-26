@@ -581,6 +581,13 @@ namespace vke {
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
       },
+      vk::DescriptorSetLayoutBinding { // The view's sky (VKE_SKY_BINDING in shaders/common/Sky.glsl)
+        .binding = 7,
+        .descriptorType = vk::DescriptorType::eUniformBuffer,
+        .descriptorCount = 1,
+        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR |
+                      vk::ShaderStageFlagBits::eMissKHR
+      },
       vk::DescriptorSetLayoutBinding { // Vertex and index addresses of the volume surface chunks
         .binding = 8,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
@@ -613,6 +620,7 @@ namespace vke {
     // partially bound; binding 11, the last, uses variable descriptor count and partial binding (a
     // variable count binding must be the highest numbered).
     constexpr std::array bindingFlags {
+      vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},

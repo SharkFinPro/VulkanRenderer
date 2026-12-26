@@ -632,6 +632,9 @@ namespace vke {
 
     std::shared_ptr<UniformBuffer> m_cameraUniform;
 
+    // The sky of the view being drawn, read by the scene set and the ray tracing set
+    std::shared_ptr<UniformBuffer> m_skyUniform;
+
     std::shared_ptr<DescriptorSet> m_sceneDescriptorSet;
 
     // The velocity set: previous models (written when a frame first needs them) and the view-projections
@@ -867,7 +870,7 @@ namespace vke {
 
     void createVelocityDescriptorSet();
 
-    [[nodiscard]] std::array<vk::WriteDescriptorSet, 3> getSceneDescriptorWrites(vk::DescriptorSet descriptorSet,
+    [[nodiscard]] std::array<vk::WriteDescriptorSet, 4> getSceneDescriptorWrites(vk::DescriptorSet descriptorSet,
                                                                                   size_t frame) const;
   };
 } // vke

@@ -58,8 +58,10 @@ namespace vke {
 
   RayTracer::RayTracer(std::shared_ptr<LogicalDevice> logicalDevice,
                        const std::shared_ptr<AssetManager>& assetManager,
-                       const vk::DescriptorPool descriptorPool)
-    : m_logicalDevice(std::move(logicalDevice))
+                       const vk::DescriptorPool descriptorPool,
+                       std::shared_ptr<UniformBuffer> skyUniform)
+    : m_logicalDevice(std::move(logicalDevice)),
+      m_skyUniform(std::move(skyUniform))
   {
     const uint32_t textureCapacity = m_logicalDevice->getPhysicalDevice()->getRayTracingTextureCapacity();
 
@@ -866,7 +868,9 @@ namespace vke {
     m_descriptorWrites[7] = write(10, vk::DescriptorType::eStorageBuffer);
     m_descriptorWrites[7].pBufferInfo = &frameResources.foliageGeometryInfoInfo;
 
-    uint32_t count = 8;
+    m_descriptorWrites[8] = m_skyUniform->getDescriptorSet(7, descriptorSet, currentFrame);
+
+    uint32_t count = 9;
 
     // Partially bound: nothing is written when no volume surface is traced
     if (!m_volumePalettes.empty())

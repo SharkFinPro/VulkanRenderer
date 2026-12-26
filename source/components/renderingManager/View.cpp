@@ -29,6 +29,8 @@ namespace vke {
 
     setPostProcessSettings(config.postProcess);
 
+    setSkySettings(config.sky);
+
     m_renderTarget = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
   }
 
@@ -102,6 +104,24 @@ namespace vke {
   const PostProcessSettings& View::getPostProcessSettings() const
   {
     return m_postProcess;
+  }
+
+  void View::setSkySettings(const SkySettings& settings)
+  {
+    if (!isValidSkySettings(settings))
+    {
+      throw std::invalid_argument(
+        "sky settings must be finite with colors and the star intensity in [0, 1000], the horizon falloff in "
+        "(0, 1000], a disc direction that is not zero, the disc's angular radius in (0, 90] degrees, its glow "
+        "intensity in [0, 10] and glow falloff in [1, 10000], and the star density in [0, 1]");
+    }
+
+    m_sky = settings;
+  }
+
+  const SkySettings& View::getSkySettings() const
+  {
+    return m_sky;
   }
 
   void View::resetMotionHistory()

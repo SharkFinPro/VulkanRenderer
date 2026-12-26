@@ -23,6 +23,7 @@ static_assert(GLM_CONFIG_CLIP_CONTROL & GLM_CLIP_CONTROL_ZO_BIT,
 namespace vke {
 
   class CommandBuffer;
+  struct SkySettings;
 
   struct RenderInfo {
     std::shared_ptr<CommandBuffer> commandBuffer;
@@ -40,6 +41,9 @@ namespace vke {
 
     // The view being drawn: submissions whose mask does not include it are not drawn in it
     ViewMask viewMask;
+
+    // The sky of the view being drawn, which the View owns; null where no view is (a shadow map)
+    const SkySettings* sky = nullptr;
 
     // Whether the view records a velocity prepass this frame, and then the view-projection of the frame before
     // (unjittered, as viewMatrix and getProjectionMatrix() are, so the velocity of a jittered projection stays that of

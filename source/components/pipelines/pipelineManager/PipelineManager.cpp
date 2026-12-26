@@ -296,7 +296,7 @@ namespace vke {
       renderingManager->getRayTracingImagesDescriptorSetLayout()));
 
     createGraphicsPipeline(PipelineType::sky,
-      PipelineConfig::createSkyPipelineOptions(m_logicalDevice));
+      PipelineConfig::createSkyPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout));
   }
 
   void PipelineManager::createVelocityPipelines(const std::shared_ptr<AssetManager>& assetManager,

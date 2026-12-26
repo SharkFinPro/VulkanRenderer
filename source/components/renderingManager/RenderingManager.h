@@ -58,8 +58,8 @@ namespace vke {
     // Creates a view, which is rendered every frame from now on, in creation order. The engine creates none: an
     // application with an editor creates one per panel, a game one that fills the window. Call between frames (while
     // building the frame, before VulkanEngine::render()), never from inside rendering. Throws std::invalid_argument for an
-    // empty name, a name a live view already has, or a second mainWindow view, and for a projection setProjectionParameters
-    // or post process settings setPostProcessSettings reject.
+    // empty name, a name a live view already has, or a second mainWindow view, and for a projection setProjectionParameters,
+    // post process settings setPostProcessSettings or a sky setSkySettings reject.
     [[nodiscard]] std::shared_ptr<View> createView(ViewConfig config);
 
     // Stops rendering the view and retires its GPU resources through the deferred destruction queue, so the device is

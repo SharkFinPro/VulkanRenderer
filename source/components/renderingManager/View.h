@@ -2,6 +2,7 @@
 #define VKE_VIEW_H
 
 #include "PostProcess.h"
+#include "Sky.h"
 #include "ViewMask.h"
 #include "ViewRules.h"
 #include "components/logicalDevice/DeviceObject.h"
@@ -45,6 +46,9 @@ namespace vke {
     // The tonemapping operator and exposure (View::setPostProcessSettings); the defaults show the scene unscaled and
     // clamped. createView throws std::invalid_argument unless isValidPostProcessSettings.
     PostProcessSettings postProcess;
+    // The background behind the scene (View::setSkySettings); the defaults are a clear day. createView throws
+    // std::invalid_argument unless isValidSkySettings.
+    SkySettings sky;
   };
 
   // One image of the 3D scene from one camera, rendered every frame and shown in an ImGui window or over the main window.
@@ -108,6 +112,14 @@ namespace vke {
     void setPostProcessSettings(const PostProcessSettings& settings);
 
     [[nodiscard]] const PostProcessSettings& getPostProcessSettings() const;
+
+    // The sky the view shows where nothing is drawn, also in its ray traced reflections and through its glass, and whose
+    // gradient its fog scatters. It does not light surfaces: set the lights to match. Takes effect from the next frame
+    // and may change every frame; a disc or stars that are off cost nothing. Throws std::invalid_argument unless
+    // isValidSkySettings.
+    void setSkySettings(const SkySettings& settings);
+
+    [[nodiscard]] const SkySettings& getSkySettings() const;
 
     // Tells the velocity buffer the camera jumped (a cut, a teleport), so the next frame shows no motion from the
     // pose before it instead of one frame of enormous motion. It also restarts the temporal anti-aliasing history
@@ -177,6 +189,8 @@ namespace vke {
     bool m_draws2D;
 
     PostProcessSettings m_postProcess;
+
+    SkySettings m_sky;
 
     // Set by resetMotionHistory, taken by RenderingManager::collectRenderedViews
     bool m_motionHistoryReset = false;
