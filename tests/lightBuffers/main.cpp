@@ -3,6 +3,7 @@
 #include "source/components/lighting/lights/LightSelection.h"
 #include "source/components/lighting/lights/ShadowFade.h"
 #include "source/utilities/BufferGrowth.h"
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -12,7 +13,7 @@
 #include <vector>
 
 namespace {
-  size_t g_allocations = 0;
+  std::atomic<size_t> g_allocations = 0;
 }
 
 // Counts every allocation of the program; the other forms of new and delete go through these two
@@ -130,7 +131,9 @@ namespace {
   void testWarmFrames()
   {
     const size_t before = g_allocations;
-    const std::vector<int> probe(100);
+    // Static, so that the compiler can't remove the allocation as unused
+    static std::vector<int> probe;
+    probe.resize(100);
     check(g_allocations > before, "allocations are counted");
 
     check(warmAllocations(40, 64, 16) == 0, "lights within the limit allocate nothing once warm");

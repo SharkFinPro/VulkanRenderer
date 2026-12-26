@@ -22,7 +22,7 @@ keep. The full notes are in
   buffer at binding 11. Both are written every frame, since lights move.
 - The light entry and cull buffers grow with the lights lit (`MappedStorageBuffer`). Only the current frame's buffer
   and descriptor set change, in `update`, before the frame records anything that binds the set. Per-light scratch is
-  reused between frames: a steady frame allocates nothing (test `lightBuffers`).
+  reused between frames; test `lightBuffers` checks that choosing the lights and maps allocates nothing once warm.
 - Raster and ray tracing must light alike: range attenuation, `facesLight` and the shadowed-when-facing-away rule
   apply in both (the one exception, a negligible light's shadow ray skipped in the hit shader, is in the design note).
   The traced path has no shadow range, so they agree only within it.
