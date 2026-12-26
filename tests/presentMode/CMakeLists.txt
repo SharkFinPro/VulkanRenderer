@@ -6,6 +6,8 @@ add_executable(${PROJECT_NAME}
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/window/PresentMode.cpp
 )
 
+target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../source)
+
 # Vulkan headers only: the check never calls into the loader. Imported targets are directory-scoped, so find it here.
 find_package(Vulkan REQUIRED)
 # EngineConfig.h needs GLM. Header-only: glm::glm is a shared library here (BUILD_SHARED_LIBS)
