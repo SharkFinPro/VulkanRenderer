@@ -231,13 +231,13 @@ jobs:
       - name: Drop unused compiled objects
         # Using an entry renews its age, so this leaves what this build used. Without it every save would be larger than
         # the last, up to the size limit.
-        if: ${{ env.CCACHE_DIR }}
+        if: ${{ env.CCACHE_DIR && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: ccache --evict-older-than 3600s
 
       - name: Save compiled objects
         # Only a push to main saves, so every branch starts from main's objects and pull requests do not crowd each other
         # out of the cache allowance.
-        if: ${{ env.CCACHE_DIR }}
+        if: ${{ env.CCACHE_DIR && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ env.CCACHE_DIR }}
