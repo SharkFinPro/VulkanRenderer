@@ -278,6 +278,44 @@ where the noise reaches them.
   constants out of `SceneLighting.glsl`.
 - Directional lights filter within the chosen cascade with its own texel.
 
+## Light tiles
+
+For each view that asks, `LightingManager::prepareLightTiles` and a compute pass find which point and spot lights can
+reach each part of the screen. No lit shader reads the result yet: the only reader is the
+[debug views](rendering.md#scene-color-and-the-post-chain), and a frame where no view shows one builds, records and
+holds nothing.
+`lights/LightTiles.h` holds the math and the layout of a view's data, `shaders/common/LightTiles.glsl` mirrors it
+(headless test `lightTiles`).
+
+- The lights with a range that can reach the view are ordered by view depth, the points and then the spots. Each
+  type has 64 depth bins, logarithmic over the depths those lights reach within the near and far planes, each holding
+  the first and last ordered index of the lights that reach it. A depth outside them is in an end bin.
+- Every screen tile of 32x32 pixels has a mask of one bit per ordered light. A fragment walks the set bits of its
+  tile's mask between its bin's indices (`walkLightTile`). A mask cannot overflow, so no light is dropped, and its
+  size needs no readback. Lights without a range are in a list of their own, which every fragment walks whole.
+- Everything comes from the lights in use and their count, not from the per-type limits.
+- The tiles cover only points inside the view, so a reading shader must not walk them for a secondary ray hit (a
+  mirror, glass), which can lie outside it.
+- A light's bound is its range sphere, for a spot light too: outside its cone a spot light still adds its ambient, so
+  a cone bound would be wrong.
+- The view matrix may scale or mirror: the sphere's radius in view space is the range times a bound on the most the
+  matrix lengthens a vector (1 for a rigid view).
+- On the CPU each light gets the tile rectangle of its sphere's projection, cut at the near plane, and the cone from
+  the eye around the sphere. The compute pass sets a tile's bit when the tile is in the rectangle and its cone meets
+  that cone. Both are widened by a pixel, against rounding between this math and the rasterizer's, and the GPU's
+  masks differ from the C++ mirror's only where the two cones touch to within float rounding.
+- A frame's views share one device-local buffer per frame in flight, each with its own region (`LightTileBuffers`):
+  the CPU writes the lists into a staging buffer, which is copied in, and the compute pass writes the masks after
+  them, so a reader needs one storage buffer binding and the view's first word. All of it is recorded before the
+  first view's passes.
+- A view's region is 280 words, 9 per ordered light and, per tile, one word per 32 ordered lights. At 1920x1080
+  (2040 tiles) that is about 10 KB for 16 lights, 37 KB for 128 and 290 KB for 1000, before the buffers round up to a
+  power of two.
+- Measured with `manyLights` at 1920x1080, one view, half point and half spot lights: the "Light tiles" GPU span is
+  about 0.008 and 0.012 ms for 16 and 128 lights, and the CPU's about 0.005 and 0.015 ms. Tiles of 16 pixels walk
+  about an eighth fewer lights for four times the mask memory, and tiles of 64 about a fifth more (the `lightTiles`
+  test's grid of 1024 lights, with the tile size changed).
+
 ## Fog
 
 The volumetric fog's inject pass ([rendering.md](rendering.md#volumetric-fog)) includes `SceneLighting.glsl` with the

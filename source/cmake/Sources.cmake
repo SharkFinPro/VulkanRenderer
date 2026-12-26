@@ -114,6 +114,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/lighting/lights/LightCull.h
     components/lighting/lights/LightRange.h
     components/lighting/lights/LightSelection.h
+    components/lighting/lights/LightTiles.h
     components/lighting/lights/LightUniforms.h
     components/lighting/lights/LightValues.h
     components/lighting/lights/PointLight.cpp
@@ -126,6 +127,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/lighting/lights/SpotLight.cpp
     components/lighting/lights/SpotLight.h
 
+  components/lighting/LightTileBuffers.cpp
+  components/lighting/LightTileBuffers.h
   components/lighting/LightingManager.cpp
   components/lighting/LightingManager.h
   components/lighting/ShadowMapPool.cpp
@@ -307,6 +310,8 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   components/pipelines/implementations/ExposurePipeline.h
   components/pipelines/implementations/FogPipeline.cpp
   components/pipelines/implementations/FogPipeline.h
+  components/pipelines/implementations/LightTilePipeline.cpp
+  components/pipelines/implementations/LightTilePipeline.h
   components/pipelines/implementations/LinePipeline.cpp
   components/pipelines/implementations/LinePipeline.h
   components/pipelines/implementations/ParticlePipeline.cpp

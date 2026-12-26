@@ -167,9 +167,15 @@ the transform.
 - Outlines, on-top lines and 2D are drawn in the scene pass, so they pass through the chain.
 - [Volumetric fog](#volumetric-fog), off by default, is blended into the scene image in place, before the exposure.
 - A debug view (`PostProcessSettings::debugView`, `PostDebugView`) replaces the tonemap as the chain's only pass with a
-  fullscreen pass that shows an internal image; `PostPass::velocityDebug` shows the velocity buffer
-  ([Velocity buffer](#velocity-buffer)). While one is shown the chain has no bloom and the automatic exposure is not
-  measured, since nothing reads them.
+  fullscreen pass that shows an internal image. While one is shown the chain has no bloom and the automatic exposure
+  is not measured, since nothing reads them.
+  - `PostPass::velocityDebug` shows the velocity buffer ([Velocity buffer](#velocity-buffer)).
+  - `PostPass::lightTileDebug` (`post/LightTileDebug.frag`) lays a heat map of the
+    [light tiles](lighting-and-shadows.md#light-tiles) over the scene, red at 32 lights and white above.
+    `PostDebugView::lightTiles` counts the lights of each tile's mask and those without a range;
+    `lightTilesWalked` counts what a fragment at the pixel's depth would walk, leaving the background as it is. The
+    depth is the velocity prepass's, so a traced view counts for the surfaces the camera sees, not for what mirrors
+    show, and geometry the prepass skips counts as background.
 - Temporal anti-aliasing (`TaaSettings`, off by default) is a pass of its own kind, `PostPassKind::temporal`, not a
   transform: a "Temporal" span between "Exposure" and "Bloom" that writes the view's history image, so the bloom and the
   tonemap read its output; [Temporal anti-aliasing](#temporal-anti-aliasing) has it.
@@ -180,7 +186,7 @@ the transform.
 
 ## Velocity buffer
 
-- A view that wants velocity (`velocityWanted(settings)` in `PostProcess.h`: the velocity debug view, temporal
+- A view that wants velocity (`velocityWanted(settings)` in `PostProcess.h`: a debug view, temporal
   anti-aliasing and fog, which reads only its depth) records a velocity prepass, a "Velocity" GPU span before its
   "Scene" span, into a
   `VelocityTarget`: a single-sample `velocityFormat` image (RG16F) and a single-sample depth image

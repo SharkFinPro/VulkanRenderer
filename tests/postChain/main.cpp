@@ -80,6 +80,13 @@ namespace {
     check(vke::buildPostChain(vke::PostChainOptions { .temporal = true }, passes) == 2,
           "a held history without the debug view is the resolve and tonemap");
 
+    for (const vke::PostDebugView view : { vke::PostDebugView::lightTiles, vke::PostDebugView::lightTilesWalked })
+    {
+      settings.debugView = view;
+      check(chainOf(settings) == std::vector { PostPass::lightTileDebug },
+            "a light tile debug view is the only pass too");
+    }
+
     settings = {};
     settings.taa.enabled = false;
     settings.taa.currentWeight = 0.3f;
@@ -352,6 +359,10 @@ namespace {
     check(std::string_view(vke::postPassName(PostPass::velocityDebug)) == "Velocity debug", "the debug view's span name");
     check(vke::postPassPipeline(PostPass::velocityDebug, true) == vke::PipelineType::velocityDebug,
           "the debug view's pipeline");
+    check(vke::isValidPostChain(std::array { PostPass::lightTileDebug }), "the light tile debug view alone is valid");
+    check(std::string_view(vke::postPassName(PostPass::lightTileDebug)) == "Light tile debug" &&
+          vke::postPassPipeline(PostPass::lightTileDebug) == vke::PipelineType::lightTileDebug,
+          "the light tile debug view's span name and pipeline");
   }
 
 } // namespace

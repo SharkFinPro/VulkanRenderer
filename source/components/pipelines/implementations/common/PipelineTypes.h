@@ -42,6 +42,7 @@
   X(bloomDownsample) \
   X(bloomUpsample) \
   X(velocityDebug) \
+  X(lightTileDebug) \
   X(pointLightShadowMap) \
   X(rect) \
   X(shadow) \

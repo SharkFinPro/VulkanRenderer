@@ -1,4 +1,5 @@
 #include "LightingManager.h"
+#include "LightTileBuffers.h"
 #include "lights/DirectionalLight.h"
 #include "lights/Light.h"
 #include "lights/LightCull.h"
@@ -300,6 +301,8 @@ namespace vke {
     createDescriptorSet();
 
     createShadowMapSampler();
+
+    m_lightTileBuffers = std::make_shared<LightTileBuffers>(m_logicalDevice, getDescriptorPool());
   }
 
   void LightingManager::destroyVulkanObjects()
@@ -312,6 +315,8 @@ namespace vke {
         object->shutdown();
       }
     };
+
+    m_lightTileBuffers.reset();
 
     // The set before the pools it was allocated from, which also free its sets
     shutDown(m_lightingDescriptorSet);
@@ -498,6 +503,36 @@ namespace vke {
                        m_shadowedDirectionalLights, m_directionalShadowMaps);
 
     updateUniforms(currentFrame);
+  }
+
+  void LightingManager::prepareLightTiles(const uint32_t currentFrame,
+                                          const std::span<const LightTileCamera> cameras)
+  {
+    requireActive("LightingManager::prepareLightTiles");
+
+    const auto gather = [](const std::vector<std::shared_ptr<Light>>& lights, std::vector<LightSphere>& spheres) {
+      spheres.clear();
+
+      for (const std::shared_ptr<Light>& light : lights)
+      {
+        spheres.push_back({ light->getPosition(), light->getRange() });
+      }
+    };
+
+    if (!cameras.empty())
+    {
+      gather(m_pointLights.lights, m_pointSpheres);
+      gather(m_spotLights.lights, m_spotSpheres);
+    }
+
+    m_lightTileBuffers->prepare(currentFrame, cameras, m_pointSpheres, m_spotSpheres);
+  }
+
+  const LightTileBuffers& LightingManager::getLightTileBuffers() const
+  {
+    requireActive("LightingManager::getLightTileBuffers");
+
+    return *m_lightTileBuffers;
   }
 
   void LightingManager::skipShadowFrame()

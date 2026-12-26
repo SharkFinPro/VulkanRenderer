@@ -12,8 +12,15 @@ namespace vke {
 
   enum class ExposureMode : uint32_t { manual, automatic };
 
-  // What a view shows in place of its tonemapped image. A debug view replaces the post chain's final pass.
-  enum class PostDebugView : uint32_t { none, velocity };
+  // What a view shows in place of its tonemapped image. A debug view replaces the post chain's final pass. The light
+  // tile ones show the scene under a heat map of a light count (lighting/lights/LightTiles.h): the lights of each screen
+  // tile, or with lightTilesWalked those a fragment there would walk.
+  enum class PostDebugView : uint32_t { none, velocity, lightTiles, lightTilesWalked };
+
+  [[nodiscard]] constexpr bool showsLightTiles(const PostDebugView debugView)
+  {
+    return debugView == PostDebugView::lightTiles || debugView == PostDebugView::lightTilesWalked;
+  }
 
   struct ExposureSettings {
     ExposureMode mode = ExposureMode::manual;
@@ -112,10 +119,10 @@ namespace vke {
   }
 
   // Whether the view records the velocity prepass and holds the images for it: the velocity debug view asks, temporal
-  // anti-aliasing reprojects its history with it, and fog reads the prepass's depth
+  // anti-aliasing reprojects its history with it, and fog and the light tile debug views read the prepass's depth
   [[nodiscard]] constexpr bool velocityWanted(const PostProcessSettings& settings)
   {
-    return settings.debugView == PostDebugView::velocity || taaActive(settings.taa) || fogActive(settings.fog);
+    return settings.debugView != PostDebugView::none || taaActive(settings.taa) || fogActive(settings.fog);
   }
 
   // The exposure values stay within [-s_maxExposureEv, s_maxExposureEv], far past what a half float scene can show
@@ -174,7 +181,7 @@ namespace vke {
   {
     return settings.tonemap <= TonemapOperator::khronosPbrNeutral && isValidExposureSettings(settings.exposure)
       && isValidBloomSettings(settings.bloom) && isValidTaaSettings(settings.taa) && isValidFogSettings(settings.fog)
-      && settings.debugView <= PostDebugView::velocity;
+      && settings.debugView <= PostDebugView::lightTilesWalked;
   }
 
 } // namespace vke

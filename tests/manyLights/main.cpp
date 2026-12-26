@@ -11,6 +11,7 @@
 // compare the scene time, or add --no-shadows). --frames N runs N frames, prints the numbers, GPU times included, and
 // exits non-zero when a frame drew more shadow maps than the limit allows, or in raster fewer than it should (with
 // --inside, where lights out of view get no map, none at all; with --camera-x or --growing there is no lower bound).
+// --debug-view lightTiles|lightTilesWalked shows the view's light tiles (PostDebugView) and adds their pass's CPU time.
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
@@ -57,7 +58,8 @@ namespace {
   constexpr float orbitStep = 0.05f; // Radians per frame
 
   // GPU spans whose times are printed
-  constexpr std::array<std::string_view, 4> timedSpans { "Shadow maps", "Scene", "Trace", "Directional shadow maps" };
+  constexpr std::array<std::string_view, 5> timedSpans { "Shadow maps", "Scene", "Trace", "Directional shadow maps",
+                                                         "Light tiles" };
 
   struct Options {
     uint32_t pointLights = 100;
@@ -76,12 +78,14 @@ namespace {
     bool noShadows = false;
     bool raster = false;
     bool reverse = false;
+    vke::PostDebugView debugView = vke::PostDebugView::none;
   };
 
   struct FrameSample {
     uint32_t pointMaps = 0;
     uint32_t spotMaps = 0;
     double gpuMilliseconds = 0.0;
+    double tileCpuMilliseconds = 0.0;
     std::array<double, timedSpans.size()> spanMilliseconds {};
     std::array<bool, timedSpans.size()> spanRan {};
   };
@@ -137,6 +141,25 @@ namespace {
     }
 
     return value;
+  }
+
+  vke::PostDebugView parseDebugView(const int argc,
+                                    char** argv,
+                                    int& i)
+  {
+    const std::string_view text = i + 1 < argc ? argv[++i] : "";
+
+    if (text == "lightTiles")
+    {
+      return vke::PostDebugView::lightTiles;
+    }
+
+    if (text == "lightTilesWalked")
+    {
+      return vke::PostDebugView::lightTilesWalked;
+    }
+
+    throw std::invalid_argument("--debug-view needs lightTiles or lightTilesWalked");
   }
 
   // The flags without a value
@@ -223,7 +246,11 @@ namespace {
   {
     const std::string_view flag = argv[i];
 
-    if (flag == "--camera-x")
+    if (flag == "--debug-view")
+    {
+      options.debugView = parseDebugView(argc, argv, i);
+    }
+    else if (flag == "--camera-x")
     {
       options.cameraX = parseNumber(argc, argv, i);
     }
@@ -404,6 +431,7 @@ namespace {
     const glm::vec3 position(options.cameraX, options.inside ? 3.0f : 55.0f, options.inside ? 0.0f : -75.0f);
     const glm::vec3 target(options.cameraX, options.inside ? 3.0f : 0.0f, options.inside ? 10.0f : 0.0f);
     view->setCameraParameters(position, glm::lookAt(position, target, glm::vec3(0.0f, 1.0f, 0.0f)));
+    view->setPostProcessSettings({ .debugView = options.debugView });
 
     return view;
   }
@@ -446,6 +474,11 @@ namespace {
   FrameSample sampleOf(const vke::FrameStatistics& statistics)
   {
     FrameSample sample { .gpuMilliseconds = statistics.gpu.frameMilliseconds };
+
+    for (const vke::TimingSpan& span : statistics.cpu.spans)
+    {
+      sample.tileCpuMilliseconds += span.name == "Light tiles" ? span.durationMilliseconds : 0.0;
+    }
 
     for (const vke::TimingSpan& span : statistics.gpu.spans)
     {
@@ -561,6 +594,13 @@ namespace {
     }
 
     std::cout << '\n';
+
+    const double tileCpu = median(frames, [](const FrameSample& f) { return f.tileCpuMilliseconds; });
+
+    if (tileCpu > 0.0)
+    {
+      std::cout << "Light tiles on the CPU: " << tileCpu << " ms\n";
+    }
   }
 
   bool report(const Options& options,

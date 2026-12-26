@@ -6,6 +6,7 @@
 #include "components/renderingManager/renderer3D/DrawRun.h"
 #include "lights/DirectionalShadow.h"
 #include "lights/LightSelection.h"
+#include "lights/LightTiles.h"
 #include "lights/LightUniforms.h"
 #include "lights/ShadowFade.h"
 #include "lights/ShadowImpact.h"
@@ -29,6 +30,7 @@ namespace vke {
   class PointLight;
   class SpotLight;
   class DirectionalLight;
+  class LightTileBuffers;
   class LogicalDevice;
   class PipelineManager;
   class UniformBuffer;
@@ -93,6 +95,14 @@ namespace vke {
     void update(uint32_t currentFrame,
                 std::span<const CameraView> views,
                 bool drawsShadowMaps);
+
+    // Orders the frame's lit point and spot lights for the screen tiles of each of these cameras and writes the lists,
+    // which the light tile pass completes (lights/LightTiles.h). Call after update, before the frame records anything
+    // that reads them; with no camera it gives the buffers up and costs nothing.
+    void prepareLightTiles(uint32_t currentFrame,
+                           std::span<const LightTileCamera> cameras);
+
+    [[nodiscard]] const LightTileBuffers& getLightTileBuffers() const;
 
     // For a rendered frame that calls no update, having no view: it draws no shadow map, so the next shows its shadows
     // at once
@@ -178,6 +188,11 @@ namespace vke {
     std::vector<PointLightShadowUniform> m_pointShadowEntries;
     std::vector<SpotLightShadowUniform> m_spotShadowEntries;
     std::vector<DirectionalLightShadowUniform> m_directionalShadowEntries;
+
+    std::shared_ptr<LightTileBuffers> m_lightTileBuffers;
+    // Reused to hand the lit lights to the tiles
+    std::vector<LightSphere> m_pointSpheres;
+    std::vector<LightSphere> m_spotSpheres;
 
     // Reused to write the maps' descriptors
     std::vector<vk::DescriptorImageInfo> m_shadowImageInfos;

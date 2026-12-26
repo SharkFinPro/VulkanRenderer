@@ -182,6 +182,10 @@ add_subdirectory(lightCull)
 add_test(NAME lightCull COMMAND lightCull)
 add_dependencies(build_all lightCull)
 
+add_subdirectory(lightTiles)
+add_test(NAME lightTiles COMMAND lightTiles)
+add_dependencies(build_all lightTiles)
+
 add_subdirectory(lightSelection)
 add_test(NAME lightSelection COMMAND lightSelection)
 add_dependencies(build_all lightSelection)

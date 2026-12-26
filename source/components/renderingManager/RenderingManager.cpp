@@ -24,6 +24,7 @@
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
 #include "components/profiler/Profiler.h"
+#include "components/lighting/LightTileBuffers.h"
 #include "components/lighting/LightingManager.h"
 #include "components/uploadQueue/UploadQueue.h"
 #include "components/window/SwapChain.h"
@@ -747,10 +748,10 @@ namespace vke {
 
   namespace {
 
-    // Whether the view's final post pass is the velocity debug view, as collectRenderedViews left its target
-    [[nodiscard]] bool showsVelocityDebug(const RenderTarget& target)
+    // The debug view that is the view's final post pass, as collectRenderedViews left its target
+    [[nodiscard]] PostDebugView shownDebugView(const RenderTarget& target)
     {
-      return target.getDebugView() == PostDebugView::velocity && target.getVelocityTarget() != nullptr;
+      return target.getVelocityTarget() != nullptr ? target.getDebugView() : PostDebugView::none;
     }
 
     // The camera cut View::resetMotionHistory reports: the previous matrices and the temporal history start over
@@ -825,9 +826,9 @@ namespace vke {
   {
     RenderTarget& target = *view.m_renderTarget;
     const PostProcessSettings& settings = view.m_postProcess;
-    const bool velocityDebug = rendered && settings.debugView == PostDebugView::velocity;
-    // Whether the view shows the scene through its post effects, which the debug view replaces
-    const bool effects = rendered && !velocityDebug;
+    const bool debug = rendered && settings.debugView != PostDebugView::none;
+    // Whether the view shows the scene through its post effects, which a debug view replaces
+    const bool effects = rendered && !debug;
 
     // The debug view replaces the tonemap, so the bloom that would feed it has no use
     target.setBloomWanted(effects && bloomActive(settings.bloom));
@@ -836,7 +837,7 @@ namespace vke {
     target.setTemporalWanted(effects && taaActive(settings.taa));
     // After the velocity images, whose depth it reads
     target.setFogWanted(effects && fogActive(settings.fog));
-    target.setDebugView(velocityDebug ? PostDebugView::velocity : PostDebugView::none);
+    target.setDebugView(debug ? settings.debugView : PostDebugView::none);
 
     if (view.m_motionHistoryReset)
     {
@@ -917,6 +918,15 @@ namespace vke {
     }
 
     recordSharedShadowMaps(pipelineManager, lightingManager, currentFrame);
+
+    // Every view's, before the first pass of any that reads them
+    if (!m_lightTileViews.empty())
+    {
+      const GpuProfileScope tileScope(*m_offscreenCommandBuffer, "Light tiles");
+
+      pipelineManager->recordLightTiles(*m_offscreenCommandBuffer,
+                                        lightingManager->getLightTileBuffers().getFrame(currentFrame));
+    }
 
     bool traced = false;
 
@@ -1186,7 +1196,8 @@ namespace vke {
   void RenderingManager::recordViewPostPass(const size_t viewIndex,
                                             const PostStep& step,
                                             const bool bloomed,
-                                            const std::shared_ptr<PipelineManager>& pipelineManager)
+                                            const std::shared_ptr<PipelineManager>& pipelineManager,
+                                            const std::shared_ptr<LightingManager>& lightingManager)
   {
     if (postPassKind(step.pass) == PostPassKind::temporal)
     {
@@ -1215,6 +1226,11 @@ namespace vke {
     {
       pipelineManager->bindGraphicsPipelineDescriptorSet(
         renderInfo.commandBuffer, pipelineType, target.getPostSourceDescriptorSet(step.source, currentFrame), 0);
+    }
+
+    if (step.pass == PostPass::lightTileDebug)
+    {
+      recordLightTileDebug(viewIndex, pipelineManager, lightingManager);
     }
 
     if (step.pass == PostPass::tonemap)
@@ -1272,7 +1288,7 @@ namespace vke {
   }
 
   void RenderingManager::recordViewPreChain(const size_t viewIndex,
-                                            const bool velocityDebug,
+                                            const bool debug,
                                             const std::shared_ptr<PipelineManager>& pipelineManager,
                                             const std::shared_ptr<LightingManager>& lightingManager)
   {
@@ -1285,7 +1301,7 @@ namespace vke {
     }
 
     // A manual exposure records nothing here
-    if (!velocityDebug && view.getPostProcessSettings().exposure.mode == ExposureMode::automatic)
+    if (!debug && view.getPostProcessSettings().exposure.mode == ExposureMode::automatic)
     {
       recordViewExposure(viewIndex, pipelineManager);
     }
@@ -1302,19 +1318,20 @@ namespace vke {
 
     const RenderTarget& target = *view.m_renderTarget;
 
-    // The debug view shows the velocity images with no use for an exposure
-    const bool velocityDebug = showsVelocityDebug(target);
+    // A debug view has no use for an exposure
+    const PostDebugView debugView = shownDebugView(target);
 
-    recordViewPreChain(viewIndex, velocityDebug, pipelineManager, lightingManager);
+    recordViewPreChain(viewIndex, debugView != PostDebugView::none, pipelineManager, lightingManager);
 
     std::array<PostPass, s_postPassCount> passes;
     // The temporal resolve and the bloom are in the chain exactly when the target holds their images, and the velocity
-    // debug pass when it holds the velocity ones and the view's debug view is that, which collectRenderedViews decided
+    // debug passes when it holds the velocity ones and the view's debug view is theirs, which collectRenderedViews decided
     // from the settings of that moment, so a later change cannot leave the chain without images to record
     const PostChainOptions chainOptions {
       .temporal = target.getTemporalTarget() != nullptr,
       .bloom = target.getBloomTarget() != nullptr,
-      .velocityDebug = velocityDebug
+      .velocityDebug = debugView == PostDebugView::velocity,
+      .lightTileDebug = showsLightTiles(debugView)
     };
     const std::span<const PostPass> chain(passes.data(), buildPostChain(chainOptions, passes));
     const bool bloomed = postChainHas(chain, PostPass::bloom);
@@ -1331,7 +1348,7 @@ namespace vke {
       }
       else
       {
-        recordViewPostPass(viewIndex, step, bloomed, pipelineManager);
+        recordViewPostPass(viewIndex, step, bloomed, pipelineManager, lightingManager);
       }
     }
   }
@@ -1452,10 +1469,12 @@ namespace vke {
     if (anyViewRendered)
     {
       updateLighting(*lightingManager, currentFrame);
+      prepareLightTiles(*lightingManager, currentFrame);
     }
     else
     {
       lightingManager->skipShadowFrame();
+      prepareLightTiles(*lightingManager, currentFrame);
     }
 
     m_offscreenCommandBuffer->record([this, currentFrame, anyViewRendered, &pipelineManager, &lightingManager]
@@ -1496,6 +1515,70 @@ namespace vke {
     }
 
     lightingManager.update(currentFrame, m_cameraViews, drawsShadowMaps());
+  }
+
+  void RenderingManager::prepareLightTiles(LightingManager& lightingManager,
+                                           const uint32_t currentFrame)
+  {
+    m_lightTileViews.clear();
+    m_lightTileCameras.clear();
+
+    for (size_t i = 0; i < m_renderedViews.size(); ++i)
+    {
+      if (!showsLightTiles(shownDebugView(*m_renderedViews[i]->m_renderTarget)))
+      {
+        continue;
+      }
+
+      const RenderInfo& info = m_viewInfos[i];
+
+      m_lightTileViews.push_back(i);
+      m_lightTileCameras.push_back({
+        .view = info.viewMatrix,
+        .projection = info.getJitteredProjectionMatrix(),
+        .width = info.extent.width,
+        .height = info.extent.height,
+        .nearPlane = info.nearPlane,
+        .farPlane = info.farPlane
+      });
+    }
+
+    if (m_lightTileCameras.empty())
+    {
+      lightingManager.prepareLightTiles(currentFrame, {});
+      return;
+    }
+
+    const CpuProfileScope tileScope(*m_profiler, "Light tiles");
+
+    lightingManager.prepareLightTiles(currentFrame, m_lightTileCameras);
+  }
+
+  void RenderingManager::recordLightTileDebug(const size_t viewIndex,
+                                              const std::shared_ptr<PipelineManager>& pipelineManager,
+                                              const std::shared_ptr<LightingManager>& lightingManager) const
+  {
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+    const LightTileFrame frame = lightingManager->getLightTileBuffers().getFrame(renderInfo.currentFrame);
+    const auto tileView = static_cast<size_t>(std::ranges::find(m_lightTileViews, viewIndex) - m_lightTileViews.begin());
+    const glm::mat4& projection = renderInfo.getProjectionMatrix();
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, PipelineType::lightTileDebug, target.getVelocityTarget()->getDescriptorSet(), 1);
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, PipelineType::lightTileDebug, frame.descriptorSet, 2);
+
+    const LightTileDebugPush push {
+      .base = frame.views[tileView].base,
+      .walked = target.getDebugView() == PostDebugView::lightTilesWalked ? 1u : 0u,
+      .fullScaleLights = s_lightTileHeatLights,
+      .depthScale = projection[2][2],
+      .depthOffset = projection[3][2]
+    };
+
+    pipelineManager->pushGraphicsPipelineConstants(renderInfo.commandBuffer, PipelineType::lightTileDebug,
+                                                   vk::ShaderStageFlagBits::eFragment, 0, push);
   }
 
   bool RenderingManager::drawsShadowMaps() const

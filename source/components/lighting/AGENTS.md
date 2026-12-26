@@ -23,6 +23,9 @@ keep. The full notes are in
 - The light entry and cull buffers grow with the lights lit (`MappedStorageBuffer`). Only the current frame's buffer
   and descriptor set change, in `update`, before the frame records anything that binds the set. Per-light scratch is
   reused between frames; test `lightBuffers` checks that choosing the lights and maps allocates nothing once warm.
+- The light tiles (`lights/LightTiles.h`, mirrored by `shaders/common/LightTiles.glsl`; test `lightTiles`) must never
+  miss a light that reaches a point in view, and are built only for a view that reads them
+  ([Light tiles](../../../docs/architecture/lighting-and-shadows.md#light-tiles)).
 - Raster and ray tracing must light alike: range attenuation, `facesLight` and the shadowed-when-facing-away rule
   apply in both (the one exception, a negligible light's shadow ray skipped in the hit shader, is in the design note).
   The traced path has no shadow range, so they agree only within it.
