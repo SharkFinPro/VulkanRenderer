@@ -137,9 +137,8 @@ bool isShadowWorthTesting(float attenuation, vec3 lightColor, float diffuse, flo
   return attenuation * max(lightColor.r, max(lightColor.g, lightColor.b)) * (diffuse + specular) >= minShadowedContribution;
 }
 
-// The shading of one light that reaches the fragment, from fields read out of the light buffer (the light structs carry
-// shadow matrices this shader never uses, so a whole-struct copy is a large wasted load). attenuation is 1 for a light
-// without a directional falloff, lit the share of the light that no shadow takes.
+// The shading of one light that reaches the fragment, from fields read out of the light buffer. attenuation is 1 for a
+// light without a directional falloff, lit the share of the light that no shadow takes.
 vec3 shadeLight(vec3 L, vec3 lightColor, float ambient, float diffuse, float specular, float attenuation, float lit,
                 vec3 texColor, vec3 specColor, vec3 normal, vec3 fragPos)
 {
@@ -403,7 +402,6 @@ void main()
       continue;
     }
 
-    // Fields only: the struct holds six shadow matrices this shader never reads
     vec3 lightPosition = pointLights[i].position;
 
     float attenuation = lightAttenuation(pointLights[i].range, lightPosition, fragPos);

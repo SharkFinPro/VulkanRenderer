@@ -106,13 +106,12 @@ namespace vke {
                             uint32_t currentFrame,
                             glm::vec3 viewPosition) const;
 
-    // Records the directional lights' storage buffer for one view, with each light's shadow map index. cascades
-    // holds the fit of each light in getShadowedDirectionalLights for that view, in that order (a light without an entry
-    // has none fitted). Once per view, with the barriers Renderer3D::recordViewUniforms issues around it; update() does
-    // not write it.
-    void recordDirectionalLights(const CommandBuffer& commandBuffer,
-                                 uint32_t currentFrame,
-                                 std::span<const DirectionalCascades> cascades) const;
+    // Records the directional lights' shadow array for one view. cascades holds the fit of each light in
+    // getShadowedDirectionalLights for that view, in that order (a light without an entry has none fitted). Once per view,
+    // with the barriers Renderer3D::recordViewUniforms issues around it; update() does not write it.
+    void recordDirectionalShadows(const CommandBuffer& commandBuffer,
+                                  uint32_t currentFrame,
+                                  std::span<const DirectionalCascades> cascades) const;
 
     // The directional lights chosen by update(), in submission order, the ones drawn and lit by. Empty before it.
     [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getDirectionalLightsToRender() const;
@@ -160,6 +159,9 @@ namespace vke {
     std::shared_ptr<UniformBuffer> m_spotLightsUniform;
     std::shared_ptr<UniformBuffer> m_pointLightsUniform;
     std::shared_ptr<UniformBuffer> m_directionalLightsUniform;
+    std::shared_ptr<UniformBuffer> m_pointShadowsUniform;
+    std::shared_ptr<UniformBuffer> m_spotShadowsUniform;
+    std::shared_ptr<UniformBuffer> m_directionalShadowsUniform;
     std::shared_ptr<UniformBuffer> m_cameraUniform;
 
     // Reused every frame to stage the point or spot light array before it is copied into its uniform buffer.
@@ -255,6 +257,8 @@ namespace vke {
                          size_t count) const;
 
     void updateSpotLightUniforms(uint32_t currentFrame);
+
+    void updateDirectionalLightUniforms(uint32_t currentFrame);
 
     void createShadowMapSampler();
 

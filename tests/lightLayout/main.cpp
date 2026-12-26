@@ -1,0 +1,227 @@
+// Headless check that the light and shadow structs of Lighting.glsl, laid out by std430, match the C++ ones of
+// LightUniforms.h field by field. No engine, no GPU: ctest runs this.
+#include "source/components/lighting/lights/LightUniforms.h"
+#include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+  struct Field {
+    std::string type;
+    std::string name;
+    size_t offset;
+    size_t size;
+
+    bool operator==(const Field&) const = default;
+  };
+
+  struct Layout {
+    std::vector<Field> fields;
+    size_t size = 0;
+  };
+
+  template <typename T> constexpr std::string_view glslType = "";
+  template <> constexpr std::string_view glslType<float> = "float";
+  template <> constexpr std::string_view glslType<int32_t> = "int";
+  template <> constexpr std::string_view glslType<glm::vec2> = "vec2";
+  template <> constexpr std::string_view glslType<glm::vec3> = "vec3";
+  template <> constexpr std::string_view glslType<glm::vec4> = "vec4";
+  template <> constexpr std::string_view glslType<glm::mat4> = "mat4";
+  template <> constexpr std::string_view glslType<std::array<glm::vec4, 4>> = "vec4[4]";
+
+#define VKE_FIELD(Struct, member) \
+  Field { std::string(glslType<decltype(Struct::member)>), #member, offsetof(Struct, member), sizeof(Struct::member) }
+
+  struct GlslType {
+    std::string_view name;
+    size_t size;
+    size_t alignment;
+  };
+
+  // The std430 size and base alignment of the types the structs use
+  constexpr std::array glslTypes {
+    GlslType{ "float", 4, 4 }, GlslType{ "int", 4, 4 }, GlslType{ "vec2", 8, 8 },
+    GlslType{ "vec3", 12, 16 }, GlslType{ "vec4", 16, 16 }, GlslType{ "mat4", 64, 16 }
+  };
+
+  size_t roundUp(const size_t value,
+                 const size_t alignment)
+  {
+    return (value + alignment - 1) / alignment * alignment;
+  }
+
+  // The declarations between the braces of a struct, without comments; empty when there is no such struct
+  std::string structBody(const std::string& source,
+                         const std::string& name)
+  {
+    const std::string opening = "\nstruct " + name + " {";
+    const size_t start = source.find(opening);
+    const size_t end = source.find("\n};", start);
+
+    if (start == std::string::npos || end == std::string::npos)
+    {
+      return "";
+    }
+
+    std::istringstream lines(source.substr(start + opening.size(), end - start - opening.size()));
+    std::string body;
+
+    for (std::string line; std::getline(lines, line);)
+    {
+      body += line.substr(0, line.find("//")) + '\n';
+    }
+
+    return body;
+  }
+
+  // The std430 layout of the struct; no fields when it is missing or uses a type this check does not know
+  Layout parseLayout(const std::string& source,
+                     const std::string& name)
+  {
+    std::istringstream declarations(structBody(source, name));
+    Layout layout;
+    size_t alignment = 1;
+
+    for (std::string declaration; std::getline(declarations, declaration, ';');)
+    {
+      std::istringstream words(declaration);
+      std::string type;
+      std::string member;
+
+      if (!(words >> type >> member))
+      {
+        continue;
+      }
+
+      const auto known = std::ranges::find(glslTypes, std::string_view(type), &GlslType::name);
+
+      if (known == glslTypes.end())
+      {
+        return {};
+      }
+
+      size_t size = known->size;
+
+      if (const size_t bracket = member.find('['); bracket != std::string::npos)
+      {
+        const std::string count = member.substr(bracket + 1, member.find(']') - bracket - 1);
+        size = roundUp(known->size, known->alignment) * std::stoul(count);
+        type += '[' + count + ']';
+        member.erase(bracket);
+      }
+
+      const size_t offset = roundUp(layout.size, known->alignment);
+      layout.fields.push_back({ type, member, offset, size });
+      layout.size = offset + size;
+      alignment = std::max(alignment, known->alignment);
+    }
+
+    layout.size = roundUp(layout.size, alignment);
+
+    return layout;
+  }
+
+  std::string describe(const Field& field)
+  {
+    return field.type + ' ' + field.name + " at " + std::to_string(field.offset) + ", " + std::to_string(field.size) +
+           " bytes";
+  }
+
+  int checkStruct(const std::string& source,
+                  const std::string& name,
+                  const Layout& expected)
+  {
+    const Layout actual = parseLayout(source, name);
+
+    if (actual.fields == expected.fields && actual.size == expected.size)
+    {
+      return 0;
+    }
+
+    std::cerr << "FAIL: " << name << " is " << actual.size << " bytes in GLSL and " << expected.size << " in C++\n";
+
+    for (size_t i = 0; i < std::max(actual.fields.size(), expected.fields.size()); ++i)
+    {
+      const std::string glsl = i < actual.fields.size() ? describe(actual.fields[i]) : "nothing";
+      const std::string cpp = i < expected.fields.size() ? describe(expected.fields[i]) : "nothing";
+
+      if (glsl != cpp)
+      {
+        std::cerr << "  GLSL has " << glsl << "; C++ has " << cpp << '\n';
+      }
+    }
+
+    return 1;
+  }
+
+  int checkLightEntries(const std::string& source)
+  {
+    using P = vke::PointLightUniform;
+    using S = vke::SpotLightUniform;
+    using D = vke::DirectionalLightUniform;
+
+    return checkStruct(source, "PointLight",
+                       { { VKE_FIELD(P, position), VKE_FIELD(P, range), VKE_FIELD(P, color), VKE_FIELD(P, shadowMapIndex),
+                           VKE_FIELD(P, ambient), VKE_FIELD(P, diffuse), VKE_FIELD(P, specular), VKE_FIELD(P, padding),
+                           VKE_FIELD(P, tailPadding) }, sizeof(P) })
+         + checkStruct(source, "SpotLight",
+                       { { VKE_FIELD(S, position), VKE_FIELD(S, range), VKE_FIELD(S, color), VKE_FIELD(S, shadowMapIndex),
+                           VKE_FIELD(S, direction), VKE_FIELD(S, coneAngle), VKE_FIELD(S, ambient),
+                           VKE_FIELD(S, diffuse), VKE_FIELD(S, specular), VKE_FIELD(S, padding) }, sizeof(S) })
+         + checkStruct(source, "DirectionalLight",
+                       { { VKE_FIELD(D, direction), VKE_FIELD(D, padding), VKE_FIELD(D, color),
+                           VKE_FIELD(D, shadowMapIndex), VKE_FIELD(D, ambient), VKE_FIELD(D, diffuse),
+                           VKE_FIELD(D, specular), VKE_FIELD(D, padding2), VKE_FIELD(D, tailPadding) }, sizeof(D) });
+  }
+
+  int checkShadowEntries(const std::string& source)
+  {
+    using P = vke::PointLightShadowUniform;
+    using S = vke::SpotLightShadowUniform;
+    using D = vke::DirectionalLightShadowUniform;
+
+    return checkStruct(source, "PointLightShadow",
+                       { { VKE_FIELD(P, bias), VKE_FIELD(P, nearPlane), VKE_FIELD(P, range), VKE_FIELD(P, filterRadius),
+                           VKE_FIELD(P, strength) }, sizeof(P) })
+         + checkStruct(source, "SpotLightShadow",
+                       { { VKE_FIELD(S, lightViewProjection), VKE_FIELD(S, bias), VKE_FIELD(S, filterRadius),
+                           VKE_FIELD(S, strength), VKE_FIELD(S, padding) }, sizeof(S) })
+         + checkStruct(source, "DirectionalLightShadow",
+                       { { VKE_FIELD(D, lightView), VKE_FIELD(D, cascadeScales), VKE_FIELD(D, cascadeOffsets),
+                           VKE_FIELD(D, bias), VKE_FIELD(D, cascadeCount), VKE_FIELD(D, shadowDistance),
+                           VKE_FIELD(D, filterRadius), VKE_FIELD(D, strength) }, sizeof(D) });
+  }
+
+} // namespace
+
+int main()
+{
+  std::ifstream file(VKE_LIGHTING_GLSL);
+  const std::string source{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+
+  if (source.empty())
+  {
+    std::cerr << "FAIL: cannot read " << VKE_LIGHTING_GLSL << '\n';
+    return EXIT_FAILURE;
+  }
+
+  const int failures = checkLightEntries(source) + checkShadowEntries(source);
+
+  std::cout << 6 - failures << "/6 light layouts match\n";
+
+  return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

@@ -73,10 +73,10 @@ rendered views' cameras ([lighting-and-shadows.md](lighting-and-shadows.md#which
    viewport, picking (the picking view only), its outline mask, then the traced or raster scene into its target, the
    overlays and, if the view draws 2D, `Renderer2D`, then the post chain into its display image.
 
-The camera-dependent uniforms (the scene camera, the lighting camera position, the directional lights' buffer with the
-view's cascades, the foliage view projection, the smoke transforms, the ray tracing camera) are shared by the views of a
-frame, so each view records them with `vkCmdUpdateBuffer` (`UniformBuffer::recordUpdate`) outside a render pass, between
-a barrier that waits for the earlier views' reads and one that makes the writes visible
+The camera-dependent uniforms (the scene camera, the lighting camera position, the directional lights' shadow array
+with the view's cascades, the foliage view projection, the smoke transforms, the ray tracing camera) are shared by the
+views of a frame, so each view records them with `vkCmdUpdateBuffer` (`UniformBuffer::recordUpdate`) outside a render
+pass, between a barrier that waits for the earlier views' reads and one that makes the writes visible
 (`Renderer3D::recordViewUniforms`). Anything else a frame writes from the host into a per-frame buffer while recording
 is written once per frame, before the first view. The traced color and depth images are set 2 of the ray tracing
 pipeline, allocated per frame by each view's target. A descriptor set that has been bound in the command buffer being

@@ -112,9 +112,21 @@ layout(set = VKE_LIGHTING_SET, binding = 6) readonly buffer DirectionalLights {
 
 layout(set = VKE_LIGHTING_SET, binding = 7) uniform sampler2DArrayShadow[] directionalLightShadowMaps;
 
+layout(set = VKE_LIGHTING_SET, binding = 8) readonly buffer PointLightShadows {
+  PointLightShadow pointLightShadows[];
+};
+
+layout(set = VKE_LIGHTING_SET, binding = 9) readonly buffer SpotLightShadows {
+  SpotLightShadow spotLightShadows[];
+};
+
+layout(set = VKE_LIGHTING_SET, binding = 10) readonly buffer DirectionalLightShadows {
+  DirectionalLightShadow directionalLightShadows[];
+};
+
 // The shadow lookups below move the fragment off its surface with shadowLookupPosition (the light's ShadowBias, in texels
 // of the map at the fragment), so no depth bias is needed. normal is the unit shading normal. They return the lit
-// fraction, filtered: the light's filter radius (shadowFilter.x, in texels) spreads shadowFilterTaps samples over a disc
+// fraction, filtered: the light's filter radius (filterRadius, in texels) spreads shadowFilterTaps samples over a disc
 // in the plane facing the light (ShadowFilter.h mirrors the offsets on the CPU); a radius of 0 takes one sample.
 
 const int shadowFilterTaps = 16;
@@ -208,8 +220,8 @@ vec3 shadowFilterOffset(int tap, ShadowFilterFrame frame)
 // One comparison sample of a point light's cube map at a world position
 float pointShadowSample(int i, int shadowMap, vec3 lookup)
 {
-  float range = pointLights[i].shadowRange;
-  float nearPlane = pointLights[i].shadowNearPlane;
+  float range = pointLightShadows[shadowMap].range;
+  float nearPlane = pointLightShadows[shadowMap].nearPlane;
 
   vec3 fragToLight = pointLights[i].position - lookup;
   fragToLight.xz *= -1.0;
@@ -231,19 +243,11 @@ float pointShadowSample(int i, int shadowMap, vec3 lookup)
 }
 
 // The lit fraction its shadow map alone gives
-float pointLightMapShadow(int i, vec3 fragPos, vec3 normal)
+float pointLightMapShadow(int i, int shadowMap, vec3 fragPos, vec3 normal)
 {
-  int shadowMap = pointLights[i].shadowMapIndex;
-
-  // A light without a map casts no shadows
-  if (shadowMap < 0)
-  {
-    return 1.0;
-  }
-
   vec3 toLight = pointLights[i].position - fragPos;
 
-  float range = pointLights[i].shadowRange;
+  float range = pointLightShadows[shadowMap].range;
   float dist = length(toLight);
 
   // The shadow casters are culled to the range's sphere, so nothing beyond it can hide the fragment
@@ -255,11 +259,11 @@ float pointLightMapShadow(int i, vec3 fragPos, vec3 normal)
   // The face a lookup reads is the one of the major axis, and that face's view depth is the distance along it. A texel of
   // a 90 degree face is 2 / mapSize of that depth wide.
   vec3 absToLight = abs(toLight);
-  float texel = pointLights[i].shadowBias.w * max(absToLight.x, max(absToLight.y, absToLight.z));
+  float texel = pointLightShadows[shadowMap].bias.w * max(absToLight.x, max(absToLight.y, absToLight.z));
   vec3 unitToLight = toLight / dist;
-  vec3 lookup = shadowLookupPosition(fragPos, normal, unitToLight, texel, pointLights[i].shadowBias.xyz);
+  vec3 lookup = shadowLookupPosition(fragPos, normal, unitToLight, texel, pointLightShadows[shadowMap].bias.xyz);
 
-  float radius = VKE_SHADOW_RADIUS(pointLights[i].shadowFilter.x);
+  float radius = VKE_SHADOW_RADIUS(pointLightShadows[shadowMap].filterRadius);
 
   if (radius <= 0.0)
   {
@@ -297,9 +301,9 @@ float pointLightMapShadow(int i, vec3 fragPos, vec3 normal)
 }
 
 // One comparison sample of a spot light's map at a world position
-float spotShadowSample(int i, int shadowMap, vec3 lookup)
+float spotShadowSample(int shadowMap, vec3 lookup)
 {
-  vec4 fragPosLightSpace = spotLights[i].lightViewProjection * vec4(lookup, 1.0);
+  vec4 fragPosLightSpace = spotLightShadows[shadowMap].lightViewProjection * vec4(lookup, 1.0);
   vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
   projCoords.xy = projCoords.xy * 0.5 + 0.5;
 
@@ -312,28 +316,20 @@ float spotShadowSample(int i, int shadowMap, vec3 lookup)
   return texture(spotLightShadowMaps[nonuniformEXT(shadowMap)], projCoords);
 }
 
-float spotLightMapShadow(int i, vec3 fragPos, vec3 normal)
+float spotLightMapShadow(int i, int shadowMap, vec3 fragPos, vec3 normal)
 {
-  int shadowMap = spotLights[i].shadowMapIndex;
-
-  // A light without a map casts no shadows
-  if (shadowMap < 0)
-  {
-    return 1.0;
-  }
-
-  // A texel of the map is shadowBias.w wide per unit of depth along the spot's axis
+  // A texel of the map is bias.w wide per unit of depth along the spot's axis
   vec3 toLight = spotLights[i].position - fragPos;
   float viewDepth = max(dot(-toLight, normalize(spotLights[i].direction)), 0.0);
-  float texel = spotLights[i].shadowBias.w * viewDepth;
+  float texel = spotLightShadows[shadowMap].bias.w * viewDepth;
   vec3 unitToLight = normalize(toLight);
-  vec3 lookup = shadowLookupPosition(fragPos, normal, unitToLight, texel, spotLights[i].shadowBias.xyz);
+  vec3 lookup = shadowLookupPosition(fragPos, normal, unitToLight, texel, spotLightShadows[shadowMap].bias.xyz);
 
-  float radius = VKE_SHADOW_RADIUS(spotLights[i].shadowFilter.x);
+  float radius = VKE_SHADOW_RADIUS(spotLightShadows[shadowMap].filterRadius);
 
   if (radius <= 0.0)
   {
-    return spotShadowSample(i, shadowMap, lookup);
+    return spotShadowSample(shadowMap, lookup);
   }
 
   vec3 t;
@@ -348,7 +344,7 @@ float spotLightMapShadow(int i, vec3 fragPos, vec3 normal)
 
   [[unroll]] for (int tap = shadowFilterEarlyTaps.x; tap <= shadowFilterEarlyTaps.y; tap++)
   {
-    sum += spotShadowSample(i, shadowMap, lookup + shadowFilterOffset(tap, frame));
+    sum += spotShadowSample(shadowMap, lookup + shadowFilterOffset(tap, frame));
   }
 
   if (sum == 0.0 || sum == 4.0)
@@ -356,47 +352,62 @@ float spotLightMapShadow(int i, vec3 fragPos, vec3 normal)
     return sum * 0.25;
   }
 
-  sum += spotShadowSample(i, shadowMap, lookup + shadowFilterOffset(0, frame));
+  sum += spotShadowSample(shadowMap, lookup + shadowFilterOffset(0, frame));
 
   [[unroll]] for (int tap = shadowFilterEarlyTaps.y + 1; tap < shadowFilterTaps; tap++)
   {
-    sum += spotShadowSample(i, shadowMap, lookup + shadowFilterOffset(tap, frame));
+    sum += spotShadowSample(shadowMap, lookup + shadowFilterOffset(tap, frame));
   }
 
   return sum / float(shadowFilterTaps);
 }
 
 // 1 where the fragment is lit by the point light, 0 where its shadow map hides it. A map fades in and out with its
-// strength (shadowFilter.y): no lookup at 0, and the map's own result at 1.
+// strength: no lookup at 0, and the map's own result at 1. A light without a map casts no shadows and has no entry in
+// the shadow array, so its index is tested first.
 float pointLightShadow(int i, vec3 fragPos, vec3 normal)
 {
-  float strength = pointLights[i].shadowFilter.y;
+  int shadowMap = pointLights[i].shadowMapIndex;
+
+  if (shadowMap < 0)
+  {
+    return 1.0;
+  }
+
+  float strength = pointLightShadows[shadowMap].strength;
 
   if (strength <= 0.0)
   {
     return 1.0;
   }
 
-  float lit = pointLightMapShadow(i, fragPos, normal);
+  float lit = pointLightMapShadow(i, shadowMap, fragPos, normal);
 
   return strength >= 1.0 ? lit : mix(1.0, lit, strength);
 }
 
 float spotLightShadow(int i, vec3 fragPos, vec3 normal)
 {
-  float strength = spotLights[i].shadowFilter.y;
+  int shadowMap = spotLights[i].shadowMapIndex;
+
+  if (shadowMap < 0)
+  {
+    return 1.0;
+  }
+
+  float strength = spotLightShadows[shadowMap].strength;
 
   if (strength <= 0.0)
   {
     return 1.0;
   }
 
-  float lit = spotLightMapShadow(i, fragPos, normal);
+  float lit = spotLightMapShadow(i, shadowMap, fragPos, normal);
 
   return strength >= 1.0 ? lit : mix(1.0, lit, strength);
 }
 
-// A directional light's shadow lookup in the light's view, which every cascade shares (Lighting.glsl, DirectionalLight):
+// A directional light's shadow lookup in the light's view, which every cascade shares (Lighting.glsl, DirectionalLightShadow):
 // built once per fragment, so each cascade tried then costs a scale and offset instead of a full matrix. The view is a
 // rotation (directionalLightView), so the filter's dot products (the slide, shadowFilterFrame) come out the same in it.
 struct DirectionalShadowView
@@ -409,9 +420,9 @@ struct DirectionalShadowView
   vec3 toLight;
 };
 
-DirectionalShadowView directionalShadowView(int i, vec3 fragPos, vec3 normal)
+DirectionalShadowView directionalShadowView(int i, int shadowMap, vec3 fragPos, vec3 normal)
 {
-  mat3 view = mat3(directionalLights[i].lightView);
+  mat3 view = mat3(directionalLightShadows[shadowMap].lightView);
   vec3 toLight = -directionalLights[i].direction;
 
   vec3 t;
@@ -421,7 +432,7 @@ DirectionalShadowView directionalShadowView(int i, vec3 fragPos, vec3 normal)
   DirectionalShadowView shadowView;
   shadowView.position = view * fragPos;
   // The bias's square root and division are the same in every cascade, so they are paid once, not per cascade
-  shadowView.bias = view * shadowBiasDirection(normal, toLight, directionalLights[i].shadowBias.xyz);
+  shadowView.bias = view * shadowBiasDirection(normal, toLight, directionalLightShadows[shadowMap].bias.xyz);
   shadowView.t = view * t;
   shadowView.b = view * b;
   shadowView.normal = view * normal;
@@ -431,11 +442,12 @@ DirectionalShadowView directionalShadowView(int i, vec3 fragPos, vec3 normal)
 }
 
 // The fragment's lookup, moved by the bias, in cascade c's map coordinates: xy in [0, 1], z the depth
-vec3 directionalCascadeCoords(int i, int c, DirectionalShadowView shadowView)
+vec3 directionalCascadeCoords(int shadowMap, int c, DirectionalShadowView shadowView)
 {
-  vec4 scale = directionalLights[i].cascadeScales[c];
+  vec4 scale = directionalLightShadows[shadowMap].cascadeScales[c];
 
-  return (shadowView.position + shadowView.bias * scale.w) * scale.xyz + directionalLights[i].cascadeOffsets[c].xyz;
+  return (shadowView.position + shadowView.bias * scale.w) * scale.xyz
+       + directionalLightShadows[shadowMap].cascadeOffsets[c].xyz;
 }
 
 bool insideUnitCube(vec3 coords)
@@ -461,17 +473,17 @@ float directionalShadowSample(int shadowMap, int c, vec3 coords)
 }
 
 // The filtered lit fraction in cascade c, given the lookup's coordinates there
-float directionalCascadeShadow(int i, int shadowMap, int c, vec3 coords, DirectionalShadowView shadowView, vec2 rotation)
+float directionalCascadeShadow(int shadowMap, int c, vec3 coords, DirectionalShadowView shadowView, vec2 rotation)
 {
-  float radius = VKE_SHADOW_RADIUS(directionalLights[i].shadowFilter.x);
+  float radius = VKE_SHADOW_RADIUS(directionalLightShadows[shadowMap].filterRadius);
 
   if (radius <= 0.0)
   {
     return directionalShadowSample(shadowMap, c, coords);
   }
 
-  vec3 mapScale = directionalLights[i].cascadeScales[c].xyz;
-  float scale = radius * directionalLights[i].cascadeScales[c].w;
+  vec3 mapScale = directionalLightShadows[shadowMap].cascadeScales[c].xyz;
+  float scale = radius * directionalLightShadows[shadowMap].cascadeScales[c].w;
   ShadowFilterFrame frame = shadowFilterFrame(rotation, shadowView.t, shadowView.b, scale, shadowView.normal,
                                               shadowView.toLight);
 
@@ -508,18 +520,16 @@ float directionalCascadeShadow(int i, int shadowMap, int c, vec3 coords, Directi
 // The lit fraction the directional light's shadow map alone gives. The map has one layer per
 // cascade (DirectionalLight): the first cascade that contains the fragment is sampled, blended with the next near its
 // edge, and the shadow fades out over the last tenth of the shadow distance. Fragments beyond it, or in no cascade, are lit.
-float directionalLightMapShadow(int i, vec3 fragPos, vec3 normal)
+float directionalLightMapShadow(int i, int shadowMap, vec3 fragPos, vec3 normal)
 {
-  int shadowMap = directionalLights[i].shadowMapIndex;
-  int cascadeCount = directionalLights[i].cascadeCount;
+  int cascadeCount = directionalLightShadows[shadowMap].cascadeCount;
 
-  // A light without a map casts no shadows
-  if (shadowMap < 0 || cascadeCount == 0)
+  if (cascadeCount == 0)
   {
     return 1.0;
   }
 
-  float shadowDistance = directionalLights[i].shadowDistance;
+  float shadowDistance = directionalLightShadows[shadowMap].shadowDistance;
   float fade = smoothstep(0.9 * shadowDistance, shadowDistance, length(fragPos - camera.position));
 
   if (fade >= 1.0)
@@ -527,19 +537,19 @@ float directionalLightMapShadow(int i, vec3 fragPos, vec3 normal)
     return 1.0;
   }
 
-  DirectionalShadowView shadowView = directionalShadowView(i, fragPos, normal);
+  DirectionalShadowView shadowView = directionalShadowView(i, shadowMap, fragPos, normal);
   vec2 rotation = shadowFilterRotation();
 
   for (int c = 0; c < cascadeCount; c++)
   {
-    vec3 coords = directionalCascadeCoords(i, c, shadowView);
+    vec3 coords = directionalCascadeCoords(shadowMap, c, shadowView);
 
     if (!insideUnitCube(coords))
     {
       continue;
     }
 
-    float shadow = directionalCascadeShadow(i, shadowMap, c, coords, shadowView, rotation);
+    float shadow = directionalCascadeShadow(shadowMap, c, coords, shadowView, rotation);
 
     // Near the edge of the cascade, blend toward the next one so the change of resolution isn't a visible line
     const float blendWidth = 0.05;
@@ -547,11 +557,11 @@ float directionalLightMapShadow(int i, vec3 fragPos, vec3 normal)
 
     if (edge < blendWidth && c + 1 < cascadeCount)
     {
-      vec3 nextCoords = directionalCascadeCoords(i, c + 1, shadowView);
+      vec3 nextCoords = directionalCascadeCoords(shadowMap, c + 1, shadowView);
 
       if (insideUnitCube(nextCoords))
       {
-        float nextShadow = directionalCascadeShadow(i, shadowMap, c + 1, nextCoords, shadowView, rotation);
+        float nextShadow = directionalCascadeShadow(shadowMap, c + 1, nextCoords, shadowView, rotation);
 
         shadow = mix(nextShadow, shadow, edge / blendWidth);
       }
@@ -566,14 +576,21 @@ float directionalLightMapShadow(int i, vec3 fragPos, vec3 normal)
 // 1 where the fragment is lit by the directional light, 0 where its shadow map hides it, with the map's strength as above
 float directionalLightShadow(int i, vec3 fragPos, vec3 normal)
 {
-  float strength = directionalLights[i].shadowFilter.y;
+  int shadowMap = directionalLights[i].shadowMapIndex;
+
+  if (shadowMap < 0)
+  {
+    return 1.0;
+  }
+
+  float strength = directionalLightShadows[shadowMap].strength;
 
   if (strength <= 0.0)
   {
     return 1.0;
   }
 
-  float lit = directionalLightMapShadow(i, fragPos, normal);
+  float lit = directionalLightMapShadow(i, shadowMap, fragPos, normal);
 
   return strength >= 1.0 ? lit : mix(1.0, lit, strength);
 }
