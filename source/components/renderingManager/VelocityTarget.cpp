@@ -140,8 +140,15 @@ namespace vke {
 
   void VelocityTarget::beginRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const
   {
-    // Last sampled by a fragment or compute shader, in the previous frame or earlier in this one; both are cleared, so
-    // their old contents are discarded
+    discard(commandBuffer);
+
+    beginPass(commandBuffer, vk::AttachmentLoadOp::eClear);
+  }
+
+  void VelocityTarget::discard(const std::shared_ptr<CommandBuffer>& commandBuffer) const
+  {
+    // Last sampled by a fragment or compute shader, in the previous frame or earlier in this one; the old contents are
+    // discarded, since the pass that follows clears them
     constexpr auto lastRead = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
 
     barrier(commandBuffer, {{
@@ -154,9 +161,13 @@ namespace vke {
                                        vk::AccessFlagBits2::eDepthStencilAttachmentWrite },
                         { vk::ImageLayout::eUndefined, vk::ImageLayout::eDepthStencilAttachmentOptimal })
     }});
+  }
 
-    const vk::RenderingAttachmentInfo colorAttachment = velocityAttachment(vk::AttachmentLoadOp::eClear);
-    const vk::RenderingAttachmentInfo depth = depthAttachment(vk::AttachmentLoadOp::eClear);
+  void VelocityTarget::beginPass(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                 const vk::AttachmentLoadOp loadOp) const
+  {
+    const vk::RenderingAttachmentInfo colorAttachment = velocityAttachment(loadOp);
+    const vk::RenderingAttachmentInfo depth = depthAttachment(loadOp);
 
     commandBuffer->beginRendering({
       .renderArea = { .offset = { 0, 0 }, .extent = m_extent },
@@ -165,6 +176,61 @@ namespace vke {
       .pColorAttachments = &colorAttachment,
       .pDepthAttachment = &depth
     });
+  }
+
+  void VelocityTarget::readDepth(const std::shared_ptr<CommandBuffer>& commandBuffer) const
+  {
+    constexpr auto sampled = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
+
+    const vk::ImageMemoryBarrier2 depthBarrier = attachmentBarrier(
+      *m_depthImage, m_depthAspectMask, { depthStages, vk::AccessFlagBits2::eDepthStencilAttachmentWrite },
+      { sampled, vk::AccessFlagBits2::eShaderSampledRead },
+      { vk::ImageLayout::eDepthStencilAttachmentOptimal, vk::ImageLayout::eDepthStencilReadOnlyOptimal });
+
+    commandBuffer->pipelineBarrier({ .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &depthBarrier });
+  }
+
+  void VelocityTarget::resumeRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const
+  {
+    // The velocity follows the G-buffer pass's writes. The depth was only read since readDepth, so the layout change
+    // needs no more than to wait for those shaders, which also orders it after readDepth's own change.
+    constexpr auto sampled = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
+
+    barrier(commandBuffer, {{
+      attachmentBarrier(*m_velocityImage, vk::ImageAspectFlagBits::eColor,
+                        { vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                          vk::AccessFlagBits2::eColorAttachmentWrite },
+                        { vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                          vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite },
+                        { vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eColorAttachmentOptimal }),
+      attachmentBarrier(*m_depthImage, m_depthAspectMask, { sampled, vk::AccessFlagBits2::eNone },
+                        { depthStages, vk::AccessFlagBits2::eDepthStencilAttachmentRead |
+                                       vk::AccessFlagBits2::eDepthStencilAttachmentWrite },
+                        { vk::ImageLayout::eDepthStencilReadOnlyOptimal,
+                          vk::ImageLayout::eDepthStencilAttachmentOptimal })
+    }});
+
+    beginPass(commandBuffer, vk::AttachmentLoadOp::eLoad);
+  }
+
+  void VelocityTarget::endRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const
+  {
+    commandBuffer->endRendering();
+
+    constexpr auto sampled = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
+
+    barrier(commandBuffer, {{
+      attachmentBarrier(*m_velocityImage, vk::ImageAspectFlagBits::eColor,
+                        { vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                          vk::AccessFlagBits2::eColorAttachmentWrite },
+                        { sampled, vk::AccessFlagBits2::eShaderSampledRead },
+                        { vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eShaderReadOnlyOptimal }),
+      attachmentBarrier(*m_depthImage, m_depthAspectMask,
+                        { depthStages, vk::AccessFlagBits2::eDepthStencilAttachmentWrite },
+                        { sampled, vk::AccessFlagBits2::eShaderSampledRead },
+                        { vk::ImageLayout::eDepthStencilAttachmentOptimal,
+                          vk::ImageLayout::eDepthStencilReadOnlyOptimal })
+    }});
   }
 
   vk::RenderingAttachmentInfo VelocityTarget::velocityAttachment(const vk::AttachmentLoadOp loadOp) const
@@ -189,46 +255,6 @@ namespace vke {
       .storeOp = vk::AttachmentStoreOp::eStore,
       .clearValue = clearDepth
     };
-  }
-
-  void VelocityTarget::suspendRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const
-  {
-    commandBuffer->endRendering();
-
-    barrier(commandBuffer, {{
-      attachmentBarrier(*m_velocityImage, vk::ImageAspectFlagBits::eColor,
-                        { vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-                          vk::AccessFlagBits2::eColorAttachmentWrite },
-                        { vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-                          vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite },
-                        { vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eColorAttachmentOptimal }),
-      attachmentBarrier(*m_depthImage, m_depthAspectMask,
-                        { depthStages, vk::AccessFlagBits2::eDepthStencilAttachmentWrite },
-                        { depthStages, vk::AccessFlagBits2::eDepthStencilAttachmentRead |
-                                       vk::AccessFlagBits2::eDepthStencilAttachmentWrite },
-                        { vk::ImageLayout::eDepthStencilAttachmentOptimal,
-                          vk::ImageLayout::eDepthStencilAttachmentOptimal })
-    }});
-  }
-
-  void VelocityTarget::endRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const
-  {
-    commandBuffer->endRendering();
-
-    constexpr auto sampled = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
-
-    barrier(commandBuffer, {{
-      attachmentBarrier(*m_velocityImage, vk::ImageAspectFlagBits::eColor,
-                        { vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-                          vk::AccessFlagBits2::eColorAttachmentWrite },
-                        { sampled, vk::AccessFlagBits2::eShaderSampledRead },
-                        { vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eShaderReadOnlyOptimal }),
-      attachmentBarrier(*m_depthImage, m_depthAspectMask,
-                        { depthStages, vk::AccessFlagBits2::eDepthStencilAttachmentWrite },
-                        { sampled, vk::AccessFlagBits2::eShaderSampledRead },
-                        { vk::ImageLayout::eDepthStencilAttachmentOptimal,
-                          vk::ImageLayout::eDepthStencilReadOnlyOptimal })
-    }});
   }
 
 } // namespace vke

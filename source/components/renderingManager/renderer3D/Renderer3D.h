@@ -121,7 +121,7 @@ namespace vke {
     // recordViewUniforms was told picks.
     void recordJitteredSceneCamera(const RenderInfo& viewInfo) const;
 
-    // The velocity prepass of the view at viewIndex, inside a pass over the view's VelocityTarget: the opaque geometry
+    // The velocity pass of the view at viewIndex, inside a pass over the view's VelocityTarget: the opaque geometry
     // of the view's own lists (the scene pass's, culled and sorted once) through the velocity pipelines, and the
     // foliage, less what the view's G-buffer holds (gbufferPipelineFor), which renderGBuffer draws. Particles, smoke,
     // lines, the grid, outlines, 2D and the sky are not drawn, nor are the crosses and snake pipelines, so their pixels
@@ -131,8 +131,9 @@ namespace vke {
                         const std::shared_ptr<PipelineManager>& pipelineManager,
                         size_t viewIndex) const;
 
-    // The G-buffer pass of the view at viewIndex, inside a pass over the view's GBufferTarget, after renderVelocity:
-    // what gbufferPipelineFor names of the same lists. Only for a view whose RenderInfo::gbuffer was set.
+    // The G-buffer pass of the view at viewIndex, inside a pass over the view's GBufferTarget, before the scene pass
+    // and renderVelocity: what gbufferPipelineFor names of the same lists. Only for a view whose RenderInfo::gbuffer
+    // was set.
     void renderGBuffer(const RenderInfo* renderInfo,
                        const std::shared_ptr<PipelineManager>& pipelineManager,
                        size_t viewIndex) const;

@@ -45,7 +45,7 @@ namespace vke {
     // The sky of the view being drawn, which the View owns; null where no view is (a shadow map)
     const SkySettings* sky = nullptr;
 
-    // Whether the view records a velocity prepass this frame, and then the view-projection of the frame before
+    // Whether the view records a velocity pass this frame, and then the view-projection of the frame before
     // (unjittered, as viewMatrix and getProjectionMatrix() are, so the velocity of a jittered projection stays that of
     // the camera)
     bool velocity = false;

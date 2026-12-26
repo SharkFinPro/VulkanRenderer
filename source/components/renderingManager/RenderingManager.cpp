@@ -1044,42 +1044,37 @@ namespace vke {
     recordViewPost(viewIndex, pipelineManager, lightingManager);
   }
 
+  void RenderingManager::recordViewGBuffer(const size_t viewIndex,
+                                           const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+    const VelocityTarget& velocityTarget = *target.getVelocityTarget();
+
+    const GpuProfileScope gbufferScope(*renderInfo.commandBuffer, "G-buffer");
+
+    target.getGBufferTarget()->beginRendering(renderInfo.commandBuffer, velocityTarget);
+
+    m_renderer3D->renderGBuffer(&renderInfo, pipelineManager, viewIndex);
+
+    target.getGBufferTarget()->endRendering(renderInfo.commandBuffer, velocityTarget);
+  }
+
   void RenderingManager::recordViewVelocity(const size_t viewIndex,
                                             const std::shared_ptr<PipelineManager>& pipelineManager)
   {
     const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const VelocityTarget& velocityTarget = *m_renderedViews[viewIndex]->m_renderTarget->getVelocityTarget();
 
-    // The collected decision, not the live settings
-    if (!renderInfo.velocity)
-    {
-      return;
-    }
+    const GpuProfileScope velocityScope(*renderInfo.commandBuffer, "Velocity");
 
-    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
-    const VelocityTarget& velocityTarget = *target.getVelocityTarget();
+    // After a G-buffer, which has cleared both images and drawn its surfaces, the pass adds to them
+    renderInfo.gbuffer ? velocityTarget.resumeRendering(renderInfo.commandBuffer)
+                       : velocityTarget.beginRendering(renderInfo.commandBuffer);
 
-    {
-      const GpuProfileScope velocityScope(*renderInfo.commandBuffer, "Velocity");
+    m_renderer3D->renderVelocity(&renderInfo, pipelineManager, viewIndex);
 
-      velocityTarget.beginRendering(renderInfo.commandBuffer);
-
-      m_renderer3D->renderVelocity(&renderInfo, pipelineManager, viewIndex);
-
-      // The G-buffer pass goes on drawing into both images
-      renderInfo.gbuffer ? velocityTarget.suspendRendering(renderInfo.commandBuffer)
-                         : velocityTarget.endRendering(renderInfo.commandBuffer);
-    }
-
-    if (renderInfo.gbuffer)
-    {
-      const GpuProfileScope gbufferScope(*renderInfo.commandBuffer, "G-buffer");
-
-      target.getGBufferTarget()->beginRendering(renderInfo.commandBuffer, velocityTarget);
-
-      m_renderer3D->renderGBuffer(&renderInfo, pipelineManager, viewIndex);
-
-      target.getGBufferTarget()->endRendering(renderInfo.commandBuffer, velocityTarget);
-    }
+    velocityTarget.endRendering(renderInfo.commandBuffer);
   }
 
   void RenderingManager::measureFrameSeconds()
@@ -1476,8 +1471,32 @@ namespace vke {
                                          const std::shared_ptr<PipelineManager>& pipelineManager,
                                          const std::shared_ptr<LightingManager>& lightingManager)
   {
-    recordViewVelocity(viewIndex, pipelineManager);
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
 
+    // With a G-buffer its pass comes before the scene pass, whose lighting reads its depth, and the velocity pass
+    // after, adding what is drawn forward for the post chain to read
+    if (renderInfo.gbuffer)
+    {
+      recordViewGBuffer(viewIndex, pipelineManager);
+    }
+    else if (renderInfo.velocity)
+    {
+      recordViewVelocity(viewIndex, pipelineManager);
+    }
+
+    recordViewScenePass(viewIndex, traced, pipelineManager, lightingManager);
+
+    if (renderInfo.gbuffer)
+    {
+      recordViewVelocity(viewIndex, pipelineManager);
+    }
+  }
+
+  void RenderingManager::recordViewScenePass(const size_t viewIndex,
+                                             const bool traced,
+                                             const std::shared_ptr<PipelineManager>& pipelineManager,
+                                             const std::shared_ptr<LightingManager>& lightingManager)
+  {
     const RenderInfo& renderInfo = m_viewInfos[viewIndex];
     const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
     const uint32_t currentFrame = renderInfo.currentFrame;

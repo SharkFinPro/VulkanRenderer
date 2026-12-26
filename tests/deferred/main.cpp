@@ -1,7 +1,7 @@
 // Headless checks of deferred shading: the world position rebuilt from a G-buffer depth value
-// (shaders/common/DeferredPosition.glsl with renderingManager/Deferred.h) against 32 bit float and 24 bit depth, which
-// neighbor an unmarked pixel is lit as (shaders/common/DeferredNeighbor.glsl), both compiled as C++, and which views
-// hold a G-buffer. No engine, no GPU: ctest runs this.
+// (shaders/common/DeferredPosition.glsl, compiled as C++, with renderingManager/Deferred.h) against 32 bit float and
+// 24 bit depth, which views hold a G-buffer, and which pixels the lighting pass lights. No engine, no GPU: ctest runs
+// this.
 #include "components/renderingManager/Deferred.h"
 #include "components/renderingManager/PostProcess.h"
 #include "components/renderingManager/Temporal.h"
@@ -28,7 +28,6 @@
 namespace shader {
   using namespace glm;
 
-#include "shaders/common/DeferredNeighbor.glsl"
 #include "shaders/common/DeferredPosition.glsl"
 } // namespace shader
 
@@ -200,43 +199,6 @@ namespace {
           "positions near the camera are exact to a few float steps");
   }
 
-  void testNeighborOffsets()
-  {
-    std::array<int, 9> taken {};
-
-    for (int i = 0; i < shader::deferredNeighborCount; ++i)
-    {
-      const glm::ivec2 offset = shader::deferredNeighborOffset(i);
-
-      check(std::abs(offset.x) <= 1 && std::abs(offset.y) <= 1, "a neighbor is within one pixel");
-      check((std::abs(offset.x) + std::abs(offset.y) == 1) == (i < shader::deferredEdgeNeighborCount),
-            "the edge neighbors come first, then the diagonal ones");
-      ++taken[static_cast<std::size_t>((offset.y + 1) * 3 + offset.x + 1)];
-    }
-
-    check(taken == std::array<int, 9> { 1, 1, 1, 1, 0, 1, 1, 1, 1 }, "every neighbor once, and not the pixel");
-  }
-
-  int neighborOf(const float ownDepth,
-                 std::array<float, 8> depths)
-  {
-    return shader::deferredNeighbor(ownDepth, depths.data());
-  }
-
-  void testNeighborChoice()
-  {
-    check(neighborOf(0.5f, {}) == -1, "no marked neighbor gives none");
-    check(neighborOf(0.5f, { 0.4f, 0.5f, 0.3f, 0.2f, 0.1f, 0.5f, 0.4f, 0.3f }) == -1,
-          "none that is not farther than the pixel");
-    check(neighborOf(0.5f, { 0.0f, 0.0f, 0.9f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }) == 2, "the one farther neighbor");
-    check(neighborOf(0.5f, { 0.9f, 0.7f, 0.8f, 0.4f, 0.0f, 0.0f, 0.0f, 0.0f }) == 1, "the nearest of the farther");
-    check(neighborOf(0.5f, { 0.0f, 0.9f, 0.0f, 0.0f, 0.6f, 0.0f, 0.0f, 0.0f }) == 1,
-          "an edge neighbor before a nearer diagonal one");
-    check(neighborOf(0.5f, { 0.4f, 0.0f, 0.0f, 0.0f, 0.8f, 0.6f, 0.7f, 0.0f }) == 5,
-          "with no farther edge neighbor, the nearest diagonal one");
-    check(neighborOf(0.5f, { 0.0f, 0.7f, 0.7f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }) == 1, "the earlier of equals");
-  }
-
   void testShading()
   {
     check(vke::isValidViewShading(ViewShading::forward) && vke::isValidViewShading(ViewShading::deferred)
@@ -263,13 +225,39 @@ namespace {
     }
   }
 
-  // The shader's push block holds DeferredLightingPush's fields, in its order and at its offsets
-  void testPushBlock()
+  std::string readFrag()
   {
     std::ifstream file(VKE_DEFERRED_LIGHTING_FRAG);
     std::stringstream buffer;
     buffer << file.rdbuf();
-    const std::string shader = buffer.str();
+
+    return buffer.str();
+  }
+
+  // The pass lights a pixel from its own G-buffer texels: it leaves the unmarked ones, and looks at no neighbor
+  void testLightsMarkedPixelsAlone()
+  {
+    const std::string shader = readFrag();
+
+    check(shader.find("if (color.a < 0.5)") != std::string::npos && shader.find("discard;") != std::string::npos,
+          "DeferredLighting.frag discards a pixel the G-buffer does not mark");
+
+    std::size_t fetches = 0;
+    std::size_t own = 0;
+
+    for (std::size_t at = shader.find("texelFetch("); at != std::string::npos; at = shader.find("texelFetch(", at + 1))
+    {
+      ++fetches;
+      own += shader.find(", pixel, 0)", at) < shader.find(';', at) ? 1 : 0;
+    }
+
+    check(fetches == 4 && own == fetches, "and reads each of its four images at its own pixel alone");
+  }
+
+  // The shader's push block holds DeferredLightingPush's fields, in its order and at its offsets
+  void testPushBlock()
+  {
+    const std::string shader = readFrag();
 
     std::size_t place = shader.find("layout(push_constant)");
 
@@ -290,9 +278,8 @@ namespace {
 int main()
 {
   testPositions();
-  testNeighborOffsets();
-  testNeighborChoice();
   testShading();
+  testLightsMarkedPixelsAlone();
   testPushBlock();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " checks passed\n";

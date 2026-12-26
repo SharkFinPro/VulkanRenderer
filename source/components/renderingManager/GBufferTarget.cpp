@@ -107,7 +107,7 @@ namespace vke {
     std::array<vk::ImageMemoryBarrier2, 3> barriers;
     std::array<vk::RenderingAttachmentInfo, 4> colorAttachments;
 
-    colorAttachments[0] = velocityTarget.velocityAttachment(vk::AttachmentLoadOp::eLoad);
+    colorAttachments[0] = velocityTarget.velocityAttachment(vk::AttachmentLoadOp::eClear);
 
     for (size_t i = 0; i < m_attachments.size(); ++i)
     {
@@ -128,12 +128,14 @@ namespace vke {
       };
     }
 
+    velocityTarget.discard(commandBuffer);
+
     commandBuffer->pipelineBarrier({
       .imageMemoryBarrierCount = static_cast<uint32_t>(barriers.size()),
       .pImageMemoryBarriers = barriers.data()
     });
 
-    const vk::RenderingAttachmentInfo depthAttachment = velocityTarget.depthAttachment(vk::AttachmentLoadOp::eLoad);
+    const vk::RenderingAttachmentInfo depthAttachment = velocityTarget.depthAttachment(vk::AttachmentLoadOp::eClear);
 
     commandBuffer->beginRendering({
       .renderArea = { .offset = { 0, 0 }, .extent = m_extent },
@@ -147,8 +149,9 @@ namespace vke {
   void GBufferTarget::endRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                    const VelocityTarget& velocityTarget) const
   {
-    // Ends the pass and hands over the velocity and depth
-    velocityTarget.endRendering(commandBuffer);
+    commandBuffer->endRendering();
+
+    velocityTarget.readDepth(commandBuffer);
 
     std::array<vk::ImageMemoryBarrier2, 3> barriers;
 

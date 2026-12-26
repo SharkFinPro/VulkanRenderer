@@ -39,7 +39,7 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   - `common/CurtainWave.glsl`, the curtains' wave and normal, is compiled as C++ (`curtainNormals`)
   - `common/GBufferNormal.glsl` is compiled as C++ (`gbuffer`); `post/GBufferDebug.frag`'s push block <->
     `GBufferDebugPush` (`renderingManager/GBuffer.h`), and its channel constants follow `PostDebugView`
-  - `common/DeferredPosition.glsl` and `common/DeferredNeighbor.glsl` are compiled as C++ (`deferred`);
+  - `common/DeferredPosition.glsl` is compiled as C++ (`deferred`);
     `lighting/DeferredLighting.frag`'s push block <-> `DeferredLightingPush` (`renderingManager/Deferred.h`)
   - `common/Velocity.glsl` <-> `renderingManager/Velocity.h` (`velocity` reads the shader); `post/VelocityDebug.frag`
     and `foliage/VelocitySwordfern.vert` push blocks <-> `VelocityDebugPush` there and

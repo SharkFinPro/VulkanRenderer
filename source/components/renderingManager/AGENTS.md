@@ -62,7 +62,8 @@ Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.
   it reads; `RenderInfo::fog`), and makes a traced frame render the shadow maps
   ([rendering.md](../../../docs/architecture/rendering.md#volumetric-fog)).
 - A view's G-buffer images (`GBufferTarget`) exist only while `gbufferWanted`, set by `setGBufferWanted` after the
-  velocity images it shares; recording follows `RenderInfo::gbuffer`, and
+  velocity images it shares. Its pass precedes the scene pass and the velocity pass follows it, so nothing before or in
+  the scene pass reads the velocity or (but the lighting) its depth. Recording follows `RenderInfo::gbuffer`, and
   [deferred shading](../../../docs/architecture/rendering.md#deferred-shading) `RenderInfo::deferred`. A change to how a forward shader gets albedo,
   specular color or normal goes in the include the G-buffer shader shares
   ([rendering.md](../../../docs/architecture/rendering.md#g-buffer)).
