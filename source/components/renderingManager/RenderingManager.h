@@ -327,6 +327,7 @@ namespace vke {
     void recordViewVelocity(size_t viewIndex,
                             const std::shared_ptr<PipelineManager>& pipelineManager);
 
+    // In the picking view only
     void recordViewPicking(size_t viewIndex,
                            const std::shared_ptr<PipelineManager>& pipelineManager);
 

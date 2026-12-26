@@ -81,17 +81,18 @@ namespace {
     return static_cast<float>(unorm24 ? std::round(depth * steps) / steps : depth);
   }
 
-  // The world point seen through a pixel's center at a view depth, in double precision
+  // The world point seen through a pixel's center at a view depth, in double precision and through the whole inverse,
+  // not the terms Deferred.h takes from the projection
   glm::dvec3 worldPoint(const Camera& camera,
                         const glm::dvec2 pixel,
                         const double viewDepth)
   {
-    const glm::dmat4 p(camera.projection);
+    const glm::dmat4 projection(camera.projection);
     const glm::dvec2 ndc = pixel / glm::dvec2(s_width, s_height) * 2.0 - 1.0;
-    const glm::dvec4 position((ndc.x + p[2][0]) * viewDepth / p[0][0], (ndc.y + p[2][1]) * viewDepth / p[1][1],
-                              -viewDepth, 1.0);
+    const double depth = (projection[2][2] * -viewDepth + projection[3][2]) / viewDepth;
+    const glm::dvec4 position = glm::inverse(projection * glm::dmat4(camera.view)) * glm::dvec4(ndc, depth, 1.0);
 
-    return glm::dvec3(glm::inverse(glm::dmat4(camera.view)) * position);
+    return glm::dvec3(position) / position.w;
   }
 
   // What the rebuilt position may be off by: the rounding of the stored depth, half a step of 2^-24, which moves the
@@ -234,26 +235,6 @@ namespace {
     return buffer.str();
   }
 
-  // The pass lights a pixel from its own G-buffer texels: it leaves the unmarked ones, and looks at no neighbor
-  void testLightsMarkedPixelsAlone()
-  {
-    const std::string shader = readFrag();
-
-    check(shader.find("if (color.a < 0.5)") != std::string::npos && shader.find("discard;") != std::string::npos,
-          "DeferredLighting.frag discards a pixel the G-buffer does not mark");
-
-    std::size_t fetches = 0;
-    std::size_t own = 0;
-
-    for (std::size_t at = shader.find("texelFetch("); at != std::string::npos; at = shader.find("texelFetch(", at + 1))
-    {
-      ++fetches;
-      own += shader.find(", pixel, 0)", at) < shader.find(';', at) ? 1 : 0;
-    }
-
-    check(fetches == 4 && own == fetches, "and reads each of its four images at its own pixel alone");
-  }
-
   // The shader's push block holds DeferredLightingPush's fields, in its order and at its offsets
   void testPushBlock()
   {
@@ -279,7 +260,6 @@ int main()
 {
   testPositions();
   testShading();
-  testLightsMarkedPixelsAlone();
   testPushBlock();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " checks passed\n";

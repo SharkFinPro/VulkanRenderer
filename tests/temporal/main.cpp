@@ -561,7 +561,8 @@ namespace {
 
     check(!settings.taa.enabled && settings.taa.currentWeight == 0.1f && isValidPostProcessSettings(settings),
           "TAA is off by default, with a weight of 0.1");
-    check(!taaActive(settings.taa) && !velocityWanted(settings, ViewShading::forward), "a view without TAA wants no velocity");
+    check(!taaActive(settings.taa) && !velocityWanted(settings, ViewShading::forward),
+          "a view without TAA wants no velocity");
 
     settings.taa.enabled = true;
 
