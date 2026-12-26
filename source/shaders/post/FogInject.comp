@@ -8,26 +8,14 @@
 #define VKE_LIGHTING_SET 1
 #define VKE_SHADOW_NOISE_COORD vec2(0.0)
 #define VKE_SHADOW_SINGLE_TAP
+#define VKE_LIGHTS_NO_FRAG_COORD
 #include "../common/SceneLighting.glsl"
+#include "../common/LightWalk.glsl"
 #include "Fog.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(set = 0, binding = 1, rgba16f) uniform writeonly image3D scatteringImage;
-
-// xyz a light's position, w its squared range (lightAttenuation's cutoff; huge when the light has no range), so a light
-// out of range is rejected from 16 bytes of it. Point light i is at i, spot light i at numPointLights + i.
-layout(set = VKE_LIGHTING_SET, binding = 12) readonly buffer LightCulls {
-  vec4 lightCulls[];
-};
-
-// True when lightAttenuation would be 0 for this light: the point is at or beyond its range (LightCull.h mirrors it)
-bool outOfRange(vec4 cull, vec3 position)
-{
-  vec3 toLight = cull.xyz - position;
-
-  return dot(toLight, toLight) >= cull.w;
-}
 
 // What a light of this color and diffuse intensity scatters toward the eye, per unit of scattering coefficient
 vec3 scatteredLight(vec3 color, float diffuse, vec3 toLight, vec3 viewDirection)
@@ -37,17 +25,14 @@ vec3 scatteredLight(vec3 color, float diffuse, vec3 toLight, vec3 viewDirection)
   return color * (diffuse * FOG_LIGHT_IRRADIANCE * phase);
 }
 
-vec3 pointLightScattering(vec3 position, vec3 viewDirection)
+// pixel is the one position is seen through, whose light tile holds the lights that can reach it
+vec3 pointLightScattering(uvec2 pixel, vec3 position, vec3 viewDirection)
 {
   vec3 sum = vec3(0.0);
+  LightWalk walk = pointLightWalkAt(pixel, position);
 
-  for (int i = 0; i < numPointLights; i++)
+  for (int i = nextLight(walk); i >= 0; i = nextLight(walk))
   {
-    if (outOfRange(lightCulls[i], position))
-    {
-      continue;
-    }
-
     float attenuation = lightAttenuation(pointLights[i].range, pointLights[i].position, position);
 
     if (attenuation <= 0.0)
@@ -66,13 +51,14 @@ vec3 pointLightScattering(vec3 position, vec3 viewDirection)
 }
 
 // Outside its cone a spot light gives a surface only its ambient, which the sky's ambient stands for here
-vec3 spotLightScattering(vec3 position, vec3 viewDirection)
+vec3 spotLightScattering(uvec2 pixel, vec3 position, vec3 viewDirection)
 {
   vec3 sum = vec3(0.0);
+  LightWalk walk = spotLightWalkAt(pixel, position);
 
-  for (int i = 0; i < numSpotLights; i++)
+  for (int i = nextLight(walk); i >= 0; i = nextLight(walk))
   {
-    if (outOfRange(lightCulls[numPointLights + i], position) || !isInSpotlight(spotLights[i], position))
+    if (!isInSpotlight(spotLights[i], position))
     {
       continue;
     }
@@ -120,15 +106,17 @@ void main()
   }
 
   vec2 uv = (vec2(froxel.xy) + 0.5) / vec2(size.xy);
-  vec3 viewDirection = normalize(mat3(fog.inverseView) * fogViewDirection(uv));
+  vec3 direction = fogViewDirection(uv);
+  vec3 viewDirection = normalize(mat3(fog.inverseView) * direction);
+  uvec2 pixel = lightTilePixel(camera.lightTileBase, direction);
   vec3 position = fog.inverseView[3].xyz + viewDirection * fogSliceDistance(float(froxel.z) + 0.5);
 
   float extinction = fogHeightDensity(position.y);
   vec3 scattering = fog.albedoAnisotropy.rgb * extinction;
 
   vec3 light = fog.ambient.rgb;
-  light += pointLightScattering(position, viewDirection);
-  light += spotLightScattering(position, viewDirection);
+  light += pointLightScattering(pixel, position, viewDirection);
+  light += spotLightScattering(pixel, position, viewDirection);
   light += directionalLightScattering(position, viewDirection);
 
   imageStore(scatteringImage, froxel, vec4(light * scattering, extinction));

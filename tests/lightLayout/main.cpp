@@ -1,6 +1,6 @@
 // Headless check that the light and shadow structs of Lighting.glsl, laid out by std430, match the C++ ones of
-// LightUniforms.h field by field, and that the light set's metadata and camera blocks, cull buffer and light tile
-// binding are declared to match in the shaders that read them. No engine, no GPU: ctest runs this.
+// LightUniforms.h field by field, and that the light set's metadata and camera blocks and light tile binding are
+// declared to match in the shaders that read them. No engine, no GPU: ctest runs this.
 #include "source/components/lighting/lights/LightUniforms.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
@@ -234,20 +234,24 @@ namespace {
     return 1;
   }
 
-  // The block recorded for each view, whose last word tells the fragment shaders where its light tiles start
+  // The block recorded for each view, whose last word tells the shaders where its light tiles start, as each of the
+  // includes that declare it has it
   int checkViewDeclarations()
   {
     using C = vke::CameraUniform;
 
-    const std::string lighting = readFile(VKE_SCENE_LIGHTING_GLSL);
     const Layout camera { { VKE_FIELD(C, position), VKE_FIELD(C, lightTileBase) }, sizeof(C) };
-    const Layout actual = parseLayout(lighting, "uniform Camera {");
     int failures = 0;
 
-    if (actual.fields != camera.fields || actual.size != camera.size)
+    for (const char* path : { VKE_SCENE_LIGHTING_GLSL, VKE_FOLIAGE_SHADING_GLSL })
     {
-      std::cerr << "FAIL: the camera block does not match\n";
-      ++failures;
+      const Layout actual = parseLayout(readFile(path), "uniform Camera {");
+
+      if (actual.fields != camera.fields || actual.size != camera.size)
+      {
+        std::cerr << "FAIL: the camera block of " << path << " does not match\n";
+        ++failures;
+      }
     }
 
     // The lighting set's binding of the light tile buffer (LightingManager.cpp)
@@ -260,8 +264,8 @@ namespace {
     return failures;
   }
 
-  // Binding 0, of which the raster and fog shaders declare the counts alone, and the buffer the fog culls from
-  int checkCullDeclarations()
+  // Binding 0, of which the raster and fog shaders declare the counts alone
+  int checkMetadataDeclarations()
   {
     using M = vke::LightMetadataUniform;
 
@@ -271,17 +275,8 @@ namespace {
     all.insert(all.end(), { Field { "int", "metadataPadding", offsetof(M, padding), sizeof(M::padding) },
                             VKE_FIELD(M, pointLightCull), VKE_FIELD(M, spotLightCull) });
 
-    int failures = checkBlock(VKE_SCENE_LIGHTING_GLSL, { counts }) + checkBlock(VKE_OBJECT_HIT_SHADER, { all });
-
-    const std::string culls = "binding = 12) readonly buffer LightCulls {\n  vec4 lightCulls[];\n};";
-
-    if (readFile(VKE_FOG_INJECT_SHADER).find(culls) == std::string::npos)
-    {
-      std::cerr << "FAIL: the cull buffer is not declared as it is written\n";
-      ++failures;
-    }
-
-    return failures;
+    return checkBlock(VKE_SCENE_LIGHTING_GLSL, { counts }) + checkBlock(VKE_FOLIAGE_SHADING_GLSL, { counts }) +
+           checkBlock(VKE_OBJECT_HIT_SHADER, { all });
   }
 
 } // namespace
@@ -296,10 +291,10 @@ int main()
     return EXIT_FAILURE;
   }
 
-  const int failures = checkLightEntries(source) + checkShadowEntries(source) + checkCullDeclarations() +
+  const int failures = checkLightEntries(source) + checkShadowEntries(source) + checkMetadataDeclarations() +
                        checkViewDeclarations();
 
-  std::cout << 11 - failures << "/11 light layouts match\n";
+  std::cout << 12 - failures << "/12 light layouts match\n";
 
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

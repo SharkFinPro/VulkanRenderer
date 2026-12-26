@@ -252,6 +252,9 @@ namespace vke {
     void prepareLightTiles(LightingManager& lightingManager,
                            uint32_t currentFrame);
 
+    // The camera a view's light tiles are built for, which with fog holds the froxels' sample points too
+    [[nodiscard]] LightTileCamera lightTileCamera(size_t viewIndex) const;
+
     void recordLightTileDebug(size_t viewIndex,
                               const std::shared_ptr<PipelineManager>& pipelineManager,
                               const std::shared_ptr<LightingManager>& lightingManager) const;

@@ -310,6 +310,26 @@ namespace vke {
 
   } // namespace light_tiles
 
+  // The camera with its depth planes moved out to hold every point from nearest to farthest away from the eye along a
+  // ray through the view, which the fog shades: toward the corners the nearest lie before the near plane, and a scaling
+  // view matrix changes depths. Tiles built for it miss no light of those points.
+  [[nodiscard]] inline LightTileCamera coveringRayDistances(LightTileCamera camera,
+                                                            const float nearest,
+                                                            const float farthest)
+  {
+    const glm::mat4& p = camera.projection;
+    const double x = (1.0 + std::abs(p[2][0])) / std::abs(p[0][0]);
+    const double y = (1.0 + std::abs(p[2][1])) / std::abs(p[1][1]);
+    const double cosine = 1.0 / std::sqrt(1.0 + x * x + y * y);
+    const double shrink = 1.0 / light_tiles::viewStretch(glm::inverse(camera.view));
+    const double stretch = light_tiles::viewStretch(camera.view);
+
+    camera.nearPlane = std::min(camera.nearPlane, static_cast<float>(nearest * cosine * shrink));
+    camera.farPlane = std::max(camera.farPlane, static_cast<float>(farthest * stretch));
+
+    return camera;
+  }
+
   [[nodiscard]] inline glm::vec3 lightTileRay(const glm::vec2 pixel,
                                               const glm::vec2 extent,
                                               const glm::vec4& projection)

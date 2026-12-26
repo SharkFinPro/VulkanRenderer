@@ -329,7 +329,8 @@ compute passes (`FogPipeline`) and a fragment pass (`PipelineType::fogApply`). T
 planner describes passes that each write a new image from the last one, and the fog blends into the scene image in
 place.
 
-1. Inject (`FogInject.comp`), one thread per froxel, at its center: extinction is
+1. Inject (`FogInject.comp`), one thread per froxel, at its center, lit by the
+   [light tile](lighting-and-shadows.md#light-tiles) and depth bin that hold that point: extinction is
    `density * exp(-heightFalloff * max(y - baseHeight, 0))`, scattering is that times `albedo`, and the image holds the
    scattered light (rgb) and the extinction (a). Jitter of temporal anti-aliasing does not enter: positions come from
    the unjittered projection.

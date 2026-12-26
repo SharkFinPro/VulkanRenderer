@@ -6,7 +6,7 @@ keep. The full notes are in
 
 - Shader math has C++ mirrors with headless tests. Change both sides in the same change and keep the test passing:
   `LightRange.h` mirrors `lightAttenuation` and `softLightAttenuation` (`shaders/common/Lighting.glsl`, test `lightRange`),
-  `LightCull.h` mirrors `outOfRange` (`shaders/post/FogInject.comp`, test `lightCull`),
+  `LightCull.h` gives the squared range the hit shader compares with (test `lightCull`),
   `ShadowBias.h` mirrors `shadowLookupPosition` (test `shadowBias`), `ShadowFilter.h` mirrors the filter offsets and
   `receiverPlaneTapOffset` (test `shadowFilter`, which also reads the disc and constants out of
   `shaders/common/SceneLighting.glsl`), and `DirectionalShadow.h` is the cascade fit (test `directionalShadow`).
@@ -18,16 +18,16 @@ keep. The full notes are in
   reads goes in the shadow array, indexed by `shadowMapIndex`, which exists only for lights with a map.
 - `LightMetadataUniform` (`lights/LightUniforms.h`) is binding 0 of the light set: the counts, then 64 point and 64
   spot cull entries for the ray tracing hit shader (`object.rchit` mirrors it, std140; test `lightLayout`). Its reach
-  is fixed: lighting more needs that shader changed. Other shaders declare only the counts; the fog culls from the
-  storage buffer at binding 12. Both are written every frame, since lights move.
-- The light entry and cull buffers grow with the lights lit (`MappedStorageBuffer`). Only the current frame's buffer
+  is fixed: lighting more needs that shader changed. Other shaders declare only the counts. It is written every
+  frame, since lights move.
+- The light entry buffers grow with the lights lit (`MappedStorageBuffer`). Only the current frame's buffer
   and descriptor set change, in `update`, before the frame records anything that binds the set. Per-light scratch is
   reused between frames; test `lightBuffers` checks that choosing the lights and maps allocates nothing once warm.
 - The light tiles (`lights/LightTiles.h`, mirrored by `shaders/common/LightTiles.glsl`; test `lightTiles`) must never
-  miss a light that reaches a point in view. A lit fragment shader loops over its point and spot lights with
-  `shaders/common/LightWalk.glsl`, which reads the tiles at binding 11 and needs a world space point of the view (else
-  it defines `VKE_LIGHTS_UNTILED`); tiles are built for a view that draws such a shader
-  (`Renderer3D::drawsWithLightTiles`: a new lit pipeline goes there) or shows their debug view
+  miss a light that reaches a point in view. A lit surface shader and the fog loop over their point and spot lights with
+  `shaders/common/LightWalk.glsl`, which reads the tiles at binding 11 and needs the pixel and the world space point it
+  shows (else define `VKE_LIGHTS_UNTILED`); tiles are built for a view with fog, one that draws such a surface
+  (`Renderer3D::drawsWithLightTiles`: a new lit pipeline goes there) or one that shows their debug view
   ([Light tiles](../../../docs/architecture/lighting-and-shadows.md#light-tiles)).
 - Raster and ray tracing must light alike: range attenuation, `facesLight` and the shadowed-when-facing-away rule
   apply in both (the one exception, a negligible light's shadow ray skipped in the hit shader, is in the design note).
@@ -48,8 +48,8 @@ keep. The full notes are in
 - Lights own no shadow map: `ShadowMapPool` lends one per frame, still holding another light's depth. Lend only in a
   frame that draws the maps (`drawsShadowMaps`), and clear every lent map before it is sampled. Making and freeing maps
   must never submit or wait. A map there is no memory for stops the pool until the limits are set again.
-- The lighting set and its lookups are also read by the fog's compute pass (`post/FogInject.comp`): a new binding is
-  visible to compute, and `SceneLighting.glsl` must not need a fragment-only builtin outside its `VKE_SHADOW_*` macros.
+- The lighting set and its lookups are also read by the fog's compute pass (`post/FogInject.comp`): a binding it reads
+  is visible to compute (the light arrays to vertex too, for `Smoke.vert`), and `SceneLighting.glsl` must not need a fragment-only builtin outside its `VKE_SHADOW_*` macros.
 - Shadow bias is world-space in shadow-map texels, with no depth bias, one scheme for all three light types. Defaults
   live in `ShadowBias.h` and `ShadowFilter.h`, not at call sites.
 - Point light shadow depth is reversed (near plane 1, shadow range 0) and sampled with its own greater-or-equal

@@ -22,8 +22,8 @@ namespace vke {
   inline constexpr uint32_t s_hitShaderLights = 64;
 
   // Binding 0 of the light set, a uniform block: the counts of lit lights, then the cull entries of the point and spot
-  // lights the hit shader reaches, which culls faster from it than from the cull buffer. The entries past a count are
-  // zero. A shader may declare only the counts.
+  // lights the hit shader reaches, which tests their ranges from the constant cache. The entries past a count are zero.
+  // A shader may declare only the counts.
   struct LightMetadataUniform {
     int32_t numPointLights;
     int32_t numSpotLights;

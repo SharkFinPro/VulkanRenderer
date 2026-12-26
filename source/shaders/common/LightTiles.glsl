@@ -125,6 +125,19 @@ vec3 lightTileRay(vec2 pixel, vec2 extent, vec4 projection)
   return normalize(vec3((ndc.x + projection.z) / projection.x, (ndc.y + projection.w) / projection.y, -1.0f));
 }
 
+// The pixel a view space direction from the eye is seen through, lightTileRay the other way round, for a shader that
+// shades points that are no fragment's. The direction points into the view (z below 0).
+uvec2 lightTilePixel(uint base, vec3 direction)
+{
+  const uint at = base + lightProjection;
+  const vec2 scale = vec2(lightTileFloat(at), lightTileFloat(at + 1u));
+  const vec2 offset = vec2(lightTileFloat(at + 2u), lightTileFloat(at + 3u));
+  const vec2 ndc = scale * vec2(direction.x, direction.y) / -direction.z - offset;
+  const vec2 extent = vec2(lightTiles[base + lightViewWidth], lightTiles[base + lightViewHeight]);
+
+  return uvec2(max((ndc * 0.5f + 0.5f) * extent, vec2(0.0f)));
+}
+
 struct LightTileCone {
   vec3 axis;
   float cosine;
