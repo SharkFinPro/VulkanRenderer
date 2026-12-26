@@ -53,6 +53,17 @@ namespace {
     limits.perStageSamplers = 2000;
     check(vke::rayTracingTextureCapacity(limits) == 2000 - vke::s_rayTracingSamplerReserve,
           "each of the four limits counts");
+
+    limits = limitsOf(1048576);
+    limits.perSetSamplers = 2000;
+    check(vke::rayTracingTextureCapacity(limits, 576) == 2000 - 576 - vke::s_rayTracingSamplerReserve,
+          "what the layout holds besides counts against a set's limits");
+    limits = limitsOf(2000);
+    limits.perSetSamplers = 1048576;
+    limits.perSetSampledImages = 1048576;
+    check(vke::rayTracingTextureCapacity(limits, 576) == 2000 - vke::s_rayTracingSamplerReserve,
+          "but not against a stage's");
+    check(vke::rayTracingTextureCapacity(limitsOf(100), 576) == 1, "and leaves at least one slot");
   }
 
   void checkSlotsInOrder()

@@ -1,19 +1,21 @@
 // Many shadow casting point and spot lights over a grid of cubes: how much memory they take and how many shadow maps a
-// frame draws. --point-lights N (default 100), --spot-lights N (default 0), --directional-lights N (default 0), --raster
-// turns ray tracing off, --camera-x F moves the fixed camera and its target along x, --inside puts it in the middle of the
-// lights at head height, looking along +z, so that about half of them are behind it, --reverse submits the lights in
-// reverse order. --no-shadows makes the lights cast none, --shadow-maps N limits the maps of each type, --late-shadow-maps
-// N sets that limit halfway through the frames, --toggle-shadows N switches the shadows every N frames. --light-range R
-// sets the range of point and spot lights (default 12, 0 for none), --moving circles them by frame index, --overdraw N
-// hides N slabs under the ground, drawn before it, so raster shades its pixels up to N + 1 times (they cast shadows too,
-// so compare the scene time, or add --no-shadows). --frames N runs N frames, prints the numbers, GPU times included, and
-// exits non-zero when a frame drew more shadow maps than the limit allows, or in raster fewer than it should (with
-// --inside, where lights out of view get no map, none at all; with --camera-x there is no lower bound).
+// frame draws. --point-lights N (default 100), --spot-lights N (default 0), --directional-lights N (default 0),
+// --raster turns ray tracing off, --camera-x F moves the fixed camera and its target along x, --inside puts it in the
+// middle of the lights at head height, looking along +z, so that about half of them are behind it, --reverse submits
+// the lights in reverse order. --no-shadows makes the lights cast none, --shadow-maps N sets the limit of maps of each
+// type (at most 4 for directional lights), --late-shadow-maps N sets that limit halfway through the frames,
+// --toggle-shadows N switches the shadows every N frames. --light-range R sets the range of point and spot lights
+// (default 12, 0 for none), --moving circles them by frame index, --overdraw N hides N slabs under the ground, drawn
+// before it, so raster shades its pixels up to N + 1 times (they cast shadows too, so compare the scene time, or add
+// --no-shadows). --frames N runs N frames, prints the numbers, GPU times included, and exits non-zero when a frame
+// drew more shadow maps than the limit allows, or in raster fewer than it should (with --inside, where lights out of
+// view get no map, none at all; with --camera-x there is no lower bound).
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/lighting/lights/Light.h>
+#include <source/components/lighting/lights/LightSelection.h>
 #include <source/components/lighting/lights/SpotLight.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/components/profiler/Profiler.h>
@@ -500,7 +502,9 @@ namespace {
                     const uint32_t lights,
                     const Options& options)
   {
-    const uint32_t most = options.noShadows ? 0 : std::min(options.lateShadowMaps.value_or(options.shadowMaps), lights);
+    // A map in use belongs to a lit light, of which a frame holds only so many
+    const uint32_t lit = std::min(lights, static_cast<uint32_t>(vke::s_maxLightsPerType));
+    const uint32_t most = options.noShadows ? 0 : std::min(options.lateShadowMaps.value_or(options.shadowMaps), lit);
 
     const bool allInView = !options.inside && options.cameraX == 0.0f;
     const bool enough = allInView ? drawn == most : drawn > 0 || most == 0 || !options.inside;

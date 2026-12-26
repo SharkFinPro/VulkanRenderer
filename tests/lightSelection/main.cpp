@@ -18,6 +18,8 @@
 namespace {
 
   constexpr size_t maxLights = vke::s_maxLightsPerType;
+  constexpr size_t defaultMaps = vke::ShadowMapLimits{}.pointLights;
+  constexpr uint32_t largest = std::numeric_limits<uint32_t>::max();
   constexpr float infinity = std::numeric_limits<float>::infinity();
   constexpr float notANumber = std::numeric_limits<float>::quiet_NaN();
 
@@ -288,7 +290,7 @@ namespace {
       }
     }
 
-    return mapped == assignment.count && assignment.count <= vke::s_maxShadowMapsPerType;
+    return mapped == assignment.count && assignment.count <= maxLights;
   }
 
   std::span<const uint32_t> used(const vke::LightChoice<maxLights>& choice)
@@ -315,8 +317,9 @@ namespace {
     const auto casts = [](const size_t light) { return light % 4 == 0; };
 
     const auto assignment = rankAll
-      ? vke::assignShadowMaps(vke::s_maxShadowMapsPerType, scores.size(), used(choice), casts, [&](const size_t i) { return scores[i]; }, scratch)
-      : vke::assignShadowMaps(vke::s_maxShadowMapsPerType, choice.count, firstLights(choice.count),
+      ? vke::assignShadowMaps(defaultMaps, scores.size(), used(choice), casts,
+                              [&](const size_t i) { return scores[i]; }, scratch)
+      : vke::assignShadowMaps(defaultMaps, choice.count, firstLights(choice.count),
                               [&](const size_t slot) { return casts(choice.lights[slot]); },
                               [&](const size_t slot) { return scores[choice.lights[slot]]; }, scratch);
 
@@ -368,7 +371,8 @@ namespace {
   {
     // Ten casters, three of them past the lights in use
     vke::ShadowMapScratch scratch;
-    const auto assignment = vke::assignShadowMaps(vke::s_maxShadowMapsPerType, 100, firstLights(maxLights), [](const size_t i) { return i % 10 == 0; },
+    const auto assignment = vke::assignShadowMaps(defaultMaps, 100, firstLights(maxLights),
+                                                  [](const size_t i) { return i % 10 == 0; },
                                                   [](size_t) { return 1.0f; }, scratch);
 
     check(assignment.count == 7 && isConsistent(assignment), "casters that are not in use get no map");
@@ -383,13 +387,15 @@ namespace {
       return 1.0f;
     };
 
-    const auto assignment = vke::assignShadowMaps(vke::s_maxShadowMapsPerType, 40, firstLights(40), [](const size_t i) { return i % 4 == 1; }, score, scratch);
+    const auto assignment = vke::assignShadowMaps(defaultMaps, 40, firstLights(40),
+                                                  [](const size_t i) { return i % 4 == 1; }, score, scratch);
 
     check(assignment.count == 10 && isConsistent(assignment), "only casters get maps");
     check(assignment.mapOf[1] == 0 && assignment.mapOf[5] == 1 && assignment.strengthOf[5] == 1.0f,
           "maps follow slot order at full strength");
     check(asked == 10, "every caster is rated");
-    check(vke::assignShadowMaps(vke::s_maxShadowMapsPerType, 0, {}, [](size_t) { return true; }, score, scratch).count == 0, "no lights get no maps");
+    check(vke::assignShadowMaps(defaultMaps, 0, {}, [](size_t) { return true; }, score, scratch).count == 0,
+          "no lights get no maps");
   }
 
   void testShadowMapsOfChosenLights()
@@ -399,7 +405,7 @@ namespace {
     const auto choice = vke::chooseLights<maxLights>(scores, scratch);
     const auto casts = [](const size_t light) { return light % 2 == 0; };
     vke::ShadowMapScratch shadowScratch;
-    const auto assignment = vke::assignShadowMaps(vke::s_maxShadowMapsPerType, scores.size(), used(choice), casts,
+    const auto assignment = vke::assignShadowMaps(defaultMaps, scores.size(), used(choice), casts,
                                                   [&](const size_t light) { return scores[light]; }, shadowScratch);
 
     check(assignment.count == 16 && isConsistent(assignment), "more casters than maps fill the maps");
@@ -429,7 +435,7 @@ namespace {
   {
     const std::vector<float> scores { 1.0f, 0.0f, 3.0f, 0.0f, 2.0f };
     vke::ShadowMapScratch scratch;
-    const auto assignment = vke::assignShadowMaps(vke::s_maxShadowMapsPerType, scores.size(), firstLights(5),
+    const auto assignment = vke::assignShadowMaps(defaultMaps, scores.size(), firstLights(5),
                                                   [](size_t) { return true; },
                                                   [&scores](const size_t light) { return scores[light]; }, scratch);
 
@@ -495,11 +501,85 @@ namespace {
           "but its shadow is not, when every light in use can have a map");
   }
 
+  void testMoreThanTheDefaultMaps()
+  {
+    const std::vector<float> scores = scoreAll(grid(300), { { 0.0f, 0.0f } });
+    std::vector<uint32_t> order;
+    const auto choice = vke::chooseLights<maxLights>(scores, order);
+    const auto casts = [](size_t) { return true; };
+    const auto score = [&scores](const size_t light) { return scores[light]; };
+    vke::ShadowMapScratch scratch;
+
+    for (const size_t maps : { maxLights, size_t{ 200 } })
+    {
+      const auto all = vke::assignShadowMaps(maps, scores.size(), used(choice), casts, score, scratch);
+      check(all.count == maxLights && isConsistent(all) && all.strengthOf[maxLights - 1] == 1.0f,
+            "with a map for every light in use each has one, in full");
+    }
+
+    const auto most = vke::assignShadowMaps(40, scores.size(), used(choice), casts, score, scratch);
+    check(most.count == 40 && isConsistent(most), "a limit between the default and the lights in use is kept to");
+  }
+
   void testLimits()
   {
-    check(vke::isValidShadowMapLimits({}) && vke::isValidShadowMapLimits({ 0, 0, 0 }), "the defaults and no maps are valid");
-    check(!vke::isValidShadowMapLimits({ 17, 0, 0 }) && !vke::isValidShadowMapLimits({ 0, 17, 0 }) &&
-            !vke::isValidShadowMapLimits({ 0, 0, 5 }), "more maps than the shaders read are refused");
+    constexpr vke::ShadowMapLimits maximum = vke::s_shadowMapCeiling;
+    check(vke::isValidShadowMapLimits({}, maximum) && vke::isValidShadowMapLimits({ 0, 0, 0 }, maximum) &&
+            vke::isValidShadowMapLimits(maximum, maximum), "the defaults, no maps and the maximum are valid");
+    check(!vke::isValidShadowMapLimits({ 257, 0, 0 }, maximum) &&
+            !vke::isValidShadowMapLimits({ 0, 257, 0 }, maximum) &&
+            !vke::isValidShadowMapLimits({ 0, 0, 65 }, maximum), "more maps than the maximum are refused");
+    check(!vke::isValidShadowMapLimits({ 17, 0, 0 }, {}), "whatever the maximum is");
+  }
+
+  vke::SamplerLimits limitsOf(const uint32_t value)
+  {
+    return { .perStageSamplers = value, .perStageSampledImages = value, .perSetSamplers = value,
+             .perSetSampledImages = value, .perStageResources = value };
+  }
+
+  bool isSame(const vke::ShadowMapLimits& a,
+              const vke::ShadowMapLimits& b)
+  {
+    return a.pointLights == b.pointLights && a.spotLights == b.spotLights && a.directionalLights == b.directionalLights;
+  }
+
+  uint32_t total(const vke::ShadowMapLimits& limits)
+  {
+    return limits.pointLights + limits.spotLights + limits.directionalLights;
+  }
+
+  void testDeviceMaximum()
+  {
+    check(isSame(vke::maxShadowMapLimits(limitsOf(largest)), vke::s_shadowMapCeiling) &&
+            isSame(vke::maxShadowMapLimits(limitsOf(1048576)), vke::s_shadowMapCeiling),
+          "large limits give the ceilings");
+    check(isSame(vke::maxShadowMapLimits(limitsOf(0)), {}) && isSame(vke::maxShadowMapLimits(limitsOf(16)), {}) &&
+            isSame(vke::maxShadowMapLimits(limitsOf(vke::s_shadowMapSamplerReserve + 72)), {}),
+          "small limits give the defaults");
+
+    bool fits = true;
+    bool grows = true;
+    vke::ShadowMapLimits previous = vke::maxShadowMapLimits(limitsOf(0));
+
+    for (uint32_t value = 1; value < 3000; ++value)
+    {
+      const vke::ShadowMapLimits maps = vke::maxShadowMapLimits(limitsOf(value));
+      fits = fits && (isSame(maps, {}) || vke::s_shadowMapSamplerReserve + 2 * total(maps) <= value);
+      grows = grows && vke::isValidShadowMapLimits(previous, maps) &&
+              vke::isValidShadowMapLimits(maps, vke::s_shadowMapCeiling);
+      previous = maps;
+    }
+
+    check(fits, "past the defaults the maps and as much again fit what the other bindings leave");
+    check(grows, "a larger limit never gives fewer, nor more than the ceilings");
+
+    const vke::ShadowMapLimits shared = vke::maxShadowMapLimits(limitsOf(1024));
+    check(isSame(shared, { 113, 113, 28 }), "what is left is shared by how far each ceiling is from its default");
+
+    auto limits = limitsOf(largest);
+    limits.perStageResources = 1024;
+    check(isSame(vke::maxShadowMapLimits(limits), shared), "the smallest limit decides");
   }
 
   void testMapUsage()
@@ -514,6 +594,39 @@ namespace {
 
     check(usage.use(2, 2) == 4 && usage.use(2, 2) == 3 && usage.use(2, 2) == 2 && usage.use(2, 2) == 2,
           "and freed once it was idle long enough, one a frame");
+  }
+
+  void testManyMapsUsed()
+  {
+    vke::ShadowMapUsage usage;
+    check(usage.use(64, 64) == 64 && usage.use(200, 200) == 200, "any number of maps is held");
+
+    for (uint32_t frame = 0; frame < vke::s_shadowMapIdleFrames; ++frame)
+    {
+      static_cast<void>(usage.use(64, 64));
+    }
+
+    check(usage.use(64, 64) == 199, "and those past the ones used are freed");
+  }
+
+  void testNoMemoryForAMap()
+  {
+    vke::ShadowMapUsage usage;
+    static_cast<void>(usage.use(5, 5));
+    check(usage.use(9, 20) == 9, "maps are asked for as before");
+
+    // The eighth could not be made
+    usage.fail(7);
+    check(usage.getMost() == 7 && usage.use(9, 20) == 7 && usage.use(7, 20) == 7,
+          "after a failure no more maps are asked for, in use or ahead of need");
+
+    for (uint32_t frame = 0; frame <= vke::s_shadowMapIdleFrames; ++frame)
+    {
+      static_cast<void>(usage.use(2, 2));
+    }
+
+    check(usage.use(20, 20) == 7, "also after some were freed for being idle");
+    check(usage.limit(16) == 7 && usage.getMost() > 16 && usage.use(9, 9) == 9, "until the limit is set again");
   }
 
   void testMapsUsedNowAndThen()
@@ -595,8 +708,12 @@ int main()
   testZeroScoresPastTheLimit();
   testFewerMaps();
   testMapForEveryLight();
+  testMoreThanTheDefaultMaps();
   testLimits();
+  testDeviceMaximum();
   testMapUsage();
+  testManyMapsUsed();
+  testNoMemoryForAMap();
   testMapsUsedNowAndThen();
   testMapsKeptOutOfView();
   testAThousandLights();

@@ -2,11 +2,14 @@
 #include "lights/Light.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/renderingManager/ImageResource.h"
+#include <iostream>
 
 namespace vke {
 
-  ShadowMapPool::ShadowMapPool(const MapShape& shape)
-    : m_shape(shape)
+  ShadowMapPool::ShadowMapPool(const MapShape& shape,
+                               const char* type)
+    : m_shape(shape),
+      m_type(type)
   {}
 
   void ShadowMapPool::lend(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -16,18 +19,21 @@ namespace vke {
     const size_t held = m_usage.use(count, wanted);
     shrink(*logicalDevice, held);
 
-    while (m_maps.size() < held)
+    // A map that fails part way frees what it had made, so only whole ones are kept
+    try
     {
-      m_maps.push_back(std::make_shared<ImageResource>(ImageResourceConfig {
-        .imageResourceType = ImageResourceType::Depth,
-        .logicalDevice = logicalDevice,
-        .extent = { m_shape.size, m_shape.size },
-        .depthFormat = Light::s_shadowMapFormat,
-        .numSamples = vk::SampleCountFlagBits::e1,
-        .isCubeMap = m_shape.isCubeMap,
-        .layerCount = m_shape.layerCount,
-        .transitionOnCreate = false
-      }));
+      while (m_maps.size() < held)
+      {
+        m_maps.push_back(makeMap(logicalDevice));
+      }
+    }
+    catch (const vk::OutOfDeviceMemoryError& error)
+    {
+      stopAtOutOfMemory(error.what());
+    }
+    catch (const vk::OutOfHostMemoryError& error)
+    {
+      stopAtOutOfMemory(error.what());
     }
   }
 
@@ -40,6 +46,42 @@ namespace vke {
   const ImageResource& ShadowMapPool::getMap(const size_t map) const
   {
     return *m_maps.at(map);
+  }
+
+  size_t ShadowMapPool::getMost() const
+  {
+    return m_usage.getMost();
+  }
+
+  const char* ShadowMapPool::getType() const
+  {
+    return m_type;
+  }
+
+  std::shared_ptr<ImageResource> ShadowMapPool::makeMap(const std::shared_ptr<LogicalDevice>& logicalDevice) const
+  {
+    return std::make_shared<ImageResource>(ImageResourceConfig {
+      .imageResourceType = ImageResourceType::Depth,
+      .logicalDevice = logicalDevice,
+      .extent = { m_shape.size, m_shape.size },
+      .depthFormat = Light::s_shadowMapFormat,
+      .numSamples = vk::SampleCountFlagBits::e1,
+      .isCubeMap = m_shape.isCubeMap,
+      .layerCount = m_shape.layerCount,
+      .transitionOnCreate = false
+    });
+  }
+
+  void ShadowMapPool::stopAtOutOfMemory(const char* error)
+  {
+    m_usage.fail(m_maps.size());
+
+    if (!m_reportedOutOfMemory)
+    {
+      m_reportedOutOfMemory = true;
+      std::cerr << "No memory for another " << m_type << " light shadow map (" << error << "); " << m_maps.size()
+                << " are used until the shadow map limits are set again" << std::endl;
+    }
   }
 
   void ShadowMapPool::release()

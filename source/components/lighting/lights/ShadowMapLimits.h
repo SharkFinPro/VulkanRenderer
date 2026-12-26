@@ -2,9 +2,12 @@
 #define VKE_SHADOWMAPLIMITS_H
 
 #include "LightSelection.h"
-#include <array>
+#include "utilities/TextureSlots.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <vector>
 
 namespace vke {
 
@@ -12,17 +15,53 @@ namespace vke {
   // 4 MiB per spot light and 64 MiB per directional light. Maps are made only for lights that cast shadows, so a limit
   // is a ceiling and not a cost. When more lights cast shadows, those whose shadows matter most to the views get the
   // maps (ShadowImpact.h); with 0 a type has no shadows. Ray traced shadows need no maps, so the limits do not apply to
-  // them. The defaults are the most the shaders can read (704 MiB).
+  // them. The defaults (704 MiB) can be raised to what the device can bind (GpuCapabilities::maxShadowMaps). A map in
+  // use belongs to a lit light, so no more are in use than the lights a frame holds (LightSelection.h).
   struct ShadowMapLimits {
-    uint32_t pointLights = static_cast<uint32_t>(s_maxShadowMapsPerType);
-    uint32_t spotLights = static_cast<uint32_t>(s_maxShadowMapsPerType);
-    uint32_t directionalLights = static_cast<uint32_t>(s_maxDirectionalLights);
+    uint32_t pointLights = 16;
+    uint32_t spotLights = 16;
+    uint32_t directionalLights = 4;
   };
 
-  [[nodiscard]] inline bool isValidShadowMapLimits(const ShadowMapLimits& limits)
+  // The most any device is taken to bind
+  inline constexpr ShadowMapLimits s_shadowMapCeiling { 256, 256, 64 };
+
+  // Descriptors kept for the other bindings of the stages that read the maps, and of a pipeline layout with the
+  // lighting set (the ray tracing volume palettes among them)
+  inline constexpr uint32_t s_shadowMapSamplerReserve = 512;
+
+  // The most maps of each type a device with these limits can bind, never below the defaults, which every device is
+  // given. The maps get half of what the reserve leaves of the smallest limit, the other half being the ray tracing
+  // texture array's (rayTracingTextureCapacity). Short of the ceilings, each type gets its default and the same part of
+  // the way from there to its ceiling.
+  [[nodiscard]] constexpr ShadowMapLimits maxShadowMapLimits(const SamplerLimits& limits)
   {
-    return limits.pointLights <= s_maxShadowMapsPerType && limits.spotLights <= s_maxShadowMapsPerType &&
-           limits.directionalLights <= s_maxDirectionalLights;
+    constexpr ShadowMapLimits byDefault;
+    constexpr uint32_t defaultMaps = byDefault.pointLights + byDefault.spotLights + byDefault.directionalLights;
+    constexpr uint32_t ceilingMaps = s_shadowMapCeiling.pointLights + s_shadowMapCeiling.spotLights +
+                                     s_shadowMapCeiling.directionalLights;
+
+    const uint32_t smallest = std::min({ limits.perStageSamplers, limits.perStageSampledImages, limits.perSetSamplers,
+                                         limits.perSetSampledImages, limits.perStageResources });
+    const uint32_t budget = smallest > s_shadowMapSamplerReserve ? (smallest - s_shadowMapSamplerReserve) / 2 : 0;
+    const uint32_t extra = std::clamp(budget, defaultMaps, ceilingMaps) - defaultMaps;
+
+    const auto share = [extra](const uint32_t atLeast, const uint32_t atMost) {
+      return atLeast + extra * (atMost - atLeast) / (ceilingMaps - defaultMaps);
+    };
+
+    return {
+      .pointLights = share(byDefault.pointLights, s_shadowMapCeiling.pointLights),
+      .spotLights = share(byDefault.spotLights, s_shadowMapCeiling.spotLights),
+      .directionalLights = share(byDefault.directionalLights, s_shadowMapCeiling.directionalLights)
+    };
+  }
+
+  [[nodiscard]] constexpr bool isValidShadowMapLimits(const ShadowMapLimits& limits,
+                                                      const ShadowMapLimits& maximum)
+  {
+    return limits.pointLights <= maximum.pointLights && limits.spotLights <= maximum.spotLights &&
+           limits.directionalLights <= maximum.directionalLights;
   }
 
   // Frames a shadow map stays unused before it is freed, so that shadows switched off and on again reuse it
@@ -31,13 +70,21 @@ namespace vke {
   // How many maps of a type to hold. A frame uses the first maps, so the last ones are idle the longest.
   class ShadowMapUsage {
   public:
-    // Counts a frame that uses count maps and could use up to wanted, both at most s_maxShadowMapsPerType, if the views
-    // turned to every light. Returns how many to hold: at least count, growing by one a frame up to wanted, so that
-    // turning the camera to many lights does not make many maps at once. Only the maps past both are idle.
-    size_t use(const size_t count,
-               const size_t wanted)
+    // Counts a frame that uses count maps and could use up to wanted, if the views turned to every light. Returns how
+    // many to hold: at least count, growing by one a frame up to wanted, so that turning the camera to many lights does
+    // not make many maps at once. Only the maps past both are idle. Neither goes past getMost().
+    size_t use(size_t count,
+               size_t wanted)
     {
-      const size_t busy = count > wanted ? count : wanted;
+      count = std::min(count, m_most);
+      wanted = std::min(wanted, m_most);
+      const size_t busy = std::max(count, wanted);
+
+      // Grows with the most maps ever asked for, so that a warm frame allocates nothing
+      if (busy > m_idleFrames.size())
+      {
+        m_idleFrames.resize(busy);
+      }
 
       for (size_t map = 0; map < m_idleFrames.size(); ++map)
       {
@@ -56,17 +103,32 @@ namespace vke {
       return m_held;
     }
 
-    // Holds no more than this many from now on; returns how many to hold
+    // Holds no more than this many from now on, and forgets any failure; returns how many to hold
     size_t limit(const size_t most)
     {
-      m_held = m_held > most ? most : m_held;
+      m_held = std::min(m_held, most);
+      m_most = std::numeric_limits<size_t>::max();
 
       return m_held;
     }
 
+    // There is no memory for more than the maps made: no more are asked for until limit()
+    void fail(const size_t made)
+    {
+      m_most = made;
+      m_held = std::min(m_held, made);
+    }
+
+    // The most maps there is memory for, as far as is known
+    [[nodiscard]] size_t getMost() const
+    {
+      return m_most;
+    }
+
   private:
-    std::array<uint32_t, s_maxShadowMapsPerType> m_idleFrames {};
+    std::vector<uint32_t> m_idleFrames;
     size_t m_held = 0;
+    size_t m_most = std::numeric_limits<size_t>::max();
   };
 
 } // namespace vke

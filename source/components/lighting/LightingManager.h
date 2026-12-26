@@ -47,14 +47,15 @@ namespace vke {
   // std::invalid_argument.
   class LightingManager final : public DeviceObject {
   public:
-    // Throws std::invalid_argument for limits past what the shaders can read (isValidShadowMapLimits)
+    // Throws std::invalid_argument for limits past what the device can bind (GpuCapabilities::maxShadowMaps)
     explicit LightingManager(std::shared_ptr<LogicalDevice> logicalDevice,
                              const ShadowMapLimits& shadowMapLimits = {});
 
     [[nodiscard]] ShadowMapLimits getShadowMapLimits() const;
 
     // Takes effect in the next frame; maps past a lowered limit are freed as soon as the GPU is done with them, without
-    // waiting for it. Throws std::invalid_argument like the constructor. Call between frames, not while one is rendered.
+    // waiting for it. When there was no memory for a map, a call, also with the same limits, tries again. Throws
+    // std::invalid_argument like the constructor. Call between frames, not while one is rendered.
     void setShadowMapLimits(const ShadowMapLimits& limits);
 
     [[nodiscard]] std::shared_ptr<Light> createPointLight(glm::vec3 position,
@@ -190,6 +191,8 @@ namespace vke {
     std::vector<std::shared_ptr<SpotLight>> m_shadowedSpotLights;
     std::vector<std::shared_ptr<DirectionalLight>> m_shadowedDirectionalLights;
 
+    // What the device can bind, which the descriptor set and the shadow arrays are sized for
+    ShadowMapLimits m_maxShadowMaps;
     ShadowMapLimits m_shadowMapLimits;
     ShadowMapPool m_pointShadowMaps;
     ShadowMapPool m_spotShadowMaps;
@@ -229,7 +232,7 @@ namespace vke {
                                   ChosenLights& chosen,
                                   const char* type);
 
-    // chooseType, then the lights that get a shadow map, maxMaps at most, faded over seconds
+    // chooseType, then the lights that get a shadow map, maxMaps at most, faded over seconds, and their maps from pool
     template <size_t Slots, typename ShadowedLight>
     void chooseShadowedType(const std::vector<std::shared_ptr<Light>>& submitted,
                             std::span<const CameraView> views,
@@ -237,7 +240,15 @@ namespace vke {
                             float seconds,
                             ChosenLights& chosen,
                             std::vector<std::shared_ptr<ShadowedLight>>& shadowed,
-                            const char* type);
+                            ShadowMapPool& pool);
+
+    // Sets chosen's shadows, among the lit submitted lights
+    void assignMaps(const std::vector<std::shared_ptr<Light>>& submitted,
+                    std::span<const CameraView> views,
+                    std::span<const uint32_t> lit,
+                    size_t maxMaps,
+                    float seconds,
+                    ChosenLights& chosen);
 
     // Since the update before, in seconds and at most a tenth of one
     [[nodiscard]] float secondsSinceUpdate();

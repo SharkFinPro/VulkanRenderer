@@ -8,27 +8,32 @@
 
 namespace vke {
 
-  // The device limits that bound a combined image sampler array in one descriptor set.
+  // The device limits that bound combined image sampler arrays. The per set ones count every set of a pipeline layout.
   struct SamplerLimits {
     uint32_t perStageSamplers = 0;
     uint32_t perStageSampledImages = 0;
     uint32_t perSetSamplers = 0;
     uint32_t perSetSampledImages = 0;
+    uint32_t perStageResources = 0xFFFFFFFFu;
   };
 
   // Upper bound on the ray tracing texture array, however large the device limits are.
   inline constexpr uint32_t s_rayTracingTextureCeiling = 8192;
 
-  // Samplers the other bindings of the ray tracing pipeline use (the volume palettes, the lighting set) plus headroom.
+  // Samplers the other bindings of the ray tracing pipeline use (the volume palettes) plus headroom.
   inline constexpr uint32_t s_rayTracingSamplerReserve = 512;
 
   // Slots the ray tracing texture array is allocated with: the smallest of the limits less the reserve, between 1 and
-  // the ceiling. The layout, the descriptor pool and the slot table all use this one value. Limits below the reserve
-  // can't hold the other bindings either; no ray tracing device reports them, and the clamp only keeps the count valid.
-  [[nodiscard]] constexpr uint32_t rayTracingTextureCapacity(const SamplerLimits& limits)
+  // the ceiling. The layout, the descriptor pool and the slot table all use this one value. layoutSamplers is what the
+  // pipeline layout holds for other stages (the lighting set's shadow maps), which counts against the per set limits
+  // alone. Limits below the reserve can't hold the other bindings either; no ray tracing device reports them, and the
+  // clamp only keeps the count valid.
+  [[nodiscard]] constexpr uint32_t rayTracingTextureCapacity(const SamplerLimits& limits,
+                                                             const uint32_t layoutSamplers = 0)
   {
-    const uint32_t smallest = std::min({ limits.perStageSamplers, limits.perStageSampledImages, limits.perSetSamplers,
-                                         limits.perSetSampledImages });
+    const uint32_t perSet = std::min(limits.perSetSamplers, limits.perSetSampledImages);
+    const uint32_t smallest = std::min({ limits.perStageSamplers, limits.perStageSampledImages,
+                                         perSet - std::min(perSet, layoutSamplers) });
     const uint32_t usable = smallest > s_rayTracingSamplerReserve ? smallest - s_rayTracingSamplerReserve : 0;
 
     return std::clamp(usable, 1u, s_rayTracingTextureCeiling);

@@ -1,6 +1,7 @@
 #ifndef VKE_GPUCAPABILITIES_H
 #define VKE_GPUCAPABILITIES_H
 
+#include "components/lighting/lights/ShadowMapLimits.h"
 #include <vulkan/vulkan.hpp>
 #include <cstdint>
 #include <string>
@@ -17,6 +18,8 @@ namespace vke {
     bool rayTracing = false;
     vk::SampleCountFlagBits msaaSamples = vk::SampleCountFlagBits::e1;
     vk::Format depthFormat = vk::Format::eUndefined;
+    // The highest shadow map limits LightingManager::setShadowMapLimits takes (memory may run out before them)
+    ShadowMapLimits maxShadowMaps;
   };
 
 } // namespace vke

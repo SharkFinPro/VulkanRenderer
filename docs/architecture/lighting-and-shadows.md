@@ -88,8 +88,20 @@ the lights chosen for it ([below](#which-lights-are-used)), the light of map m d
 
 - `ShadowMapLimits` (`EngineConfig::Rendering::shadowMapLimits`, `LightingManager::setShadowMapLimits` at runtime) is
   the most maps of each type, and so the most memory: 24 MiB per point light, 4 MiB per spot light and 64 MiB per
-  directional light. The default is what the shaders can read, 16, 16 and 4 (704 MiB). Lights beyond a limit have no
-  shadow in raster; ray traced shadows need no map.
+  directional light. The default is 16, 16 and 4 (704 MiB). Lights beyond a limit have no shadow in raster; ray traced
+  shadows need no map.
+- The limits go up to `GpuCapabilities::maxShadowMaps`, past which they are refused (`std::invalid_argument`, which
+  names the maximum). It is 256, 256 and 64 on a device that can bind that many, and otherwise what
+  `maxShadowMapLimits` (`lights/ShadowMapLimits.h`) gives from its sampler, sampled image and per stage resource
+  limits: never below the defaults, the maps taking half of what a reserve for the other bindings leaves. The lighting
+  set's arrays and the shadow arrays are sized to it once; it says nothing about how much memory there is.
+- A map in use belongs to a lit light, so no more are in use than the [lights a frame holds](#which-lights-are-used):
+  64 point, 64 spot and 4 directional, whatever the limits allow.
+- When there is no memory for a map (`vk::OutOfDeviceMemoryError` or `vk::OutOfHostMemoryError` while making it), the
+  pool keeps the maps it has and reports it once per type on `std::cerr`. The frame goes on with those, going to the
+  lights of most impact, and the others have no map. No more are asked for, so no later frame retries, until
+  `setShadowMapLimits` is called, which tries again even with the same limits. A driver that pages device memory
+  instead of failing (common on Windows) never gets here; the limits are what bound the memory there.
 - A map is made when a frame needs it, or ahead of that, one a frame, while there are more shadow casting lights than
   maps, wherever they are: making many at once stalls a frame, which would show when the camera turns to them. It is
   freed after `s_shadowMapIdleFrames` rendered frames in which there are too few such lights to use it, one a frame

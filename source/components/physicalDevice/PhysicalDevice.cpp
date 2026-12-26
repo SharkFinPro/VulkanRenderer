@@ -305,6 +305,23 @@ namespace vke {
     return memory;
   }
 
+  namespace {
+
+    SamplerLimits getSamplerLimits(const vk::raii::PhysicalDevice& physicalDevice)
+    {
+      const auto limits = physicalDevice.getProperties().limits;
+
+      return {
+        .perStageSamplers = limits.maxPerStageDescriptorSamplers,
+        .perStageSampledImages = limits.maxPerStageDescriptorSampledImages,
+        .perSetSamplers = limits.maxDescriptorSetSamplers,
+        .perSetSampledImages = limits.maxDescriptorSetSampledImages,
+        .perStageResources = limits.maxPerStageResources
+      };
+    }
+
+  } // namespace
+
   GpuCapabilities PhysicalDevice::getCapabilities() const
   {
     const auto properties = m_physicalDevice.getProperties();
@@ -315,7 +332,8 @@ namespace vke {
       .apiVersion = properties.apiVersion,
       .rayTracing = m_supportsRayTracing,
       .msaaSamples = m_msaaSamples,
-      .depthFormat = findDepthFormat()
+      .depthFormat = findDepthFormat(),
+      .maxShadowMaps = getMaxShadowMaps()
     };
   }
 
@@ -327,14 +345,15 @@ namespace vke {
       return 1;
     }
 
-    const auto limits = m_physicalDevice.getProperties().limits;
+    const ShadowMapLimits shadowMaps = getMaxShadowMaps();
 
-    return rayTracingTextureCapacity({
-      .perStageSamplers = limits.maxPerStageDescriptorSamplers,
-      .perStageSampledImages = limits.maxPerStageDescriptorSampledImages,
-      .perSetSamplers = limits.maxDescriptorSetSamplers,
-      .perSetSampledImages = limits.maxDescriptorSetSampledImages
-    });
+    return rayTracingTextureCapacity(getSamplerLimits(m_physicalDevice),
+                                     shadowMaps.pointLights + shadowMaps.spotLights + shadowMaps.directionalLights);
+  }
+
+  ShadowMapLimits PhysicalDevice::getMaxShadowMaps() const
+  {
+    return maxShadowMapLimits(getSamplerLimits(m_physicalDevice));
   }
 
   PhysicalDevice::FeatureChain PhysicalDevice::makeEnabledFeatures(const bool rayTracing,

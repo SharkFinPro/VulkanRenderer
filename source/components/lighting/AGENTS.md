@@ -22,7 +22,8 @@ keep. The full notes are in
 - Raster and ray tracing must light alike: range attenuation, `facesLight` and the shadowed-when-facing-away rule
   apply in both (the one exception, a negligible light's shadow ray skipped in the hit shader, is in the design note).
   The traced path has no shadow range, so they agree only within it.
-- Limits: 64 point, 64 spot and 4 directional lights per frame, and `ShadowMapLimits` shadow maps of each type.
+- Limits: 64 point, 64 spot and 4 directional lights per frame, and `ShadowMapLimits` shadow maps of each type, up to
+  what the device binds (`maxShadowMapLimits`). Don't assume maps fit in 64: only lights in use bound them.
   `lights/LightSelection.h` (test `lightSelection`) is the one rule that chooses among more, applied once in `update`,
   which needs the rendered views' cameras and frustums. Lit lights go by nearness, shadow maps by `ShadowImpact.h`
   (test `shadowImpact`): a shadow lookup outside every view's frustum would break it. `ShadowFade.h` (test
@@ -35,7 +36,7 @@ keep. The full notes are in
   (`setCastsShadows`), so every new shadow test in a hit shader must check for it.
 - Lights own no shadow map: `ShadowMapPool` lends one per frame, still holding another light's depth. Lend only in a
   frame that draws the maps (`drawsShadowMaps`), and clear every lent map before it is sampled. Making and freeing maps
-  must never submit or wait.
+  must never submit or wait. A map there is no memory for stops the pool until the limits are set again.
 - The lighting set and its lookups are also read by the fog's compute pass (`post/FogInject.comp`): a new binding is
   visible to compute, and `SceneLighting.glsl` must not need a fragment-only builtin outside its `VKE_SHADOW_*` macros.
 - Shadow bias is world-space in shadow-map texels, with no depth bias, one scheme for all three light types. Defaults
