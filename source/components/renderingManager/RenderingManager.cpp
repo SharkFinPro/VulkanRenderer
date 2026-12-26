@@ -269,21 +269,24 @@ namespace vke {
       return;
     }
 
+    // The argument may be the list's own entry (getViews().back()), which the erase destroys or shifts another view into
+    const std::shared_ptr<View> destroyedView = *it;
+
     m_views.erase(it);
 
     // Its slot goes to the next view created, which must not inherit the lines kept for this one
-    m_renderer3D->forgetView(view->getViewMask());
+    m_renderer3D->forgetView(destroyedView->getViewMask());
 
     // Frames in flight may still use the view's images, so they are retired rather than destroyed
-    view->retireRenderTarget();
+    destroyedView->retireRenderTarget();
 
-    view->m_isFocused = false;
-    view->m_isHovered = false;
-    view->m_ownsRightDrag = false;
-    view->m_extent = vk::Extent2D{};
-    view->m_rect = {};
+    destroyedView->m_isFocused = false;
+    destroyedView->m_isHovered = false;
+    destroyedView->m_ownsRightDrag = false;
+    destroyedView->m_extent = vk::Extent2D{};
+    destroyedView->m_rect = {};
 
-    view->shutdown();
+    destroyedView->shutdown();
   }
 
   const std::vector<std::shared_ptr<View>>& RenderingManager::getViews() const
