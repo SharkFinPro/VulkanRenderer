@@ -16,6 +16,7 @@ namespace vke {
   class BloomTarget;
   class CommandBuffer;
   class FogTarget;
+  class GBufferTarget;
   class LogicalDevice;
   class RenderTargetLayouts;
   class TemporalTarget;
@@ -91,6 +92,15 @@ namespace vke {
     // Null while no velocity is wanted. The view's motion history is part of it.
     [[nodiscard]] VelocityTarget* getVelocityTarget() const;
 
+    // Has the G-buffer images exactly while the view wants them (gbufferWanted): builds them the first time it does and
+    // hands them to the device's deferred destruction queue when it stops. After setVelocityWanted, which must want the
+    // velocity images then, since the G-buffer shares them. Before the frame is recorded. The target must be sized to
+    // build them.
+    void setGBufferWanted(bool wanted);
+
+    // Null while no G-buffer is wanted
+    [[nodiscard]] const GBufferTarget* getGBufferTarget() const;
+
     // Has the temporal history exactly while the view wants it (taaActive and no debug view): builds it the first time
     // it does, with an invalid history, and hands it to the device's deferred destruction queue when it stops. Before
     // the frame is recorded, since recording binds its sets. The target must be sized to build it.
@@ -115,8 +125,9 @@ namespace vke {
     [[nodiscard]] PostDebugView getDebugView() const;
 
     // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: a
-    // target in use is replaced instead (View::resizeRenderTarget). The bloom, velocity, temporal and fog images are dropped, to
-    // be built again at the new size by setBloomWanted, setVelocityWanted, setTemporalWanted and setFogWanted.
+    // target in use is replaced instead (View::resizeRenderTarget). The bloom,
+    // velocity, G-buffer, temporal and fog images are dropped, to be built again at the new size by their set...Wanted
+    // functions.
     void recreateImageResources(vk::Extent2D extent);
 
     void beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -210,6 +221,9 @@ namespace vke {
     // Null unless the view wants velocity; shared so the device can retire it alone
     std::shared_ptr<VelocityTarget> m_velocityTarget;
 
+    // Null unless the view wants a G-buffer; shared so the device can retire it alone
+    std::shared_ptr<GBufferTarget> m_gbufferTarget;
+
     // Null unless the view has temporal anti-aliasing; shared so the device can retire it alone
     std::shared_ptr<TemporalTarget> m_temporalTarget;
 
@@ -260,8 +274,8 @@ namespace vke {
 
     void createOffscreenImageResources(vk::Extent2D extent);
 
-    // Drops the bloom, velocity, temporal and fog images, which their set...Wanted functions build again at the new
-    // size
+    // Drops the bloom, velocity, G-buffer, temporal and fog images, which their set...Wanted functions build again at
+    // the new size
     void resetOptionalTargets();
 
     void createPostImageResources(vk::Extent2D extent);

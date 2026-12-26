@@ -40,6 +40,10 @@ namespace vke {
     // the velocity debug pass, and what a later consumer of the velocity buffer (a TAA resolve) binds.
     [[nodiscard]] vk::DescriptorSetLayout getVelocityImagesDescriptorSetLayout() const;
 
+    // A view's G-buffer: color, specular and normal (bindings 0 to 2) and the depth it shares with the velocity images
+    // (binding 3), sampled by the fragment and compute stages (GBufferTarget)
+    [[nodiscard]] vk::DescriptorSetLayout getGBufferDescriptorSetLayout() const;
+
     // The fog's passes (FogTarget): the uniform block (binding 0), the scattering and integrated volumes as storage
     // images for compute (1 and 2), and the integrated volume and the prepass depth sampled by the apply pass (3 and 4)
     [[nodiscard]] vk::DescriptorSetLayout getFogDescriptorSetLayout() const;
@@ -70,6 +74,8 @@ namespace vke {
     vk::raii::DescriptorSetLayout m_velocityImagesLayout = nullptr;
 
     vk::raii::DescriptorSetLayout m_fogLayout = nullptr;
+
+    vk::raii::DescriptorSetLayout m_gbufferLayout = nullptr;
   };
 
 } // namespace vke

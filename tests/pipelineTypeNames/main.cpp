@@ -43,7 +43,7 @@ namespace {
 
     check(allNamed, "every pipeline type has a name");
     check(allDistinct, "pipeline type names are distinct");
-    check(vke::pipelineTypeCount == static_cast<size_t>(vke::PipelineType::volumeSurfaceOutlineMask) + 1,
+    check(vke::pipelineTypeCount == static_cast<size_t>(vke::PipelineType::gbufferDebug) + 1,
           "the count follows the last enumerator");
     check(vke::pipelineTypeName(static_cast<vke::PipelineType>(vke::pipelineTypeCount)).empty(),
           "a value past the last enumerator has no name");

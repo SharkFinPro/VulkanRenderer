@@ -5,6 +5,23 @@
 
 namespace vke {
 
+  namespace {
+
+    // The formats of the color attachments, in the order of the fragment shader's outputs
+    [[nodiscard]] std::vector<vk::Format> colorAttachmentFormats(const GraphicsPipelineOptions& options)
+    {
+      std::vector<vk::Format> formats;
+      if (options.colorFormat != vk::Format::eUndefined)
+      {
+        formats.push_back(options.colorFormat);
+        formats.insert(formats.end(), options.additionalColorFormats.begin(), options.additionalColorFormats.end());
+      }
+
+      return formats;
+    }
+
+  } // namespace
+
   GraphicsPipeline::GraphicsPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                      const GraphicsPipelineOptions& graphicsPipelineOptions)
   {
@@ -53,11 +70,11 @@ namespace vke {
     const auto shaderModules = graphicsPipelineOptions.shaders.getShaderModules(logicalDevice);
     const auto shaderStages = graphicsPipelineOptions.shaders.getShaderStages(shaderModules);
 
-    const bool hasColorFormat = graphicsPipelineOptions.colorFormat != vk::Format::eUndefined;
+    const std::vector<vk::Format> colorFormats = colorAttachmentFormats(graphicsPipelineOptions);
 
     vk::PipelineRenderingCreateInfo pipelineRenderingCreateInfo {
-      .colorAttachmentCount = static_cast<uint32_t>(hasColorFormat),
-      .pColorAttachmentFormats = hasColorFormat ? &graphicsPipelineOptions.colorFormat : nullptr,
+      .colorAttachmentCount = static_cast<uint32_t>(colorFormats.size()),
+      .pColorAttachmentFormats = colorFormats.data(),
       .depthAttachmentFormat = !graphicsPipelineOptions.hasDepthAttachment
                                  ? vk::Format::eUndefined
                                  : graphicsPipelineOptions.depthFormat != vk::Format::eUndefined

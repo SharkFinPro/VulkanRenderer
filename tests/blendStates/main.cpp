@@ -93,8 +93,9 @@ int main()
     { gps::colorBlendStateParticleAdditive, "ParticleAdditive" },
   };
 
-  // The plain state does not blend, Additive only adds the bloom's levels and Shadow has no color attachment
-  std::set<std::string> covered { "", "Additive", "Shadow" };
+  // The plain and G-buffer states do not blend, Additive only adds the bloom's levels and Shadow has no color
+  // attachment
+  std::set<std::string> covered { "", "Additive", "GBuffer", "Shadow" };
   int failures = 0;
 
   for (const Case& c : cases)

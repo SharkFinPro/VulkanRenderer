@@ -1,6 +1,7 @@
 #include "RenderTarget.h"
 #include "BloomTarget.h"
 #include "FogTarget.h"
+#include "GBufferTarget.h"
 #include "ImageResource.h"
 #include "RenderTargetFormats.h"
 #include "RenderTargetLayouts.h"
@@ -355,6 +356,31 @@ namespace vke {
     return m_velocityTarget.get();
   }
 
+  void RenderTarget::setGBufferWanted(const bool wanted)
+  {
+    if (!wanted)
+    {
+      if (m_gbufferTarget)
+      {
+        // Copied rather than moved, so the target still holds it if retire throws
+        m_logicalDevice->retire(m_gbufferTarget);
+        m_gbufferTarget.reset();
+      }
+
+      return;
+    }
+
+    if (!m_gbufferTarget)
+    {
+      m_gbufferTarget = std::make_shared<GBufferTarget>(m_logicalDevice, *m_layouts, *m_velocityTarget);
+    }
+  }
+
+  const GBufferTarget* RenderTarget::getGBufferTarget() const
+  {
+    return m_gbufferTarget.get();
+  }
+
   void RenderTarget::setTemporalWanted(const bool wanted)
   {
     if (!wanted)
@@ -419,6 +445,7 @@ namespace vke {
   void RenderTarget::resetOptionalTargets()
   {
     m_bloomTarget.reset();
+    m_gbufferTarget.reset();
     m_velocityTarget.reset();
     m_temporalTarget.reset();
     m_fogTarget.reset();

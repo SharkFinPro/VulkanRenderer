@@ -14,12 +14,20 @@ namespace vke {
 
   // What a view shows in place of its tonemapped image. A debug view replaces the post chain's final pass. The light
   // tile ones show the scene under a heat map of a light count (lighting/lights/LightTiles.h): the lights of each screen
-  // tile, or with lightTilesWalked those a fragment there would walk.
-  enum class PostDebugView : uint32_t { none, velocity, lightTiles, lightTilesWalked };
+  // tile, or with lightTilesWalked those a fragment there would walk. The gbuffer ones show a channel of the view's
+  // G-buffer (GBuffer.h) or the depth it shares, and which pixels it does not mark.
+  enum class PostDebugView : uint32_t {
+    none, velocity, lightTiles, lightTilesWalked, gbufferColor, gbufferSpecular, gbufferNormal, gbufferDepth
+  };
 
   [[nodiscard]] constexpr bool showsLightTiles(const PostDebugView debugView)
   {
     return debugView == PostDebugView::lightTiles || debugView == PostDebugView::lightTilesWalked;
+  }
+
+  [[nodiscard]] constexpr bool showsGBuffer(const PostDebugView debugView)
+  {
+    return debugView >= PostDebugView::gbufferColor && debugView <= PostDebugView::gbufferDepth;
   }
 
   struct ExposureSettings {
@@ -118,11 +126,20 @@ namespace vke {
     return fog.enabled && fog.density > 0.0f;
   }
 
+  // Whether the view records the G-buffer pass and holds its images (GBuffer.h): only its debug views ask so far. A
+  // view's choice of a deferred lighting path belongs here.
+  [[nodiscard]] constexpr bool gbufferWanted(const PostProcessSettings& settings)
+  {
+    return showsGBuffer(settings.debugView);
+  }
+
   // Whether the view records the velocity prepass and holds the images for it: the velocity debug view asks, temporal
-  // anti-aliasing reprojects its history with it, and fog and the light tile debug views read the prepass's depth
+  // anti-aliasing reprojects its history with it, fog and the light tile debug views read the prepass's depth, and the
+  // G-buffer shares both images
   [[nodiscard]] constexpr bool velocityWanted(const PostProcessSettings& settings)
   {
-    return settings.debugView != PostDebugView::none || taaActive(settings.taa) || fogActive(settings.fog);
+    return settings.debugView != PostDebugView::none || taaActive(settings.taa) || fogActive(settings.fog)
+      || gbufferWanted(settings);
   }
 
   // The exposure values stay within [-s_maxExposureEv, s_maxExposureEv], far past what a half float scene can show
@@ -181,7 +198,7 @@ namespace vke {
   {
     return settings.tonemap <= TonemapOperator::khronosPbrNeutral && isValidExposureSettings(settings.exposure)
       && isValidBloomSettings(settings.bloom) && isValidTaaSettings(settings.taa) && isValidFogSettings(settings.fog)
-      && settings.debugView <= PostDebugView::lightTilesWalked;
+      && settings.debugView <= PostDebugView::gbufferDepth;
   }
 
 } // namespace vke

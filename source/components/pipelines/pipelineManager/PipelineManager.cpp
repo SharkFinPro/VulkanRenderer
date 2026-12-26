@@ -2,6 +2,7 @@
 #include "PipelineConfig.h"
 #include "PipelineConfig2D.h"
 #include "PipelineConfigRenderObject.h"
+#include "PipelineConfigGBuffer.h"
 #include "PipelineConfigVelocity.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "components/assets/AssetManager.h"
@@ -189,6 +190,8 @@ namespace vke {
 
     createVelocityPipelines(assetManager, renderingManager);
 
+    createGBufferPipelines(assetManager, renderingManager);
+
     createMiscPipelines(assetManager, renderingManager, lightingManager);
 
     createRayTracingPipeline(assetManager, renderingManager, lightingManager);
@@ -336,6 +339,25 @@ namespace vke {
       PipelineConfig::createTemporalResolvePipelineOptions(renderingManager->getOffscreenImageDescriptorSetLayout(),
                                                            renderingManager->getVelocityImagesDescriptorSetLayout(),
                                                            renderingManager->getExposureDescriptorSetLayout()));
+  }
+
+  void PipelineManager::createGBufferPipelines(const std::shared_ptr<AssetManager>& assetManager,
+                                               const std::shared_ptr<RenderingManager>& renderingManager)
+  {
+    const auto renderer3D = renderingManager->getRenderer3D();
+    const auto sceneLayout = renderer3D->getSceneDescriptorSetLayout();
+    const auto velocityLayout = renderer3D->getVelocityDescriptorSetLayout();
+
+    createGraphicsPipeline(PipelineType::gbufferObject,
+      PipelineConfig::createGBufferObjectPipelineOptions(sceneLayout, assetManager->getMaterialDescriptorSetLayout(),
+                                                         velocityLayout));
+
+    createGraphicsPipeline(PipelineType::gbufferVolumeSurface,
+      PipelineConfig::createGBufferVolumeSurfacePipelineOptions(sceneLayout,
+        assetManager->getVolumeMaterialDescriptorSetLayout(), velocityLayout));
+
+    createGraphicsPipeline(PipelineType::gbufferDebug,
+      PipelineConfig::createGBufferDebugPipelineOptions(renderingManager->getGBufferDescriptorSetLayout()));
   }
 
   void PipelineManager::createMiscPipelines(const std::shared_ptr<AssetManager>& assetManager,

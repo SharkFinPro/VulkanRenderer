@@ -80,6 +80,14 @@ namespace {
     makeBinding(1, vk::DescriptorType::eCombinedImageSampler, fragment | compute)
   }};
 
+  // Read by the debug pass and by a later lighting pass
+  constexpr std::array<vk::DescriptorSetLayoutBinding, 4> gbufferBindings {{
+    makeBinding(0, vk::DescriptorType::eCombinedImageSampler, fragment | compute),
+    makeBinding(1, vk::DescriptorType::eCombinedImageSampler, fragment | compute),
+    makeBinding(2, vk::DescriptorType::eCombinedImageSampler, fragment | compute),
+    makeBinding(3, vk::DescriptorType::eCombinedImageSampler, fragment | compute)
+  }};
+
   constexpr std::array<vk::DescriptorSetLayoutBinding, 5> fogBindings {{
     makeBinding(0, vk::DescriptorType::eUniformBuffer, fragment | compute),
     makeBinding(1, vk::DescriptorType::eStorageImage, compute),
@@ -105,7 +113,8 @@ namespace vke {
       m_rayTracingImagesLayout(createLayout(*logicalDevice, sampledImages)),
       m_exposureLayout(createLayout(*logicalDevice, exposureBindings)),
       m_velocityImagesLayout(createLayout(*logicalDevice, velocityImages)),
-      m_fogLayout(createLayout(*logicalDevice, fogBindings))
+      m_fogLayout(createLayout(*logicalDevice, fogBindings)),
+      m_gbufferLayout(createLayout(*logicalDevice, gbufferBindings))
   {
     // Its stages are ray tracing stages, which a device without ray tracing has none of
     if (logicalDevice->getPhysicalDevice()->supportsRayTracing())
@@ -152,6 +161,11 @@ namespace vke {
   vk::DescriptorSetLayout RenderTargetLayouts::getFogDescriptorSetLayout() const
   {
     return *m_fogLayout;
+  }
+
+  vk::DescriptorSetLayout RenderTargetLayouts::getGBufferDescriptorSetLayout() const
+  {
+    return *m_gbufferLayout;
   }
 
   vk::Sampler RenderTargetLayouts::getSampler() const

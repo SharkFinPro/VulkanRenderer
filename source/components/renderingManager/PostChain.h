@@ -13,10 +13,11 @@ namespace vke {
 
   // The passes a view can run over its scene color, after the scene pass, in the order they appear. Engine-independent:
   // checked by the postChain headless test.
-  enum class PostPass : uint8_t { temporal, bloom, tonemap, velocityDebug, lightTileDebug };
+  enum class PostPass : uint8_t { temporal, bloom, tonemap, velocityDebug, lightTileDebug, gbufferDebug };
 
   inline constexpr std::array allPostPasses { PostPass::temporal, PostPass::bloom, PostPass::tonemap,
-                                              PostPass::velocityDebug, PostPass::lightTileDebug };
+                                              PostPass::velocityDebug, PostPass::lightTileDebug,
+                                              PostPass::gbufferDebug };
 
   inline constexpr std::size_t s_postPassCount = allPostPasses.size();
 
@@ -44,7 +45,8 @@ namespace vke {
       case PostPass::bloom: return PostPassKind::side;
       case PostPass::tonemap:
       case PostPass::velocityDebug:
-      case PostPass::lightTileDebug: return PostPassKind::final;
+      case PostPass::lightTileDebug:
+      case PostPass::gbufferDebug: return PostPassKind::final;
     }
 
     return PostPassKind::final;
@@ -60,17 +62,29 @@ namespace vke {
   inline constexpr bool s_postPassesNeedPingPong = anyPostPassIsTransform();
 
   // What decides a view's chain: whether its target holds the temporal history and the bloom's images, and whether it
-  // shows a debug view (velocity, or one of the light tile ones)
+  // shows a debug view (velocity, or one of the light tile or G-buffer ones)
   struct PostChainOptions {
     bool temporal = false;
     bool bloom = false;
     bool velocityDebug = false;
     bool lightTileDebug = false;
+    bool gbufferDebug = false;
   };
 
+  // The pass of the debug view the options ask for, if any; velocity before light tiles before the G-buffer
+  [[nodiscard]] constexpr bool postDebugPass(const PostChainOptions& options,
+                                             PostPass& pass)
+  {
+    pass = options.velocityDebug    ? PostPass::velocityDebug
+           : options.lightTileDebug ? PostPass::lightTileDebug
+                                    : PostPass::gbufferDebug;
+
+    return options.velocityDebug || options.lightTileDebug || options.gbufferDebug;
+  }
+
   // The passes of a view, in order, written to out, and how many: the temporal resolve when options.temporal is set,
-  // the bloom when options.bloom is set, then the tonemap; with options.velocityDebug or options.lightTileDebug the
-  // chain is that visualization alone, which replaces the tonemap and needs no temporal resolve or bloom. out holds at least
+  // the bloom when options.bloom is set, then the tonemap; with a debug view's option set the chain is that
+  // visualization alone, which replaces the tonemap and needs no temporal resolve or bloom. out holds at least
   // s_postPassCount; a pass that does not fit is dropped.
   [[nodiscard]] constexpr std::size_t buildPostChain(const PostChainOptions& options,
                                                      const std::span<PostPass> out)
@@ -84,9 +98,9 @@ namespace vke {
       }
     };
 
-    if (options.velocityDebug || options.lightTileDebug)
+    if (PostPass debugPass {}; postDebugPass(options, debugPass))
     {
-      append(options.velocityDebug ? PostPass::velocityDebug : PostPass::lightTileDebug);
+      append(debugPass);
 
       return count;
     }
@@ -117,7 +131,8 @@ namespace vke {
       .temporal = taaActive(settings.taa) && !debug,
       .bloom = bloomActive(settings.bloom) && !debug,
       .velocityDebug = settings.debugView == PostDebugView::velocity,
-      .lightTileDebug = showsLightTiles(settings.debugView)
+      .lightTileDebug = showsLightTiles(settings.debugView),
+      .gbufferDebug = showsGBuffer(settings.debugView)
     };
 
     return buildPostChain(options, out);
@@ -227,6 +242,7 @@ namespace vke {
       case PostPass::tonemap: return "Tonemap";
       case PostPass::velocityDebug: return "Velocity debug";
       case PostPass::lightTileDebug: return "Light tile debug";
+      case PostPass::gbufferDebug: return "G-buffer debug";
     }
 
     return "";
@@ -245,6 +261,7 @@ namespace vke {
       case PostPass::tonemap: return bloomed ? PipelineType::tonemapBloom : PipelineType::tonemap;
       case PostPass::velocityDebug: return PipelineType::velocityDebug;
       case PostPass::lightTileDebug: return PipelineType::lightTileDebug;
+      case PostPass::gbufferDebug: return PipelineType::gbufferDebug;
     }
 
     return PipelineType::tonemap;
@@ -255,6 +272,7 @@ namespace vke {
   static_assert(isValidPostChain(std::array { PostPass::temporal, PostPass::bloom, PostPass::tonemap }));
   static_assert(isValidPostChain(std::array { PostPass::velocityDebug }));
   static_assert(isValidPostChain(std::array { PostPass::lightTileDebug }));
+  static_assert(isValidPostChain(std::array { PostPass::gbufferDebug }));
 
 } // namespace vke
 

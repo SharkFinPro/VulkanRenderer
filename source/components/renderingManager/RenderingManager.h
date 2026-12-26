@@ -25,6 +25,7 @@ namespace vke {
   class LightingManager;
   class LogicalDevice;
   class PipelineManager;
+  enum class PipelineType;
   struct PostStep;
   class Profiler;
   class RenderTargetLayouts;
@@ -87,6 +88,9 @@ namespace vke {
 
     // Set 0 of the velocity debug pipeline: a view's velocity (binding 0) and depth (binding 1) images
     [[nodiscard]] vk::DescriptorSetLayout getVelocityImagesDescriptorSetLayout() const;
+
+    // Set 0 of the G-buffer debug pipeline: a view's color, specular, normal and depth images (bindings 0 to 3)
+    [[nodiscard]] vk::DescriptorSetLayout getGBufferDescriptorSetLayout() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getFogDescriptorSetLayout() const;
 
@@ -255,6 +259,16 @@ namespace vke {
     // The camera a view's light tiles are built for, which with fog holds the froxels' sample points too
     [[nodiscard]] LightTileCamera lightTileCamera(size_t viewIndex) const;
 
+    // The set a post pass reads, and the constants of the passes that are debug views of other images
+    void bindPostPassInput(size_t viewIndex,
+                           const PostStep& step,
+                           PipelineType pipelineType,
+                           const std::shared_ptr<PipelineManager>& pipelineManager) const;
+
+    // Binds the G-buffer debug pass's set and pushes its constants
+    void recordGBufferDebug(size_t viewIndex,
+                            const std::shared_ptr<PipelineManager>& pipelineManager) const;
+
     void recordLightTileDebug(size_t viewIndex,
                               const std::shared_ptr<PipelineManager>& pipelineManager,
                               const std::shared_ptr<LightingManager>& lightingManager) const;
@@ -267,9 +281,14 @@ namespace vke {
     [[nodiscard]] bool collectRenderedViews(uint32_t currentFrame);
 
     // Makes the view's target hold exactly what the view's settings ask of this frame (bloom images, velocity images,
-    // the temporal history, the debug view the post chain shows) and applies a pending View::resetMotionHistory
+    // the G-buffer, the temporal history, the debug view the post chain shows) and applies a pending
+    // View::resetMotionHistory
     void prepareViewTarget(View& view,
                            bool rendered) const;
+
+    // What a view's frame takes from the images its target holds
+    static void setTargetInfo(RenderInfo& info,
+                              const RenderTarget& target);
 
     // Marks info as recording a velocity prepass, with the previous view-projection from the target's motion history,
     // when the view has velocity images
@@ -299,8 +318,8 @@ namespace vke {
                     const std::shared_ptr<PipelineManager>& pipelineManager,
                     const std::shared_ptr<LightingManager>& lightingManager);
 
-    // The view's velocity prepass, before its scene pass; records nothing unless collectRenderedViews found the view
-    // wanting velocity
+    // The view's velocity prepass, then its G-buffer pass, before its scene pass; records nothing unless
+    // collectRenderedViews found the view wanting velocity, and no G-buffer pass unless it wants a G-buffer
     void recordViewVelocity(size_t viewIndex,
                             const std::shared_ptr<PipelineManager>& pipelineManager);
 

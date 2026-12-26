@@ -29,6 +29,19 @@ namespace vke::gps {
     .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
   };
 
+  // Writes the G-buffer pass's four attachments (velocity, color, specular, normal) without blending
+  inline std::array colorBlendAttachmentsGBuffer {
+    colorBlendAttachment, colorBlendAttachment, colorBlendAttachment, colorBlendAttachment
+  };
+
+  inline vk::PipelineColorBlendStateCreateInfo colorBlendStateGBuffer {
+    .logicOpEnable = vk::False,
+    .logicOp = vk::LogicOp::eCopy,
+    .attachmentCount = static_cast<uint32_t>(colorBlendAttachmentsGBuffer.size()),
+    .pAttachments = colorBlendAttachmentsGBuffer.data(),
+    .blendConstants = {{ 0.0f, 0.0f, 0.0f, 0.0f }}
+  };
+
   // Adds the output onto what the attachment holds
   inline vk::PipelineColorBlendAttachmentState colorBlendAttachmentAdditive {
     .blendEnable = vk::True,

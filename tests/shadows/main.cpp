@@ -184,8 +184,8 @@ namespace {
     return glm::normalize(glm::vec3(std::cos(radians) * 0.8f, -std::sin(radians), std::cos(radians) * 0.6f));
   }
 
-  // Reads --tonemap OP, --exposure EV, --auto-exposure and --debug-view none|velocity into the settings; false when
-  // argv[i] is another flag
+  // Reads --tonemap OP, --exposure EV, --auto-exposure and --debug-view NAME (parseDebugView) into the settings; false
+  // when argv[i] is another flag
   bool parsePostProcessFlag(const int argc,
                             char** argv,
                             int& i,
@@ -472,7 +472,8 @@ int main(const int argc,
     // looks at a pillar whose sun shadow only that view's cascades reach; --tonemap clamp|reinhard|aces|neutral picks
     // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
     // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
-    // --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view velocity shows the velocity buffer
+    // --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view NAME (velocity,
+    // gbufferNormal...) shows a buffer
     PostFlags postFlags;
     bool raster = false;
     bool secondView = false;
