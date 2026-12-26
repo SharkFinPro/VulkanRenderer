@@ -704,7 +704,8 @@ namespace {
     check(camera.nearPlane <= view.nearPlane && camera.farPlane >= view.farPlane, "the depth planes only move out");
 
     const std::vector<uint32_t> data = buildData(scene);
-    const std::vector<uint32_t> words = shaderData(data); // The shader reads them until the next
+    std::vector<uint32_t> words = shaderData(data);
+    shader::lightTiles = words.data(); // What the froxels' lookups read
 
     for (const Froxel& froxel : froxels)
     {
