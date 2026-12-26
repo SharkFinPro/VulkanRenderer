@@ -18,9 +18,6 @@ namespace vke {
 
   inline constexpr size_t s_maxDirectionalLights = 4;
 
-  // The shadow map bindings hold this many maps of a type
-  inline constexpr size_t s_maxShadowMapsPerType = 16;
-
   [[nodiscard]] inline float lightBrightness(const float red,
                                              const float green,
                                              const float blue,
@@ -71,30 +68,30 @@ namespace vke {
     uint32_t count = 0;
   };
 
-  // With no more lights than slots, all of them at full strength, and neither the scores nor the scratch is touched.
-  // Otherwise the best scored (of equals, the one submitted first), with strengths that reach 0 at the score of the best
-  // light left out and 1 at the score of rank Slots * 3 / 4, so a light is at 0 when it swaps with another and nothing
-  // pops. The scores must not be NaN (lightScore gives none). slots, at most Slots, uses fewer; a single slot has no
-  // better rank to fade toward, so its light is always full.
-  template <size_t Slots>
-  [[nodiscard]] LightChoice<Slots> chooseLights(const std::span<const float> scores,
-                                                std::vector<uint32_t>& scratch,
-                                                const size_t slots = Slots)
+  // Fills the first entries of lights and strengths with the lights that get the slots, and returns how many. Both hold
+  // at least as many entries as there are slots or lights, whichever is fewer. With no more lights than slots, all of
+  // them at full strength, and neither the scores nor the scratch is touched. Otherwise the best scored (of equals, the
+  // one submitted first), with strengths that reach 0 at the score of the best light left out and 1 at the score of
+  // rank slots * 3 / 4, so a light is at 0 when it swaps with another and nothing pops. The scores must not be NaN
+  // (lightScore gives none). A single slot has no better rank to fade toward, so its light is always full.
+  [[nodiscard]] inline uint32_t chooseLightSlots(const std::span<const float> scores,
+                                                 std::vector<uint32_t>& scratch,
+                                                 const size_t slots,
+                                                 const std::span<uint32_t> lights,
+                                                 const std::span<float> strengths)
   {
-    LightChoice<Slots> choice;
-
     if (slots == 0)
     {
-      return choice;
+      return 0;
     }
 
     if (scores.size() <= slots)
     {
-      choice.count = static_cast<uint32_t>(scores.size());
-      std::iota(choice.lights.begin(), choice.lights.begin() + choice.count, 0u);
-      std::fill_n(choice.strengths.begin(), choice.count, 1.0f);
+      const auto count = static_cast<uint32_t>(scores.size());
+      std::iota(lights.begin(), lights.begin() + count, 0u);
+      std::fill_n(strengths.begin(), count, 1.0f);
 
-      return choice;
+      return count;
     }
 
     scratch.resize(scores.size());
@@ -114,15 +111,25 @@ namespace vke {
 
     std::sort(scratch.begin(), scratch.begin() + slots);
 
-    choice.count = static_cast<uint32_t>(slots);
-
     for (size_t slot = 0; slot < slots; ++slot)
     {
       const float score = scores[scratch[slot]];
-      choice.lights[slot] = scratch[slot];
+      lights[slot] = scratch[slot];
       // score < full means full > cut
-      choice.strengths[slot] = score >= full ? 1.0f : (score - cut) / (full - cut);
+      strengths[slot] = score >= full ? 1.0f : (score - cut) / (full - cut);
     }
+
+    return static_cast<uint32_t>(slots);
+  }
+
+  // chooseLightSlots for Slots slots, or fewer
+  template <size_t Slots>
+  [[nodiscard]] LightChoice<Slots> chooseLights(const std::span<const float> scores,
+                                                std::vector<uint32_t>& scratch,
+                                                const size_t slots = Slots)
+  {
+    LightChoice<Slots> choice;
+    choice.count = chooseLightSlots(scores, scratch, std::min(slots, Slots), choice.lights, choice.strengths);
 
     return choice;
   }
@@ -137,8 +144,8 @@ namespace vke {
     }();
     // The shadow strength of each light with a map
     std::array<float, s_maxLightsPerType> strengthOf {};
-    // The light buffer slot each map belongs to
-    std::array<uint32_t, s_maxShadowMapsPerType> lightOf {};
+    // The light buffer slot each map belongs to. Only lights in the buffer have one, so there are no more maps in use.
+    std::array<uint32_t, s_maxLightsPerType> lightOf {};
     uint32_t count = 0;
   };
 
@@ -147,6 +154,9 @@ namespace vke {
     std::vector<uint32_t> casters;
     std::vector<float> scores;
     std::vector<uint32_t> order;
+    // The casters given the maps, and their strengths
+    std::vector<uint32_t> winners;
+    std::vector<float> strengths;
   };
 
   // Fills casters with the lights that compete for the shadow maps, ascending
@@ -209,21 +219,26 @@ namespace vke {
       scratch.scores[i] = score(scratch.casters[i]);
     }
 
-    const auto choice = chooseLights<s_maxShadowMapsPerType>(scratch.scores, scratch.order, maxMaps);
+    const size_t slots = std::min(maxMaps, scratch.casters.size());
+    scratch.winners.resize(slots);
+    scratch.strengths.resize(slots);
 
-    for (uint32_t i = 0; i < choice.count; ++i)
+    const uint32_t count = chooseLightSlots(scratch.scores, scratch.order, maxMaps, scratch.winners, scratch.strengths);
+
+    for (uint32_t i = 0; i < count; ++i)
     {
-      const uint32_t light = scratch.casters[choice.lights[i]];
+      const uint32_t caster = scratch.winners[i];
+      const uint32_t light = scratch.casters[caster];
       const auto found = std::lower_bound(chosen.begin(), chosen.end(), light);
 
-      if (found == chosen.end() || *found != light || scratch.scores[choice.lights[i]] <= 0.0f)
+      if (found == chosen.end() || *found != light || scratch.scores[caster] <= 0.0f)
       {
         continue;
       }
 
       const auto slot = static_cast<uint32_t>(found - chosen.begin());
       assignment.mapOf[slot] = static_cast<int32_t>(assignment.count);
-      assignment.strengthOf[slot] = choice.strengths[i];
+      assignment.strengthOf[slot] = scratch.strengths[i];
       assignment.lightOf[assignment.count++] = slot;
     }
 

@@ -86,20 +86,38 @@ namespace vke {
   void UniformBuffer::update(const uint32_t frame,
                              const void* data) const
   {
+    update(frame, data, m_bufferSize);
+  }
+
+  void UniformBuffer::update(const uint32_t frame,
+                             const void* data,
+                             const vk::DeviceSize size) const
+  {
     requireActive("UniformBuffer::update");
 
-    memcpy(m_uniformBuffersMapped[frame], data, m_bufferSize);
+    assert(size <= m_bufferSize);
+
+    memcpy(m_uniformBuffersMapped[frame], data, size);
   }
 
   void UniformBuffer::recordUpdate(const CommandBuffer& commandBuffer,
                                    const uint32_t frame,
                                    const void* data) const
   {
+    recordUpdate(commandBuffer, frame, data, m_bufferSize);
+  }
+
+  void UniformBuffer::recordUpdate(const CommandBuffer& commandBuffer,
+                                   const uint32_t frame,
+                                   const void* data,
+                                   const vk::DeviceSize size) const
+  {
     requireActive("UniformBuffer::recordUpdate");
 
-    assert(m_bufferSize % 4 == 0 && m_bufferSize <= 65536 && "vkCmdUpdateBuffer needs a multiple of 4 and at most 65536 bytes");
+    assert(size % 4 == 0 && size > 0 && size <= 65536 && size <= m_bufferSize &&
+           "vkCmdUpdateBuffer needs a multiple of 4 and at most 65536 bytes");
 
-    commandBuffer.updateBuffer(*m_uniformBuffers[frame], 0, m_bufferSize, data);
+    commandBuffer.updateBuffer(*m_uniformBuffers[frame], 0, size, data);
   }
 
 } // namespace vke

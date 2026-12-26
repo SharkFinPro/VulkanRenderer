@@ -22,6 +22,7 @@ namespace {
   constexpr float frameSeconds = 1.0f / 60.0f;
   constexpr float step = frameSeconds / vke::s_shadowFadeSeconds;
   constexpr float rounding = 1e-5f;
+  constexpr size_t defaultMaps = 16;
 
   int g_checks = 0;
   int g_failures = 0;
@@ -307,6 +308,31 @@ namespace {
     check(same, "the order of submission changes nothing");
   }
 
+  // More maps than the default, from fewer than the lights in the buffer to more than there are
+  void testManyMaps()
+  {
+    for (const size_t maxMaps : { size_t{ 40 }, vke::s_maxLightsPerType, size_t{ 200 } })
+    {
+      std::vector<Light> lights;
+
+      for (uint64_t id = 1; id <= 100; ++id)
+      {
+        lights.push_back({ id, static_cast<float>(101 - id) });
+      }
+
+      Frames frames;
+      frames.next(lights, maxMaps);
+      const size_t most = std::min(maxMaps, vke::s_maxLightsPerType);
+      check(frames.shown.count == most && isConsistent(frames.shown, most), "a map for each light up to the limit");
+
+      // The first light in the buffer gives its map to none, the rest keep theirs
+      lights[0].casts = false;
+      frames.next(lights, maxMaps);
+      check(frames.shown.mapOf[0] < 0 && isConsistent(frames.shown, most) && strengthOf(frames.shown, 1) == 1.0f,
+            "and one that stops casting gives it up");
+    }
+  }
+
   struct Caster {
     glm::vec3 position;
     float range;
@@ -372,7 +398,7 @@ namespace {
     const std::vector<Caster> casters = scatter(60);
     std::vector<Light> previous = seenFrom(casters, 0.0f);
     Frames frames;
-    frames.next(previous, vke::s_maxShadowMapsPerType);
+    frames.next(previous, defaultMaps);
     Turn turn;
     const int steps = static_cast<int>(720.0f / (degreesPerSecond * frameSeconds));
 
@@ -381,8 +407,8 @@ namespace {
       const std::vector<Light> lights = seenFrom(casters, static_cast<float>(i) * degreesPerSecond * frameSeconds);
       const vke::ShadowMapAssignment shown = frames.shown;
       const vke::ShadowMapAssignment asked = frames.target;
-      frames.next(lights, vke::s_maxShadowMapsPerType);
-      turn.consistent = turn.consistent && isConsistent(frames.shown, vke::s_maxShadowMapsPerType);
+      frames.next(lights, defaultMaps);
+      turn.consistent = turn.consistent && isConsistent(frames.shown, defaultMaps);
 
       for (size_t slot = 0; slot < lights.size(); ++slot)
       {
@@ -423,12 +449,12 @@ namespace {
 
     for (int i = 0; i <= 90; ++i)
     {
-      frames.next(seenFrom(casters, static_cast<float>(i) * 3.0f), vke::s_maxShadowMapsPerType);
+      frames.next(seenFrom(casters, static_cast<float>(i) * 3.0f), defaultMaps);
     }
 
     for (int i = 0; i < 60; ++i)
     {
-      frames.next(seenFrom(casters, 270.0f), vke::s_maxShadowMapsPerType);
+      frames.next(seenFrom(casters, 270.0f), defaultMaps);
     }
 
     bool plain = frames.shown.count > 0;
@@ -453,6 +479,7 @@ int main()
   testFreeMapsGoByImpact();
   testSubmittedTwice();
   testReordered();
+  testManyMaps();
   testTurning();
   testSettles();
 

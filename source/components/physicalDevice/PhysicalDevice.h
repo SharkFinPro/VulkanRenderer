@@ -126,6 +126,9 @@ namespace vke {
     // Slots of the ray tracing texture array, from this device's descriptor limits (see rayTracingTextureCapacity).
     [[nodiscard]] uint32_t getRayTracingTextureCapacity() const;
 
+    // The most shadow maps of each type this device can bind (see maxShadowMapLimits). The lighting set is sized by it.
+    [[nodiscard]] ShadowMapLimits getMaxShadowMaps() const;
+
     // The features the engine enables; the suitability check tests exactly these.
     using FeatureChain = vk::StructureChain<
       vk::PhysicalDeviceFeatures2,
