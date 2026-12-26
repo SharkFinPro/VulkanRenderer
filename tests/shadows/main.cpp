@@ -316,7 +316,7 @@ namespace {
     int taaToggleFrames = 0;
     int fogToggleFrames = 0;
     bool orbitCamera = false;
-    vke::ViewShading shading = vke::ViewShading::forward;
+    vke::ViewShading shading = vke::ViewShading::deferred;
   };
 
   // Reads any of the shading, post processing, bloom and motion flags; false when argv[i] is another flag
@@ -475,7 +475,7 @@ int main(const int argc,
     // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
     // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
     // --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view NAME (velocity,
-    // gbufferNormal...) shows a buffer; --deferred shades the views deferred (raster)
+    // gbufferNormal...) shows a buffer; --forward shades the views forward
     PostFlags postFlags;
     bool raster = false;
     bool secondView = false;

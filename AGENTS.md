@@ -94,9 +94,8 @@
 - **Rendering.** `RenderingManager` renders the application's `View`s (created and destroyed at runtime; the engine
   creates none) offscreen, each in an ImGui window or filling the main window, plus the swapchain pass, and delegates to
   `Renderer3D` and `Renderer2D`. Every pass reads objects from one per-frame scene set and draws sorted, culled,
-  instanced runs; a view can light its objects and volume surfaces deferred, and optional ray tracing composites into
-  the same pass. `FrameScheduler` owns all frame synchronization
-  (one timeline semaphore).
+  instanced runs; a view lights its objects and volume surfaces deferred unless set to forward, and optional ray
+  tracing composites into the same pass. `FrameScheduler` owns all frame synchronization (one timeline semaphore).
 - **Pipelines.** `PipelineManager` builds and owns pipelines keyed by the `PipelineType` enum, the central key tying
   render requests to pipelines, with one shared descriptor set numbering.
 - **Resources.** `AssetManager` loads and owns textures, models, render objects, materials, fonts, smoke systems,
