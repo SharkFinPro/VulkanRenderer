@@ -23,6 +23,11 @@ namespace vke {
     uint32_t directionalLights = 4;
   };
 
+  [[nodiscard]] constexpr uint32_t countOf(const ShadowMapLimits& limits)
+  {
+    return limits.pointLights + limits.spotLights + limits.directionalLights;
+  }
+
   // The most any device is taken to bind
   inline constexpr ShadowMapLimits s_shadowMapCeiling { 256, 256, 64 };
 
@@ -37,9 +42,8 @@ namespace vke {
   [[nodiscard]] constexpr ShadowMapLimits maxShadowMapLimits(const SamplerLimits& limits)
   {
     constexpr ShadowMapLimits byDefault;
-    constexpr uint32_t defaultMaps = byDefault.pointLights + byDefault.spotLights + byDefault.directionalLights;
-    constexpr uint32_t ceilingMaps = s_shadowMapCeiling.pointLights + s_shadowMapCeiling.spotLights +
-                                     s_shadowMapCeiling.directionalLights;
+    constexpr uint32_t defaultMaps = countOf(byDefault);
+    constexpr uint32_t ceilingMaps = countOf(s_shadowMapCeiling);
 
     const uint32_t smallest = std::min({ limits.perStageSamplers, limits.perStageSampledImages, limits.perSetSamplers,
                                          limits.perSetSampledImages, limits.perStageResources });
@@ -103,20 +107,36 @@ namespace vke {
       return m_held;
     }
 
-    // Holds no more than this many from now on, and forgets any failure; returns how many to hold
-    size_t limit(const size_t most)
+    // Holds no more than this many from now on, and forgets any failure; returns how many to hold. The maps it lets go,
+    // of this type or another, may keep their memory for some frames, so a failure in the next freeingFrames is tried
+    // again the frame after.
+    size_t limit(const size_t most,
+                 const uint32_t freeingFrames)
     {
       m_held = std::min(m_held, most);
-      m_most = std::numeric_limits<size_t>::max();
+      m_most = s_noFailure;
+      m_freeingFrames = freeingFrames;
 
       return m_held;
     }
 
-    // There is no memory for more than the maps made: no more are asked for until limit()
-    void fail(const size_t made)
+    // Once per frame, before getMost() is asked for
+    void startFrame()
+    {
+      if (m_freeingFrames > 0)
+      {
+        --m_freeingFrames;
+        m_most = s_noFailure;
+      }
+    }
+
+    // There is no memory for more than the maps made. Returns whether that stands until limit(), and is not tried again.
+    [[nodiscard]] bool fail(const size_t made)
     {
       m_most = made;
       m_held = std::min(m_held, made);
+
+      return m_freeingFrames == 0;
     }
 
     // The most maps there is memory for, as far as is known
@@ -126,9 +146,12 @@ namespace vke {
     }
 
   private:
+    static constexpr size_t s_noFailure = std::numeric_limits<size_t>::max();
+
     std::vector<uint32_t> m_idleFrames;
     size_t m_held = 0;
-    size_t m_most = std::numeric_limits<size_t>::max();
+    size_t m_most = s_noFailure;
+    uint32_t m_freeingFrames = 0;
   };
 
 } // namespace vke

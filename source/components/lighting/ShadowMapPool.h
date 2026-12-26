@@ -19,7 +19,8 @@ namespace vke {
   // for its first barrier, and one that is no longer needed is retired.
   //
   // When there is no memory for a map, the pool keeps the ones it has and makes no more until limit() is called, and
-  // says so on std::cerr the first time.
+  // says so on std::cerr the first time. In the frames right after limit() it tries again, since maps that were just
+  // freed keep their memory until the frames in flight end.
   class ShadowMapPool {
   public:
     struct MapShape {
@@ -31,6 +32,9 @@ namespace vke {
     // type names the light type in messages, and must outlive the pool
     ShadowMapPool(const MapShape& shape,
                   const char* type);
+
+    // Once per frame, before getMost and lend
+    void startFrame();
 
     // Makes maps 0 to count - 1 usable this frame, or to getMost() - 1 when memory runs out first, and works toward
     // holding wanted, one more a frame. Once per frame, also with 0, so that idle maps are freed in time.

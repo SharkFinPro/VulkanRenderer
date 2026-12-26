@@ -345,10 +345,9 @@ namespace vke {
       return 1;
     }
 
-    const ShadowMapLimits shadowMaps = getMaxShadowMaps();
-
+    // The reserve covers the default maps
     return rayTracingTextureCapacity(getSamplerLimits(m_physicalDevice),
-                                     shadowMaps.pointLights + shadowMaps.spotLights + shadowMaps.directionalLights);
+                                     countOf(getMaxShadowMaps()) - countOf(ShadowMapLimits{}));
   }
 
   ShadowMapLimits PhysicalDevice::getMaxShadowMaps() const

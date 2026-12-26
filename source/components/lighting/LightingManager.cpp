@@ -608,6 +608,7 @@ namespace vke {
     const auto choice = chooseType<Slots>(submitted, chosen, pool.getType());
     const auto lit = std::span<const uint32_t>(choice.lights).first(choice.count);
 
+    pool.startFrame();
     assignMaps(submitted, views, lit, std::min(maxMaps, pool.getMost()), seconds, chosen);
     pool.lend(m_logicalDevice, chosen.shadows.count, chosen.wantedMaps);
 

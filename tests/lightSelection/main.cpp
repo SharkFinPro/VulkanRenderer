@@ -616,7 +616,7 @@ namespace {
     check(usage.use(9, 20) == 9, "maps are asked for as before");
 
     // The eighth could not be made
-    usage.fail(7);
+    static_cast<void>(usage.fail(7));
     check(usage.getMost() == 7 && usage.use(9, 20) == 7 && usage.use(7, 20) == 7,
           "after a failure no more maps are asked for, in use or ahead of need");
 
@@ -626,7 +626,23 @@ namespace {
     }
 
     check(usage.use(20, 20) == 7, "also after some were freed for being idle");
-    check(usage.limit(16) == 7 && usage.getMost() > 16 && usage.use(9, 9) == 9, "until the limit is set again");
+    check(usage.limit(16, 0) == 7 && usage.getMost() > 16 && usage.use(9, 9) == 9, "until the limit is set again");
+  }
+
+  void testFailureWhileMapsAreFreed()
+  {
+    vke::ShadowMapUsage usage;
+    static_cast<void>(usage.limit(16, 2));
+    usage.startFrame();
+    static_cast<void>(usage.use(9, 9));
+    check(!usage.fail(3) && usage.getMost() == 3, "right after the limits are set a failure holds for its frame");
+
+    usage.startFrame();
+    check(usage.getMost() > 16 && usage.use(9, 9) == 9, "and is tried again in the next");
+    check(usage.fail(5), "until the freed maps' memory must be back");
+
+    usage.startFrame();
+    check(usage.getMost() == 5 && usage.use(9, 9) == 5, "from when on a failure stands");
   }
 
   void testMapsUsedNowAndThen()
@@ -641,8 +657,8 @@ namespace {
     }
 
     check(held, "maps used now and then are kept");
-    check(usage.limit(3) == 3 && usage.use(1, 1) == 3, "a lowered limit frees the maps past it at once");
-    check(usage.limit(16) == 3, "a raised limit makes none");
+    check(usage.limit(3, 0) == 3 && usage.use(1, 1) == 3, "a lowered limit frees the maps past it at once");
+    check(usage.limit(16, 0) == 3, "a raised limit makes none");
   }
 
   void testMapsKeptOutOfView()
@@ -714,6 +730,7 @@ int main()
   testMapUsage();
   testManyMapsUsed();
   testNoMemoryForAMap();
+  testFailureWhileMapsAreFreed();
   testMapsUsedNowAndThen();
   testMapsKeptOutOfView();
   testAThousandLights();

@@ -29,8 +29,9 @@ namespace vke {
   // CpuProfileScope. See docs/architecture/profiling.md.
   class Profiler final : public DeviceObject {
   public:
-    // GPU spans one frame can time; the ones after them are not timed. Each rendered view adds about seven, so this
-    // covers a few dozen views with room for the frame's own passes.
+    // GPU spans one frame can time; the ones after them are not timed. Each rendered view adds about seven
+    // and each point or spot light shadow map one, so this covers a few dozen views, or fewer with the shadow map limits
+    // raised.
     static constexpr uint32_t maxGpuSpansPerFrame = 256;
 
     explicit Profiler(std::shared_ptr<LogicalDevice> logicalDevice);

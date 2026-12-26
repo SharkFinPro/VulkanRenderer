@@ -20,14 +20,15 @@ namespace vke {
   // Upper bound on the ray tracing texture array, however large the device limits are.
   inline constexpr uint32_t s_rayTracingTextureCeiling = 8192;
 
-  // Samplers the other bindings of the ray tracing pipeline use (the volume palettes) plus headroom.
+  // Samplers the other bindings of the ray tracing pipeline use (the volume palettes, the lighting set's default
+  // shadow maps) plus headroom.
   inline constexpr uint32_t s_rayTracingSamplerReserve = 512;
 
   // Slots the ray tracing texture array is allocated with: the smallest of the limits less the reserve, between 1 and
   // the ceiling. The layout, the descriptor pool and the slot table all use this one value. layoutSamplers is what the
-  // pipeline layout holds for other stages (the lighting set's shadow maps), which counts against the per set limits
-  // alone. Limits below the reserve can't hold the other bindings either; no ray tracing device reports them, and the
-  // clamp only keeps the count valid.
+  // pipeline layout holds for other stages past the reserve (the shadow maps beyond the default ones), which counts
+  // against the per set limits alone. Limits below the reserve can't hold the other bindings either; no ray tracing
+  // device reports them, and the clamp only keeps the count valid.
   [[nodiscard]] constexpr uint32_t rayTracingTextureCapacity(const SamplerLimits& limits,
                                                              const uint32_t layoutSamplers = 0)
   {

@@ -12,6 +12,11 @@ namespace vke {
       m_type(type)
   {}
 
+  void ShadowMapPool::startFrame()
+  {
+    m_usage.startFrame();
+  }
+
   void ShadowMapPool::lend(const std::shared_ptr<LogicalDevice>& logicalDevice,
                            const size_t count,
                            const size_t wanted)
@@ -40,7 +45,8 @@ namespace vke {
   void ShadowMapPool::limit(LogicalDevice& logicalDevice,
                             const size_t most)
   {
-    shrink(logicalDevice, m_usage.limit(most));
+    // A retired map is destroyed within the frames in flight and the one that retires it
+    shrink(logicalDevice, m_usage.limit(most, logicalDevice.getMaxFramesInFlight() + 2));
   }
 
   const ImageResource& ShadowMapPool::getMap(const size_t map) const
@@ -74,9 +80,9 @@ namespace vke {
 
   void ShadowMapPool::stopAtOutOfMemory(const char* error)
   {
-    m_usage.fail(m_maps.size());
+    const bool stands = m_usage.fail(m_maps.size());
 
-    if (!m_reportedOutOfMemory)
+    if (stands && !m_reportedOutOfMemory)
     {
       m_reportedOutOfMemory = true;
       std::cerr << "No memory for another " << m_type << " light shadow map (" << error << "); " << m_maps.size()

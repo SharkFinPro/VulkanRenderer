@@ -23,7 +23,8 @@ keep. The full notes are in
   apply in both (the one exception, a negligible light's shadow ray skipped in the hit shader, is in the design note).
   The traced path has no shadow range, so they agree only within it.
 - Limits: 64 point, 64 spot and 4 directional lights per frame, and `ShadowMapLimits` shadow maps of each type, up to
-  what the device binds (`maxShadowMapLimits`). Don't assume maps fit in 64: only lights in use bound them.
+  what the device binds (`maxShadowMapLimits`). The limits can exceed 64, but the maps in
+  use never exceed the lit lights, which is what sizes per-map arrays.
   `lights/LightSelection.h` (test `lightSelection`) is the one rule that chooses among more, applied once in `update`,
   which needs the rendered views' cameras and frustums. Lit lights go by nearness, shadow maps by `ShadowImpact.h`
   (test `shadowImpact`): a shadow lookup outside every view's frustum would break it. `ShadowFade.h` (test
