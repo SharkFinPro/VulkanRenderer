@@ -130,11 +130,12 @@ jobs:
           restore-keys: vcpkg-${{ matrix.os }}-
 
       - name: Set up ccache (Linux)
+        # Not on the release branch: the binaries it publishes are compiled from scratch.
         # The sloppiness and the two compiler flags are what ccache needs to handle precompiled headers: clang otherwise
         # stores the headers' times in one and rejects it on a fresh checkout.
         # ccache splits the size limit over 16 directories, so it has to be far above the total for the large
         # precompiled headers not to evict each other.
-        if: ${{ startsWith(matrix.os, 'ubuntu') }}
+        if: ${{ startsWith(matrix.os, 'ubuntu') && github.ref != 'refs/heads/release' }}
         shell: bash
         run: |
           {
@@ -155,8 +156,8 @@ jobs:
         # Depend mode takes the headers from the compiler's own list. Without it ccache preprocesses each file it has to
         # compile, which makes a build with an empty cache much slower.
         # ccache cannot cache /Zi, so a build type with debug information would also need an empty
-        # CMAKE_MSVC_DEBUG_INFORMATION_FORMAT. Release has none.
-        if: ${{ matrix.os == 'windows-latest' }}
+        # CMAKE_MSVC_DEBUG_INFORMATION_FORMAT. In Release only the utf8 check uses /Zi, so its files are not cached.
+        if: ${{ matrix.os == 'windows-latest' && github.ref != 'refs/heads/release' }}
         shell: bash
         env:
           CCACHE_VERSION: 4.14.4
