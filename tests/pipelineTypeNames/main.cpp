@@ -43,7 +43,7 @@ namespace {
 
     check(allNamed, "every pipeline type has a name");
     check(allDistinct, "pipeline type names are distinct");
-    check(vke::pipelineTypeCount == static_cast<size_t>(vke::PipelineType::gbufferDebug) + 1,
+    check(vke::pipelineTypeCount == static_cast<size_t>(vke::PipelineType::deferredLighting) + 1,
           "the count follows the last enumerator");
     check(vke::pipelineTypeName(static_cast<vke::PipelineType>(vke::pipelineTypeCount)).empty(),
           "a value past the last enumerator has no name");
@@ -55,7 +55,7 @@ namespace {
     check(vke::pipelineTypeName(vke::PipelineType::object) == "object", "object is named object");
     check(vke::pipelineTypeName(vke::PipelineType::offscreenToSwapchain) == "offscreenToSwapchain",
           "offscreenToSwapchain is named as spelled");
-    check(vke::pipelineTypeName(vke::PipelineType::volumeSurfaceOutlineMask) == "volumeSurfaceOutlineMask",
+    check(vke::pipelineTypeName(vke::PipelineType::deferredLighting) == "deferredLighting",
           "the last name is its spelling");
   }
 

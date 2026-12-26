@@ -4,6 +4,7 @@
 #include <source/components/assets/textures/Texture2D.h>
 #include <source/components/imGui/ImGuiInstance.h>
 #include <source/components/lighting/LightingManager.h>
+#include "../common/shading.h"
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/components/pipelines/implementations/vertexInputs/Vertex.h>
 #include <source/components/profiler/Profiler.h>
@@ -50,6 +51,7 @@ struct Options {
   uint32_t frameRateLimit = 0;
   uint32_t uniqueTextures = 0;
   bool rayTracing = false;
+  vke::ViewShading shading = vke::ViewShading::forward;
   std::optional<vke::PresentMode> presentMode;
 };
 
@@ -168,14 +170,15 @@ int main(int argc, char** argv)
     if (!parseOptions(argc, argv, options))
     {
       std::cerr << "Usage: manyObjects [--objects N (>= 1)] [--frames N] [--warmup N] [--frame-rate-limit N (0 = unlimited)]"
-                << " [--unique-textures N] [--ray-tracing]"
+                << " [--unique-textures N] [--ray-tracing] [--deferred]"
                 << " [--present-mode fifo|fifoRelaxed|mailbox|immediate]" << std::endl;
       return EXIT_FAILURE;
     }
 
     vke::VulkanEngine renderer(createConfig(options));
 
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+    const auto sceneView = renderer.getRenderingManager()->createView(
+      { .name = "Scene View", .camera = renderer.getCamera(), .shading = options.shading });
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
@@ -340,6 +343,10 @@ bool parseOptions(const int argc,
     else if (std::strcmp(argv[i], "--ray-tracing") == 0)
     {
       options.rayTracing = true;
+      continue;
+    }
+    else if (parseShadingFlag(argv[i], options.shading))
+    {
       continue;
     }
     else if (std::strcmp(argv[i], "--present-mode") == 0)

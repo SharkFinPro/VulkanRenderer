@@ -18,6 +18,24 @@ namespace vke {
     mainWindow   // fills the main window, drawn to the swapchain before ImGui; at most one such view
   };
 
+  // How a view's objects and volume surfaces are lit. Everything else is drawn forward in both.
+  enum class ViewShading : uint32_t {
+    forward, // each is lit as it is drawn
+    deferred // they are drawn into the G-buffer and each pixel is lit once, in a full screen pass
+  };
+
+  [[nodiscard]] constexpr bool isValidViewShading(const ViewShading shading)
+  {
+    return shading == ViewShading::forward || shading == ViewShading::deferred;
+  }
+
+  // What a view is rendered with: its choice, but forward while ray tracing, which has no lighting pass
+  [[nodiscard]] constexpr ViewShading effectiveShading(const ViewShading shading,
+                                                       const bool rayTraced)
+  {
+    return rayTraced ? ViewShading::forward : shading;
+  }
+
   // What a new view's name and presentation are checked against
   struct LiveViewInfo {
     std::string_view name;

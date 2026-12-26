@@ -124,6 +124,11 @@ namespace vke {
 
     [[nodiscard]] PostDebugView getDebugView() const;
 
+    // Whether the view's frame lights its G-buffer in a deferred lighting pass, decided with the images it holds
+    void setDeferred(bool deferred);
+
+    [[nodiscard]] bool isDeferred() const;
+
     // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: a
     // target in use is replaced instead (View::resizeRenderTarget). The bloom,
     // velocity, G-buffer, temporal and fog images are dropped, to be built again at the new size by their set...Wanted
@@ -231,6 +236,8 @@ namespace vke {
     std::shared_ptr<FogTarget> m_fogTarget;
 
     PostDebugView m_debugView = PostDebugView::none;
+
+    bool m_deferred = false;
 
     vk::Extent2D m_extent{0, 0};
 

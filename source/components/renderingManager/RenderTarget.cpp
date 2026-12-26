@@ -442,6 +442,16 @@ namespace vke {
     return m_debugView;
   }
 
+  void RenderTarget::setDeferred(const bool deferred)
+  {
+    m_deferred = deferred;
+  }
+
+  bool RenderTarget::isDeferred() const
+  {
+    return m_deferred;
+  }
+
   void RenderTarget::resetOptionalTargets()
   {
     m_bloomTarget.reset();

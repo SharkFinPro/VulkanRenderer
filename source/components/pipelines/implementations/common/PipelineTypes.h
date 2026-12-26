@@ -60,7 +60,8 @@
   X(volumeSurfaceOutlineMask) \
   X(gbufferObject) \
   X(gbufferVolumeSurface) \
-  X(gbufferDebug)
+  X(gbufferDebug) \
+  X(deferredLighting)
 
 namespace vke {
 
@@ -200,8 +201,8 @@ namespace vke {
   }
 
   // The G-buffer pipeline that draws a main pass pipeline's geometry, or none when the G-buffer does not hold it. In a
-  // view with a G-buffer these draw in the G-buffer pass in place of the velocity prepass, and the rest stay in the
-  // velocity prepass.
+  // view with a G-buffer these draw in the G-buffer pass, which comes first, in place of the velocity pass, and the
+  // rest stay in the velocity pass, which then comes after the scene pass.
   [[nodiscard]] constexpr std::optional<PipelineType> gbufferPipelineFor(const PipelineType pipelineType)
   {
     switch (pipelineType)
@@ -217,8 +218,9 @@ namespace vke {
     return std::nullopt;
   }
 
-  // The velocity variant the velocity prepass draws a main pass pipeline's geometry with, or none when it has none or
-  // the view's G-buffer pass draws it instead
+  // The velocity variant the velocity pass draws a main pass pipeline's geometry with, or none when it has none or the
+  // view's G-buffer pass draws it instead. After a G-buffer pass the two share one depth, so what is nearest of both
+  // holds the pixel's velocity and depth, and the G-buffer's surface keeps a tie.
   [[nodiscard]] constexpr std::optional<VelocityVariant> velocityPassPipelineFor(const PipelineType pipelineType,
                                                                                  const bool gbuffer)
   {

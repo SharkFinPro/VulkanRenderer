@@ -318,8 +318,12 @@ namespace vke {
                     const std::shared_ptr<PipelineManager>& pipelineManager,
                     const std::shared_ptr<LightingManager>& lightingManager);
 
-    // The view's velocity prepass, then its G-buffer pass, before its scene pass; records nothing unless
-    // collectRenderedViews found the view wanting velocity, and no G-buffer pass unless it wants a G-buffer
+    // The view's G-buffer pass, before its scene pass. Only for a view whose RenderInfo::gbuffer was set.
+    void recordViewGBuffer(size_t viewIndex,
+                           const std::shared_ptr<PipelineManager>& pipelineManager);
+
+    // The view's velocity pass: before its scene pass without a G-buffer, and after it with one. Only for a view whose
+    // RenderInfo::velocity was set.
     void recordViewVelocity(size_t viewIndex,
                             const std::shared_ptr<PipelineManager>& pipelineManager);
 
@@ -327,12 +331,17 @@ namespace vke {
     void recordViewPicking(size_t viewIndex,
                            const std::shared_ptr<PipelineManager>& pipelineManager);
 
-    // The view's velocity prepass when it has one, then its scene pass: the traced image composited or the raster
-    // scene, then the overlays
+    // The view's scene pass with the passes into its velocity, depth and G-buffer images around it
     void recordViewScene(size_t viewIndex,
                          bool traced,
                          const std::shared_ptr<PipelineManager>& pipelineManager,
                          const std::shared_ptr<LightingManager>& lightingManager);
+
+    // The traced image composited or the raster scene, then the overlays
+    void recordViewScenePass(size_t viewIndex,
+                             bool traced,
+                             const std::shared_ptr<PipelineManager>& pipelineManager,
+                             const std::shared_ptr<LightingManager>& lightingManager);
 
     // The post chain over the view's scene color, ending in its display image: the fog, the exposure, then the chain's
     // passes, with the temporal resolve and the bloom when the view's target holds their images (as

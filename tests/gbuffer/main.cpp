@@ -152,27 +152,30 @@ namespace {
 
   void testWanted()
   {
+    constexpr vke::ViewShading forward = vke::ViewShading::forward;
     vke::PostProcessSettings settings;
 
-    check(!vke::gbufferWanted(settings) && !vke::velocityWanted(settings), "a view wants neither by default");
+    check(!vke::gbufferWanted(settings, forward) && !vke::velocityWanted(settings, forward),
+          "a forward view wants neither by default");
 
     settings.taa.enabled = true;
     settings.fog.enabled = true;
     settings.bloom.enabled = true;
-    check(!vke::gbufferWanted(settings), "no post effect wants a G-buffer");
+    check(!vke::gbufferWanted(settings, forward), "no post effect wants a G-buffer");
 
     for (const PostDebugView view : s_otherViews)
     {
       settings = {};
       settings.debugView = view;
-      check(!vke::gbufferWanted(settings), "no other debug view wants a G-buffer");
+      check(!vke::gbufferWanted(settings, forward), "no other debug view wants a G-buffer");
     }
 
     for (const PostDebugView view : s_gbufferViews)
     {
       settings = {};
       settings.debugView = view;
-      check(vke::gbufferWanted(settings) && vke::velocityWanted(settings) && vke::isValidPostProcessSettings(settings),
+      check(vke::gbufferWanted(settings, forward) && vke::velocityWanted(settings, forward)
+            && vke::isValidPostProcessSettings(settings),
             "a G-buffer debug view is valid and wants the G-buffer, so velocity and depth too");
     }
   }

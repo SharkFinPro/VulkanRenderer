@@ -287,19 +287,19 @@ namespace {
   {
     vke::PostProcessSettings settings;
 
-    check(settings.debugView == vke::PostDebugView::none && !vke::velocityWanted(settings),
+    check(settings.debugView == vke::PostDebugView::none && !vke::velocityWanted(settings, vke::ViewShading::forward),
           "a view wants no velocity by default");
 
     settings.debugView = vke::PostDebugView::velocity;
 
-    check(vke::velocityWanted(settings) && vke::isValidPostProcessSettings(settings),
+    check(vke::velocityWanted(settings, vke::ViewShading::forward) && vke::isValidPostProcessSettings(settings),
           "the velocity debug view wants velocity and is valid");
 
     for (const vke::PostDebugView view : { vke::PostDebugView::lightTiles, vke::PostDebugView::lightTilesWalked })
     {
       settings.debugView = view;
 
-      check(vke::velocityWanted(settings) && vke::isValidPostProcessSettings(settings),
+      check(vke::velocityWanted(settings, vke::ViewShading::forward) && vke::isValidPostProcessSettings(settings),
             "a light tile debug view wants the depth and is valid");
     }
 

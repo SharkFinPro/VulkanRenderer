@@ -188,9 +188,10 @@ the transform.
 
 ## Velocity buffer
 
-- A view that wants velocity (`velocityWanted(settings)` in `PostProcess.h`: a debug view, temporal anti-aliasing, fog,
-  which reads only its depth, and the [G-buffer](#g-buffer)) records a velocity prepass, a "Velocity" GPU span before
-  its "Scene" span, into a `VelocityTarget`: a single-sample `velocityFormat` image (RG16F) and a single-sample depth
+- A view that wants velocity (`velocityWanted(settings, shading)` in `PostProcess.h`: a debug view, temporal
+  anti-aliasing, fog, which reads only its depth, and the [G-buffer](#g-buffer)) records a velocity prepass, a
+  "Velocity" GPU span before its "Scene" span (after it in a view with a G-buffer), into a `VelocityTarget`: a
+  single-sample `velocityFormat` image (RG16F) and a single-sample depth
   image (`PhysicalDevice::findDepthFormat`), at the view's extent, both sampled by later passes through one set
   (`RenderTargetLayouts::getVelocityImagesDescriptorSetLayout`: velocity at binding 0, depth at 1, readable by the
   fragment and compute stages; the temporal resolve reads it in the fragment stage). A view that does not want it
@@ -205,8 +206,9 @@ the transform.
   belongs only in the matrices that place `gl_Position`; the velocity matrices live apart in `VelocityCamera`
   (`shaders/common/VelocityData.glsl`), so the jitter of temporal anti-aliasing never reaches them; the prepass's
   `gl_Position` takes the jittered scene camera, so its depth lines up with the scene's pixels.
-- The prepass is its own dynamic rendering pass (clear velocity to 0, depth to 1); for a view with a
-  [G-buffer](#g-buffer) it is split in two. It reuses the view's culled, sorted
+- The prepass is its own dynamic rendering pass (clear velocity to 0, depth to 1). In a view with a
+  [G-buffer](#g-buffer) the G-buffer pass clears and draws its share first, and the velocity pass follows the scene
+  pass, adding the rest. It reuses the view's culled, sorted
   draw lists (`Renderer3D::renderVelocity`; nothing is culled or sorted again) and draws the opaque geometry through
   the velocity variants (`velocityPipelineFor` in `PipelineTypes.h`, which also says whether the variant declares the
   main pipeline's push constants): object, ellipticalDots, noisyEllipticalDots and cubeMap share
@@ -250,8 +252,9 @@ the transform.
 
 ## G-buffer
 
-- What a view's surfaces hold for a full-screen pass to light them from. A view has one while `gbufferWanted(settings)`
-  (`PostProcess.h`) holds, which only its debug views make true; `collectRenderedViews` decides it once per frame
+- What a view's surfaces hold for a full-screen pass to light them from. A view has one while
+  `gbufferWanted(settings, shading)` (`PostProcess.h`) holds, for [deferred shading](#deferred-shading) and for its
+  G-buffer debug views; `collectRenderedViews` decides it once per frame
   (`RenderInfo::gbuffer`). A view without one records no pass or barrier for it and holds no image or set. It is
   rasterized, for a ray traced view too, single sample, at the view's extent.
 - It implies velocity: the velocity and depth images are those of the view's `VelocityTarget`, so there are no variants
@@ -269,25 +272,72 @@ the transform.
   8 bits keep them to within half a step (filtering blends texels). RG16F is used because the spec requires it as a
   color attachment, which it does not for the 16 bit normalized formats. A stored normal is within about 0.001 radians
   of the one encoded. A zero normal encodes as +Z.
-- Two passes take the place of the one velocity prepass, both from the view's culled, sorted draw lists:
-  1. the velocity pass ("Velocity" span) clears velocity and depth and draws only what the G-buffer does not hold
-     (`velocityPassPipelineFor`);
-  2. the G-buffer pass ("G-buffer" span) loads both, clears the other three images and draws what
-     `gbufferPipelineFor` (`PipelineTypes.h`) takes: the `object` pipeline and the volume surfaces.
+- The order of a view with a G-buffer, around its scene pass, from the view's culled, sorted draw lists:
+  1. the G-buffer pass ("G-buffer" span) clears all five images and draws what `gbufferPipelineFor`
+     (`PipelineTypes.h`) takes: the `object` pipeline and the volume surfaces. So a pixel is marked wherever such a
+     surface is, also where something drawn later lies in front of it, with that surface's own depth;
+  2. the scene pass, whose [lighting pass](#deferred-shading) of a deferred view reads that depth. Nothing else
+     recorded before or inside the scene pass may read the velocity or depth images, which are not complete yet;
+  3. the velocity pass ("Velocity" span, after "Scene") loads velocity and depth and draws only what the G-buffer does
+     not hold (`velocityPassPipelineFor`), so the post chain reads the velocity and depth of what is nearest, the same
+     as after the one velocity prepass of a view without a G-buffer. Where two surfaces tie in depth, the G-buffer's
+     keeps the pixel.
 
-  Both test and write the one depth, so a surface behind the first pass's geometry leaves its pixel unmarked, and one
-  in front takes it. Where two surfaces tie in depth, the one drawn first wins, so a G-buffer can change which of the
-  two gives such a pixel its velocity. `VelocityTarget::suspendRendering` orders the second pass's use of velocity and
-  depth after the first's, and `GBufferTarget::endRendering` leaves all five images readable by the fragment and
-  compute stages.
+  The barriers, the passes running even with nothing to draw:
+
+  | When | Images | Source stages and access | Destination stages and access | Layout |
+  |------|--------|--------------------------|-------------------------------|--------|
+  | before the G-buffer pass | all five | fragment, compute shader; none | color output, color write (depth: fragment tests, depth read, write) | undefined to attachment |
+  | after it | color, specular, normal | color output, color write | fragment, compute shader; sampled read | to shader read only |
+  | after it (`readDepth`) | depth | fragment tests, depth write | fragment, compute shader; sampled read | to depth read only |
+  | before the velocity pass (`resumeRendering`) | velocity | color output, color write | color output, color read, write | stays attachment |
+  | | depth | fragment, compute shader; none | fragment tests, depth read, write | to depth attachment |
+  | after it (`endRendering`) | velocity, depth | color output, color write (depth: fragment tests, depth write) | fragment, compute shader; sampled read | to read only |
+
+  "Fragment tests" is both the early and the late stage.
 - The G-buffer's vertex shaders place `gl_Position` as the forward ones do, and its fragment shaders take albedo,
   specular color and normal through the includes the forward shaders use (`ObjectMaterial.glsl`,
   `VolumeSurfaceMaterial.glsl`). The velocity and depth are single sample, so at a silhouette they need not match the
   multisampled scene pass sample for sample.
 - The debug views (`post/GBufferDebug.frag`, `PostPass::gbufferDebug`, `--debug-view gbufferColor`,
   `gbufferSpecular`, `gbufferNormal` or `gbufferDepth`) show the color, the specular color, the normal as
-  0.5 + 0.5 n, and the distance in front of the camera on a log scale up to the far plane. Unmarked pixels are
-  magenta: bright over geometry, dark over the background, and in the depth view a tint over their shade.
+  0.5 + 0.5 n, and the distance in front of the camera on a log scale up to the far plane. Color, specular and normal
+  show the G-buffer's surfaces also behind what is drawn forward, a curtain for one. The depth is read after the
+  velocity pass, so the depth view shows what is nearest. Unmarked pixels are magenta: bright over geometry, dark over
+  the background, and in the depth view a tint over their shade.
+
+## Deferred shading
+
+- `View::setShading` (`ViewConfig::shading`) picks `ViewShading::forward`, the default, or `deferred`, from the next
+  frame on. `collectRenderedViews` decides it once per frame (`effectiveShading` in `ViewRules.h`,
+  `RenderInfo::deferred`); recording never reads the view's setting. A ray traced view is shaded forward.
+- A deferred view draws what `gbufferPipelineFor` takes (the `object` pipeline and the volume surfaces) into its
+  [G-buffer](#g-buffer) only. In the scene pass a fullscreen triangle (`lighting/DeferredLighting.frag`,
+  `PipelineType::deferredLighting`, the "Deferred lighting" span inside "Scene") lights each marked pixel once and
+  writes its depth to every sample, before everything else, which is drawn forward over it as in a forward view. A
+  frame with nothing for the G-buffer draws no lighting pass.
+- The lights are summed by `common/SurfaceLighting.glsl`, which `objects.frag` and `VolumeSurface.frag` use too, from
+  the same shadow maps and the same [light tiles](lighting-and-shadows.md#light-tiles).
+- The position is rebuilt from the depth (`common/DeferredPosition.glsl`, `Deferred.h`, headless test `deferred`): the
+  view depth from the projection's terms, then the ray through the pixel's center, rotated into the world by a matrix
+  composed in double precision from the jittered projection that rasterized it. What limits it is the depth image: a
+  32 bit float depth moves a point along its ray by about d² / near / 2^25 at view depth d, so with near 0.1 and far
+  1000 about 0.00004 world units at 10, 0.004 at 100 and 0.7 at the far plane. A 24 bit depth, where the device has no
+  float one, costs about half as much again at the far plane and nothing near the camera. Raising the near plane
+  shrinks both.
+- What differs from forward shading, away from silhouettes, is rounding: that of the position, and of the 8 bit
+  colors and the octahedral normal. It shows where a light is decided by a hard step (the edge of a spot light's cone,
+  a shadow map comparison), which can fall to the other side in single pixels.
+- **Silhouettes have no multisampling.** The G-buffer is single sample, so the edges of deferred surfaces alias; use
+  temporal anti-aliasing with a deferred view.
+- What is drawn forward in front of a deferred surface keeps its multisampling: the surface is in the G-buffer behind
+  it too, so the samples a leaf or a curtain's edge leaves uncovered show that surface, lit.
+- Other effects of the one depth per pixel: a deferred surface's edge can reach into the uncovered samples of a forward
+  edge beside it, and lines and the grid lying on a deferred surface test against the depth at the pixel's center for
+  every sample.
+- **When to choose it.** Deferred shading lights each pixel once, whatever the overdraw, so it can gain where many
+  lights meet surfaces drawn over one another. It costs the G-buffer's memory (20 bytes a pixel) and passes, and the
+  multisampling of the silhouettes, so a scene with little overdraw or few lights is better left forward.
 
 ## Temporal anti-aliasing
 
@@ -341,7 +391,8 @@ the transform.
 - The history holds no frame (the resolve outputs the current color) in the first frame of a new target, which is the
   first TAA frame, one after a view-extent resize (which builds a new target), and the first frame after
   `View::resetMotionHistory()`, which also restarts the jitter phase. A history is never read before it is written.
-- Chain order: velocity prepass, scene, then post: exposure, temporal, bloom, tonemap. The automatic exposure measures
+- Chain order: velocity prepass, scene (for a view with a [G-buffer](#g-buffer), in the order given there), then post:
+  exposure, temporal, bloom, tonemap. The automatic exposure measures
   the scene image before the resolve, which is as good as after it (the resolve keeps the energy of a frame). The
   velocity debug view has no temporal pass.
 - MSAA: the resolve works on the MSAA-resolved scene image, so the device-wide sample count is as it was; with 1 sample

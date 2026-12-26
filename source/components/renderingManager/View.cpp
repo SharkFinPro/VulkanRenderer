@@ -31,6 +31,8 @@ namespace vke {
 
     setSkySettings(config.sky);
 
+    setShading(config.shading);
+
     m_renderTarget = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
   }
 
@@ -122,6 +124,21 @@ namespace vke {
   const SkySettings& View::getSkySettings() const
   {
     return m_sky;
+  }
+
+  void View::setShading(const ViewShading shading)
+  {
+    if (!isValidViewShading(shading))
+    {
+      throw std::invalid_argument("a view's shading must be forward or deferred");
+    }
+
+    m_shading = shading;
+  }
+
+  ViewShading View::getShading() const
+  {
+    return m_shading;
   }
 
   void View::resetMotionHistory()

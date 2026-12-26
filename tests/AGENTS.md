@@ -25,7 +25,7 @@ the test app catalog.
 
 ## Focused feature tests
 
-Each validates one system:
+One system each:
 
 - `mousePicking`: a "Pick on click" checkbox switches to on-request picking; `--raster` turns ray tracing off,
   `--icon-shadow` shows an icon in front of a wall under a point light (the icon casts no shadow), `--twice` also
@@ -43,20 +43,21 @@ Each validates one system:
   filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon, `--raster` turns ray tracing off,
   `--second-view` docks a "Second View" with a camera of its own beside the scene view, 190 units away at a pillar whose
   sun shadow only that view's cascades reach (with `--sun --raster`). `--tonemap clamp|reinhard|aces|neutral`,
-  `--exposure EV` and `--auto-exposure` set the views' post processing, which the "Post Processing" section of Scene
-  Options changes per view; `--bloom`, `--bloom-intensity F` and `--bloom-threshold F` turn bloom on and set it, and
-  `--bloom-toggle N` flips bloom on the first view every N frames (to validate the create and retire path). `--taa`
+  `--exposure EV` and `--auto-exposure` set the views' post processing, which Scene Options
+  changes per view; `--bloom`, `--bloom-intensity F` and `--bloom-threshold F` turn bloom on and set it, and
+  `--bloom-toggle N` flips bloom on the first view every N frames (validates create and retire). `--taa`
   turns temporal anti-aliasing on, `--taa-weight F` (0.02 to 0.5) sets its current weight, and the hidden `--taa-toggle
   N` flips it on the first view every N frames; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for
   `cubeMap`, `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
   `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, the shared parser reads them too, and the
   hidden `--fog-toggle N` flips it on the first view every N frames. `--debug-view velocity` shows the views' velocity
-  buffer (`gbufferColor`... a G-buffer channel), and the hidden `--orbit-camera` moves the first view's camera around
+  buffer (`gbufferColor`... a G-buffer channel), `--deferred` shades its views deferred (as in `manyLights`,
+  `manyObjects`, `volumeSurface`), and the hidden `--orbit-camera` moves the first view's camera around
   the scene, spins an object and adds a curtain, a textured plane and a fern, so each velocity pipeline draws motion.
 - `volumeSurface`: hold the left mouse button over the scene to add material to an edited distance field, Shift to
   carve, or tick Paint to change the material of the covered samples (a material selector over the palette). It
-  starts with a textured palette of four materials from `tests/assets` (the Textured palette box returns to the
-  default colors, Swap texture replaces material 0's albedo); two lights, a cube and a tunnel show the shadows, Pick
+  starts with a textured palette of four materials from `tests/assets` (the Textured palette box restores default
+  colors, Swap texture replaces material 0's albedo); two lights, a cube and a tunnel show the shadows, Pick
   mode and Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame
   times, edit-to-shown latency and the chunk counts, then swaps palettes and exits non-zero if that re-extracted
   anything or a 17-material palette was not refused.
@@ -69,7 +70,7 @@ Each validates one system:
   `--camera X,Y,Z`, `--slide` (moves the camera, to see shimmer) and `--frames N` as in `glass`.
 - `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
   picture; `--raster`, `--main-window`, `--camera X,Y,Z`, and `--frames N` prints the GPU time of the trace.
-- `objectLoading`: `--frames N` runs N frames and exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
+- `objectLoading`: `--frames N` runs N frames, then exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
   texture, model, render object, light, smoke system, particle system and mesh past the engine's scope, then drops
   them, which must leave no validation error and exit code 0; `--check-inert` (implies it) also calls the held
   subsystems after the engine is gone and exits non-zero unless the calls that need the GPU (including a particle
@@ -125,6 +126,6 @@ exits.
   its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles).
   `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and exits non-zero on a wrong shadow map count.
   It takes none of the flags above except `--frames`.
-- `meshStream` streams small procedural meshes through `createMesh` (or `createModel` with `--blocking`) while a
+- `meshStream` streams small procedural meshes through `createMesh` (`createModel` with `--blocking`) while a
   small scene renders (`--per-frame N`, `--lifetime N` frames), reporting create-call and frame time and frames until
   ready, and exits non-zero if a mesh never became ready or stays alive after release.

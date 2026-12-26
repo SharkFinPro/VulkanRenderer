@@ -222,14 +222,14 @@ namespace {
   {
     FogSettings fog;
 
-    check(!fogActive(fog) && !velocityWanted(PostProcessSettings {}), "off by default");
+    check(!fogActive(fog) && !velocityWanted(PostProcessSettings {}, ViewShading::forward), "off by default");
 
     fog.enabled = true;
     check(fogActive(fog), "enabled with a density");
 
     PostProcessSettings settings;
     settings.fog = fog;
-    check(velocityWanted(settings), "fog wants the depth prepass");
+    check(velocityWanted(settings, ViewShading::forward), "fog wants the depth prepass");
 
     fog.density = 0.0f;
     check(!fogActive(fog), "no density, no fog");

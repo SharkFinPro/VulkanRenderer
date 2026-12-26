@@ -45,12 +45,14 @@ namespace vke {
     // The sky of the view being drawn, which the View owns; null where no view is (a shadow map)
     const SkySettings* sky = nullptr;
 
-    // Whether the view records a velocity prepass this frame, and then the view-projection of the frame before
+    // Whether the view records a velocity pass this frame, and then the view-projection of the frame before
     // (unjittered, as viewMatrix and getProjectionMatrix() are, so the velocity of a jittered projection stays that of
     // the camera)
     bool velocity = false;
     // Whether the view records a G-buffer pass this frame (renderingManager/GBuffer.h); velocity holds then too
     bool gbuffer = false;
+    // Whether the view lights that G-buffer in a deferred lighting pass, which draws its objects and volume surfaces
+    bool deferred = false;
     // Whether the view holds fog this frame
     bool fog = false;
     // The view's first word of light tile data, when it reads light tiles (lighting/lights/LightTiles.h)

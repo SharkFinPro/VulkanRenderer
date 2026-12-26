@@ -17,7 +17,8 @@ namespace vke {
   // a pool of its own. A view has one of each, not one per frame in flight: the pass clears and writes them and the
   // passes that read them run later in the same offscreen command buffer, where the barriers order a frame's passes
   // after the previous frame's reads. The images start in UNDEFINED and each frame's first barrier takes them from
-  // whatever layout they were left in. The set is written once at construction, so the target is created before the
+  // whatever layout they were left in. In a view with a G-buffer the G-buffer pass clears and draws first, and this
+  // target's pass follows the scene pass. The set is written once at construction, so the target is created before the
   // frame that uses it is recorded, and retired whole (LogicalDevice::retire) once the view stops using it. It also
   // holds the view's motion history, so a new target, as after a resize, starts without motion.
   class VelocityTarget {
@@ -36,16 +37,25 @@ namespace vke {
 
     [[nodiscard]] MotionHistory& getMotionHistory();
 
-    // Brings both images to their attachment layouts, discarding their contents, and begins a pass that clears velocity
-    // to (0, 0) and depth to 1. Outside a render pass.
+    // The velocity pass of a view without a G-buffer: brings both images to their attachment layouts, discarding their
+    // contents, and begins a pass that clears velocity to (0, 0) and depth to 1. Outside a render pass.
     void beginRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
 
-    // Ends the pass beginRendering began but keeps both images attachments, for a further pass that loads them (the
-    // G-buffer pass), whose writes may follow this pass's
-    void suspendRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
+    // In a view with a G-buffer, whose pass comes first and clears both images (GBufferTarget::beginRendering):
 
-    // Ends the pass (beginRendering's, or the one that loaded its images) and leaves both images readable by the
-    // fragment and compute shaders
+    // The first barrier of a frame, which brings both images to their attachment layouts and discards their contents.
+    // Outside a render pass.
+    void discard(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
+
+    // After the G-buffer pass: leaves the depth readable by the fragment and compute shaders, for the lighting pass.
+    // The velocity stays an attachment. Outside a render pass.
+    void readDepth(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
+
+    // The velocity pass, after the scene pass: takes the depth back and begins a pass that loads both images. Outside a
+    // render pass.
+    void resumeRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
+
+    // Ends the velocity pass and leaves both images readable by the fragment and compute shaders
     void endRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
 
     // The two images as a pass's attachments; loadOp clear clears velocity to (0, 0) and depth to 1
@@ -58,6 +68,9 @@ namespace vke {
 
     void createDescriptorSet(const std::shared_ptr<LogicalDevice>& logicalDevice,
                              const RenderTargetLayouts& layouts);
+
+    void beginPass(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                   vk::AttachmentLoadOp loadOp) const;
 
     vk::Extent2D m_extent;
     vk::ImageAspectFlags m_depthAspectMask;

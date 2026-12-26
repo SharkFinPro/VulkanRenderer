@@ -66,7 +66,8 @@ command buffer, Compute (Particles), Offscreen and Swapchain, with the passes ne
 Point light shadow map per cube, all six faces, then one Spot light shadow map per map drawn), Ray tracing setup
 (Foliage, Acceleration structures), Light tiles (only for views reading them), one View per rendered view (Particle
 sort, Directional shadow maps (raster, or a traced view with fog), Mouse picking, Outline mask, Ray tracing (Trace),
-Velocity (only for a view that wants velocity), G-buffer (only for a view with one), Scene (Particles), Overlays, Post
+Velocity (a view that wants velocity and has no G-buffer), G-buffer (only for a view with one), Scene (Deferred
+lighting for a deferred view, Particles), Overlays, Velocity (a view with a G-buffer), Post
 (Fog only for a view with fog, its compute passes and apply draw together, Exposure when automatic, Temporal when TAA is
 on, Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or Light tile debug in its place)) and ImGui.
 

@@ -13,7 +13,9 @@
 // time, or add --no-shadows). --frames N runs N frames, prints the numbers, GPU times included, and exits non-zero when
 // a frame drew more shadow maps than the limit allows, or in raster fewer than it should (with --inside, where lights
 // out of view get no map, none at all; with --camera-x or --growing there is no lower bound). --debug-view
-// lightTiles|lightTilesWalked shows the view's light tiles (PostDebugView) and adds their pass's CPU time.
+// lightTiles|lightTilesWalked shows the view's light tiles (PostDebugView) and adds their pass's CPU time. --deferred
+// shades the view deferred (raster), and the GPU times then include its G-buffer and lighting passes.
+#include "../common/shading.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
@@ -59,8 +61,8 @@ namespace {
   constexpr float orbitStep = 0.05f; // Radians per frame
 
   // GPU spans whose times are printed
-  constexpr std::array<std::string_view, 5> timedSpans { "Shadow maps", "Scene", "Trace", "Directional shadow maps",
-                                                         "Light tiles" };
+  constexpr std::array<std::string_view, 8> timedSpans { "Shadow maps", "Scene", "Trace", "Directional shadow maps",
+                                                         "Light tiles", "Velocity", "G-buffer", "Deferred lighting" };
 
   struct Options {
     uint32_t pointLights = 100;
@@ -81,6 +83,7 @@ namespace {
     bool noShadows = false;
     bool raster = false;
     bool reverse = false;
+    vke::ViewShading shading = vke::ViewShading::forward;
     vke::PostDebugView debugView = vke::PostDebugView::none;
   };
 
@@ -302,7 +305,8 @@ namespace {
       const std::string_view flag = argv[i];
 
       if (!parseSceneCount(argc, argv, i, options) && !parseRunCount(argc, argv, i, options) &&
-          !parseMeasure(argc, argv, i, options) && !parseSwitch(flag, options))
+          !parseMeasure(argc, argv, i, options) && !parseSwitch(flag, options) &&
+          !parseShadingFlag(flag, options.shading))
       {
         throw std::invalid_argument("unknown argument " + std::string(flag));
       }
@@ -456,6 +460,7 @@ namespace {
     const glm::vec3 target(options.cameraX, options.inside ? 3.0f : 0.0f, options.inside ? 10.0f : 0.0f);
     view->setCameraParameters(position, glm::lookAt(position, target, glm::vec3(0.0f, 1.0f, 0.0f)));
     view->setPostProcessSettings({ .debugView = options.debugView });
+    view->setShading(options.shading);
 
     return view;
   }

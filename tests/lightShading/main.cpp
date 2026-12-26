@@ -157,8 +157,7 @@ namespace {
   // A shader adds a light's ambient only through ambientLight or combineLight, which apply the color
   void testAmbientIsShared()
   {
-    for (const char* name : { "renderObject/objects.frag", "volumeSurface/VolumeSurface.frag",
-                              "rayTracing/object.rchit", "rayTracing/volume.rchit" })
+    for (const char* name : { "common/SurfaceLighting.glsl", "rayTracing/object.rchit", "rayTracing/volume.rchit" })
     {
       const std::string source = readShader(name);
 
@@ -198,10 +197,21 @@ namespace {
   // Soft shadow edges need the shadow itself as the lit fraction, for every kind of light
   void testShadowIsTheLitFraction()
   {
-    for (const char* name : { "renderObject/objects.frag", "volumeSurface/VolumeSurface.frag" })
+    check(count(readShader("common/SurfaceLighting.glsl"), "camera.position, 32, shadow)") == 3,
+          "SurfaceLighting.glsl passes the shadow as the lit fraction");
+  }
+
+  // Forward and deferred views light surfaces with the one loop, and none of the shaders keeps a loop of its own
+  void testSurfaceLightingIsShared()
+  {
+    for (const char* name : { "renderObject/objects.frag", "volumeSurface/VolumeSurface.frag",
+                              "lighting/DeferredLighting.frag" })
     {
-      check(count(readShader(name), "camera.position, 32, shadow)") == 3,
-            std::string(name) + " passes the shadow as the lit fraction");
+      const std::string source = readShader(name);
+
+      check(count(source, "surfaceLighting(") == 1 && count(source, "nextLight(") == 0
+              && count(source, "numDirectionalLights") == 0 && count(source, "mbientLight(") == 0,
+            std::string(name) + " lights through SurfaceLighting.glsl alone");
     }
   }
 
@@ -217,6 +227,7 @@ int main()
   testColorIsShared();
   testHitViewer();
   testShadowIsTheLitFraction();
+  testSurfaceLightingIsShared();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " checks passed\n";
 

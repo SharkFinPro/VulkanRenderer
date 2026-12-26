@@ -26,13 +26,14 @@ namespace vke {
     // Color, specular, normal and depth at bindings 0 to 3, in the layouts endRendering leaves them in
     [[nodiscard]] vk::DescriptorSet getDescriptorSet() const;
 
-    // Begins the G-buffer pass after VelocityTarget::suspendRendering: its attachments are the velocity image (loaded),
-    // the color, specular and normal images (cleared to 0) in that order, and the depth (loaded). Outside a render
-    // pass.
+    // Begins the G-buffer pass, the first of the view's frame that draws into these images: its attachments are the
+    // velocity image, the color, specular and normal images, in that order, and the depth, all cleared (the depth to 1,
+    // the others to 0). Outside a render pass.
     void beginRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                         const VelocityTarget& velocityTarget) const;
 
-    // Ends the pass and leaves all five images readable by the fragment and compute shaders
+    // Ends the pass and leaves color, specular, normal and depth readable by the fragment and compute shaders. The
+    // velocity stays an attachment, for the velocity pass (VelocityTarget::resumeRendering).
     void endRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                       const VelocityTarget& velocityTarget) const;
 

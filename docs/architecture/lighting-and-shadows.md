@@ -297,10 +297,10 @@ where the noise reaches them.
 ## Light tiles
 
 For each view that reads them, `LightingManager::prepareLightTiles` and a compute pass find which point and spot lights
-can reach each part of the screen. The readers are the shaders that include
-`shaders/common/LightWalk.glsl` without `VKE_LIGHTS_UNTILED`, and the
-[debug views](rendering.md#scene-color-and-the-post-chain). A view reads them when it rasterizes a surface that walks
-them (`Renderer3D::drawsWithLightTiles`), has [fog](#fog) or shows one of those views. Ray tracing rasterizes no such
+can reach each part of the screen. The readers are the shaders that include `shaders/common/LightWalk.glsl` without
+`VKE_LIGHTS_UNTILED`, and the [debug views](rendering.md#scene-color-and-the-post-chain). A view reads them when it
+rasterizes a surface that walks them, or lights one in its [deferred lighting pass](rendering.md#deferred-shading)
+(`Renderer3D::drawsWithLightTiles`), has [fog](#fog) or shows one of those views. Ray tracing rasterizes no such
 surface, so a traced frame without fog or a debug view builds and records nothing. The buffers are given up after 120
 frames in a row without a reader.
 `lights/LightTiles.h` holds the math and the layout of a view's data, `shaders/common/LightTiles.glsl` mirrors it
@@ -316,7 +316,8 @@ frames in a row without a reader.
 - Each fragment walks on its own: merging the masks and bin ranges across a subgroup, so that its lanes read the same
   lights in step, made every measured scene slower.
 - A shader finds the view's words through `lightTileBase` in the camera block, recorded for each view, and the tile
-  through `gl_FragCoord`, clamped to the view since a helper invocation can lie outside it. The tiles are built from the
+  through `gl_FragCoord` (the deferred lighting pass through the G-buffer pixel it lights), clamped to the view since a
+  helper invocation can lie outside it. The tiles are built from the
   view's jittered projection and its own extent.
 - A walk holds only for the world space point its pixel shows, within the depth planes the tiles were built with: a
   light that only reaches points outside them is left out. The fog, with no `gl_FragCoord`, takes each froxel's pixel
