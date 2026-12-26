@@ -5,7 +5,7 @@ keep. The full notes are in
 [docs/architecture/lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.md).
 
 - Shader math has C++ mirrors with headless tests. Change both sides in the same change and keep the test passing:
-  `LightRange.h` mirrors `lightAttenuation` (`shaders/common/Lighting.glsl`, test `lightRange`),
+  `LightRange.h` mirrors `lightAttenuation` and `softLightAttenuation` (`shaders/common/Lighting.glsl`, test `lightRange`),
   `LightCull.h` mirrors `outOfRange` and `nearBox` (`shaders/common/SceneLighting.glsl`, test `lightCull`),
   `ShadowBias.h` mirrors `shadowLookupPosition` (test `shadowBias`), `ShadowFilter.h` mirrors the filter offsets and
   `receiverPlaneTapOffset` (test `shadowFilter`, which also reads the disc and constants out of

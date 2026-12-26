@@ -13,8 +13,8 @@ buffer structs): change both sides together.
 - A light has an optional range (`Light::setRange`, 0 = unbounded and unattenuated, the default) with windowed
   inverse-square attenuation, applied identically in raster and ray tracing (`lightAttenuation` in
   `common/Lighting.glsl`, mirrored by `LightRange.h`). Fragments at or beyond the range get nothing from the light,
-  not even its ambient, and skip its shadow lookups or shadow rays (smoke and foliage keep their own fixed
-  falloff, [foliage.md](foliage.md)).
+  not even its ambient, and skip its shadow lookups or shadow rays. Smoke and foliage follow the
+  range alike, but fall off by a fixed curve under a light without one (`softLightAttenuation`, mirrored there too).
 - A surface facing away from a light (`facesLight` in `common/Lighting.glsl`, the shading normal against the
   direction to the light) takes the shadowed result without a shadow test, in both the raster lookups and the traced
   shadow rays, since such a light adds no diffuse or specular there anyway.

@@ -38,6 +38,14 @@ namespace vke {
     return window * window / (distance * distance + 1.0f);
   }
 
+  // Must match softLightAttenuation in shaders/common/Lighting.glsl, which lights smoke and foliage: as surfaces with a
+  // range, and by a fixed falloff without one.
+  [[nodiscard]] inline float softLightAttenuation(const float range, const float distance)
+  {
+    return range > 0.0f ? lightAttenuation(range, distance) :
+           1.0f / (1.0f + 0.09f * distance + 0.032f * distance * distance);
+  }
+
 } // namespace vke
 
 #endif //VKE_LIGHTRANGE_H
