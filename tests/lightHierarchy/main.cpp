@@ -144,15 +144,18 @@ namespace {
   {
     lights.clear();
 
+    shader::LightWords lists {};
+    lists.words = buffer.words.data();
     const uint32_t listed = spot ? buffer.spotRangeless : buffer.pointRangeless;
 
     for (uint32_t k = 0; k < listed; ++k)
     {
-      lights.push_back(shader::rangelessTreeLight({ buffer.words.data() }, buffer.pointNodes, buffer.spotNodes,
-                                                  buffer.pointRangeless, spot, k));
+      lights.push_back(shader::rangelessTreeLight(lists, buffer.pointNodes, buffer.spotNodes, buffer.pointRangeless,
+                                                  spot, k));
     }
 
-    const shader::LightNodes tree { buffer.nodes.data() };
+    shader::LightNodes tree {};
+    tree.nodes = buffer.nodes.data();
     shader::LightTreeWalk walk = shader::startLightTree(buffer.pointNodes, buffer.spotNodes, spot);
 
     for (int light = shader::nextTreeLight(tree, walk, position); light >= 0;
