@@ -329,7 +329,8 @@ compute passes (`FogPipeline`) and a fragment pass (`PipelineType::fogApply`). T
 planner describes passes that each write a new image from the last one, and the fog blends into the scene image in
 place.
 
-1. Inject (`FogInject.comp`), one thread per froxel, at its center: extinction is
+1. Inject (`FogInject.comp`), one thread per froxel, at its center, lit by the
+   [light tile](lighting-and-shadows.md#light-tiles) and depth bin that hold that point: extinction is
    `density * exp(-heightFalloff * max(y - baseHeight, 0))`, scattering is that times `albedo`, and the image holds the
    scattered light (rgb) and the extinction (a). Jitter of temporal anti-aliasing does not enter: positions come from
    the unjittered projection.
@@ -344,8 +345,10 @@ place.
    moving one would shimmer. For fog views only, the image goes `SHADER_READ_ONLY` to the attachment layout and back
    (`RenderTarget::beginFogRendering`, `endFogRendering`).
 
-**Lighting.** Every light is evaluated for every froxel: a point or spot light out of range costs one distance test,
-one in range its attenuation, a Henyey-Greenstein phase value and, when it casts, one comparison sample (a directional
+**Lighting.** Each froxel evaluates the point and spot lights that the [light tile](lighting-and-shadows.md#light-tiles)
+and depth bin of its sample point hold, the lights without a range and the directional lights. The view's tiles are
+built to hold every sample point (`coveringRayDistances`), so moving the points means changing that too. A light in
+range costs its attenuation, a Henyey-Greenstein phase value and, when it casts, one comparison sample (a directional
 light in the cascade blend band takes two). Attenuation, the spot cone and the shadow lookups are the surfaces' own
 (`SceneLighting.glsl`), with the filter radius taken as 0 (one hardware 2x2 sample instead of 16 taps; the volume's
 trilinear filtering softens the rest) and the direction to the light as the normal of the shadow bias. A light
@@ -362,8 +365,8 @@ renders the directional maps for each fog view. The fog therefore has the maps' 
 no foliage casters) where traced surfaces do not.
 
 **Cost.** At 3840 x 2160 the grid is 240 x 135 x 64, about 2.1 million froxels, and the two volumes about 33 MB. The
-inject cost grows with the froxels times the lights; apply is one volume sample and one blend per pixel. The scene
-image needs no usage a view without fog would not give it.
+inject cost grows with the froxels times the lights near each; apply is one volume sample and one blend per pixel. The
+scene image needs no usage a view without fog would not give it.
 
 Fog reads the depth of the whole [velocity prepass](#velocity-buffer), so a fog view pays for all of it even when
 nothing else wants velocity: an extra raster pass over the opaque geometry that also writes the RG16F velocity, the
@@ -379,7 +382,6 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - With MSAA a silhouette pixel takes the one depth of the single-sample prepass, so an edge that blends a near and a far
   surface gets one amount of fog. Temporal anti-aliasing partly hides it.
 - There is no temporal reprojection of the froxels, so a shaft's edge is as sharp and as aliased as the grid.
-- There is no light culling.
 
 ## The scene set
 

@@ -58,8 +58,8 @@ layout(binding = 5, set = 0) readonly buffer MeshInfoBuffer {
 layout(binding = 11, set = 0) uniform sampler2D textures[];
 
 // LightMetadataUniform (lights/LightUniforms.h). The cull arrays hold each light's position (xyz) and squared range (w)
-// packed, for testing every light from the constant cache: traced frames take longer when this shader reads the light
-// cull buffer, as the raster and fog shaders do, instead. So this shader reaches 64 point and 64 spot lights.
+// packed, for testing every light from the constant cache: traced frames take longer when this shader reads them from
+// a storage buffer instead. So this shader reaches 64 point and 64 spot lights.
 layout(set = 1, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
   int numSpotLights;

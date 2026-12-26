@@ -1,18 +1,14 @@
-// Headless checks of the light cull math (LightCull.h), which mirrors the fog's light cull.
-// No engine, no GPU: ctest runs this.
+// Headless check of the light cull math (LightCull.h): the squared range of the cull entries the ray tracing hit shader
+// reads must reach exactly as far as the attenuation (LightRange.h). No engine, no GPU: ctest runs this.
 #include "source/components/lighting/lights/LightCull.h"
 #include "source/components/lighting/lights/LightRange.h"
-#include <array>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
 
 namespace {
-
-  using Vec3 = std::array<float, 3>;
 
   int g_checks = 0;
   int g_failures = 0;
@@ -43,12 +39,6 @@ namespace {
       return low + (high - low) * (static_cast<float>(bits) / 16777216.0f);
     }
 
-    Vec3 nextPoint(const float low,
-                   const float high)
-    {
-      return { next(low, high), next(low, high), next(low, high) };
-    }
-
   private:
     uint64_t m_state = 12345;
   };
@@ -60,32 +50,16 @@ namespace {
     check(vke::cullRangeSquared(10.0f) == 100.0f, "a range is squared");
   }
 
-  void testOutOfRange()
+  // A light is culled exactly when it contributes nothing
+  void testAgreement()
   {
-    const vke::LightCullEntry unlimited { { 1.0f, 2.0f, 3.0f }, vke::cullRangeSquared(0.0f) };
-
-    for (const float far : { 1.0f, 1e3f, 1e9f })
-    {
-      check(!vke::outOfRange(unlimited, { far, far, far }), "a light with no range reaches everywhere");
-    }
-
-    const vke::LightCullEntry ranged { { 0.0f, 0.0f, 0.0f }, vke::cullRangeSquared(10.0f) };
-
-    check(!vke::outOfRange(ranged, { 0.0f, 0.0f, 0.0f }), "in range at the light");
-    check(!vke::outOfRange(ranged, { 9.9f, 0.0f, 0.0f }), "in range just inside");
-    check(vke::outOfRange(ranged, { 10.0f, 0.0f, 0.0f }), "out of range at the range, as the attenuation is 0 there");
-    check(vke::outOfRange(ranged, { 7.2f, 7.2f, 0.0f }), "out of range diagonally");
-
-    // The cull agrees with the attenuation: a light is culled exactly when it contributes nothing
     Random random;
     int compared = 0;
 
     for (int i = 0; i < 20000; ++i)
     {
       const float range = random.next(0.5f, 50.0f);
-      const vke::LightCullEntry light { random.nextPoint(-20.0f, 20.0f), vke::cullRangeSquared(range) };
-      const Vec3 position = random.nextPoint(-40.0f, 40.0f);
-      const float distance = std::sqrt(vke::distanceSquared(light.position, position));
+      const float distance = random.next(0.0f, 60.0f);
 
       // Skip the rounding band at the range itself, where the squared and unsquared tests may differ in the last bit
       if (std::abs(distance - range) < range * 1e-4f)
@@ -96,9 +70,9 @@ namespace {
       ++compared;
       const bool attenuated = vke::lightAttenuation(range, distance) == 0.0f;
 
-      if (vke::outOfRange(light, position) != attenuated)
+      if ((distance * distance >= vke::cullRangeSquared(range)) != attenuated)
       {
-        check(false, "outOfRange agrees with lightAttenuation being zero");
+        check(false, "the squared range agrees with lightAttenuation being zero");
         return;
       }
     }
@@ -111,7 +85,7 @@ namespace {
 int main()
 {
   testRangeSquared();
-  testOutOfRange();
+  testAgreement();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
 

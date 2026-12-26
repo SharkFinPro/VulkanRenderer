@@ -1527,25 +1527,18 @@ namespace vke {
 
     for (size_t i = 0; i < m_renderedViews.size(); ++i)
     {
-      // Ray tracing rasterizes nothing lit
+      const RenderInfo& info = m_viewInfos[i];
+
+      // The fog reads them too; ray tracing rasterizes no surface that does
       const bool lit = !m_rayTracingEnabled && m_renderer3D->drawsWithLightTiles(i);
 
-      if (!lit && !showsLightTiles(shownDebugView(*m_renderedViews[i]->m_renderTarget)))
+      if (!lit && !info.fog && !showsLightTiles(shownDebugView(*m_renderedViews[i]->m_renderTarget)))
       {
         continue;
       }
 
-      const RenderInfo& info = m_viewInfos[i];
-
       m_lightTileViews.push_back(i);
-      m_lightTileCameras.push_back({
-        .view = info.viewMatrix,
-        .projection = info.getJitteredProjectionMatrix(),
-        .width = info.extent.width,
-        .height = info.extent.height,
-        .nearPlane = info.nearPlane,
-        .farPlane = info.farPlane
-      });
+      m_lightTileCameras.push_back(lightTileCamera(i));
     }
 
     if (m_lightTileCameras.empty())
@@ -1564,6 +1557,29 @@ namespace vke {
     {
       m_viewInfos[m_lightTileViews[i]].lightTileBase = frame.views[i].base;
     }
+  }
+
+  LightTileCamera RenderingManager::lightTileCamera(const size_t viewIndex) const
+  {
+    const RenderInfo& info = m_viewInfos[viewIndex];
+    const LightTileCamera camera {
+      .view = info.viewMatrix,
+      .projection = info.getJitteredProjectionMatrix(),
+      .width = info.extent.width,
+      .height = info.extent.height,
+      .nearPlane = info.nearPlane,
+      .farPlane = info.farPlane
+    };
+
+    if (!info.fog)
+    {
+      return camera;
+    }
+
+    const FogSettings& fog = m_renderedViews[viewIndex]->getPostProcessSettings().fog;
+    const FogRange range = fogRange(info.nearPlane, info.farPlane, fog.maxDistance);
+
+    return coveringRayDistances(camera, range.start, range.end);
   }
 
   void RenderingManager::recordLightTileDebug(const size_t viewIndex,

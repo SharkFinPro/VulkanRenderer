@@ -1,4 +1,24 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common/Lighting.glsl"
+
+layout(set = 1, binding = 0) uniform PointLightsMetadata {
+  int numPointLights;
+  int numSpotLights;
+  int numDirectionalLights;
+};
+
+layout(set = 1, binding = 1) readonly buffer PointLights {
+  PointLight pointLights[];
+};
+
+layout(set = 1, binding = 2) readonly buffer SpotLights {
+  SpotLight spotLights[];
+};
+
+layout(set = 1, binding = 6) readonly buffer DirectionalLights {
+  DirectionalLight directionalLights[];
+};
 
 layout(set = 0, binding = 3) uniform Transform {
   mat4 view;
@@ -8,10 +28,38 @@ layout(set = 0, binding = 3) uniform Transform {
 layout(location = 0) in vec4 inPositionTtl;
 layout(location = 1) in vec4 inVelocityColor;
 
-layout(location = 0) out vec3 fragPos;
-layout(location = 1) out vec4 fragColor;
+layout(location = 0) flat out vec4 fragColor;
 
 const float TTL = 8.0f;
+
+// A particle is lit at its center, so once for all the pixels of its sprite
+vec3 lightParticle(vec3 position, vec3 color)
+{
+  vec3 result = vec3(0);
+  for (int i = 0; i < numPointLights; i++)
+  {
+    result += SmokePointLightAffect(pointLights[i], color, position);
+  }
+
+  for (int i = 0; i < numSpotLights; i++)
+  {
+    result += SmokeSpotLightAffect(spotLights[i], color, position);
+  }
+
+  for (int i = 0; i < numDirectionalLights; i++)
+  {
+    result += SmokeDirectionalLightAffect(directionalLights[i], color);
+  }
+
+  return result;
+}
+
+// No pixel of a sprite shows when its center is past the near or far plane, or half a view width or height outside the
+// view (a sprite reaches 10 pixels from its center)
+bool isOutOfSight(vec4 clip)
+{
+  return clip.z < 0.0 || clip.z > clip.w || any(greaterThan(abs(clip.xy), vec2(2.0 * clip.w)));
+}
 
 void main()
 {
@@ -29,7 +77,12 @@ void main()
   gl_PointSize = clamp(basePointSize * distanceScale, 1.0, 20.0);
   gl_Position = transform.proj * viewPos;
 
-  fragColor = vec4(inVelocityColor.w, inVelocityColor.w, inVelocityColor.w, sqrt((TTL - inPositionTtl.w) / TTL));
+  if (isOutOfSight(gl_Position))
+  {
+    fragColor = vec4(0.0);
+    return;
+  }
 
-  fragPos = inPositionTtl.xyz;
+  const vec3 color = vec3(inVelocityColor.w);
+  fragColor = vec4(lightParticle(inPositionTtl.xyz, color), sqrt((TTL - inPositionTtl.w) / TTL));
 }

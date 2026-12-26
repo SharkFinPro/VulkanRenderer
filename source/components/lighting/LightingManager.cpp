@@ -59,26 +59,28 @@ namespace {
 
   // The lit fragment shaders, and the fog's compute pass
   constexpr vk::ShaderStageFlags shadedStages = vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
+  // Also read by the smoke's vertex shader, which lights its particles
+  constexpr vk::ShaderStageFlags particleStages = shadedStages | vk::ShaderStageFlagBits::eVertex;
 
   constexpr vk::DescriptorSetLayoutBinding lightMetadataLayout {
     .binding = 0,
     .descriptorType = vk::DescriptorType::eUniformBuffer,
     .descriptorCount = 1,
-    .stageFlags = shadedStages | vk::ShaderStageFlagBits::eClosestHitKHR
+    .stageFlags = particleStages | vk::ShaderStageFlagBits::eClosestHitKHR
   };
 
   constexpr vk::DescriptorSetLayoutBinding pointLightsLayout {
     .binding = 1,
     .descriptorType = vk::DescriptorType::eStorageBuffer,
     .descriptorCount = 1,
-    .stageFlags = shadedStages | vk::ShaderStageFlagBits::eClosestHitKHR
+    .stageFlags = particleStages | vk::ShaderStageFlagBits::eClosestHitKHR
   };
 
   constexpr vk::DescriptorSetLayoutBinding spotLightsLayout {
     .binding = 2,
     .descriptorType = vk::DescriptorType::eStorageBuffer,
     .descriptorCount = 1,
-    .stageFlags = shadedStages | vk::ShaderStageFlagBits::eClosestHitKHR
+    .stageFlags = particleStages | vk::ShaderStageFlagBits::eClosestHitKHR
   };
 
   constexpr vk::DescriptorSetLayoutBinding cameraLayout {
@@ -92,7 +94,7 @@ namespace {
     .binding = 6,
     .descriptorType = vk::DescriptorType::eStorageBuffer,
     .descriptorCount = 1,
-    .stageFlags = shadedStages | vk::ShaderStageFlagBits::eClosestHitKHR
+    .stageFlags = particleStages | vk::ShaderStageFlagBits::eClosestHitKHR
   };
 
   // The shadow arrays are read by the lookups alone, like the maps
@@ -117,20 +119,12 @@ namespace {
     .stageFlags = shadedStages
   };
 
-  // The frame's light tile data (LightTileBuffers), which the lit fragment shaders walk their lights by
+  // The frame's light tile data (LightTileBuffers), which the lit shaders and the fog walk their lights by
   constexpr vk::DescriptorSetLayoutBinding lightTilesLayout {
     .binding = 11,
     .descriptorType = vk::DescriptorType::eStorageBuffer,
     .descriptorCount = 1,
-    .stageFlags = vk::ShaderStageFlagBits::eFragment
-  };
-
-  // The position and squared range of every lit point and spot light, which the fog's compute pass culls by
-  constexpr vk::DescriptorSetLayoutBinding lightCullsLayout {
-    .binding = 12,
-    .descriptorType = vk::DescriptorType::eStorageBuffer,
-    .descriptorCount = 1,
-    .stageFlags = vk::ShaderStageFlagBits::eCompute
+    .stageFlags = shadedStages
   };
 
   constexpr vk::DescriptorSetLayoutBinding shadowMapLayout(const uint32_t binding,
@@ -145,7 +139,7 @@ namespace {
   }
 
   // The maps' arrays are as long as the most maps the device can bind
-  constexpr std::array<vk::DescriptorSetLayoutBinding, 13> lightingLayoutBindings(const vke::ShadowMapLimits& maps)
+  constexpr std::array<vk::DescriptorSetLayoutBinding, 12> lightingLayoutBindings(const vke::ShadowMapLimits& maps)
   {
     return {
       lightMetadataLayout,
@@ -159,8 +153,7 @@ namespace {
       pointShadowsLayout,
       spotShadowsLayout,
       directionalShadowsLayout,
-      lightTilesLayout,
-      lightCullsLayout
+      lightTilesLayout
     };
   }
 
@@ -850,15 +843,13 @@ namespace vke {
     };
 
     LightBuffers& buffers = m_lightBuffers[currentFrame];
-    const size_t cullEntries = m_pointLights.lights.size() + m_spotLights.lights.size();
 
     const bool points = reserve(buffers.pointLights, m_pointLights.lights.size(), sizeof(PointLightUniform));
     const bool spots = reserve(buffers.spotLights, m_spotLights.lights.size(), sizeof(SpotLightUniform));
     const bool directionals = reserve(buffers.directionalLights, m_directionalLights.lights.size(),
                                       sizeof(DirectionalLightUniform));
-    const bool culls = reserve(buffers.culls, cullEntries, sizeof(glm::vec4));
 
-    return points || spots || directionals || culls;
+    return points || spots || directionals;
   }
 
   void LightingManager::writeLightBufferDescriptors(const uint32_t currentFrame) const
@@ -871,8 +862,7 @@ namespace vke {
         return std::array {
           storageWrite(descriptorSet, pointLightsLayout.binding, buffers.pointLights),
           storageWrite(descriptorSet, spotLightsLayout.binding, buffers.spotLights),
-          storageWrite(descriptorSet, directionalLightsLayout.binding, buffers.directionalLights),
-          storageWrite(descriptorSet, lightCullsLayout.binding, buffers.culls)
+          storageWrite(descriptorSet, directionalLightsLayout.binding, buffers.directionalLights)
         };
       });
   }
@@ -886,8 +876,6 @@ namespace vke {
     }
 
     updateLightMetadataUniform(currentFrame);
-
-    updateLightCulls(currentFrame);
 
     updatePointLightUniforms(currentFrame);
 
@@ -1302,15 +1290,6 @@ namespace vke {
     writeCulls(metadata.spotLightCull.data(), m_spotLights.lights);
 
     m_lightMetadataUniform->update(currentFrame, &metadata);
-  }
-
-  void LightingManager::updateLightCulls(const uint32_t currentFrame) const
-  {
-    // Written every frame for the current frame only, as the light positions in it move
-    glm::vec4* culls = m_lightBuffers[currentFrame].culls.data<glm::vec4>();
-
-    writeCulls(culls, m_pointLights.lights);
-    writeCulls(culls + m_pointLights.lights.size(), m_spotLights.lights);
   }
 
   void LightingManager::transitionShadowMapForRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,

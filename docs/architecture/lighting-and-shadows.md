@@ -2,7 +2,7 @@
 
 The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes, and
 update it in the same change when that behavior moves. Several rules here have a C++ mirror of shader math with a
-headless test (`lightRange`, `lightCull`, `shadowBias`, `shadowFilter`, `directionalShadow`, and `lightLayout` for the
+headless test (`lightRange`, `shadowBias`, `shadowFilter`, `directionalShadow`, and `lightLayout` for the
 buffer structs): change both sides together.
 
 ## Lights and range
@@ -21,15 +21,16 @@ buffer structs): change both sides together.
 - The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`, and their
   fragment shaders the loop over point and spot lights in `shaders/common/LightWalk.glsl`, each plugging in its own
   shading.
-- Culling by range. A fragment of an object, volume surface, curtain, dots or snake walks only the lights of its
-  [light tile](#light-tiles) and the lights without a range, then tests each against its own range
-  (`lightAttenuation`, from the light's entry), so the lit result is that of testing every light. Crosses, foliage and
-  smoke loop over every light. So does the fog, from the cull buffer (binding 12): each lit
-  point and spot light's position and squared range, the point lights' entries first, so a light out of range costs 16
-  bytes (`outOfRange` in `post/FogInject.comp`, mirrored by `LightCull.h`, test `lightCull`). The hit shader culls the
-  same data from `LightMetadataUniform`, the uniform block at binding 0 (the counts, then room for 64 point and 64 spot
-  entries), since traced frames take longer when it reads the cull buffer. It steps through the lights in step across a
-  subgroup (`PhysicalDevice` checks for the closest hit stage).
+- Culling by range. A fragment of an object, volume surface, curtain, dots, snake or foliage, and a froxel of the
+  [fog](#fog), walks only the lights of its [light tile](#light-tiles) and the lights without a range, then tests each
+  against its own range (`lightAttenuation`, from the light's entry), so the lit result is that of testing every light.
+  Crosses and the foliage hit shaders loop over every light. So does the smoke, once per particle in `Smoke.vert`: a
+  point sprite covers tiles away from the center it is lit at, and its light is the same for all its pixels. A particle
+  whose sprite cannot show is not lit.
+- The object hit shader culls every light by its cull entry in `LightMetadataUniform`, the uniform block at binding 0
+  (the counts, then room for 64 point and 64 spot entries, each a position and squared range, `LightCull.h`, test
+  `lightCull`), since traced frames take longer when it reads them from a storage buffer. It steps through the lights
+  in step across a subgroup (`PhysicalDevice` checks for the closest hit stage).
 - The hit shader skips the shadow ray for a light that can add less than 1/512 to a channel (its attenuation times
   the brightest color times diffuse plus specular, `isShadowWorthTesting` in `rayTracing/object.rchit`): such a
   light is lit unshadowed, an error under half of an 8-bit step per light. Raster still shadows it, so the two agree
@@ -46,9 +47,9 @@ the shader's and compares every field).
 - What only a shadow lookup reads (bias, filter radius, strength of the map's shadow, projections or cascades) is in a
   second array per type, bindings 8, 9 and 10, whose entry m belongs to shadow map m. Only lights with a map have one,
   so a lookup tests `shadowMapIndex` before reading it. The ray tracing hit shaders read none of them.
-- `LightingManager::update` writes the entries, the cull data and the point and spot shadow arrays once a frame, from
+- `LightingManager::update` writes the entries, the hit shader's cull data and the point and spot shadow arrays once a frame, from
   the host. The directional shadow array holds a view's cascades and is recorded per view (below).
-- The entry buffers and the cull buffer are one per frame in flight and hold the lights lit, not the most that can be:
+- The entry buffers are one per frame in flight and hold the lights lit, not the most that can be:
   they start small and grow to the next power of two (`MappedStorageBuffer`, `utilities/BufferGrowth.h`), never
   shrinking. `update` replaces only the current frame's, retiring the old one through the deferred queue, and rewrites
   that frame's descriptor set, so it runs before anything that binds the set is recorded. The shadow arrays are sized
@@ -281,10 +282,11 @@ where the noise reaches them.
 
 For each view that reads them, `LightingManager::prepareLightTiles` and a compute pass find which point and spot lights
 can reach each part of the screen. The readers are the shaders that include
-`shaders/common/LightWalk.glsl`, crosses excepted, and the
-[debug views](rendering.md#scene-color-and-the-post-chain). A view reads them when it rasterizes something lit
-(`Renderer3D::drawsWithLightTiles`) or shows one of those views; ray tracing rasterizes nothing lit, so a traced frame
-without a debug view builds and records nothing. The buffers are given up after 120 frames in a row without a reader.
+`shaders/common/LightWalk.glsl` without `VKE_LIGHTS_UNTILED`, and the
+[debug views](rendering.md#scene-color-and-the-post-chain). A view reads them when it rasterizes a surface that walks
+them (`Renderer3D::drawsWithLightTiles`), has [fog](#fog) or shows one of those views. Ray tracing rasterizes no such
+surface, so a traced frame without fog or a debug view builds and records nothing. The buffers are given up after 120
+frames in a row without a reader.
 `lights/LightTiles.h` holds the math and the layout of a view's data, `shaders/common/LightTiles.glsl` mirrors it
 (headless test `lightTiles`).
 
@@ -300,11 +302,17 @@ without a debug view builds and records nothing. The buffers are given up after 
 - A shader finds the view's words through `lightTileBase` in the camera block, recorded for each view, and the tile
   through `gl_FragCoord`, clamped to the view since a helper invocation can lie outside it. The tiles are built from the
   view's jittered projection and its own extent.
-- The walk holds only for a fragment shading the world space point its pixel shows. `Crosses.frag` shades in object
-  space, so it walks every light (`VKE_LIGHTS_UNTILED`).
+- A walk holds only for the world space point its pixel shows, within the depth planes the tiles were built with: a
+  light that only reaches points outside them is left out. The fog, with no `gl_FragCoord`, takes each froxel's pixel
+  from the direction to it (`lightTilePixel`). `Crosses.frag` shades in object space, so it walks every light
+  (`VKE_LIGHTS_UNTILED`).
+- A froxel's distance is along its ray, so its depth can be less than the near plane toward the corners, and past the
+  far plane when the planes are close together. A view with fog therefore builds its tiles between depth planes widened
+  to hold every sample point of the fog's range (`coveringRayDistances`). That bins the same lights a little
+  differently for its surfaces, which changes no result.
 - Everything comes from the lights in use and their count, not from the per-type limits.
 - The tiles cover only points inside the view, so a reading shader must not walk them for a secondary ray hit (a
-  mirror, glass), which can lie outside it.
+  mirror, glass, traced foliage), which can lie outside it.
 - A light's bound is its range sphere, for a spot light too: outside its cone a spot light still adds its ambient, so
   a cone bound would be wrong.
 - The view matrix may scale or mirror: the sphere's radius in view space is the range times a bound on the most the
@@ -324,11 +332,18 @@ without a debug view builds and records nothing. The buffers are given up after 
   about 0.008 and 0.012 ms for 16 and 128 lights, and the CPU's about 0.005 and 0.015 ms. Tiles of 16 pixels walk
   about an eighth fewer lights for four times the mask memory, and tiles of 64 about a fifth more (the `lightTiles`
   test's grid of 1024 lights, with the tile size changed).
+- The same scene with fog, half point and half spot lights: walking the tiles, the "Fog" span is about 0.09 ms for 128
+  ranged lights (0.21 testing every light in the inject pass) and 0.071 ms for one (0.065). A traced view pays the
+  tile pass as well. Swordferns with 128 ranged lights went from 0.50 to 0.12 ms, but where nearly every light reaches
+  every leaf the walk costs more than a plain loop: up to a quarter more with 128 lights without a range.
+- Lit once per particle, 12 million smoke particles with 128 ranged lights take 4.6 ms where lighting each pixel took
+  30 ms (far view, 1000x600).
 
 ## Fog
 
-The volumetric fog's inject pass ([rendering.md](rendering.md#volumetric-fog)) includes `SceneLighting.glsl` with the
+The volumetric fog's inject pass ([rendering.md](rendering.md#volumetric-fog)) walks the [light tile](#light-tiles) of
+each froxel's sample point. It includes `SceneLighting.glsl` with the
 lighting set at set 1, so attenuation, the spot cone and all three shadow lookups are the surfaces' own, with every
 filter radius taken as 0 and the noise coordinate fixed (`VKE_SHADOW_SINGLE_TAP`, `VKE_SHADOW_NOISE_COORD`). So the
-set's bindings are visible to compute, and the shadow map barriers include the compute stage once a view has had fog
+set's bindings it reads are visible to compute, and the shadow map barriers include the compute stage once a view has had fog
 (`LightingManager::sampleShadowMapsInCompute`).

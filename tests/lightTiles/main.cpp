@@ -1,10 +1,10 @@
 // Headless checks of the light tiles (LightTiles.h): over many scenes and cameras, what a fragment walks (its tile's
 // mask within its depth bin, and the lights with no range) holds every light that reaches it, and not much more.
 // shaders/common/LightTiles.glsl, compiled as C++, must write the same masks, and the walk the lit shaders loop over
-// must give the same lights. No engine, no
-// GPU: ctest runs this.
-#include "components/lighting/lights/LightCull.h"
+// must give the same lights, for the froxels' sample points of the fog too. No engine, no GPU: ctest runs this.
+#include "components/lighting/lights/LightRange.h"
 #include "components/lighting/lights/LightTiles.h"
+#include "components/renderingManager/Fog.h"
 #include "components/renderingManager/Temporal.h"
 #include <glm/common.hpp>
 #include <glm/exponential.hpp>
@@ -332,10 +332,7 @@ namespace {
   [[nodiscard]] bool reaches(const vke::LightSphere& light,
                              const glm::vec3& world)
   {
-    const vke::LightCullEntry entry { { light.position.x, light.position.y, light.position.z },
-                                      vke::cullRangeSquared(light.range) };
-
-    return !vke::outOfRange(entry, { world.x, world.y, world.z });
+    return vke::lightAttenuation(light.range, glm::length(light.position - world)) > 0.0f;
   }
 
   // The slots of one type that a fragment at the sample walks, replacing what slots held
@@ -573,6 +570,163 @@ namespace {
                                   const double z)
   {
     return glm::scale(glm::mat4(1.0f), glm::vec3(x, y, z));
+  }
+
+  // A froxel's sample point as the fog's inject pass makes it (post/FogInject.comp)
+  struct Froxel {
+    glm::vec3 direction; // In view space
+    glm::vec3 world;
+  };
+
+  // The middle of a column of the grid and of a slice along its ray, from the projection without the jitter
+  [[nodiscard]] Froxel froxelAt(const vke::LightTileCamera& camera,
+                                const glm::mat4& unjittered,
+                                const vke::FogRange& range,
+                                const glm::uvec3& froxel)
+  {
+    const vke::FogGrid grid = vke::fogGrid(camera.width, camera.height);
+    const glm::vec2 uv = (glm::vec2(froxel) + 0.5f) / glm::vec2(grid.width, grid.height);
+    const glm::vec4 target = glm::inverse(unjittered) * glm::vec4(uv * 2.0f - 1.0f, 1.0f, 1.0f);
+    const glm::vec3 direction = glm::normalize(glm::vec3(target) / target.w);
+    const glm::mat4 inverseView = glm::inverse(camera.view);
+    const float distance = vke::fogSliceDistance(static_cast<float>(froxel.z) + 0.5f, range);
+
+    return { direction, glm::vec3(inverseView[3]) + glm::normalize(glm::mat3(inverseView) * direction) * distance };
+  }
+
+  // Froxels of the image's corners and anywhere, in the first slices, which toward the corners lie before the near plane,
+  // in the last and anywhere
+  [[nodiscard]] std::vector<Froxel> froxelsOf(Random& random,
+                                              const vke::LightTileCamera& camera,
+                                              const glm::mat4& unjittered,
+                                              const vke::FogRange& range)
+  {
+    const vke::FogGrid grid = vke::fogGrid(camera.width, camera.height);
+    std::vector<Froxel> froxels;
+
+    for (uint32_t i = 0; i < 400; ++i)
+    {
+      const glm::uvec3 froxel(i % 2 == 0 ? (i % 4 == 0 ? 0 : grid.width - 1) : random.below(grid.width),
+                              i % 3 == 0 ? (i % 6 == 0 ? 0 : grid.height - 1) : random.below(grid.height),
+                              i % 5 < 2 ? i % 5 : i % 5 == 2 ? vke::s_fogSliceCount - 1
+                                                             : random.below(vke::s_fogSliceCount));
+      froxels.push_back(froxelAt(camera, unjittered, range, froxel));
+    }
+
+    return froxels;
+  }
+
+  // Small lights around some of the sample points, which only a tile and bin that hold the point can give it
+  void addLightsAt(Random& random,
+                   const std::vector<Froxel>& froxels,
+                   Scene& scene)
+  {
+    for (size_t i = 0; i < froxels.size(); i += 7)
+    {
+      const float reach = static_cast<float>(random.logUniform(0.001, 0.2)) *
+                          glm::length(froxels[i].world - glm::vec3(scene.eye));
+      const glm::vec3 position = froxels[i].world + glm::vec3(random.direction()) * (reach * 0.5f);
+
+      (i % 2 == 0 ? scene.points : scene.spots).push_back({ position, reach });
+    }
+  }
+
+  // The fog pass walks the tile its sample point is seen in (lightTilePixel) and the point's bin
+  void checkFroxel(const Scene& scene,
+                   const std::span<const uint32_t> data,
+                   const Froxel& froxel,
+                   Totals& totals)
+  {
+    const float depth = shader::lightViewDepth(s_base, froxel.world);
+    const glm::uvec2 pixel = shader::lightTilePixel(s_base, froxel.direction);
+    const glm::vec4 clip = scene.camera.projection * glm::vec4(froxel.direction, 1.0f);
+    const glm::vec2 seen = (glm::vec2(clip) / clip.w * 0.5f + 0.5f) *
+                           glm::vec2(scene.camera.width, scene.camera.height);
+
+    check(std::abs(pixel.x + 0.5f - seen.x) < 1.0f && std::abs(pixel.y + 0.5f - seen.y) < 1.0f,
+          "lightTilePixel is the pixel the projection puts the direction in");
+    // Far from the origin the float depth rounds, as far as the lights' spheres are widened
+    const auto rounding = static_cast<float>(1e-6 * glm::length(scene.eye));
+    check(depth >= scene.camera.nearPlane * 0.999f - rounding && depth <= scene.camera.farPlane * 1.001f + rounding,
+          "a froxel's sample point lies within the tiles' depth planes");
+
+    for (const bool spot : { false, true })
+    {
+      static std::vector<uint32_t> slots;
+      shaderWalk({ froxel.world, pixel }, spot, slots);
+      const std::vector<vke::LightSphere>& lights = spot ? scene.spots : scene.points;
+
+      for (uint32_t slot = 0; slot < lights.size(); ++slot)
+      {
+        if (reaches(lights[slot], froxel.world))
+        {
+          ++totals.reaching;
+          check(std::ranges::binary_search(slots, slot),
+                [&] { return "fog: light " + std::to_string(slot) + " reaches a froxel and is not walked"; });
+        }
+      }
+
+      totals.walked += slots.size();
+    }
+  }
+
+  // The fog's sample points, which the tiles of a view with fog are widened to hold
+  void checkFogScene(Random& random,
+                     const int index,
+                     Totals& totals)
+  {
+    Scene scene { .name = "fog" };
+    scene.camera = randomCamera(random, scene.eye);
+    vke::LightTileCamera& camera = scene.camera;
+    const glm::mat4 unjittered = camera.projection;
+    camera.projection = vke::jitterProjection(unjittered,
+                                              { static_cast<float>(random.uniform(-0.5, 0.5)),
+                                                static_cast<float>(random.uniform(-0.5, 0.5)) },
+                                              camera.width, camera.height);
+
+    // Some views scale the world; some have a far plane too close for the fog's range to stay within
+    if (index % 4 == 0)
+    {
+      const double size = random.logUniform(0.05, 20.0);
+      camera.view = scaleBy(size, size * 0.5, size) * camera.view;
+      scene.eye = toWorld(scene, glm::dvec3(0.0));
+    }
+
+    camera.farPlane = index % 5 == 0 ? camera.nearPlane * 1.2f : camera.farPlane;
+
+    const vke::FogRange range = vke::fogRange(camera.nearPlane, camera.farPlane,
+                                              static_cast<float>(random.logUniform(camera.nearPlane, 2000.0)));
+    const std::vector<Froxel> froxels = froxelsOf(random, camera, unjittered, range);
+    addLightsAt(random, froxels, scene);
+
+    const vke::LightTileCamera view = camera;
+    camera = vke::coveringRayDistances(view, range.start, range.end);
+    check(camera.nearPlane <= view.nearPlane && camera.farPlane >= view.farPlane, "the depth planes only move out");
+
+    const std::vector<uint32_t> data = buildData(scene);
+    std::vector<uint32_t> words = shaderData(data);
+    shader::lightTiles = words.data(); // What the froxels' lookups read
+
+    for (const Froxel& froxel : froxels)
+    {
+      ++totals.samples;
+      checkFroxel(scene, data, froxel, totals);
+    }
+  }
+
+  void checkFog()
+  {
+    Random random;
+    Totals totals;
+
+    for (int i = 0; i < 100; ++i)
+    {
+      checkFogScene(random, i, totals);
+    }
+
+    check(totals.reaching > 3000, "lights reach froxels often enough to prove anything");
+    std::cout << "Fog froxels: " << totals.samples << " points, " << totals.reaching << " lights reaching them, "
+              << totals.walked << " walked\n";
   }
 
   // The stretch bound holds every direction, and is 1 for a view that only turns, moves or mirrors
@@ -813,9 +967,12 @@ namespace {
     check(compute.find("lightMaskWord(base, tile, word, lightTileCone(base, tile))") != std::string::npos,
           "the compute pass writes the include's mask words");
 
-    // The shaders' loop walks from the fragment's own pixel and depth
-    check(readFile(VKE_LIGHT_WALK_GLSL).find("startLightWalk(base, uvec2(gl_FragCoord.xy), lightViewDepth(base, fragPos), spot)")
-          != std::string::npos, "LightWalk.glsl starts the walk at the fragment");
+    // The shaders' loop walks from the given pixel and the point's depth, a fragment's from its own pixel
+    const std::string walk = readFile(VKE_LIGHT_WALK_GLSL);
+    check(walk.find("startLightWalk(base, pixel, lightViewDepth(base, position), spot)") != std::string::npos,
+          "LightWalk.glsl starts the walk at the pixel and the point");
+    check(walk.find("lightWalkAt(uvec2(gl_FragCoord.xy), fragPos, spot)") != std::string::npos,
+          "LightWalk.glsl walks a fragment from its own pixel");
 
     const std::regex push(R"(uniform LightTileDebug \{\s*uint base;[^\n]*\s*uint walked;\s*float fullScaleLights;)"
                           R"(\s*float depthScale;[^\n]*\s*float depthOffset;\s*\})");
@@ -823,11 +980,37 @@ namespace {
           "the debug shader's push block is LightTileDebugPush");
   }
 
+  // What checkFog assumes of the fog's shader, and of the engine, which has to give each view with fog tiles that hold its
+  // froxels
+  void checkFogSources()
+  {
+    const std::string fog = readFile(VKE_FOG_INJECT_COMP);
+
+    for (const char* line : { "uvec2 pixel = lightTilePixel(camera.lightTileBase, direction);",
+                              "vec3 direction = fogViewDirection(uv);",
+                              "position = fog.inverseView[3].xyz + viewDirection * "
+                              "fogSliceDistance(float(froxel.z) + 0.5);",
+                              "pointLightWalkAt(pixel, position)", "spotLightWalkAt(pixel, position)" })
+    {
+      check(fog.find(line) != std::string::npos, "the fog walks the tile its froxel's sample point is seen in");
+    }
+
+    const std::string manager = readFile(VKE_RENDERING_MANAGER_CPP);
+
+    for (const char* line : { "if (!lit && !info.fog && !showsLightTiles(",
+                              "m_lightTileCameras.push_back(lightTileCamera(i));",
+                              "return coveringRayDistances(camera, range.start, range.end);" })
+    {
+      check(manager.find(line) != std::string::npos, "a view with fog gets light tiles that hold its froxels");
+    }
+  }
+
 } // namespace
 
 int main()
 {
   checkShaderConstants();
+  checkFogSources();
   checkOrder();
   checkEmpty();
   checkEqualDepths();
@@ -835,6 +1018,7 @@ int main()
   checkGridIsTight();
   checkScaledViews();
   checkRandomScenes();
+  checkFog();
 
   std::cout << g_checks - g_failures << " of " << g_checks << " checks passed\n";
 

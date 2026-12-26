@@ -1,27 +1,6 @@
 #version 450
-#extension GL_GOOGLE_include_directive : require
-#include "common/Lighting.glsl"
 
-layout(set = 1, binding = 0) uniform PointLightsMetadata {
-  int numPointLights;
-  int numSpotLights;
-  int numDirectionalLights;
-};
-
-layout(set = 1, binding = 1) readonly buffer PointLights {
-  PointLight pointLights[];
-};
-
-layout(set = 1, binding = 2) readonly buffer SpotLights {
-  SpotLight spotLights[];
-};
-
-layout(set = 1, binding = 6) readonly buffer DirectionalLights {
-  DirectionalLight directionalLights[];
-};
-
-layout(location = 0) in vec3 fragPos;
-layout(location = 1) in vec4 fragColor;
+layout(location = 0) flat in vec4 fragColor; // Lit by Smoke.vert
 
 layout(location = 0) out vec4 outColor;
 
@@ -58,21 +37,5 @@ void main()
   float finalMask = (0.7 + 0.3 * noise) * (0.8 + 0.2 * swirl);
   finalMask *= 0.9 + 0.1 * secondNoise;
 
-  vec3 result = vec3(0);
-  for (int i = 0; i < numPointLights; i++)
-  {
-    result += SmokePointLightAffect(pointLights[i], fragColor.rgb, fragPos);
-  }
-
-  for (int i = 0; i < numSpotLights; i++)
-  {
-    result += SmokeSpotLightAffect(spotLights[i], fragColor.rgb, fragPos);
-  }
-
-  for (int i = 0; i < numDirectionalLights; i++)
-  {
-    result += SmokeDirectionalLightAffect(directionalLights[i], fragColor.rgb);
-  }
-
-  outColor = vec4(result, finalMask * fragColor.a);
+  outColor = vec4(fragColor.rgb, finalMask * fragColor.a);
 }

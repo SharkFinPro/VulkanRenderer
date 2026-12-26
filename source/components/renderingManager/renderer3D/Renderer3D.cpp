@@ -1365,6 +1365,11 @@ namespace vke {
 
   bool Renderer3D::drawsWithLightTiles(const size_t viewIndex) const
   {
+    if (!m_swordfernsToRender.empty())
+    {
+      return true;
+    }
+
     const ViewDrawLists& lists = m_viewLists[viewIndex];
 
     return !lists.volumeRuns.empty() || std::ranges::any_of(lists.pipelineRuns, [](const auto& entry) {

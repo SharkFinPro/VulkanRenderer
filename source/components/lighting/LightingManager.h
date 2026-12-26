@@ -169,13 +169,11 @@ namespace vke {
     vk::raii::DescriptorSetLayout m_lightingDescriptorSetLayout = nullptr;
     std::shared_ptr<DescriptorSet> m_lightingDescriptorSet;
 
-    // One frame's light entries and cull entries, which grow to the lights in use (MappedStorageBuffer)
+    // One frame's light entries, which grow to the lights in use (MappedStorageBuffer)
     struct LightBuffers {
       MappedStorageBuffer pointLights;
       MappedStorageBuffer spotLights;
       MappedStorageBuffer directionalLights;
-      // The point lights' cull entries, then the spot lights'
-      MappedStorageBuffer culls;
     };
 
     std::vector<LightBuffers> m_lightBuffers;
@@ -298,7 +296,6 @@ namespace vke {
     // Points the frame's set at its light buffers
     void writeLightBufferDescriptors(uint32_t currentFrame) const;
 
-    void updateLightCulls(uint32_t currentFrame) const;
 
     // Points the frame's set at its light tile buffer
     void writeLightTileDescriptor(uint32_t currentFrame) const;
