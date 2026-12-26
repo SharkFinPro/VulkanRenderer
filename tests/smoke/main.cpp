@@ -114,20 +114,13 @@ Options parseOptions(const int argc,
   for (int i = 1; i < argc; i += 2)
   {
     const std::string_view flag = argv[i];
-    const float value = parseNumber(i + 1 < argc ? argv[i + 1] : "");
 
-    if (flag == "--offset")
-    {
-      options.offset = value;
-    }
-    else if (flag == "--light-range")
-    {
-      options.lightRange = value;
-    }
-    else
+    if (flag != "--offset" && flag != "--light-range")
     {
       throw std::invalid_argument("unknown argument: " + std::string(flag));
     }
+
+    (flag == "--offset" ? options.offset : options.lightRange) = parseNumber(i + 1 < argc ? argv[i + 1] : "");
   }
 
   return options;

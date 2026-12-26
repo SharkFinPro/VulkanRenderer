@@ -7,6 +7,7 @@
 #include <imgui.h>
 #include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,23 @@ namespace {
     bool mirrors = false;
     float lightRange = 0.0f;
   };
+
+  // Returns false unless the whole text is a number
+  bool parseNumber(const std::string& text,
+                   float& value)
+  {
+    try
+    {
+      size_t used = 0;
+      value = std::stof(text, &used);
+
+      return used == text.size();
+    }
+    catch (const std::logic_error&)
+    {
+      return false;
+    }
+  }
 
   // --raster starts with ray tracing off (the GUI checkbox switches it either way); --mirror stands a mirror behind the
   // ferns, so the traced image shows them reflected; --mirrors stands two facing mirrors around them, so rays bounce
@@ -43,9 +61,13 @@ namespace {
       {
         options.mirrors = true;
       }
-      else if (argument == "--light-range" && i + 1 < argc)
+      else if (argument == "--light-range")
       {
-        options.lightRange = std::stof(argv[++i]);
+        if (++i == argc || !parseNumber(argv[i], options.lightRange))
+        {
+          std::cerr << "--light-range needs a number\n";
+          return false;
+        }
       }
       else
       {
