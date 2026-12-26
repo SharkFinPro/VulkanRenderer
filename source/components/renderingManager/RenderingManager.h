@@ -70,7 +70,7 @@ namespace vke {
     void destroyView(const std::shared_ptr<View>& view);
 
     // The live views in creation order. The reference stays valid, but createView and destroyView change what it holds,
-    // so iterate a copy to destroy views while iterating.
+    // so iterate a copy to destroy views while iterating. An entry may be passed to destroyView directly.
     [[nodiscard]] const std::vector<std::shared_ptr<View>>& getViews() const;
 
     [[nodiscard]] vk::DescriptorSetLayout getOffscreenImageDescriptorSetLayout() const;
