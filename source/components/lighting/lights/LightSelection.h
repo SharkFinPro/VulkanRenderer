@@ -2,7 +2,6 @@
 #define VKE_LIGHTSELECTION_H
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -13,7 +12,7 @@
 
 namespace vke {
 
-  // The light buffers hold this many point or spot lights; of more, the brightest at the camera are used
+  // At most this many point or spot lights are lit in a frame; of more, the brightest at the camera are used
   inline constexpr size_t s_maxLightsPerType = 64;
 
   inline constexpr size_t s_maxDirectionalLights = 4;
@@ -59,13 +58,12 @@ namespace vke {
     return best;
   }
 
-  // The lights that get a type's slots, in submission order. Only the first count entries are used.
-  template <size_t Slots>
+  // The lights that get a type's slots, in submission order. Reused between frames, so that a warm frame allocates
+  // nothing.
   struct LightChoice {
-    std::array<uint32_t, Slots> lights {};
-    // In [0, 1]: below 1 for a light close to losing its slot
-    std::array<float, Slots> strengths {};
-    uint32_t count = 0;
+    std::vector<uint32_t> lights;
+    // One per light, in [0, 1]: below 1 for a light close to losing its slot
+    std::vector<float> strengths;
   };
 
   // Fills the first entries of lights and strengths with the lights that get the slots, and returns how many. Both hold
@@ -122,31 +120,51 @@ namespace vke {
     return static_cast<uint32_t>(slots);
   }
 
-  // chooseLightSlots for Slots slots, or fewer
-  template <size_t Slots>
-  [[nodiscard]] LightChoice<Slots> chooseLights(const std::span<const float> scores,
-                                                std::vector<uint32_t>& scratch,
-                                                const size_t slots = Slots)
+  // chooseLightSlots into choice, which gets one entry per light chosen
+  inline void chooseLights(const std::span<const float> scores,
+                           std::vector<uint32_t>& scratch,
+                           const size_t slots,
+                           LightChoice& choice)
   {
-    LightChoice<Slots> choice;
-    choice.count = chooseLightSlots(scores, scratch, std::min(slots, Slots), choice.lights, choice.strengths);
+    const size_t count = std::min(slots, scores.size());
+    choice.lights.resize(count);
+    choice.strengths.resize(count);
 
-    return choice;
+    static_cast<void>(chooseLightSlots(scores, scratch, slots, choice.lights, choice.strengths));
   }
 
-  // Which of a type's chosen lights get a shadow map. Only the first count entries of lightOf are used.
+  // Which of a type's chosen lights get a shadow map, and which light each map belongs to. Only chosen lights have one,
+  // so there are no more maps in use. Reused between frames, so that a warm frame allocates nothing.
   struct ShadowMapAssignment {
-    // The map of each light in the light buffer, or -1 when it has none
-    std::array<int32_t, s_maxLightsPerType> mapOf = [] {
-      std::array<int32_t, s_maxLightsPerType> none {};
-      none.fill(-1);
-      return none;
-    }();
+    // The map of each chosen light, in slot order, or -1 when it has none
+    std::vector<int32_t> mapOf;
     // The shadow strength of each light with a map
-    std::array<float, s_maxLightsPerType> strengthOf {};
-    // The light buffer slot each map belongs to. Only lights in the buffer have one, so there are no more maps in use.
-    std::array<uint32_t, s_maxLightsPerType> lightOf {};
-    uint32_t count = 0;
+    std::vector<float> strengthOf;
+    // The slot of each map's light
+    std::vector<uint32_t> lightOf;
+
+    // No maps yet among this many chosen lights
+    void reset(const size_t slots)
+    {
+      mapOf.assign(slots, -1);
+      strengthOf.assign(slots, 0.0f);
+      lightOf.clear();
+      lightOf.reserve(slots);
+    }
+
+    // The next map goes to the light in slot
+    void give(const uint32_t slot,
+              const float strength)
+    {
+      mapOf[slot] = static_cast<int32_t>(lightOf.size());
+      strengthOf[slot] = strength;
+      lightOf.push_back(slot);
+    }
+
+    [[nodiscard]] uint32_t count() const
+    {
+      return static_cast<uint32_t>(lightOf.size());
+    }
   };
 
   // Reused between frames, so that a warm frame allocates nothing
@@ -196,18 +214,19 @@ namespace vke {
   // scores come and go. chosen holds the submitted light in each slot of the buffer, ascending. castsShadows(i) and
   // score(i) are about submitted light i; scores must not be NaN.
   template <typename CastsShadows, typename Score>
-  [[nodiscard]] ShadowMapAssignment assignShadowMaps(const size_t maxMaps,
-                                                     const size_t submittedLights,
-                                                     const std::span<const uint32_t> chosen,
-                                                     CastsShadows&& castsShadows,
-                                                     Score&& score,
-                                                     ShadowMapScratch& scratch)
+  void assignShadowMaps(const size_t maxMaps,
+                        const size_t submittedLights,
+                        const std::span<const uint32_t> chosen,
+                        CastsShadows&& castsShadows,
+                        Score&& score,
+                        ShadowMapScratch& scratch,
+                        ShadowMapAssignment& assignment)
   {
-    ShadowMapAssignment assignment;
+    assignment.reset(chosen.size());
 
     if (maxMaps == 0)
     {
-      return assignment;
+      return;
     }
 
     collectShadowCasters(maxMaps, submittedLights, chosen, castsShadows, scratch.casters);
@@ -236,13 +255,8 @@ namespace vke {
         continue;
       }
 
-      const auto slot = static_cast<uint32_t>(found - chosen.begin());
-      assignment.mapOf[slot] = static_cast<int32_t>(assignment.count);
-      assignment.strengthOf[slot] = scratch.strengths[i];
-      assignment.lightOf[assignment.count++] = slot;
+      assignment.give(static_cast<uint32_t>(found - chosen.begin()), scratch.strengths[i]);
     }
-
-    return assignment;
   }
 
 } // namespace vke

@@ -1,6 +1,7 @@
 #ifndef VKE_OBJECTTABLE_H
 #define VKE_OBJECTTABLE_H
 
+#include "components/pipelines/uniformBuffers/MappedStorageBuffer.h"
 #include <glm/mat4x4.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
@@ -30,8 +31,7 @@ namespace vke {
   // The per-frame data the object shaders read through the scene set: the table of object data (binding 0) and the draw
   // slots (binding 2). A draw's first instance indexes the draw slots, whose entry is the object's index in the table,
   // so one instanced draw can cover objects that are not adjacent in the table. Each is a storage buffer per frame in
-  // flight, persistently mapped and written by the CPU, so there is no staging copy. A buffer only grows, to the next
-  // power of two, and the one it replaces is retired.
+  // flight, persistently mapped and written by the CPU, so there is no staging copy (MappedStorageBuffer).
   class ObjectTable {
   public:
     // The fewest entries a buffer is made for, so a scene that grows one object at a time doesn't reallocate each frame.
@@ -78,33 +78,15 @@ namespace vke {
     [[nodiscard]] size_t getDrawSlotCapacity(uint32_t frame) const;
 
   private:
-    // Memory is declared first so that, on destruction, the buffer goes before the memory bound to it.
-    struct MappedBuffer {
-      vk::raii::DeviceMemory memory = nullptr;
-      vk::raii::Buffer buffer = nullptr;
-      void* mapped = nullptr;
-      size_t capacity = 0;
-      vk::DescriptorBufferInfo bufferInfo {};
-    };
-
     struct Frame {
-      MappedBuffer objects;
-      MappedBuffer drawSlots;
-      MappedBuffer previousModels;
+      MappedStorageBuffer objects;
+      MappedStorageBuffer drawSlots;
+      MappedStorageBuffer previousModels;
     };
 
     std::shared_ptr<LogicalDevice> m_logicalDevice;
 
     std::vector<Frame> m_frames;
-
-    // Replaces the buffer when it holds fewer than count elements. Returns whether it did.
-    [[nodiscard]] bool grow(MappedBuffer& target,
-                            size_t count,
-                            size_t elementSize) const;
-
-    void allocate(MappedBuffer& target,
-                  size_t capacity,
-                  size_t elementSize) const;
   };
 
 } // namespace vke

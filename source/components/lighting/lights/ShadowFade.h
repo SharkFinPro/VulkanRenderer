@@ -3,7 +3,6 @@
 
 #include "LightSelection.h"
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -31,19 +30,22 @@ namespace vke {
 
     // chosen holds the submitted light in each slot of the light buffer, ascending, and target and rated are what
     // assignShadowMaps made of them with the same maxMaps. idOf(i) is the id of submitted light i. seconds is the time
-    // since the frame before. With no maps, as in a frame that draws none, this resets.
+    // since the frame before. With no maps, as in a frame that draws none, this resets. shown, which is not target,
+    // gets what the frame shows.
     template <typename IdOf>
-    [[nodiscard]] ShadowMapAssignment apply(const size_t maxMaps,
-                                            const std::span<const uint32_t> chosen,
-                                            const ShadowMapAssignment& target,
-                                            const ShadowMapScratch& rated,
-                                            IdOf&& idOf,
-                                            const float seconds)
+    void apply(const size_t maxMaps,
+               const std::span<const uint32_t> chosen,
+               const ShadowMapAssignment& target,
+               const ShadowMapScratch& rated,
+               IdOf&& idOf,
+               const float seconds,
+               ShadowMapAssignment& shown)
     {
       if (maxMaps == 0)
       {
         reset();
-        return {};
+        shown.reset(chosen.size());
+        return;
       }
 
       gather(chosen, target, rated, idOf);
@@ -51,7 +53,7 @@ namespace vke {
       const float step = seconds / s_shadowFadeSeconds;
       grantMaps(maxMaps - keepHolders(maxMaps, step), step);
 
-      return show(chosen.size());
+      show(chosen.size(), shown);
     }
 
   private:
@@ -183,9 +185,10 @@ namespace vke {
     }
 
     // Keeps the frame's lights for the next one and numbers the held maps in slot order
-    [[nodiscard]] ShadowMapAssignment show(const size_t slots)
+    void show(const size_t slots,
+              ShadowMapAssignment& shown)
     {
-      ShadowMapAssignment shown;
+      shown.reset(slots);
       m_previous.clear();
 
       for (const Current& light : m_current)
@@ -194,17 +197,13 @@ namespace vke {
 
         if (light.entry.holds && light.entry.slot < slots)
         {
-          shown.mapOf[light.entry.slot] = static_cast<int32_t>(shown.count);
-          shown.strengthOf[light.entry.slot] = light.entry.shown;
-          shown.lightOf[shown.count++] = light.entry.slot;
+          shown.give(light.entry.slot, light.entry.shown);
         }
       }
 
       std::ranges::sort(m_previous, [](const Entry& a, const Entry& b) {
         return a.id != b.id ? a.id < b.id : a.slot < b.slot;
       });
-
-      return shown;
     }
   };
 

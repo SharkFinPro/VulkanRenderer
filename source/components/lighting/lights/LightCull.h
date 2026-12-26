@@ -7,7 +7,7 @@
 
 namespace vke {
 
-  // A light's cull entry: its position and squared range, as the lit shaders read them from the light metadata uniform
+  // A light's cull entry: its position and squared range, as the lit shaders read them
   struct LightCullEntry
   {
     std::array<float, 3> position {};

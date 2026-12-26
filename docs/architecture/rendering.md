@@ -383,7 +383,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   submission ([volume-surfaces.md](volume-surfaces.md)).
 - The table is a persistently mapped storage buffer per frame in flight (grow-only, power-of-two, retired through
   the deferred queue when replaced), next to the camera view and projection in a uniform buffer and a draw-slot
-  buffer (`DrawSlots`, binding 2; same persistently mapped, grow-only policy). `ObjectTable` owns all of them.
+  buffer (`DrawSlots`, binding 2; same persistently mapped, grow-only policy). `ObjectTable` owns all of them; the two
+  storage buffers are `MappedStorageBuffer`s, as the light buffers are.
 - `Renderer3D::updateSceneData` writes all of them once per frame before the first pass, since a buffer can't be
   replaced once commands using the set are recorded. The camera and [sky](#sky) uniforms are the exception: they
   hold the current view's, recorded by command per view.

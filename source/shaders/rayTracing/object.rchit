@@ -57,8 +57,9 @@ layout(binding = 5, set = 0) readonly buffer MeshInfoBuffer {
 
 layout(binding = 11, set = 0) uniform sampler2D textures[];
 
-// LightMetadataUniform (LightingManager.cpp). The cull arrays hold each light's position (xyz) and squared range (w)
-// packed, for testing every light from the constant cache.
+// LightMetadataUniform (lights/LightUniforms.h). The cull arrays hold each light's position (xyz) and squared range (w)
+// packed, for testing every light from the constant cache: traced frames take longer when this shader reads the light
+// cull buffer, as the raster and fog shaders do, instead. So this shader reaches 64 point and 64 spot lights.
 layout(set = 1, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
   int numSpotLights;
@@ -150,8 +151,8 @@ vec3 shadeLight(vec3 L, vec3 lightColor, float ambient, float diffuse, float spe
   return combineLight(a, d, s, lit, lightColor, attenuation);
 }
 
-// The buffers hold at most 64 point lights and 64 spot lights (LightingManager.cpp), so a mask of one bit per light is
-// two words.
+// The cull arrays and these masks, of one bit per light in two words, hold 64 point lights and 64 spot lights
+// (s_hitShaderLights). LightingManager.cpp asserts that no more are lit; before that limit rises, they must change.
 
 // Whether bit i of mask is set
 bool reachesLight(uvec2 mask, int i)

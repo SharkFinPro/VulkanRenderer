@@ -13,6 +13,11 @@
 namespace vke {
 
   namespace {
+    // The most storage buffers a pipeline layout gives one stage: a lit fragment shader has the object table and 7 of
+    // the lighting set, and the ray tracing closest hit stage 5 of its own set and 3 of the lighting set. The spec
+    // promises only 4.
+    constexpr uint32_t storageBuffersPerStage = 8;
+
     template <typename Features>
     struct FeatureSpec {
       const char* name;
@@ -59,6 +64,20 @@ namespace vke {
     constexpr std::array rayQueryFeatures {
       FeatureSpec<vk::PhysicalDeviceRayQueryFeaturesKHR>{ "rayQuery", &vk::PhysicalDeviceRayQueryFeaturesKHR::rayQuery }
     };
+
+    // Empty when a stage can be given the storage buffers the raster pipelines need
+    std::string findStorageBufferShortfall(const vk::PhysicalDeviceLimits& limits)
+    {
+      const uint32_t allowed = limits.maxPerStageDescriptorStorageBuffers;
+
+      if (allowed >= storageBuffersPerStage)
+      {
+        return {};
+      }
+
+      return "allows " + std::to_string(allowed) + " storage buffers per shader stage, " +
+             std::to_string(storageBuffersPerStage) + " are required";
+    }
 
     vk::Format chooseBloomFormat(const vk::raii::PhysicalDevice& device)
     {
@@ -471,6 +490,11 @@ namespace vke {
     if (swapChainSupport.formats.empty() || swapChainSupport.presentModes.empty())
     {
       return "the surface offers no swapchain formats or present modes";
+    }
+
+    if (const auto shortfall = findStorageBufferShortfall(properties.limits); !shortfall.empty())
+    {
+      return shortfall;
     }
 
     // The lit fragment shaders cull lights across a subgroup (ballot, min and max of the fragment positions)
