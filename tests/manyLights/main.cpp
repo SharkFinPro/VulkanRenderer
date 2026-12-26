@@ -2,9 +2,11 @@
 // frame draws. --point-lights N (default 100), --spot-lights N (default 0), --directional-lights N (default 0), --raster
 // turns ray tracing off, --camera-x F moves the fixed camera and its target along x, --reverse submits the lights in
 // reverse order. --no-shadows makes the lights cast none, --shadow-maps N limits the maps of each type, --late-shadow-maps
-// N sets that limit halfway through the frames, --toggle-shadows N switches the shadows every N frames. --frames N runs N
-// frames, prints the numbers and exits non-zero when a frame drew more shadow maps than the limit allows, or in raster
-// fewer than it should.
+// N sets that limit halfway through the frames, --toggle-shadows N switches the shadows every N frames. --light-range R
+// sets the range of point and spot lights (default 12, 0 for none), --moving circles them by frame index, --overdraw N
+// hides N slabs under the ground, drawn before it, so raster shades its pixels up to N + 1 times (they cast shadows too,
+// so compare the scene time, or add --no-shadows). --frames N runs N frames, prints the numbers, GPU times included, and
+// exits non-zero when a frame drew more shadow maps than the limit allows, or in raster fewer than it should.
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
@@ -21,6 +23,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -45,6 +48,12 @@ namespace {
   constexpr float areaSize = 80.0f;
   constexpr int cubesPerSide = 8;
 
+  constexpr float orbitRadius = 2.0f;
+  constexpr float orbitStep = 0.05f; // Radians per frame
+
+  // GPU spans whose times are printed
+  constexpr std::array<std::string_view, 4> timedSpans { "Shadow maps", "Scene", "Trace", "Directional shadow maps" };
+
   struct Options {
     uint32_t pointLights = 100;
     uint32_t spotLights = 0;
@@ -54,23 +63,38 @@ namespace {
     uint32_t shadowMaps = 16;
     std::optional<uint32_t> lateShadowMaps;
     uint32_t toggleShadows = 0;
+    float lightRange = 12.0f;
+    uint32_t overdraw = 0;
+    bool moving = false;
     bool noShadows = false;
     bool raster = false;
     bool reverse = false;
+  };
+
+  struct FrameSample {
+    uint32_t pointMaps = 0;
+    uint32_t spotMaps = 0;
+    double gpuMilliseconds = 0.0;
+    std::array<double, timedSpans.size()> spanMilliseconds {};
+    std::array<bool, timedSpans.size()> spanRan {};
   };
 
   // The last frames the profiler published
   struct Samples {
     uint64_t lastFrame = 0;
     bool gpuAvailable = false;
-    std::vector<uint32_t> pointMaps;
-    std::vector<uint32_t> spotMaps;
-    std::vector<double> shadowMilliseconds;
+    std::vector<FrameSample> frames;
+  };
+
+  struct Orbit {
+    std::shared_ptr<vke::Light> light;
+    glm::vec3 center;
   };
 
   struct Scene {
     std::vector<std::shared_ptr<vke::RenderObject>> objects;
     std::vector<std::shared_ptr<vke::Light>> lights;
+    std::vector<Orbit> orbits; // The point and spot lights and their places on the grid
   };
 
   uint32_t parseCount(const int argc,
@@ -115,8 +139,99 @@ namespace {
     options.raster = options.raster || flag == "--raster";
     options.reverse = options.reverse || flag == "--reverse";
     options.noShadows = options.noShadows || flag == "--no-shadows";
+    options.moving = options.moving || flag == "--moving";
 
-    return flag == "--raster" || flag == "--reverse" || flag == "--no-shadows";
+    return flag == "--raster" || flag == "--reverse" || flag == "--no-shadows" || flag == "--moving";
+  }
+
+  bool parseSceneCount(const int argc,
+                       char** argv,
+                       int& i,
+                       Options& options)
+  {
+    const std::string_view flag = argv[i];
+
+    if (flag == "--point-lights")
+    {
+      options.pointLights = parseCount(argc, argv, i, 0);
+    }
+    else if (flag == "--spot-lights")
+    {
+      options.spotLights = parseCount(argc, argv, i, 0);
+    }
+    else if (flag == "--directional-lights")
+    {
+      options.directionalLights = parseCount(argc, argv, i, 0);
+    }
+    else if (flag == "--overdraw")
+    {
+      options.overdraw = parseCount(argc, argv, i, 0);
+    }
+    else
+    {
+      return false;
+    }
+
+    return true;
+  }
+
+  bool parseRunCount(const int argc,
+                     char** argv,
+                     int& i,
+                     Options& options)
+  {
+    const std::string_view flag = argv[i];
+
+    if (flag == "--shadow-maps")
+    {
+      options.shadowMaps = parseCount(argc, argv, i, 0);
+    }
+    else if (flag == "--late-shadow-maps")
+    {
+      options.lateShadowMaps = parseCount(argc, argv, i, 0);
+    }
+    else if (flag == "--toggle-shadows")
+    {
+      options.toggleShadows = parseCount(argc, argv, i, 1);
+    }
+    else if (flag == "--frames")
+    {
+      options.frames = parseCount(argc, argv, i, 1);
+    }
+    else
+    {
+      return false;
+    }
+
+    return true;
+  }
+
+  bool parseMeasure(const int argc,
+                    char** argv,
+                    int& i,
+                    Options& options)
+  {
+    const std::string_view flag = argv[i];
+
+    if (flag == "--camera-x")
+    {
+      options.cameraX = parseNumber(argc, argv, i);
+    }
+    else if (flag == "--light-range")
+    {
+      options.lightRange = parseNumber(argc, argv, i);
+
+      if (options.lightRange < 0.0f)
+      {
+        throw std::invalid_argument("--light-range needs a number of at least 0");
+      }
+    }
+    else
+    {
+      return false;
+    }
+
+    return true;
   }
 
   Options parseOptions(const int argc,
@@ -128,39 +243,8 @@ namespace {
     {
       const std::string_view flag = argv[i];
 
-      if (flag == "--point-lights")
-      {
-        options.pointLights = parseCount(argc, argv, i, 0);
-      }
-      else if (flag == "--spot-lights")
-      {
-        options.spotLights = parseCount(argc, argv, i, 0);
-      }
-      else if (flag == "--directional-lights")
-      {
-        options.directionalLights = parseCount(argc, argv, i, 0);
-      }
-      else if (flag == "--shadow-maps")
-      {
-        options.shadowMaps = parseCount(argc, argv, i, 0);
-      }
-      else if (flag == "--late-shadow-maps")
-      {
-        options.lateShadowMaps = parseCount(argc, argv, i, 0);
-      }
-      else if (flag == "--toggle-shadows")
-      {
-        options.toggleShadows = parseCount(argc, argv, i, 1);
-      }
-      else if (flag == "--frames")
-      {
-        options.frames = parseCount(argc, argv, i, 1);
-      }
-      else if (flag == "--camera-x")
-      {
-        options.cameraX = parseNumber(argc, argv, i);
-      }
-      else if (!parseSwitch(flag, options))
+      if (!parseSceneCount(argc, argv, i, options) && !parseRunCount(argc, argv, i, options) &&
+          !parseMeasure(argc, argv, i, options) && !parseSwitch(flag, options))
       {
         throw std::invalid_argument("unknown argument " + std::string(flag));
       }
@@ -169,8 +253,30 @@ namespace {
     return options;
   }
 
-  // A ground slab just under the engine's grid and a grid of cubes standing on it (-y is down)
-  std::vector<std::shared_ptr<vke::RenderObject>> createObjects(const vke::VulkanEngine& renderer)
+  // Thin slabs within 1 unit under the ground, lowest first. They are inset so the ground hides them from the camera.
+  void addOverdrawSlabs(vke::AssetManager& assets,
+                        const std::shared_ptr<vke::Texture2D>& texture,
+                        const std::shared_ptr<vke::Texture2D>& specularMap,
+                        const std::shared_ptr<vke::Model>& model,
+                        const uint32_t count,
+                        std::vector<std::shared_ptr<vke::RenderObject>>& objects)
+  {
+    const float step = 1.0f / static_cast<float>(std::max(count, 1u));
+
+    for (uint32_t i = 0; i < count; ++i)
+    {
+      const auto slab = assets.loadRenderObject(texture, specularMap, model);
+      const float top = -2.1f - (static_cast<float>(count - i) - 0.5f) * step;
+      slab->setPosition({ 0.0f, top - step * 0.25f, 0.0f });
+      slab->setScale({ 4.9f, step * 0.25f, 4.9f });
+      objects.push_back(slab);
+    }
+  }
+
+  // A ground slab just under the engine's grid and a grid of cubes standing on it (-y is down). The overdraw slabs come
+  // first, since draws that share a model and material keep their submission order.
+  std::vector<std::shared_ptr<vke::RenderObject>> createObjects(const vke::VulkanEngine& renderer,
+                                                                const uint32_t overdraw)
   {
     const auto assets = renderer.getAssetManager();
     const auto texture = assets->loadTexture("assets/textures/white.png");
@@ -182,7 +288,9 @@ namespace {
     ground->setPosition({ 0.0f, -1.1f, 0.0f });
     ground->setScale({ 5.0f, 1.0f, 5.0f });
 
-    std::vector<std::shared_ptr<vke::RenderObject>> objects { ground };
+    std::vector<std::shared_ptr<vke::RenderObject>> objects;
+    addOverdrawSlabs(*assets, texture, specularMap, model, overdraw, objects);
+    objects.push_back(ground);
 
     constexpr float spacing = areaSize / cubesPerSide;
     constexpr float origin = (cubesPerSide - 1) * spacing * 0.5f;
@@ -222,15 +330,14 @@ namespace {
   }
 
   // The point lights first, then the spot lights (which point down), on one grid over the cubes, then the directional ones
-  std::vector<std::shared_ptr<vke::Light>> createLights(const vke::VulkanEngine& renderer,
-                                                        const Options& options)
+  void createLights(const vke::VulkanEngine& renderer,
+                    const Options& options,
+                    Scene& scene)
   {
     const auto lighting = renderer.getLightingManager();
     const uint32_t total = options.pointLights + options.spotLights;
     const auto side = static_cast<uint32_t>(std::ceil(std::sqrt(static_cast<double>(total))));
     const float spacing = areaSize / static_cast<float>(std::max(side, 1u));
-
-    std::vector<std::shared_ptr<vke::Light>> lights;
 
     for (uint32_t i = 0; i < total; ++i)
     {
@@ -241,29 +348,41 @@ namespace {
         ? lighting->createPointLight(position, lightColor(i), 0.0f, 24.0f, 6.0f)
         : lighting->createSpotLight(position, lightColor(i), 0.0f, 36.0f, 6.0f);
 
-      light->setRange(12.0f);
+      light->setRange(options.lightRange);
 
       if (const auto spot = std::dynamic_pointer_cast<vke::SpotLight>(light))
       {
         spot->setConeAngle(35.0f);
       }
 
-      lights.push_back(light);
+      scene.lights.push_back(light);
+      scene.orbits.push_back({ light, position });
     }
 
-    addDirectionalLights(*lighting, options.directionalLights, lights);
+    addDirectionalLights(*lighting, options.directionalLights, scene.lights);
 
     if (options.reverse)
     {
-      std::ranges::reverse(lights);
+      std::ranges::reverse(scene.lights);
     }
 
-    for (const auto& light : lights)
+    for (const auto& light : scene.lights)
     {
       light->setCastsShadows(!options.noShadows);
     }
+  }
 
-    return lights;
+  // Circles each point and spot light around its place, by frame and light index only, so runs repeat
+  void moveLights(const Scene& scene,
+                  const uint32_t frame)
+  {
+    for (size_t i = 0; i < scene.orbits.size(); ++i)
+    {
+      const float angle = static_cast<float>(frame) * orbitStep + static_cast<float>(i) * 2.4f;
+      const glm::vec3 offset(std::cos(angle) * orbitRadius, 0.0f, std::sin(angle) * orbitRadius);
+
+      scene.orbits[i].light->setPosition(scene.orbits[i].center + offset);
+    }
   }
 
   std::shared_ptr<vke::View> createSceneView(const vke::VulkanEngine& renderer,
@@ -296,6 +415,28 @@ namespace {
     renderer.render();
   }
 
+  FrameSample sampleOf(const vke::FrameStatistics& statistics)
+  {
+    FrameSample sample { .gpuMilliseconds = statistics.gpu.frameMilliseconds };
+
+    for (const vke::TimingSpan& span : statistics.gpu.spans)
+    {
+      sample.pointMaps += span.name == "Point light shadow map" ? 1 : 0;
+      sample.spotMaps += span.name == "Spot light shadow map" ? 1 : 0;
+
+      for (size_t i = 0; i < timedSpans.size(); ++i)
+      {
+        if (span.name == timedSpans[i])
+        {
+          sample.spanMilliseconds[i] += span.durationMilliseconds;
+          sample.spanRan[i] = true;
+        }
+      }
+    }
+
+    return sample;
+  }
+
   // Statistics arrive a few frames late, so the first ones after the lights are made still describe frames without them
   void record(const vke::FrameStatistics& statistics,
               const uint32_t lights,
@@ -309,38 +450,27 @@ namespace {
     samples.lastFrame = statistics.frameNumber;
     samples.gpuAvailable = statistics.gpu.available;
 
-    uint32_t pointMaps = 0;
-    uint32_t spotMaps = 0;
-    double milliseconds = 0.0;
-
-    for (const vke::TimingSpan& span : statistics.gpu.spans)
+    if (samples.frames.size() < sampledFrames)
     {
-      pointMaps += span.name == "Point light shadow map" ? 1 : 0;
-      spotMaps += span.name == "Spot light shadow map" ? 1 : 0;
-      milliseconds += span.name == "Shadow maps" ? span.durationMilliseconds : 0.0;
+      samples.frames.push_back(sampleOf(statistics));
     }
-
-    const size_t slot = samples.pointMaps.size() < sampledFrames ? samples.pointMaps.size()
-                                                                  : statistics.frameNumber % sampledFrames;
-
-    if (slot == samples.pointMaps.size())
+    else
     {
-      samples.pointMaps.emplace_back();
-      samples.spotMaps.emplace_back();
-      samples.shadowMilliseconds.emplace_back();
+      samples.frames[statistics.frameNumber % sampledFrames] = sampleOf(statistics);
     }
-
-    samples.pointMaps[slot] = pointMaps;
-    samples.spotMaps[slot] = spotMaps;
-    samples.shadowMilliseconds[slot] = milliseconds;
   }
 
-  template <typename T>
-  T median(std::vector<T> values)
+  // The median of what value reads from each sampled frame
+  template <typename Value>
+  auto median(const std::vector<FrameSample>& frames,
+              const Value value)
   {
-    if (values.empty())
+    std::vector<decltype(value(frames.front()))> values;
+    values.reserve(frames.size());
+
+    for (const FrameSample& frame : frames)
     {
-      return {};
+      values.push_back(value(frame));
     }
 
     std::ranges::sort(values);
@@ -382,6 +512,22 @@ namespace {
               << milliseconds.back() << " ms\n";
   }
 
+  void reportGpuTimes(const std::vector<FrameSample>& frames)
+  {
+    std::cout << "GPU time: frame " << median(frames, [](const FrameSample& f) { return f.gpuMilliseconds; }) << " ms";
+
+    for (size_t i = 0; i < timedSpans.size(); ++i)
+    {
+      if (std::ranges::any_of(frames, [i](const FrameSample& f) { return f.spanRan[i]; }))
+      {
+        std::cout << ", " << timedSpans[i] << ' '
+                  << median(frames, [i](const FrameSample& f) { return f.spanMilliseconds[i]; }) << " ms";
+      }
+    }
+
+    std::cout << '\n';
+  }
+
   bool report(const Options& options,
               const Samples& samples,
               const uint64_t bytesBefore,
@@ -392,7 +538,7 @@ namespace {
               << "Lights: " << options.pointLights << " point, " << options.spotLights << " spot, "
               << options.directionalLights << " directional\n";
 
-    if (samples.pointMaps.empty())
+    if (samples.frames.empty())
     {
       std::cout << "FAIL: no frame with the lights finished; run more --frames\n";
       return false;
@@ -404,11 +550,15 @@ namespace {
       return true;
     }
 
-    const uint32_t pointMaps = median(samples.pointMaps);
-    const uint32_t spotMaps = median(samples.spotMaps);
+    const uint32_t pointMaps = median(samples.frames, [](const FrameSample& f) { return f.pointMaps; });
+    const uint32_t spotMaps = median(samples.frames, [](const FrameSample& f) { return f.spotMaps; });
+    // "Shadow maps" leads timedSpans
+    const double shadowMilliseconds =
+      median(samples.frames, [](const FrameSample& f) { return f.spanMilliseconds.front(); });
 
     std::cout << "Shadow maps drawn: " << pointMaps << " point, " << spotMaps << " spot, "
-              << median(samples.shadowMilliseconds) << " ms\n";
+              << shadowMilliseconds << " ms\n";
+    reportGpuTimes(samples.frames);
 
     const bool passed = countIsRight(pointMaps, options.pointLights, options) &&
                         countIsRight(spotMaps, options.spotLights, options);
@@ -422,9 +572,9 @@ namespace {
     return passed;
   }
 
-  bool run(const Options& options)
+  vke::EngineConfig engineConfig(const Options& options)
   {
-    vke::VulkanEngine renderer(vke::EngineConfig {
+    return {
       .window {
         .width = 1280,
         .height = 720,
@@ -441,13 +591,43 @@ namespace {
         .presentMode = vke::PresentMode::mailbox,
         .shadowMapLimits = limitsOf(options.shadowMaps)
       }
-    });
+    };
+  }
+
+  // What changes before a frame is rendered
+  void updateScene(const vke::VulkanEngine& renderer,
+                   const Options& options,
+                   const uint32_t frame,
+                   const Scene& scene)
+  {
+    if (options.lateShadowMaps && frame == options.frames / 2)
+    {
+      renderer.getLightingManager()->setShadowMapLimits(limitsOf(*options.lateShadowMaps));
+    }
+
+    if (options.toggleShadows > 0 && frame % options.toggleShadows == 0)
+    {
+      for (const auto& light : scene.lights)
+      {
+        light->setCastsShadows(!light->castsShadows());
+      }
+    }
+
+    if (options.moving)
+    {
+      moveLights(scene, frame);
+    }
+  }
+
+  bool run(const Options& options)
+  {
+    vke::VulkanEngine renderer(engineConfig(options));
 
     const auto view = createSceneView(renderer, options.cameraX);
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
     const auto profiler = renderer.getRenderingManager()->getProfiler();
-    Scene scene { .objects = createObjects(renderer), .lights = {} };
+    Scene scene { .objects = createObjects(renderer, options.overdraw), .lights = {}, .orbits = {} };
     Samples samples;
     uint64_t bytesBefore = 0;
     std::vector<double> frameTimes;
@@ -464,21 +644,10 @@ namespace {
       if (scene.lights.empty() && profiler->getFrameStatistics().frameNumber > 0)
       {
         bytesBefore = profiler->getFrameStatistics().memory.deviceLocalUsageBytes;
-        scene.lights = createLights(renderer, options);
+        createLights(renderer, options, scene);
       }
 
-      if (options.lateShadowMaps && frame == options.frames / 2)
-      {
-        renderer.getLightingManager()->setShadowMapLimits(limitsOf(*options.lateShadowMaps));
-      }
-
-      if (options.toggleShadows > 0 && frame % options.toggleShadows == 0)
-      {
-        for (const auto& light : scene.lights)
-        {
-          light->setCastsShadows(!light->castsShadows());
-        }
-      }
+      updateScene(renderer, options, frame, scene);
 
       const auto start = std::chrono::steady_clock::now();
       renderFrame(renderer, scene);
