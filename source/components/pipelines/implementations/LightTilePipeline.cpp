@@ -2,6 +2,7 @@
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/lighting/LightTileBuffers.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include <algorithm>
 
 namespace vke {
 
@@ -54,6 +55,12 @@ namespace vke {
     barrier(commandBuffer, vk::PipelineStageFlagBits2::eAllTransfer, vk::AccessFlagBits2::eTransferWrite,
             vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eFragmentShader,
             vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite);
+
+    // With no light to mask, the lists are all the fragment shaders read
+    if (std::ranges::all_of(frame.views, [](const LightTileView& view) { return view.maskWords == 0; }))
+    {
+      return;
+    }
 
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, m_pipeline);
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, m_pipelineLayout, 0, { frame.descriptorSet });

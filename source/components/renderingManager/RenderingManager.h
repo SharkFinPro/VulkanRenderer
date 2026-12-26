@@ -245,8 +245,10 @@ namespace vke {
                                       const std::shared_ptr<LightingManager>& lightingManager,
                                       uint32_t currentFrame);
 
-    // The light tiles of the rendered views that read them; after updateLighting's choice of lights, and before
-    // anything is recorded. No view, no work, and the buffers are given up.
+    // Prepares the light tiles of the views that read them this frame, which draw something lit that walks them or show a
+    // light tile debug view, and gives each its first word. After updateSceneData, whose draw lists say which draw lit
+    // surfaces, and before anything of the frame binds the lighting set. No such view, no work, and the buffers are given
+    // up.
     void prepareLightTiles(LightingManager& lightingManager,
                            uint32_t currentFrame);
 

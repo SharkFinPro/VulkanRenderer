@@ -97,8 +97,8 @@ namespace vke {
                 bool drawsShadowMaps);
 
     // Orders the frame's lit point and spot lights for the screen tiles of each of these cameras and writes the lists,
-    // which the light tile pass completes (lights/LightTiles.h). Call after update, before the frame records anything
-    // that reads them; with no camera it gives the buffers up and costs nothing.
+    // which the light tile pass completes (lights/LightTiles.h) and the lighting set binds. Call after update, before the
+    // frame records anything that binds the set; with no camera it gives the buffers up and costs nothing.
     void prepareLightTiles(uint32_t currentFrame,
                            std::span<const LightTileCamera> cameras);
 
@@ -112,11 +112,13 @@ namespace vke {
     // shadow maps are rendered; it stays on, since a later frame must wait for an earlier one's compute reads.
     void sampleShadowMapsInCompute();
 
-    // Records the camera position the lighting shaders read into the frame's buffer; once per view, with the barriers
-    // Renderer3D::recordViewUniforms issues around it.
+    // Records the camera block the lighting shaders read into the frame's buffer: the view's position and where its
+    // light tile data starts (getLightTileBuffers), which only a view prepareLightTiles was given reads. Once per view,
+    // with the barriers Renderer3D::recordViewUniforms issues around it.
     void recordViewUniforms(const CommandBuffer& commandBuffer,
                             uint32_t currentFrame,
-                            glm::vec3 viewPosition) const;
+                            glm::vec3 viewPosition,
+                            uint32_t lightTileBase) const;
 
     // Records the directional lights' shadow array for one view. cascades holds the fit of each light in
     // getShadowedDirectionalLights for that view, in that order (a light without an entry has none fitted). Once per view,
@@ -297,6 +299,9 @@ namespace vke {
     void writeLightBufferDescriptors(uint32_t currentFrame) const;
 
     void updateLightCulls(uint32_t currentFrame) const;
+
+    // Points the frame's set at its light tile buffer
+    void writeLightTileDescriptor(uint32_t currentFrame) const;
 
     void updatePointLightUniforms(uint32_t currentFrame);
 

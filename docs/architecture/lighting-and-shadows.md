@@ -18,19 +18,17 @@ buffer structs): change both sides together.
 - A surface facing away from a light (`facesLight` in `common/Lighting.glsl`, the shading normal against the
   direction to the light) takes the shadowed result without a shadow test, in both the raster lookups and the traced
   shadow rays, since such a light adds no diffuse or specular there anyway.
-- The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`
-  (`objects.frag` and the volume surface fragment shader include it).
-- Culling by range. Each lit point and spot light's position and squared range is packed into one storage buffer (the
-  cull buffer, binding 11: the point lights' entries, then the spot lights'), so a shader rejects a light out of range
-  from 16 bytes, without reading its entry. `objects.frag` spreads the lights across a subgroup: each lane tests one
-  light against the box around the subgroup's fragments (`nearBox`, conservative), a ballot gathers the survivors, and
-  each fragment then runs the exact `outOfRange` test on those alone, so the lit result is that of testing every light.
-  `LightCull.h` mirrors both tests (`lightCull`, which checks the box never rejects a light that reaches a fragment in
-  it). The hit shader culls the same data from `LightMetadataUniform`, the uniform block at binding 0 (the counts, then
-  room for 64 point and 64 spot entries), since traced frames take longer when it reads the cull buffer. Both rely on
-  subgroup operations (`PhysicalDevice` checks them: fragment stage for raster, closest hit for ray tracing). The
-  subgroup's lanes deal the lights out by rank among the active lanes, so a partly filled subgroup still tests every
-  light.
+- The lit pipelines share the set 2 declarations and shadow lookups in `shaders/common/SceneLighting.glsl`, and their
+  fragment shaders the loop over point and spot lights in `shaders/common/LightWalk.glsl`, each plugging in its own
+  shading.
+- Culling by range. A raster surface fragment walks only the lights of its [light tile](#light-tiles) and the lights
+  without a range, then tests each against its own range (`lightAttenuation`, from the light's entry), so the lit
+  result is that of testing every light. The fog tests every light instead, from the cull buffer (binding 12): each lit
+  point and spot light's position and squared range, the point lights' entries first, so a light out of range costs 16
+  bytes (`outOfRange` in `post/FogInject.comp`, mirrored by `LightCull.h`, test `lightCull`). The hit shader culls the
+  same data from `LightMetadataUniform`, the uniform block at binding 0 (the counts, then room for 64 point and 64 spot
+  entries), since traced frames take longer when it reads the cull buffer. It steps through the lights in step across a
+  subgroup (`PhysicalDevice` checks for the closest hit stage).
 - The hit shader skips the shadow ray for a light that can add less than 1/512 to a channel (its attenuation times
   the brightest color times diffuse plus specular, `isShadowWorthTesting` in `rayTracing/object.rchit`): such a
   light is lit unshadowed, an error under half of an 8-bit step per light. Raster still shadows it, so the two agree
@@ -280,19 +278,28 @@ where the noise reaches them.
 
 ## Light tiles
 
-For each view that asks, `LightingManager::prepareLightTiles` and a compute pass find which point and spot lights can
-reach each part of the screen. No lit shader reads the result yet: the only reader is the
-[debug views](rendering.md#scene-color-and-the-post-chain), and a frame where no view shows one builds, records and
-holds nothing.
+For each view that reads them, `LightingManager::prepareLightTiles` and a compute pass find which point and spot lights
+can reach each part of the screen. The readers are the raster lit surface shaders and the
+[debug views](rendering.md#scene-color-and-the-post-chain). A view reads them when it rasterizes something lit
+(`Renderer3D::drawsWithLightTiles`) or shows one of those views; ray tracing rasterizes nothing lit, so a traced frame
+without a debug view builds, records and holds nothing.
 `lights/LightTiles.h` holds the math and the layout of a view's data, `shaders/common/LightTiles.glsl` mirrors it
 (headless test `lightTiles`).
 
 - The lights with a range that can reach the view are ordered by view depth, the points and then the spots. Each
   type has 64 depth bins, logarithmic over the depths those lights reach within the near and far planes, each holding
   the first and last ordered index of the lights that reach it. A depth outside them is in an end bin.
-- Every screen tile of 32x32 pixels has a mask of one bit per ordered light. A fragment walks the set bits of its
-  tile's mask between its bin's indices (`walkLightTile`). A mask cannot overflow, so no light is dropped, and its
-  size needs no readback. Lights without a range are in a list of their own, which every fragment walks whole.
+- Every screen tile of 32x32 pixels has a mask of one bit per ordered light. A fragment walks the lights without a
+  range, which are in a list of their own, then the set bits of its tile's mask between its bin's indices
+  (`startLightWalk` and `nextLight`; `walkLightTile` is the masked part on the CPU). A mask cannot overflow, so no light
+  is dropped, and its size needs no readback.
+- Each fragment walks on its own: merging the masks and bin ranges across a subgroup, so that its lanes read the same
+  lights in step, made every measured scene slower.
+- A shader finds the view's words through `lightTileBase` in the camera block, recorded for each view, and the tile
+  through `gl_FragCoord`, clamped to the view since a helper invocation can lie outside it. The tiles are built from the
+  view's jittered projection and its own extent.
+- The walk holds only for a fragment shading the world space point its pixel shows. `Crosses.frag` shades in object
+  space, so it walks every light (`VKE_LIGHTS_UNTILED`).
 - Everything comes from the lights in use and their count, not from the per-type limits.
 - The tiles cover only points inside the view, so a reading shader must not walk them for a secondary ray hit (a
   mirror, glass), which can lie outside it.
@@ -306,8 +313,8 @@ holds nothing.
   masks differ from the C++ mirror's only where the two cones touch to within float rounding.
 - A frame's views share one device-local buffer per frame in flight, each with its own region (`LightTileBuffers`):
   the CPU writes the lists into a staging buffer, which is copied in, and the compute pass writes the masks after
-  them, so a reader needs one storage buffer binding and the view's first word. All of it is recorded before the
-  first view's passes.
+  them, so a reader needs one storage buffer binding (binding 11 of the lighting set) and the view's first word. All of
+  it is recorded before the first view's passes. With no ranged light in view there is nothing to mask and no dispatch.
 - A view's region is 280 words, 9 per ordered light and, per tile, one word per 32 ordered lights. At 1920x1080
   (2040 tiles) that is about 10 KB for 16 lights, 37 KB for 128 and 290 KB for 1000, before the buffers round up to a
   power of two.

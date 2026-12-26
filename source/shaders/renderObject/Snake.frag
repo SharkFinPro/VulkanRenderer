@@ -1,28 +1,10 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-#include "../common/Lighting.glsl"
-
-layout(set = 2, binding = 0) uniform PointLightsMetadata {
-  int numPointLights;
-  int numSpotLights;
-  int numDirectionalLights;
-};
-
-layout(set = 2, binding = 1) readonly buffer PointLights {
-  PointLight pointLights[];
-};
-
-layout(set = 2, binding = 2) readonly buffer SpotLights {
-  SpotLight spotLights[];
-};
-
-layout(set = 2, binding = 6) readonly buffer DirectionalLights {
-  DirectionalLight directionalLights[];
-};
-
-layout(set = 2, binding = 3) uniform Camera {
-  vec3 position;
-} camera;
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_texture_shadow_lod : require
+#extension GL_EXT_control_flow_attributes : require
+#include "../common/SceneLighting.glsl"
+#include "../common/LightWalk.glsl"
 
 layout(push_constant) uniform PushConstants {
   float wiggle;
@@ -65,12 +47,16 @@ void main()
   color.r += tension;
 
   vec3 result = vec3(0);
-  for (int i = 0; i < numPointLights; i++)
+  LightWalk points = pointLightWalk(fragPos);
+
+  for (int i = nextLight(points); i >= 0; i = nextLight(points))
   {
     result += StandardPointLightAffect(pointLights[i], color, fragNormal, fragPos, camera.position, 10);
   }
 
-  for (int i = 0; i < numSpotLights; i++)
+  LightWalk spots = spotLightWalk(fragPos);
+
+  for (int i = nextLight(spots); i >= 0; i = nextLight(spots))
   {
     result += StandardSpotLightAffect(spotLights[i], color, fragNormal, fragPos, camera.position, 10);
   }

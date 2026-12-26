@@ -2,8 +2,8 @@
 // elsewhere defines VKE_LIGHTING_SET before the include; one with no gl_FragCoord defines VKE_SHADOW_NOISE_COORD, and
 // one that wants single sample lookups defines VKE_SHADOW_SINGLE_TAP (the fog). The including shader enables
 // GL_EXT_nonuniform_qualifier, GL_EXT_texture_shadow_lod (textureLod on the directional maps' array shadow sampler),
-// GL_EXT_control_flow_attributes ([[unroll]] on the filter's tap loops) and GL_GOOGLE_include_directive. A shader that
-// uses the subgroup light cull below also enables GL_KHR_shader_subgroup_ballot and GL_KHR_shader_subgroup_arithmetic.
+// GL_EXT_control_flow_attributes ([[unroll]] on the filter's tap loops) and GL_GOOGLE_include_directive. A fragment
+// shader walks its point and spot lights with LightWalk.glsl.
 #include "Lighting.glsl"
 
 #ifndef VKE_LIGHTING_SET
@@ -27,71 +27,6 @@ layout(set = VKE_LIGHTING_SET, binding = 0) uniform PointLightsMetadata {
   int numDirectionalLights;
 };
 
-// xyz a light's position, w its squared range (lightAttenuation's cutoff; huge when the light has no range), so the
-// per-fragment loop rejects a light out of range from 16 bytes of it. Point light i is at i, spot light i at
-// numPointLights + i.
-layout(set = VKE_LIGHTING_SET, binding = 11) readonly buffer LightCulls {
-  vec4 lightCulls[];
-};
-
-// True when lightAttenuation would be 0 for this light: the fragment is at or beyond its range
-bool outOfRange(vec4 cull, vec3 fragPos)
-{
-  vec3 toLight = cull.xyz - fragPos;
-
-  return dot(toLight, toLight) >= cull.w;
-}
-
-// Subgroup light cull (objects.frag). Neighbouring fragments are reached by nearly the same lights, so instead of every
-// fragment testing every light, the active lanes of the subgroup deal the lights out between them: lane of rank r tests
-// light base + r (rank among the active lanes, so a partly filled subgroup still tests every light) against the box
-// around the subgroup's fragments, a ballot gathers the lights that could reach any of them, and each fragment then runs
-// the exact outOfRange test on those alone. The box test is conservative, so the result is that of testing every light.
-// Use it where the whole subgroup is converged, with the box from subgroupMin and subgroupMax of the fragment
-// positions. The using shader enables GL_KHR_shader_subgroup_ballot and GL_KHR_shader_subgroup_arithmetic.
-
-// True when a light with this cull entry could reach a point in the box. The margin keeps it conservative however the
-// compiler rounds or fuses the arithmetic, which outOfRange does separately (LightCull.h mirrors it).
-bool nearBox(vec4 cull, vec3 boxMin, vec3 boxMax)
-{
-  vec3 toBox = max(max(boxMin - cull.xyz, cull.xyz - boxMax), vec3(0.0));
-
-  return dot(toBox, toBox) < cull.w * 1.00001;
-}
-
-// The rank of a lane among the lanes set in the ballot: how many of them are below it (ballots up to 64 lanes)
-int rankOfLane(uvec2 activeLanes, int lane)
-{
-  if (lane < 32)
-  {
-    return bitCount(activeLanes.x & ((1u << lane) - 1u));
-  }
-
-  return bitCount(activeLanes.x) + bitCount(activeLanes.y & ((1u << (lane - 32)) - 1u));
-}
-
-// Pops the lowest set lane from a ballot of up to 64 lanes, returning it or -1 when none is left
-int popLane(inout uvec2 lanes)
-{
-  if (lanes.x != 0u)
-  {
-    int lane = findLSB(lanes.x);
-    lanes.x &= lanes.x - 1u;
-
-    return lane;
-  }
-
-  if (lanes.y != 0u)
-  {
-    int lane = 32 + findLSB(lanes.y);
-    lanes.y &= lanes.y - 1u;
-
-    return lane;
-  }
-
-  return -1;
-}
-
 layout(set = VKE_LIGHTING_SET, binding = 1) readonly buffer PointLights {
   PointLight pointLights[];
 };
@@ -100,8 +35,10 @@ layout(set = VKE_LIGHTING_SET, binding = 2) readonly buffer SpotLights {
   SpotLight spotLights[];
 };
 
+// CameraUniform (lights/LightUniforms.h), recorded for each view
 layout(set = VKE_LIGHTING_SET, binding = 3) uniform Camera {
   vec3 position;
+  uint lightTileBase; // The view's first word of light tile data
 } camera;
 
 layout(set = VKE_LIGHTING_SET, binding = 4) uniform sampler2DShadow[] spotLightShadowMaps;

@@ -6,7 +6,7 @@ keep. The full notes are in
 
 - Shader math has C++ mirrors with headless tests. Change both sides in the same change and keep the test passing:
   `LightRange.h` mirrors `lightAttenuation` and `softLightAttenuation` (`shaders/common/Lighting.glsl`, test `lightRange`),
-  `LightCull.h` mirrors `outOfRange` and `nearBox` (`shaders/common/SceneLighting.glsl`, test `lightCull`),
+  `LightCull.h` mirrors `outOfRange` (`shaders/post/FogInject.comp`, test `lightCull`),
   `ShadowBias.h` mirrors `shadowLookupPosition` (test `shadowBias`), `ShadowFilter.h` mirrors the filter offsets and
   `receiverPlaneTapOffset` (test `shadowFilter`, which also reads the disc and constants out of
   `shaders/common/SceneLighting.glsl`), and `DirectionalShadow.h` is the cascade fit (test `directionalShadow`).
@@ -18,13 +18,16 @@ keep. The full notes are in
   reads goes in the shadow array, indexed by `shadowMapIndex`, which exists only for lights with a map.
 - `LightMetadataUniform` (`lights/LightUniforms.h`) is binding 0 of the light set: the counts, then 64 point and 64
   spot cull entries for the ray tracing hit shader (`object.rchit` mirrors it, std140; test `lightLayout`). Its reach
-  is fixed: lighting more needs that shader changed. Other shaders declare only the counts and cull from the storage
-  buffer at binding 11. Both are written every frame, since lights move.
+  is fixed: lighting more needs that shader changed. Other shaders declare only the counts; the fog culls from the
+  storage buffer at binding 12. Both are written every frame, since lights move.
 - The light entry and cull buffers grow with the lights lit (`MappedStorageBuffer`). Only the current frame's buffer
   and descriptor set change, in `update`, before the frame records anything that binds the set. Per-light scratch is
   reused between frames; test `lightBuffers` checks that choosing the lights and maps allocates nothing once warm.
 - The light tiles (`lights/LightTiles.h`, mirrored by `shaders/common/LightTiles.glsl`; test `lightTiles`) must never
-  miss a light that reaches a point in view, and are built only for a view that reads them
+  miss a light that reaches a point in view. A lit fragment shader loops over its point and spot lights with
+  `shaders/common/LightWalk.glsl`, which reads the tiles at binding 11 and needs a world space point of the view (else
+  it defines `VKE_LIGHTS_UNTILED`); tiles are built for a view that draws such a shader
+  (`Renderer3D::drawsWithLightTiles`: a new lit pipeline goes there) or shows their debug view
   ([Light tiles](../../../docs/architecture/lighting-and-shadows.md#light-tiles)).
 - Raster and ray tracing must light alike: range attenuation, `facesLight` and the shadowed-when-facing-away rule
   apply in both (the one exception, a negligible light's shadow ray skipped in the hit shader, is in the design note).

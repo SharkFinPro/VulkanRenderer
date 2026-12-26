@@ -1,8 +1,9 @@
 // Which lights can reach each part of a view's screen: the layout, the tile test and the depth bin of
 // lighting/lights/LightTiles.h, which describes the scheme (headless test lightTiles). One view's words start at a base
-// the includer gives. It defines VKE_LIGHT_TILE_SET before the include; the buffer is binding 0 of that set, read only
-// unless VKE_LIGHT_TILE_ACCESS is defined to something else. The lightTiles test compiles this file as C++, with
-// VKE_LIGHT_TILES_CPP defined and the words declared by itself, so float literals carry an f.
+// the includer gives. It defines VKE_LIGHT_TILE_SET before the include; the buffer is binding 0 of that set (or
+// VKE_LIGHT_TILE_BINDING), read only unless VKE_LIGHT_TILE_ACCESS is defined to something else. The lightTiles test
+// compiles this file as C++, with VKE_LIGHT_TILES_CPP defined and the words declared by itself, so float literals carry
+// an f.
 
 const uint lightTileSize = 32u;
 const uint lightDepthBins = 64u;
@@ -34,10 +35,17 @@ const float lightConeSlack = 1e-6;
 #ifndef VKE_LIGHT_TILE_ACCESS
 #define VKE_LIGHT_TILE_ACCESS readonly
 #endif
+#ifndef VKE_LIGHT_TILE_BINDING
+#define VKE_LIGHT_TILE_BINDING 0
+#endif
 
-layout(std430, set = VKE_LIGHT_TILE_SET, binding = 0) VKE_LIGHT_TILE_ACCESS buffer LightTiles {
+layout(std430, set = VKE_LIGHT_TILE_SET, binding = VKE_LIGHT_TILE_BINDING) VKE_LIGHT_TILE_ACCESS buffer LightTiles {
   uint lightTiles[];
 };
+
+#define VKE_INOUT(type) inout type
+#else
+#define VKE_INOUT(type) type&
 #endif
 
 float lightTileFloat(uint word)
@@ -192,4 +200,59 @@ uint lightMaskWord(uint base, uvec2 tile, uint word, LightTileCone cone)
   }
 
   return bits;
+}
+
+// The walk of one type's lights for a fragment: those with no range, then the ordered lights whose bits are set in the
+// pixel's tile mask within its depth bin. walkLightTile (LightTiles.h) is the ordered part on the CPU.
+struct LightWalk {
+  uint base;
+  uint rangeless; // The next of the lights with no range, and their end
+  uint rangelessEnd;
+  uint mask;
+  uvec2 range; // The first and last ordered index
+  uint word;   // The next mask word
+  uint bits;   // The bits not yet walked of the word before it
+};
+
+// pixel is clamped to the view, which a helper invocation can lie outside of
+LightWalk startLightWalk(uint base, uvec2 pixel, float depth, bool spot)
+{
+  LightWalk walk;
+  walk.base = base;
+  walk.rangeless = spot ? lightTiles[base + lightRangelessPointCount] : 0u;
+  walk.rangelessEnd =
+    walk.rangeless + lightTiles[base + (spot ? lightRangelessSpotCount : lightRangelessPointCount)];
+  const uvec2 last = uvec2(lightTiles[base + lightViewWidth], lightTiles[base + lightViewHeight]) - 1u;
+  walk.mask = lightTileMask(base, min(pixel, last));
+  walk.range = lightBinRange(base, lightDepthBin(base, depth), spot);
+  walk.word = walk.range.x / 32u;
+  walk.bits = 0u;
+
+  return walk;
+}
+
+// The next light's slot in its type's buffer, or -1 when there is none left. An empty bin's range starts past its end,
+// so no word of it is read.
+int nextLight(VKE_INOUT(LightWalk) walk)
+{
+  if (walk.rangeless < walk.rangelessEnd)
+  {
+    return int(lightRangelessSlot(walk.base, walk.rangeless++));
+  }
+
+  while (walk.bits == 0u)
+  {
+    if (walk.word > walk.range.y / 32u)
+    {
+      return -1;
+    }
+
+    walk.bits = lightMaskBits(walk.mask, walk.word, walk.range);
+    walk.word++;
+  }
+
+  const uint ordered = (walk.word - 1u) * 32u + uint(findLSB(walk.bits));
+  walk.bits &= walk.bits - 1u;
+
+  return int(lightSlot(walk.base, ordered));
 }

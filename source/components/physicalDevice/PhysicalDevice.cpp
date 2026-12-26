@@ -497,20 +497,6 @@ namespace vke {
       return shortfall;
     }
 
-    // The lit fragment shaders cull lights across a subgroup (ballot, min and max of the fragment positions)
-    const auto subgroupProperties = device.getProperties2<
-      vk::PhysicalDeviceProperties2,
-      vk::PhysicalDeviceSubgroupProperties
-    >().get<vk::PhysicalDeviceSubgroupProperties>();
-
-    constexpr auto fragmentSubgroupOperations = vk::SubgroupFeatureFlagBits::eBallot | vk::SubgroupFeatureFlagBits::eArithmetic;
-
-    if (!(subgroupProperties.supportedStages & vk::ShaderStageFlagBits::eFragment) ||
-        (subgroupProperties.supportedOperations & fragmentSubgroupOperations) != fragmentSubgroupOperations)
-    {
-      return "no subgroup ballot and arithmetic operations in the fragment stage";
-    }
-
     const auto features = device.getFeatures2<
       vk::PhysicalDeviceFeatures2,
       vk::PhysicalDeviceVulkan12Features,

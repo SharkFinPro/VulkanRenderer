@@ -1,8 +1,7 @@
-// Headless checks of the light cull math (LightCull.h), which mirrors the lit fragment shaders' subgroup light cull.
+// Headless checks of the light cull math (LightCull.h), which mirrors the fog's light cull.
 // No engine, no GPU: ctest runs this.
 #include "source/components/lighting/lights/LightCull.h"
 #include "source/components/lighting/lights/LightRange.h"
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -107,82 +106,12 @@ namespace {
     check(compared > 10000, "enough samples compared the cull with the attenuation");
   }
 
-  void testNearBox()
-  {
-    const vke::LightCullEntry light { { 0.0f, 0.0f, 0.0f }, vke::cullRangeSquared(10.0f) };
-
-    check(vke::nearBox(light, { -1.0f, -1.0f, -1.0f }, { 1.0f, 1.0f, 1.0f }), "a light inside the box is near it");
-    check(vke::nearBox(light, { 9.0f, -1.0f, -1.0f }, { 20.0f, 1.0f, 1.0f }), "a box whose face is inside the range is near");
-    check(!vke::nearBox(light, { 11.0f, -1.0f, -1.0f }, { 20.0f, 1.0f, 1.0f }), "a box beyond the range is not near");
-    check(!vke::nearBox(light, { 8.0f, 8.0f, -1.0f }, { 20.0f, 20.0f, 1.0f }), "a box whose nearest corner is beyond the range is not near");
-    check(vke::nearBox({ { 0.0f, 0.0f, 0.0f }, vke::cullRangeSquared(0.0f) }, { 1e6f, 1e6f, 1e6f }, { 1e6f, 1e6f, 1e6f }),
-          "a light with no range is near any box");
-  }
-
-  // The property the shader relies on: the box around a subgroup's fragments never rejects a light that reaches one of
-  // them, so culling by the box and then testing each fragment gives the same lights as testing each fragment alone.
-  void testBoxIsConservative()
-  {
-    Random random;
-    int reached = 0;
-    int rejected = 0;
-
-    for (int trial = 0; trial < 4000; ++trial)
-    {
-      // The box of a small group of fragments, as subgroupMin and subgroupMax would take it
-      const Vec3 center = random.nextPoint(-30.0f, 30.0f);
-      Vec3 boxMin = center;
-      Vec3 boxMax = center;
-      std::array<Vec3, 32> fragments {};
-
-      for (auto& fragment : fragments)
-      {
-        fragment = { center[0] + random.next(-3.0f, 3.0f), center[1] + random.next(-3.0f, 3.0f), center[2] + random.next(-3.0f, 3.0f) };
-
-        for (size_t axis = 0; axis < 3; ++axis)
-        {
-          boxMin[axis] = std::min(boxMin[axis], fragment[axis]);
-          boxMax[axis] = std::max(boxMax[axis], fragment[axis]);
-        }
-      }
-
-      for (int l = 0; l < 8; ++l)
-      {
-        const float range = l == 0 ? 0.0f : random.next(0.5f, 25.0f);
-        const vke::LightCullEntry light { random.nextPoint(-40.0f, 40.0f), vke::cullRangeSquared(range) };
-        const bool near = vke::nearBox(light, boxMin, boxMax);
-        bool anyReached = false;
-
-        for (const auto& fragment : fragments)
-        {
-          anyReached = anyReached || !vke::outOfRange(light, fragment);
-        }
-
-        if (anyReached && !near)
-        {
-          check(false, "the box never rejects a light that reaches one of its fragments");
-          return;
-        }
-
-        reached += anyReached ? 1 : 0;
-        rejected += near ? 0 : 1;
-      }
-    }
-
-    check(true, "the box never rejects a light that reaches one of its fragments");
-    // A vacuous pass would prove nothing: both outcomes must occur
-    check(reached > 100, "some lights reach the fragments");
-    check(rejected > 100, "some lights are rejected by the box");
-  }
-
 } // namespace
 
 int main()
 {
   testRangeSquared();
   testOutOfRange();
-  testNearBox();
-  testBoxIsConservative();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
 
