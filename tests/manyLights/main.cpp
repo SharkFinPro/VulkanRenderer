@@ -14,7 +14,8 @@
 // a frame drew more shadow maps than the limit allows, or in raster fewer than it should (with --inside, where lights
 // out of view get no map, none at all; with --camera-x or --growing there is no lower bound). --debug-view
 // lightTiles|lightTilesWalked shows the view's light tiles (PostDebugView) and adds their pass's CPU time. --deferred
-// shades the view deferred (raster), and the GPU times then include its G-buffer and lighting passes.
+// shades the view deferred (raster), and the GPU times then include its G-buffer and lighting passes. --view-size WxH
+// renders the view at that many pixels, however large the window is, and --taa turns temporal anti-aliasing on.
 #include "../common/shading.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -85,6 +86,10 @@ namespace {
     bool reverse = false;
     vke::ViewShading shading = vke::ViewShading::forward;
     vke::PostDebugView debugView = vke::PostDebugView::none;
+    bool taa = false;
+    // 0 for the size of the dockspace
+    uint32_t viewWidth = 0;
+    uint32_t viewHeight = 0;
   };
 
   struct FrameSample {
@@ -178,9 +183,10 @@ namespace {
     options.moving = options.moving || flag == "--moving";
     options.growing = options.growing || flag == "--growing";
     options.inside = options.inside || flag == "--inside";
+    options.taa = options.taa || flag == "--taa";
 
-    return flag == "--raster" || flag == "--reverse" || flag == "--no-shadows" || flag == "--moving" ||
-           flag == "--inside" || flag == "--growing";
+    return flag == "--taa" || flag == "--raster" || flag == "--reverse" || flag == "--no-shadows" ||
+           flag == "--moving" || flag == "--inside" || flag == "--growing";
   }
 
   bool parseSceneCount(const int argc,
@@ -295,6 +301,39 @@ namespace {
     return true;
   }
 
+  uint32_t parsePixels(const std::string_view text)
+  {
+    uint32_t pixels = 0;
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), pixels);
+
+    if (result.ec != std::errc() || result.ptr != text.data() + text.size() || pixels == 0)
+    {
+      throw std::invalid_argument("--view-size needs a size in pixels, as in 1920x1080");
+    }
+
+    return pixels;
+  }
+
+  // --view-size WxH
+  bool parseViewSize(const int argc,
+                     char** argv,
+                     int& i,
+                     Options& options)
+  {
+    if (std::string_view(argv[i]) != "--view-size")
+    {
+      return false;
+    }
+
+    const std::string_view text = i + 1 < argc ? argv[++i] : "";
+    const size_t cross = std::min(text.find('x'), text.size());
+
+    options.viewWidth = parsePixels(text.substr(0, cross));
+    options.viewHeight = parsePixels(text.substr(std::min(cross + 1, text.size())));
+
+    return true;
+  }
+
   Options parseOptions(const int argc,
                        char** argv)
   {
@@ -306,7 +345,7 @@ namespace {
 
       if (!parseSceneCount(argc, argv, i, options) && !parseRunCount(argc, argv, i, options) &&
           !parseMeasure(argc, argv, i, options) && !parseSwitch(flag, options) &&
-          !parseShadingFlag(flag, options.shading))
+          !parseShadingFlag(flag, options.shading) && !parseViewSize(argc, argv, i, options))
       {
         throw std::invalid_argument("unknown argument " + std::string(flag));
       }
@@ -459,10 +498,40 @@ namespace {
     const glm::vec3 position(options.cameraX, options.inside ? 3.0f : 55.0f, options.inside ? 0.0f : -75.0f);
     const glm::vec3 target(options.cameraX, options.inside ? 3.0f : 0.0f, options.inside ? 10.0f : 0.0f);
     view->setCameraParameters(position, glm::lookAt(position, target, glm::vec3(0.0f, 1.0f, 0.0f)));
-    view->setPostProcessSettings({ .debugView = options.debugView });
+    view->setPostProcessSettings({ .taa = { .enabled = options.taa }, .debugView = options.debugView });
     view->setShading(options.shading);
 
     return view;
+  }
+
+  // The view's window docks, or with --view-size floats at the size that gives its image that many pixels. Called
+  // before each frame; the first one makes the window.
+  void placeView(const vke::VulkanEngine& renderer,
+                 const Options& options,
+                 const uint32_t frame)
+  {
+    if (options.viewWidth == 0)
+    {
+      // A window docks once the dockspace has its first layout
+      if (frame == 1)
+      {
+        renderer.getImGuiInstance()->dockCenter("Scene View");
+      }
+
+      return;
+    }
+
+    if (frame == 0)
+    {
+      // A layout saved by another run could dock the window
+      ImGui::GetIO().IniFilename = nullptr;
+      return;
+    }
+
+    const ImVec2 padding = ImGui::GetStyle().WindowPadding;
+    ImGui::SetWindowSize("Scene View", ImVec2(static_cast<float>(options.viewWidth) + 2.0f * padding.x,
+                                              static_cast<float>(options.viewHeight) + 2.0f * padding.y
+                                                + ImGui::GetFrameHeight()));
   }
 
   // All the lights, or with --growing from 1 up to all of them and back
@@ -684,8 +753,9 @@ namespace {
         .title = "Many Lights",
         .closeOnEscape = true
       },
-      // A detached window would change what is rendered between runs
+      // A detached window would change what is rendered between runs, and a docked one has the dockspace's size
       .imGui {
+        .useDockspace = options.viewWidth == 0,
         .detachableWindows = false
       },
       // Vsync would hold the timings to the display rate
@@ -737,11 +807,7 @@ namespace {
 
     for (uint32_t frame = 0; renderer.isActive() && (options.frames == 0 || frame < options.frames); ++frame)
     {
-      // A window docks once the dockspace has its first layout
-      if (frame == 1)
-      {
-        renderer.getImGuiInstance()->dockCenter("Scene View");
-      }
+      placeView(renderer, options, frame);
 
       // The first published frame holds the memory in use without any light
       if (scene.lights.empty() && profiler->getFrameStatistics().frameNumber > 0)
@@ -764,6 +830,7 @@ namespace {
              options.pointLights + options.spotLights + options.directionalLights, samples);
     }
 
+    std::cout << "View: " << view->getExtent().width << 'x' << view->getExtent().height << '\n';
     reportFrameTimes(std::move(frameTimes));
 
     return options.frames == 0 ||

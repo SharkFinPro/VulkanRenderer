@@ -335,9 +335,29 @@ the transform.
 - Other effects of the one depth per pixel: a deferred surface's edge can reach into the uncovered samples of a forward
   edge beside it, and lines and the grid lying on a deferred surface test against the depth at the pixel's center for
   every sample.
-- **When to choose it.** Deferred shading lights each pixel once, whatever the overdraw, so it can gain where many
-  lights meet surfaces drawn over one another. It costs the G-buffer's memory (20 bytes a pixel) and passes, and the
-  multisampling of the silhouettes, so a scene with little overdraw or few lights is better left forward.
+- **When to choose it.** Deferred shading lights each pixel once, whatever the overdraw. It pays where many lights reach
+  the same pixels, where surfaces are drawn over one another, or where objects are small on screen. It costs a fixed
+  time per pixel, the G-buffer's memory and the multisampling of the silhouettes, so a scene of few lights, or of lights
+  that hardly overlap, is better left forward unless it has much overdraw.
+
+  GPU ms a frame, forward / deferred, with `manyLights --raster --no-shadows` in Release on an RTX 3070 Ti (half point,
+  half spot lights, no temporal anti-aliasing). `--overdraw` N hides N layers under the ground and draws them first, the
+  worst order for forward shading:
+
+  | Size, overdraw | 16 lights, range 12 | 256, range 12 | 1000, range 12 | 1000, range 4 | 4000, range 4 |
+  |----------------|------|------|------|------|------|
+  | 1920x1080, 0 | 0.48 / 0.64 | 1.02 / 1.03 | 3.12 / 2.63 | 0.56 / 0.70 | 0.97 / 1.06 |
+  | 1920x1080, 4 | 0.74 / 0.78 | 2.72 / 1.17 | 8.93 / 2.93 | 0.80 / 0.84 | 1.72 / 1.19 |
+  | 1920x1080, 16 | 2.19 / 1.19 | 7.74 / 1.58 | 26.3 / 3.24 | 2.21 / 1.24 | 2.75 / 1.61 |
+  | 2560x1440, 0 | 0.77 / 1.06 | 1.77 / 1.80 | 5.24 / 4.33 | 0.89 / 1.13 | 1.55 / 1.64 |
+  | 2560x1440, 4 | 1.22 / 1.31 | 4.47 / 2.16 | 14.9 / 4.58 | 1.27 / 1.39 | 2.58 / 1.97 |
+  | 2560x1440, 16 | 3.85 / 2.06 | 12.5 / 3.03 | 44.2 / 5.39 | 3.85 / 2.36 | 4.43 / 2.93 |
+  | 3840x2160, 0 | 1.66 / 2.53 | 3.89 / 3.96 | 10.6 / 9.14 | 1.87 / 2.53 | 3.18 / 3.61 |
+  | 3840x2160, 4 | 2.70 / 3.21 | 9.63 / 4.66 | 31.7 / 9.71 | 2.85 / 3.33 | 5.04 / 4.17 |
+  | 3840x2160, 16 | 8.11 / 4.92 | 26.7 / 6.18 | 94.1 / 11.6 | 8.13 / 5.02 | 8.86 / 5.90 |
+
+  A deferred view takes 42, 78 and 162 MiB more at the three sizes, or 25, 45 and 96 when temporal anti-aliasing or fog
+  has it record velocity anyway.
 
 ## Temporal anti-aliasing
 
