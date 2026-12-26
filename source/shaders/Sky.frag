@@ -1,5 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+// The scene set's sky
+#define VKE_SKY_BINDING 3
 #include "common/Sky.glsl"
 
 layout(location = 0) in vec2 ndc;

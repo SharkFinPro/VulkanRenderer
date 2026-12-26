@@ -345,9 +345,10 @@ light in the cascade blend band takes two). Attenuation, the spot cone and the s
 trilinear filtering softens the rest) and the direction to the light as the normal of the shadow bias. A light
 scatters `color * diffuse * pi * phase`: a diffuse intensity lights a facing surface to `albedo * diffuse`, so the
 irradiance it stands for is pi times that. A light's `ambient` term does not scatter. Surfaces have no sky ambient
-(their ambient is each light's `ambient`), so the fog's ambient is the mean of the sky's color over 16 directions times
-`ambientIntensity`, computed on the CPU into the uniform block (`fogSkyAmbient` in `Fog.h`, which mirrors `skyColor` of
-`common/Sky.glsl`; a change to the sky changes both).
+(their ambient is each light's `ambient`), so the fog's ambient is the mean of the view's sky gradient over 16
+directions times `ambientIntensity`, computed on the CPU into the uniform block (`fogSkyAmbient` in `Fog.h`, from
+`skyGradient` in `Sky.h`, which mirrors `common/SkyModel.glsl`). The sky's disc and stars are left out: the disc stands
+for a light the application has, which the fog scatters by itself.
 
 **Ray-traced views.** Traced surfaces shadow with rays, but the fog samples shadow maps, the same lookups as raster.
 While any view has fog, a traced frame also renders the point and spot shadow maps once, and fits cascades, culls and
@@ -384,8 +385,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   the deferred queue when replaced), next to the camera view and projection in a uniform buffer and a draw-slot
   buffer (`DrawSlots`, binding 2; same persistently mapped, grow-only policy). `ObjectTable` owns all of them.
 - `Renderer3D::updateSceneData` writes all of them once per frame before the first pass, since a buffer can't be
-  replaced once commands using the set are recorded. The camera uniform is the exception: it holds the current view's
-  camera, recorded by command per view.
+  replaced once commands using the set are recorded. The camera and [sky](#sky) uniforms are the exception: they
+  hold the current view's, recorded by command per view.
 
 ## Draw lists, sorting and culling
 
@@ -480,6 +481,19 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 The raster scene pass begins with a fullscreen sky pass (`PipelineType::sky`, no depth test or write) that rebuilds
 each pixel's view direction as the ray generation shader does. It shares `common/Sky.glsl` with the miss shader, so
 both paths show the same background, and a ray traced frame with nothing to trace shows it too.
+
+- **Settings.** Each view has a `SkySettings` (`Sky.h`; `ViewConfig::sky`, `View::setSkySettings`): a gradient of
+  zenith, horizon and ground colors with a falloff, a disc with a glow (a sun or a moon), and stars. The defaults are a
+  clear day with neither. They are data, not a hook for the application's own shader.
+- **One block for both paths.** `Renderer3D::recordViewUniforms` writes the view's `SkyUniform` by command, whether the
+  view is traced or not, and the same buffer is binding 3 of the scene set and binding 7 of the ray tracing set
+  (`VKE_SKY_BINDING`), so a view's reflections, its glass and the ray behind its cloud see its own sky. The buffer is
+  one 96 byte update per view; changing the settings every frame costs nothing more.
+- **The model** is `common/SkyModel.glsl`, which the `skyModel` check compiles as C++. A disc or stars that are off are
+  skipped by a branch on the uniform. The stars are procedural and fixed in world space: a grid on the faces of a cube
+  around the eye, at most one star in a cell and wholly inside it, so a pixel looks at one cell.
+- **It lights nothing.** Surfaces have no sky ambient and the disc is only drawn; the application sets a
+  `DirectionalLight` to match. The fog's ambient follows the gradient ([Volumetric fog](#volumetric-fog)).
 
 ## Ray tracing
 

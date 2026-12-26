@@ -222,7 +222,8 @@ namespace vke::PipelineConfig {
   }
 
   // Fills the multisampled scene pass with the sky, without touching depth.
-  inline GraphicsPipelineOptions createSkyPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice)
+  inline GraphicsPipelineOptions createSkyPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                          const vk::DescriptorSetLayout sceneDescriptorSetLayout)
   {
     return {
       .shaders {
@@ -245,6 +246,9 @@ namespace vke::PipelineConfig {
           .offset = 0,
           .size = sizeof(glm::mat4) * 2
         }
+      },
+      .descriptorSetLayouts {
+        sceneDescriptorSetLayout
       }
     };
   }

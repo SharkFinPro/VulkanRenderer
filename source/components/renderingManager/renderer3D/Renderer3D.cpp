@@ -27,6 +27,7 @@
 #include "components/pipelines/implementations/common/PipelineTypes.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
+#include "components/renderingManager/Sky.h"
 #include "components/renderingManager/ViewMask.h"
 #include "components/renderingManager/ViewRules.h"
 #include "utilities/Frustum.h"
@@ -190,7 +191,7 @@ namespace vke {
 
     if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
-      m_rayTracer = std::make_unique<RayTracer>(m_logicalDevice, m_assetManager, m_descriptorPool);
+      m_rayTracer = std::make_unique<RayTracer>(m_logicalDevice, m_assetManager, m_descriptorPool, m_skyUniform);
     }
   }
 
@@ -218,6 +219,7 @@ namespace vke {
     shutDown(m_velocityDescriptorSet);
     shutDown(m_velocityCameraUniform);
     shutDown(m_sceneDescriptorSet);
+    shutDown(m_skyUniform);
     shutDown(m_cameraUniform);
     m_objectTable.reset();
     shutDown(m_cubeMapTexture);
@@ -357,6 +359,10 @@ namespace vke {
 
     // The picking pass reads the scene camera without the jitter, which recordJitteredSceneCamera then adds
     recordCameraUniforms(viewInfo, !(picking && isMousePickingActive()));
+
+    const SkyUniform sky = skyUniform(*viewInfo.sky);
+
+    m_skyUniform->recordUpdate(commandBuffer, viewInfo.currentFrame, &sky);
 
     lightingManager->recordViewUniforms(commandBuffer, viewInfo.currentFrame, viewInfo.viewPosition);
 
@@ -1332,6 +1338,9 @@ namespace vke {
 
     pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::sky);
 
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo->commandBuffer, PipelineType::sky, m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);
+
     pipelineManager->pushGraphicsPipelineConstants<SkyPushConstant>(
       renderInfo->commandBuffer,
       PipelineType::sky,
@@ -2127,7 +2136,7 @@ namespace vke {
       {vk::DescriptorType::eStorageBuffer, m_logicalDevice->getMaxFramesInFlight() * 16},
     }};
 
-    poolSizes.push_back({vk::DescriptorType::eUniformBuffer, m_logicalDevice->getMaxFramesInFlight() * 8});
+    poolSizes.push_back({vk::DescriptorType::eUniformBuffer, m_logicalDevice->getMaxFramesInFlight() * 10});
 
     if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
@@ -2356,6 +2365,8 @@ namespace vke {
 
     m_cameraUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(SceneCamera));
 
+    m_skyUniform = std::make_shared<UniformBuffer>(m_logicalDevice, sizeof(SkyUniform));
+
     constexpr vk::DescriptorSetLayoutBinding objectTableLayout {
       .binding = 0,
       .descriptorType = vk::DescriptorType::eStorageBuffer,
@@ -2381,8 +2392,16 @@ namespace vke {
       .stageFlags = vk::ShaderStageFlagBits::eVertex
     };
 
+    // The sky pass (VKE_SKY_BINDING in shaders/Sky.frag)
+    constexpr vk::DescriptorSetLayoutBinding skyLayout {
+      .binding = 3,
+      .descriptorType = vk::DescriptorType::eUniformBuffer,
+      .descriptorCount = 1,
+      .stageFlags = vk::ShaderStageFlagBits::eFragment
+    };
+
     m_sceneDescriptorSet = std::make_shared<DescriptorSet>(
-      m_logicalDevice, m_descriptorPool, std::vector{ objectTableLayout, cameraLayout, drawSlotsLayout });
+      m_logicalDevice, m_descriptorPool, std::vector{ objectTableLayout, cameraLayout, drawSlotsLayout, skyLayout });
     m_sceneDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
     {
       return getSceneDescriptorWrites(descriptorSet, frame);
@@ -2419,7 +2438,7 @@ namespace vke {
     });
   }
 
-  std::array<vk::WriteDescriptorSet, 3> Renderer3D::getSceneDescriptorWrites(const vk::DescriptorSet descriptorSet,
+  std::array<vk::WriteDescriptorSet, 4> Renderer3D::getSceneDescriptorWrites(const vk::DescriptorSet descriptorSet,
                                                                              const size_t frame) const
   {
     const vk::WriteDescriptorSet objectTableWrite {
@@ -2438,7 +2457,12 @@ namespace vke {
       .pBufferInfo = &m_objectTable->getDrawSlotsBufferInfo(static_cast<uint32_t>(frame))
     };
 
-    return {{ objectTableWrite, m_cameraUniform->getDescriptorSet(1, descriptorSet, frame), drawSlotsWrite }};
+    return {{
+      objectTableWrite,
+      m_cameraUniform->getDescriptorSet(1, descriptorSet, frame),
+      drawSlotsWrite,
+      m_skyUniform->getDescriptorSet(3, descriptorSet, frame)
+    }};
   }
 
   void Renderer3D::createDescriptorSets()

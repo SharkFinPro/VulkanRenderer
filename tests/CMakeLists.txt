@@ -17,6 +17,7 @@ set(TESTS
   rayTracing
   renderObject
   shadows
+  sky
   smoke
   snake
   swordfern
@@ -248,6 +249,10 @@ add_dependencies(build_all shutdownRegistry)
 add_subdirectory(uploadSchedule)
 add_test(NAME uploadSchedule COMMAND uploadSchedule)
 add_dependencies(build_all uploadSchedule)
+
+add_subdirectory(skyModel)
+add_test(NAME skyModel COMMAND skyModel)
+add_dependencies(build_all skyModel)
 
 add_subdirectory(smokeCapacity)
 add_test(NAME smokeCapacity COMMAND smokeCapacity)

@@ -209,6 +209,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/RenderTargetFormats.h
   components/renderingManager/RenderTargetLayouts.cpp
   components/renderingManager/RenderTargetLayouts.h
+  components/renderingManager/Sky.h
   components/renderingManager/Temporal.h
   components/renderingManager/TemporalTarget.cpp
   components/renderingManager/TemporalTarget.h
