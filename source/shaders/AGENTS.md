@@ -37,6 +37,8 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   - `common/LightHierarchy.glsl` <-> `lighting/lights/LightHierarchy.h` (`lightHierarchy` compiles the include as C++)
   - `SmokeMotion.glsl`, used by `Smoke.comp`, is compiled as C++ (`smokeMotion`)
   - `common/CurtainWave.glsl`, the curtains' wave and normal, is compiled as C++ (`curtainNormals`)
+  - `common/GBufferNormal.glsl` is compiled as C++ (`gbuffer`); `post/GBufferDebug.frag`'s push block <->
+    `GBufferDebugPush` (`renderingManager/GBuffer.h`), and its channel constants follow `PostDebugView`
   - `common/Velocity.glsl` <-> `renderingManager/Velocity.h` (`velocity` reads the shader); `post/VelocityDebug.frag`
     and `foliage/VelocitySwordfern.vert` push blocks <-> `VelocityDebugPush` there and
     `swordfern::VelocityPushConstant`; `common/CurtainDisplacement.glsl` is shared by `Curtain.vert` and
@@ -49,7 +51,8 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
 - `rayTracing/Refraction.glsl` holds how glass bends a ray, in the subset GLSL and GLM share: the `refraction` check
   compiles it as C++ and reads `object.rchit`.
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`
-  by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike. Keep them shared, as foliage
+  by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike (and `ObjectMaterial.glsl` and
+  `VolumeSurfaceMaterial.glsl` by the forward and G-buffer shaders). Keep them shared, as foliage
   shares its shape (`foliage/<Kind>.glsl`, vertex and generator shaders) and shading (`foliage/FoliageShading.glsl`,
   `Foliage.frag` and the foliage hit shaders); see [foliage.md](../../docs/architecture/foliage.md).
 - A TLAS instance mask is bit 7 (0x80, `rayTracing/InstanceMasks.glsl`, `s_shadowCasterInstanceMask`) for a shadow

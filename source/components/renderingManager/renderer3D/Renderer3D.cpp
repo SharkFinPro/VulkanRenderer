@@ -1407,20 +1407,45 @@ namespace vke {
     {
       const std::optional<VelocityVariant> variant = velocityPipelineFor(pipelineType);
 
-      if (!runs.empty() && variant)
+      if (!runs.empty() && variant && !(renderInfo->gbuffer && gbufferPipelineFor(pipelineType)))
       {
-        renderVelocityRuns(renderInfo, pipelineManager, pipelineType, *variant, runs);
+        renderPrepassRuns(renderInfo, pipelineManager, pipelineType, *variant, runs);
       }
     }
 
-    renderVelocityVolumeSurfaces(renderInfo, pipelineManager, lists);
+    if (!(renderInfo->gbuffer && gbufferPipelineFor(PipelineType::volumeSurface)))
+    {
+      renderPrepassVolumeSurfaces(renderInfo, pipelineManager, PipelineType::velocityVolumeSurface, lists);
+    }
 
     pipelineManager->renderSwordfernVelocity(renderInfo, m_swordfernsToRender,
                                              m_velocityDescriptorSet->getDescriptorSet(renderInfo->currentFrame),
                                              m_foliageTime, m_previousFoliageTime);
   }
 
-  void Renderer3D::renderVelocityRuns(const RenderInfo* renderInfo,
+  void Renderer3D::renderGBuffer(const RenderInfo* renderInfo,
+                                 const std::shared_ptr<PipelineManager>& pipelineManager,
+                                 const size_t viewIndex) const
+  {
+    const ViewDrawLists& lists = m_viewLists[viewIndex];
+
+    for (const auto& [pipelineType, runs] : lists.pipelineRuns)
+    {
+      const std::optional<PipelineType> gbufferType = gbufferPipelineFor(pipelineType);
+
+      if (!runs.empty() && gbufferType)
+      {
+        renderPrepassRuns(renderInfo, pipelineManager, pipelineType, { *gbufferType }, runs);
+      }
+    }
+
+    if (const auto volumeType = gbufferPipelineFor(PipelineType::volumeSurface))
+    {
+      renderPrepassVolumeSurfaces(renderInfo, pipelineManager, *volumeType, lists);
+    }
+  }
+
+  void Renderer3D::renderPrepassRuns(const RenderInfo* renderInfo,
                                       const std::shared_ptr<PipelineManager>& pipelineManager,
                                       const PipelineType pipelineType,
                                       const VelocityVariant& variant,
@@ -1437,8 +1462,9 @@ namespace vke {
     pipelineManager->bindGraphicsPipelineDescriptorSet(
       commandBuffer, velocityType, m_velocityDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 2);
 
-    // Only the textured plane reads its material, for the alpha cutout
-    const bool readsMaterial = velocityType == PipelineType::velocityTexturedPlane;
+    // The textured plane reads its material for the alpha cutout, the G-buffer for the colors
+    const bool readsMaterial = velocityType == PipelineType::velocityTexturedPlane
+                               || velocityType == PipelineType::gbufferObject;
     const Material* boundMaterial = nullptr;
     std::optional<uint32_t> pushedParameters;
 
@@ -1463,28 +1489,40 @@ namespace vke {
     }
   }
 
-  void Renderer3D::renderVelocityVolumeSurfaces(const RenderInfo* renderInfo,
-                                                const std::shared_ptr<PipelineManager>& pipelineManager,
-                                                const ViewDrawLists& lists) const
+  void Renderer3D::renderPrepassVolumeSurfaces(const RenderInfo* renderInfo,
+                                               const std::shared_ptr<PipelineManager>& pipelineManager,
+                                               const PipelineType prepassType,
+                                               const ViewDrawLists& lists) const
   {
     if (lists.volumeRuns.empty())
     {
       return;
     }
 
-    constexpr auto pipelineType = PipelineType::velocityVolumeSurface;
     const auto& commandBuffer = renderInfo->commandBuffer;
 
-    pipelineManager->bindGraphicsPipeline(commandBuffer, pipelineType);
+    pipelineManager->bindGraphicsPipeline(commandBuffer, prepassType);
 
     pipelineManager->bindGraphicsPipelineDescriptorSet(
-      commandBuffer, pipelineType, m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);
+      commandBuffer, prepassType, m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);
 
     pipelineManager->bindGraphicsPipelineDescriptorSet(
-      commandBuffer, pipelineType, m_velocityDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 2);
+      commandBuffer, prepassType, m_velocityDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 2);
+
+    // Set 1 is the surface's palette, which the G-buffer samples and the velocity pipeline does not declare as such
+    const bool readsPalette = prepassType == PipelineType::gbufferVolumeSurface;
+    const VolumePalette* boundPalette = nullptr;
 
     for (const DrawRun& run : lists.volumeRuns)
     {
+      if (readsPalette && run.palette != boundPalette)
+      {
+        boundPalette = run.palette;
+
+        pipelineManager->bindGraphicsPipelineDescriptorSet(
+          commandBuffer, prepassType, boundPalette->getDescriptorSet(renderInfo->currentFrame), 1);
+      }
+
       run.mesh->draw(commandBuffer, run.firstInstance, run.instanceCount);
     }
   }

@@ -49,6 +49,8 @@ namespace vke {
     // (unjittered, as viewMatrix and getProjectionMatrix() are, so the velocity of a jittered projection stays that of
     // the camera)
     bool velocity = false;
+    // Whether the view records a G-buffer pass this frame (renderingManager/GBuffer.h); velocity holds then too
+    bool gbuffer = false;
     // Whether the view holds fog this frame
     bool fog = false;
     // The view's first word of light tile data, when it reads light tiles (lighting/lights/LightTiles.h)
@@ -160,6 +162,9 @@ namespace vke {
     std::vector<vk::DescriptorSetLayout> descriptorSetLayouts;
 
     vk::Format colorFormat = sceneColorFormat;
+
+    // Color attachments after the first, for a pass that writes several; the blend state has one entry for each
+    std::vector<vk::Format> additionalColorFormats;
 
     // eUndefined selects the device's default depth format (PhysicalDevice::findDepthFormat).
     // Pipelines rendering to other depth targets (e.g. shadow maps) must set this explicitly.

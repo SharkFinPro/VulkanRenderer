@@ -171,6 +171,7 @@ the transform.
   fullscreen pass that shows an internal image. While one is shown the chain has no bloom and the automatic exposure
   is not measured, since nothing reads them.
   - `PostPass::velocityDebug` shows the velocity buffer ([Velocity buffer](#velocity-buffer)).
+  - `PostPass::gbufferDebug` shows one channel of the [G-buffer](#g-buffer).
   - `PostPass::lightTileDebug` (`post/LightTileDebug.frag`) lays a heat map of the
     [light tiles](lighting-and-shadows.md#light-tiles) over the scene, red at 32 lights and white above.
     `PostDebugView::lightTiles` counts the lights of each tile's mask and those without a range;
@@ -188,7 +189,7 @@ the transform.
 ## Velocity buffer
 
 - A view that wants velocity (`velocityWanted(settings)` in `PostProcess.h`: a debug view, temporal
-  anti-aliasing and fog, which reads only its depth) records a velocity prepass, a "Velocity" GPU span before its
+  anti-aliasing, fog, which reads only its depth, and the [G-buffer](#g-buffer)) records a velocity prepass, a "Velocity" GPU span before its
   "Scene" span, into a
   `VelocityTarget`: a single-sample `velocityFormat` image (RG16F) and a single-sample depth image
   (`PhysicalDevice::findDepthFormat`), at the view's extent, both sampled by later passes through one set
@@ -205,7 +206,8 @@ the transform.
   belongs only in the matrices that place `gl_Position`; the velocity matrices live apart in `VelocityCamera`
   (`shaders/common/VelocityData.glsl`), so the jitter of temporal anti-aliasing never reaches them; the prepass's
   `gl_Position` takes the jittered scene camera, so its depth lines up with the scene's pixels.
-- The prepass is its own dynamic rendering pass (clear velocity to 0, depth to 1). It reuses the view's culled, sorted
+- The prepass is its own dynamic rendering pass (clear velocity to 0, depth to 1); for a view with a
+  [G-buffer](#g-buffer) it is split in two. It reuses the view's culled, sorted
   draw lists (`Renderer3D::renderVelocity`; nothing is culled or sorted again) and draws the opaque geometry through
   the velocity variants (`velocityPipelineFor` in `PipelineTypes.h`, which also says whether the variant declares the
   main pipeline's push constants): object, ellipticalDots, noisyEllipticalDots and cubeMap share
@@ -246,6 +248,46 @@ the transform.
   app) shows motion as color: the hue is the direction in the image (red toward +x, the right, a quarter turn on
   toward +y, down), the brightness the length in pixels as sqrt(pixels / 4) up to 1. Geometry with no motion is dark
   grey and background is black.
+
+## G-buffer
+
+- What a view's surfaces hold for a full-screen pass to light them from. A view has one while `gbufferWanted(settings)`
+  (`PostProcess.h`) holds, which only its debug views make true; `collectRenderedViews` decides it once per frame
+  (`RenderInfo::gbuffer`). A view without one records no pass or barrier for it and holds no image or set. It is raster
+  only, single sample, at the view's extent.
+- It implies velocity: the velocity and depth images are those of the view's `VelocityTarget`, so there are no variants
+  without them. `GBufferTarget` adds three images (`GBuffer.h`), for 20 bytes a pixel in all:
+
+  | Image | Format | Holds |
+  |-------|--------|-------|
+  | color | RGBA8 UNORM | the albedo; alpha 1 marks a pixel whose lighting is deferred, 0 the others |
+  | specular | RGBA8 UNORM | the specular color; alpha is free |
+  | normal | RG16F | the unit world normal, octahedral (`shaders/common/GBufferNormal.glsl`) |
+  | velocity | RG16F | as in the [velocity buffer](#velocity-buffer) |
+  | depth | `findDepthFormat` | as in the velocity buffer |
+
+  The colors are the values the textures hold, not converted from sRGB, which is what the forward shaders light with,
+  so 8 bits keep them exactly. RG16F is used because the spec requires it as a color attachment, which it does not for
+  the 16 bit normalized formats. A stored normal is within about 0.001 radians of the one encoded. A zero normal
+  encodes as +Z.
+- Two passes take the place of the one velocity prepass, both from the view's culled, sorted draw lists:
+  1. the velocity pass ("Velocity" span) clears velocity and depth and draws only what the G-buffer does not hold;
+  2. the G-buffer pass ("G-buffer" span) loads both, clears the other three images and draws what
+     `gbufferPipelineFor` (`PipelineTypes.h`) takes: the `object` pipeline and the volume surfaces.
+
+  Both test and write the one depth, so a surface behind the first pass's geometry leaves its pixel unmarked, and one
+  in front takes it. Where two surfaces tie in depth, the one drawn first wins, so a G-buffer can change which of the
+  two gives such a pixel its velocity. `VelocityTarget::suspendRendering` orders the second pass's use of velocity and
+  depth after the first's, and `GBufferTarget::endRendering` leaves all five images readable by the fragment and
+  compute stages.
+- The G-buffer's vertex shaders place `gl_Position` as the forward ones do, and its fragment shaders take albedo,
+  specular color and normal through the includes the forward shaders use (`ObjectMaterial.glsl`,
+  `VolumeSurfaceMaterial.glsl`). The velocity and depth are single sample, so at a silhouette they need not match the
+  multisampled scene pass sample for sample.
+- The debug views (`post/GBufferDebug.frag`, `PostPass::gbufferDebug`, `--debug-view gbufferColor`,
+  `gbufferSpecular`, `gbufferNormal` or `gbufferDepth`) show the color, the specular color, the normal as
+  0.5 + 0.5 n, and the distance in front of the camera on a log scale up to the far plane. Unmarked pixels are
+  magenta: bright over geometry, dark over the background, and in the depth view a tint over their shade.
 
 ## Temporal anti-aliasing
 

@@ -57,7 +57,10 @@
   X(velocityVolumeSurface) \
   X(temporalResolve) \
   X(fogApply) \
-  X(volumeSurfaceOutlineMask)
+  X(volumeSurfaceOutlineMask) \
+  X(gbufferObject) \
+  X(gbufferVolumeSurface) \
+  X(gbufferDebug)
 
 namespace vke {
 
@@ -189,6 +192,24 @@ namespace vke {
         return VelocityVariant { PipelineType::velocityCurtain, true };
       case PipelineType::volumeSurface:
         return VelocityVariant { PipelineType::velocityVolumeSurface };
+      default:
+        break;
+    }
+
+    return std::nullopt;
+  }
+
+  // The G-buffer pipeline that draws a main pass pipeline's geometry, or none when the G-buffer does not hold it. In a
+  // view with a G-buffer these draw in the G-buffer pass in place of the velocity prepass, and the rest stay in the
+  // velocity prepass.
+  [[nodiscard]] constexpr std::optional<PipelineType> gbufferPipelineFor(const PipelineType pipelineType)
+  {
+    switch (pipelineType)
+    {
+      case PipelineType::object:
+        return PipelineType::gbufferObject;
+      case PipelineType::volumeSurface:
+        return PipelineType::gbufferVolumeSurface;
       default:
         break;
     }

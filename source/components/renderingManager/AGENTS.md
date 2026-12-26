@@ -61,7 +61,11 @@ Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.
 - A view's fog (`FogTarget`) follows `fogActive` as collected (`setFogWanted`, after the velocity images whose depth
   it reads; `RenderInfo::fog`), and makes a traced frame render the shadow maps
   ([rendering.md](../../../docs/architecture/rendering.md#volumetric-fog)).
-- A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (debug view, TAA, fog), set by
+- A view's G-buffer images (`GBufferTarget`) exist only while `gbufferWanted`, set by `setGBufferWanted` after the
+  velocity images it shares; recording follows `RenderInfo::gbuffer`. A change to how a forward shader gets albedo,
+  specular color or normal goes in the include the G-buffer shader shares
+  ([rendering.md](../../../docs/architecture/rendering.md#g-buffer)).
+- A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (debug view, TAA, fog, G-buffer), set by
   `RenderTarget::setVelocityWanted` in `collectRenderedViews`; the prepass and the debug pass follow the collected
   decision (`RenderInfo::velocity`, `RenderTarget::getDebugView`), never the live settings. A view that does not want
   velocity records no pass or barrier, writes no previous-model data and holds no image; a frame no rendered view

@@ -303,7 +303,7 @@ namespace {
             "a light tile debug view wants the depth and is valid");
     }
 
-    settings.debugView = static_cast<vke::PostDebugView>(4);
+    settings.debugView = static_cast<vke::PostDebugView>(8);
 
     check(!vke::isValidPostProcessSettings(settings), "an unknown debug view is invalid");
   }

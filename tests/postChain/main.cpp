@@ -93,6 +93,23 @@ namespace {
     check(chainOf(settings) == std::vector { PostPass::tonemap }, "a disabled TAA adds no pass");
   }
 
+  void checkGBufferViews()
+  {
+    vke::PostProcessSettings settings;
+    settings.bloom.enabled = true;
+    settings.taa.enabled = true;
+
+    for (const vke::PostDebugView view : { vke::PostDebugView::gbufferColor, vke::PostDebugView::gbufferSpecular,
+                                           vke::PostDebugView::gbufferNormal, vke::PostDebugView::gbufferDepth })
+    {
+      settings.debugView = view;
+      check(chainOf(settings) == std::vector { PostPass::gbufferDebug },
+            "a G-buffer debug view is the only pass too");
+    }
+
+    check(vke::isValidPostChain(std::array { PostPass::gbufferDebug }), "the G-buffer debug view alone is valid");
+  }
+
   void checkValidity()
   {
     constexpr std::array<PostPass, 0> empty {};
@@ -370,6 +387,7 @@ namespace {
 int main()
 {
   checkBuild();
+  checkGBufferViews();
   checkValidity();
   checkBuiltChainsAreValid();
   checkKinds();

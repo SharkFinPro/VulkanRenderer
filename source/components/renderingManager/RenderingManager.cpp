@@ -12,6 +12,8 @@
 #include "Sky.h"
 #include "Temporal.h"
 #include "TemporalTarget.h"
+#include "GBuffer.h"
+#include "GBufferTarget.h"
 #include "Velocity.h"
 #include "VelocityTarget.h"
 #include "View.h"
@@ -334,6 +336,13 @@ namespace vke {
     requireActive("RenderingManager::getVelocityImagesDescriptorSetLayout");
 
     return m_renderTargetLayouts->getVelocityImagesDescriptorSetLayout();
+  }
+
+  vk::DescriptorSetLayout RenderingManager::getGBufferDescriptorSetLayout() const
+  {
+    requireActive("RenderingManager::getGBufferDescriptorSetLayout");
+
+    return m_renderTargetLayouts->getGBufferDescriptorSetLayout();
   }
 
   vk::DescriptorSetLayout RenderingManager::getFogDescriptorSetLayout() const
@@ -783,7 +792,7 @@ namespace vke {
     {
       const bool rendered = view->m_extent.width != 0 && view->m_extent.height != 0;
 
-      // Before anything is recorded, since recording binds the bloom's and the velocity's sets
+      // Before anything is recorded, since recording binds the sets of the bloom, the velocity and the G-buffer
       if (view->m_renderTarget)
       {
         prepareViewTarget(*view, rendered);
@@ -809,11 +818,7 @@ namespace vke {
         .sky = &view->m_sky
       });
 
-      setVelocityInfo(m_viewInfos.back(), view->m_renderTarget->getVelocityTarget());
-
-      setTemporalInfo(m_viewInfos.back(), view->m_renderTarget->getTemporalTarget());
-
-      m_viewInfos.back().fog = view->m_renderTarget->getFogTarget() != nullptr;
+      setTargetInfo(m_viewInfos.back(), *view->m_renderTarget);
 
       m_viewFlags.push_back(ViewFrameFlags {
         .rendered = true,
@@ -836,6 +841,8 @@ namespace vke {
     // The debug view replaces the tonemap, so the bloom that would feed it has no use
     target.setBloomWanted(effects && bloomActive(settings.bloom));
     target.setVelocityWanted(rendered && velocityWanted(settings));
+    // After the velocity images, which it shares
+    target.setGBufferWanted(rendered && gbufferWanted(settings));
     // Nor does the debug view show the resolve, so its history would only age
     target.setTemporalWanted(effects && taaActive(settings.taa));
     // After the velocity images, whose depth it reads
@@ -848,6 +855,17 @@ namespace vke {
 
       restartHistories(target);
     }
+  }
+
+  void RenderingManager::setTargetInfo(RenderInfo& info,
+                                       const RenderTarget& target)
+  {
+    setVelocityInfo(info, target.getVelocityTarget());
+
+    setTemporalInfo(info, target.getTemporalTarget());
+
+    info.fog = target.getFogTarget() != nullptr;
+    info.gbuffer = target.getGBufferTarget() != nullptr;
   }
 
   void RenderingManager::setTemporalInfo(RenderInfo& info,
@@ -1033,15 +1051,31 @@ namespace vke {
       return;
     }
 
-    const VelocityTarget& velocityTarget = *m_renderedViews[viewIndex]->m_renderTarget->getVelocityTarget();
+    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+    const VelocityTarget& velocityTarget = *target.getVelocityTarget();
 
-    const GpuProfileScope velocityScope(*renderInfo.commandBuffer, "Velocity");
+    {
+      const GpuProfileScope velocityScope(*renderInfo.commandBuffer, "Velocity");
 
-    velocityTarget.beginRendering(renderInfo.commandBuffer);
+      velocityTarget.beginRendering(renderInfo.commandBuffer);
 
-    m_renderer3D->renderVelocity(&renderInfo, pipelineManager, viewIndex);
+      m_renderer3D->renderVelocity(&renderInfo, pipelineManager, viewIndex);
 
-    velocityTarget.endRendering(renderInfo.commandBuffer);
+      // The G-buffer pass goes on drawing into both images
+      renderInfo.gbuffer ? velocityTarget.suspendRendering(renderInfo.commandBuffer)
+                         : velocityTarget.endRendering(renderInfo.commandBuffer);
+    }
+
+    if (renderInfo.gbuffer)
+    {
+      const GpuProfileScope gbufferScope(*renderInfo.commandBuffer, "G-buffer");
+
+      target.getGBufferTarget()->beginRendering(renderInfo.commandBuffer, velocityTarget);
+
+      m_renderer3D->renderGBuffer(&renderInfo, pipelineManager, viewIndex);
+
+      target.getGBufferTarget()->endRendering(renderInfo.commandBuffer, velocityTarget);
+    }
   }
 
   void RenderingManager::measureFrameSeconds()
@@ -1220,19 +1254,7 @@ namespace vke {
 
     pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, pipelineType);
 
-    if (step.pass == PostPass::velocityDebug)
-    {
-      pipelineManager->bindGraphicsPipelineDescriptorSet(
-        renderInfo.commandBuffer, pipelineType, target.getVelocityTarget()->getDescriptorSet(), 0);
-
-      pipelineManager->pushGraphicsPipelineConstants<VelocityDebugPush>(
-        renderInfo.commandBuffer, pipelineType, vk::ShaderStageFlagBits::eFragment, 0, VelocityDebugPush {});
-    }
-    else
-    {
-      pipelineManager->bindGraphicsPipelineDescriptorSet(
-        renderInfo.commandBuffer, pipelineType, target.getPostSourceDescriptorSet(step.source, currentFrame), 0);
-    }
+    bindPostPassInput(viewIndex, step, pipelineType, pipelineManager);
 
     if (step.pass == PostPass::lightTileDebug)
     {
@@ -1247,6 +1269,57 @@ namespace vke {
     renderInfo.commandBuffer->draw(3, 1, 0, 0);
 
     target.endPostRendering(renderInfo.commandBuffer, currentFrame, step.destination);
+  }
+
+  void RenderingManager::bindPostPassInput(const size_t viewIndex,
+                                           const PostStep& step,
+                                           const PipelineType pipelineType,
+                                           const std::shared_ptr<PipelineManager>& pipelineManager) const
+  {
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+
+    // The G-buffer debug view reads none of the chain's images
+    if (step.pass == PostPass::gbufferDebug)
+    {
+      recordGBufferDebug(viewIndex, pipelineManager);
+      return;
+    }
+
+    if (step.pass == PostPass::velocityDebug)
+    {
+      pipelineManager->bindGraphicsPipelineDescriptorSet(
+        renderInfo.commandBuffer, pipelineType, target.getVelocityTarget()->getDescriptorSet(), 0);
+
+      pipelineManager->pushGraphicsPipelineConstants<VelocityDebugPush>(
+        renderInfo.commandBuffer, pipelineType, vk::ShaderStageFlagBits::eFragment, 0, VelocityDebugPush {});
+      return;
+    }
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, pipelineType,
+      target.getPostSourceDescriptorSet(step.source, renderInfo.currentFrame), 0);
+  }
+
+  void RenderingManager::recordGBufferDebug(const size_t viewIndex,
+                                            const std::shared_ptr<PipelineManager>& pipelineManager) const
+  {
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+    const glm::mat4& projection = renderInfo.getProjectionMatrix();
+
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, PipelineType::gbufferDebug, target.getGBufferTarget()->getDescriptorSet(), 0);
+
+    const GBufferDebugPush push {
+      .channel = static_cast<uint32_t>(target.getDebugView()) - static_cast<uint32_t>(PostDebugView::gbufferColor),
+      .depthScale = projection[2][2],
+      .depthOffset = projection[3][2],
+      .farPlane = renderInfo.farPlane
+    };
+
+    pipelineManager->pushGraphicsPipelineConstants(renderInfo.commandBuffer, PipelineType::gbufferDebug,
+                                                   vk::ShaderStageFlagBits::eFragment, 0, push);
   }
 
   void RenderingManager::recordViewFog(const size_t viewIndex,
@@ -1330,14 +1403,15 @@ namespace vke {
     recordViewPreChain(viewIndex, debugView != PostDebugView::none, pipelineManager, lightingManager);
 
     std::array<PostPass, s_postPassCount> passes;
-    // The temporal resolve and the bloom are in the chain exactly when the target holds their images, and the velocity
-    // debug passes when it holds the velocity ones and the view's debug view is theirs, which collectRenderedViews decided
-    // from the settings of that moment, so a later change cannot leave the chain without images to record
+    // The temporal resolve and the bloom are in the chain exactly when the target holds their images, and a debug pass
+    // when it holds the velocity ones and the view's debug view is its own, which collectRenderedViews decided (with
+    // the G-buffer) from the settings of that moment, so a later change cannot leave the chain without images to record
     const PostChainOptions chainOptions {
       .temporal = target.getTemporalTarget() != nullptr,
       .bloom = target.getBloomTarget() != nullptr,
       .velocityDebug = debugView == PostDebugView::velocity,
-      .lightTileDebug = showsLightTiles(debugView)
+      .lightTileDebug = showsLightTiles(debugView),
+      .gbufferDebug = showsGBuffer(debugView)
     };
     const std::span<const PostPass> chain(passes.data(), buildPostChain(chainOptions, passes));
     const bool bloomed = postChainHas(chain, PostPass::bloom);

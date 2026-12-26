@@ -34,8 +34,13 @@ inline vke::PostDebugView parseDebugView(const std::string& text)
   if (text == "velocity") return vke::PostDebugView::velocity;
   if (text == "lightTiles") return vke::PostDebugView::lightTiles;
   if (text == "lightTilesWalked") return vke::PostDebugView::lightTilesWalked;
+  if (text == "gbufferColor") return vke::PostDebugView::gbufferColor;
+  if (text == "gbufferSpecular") return vke::PostDebugView::gbufferSpecular;
+  if (text == "gbufferNormal") return vke::PostDebugView::gbufferNormal;
+  if (text == "gbufferDepth") return vke::PostDebugView::gbufferDepth;
 
-  throw std::invalid_argument("--debug-view must be none, velocity, lightTiles or lightTilesWalked");
+  throw std::invalid_argument("--debug-view must be none, velocity, lightTiles, lightTilesWalked, gbufferColor, "
+                              "gbufferSpecular, gbufferNormal or gbufferDepth");
 }
 
 // The value of --taa-weight: a finite number within the weights TaaSettings accepts
@@ -184,8 +189,8 @@ inline bool parseFogFlag(const int argc,
   return true;
 }
 
-// The post processing a test app starts its view with: --debug-view none|velocity|lightTiles|lightTilesWalked, --taa and --taa-weight F, other
-// flags ignored
+// The post processing a test app starts its view with: --debug-view NAME (parseDebugView), --taa and --taa-weight F,
+// other flags ignored
 inline vke::PostProcessSettings parsePostProcessArgs(const int argc,
                                                      char** argv)
 {
@@ -765,7 +770,10 @@ inline void displayViewPostProcess(vke::View& view)
 {
   static constexpr const char* operatorNames[] { "Clamp", "Reinhard", "ACES (fitted)", "Khronos PBR Neutral" };
   static constexpr const char* modeNames[] { "Manual", "Automatic" };
-  static constexpr const char* debugViewNames[] { "None", "Velocity", "Light tiles", "Light tiles walked" };
+  static constexpr const char* debugViewNames[] {
+    "None", "Velocity", "Light tiles", "Light tiles walked",
+    "G-buffer color", "G-buffer specular", "G-buffer normal", "G-buffer depth"
+  };
 
   vke::PostProcessSettings settings = view.getPostProcessSettings();
   vke::ExposureSettings& exposure = settings.exposure;
@@ -782,7 +790,7 @@ inline void displayViewPostProcess(vke::View& view)
   settings.tonemap = static_cast<vke::TonemapOperator>(tonemap);
   exposure.mode = static_cast<vke::ExposureMode>(mode);
 
-  changed |= displayEnumCombo("Debug view", debugView, debugViewNames, 4);
+  changed |= displayEnumCombo("Debug view", debugView, debugViewNames, 8);
   settings.debugView = static_cast<vke::PostDebugView>(debugView);
 
   if (exposure.mode == vke::ExposureMode::automatic)

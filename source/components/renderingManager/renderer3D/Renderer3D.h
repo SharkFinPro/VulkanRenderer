@@ -123,12 +123,19 @@ namespace vke {
 
     // The velocity prepass of the view at viewIndex, inside a pass over the view's VelocityTarget: the opaque geometry
     // of the view's own lists (the scene pass's, culled and sorted once) through the velocity pipelines, and the
-    // foliage. Particles, smoke, lines, the grid, outlines, 2D and the sky are not drawn, nor are the crosses and snake
-    // pipelines, so their pixels keep the cleared velocity and depth. Only for a view whose RenderInfo::velocity was
-    // set when updateSceneData and recordViewUniforms ran.
+    // foliage, less what the view's G-buffer holds (gbufferPipelineFor), which renderGBuffer draws. Particles, smoke,
+    // lines, the grid, outlines, 2D and the sky are not drawn, nor are the crosses and snake pipelines, so their pixels
+    // keep the cleared velocity and depth. Only for a view whose RenderInfo::velocity was set when updateSceneData and
+    // recordViewUniforms ran.
     void renderVelocity(const RenderInfo* renderInfo,
                         const std::shared_ptr<PipelineManager>& pipelineManager,
                         size_t viewIndex) const;
+
+    // The G-buffer pass of the view at viewIndex, inside a pass over the view's GBufferTarget, after renderVelocity:
+    // what gbufferPipelineFor names of the same lists. Only for a view whose RenderInfo::gbuffer was set.
+    void renderGBuffer(const RenderInfo* renderInfo,
+                       const std::shared_ptr<PipelineManager>& pipelineManager,
+                       size_t viewIndex) const;
 
     // Draws the point and spot light lists updateSceneData built, once per frame
     void renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
@@ -745,17 +752,19 @@ namespace vke {
                          uint32_t currentFrame,
                          size_t objectCount);
 
-    // Draws one velocity pipeline's runs. pipelineType is the main pass pipeline the runs belong to and variant its
-    // velocity pipeline.
-    void renderVelocityRuns(const RenderInfo* renderInfo,
-                            const std::shared_ptr<PipelineManager>& pipelineManager,
-                            PipelineType pipelineType,
-                            const VelocityVariant& variant,
-                            const std::vector<DrawRun>& runs) const;
+    // Draws one velocity or G-buffer pipeline's runs. pipelineType is the main pass pipeline the runs belong to and
+    // variant the pipeline that stands for it in that pass.
+    void renderPrepassRuns(const RenderInfo* renderInfo,
+                           const std::shared_ptr<PipelineManager>& pipelineManager,
+                           PipelineType pipelineType,
+                           const VelocityVariant& variant,
+                           const std::vector<DrawRun>& runs) const;
 
-    void renderVelocityVolumeSurfaces(const RenderInfo* renderInfo,
-                                      const std::shared_ptr<PipelineManager>& pipelineManager,
-                                      const ViewDrawLists& lists) const;
+    // The view's volume chunks through prepassType, the velocity or the G-buffer pipeline for them
+    void renderPrepassVolumeSurfaces(const RenderInfo* renderInfo,
+                                     const std::shared_ptr<PipelineManager>& pipelineManager,
+                                     PipelineType prepassType,
+                                     const ViewDrawLists& lists) const;
 
     // Fills the draw slots with every pass's runs, each list at the offset the previous one ended at. Returns the
     // number of slots written.

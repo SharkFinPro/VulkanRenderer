@@ -167,6 +167,9 @@ namespace vke {
     void createVelocityPipelines(const std::shared_ptr<AssetManager>& assetManager,
                                  const std::shared_ptr<RenderingManager>& renderingManager);
 
+    void createGBufferPipelines(const std::shared_ptr<AssetManager>& assetManager,
+                                const std::shared_ptr<RenderingManager>& renderingManager);
+
     void createRenderObjectPipelines(const std::shared_ptr<AssetManager>& assetManager,
                                      const std::shared_ptr<RenderingManager>& renderingManager,
                                      const std::shared_ptr<LightingManager>& lightingManager);

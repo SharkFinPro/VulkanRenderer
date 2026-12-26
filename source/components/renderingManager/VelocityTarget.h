@@ -40,8 +40,18 @@ namespace vke {
     // to (0, 0) and depth to 1. Outside a render pass.
     void beginRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
 
-    // Ends the pass and leaves both images readable by the fragment shader
+    // Ends the pass beginRendering began but keeps both images attachments, for a further pass that loads them (the
+    // G-buffer pass), whose writes may follow this pass's
+    void suspendRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
+
+    // Ends the pass (beginRendering's, or the one that loaded its images) and leaves both images readable by the
+    // fragment and compute shaders
     void endRendering(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
+
+    // The two images as a pass's attachments; loadOp clear clears velocity to (0, 0) and depth to 1
+    [[nodiscard]] vk::RenderingAttachmentInfo velocityAttachment(vk::AttachmentLoadOp loadOp) const;
+
+    [[nodiscard]] vk::RenderingAttachmentInfo depthAttachment(vk::AttachmentLoadOp loadOp) const;
 
   private:
     void createImages(const std::shared_ptr<LogicalDevice>& logicalDevice);

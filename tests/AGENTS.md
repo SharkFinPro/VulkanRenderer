@@ -50,7 +50,7 @@ Each validates one system:
   N` flips it on the first view every N frames; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for
   `cubeMap`, `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
   `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, the shared parser reads them too, and the
-  hidden `--fog-toggle N` flips it on the first view every N frames. `--debug-view velocity` shows the views' velocity
+  hidden `--fog-toggle N` flips it on the first view every N frames. `--debug-view velocity` (or `gbufferColor`...) shows the views' velocity
   buffer, and the hidden `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a
   curtain, a textured plane and a fern, so the buffer has motion on every pipeline it draws.
 - `volumeSurface`: hold the left mouse button over the scene to add material to an edited distance field, Shift to

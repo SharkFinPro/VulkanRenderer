@@ -5,9 +5,7 @@
 #extension GL_EXT_control_flow_attributes : require
 #include "../common/SceneLighting.glsl"
 #include "../common/LightWalk.glsl"
-
-layout(set = 1, binding = 0) uniform sampler2D texSampler;
-layout(set = 1, binding = 1) uniform sampler2D specSampler;
+#include "ObjectMaterial.glsl"
 
 layout(location = 0) in vec3 fragPos;
 layout(location = 1) in vec2 fragTexCoord;
@@ -19,8 +17,9 @@ layout(location = 0) out vec4 outColor;
 
 void main()
 {
-  vec3 texColor = texture(texSampler, fragTexCoord).rgb;
-  vec3 specColor = texture(specSampler, fragTexCoord).rgb;
+  vec3 texColor;
+  vec3 specColor;
+  sampleObjectMaterial(fragTexCoord, texColor, specColor);
 
   vec3 shadowNormal = normalize(fragNormal);
 

@@ -142,6 +142,10 @@ add_subdirectory(bloom)
 add_test(NAME bloom COMMAND bloom)
 add_dependencies(build_all bloom)
 
+add_subdirectory(gbuffer)
+add_test(NAME gbuffer COMMAND gbuffer)
+add_dependencies(build_all gbuffer)
+
 add_subdirectory(velocity)
 add_test(NAME velocity COMMAND velocity)
 add_dependencies(build_all velocity)
