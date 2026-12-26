@@ -109,6 +109,15 @@ update it in the same change when that behavior moves. The modules live in `sour
 - vcpkg reads only the top-level manifest. An application that adds the engine must list `glm`, `glfw3`, `assimp`,
   `freetype` and `imgui` (features `docking-experimental` and `glfw-binding`) in its own `vcpkg.json` to use vcpkg for them. Any it omits are built by `FetchContent` as before.
 
+## Compiler cache in CI
+
+CI compiles through ccache, which the Windows job downloads at a pinned version because it needs the MSVC precompiled
+header support of 4.14.4. Every run restores the newest cache for its OS, compiler and build type, and only a push to
+`main` saves one, so a pull request recompiles what differs from `main`. "Report the compiler cache" in the job log
+shows the hit rate. A change to a header in the precompiled header recompiles everything that uses it. Shaders are not
+cached. Pushes to `release` do not use the cache, so published binaries are compiled from scratch. The launcher is
+passed on CI's configure command line only, so local builds are unaffected.
+
 ## Shaders
 
 - `CompileShaders.cmake` globs `source/shaders/**` and compiles each to `bin/assets/shaders/...spv` via
