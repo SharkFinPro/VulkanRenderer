@@ -141,7 +141,8 @@ namespace {
   // A normalized vertical can have a y just past 1, whose power would be NaN
   void testVertical()
   {
-    const SkySettings settings;
+    SkySettings settings;
+    settings.horizonFalloff = 2.5f; // A whole power of a negative number is no NaN
     const float past = std::nextafter(1.0f, 2.0f);
     const SkyUniform uniform = skyUniform(settings);
     shader::SkyParams params;
@@ -332,8 +333,8 @@ namespace {
       Limits { "zenith color", [](SkySettings& s) -> float& { return s.zenithColor.x; }, 0.0f, s_maxSkyColor, true },
       Limits { "horizon color", [](SkySettings& s) -> float& { return s.horizonColor.y; }, 0.0f, s_maxSkyColor, true },
       Limits { "ground color", [](SkySettings& s) -> float& { return s.groundColor.z; }, 0.0f, s_maxSkyColor, true },
-      Limits { "horizon falloff", [](SkySettings& s) -> float& { return s.horizonFalloff; }, 0.0f,
-               s_maxSkyHorizonFalloff, false },
+      Limits { "horizon falloff", [](SkySettings& s) -> float& { return s.horizonFalloff; },
+               s_minSkyHorizonFalloff, s_maxSkyHorizonFalloff, true },
       Limits { "disc color", [](SkySettings& s) -> float& { return s.disc.color.x; }, 0.0f, s_maxSkyColor, true },
       Limits { "disc radius", [](SkySettings& s) -> float& { return s.disc.angularRadiusDegrees; }, 0.0f,
                s_maxSkyDiscRadius, false },

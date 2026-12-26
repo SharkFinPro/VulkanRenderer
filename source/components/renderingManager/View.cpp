@@ -112,7 +112,7 @@ namespace vke {
     {
       throw std::invalid_argument(
         "sky settings must be finite with colors and the star intensity in [0, 1000], the horizon falloff in "
-        "(0, 1000], a disc direction that is not zero, the disc's angular radius in (0, 90] degrees, its glow "
+        "[0.01, 1000], a disc direction that is not zero, the disc's angular radius in (0, 90] degrees, its glow "
         "intensity in [0, 10] and glow falloff in [1, 10000], and the star density in [0, 1]");
     }
 

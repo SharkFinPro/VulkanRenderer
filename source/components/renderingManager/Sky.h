@@ -25,7 +25,7 @@ namespace vke {
     // From its center to its edge, in (0, s_maxSkyDiscRadius]. The real sun and moon are about a quarter of a degree.
     float angularRadiusDegrees = 1.0f;
     // The glow around the disc: color * glowIntensity at its center, times the cosine of the angle from it to the power
-    // glowFalloff, in [1, s_maxSkyGlowFalloff]. Around 10 it fills much of the sky, around 1000 it hugs the disc.
+    // glowFalloff. The intensity is in [0, s_maxSkyGlowIntensity], the falloff in [1, s_maxSkyGlowFalloff]: around 10 it fills much of the sky, around 1000 it hugs the disc.
     float glowIntensity = 0.0f;
     float glowFalloff = 200.0f;
   };
@@ -49,8 +49,8 @@ namespace vke {
     glm::vec3 horizonColor = glm::vec3(230.0f, 242.0f, 255.0f) / 255.0f;
     // Straight down
     glm::vec3 groundColor = glm::vec3(30.0f, 125.0f, 200.0f) / 255.0f;
-    // How fast the horizon color fades above and below eye level, in (0, s_maxSkyHorizonFalloff]; larger is a thinner
-    // band
+    // How fast the horizon color fades above and below eye level, in [s_minSkyHorizonFalloff,
+    // s_maxSkyHorizonFalloff]; larger is a thinner band
     float horizonFalloff = 6.0f;
     SkyDiscSettings disc;
     SkyStarSettings stars;
@@ -58,6 +58,8 @@ namespace vke {
 
   // With the glow's limit, keeps the brightest sum within a half float image
   inline constexpr float s_maxSkyColor = 1000.0f;
+  // Well above the denormals a GPU may take for 0, whose power of 0 is undefined
+  inline constexpr float s_minSkyHorizonFalloff = 0.01f;
   inline constexpr float s_maxSkyHorizonFalloff = 1000.0f;
   inline constexpr float s_maxSkyDiscRadius = 90.0f;
   inline constexpr float s_maxSkyGlowIntensity = 10.0f;
@@ -95,7 +97,7 @@ namespace vke {
   [[nodiscard]] inline bool isValidSkySettings(const SkySettings& sky)
   {
     return isValidSkyColor(sky.zenithColor) && isValidSkyColor(sky.horizonColor) && isValidSkyColor(sky.groundColor)
-      && sky.horizonFalloff > 0.0f && sky.horizonFalloff <= s_maxSkyHorizonFalloff
+      && sky.horizonFalloff >= s_minSkyHorizonFalloff && sky.horizonFalloff <= s_maxSkyHorizonFalloff
       && isValidSkyDiscSettings(sky.disc) && isValidSkyStarSettings(sky.stars);
   }
 
