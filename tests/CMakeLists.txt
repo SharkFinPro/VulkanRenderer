@@ -186,6 +186,12 @@ add_subdirectory(lightTiles)
 add_test(NAME lightTiles COMMAND lightTiles)
 add_dependencies(build_all lightTiles)
 
+add_subdirectory(lightHierarchy)
+add_test(NAME lightHierarchy COMMAND lightHierarchy)
+# A tree the walk goes round in fails here instead of hanging
+set_tests_properties(lightHierarchy PROPERTIES TIMEOUT 120)
+add_dependencies(build_all lightHierarchy)
+
 add_subdirectory(lightSelection)
 add_test(NAME lightSelection COMMAND lightSelection)
 add_dependencies(build_all lightSelection)

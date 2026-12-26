@@ -54,8 +54,9 @@ namespace {
   static_assert(vke::s_maxLightsPerType <= vke::s_hitShaderLights);
   static_assert(sizeof(vke::LightMetadataUniform) <= 65536);
 
-  // The fewest entries a light buffer is made for
+  // The fewest entries a light buffer is made for, and the fewest nodes the light hierarchy's is
   constexpr size_t minimumLightCapacity = 8;
+  constexpr size_t minimumHierarchyCapacity = 32;
 
   // The lit fragment shaders, and the fog's compute pass
   constexpr vk::ShaderStageFlags shadedStages = vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
@@ -510,6 +511,21 @@ namespace vke {
   {
     requireActive("LightingManager::prepareLightTiles");
 
+    if (!cameras.empty())
+    {
+      gatherLightSpheres();
+    }
+
+    m_lightTileBuffers->prepare(currentFrame, cameras, m_pointSpheres, m_spotSpheres);
+
+    if (!cameras.empty())
+    {
+      writeLightTileDescriptor(currentFrame);
+    }
+  }
+
+  void LightingManager::gatherLightSpheres()
+  {
     const auto gather = [](const std::vector<std::shared_ptr<Light>>& lights, std::vector<LightSphere>& spheres) {
       spheres.clear();
 
@@ -519,18 +535,45 @@ namespace vke {
       }
     };
 
-    if (!cameras.empty())
+    gather(m_pointLights.lights, m_pointSpheres);
+    gather(m_spotLights.lights, m_spotSpheres);
+  }
+
+  void LightingManager::prepareLightHierarchy(const uint32_t currentFrame)
+  {
+    requireActive("LightingManager::prepareLightHierarchy");
+
+    // Buffer device addresses are enabled for ray tracing alone
+    if (!m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
-      gather(m_pointLights.lights, m_pointSpheres);
-      gather(m_spotLights.lights, m_spotSpheres);
+      return;
     }
 
-    m_lightTileBuffers->prepare(currentFrame, cameras, m_pointSpheres, m_spotSpheres);
+    gatherLightSpheres();
+    m_lightHierarchy.build(m_pointSpheres, m_spotSpheres);
 
-    if (!cameras.empty())
+    const size_t slots = m_lightHierarchy.getSlotCount();
+
+    if (slots == 0)
     {
-      writeLightTileDescriptor(currentFrame);
+      return;
     }
+
+    // Its address is read every frame, so a replaced buffer needs nothing rewritten
+    MappedStorageBuffer& buffer = m_lightBuffers[currentFrame].lightHierarchy;
+    static_cast<void>(buffer.reserve(m_logicalDevice, slots, sizeof(LightNode), minimumHierarchyCapacity,
+                                     vk::BufferUsageFlagBits::eShaderDeviceAddress));
+    m_lightHierarchy.write(buffer.data<LightNode>());
+
+    LightMetadataUniform metadata = lightCounts();
+    metadata.lightHierarchyAddress = m_logicalDevice->getBufferDeviceAddress(buffer.getBufferInfo().buffer);
+    metadata.pointLightNodes = m_lightHierarchy.getPointNodeCount();
+    metadata.spotLightNodes = m_lightHierarchy.getSpotNodeCount();
+    metadata.rangelessPointLights = m_lightHierarchy.getPointRangelessCount();
+    metadata.rangelessSpotLights = m_lightHierarchy.getSpotRangelessCount();
+
+    // Up to the cull entries, which keep what update() wrote
+    m_lightMetadataUniform->update(currentFrame, &metadata, offsetof(LightMetadataUniform, pointLightCull));
   }
 
   void LightingManager::writeLightTileDescriptor(const uint32_t currentFrame) const
@@ -1271,20 +1314,19 @@ namespace vke {
     return m_descriptorPools.back();
   }
 
+  LightMetadataUniform LightingManager::lightCounts() const
+  {
+    LightMetadataUniform metadata {};
+    metadata.numPointLights = static_cast<int32_t>(m_pointLights.lights.size());
+    metadata.numSpotLights = static_cast<int32_t>(m_spotLights.lights.size());
+    metadata.numDirectionalLights = static_cast<int32_t>(m_directionalLights.lights.size());
+
+    return metadata;
+  }
+
   void LightingManager::updateLightMetadataUniform(const uint32_t currentFrame)
   {
-    const size_t numPointLights = m_pointLights.lights.size();
-    const size_t numSpotLights = m_spotLights.lights.size();
-    const size_t numDirectionalLights = m_directionalLights.lights.size();
-
-    LightMetadataUniform metadata {
-      .numPointLights = static_cast<int32_t>(numPointLights),
-      .numSpotLights = static_cast<int32_t>(numSpotLights),
-      .numDirectionalLights = static_cast<int32_t>(numDirectionalLights),
-      .padding = 0,
-      .pointLightCull = {},
-      .spotLightCull = {}
-    };
+    LightMetadataUniform metadata = lightCounts();
 
     writeCulls(metadata.pointLightCull.data(), m_pointLights.lights);
     writeCulls(metadata.spotLightCull.data(), m_spotLights.lights);

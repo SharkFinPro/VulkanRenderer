@@ -34,6 +34,7 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     (`temporal` reads them; the jitter sequence and the projection offset are C++ only, in `jitterProjection`)
   - `common/LightTiles.glsl` and `lighting/LightTiles.comp` <-> `lighting/lights/LightTiles.h`, and the
     `post/LightTileDebug.frag` push block <-> `LightTileDebugPush` there (`lightTiles` compiles the include as C++)
+  - `common/LightHierarchy.glsl` <-> `lighting/lights/LightHierarchy.h` (`lightHierarchy` compiles the include as C++)
   - `SmokeMotion.glsl`, used by `Smoke.comp`, is compiled as C++ (`smokeMotion`)
   - `common/CurtainWave.glsl`, the curtains' wave and normal, is compiled as C++ (`curtainNormals`)
   - `common/Velocity.glsl` <-> `renderingManager/Velocity.h` (`velocity` reads the shader); `post/VelocityDebug.frag`
