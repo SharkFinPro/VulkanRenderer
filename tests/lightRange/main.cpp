@@ -77,6 +77,21 @@ namespace {
     check(inBounds, "attenuation stays within 0 and 1");
   }
 
+  void testSmokeAndFoliage()
+  {
+    bool asSurfaces = true;
+
+    for (const float distance : { 0.0f, 1.0f, 5.0f, 9.9f, 10.0f, 1e6f })
+    {
+      asSurfaces = asSurfaces && vke::softLightAttenuation(10.0f, distance) == vke::lightAttenuation(10.0f, distance);
+    }
+
+    check(asSurfaces, "a light with a range lights smoke and foliage as it does surfaces");
+    check(vke::softLightAttenuation(0.0f, 0.0f) == 1.0f, "without a range smoke is fully lit at the light");
+    // 1 / (1 + 0.9 + 3.2)
+    check(std::abs(vke::softLightAttenuation(0.0f, 10.0f) - 1.0f / 5.1f) < 1e-6f, "and by the fixed falloff away from it");
+  }
+
 } // namespace
 
 int main()
@@ -84,6 +99,7 @@ int main()
   testValidity();
   testEffectiveShadowRange();
   testAttenuation();
+  testSmokeAndFoliage();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
 

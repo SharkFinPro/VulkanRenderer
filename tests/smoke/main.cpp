@@ -12,16 +12,25 @@
 #include <string>
 #include <string_view>
 
-// --offset D: how far along x the whole scene stands, so runs far from and at the origin can be compared
-float parseOffset(int argc,
-                  char* argv[]);
+// --offset D: how far along x the whole scene stands, so runs far from and at the origin can be compared.
+// --light-range R: the range of every light (default 0, none)
+struct Options {
+  float offset = 0.0f;
+  float lightRange = 0.0f;
+};
+
+Options parseOptions(int argc,
+                     char* argv[]);
+
+float parseNumber(const std::string& text);
 
 std::shared_ptr<vke::RenderObject> createFloor(const vke::VulkanEngine& renderer,
                                                float offset);
 
 void createLights(const vke::VulkanEngine& renderer,
                   std::vector<std::shared_ptr<vke::Light>>& lights,
-                  float offset);
+                  float offset,
+                  float range);
 
 std::vector<std::shared_ptr<vke::SmokeSystem>> createSmokeSystems(const vke::VulkanEngine& renderer,
                                                                   float offset);
@@ -36,7 +45,7 @@ int main(const int argc,
 {
   try
   {
-    const float offset = parseOffset(argc, argv);
+    const auto [offset, lightRange] = parseOptions(argc, argv);
 
     const vke::EngineConfig engineConfig {
       .window {
@@ -61,7 +70,7 @@ int main(const int argc,
     const auto object = createFloor(renderer, offset);
 
     std::vector<std::shared_ptr<vke::Light>> lights;
-    createLights(renderer, lights, offset);
+    createLights(renderer, lights, offset, lightRange);
 
     const auto smokeSystems = createSmokeSystems(renderer, offset);
 
@@ -97,42 +106,53 @@ int main(const int argc,
   return EXIT_SUCCESS;
 }
 
-float parseOffset(const int argc,
-                  char* argv[])
+Options parseOptions(const int argc,
+                     char* argv[])
 {
-  if (argc == 1)
+  Options options;
+
+  for (int i = 1; i < argc; i += 2)
   {
-    return 0.0f;
+    const std::string_view flag = argv[i];
+    const float value = parseNumber(i + 1 < argc ? argv[i + 1] : "");
+
+    if (flag == "--offset")
+    {
+      options.offset = value;
+    }
+    else if (flag == "--light-range")
+    {
+      options.lightRange = value;
+    }
+    else
+    {
+      throw std::invalid_argument("unknown argument: " + std::string(flag));
+    }
   }
 
-  const auto malformed = [] {
-    return std::invalid_argument("usage: smoke [--offset D], D a finite number");
-  };
+  return options;
+}
 
-  if (argc != 3 || std::string_view(argv[1]) != "--offset")
-  {
-    throw malformed();
-  }
-
-  const std::string text = argv[2];
+float parseNumber(const std::string& text)
+{
   size_t used = 0;
-  float offset = 0.0f;
+  float value = 0.0f;
 
   try
   {
-    offset = std::stof(text, &used);
+    value = std::stof(text, &used);
   }
   catch (const std::logic_error&)
   {
-    throw malformed();
+    used = 0;
   }
 
-  if (used != text.size() || !std::isfinite(offset))
+  if (used == 0 || used != text.size() || !std::isfinite(value))
   {
-    throw malformed();
+    throw std::invalid_argument("usage: smoke [--offset D] [--light-range R], D and R finite numbers");
   }
 
-  return offset;
+  return value;
 }
 
 std::shared_ptr<vke::RenderObject> createFloor(const vke::VulkanEngine& renderer,
@@ -150,7 +170,8 @@ std::shared_ptr<vke::RenderObject> createFloor(const vke::VulkanEngine& renderer
 
 void createLights(const vke::VulkanEngine& renderer,
                   std::vector<std::shared_ptr<vke::Light>>& lights,
-                  const float offset)
+                  const float offset,
+                  const float range)
 {
   lights.push_back(renderer.getLightingManager()->createPointLight({offset, 1.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.1f, 0.5f, 1.0f));
 
@@ -161,6 +182,11 @@ void createLights(const vke::VulkanEngine& renderer,
   lights.push_back(renderer.getLightingManager()->createPointLight({offset + 5.0f, 1.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.5f, 1.0f));
 
   lights.push_back(renderer.getLightingManager()->createPointLight({offset - 5.0f, 1.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
+
+  for (const auto& light : lights)
+  {
+    light->setRange(range);
+  }
 }
 
 std::vector<std::shared_ptr<vke::SmokeSystem>> createSmokeSystems(const vke::VulkanEngine& renderer,

@@ -16,11 +16,13 @@ namespace {
     bool raster = false;
     bool mirror = false;
     bool mirrors = false;
+    float lightRange = 0.0f;
   };
 
   // --raster starts with ray tracing off (the GUI checkbox switches it either way); --mirror stands a mirror behind the
   // ferns, so the traced image shows them reflected; --mirrors stands two facing mirrors around them, so rays bounce
-  // between them up to the recursion limit. Returns false on an argument it doesn't know.
+  // between them up to the recursion limit; --light-range R gives every light a range. Returns false on an argument it
+  // doesn't know.
   bool parseArguments(const int argc,
                       char** argv,
                       Options& options)
@@ -40,6 +42,10 @@ namespace {
       else if (argument == "--mirrors")
       {
         options.mirrors = true;
+      }
+      else if (argument == "--light-range" && i + 1 < argc)
+      {
+        options.lightRange = std::stof(argv[++i]);
       }
       else
       {
@@ -188,6 +194,12 @@ int main(const int argc,
 
     const auto objects = createObjects(renderer, options.mirror, options.mirrors);
     const auto lights = createLights(renderer);
+
+    for (const auto& light : lights)
+    {
+      light->setRange(options.lightRange);
+    }
+
     std::vector<vke::Swordfern> swordferns = createSwordferns();
 
     while (renderer.isActive())
