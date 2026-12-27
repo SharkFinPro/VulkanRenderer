@@ -1639,6 +1639,14 @@ namespace vke {
     pipelineManager->renderOnTopLinePipeline(renderInfo);
   }
 
+  void Renderer3D::setStaticShadowCasterMerging(const bool merges) const
+  {
+    if (m_rayTracer)
+    {
+      m_rayTracer->setStaticShadowCasterMerging(merges);
+    }
+  }
+
   bool Renderer3D::prepareRayTracing(const RenderInfo* renderInfo,
                                      const std::shared_ptr<PipelineManager>& pipelineManager)
   {

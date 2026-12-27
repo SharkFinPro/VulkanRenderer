@@ -215,6 +215,9 @@ namespace vke {
                         const std::shared_ptr<LightingManager>& lightingManager,
                         size_t viewIndex);
 
+    // RenderingManager::setStaticShadowCasterMerging; nothing without ray tracing support
+    void setStaticShadowCasterMerging(bool merges) const;
+
     // What ray tracing does once per frame whatever the views: the foliage triangles, the geometry, the TLAS. renderInfo
     // gives the command buffer and the frame. Returns false when there was nothing to trace, in which case traceView must
     // not be called.

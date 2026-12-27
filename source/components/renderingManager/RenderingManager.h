@@ -46,6 +46,7 @@ namespace vke {
                      std::shared_ptr<Surface> surface,
                      std::shared_ptr<Window> window,
                      bool rayTracingEnabled,
+                     bool mergeStaticShadowCasters,
                      PresentMode presentMode,
                      double frameRateLimit,
                      const std::shared_ptr<AssetManager>& assetManager,
@@ -117,6 +118,12 @@ namespace vke {
     void disableRayTracing();
 
     [[nodiscard]] bool isRayTracingEnabled() const;
+
+    // Whether ray traced shadows merge the casters that hold still (EngineConfig::Rendering::mergeStaticShadowCasters).
+    // Safe between frames; takes effect from the next frame.
+    void setStaticShadowCasterMerging(bool merges);
+
+    [[nodiscard]] bool isStaticShadowCasterMergingEnabled() const;
 
     // Sets the preferred present mode and returns the one expected to be used (see choosePresentMode), judged from the
     // surface support read at the last swapchain rebuild. Safe to call between frames; takes effect when the swapchain
@@ -207,6 +214,7 @@ namespace vke {
     EventListener<FramebufferResizeEvent> m_framebufferResizeEventListener;
 
     bool m_rayTracingEnabled;
+    bool m_mergesStaticShadowCasters;
 
     PresentMode m_presentModePreference;
 

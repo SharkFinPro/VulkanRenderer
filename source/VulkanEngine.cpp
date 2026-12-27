@@ -287,6 +287,7 @@ namespace vke {
       m_surface,
       m_window,
       engineConfig.rendering.rayTracingEnabled,
+      engineConfig.rendering.mergeStaticShadowCasters,
       engineConfig.rendering.presentMode,
       engineConfig.rendering.frameRateLimit,
       m_assetManager,

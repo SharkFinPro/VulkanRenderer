@@ -41,6 +41,10 @@ namespace vke {
 
     [[nodiscard]] vk::AccelerationStructureKHR getBLAS() const;
 
+    // The model's buffers as acceleration structure triangles, for a build that places a copy of them itself. Only on a
+    // device that ray traces.
+    [[nodiscard]] vk::AccelerationStructureGeometryTrianglesDataKHR getTriangles() const;
+
     [[nodiscard]] const std::vector<Vertex>& getVertices() const;
 
     [[nodiscard]] const std::vector<uint32_t>& getIndices() const;
@@ -87,8 +91,7 @@ namespace vke {
     void createBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
                     const vk::CommandPool& commandPool);
 
-    void createCoreBLASData(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                            vk::AccelerationStructureGeometryTrianglesDataKHR& trianglesData,
+    void createCoreBLASData(vk::AccelerationStructureGeometryTrianglesDataKHR& trianglesData,
                             vk::AccelerationStructureGeometryKHR& geometry,
                             vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo) const;
 
