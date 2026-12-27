@@ -66,14 +66,13 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   caster and bits 0..6 (0x7F) for the view classes that see it. Shadow rays and ray queries use `shadowCasterMask`; a
   view's primary rays use the camera block's `cullMask` and every other ray traces with `payload.cullMask`
   (`rayTracing/RayPayload.glsl`, the one declaration of the payload). The `viewMasks` check compares the constant.
-  A caster merged into the static shadow BLAS is the exception: that BLAS's instance has only bit 7, and the caster's
+  A caster in the static shadow BLAS is the exception: that BLAS's instance has only bit 7, and the caster's
   own instance only its view bits ([rendering.md](../../docs/architecture/rendering.md#ray-tracing)).
 - Rays are not forced opaque (`gl_RayFlagsOpaqueEXT`), so foliage's any hit shader runs; every other TLAS instance
   is `eForceOpaque`.
 - **Ray recursion.** `rayTracing/RayRecursion.glsl` holds the one limit the pipeline requests (`RayRecursion.h`),
   and every `traceRayEXT` and shadow `rayQueryInitializeEXT` outside the ray generation shader sits behind
-  `canTraceFrom(depth)`. A new trace call needs the guard; the `rayRecursion` check scans for it. See
-  [rendering.md](../../docs/architecture/rendering.md).
+  `canTraceFrom(depth)`. A new trace call needs the guard; the `rayRecursion` check scans for it.
 - A hit shader samples with `textureGrad`, its gradients from `rayTracing/RayCone.glsl`: `texture()` there reads mip
   0. A shader that traces a color ray first sets `payload.coneWidth` to the width at the new origin, from the value
   read before any trace, since the nested hits write the payload; one that starts at its own ray's origin, as
