@@ -263,7 +263,7 @@ the transform.
 
   | Image | Format | Holds |
   |-------|--------|-------|
-  | color | RGBA8 UNORM | the albedo; alpha 1 marks a pixel whose lighting is deferred, 0 the others |
+  | color | RGBA8 UNORM | the albedo; alpha above 0.5 marks a pixel whose lighting is deferred (a volume surface writes 0.75), 0 the others |
   | specular | RGBA8 UNORM | the specular color; alpha is the reflectivity in a ray query shaded view, else unused |
   | normal | RG16F | the unit world normal, octahedral (`shaders/common/GBufferNormal.glsl`) |
   | velocity | RG16F | as in the [velocity buffer](#velocity-buffer) |
@@ -735,27 +735,35 @@ both paths show the same background, and a ray traced frame with nothing to trac
 ## Ray query shading
 
 - A ray traced view is shaded by one compute shader with ray queries (`rayTracing/RayQueryShading.glsl`,
-  `RayQueryShadingPipeline`) instead of the ray tracing pipeline, where the pipeline is not needed. Its shaders are far
+  `RayQueryShadingPipeline`) instead of the ray tracing pipeline, unless the frame has a cloud. Its shaders are far
   smaller than the hit shaders, so the GPU runs many more threads at once. It writes the same color and depth images
   (general layout, compute writes), so everything after is unchanged, and its span is also named "Trace".
+- What a frame needs beyond opaque objects is a set of specialization constants (`RayQueryFeatures`: glass, foliage,
+  volume surfaces, more lights than cull entries). `PipelineManager` creates a pipeline for each combination when a
+  frame first uses it, so the rest, the ray stack included, is compiled out.
 - The first surface of a pixel comes from the view's [G-buffer](#g-buffer), recorded before the dispatch: `object`
-  surfaces only, through `gbufferObjectTraced`, which also writes the reflectivity into the specular image's alpha.
-  Unmarked pixels show the sky. `VKE_RAY_QUERY_PRIMARY=1` finds the first surface with a ray query instead
-  (`RayQueryPrimaryShading.comp`), with no G-buffer.
-- The lighting and shadow rays are `rayTracing/HitShading.glsl` and the hit attributes `rayTracing/HitGeometry.glsl`,
-  both shared with `object.rchit`. Reflections are a loop to the depth limit, its `mix()` unrolled into a sum weighted
-  by what each surface lets through. The viewer of each surface is its ray's origin, as in the hit shader.
+  surfaces, through `gbufferObjectTraced`, which also writes the reflectivity into the specular image's alpha, and
+  volume surfaces, which write reflectivity 0 and a color alpha of 0.75 that marks them. Unmarked pixels show the sky.
+  `RayQueryPrimaryShading.comp` finds the first surface with a ray query instead, with no G-buffer: when the G-buffer
+  cannot hold what the view shows (an object the view sees is drawn with a pipeline other than `object`, has a
+  mirroring transform, as raster and rays cull opposite faces, or has a reflectivity outside [0, 1]; the view has a
+  refractive object; the frame has foliage) and with `VKE_RAY_QUERY_PRIMARY=1`.
+- It shares the hit shaders' code: `HitShading.glsl` (lighting, shadow rays and the light hierarchy),
+  `HitGeometry.glsl`, `VolumeHit.glsl`, `FoliageHit.glsl`, `foliage/FoliageShading.glsl`, `Refraction.glsl` and
+  `GlassContact.glsl`.
+- The hit shaders' recursion is one loop to the depth limit, their `mix()` unrolled into a sum weighted by what each
+  surface lets through. Glass splits a ray: the reflection is followed first and the bent ray waits on a stack, which
+  holds at most one ray for each level below the first. Foliage candidates are confirmed where `foliage.rahit` would
+  keep the hit. The viewer of each surface is its ray's origin, as in the hit shaders.
 - A G-buffer position is only as exact as the depth value, so its shadow rays start twice the depth rounding
-  (d^2 / near / 2^24 at view depth d, plus d / 10^6) back along the view ray.
+  (d^2 / near / 2^24 at view depth d, plus d / 10^6) back along the view ray, and on a volume surface also as far off
+  it along the normal as `volume.rchit`'s do.
 - What differs from the pipeline with the G-buffer: the first surfaces' textures are filtered by raster's derivatives
   rather than by ray cones, colors are 8 bit and the normal octahedral, and single pixels on silhouettes can fall to
-  the other side. With `VKE_RAY_QUERY_PRIMARY=1` the image is the pipeline's but for rounding.
-- **Fallback.** `chooseRayTracedPath` (`renderer3D/RayQueryShading.h`, headless test `rayQueryShading`) keeps a view on
-  the ray tracing pipeline, decided per view and frame, when the frame has a cloud or foliage, the view has a volume
-  surface or a refractive object, or there are more point or spot lights than cull entries (which take the light
-  hierarchy). With the G-buffer also when an object the view sees is drawn with a pipeline other than `object`, has a
-  mirroring transform (raster and rays cull opposite faces), or has a reflectivity outside [0, 1]. Each view prints its
-  path to stderr, and again when it changes.
+  the other side. With primary ray queries the image is the pipeline's but for rounding, and where two surfaces share
+  a plane, such as glass standing on a floor, which one a ray hits.
+- `chooseRayTracedPath` (`renderer3D/RayQueryShading.h`, headless test `rayQueryShading`) picks the path and features
+  per view and frame. Each view prints its path to stderr, and again when it or its reason changes.
 - `VKE_RAY_QUERY_SHADING=0` uses the ray tracing pipeline everywhere. Both variables are read once, at startup.
 - A ray query shaded view with the G-buffer holds the G-buffer and velocity images (20 bytes a pixel) and records their
   passes. Raster views are not affected.
@@ -763,6 +771,7 @@ both paths show the same background, and a ray traced frame with nothing to trac
   under 1 directional, 3 point and 4 spot lights: the pipeline 3.5 to 4.1 (trace 3.0 to 3.5), ray query shading 2.9 to
   3.2 (trace 2.0 to 2.2 and G-buffer 0.35), with primary ray queries 3.4 (trace 2.8). Rasterizing the first surfaces
   pays off less the more triangles there are: at 4.3 million, the G-buffer cost 1.4 and primary ray queries won.
+  With glass, foliage or many lights the trace alone took 5 to 20 percent less than the pipeline's.
 
 ## Outlines
 

@@ -1,6 +1,7 @@
 #ifndef VKE_RAYQUERYSHADING_H
 #define VKE_RAYQUERYSHADING_H
 
+#include <cstdint>
 #include <cstring>
 
 // How a ray traced view is drawn, with no Vulkan so a headless check can run the choice (tests/rayQueryShading)
@@ -13,18 +14,18 @@ namespace vke {
     rayQueryPrimary  // the same shader, finding its first surfaces with ray queries
   };
 
-  // What keeps a view on the ray tracing pipeline
+  // Why a view takes another path than the one asked for
   enum class RayQueryBlocker {
     none,
+    // These keep it on the ray tracing pipeline
     switchedOff,
     cloud,
-    foliage,
-    volumeSurface,
-    refraction,
-    tooManyLights,
+    // These only make it find its first surfaces with ray queries, since the G-buffer cannot hold them
     forwardObject,
     mirroredObject,
-    reflectivityRange
+    reflectivityRange,
+    refraction,
+    foliage
   };
 
   // What one view traces in one frame that the choice depends on
@@ -34,8 +35,8 @@ namespace vke {
     bool volumeSurfaces = false;
     bool refraction = false;
     // More point or spot lights than there are cull entries
-    bool tooManyLights = false;
-    // The rest matter only where the G-buffer finds the first surfaces. A traced object that no G-buffer pipeline draws
+    bool manyLights = false;
+    // A traced object that no G-buffer pipeline draws
     bool forwardObjects = false;
     // An object whose model matrix mirrors it, which raster and rays cull by opposite faces
     bool mirroredObjects = false;
@@ -43,9 +44,28 @@ namespace vke {
     bool reflectivityOutOfRange = false;
   };
 
+  // What the ray query shader has to be able to shade; the rest is compiled out of the pipeline a view uses
+  struct RayQueryFeatures {
+    bool glass = false;
+    bool foliage = false;
+    bool volume = false;
+    bool manyLights = false;
+
+    // The shader's specialization constants, by constant id
+    [[nodiscard]] constexpr uint32_t bits() const
+    {
+      return (glass ? 1u : 0u) | (foliage ? 2u : 0u) | (volume ? 4u : 0u) | (manyLights ? 8u : 0u);
+    }
+
+    [[nodiscard]] bool operator==(const RayQueryFeatures&) const = default;
+  };
+
+  constexpr uint32_t rayQueryFeatureCount = 4;
+
   struct RayTracedChoice {
     RayTracedPath path = RayTracedPath::pipeline;
     RayQueryBlocker blocker = RayQueryBlocker::none;
+    RayQueryFeatures features {};
 
     [[nodiscard]] bool operator==(const RayTracedChoice&) const = default;
   };
@@ -65,29 +85,37 @@ namespace vke {
   [[nodiscard]] constexpr RayTracedChoice chooseRayTracedPath(const RayTracedPath requested,
                                                               const RayQueryScene& scene)
   {
-    const auto blocked = [](const RayQueryBlocker blocker) {
-      return RayTracedChoice { RayTracedPath::pipeline, blocker };
-    };
-
     if (requested == RayTracedPath::pipeline)
     {
-      return blocked(RayQueryBlocker::switchedOff);
+      return { RayTracedPath::pipeline, RayQueryBlocker::switchedOff };
     }
 
-    if (scene.cloud) return blocked(RayQueryBlocker::cloud);
-    if (scene.foliage) return blocked(RayQueryBlocker::foliage);
-    if (scene.volumeSurfaces) return blocked(RayQueryBlocker::volumeSurface);
-    if (scene.refraction) return blocked(RayQueryBlocker::refraction);
-    if (scene.tooManyLights) return blocked(RayQueryBlocker::tooManyLights);
+    if (scene.cloud)
+    {
+      return { RayTracedPath::pipeline, RayQueryBlocker::cloud };
+    }
+
+    const RayQueryFeatures features {
+      .glass = scene.refraction,
+      .foliage = scene.foliage,
+      .volume = scene.volumeSurfaces,
+      .manyLights = scene.manyLights
+    };
 
     if (requested == RayTracedPath::rayQueryGBuffer)
     {
-      if (scene.forwardObjects) return blocked(RayQueryBlocker::forwardObject);
-      if (scene.mirroredObjects) return blocked(RayQueryBlocker::mirroredObject);
-      if (scene.reflectivityOutOfRange) return blocked(RayQueryBlocker::reflectivityRange);
+      const auto primary = [&features](const RayQueryBlocker blocker) {
+        return RayTracedChoice { RayTracedPath::rayQueryPrimary, blocker, features };
+      };
+
+      if (scene.forwardObjects) return primary(RayQueryBlocker::forwardObject);
+      if (scene.mirroredObjects) return primary(RayQueryBlocker::mirroredObject);
+      if (scene.reflectivityOutOfRange) return primary(RayQueryBlocker::reflectivityRange);
+      if (scene.refraction) return primary(RayQueryBlocker::refraction);
+      if (scene.foliage) return primary(RayQueryBlocker::foliage);
     }
 
-    return { requested, RayQueryBlocker::none };
+    return { requested, RayQueryBlocker::none, features };
   }
 
   [[nodiscard]] constexpr const char* describeRayTracedChoice(const RayTracedChoice& choice)
@@ -98,20 +126,18 @@ namespace vke {
         return "ray tracing pipeline (VKE_RAY_QUERY_SHADING=0)";
       case RayQueryBlocker::cloud:
         return "ray tracing pipeline (the frame has a cloud)";
-      case RayQueryBlocker::foliage:
-        return "ray tracing pipeline (the frame has foliage)";
-      case RayQueryBlocker::volumeSurface:
-        return "ray tracing pipeline (the view has a volume surface)";
-      case RayQueryBlocker::refraction:
-        return "ray tracing pipeline (the view has a refractive object)";
-      case RayQueryBlocker::tooManyLights:
-        return "ray tracing pipeline (more point or spot lights than cull entries)";
       case RayQueryBlocker::forwardObject:
-        return "ray tracing pipeline (an object is drawn with a pipeline the G-buffer does not hold)";
+        return "ray query compute shading, first surfaces from ray queries (an object is drawn with a pipeline the "
+               "G-buffer does not hold)";
       case RayQueryBlocker::mirroredObject:
-        return "ray tracing pipeline (an object has a mirroring transform)";
+        return "ray query compute shading, first surfaces from ray queries (an object has a mirroring transform)";
       case RayQueryBlocker::reflectivityRange:
-        return "ray tracing pipeline (an object's reflectivity is outside [0, 1])";
+        return "ray query compute shading, first surfaces from ray queries "
+               "(an object's reflectivity is outside [0, 1])";
+      case RayQueryBlocker::refraction:
+        return "ray query compute shading, first surfaces from ray queries (the view has a refractive object)";
+      case RayQueryBlocker::foliage:
+        return "ray query compute shading, first surfaces from ray queries (the frame has foliage)";
       case RayQueryBlocker::none:
         break;
     }

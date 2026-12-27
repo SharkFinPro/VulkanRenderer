@@ -21,6 +21,9 @@ namespace vke {
       }
     } shaders;
 
+    // Values of the shader's specialization constants; only read while the pipeline is created
+    const vk::SpecializationInfo* specializationInfo = nullptr;
+
     std::vector<vk::PushConstantRange> pushConstantRanges;
 
     std::vector<vk::DescriptorSetLayout> descriptorSetLayouts;

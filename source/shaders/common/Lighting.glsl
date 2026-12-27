@@ -1,3 +1,6 @@
+#ifndef VKE_LIGHTING_GLSL
+#define VKE_LIGHTING_GLSL
+
 #include "LightShading.glsl"
 
 // The shadowMapIndex of a light that casts no shadows (s_castsNoShadows in lights/Light.h), for which no shadow ray is
@@ -336,3 +339,5 @@ vec3 SmokeDirectionalLightAffect(DirectionalLight light, vec3 color)
 {
   return (light.ambient + light.diffuse) * color * light.color; // Color * Color for brighter color
 }
+
+#endif

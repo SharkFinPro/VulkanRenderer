@@ -1706,7 +1706,7 @@ namespace vke {
       .volumeSurfaces = std::ranges::any_of(m_volumeSurfacesToRender, [viewMask](const VolumeSurfaceDraw& draw) {
         return draw.viewMask.includes(viewMask);
       }),
-      .tooManyLights = !lightingManager.lightsFitCullEntries(),
+      .manyLights = !lightingManager.lightsFitCullEntries(),
       .forwardObjects = m_forwardSceneViews.includes(viewMask)
     };
 

@@ -1,11 +1,11 @@
 #ifndef VKE_FOLIAGE_SHADING_GLSL
 #define VKE_FOLIAGE_SHADING_GLSL
 
-// How every kind of foliage is shaded, shared by the raster fragment shader (Foliage.frag) and the closest hit shader
-// (foliage.rchit) so both paths agree. Both bind the lighting set at set 1. Foliage takes no shadows and has no normal:
-// thin leaves are lit alike from either side. The raster shader walks the lights of its pixel's tile, so its position
-// must be the point seen through the pixel. The hit shader, whose points can lie outside the view, defines
-// VKE_LIGHTS_RAY_HIT and takes its lights from HitLights.glsl.
+// How every kind of foliage is shaded, shared by the raster fragment shader (Foliage.frag), the closest hit shader
+// (foliage.rchit) and the ray query shading, so all agree. All bind the lighting set at set 1. Foliage takes no shadows
+// and has no normal: thin leaves are lit alike from either side. The raster shader walks the lights of its pixel's
+// tile, so its position must be the point seen through the pixel. The traced paths, whose points can lie outside the
+// view, define VKE_LIGHTS_RAY_HIT and take their lights from HitLights.glsl.
 #include "../common/Lighting.glsl"
 
 #include "FoliageCutout.glsl"
@@ -19,30 +19,21 @@ layout(set = 1, binding = 0) uniform PointLightsMetadata {
 };
 #endif
 
-layout(set = 1, binding = 1) readonly buffer PointLights {
-  PointLight pointLights[];
-};
-
-layout(set = 1, binding = 2) readonly buffer SpotLights {
-  SpotLight spotLights[];
-};
-
-layout(set = 1, binding = 6) readonly buffer DirectionalLights {
-  DirectionalLight directionalLights[];
-};
+#include "../common/LightBuffers.glsl"
 
 #ifdef VKE_LIGHTS_RAY_HIT
-struct Surface {
+// Its own names, since the ray query shading includes this beside HitShading.glsl
+struct FoliagePoint {
   vec3 albedo;
   vec3 position;
 };
 
-vec3 shadePointLight(int i, Surface surface)
+vec3 shadeFoliagePointLight(int i, FoliagePoint surface)
 {
   return SmokePointLightAffect(pointLights[i], surface.albedo, surface.position);
 }
 
-vec3 shadeSpotLight(int i, Surface surface)
+vec3 shadeFoliageSpotLight(int i, FoliagePoint surface)
 {
   return SmokeSpotLightAffect(spotLights[i], surface.albedo, surface.position);
 }
@@ -51,7 +42,7 @@ vec3 shadeSpotLight(int i, Surface surface)
 
 vec3 positionalFoliageLighting(vec3 albedo, vec3 position)
 {
-  const Surface surface = Surface(albedo, position);
+  const FoliagePoint surface = FoliagePoint(albedo, position);
   vec3 result = vec3(0);
 
   if (!lightsFitCullEntries())
@@ -59,13 +50,13 @@ vec3 positionalFoliageLighting(vec3 albedo, vec3 position)
     LightTypeWalk points = startHitLights(false);
     for (int i = nextHitLight(points, position); i >= 0; i = nextHitLight(points, position))
     {
-      result += shadePointLight(i, surface);
+      result += shadeFoliagePointLight(i, surface);
     }
 
     LightTypeWalk spots = startHitLights(true);
     for (int i = nextHitLight(spots, position); i >= 0; i = nextHitLight(spots, position))
     {
-      result += shadeSpotLight(i, surface);
+      result += shadeFoliageSpotLight(i, surface);
     }
 
     return result;
@@ -73,12 +64,12 @@ vec3 positionalFoliageLighting(vec3 albedo, vec3 position)
 
   for (int i = 0; i < numPointLights; i++)
   {
-    result += shadePointLight(i, surface);
+    result += shadeFoliagePointLight(i, surface);
   }
 
   for (int i = 0; i < numSpotLights; i++)
   {
-    result += shadeSpotLight(i, surface);
+    result += shadeFoliageSpotLight(i, surface);
   }
 
   return result;

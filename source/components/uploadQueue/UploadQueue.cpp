@@ -233,7 +233,8 @@ namespace vke {
       .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
       .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
       .dstStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
-                      vk::PipelineStageFlagBits2::eRayTracingShaderKHR,
+                      vk::PipelineStageFlagBits2::eRayTracingShaderKHR |
+                      vk::PipelineStageFlagBits2::eComputeShader,
       .dstAccessMask = vk::AccessFlagBits2::eAccelerationStructureReadKHR
     };
 

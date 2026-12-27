@@ -27,51 +27,7 @@ layout(location = 0) rayPayloadInEXT RayPayload payload;
 hitAttributeEXT vec2 barycentrics;
 
 #include "HitShading.glsl"
-
-// What the hierarchy's lights of one type add. Each invocation walks the tree on its own, and shades its next light
-// once no other invocation of the subgroup has one earlier in the walk, so nearby hits trace their shadow rays toward
-// the same light together, as the loops over the cull masks do. Whichever invocations of the subgroup are here,
-// each is given all of its own lights.
-vec3 shadeHierarchyLights(bool spot, Surface surface)
-{
-  vec3 result = vec3(0);
-  LightTypeWalk walk = startHitLights(spot);
-  int i = nextHitLight(walk, surface.position);
-
-  for (uint first = subgroupMin(walk.place); first != 0xFFFFFFFFu; first = subgroupMin(walk.place))
-  {
-    if (walk.place == first)
-    {
-      result += spot ? shadeSpotLight(i, surface) : shadePointLight(i, surface);
-      i = nextHitLight(walk, surface.position);
-    }
-  }
-
-  return result;
-}
-
-// Whether a surface touches the glass where the ray leaves it. The two are in one plane, so which of them the ray hit is
-// down to rounding: this lets the ray find the other surface either way. Foliage, the only geometry that is not opaque,
-// does not count.
-bool isTouched(int depth, vec3 position)
-{
-  if (!canTraceFrom(depth))
-  {
-    return false;
-  }
-
-  rayQueryEXT query;
-  rayQueryInitializeEXT(query, tlas,
-                        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsCullNoOpaqueEXT,
-                        payload.cullMask, position - gl_WorldRayDirectionEXT * glassRayOffset, 0.0,
-                        gl_WorldRayDirectionEXT, 2.0 * glassRayOffset);
-
-  while (rayQueryProceedEXT(query))
-  {
-  }
-
-  return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
-}
+#include "GlassContact.glsl"
 
 // Traces on from a glass surface into payload.color; the sky stands in past the recursion limit. coneWidth is the ray
 // cone's width at the surface.
@@ -129,7 +85,7 @@ void main()
     // Where the ray leaves the glass it only transmits: no lights, reflection or blend
     if (info.refractivity > 0.0)
     {
-      const Bend bend = isTouched(depth, fragPos)
+      const Bend bend = isTouched(depth, fragPos, gl_WorldRayDirectionEXT, payload.cullMask)
                         ? Bend(gl_WorldRayDirectionEXT, false)
                         : bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, false);
       traceThroughGlass(depth, fragPos, hitWidth, bend);

@@ -599,19 +599,22 @@ namespace vke {
         .binding = 8,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eClosestHitKHR
       },
       vk::DescriptorSetLayoutBinding { // Albedo and specular arrays of the traced volume surface palettes
         .binding = 9,
         .descriptorType = vk::DescriptorType::eCombinedImageSampler,
         .descriptorCount = 64,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eClosestHitKHR
       },
       vk::DescriptorSetLayoutBinding { // Vertex addresses and textures of the traced foliage geometries
         .binding = 10,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR |
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eClosestHitKHR |
                       vk::ShaderStageFlagBits::eAnyHitKHR
       },
       vk::DescriptorSetLayoutBinding {

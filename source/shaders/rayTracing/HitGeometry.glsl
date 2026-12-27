@@ -37,15 +37,8 @@ layout(binding = 5, set = 0) readonly buffer MeshInfoBuffer {
   MeshInfo meshInfos[];
 };
 
-layout(binding = 11, set = 0) uniform sampler2D textures[];
-
-// What shading needs of the hit: the world space point and unit normal, and the two texture colors
-struct HitAttributes {
-  vec3 position;
-  vec3 normal;
-  vec3 color;
-  vec3 specular;
-};
+#include "HitAttributes.glsl"
+#include "TracedTextures.glsl"
 
 // The attributes at a hit of the ray, whose cone is hitWidth wide there
 HitAttributes hitAttributes(MeshInfo info, uint primitive, vec2 barycentrics, mat4x3 objectToWorld, mat4x3 worldToObject,

@@ -93,7 +93,8 @@ All `VolumeSurface` and `AssetManager` calls stay on the frame thread.
 - Under ray tracing a surface is traced like a render object: each displayed chunk of a submitted surface (unculled,
   so off-screen chunks still reflect and shadow) is a TLAS instance of the chunk mesh's BLAS
   (`MeshCreateInfo::buildBLAS`), double-sided, with its own hit group (`volume.rchit`, which reads the chunk's
-  vertices and indices through the device addresses in a per-frame `VolumeChunkInfo` table, binding 8 of the ray
+  vertices and indices (`VolumeHit.glsl`, shared with [ray query shading](rendering.md#ray-query-shading)) through the
+  device addresses in a per-frame `VolumeChunkInfo` table, binding 8 of the ray
   tracing set).
 - Traced surfaces get the same palette: each distinct palette of the frame (first-seen order, at most
   `s_maxTracedVolumePalettes` = 32; chunks of any further one use the first) puts its albedo and specular arrays in

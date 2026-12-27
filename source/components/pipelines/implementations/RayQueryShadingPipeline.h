@@ -2,6 +2,7 @@
 #define VKE_RAYQUERYSHADINGPIPELINE_H
 
 #include "components/pipelines/ComputePipeline.h"
+#include "components/renderingManager/renderer3D/RayQueryShading.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 
@@ -21,13 +22,14 @@ namespace vke {
   };
 
   // The compute pass that shades a ray traced view with ray queries, in one of its two variants: first surfaces from the
-  // G-buffer, or (without a G-buffer layout) from ray queries
+  // G-buffer, or (without a G-buffer layout) from ray queries. It shades only the features it is created with.
   class RayQueryShadingPipeline final : public ComputePipeline {
   public:
     RayQueryShadingPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                             vk::DescriptorSetLayout rayTracingLayout,
                             vk::DescriptorSetLayout lightingLayout,
                             vk::DescriptorSetLayout outputLayout,
+                            RayQueryFeatures features,
                             vk::DescriptorSetLayout gbufferLayout = nullptr);
 
     // Shades the extent into the output set's images, which are in the general layout, outside render passes. push is

@@ -13,6 +13,7 @@
 #include "components/pipelines/implementations/foliage/SwordfernPipeline.h"
 #include "components/pipelines/implementations/common/PipelineTypes.h"
 #include <vulkan/vulkan_raii.hpp>
+#include <array>
 #include <memory>
 #include <span>
 #include <unordered_map>
@@ -124,11 +125,13 @@ namespace vke {
                                              uint32_t location) const;
 
     // Shades a ray traced view with ray queries (RayQueryShadingPipeline::record); push is null for the variant that
-    // finds its first surfaces itself. Only on a device that ray traces.
+    // finds its first surfaces itself. The pipeline for the features is created on its first use. Only on a device that
+    // ray traces.
     void recordRayQueryShading(const CommandBuffer& commandBuffer,
                                const RayQueryShadingSets& sets,
                                const DeferredLightingPush* push,
-                               vk::Extent2D extent) const;
+                               RayQueryFeatures features,
+                               vk::Extent2D extent);
 
     template<typename T>
     void pushRayTracingPipelineConstants(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -163,8 +166,12 @@ namespace vke {
 
     std::unique_ptr<RayTracingPipeline> m_rayTracingPipeline;
 
-    std::unique_ptr<RayQueryShadingPipeline> m_rayQueryShadingPipeline;
-    std::unique_ptr<RayQueryShadingPipeline> m_rayQueryPrimaryShadingPipeline;
+    // By feature bits, the variants that read a G-buffer after those that do not
+    std::array<std::unique_ptr<RayQueryShadingPipeline>, 2u << rayQueryFeatureCount> m_rayQueryShadingPipelines;
+    vk::DescriptorSetLayout m_rayQueryRayTracingLayout;
+    vk::DescriptorSetLayout m_rayQueryLightingLayout;
+    vk::DescriptorSetLayout m_rayQueryOutputLayout;
+    vk::DescriptorSetLayout m_rayQueryGBufferLayout;
 
     void createGraphicsPipeline(PipelineType pipelineType,
                                 const GraphicsPipelineOptions& graphicsPipelineOptions);

@@ -1,10 +1,12 @@
 #ifndef VKE_FOLIAGE_HIT_GLSL
 #define VKE_FOLIAGE_HIT_GLSL
 
-// The surface a ray hit on traced foliage, shared by its any hit (alpha cutout) and closest hit (lighting) shaders. The
+// The surface a ray hit on traced foliage, shared by its any hit (alpha cutout) and closest hit (lighting) shaders and
+// the ray query shading. The includer enables GL_EXT_buffer_reference and GL_EXT_nonuniform_qualifier. The
 // foliage BLAS holds one geometry per traced submission, each a non-indexed triangle list of world-space vertices.
 #include "../foliage/FoliageVertex.glsl"
 #include "RayCone.glsl"
+#include "TracedTextures.glsl"
 
 // Mirrors FoliageGeometryInfo in FoliageTracer.h: 16 bytes
 struct FoliageGeometryInfo {
@@ -17,18 +19,17 @@ layout(binding = 10, set = 0) readonly buffer FoliageGeometryBuffer {
   FoliageGeometryInfo foliageGeometries[];
 };
 
-layout(binding = 11, set = 0) uniform sampler2D textures[];
-
 struct FoliageSurface {
   vec3 position;
   vec4 color;
 };
 
 // coneWidth is the ray cone's width at the hit
-FoliageSurface foliageSurface(vec2 barycentrics, const float coneWidth)
+FoliageSurface foliageSurface(int geometryIndex, int primitive, vec2 barycentrics, vec3 rayDirection,
+                              const float coneWidth)
 {
-  FoliageGeometryInfo geometry = foliageGeometries[gl_GeometryIndexEXT];
-  const uint first = geometry.firstVertex + 3 * gl_PrimitiveID;
+  FoliageGeometryInfo geometry = foliageGeometries[geometryIndex];
+  const uint first = geometry.firstVertex + 3 * primitive;
 
   const FoliageVertex v0 = geometry.vertices.vertices[first];
   const FoliageVertex v1 = geometry.vertices.vertices[first + 1];
@@ -52,8 +53,8 @@ FoliageSurface foliageSurface(vec2 barycentrics, const float coneWidth)
   const vec3 edge1 = p1 - p0;
   const vec3 edge2 = p2 - p0;
   const vec3 faceNormal = normalize(cross(edge1, edge2));
-  const vec3 across = coneAcrossAxis(gl_WorldRayDirectionEXT, faceNormal, coneWidth);
-  const vec3 along = coneAlongAxis(gl_WorldRayDirectionEXT, faceNormal, coneWidth);
+  const vec3 across = coneAcrossAxis(rayDirection, faceNormal, coneWidth);
+  const vec3 along = coneAlongAxis(rayDirection, faceNormal, coneWidth);
   const vec2 gradAcross = footprintGradient(across, edge1, edge2, t1 - t0, t2 - t0);
   const vec2 gradAlong = footprintGradient(along, edge1, edge2, t1 - t0, t2 - t0);
 

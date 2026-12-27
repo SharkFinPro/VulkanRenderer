@@ -56,6 +56,8 @@ namespace vke {
     bool deferred = false;
     // How the view is drawn while ray tracing
     RayTracedPath rayPath = RayTracedPath::pipeline;
+    // What the ray query shader has to shade, when the path is one of its own
+    RayQueryFeatures rayFeatures {};
     // Whether the view holds fog this frame
     bool fog = false;
     // The view's first word of light tile data, when it reads light tiles (lighting/lights/LightTiles.h)

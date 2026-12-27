@@ -294,7 +294,7 @@ namespace vke {
                                             const LightingManager& lightingManager);
 
     // How a ray traced view is drawn this frame, printed when it changes
-    [[nodiscard]] RayTracedPath chooseViewRayTracedPath(View& view,
+    [[nodiscard]] RayTracedChoice chooseViewRayTracedPath(View& view,
                                                         const LightingManager& lightingManager) const;
 
     // Makes the view's target hold exactly what the view's settings ask of this frame (bloom images, velocity images,

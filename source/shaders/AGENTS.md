@@ -51,10 +51,10 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
     the kind's pipeline (`foliageLayout` reads these files)
 - `rayTracing/Refraction.glsl` holds how glass bends a ray, in the subset GLSL and GLM share: the `refraction` check
-  compiles it as C++ and reads `object.rchit`.
-- `rayTracing/HitShading.glsl` and `HitGeometry.glsl` light a traced surface for both `object.rchit` and
-  `RayQueryShading.glsl`: change traced shading there. What only the pipeline draws must be in the fallback rule
-  (`renderer3D/RayQueryShading.h`); see [ray query shading](../../docs/architecture/rendering.md#ray-query-shading).
+  compiles it as C++ and reads `object.rchit` and `RayQueryShading.glsl`.
+- `RayQueryShading.glsl` shares the hit shaders' includes: change traced shading there, with no `gl_*` ray tracing
+  built-ins, and match in it what a hit shader does elsewhere
+  ([ray query shading](../../docs/architecture/rendering.md#ray-query-shading)).
 - The light loops of `objects.frag`, `VolumeSurface.frag` and the deferred lighting pass are
   `common/SurfaceLighting.glsl`; keep them there, so forward and deferred views light alike.
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`

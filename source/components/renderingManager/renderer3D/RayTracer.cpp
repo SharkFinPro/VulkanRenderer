@@ -247,7 +247,7 @@ namespace vke {
     const GpuProfileScope traceScope(*renderInfo->commandBuffer, "Trace");
 
     pipelineManager->recordRayQueryShading(*renderInfo->commandBuffer, sets, gbufferDescriptorSet ? &push : nullptr,
-                                           renderInfo->extent);
+                                           renderInfo->rayFeatures, renderInfo->extent);
   }
 
   void RayTracer::recordTraceInputBarrier(const RenderInfo* renderInfo,

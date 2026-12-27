@@ -2,6 +2,8 @@
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/renderingManager/Deferred.h"
+#include <array>
+#include <string>
 
 namespace vke {
 
@@ -16,13 +18,33 @@ namespace vke {
                                                    const vk::DescriptorSetLayout rayTracingLayout,
                                                    const vk::DescriptorSetLayout lightingLayout,
                                                    const vk::DescriptorSetLayout outputLayout,
+                                                   const RayQueryFeatures features,
                                                    const vk::DescriptorSetLayout gbufferLayout)
   {
+    // constant_id i is bit i of the features
+    std::array<vk::Bool32, rayQueryFeatureCount> values {};
+    std::array<vk::SpecializationMapEntry, rayQueryFeatureCount> entries {};
+    for (uint32_t i = 0; i < rayQueryFeatureCount; ++i)
+    {
+      values[i] = (features.bits() >> i) & 1u;
+      entries[i] = { .constantID = i, .offset = i * static_cast<uint32_t>(sizeof(vk::Bool32)),
+                     .size = sizeof(vk::Bool32) };
+    }
+
+    const vk::SpecializationInfo specialization {
+      .mapEntryCount = rayQueryFeatureCount,
+      .pMapEntries = entries.data(),
+      .dataSize = sizeof(values),
+      .pData = values.data()
+    };
+
+
     ComputePipelineOptions options {
       .shaders {
         .computeShader = gbufferLayout ? "assets/shaders/rayTracing/RayQueryShading.comp.spv"
                                        : "assets/shaders/rayTracing/RayQueryPrimaryShading.comp.spv"
       },
+      .specializationInfo = &specialization,
       .descriptorSetLayouts { rayTracingLayout, lightingLayout, outputLayout }
     };
 
@@ -38,7 +60,8 @@ namespace vke {
 
     createPipeline(logicalDevice, options);
 
-    setDebugName(*logicalDevice, gbufferLayout ? "rayQueryShading" : "rayQueryPrimaryShading");
+    setDebugName(*logicalDevice, std::string(gbufferLayout ? "rayQueryShading" : "rayQueryPrimaryShading") + " " +
+                                 std::to_string(features.bits()));
   }
 
   void RayQueryShadingPipeline::record(const CommandBuffer& commandBuffer,

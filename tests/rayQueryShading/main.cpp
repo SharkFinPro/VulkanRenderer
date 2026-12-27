@@ -1,5 +1,5 @@
 // Headless checks of how a ray traced view is drawn (RayQueryShading.h): what the environment variables ask for, and
-// what keeps a view on the ray tracing pipeline. No engine, no GPU: ctest runs this.
+// what keeps a view on the ray tracing pipeline or off the G-buffer. No engine, no GPU: ctest runs this.
 #include "source/components/renderingManager/renderer3D/RayQueryShading.h"
 #include <array>
 #include <iostream>
@@ -23,6 +23,7 @@ namespace {
   }
 
   using vke::RayQueryBlocker;
+  using vke::RayQueryFeatures;
   using vke::RayQueryScene;
   using vke::RayTracedPath;
 
@@ -38,22 +39,21 @@ namespace {
     check(requestedRayTracedPath("0", "1") == RayTracedPath::pipeline, "off wins over primary ray queries");
   }
 
-  // Each thing that keeps a view on the pipeline, and whether it also does so without a G-buffer
+  // Each thing that takes a view off the path asked for, and the feature it has the shader hold
   struct Case {
     bool RayQueryScene::* field;
-    RayQueryBlocker blocker;
-    bool blocksPrimary;
+    RayQueryBlocker blocker;       // Why the G-buffer path is left, none when it is kept
+    bool RayQueryFeatures::* feature; // Null for what the shader needs nothing extra for
   };
 
-  constexpr std::array<Case, 8> cases {{
-    { &RayQueryScene::cloud, RayQueryBlocker::cloud, true },
-    { &RayQueryScene::foliage, RayQueryBlocker::foliage, true },
-    { &RayQueryScene::volumeSurfaces, RayQueryBlocker::volumeSurface, true },
-    { &RayQueryScene::refraction, RayQueryBlocker::refraction, true },
-    { &RayQueryScene::tooManyLights, RayQueryBlocker::tooManyLights, true },
-    { &RayQueryScene::forwardObjects, RayQueryBlocker::forwardObject, false },
-    { &RayQueryScene::mirroredObjects, RayQueryBlocker::mirroredObject, false },
-    { &RayQueryScene::reflectivityOutOfRange, RayQueryBlocker::reflectivityRange, false }
+  constexpr std::array<Case, 7> cases {{
+    { &RayQueryScene::volumeSurfaces, RayQueryBlocker::none, &RayQueryFeatures::volume },
+    { &RayQueryScene::manyLights, RayQueryBlocker::none, &RayQueryFeatures::manyLights },
+    { &RayQueryScene::refraction, RayQueryBlocker::refraction, &RayQueryFeatures::glass },
+    { &RayQueryScene::foliage, RayQueryBlocker::foliage, &RayQueryFeatures::foliage },
+    { &RayQueryScene::forwardObjects, RayQueryBlocker::forwardObject, nullptr },
+    { &RayQueryScene::mirroredObjects, RayQueryBlocker::mirroredObject, nullptr },
+    { &RayQueryScene::reflectivityOutOfRange, RayQueryBlocker::reflectivityRange, nullptr }
   }};
 
   void checkChoice()
@@ -65,17 +65,30 @@ namespace {
       const auto plain = chooseRayTracedPath(requested, {});
 
       check(plain.path == requested && plain.blocker == RayQueryBlocker::none, "a plain scene takes what is asked");
+      check(plain.features.bits() == 0, "a plain scene's shader holds nothing extra");
 
       for (const Case& entry : cases)
       {
         RayQueryScene scene;
         scene.*entry.field = true;
 
-        const bool blocks = entry.blocksPrimary || requested == RayTracedPath::rayQueryGBuffer;
+        const bool moves = entry.blocker != RayQueryBlocker::none && requested == RayTracedPath::rayQueryGBuffer;
         const auto choice = chooseRayTracedPath(requested, scene);
 
-        check(choice.path == (blocks ? RayTracedPath::pipeline : requested), "the path a scene allows");
-        check(choice.blocker == (blocks ? entry.blocker : RayQueryBlocker::none), "the reason given");
+        check(choice.path == (moves ? RayTracedPath::rayQueryPrimary : requested), "the path a scene allows");
+        check(choice.blocker == (moves ? entry.blocker : RayQueryBlocker::none), "the reason given");
+
+        RayQueryFeatures expected;
+        if (entry.feature)
+        {
+          expected.*entry.feature = true;
+        }
+        check(choice.features == expected, "the shader holds what the scene has");
+
+        scene.cloud = true;
+        const auto cloudy = chooseRayTracedPath(requested, scene);
+        check(cloudy.path == RayTracedPath::pipeline && cloudy.blocker == RayQueryBlocker::cloud,
+              "a cloud keeps the pipeline, whatever else the view holds");
       }
     }
 
@@ -84,13 +97,27 @@ namespace {
     check(off.path == RayTracedPath::pipeline && off.blocker == RayQueryBlocker::switchedOff, "switched off");
   }
 
+  // The feature bits are the shader's specialization constant ids
+  void checkFeatureBits()
+  {
+    check(RayQueryFeatures { .glass = true }.bits() == 1u, "glass is constant 0");
+    check(RayQueryFeatures { .foliage = true }.bits() == 2u, "foliage is constant 1");
+    check(RayQueryFeatures { .volume = true }.bits() == 4u, "volume is constant 2");
+    check(RayQueryFeatures { .manyLights = true }.bits() == 8u, "many lights is constant 3");
+  }
+
   void checkDescriptions()
   {
     const std::string_view cloud = vke::describeRayTracedChoice({ RayTracedPath::pipeline, RayQueryBlocker::cloud });
     const std::string_view gbuffer = vke::describeRayTracedChoice({ RayTracedPath::rayQueryGBuffer });
     const std::string_view primary = vke::describeRayTracedChoice({ RayTracedPath::rayQueryPrimary });
 
+    const std::string_view glass = vke::describeRayTracedChoice({ RayTracedPath::rayQueryPrimary,
+                                                                  RayQueryBlocker::refraction });
+
     check(cloud.find("cloud") != std::string_view::npos, "a fallback names its reason");
+    check(glass.find("refractive") != std::string_view::npos && glass.find("ray queries") != std::string_view::npos,
+          "leaving the G-buffer names its reason");
     check(gbuffer.find("G-buffer") != std::string_view::npos, "the G-buffer path is named");
     check(primary.find("ray queries") != std::string_view::npos && primary != gbuffer, "the primary path is named");
   }
@@ -101,6 +128,7 @@ int main()
 {
   checkRequest();
   checkChoice();
+  checkFeatureBits();
   checkDescriptions();
 
   std::cout << (g_checks - g_failures) << '/' << g_checks << " checks passed\n";

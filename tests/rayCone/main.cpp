@@ -358,7 +358,11 @@ namespace {
       const std::string name = path.filename().string();
       const bool closestHit = path.extension() == ".rchit";
 
-      if (!closestHit && path.extension() != ".rahit" && name != "FoliageHit.glsl")
+      // The include files that sample at a hit, and the shader that takes hits from a ray query
+      const bool sharedHit = name == "FoliageHit.glsl" || name == "HitGeometry.glsl" || name == "VolumeHit.glsl" ||
+                             name == "RayQueryShading.glsl";
+
+      if (!closestHit && path.extension() != ".rahit" && !sharedHit)
       {
         continue;
       }
@@ -375,7 +379,7 @@ namespace {
       }
     }
 
-    check(hitShaders >= 6 && traces >= 4, "the scan found the hit shaders and their traces");
+    check(hitShaders >= 9 && traces >= 4, "the scan found the hit shaders and their traces");
 
     const auto rayGeneration = readLines(std::filesystem::path(VKE_RAY_TRACING_SHADERS) / "object.rgen");
     check(anyContains(rayGeneration, "payload.coneWidth = 0.0;"), "camera rays start with no width");

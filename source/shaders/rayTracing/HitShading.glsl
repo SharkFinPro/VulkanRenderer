@@ -7,18 +7,7 @@
 // InstanceMasks.glsl and RayRecursion.glsl, and enables GL_EXT_ray_query, GL_EXT_control_flow_attributes,
 // GL_KHR_shader_subgroup_arithmetic and the buffer reference extensions of HitLights.glsl.
 
-layout(set = 1, binding = 1) readonly buffer PointLights {
-  PointLight pointLights[];
-};
-
-layout(set = 1, binding = 2) readonly buffer SpotLights {
-  SpotLight spotLights[];
-};
-
-layout(set = 1, binding = 6) readonly buffer DirectionalLights {
-  DirectionalLight directionalLights[];
-};
-
+#include "../common/LightBuffers.glsl"
 #include "HitLights.glsl"
 
 // Whether anything that casts traced shadows (instance mask bit shadowCasterMask) lies along the ray, as an inline ray
@@ -347,6 +336,28 @@ vec3 shadeCulledLights(Surface surface, uvec2 pointMask, uvec2 spotMask)
     if (reachesLight(spotMask, i))
     {
       result += shadeSpotLight(i, surface);
+    }
+  }
+
+  return result;
+}
+
+// What the hierarchy's lights of one type add. Each invocation walks the tree on its own, and shades its next light
+// once no other invocation of the subgroup has one earlier in the walk, so nearby hits trace their shadow rays toward
+// the same light together, as the loops over the cull masks do. Whichever invocations of the subgroup are here,
+// each is given all of its own lights.
+vec3 shadeHierarchyLights(bool spot, Surface surface)
+{
+  vec3 result = vec3(0);
+  LightTypeWalk walk = startHitLights(spot);
+  int i = nextHitLight(walk, surface.position);
+
+  for (uint first = subgroupMin(walk.place); first != 0xFFFFFFFFu; first = subgroupMin(walk.place))
+  {
+    if (walk.place == first)
+    {
+      result += spot ? shadeSpotLight(i, surface) : shadePointLight(i, surface);
+      i = nextHitLight(walk, surface.position);
     }
   }
 

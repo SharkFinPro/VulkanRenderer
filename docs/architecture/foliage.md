@@ -60,7 +60,8 @@ foliage tracer or their shaders, and update it in the same change when that beha
 - Binding 10 of the ray tracing set holds a `FoliageGeometryInfo` per BLAS geometry (the vertex buffer address, the
   geometry's first vertex and its texture's index in the binding 11 array); the hit shaders find theirs with
   `gl_GeometryIndexEXT`.
-- `foliage.rahit` ignores hits on texels below `FOLIAGE_DISCARD_ALPHA`, as `Foliage.frag` discards them.
+- `foliage.rahit` ignores hits on texels below `FOLIAGE_DISCARD_ALPHA`, as `Foliage.frag` discards them, and
+  [ray query shading](rendering.md#ray-query-shading) confirms only the others.
   `foliage.rchit` lights the hit with `foliageLighting`, taking its lights as
   [every hit does](lighting-and-shadows.md#light-hierarchy), since a hit can lie outside the view and its
   [light tiles](lighting-and-shadows.md#light-tiles) (which `Foliage.frag` walks), and blends it over a continuation

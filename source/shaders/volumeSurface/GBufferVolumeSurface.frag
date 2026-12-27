@@ -19,4 +19,8 @@ void main()
   sampleVolumeMaterial(fragPos, fragNormal, fragMaterials, fragWeights, albedo, specColor);
 
   writeGBuffer(velocityFromClip(currentClip, previousClip), albedo, specColor, volumeShadingNormal(fragNormal));
+  // What a traced view reads besides: any color alpha from 0.5 marks a surface, and this one tells a volume surface,
+  // whose shadow rays start off it. The specular alpha is the reflectivity.
+  outColor.a = 0.75;
+  outSpecular.a = 0.0;
 }

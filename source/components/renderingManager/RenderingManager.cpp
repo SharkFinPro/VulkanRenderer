@@ -800,20 +800,22 @@ namespace vke {
 
   } // namespace
 
-  RayTracedPath RenderingManager::chooseViewRayTracedPath(View& view,
+  RayTracedChoice RenderingManager::chooseViewRayTracedPath(View& view,
                                                           const LightingManager& lightingManager) const
   {
     const RayTracedChoice choice =
       m_renderer3D->chooseViewRayTracedPath(m_requestedRayTracedPath, view.getViewMask(), lightingManager);
 
-    if (view.m_reportedRayTracedChoice != choice)
+    // A change of features alone has the same description
+    if (!view.m_reportedRayTracedChoice || view.m_reportedRayTracedChoice->path != choice.path ||
+        view.m_reportedRayTracedChoice->blocker != choice.blocker)
     {
       view.m_reportedRayTracedChoice = choice;
 
       std::cerr << "Ray traced view '" << view.getName() << "': " << describeRayTracedChoice(choice) << std::endl;
     }
 
-    return choice.path;
+    return choice;
   }
 
   bool RenderingManager::collectRenderedViews(const uint32_t currentFrame,
@@ -827,14 +829,14 @@ namespace vke {
     {
       const bool rendered = view->m_extent.width != 0 && view->m_extent.height != 0;
 
-      const RayTracedPath rayPath = rendered && m_rayTracingEnabled
+      const RayTracedChoice rayChoice = rendered && m_rayTracingEnabled
         ? chooseViewRayTracedPath(*view, lightingManager)
-        : RayTracedPath::pipeline;
+        : RayTracedChoice {};
 
       // Before anything is recorded, since recording binds the sets of the bloom, the velocity and the G-buffer
       if (view->m_renderTarget)
       {
-        prepareViewTarget(*view, rendered, rayPath);
+        prepareViewTarget(*view, rendered, rayChoice.path);
       }
 
       if (!rendered)
@@ -858,7 +860,8 @@ namespace vke {
       });
 
       setTargetInfo(m_viewInfos.back(), *view->m_renderTarget);
-      m_viewInfos.back().rayPath = rayPath;
+      m_viewInfos.back().rayPath = rayChoice.path;
+      m_viewInfos.back().rayFeatures = rayChoice.features;
 
       m_viewFlags.push_back(ViewFrameFlags {
         .rendered = true,
