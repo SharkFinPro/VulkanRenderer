@@ -66,7 +66,11 @@ void main() {
   vec3 fragPosition = nearPoint + t * (farPoint - nearPoint);
 
   vec4 clipSpacePosition = pc.viewProj * vec4(fragPosition.xyz, 1.0);
-  gl_FragDepth = clipSpacePosition.z / clipSpacePosition.w;
+  float depth = clipSpacePosition.z / clipSpacePosition.w;
+
+  // Pulled forward so the grid wins against a surface lying on its plane: by half a pixel of the plane's slope, which
+  // covers every sample's depth, and a few float steps for rounding where the plane faces the camera
+  gl_FragDepth = depth - (0.5 * fwidth(depth) + 1e-6);
 
   float dist = distance(fragPosition, pc.viewPosition);
   float fadeout = exp(-dist * 0.0025);
