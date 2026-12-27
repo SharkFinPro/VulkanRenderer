@@ -70,8 +70,10 @@ float cloudTransmittance(vec3 origin, vec3 toLight, float lightDistance)
 
 // Whether the surface being lit is a volume surface's
 bool onVolume = false;
+// Whether its shadow rays start away from it, and so aim at their light from there
+bool aimsFromOrigin = false;
 
-#define VKE_SHADOW_RAY_AIMS_FROM_ORIGIN (hasVolume && onVolume)
+#define VKE_SHADOW_RAY_AIMS_FROM_ORIGIN aimsFromOrigin
 #include "HitShading.glsl"
 #include "GlassContact.glsl"
 #define VKE_LIGHTS_RAY_HIT
@@ -182,10 +184,10 @@ void main()
     surface.color = albedo.rgb;
     surface.specular = specular.rgb;
 
-    // The depth value's rounding moves the point along the view ray by about d^2 / near / 2^25, and the position's own
-    // by a few millionths of the distance: shadow rays start twice that toward the eye, or the surface shadows itself
-    const float error = viewDepth * viewDepth / camera.nearPlane * (1.0 / 16777216.0) + viewDepth * 1.0e-6;
-    surface.shadowOrigin = surface.position - rayDirection * (error / depthPerUnitDistance);
+    surface.shadowOrigin = deferredShadowOrigin(surface.position, surface.normal, rayDirection, viewDepth,
+                                                camera.nearPlane, depthPerUnitDistance, coneSpread * hitDistance);
+    // The lifted origin would carry a ray that keeps the position's direction past its light
+    aimsFromOrigin = true;
 
     // A volume surface (GBufferVolumeSurface.frag), off which volume.rchit's shadow rays start along the normal
     if (hasVolume && albedo.a < 0.9)
@@ -305,6 +307,7 @@ void main()
                                                         !rayQueryGetIntersectionFrontFaceEXT(query, true));
 
           onVolume = true;
+          aimsFromOrigin = true;
           surface.position = hit.position;
           // Off the surface along the normal, as volume.rchit's shadow rays start
           surface.shadowOrigin = hit.position + hit.normal * 0.01;
@@ -324,6 +327,7 @@ void main()
                                                   rayDirection, coneWidth);
 
           onVolume = false;
+          aimsFromOrigin = false;
           surface.position = hit.position;
           surface.shadowOrigin = hit.position;
           surface.normal = hit.normal;
