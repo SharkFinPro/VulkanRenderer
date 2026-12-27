@@ -27,8 +27,9 @@ namespace vke {
     for (uint32_t i = 0; i < rayQueryFeatureCount; ++i)
     {
       values[i] = (features.bits() >> i) & 1u;
-      entries[i] = { .constantID = i, .offset = i * static_cast<uint32_t>(sizeof(vk::Bool32)),
-                     .size = sizeof(vk::Bool32) };
+      entries[i] = vk::SpecializationMapEntry { .constantID = i,
+                                              .offset = i * static_cast<uint32_t>(sizeof(vk::Bool32)),
+                                              .size = sizeof(vk::Bool32) };
     }
 
     const vk::SpecializationInfo specialization {
@@ -37,7 +38,6 @@ namespace vke {
       .dataSize = sizeof(values),
       .pData = values.data()
     };
-
 
     ComputePipelineOptions options {
       .shaders {
