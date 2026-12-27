@@ -21,7 +21,8 @@ namespace vke {
     glm::mat4 normalMatrix;
     // The 1-based picking id of the submission, or 0 when it is not pickable
     uint32_t pickId;
-    uint32_t pad0;
+    // The object's reflectivity, which only the ray traced views' G-buffer reads
+    float reflectivity;
     uint32_t pad1;
     uint32_t pad2;
   };

@@ -52,6 +52,9 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     the kind's pipeline (`foliageLayout` reads these files)
 - `rayTracing/Refraction.glsl` holds how glass bends a ray, in the subset GLSL and GLM share: the `refraction` check
   compiles it as C++ and reads `object.rchit`.
+- `rayTracing/HitShading.glsl` and `HitGeometry.glsl` light a traced surface for both `object.rchit` and
+  `RayQueryShading.glsl`: change traced shading there. What only the pipeline draws must be in the fallback rule
+  (`renderer3D/RayQueryShading.h`); see [ray query shading](../../docs/architecture/rendering.md#ray-query-shading).
 - The light loops of `objects.frag`, `VolumeSurface.frag` and the deferred lighting pass are
   `common/SurfaceLighting.glsl`; keep them there, so forward and deferred views light alike.
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`
@@ -77,7 +80,7 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   `cloud.rchit` does, keeps the width. The `rayCone` check compiles `RayCone.glsl` (GLSL and GLM subset) and scans for
   both.
 - A closest hit shader takes its point and spot lights through `rayTracing/HitLights.glsl`, which holds for any number
-  of lights: no hit shader may rely on a fixed one. `object.rchit`'s loops use subgroup operations to shade in step,
+  of lights: no hit shader may rely on a fixed one. `object.rchit`'s light loops (`HitShading.glsl`) use subgroup operations to shade in step,
   and must stay right for whichever invocations of a subgroup reach them. An any hit shader must not include it.
 - Raster and ray traced lighting must agree; see
   [lighting-and-shadows.md](../../docs/architecture/lighting-and-shadows.md).

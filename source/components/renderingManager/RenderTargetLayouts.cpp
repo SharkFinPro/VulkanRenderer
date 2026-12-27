@@ -62,8 +62,8 @@ namespace {
   }};
 
   constexpr std::array<vk::DescriptorSetLayoutBinding, 2> storageImages {{
-    makeBinding(0, vk::DescriptorType::eStorageImage, raygen),
-    makeBinding(1, vk::DescriptorType::eStorageImage, raygen)
+    makeBinding(0, vk::DescriptorType::eStorageImage, raygen | vk::ShaderStageFlagBits::eCompute),
+    makeBinding(1, vk::DescriptorType::eStorageImage, raygen | vk::ShaderStageFlagBits::eCompute)
   }};
 
   constexpr vk::ShaderStageFlags compute = vk::ShaderStageFlagBits::eCompute;

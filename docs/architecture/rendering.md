@@ -254,7 +254,8 @@ the transform.
 
 - What a view's surfaces hold for a full-screen pass to light them from. A view has one while
   `gbufferWanted(settings, shading)` (`PostProcess.h`) holds, for [deferred shading](#deferred-shading) and for its
-  G-buffer debug views; `collectRenderedViews` decides it once per frame
+  G-buffer debug views, and for [ray query shading](#ray-query-shading); `collectRenderedViews` decides it once per
+  frame
   (`RenderInfo::gbuffer`). A view without one records no pass or barrier for it and holds no image or set. It is
   rasterized, for a ray traced view too, single sample, at the view's extent.
 - It implies velocity: the velocity and depth images are those of the view's `VelocityTarget`, so there are no variants
@@ -263,7 +264,7 @@ the transform.
   | Image | Format | Holds |
   |-------|--------|-------|
   | color | RGBA8 UNORM | the albedo; alpha 1 marks a pixel whose lighting is deferred, 0 the others |
-  | specular | RGBA8 UNORM | the specular color; alpha is free |
+  | specular | RGBA8 UNORM | the specular color; alpha is the reflectivity in a ray query shaded view, else unused |
   | normal | RG16F | the unit world normal, octahedral (`shaders/common/GBufferNormal.glsl`) |
   | velocity | RG16F | as in the [velocity buffer](#velocity-buffer) |
   | depth | `findDepthFormat` | as in the velocity buffer |
@@ -310,7 +311,8 @@ the transform.
 
 - `View::setShading` (`ViewConfig::shading`) picks `ViewShading::deferred`, the default, or `forward`, from the next
   frame on. `collectRenderedViews` decides it once per frame (`effectiveShading` in `ViewRules.h`,
-  `RenderInfo::deferred`); recording never reads the view's setting. A ray traced view is shaded forward.
+  `RenderInfo::deferred`); recording never reads the view's setting. A ray traced view is not deferred, though it may
+  take its first surfaces from the G-buffer ([ray query shading](#ray-query-shading)).
 - A deferred view draws what `gbufferPipelineFor` takes (the `object` pipeline and the volume surfaces) into its
   [G-buffer](#g-buffer) only. In the scene pass a fullscreen triangle (`lighting/DeferredLighting.frag`,
   `PipelineType::deferredLighting`, the "Deferred lighting" span inside "Scene") lights each marked pixel once and
@@ -729,6 +731,38 @@ both paths show the same background, and a ray traced frame with nothing to trac
   reallocated. `TextureSlots` gives each distinct texture of a frame the next slot, in first-seen order, without
   allocating. Past the capacity a texture shows slot 0's texture and a warning is printed once, so no index the shaders
   read reaches the written count.
+
+## Ray query shading
+
+- A ray traced view is shaded by one compute shader with ray queries (`rayTracing/RayQueryShading.glsl`,
+  `RayQueryShadingPipeline`) instead of the ray tracing pipeline, where the pipeline is not needed. Its shaders are far
+  smaller than the hit shaders, so the GPU runs many more threads at once. It writes the same color and depth images
+  (general layout, compute writes), so everything after is unchanged, and its span is also named "Trace".
+- The first surface of a pixel comes from the view's [G-buffer](#g-buffer), recorded before the dispatch: `object`
+  surfaces only, through `gbufferObjectTraced`, which also writes the reflectivity into the specular image's alpha.
+  Unmarked pixels show the sky. `VKE_RAY_QUERY_PRIMARY=1` finds the first surface with a ray query instead
+  (`RayQueryPrimaryShading.comp`), with no G-buffer.
+- The lighting and shadow rays are `rayTracing/HitShading.glsl` and the hit attributes `rayTracing/HitGeometry.glsl`,
+  both shared with `object.rchit`. Reflections are a loop to the depth limit, its `mix()` unrolled into a sum weighted
+  by what each surface lets through. The viewer of each surface is its ray's origin, as in the hit shader.
+- A G-buffer position is only as exact as the depth value, so its shadow rays start twice the depth rounding
+  (d^2 / near / 2^24 at view depth d, plus d / 10^6) back along the view ray.
+- What differs from the pipeline with the G-buffer: the first surfaces' textures are filtered by raster's derivatives
+  rather than by ray cones, colors are 8 bit and the normal octahedral, and single pixels on silhouettes can fall to
+  the other side. With `VKE_RAY_QUERY_PRIMARY=1` the image is the pipeline's but for rounding.
+- **Fallback.** `chooseRayTracedPath` (`renderer3D/RayQueryShading.h`, headless test `rayQueryShading`) keeps a view on
+  the ray tracing pipeline, decided per view and frame, when the frame has a cloud or foliage, the view has a volume
+  surface or a refractive object, or there are more point or spot lights than cull entries (which take the light
+  hierarchy). With the G-buffer also when an object the view sees is drawn with a pipeline other than `object`, has a
+  mirroring transform (raster and rays cull opposite faces), or has a reflectivity outside [0, 1]. Each view prints its
+  path to stderr, and again when it changes.
+- `VKE_RAY_QUERY_SHADING=0` uses the ray tracing pipeline everywhere. Both variables are read once, at startup.
+- A ray query shaded view with the G-buffer holds the G-buffer and velocity images (20 bytes a pixel) and records their
+  passes. Raster views are not affected.
+- GPU ms of an offscreen frame on an RTX 3070 Ti at 2560x1440, 233 overlapping meshes (209k triangles, 34 reflective)
+  under 1 directional, 3 point and 4 spot lights: the pipeline 3.5 to 4.1 (trace 3.0 to 3.5), ray query shading 2.9 to
+  3.2 (trace 2.0 to 2.2 and G-buffer 0.35), with primary ray queries 3.4 (trace 2.8). Rasterizing the first surfaces
+  pays off less the more triangles there are: at 4.3 million, the G-buffer cost 1.4 and primary ray queries won.
 
 ## Outlines
 

@@ -138,6 +138,10 @@ namespace vke {
     // The directional lights submitted since the lights were last cleared, in order: the ones lit by
     [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getDirectionalLightsToRender() const;
 
+    // Whether the point and spot lights submitted so far each have a cull entry (s_lightCulls); past that a traced hit
+    // finds its lights in the light hierarchy
+    [[nodiscard]] bool lightsFitCullEntries() const;
+
     // The lights that have a shadow map this frame, entry m being the light of map m: the only ones whose maps are
     // drawn and bound. Valid from update() until the lights are cleared.
     [[nodiscard]] const std::vector<std::shared_ptr<PointLight>>& getShadowedPointLights() const;

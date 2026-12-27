@@ -3,6 +3,7 @@
 
 #include "View.h"
 #include "ViewRules.h"
+#include "renderer3D/RayQueryShading.h"
 #include "utilities/EventSystem.h"
 #include "components/lighting/lights/LightTiles.h"
 #include "components/lighting/lights/ShadowImpact.h"
@@ -216,6 +217,9 @@ namespace vke {
     bool m_rayTracingEnabled;
     bool m_mergesStaticShadowCasters;
 
+    // What ray traced views are drawn with where they can be (VKE_RAY_QUERY_SHADING and VKE_RAY_QUERY_PRIMARY)
+    RayTracedPath m_requestedRayTracedPath;
+
     PresentMode m_presentModePreference;
 
     FrameLimiter m_frameLimiter;
@@ -286,13 +290,19 @@ namespace vke {
                         uint32_t currentFrame);
 
     // Fills m_renderedViews and m_viewInfos with the views that have area this frame; returns whether there are any.
-    [[nodiscard]] bool collectRenderedViews(uint32_t currentFrame);
+    [[nodiscard]] bool collectRenderedViews(uint32_t currentFrame,
+                                            const LightingManager& lightingManager);
+
+    // How a ray traced view is drawn this frame, printed when it changes
+    [[nodiscard]] RayTracedPath chooseViewRayTracedPath(View& view,
+                                                        const LightingManager& lightingManager) const;
 
     // Makes the view's target hold exactly what the view's settings ask of this frame (bloom images, velocity images,
     // the G-buffer, the temporal history, the debug view the post chain shows) and applies a pending
     // View::resetMotionHistory
     void prepareViewTarget(View& view,
-                           bool rendered) const;
+                           bool rendered,
+                           RayTracedPath rayPath) const;
 
     // What a view's frame takes from the images its target holds
     static void setTargetInfo(RenderInfo& info,

@@ -17,6 +17,7 @@
 #include "components/pipelines/pipelineManager/PipelineManager.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
 #include "components/profiler/Profiler.h"
+#include "components/renderingManager/Deferred.h"
 #include "utilities/Buffers.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/matrix.hpp>
@@ -221,6 +222,34 @@ namespace vke {
     }
   }
 
+  void RayTracer::shadeView(const RenderInfo* renderInfo,
+                            const std::shared_ptr<PipelineManager>& pipelineManager,
+                            const std::shared_ptr<LightingManager>& lightingManager,
+                            const vk::DescriptorSet outputDescriptorSet,
+                            const vk::DescriptorSet gbufferDescriptorSet) const
+  {
+    const RayQueryShadingSets sets {
+      .rayTracing = m_rayTracingDescriptorSet->getDescriptorSet(renderInfo->currentFrame),
+      .lighting = lightingManager->getLightingDescriptorSet()->getDescriptorSet(renderInfo->currentFrame),
+      .output = outputDescriptorSet,
+      .gbuffer = gbufferDescriptorSet
+    };
+
+    // The jittered projection, which rasterized the G-buffer
+    DeferredLightingPush push;
+    if (gbufferDescriptorSet)
+    {
+      push = makeDeferredLightingPush(renderInfo->getJitteredProjectionMatrix(), renderInfo->viewMatrix,
+                                      renderInfo->extent.width, renderInfo->extent.height);
+    }
+
+    // The same name as the pipeline's span, so the two are compared as one
+    const GpuProfileScope traceScope(*renderInfo->commandBuffer, "Trace");
+
+    pipelineManager->recordRayQueryShading(*renderInfo->commandBuffer, sets, gbufferDescriptorSet ? &push : nullptr,
+                                           renderInfo->extent);
+  }
+
   void RayTracer::recordTraceInputBarrier(const RenderInfo* renderInfo,
                                           const bool copiedGeometry)
   {
@@ -228,17 +257,21 @@ namespace vke {
     // copy barrier is only recorded in the frame that uploaded the merged geometry; later frames read it
     // without one, which is still ordered because a barrier's second scope covers every later command
     // submitted to the same queue.
+    // The traces run in the ray tracing pipeline or, for ray query shading, in compute
+    constexpr auto traceStages = vk::PipelineStageFlagBits2::eRayTracingShaderKHR |
+                                 vk::PipelineStageFlagBits2::eComputeShader;
+
     const std::array memoryBarriers {
       vk::MemoryBarrier2 {
         .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
         .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
-        .dstStageMask = vk::PipelineStageFlagBits2::eRayTracingShaderKHR,
+        .dstStageMask = traceStages,
         .dstAccessMask = vk::AccessFlagBits2::eAccelerationStructureReadKHR
       },
       vk::MemoryBarrier2 {
         .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
         .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
-        .dstStageMask = vk::PipelineStageFlagBits2::eRayTracingShaderKHR,
+        .dstStageMask = traceStages,
         .dstAccessMask = vk::AccessFlagBits2::eShaderStorageRead
       }
     };

@@ -320,6 +320,8 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   components/pipelines/implementations/FogPipeline.h
   components/pipelines/implementations/LightTilePipeline.cpp
   components/pipelines/implementations/LightTilePipeline.h
+  components/pipelines/implementations/RayQueryShadingPipeline.cpp
+  components/pipelines/implementations/RayQueryShadingPipeline.h
   components/pipelines/implementations/LinePipeline.cpp
   components/pipelines/implementations/LinePipeline.h
   components/pipelines/implementations/ParticlePipeline.cpp

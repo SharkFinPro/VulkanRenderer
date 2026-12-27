@@ -59,6 +59,7 @@
   X(fogApply) \
   X(volumeSurfaceOutlineMask) \
   X(gbufferObject) \
+  X(gbufferObjectTraced) \
   X(gbufferVolumeSurface) \
   X(gbufferDebug) \
   X(deferredLighting)

@@ -36,6 +36,19 @@ namespace vke::PipelineConfig {
     return options;
   }
 
+  // The same for a ray traced view, whose compute shading also reads the reflectivity
+  inline GraphicsPipelineOptions createGBufferObjectTracedPipelineOptions(const vk::DescriptorSetLayout sceneLayout,
+                                                                          const vk::DescriptorSetLayout materialLayout,
+                                                                          const vk::DescriptorSetLayout velocityLayout)
+  {
+    auto options = createGBufferObjectPipelineOptions(sceneLayout, materialLayout, velocityLayout);
+
+    options.shaders.vertexShader = "assets/shaders/renderObject/GBufferObjectTraced.vert.spv";
+    options.shaders.fragmentShader = "assets/shaders/renderObject/GBufferObjectTraced.frag.spv";
+
+    return options;
+  }
+
   // Volume surfaces: both sides, with the surface's palette at set 1
   inline GraphicsPipelineOptions createGBufferVolumeSurfacePipelineOptions(const vk::DescriptorSetLayout sceneLayout,
                                                                            const vk::DescriptorSetLayout paletteLayout,

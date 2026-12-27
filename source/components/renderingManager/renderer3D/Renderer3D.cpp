@@ -138,7 +138,7 @@ namespace {
       .model = model,
       .normalMatrix = glm::mat4(glm::transpose(glm::inverse(glm::mat3(model)))),
       .pickId = pickId,
-      .pad0 = 0,
+      .reflectivity = 0.0f,
       .pad1 = 0,
       .pad2 = 0
     };
@@ -598,6 +598,7 @@ namespace vke {
     const glm::mat4 model = object.getModelMatrix();
 
     entry = makeObjectData(model, pickId);
+    entry.reflectivity = object.getReflectivity();
 
     if (previousEntry)
     {
@@ -1481,7 +1482,13 @@ namespace vke {
 
     for (const auto& [pipelineType, runs] : lists.pipelineRuns)
     {
-      const std::optional<PipelineType> gbufferType = gbufferPipelineFor(pipelineType);
+      std::optional<PipelineType> gbufferType = gbufferPipelineFor(pipelineType);
+
+      // A ray query shaded view reads each object's reflectivity from the G-buffer too
+      if (renderInfo->rayPath == RayTracedPath::rayQueryGBuffer && gbufferType == PipelineType::gbufferObject)
+      {
+        gbufferType = PipelineType::gbufferObjectTraced;
+      }
 
       if (!runs.empty() && gbufferType)
       {
@@ -1514,7 +1521,8 @@ namespace vke {
 
     // The textured plane reads its material for the alpha cutout, the G-buffer for the colors
     const bool readsMaterial = velocityType == PipelineType::velocityTexturedPlane
-                               || velocityType == PipelineType::gbufferObject;
+                               || velocityType == PipelineType::gbufferObject
+                               || velocityType == PipelineType::gbufferObjectTraced;
     const Material* boundMaterial = nullptr;
     std::optional<uint32_t> pushedParameters;
 
@@ -1676,9 +1684,48 @@ namespace vke {
   void Renderer3D::traceView(const RenderInfo* renderInfo,
                              const std::shared_ptr<PipelineManager>& pipelineManager,
                              const std::shared_ptr<LightingManager>& lightingManager,
-                             const vk::DescriptorSet rayTracingOutputDescriptorSet)
+                             const vk::DescriptorSet rayTracingOutputDescriptorSet,
+                             const vk::DescriptorSet gbufferSet)
   {
-    m_rayTracer->traceView(renderInfo, pipelineManager, lightingManager, rayTracingOutputDescriptorSet);
+    if (renderInfo->rayPath == RayTracedPath::pipeline)
+    {
+      m_rayTracer->traceView(renderInfo, pipelineManager, lightingManager, rayTracingOutputDescriptorSet);
+      return;
+    }
+
+    m_rayTracer->shadeView(renderInfo, pipelineManager, lightingManager, rayTracingOutputDescriptorSet, gbufferSet);
+  }
+
+  RayTracedChoice Renderer3D::chooseViewRayTracedPath(const RayTracedPath requested,
+                                                      const ViewMask viewMask,
+                                                      const LightingManager& lightingManager) const
+  {
+    RayQueryScene scene {
+      .cloud = m_cloudToRender != nullptr,
+      .foliage = !m_swordfernsToRender.empty(),
+      .volumeSurfaces = std::ranges::any_of(m_volumeSurfacesToRender, [viewMask](const VolumeSurfaceDraw& draw) {
+        return draw.viewMask.includes(viewMask);
+      }),
+      .tooManyLights = !lightingManager.lightsFitCullEntries(),
+      .forwardObjects = m_forwardSceneViews.includes(viewMask)
+    };
+
+    for (size_t i = 0; i < m_rayTracedRenderObjects.size(); ++i)
+    {
+      if (!m_rayTracedViewMasks[i].includes(viewMask))
+      {
+        continue;
+      }
+
+      const RenderObject& object = *m_rayTracedRenderObjects[i];
+      const float reflectivity = object.getReflectivity();
+
+      scene.refraction = scene.refraction || object.getRefractivity() > 0.0f;
+      scene.mirroredObjects = scene.mirroredObjects || glm::determinant(glm::mat3(object.getModelMatrix())) < 0.0f;
+      scene.reflectivityOutOfRange = scene.reflectivityOutOfRange || !(reflectivity >= 0.0f && reflectivity <= 1.0f);
+    }
+
+    return chooseRayTracedPath(requested, scene);
   }
 
   void Renderer3D::renderRayTracingComposite(const RenderInfo* renderInfo,
@@ -1803,6 +1850,7 @@ namespace vke {
     m_sceneMembership.clear();
     m_rayTracedRenderObjects.clear();
     m_rayTracedViewMasks.clear();
+    m_forwardSceneViews = ViewMask::none();
 
     m_outlineObjects.clear();
     m_outlineColors.clear();
@@ -1896,6 +1944,11 @@ namespace vke {
     // whatever pipelines follow, and the TLAS instance comes from the object alone, never from the pipeline. The
     // instance is seen by the views any of the object's scene submissions are drawn in.
     const SceneAdmission admission = m_sceneMembership.admit(renderObject.get(), isViewOnlyPipeline(pipelineType));
+
+    if (admission.entry != SceneMembership::s_noEntry && !gbufferPipelineFor(pipelineType))
+    {
+      m_forwardSceneViews |= viewMask;
+    }
 
     m_slotInScene.push_back(admission.isEntry);
 

@@ -8,6 +8,7 @@
 #include "components/pipelines/implementations/LightTilePipeline.h"
 #include "components/pipelines/implementations/LinePipeline.h"
 #include "components/pipelines/implementations/ParticlePipeline.h"
+#include "components/pipelines/implementations/RayQueryShadingPipeline.h"
 #include "components/pipelines/implementations/SmokePipeline.h"
 #include "components/pipelines/implementations/foliage/SwordfernPipeline.h"
 #include "components/pipelines/implementations/common/PipelineTypes.h"
@@ -122,6 +123,13 @@ namespace vke {
                                              vk::DescriptorSet descriptorSet,
                                              uint32_t location) const;
 
+    // Shades a ray traced view with ray queries (RayQueryShadingPipeline::record); push is null for the variant that
+    // finds its first surfaces itself. Only on a device that ray traces.
+    void recordRayQueryShading(const CommandBuffer& commandBuffer,
+                               const RayQueryShadingSets& sets,
+                               const DeferredLightingPush* push,
+                               vk::Extent2D extent) const;
+
     template<typename T>
     void pushRayTracingPipelineConstants(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                          vk::ShaderStageFlags stageFlags,
@@ -154,6 +162,9 @@ namespace vke {
     std::unordered_map<PipelineType, std::unique_ptr<GraphicsPipeline>> m_graphicsPipelines;
 
     std::unique_ptr<RayTracingPipeline> m_rayTracingPipeline;
+
+    std::unique_ptr<RayQueryShadingPipeline> m_rayQueryShadingPipeline;
+    std::unique_ptr<RayQueryShadingPipeline> m_rayQueryPrimaryShadingPipeline;
 
     void createGraphicsPipeline(PipelineType pipelineType,
                                 const GraphicsPipelineOptions& graphicsPipelineOptions);
