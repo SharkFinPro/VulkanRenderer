@@ -333,8 +333,10 @@ the transform.
 - What is drawn forward in front of a deferred surface keeps its multisampling: the surface is in the G-buffer behind
   it too, so the samples a leaf or a curtain's edge leaves uncovered show that surface, lit.
 - Other effects of the one depth per pixel: a deferred surface's edge can reach into the uncovered samples of a forward
-  edge beside it, and lines and the grid lying on a deferred surface test against the depth at the pixel's center for
-  every sample.
+  edge beside it, and lines lying on a deferred surface test against the depth at the pixel's center for every sample.
+  The grid does too, so `Grid.frag` pulls its depth forward by half a pixel of the plane's slope and a little more, and
+  it draws over a surface lying on its plane in forward and deferred views alike, and over a depth tested line lying
+  there. The little more is a fixed depth step, which covers more world distance the farther the camera is.
 - **When to choose forward.** Deferred shading lights each pixel once, whatever the overdraw. It is the default because
   it keeps complex scenes fast: where many lights reach the same pixels, where surfaces are drawn over one another, or
   where objects are small on screen. It costs a fixed time per pixel, the G-buffer's memory and the multisampling of the
