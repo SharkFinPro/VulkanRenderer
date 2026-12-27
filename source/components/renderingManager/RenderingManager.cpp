@@ -47,6 +47,7 @@ namespace vke {
                                      std::shared_ptr<Surface> surface,
                                      std::shared_ptr<Window> window,
                                      const bool rayTracingEnabled,
+                                     const bool mergeStaticShadowCasters,
                                      const PresentMode presentMode,
                                      const double frameRateLimit,
                                      const std::shared_ptr<AssetManager>& assetManager,
@@ -57,6 +58,7 @@ namespace vke {
       m_window(std::move(window)),
       m_renderer2D(std::make_shared<Renderer2D>(m_logicalDevice, assetManager)),
       m_rayTracingEnabled(rayTracingEnabled && m_logicalDevice->getPhysicalDevice()->supportsRayTracing()),
+      m_mergesStaticShadowCasters(mergeStaticShadowCasters),
       m_presentModePreference(presentMode)
   {
     m_frameLimiter.setTargetFrameRate(frameRateLimit);
@@ -68,6 +70,7 @@ namespace vke {
     m_frameScheduler = std::make_shared<FrameScheduler>(m_logicalDevice, m_profiler);
 
     m_renderer3D = std::make_shared<Renderer3D>(m_logicalDevice, assetManager);
+    m_renderer3D->setStaticShadowCasterMerging(m_mergesStaticShadowCasters);
 
     m_offscreenCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool, "Offscreen");
     m_swapchainCommandBuffer = std::make_shared<CommandBuffer>(m_logicalDevice, m_commandPool, "Swapchain");
@@ -495,6 +498,17 @@ namespace vke {
   bool RenderingManager::isRayTracingEnabled() const
   {
     return m_rayTracingEnabled;
+  }
+
+  void RenderingManager::setStaticShadowCasterMerging(const bool merges)
+  {
+    m_mergesStaticShadowCasters = merges;
+    m_renderer3D->setStaticShadowCasterMerging(merges);
+  }
+
+  bool RenderingManager::isStaticShadowCasterMergingEnabled() const
+  {
+    return m_mergesStaticShadowCasters;
   }
 
   void RenderingManager::renderGuiViews(const uint32_t currentFrame)

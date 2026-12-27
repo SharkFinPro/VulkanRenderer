@@ -49,6 +49,9 @@ namespace vke {
       // Initial ray tracing state; only takes effect when the hardware supports ray tracing.
       // Can be changed at runtime via RenderingManager::enableRayTracing()/disableRayTracing().
       bool rayTracingEnabled = true;
+      // When ray tracing, the shadow casters that hold still share one acceleration structure, which makes shadow rays
+      // cheaper for extra memory. RenderingManager::setStaticShadowCasterMerging changes it at runtime.
+      bool mergeStaticShadowCasters = true;
       // Initial present mode preference; falls back per choosePresentMode when the surface lacks it. Vsync by default, so
       // no frame is drawn that the display can't show. RenderingManager::setPresentMode changes it at runtime.
       PresentMode presentMode = PresentMode::fifo;

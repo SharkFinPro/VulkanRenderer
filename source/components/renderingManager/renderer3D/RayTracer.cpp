@@ -135,6 +135,8 @@ namespace vke {
 
       updateFoliageGeometryInfos(frame, tracesFoliage, renderInfo->currentFrame);
 
+      updateStaticShadows(renderInfo, renderObjects, objectInstanceMasks);
+
       buildTLAS(renderInfo, renderObjects, objectInstanceMasks, cloud, volumeChunks, tracesFoliage);
     }
 
@@ -249,7 +251,7 @@ namespace vke {
     auto& frame = m_frameResources[renderInfo->currentFrame];
 
     const auto instanceCount = static_cast<uint32_t>(renderObjects.size() + volumeChunks.size() + (cloud ? 1 : 0) +
-                                                     (tracesFoliage ? 1 : 0));
+                                                     (tracesFoliage ? 1 : 0) + (*m_staticShadowBlas ? 1 : 0));
 
     reserveTLAS(frame, instanceCount);
 
@@ -424,8 +426,13 @@ namespace vke {
 
     for (const auto& renderObject : renderObjects)
     {
+      // A merged caster casts its shadows from the static shadow BLAS instead
+      const uint32_t mask = isStaticShadowCaster(instanceIndex)
+        ? objectInstanceMasks[instanceIndex] & ~s_shadowCasterInstanceMask
+        : objectInstanceMasks[instanceIndex];
+
       instances[instanceIndex] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLAS(),
-                                              instanceIndex, 0, objectInstanceMasks[instanceIndex], opaque);
+                                              instanceIndex, 0, mask, opaque);
 
       ++instanceIndex;
     }
@@ -461,7 +468,211 @@ namespace vke {
     {
       instances[instanceIndex] = makeInstance(glm::mat4(1.0f), m_foliageTracer->getBLAS(currentFrame), 0, 3, s_allViewClassesMask,
                                               vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable);
+
+      ++instanceIndex;
     }
+
+    // Already in world space. No view's rays carry its only mask bit, so nothing reads a hit on it.
+    if (*m_staticShadowBlas)
+    {
+      instances[instanceIndex] = makeInstance(glm::mat4(1.0f), *m_staticShadowBlas, 0, 0, s_shadowCasterInstanceMask,
+                                              opaque);
+    }
+  }
+
+  void RayTracer::setStaticShadowCasterMerging(const bool merges)
+  {
+    m_mergesStaticShadows = merges;
+
+    if (!merges)
+    {
+      retireStaticShadowBLAS();
+      m_staticShadowSet = {};
+      m_shadowCasters.clear();
+    }
+  }
+
+  bool RayTracer::isStaticShadowCaster(const size_t objectIndex) const
+  {
+    return *m_staticShadowBlas && m_staticShadowSet.isMerged(objectIndex);
+  }
+
+  void RayTracer::retireStaticShadowBLAS()
+  {
+    if (!*m_staticShadowBlas)
+    {
+      return;
+    }
+
+    // Frames still in flight trace it
+    struct RetiredBLAS {
+      DeviceBuffer buffer;
+      // Declared last so it is destroyed before the buffer backing it.
+      vk::raii::AccelerationStructureKHR blas = nullptr;
+    };
+
+    m_logicalDevice->retireHandles(RetiredBLAS { .buffer = std::move(m_staticShadowBlasBuffer),
+                                                 .blas = std::move(m_staticShadowBlas) });
+    m_staticShadowBlas = nullptr;
+    m_staticShadowBlasBuffer = {};
+  }
+
+  void RayTracer::updateStaticShadows(const RenderInfo* renderInfo,
+                                      const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                      const std::span<const uint32_t> objectInstanceMasks)
+  {
+    if (!m_mergesStaticShadows)
+    {
+      return;
+    }
+
+    m_shadowCasters.clear();
+
+    for (size_t i = 0; i < renderObjects.size(); ++i)
+    {
+      const auto& renderObject = renderObjects[i];
+
+      m_shadowCasters.push_back({
+        .object = renderObject.get(),
+        .lifetime = renderObject,
+        .model = renderObject->getModel().get(),
+        .matrix = renderObject->getModelMatrix(),
+        .triangleCount = static_cast<uint32_t>(renderObject->getModel()->getIndices().size() / 3),
+        .castsShadows = (objectInstanceMasks[i] & s_shadowCasterInstanceMask) != 0
+      });
+    }
+
+    if (m_staticShadowSet.update(m_shadowCasters))
+    {
+      const GpuProfileScope scope(*renderInfo->commandBuffer, "Static shadow BLAS");
+
+      buildStaticShadowBLAS(renderInfo, renderObjects);
+    }
+  }
+
+  void RayTracer::buildStaticShadowBLAS(const RenderInfo* renderInfo,
+                                        const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
+  {
+    retireStaticShadowBLAS();
+
+    m_shadowGeometries.clear();
+    m_shadowBuildRanges.clear();
+    m_shadowTriangleCounts.clear();
+
+    // Per frame slot, so rewriting it never touches a build still in flight
+    auto& transforms = m_frameResources[renderInfo->currentFrame].staticShadowTransforms;
+
+    const size_t capacity = growCapacity(renderObjects.size()) * sizeof(vk::TransformMatrixKHR);
+
+    reserveMappedBuffer(transforms, capacity, vk::BufferUsageFlagBits::eShaderDeviceAddress |
+                                              vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR);
+
+    const vk::DeviceAddress transformsAddress = m_logicalDevice->getBufferDeviceAddress(*transforms.buffer);
+
+    // One geometry per caster, read from its model's own buffers and placed by the build
+    for (size_t i = 0; i < renderObjects.size(); ++i)
+    {
+      if (!m_staticShadowSet.isMerged(i))
+      {
+        continue;
+      }
+
+      const auto& model = renderObjects[i]->getModel();
+      const size_t index = m_shadowGeometries.size();
+      const auto triangleCount = static_cast<uint32_t>(model->getIndices().size() / 3);
+
+      static_cast<vk::TransformMatrixKHR*>(transforms.data)[index] =
+        toTransformMatrix(renderObjects[i]->getModelMatrix());
+
+      auto triangles = model->getTriangles();
+      triangles.transformData = transformsAddress;
+
+      m_shadowGeometries.push_back({
+        .geometryType = vk::GeometryTypeKHR::eTriangles,
+        .geometry = triangles,
+        .flags = vk::GeometryFlagBitsKHR::eOpaque
+      });
+      m_shadowBuildRanges.push_back({
+        .primitiveCount = triangleCount,
+        .transformOffset = static_cast<uint32_t>(index * sizeof(vk::TransformMatrixKHR))
+      });
+      m_shadowTriangleCounts.push_back(triangleCount);
+    }
+
+    if (m_shadowGeometries.empty())
+    {
+      return;
+    }
+
+    vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {
+      .type = vk::AccelerationStructureTypeKHR::eBottomLevel,
+      .flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace,
+      .mode = vk::BuildAccelerationStructureModeKHR::eBuild,
+      .geometryCount = static_cast<uint32_t>(m_shadowGeometries.size()),
+      .pGeometries = m_shadowGeometries.data()
+    };
+
+    const auto buildSizesInfo = m_logicalDevice->getAccelerationStructureBuildSizes(buildGeometryInfo,
+                                                                                   m_shadowTriangleCounts);
+
+    // Local until the build is recorded, so that a failed allocation leaves no unbuilt BLAS to trace
+    DeviceBuffer blasBuffer;
+
+    Buffers::createBuffer(
+      m_logicalDevice,
+      buildSizesInfo.accelerationStructureSize,
+      vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      blasBuffer.buffer,
+      blasBuffer.memory
+    );
+
+    auto blas = m_logicalDevice->createAccelerationStructure({
+      .buffer = *blasBuffer.buffer,
+      .size = buildSizesInfo.accelerationStructureSize,
+      .type = vk::AccelerationStructureTypeKHR::eBottomLevel
+    });
+
+    DeviceBuffer scratch;
+
+    Buffers::createBuffer(
+      m_logicalDevice,
+      buildSizesInfo.buildScratchSize,
+      vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      scratch.buffer,
+      scratch.memory
+    );
+
+    buildGeometryInfo.dstAccelerationStructure = *blas;
+    buildGeometryInfo.scratchData.deviceAddress = m_logicalDevice->getBufferDeviceAddress(*scratch.buffer);
+
+    renderInfo->commandBuffer->buildAccelerationStructure(buildGeometryInfo, m_shadowBuildRanges.data());
+
+    constexpr vk::MemoryBarrier2 barrier {
+      .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
+      .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
+      .dstStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
+      .dstAccessMask = vk::AccessFlagBits2::eAccelerationStructureReadKHR
+    };
+
+    renderInfo->commandBuffer->pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+
+    // Kept alive until this frame's build has run
+    m_logicalDevice->retireHandles(std::move(scratch));
+
+    m_staticShadowBlasBuffer = std::move(blasBuffer);
+    m_staticShadowBlas = std::move(blas);
+  }
+
+  vk::TransformMatrixKHR RayTracer::toTransformMatrix(const glm::mat4& matrix)
+  {
+    const glm::mat4 rowMajorMatrix = glm::transpose(matrix);
+
+    vk::TransformMatrixKHR transformMatrix;
+    std::memcpy(&transformMatrix, &rowMajorMatrix, sizeof(vk::TransformMatrixKHR));
+
+    return transformMatrix;
   }
 
   vk::AccelerationStructureInstanceKHR RayTracer::makeInstance(const glm::mat4& modelMatrix,
@@ -471,18 +682,13 @@ namespace vke {
                                                                const uint32_t mask,
                                                                const vk::GeometryInstanceFlagsKHR flags) const
   {
-    const glm::mat4 rowMajorMatrix = glm::transpose(modelMatrix);
-
-    vk::TransformMatrixKHR transformMatrix;
-    std::memcpy(&transformMatrix, &rowMajorMatrix, sizeof(vk::TransformMatrixKHR));
-
     const vk::AccelerationStructureDeviceAddressInfoKHR accelerationStructureDeviceAddressInfo {
       .accelerationStructure = blas
     };
 
     // Returned by value: assigning a braced list into the mapped element is ambiguous on GCC.
     return {
-      .transform = transformMatrix,
+      .transform = toTransformMatrix(modelMatrix),
       .instanceCustomIndex = customIndex,
       .mask = mask,
       .instanceShaderBindingTableRecordOffset = hitGroupOffset,

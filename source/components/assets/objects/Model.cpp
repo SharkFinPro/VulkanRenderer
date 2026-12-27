@@ -193,7 +193,7 @@ namespace vke {
     vk::AccelerationStructureGeometryKHR geometry{};
     vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo{};
 
-    createCoreBLASData(logicalDevice, trianglesData, geometry, buildGeometryInfo);
+    createCoreBLASData(trianglesData, geometry, buildGeometryInfo);
 
     const auto primitiveCount = static_cast<uint32_t>(m_indices.size() / 3);
 
@@ -221,19 +221,23 @@ namespace vke {
     populateBLAS(logicalDevice, commandPool, buildGeometryInfo, buildSizesInfo, primitiveCount);
   }
 
-  void Model::createCoreBLASData(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                 vk::AccelerationStructureGeometryTrianglesDataKHR& trianglesData,
-                                 vk::AccelerationStructureGeometryKHR& geometry,
-                                 vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo) const
+  vk::AccelerationStructureGeometryTrianglesDataKHR Model::getTriangles() const
   {
-    trianglesData = {
+    return {
       .vertexFormat = vk::Format::eR32G32B32Sfloat,
-      .vertexData = logicalDevice->getBufferDeviceAddress(*m_vertexBuffer),
+      .vertexData = m_logicalDevice->getBufferDeviceAddress(*m_vertexBuffer),
       .vertexStride = sizeof(Vertex),
       .maxVertex = static_cast<uint32_t>(m_vertices.size() - 1),
       .indexType = vk::IndexType::eUint32,
-      .indexData = logicalDevice->getBufferDeviceAddress(*m_indexBuffer)
+      .indexData = m_logicalDevice->getBufferDeviceAddress(*m_indexBuffer)
     };
+  }
+
+  void Model::createCoreBLASData(vk::AccelerationStructureGeometryTrianglesDataKHR& trianglesData,
+                                 vk::AccelerationStructureGeometryKHR& geometry,
+                                 vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo) const
+  {
+    trianglesData = getTriangles();
 
     geometry = {
       .geometryType = vk::GeometryTypeKHR::eTriangles,

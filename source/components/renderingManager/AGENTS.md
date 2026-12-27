@@ -41,7 +41,8 @@ Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.
   acquire/present. Barriers are Synchronization2 through `CommandBuffer::pipelineBarrier`.
 - Mouse picking never waits on the GPU: the readback is read when its frame-in-flight slot comes around again. Keep
   pick request bookkeeping in the header-only `PickRequests.h` (headless test `pickRequests`), and draw-run building
-  in `DrawRun.cpp` (headless test `drawRuns`), free of Vulkan.
+  in `DrawRun.cpp` (headless test `drawRuns`), free of Vulkan. So is which casters the ray tracer's static shadow BLAS
+  holds (`StaticShadowSet.h`, headless test `staticShadowSet`).
 - `RenderingManager`, `Renderer2D`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class
   that owns Vulkan objects and that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D`
   member that owns Vulkan objects goes in its `destroyVulkanObjects()` in reverse order of creation.

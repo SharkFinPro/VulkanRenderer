@@ -1,0 +1,283 @@
+// Headless checks of which casters the static shadow BLAS holds: settling, debounce, leaving and lifetimes. No engine, no
+// GPU: ctest runs this.
+#include "source/components/renderingManager/renderer3D/StaticShadowSet.h"
+#include <glm/mat4x4.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <vector>
+
+namespace {
+
+  using vke::StaticShadowSet;
+
+  constexpr uint64_t s_settle = StaticShadowSet::s_settleFrames;
+
+  int g_checks = 0;
+  int g_failures = 0;
+
+  void check(const bool condition,
+             const char* name)
+  {
+    ++g_checks;
+
+    if (!condition)
+    {
+      ++g_failures;
+      std::cout << "FAIL: " << name << '\n';
+    }
+  }
+
+  // Stands for a render object: its address and lifetime. The model is any distinct address.
+  struct Object {
+    std::shared_ptr<int> alive = std::make_shared<int>(0);
+    const void* address = alive.get();
+    int models[2] = {};
+    int model = 0;
+    glm::mat4 matrix{1.0f};
+    uint32_t triangles = 12;
+    bool casts = true;
+
+    [[nodiscard]] StaticShadowSet::Caster caster() const
+    {
+      return { address, alive, &models[model], matrix, triangles, casts };
+    }
+  };
+
+  bool update(StaticShadowSet& set,
+              const std::vector<const Object*>& objects)
+  {
+    std::vector<StaticShadowSet::Caster> casters;
+
+    for (const Object* object : objects)
+    {
+      casters.push_back(object->caster());
+    }
+
+    return set.update(casters);
+  }
+
+  // Updates count times and returns how many of them asked for a rebuild
+  int run(StaticShadowSet& set,
+          const std::vector<const Object*>& objects,
+          const uint64_t count)
+  {
+    int rebuilds = 0;
+
+    for (uint64_t i = 0; i < count; ++i)
+    {
+      rebuilds += update(set, objects) ? 1 : 0;
+    }
+
+    return rebuilds;
+  }
+
+  // Long enough for anything eligible to have joined
+  void settle(StaticShadowSet& set,
+              const std::vector<const Object*>& objects)
+  {
+    run(set, objects, 3 * s_settle);
+  }
+
+  void checkSettling()
+  {
+    StaticShadowSet set;
+    const Object a;
+    const Object b;
+    const std::vector<const Object*> objects{ &a, &b };
+
+    // First seen in frame 1, so settled in frame 1 + s_settle
+    check(run(set, objects, s_settle) == 0, "nothing is merged before the settle time");
+    check(!set.isMerged(0) && !set.isMerged(1), "no caster is merged before the settle time");
+    check(update(set, objects), "settled casters ask for a rebuild");
+    check(set.isMerged(0) && set.isMerged(1), "settled casters are merged");
+    check(run(set, objects, 3 * s_settle) == 0, "a still set is not rebuilt");
+    check(set.isMerged(0) && set.isMerged(1), "a still set stays merged");
+  }
+
+  void checkDebounce()
+  {
+    StaticShadowSet set;
+    const Object a;
+    const Object b;
+    const Object c;
+
+    run(set, { &a }, 10);
+    // b settles 10 frames after a, inside the gap after a's rebuild
+    run(set, { &a, &b }, s_settle - 10);
+    check(update(set, { &a, &b }), "the first caster joins when it has settled");
+    check(set.isMerged(0) && !set.isMerged(1), "a caster seen later has not settled yet");
+    check(run(set, { &a, &b }, s_settle - 1) == 0, "additions wait out the gap between rebuilds");
+    check(update(set, { &a, &b }), "the addition happens after the gap");
+    check(set.isMerged(1), "the later caster joined");
+
+    // A removal does not wait
+    check(update(set, { &a, &b, &c }) == false, "a new caster alone rebuilds nothing");
+    check(update(set, { &a, &c }), "a removal right after a rebuild is not debounced");
+  }
+
+  void checkLeaving()
+  {
+    StaticShadowSet set;
+    Object moved;
+    Object remodelled;
+    Object uncast;
+    const Object removed;
+    const Object still;
+    std::vector<const Object*> objects{ &moved, &remodelled, &uncast, &removed, &still };
+
+    settle(set, objects);
+    check(set.isMerged(0) && set.isMerged(1) && set.isMerged(2) && set.isMerged(3) && set.isMerged(4),
+          "all casters are merged at the start");
+
+    moved.matrix[3][0] = 2.0f;
+    check(update(set, objects), "a moved caster rebuilds at once");
+    check(!set.isMerged(0) && set.isMerged(4), "only the moved caster left");
+
+    remodelled.model = 1;
+    check(update(set, objects), "a changed model rebuilds at once");
+    check(!set.isMerged(1) && set.isMerged(4), "the remodelled caster left");
+
+    uncast.casts = false;
+    check(update(set, objects), "a caster that stops casting rebuilds at once");
+    check(!set.isMerged(2) && set.isMerged(4), "the non-casting object left");
+
+    objects.erase(objects.begin() + 3);
+    check(update(set, objects), "a removed caster rebuilds at once");
+    check(set.isMerged(3), "the caster after the removed one is still merged");
+
+    uncast.casts = true;
+    check(run(set, objects, 3 * s_settle) == 0, "restless casters ask for no rebuild");
+    check(!set.isMerged(0) && !set.isMerged(1) && !set.isMerged(2), "restless casters never join again");
+    check(set.isMerged(3), "the still caster stays merged");
+  }
+
+  void checkHidden()
+  {
+    StaticShadowSet set;
+    const Object merged;
+    const Object young;
+    const Object still;
+
+    settle(set, { &merged, &still });
+    check(set.isMerged(0), "merged before hiding");
+    check(update(set, { &still }), "hiding a merged caster rebuilds at once");
+    check(run(set, { &still }, s_settle) == 0, "a hidden caster asks for nothing more");
+    run(set, { &still, &merged }, 3 * s_settle);
+    check(!set.isMerged(1) && set.isMerged(0), "a blinking caster stays out");
+
+    // Hidden before it was merged: it settles again from when it returns
+    run(set, { &still, &young }, 10);
+    run(set, { &still }, s_settle);
+    check(run(set, { &still, &young }, s_settle - 1) == 0, "time spent hidden does not count as holding still");
+    check(update(set, { &still, &young }) && set.isMerged(1), "an object hidden while unmerged can still join");
+  }
+
+  void checkReusedAddress()
+  {
+    StaticShadowSet set;
+    Object first;
+    const void* address = first.address;
+
+    settle(set, { &first });
+    check(set.isMerged(0), "merged before it is destroyed");
+
+    first.alive.reset();
+
+    // Same address, model and matrix: only the lifetime tells them apart
+    Object second;
+    second.address = address;
+
+    StaticShadowSet::Caster reused = second.caster();
+    reused.model = &first.models[0];
+
+    check(set.update(std::vector{ reused }), "a new object at the address rebuilds at once");
+    check(!set.isMerged(0), "the new object is not merged yet");
+
+    int rebuilds = 0;
+
+    for (uint64_t i = 0; i < s_settle; ++i)
+    {
+      rebuilds += set.update(std::vector{ reused }) ? 1 : 0;
+    }
+
+    check(rebuilds == 1 && set.isMerged(0), "the new object is not restless and joins in its turn");
+  }
+
+  void checkDestroyed()
+  {
+    StaticShadowSet set;
+    Object gone;
+    const Object still;
+
+    settle(set, { &gone, &still });
+    gone.alive.reset();
+    check(update(set, { &still }), "a destroyed caster rebuilds at once");
+    check(set.isMerged(0), "the other caster stays");
+    check(run(set, { &still }, 3 * s_settle) == 0, "nothing more once it is gone");
+  }
+
+  void checkIneligible()
+  {
+    StaticShadowSet set;
+    Object infinite;
+    infinite.matrix[3][1] = std::numeric_limits<float>::infinity();
+    Object invalid;
+    invalid.matrix[0][0] = std::numeric_limits<float>::quiet_NaN();
+    Object flat;
+    flat.matrix[1][1] = 0.0f;
+    Object mirrored;
+    mirrored.matrix[0][0] = -1.0f;
+    Object empty;
+    empty.triangles = 0;
+    Object uncast;
+    uncast.casts = false;
+    const std::vector<const Object*> objects{ &infinite, &invalid, &flat, &mirrored, &empty, &uncast };
+
+    check(run(set, objects, 3 * s_settle) == 1, "only one rebuild for the one caster that can be merged");
+    check(!set.isMerged(0), "an infinite matrix is not merged");
+    check(!set.isMerged(1), "a NaN matrix is not merged");
+    check(!set.isMerged(2), "a flattened object is not merged");
+    check(set.isMerged(3), "a mirrored object is merged");
+    check(!set.isMerged(4), "an object without triangles is not merged");
+    check(!set.isMerged(5), "an object that casts no shadow is not merged");
+  }
+
+  void checkBudget()
+  {
+    StaticShadowSet set;
+    Object large;
+    large.triangles = static_cast<uint32_t>(StaticShadowSet::s_maxMergedTriangles - 100);
+    Object tooLarge;
+    tooLarge.triangles = 101;
+    Object fitting;
+    fitting.triangles = 100;
+
+    settle(set, { &large, &tooLarge, &fitting });
+    check(set.isMerged(0) && set.isMerged(2), "casters that fit are merged");
+    check(!set.isMerged(1), "a caster past the budget is not merged");
+    check(run(set, { &large, &tooLarge, &fitting }, 3 * s_settle) == 0, "a full set is not rebuilt for what does not fit");
+    check(update(set, { &tooLarge, &fitting }), "removing a member rebuilds");
+    check(set.isMerged(0), "the freed room is used");
+  }
+
+} // namespace
+
+int main()
+{
+  checkSettling();
+  checkDebounce();
+  checkLeaving();
+  checkHidden();
+  checkReusedAddress();
+  checkDestroyed();
+  checkIneligible();
+  checkBudget();
+
+  std::cout << g_checks - g_failures << '/' << g_checks << " checks passed\n";
+
+  return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

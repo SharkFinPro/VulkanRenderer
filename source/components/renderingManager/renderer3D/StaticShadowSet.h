@@ -1,0 +1,189 @@
+#ifndef VKE_STATICSHADOWSET_H
+#define VKE_STATICSHADOWSET_H
+
+#include <glm/mat3x3.hpp>
+#include <glm/mat4x4.hpp>
+#include <glm/matrix.hpp>
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <unordered_map>
+#include <vector>
+
+// Which traced objects are still enough to share one shadow BLAS in world space, so that shadow rays do not walk many
+// overlapping instances. No Vulkan, so it can be checked headless.
+
+namespace vke {
+
+  class StaticShadowSet {
+  public:
+    struct Caster {
+      const void* object = nullptr;
+      std::weak_ptr<const void> lifetime; // of the object
+      const void* model = nullptr;
+      glm::mat4 matrix{1.0f};
+      uint32_t triangleCount = 0;
+      bool castsShadows = true;
+    };
+
+    // Frames a caster holds still before it can be merged, and the fewest between rebuilds that only add casters
+    static constexpr uint64_t s_settleFrames = 60;
+
+    // Merging copies each caster's triangles, which instancing shares, so this bounds the memory and the rebuild time.
+    // Casters that don't fit keep their own instances. It also stays under every device's per-BLAS limits.
+    static constexpr uint64_t s_maxMergedTriangles = 1u << 21;
+
+    // Call once a frame with every traced object. True when the merged casters changed, so the BLAS must be rebuilt
+    // before this frame traces: a merged caster that moved, changed model, stopped casting or went away leaves at once.
+    [[nodiscard]] bool update(const std::span<const Caster> casters)
+    {
+      ++m_frame;
+
+      bool removed = false;
+
+      m_current.clear();
+
+      for (const Caster& caster : casters)
+      {
+        auto [found, inserted] = m_entries.try_emplace(caster.object);
+        Entry& entry = found->second;
+
+        // A new object at a released one's address is not the old one
+        if (!inserted && entry.lifetime.expired())
+        {
+          removed |= entry.merged;
+          entry = {};
+          inserted = true;
+        }
+
+        if (inserted || entry.model != caster.model || entry.matrix != caster.matrix ||
+            entry.castsShadows != caster.castsShadows)
+        {
+          removed |= leave(entry);
+          entry.lifetime = caster.lifetime;
+          entry.model = caster.model;
+          entry.matrix = caster.matrix;
+          entry.triangleCount = caster.triangleCount;
+          entry.castsShadows = caster.castsShadows;
+          entry.stillSince = m_frame;
+        }
+
+        entry.seenFrame = m_frame;
+        m_current.push_back(&entry);
+      }
+
+      // A hidden object is kept while it lives, so that one that blinks does not rebuild the BLAS again and again
+      std::erase_if(m_entries, [this, &removed](auto& item) {
+        Entry& entry = item.second;
+        if (entry.seenFrame == m_frame)
+        {
+          return false;
+        }
+
+        removed |= leave(entry);
+        entry.stillSince = m_frame;
+
+        return entry.lifetime.expired();
+      });
+
+      uint64_t mergedTriangles = 0;
+
+      for (const Entry* entry : m_current)
+      {
+        mergedTriangles += entry->merged ? entry->triangleCount : 0;
+      }
+
+      const auto fits = [this, &mergedTriangles](const Entry& entry) {
+        return isEligible(entry) && mergedTriangles + entry.triangleCount <= s_maxMergedTriangles;
+      };
+
+      if (!removed && !(m_frame - m_lastRebuild >= s_settleFrames &&
+                        std::ranges::any_of(m_current, [&fits](const Entry* entry) { return fits(*entry); })))
+      {
+        return false;
+      }
+
+      for (Entry* entry : m_current)
+      {
+        if (fits(*entry))
+        {
+          entry->merged = true;
+          mergedTriangles += entry->triangleCount;
+        }
+      }
+
+      m_lastRebuild = m_frame;
+
+      return true;
+    }
+
+    // Of the caster at this index in the last update
+    [[nodiscard]] bool isMerged(const size_t index) const
+    {
+      return m_current[index]->merged;
+    }
+
+  private:
+    struct Entry {
+      std::weak_ptr<const void> lifetime;
+      const void* model = nullptr;
+      glm::mat4 matrix{1.0f};
+      uint64_t stillSince = 0;
+      uint64_t seenFrame = 0;
+      uint32_t triangleCount = 0;
+      bool castsShadows = true;
+      bool merged = false;
+      // Left the merged set once, so it stays its own instance
+      bool restless = false;
+    };
+
+    [[nodiscard]] static bool leave(Entry& entry)
+    {
+      if (!entry.merged)
+      {
+        return false;
+      }
+
+      entry.merged = false;
+      entry.restless = true;
+
+      return true;
+    }
+
+    [[nodiscard]] bool isEligible(const Entry& entry) const
+    {
+      return !entry.merged && !entry.restless && entry.castsShadows && entry.triangleCount > 0 &&
+             m_frame - entry.stillSince >= s_settleFrames && canTransform(entry.matrix);
+    }
+
+    // A build takes only finite matrices with an invertible upper 3x3; a flattened object stays its own instance
+    [[nodiscard]] static bool canTransform(const glm::mat4& matrix)
+    {
+      for (int column = 0; column < 4; ++column)
+      {
+        for (int row = 0; row < 4; ++row)
+        {
+          if (!std::isfinite(matrix[column][row]))
+          {
+            return false;
+          }
+        }
+      }
+
+      return glm::determinant(glm::mat3(matrix)) != 0.0f;
+    }
+
+    // Node based, so the pointers in m_current survive insertions and the erasing of other entries
+    std::unordered_map<const void*, Entry> m_entries;
+    std::vector<Entry*> m_current;
+
+    uint64_t m_frame = 0;
+    uint64_t m_lastRebuild = 0;
+  };
+
+} // namespace vke
+
+#endif //VKE_STATICSHADOWSET_H

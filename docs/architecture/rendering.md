@@ -639,6 +639,17 @@ both paths show the same background, and a ray traced frame with nothing to trac
   ([lighting-and-shadows.md](lighting-and-shadows.md#cloud-shadows)). Its uniform (`CloudUniform`, with the box's
   translation, scale and an enabled flag) is written every frame, with or without a cloud. Raster views draw no cloud,
   so they show no cloud shadow either.
+- Shadow rays would walk every overlapping instance, so the shadow casters that hold still share one world space BLAS,
+  whose one instance has only the shadow caster bit; their own instances give that bit up and keep their view bits, so
+  camera and secondary rays see them as before. It has one geometry per caster, read from the model's own vertex and
+  index buffers and placed by a per-geometry transform, so a rebuild copies no vertices on the CPU. It costs memory
+  instead, since merged triangles are no longer shared between instances; `StaticShadowSet::s_maxMergedTriangles`
+  bounds it, and casters past that keep their own instances, as do those with a zero scale or a matrix that is not
+  finite. `StaticShadowSet` (headless test `staticShadowSet`) decides the members. An object joins once it has held the
+  same model and matrix for 60 traced frames, and rebuilds that only add are at least that far apart. A member that
+  moves, changes model or is not submitted forces a rebuild in the same frame, before the TLAS, so no shadow is stale,
+  and does not join again while it lives. Volume surfaces, foliage and the cloud are not merged.
+  `EngineConfig::Rendering::mergeStaticShadowCasters` (`RenderingManager::setStaticShadowCasterMerging`) turns it off.
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
   opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
 - View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced, and casting no shadow),

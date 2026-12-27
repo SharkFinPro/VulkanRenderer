@@ -498,6 +498,13 @@ inline void displayRayTracingOption(const std::shared_ptr<vke::RenderingManager>
     }
   }
 
+  bool mergeStaticShadowCasters = renderingManager->isStaticShadowCasterMergingEnabled();
+
+  if (ImGui::Checkbox("Merge Static Shadow Casters", &mergeStaticShadowCasters))
+  {
+    renderingManager->setStaticShadowCasterMerging(mergeStaticShadowCasters);
+  }
+
   ImGui::EndDisabled();
 
   if (!supportsRayTracing && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip))

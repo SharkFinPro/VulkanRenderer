@@ -252,6 +252,10 @@ add_subdirectory(pickRequests)
 add_test(NAME pickRequests COMMAND pickRequests)
 add_dependencies(build_all pickRequests)
 
+add_subdirectory(staticShadowSet)
+add_test(NAME staticShadowSet COMMAND staticShadowSet)
+add_dependencies(build_all staticShadowSet)
+
 add_subdirectory(sceneMembership)
 add_test(NAME sceneMembership COMMAND sceneMembership)
 add_dependencies(build_all sceneMembership)

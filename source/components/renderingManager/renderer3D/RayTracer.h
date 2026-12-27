@@ -2,6 +2,7 @@
 #define VULKANPROJECT_RAYTRACER_H
 
 #include "RayViewClasses.h"
+#include "StaticShadowSet.h"
 #include "foliage/FoliageLayout.h"
 #include "utilities/TextureSlots.h"
 #include <array>
@@ -88,6 +89,10 @@ namespace vke {
                                std::span<const TracedVolumeChunk> volumeChunks,
                                const FoliageSubmissions& foliage);
 
+    // Merges the shadow casters that hold still into one BLAS (on by default). Turning it off releases that BLAS and
+    // gives the casters their shadow bit back from the next prepare.
+    void setStaticShadowCasterMerging(bool merges);
+
     // Records the view's camera into the frame's buffer; once per view, with the barriers
     // Renderer3D::recordViewUniforms issues around it. cullMask is the view's class bit (RayViewClasses::getCullMask),
     // which its rays take as their cull mask.
@@ -141,6 +146,9 @@ namespace vke {
 
       MappedBuffer foliageGeometryInfos;
       vk::DescriptorBufferInfo foliageGeometryInfoInfo = { nullptr, 0, vk::WholeSize };
+
+      // One per geometry of the static shadow BLAS build, written only in frames that rebuild it
+      MappedBuffer staticShadowTransforms;
     };
 
     // Where a model's vertices and indices start in the merged buffers. The weak pointer tells a live
@@ -189,6 +197,33 @@ namespace vke {
 
     // Generates the frame's foliage triangles and builds their BLAS, the one TLAS instance after the cloud
     std::unique_ptr<FoliageTracer> m_foliageTracer;
+
+    // The still shadow casters in one world space BLAS, which only shadow rays meet (null when it holds nothing)
+    bool m_mergesStaticShadows = true;
+    StaticShadowSet m_staticShadowSet;
+    std::vector<StaticShadowSet::Caster> m_shadowCasters;
+    DeviceBuffer m_staticShadowBlasBuffer;
+    vk::raii::AccelerationStructureKHR m_staticShadowBlas = nullptr;
+
+    // Scratch for the build's inputs, kept so that a rebuild allocates nothing on the host
+    std::vector<vk::AccelerationStructureGeometryKHR> m_shadowGeometries;
+    std::vector<vk::AccelerationStructureBuildRangeInfoKHR> m_shadowBuildRanges;
+    std::vector<uint32_t> m_shadowTriangleCounts;
+
+    // Rebuilds the static shadow BLAS in the frames where its casters change
+    void updateStaticShadows(const RenderInfo* renderInfo,
+                             const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                             std::span<const uint32_t> objectInstanceMasks);
+
+    // Records the build, ahead of the frame's TLAS build
+    void buildStaticShadowBLAS(const RenderInfo* renderInfo,
+                               const std::vector<std::shared_ptr<RenderObject>>& renderObjects);
+
+    void retireStaticShadowBLAS();
+
+    [[nodiscard]] bool isStaticShadowCaster(size_t objectIndex) const;
+
+    [[nodiscard]] static vk::TransformMatrixKHR toTransformMatrix(const glm::mat4& matrix);
 
     // Orders this frame's TLAS build (and any merged geometry upload) before the trace.
     static void recordTraceInputBarrier(const RenderInfo* renderInfo,
