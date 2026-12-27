@@ -1693,7 +1693,15 @@ namespace vke {
       return;
     }
 
-    m_rayTracer->shadeView(renderInfo, pipelineManager, lightingManager, rayTracingOutputDescriptorSet, gbufferSet);
+    const bool tracedGlass = std::ranges::any_of(m_rayTracedRenderObjects, [](const auto& object) {
+      return object->getRefractivity() > 0.0f;
+    });
+
+    RenderInfo reachable = *renderInfo;
+    reachable.rayFeatures = reachableRayQueryFeatures(renderInfo->rayFeatures, m_viewClassesExact, tracedGlass,
+                                                      !m_volumeSurfacesToRender.empty());
+
+    m_rayTracer->shadeView(&reachable, pipelineManager, lightingManager, rayTracingOutputDescriptorSet, gbufferSet);
   }
 
   RayTracedChoice Renderer3D::chooseViewRayTracedPath(const RayTracedPath requested,
@@ -1724,6 +1732,12 @@ namespace vke {
       scene.mirroredObjects = scene.mirroredObjects || glm::determinant(glm::mat3(object.getModelMatrix())) < 0.0f;
       scene.reflectivityOutOfRange = scene.reflectivityOutOfRange || !(reflectivity >= 0.0f && reflectivity <= 1.0f);
     }
+
+    // Volume surfaces too: the G-buffer's shading normal follows gl_FrontFacing, which mirroring turns around
+    scene.mirroredObjects = scene.mirroredObjects || std::ranges::any_of(m_volumeSurfacesToRender,
+      [viewMask](const VolumeSurfaceDraw& draw) {
+        return draw.viewMask.includes(viewMask) && glm::determinant(glm::mat3(draw.modelMatrix)) < 0.0f;
+      });
 
     return chooseRayTracedPath(requested, scene);
   }
@@ -1799,7 +1813,9 @@ namespace vke {
       m_submissionMaskScratch.push_back(draw.viewMask);
     }
 
-    if (!m_rayViewClasses.assign(m_viewMaskScratch, m_submissionMaskScratch) && !m_warnedAboutViewClasses)
+    m_viewClassesExact = m_rayViewClasses.assign(m_viewMaskScratch, m_submissionMaskScratch);
+
+    if (!m_viewClassesExact && !m_warnedAboutViewClasses)
     {
       std::cerr << "More than " << s_viewClassCount
                 << " views are told apart by their view masks in a ray traced frame; the extra views see each other's"

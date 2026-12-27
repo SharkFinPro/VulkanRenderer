@@ -106,6 +106,19 @@ namespace {
     check(RayQueryFeatures { .manyLights = true }.bits() == 8u, "many lights is constant 3");
   }
 
+  void checkReachableFeatures()
+  {
+    using vke::reachableRayQueryFeatures;
+
+    const RayQueryFeatures own { .foliage = true, .manyLights = true };
+    check(reachableRayQueryFeatures(own, true, true, true) == own, "views told apart hold only their own");
+    check(reachableRayQueryFeatures(own, false, false, false) == own, "nothing traced adds nothing");
+
+    const auto shared = reachableRayQueryFeatures(own, false, true, true);
+    check(shared == RayQueryFeatures { .glass = true, .foliage = true, .volume = true, .manyLights = true },
+          "views sharing a class hold every traced glass and volume surface");
+  }
+
   void checkDescriptions()
   {
     const std::string_view cloud = vke::describeRayTracedChoice({ RayTracedPath::pipeline, RayQueryBlocker::cloud });
@@ -129,6 +142,7 @@ int main()
   checkRequest();
   checkChoice();
   checkFeatureBits();
+  checkReachableFeatures();
   checkDescriptions();
 
   std::cout << (g_checks - g_failures) << '/' << g_checks << " checks passed\n";

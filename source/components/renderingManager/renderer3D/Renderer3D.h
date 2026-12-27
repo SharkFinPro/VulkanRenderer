@@ -464,6 +464,8 @@ namespace vke {
     // Which rendered views see what the TLAS holds, assigned by every updateSceneData that ray traces
     RayViewClasses m_rayViewClasses;
     bool m_warnedAboutViewClasses = false;
+    // Whether each view's rays hit only what its view mask includes, as of the last assignRayViewClasses
+    bool m_viewClassesExact = true;
 
     // The other passes' draws as runs: the scene entries by model for the shadow maps, the pickable ones by model (and
     // by material too when alpha tested) and the outlines by mask value then model (and by material too when alpha

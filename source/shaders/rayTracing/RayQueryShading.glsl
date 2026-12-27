@@ -68,6 +68,10 @@ float cloudTransmittance(vec3 origin, vec3 toLight, float lightDistance)
   return 1.0;
 }
 
+// Whether the surface being lit is a volume surface's
+bool onVolume = false;
+
+#define VKE_SHADOW_RAY_AIMS_FROM_ORIGIN (hasVolume && onVolume)
 #include "HitShading.glsl"
 #include "GlassContact.glsl"
 #define VKE_LIGHTS_RAY_HIT
@@ -186,6 +190,7 @@ void main()
     // A volume surface (GBufferVolumeSurface.frag), off which volume.rchit's shadow rays start along the normal
     if (hasVolume && albedo.a < 0.9)
     {
+      onVolume = true;
       surface.shadowOrigin += surface.normal * 0.01;
     }
 
@@ -299,6 +304,7 @@ void main()
                                                         rayDirection, coneWidth,
                                                         !rayQueryGetIntersectionFrontFaceEXT(query, true));
 
+          onVolume = true;
           surface.position = hit.position;
           // Off the surface along the normal, as volume.rchit's shadow rays start
           surface.shadowOrigin = hit.position + hit.normal * 0.01;
@@ -317,6 +323,7 @@ void main()
                                                   rayQueryGetIntersectionWorldToObjectEXT(query, true),
                                                   rayDirection, coneWidth);
 
+          onVolume = false;
           surface.position = hit.position;
           surface.shadowOrigin = hit.position;
           surface.normal = hit.normal;

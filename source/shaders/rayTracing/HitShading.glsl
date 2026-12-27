@@ -10,6 +10,12 @@
 #include "../common/LightBuffers.glsl"
 #include "HitLights.glsl"
 
+// Whether a point or spot light's shadow ray aims at the light from where it starts, as volume.rchit's does, rather
+// than along the line from the position
+#ifndef VKE_SHADOW_RAY_AIMS_FROM_ORIGIN
+#define VKE_SHADOW_RAY_AIMS_FROM_ORIGIN false
+#endif
+
 // Whether anything that casts traced shadows (instance mask bit shadowCasterMask) lies along the ray, as an inline ray
 // query rather than a traced ray: no miss shader or payload, and no call, so the values this shader keeps across a
 // shadow test stay in registers instead of being saved to and restored from local memory around it. Every instance with
@@ -60,7 +66,16 @@ struct Surface {
 // The share of a positional light that reaches the surface: none behind a solid, else what the cloud lets through
 float litFraction(Surface surface, vec3 L, float lightDist)
 {
-  return isOccluded(surface.depth, surface.shadowOrigin, L, lightDist)
+  vec3 direction = L;
+  float reach = lightDist;
+  if (VKE_SHADOW_RAY_AIMS_FROM_ORIGIN)
+  {
+    const vec3 toLight = surface.position + L * lightDist - surface.shadowOrigin;
+    reach = length(toLight);
+    direction = toLight / reach;
+  }
+
+  return isOccluded(surface.depth, surface.shadowOrigin, direction, reach)
          ? 0.0
          : cloudTransmittance(surface.position, L, lightDist);
 }

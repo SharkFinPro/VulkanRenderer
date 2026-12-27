@@ -70,6 +70,22 @@ namespace vke {
     [[nodiscard]] bool operator==(const RayTracedChoice&) const = default;
   };
 
+  // What a view's shader has to hold at record time. Past the view classes the TLAS tells apart (RayViewClasses), its
+  // rays also hit other views' glass and volume surfaces, and a shader without volume would read a chunk as a mesh
+  [[nodiscard]] constexpr RayQueryFeatures reachableRayQueryFeatures(RayQueryFeatures features,
+                                                                     const bool viewsToldApart,
+                                                                     const bool tracedGlass,
+                                                                     const bool tracedVolume)
+  {
+    if (!viewsToldApart)
+    {
+      features.glass = features.glass || tracedGlass;
+      features.volume = features.volume || tracedVolume;
+    }
+
+    return features;
+  }
+
   // From the values of VKE_RAY_QUERY_SHADING and VKE_RAY_QUERY_PRIMARY, null when unset
   [[nodiscard]] inline RayTracedPath requestedRayTracedPath(const char* shading,
                                                             const char* primary)

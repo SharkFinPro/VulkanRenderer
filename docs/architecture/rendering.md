@@ -746,7 +746,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   volume surfaces, which write reflectivity 0 and a color alpha of 0.75 that marks them. Unmarked pixels show the sky.
   `RayQueryPrimaryShading.comp` finds the first surface with a ray query instead, with no G-buffer: when the G-buffer
   cannot hold what the view shows (an object the view sees is drawn with a pipeline other than `object`, has a
-  mirroring transform, as raster and rays cull opposite faces, or has a reflectivity outside [0, 1]; the view has a
+  mirroring transform, as raster and rays cull opposite faces, or has a reflectivity outside [0, 1]; a volume surface
+  has a mirroring transform, which turns its G-buffer normal around; the view has a
   refractive object; the frame has foliage) and with `VKE_RAY_QUERY_PRIMARY=1`.
 - It shares the hit shaders' code: `HitShading.glsl` (lighting, shadow rays and the light hierarchy),
   `HitGeometry.glsl`, `VolumeHit.glsl`, `FoliageHit.glsl`, `foliage/FoliageShading.glsl`, `Refraction.glsl` and
@@ -759,11 +760,15 @@ both paths show the same background, and a ray traced frame with nothing to trac
   (d^2 / near / 2^24 at view depth d, plus d / 10^6) back along the view ray, and on a volume surface also as far off
   it along the normal as `volume.rchit`'s do.
 - What differs from the pipeline with the G-buffer: the first surfaces' textures are filtered by raster's derivatives
-  rather than by ray cones, colors are 8 bit and the normal octahedral, and single pixels on silhouettes can fall to
-  the other side. With primary ray queries the image is the pipeline's but for rounding, and where two surfaces share
-  a plane, such as glass standing on a floor, which one a ray hits.
+  rather than by ray cones, colors and the reflectivity are 8 bit and the normal octahedral, and single pixels on
+  silhouettes can fall to the other side. With primary ray queries the image is the pipeline's but for rounding, and
+  where two surfaces share a plane, such as glass standing on a floor, which one a ray hits.
+- Volume surfaces also differ on either path by the [dim light skip](lighting-and-shadows.md#light-hierarchy) of
+  `HitShading.glsl`: `volume.rchit` traces a shadow ray for every light, so a light too dim to be worth one can be
+  shadowed there and not here.
 - `chooseRayTracedPath` (`renderer3D/RayQueryShading.h`, headless test `rayQueryShading`) picks the path and features
-  per view and frame. Each view prints its path to stderr, and again when it or its reason changes.
+  per view and frame. With more views told apart by their masks than the TLAS has classes, the shader also holds what
+  the rays of the extra views can then hit. Each view prints its path to stderr, and again when it or its reason changes.
 - `VKE_RAY_QUERY_SHADING=0` uses the ray tracing pipeline everywhere. Both variables are read once, at startup.
 - A ray query shaded view with the G-buffer holds the G-buffer and velocity images (20 bytes a pixel) and records their
   passes. Raster views are not affected.

@@ -62,11 +62,11 @@ Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.
 - A view's fog (`FogTarget`) follows `fogActive` as collected (`setFogWanted`, after the velocity images whose depth
   it reads; `RenderInfo::fog`), and makes a traced frame render the shadow maps
   ([rendering.md](../../../docs/architecture/rendering.md#volumetric-fog)).
-- A view's G-buffer images (`GBufferTarget`) exist only while `gbufferWanted`, set by `setGBufferWanted` after the
-  velocity images it shares. Its pass precedes the scene pass and the velocity pass follows it, so nothing before or in
-  the scene pass reads the velocity or (but the lighting) its depth. Recording follows `RenderInfo::gbuffer`, and
-  [deferred shading](../../../docs/architecture/rendering.md#deferred-shading) `RenderInfo::deferred`. A change to how a
-  forward shader gets albedo, specular color or normal goes in the include the G-buffer shader shares
+- A view's G-buffer images (`GBufferTarget`) exist only while `gbufferWanted` or ray queries read them, set by
+  `setGBufferWanted` after the velocity images. Its pass precedes the scene pass and the velocity pass follows it, so
+  nothing before or in the scene pass reads velocity or (but the lighting) depth. Recording follows `RenderInfo::gbuffer`,
+  and [deferred shading](../../../docs/architecture/rendering.md#deferred-shading) `RenderInfo::deferred`. Change how a
+  forward shader gets albedo, specular color or normal in the include the G-buffer shader shares
   ([rendering.md](../../../docs/architecture/rendering.md#g-buffer)).
 - A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (debug view, TAA, fog, G-buffer), set by
   `RenderTarget::setVelocityWanted` in `collectRenderedViews`; recording follows the collected decision

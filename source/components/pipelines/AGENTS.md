@@ -27,7 +27,8 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   `FoliagePipeline` (set 0 as its raster pipeline's, set 2 the velocity set) and is not a `PipelineType`.
 - The G-buffer pipelines (`gbufferObject`, `gbufferVolumeSurface`; `gbufferPipelineFor` says which main pipelines the
   G-buffer pass takes) use the velocity pipelines' sets, the volume surface's with its palette at set 1, and add color
-  formats through `additionalColorFormats`, in the order of the shader's outputs.
+  formats through `additionalColorFormats`, in the order of the shader's outputs. `gbufferObjectTraced` takes the place
+  of `gbufferObject` in a ray query shaded view, to write the reflectivity too.
 - `deferredLighting` is a fullscreen pass in the multisampled scene pass: the G-buffer at set 0, the lighting set at 1,
   and `DeferredLightingPush` (`renderingManager/Deferred.h`).
 - `temporalResolve` (`createTemporalResolvePipelineOptions`) is a fullscreen post pass into `sceneColorFormat` with its
