@@ -758,8 +758,9 @@ both paths show the same background, and a ray traced frame with nothing to trac
   keep the hit. The viewer of each surface is its ray's origin, as in the hit shaders.
 - A G-buffer position is only as exact as the depth value, so its shadow rays start off the surface
   (`deferredShadowOrigin`): twice the depth rounding (d^2 / near / 2^24 at view depth d, plus d / 10^6) back along the
-  view ray and four times that along the normal, and on a volume surface also as far along the normal as
-  `volume.rchit`'s do. A shadow caster closer to a surface than that casts no shadow on it, which shows only far off.
+  view ray and four times that along the normal (at most a pixel's height there), and on a volume surface also as far
+  along the normal as `volume.rchit`'s do. Those rays aim at their light from where they start. A shadow caster closer
+  to a surface than the offset casts no shadow on it; the offset grows with d^2 / near.
 - What differs from the pipeline with the G-buffer: the first surfaces' textures are filtered by raster's derivatives
   rather than by ray cones, colors and the reflectivity are 8 bit and the normal octahedral, and single pixels on
   silhouettes can fall to the other side. With primary ray queries the image is the pipeline's but for rounding, and

@@ -200,27 +200,39 @@ namespace {
           "positions near the camera are exact to a few float steps");
   }
 
-  // The shadow rays of a G-buffer pixel start far enough off the surface that the rasterized depth's error, several
-  // times its rounding, stays below them, and near enough that the gap stays under a pixel
+  // The shadow rays of a G-buffer pixel start back along the view ray by twice the depth rounding and off the surface
+  // by four times as much, which the rasterized depth of a large triangle needs, and never by more than a pixel
   void testShadowOrigins()
   {
-    constexpr float nearPlane = 0.1f;
     const glm::vec3 normal(0.0f, 1.0f, 0.0f);
     // A grazing view of a floor, where stepping back along the ray alone lifts the origin least
     const glm::vec3 ray = glm::normalize(glm::vec3(1.0f, -0.05f, 0.0f));
+    constexpr float depthPerUnitDistance = 0.8f;
+    bool capped = false;
+    bool uncapped = false;
 
-    for (const float viewDepth : { 1.0f, 10.0f, 50.0f, 200.0f })
+    for (const float nearPlane : { 0.01f, 0.1f, 1.0f })
     {
-      const glm::vec3 position = ray * viewDepth;
-      const float lift = glm::dot(shader::deferredShadowOrigin(position, normal, ray, viewDepth, nearPlane, 1.0f)
-                                    - position, normal);
-      const float rounding = viewDepth * viewDepth / nearPlane / 33554432.0f;
-      // The height of a pixel of a 45 degree view, 1080 pixels tall, at that depth
-      const float pixel = viewDepth * 2.0f * std::tan(glm::radians(22.5f)) / 1080.0f;
+      for (const float viewDepth : { 1.0f, 50.0f, 200.0f, 1000.0f })
+      {
+        const glm::vec3 position = ray * viewDepth;
+        // The height of a pixel of a 45 degree view, 1080 pixels tall, at that depth
+        const float pixelSize = viewDepth * 2.0f * std::tan(glm::radians(22.5f)) / 1080.0f;
+        const float error = viewDepth * viewDepth / nearPlane / 16777216.0f + viewDepth * 1.0e-6f;
+        const float lift = std::min(4.0f * error, pixelSize);
+        const glm::vec3 expected = position - ray * (error / depthPerUnitDistance) + normal * lift;
+        const glm::vec3 origin = shader::deferredShadowOrigin(position, normal, ray, viewDepth, nearPlane,
+                                                              depthPerUnitDistance, pixelSize);
 
-      check(lift >= 8.0f * rounding, "shadow origin clears the depth error at " + std::to_string(viewDepth));
-      check(lift < pixel, "shadow origin stays within a pixel at " + std::to_string(viewDepth));
+        check(glm::length(origin - expected) <= 1.0e-3f * (error + lift) + 1.0e-6f * viewDepth,
+              "shadow origin at " + std::to_string(viewDepth) + ", near " + std::to_string(nearPlane));
+
+        capped = capped || 4.0f * error > pixelSize;
+        uncapped = uncapped || 4.0f * error < pixelSize;
+      }
     }
+
+    check(capped && uncapped, "shadow origins are checked on both sides of the pixel cap");
   }
 
   void testShading()
