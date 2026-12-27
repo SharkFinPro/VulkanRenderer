@@ -22,4 +22,16 @@ vec3 deferredPosition(vec2 pixel, float depth, mat4 toWorld, vec4 depthAndScale)
   return vec3(toWorld * vec4(x * viewDepth, y * viewDepth, viewDepth, 1.0f));
 }
 
+// Where the shadow rays of a G-buffer pixel start, or its surface shadows itself. The depth value's rounding moves the
+// position along the view ray by about d^2 / near / 2^25, and the position's own by a few millionths of the distance:
+// the origin steps back twice that. The rasterizer's depth is off by more than its rounding on large triangles, so the
+// origin also lifts four times as far off the surface along the normal. ray is the unit view ray to the position.
+vec3 deferredShadowOrigin(vec3 position, vec3 normal, vec3 ray, float viewDepth, float nearPlane,
+                          float depthPerUnitDistance)
+{
+  float error = viewDepth * viewDepth / nearPlane * (1.0f / 16777216.0f) + viewDepth * 1.0e-6f;
+
+  return position - ray * (error / depthPerUnitDistance) + normal * (4.0f * error);
+}
+
 #endif

@@ -182,10 +182,8 @@ void main()
     surface.color = albedo.rgb;
     surface.specular = specular.rgb;
 
-    // The depth value's rounding moves the point along the view ray by about d^2 / near / 2^25, and the position's own
-    // by a few millionths of the distance: shadow rays start twice that toward the eye, or the surface shadows itself
-    const float error = viewDepth * viewDepth / camera.nearPlane * (1.0 / 16777216.0) + viewDepth * 1.0e-6;
-    surface.shadowOrigin = surface.position - rayDirection * (error / depthPerUnitDistance);
+    surface.shadowOrigin = deferredShadowOrigin(surface.position, surface.normal, rayDirection, viewDepth,
+                                                camera.nearPlane, depthPerUnitDistance);
 
     // A volume surface (GBufferVolumeSurface.frag), off which volume.rchit's shadow rays start along the normal
     if (hasVolume && albedo.a < 0.9)

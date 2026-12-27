@@ -200,6 +200,29 @@ namespace {
           "positions near the camera are exact to a few float steps");
   }
 
+  // The shadow rays of a G-buffer pixel start far enough off the surface that the rasterized depth's error, several
+  // times its rounding, stays below them, and near enough that the gap stays under a pixel
+  void testShadowOrigins()
+  {
+    constexpr float nearPlane = 0.1f;
+    const glm::vec3 normal(0.0f, 1.0f, 0.0f);
+    // A grazing view of a floor, where stepping back along the ray alone lifts the origin least
+    const glm::vec3 ray = glm::normalize(glm::vec3(1.0f, -0.05f, 0.0f));
+
+    for (const float viewDepth : { 1.0f, 10.0f, 50.0f, 200.0f })
+    {
+      const glm::vec3 position = ray * viewDepth;
+      const float lift = glm::dot(shader::deferredShadowOrigin(position, normal, ray, viewDepth, nearPlane, 1.0f)
+                                    - position, normal);
+      const float rounding = viewDepth * viewDepth / nearPlane / 33554432.0f;
+      // The height of a pixel of a 45 degree view, 1080 pixels tall, at that depth
+      const float pixel = viewDepth * 2.0f * std::tan(glm::radians(22.5f)) / 1080.0f;
+
+      check(lift >= 8.0f * rounding, "shadow origin clears the depth error at " + std::to_string(viewDepth));
+      check(lift < pixel, "shadow origin stays within a pixel at " + std::to_string(viewDepth));
+    }
+  }
+
   void testShading()
   {
     check(vke::isValidViewShading(ViewShading::forward) && vke::isValidViewShading(ViewShading::deferred)
@@ -259,6 +282,7 @@ namespace {
 int main()
 {
   testPositions();
+  testShadowOrigins();
   testShading();
   testPushBlock();
 
