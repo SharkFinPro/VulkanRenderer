@@ -17,7 +17,8 @@ void main()
 {
   const float width = coneWidthAt(payload.coneWidth, payload.coneSpread, gl_HitTEXT);
 
-  if (foliageSurface(barycentrics, width).color.a < FOLIAGE_DISCARD_ALPHA)
+  if (foliageSurface(gl_GeometryIndexEXT, gl_PrimitiveID, barycentrics, gl_WorldRayDirectionEXT,
+                     width).color.a < FOLIAGE_DISCARD_ALPHA)
   {
     ignoreIntersectionEXT;
   }

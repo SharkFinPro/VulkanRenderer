@@ -238,12 +238,14 @@ namespace vke {
 
   void FoliageTracer::recordGeneratedVerticesBarrier(const RenderInfo* renderInfo)
   {
-    // The BLAS build reads the generated vertices, and the foliage hit shaders read them again during the trace
+    // The BLAS build reads the generated vertices, and the trace (foliage hit shaders or ray query shading) reads them
+    // again
     constexpr vk::MemoryBarrier2 memoryBarrier {
       .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
       .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
       .dstStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
-                      vk::PipelineStageFlagBits2::eRayTracingShaderKHR,
+                      vk::PipelineStageFlagBits2::eRayTracingShaderKHR |
+                      vk::PipelineStageFlagBits2::eComputeShader,
       .dstAccessMask = vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderStorageRead
     };
 

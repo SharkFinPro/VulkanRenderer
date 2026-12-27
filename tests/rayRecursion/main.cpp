@@ -88,6 +88,43 @@ namespace {
     check(vke::supportsRayRecursion(31), "a device with more depth can ray trace");
   }
 
+  bool guardedAbove(const std::vector<std::string>& lines,
+                    const size_t line)
+  {
+    for (size_t j = line >= 24 ? line - 24 : 0; j < line; j++)
+    {
+      if (contains(lines[j], "canTraceFrom("))
+      {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  // The ray query shading traces in one loop, so there the guard is on each step to the next recursion level
+  void checkQueuedRays()
+  {
+    const auto lines = readLines(std::filesystem::path(VKE_RAY_TRACING_SHADERS) / "RayQueryShading.glsl");
+    int steps = 0;
+    bool includes = false;
+
+    for (size_t i = 0; i < lines.size(); i++)
+    {
+      includes = includes || contains(lines[i], "#include \"RayRecursion.glsl\"");
+
+      if (contains(lines[i], "level++") || contains(lines[i], "Level + 1"))
+      {
+        ++steps;
+        check(guardedAbove(lines, i), "RayQueryShading.glsl line " + std::to_string(i + 1) +
+                                        ": the next level is guarded by canTraceFrom");
+      }
+    }
+
+    check(includes, "RayQueryShading.glsl includes RayRecursion.glsl");
+    check(steps == 3, "the scan found the reflected, the glass and the foliage rays");
+  }
+
   // Every traceRayEXT and ray query (rayQueryInitializeEXT) outside the ray generation shader has a canTraceFrom check
   // just above it, in the same function or its caller's condition, and no shader keeps a limit of its own.
   void checkShaderGuards()
@@ -99,7 +136,7 @@ namespace {
       const auto path = entry.path();
       const auto extension = path.extension().string();
 
-      if (extension == ".rgen" || extension == ".glsl")
+      if (extension == ".rgen" || path.filename() == "RayQueryShading.glsl")
       {
         continue;
       }
@@ -123,20 +160,15 @@ namespace {
         traced = true;
         ++traces;
 
-        bool guarded = false;
-        for (size_t j = i >= 24 ? i - 24 : 0; j < i; j++)
-        {
-          guarded = guarded || contains(lines[j], "canTraceFrom(");
-        }
-
-        check(guarded, name + " line " + std::to_string(i + 1) + ": the ray is guarded by canTraceFrom");
+        check(guardedAbove(lines, i), name + " line " + std::to_string(i + 1) + ": the ray is guarded by canTraceFrom");
       }
 
       check(!ownLimit, name + " keeps no limit of its own");
-      check(!traced || includes, name + " includes RayRecursion.glsl");
+      // An include file takes the limit from the shader that includes it
+      check(!traced || includes || extension == ".glsl", name + " includes RayRecursion.glsl");
     }
 
-    check(traces >= 7, "the scan found the trace call sites");
+    check(traces >= 8, "the scan found the trace call sites");
   }
 
 } // namespace
@@ -147,6 +179,7 @@ int main()
   checkGuard();
   checkDeviceLimit();
   checkShaderGuards();
+  checkQueuedRays();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " ray recursion checks passed\n";
 

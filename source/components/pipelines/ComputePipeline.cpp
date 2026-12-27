@@ -23,8 +23,11 @@ namespace vke {
 
     const auto shaderModule = computePipelineOptions.shaders.getShaderModule(logicalDevice);
 
+    auto stage = shaderModule.getShaderStageCreateInfo();
+    stage.pSpecializationInfo = computePipelineOptions.specializationInfo;
+
     const vk::ComputePipelineCreateInfo computePipelineCreateInfo {
-      .stage = shaderModule.getShaderStageCreateInfo(),
+      .stage = stage,
       .layout = *m_pipelineLayout
     };
 

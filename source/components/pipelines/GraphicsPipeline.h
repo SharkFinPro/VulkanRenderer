@@ -5,6 +5,7 @@
 #include "components/renderingManager/RenderTargetFormats.h"
 #include "components/renderingManager/Temporal.h"
 #include "components/renderingManager/ViewMask.h"
+#include "components/renderingManager/renderer3D/RayQueryShading.h"
 #include "shaderModules/ShaderModule.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/mat4x4.hpp>
@@ -53,6 +54,10 @@ namespace vke {
     bool gbuffer = false;
     // Whether the view lights that G-buffer in a deferred lighting pass, which draws its objects and volume surfaces
     bool deferred = false;
+    // How the view is drawn while ray tracing
+    RayTracedPath rayPath = RayTracedPath::pipeline;
+    // What the ray query shader has to shade, when the path is one of its own
+    RayQueryFeatures rayFeatures {};
     // Whether the view holds fog this frame
     bool fog = false;
     // The view's first word of light tile data, when it reads light tiles (lighting/lights/LightTiles.h)

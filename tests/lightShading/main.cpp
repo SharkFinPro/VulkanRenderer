@@ -157,7 +157,7 @@ namespace {
   // A shader adds a light's ambient only through ambientLight or combineLight, which apply the color
   void testAmbientIsShared()
   {
-    for (const char* name : { "common/SurfaceLighting.glsl", "rayTracing/object.rchit", "rayTracing/volume.rchit" })
+    for (const char* name : { "common/SurfaceLighting.glsl", "rayTracing/HitShading.glsl", "rayTracing/volume.rchit" })
     {
       const std::string source = readShader(name);
 
@@ -176,8 +176,8 @@ namespace {
     check(count(lighting, "return combineLight(") == 6, "the six Phong functions return what combineLight gives");
     check(count(lighting, "* light.color") == count(lighting, "* color * light.color"),
           "no Phong term is multiplied by the light's color");
-    check(count(readShader("rayTracing/object.rchit"), "return combineLight(a, d, s,") == 1,
-          "object.rchit combines its terms in combineLight");
+    check(count(readShader("rayTracing/HitShading.glsl"), "return combineLight(a, d, s,") == 1,
+          "HitShading.glsl combines its terms in combineLight");
   }
 
   // A traced hit's viewer is its ray's origin, not the camera
@@ -186,10 +186,17 @@ namespace {
     const std::string object = readShader("rayTracing/object.rchit");
     const std::string volume = readShader("rayTracing/volume.rchit");
 
-    check(count(object, "amera.position") == 0 && count(volume, "amera.position") == 0,
+    const std::string shading = readShader("rayTracing/HitShading.glsl");
+    const std::string compute = readShader("rayTracing/RayQueryShading.glsl");
+
+    check(count(object, "amera.position") == 0 && count(shading, "amera.position") == 0 &&
+            count(volume, "amera.position") == 0,
           "no hit is viewed from the camera");
-    check(count(object, "getSpecularFromDirection(L, specular, gl_WorldRayOriginEXT,") == 1,
+    check(count(shading, "getSpecularFromDirection(L, specular, viewer,") == 1 &&
+            count(object, "hit.specular, gl_WorldRayOriginEXT, fragPos);") == 1,
           "object.rchit views a hit from the ray's origin");
+    check(count(compute, "surface.viewer = eye;") == 1 && count(compute, "surface.viewer = rayOrigin;") == 1,
+          "the ray query shading views a hit from its ray's origin");
     check(count(volume, "gl_WorldRayOriginEXT, 32, lit)") == 3,
           "volume.rchit views a hit from the ray's origin for every kind of light");
   }

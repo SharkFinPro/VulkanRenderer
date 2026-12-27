@@ -24,7 +24,9 @@ void main()
 {
   // Read before the trace below, whose hit shaders write the payload
   const float coneWidth = payload.coneWidth;
-  const FoliageSurface surface = foliageSurface(barycentrics, coneWidthAt(coneWidth, payload.coneSpread, gl_HitTEXT));
+  const FoliageSurface surface = foliageSurface(gl_GeometryIndexEXT, gl_PrimitiveID, barycentrics,
+                                                 gl_WorldRayDirectionEXT,
+                                                 coneWidthAt(coneWidth, payload.coneSpread, gl_HitTEXT));
 
   vec3 result = foliageLighting(surface.color.rgb, surface.position);
 

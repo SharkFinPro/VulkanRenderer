@@ -165,6 +165,24 @@ namespace vke {
     m_rayTracingPipeline->doRayTracing(commandBuffer, extent);
   }
 
+  void PipelineManager::recordRayQueryShading(const CommandBuffer& commandBuffer,
+                                              const RayQueryShadingSets& sets,
+                                              const DeferredLightingPush* push,
+                                              const RayQueryFeatures features,
+                                              const vk::Extent2D extent)
+  {
+    auto& pipeline = m_rayQueryShadingPipelines[features.bits() + (push ? 1u << rayQueryFeatureCount : 0u)];
+
+    if (!pipeline)
+    {
+      pipeline = std::make_unique<RayQueryShadingPipeline>(
+        m_logicalDevice, m_rayQueryRayTracingLayout, m_rayQueryLightingLayout, m_rayQueryOutputLayout, features,
+        push ? m_rayQueryGBufferLayout : vk::DescriptorSetLayout {});
+    }
+
+    pipeline->record(commandBuffer, sets, push, extent);
+  }
+
   void PipelineManager::bindRayTracingPipelineDescriptorSet(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                                             const vk::DescriptorSet descriptorSet,
                                                             const uint32_t location) const
@@ -353,6 +371,10 @@ namespace vke {
       PipelineConfig::createGBufferObjectPipelineOptions(sceneLayout, assetManager->getMaterialDescriptorSetLayout(),
                                                          velocityLayout));
 
+    createGraphicsPipeline(PipelineType::gbufferObjectTraced,
+      PipelineConfig::createGBufferObjectTracedPipelineOptions(sceneLayout,
+        assetManager->getMaterialDescriptorSetLayout(), velocityLayout));
+
     createGraphicsPipeline(PipelineType::gbufferVolumeSurface,
       PipelineConfig::createGBufferVolumeSurfacePipelineOptions(sceneLayout,
         assetManager->getVolumeMaterialDescriptorSetLayout(), velocityLayout));
@@ -518,6 +540,11 @@ namespace vke {
     };
 
     m_rayTracingPipeline = std::make_unique<RayTracingPipeline>(m_logicalDevice, rtConfig);
+
+    m_rayQueryRayTracingLayout = assetManager->getRayTracingDescriptorSetLayout();
+    m_rayQueryLightingLayout = lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout();
+    m_rayQueryOutputLayout = renderingManager->getRayTracingOutputDescriptorSetLayout();
+    m_rayQueryGBufferLayout = renderingManager->getGBufferDescriptorSetLayout();
   }
 
 } // namespace vke

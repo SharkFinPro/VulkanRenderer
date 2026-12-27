@@ -168,12 +168,15 @@ namespace vke {
     void endOutlineMaskRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                  uint32_t currentFrame) const;
 
+    // writeStage is what traces into the images: the ray tracing pipeline, or compute with ray queries
     void beginRayTracingRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                  uint32_t currentFrame) const;
+                                  uint32_t currentFrame,
+                                  vk::PipelineStageFlags2 writeStage) const;
 
     // Leaves the traced color and depth readable by the fragment shader of the composite pass.
     void endRayTracingRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                uint32_t currentFrame) const;
+                                uint32_t currentFrame,
+                                vk::PipelineStageFlags2 writeStage) const;
 
   protected:
     static constexpr vk::ClearValue s_clearColor = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);

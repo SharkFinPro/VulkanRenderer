@@ -7,6 +7,7 @@
 #include "RayViewClasses.h"
 #include "SceneMembership.h"
 #include "PipelineParameters.h"
+#include "RayQueryShading.h"
 #include "components/assets/particleSystems/ParticleSystemSubmission.h"
 #include "components/lighting/lights/DirectionalShadow.h"
 #include "components/logicalDevice/DeviceObject.h"
@@ -225,11 +226,19 @@ namespace vke {
                                          const std::shared_ptr<PipelineManager>& pipelineManager);
 
     // Traces the view into the images of rayTracingOutputDescriptorSet, after prepareRayTracing returned true and
-    // recordViewUniforms recorded the view's camera with rayTracing set.
+    // recordViewUniforms recorded the view's camera with rayTracing set, as RenderInfo::rayPath says. gbufferSet is the
+    // view's G-buffer set, recorded for this frame, for RayTracedPath::rayQueryGBuffer, else null.
     void traceView(const RenderInfo* renderInfo,
                    const std::shared_ptr<PipelineManager>& pipelineManager,
                    const std::shared_ptr<LightingManager>& lightingManager,
-                   vk::DescriptorSet rayTracingOutputDescriptorSet);
+                   vk::DescriptorSet rayTracingOutputDescriptorSet,
+                   vk::DescriptorSet gbufferSet);
+
+    // How the view of viewMask can be ray traced this frame, given what has been submitted: requested, unless something
+    // only the ray tracing pipeline draws is in it
+    [[nodiscard]] RayTracedChoice chooseViewRayTracedPath(RayTracedPath requested,
+                                                          ViewMask viewMask,
+                                                          const LightingManager& lightingManager) const;
 
     // Draws the traced color into the scene pass, and the traced depth only when something renderViewOnly draws tests
     // depth in the view at viewIndex.
@@ -444,6 +453,9 @@ namespace vke {
     // submissions
     std::vector<ViewMask> m_rayTracedViewMasks;
 
+    // The views that draw a traced object with a pipeline the G-buffer does not hold
+    ViewMask m_forwardSceneViews = ViewMask::none();
+
     // Scratch: the TLAS instance masks of the traced objects, and the masks RayViewClasses tells the views apart by
     std::vector<uint32_t> m_rayTracedInstanceMasks;
     std::vector<ViewMask> m_viewMaskScratch;
@@ -452,6 +464,8 @@ namespace vke {
     // Which rendered views see what the TLAS holds, assigned by every updateSceneData that ray traces
     RayViewClasses m_rayViewClasses;
     bool m_warnedAboutViewClasses = false;
+    // Whether each view's rays hit only what its view mask includes, as of the last assignRayViewClasses
+    bool m_viewClassesExact = true;
 
     // The other passes' draws as runs: the scene entries by model for the shadow maps, the pickable ones by model (and
     // by material too when alpha tested) and the outlines by mask value then model (and by material too when alpha

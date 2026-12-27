@@ -106,6 +106,14 @@ namespace vke {
                    const std::shared_ptr<LightingManager>& lightingManager,
                    vk::DescriptorSet outputDescriptorSet);
 
+    // The same in one compute shader with ray queries, for a view whose RenderInfo::rayPath says so. gbufferDescriptorSet
+    // is the view's G-buffer set for RayTracedPath::rayQueryGBuffer, else null.
+    void shadeView(const RenderInfo* renderInfo,
+                   const std::shared_ptr<PipelineManager>& pipelineManager,
+                   const std::shared_ptr<LightingManager>& lightingManager,
+                   vk::DescriptorSet outputDescriptorSet,
+                   vk::DescriptorSet gbufferDescriptorSet) const;
+
   private:
     // Memory is declared first so that, on destruction, the buffer goes before the memory bound to it.
     struct DeviceBuffer {

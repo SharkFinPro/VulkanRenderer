@@ -240,6 +240,10 @@ add_subdirectory(refraction)
 add_test(NAME refraction COMMAND refraction)
 add_dependencies(build_all refraction)
 
+add_subdirectory(rayQueryShading)
+add_test(NAME rayQueryShading COMMAND rayQueryShading)
+add_dependencies(build_all rayQueryShading)
+
 add_subdirectory(rayRecursion)
 add_test(NAME rayRecursion COMMAND rayRecursion)
 add_dependencies(build_all rayRecursion)

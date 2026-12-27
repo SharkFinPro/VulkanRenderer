@@ -6,7 +6,7 @@
 namespace vke {
 
   // The squared range of a light's cull entry (LightMetadataUniform), which the hit shader compares a squared distance
-  // with (reaches in shaders/rayTracing/object.rchit). A light with no range (0) reaches everywhere, so it gets the
+  // with (reaches in shaders/rayTracing/HitShading.glsl). A light with no range (0) reaches everywhere, so it gets the
   // largest value.
   [[nodiscard]] inline float cullRangeSquared(const float range)
   {

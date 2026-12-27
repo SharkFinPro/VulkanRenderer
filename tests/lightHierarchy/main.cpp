@@ -343,7 +343,7 @@ namespace {
     }
   }
 
-  // The earliest place in the walk any invocation waits at, as shadeHierarchyLights (object.rchit) finds it
+  // The earliest place in the walk any invocation waits at, as shadeHierarchyLights (HitShading.glsl) finds it
   [[nodiscard]] uint32_t earliestPlace(const std::span<const shader::LightTypeWalk> walks)
   {
     uint32_t first = 0xFFFFFFFFu;

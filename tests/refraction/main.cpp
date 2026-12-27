@@ -1,8 +1,9 @@
-// Headless checks of how glass bends traced rays: Refraction.glsl compiled as C++, and the parts of object.rchit that
-// let a ray leave the glass. No engine, no GPU: ctest runs this.
+// Headless checks of how glass bends traced rays: Refraction.glsl compiled as C++, and the parts of object.rchit and
+// RayQueryShading.glsl that let a ray leave the glass. No engine, no GPU: ctest runs this.
 #include <glm/glm.hpp>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -249,12 +250,35 @@ namespace {
           "the ray going on starts where Refraction.glsl says");
     check(!contains(body, "info.refractivity > 0.0 &&"), "glass hit at the recursion limit still shows the sky");
     check(contains(body, "info.indexOfRefraction, true)"), "the entering ray is bent and traced");
-    check(contains(body, "isTouched(depth, fragPos)"), "a surface touching the glass is looked for where a ray leaves");
+    check(contains(body, "isTouched(depth, fragPos, "),
+          "a surface touching the glass is looked for where a ray leaves");
     check(contains(body, "fragNormal = -fragNormal;"), "a back face is shaded as its other side");
 
     const size_t leaving = body.find("info.indexOfRefraction, false)");
     check(leaving != std::string::npos && leaving < body.find("popLight("),
           "a ray leaving the glass is traced on before any light is shaded");
+  }
+
+  // The same for the ray query shading, which follows the rays in a loop
+  void checkRayQueryShader()
+  {
+    const auto directory = std::filesystem::path(VKE_OBJECT_RCHIT).parent_path();
+    const std::string text = readFile((directory / "RayQueryShading.glsl").string().c_str());
+
+    check(contains(text, "hasGlass && insideGlass ? gl_RayFlagsNoneEXT : gl_RayFlagsCullBackFacingTrianglesEXT"),
+          "compute: a ray that goes on inside glass does not cull back faces");
+    check(contains(text, "PathRay(bendOrigin, bend.direction, 0.0"),
+          "compute: the ray going on starts where Refraction.glsl says");
+    check(contains(text, "color += bendWeight * skyColor(bend.direction);"),
+          "compute: glass hit at the recursion limit still shows the sky");
+    check(contains(text, "indexOfRefraction, true)"), "compute: the entering ray is bent and traced");
+    check(contains(text, "isTouched(level, hit.position, rayDirection,"),
+          "compute: a surface touching the glass is looked for where a ray leaves");
+    check(contains(text, "surface.normal = -surface.normal;"), "compute: a back face is shaded as its other side");
+
+    const size_t leaving = text.find("indexOfRefraction, false)");
+    check(leaving != std::string::npos && leaving < text.find("shadeAllLights(surface);"),
+          "compute: a ray leaving the glass is queued before any light is shaded");
   }
 
 } // namespace
@@ -273,6 +297,7 @@ int main()
   checkLimits();
   checkOrigins();
   checkHitShader();
+  checkRayQueryShader();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " refraction checks passed\n";
 

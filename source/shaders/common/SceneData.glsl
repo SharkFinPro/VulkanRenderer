@@ -6,7 +6,7 @@ struct ObjectData {
   mat4 model;
   mat4 normalMatrix; // mat4(transpose(inverse(mat3(model))))
   uint pickId;       // 1-based picking id, or 0 when the submission is not pickable
-  uint pad0;
+  float reflectivity; // The object's, which only the ray traced views' G-buffer reads
   uint pad1;
   uint pad2;
 };

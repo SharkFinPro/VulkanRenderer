@@ -921,14 +921,15 @@ namespace vke {
   }
 
   void RenderTarget::beginRayTracingRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                              const uint32_t currentFrame) const
+                                              const uint32_t currentFrame,
+                                              const vk::PipelineStageFlags2 writeStage) const
   {
     // The traced images were last sampled by the composite pass; the trace overwrites them.
-    const auto toTraceTarget = [currentFrame](const std::vector<ImageResource>& resources) {
+    const auto toTraceTarget = [currentFrame, writeStage](const std::vector<ImageResource>& resources) {
       return vk::ImageMemoryBarrier2 {
         .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
         .srcAccessMask = vk::AccessFlagBits2::eNone,
-        .dstStageMask = vk::PipelineStageFlagBits2::eRayTracingShaderKHR,
+        .dstStageMask = writeStage,
         .dstAccessMask = vk::AccessFlagBits2::eShaderWrite,
         .oldLayout = vk::ImageLayout::eUndefined,
         .newLayout = vk::ImageLayout::eGeneral,
@@ -959,11 +960,12 @@ namespace vke {
   }
 
   void RenderTarget::endRayTracingRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                            const uint32_t currentFrame) const
+                                            const uint32_t currentFrame,
+                                            const vk::PipelineStageFlags2 writeStage) const
   {
-    const auto toSampled = [currentFrame](const std::vector<ImageResource>& resources) {
+    const auto toSampled = [currentFrame, writeStage](const std::vector<ImageResource>& resources) {
       return vk::ImageMemoryBarrier2 {
-        .srcStageMask = vk::PipelineStageFlagBits2::eRayTracingShaderKHR,
+        .srcStageMask = writeStage,
         .srcAccessMask = vk::AccessFlagBits2::eShaderWrite,
         .dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader,
         .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,

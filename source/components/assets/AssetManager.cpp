@@ -541,19 +541,22 @@ namespace vke {
       return;
     }
 
+    // eCompute on what the ray query shading reads (shaders/rayTracing/RayQueryShading.glsl)
     const std::array rayTracingBindings {
       vk::DescriptorSetLayoutBinding {
         .binding = 0,
         .descriptorType = vk::DescriptorType::eAccelerationStructureKHR,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eRaygenKHR |
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eRaygenKHR |
                       vk::ShaderStageFlagBits::eClosestHitKHR
       },
       vk::DescriptorSetLayoutBinding {
         .binding = 2,
         .descriptorType = vk::DescriptorType::eUniformBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eRaygenKHR |
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eRaygenKHR |
                       vk::ShaderStageFlagBits::eClosestHitKHR |
                       vk::ShaderStageFlagBits::eAnyHitKHR
       },
@@ -561,19 +564,22 @@ namespace vke {
         .binding = 3,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eClosestHitKHR
       },
       vk::DescriptorSetLayoutBinding {
         .binding = 4,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eClosestHitKHR
       },
       vk::DescriptorSetLayoutBinding {
         .binding = 5,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eClosestHitKHR
       },
       vk::DescriptorSetLayoutBinding {
         .binding = 6,
@@ -585,33 +591,38 @@ namespace vke {
         .binding = 7,
         .descriptorType = vk::DescriptorType::eUniformBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR |
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eClosestHitKHR |
                       vk::ShaderStageFlagBits::eMissKHR
       },
       vk::DescriptorSetLayoutBinding { // Vertex and index addresses of the volume surface chunks
         .binding = 8,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eClosestHitKHR
       },
       vk::DescriptorSetLayoutBinding { // Albedo and specular arrays of the traced volume surface palettes
         .binding = 9,
         .descriptorType = vk::DescriptorType::eCombinedImageSampler,
         .descriptorCount = 64,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eClosestHitKHR
       },
       vk::DescriptorSetLayoutBinding { // Vertex addresses and textures of the traced foliage geometries
         .binding = 10,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR |
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eClosestHitKHR |
                       vk::ShaderStageFlagBits::eAnyHitKHR
       },
       vk::DescriptorSetLayoutBinding {
         .binding = 11,
         .descriptorType = vk::DescriptorType::eCombinedImageSampler,
         .descriptorCount = m_logicalDevice->getPhysicalDevice()->getRayTracingTextureCapacity(),
-        .stageFlags = vk::ShaderStageFlagBits::eClosestHitKHR |
+        .stageFlags = vk::ShaderStageFlagBits::eCompute |
+                      vk::ShaderStageFlagBits::eClosestHitKHR |
                       vk::ShaderStageFlagBits::eAnyHitKHR
       }
     };

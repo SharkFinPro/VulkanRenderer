@@ -5,12 +5,14 @@
 #include "Sky.h"
 #include "ViewMask.h"
 #include "ViewRules.h"
+#include "renderer3D/RayQueryShading.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 struct ImDrawList;
@@ -209,6 +211,9 @@ namespace vke {
 
     // Set by resetMotionHistory, taken by RenderingManager::collectRenderedViews
     bool m_motionHistoryReset = false;
+
+    // What RenderingManager last reported for this view while ray tracing, so it prints only changes
+    std::optional<RayTracedChoice> m_reportedRayTracedChoice;
 
     bool m_isFocused = false;
     bool m_isHovered = false;

@@ -37,7 +37,7 @@ and `lightLayout` for the buffer structs): change both sides together.
   every light. Past that all three take their lights from the [light hierarchy](#light-hierarchy). `object.rchit` steps
   through its lights in step across a subgroup either way (`PhysicalDevice` checks for the closest hit stage).
 - The hit shader skips the shadow ray for a light that can add less than 1/512 to a channel (its attenuation times
-  the brightest color times diffuse plus specular, `isShadowWorthTesting` in `rayTracing/object.rchit`): such a
+  the brightest color times diffuse plus specular, `isShadowWorthTesting` in `rayTracing/HitShading.glsl`, which the [ray query shading](rendering.md#ray-query-shading) shares): such a
   light is lit unshadowed, an error under half of an 8-bit step per light. Raster still shadows it, so the two agree
   to within that, not exactly.
 

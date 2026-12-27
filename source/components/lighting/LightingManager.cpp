@@ -521,12 +521,17 @@ namespace vke {
     gather(m_spotLightsToRender, m_spotSpheres);
   }
 
+  bool LightingManager::lightsFitCullEntries() const
+  {
+    return m_pointLightsToRender.size() <= s_lightCulls && m_spotLightsToRender.size() <= s_lightCulls;
+  }
+
   void LightingManager::prepareLightHierarchy(const uint32_t currentFrame)
   {
     requireActive("LightingManager::prepareLightHierarchy");
 
     // Hits test the cull entries while every light has one. Buffer device addresses are enabled for ray tracing alone.
-    const bool culled = m_pointLightsToRender.size() <= s_lightCulls && m_spotLightsToRender.size() <= s_lightCulls;
+    const bool culled = lightsFitCullEntries();
 
     if (culled || !m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {

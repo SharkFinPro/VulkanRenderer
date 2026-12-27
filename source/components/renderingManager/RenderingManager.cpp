@@ -38,6 +38,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdlib>
+#include <iostream>
 #include <span>
 #include <stdexcept>
 
@@ -59,6 +61,8 @@ namespace vke {
       m_renderer2D(std::make_shared<Renderer2D>(m_logicalDevice, assetManager)),
       m_rayTracingEnabled(rayTracingEnabled && m_logicalDevice->getPhysicalDevice()->supportsRayTracing()),
       m_mergesStaticShadowCasters(mergeStaticShadowCasters),
+      m_requestedRayTracedPath(requestedRayTracedPath(std::getenv("VKE_RAY_QUERY_SHADING"),
+                                                      std::getenv("VKE_RAY_QUERY_PRIMARY"))),
       m_presentModePreference(presentMode)
   {
     m_frameLimiter.setTargetFrameRate(frameRateLimit);
@@ -796,7 +800,26 @@ namespace vke {
 
   } // namespace
 
-  bool RenderingManager::collectRenderedViews(const uint32_t currentFrame)
+  RayTracedChoice RenderingManager::chooseViewRayTracedPath(View& view,
+                                                          const LightingManager& lightingManager) const
+  {
+    const RayTracedChoice choice =
+      m_renderer3D->chooseViewRayTracedPath(m_requestedRayTracedPath, view.getViewMask(), lightingManager);
+
+    // A change of features alone has the same description
+    if (!view.m_reportedRayTracedChoice || view.m_reportedRayTracedChoice->path != choice.path ||
+        view.m_reportedRayTracedChoice->blocker != choice.blocker)
+    {
+      view.m_reportedRayTracedChoice = choice;
+
+      std::cerr << "Ray traced view '" << view.getName() << "': " << describeRayTracedChoice(choice) << std::endl;
+    }
+
+    return choice;
+  }
+
+  bool RenderingManager::collectRenderedViews(const uint32_t currentFrame,
+                                              const LightingManager& lightingManager)
   {
     m_renderedViews.clear();
     m_viewInfos.clear();
@@ -806,10 +829,14 @@ namespace vke {
     {
       const bool rendered = view->m_extent.width != 0 && view->m_extent.height != 0;
 
+      const RayTracedChoice rayChoice = rendered && m_rayTracingEnabled
+        ? chooseViewRayTracedPath(*view, lightingManager)
+        : RayTracedChoice {};
+
       // Before anything is recorded, since recording binds the sets of the bloom, the velocity and the G-buffer
       if (view->m_renderTarget)
       {
-        prepareViewTarget(*view, rendered);
+        prepareViewTarget(*view, rendered, rayChoice.path);
       }
 
       if (!rendered)
@@ -833,6 +860,8 @@ namespace vke {
       });
 
       setTargetInfo(m_viewInfos.back(), *view->m_renderTarget);
+      m_viewInfos.back().rayPath = rayChoice.path;
+      m_viewInfos.back().rayFeatures = rayChoice.features;
 
       m_viewFlags.push_back(ViewFrameFlags {
         .rendered = true,
@@ -844,7 +873,8 @@ namespace vke {
   }
 
   void RenderingManager::prepareViewTarget(View& view,
-                                           const bool rendered) const
+                                           const bool rendered,
+                                           const RayTracedPath rayPath) const
   {
     RenderTarget& target = *view.m_renderTarget;
     const PostProcessSettings& settings = view.m_postProcess;
@@ -853,12 +883,14 @@ namespace vke {
     const bool effects = rendered && !debug;
 
     const ViewShading shading = effectiveShading(view.m_shading, m_rayTracingEnabled);
+    // Ray query shading takes its first surfaces from a G-buffer
+    const bool shadesFromGBuffer = rayPath == RayTracedPath::rayQueryGBuffer;
 
     // The debug view replaces the tonemap, so the bloom that would feed it has no use
     target.setBloomWanted(effects && bloomActive(settings.bloom));
-    target.setVelocityWanted(rendered && velocityWanted(settings, shading));
+    target.setVelocityWanted(rendered && (velocityWanted(settings, shading) || shadesFromGBuffer));
     // After the velocity images, which it shares
-    target.setGBufferWanted(rendered && gbufferWanted(settings, shading));
+    target.setGBufferWanted(rendered && (gbufferWanted(settings, shading) || shadesFromGBuffer));
     target.setDeferred(shading == ViewShading::deferred);
     // Nor does the debug view show the resolve, so its history would only age
     target.setTemporalWanted(effects && taaActive(settings.taa));
@@ -1044,13 +1076,27 @@ namespace vke {
 
     if (traced)
     {
+      // The shading reads it, so it comes before; recordViewScene then leaves it out
+      const bool shadesFromGBuffer = renderInfo.rayPath == RayTracedPath::rayQueryGBuffer;
+
+      if (shadesFromGBuffer)
+      {
+        recordViewGBuffer(viewIndex, pipelineManager);
+      }
+
       const GpuProfileScope rayTracingScope(*renderInfo.commandBuffer, "Ray tracing");
 
-      target.beginRayTracingRendering(renderInfo.commandBuffer, currentFrame);
+      const vk::PipelineStageFlags2 writeStage = renderInfo.rayPath == RayTracedPath::pipeline
+        ? vk::PipelineStageFlagBits2::eRayTracingShaderKHR
+        : vk::PipelineStageFlagBits2::eComputeShader;
 
-      m_renderer3D->traceView(&renderInfo, pipelineManager, lightingManager, target.getRayTracingOutputDescriptorSet(currentFrame));
+      target.beginRayTracingRendering(renderInfo.commandBuffer, currentFrame, writeStage);
 
-      target.endRayTracingRendering(renderInfo.commandBuffer, currentFrame);
+      m_renderer3D->traceView(&renderInfo, pipelineManager, lightingManager,
+                              target.getRayTracingOutputDescriptorSet(currentFrame),
+                              shadesFromGBuffer ? target.getGBufferTarget()->getDescriptorSet() : vk::DescriptorSet {});
+
+      target.endRayTracingRendering(renderInfo.commandBuffer, currentFrame, writeStage);
     }
 
     recordViewScene(viewIndex, traced, pipelineManager, lightingManager);
@@ -1491,7 +1537,11 @@ namespace vke {
     // after, adding what is drawn forward for the post chain to read
     if (renderInfo.gbuffer)
     {
-      recordViewGBuffer(viewIndex, pipelineManager);
+      // Recorded already where the traced view's shading read it
+      if (!traced || renderInfo.rayPath != RayTracedPath::rayQueryGBuffer)
+      {
+        recordViewGBuffer(viewIndex, pipelineManager);
+      }
     }
     else if (renderInfo.velocity)
     {
@@ -1583,7 +1633,7 @@ namespace vke {
 
     m_offscreenCommandBuffer->resetCommandBuffer();
 
-    const bool anyViewRendered = collectRenderedViews(currentFrame);
+    const bool anyViewRendered = collectRenderedViews(currentFrame, *lightingManager);
 
     // Before recording, since it writes the lighting set. A frame without a view draws nothing that reads the lights.
     if (anyViewRendered)

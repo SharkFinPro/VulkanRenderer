@@ -345,14 +345,15 @@ namespace {
 
   void checkShadowSources()
   {
-    const std::string object = readShader("object.rchit");
+    const std::string object = readShader("HitShading.glsl");
     const std::string volume = readShader("volume.rchit");
 
     // The positional lights' helper, its use for point and spot lights, and the directional lights
-    check(count(object, ": cloudTransmittance(fragPos, L, lightDist);") == 1 &&
-          count(object, "? litFraction(depth, fragPos,") == 2 &&
-          count(object, ": cloudTransmittance(fragPos, toLight, 1.0e30);") == 1 &&
-          count(object, "? litFractionAlongDirection(depth, fragPos,") == 1,
+    check(count(object, ": cloudTransmittance(surface.position, L, lightDist);") == 1 &&
+          count(object, "? litFraction(surface, L,") == 2 &&
+          count(object, ": cloudTransmittance(surface.position, toLight, 1.0e30);") == 1 &&
+          count(object, "? litFractionAlongDirection(surface,") == 1 &&
+          contains(readShader("object.rchit"), "#include \"HitShading.glsl\""),
           "objects take the cloud's shadow from every kind of light");
     check(count(volume, "return cloudTransmittance(fragPos, normalize(toLight), length(toLight));") == 1 &&
           count(volume, "? litFraction(depth, fragPos,") == 2 &&
