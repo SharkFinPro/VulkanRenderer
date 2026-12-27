@@ -38,81 +38,33 @@ namespace vke {
 
     // Call once a frame with every traced object. True when the merged casters changed, so the BLAS must be rebuilt
     // before this frame traces: a merged caster that moved, changed model, stopped casting or went away leaves at once.
+    // When that follows the last rebuild closely, every caster leaves with it, so a burst cannot rebuild every frame.
     [[nodiscard]] bool update(const std::span<const Caster> casters)
     {
       ++m_frame;
+      m_current.clear();
 
       bool removed = false;
 
-      m_current.clear();
-
       for (const Caster& caster : casters)
       {
-        auto [found, inserted] = m_entries.try_emplace(caster.object);
-        Entry& entry = found->second;
-
-        // A new object at a released one's address is not the old one
-        if (!inserted && entry.lifetime.expired())
-        {
-          removed |= entry.merged;
-          entry = {};
-          inserted = true;
-        }
-
-        if (inserted || entry.model != caster.model || entry.matrix != caster.matrix ||
-            entry.castsShadows != caster.castsShadows)
-        {
-          removed |= leave(entry);
-          entry.lifetime = caster.lifetime;
-          entry.model = caster.model;
-          entry.matrix = caster.matrix;
-          entry.triangleCount = caster.triangleCount;
-          entry.castsShadows = caster.castsShadows;
-          entry.stillSince = m_frame;
-        }
-
-        entry.seenFrame = m_frame;
-        m_current.push_back(&entry);
+        removed |= track(caster);
       }
 
-      // A hidden object is kept while it lives, so that one that blinks does not rebuild the BLAS again and again
-      std::erase_if(m_entries, [this, &removed](auto& item) {
-        Entry& entry = item.second;
-        if (entry.seenFrame == m_frame)
-        {
-          return false;
-        }
+      removed |= forgetUnseen();
 
-        removed |= leave(entry);
-        entry.stillSince = m_frame;
-
-        return entry.lifetime.expired();
-      });
-
-      uint64_t mergedTriangles = 0;
-
-      for (const Entry* entry : m_current)
+      // A burst: none turns restless for this, and they merge again once the usual gap has passed
+      if (removed && !gapHasPassed())
       {
-        mergedTriangles += entry->merged ? entry->triangleCount : 0;
+        unmergeAll();
       }
-
-      const auto fits = [this, &mergedTriangles](const Entry& entry) {
-        return isEligible(entry) && mergedTriangles + entry.triangleCount <= s_maxMergedTriangles;
-      };
-
-      if (!removed && !(m_frame - m_lastRebuild >= s_settleFrames &&
-                        std::ranges::any_of(m_current, [&fits](const Entry* entry) { return fits(*entry); })))
+      else if (removed || (gapHasPassed() && anyFits()))
+      {
+        mergeFitting();
+      }
+      else
       {
         return false;
-      }
-
-      for (Entry* entry : m_current)
-      {
-        if (fits(*entry))
-        {
-          entry->merged = true;
-          mergedTriangles += entry->triangleCount;
-        }
       }
 
       m_lastRebuild = m_frame;
@@ -139,6 +91,117 @@ namespace vke {
       // Left the merged set once, so it stays its own instance
       bool restless = false;
     };
+
+    // Brings the caster's entry up to date; true when that took it out of the merged set
+    [[nodiscard]] bool track(const Caster& caster)
+    {
+      auto [found, inserted] = m_entries.try_emplace(caster.object);
+      Entry& entry = found->second;
+      bool removed = false;
+
+      // A new object at a released one's address is not the old one
+      if (!inserted && entry.lifetime.expired())
+      {
+        removed = entry.merged;
+        entry = {};
+        inserted = true;
+      }
+
+      if (inserted || differs(entry, caster))
+      {
+        removed |= leave(entry);
+        entry.lifetime = caster.lifetime;
+        entry.model = caster.model;
+        entry.matrix = caster.matrix;
+        entry.triangleCount = caster.triangleCount;
+        entry.castsShadows = caster.castsShadows;
+        entry.stillSince = m_frame;
+      }
+
+      entry.seenFrame = m_frame;
+      m_current.push_back(&entry);
+
+      return removed;
+    }
+
+    [[nodiscard]] static bool differs(const Entry& entry,
+                                      const Caster& caster)
+    {
+      return entry.model != caster.model || entry.matrix != caster.matrix || entry.castsShadows != caster.castsShadows;
+    }
+
+    // A hidden object is kept while it lives, so that one that blinks does not rebuild the BLAS again and again
+    [[nodiscard]] bool forgetUnseen()
+    {
+      bool removed = false;
+
+      std::erase_if(m_entries, [this, &removed](auto& item) {
+        Entry& entry = item.second;
+        if (entry.seenFrame == m_frame)
+        {
+          return false;
+        }
+
+        removed |= leave(entry);
+        entry.stillSince = m_frame;
+
+        return entry.lifetime.expired();
+      });
+
+      return removed;
+    }
+
+    [[nodiscard]] bool gapHasPassed() const
+    {
+      return m_frame - m_lastRebuild >= s_settleFrames;
+    }
+
+    [[nodiscard]] uint64_t countMergedTriangles() const
+    {
+      uint64_t triangles = 0;
+
+      for (const Entry* entry : m_current)
+      {
+        triangles += entry->merged ? entry->triangleCount : 0;
+      }
+
+      return triangles;
+    }
+
+    [[nodiscard]] bool fits(const Entry& entry,
+                            const uint64_t mergedTriangles) const
+    {
+      return isEligible(entry) && mergedTriangles + entry.triangleCount <= s_maxMergedTriangles;
+    }
+
+    [[nodiscard]] bool anyFits() const
+    {
+      const uint64_t triangles = countMergedTriangles();
+
+      return std::ranges::any_of(m_current, [this, triangles](const Entry* entry) { return fits(*entry, triangles); });
+    }
+
+    void mergeFitting()
+    {
+      uint64_t triangles = countMergedTriangles();
+
+      for (Entry* entry : m_current)
+      {
+        if (fits(*entry, triangles))
+        {
+          entry->merged = true;
+          triangles += entry->triangleCount;
+        }
+      }
+    }
+
+    void unmergeAll()
+    {
+      for (Entry* entry : m_current)
+      {
+        entry->merged = false;
+      }
+    }
 
     [[nodiscard]] static bool leave(Entry& entry)
     {

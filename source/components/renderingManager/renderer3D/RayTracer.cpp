@@ -120,25 +120,8 @@ namespace vke {
       return false;
     }
 
-    auto& frame = m_frameResources[renderInfo->currentFrame];
-
-    bool copiedGeometry = false;
-    {
-      // The merged geometry's BLAS, when it is rebuilt, and the frame's TLAS
-      const GpuProfileScope accelerationStructureScope(*renderInfo->commandBuffer, "Acceleration structures");
-
-      copiedGeometry = updateMergedGeometry(renderInfo, renderObjects);
-
-      updateMeshInfos(frame, renderObjects);
-
-      updateVolumeChunkInfos(frame, volumeChunks);
-
-      updateFoliageGeometryInfos(frame, tracesFoliage, renderInfo->currentFrame);
-
-      updateStaticShadows(renderInfo, renderObjects, objectInstanceMasks);
-
-      buildTLAS(renderInfo, renderObjects, objectInstanceMasks, cloud, volumeChunks, tracesFoliage);
-    }
+    const bool copiedGeometry = buildAccelerationStructures(renderInfo, renderObjects, objectInstanceMasks, cloud,
+                                                            volumeChunks, tracesFoliage);
 
     recordTraceInputBarrier(renderInfo, copiedGeometry);
 
@@ -148,6 +131,33 @@ namespace vke {
     updateRTDescriptorSet(renderInfo->currentFrame);
 
     return true;
+  }
+
+  bool RayTracer::buildAccelerationStructures(const RenderInfo* renderInfo,
+                                              const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                              const std::span<const uint32_t> objectInstanceMasks,
+                                              const std::shared_ptr<Cloud>& cloud,
+                                              const std::span<const TracedVolumeChunk> volumeChunks,
+                                              const bool tracesFoliage)
+  {
+    auto& frame = m_frameResources[renderInfo->currentFrame];
+
+    // The merged geometry's BLAS, when it is rebuilt, the static shadow BLAS, likewise, and the frame's TLAS
+    const GpuProfileScope accelerationStructureScope(*renderInfo->commandBuffer, "Acceleration structures");
+
+    const bool copiedGeometry = updateMergedGeometry(renderInfo, renderObjects);
+
+    updateMeshInfos(frame, renderObjects);
+
+    updateVolumeChunkInfos(frame, volumeChunks);
+
+    updateFoliageGeometryInfos(frame, tracesFoliage, renderInfo->currentFrame);
+
+    updateStaticShadows(renderInfo, renderObjects, objectInstanceMasks);
+
+    buildTLAS(renderInfo, renderObjects, objectInstanceMasks, cloud, volumeChunks, tracesFoliage);
+
+    return copiedGeometry;
   }
 
   void RayTracer::updateCloudUniform(const uint32_t currentFrame,
@@ -422,20 +432,9 @@ namespace vke {
     // Rays are not forced opaque, so that foliage can run its any hit shader; every other instance is opaque itself
     constexpr vk::GeometryInstanceFlagsKHR opaque = vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
 
-    uint32_t instanceIndex = 0;
+    populateObjectInstances(instances, renderObjects, objectInstanceMasks);
 
-    for (const auto& renderObject : renderObjects)
-    {
-      // A merged caster casts its shadows from the static shadow BLAS instead
-      const uint32_t mask = isStaticShadowCaster(instanceIndex)
-        ? objectInstanceMasks[instanceIndex] & ~s_shadowCasterInstanceMask
-        : objectInstanceMasks[instanceIndex];
-
-      instances[instanceIndex] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLAS(),
-                                              instanceIndex, 0, mask, opaque);
-
-      ++instanceIndex;
-    }
+    auto instanceIndex = static_cast<uint32_t>(renderObjects.size());
 
     // Volume surfaces are double-sided, so their triangles are not culled by facing; their custom index is the chunk's
     // entry in the volume chunk table.
@@ -477,6 +476,24 @@ namespace vke {
     {
       instances[instanceIndex] = makeInstance(glm::mat4(1.0f), *m_staticShadowBlas, 0, 0, s_shadowCasterInstanceMask,
                                               opaque);
+    }
+  }
+
+  void RayTracer::populateObjectInstances(vk::AccelerationStructureInstanceKHR* instances,
+                                          const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                          const std::span<const uint32_t> objectInstanceMasks) const
+  {
+    for (uint32_t i = 0; i < renderObjects.size(); ++i)
+    {
+      const auto& renderObject = renderObjects[i];
+
+      // A merged caster casts its shadows from the static shadow BLAS instead
+      const uint32_t mask = isStaticShadowCaster(i)
+        ? objectInstanceMasks[i] & ~s_shadowCasterInstanceMask
+        : objectInstanceMasks[i];
+
+      instances[i] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLAS(), i, 0, mask,
+                                  vk::GeometryInstanceFlagBitsKHR::eForceOpaque);
     }
   }
 
@@ -546,7 +563,16 @@ namespace vke {
     {
       const GpuProfileScope scope(*renderInfo->commandBuffer, "Static shadow BLAS");
 
-      buildStaticShadowBLAS(renderInfo, renderObjects);
+      try
+      {
+        buildStaticShadowBLAS(renderInfo, renderObjects);
+      }
+      catch (...)
+      {
+        // Nothing was built, so nothing is merged
+        m_staticShadowSet = {};
+        throw;
+      }
     }
   }
 
@@ -555,17 +581,27 @@ namespace vke {
   {
     retireStaticShadowBLAS();
 
+    collectStaticShadowGeometries(renderInfo->currentFrame, renderObjects);
+
+    if (!m_shadowGeometries.empty())
+    {
+      recordStaticShadowBuild(renderInfo);
+    }
+  }
+
+  void RayTracer::collectStaticShadowGeometries(const uint32_t currentFrame,
+                                                const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
+  {
     m_shadowGeometries.clear();
     m_shadowBuildRanges.clear();
     m_shadowTriangleCounts.clear();
 
     // Per frame slot, so rewriting it never touches a build still in flight
-    auto& transforms = m_frameResources[renderInfo->currentFrame].staticShadowTransforms;
+    auto& transforms = m_frameResources[currentFrame].staticShadowTransforms;
 
-    const size_t capacity = growCapacity(renderObjects.size()) * sizeof(vk::TransformMatrixKHR);
-
-    reserveMappedBuffer(transforms, capacity, vk::BufferUsageFlagBits::eShaderDeviceAddress |
-                                              vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR);
+    reserveMappedBuffer(transforms, growCapacity(renderObjects.size()) * sizeof(vk::TransformMatrixKHR),
+                        vk::BufferUsageFlagBits::eShaderDeviceAddress |
+                        vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR);
 
     const vk::DeviceAddress transformsAddress = m_logicalDevice->getBufferDeviceAddress(*transforms.buffer);
 
@@ -598,12 +634,10 @@ namespace vke {
       });
       m_shadowTriangleCounts.push_back(triangleCount);
     }
+  }
 
-    if (m_shadowGeometries.empty())
-    {
-      return;
-    }
-
+  void RayTracer::recordStaticShadowBuild(const RenderInfo* renderInfo)
+  {
     vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {
       .type = vk::AccelerationStructureTypeKHR::eBottomLevel,
       .flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace,
@@ -616,16 +650,9 @@ namespace vke {
                                                                                    m_shadowTriangleCounts);
 
     // Local until the build is recorded, so that a failed allocation leaves no unbuilt BLAS to trace
-    DeviceBuffer blasBuffer;
-
-    Buffers::createBuffer(
-      m_logicalDevice,
-      buildSizesInfo.accelerationStructureSize,
-      vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress,
-      vk::MemoryPropertyFlagBits::eDeviceLocal,
-      blasBuffer.buffer,
-      blasBuffer.memory
-    );
+    auto blasBuffer = createDeviceBuffer(buildSizesInfo.accelerationStructureSize,
+                                         vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR |
+                                         vk::BufferUsageFlagBits::eShaderDeviceAddress);
 
     auto blas = m_logicalDevice->createAccelerationStructure({
       .buffer = *blasBuffer.buffer,
@@ -633,22 +660,16 @@ namespace vke {
       .type = vk::AccelerationStructureTypeKHR::eBottomLevel
     });
 
-    DeviceBuffer scratch;
-
-    Buffers::createBuffer(
-      m_logicalDevice,
-      buildSizesInfo.buildScratchSize,
-      vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,
-      vk::MemoryPropertyFlagBits::eDeviceLocal,
-      scratch.buffer,
-      scratch.memory
-    );
+    auto scratch = createDeviceBuffer(buildSizesInfo.buildScratchSize,
+                                      vk::BufferUsageFlagBits::eStorageBuffer |
+                                      vk::BufferUsageFlagBits::eShaderDeviceAddress);
 
     buildGeometryInfo.dstAccelerationStructure = *blas;
     buildGeometryInfo.scratchData.deviceAddress = m_logicalDevice->getBufferDeviceAddress(*scratch.buffer);
 
     renderInfo->commandBuffer->buildAccelerationStructure(buildGeometryInfo, m_shadowBuildRanges.data());
 
+    // Before this frame's TLAS build reads it
     constexpr vk::MemoryBarrier2 barrier {
       .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
       .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
@@ -663,6 +684,17 @@ namespace vke {
 
     m_staticShadowBlasBuffer = std::move(blasBuffer);
     m_staticShadowBlas = std::move(blas);
+  }
+
+  RayTracer::DeviceBuffer RayTracer::createDeviceBuffer(const vk::DeviceSize size,
+                                                        const vk::BufferUsageFlags usage) const
+  {
+    DeviceBuffer buffer;
+
+    Buffers::createBuffer(m_logicalDevice, size, usage, vk::MemoryPropertyFlagBits::eDeviceLocal, buffer.buffer,
+                          buffer.memory);
+
+    return buffer;
   }
 
   vk::TransformMatrixKHR RayTracer::toTransformMatrix(const glm::mat4& matrix)

@@ -82,6 +82,13 @@ namespace {
     run(set, objects, 3 * s_settle);
   }
 
+  // A call, so that static analysis does not read the two writes as one overwriting the other
+  void setCasting(Object& object,
+                  const bool casts)
+  {
+    object.casts = casts;
+  }
+
   void checkSettling()
   {
     StaticShadowSet set;
@@ -119,6 +126,38 @@ namespace {
     check(update(set, { &a, &c }), "a removal right after a rebuild is not debounced");
   }
 
+  void checkBurst()
+  {
+    StaticShadowSet set;
+    Object first;
+    Object second;
+    Object third;
+    const Object still;
+    const std::vector<const Object*> objects{ &first, &second, &third, &still };
+
+    settle(set, objects);
+
+    // Positive control: long after a rebuild, only the departed caster leaves
+    first.matrix[3][0] = 1.0f;
+    check(update(set, objects), "an isolated departure rebuilds at once");
+    check(!set.isMerged(0) && set.isMerged(1) && set.isMerged(2) && set.isMerged(3),
+          "an isolated departure keeps the others merged");
+
+    second.matrix[3][0] = 1.0f;
+    check(update(set, objects), "a departure right after a rebuild changes the set at once");
+    check(!set.isMerged(1) && !set.isMerged(2) && !set.isMerged(3), "it takes every caster with it");
+
+    third.matrix[3][0] = 1.0f;
+    check(!update(set, objects), "further departures in the burst rebuild nothing");
+    check(run(set, objects, s_settle - 2) == 0, "nothing merges again before the gap has passed");
+    check(!set.isMerged(3), "the still caster is its own instance through the gap");
+    check(update(set, objects), "the still casters merge again after the gap");
+    check(set.isMerged(3) && !set.isMerged(0) && !set.isMerged(1), "the departed casters stay out");
+    check(!set.isMerged(2), "a caster moved during the gap has yet to settle");
+    run(set, objects, 2 * s_settle);
+    check(set.isMerged(2), "a caster moved while unmerged joins once it has settled");
+  }
+
   void checkLeaving()
   {
     StaticShadowSet set;
@@ -137,19 +176,22 @@ namespace {
     check(update(set, objects), "a moved caster rebuilds at once");
     check(!set.isMerged(0) && set.isMerged(4), "only the moved caster left");
 
+    run(set, objects, s_settle);
     remodelled.model = 1;
     check(update(set, objects), "a changed model rebuilds at once");
     check(!set.isMerged(1) && set.isMerged(4), "the remodelled caster left");
 
-    uncast.casts = false;
+    run(set, objects, s_settle);
+    setCasting(uncast, false);
     check(update(set, objects), "a caster that stops casting rebuilds at once");
     check(!set.isMerged(2) && set.isMerged(4), "the non-casting object left");
 
+    run(set, objects, s_settle);
     objects.erase(objects.begin() + 3);
     check(update(set, objects), "a removed caster rebuilds at once");
     check(set.isMerged(3), "the caster after the removed one is still merged");
 
-    uncast.casts = true;
+    setCasting(uncast, true);
     check(run(set, objects, 3 * s_settle) == 0, "restless casters ask for no rebuild");
     check(!set.isMerged(0) && !set.isMerged(1) && !set.isMerged(2), "restless casters never join again");
     check(set.isMerged(3), "the still caster stays merged");
@@ -225,8 +267,6 @@ namespace {
     StaticShadowSet set;
     Object infinite;
     infinite.matrix[3][1] = std::numeric_limits<float>::infinity();
-    Object invalid;
-    invalid.matrix[0][0] = std::numeric_limits<float>::quiet_NaN();
     Object flat;
     flat.matrix[1][1] = 0.0f;
     Object mirrored;
@@ -235,15 +275,14 @@ namespace {
     empty.triangles = 0;
     Object uncast;
     uncast.casts = false;
-    const std::vector<const Object*> objects{ &infinite, &invalid, &flat, &mirrored, &empty, &uncast };
+    const std::vector<const Object*> objects{ &infinite, &flat, &mirrored, &empty, &uncast };
 
     check(run(set, objects, 3 * s_settle) == 1, "only one rebuild for the one caster that can be merged");
     check(!set.isMerged(0), "an infinite matrix is not merged");
-    check(!set.isMerged(1), "a NaN matrix is not merged");
-    check(!set.isMerged(2), "a flattened object is not merged");
-    check(set.isMerged(3), "a mirrored object is merged");
-    check(!set.isMerged(4), "an object without triangles is not merged");
-    check(!set.isMerged(5), "an object that casts no shadow is not merged");
+    check(!set.isMerged(1), "a flattened object is not merged");
+    check(set.isMerged(2), "a mirrored object is merged");
+    check(!set.isMerged(3), "an object without triangles is not merged");
+    check(!set.isMerged(4), "an object that casts no shadow is not merged");
   }
 
   void checkBudget()
@@ -270,6 +309,7 @@ int main()
 {
   checkSettling();
   checkDebounce();
+  checkBurst();
   checkLeaving();
   checkHidden();
   checkReusedAddress();

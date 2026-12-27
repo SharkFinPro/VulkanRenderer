@@ -498,6 +498,15 @@ inline void displayRayTracingOption(const std::shared_ptr<vke::RenderingManager>
     }
   }
 
+  ImGui::EndDisabled();
+
+  if (!supportsRayTracing && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip))
+  {
+    ImGui::SetTooltip("Ray tracing is not supported on this device");
+  }
+
+  ImGui::BeginDisabled(!supportsRayTracing);
+
   bool mergeStaticShadowCasters = renderingManager->isStaticShadowCasterMergingEnabled();
 
   if (ImGui::Checkbox("Merge Static Shadow Casters", &mergeStaticShadowCasters))
@@ -506,11 +515,6 @@ inline void displayRayTracingOption(const std::shared_ptr<vke::RenderingManager>
   }
 
   ImGui::EndDisabled();
-
-  if (!supportsRayTracing && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip))
-  {
-    ImGui::SetTooltip("Ray tracing is not supported on this device");
-  }
 }
 
 inline void displayFramePacingOptions(const std::shared_ptr<vke::RenderingManager>& renderingManager)

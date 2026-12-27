@@ -648,7 +648,10 @@ both paths show the same background, and a ray traced frame with nothing to trac
   finite. `StaticShadowSet` (headless test `staticShadowSet`) decides the members. An object joins once it has held the
   same model and matrix for 60 traced frames, and rebuilds that only add are at least that far apart. A member that
   moves, changes model or is not submitted forces a rebuild in the same frame, before the TLAS, so no shadow is stale,
-  and does not join again while it lives. Volume surfaces, foliage and the cloud are not merged.
+  and does not join again while it lives. If the last rebuild was fewer than 60 frames before, the BLAS is released
+  instead, every caster gets its shadow bit back that frame, and the still ones merge again after that gap. An
+  application should submit off-screen casters every frame, since a member that is missed once never merges again.
+  Volume surfaces, foliage and the cloud are not merged.
   `EngineConfig::Rendering::mergeStaticShadowCasters` (`RenderingManager::setStaticShadowCasterMerging`) turns it off.
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
   opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).

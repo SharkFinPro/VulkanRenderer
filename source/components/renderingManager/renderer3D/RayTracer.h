@@ -219,6 +219,15 @@ namespace vke {
     void buildStaticShadowBLAS(const RenderInfo* renderInfo,
                                const std::vector<std::shared_ptr<RenderObject>>& renderObjects);
 
+    // Fills the build's inputs from the merged casters
+    void collectStaticShadowGeometries(uint32_t currentFrame,
+                                       const std::vector<std::shared_ptr<RenderObject>>& renderObjects);
+
+    void recordStaticShadowBuild(const RenderInfo* renderInfo);
+
+    [[nodiscard]] DeviceBuffer createDeviceBuffer(vk::DeviceSize size,
+                                                  vk::BufferUsageFlags usage) const;
+
     void retireStaticShadowBLAS();
 
     [[nodiscard]] bool isStaticShadowCaster(size_t objectIndex) const;
@@ -232,6 +241,14 @@ namespace vke {
     // Written every frame, so a frame without a cloud says so and nothing is shadowed by the last one
     void updateCloudUniform(uint32_t currentFrame,
                             const std::shared_ptr<Cloud>& cloud) const;
+
+    // Records the builds this frame needs, the TLAS last. Returns true when it recorded a merged geometry copy.
+    [[nodiscard]] bool buildAccelerationStructures(const RenderInfo* renderInfo,
+                                                   const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                                   std::span<const uint32_t> objectInstanceMasks,
+                                                   const std::shared_ptr<Cloud>& cloud,
+                                                   std::span<const TracedVolumeChunk> volumeChunks,
+                                                   bool tracesFoliage);
 
     // Records a build of this frame's TLAS into the frame's command buffer.
     void buildTLAS(const RenderInfo* renderInfo,
@@ -259,6 +276,11 @@ namespace vke {
                            std::span<const TracedVolumeChunk> volumeChunks,
                            bool tracesFoliage,
                            uint32_t currentFrame) const;
+
+    // The render objects' instances, the first in the TLAS
+    void populateObjectInstances(vk::AccelerationStructureInstanceKHR* instances,
+                                 const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                 std::span<const uint32_t> objectInstanceMasks) const;
 
     // The mask's bits 0..6 are the view classes that see the instance and bit 7 (s_shadowCasterInstanceMask) marks a
     // traced shadow caster.
