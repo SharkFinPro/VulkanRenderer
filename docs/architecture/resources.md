@@ -88,7 +88,7 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - The sprite texture is binding 5 of the system's set, partially bound and read only when the description has one
   (`PARTICLE_FLAG_TEXTURED`). Each frame slot binds it when the slot is next prepared, because other slots' sets may
   be in use, and keeps the texture alive until it rebinds, so `release` of a texture a system uses waits for that.
-  Frames are chosen by `particleFlipbookFrame` and `particleSpriteUv`, mirrored in `ParticleParams.glsl`.
+  A destroyed or reallocated system retires the textures its slots bind. Frames are chosen by `particleFlipbookFrame` and `particleSpriteUv`, mirrored in `ParticleParams.glsl`.
 - A quad's corners come from `particleCornerViewPosition` (mirrored by `cornerViewPosition` in `ParticleParams.glsl`),
   by the description's `facing`: toward the camera, stretched along the particle's motion on the view plane (its
   stored velocity times the speed curve, as `Particle.comp` moves it; `velocityStretch` adds seconds of travel to the

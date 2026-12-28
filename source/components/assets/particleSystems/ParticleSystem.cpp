@@ -209,6 +209,9 @@ namespace vke {
 
     retireBuffers();
     retireReadback();
+
+    // Frames in flight may still sample them
+    m_logicalDevice->retireHandles(std::move(m_boundTextures));
   }
 
   void ParticleSystem::destroyVulkanObjects()
@@ -769,6 +772,8 @@ namespace vke {
     m_descriptorSet = std::make_shared<DescriptorSet>(m_logicalDevice, m_descriptorAllocator, m_descriptorSetLayout);
 
     m_boundInput.assign(m_framesInFlight, 0);
+    // The replaced set's textures: frames in flight may still sample them
+    m_logicalDevice->retireHandles(std::move(m_boundTextures));
     m_boundTextures.assign(m_framesInFlight, nullptr);
 
     // Until a step says otherwise a slot reads the buffer of the slot before it
