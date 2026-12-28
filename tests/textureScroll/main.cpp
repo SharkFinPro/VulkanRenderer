@@ -1,16 +1,20 @@
 // Headless checks of the texture offset, scale and scroll: the accumulation (utilities/TextureScroll.h), the transform
 // the shaders apply (common/TextureTransform.glsl, compiled here as C++), the std430 layouts that carry it, and that
-// every shader that samples an object's texture goes through it. No engine, no GPU: ctest runs this.
+// every shader that samples an object's texture goes through it and the renderer fills it in. No engine, no GPU: ctest
+// runs this.
 #include "utilities/TextureScroll.h"
 #include <glm/geometric.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -212,16 +216,97 @@ namespace {
   }
 
   // A pass that samples an object's texture without the transform would show it somewhere else than the others
+  // The text of a source file with every run of white space as one space, so a check does not depend on line breaks
+  std::string readStatements(const std::filesystem::path& path)
+  {
+    std::ifstream file(path);
+    std::stringstream text;
+    text << file.rdbuf();
+
+    return std::regex_replace(text.str(), std::regex("\\s+"), " ");
+  }
+
+  struct Statement {
+    const char* file;
+    const char* text;
+  };
+
+  void checkStatements(const std::filesystem::path& root,
+                       const std::initializer_list<Statement> statements)
+  {
+    for (const auto& [file, text] : statements)
+    {
+      check(readStatements(root / file).find(text) != std::string::npos, std::string(file) + " has: " + text);
+    }
+  }
+
   void checkSamplingShaders()
   {
-    for (const char* shader : { "renderObject/StandardObject.vert", "renderObject/GBufferObjectVertex.glsl",
-                                "renderObject/TexturedPlane.vert", "renderObject/VelocityObject.vert",
-                                "renderObject/MousePickingAlphaTested.vert", "renderObject/MagnifyWhirlMosaic.frag",
-                                "rayTracing/HitGeometry.glsl" })
+    constexpr auto vertexTransform =
+      "fragTexCoord = transformTextureCoord(inTexCoord, objects[object].textureTransform);";
+
+    checkStatements(VKE_SHADERS, {
+      { "renderObject/StandardObject.vert", "layout(location = 4) out vec2 fragTextureCoord;" },
+      { "renderObject/StandardObject.vert",
+        "fragTextureCoord = transformTextureCoord(inTexCoord, objects[object].textureTransform);" },
+      { "renderObject/objects.frag", "layout(location = 4) in vec2 fragTextureCoord;" },
+      { "renderObject/objects.frag", "sampleObjectMaterial(fragTextureCoord, texColor, specColor);" },
+      { "renderObject/GBufferObjectVertex.glsl", vertexTransform },
+      { "renderObject/TexturedPlane.vert", vertexTransform },
+      { "renderObject/VelocityObject.vert", vertexTransform },
+      { "renderObject/MousePickingAlphaTested.vert", vertexTransform },
+      { "rayTracing/HitGeometry.glsl", "texCoord = transformTextureCoord(modelTexCoord, info.textureTransform);" },
+      { "rayTracing/HitGeometry.glsl", "vec2 scale = info.textureTransform.xy;" },
+      { "rayTracing/HitGeometry.glsl", "gradAcross = scale * footprintGradient(across," },
+      { "rayTracing/HitGeometry.glsl", "gradAlong = scale * footprintGradient(along," }
+    });
+
+    // It transforms where it samples, so it must sample in one place
+    const std::filesystem::path shaders = VKE_SHADERS;
+    const std::string magnify = readStatements(shaders / "renderObject/MagnifyWhirlMosaic.frag");
+    const std::string sample = "texture(texSampler, ";
+    const auto first = magnify.find(sample);
+
+    check(first != std::string::npos && first == magnify.rfind(sample) &&
+          magnify.find(sample + "transformTextureCoord(uv, objects[fragObject].textureTransform))") == first,
+          "magnifyWhirlMosaic samples once, transformed");
+  }
+
+  // A shader that starts to sample an object's texture has to be given transformed coordinates, and is then listed here
+  void checkSamplingShadersAreKnown()
+  {
+    const std::set<std::string> known { "GBufferObjectFragment.glsl", "MagnifyWhirlMosaic.frag",
+                                        "MousePickingAlphaTested.frag", "ObjectMaterial.glsl", "objects.frag",
+                                        "OutlineMaskAlphaTested.frag", "TexturedPlane.frag",
+                                        "VelocityTexturedPlane.frag" };
+    std::set<std::string> found;
+
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(VKE_SHADERS))
     {
-      check(readShader(shader).find("transformTextureCoord(") != std::string::npos,
-            std::string(shader) + " transforms its texture coordinates");
+      if (!entry.is_regular_file() || entry.path().extension() == ".md")
+      {
+        continue;
+      }
+
+      const std::string text = readStatements(entry.path());
+
+      if (text.find("texSampler") != std::string::npos || text.find("ObjectMaterial.glsl\"") != std::string::npos)
+      {
+        found.insert(entry.path().filename().string());
+      }
     }
+
+    check(found == known, "the shaders that sample an object's texture are the ones checked here");
+  }
+
+  // Both structs default to the identity, so a lost assignment would show nowhere else without a GPU
+  void checkRendererFillsTransforms()
+  {
+    checkStatements(VKE_RENDERER_3D, {
+      { "Renderer3D.cpp",
+        "object.advanceTextureScroll(m_frameTime); entry.textureTransform = object.getTextureTransform();" },
+      { "RayTracer.cpp", ".textureTransform = renderObject->getTextureTransform()," }
+    });
   }
 
 } // namespace
@@ -234,6 +319,8 @@ int main()
   checkValues();
   checkLayouts();
   checkSamplingShaders();
+  checkSamplingShadersAreKnown();
+  checkRendererFillsTransforms();
 
   std::cout << g_checks - g_failures << " of " << g_checks << " checks passed\n";
 
