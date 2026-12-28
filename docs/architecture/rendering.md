@@ -194,9 +194,8 @@ the transform.
 - A view that wants velocity (`velocityWanted(settings, shading)` in `PostProcess.h`: a debug view, temporal
   anti-aliasing, fog, which reads only its depth, and the [G-buffer](#g-buffer)) records a velocity prepass, a
   "Velocity" GPU span before its "Scene" span (after it, and before any fog, in a view with a G-buffer), into a
-  `VelocityTarget`: a
-  single-sample `velocityFormat` image (RG16F) and a single-sample depth
-  image (`PhysicalDevice::findDepthFormat`), at the view's extent, both sampled by later passes through one set
+  `VelocityTarget`: a single-sample `velocityFormat` image (RG16F) and a single-sample depth image
+  (`PhysicalDevice::findDepthFormat`), at the view's extent, both sampled by later passes through one set
   (`RenderTargetLayouts::getVelocityImagesDescriptorSetLayout`: velocity at binding 0, depth at 1, readable by the
   fragment and compute stages; the temporal resolve reads it in the fragment stage). A view that does not want it
   records no pass or barrier, writes no buffer, and holds no image, set or previous-model data.
