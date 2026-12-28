@@ -281,7 +281,8 @@ the transform.
      (`PipelineTypes.h`) takes: the `object` pipeline and the volume surfaces. So a pixel is marked wherever such a
      surface is, also where something drawn later lies in front of it, with that surface's own depth;
   2. the scene pass, whose [lighting pass](#deferred-shading) of a deferred view reads that depth. Nothing else
-     recorded before or inside the scene pass may read the velocity or depth images, which are not complete yet;
+     recorded before the velocity pass may read the velocity or depth images, which are not complete yet. A view with
+     [fog](#volumetric-fog) draws only what is opaque here, and the rest, which reads the depth, after that pass;
   3. the velocity pass ("Velocity" span, after "Scene") loads velocity and depth and draws only what the G-buffer does
      not hold (`velocityPassPipelineFor`), so the post chain reads the velocity and depth of what is nearest, the same
      as after the one velocity prepass of a view without a G-buffer. Where two surfaces tie in depth, the G-buffer's
