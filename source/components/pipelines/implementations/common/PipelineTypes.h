@@ -115,6 +115,30 @@ namespace vke {
     return pipelineType == PipelineType::texturedPlane;
   }
 
+  // The pipelines PipelineManager also builds a two-sided variant of, which culls no faces and turns a back face's normal
+  // toward the viewer. The other pipelines that draw objects already draw both faces and light none (texturedPlane,
+  // magnifyWhirlMosaic, the outline mask and the alpha-tested ones), or draw lines (crosses).
+  inline constexpr std::array twoSidedPipelineTypes {
+    PipelineType::bumpyCurtain,
+    PipelineType::cubeMap,
+    PipelineType::curtain,
+    PipelineType::ellipticalDots,
+    PipelineType::gbufferObject,
+    PipelineType::gbufferObjectTraced,
+    PipelineType::mousePicking,
+    PipelineType::noisyEllipticalDots,
+    PipelineType::object,
+    PipelineType::pointLightShadowMap,
+    PipelineType::shadow,
+    PipelineType::snake,
+    PipelineType::velocityObjectCullBack
+  };
+
+  [[nodiscard]] constexpr bool hasTwoSidedVariant(const PipelineType pipelineType)
+  {
+    return std::ranges::find(twoSidedPipelineTypes, pipelineType) != twoSidedPipelineTypes.end();
+  }
+
   // The main pass pipeline of volume surfaces and its variants for the shadow, picking and outline mask passes. Surfaces
   // are drawn with Renderer3D::renderVolumeSurface, not renderObject.
   [[nodiscard]] constexpr bool isVolumeSurfacePipeline(const PipelineType pipelineType)

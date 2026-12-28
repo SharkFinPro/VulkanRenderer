@@ -7,6 +7,24 @@ namespace vke {
 
   namespace {
 
+    constexpr vk::Bool32 s_enabled = vk::True;
+    constexpr vk::SpecializationMapEntry s_twoSidedEntry { .constantID = 0, .offset = 0, .size = sizeof(vk::Bool32) };
+    constexpr vk::SpecializationInfo s_twoSidedSpecialization {
+      .mapEntryCount = 1,
+      .pMapEntries = &s_twoSidedEntry,
+      .dataSize = sizeof(s_enabled),
+      .pData = &s_enabled
+    };
+
+    // Sets specialization constant 0 of every stage (shaders/common/TwoSided.glsl)
+    void specializeTwoSided(std::vector<vk::PipelineShaderStageCreateInfo>& stages)
+    {
+      for (auto& stage : stages)
+      {
+        stage.pSpecializationInfo = &s_twoSidedSpecialization;
+      }
+    }
+
     // The formats of the color attachments, in the order of the fragment shader's outputs
     [[nodiscard]] std::vector<vk::Format> colorAttachmentFormats(const GraphicsPipelineOptions& options)
     {
@@ -68,7 +86,13 @@ namespace vke {
     createPipelineLayout(logicalDevice, graphicsPipelineOptions);
 
     const auto shaderModules = graphicsPipelineOptions.shaders.getShaderModules(logicalDevice);
-    const auto shaderStages = graphicsPipelineOptions.shaders.getShaderStages(shaderModules);
+    auto shaderStages = graphicsPipelineOptions.shaders.getShaderStages(shaderModules);
+
+    // Left at its default otherwise, which compiles the two-sided code out
+    if (graphicsPipelineOptions.twoSided)
+    {
+      specializeTwoSided(shaderStages);
+    }
 
     const std::vector<vk::Format> colorFormats = colorAttachmentFormats(graphicsPipelineOptions);
 

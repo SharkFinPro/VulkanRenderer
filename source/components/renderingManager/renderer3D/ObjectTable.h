@@ -23,8 +23,9 @@ namespace vke {
     uint32_t pickId;
     // The object's reflectivity, which only the ray traced views' G-buffer reads
     float reflectivity;
-    uint32_t pad1;
-    uint32_t pad2;
+    // Per-object bits (ObjectFlags.h)
+    uint32_t flags;
+    uint32_t pad;
   };
 
   static_assert(sizeof(ObjectData) == 144, "ObjectData must match the std430 layout in SceneData.glsl");

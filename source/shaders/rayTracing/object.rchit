@@ -30,8 +30,8 @@ hitAttributeEXT vec2 barycentrics;
 #include "GlassContact.glsl"
 
 // Traces on from a glass surface into payload.color; the sky stands in past the recursion limit. coneWidth is the ray
-// cone's width at the surface.
-void traceThroughGlass(int depth, vec3 position, float coneWidth, Bend bend)
+// cone's width at the surface. sheet says the surface is a two-sided object's (passSheet).
+void traceThroughGlass(int depth, vec3 position, float coneWidth, Bend bend, bool sheet)
 {
   if (!canTraceFrom(depth))
   {
@@ -48,7 +48,8 @@ void traceThroughGlass(int depth, vec3 position, float coneWidth, Bend bend)
     0,
     0,
     0,
-    glassRayOrigin(position, gl_WorldRayDirectionEXT, bend),
+    sheet ? sheetRayOrigin(position, bend.direction) :
+            glassRayOrigin(position, gl_WorldRayDirectionEXT, bend),
     0.0,
     bend.direction,
     10000.0,
@@ -76,19 +77,21 @@ void main()
                                           gl_WorldToObjectEXT, gl_WorldRayDirectionEXT, hitWidth);
   const vec3 fragPos = hit.position;
   vec3 fragNormal = hit.normal;
+  const bool sheet = (info.flags & meshTwoSidedFlag) != 0u;
 
-  // Only a ray inside glass hits a back face, every other ray culls them
+  // Only a ray inside glass or one that meets a two-sided object hits a back face, every other ray culls them
   if (gl_HitKindEXT == gl_HitKindBackFacingTriangleEXT)
   {
     fragNormal = -fragNormal;
 
-    // Where the ray leaves the glass it only transmits: no lights, reflection or blend
-    if (info.refractivity > 0.0)
+    // Where the ray leaves the glass it only transmits: no lights, reflection or blend. A sheet's back is a surface
+    // like its front.
+    if (!sheet && info.refractivity > 0.0)
     {
       const Bend bend = isTouched(depth, fragPos, gl_WorldRayDirectionEXT, payload.cullMask)
                         ? Bend(gl_WorldRayDirectionEXT, false)
                         : bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, false);
-      traceThroughGlass(depth, fragPos, hitWidth, bend);
+      traceThroughGlass(depth, fragPos, hitWidth, bend, false);
 
       payload.depth = depth;
       payload.hitDistance = gl_HitTEXT;
@@ -136,8 +139,11 @@ void main()
 
   if (info.refractivity > 0.0)
   {
+    const bool insideGlass = (gl_IncomingRayFlagsEXT & gl_RayFlagsCullBackFacingTrianglesEXT) == 0u;
     traceThroughGlass(depth, fragPos, hitWidth,
-                      bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, true));
+                      sheet ? passSheet(gl_WorldRayDirectionEXT, insideGlass)
+                            : bendAtSurface(gl_WorldRayDirectionEXT, fragNormal, info.indexOfRefraction, true),
+                      sheet);
 
     result = mix(result, payload.color, info.refractivity);
   }

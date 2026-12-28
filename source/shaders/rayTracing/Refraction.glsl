@@ -51,6 +51,23 @@ Bend bendAtSurface(const vec3 direction, const vec3 normal, const float indexOfR
   return bend;
 }
 
+// A two-sided object is a sheet with no inside, so refraction only lets the ray through: unbent, and inside whatever
+// glass it was already in
+Bend passSheet(const vec3 direction, const bool insideGlass)
+{
+  Bend bend;
+  bend.direction = direction;
+  bend.insideGlass = insideGlass;
+
+  return bend;
+}
+
+// Where that ray starts: past the sheet, both of whose faces it would hit
+vec3 sheetRayOrigin(const vec3 position, const vec3 direction)
+{
+  return position + direction * glassRayOffset;
+}
+
 // Where the ray that goes on from a glass surface starts, with no minimum distance. A ray inside starts past the
 // surface, which it would hit again. A ray outside starts before it, back along the incoming ray: it culls that surface's
 // back face, and so still finds what touches the glass, such as the floor the glass stands on.

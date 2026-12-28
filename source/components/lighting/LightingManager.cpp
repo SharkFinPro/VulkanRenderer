@@ -32,11 +32,18 @@ namespace {
 
   // One instanced draw per run; the runs' first instances index the draw slots the shadow shaders read. The scene set is
   // bound by the caller.
+  // Called with the pipeline bound, its one-sided variant, and switches to the other for the two-sided runs
   void drawShadowCasters(const std::shared_ptr<vke::CommandBuffer>& commandBuffer,
+                         const std::shared_ptr<vke::PipelineManager>& pipelineManager,
+                         const vke::PipelineType pipeline,
                          const std::span<const vke::DrawRun> runs)
   {
+    bool twoSided = false;
+
     for (const vke::DrawRun& run : runs)
     {
+      pipelineManager->bindSidedness(commandBuffer, pipeline, run.twoSided, twoSided);
+
       run.model->draw(commandBuffer, run.firstInstance, run.instanceCount);
     }
   }
@@ -1048,7 +1055,7 @@ namespace vke {
 
           pipelineManager->bindGraphicsPipelineDescriptorSet(commandBuffer, pipeline, sceneDescriptorSet, 0);
 
-          drawShadowCasters(commandBuffer, runs);
+          drawShadowCasters(commandBuffer, pipelineManager, pipeline, runs);
         }
 
         if (!volumeRuns.empty())
@@ -1127,7 +1134,7 @@ namespace vke {
         0
       );
 
-      drawShadowCasters(shadowRenderInfo.commandBuffer, runs);
+      drawShadowCasters(shadowRenderInfo.commandBuffer, pipelineManager, PipelineType::shadow, runs);
 
       if (!volumeRuns.empty())
       {
@@ -1198,7 +1205,7 @@ namespace vke {
 
           pipelineManager->bindGraphicsPipelineDescriptorSet(commandBuffer, pipeline, sceneDescriptorSet, 0);
 
-          drawShadowCasters(commandBuffer, runs);
+          drawShadowCasters(commandBuffer, pipelineManager, pipeline, runs);
         }
 
         if (!volumeRuns.empty())

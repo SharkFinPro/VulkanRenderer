@@ -12,6 +12,7 @@ layout(push_constant) uniform PushConstants {
 layout(location = 0) in vec3 fragPos[];
 layout(location = 1) in vec2 fragTexCoord[];
 layout(location = 2) in vec3 fragNormal[];
+layout(location = 3) flat in uint fragMirrored[];
 
 layout(location = 0) out vec3 gsFragPos;
 layout(location = 1) out vec2 gsTexCoord;
@@ -23,7 +24,7 @@ void EmitVertexModified(int i, float expansionFactor)
 
     gsFragPos = pos;
     gsTexCoord = fragTexCoord[i];
-    gsNormal = fragNormal[i];
+    gsNormal = fragMirrored[i] != 0u ? -fragNormal[i] : fragNormal[i];
 
     gl_Position = scene.proj * scene.view * vec4(pos, 1.0);
     EmitVertex();

@@ -33,6 +33,7 @@ layout(constant_id = 0) const bool hasGlass = false;
 layout(constant_id = 1) const bool hasFoliage = false;
 layout(constant_id = 2) const bool hasVolume = false;
 layout(constant_id = 3) const bool hasManyLights = false;
+layout(constant_id = 4) const bool hasTwoSided = false;
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
@@ -214,6 +215,7 @@ void main()
     vec3 bendOrigin;
     float bendWeight;
     int bendLevel;
+    bool sheet = false; // Whether this pass's surface is a two-sided object's
 
     if (traceNext)
     {
@@ -337,13 +339,16 @@ void main()
           refractivity = info.refractivity;
           indexOfRefraction = info.indexOfRefraction;
 
-          // Only a ray inside glass hits a back face, every other ray culls them
-          if (hasGlass && !rayQueryGetIntersectionFrontFaceEXT(query, true))
+          sheet = hasTwoSided && (info.flags & meshTwoSidedFlag) != 0u;
+
+          // Only a ray inside glass or one that meets a two-sided object hits a back face, every other ray culls them
+          if ((hasGlass || hasTwoSided) && !rayQueryGetIntersectionFrontFaceEXT(query, true))
           {
             surface.normal = -surface.normal;
 
-            // Where the ray leaves the glass it only transmits: no lights, reflection or blend
-            if (refractivity > 0.0)
+            // Where the ray leaves the glass it only transmits: no lights, reflection or blend. A sheet's back is a
+            // surface like its front.
+            if (hasGlass && !sheet && refractivity > 0.0)
             {
               bends = true;
               bend = isTouched(level, hit.position, rayDirection, camera.cullMask)
@@ -374,8 +379,10 @@ void main()
       if (refracts)
       {
         bends = true;
-        bend = bendAtSurface(rayDirection, surface.normal, indexOfRefraction, true);
-        bendOrigin = glassRayOrigin(surface.position, rayDirection, bend);
+        bend = sheet ? passSheet(rayDirection, insideGlass)
+                     : bendAtSurface(rayDirection, surface.normal, indexOfRefraction, true);
+        bendOrigin = sheet ? sheetRayOrigin(surface.position, bend.direction)
+                           : glassRayOrigin(surface.position, rayDirection, bend);
         bendWeight = throughput * refractivity;
         bendLevel = level;
       }

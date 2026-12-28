@@ -21,6 +21,7 @@ set(TESTS
   smoke
   snake
   swordfern
+  twoSided
   volumeSeams
   volumeSurface
 )
@@ -81,6 +82,10 @@ add_dependencies(build_all deviceRanking)
 add_subdirectory(drawRuns)
 add_test(NAME drawRuns COMMAND drawRuns)
 add_dependencies(build_all drawRuns)
+
+add_subdirectory(objectFlags)
+add_test(NAME objectFlags COMMAND objectFlags)
+add_dependencies(build_all objectFlags)
 
 add_subdirectory(imageFile)
 add_test(NAME imageFile COMMAND imageFile)

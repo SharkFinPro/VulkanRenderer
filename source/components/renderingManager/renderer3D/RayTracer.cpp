@@ -527,8 +527,14 @@ namespace vke {
         ? objectInstanceMasks[i] & ~s_shadowCasterInstanceMask
         : objectInstanceMasks[i];
 
-      instances[i] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLAS(), i, 0, mask,
-                                  vk::GeometryInstanceFlagBitsKHR::eForceOpaque);
+      // Both faces of a two-sided object are hit by the rays that cull back faces
+      vk::GeometryInstanceFlagsKHR flags = vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
+      if (renderObject->isTwoSided())
+      {
+        flags |= vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable;
+      }
+
+      instances[i] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLAS(), i, 0, mask, flags);
     }
   }
 
@@ -944,7 +950,8 @@ namespace vke {
         .specularIndex = getTextureIndex(renderObject->getSpecularMap().get()),
         .reflectivity = renderObject->getReflectivity(),
         .refractivity = renderObject->getRefractivity(),
-        .indexOfRefraction = renderObject->getIndexOfRefraction()
+        .indexOfRefraction = renderObject->getIndexOfRefraction(),
+        .flags = renderObject->isTwoSided() ? s_meshTwoSidedFlag : 0u
       };
     }
   }

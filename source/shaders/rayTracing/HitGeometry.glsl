@@ -22,8 +22,11 @@ struct MeshInfo {
   float reflectivity;
   float refractivity;
   float indexOfRefraction;
-  float padding;
+  uint flags;
 };
+
+// MeshInfo.flags: a two-sided object, whose back faces rays hit too
+const uint meshTwoSidedFlag = 1u;
 
 layout(binding = 3, set = 0) readonly buffer VertexBuffer {
   Vertex vertices[];
