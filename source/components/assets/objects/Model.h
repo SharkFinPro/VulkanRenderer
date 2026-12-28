@@ -1,6 +1,7 @@
 #ifndef VKE_MODEL_H
 #define VKE_MODEL_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "utilities/Bounds.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
@@ -60,14 +61,14 @@ namespace vke {
     std::vector<uint32_t> m_indices;
     AABB m_bounds;
 
+    PooledMemory m_vertexBufferMemory;
     vk::raii::Buffer m_vertexBuffer = nullptr;
-    vk::raii::DeviceMemory m_vertexBufferMemory = nullptr;
 
+    PooledMemory m_indexBufferMemory;
     vk::raii::Buffer m_indexBuffer = nullptr;
-    vk::raii::DeviceMemory m_indexBufferMemory = nullptr;
 
+    PooledMemory m_blasBufferMemory;
     vk::raii::Buffer m_blasBuffer = nullptr;
-    vk::raii::DeviceMemory m_blasBufferMemory = nullptr;
     vk::raii::AccelerationStructureKHR m_blas = nullptr;
 
     void loadModel(const char* path,
@@ -84,7 +85,7 @@ namespace vke {
                                         vk::DeviceSize bufferSize,
                                         vk::BufferUsageFlagBits usage,
                                         vk::raii::Buffer& buffer,
-                                        vk::raii::DeviceMemory& bufferMemory);
+                                        PooledMemory& bufferMemory);
 
     void bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
 

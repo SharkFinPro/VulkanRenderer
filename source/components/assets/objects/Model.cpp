@@ -136,10 +136,10 @@ namespace vke {
                                       const vk::DeviceSize bufferSize,
                                       const vk::BufferUsageFlagBits usage,
                                       vk::raii::Buffer& buffer,
-                                      vk::raii::DeviceMemory& bufferMemory)
+                                      PooledMemory& bufferMemory)
   {
+    PooledMemory stagingBufferMemory;
     vk::raii::Buffer stagingBuffer = nullptr;
-    vk::raii::DeviceMemory stagingBufferMemory = nullptr;
     Buffers::createBuffer(
       logicalDevice,
       bufferSize,
@@ -259,8 +259,8 @@ namespace vke {
                            const vk::AccelerationStructureBuildSizesInfoKHR& buildSizesInfo,
                            const uint32_t primitiveCount) const
   {
+    PooledMemory scratchBufferMemory;
     vk::raii::Buffer scratchBuffer = nullptr;
-    vk::raii::DeviceMemory scratchBufferMemory = nullptr;
 
     Buffers::createBuffer(
       logicalDevice,

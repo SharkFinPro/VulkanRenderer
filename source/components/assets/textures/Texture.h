@@ -1,6 +1,7 @@
 #ifndef VKE_TEXTURE_H
 #define VKE_TEXTURE_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include <imgui.h>
 #include <vulkan/vulkan_raii.hpp>
@@ -29,8 +30,9 @@ namespace vke {
     // Removes the ImGui descriptor set, then destroys the view, sampler, image and memory.
     void destroyVulkanObjects() override;
 
+    // Declared before the image bound to it, so the image is destroyed first
+    PooledMemory m_textureImageMemory;
     vk::raii::Image m_textureImage = nullptr;
-    vk::raii::DeviceMemory m_textureImageMemory = nullptr;
     vk::raii::ImageView m_textureImageView = nullptr;
     vk::raii::Sampler m_textureSampler = nullptr;
 

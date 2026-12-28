@@ -39,7 +39,7 @@ namespace vke {
     {
       auto& [memory, image, view] = m_attachments[i];
 
-      auto [newImage, newMemory] = createSampledAttachmentImage(logicalDevice, m_extent, formats[i],
+      auto [newMemory, newImage] = createSampledAttachmentImage(logicalDevice, m_extent, formats[i],
                                                                 vk::ImageUsageFlagBits::eColorAttachment);
       image = std::move(newImage);
       memory = std::move(newMemory);

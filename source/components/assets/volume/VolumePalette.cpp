@@ -136,8 +136,13 @@ namespace vke {
     // Frames in flight may still sample the arrays and read the buffer
     m_logicalDevice->retire(std::move(m_albedo));
     m_logicalDevice->retire(std::move(m_specular));
-    m_logicalDevice->retireHandles(std::move(m_buffer));
-    m_logicalDevice->retireHandles(std::move(m_bufferMemory));
+    // One item, so the buffer is destroyed before its memory is returned
+    struct Retired {
+      PooledMemory memory;
+      vk::raii::Buffer buffer;
+    };
+
+    m_logicalDevice->retireHandles(Retired { .memory = std::move(m_bufferMemory), .buffer = std::move(m_buffer) });
   }
 
   std::shared_ptr<VolumePalette> VolumePalette::createDefault(const VolumePaletteContext& context)

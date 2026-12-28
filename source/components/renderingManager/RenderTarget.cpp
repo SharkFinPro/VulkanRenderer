@@ -1070,11 +1070,11 @@ namespace vke {
     constexpr vk::DeviceSize exposureSize = 16;
     constexpr vk::DeviceSize histogramSize = s_exposureHistogramBins * sizeof(uint32_t);
 
-    Buffers::createPooledBuffer(m_logicalDevice, histogramSize, usage, vk::MemoryPropertyFlagBits::eDeviceLocal,
-                                m_histogramBuffer, m_histogramMemory);
+    Buffers::createBuffer(m_logicalDevice, histogramSize, usage, vk::MemoryPropertyFlagBits::eDeviceLocal,
+                          m_histogramBuffer, m_histogramMemory);
 
-    Buffers::createPooledBuffer(m_logicalDevice, exposureSize, usage, vk::MemoryPropertyFlagBits::eDeviceLocal,
-                                m_exposureBuffer, m_exposureMemory);
+    Buffers::createBuffer(m_logicalDevice, exposureSize, usage, vk::MemoryPropertyFlagBits::eDeviceLocal,
+                          m_exposureBuffer, m_exposureMemory);
 
     const std::array<vk::DescriptorBufferInfo, 2> infos {{
       { .buffer = *m_histogramBuffer, .offset = 0, .range = histogramSize },

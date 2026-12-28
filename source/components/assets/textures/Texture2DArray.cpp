@@ -235,7 +235,7 @@ namespace vke {
 
     m_mipLevels = static_cast<uint32_t>(std::bit_width(std::max(extent.width, extent.height)));
 
-    auto [image, imageMemory] = Images::createImage(
+    auto [imageMemory, image] = Images::createImage(
       logicalDevice,
       {
         {},

@@ -47,9 +47,9 @@ namespace vke {
       ? vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil
       : vk::ImageAspectFlags(vk::ImageAspectFlagBits::eDepth);
 
-    auto [velocityImage, velocityMemory] =
+    auto [velocityMemory, velocityImage] =
       createSampledAttachmentImage(logicalDevice, m_extent, velocityFormat, vk::ImageUsageFlagBits::eColorAttachment);
-    auto [depthImage, depthMemory] = createSampledAttachmentImage(logicalDevice, m_extent, depthFormat,
+    auto [depthMemory, depthImage] = createSampledAttachmentImage(logicalDevice, m_extent, depthFormat,
                                                                   vk::ImageUsageFlagBits::eDepthStencilAttachment);
 
     m_velocityImage = std::move(velocityImage);

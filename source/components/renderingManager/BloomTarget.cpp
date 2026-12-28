@@ -47,7 +47,7 @@ namespace vke {
   {
     const BloomExtent levelZero = bloomLevelExtent({ m_viewExtent.width, m_viewExtent.height }, 0);
 
-    auto [image, memory] = Images::createImage(
+    auto [memory, image] = Images::createImage(
       logicalDevice,
       {
         .extent = { .width = levelZero.width, .height = levelZero.height, .depth = 1 },

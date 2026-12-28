@@ -62,7 +62,7 @@ namespace vke {
   FogTarget::Volume FogTarget::createVolume(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                             const vk::ImageUsageFlags usage) const
   {
-    auto [image, memory] = Images::createImage(
+    auto [memory, image] = Images::createImage(
       logicalDevice,
       {
         .extent = { .width = m_grid.width, .height = m_grid.height, .depth = s_fogSliceCount },
@@ -114,7 +114,7 @@ namespace vke {
                             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                             frame.buffer, frame.memory);
 
-      frame.mapped = frame.memory.mapMemory(0, sizeof(FogUniform), vk::MemoryMapFlags{});
+      frame.mapped = frame.memory.map();
 
       auto sets = logicalDevice->allocateDescriptorSets({
         .descriptorPool = *m_descriptorPool,

@@ -402,6 +402,8 @@ namespace vke {
     }
 
     frame.tlas = nullptr;
+    // Still here when creating the structure for it threw; the buffer goes before its memory is returned
+    frame.tlasBuffer.buffer.clear();
     frame.tlasBuffer = {};
 
     Buffers::createBuffer(
@@ -1070,8 +1072,7 @@ namespace vke {
       return;
     }
 
-    // Retired rather than destroyed, so nothing here depends on which frames could still be using it.
-    // Freeing the memory unmaps it.
+    // Retired rather than destroyed, so nothing here depends on which frames could still be using it
     if (*mappedBuffer.buffer)
     {
       m_logicalDevice->retireHandles(std::move(mappedBuffer));
@@ -1088,7 +1089,7 @@ namespace vke {
       mappedBuffer.memory
     );
 
-    mappedBuffer.data = mappedBuffer.memory.mapMemory(0, vk::WholeSize);
+    mappedBuffer.data = mappedBuffer.memory.map();
     mappedBuffer.size = size;
   }
 

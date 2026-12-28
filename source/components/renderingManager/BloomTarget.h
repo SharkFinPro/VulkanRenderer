@@ -1,6 +1,7 @@
 #ifndef VKE_BLOOMTARGET_H
 #define VKE_BLOOMTARGET_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "Bloom.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
@@ -48,7 +49,7 @@ namespace vke {
     vk::Extent2D m_viewExtent;
 
     // Declared in the order they are destroyed in reverse: the sets' pool, the views, the image, its memory
-    vk::raii::DeviceMemory m_memory = nullptr;
+    PooledMemory m_memory;
     vk::raii::Image m_image = nullptr;
     std::vector<vk::raii::ImageView> m_levelViews;
     vk::raii::DescriptorPool m_descriptorPool = nullptr;

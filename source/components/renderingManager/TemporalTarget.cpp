@@ -57,7 +57,7 @@ namespace vke {
   {
     for (size_t i = 0; i < m_images.size(); ++i)
     {
-      auto [image, memory] = Images::createImage(
+      auto [memory, image] = Images::createImage(
         logicalDevice,
         {
           .extent = { .width = m_extent.width, .height = m_extent.height, .depth = 1 },

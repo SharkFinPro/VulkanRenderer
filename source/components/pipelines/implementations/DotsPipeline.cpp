@@ -149,8 +149,8 @@ namespace vke {
 
     constexpr vk::DeviceSize bufferSize = sizeof(Particle) * PARTICLE_COUNT;
 
+    PooledMemory stagingBufferMemory;
     vk::raii::Buffer stagingBuffer{nullptr};
-    vk::raii::DeviceMemory stagingBufferMemory{nullptr};
 
     Buffers::createBuffer(logicalDevice, bufferSize,
                           vk::BufferUsageFlagBits::eTransferSrc,
@@ -163,8 +163,8 @@ namespace vke {
 
     for (size_t i = 0; i < logicalDevice->getMaxFramesInFlight(); i++)
     {
+      PooledMemory memory;
       vk::raii::Buffer buffer{nullptr};
-      vk::raii::DeviceMemory memory{nullptr};
 
       Buffers::createBuffer(logicalDevice, bufferSize,
                             vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst,

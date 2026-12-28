@@ -46,8 +46,8 @@ namespace vke {
 
     const vk::DeviceSize imageSize = file.byteCount();
 
+    PooledMemory stagingBufferMemory;
     vk::raii::Buffer stagingBuffer = nullptr;
-    vk::raii::DeviceMemory stagingBufferMemory = nullptr;
     Buffers::createBuffer(logicalDevice, imageSize, vk::BufferUsageFlagBits::eTransferSrc,
                           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                           stagingBuffer, stagingBufferMemory);
@@ -58,7 +58,7 @@ namespace vke {
 
     file.pixels.reset();
 
-    auto [image, imageMemory] = Images::createImage(
+    auto [imageMemory, image] = Images::createImage(
       logicalDevice,
       {
         {},

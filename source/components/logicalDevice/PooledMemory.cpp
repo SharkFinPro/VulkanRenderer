@@ -1,36 +1,39 @@
 #include "PooledMemory.h"
-#include "LogicalDevice.h"
+#include "DeviceMemoryAllocator.h"
+#include <cstddef>
 #include <utility>
 
 namespace vke {
 
-  PooledMemory::PooledMemory(LogicalDevice* device,
-                             const PooledMemoryKey& key,
-                             PooledBlock&& block)
-    : m_device(device),
-      m_key(key),
-      m_block(std::move(block))
+  PooledMemory::PooledMemory(DeviceMemoryAllocator& allocator,
+                             DeviceMemoryBlock& block,
+                             const vk::DeviceSize offset,
+                             const vk::DeviceSize size)
+    : m_allocator(&allocator),
+      m_block(&block),
+      m_offset(offset),
+      m_size(size)
   {
   }
 
   PooledMemory::PooledMemory(PooledMemory&& other) noexcept
-    : m_device(std::exchange(other.m_device, nullptr)),
-      m_key(other.m_key),
-      m_block(std::move(other.m_block))
+    : m_allocator(std::exchange(other.m_allocator, nullptr)),
+      m_block(std::exchange(other.m_block, nullptr)),
+      m_offset(std::exchange(other.m_offset, 0)),
+      m_size(std::exchange(other.m_size, 0))
   {
-    other.m_block.mapped = nullptr;
   }
 
   PooledMemory& PooledMemory::operator=(PooledMemory&& other) noexcept
   {
     if (this != &other)
     {
-      release();
+      clear();
 
-      m_device = std::exchange(other.m_device, nullptr);
-      m_key = other.m_key;
-      m_block = std::move(other.m_block);
-      other.m_block.mapped = nullptr;
+      m_allocator = std::exchange(other.m_allocator, nullptr);
+      m_block = std::exchange(other.m_block, nullptr);
+      m_offset = std::exchange(other.m_offset, 0);
+      m_size = std::exchange(other.m_size, 0);
     }
 
     return *this;
@@ -38,33 +41,40 @@ namespace vke {
 
   PooledMemory::~PooledMemory()
   {
-    release();
+    clear();
   }
 
   const vk::raii::DeviceMemory& PooledMemory::get() const
   {
-    return m_block.memory;
+    return m_block->memory;
+  }
+
+  vk::DeviceSize PooledMemory::getOffset() const
+  {
+    return m_offset;
+  }
+
+  vk::DeviceSize PooledMemory::getSize() const
+  {
+    return m_size;
   }
 
   void* PooledMemory::map()
   {
-    if (!m_block.mapped)
-    {
-      m_block.mapped = m_block.memory.mapMemory(0, vk::WholeSize);
-    }
-
-    return m_block.mapped;
+    return static_cast<std::byte*>(m_allocator->map(*m_block)) + m_offset;
   }
 
-  void PooledMemory::release()
+  void PooledMemory::clear()
   {
-    if (m_device && *m_block.memory)
+    if (m_allocator)
     {
-      m_device->releaseToPool(m_key, std::move(m_block));
+      m_allocator->free(*m_block, m_offset);
     }
 
-    m_block = {};
-    m_device = nullptr;
+    m_allocator = nullptr;
+    m_block = nullptr;
+    m_offset = 0;
+    m_size = 0;
   }
 
 } // namespace vke

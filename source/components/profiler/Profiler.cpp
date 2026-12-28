@@ -24,6 +24,19 @@ namespace vke {
       };
     }
 
+    [[nodiscard]] FrameStatistics::Memory memoryUsage(const LogicalDevice& logicalDevice)
+    {
+      const MemoryStatistics engine = logicalDevice.getMemoryStatistics();
+
+      FrameStatistics::Memory memory = logicalDevice.getPhysicalDevice()->getMemoryUsage();
+      memory.engineUsedBytes = engine.usedBytes;
+      memory.engineReservedBytes = engine.reservedBytes;
+      memory.allocationCount = engine.allocationCount;
+      memory.maxAllocationCount = engine.maxAllocationCount;
+
+      return memory;
+    }
+
   } // namespace
 
   Profiler::Profiler(std::shared_ptr<LogicalDevice> logicalDevice)
@@ -180,7 +193,7 @@ namespace vke {
     if (m_logicalDevice)
     {
       m_current.resources = residentCounts(*m_logicalDevice);
-      m_current.memory = m_logicalDevice->getPhysicalDevice()->getMemoryUsage();
+      m_current.memory = memoryUsage(*m_logicalDevice);
     }
 
     m_current.pendingUploadBytes = pendingUploadBytes;
