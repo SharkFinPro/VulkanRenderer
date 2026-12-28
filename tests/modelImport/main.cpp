@@ -172,6 +172,39 @@ namespace {
     check(nearTriangles == 2 && farTriangles == 2, "two objects: both objects present");
   }
 
+  // glTF's doubleSided reaches the import, one two-sided material being enough for the merged model
+  void checkDoubleSided(const std::filesystem::path& directory)
+  {
+    // One triangle: three positions, then three 16 bit indices
+    {
+      std::ofstream binary(directory / "sided.bin", std::ios::binary);
+      constexpr float positions[9] { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
+      constexpr uint16_t indices[4] { 0, 1, 2, 0 };
+      binary.write(reinterpret_cast<const char*>(positions), sizeof(positions));
+      binary.write(reinterpret_cast<const char*>(indices), sizeof(indices));
+    }
+
+    const auto gltf = [](const std::string& materials) {
+      const std::string primitive = R"({"attributes":{"POSITION":0},"indices":1,"material":)";
+
+      return std::string(R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)") +
+             R"("meshes":[{"primitives":[)" + primitive + "0}," + primitive + "1}]}]," +
+             R"("materials":[)" + materials + "]," +
+             R"("buffers":[{"uri":"sided.bin","byteLength":44}],)" +
+             R"("bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":6}],)" +
+             R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],)" +
+             R"("max":[1,1,0]},{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+    };
+
+    const std::string plain = R"({"name":"a"},{"name":"b","doubleSided":false})";
+    const std::string mixed = R"({"name":"a"},{"name":"b","doubleSided":true})";
+
+    check(!load(writeObj(directory, "plain.gltf", gltf(plain))).doubleSided, "gltf: one-sided materials");
+    check(load(writeObj(directory, "mixed.gltf", gltf(mixed))).doubleSided, "gltf: one double-sided material");
+    check(!load(writeObj(directory, "obj.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")).doubleSided,
+          "obj: nothing says double-sided");
+  }
+
   void checkLinesAndPoints(const std::filesystem::path& directory)
   {
     const auto path = writeObj(directory, "mixed.obj",
@@ -253,6 +286,7 @@ int main()
   {
     checkMissingTextureCoordinates(directory);
     checkTwoObjects(directory);
+    checkDoubleSided(directory);
     checkLinesAndPoints(directory);
     checkNothingToDraw(directory);
     checkTextureCoordinates(directory);

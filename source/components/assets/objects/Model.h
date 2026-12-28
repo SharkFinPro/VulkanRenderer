@@ -50,6 +50,10 @@ namespace vke {
 
     [[nodiscard]] const std::vector<uint32_t>& getIndices() const;
 
+    // Whether the model file marks a material double-sided (glTF's doubleSided). The meshes are drawn as one, so one
+    // such material says it for the whole model. Nothing turns it on by itself: pass it to RenderObject::setTwoSided.
+    [[nodiscard]] bool isDoubleSided() const;
+
     // Local-space bounds of the vertex positions.
     [[nodiscard]] const AABB& getBounds() const;
 
@@ -60,6 +64,7 @@ namespace vke {
     std::vector<Vertex> m_vertices;
     std::vector<uint32_t> m_indices;
     AABB m_bounds;
+    bool m_doubleSided = false;
 
     PooledMemory m_vertexBufferMemory;
     vk::raii::Buffer m_vertexBuffer = nullptr;
