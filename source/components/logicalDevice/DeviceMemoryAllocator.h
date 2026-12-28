@@ -21,7 +21,7 @@ namespace vke {
     bool deviceAddress = false;
     // A buffer or a linearly tiled image
     bool linear = true;
-    // Set when the driver wants the image in an allocation of its own
+    // Set when the image gets an allocation of its own (needsDedicatedImageMemory)
     vk::Image dedicatedImage = nullptr;
   };
 
@@ -116,6 +116,11 @@ namespace vke {
     [[nodiscard]] PooledMemory takeRange(DeviceMemoryBlock& block,
                                          const MemoryRequest& request);
 
+    // Adds the block and takes its first range, or adds nothing when that throws; the lock is held
+    [[nodiscard]] PooledMemory takeFromNew(Blocks& blocks,
+                                           std::unique_ptr<DeviceMemoryBlock> block,
+                                           const MemoryRequest& request);
+
     // Adds the block to the list and the counts; the lock is held
     DeviceMemoryBlock& addBlock(Blocks& blocks,
                                 std::unique_ptr<DeviceMemoryBlock> block);
@@ -124,7 +129,7 @@ namespace vke {
     [[nodiscard]] std::unique_ptr<DeviceMemoryBlock> removeBlock(Blocks& blocks,
                                                                  const DeviceMemoryBlock& block) noexcept;
 
-    // Keeps a block that has just emptied, or returns it to be freed; the lock is held
+    // Keeps a block that has just emptied, or returns it or a smaller empty one to be freed; the lock is held
     [[nodiscard]] std::unique_ptr<DeviceMemoryBlock> keepOrRemove(DeviceMemoryBlock& block) noexcept;
   };
 

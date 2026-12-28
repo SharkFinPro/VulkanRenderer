@@ -81,7 +81,7 @@ namespace vke {
     }
     catch (...)
     {
-      // Out of host memory: the range stays taken
+      // Out of host memory: the range, and any free neighbors it was joining, stay out of use
       return;
     }
 
@@ -124,11 +124,14 @@ namespace vke {
           continue;
         }
 
-        m_idleBytes -= (*block)->ranges.getSize();
-        m_statistics.reservedBytes -= (*block)->ranges.getSize();
-        m_statistics.allocationCount--;
+        const uint64_t size = (*block)->ranges.getSize();
+
         discarded.push_back(std::move(*block));
         block = blocks.erase(block);
+
+        m_idleBytes -= size;
+        m_statistics.reservedBytes -= size;
+        m_statistics.allocationCount--;
       }
     }
   }
@@ -192,7 +195,7 @@ namespace vke {
 
     const std::lock_guard lock(m_mutex);
 
-    return takeRange(addBlock(m_dedicatedBlocks, std::move(block)), request);
+    return takeFromNew(m_dedicatedBlocks, std::move(block), request);
   }
 
   PooledMemory DeviceMemoryAllocator::allocateFromBlocks(const MemoryBlockKind& kind,
@@ -243,7 +246,7 @@ namespace vke {
 
     const std::lock_guard lock(m_mutex);
 
-    return takeRange(addBlock(m_sharedBlocks[kind], std::move(block)), request);
+    return takeFromNew(m_sharedBlocks[kind], std::move(block), request);
   }
 
   std::unique_ptr<DeviceMemoryBlock> DeviceMemoryAllocator::createBlock(const MemoryBlockKind& kind,
@@ -314,6 +317,23 @@ namespace vke {
     return { *this, block, *offset, request.size };
   }
 
+  PooledMemory DeviceMemoryAllocator::takeFromNew(Blocks& blocks,
+                                                  std::unique_ptr<DeviceMemoryBlock> block,
+                                                  const MemoryRequest& request)
+  {
+    DeviceMemoryBlock& added = addBlock(blocks, std::move(block));
+
+    try
+    {
+      return takeRange(added, request);
+    }
+    catch (...)
+    {
+      static_cast<void>(removeBlock(blocks, added));
+      throw;
+    }
+  }
+
   DeviceMemoryBlock& DeviceMemoryAllocator::addBlock(Blocks& blocks,
                                                      std::unique_ptr<DeviceMemoryBlock> block)
   {
@@ -355,18 +375,23 @@ namespace vke {
       return nullptr;
     }
 
-    const bool anotherIsEmpty = std::ranges::any_of(found->second, [&block](const auto& other) {
-      return other.get() != &block && other->ranges.isEmpty();
+    const auto other = std::ranges::find_if(found->second, [&block](const auto& candidate) {
+      return candidate.get() != &block && candidate->ranges.isEmpty();
     });
 
-    if (anotherIsEmpty || m_idleBytes + block.ranges.getSize() > s_maxIdleBytes)
+    const DeviceMemoryBlock* idle = other == found->second.end() ? nullptr : other->get();
+    const uint64_t idleSize = idle ? idle->ranges.getSize() : 0;
+    const uint64_t size = block.ranges.getSize();
+
+    // The larger of two empty blocks stays, since it serves more requests
+    if (idleSize >= size || m_idleBytes - idleSize + size > s_maxIdleBytes)
     {
       return removeBlock(found->second, block);
     }
 
-    m_idleBytes += block.ranges.getSize();
+    m_idleBytes = m_idleBytes - idleSize + size;
 
-    return nullptr;
+    return idle ? removeBlock(found->second, *idle) : nullptr;
   }
 
 } // namespace vke

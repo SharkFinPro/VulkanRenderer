@@ -220,9 +220,10 @@ Every buffer and image the engine creates is bound to a range of a few large all
   images, or optimal images, which makes `bufferImageGranularity` irrelevant).
 - The blocks of a kind start at 8 MB and double up to 64 MB, or an eighth of a smaller heap, and never exceed
   `maxMemoryAllocationSize`.
-- A request over half the largest block, and an image the driver wants alone (`VkMemoryDedicatedRequirements`), gets
-  an allocation of its own, freed as soon as it is released.
-- A block that empties is kept for reuse, one per kind and 256 MB in all; others are freed.
+- A request over half the largest block gets an allocation of its own, freed as soon as it is released. So does an
+  image the driver requires alone (`VkMemoryDedicatedRequirements`), or prefers alone from 8 MB up: smaller ones share,
+  so that many textures stay below the allocation limit on a driver that prefers it for all.
+- A block that empties is kept for reuse, one per kind (the largest) and 256 MB in all; others are freed.
 - When the driver is out of memory or allocations, every empty block is freed and the allocation tried again, then
   smaller blocks down to the request's own size.
 - A buffer with `eShaderDeviceAddress` usage is aligned to at least 256 bytes. Its memory requirements do not cover

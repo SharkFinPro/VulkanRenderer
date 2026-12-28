@@ -171,6 +171,13 @@ namespace vke {
     return size > maxBlockSize / 2;
   }
 
+  bool needsDedicatedImageMemory(const uint64_t size,
+                                 const bool driverPrefers,
+                                 const bool driverRequires)
+  {
+    return driverRequires || (driverPrefers && size >= s_minPreferredDedicatedBytes);
+  }
+
   uint64_t newMemoryBlockSize(const size_t blockCount,
                               const uint64_t size,
                               const uint64_t maxBlockSize)

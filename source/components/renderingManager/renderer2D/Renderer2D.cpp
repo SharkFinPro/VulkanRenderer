@@ -266,6 +266,8 @@ namespace vke {
       m_logicalDevice->retireHandles(std::move(instanceBuffer));
     }
 
+    // A failed allocation may have left a buffer, which goes before its memory
+    instanceBuffer.buffer.clear();
     instanceBuffer = {};
 
     const size_t capacity = std::bit_ceil(std::max(count, s_minimumInstanceCapacity));

@@ -53,6 +53,10 @@ namespace vke {
   inline constexpr uint64_t s_initialMemoryBlockBytes = 8ull * 1024 * 1024;
   inline constexpr uint64_t s_maxMemoryBlockBytes = 64ull * 1024 * 1024;
 
+  // Images below this share blocks even when the driver prefers otherwise, so that many textures do not reach the
+  // device's allocation limit
+  inline constexpr uint64_t s_minPreferredDedicatedBytes = 8ull * 1024 * 1024;
+
   // The largest shared block in a heap: at most an eighth of it, so that one block does not use up a small heap
   [[nodiscard]] uint64_t maxMemoryBlockSize(uint64_t heapSize,
                                             uint64_t maxAllocationSize);
@@ -60,6 +64,11 @@ namespace vke {
   // Whether a request gets an allocation of its own rather than a part of a shared block
   [[nodiscard]] bool needsDedicatedMemory(uint64_t size,
                                           uint64_t maxBlockSize);
+
+  // Whether an image gets an allocation of its own for what the driver reports about it (VkMemoryDedicatedRequirements)
+  [[nodiscard]] bool needsDedicatedImageMemory(uint64_t size,
+                                               bool driverPrefers,
+                                               bool driverRequires);
 
   // The size of the next shared block, for a request that does not need a dedicated allocation
   [[nodiscard]] uint64_t newMemoryBlockSize(size_t blockCount,

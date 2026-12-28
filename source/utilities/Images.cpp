@@ -2,6 +2,7 @@
 #include "Buffers.h"
 #include "components/commandBuffer/SingleUseCommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/logicalDevice/MemorySuballocator.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include <stdexcept>
 #include <unordered_map>
@@ -18,13 +19,16 @@ namespace vke::Images {
       const auto& requirements = chain.get<vk::MemoryRequirements2>().memoryRequirements;
       const auto& dedicated = chain.get<vk::MemoryDedicatedRequirements>();
 
+      const bool alone = needsDedicatedImageMemory(requirements.size, dedicated.prefersDedicatedAllocation,
+                                                   dedicated.requiresDedicatedAllocation);
+
       return logicalDevice.allocateMemory({
         .size = requirements.size,
         .alignment = requirements.alignment,
         .memoryType = logicalDevice.getPhysicalDevice()->findMemoryType(requirements.memoryTypeBits,
                                                                         imageConfig.properties),
         .linear = imageConfig.tiling == vk::ImageTiling::eLinear,
-        .dedicatedImage = dedicated.prefersDedicatedAllocation || dedicated.requiresDedicatedAllocation ? image : nullptr
+        .dedicatedImage = alone ? image : nullptr
       });
     }
 

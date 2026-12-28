@@ -34,6 +34,8 @@ namespace vke {
       logicalDevice.retireHandles(std::move(*this));
     }
 
+    // A failed allocation may have left a buffer, which goes before its memory
+    m_buffer.clear();
     *this = {};
   }
 

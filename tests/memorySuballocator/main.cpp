@@ -245,6 +245,11 @@ namespace {
     CHECK(vke::needsDedicatedMemory(32 * MiB + 1, 64 * MiB));
     CHECK(vke::needsDedicatedMemory(16 * MiB + 1, 32 * MiB));
 
+    CHECK(!vke::needsDedicatedImageMemory(8 * MiB - 1, true, false));
+    CHECK(vke::needsDedicatedImageMemory(8 * MiB, true, false));
+    CHECK(vke::needsDedicatedImageMemory(1, false, true));
+    CHECK(!vke::needsDedicatedImageMemory(8 * MiB, false, false));
+
     CHECK(vke::newMemoryBlockSize(0, 100, 64 * MiB) == 8 * MiB);
     CHECK(vke::newMemoryBlockSize(1, 100, 64 * MiB) == 16 * MiB);
     CHECK(vke::newMemoryBlockSize(2, 100, 64 * MiB) == 32 * MiB);
