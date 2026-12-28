@@ -74,13 +74,14 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
   whatever order the GPU's atomics give). `trimParticleSpawns` keeps the youngest spawns at the same rate: none older
   than `lifetime.max`, which would spawn dead, and at most `maxParticles`; a spawn that is past its own lifetime
   takes no slot. When a full system drops spawns, which ones it drops follows the same atomics. A prewarm (looping
-  and `prewarm`, at creation, `restart` and reallocation) spawns one full cycle's worth at once over the duration,
-  trimmed the same way.
-- A system's buffers for every frame slot share two ranges of device memory, one device local (particles, index lists and the sort
-  list, an 8-byte entry for each of `particleSortCount` slots, the capacity rounded up to a power of two; binding 6 of
-  the system's set, which the sort writes per view and the vertex shader reads) and
-  one host visible (parameters and counters, in device-local memory when the device can map it, since every spawn's
-  atomics touch the counters).
+  and `prewarm`, while playing, at creation, `restart` and reallocation) spawns at once what the emitter would have
+  emitted in the `lifetime.max` before its place in the cycle had it always run (`prewarmSpawns`), spread over that
+  time and trimmed the same way.
+- A system's buffers for every frame slot share two ranges of device memory, one device local (particles, index lists
+  and the sort list, an 8-byte entry for each of `particleSortCount` slots, the capacity rounded up to a power of
+  two; binding 6 of the system's set, which the sort writes per view and the vertex shader reads) and one host
+  visible (parameters and counters, in device-local memory when the device can map it, since every spawn's atomics
+  touch the counters).
 - `setDescription` keeps the clock's time and the live particles. A different `space` converts them at the next
   step by that step's model (to world) or its inverse (to local, clearing them when it has none), so they stay where
   they were. A different `maxParticles` reallocates the buffers (retired, not waited on) and clears the particles.
