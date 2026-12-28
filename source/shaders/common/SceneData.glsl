@@ -10,9 +10,12 @@ struct ObjectData {
   vec4 textureTransform; // For transformTextureCoord: the object's texture scale and offset
   uint pickId;       // 1-based picking id, or 0 when the submission is not pickable
   float reflectivity; // The object's, which only the ray traced views' G-buffer reads
-  uint pad1;
-  uint pad2;
+  uint flags;        // Per-object bits (objectMirroredFlag)
+  uint pad;
 };
+
+// The model matrix mirrors the object; set for two-sided objects only
+const uint objectMirroredFlag = 1u;
 
 layout(std430, set = 0, binding = 0) readonly buffer ObjectTable {
   ObjectData objects[];

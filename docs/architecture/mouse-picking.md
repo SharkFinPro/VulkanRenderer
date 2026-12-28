@@ -24,6 +24,9 @@ and update it in the same change when that behavior moves. The pick request book
   `RenderingManager` sets, then the offset is scaled by the picking image's extent over the size the image is
   displayed at, since window coordinates aren't pixels on high-density displays.
 
+A [two-sided object](rendering.md#two-sided-objects) is picked from both sides, and so is any `texturedPlane`; any
+other is picked only where its front faces draw.
+
 ## Results
 
 - `Renderer3D::getPickResult()` returns a `PickResult` (object, triangle index, world position unprojected from the

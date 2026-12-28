@@ -1,5 +1,6 @@
 #include "Renderer3D.h"
 #include "MousePicker.h"
+#include "ObjectFlags.h"
 #include "ObjectTable.h"
 #include "PushConstantStages.h"
 #include "Renderer3DPushConstants.h"
@@ -139,8 +140,8 @@ namespace {
       .normalMatrix = glm::mat3x4(glm::transpose(glm::inverse(glm::mat3(model)))),
       .pickId = pickId,
       .reflectivity = 0.0f,
-      .pad1 = 0,
-      .pad2 = 0
+      .flags = 0,
+      .pad = 0
     };
   }
 
@@ -599,6 +600,7 @@ namespace vke {
 
     entry = makeObjectData(model, pickId);
     entry.reflectivity = object.getReflectivity();
+    entry.flags = objectFlags(model, object.isTwoSided());
 
     // One time for the whole frame, so every submission, view and pass sees the texture at the same place
     object.advanceTextureScroll(m_frameTime);
@@ -609,7 +611,7 @@ namespace vke {
       *previousEntry = object.getTransformHistory().advance(model, m_sceneFrame);
     }
 
-    m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get() });
+    m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get(), object.isTwoSided() });
 
     m_slotBounds.push_back(transformAABB(object.getModel()->getBounds(), model));
   }
@@ -748,7 +750,8 @@ namespace vke {
         distance = glm::dot(toBounds, toBounds);
       }
 
-      m_drawItems.push_back({ nullptr, nullptr, draw.maskValue, m_volumeDrawChunks[drawIndex].slot, chunk.mesh, distance, 0, draw.surface->getPalette() });
+      m_drawItems.push_back({ nullptr, nullptr, draw.maskValue, m_volumeDrawChunks[drawIndex].slot, chunk.mesh, distance, 0,
+                              0, draw.surface->getPalette() });
     };
 
     if (firstDraw == 0 && drawCount == m_volumeSurfacesToRender.size())
@@ -841,7 +844,8 @@ namespace vke {
   {
     const SlotKey& key = m_slotKeys[slot];
 
-    return { key.model, byMaterial ? key.material : nullptr, maskValue, slot };
+    return { .model = key.model, .material = byMaterial ? key.material : nullptr, .maskValue = maskValue, .slot = slot,
+             .twoSided = key.twoSided };
   }
 
   void Renderer3D::addVisibleDrawItem(const Frustum& frustum,
@@ -1520,8 +1524,9 @@ namespace vke {
   {
     const auto& commandBuffer = renderInfo->commandBuffer;
     const PipelineType velocityType = variant.type;
+    bool twoSided = runs.front().twoSided;
 
-    pipelineManager->bindGraphicsPipeline(commandBuffer, velocityType);
+    pipelineManager->bindGraphicsPipeline(commandBuffer, velocityType, twoSided);
 
     pipelineManager->bindGraphicsPipelineDescriptorSet(
       commandBuffer, velocityType, m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);
@@ -1538,6 +1543,8 @@ namespace vke {
 
     for (const DrawRun& run : runs)
     {
+      pipelineManager->bindSidedness(commandBuffer, velocityType, run.twoSided, twoSided);
+
       // Only a variant whose layout has the range (the curtains', whose vertex shader reads them) gets the constants
       if (variant.pushesConstants && run.parameters != pushedParameters)
       {
@@ -1699,9 +1706,13 @@ namespace vke {
       return object->getRefractivity() > 0.0f;
     });
 
+    const bool tracedTwoSided = std::ranges::any_of(m_rayTracedRenderObjects, [](const auto& object) {
+      return object->isTwoSided();
+    });
+
     RenderInfo reachable = *renderInfo;
     reachable.rayFeatures = reachableRayQueryFeatures(renderInfo->rayFeatures, m_viewClassesExact, tracedGlass,
-                                                      !m_volumeSurfacesToRender.empty());
+                                                      !m_volumeSurfacesToRender.empty(), tracedTwoSided);
 
     m_rayTracer->shadeView(&reachable, pipelineManager, lightingManager, rayTracingOutputDescriptorSet, gbufferSet);
   }
@@ -1731,6 +1742,7 @@ namespace vke {
       const float reflectivity = object.getReflectivity();
 
       scene.refraction = scene.refraction || object.getRefractivity() > 0.0f;
+      scene.twoSidedObjects = scene.twoSidedObjects || object.isTwoSided();
       scene.mirroredObjects = scene.mirroredObjects || glm::determinant(glm::mat3(object.getModelMatrix())) < 0.0f;
       scene.reflectivityOutOfRange = scene.reflectivityOutOfRange || !(reflectivity >= 0.0f && reflectivity <= 1.0f);
     }
@@ -2460,7 +2472,9 @@ namespace vke {
                                        const PipelineType pipelineType,
                                        const std::vector<DrawRun>& runs) const
   {
-    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType);
+    bool twoSided = runs.front().twoSided;
+
+    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType, twoSided);
 
     bindDescriptorSets(pipelineManager, lightingManager, renderInfo->commandBuffer, pipelineType, renderInfo->currentFrame);
 
@@ -2470,6 +2484,8 @@ namespace vke {
 
     for (const DrawRun& run : runs)
     {
+      pipelineManager->bindSidedness(renderInfo->commandBuffer, pipelineType, run.twoSided, twoSided);
+
       if (run.parameters != pushedParameters)
       {
         pushedParameters = run.parameters;

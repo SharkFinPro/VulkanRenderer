@@ -183,6 +183,36 @@ namespace {
     check(plainRuns.size() == 1 && plainRuns[0].parameters == 0, "items left at the default parameters group together");
   }
 
+  // A two-sided object takes another pipeline, so it never shares a run with a one-sided one, and a list's two-sided
+  // runs follow its one-sided ones so that a pass switches once
+  void checkSidedness()
+  {
+    std::vector<vke::DrawItem> items {
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 0, .twoSided = 1 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 1 },
+      { .model = model(1), .material = material(1), .maskValue = 0, .slot = 2, .twoSided = 1 },
+      { .model = model(1), .material = material(1), .maskValue = 0, .slot = 3 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 4, .twoSided = 1 }
+    };
+    std::vector<vke::DrawRun> runs;
+    std::array<uint32_t, 5> slots {};
+
+    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 0, runs);
+
+    check(runs.size() == 4, "sidedness starts a new run");
+    check(runs.size() == 4 && !runs[0].twoSided && !runs[1].twoSided && runs[2].twoSided && runs[3].twoSided,
+          "one-sided runs come first");
+
+    uint32_t twoSidedInstances = 0;
+
+    for (const vke::DrawRun& run : runs)
+    {
+      twoSidedInstances += run.twoSided ? run.instanceCount : 0u;
+    }
+
+    check(twoSidedInstances == 3, "two-sided objects that share a model and material share a run");
+  }
+
   void checkAppendsToRuns()
   {
     // Each pass's runs go into their own vector, but buildDrawRuns appends, so earlier runs survive.
@@ -271,9 +301,9 @@ namespace {
     const auto* paletteA = reinterpret_cast<const vke::VolumePalette*>(&slots[0]);
     const auto* paletteB = reinterpret_cast<const vke::VolumePalette*>(&slots[1]);
     std::vector<vke::DrawItem> palettes {
-      { nullptr, nullptr, 0, 1, mesh(0), 1.0f, 0, paletteA },
-      { nullptr, nullptr, 0, 2, mesh(0), 2.0f, 0, paletteB },
-      { nullptr, nullptr, 0, 3, mesh(1), 3.0f, 0, paletteB }
+      { nullptr, nullptr, 0, 1, mesh(0), 1.0f, 0, 0, paletteA },
+      { nullptr, nullptr, 0, 2, mesh(0), 2.0f, 0, 0, paletteB },
+      { nullptr, nullptr, 0, 3, mesh(1), 3.0f, 0, 0, paletteB }
     };
     std::vector<vke::DrawRun> paletteRuns;
 
@@ -389,6 +419,7 @@ int main()
   checkGroupsByModel();
   checkGroupsByMaterialThenModel();
   checkMaskValueBreaksRuns();
+  checkSidedness();
   checkAppendsToRuns();
   checkParametersBreakRuns();
   checkMeshBreaksRuns();

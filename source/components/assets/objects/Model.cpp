@@ -92,6 +92,7 @@ namespace vke {
     ImportedModel imported = importModel(path, orientation);
     m_vertices = std::move(imported.vertices);
     m_indices = std::move(imported.indices);
+    m_doubleSided = imported.doubleSided;
   }
 
   void Model::computeBounds()
@@ -310,6 +311,11 @@ namespace vke {
   const std::vector<uint32_t>& Model::getIndices() const
   {
     return m_indices;
+  }
+
+  bool Model::isDoubleSided() const
+  {
+    return m_doubleSided;
   }
 
   const AABB& Model::getBounds() const

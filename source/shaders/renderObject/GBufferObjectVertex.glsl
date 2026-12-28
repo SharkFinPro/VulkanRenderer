@@ -1,5 +1,6 @@
 #include "../common/SceneData.glsl"
 #include "../common/VelocityData.glsl"
+#include "../common/TwoSided.glsl"
 
 // The G-buffer pass for the objects the standard object pipeline draws
 
@@ -24,7 +25,7 @@ void main()
   currentClip = velocityCamera.viewProjection * (objects[object].model * position);
   previousClip = velocityCamera.previousViewProjection * (previousModels[object] * position);
   fragTexCoord = transformTextureCoord(inTexCoord, objects[object].textureTransform);
-  fragNormal = mat3(objects[object].normalMatrix) * inNormal;
+  fragNormal = twoSidedVertexNormal(mat3(objects[object].normalMatrix) * inNormal, object);
 #ifdef VKE_GBUFFER_REFLECTIVITY
   fragReflectivity = objects[object].reflectivity;
 #endif

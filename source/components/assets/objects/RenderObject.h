@@ -93,6 +93,20 @@ namespace vke {
 
     [[nodiscard]] float getIndexOfRefraction() const;
 
+    // A two-sided object is drawn, lit, picked and traced from both sides of its triangles, a back face with its normal
+    // turned toward the viewer; for single sheets such as leaves or flags. Off by default. The front of a triangle is its
+    // counter-clockwise side, which its vertex normals must point to. Per pipeline: object, ellipticalDots,
+    // noisyEllipticalDots, cubeMap and snake stop culling back faces and turn their normals; curtain and bumpyCurtain
+    // draw both sides already and turn their normals; magnifyWhirlMosaic and texturedPlane are unlit and draw both sides
+    // already; crosses draws lines, which have no sides. Shadows, picking and ray tracing follow the option under every
+    // pipeline (an outline shows both sides without it).
+    //
+    // A two-sided sheet has no inside: its refractivity lets the traced ray through unbent from either side, blended by
+    // that share, and its index of refraction is ignored.
+    void setTwoSided(bool twoSided);
+
+    [[nodiscard]] bool isTwoSided() const;
+
     // The model matrix the renderer last submitted this object with, and the one before, for the velocity buffer. The
     // renderer keeps it (Renderer3D::updateSceneData); the application never sets it, and moving the object through the
     // setters is all it takes for the velocity to follow.
@@ -117,6 +131,7 @@ namespace vke {
     float m_reflectivity = 0.0f;
     float m_refractivity = 0.0f;
     float m_indexOfRefraction = 1.0f;
+    bool m_twoSided = false;
 
     // Written by the renderer while it records, through the const object it is handed
     mutable TransformHistory m_transformHistory;

@@ -192,4 +192,14 @@ namespace vke {
     return m_indexOfRefraction;
   }
 
+  void RenderObject::setTwoSided(const bool twoSided)
+  {
+    m_twoSided = twoSided;
+  }
+
+  bool RenderObject::isTwoSided() const
+  {
+    return m_twoSided;
+  }
+
 } // namespace vke

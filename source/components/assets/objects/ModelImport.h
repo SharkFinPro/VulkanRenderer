@@ -15,6 +15,8 @@ namespace vke {
   struct ImportedModel {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
+    // Whether any of the meshes' materials is two-sided (glTF's doubleSided)
+    bool doubleSided = false;
   };
 
   // Reads a model file with Assimp. Only triangles are kept; a missing texture coordinate is zero and a missing normal

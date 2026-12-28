@@ -544,6 +544,7 @@ namespace vke {
     struct SlotKey {
       const Model* model;
       const Material* material;
+      bool twoSided;
     };
 
     std::vector<SlotKey> m_slotKeys;

@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "../common/Perturb.glsl"
 #include "../common/SceneData.glsl"
+#include "../common/TwoSided.glsl"
 
 layout(push_constant) uniform CubeMapPC {
   vec3 position;
@@ -27,7 +28,7 @@ const vec3 WHITE = vec3(1.0, 1.0, 1.0);
 
 void main()
 {
-  vec3 Normal = normalize(fragNormal);
+  vec3 Normal = normalize(twoSidedFragmentNormal(fragNormal));
   vec3 Eye = normalize(fragPos - pc.position);
 
   vec4 nvx = texture(Noise3, pc.noiseFrequency * fragPos);

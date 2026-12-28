@@ -5,6 +5,7 @@
 #extension GL_EXT_control_flow_attributes : require
 #include "../common/SceneLighting.glsl"
 #include "../common/LightWalk.glsl"
+#include "../common/TwoSided.glsl"
 
 layout(push_constant) uniform PushConstants {
   float shininess;
@@ -45,25 +46,27 @@ void main()
   float t = smoothstep(1.0 - pc.blendFactor, 1.0 + pc.blendFactor, dist);
   vec3 fragColor = mix(ELLIPSECOLOR, OBJECTCOLOR, t);
 
+  const vec3 normal = twoSidedFragmentNormal(fragNormal);
+
   // now use fragColor in the per-fragment lighting equations:
   vec3 result = vec3(0);
   LightWalk points = pointLightWalk(fragPos);
 
   for (int i = nextLight(points); i >= 0; i = nextLight(points))
   {
-    result += StandardPointLightAffect(pointLights[i], fragColor, fragNormal, fragPos, camera.position, pc.shininess);
+    result += StandardPointLightAffect(pointLights[i], fragColor, normal, fragPos, camera.position, pc.shininess);
   }
 
   LightWalk spots = spotLightWalk(fragPos);
 
   for (int i = nextLight(spots); i >= 0; i = nextLight(spots))
   {
-    result += StandardSpotLightAffect(spotLights[i], fragColor, fragNormal, fragPos, camera.position, pc.shininess);
+    result += StandardSpotLightAffect(spotLights[i], fragColor, normal, fragPos, camera.position, pc.shininess);
   }
 
   for (int i = 0; i < numDirectionalLights; i++)
   {
-    result += StandardDirectionalLightAffect(directionalLights[i], fragColor, fragNormal, fragPos, camera.position, pc.shininess);
+    result += StandardDirectionalLightAffect(directionalLights[i], fragColor, normal, fragPos, camera.position, pc.shininess);
   }
 
   outColor = vec4(result, 1.0);

@@ -2,6 +2,7 @@
 #define VULKANPROJECT_RAYTRACER_H
 
 #include "components/logicalDevice/PooledMemory.h"
+#include "ObjectFlags.h"
 #include "RayViewClasses.h"
 #include "StaticShadowSet.h"
 #include "foliage/FoliageLayout.h"
@@ -43,7 +44,7 @@ namespace vke {
     float reflectivity = 0.0f;
     float refractivity = 0.0f;
     float indexOfRefraction = 1.0f;
-    float padding = 0.0f;
+    uint32_t flags = 0; // ObjectFlags.h
   };
 
   static_assert(sizeof(MeshInfo) == 48 && offsetof(MeshInfo, vertexOffset) == 16,

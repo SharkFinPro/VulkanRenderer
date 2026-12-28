@@ -253,7 +253,9 @@ namespace vke {
 
     const auto pipelineType = alphaTested ? PipelineType::mousePickingAlphaTested : PipelineType::mousePicking;
 
-    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType);
+    bool twoSided = runs.front().twoSided;
+
+    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType, twoSided);
 
     pipelineManager->bindGraphicsPipelineDescriptorSet(renderInfo->commandBuffer, pipelineType, sceneDescriptorSet, 0);
 
@@ -262,6 +264,8 @@ namespace vke {
 
     for (const DrawRun& run : runs)
     {
+      pipelineManager->bindSidedness(renderInfo->commandBuffer, pipelineType, run.twoSided, twoSided);
+
       if (alphaTested && run.material != boundMaterial)
       {
         boundMaterial = run.material;

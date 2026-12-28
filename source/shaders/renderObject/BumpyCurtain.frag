@@ -7,6 +7,7 @@
 #include "../common/LightWalk.glsl"
 #include "../common/Perturb.glsl"
 #include "../common/SceneData.glsl"
+#include "../common/TwoSided.glsl"
 
 layout(push_constant) uniform BumpyCurtainPC {
   float amplitude;
@@ -37,6 +38,7 @@ void main()
 
   vec3 n = PerturbNormal2(angx, angy, fragNormal);
   n = normalize(mat3(objects[fragObject].normalMatrix) * n);
+  n = twoSidedFragmentNormal(n);
 
   vec3 fragColor = vec3(1, 1, 1);
 

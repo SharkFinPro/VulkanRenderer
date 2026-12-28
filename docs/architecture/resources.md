@@ -20,7 +20,9 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
   file with no meshes or no triangles throws `std::runtime_error`. A model also comes from
   `AssetManager::createModel` with vertices and triangle indices held in memory (validated, `std::invalid_argument`
   otherwise), with the same buffers and BLAS as a loaded one.
-  `Model::getBounds` gives a model's local-space bounds.
+  `Model::getBounds` gives a model's local-space bounds, and `Model::isDoubleSided` whether the file marks a material
+  double-sided (`AI_MATKEY_TWOSIDED`; any mesh counts, since they draw as one). The application decides what to do
+  with it ([two-sided objects](rendering.md#two-sided-objects)).
 - A `RenderObject` is a model, a transform and a shared `Material`; it has no uniform buffer or descriptor set of its
   own.
 - A `Material` holds a texture and specular map with the descriptor set that binds them. `AssetManager` keeps one per

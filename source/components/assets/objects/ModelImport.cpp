@@ -62,6 +62,16 @@ namespace {
     }
   }
 
+  [[nodiscard]] bool isDoubleSided(const aiScene* scene,
+                                   const aiMesh* mesh)
+  {
+    int twoSided = 0;
+
+    return mesh->mMaterialIndex < scene->mNumMaterials &&
+           scene->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_TWOSIDED, twoSided) == aiReturn_SUCCESS &&
+           twoSided != 0;
+  }
+
 } // namespace
 
 namespace vke {
@@ -107,6 +117,7 @@ namespace vke {
       const auto firstVertex = static_cast<uint32_t>(model.vertices.size());
       appendVertices(mesh, orientationMatrix, model.vertices);
       appendTriangles(mesh, firstVertex, model.indices);
+      model.doubleSided = model.doubleSided || isDoubleSided(scene, mesh);
     }
 
     if (model.indices.empty())
