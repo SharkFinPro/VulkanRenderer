@@ -15,7 +15,11 @@ layout(location = 3) flat in vec4 fragSpriteCell;
 layout(location = 0) out vec4 outColor;
 
 // The sprite texture at the particle's flipbook frame, or a soft round sprite
+#ifdef VKE_FOGGED
 void shadeSprite()
+#else
+void main()
+#endif
 {
   if (hasFlag(PARTICLE_FLAG_TEXTURED))
   {
@@ -49,13 +53,17 @@ void shadeSprite()
   outColor = vec4(fragColor.rgb, alpha);
 }
 
+#ifdef VKE_FOGGED
 void main()
 {
   shadeSprite();
 
+  vec4 path = fogToFragment(gl_FragCoord.z);
+
 #ifdef VKE_FOG_ADDITIVE
-  outColor.rgb = fogAddedColor(outColor.rgb, fogToFragment(gl_FragCoord.z));
-#elif defined(VKE_FOGGED)
-  outColor.rgb = fogBlendedColor(outColor.rgb, fogToFragment(gl_FragCoord.z));
+  outColor.rgb = fogAddedColor(outColor.rgb, path);
+#else
+  outColor.rgb = fogBlendedColor(outColor.rgb, path);
 #endif
 }
+#endif
