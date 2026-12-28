@@ -275,7 +275,7 @@ namespace vke {
                           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                           instanceBuffer.buffer, instanceBuffer.memory);
 
-    instanceBuffer.mapped = instanceBuffer.memory.mapMemory(0, size);
+    instanceBuffer.mapped = instanceBuffer.memory.map();
     instanceBuffer.capacity = capacity;
   }
 

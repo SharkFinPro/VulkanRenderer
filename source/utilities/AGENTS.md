@@ -11,8 +11,8 @@ the home of the utility semantics below.
   only when it throws, so it is free to use on per-frame paths.
 - `EventSystem` is header-only with typed listener tuples (e.g. `FramebufferResizeEvent`). Listeners may add or
   remove listeners during emission: removals take effect immediately, additions from the next emission.
-- `Buffers` and `Images` are the low-level VkBuffer/VkImage helpers. `Buffers::createPooledBuffer` binds to a
-  `PooledMemory` block (rules in [resources.md](../../docs/architecture/resources.md)).
+- `Buffers` and `Images` are the low-level VkBuffer/VkImage helpers. Both bind to a
+  `PooledMemory` range (rules in [resources.md](../../docs/architecture/resources.md)).
 - `Bounds` (`AABB`, `transformAABB`) and `Frustum` (planes from a [0, 1]-depth view-projection) are the culling math.
   The box and sphere tests are conservative: they may keep an invisible object, never drop a visible one.
 - `FrameLimiter` keeps its deadline math separate from the clock, so it is tested with a fake clock. Sleep then

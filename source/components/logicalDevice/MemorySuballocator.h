@@ -1,0 +1,75 @@
+#ifndef VKE_MEMORYSUBALLOCATOR_H
+#define VKE_MEMORYSUBALLOCATOR_H
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
+#include <utility>
+
+namespace vke {
+
+  // The byte ranges of one block of memory. Engine independent, so it is tested without a GPU.
+  class MemorySuballocator {
+  public:
+    explicit MemorySuballocator(uint64_t size);
+
+    // The offset of size free bytes at a multiple of alignment, from the smallest free range found that holds them.
+    // Nothing when no range does, the size is 0 or the alignment is not a power of two. Alignment padding stays free.
+    [[nodiscard]] std::optional<uint64_t> allocate(uint64_t size,
+                                                   uint64_t alignment);
+
+    // Frees the range allocate returned at offset, joining it with its free neighbors. Returns its size, or 0 when
+    // nothing is allocated there.
+    uint64_t free(uint64_t offset);
+
+    [[nodiscard]] uint64_t getSize() const;
+
+    [[nodiscard]] uint64_t getUsedBytes() const;
+
+    [[nodiscard]] size_t getFreeRangeCount() const;
+
+    [[nodiscard]] bool isEmpty() const;
+
+  private:
+    uint64_t m_size = 0;
+    uint64_t m_usedBytes = 0;
+
+    std::map<uint64_t, uint64_t> m_free; // Size by offset
+    std::set<std::pair<uint64_t, uint64_t>> m_freeBySize; // Size, offset
+    std::map<uint64_t, uint64_t> m_allocated; // Size by offset
+
+    [[nodiscard]] std::set<std::pair<uint64_t, uint64_t>>::const_iterator findFit(uint64_t size,
+                                                                                  uint64_t alignment) const;
+
+    void insertFree(uint64_t offset,
+                    uint64_t size);
+
+    void eraseFree(std::map<uint64_t, uint64_t>::iterator range);
+  };
+
+  // Shared blocks start at this size and double with each block of their kind, up to the maximum
+  inline constexpr uint64_t s_initialMemoryBlockBytes = 8ull * 1024 * 1024;
+  inline constexpr uint64_t s_maxMemoryBlockBytes = 64ull * 1024 * 1024;
+
+  // The largest shared block in a heap: at most an eighth of it, so that one block does not use up a small heap
+  [[nodiscard]] uint64_t maxMemoryBlockSize(uint64_t heapSize,
+                                            uint64_t maxAllocationSize);
+
+  // Whether a request gets an allocation of its own rather than a part of a shared block
+  [[nodiscard]] bool needsDedicatedMemory(uint64_t size,
+                                          uint64_t maxBlockSize);
+
+  // The size of the next shared block, for a request that does not need a dedicated allocation
+  [[nodiscard]] uint64_t newMemoryBlockSize(size_t blockCount,
+                                            uint64_t size,
+                                            uint64_t maxBlockSize);
+
+  // What to try when a block of blockSize cannot be allocated: half of it, then the request's own size, then nothing
+  [[nodiscard]] std::optional<uint64_t> smallerMemoryBlockSize(uint64_t blockSize,
+                                                               uint64_t size);
+
+} // namespace vke
+
+#endif //VKE_MEMORYSUBALLOCATOR_H

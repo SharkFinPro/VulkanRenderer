@@ -39,8 +39,8 @@ namespace vke {
         slot.memory
       );
 
-      // Mapped for the slot's lifetime; freeing the memory unmaps it.
-      slot.mapped = slot.memory.mapMemory(0, bufferSize, vk::MemoryMapFlags{});
+      // Stays mapped while the slot holds the memory
+      slot.mapped = slot.memory.map();
     }
   }
 

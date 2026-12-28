@@ -1,6 +1,7 @@
 #ifndef VKE_IMAGES_H
 #define VKE_IMAGES_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 
@@ -23,8 +24,14 @@ namespace vke {
       vk::MemoryPropertyFlags properties;
     };
 
-    std::pair<vk::raii::Image, vk::raii::DeviceMemory> createImage(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                                   const ImageConfig& imageConfig);
+    // An image and the memory it is bound to, declared first so that the image is destroyed first
+    struct BoundImage {
+      PooledMemory memory;
+      vk::raii::Image image = nullptr;
+    };
+
+    [[nodiscard]] BoundImage createImage(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                         const ImageConfig& imageConfig);
 
     void transitionImageLayout(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                vk::CommandPool commandPool,

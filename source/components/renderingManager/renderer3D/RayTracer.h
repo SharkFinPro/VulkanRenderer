@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_RAYTRACER_H
 #define VULKANPROJECT_RAYTRACER_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "RayViewClasses.h"
 #include "StaticShadowSet.h"
 #include "foliage/FoliageLayout.h"
@@ -117,13 +118,13 @@ namespace vke {
   private:
     // Memory is declared first so that, on destruction, the buffer goes before the memory bound to it.
     struct DeviceBuffer {
-      vk::raii::DeviceMemory memory = nullptr;
+      PooledMemory memory;
       vk::raii::Buffer buffer = nullptr;
     };
 
     // A host-visible, coherent buffer that stays mapped for its whole life.
     struct MappedBuffer {
-      vk::raii::DeviceMemory memory = nullptr;
+      PooledMemory memory;
       vk::raii::Buffer buffer = nullptr;
       void* data = nullptr;
       vk::DeviceSize size = 0;

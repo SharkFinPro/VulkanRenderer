@@ -2,7 +2,7 @@
 
 The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes,
 and update it in the same change when that behavior moves. It covers `AssetManager`, materials, fonts, descriptor
-allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
+allocation, `Mesh` and the upload queue, device memory and deferred destruction.
 
 ## AssetManager
 
@@ -76,11 +76,11 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   takes no slot. When a full system drops spawns, which ones it drops follows the same atomics. A prewarm (looping
   and `prewarm`, at creation, `restart` and reallocation) spawns one full cycle's worth at once over the duration,
   trimmed the same way.
-- A system's buffers for every frame slot share two allocations, one device local (particles, index lists and the sort
+- A system's buffers for every frame slot share two ranges of device memory, one device local (particles, index lists and the sort
   list, an 8-byte entry for each of `particleSortCount` slots, the capacity rounded up to a power of two; binding 6 of
   the system's set, which the sort writes per view and the vertex shader reads) and
   one host visible (parameters and counters, in device-local memory when the device can map it, since every spawn's
-  atomics touch the counters), so a thousand small systems stay far from the device's allocation count.
+  atomics touch the counters).
 - `setDescription` keeps the clock's time and the live particles. A different `space` converts them at the next
   step by that step's model (to world) or its inverse (to local, clearing them when it has none), so they stay where
   they were. A different `maxParticles` reallocates the buffers (retired, not waited on) and clears the particles.
@@ -153,7 +153,7 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   (`logicalDevice/DeviceObject.h`).
 - A `DeviceObject` registers with its `LogicalDevice` (the newest-first set is the header-only `ShutdownRegistry.h`,
   headless test `shutdownRegistry`) and implements `destroyVulkanObjects()`, which destroys the
-  objects it owns (in reverse order of creation; a `PooledMemory` returns its block to the pool) with the device idle.
+  objects it owns (in reverse order of creation; a `PooledMemory` gives its range back) with the device idle.
   `shutdown()` runs that, unregisters and drops the object's device reference. It is idempotent, and the object is
   then inert: dropping it is safe at any time, it never keeps the device alive, and a call that needs the GPU
   (`requireActive`) throws `std::logic_error`. Only plain CPU state getters (transforms, names,
@@ -170,8 +170,8 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   retired resources are flushed; then `RenderingManager`, `PipelineManager`, the surface, `ComputingManager`,
   `LightingManager`, `AssetManager` and `UploadQueue` shut down; the queue is drained again; `shutdownObjects()` shuts
   down what the application still holds, newest first, while ImGui still exists (textures remove their ImGui descriptor
-  sets); then `ImGuiInstance`, `Window` and `LogicalDevice::shutdown()` (drain, pool trim, device destroyed). A
-  debug build asserts that the device has no other owner left.
+  sets); then `ImGuiInstance`, `Window` and `LogicalDevice::shutdown()` (drain, device memory freed, device
+  destroyed). A debug build asserts that the device has no other owner left and no memory range is still held.
 - After `LogicalDevice::shutdown()` retiring a resource is an error (asserted): everything a retired resource holds
   would have to be destroyed with a device that is gone. A new class that owns Vulkan objects and can be held by the
   application derives from `DeviceObject`; one that only a subsystem owns is reset by that subsystem's shutdown.
@@ -191,7 +191,7 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
 - `Mesh` (`AssetManager::createMesh`, `release(std::shared_ptr<Mesh>)`) is the non-blocking alternative to `Model`:
   an arbitrary vertex format (`MeshCreateInfo`: bytes, stride, position offset, triangle indices, optional BLAS), no
   CPU copy kept. `Model` keeps the synchronous path (CPU arrays, BLAS built and waited for at creation).
-- Creation allocates device-local buffers from the device's memory pool and enqueues one request on the
+- Creation allocates device-local buffers and enqueues one request on the
   `UploadQueue` (owned by `VulkanEngine`, created before `AssetManager`, frame thread only): a host-visible staging
   buffer filled at creation, the copies, and an optional BLAS build with its scratch buffer.
 - `RenderingManager` records the queue at the very start of the offscreen command buffer, oldest requests first up to
@@ -204,14 +204,35 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   on a mesh that is not ready is skipped, not an error. Frames that skip the offscreen pass record nothing, so
   uploads wait.
 
-## Pooled memory
+## Device memory
 
-- `utilities/Buffers` and `utilities/Images` are the low-level VkBuffer/VkImage helpers.
-- `Buffers::createPooledBuffer` binds a buffer to a `PooledMemory` block from `LogicalDevice::allocatePooledMemory`
-  (sizes rounded up to a quarter octave, at least 4 KB; blocks over 16 MB are exact and never pooled).
-- Destroying the block returns it to a pool keyed by memory type, size and device-address flag, capped at 256 MB of
-  idle blocks (other idle blocks are evicted in key order to make room, and an out-of-device-memory allocation frees
-  them all and retries once), and a host-visible block keeps its mapping across reuse.
-- Declare the `PooledMemory` before the buffer bound to it and retire both together, so the buffer is destroyed first
-  and the block is reused only after the last frame that could use it. `Mesh` (vertex, index, BLAS, scratch) and
-  `UploadQueue` (staging) use it.
+Every buffer and image the engine creates is bound to a range of a few large allocations, so the number of
+`VkDeviceMemory` objects stays far below `maxMemoryAllocationCount`. ImGui allocates its own.
+
+- `utilities/Buffers` and `utilities/Images` are the low-level VkBuffer/VkImage helpers. `Buffers::createBuffer` and
+  `Images::createImage` get the memory from `LogicalDevice::allocateMemory` and hand back a `PooledMemory`, the
+  move-only owner of one range (`get()`, `getOffset()`, `getSize()`, `map()`).
+- `DeviceMemoryAllocator` (`logicalDevice/`, safe to use from any thread) owns the blocks. Which bytes of a block are
+  taken is `MemorySuballocator`'s, and block sizes are the functions beside it: both are free of Vulkan and checked by
+  the `memorySuballocator` headless test. A range comes from the smallest free range found that holds it, and
+  neighboring free ranges are joined.
+- Blocks are shared by requests of one memory type, device-address flag and kind of resource (buffers and linear
+  images, or optimal images, which makes `bufferImageGranularity` irrelevant).
+- The blocks of a kind start at 8 MB and double up to 64 MB, or an eighth of a smaller heap, and never exceed
+  `maxMemoryAllocationSize`.
+- A request over half the largest block, and an image the driver wants alone (`VkMemoryDedicatedRequirements`), gets
+  an allocation of its own, freed as soon as it is released.
+- A block that empties is kept for reuse, one per kind and 256 MB in all; others are freed.
+- When the driver is out of memory or allocations, every empty block is freed and the allocation tried again, then
+  smaller blocks down to the request's own size.
+- A buffer with `eShaderDeviceAddress` usage is aligned to at least 256 bytes. Its memory requirements do not cover
+  what uses of the address need (acceleration structure scratch data up to 256, shader binding tables up to 64,
+  instances 16), and only a resource alone at the start of an allocation gets that for free.
+- A block is mapped whole, once, when a range of it is first mapped, and stays mapped; `map()` returns the range's
+  part of it. So nothing else maps or unmaps engine memory.
+- A range that is given back goes to the next request. So a `PooledMemory` is declared before the buffer or image
+  bound to it, and both are retired as one item, so the resource is destroyed first and its bytes are reused only
+  after the last frame that could use it. Move assignment releases members in declaration order, memory first, so a
+  struct that may still hold a resource clears it before being assigned over.
+- A range is not zeroed: it holds what was there before.
+- `FrameStatistics::memory` reports the bytes held, the bytes allocated and the allocation count.

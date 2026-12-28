@@ -1,6 +1,7 @@
 #ifndef VKE_MOUSEPICKER_H
 #define VKE_MOUSEPICKER_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "DrawRun.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "PickRequests.h"
@@ -187,8 +188,8 @@ namespace vke {
     // the frames in flight after the application stops submitting them. The application's flags are not kept. The
     // callbacks are the requests the frame carries, fired when it resolves, also when the frame could not pick.
     struct ReadbackSlot {
+      PooledMemory memory;
       vk::raii::Buffer buffer = nullptr;
-      vk::raii::DeviceMemory memory = nullptr;
       const void* mapped = nullptr;
       bool pending = false;
       int32_t mouseX = 0;

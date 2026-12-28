@@ -6,10 +6,11 @@ keep. The full notes are in [docs/architecture/resources.md](../../../docs/archi
 - `DeferredDestructionQueue` destroys a retired resource once the frame timeline shows the last frame that could use
   it has finished, so destroying a resource never idles the device. Device-idle waits remain only for teardown,
   swapchain and view resizes, and `SingleUseCommandBuffer`; don't add one elsewhere.
-- Pool sizing, keying, the idle cap and eviction are specified in the Pooled memory section of `resources.md`;
-  change that section with them.
-- A `PooledMemory` is declared before the buffer bound to it and both are retired together, so the buffer is
-  destroyed first and the block is reused only after the last frame that could use it.
+- Block grouping, sizes, dedicated allocations, the idle cap and alignment are specified in the Device memory section
+  of `resources.md`; change that section with them.
+- A `PooledMemory` is declared before the buffer or image bound to it and both are retired as one item, so the
+  resource is destroyed first and its range is reused only after the last frame that could use it.
+- Only `DeviceMemoryAllocator` calls `vkAllocateMemory` or `vkMapMemory`. `MemorySuballocator` stays free of Vulkan.
 - `vk::raii` owns every handle; don't destroy one manually.
 - A `DeviceObject` constructed with a `ResourceKind` is counted while registered; that count is
   `FrameStatistics::resources`. A new kind goes before or replaces the last one, which `resourceKindCount` follows,

@@ -1,6 +1,7 @@
 #ifndef VKE_FOLIAGETRACER_H
 #define VKE_FOLIAGETRACER_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "FoliageLayout.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <cstdint>
@@ -53,7 +54,7 @@ namespace vke {
 
   private:
     struct DeviceBuffer {
-      vk::raii::DeviceMemory memory = nullptr;
+      PooledMemory memory;
       vk::raii::Buffer buffer = nullptr;
       vk::DeviceSize size = 0;
       vk::DeviceAddress address = 0;

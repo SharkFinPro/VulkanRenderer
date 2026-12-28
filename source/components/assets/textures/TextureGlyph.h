@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_TEXTUREGLYPH_H
 #define VULKANPROJECT_TEXTUREGLYPH_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "Texture.h"
 
 namespace vke {
@@ -25,7 +26,7 @@ namespace vke {
                                            uint32_t width,
                                            uint32_t height,
                                            vk::raii::Buffer& stagingBuffer,
-                                           vk::raii::DeviceMemory& stagingBufferMemory);
+                                           PooledMemory& stagingBufferMemory);
 
     void createAndPrepareImage(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                vk::CommandPool commandPool,

@@ -8,8 +8,30 @@
 
 namespace vke::Images {
 
-  std::pair<vk::raii::Image, vk::raii::DeviceMemory> createImage(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                                 const ImageConfig& imageConfig)
+  namespace {
+
+    [[nodiscard]] PooledMemory allocateImageMemory(LogicalDevice& logicalDevice,
+                                                   const vk::Image image,
+                                                   const ImageConfig& imageConfig)
+    {
+      const auto chain = logicalDevice.getImageMemoryRequirements(image);
+      const auto& requirements = chain.get<vk::MemoryRequirements2>().memoryRequirements;
+      const auto& dedicated = chain.get<vk::MemoryDedicatedRequirements>();
+
+      return logicalDevice.allocateMemory({
+        .size = requirements.size,
+        .alignment = requirements.alignment,
+        .memoryType = logicalDevice.getPhysicalDevice()->findMemoryType(requirements.memoryTypeBits,
+                                                                        imageConfig.properties),
+        .linear = imageConfig.tiling == vk::ImageTiling::eLinear,
+        .dedicatedImage = dedicated.prefersDedicatedAllocation || dedicated.requiresDedicatedAllocation ? image : nullptr
+      });
+    }
+
+  } // namespace
+
+  BoundImage createImage(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                         const ImageConfig& imageConfig)
   {
     const vk::ImageCreateInfo imageCreateInfo{
       .flags = imageConfig.flags,
@@ -25,22 +47,13 @@ namespace vke::Images {
       .initialLayout = vk::ImageLayout::eUndefined
     };
 
-    vk::raii::Image image = logicalDevice->createImage(imageCreateInfo);
+    BoundImage bound;
+    bound.image = logicalDevice->createImage(imageCreateInfo);
+    bound.memory = allocateImageMemory(*logicalDevice, *bound.image, imageConfig);
 
-    const vk::MemoryRequirements memoryRequirements = image.getMemoryRequirements();
+    bound.image.bindMemory(*bound.memory.get(), bound.memory.getOffset());
 
-    const vk::MemoryAllocateInfo allocateInfo {
-      .allocationSize = memoryRequirements.size,
-      .memoryTypeIndex = logicalDevice->getPhysicalDevice()->findMemoryType(memoryRequirements.memoryTypeBits,
-                                                                            imageConfig.properties)
-    };
-
-    vk::raii::DeviceMemory imageMemory = nullptr;
-    logicalDevice->allocateMemory(allocateInfo, imageMemory);
-
-    image.bindMemory(*imageMemory, 0);
-
-    return { std::move(image), std::move(imageMemory) };
+    return bound;
   }
 
   struct TransitionInfo {

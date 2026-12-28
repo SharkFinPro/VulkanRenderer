@@ -73,7 +73,7 @@ namespace vke {
 
     // Compute writes these buffers and the vertex input reads them, so frames in flight may still use them.
     struct Retired {
-      std::vector<vk::raii::DeviceMemory> memory;
+      std::vector<PooledMemory> memory;
       std::vector<vk::raii::Buffer> buffers;
     };
 
@@ -230,8 +230,8 @@ namespace vke {
 
     const vk::DeviceSize bufferSize = sizeof(SmokeParticle) * m_numParticles;
 
+    PooledMemory stagingBufferMemory;
     vk::raii::Buffer stagingBuffer = nullptr;
-    vk::raii::DeviceMemory stagingBufferMemory = nullptr;
 
     Buffers::createBuffer(logicalDevice, bufferSize,
                           vk::BufferUsageFlagBits::eTransferSrc,
@@ -245,7 +245,7 @@ namespace vke {
     for (size_t i = 0; i < logicalDevice->getMaxFramesInFlight(); i++)
     {
       m_shaderStorageBuffers.emplace_back(nullptr);
-      m_shaderStorageBuffersMemory.emplace_back(nullptr);
+      m_shaderStorageBuffersMemory.emplace_back();
 
       Buffers::createBuffer(logicalDevice, bufferSize,
                             vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst,

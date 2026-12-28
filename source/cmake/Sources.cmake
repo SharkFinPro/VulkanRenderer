@@ -140,9 +140,12 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/logicalDevice/DeferredDestructionQueue.h
   components/logicalDevice/DeviceObject.cpp
   components/logicalDevice/DeviceObject.h
+  components/logicalDevice/DeviceMemoryAllocator.cpp
+  components/logicalDevice/DeviceMemoryAllocator.h
+  components/logicalDevice/MemorySuballocator.cpp
+  components/logicalDevice/MemorySuballocator.h
   components/logicalDevice/PooledMemory.cpp
   components/logicalDevice/PooledMemory.h
-  components/logicalDevice/PooledMemoryKey.h
   components/logicalDevice/LogicalDevice.cpp
   components/logicalDevice/LogicalDevice.h
   components/logicalDevice/ResourceKind.h

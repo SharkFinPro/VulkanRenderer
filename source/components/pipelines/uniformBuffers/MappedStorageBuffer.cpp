@@ -28,8 +28,7 @@ namespace vke {
 
   void MappedStorageBuffer::release(LogicalDevice& logicalDevice)
   {
-    // Retired rather than destroyed, so nothing here depends on which frames could still be using it. Freeing the
-    // memory unmaps it.
+    // Retired rather than destroyed, so nothing here depends on which frames could still be using it
     if (m_capacity > 0)
     {
       logicalDevice.retireHandles(std::move(*this));
@@ -70,7 +69,7 @@ namespace vke {
       Buffers::createBuffer(logicalDevice, size, usage, hostAccess, m_buffer, m_memory);
     }
 
-    m_mapped = m_memory.mapMemory(0, vk::WholeSize);
+    m_mapped = m_memory.map();
     m_capacity = capacity;
     m_bufferInfo = vk::DescriptorBufferInfo {
       .buffer = *m_buffer,

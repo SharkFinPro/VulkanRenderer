@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_IMAGERESOURCE_H
 #define VULKANPROJECT_IMAGERESOURCE_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <vector>
@@ -41,7 +42,8 @@ namespace vke {
     ImageResource& operator=(const ImageResource&) = delete;
 
     ImageResource(ImageResource&&) noexcept = default;
-    ImageResource& operator=(ImageResource&&) noexcept = default;
+    // Would return the memory before the image bound to it is destroyed
+    ImageResource& operator=(ImageResource&&) = delete;
 
     ~ImageResource();
 
@@ -58,10 +60,11 @@ namespace vke {
     [[nodiscard]] const vk::DescriptorImageInfo& getDescriptorImageInfo() const;
 
   private:
+    // Declared before the image bound to it, so the image is destroyed first
+    PooledMemory m_imageMemory;
     vk::raii::Image m_image = nullptr;
     vk::raii::ImageView m_imageView = nullptr;
     std::vector<vk::raii::ImageView> m_layerImageViews;
-    vk::raii::DeviceMemory m_imageMemory = nullptr;
 
     vk::DescriptorImageInfo m_descriptorImageInfo{};
 

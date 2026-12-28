@@ -670,6 +670,9 @@ inline void displayFrameCounts(const vke::FrameStatistics& statistics)
     ImGui::TextUnformatted("Memory usage not reported on this device");
   }
 
+  ImGui::Text("Engine memory %.1f / %.1f MiB in %u of %u allocations", memory.engineUsedBytes / mebibyte,
+              memory.engineReservedBytes / mebibyte, memory.allocationCount, memory.maxAllocationCount);
+
   ImGui::Text("Pending uploads %.2f MiB", statistics.pendingUploadBytes / mebibyte);
 }
 

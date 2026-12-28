@@ -37,8 +37,8 @@ namespace vke {
     const vk::DeviceSize imageSize = faces[0].byteCount();
     const vk::DeviceSize totalSize = imageSize * faces.size();
 
+    PooledMemory stagingBufferMemory;
     vk::raii::Buffer stagingBuffer = nullptr;
-    vk::raii::DeviceMemory stagingBufferMemory = nullptr;
     Buffers::createBuffer(logicalDevice, totalSize, vk::BufferUsageFlagBits::eTransferSrc,
                           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                           stagingBuffer, stagingBufferMemory);
@@ -62,7 +62,7 @@ namespace vke {
                                    const uint32_t texWidth,
                                    const uint32_t texHeight)
   {
-    auto [image, imageMemory] = Images::createImage(
+    auto [imageMemory, image] = Images::createImage(
       logicalDevice,
       {
         vk::ImageCreateFlagBits::eCubeCompatible,

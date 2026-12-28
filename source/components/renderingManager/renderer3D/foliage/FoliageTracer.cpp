@@ -189,6 +189,8 @@ namespace vke {
     }
 
     frame.blas = nullptr;
+    // Still here when creating the structure for it threw; the buffer goes before its memory is returned
+    frame.blasBuffer.buffer.clear();
     frame.blasBuffer = {};
 
     reserveBuffer(

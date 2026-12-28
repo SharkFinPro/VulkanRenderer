@@ -24,8 +24,8 @@ namespace vke {
                                         const uint32_t width,
                                         const uint32_t height)
   {
+    PooledMemory stagingBufferMemory;
     vk::raii::Buffer stagingBuffer = nullptr;
-    vk::raii::DeviceMemory stagingBufferMemory = nullptr;
 
     createAndFillStagingBuffer(logicalDevice, pixelData, width, height, stagingBuffer, stagingBufferMemory);
 
@@ -41,7 +41,7 @@ namespace vke {
                                                 const uint32_t width,
                                                 const uint32_t height,
                                                 vk::raii::Buffer& stagingBuffer,
-                                                vk::raii::DeviceMemory& stagingBufferMemory)
+                                                PooledMemory& stagingBufferMemory)
   {
     const auto imageSize = width * height;
 
@@ -64,7 +64,7 @@ namespace vke {
                                            const uint32_t width,
                                            const uint32_t height)
   {
-    auto [ image, imageMemory ] = Images::createImage(
+    auto [ imageMemory, image ] = Images::createImage(
       logicalDevice,
       {
         {},
