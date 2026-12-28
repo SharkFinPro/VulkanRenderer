@@ -659,7 +659,6 @@ namespace {
     check(vke::particleGroupCount(256) == 1, "a full group");
     check(vke::particleGroupCount(257) == 2, "one more than a group");
     check(vke::particleGroupCount(1000000) == 3907, "a million particles");
-
   }
 
   Description prewarmed(const float rate,
@@ -680,25 +679,31 @@ namespace {
 
   void testPrewarm()
   {
-    check(spanIs(vke::prewarmSpawns(prewarmed(10.0f, 1.0f, 17.0f)), 170, 17.0f),
+    check(spanIs(vke::prewarmSpawns(prewarmed(10.0f, 1.0f, 17.0f), 0.0f), 170, 17.0f),
           "particles that outlive the duration fill their whole lifetime");
-    check(spanIs(vke::prewarmSpawns(prewarmed(100.0f, 5.0f, 1.0f)), 100, 1.0f),
+    check(spanIs(vke::prewarmSpawns(prewarmed(100.0f, 5.0f, 1.0f), 0.0f), 100, 1.0f),
           "a duration past the lifetime adds nothing");
-    check(vke::prewarmSpawns(prewarmed(3.0f, 2.0f, 0.5f)).count == 1, "a part spawn rounds down");
+    check(vke::prewarmSpawns(prewarmed(3.0f, 2.0f, 0.5f), 0.0f).count == 1, "a part spawn rounds down");
 
     const std::vector<vke::ParticleBurst> bursts { { 0.0f, 5 }, { 1.0f, 7 } };
-    check(vke::prewarmSpawns(prewarmed(0.0f, 2.0f, 5.0f, bursts)).count == 2 * 5 + 2 * 7,
+    check(vke::prewarmSpawns(prewarmed(0.0f, 2.0f, 5.0f, bursts), 0.0f).count == 2 * 5 + 2 * 7,
           "each burst counts once per cycle the lifetime reaches back to");
-    check(vke::prewarmSpawns(prewarmed(0.0f, 2.0f, 0.5f, bursts)).count == 0, "bursts that have died out are left out");
-    check(vke::prewarmSpawns(prewarmed(0.0f, 2.0f, 1.0f, bursts)).count == 0, "one exactly a lifetime old is dead");
+    check(vke::prewarmSpawns(prewarmed(0.0f, 2.0f, 1.0f, bursts), 0.0f).count == 0, "one exactly a lifetime old is dead");
+    check(spanIs(vke::prewarmSpawns(prewarmed(0.0f, 2.0f, 0.5f, bursts), 0.0f), 0, 0.0f),
+          "bursts that have died out are left out, and nothing to spawn needs no window");
+
+    const Description rare = prewarmed(0.0f, 10.0f, 5.0f, { { 1.0f, 500 } });
+    check(vke::prewarmSpawns(rare, 1.0f).count == 0, "a burst due now has not fired");
+    check(vke::prewarmSpawns(rare, 2.0f).count == 500, "this cycle's burst counts while it lives");
+    check(vke::prewarmSpawns(rare, 6.0f).count == 0, "and no longer once it is a lifetime old");
 
     Description d = prewarmed(10.0f, 1.0f, 17.0f);
     d.maxParticles = 25;
-    check(vke::prewarmSpawns(d).count == 170, "not capped at the capacity; the step trims it");
-    check(vke::prewarmSpawns(prewarmed(4.0e9f, 1.0f, 10.0f)).count == UINT32_MAX, "saturates");
+    check(vke::prewarmSpawns(d, 0.0f).count == 170, "not capped at the capacity; the step trims it");
+    check(vke::prewarmSpawns(prewarmed(4.0e9f, 1.0f, 10.0f), 0.0f).count == UINT32_MAX, "saturates");
   }
 
-  // The clock, run for whole cycles, emits in its last lifetime what a prewarm starts with
+  // The clock, run for whole cycles and part of another, emits in its last lifetime what a prewarm there starts with
   void testPrewarmMatchesClock()
   {
     constexpr int stepsPerSecond = 64;
@@ -707,18 +712,22 @@ namespace {
                                   prewarmed(8.0f, 2.0f, 5.0f, { { 0.0f, 5 }, { 1.5f, 7 } }),
                                   prewarmed(0.0f, 4.0f, 3.0f, { { 0.5f, 11 }, { 2.0f, 13 } }) })
     {
-      vke::ParticleEmitterClock clock(d);
-      const int steps = static_cast<int>(d.duration * 40.0f) * stepsPerSecond;
-      const int counted = static_cast<int>(d.lifetime.max * stepsPerSecond);
-      uint32_t emitted = 0;
-
-      for (int i = 0; i < steps; ++i)
+      for (const float phase : { 0.0f, 0.375f, 0.75f })
       {
-        const uint32_t spawns = clock.advance(1.0f / stepsPerSecond);
-        emitted += i >= steps - counted ? spawns : 0;
-      }
+        vke::ParticleEmitterClock clock(d);
+        const int steps = static_cast<int>(d.duration * (40.0f + phase) * stepsPerSecond);
+        const int counted = static_cast<int>(d.lifetime.max * stepsPerSecond);
+        uint32_t emitted = 0;
 
-      check(vke::prewarmSpawns(d).count == emitted, "a prewarm holds what the running emitter would");
+        for (int i = 0; i < steps; ++i)
+        {
+          const uint32_t spawns = clock.advance(1.0f / stepsPerSecond);
+          emitted += i >= steps - counted ? spawns : 0;
+        }
+
+        check(vke::prewarmSpawns(d, clock.getTime()).count == emitted,
+              "a prewarm holds what the running emitter would");
+      }
     }
   }
 

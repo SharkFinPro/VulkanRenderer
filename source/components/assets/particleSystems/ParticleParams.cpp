@@ -344,7 +344,8 @@ namespace vke {
     return 2 * static_cast<uint64_t>(capacity);
   }
 
-  ParticleSpawnSpan prewarmSpawns(const ParticleEmitterDescription& description)
+  ParticleSpawnSpan prewarmSpawns(const ParticleEmitterDescription& description,
+                                  const float cycleTime)
   {
     const double window = description.lifetime.max;
     const double duration = description.duration;
@@ -354,14 +355,17 @@ namespace vke {
 
     for (const ParticleBurst& burst : description.bursts)
     {
-      // Cycles k >= 1 whose burst is less than the window old: k * duration - time < window
-      const double cycles = std::ceil((window + burst.time) / duration) - 1.0;
+      // Its age in the cycle k before this one is k * duration + sinceBurst: those in (0, window) are counted
+      const double sinceBurst = static_cast<double>(cycleTime) - burst.time;
+      const double cycles = std::ceil((window - sinceBurst) / duration) - (sinceBurst > 0.0 ? 0.0 : 1.0);
       total += std::max(0.0, cycles) * burst.count;
     }
 
+    const double largest = std::numeric_limits<uint32_t>::max();
+
     return {
-      .count = static_cast<uint32_t>(std::min(total, static_cast<double>(std::numeric_limits<uint32_t>::max()))),
-      .window = description.lifetime.max
+      .count = static_cast<uint32_t>(std::min(total, largest)),
+      .window = total > 0.0 ? description.lifetime.max : 0.0f
     };
   }
 

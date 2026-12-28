@@ -97,6 +97,7 @@ namespace {
     std::shared_ptr<vke::ParticleSystem> full;
     std::shared_ptr<vke::ParticleSystem> prewarm;
     std::shared_ptr<vke::ParticleSystem> longPrewarm; // particles outlive the duration
+    std::shared_ptr<vke::ParticleSystem> latePrewarm; // advanced before it is first submitted
     std::shared_ptr<vke::ParticleSystem> large;
     std::vector<std::shared_ptr<vke::ParticleSystem>> many;
 
@@ -199,6 +200,7 @@ namespace {
       .full = assets.createParticleSystem(fullDescription(), 3),
       .prewarm = assets.createParticleSystem(prewarmDescription(5.0f, 1.0f), 4),
       .longPrewarm = assets.createParticleSystem(prewarmDescription(1.0f, 5.0f), 7),
+      .latePrewarm = assets.createParticleSystem(prewarmDescription(5.0f, 1.0f), 8),
       .large = assets.createParticleSystem(burst(LARGE_PARTICLES), 5),
       .many = {},
       .rateReference = vke::ParticleEmitterClock(rateDescription()),
@@ -264,6 +266,7 @@ namespace {
     // Frozen from the start: only the prewarm step spawns
     systems.prewarm->advance(0.0f);
     systems.longPrewarm->advance(0.0f);
+    systems.latePrewarm->advance(frame == 0 ? 4.0f : 0.0f);
 
     const float burstStep = frame < 10 ? STEP : 0.0f;
 
@@ -453,6 +456,12 @@ namespace {
       expect(longAlive == 499 || longAlive == 500,
              "a prewarm whose particles outlive the duration starts with all 500 of them (" +
              std::to_string(longAlive) + " alive)");
+
+      const uint32_t lateAlive = systems.latePrewarm->getAliveCount();
+
+      expect(lateAlive == 99 || lateAlive == 100,
+             "a prewarm advanced by 4 s before its first submission keeps its rate (" + std::to_string(lateAlive) +
+             " alive)");
     }
   }
 
@@ -500,7 +509,8 @@ namespace {
       renderer3D.renderParticleSystem(systems.skipped, model);
     }
 
-    for (const auto* system : { &systems.rate, &systems.bursts, &systems.full, &systems.prewarm, &systems.longPrewarm, &systems.large })
+    for (const auto* system : { &systems.rate, &systems.bursts, &systems.full, &systems.prewarm, &systems.longPrewarm,
+                                &systems.latePrewarm, &systems.large })
     {
       renderer3D.renderParticleSystem(*system, model);
     }

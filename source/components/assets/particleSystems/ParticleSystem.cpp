@@ -290,6 +290,13 @@ namespace vke {
     const uint32_t spawn = m_clock.advance(seconds);
 
     m_pendingSeconds += seconds;
+
+    // A prewarm not yet simulated ages by the step, whose spawns follow its own
+    if (m_spawnWindow > 0.0f)
+    {
+      m_spawnWindow += seconds;
+    }
+
     // Saturating: the step keeps only the youngest spawns that fit (trimParticleSpawns)
     m_pendingSpawn = static_cast<uint32_t>(std::min<uint64_t>(std::numeric_limits<uint32_t>::max(),
                                                               static_cast<uint64_t>(m_pendingSpawn) + spawn));
@@ -825,9 +832,9 @@ namespace vke {
   {
     const ParticleEmitterDescription& description = m_clock.getDescription();
 
-    if (description.looping && description.prewarm)
+    if (description.looping && description.prewarm && m_clock.isPlaying())
     {
-      const ParticleSpawnSpan spawns = prewarmSpawns(description);
+      const ParticleSpawnSpan spawns = prewarmSpawns(description, m_clock.getTime());
 
       m_pendingSpawn = spawns.count;
       m_spawnWindow = spawns.window;

@@ -219,10 +219,12 @@ namespace vke {
                                                      float maxLifetime,
                                                      uint32_t capacity);
 
-  // What a looping emitter that has always run emitted within lifetime.max before the start of a cycle: the rate over
-  // that time, rounded down, and each burst of the earlier cycles it reaches back to. Saturates at the largest uint32_t.
-  // The window is lifetime.max, so bursts spread over it like the rate; trimParticleSpawns applies the capacity.
-  [[nodiscard]] ParticleSpawnSpan prewarmSpawns(const ParticleEmitterDescription& description);
+  // What a looping emitter that has always run emitted within lifetime.max before cycleTime, seconds into its cycle: the
+  // rate over that time, rounded down, and each burst it reaches back to. One due at cycleTime has not fired, as in
+  // ParticleEmitterClock. Saturates at the largest uint32_t. The window is lifetime.max, or 0 without spawns, so bursts
+  // spread over it like the rate; trimParticleSpawns applies the capacity.
+  [[nodiscard]] ParticleSpawnSpan prewarmSpawns(const ParticleEmitterDescription& description,
+                                                float cycleTime);
 
   // Which of the frames-in-flight buffers holds the latest particles, and whether a slot's alive-count readback is
   // current. A system is simulated only on frames it is submitted, so the newest buffer is not always the previous
