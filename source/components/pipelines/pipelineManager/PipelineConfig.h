@@ -14,12 +14,14 @@
 
 namespace vke::PipelineConfig {
 
-  inline GraphicsPipelineOptions createGridPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice)
+  inline GraphicsPipelineOptions createGridPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                           const char* fragmentShader = "assets/shaders/Grid.frag.spv",
+                                                           std::vector<vk::DescriptorSetLayout> setLayouts = {})
   {
     return {
       .shaders {
         .vertexShader = "assets/shaders/Grid.vert.spv",
-        .fragmentShader = "assets/shaders/Grid.frag.spv"
+        .fragmentShader = fragmentShader
       },
       .states {
         .colorBlendState = gps::colorBlendStateTransparent,
@@ -37,7 +39,8 @@ namespace vke::PipelineConfig {
           .offset = 0,
           .size = sizeof(GridPushConstant)
         }
-      }
+      },
+      .descriptorSetLayouts = std::move(setLayouts)
     };
   }
 
@@ -141,8 +144,10 @@ namespace vke::PipelineConfig {
                                                sizeof(TemporalResolvePush), sceneColorFormat);
   }
 
-  // The fog's apply pass, blended into the scene image. Set 0 is the view's fog set.
-  inline GraphicsPipelineOptions createFogApplyPipelineOptions(const vk::DescriptorSetLayout fogDescriptorSetLayout)
+  // The fog's apply draw, blended over the opaque scene in the multisampled scene pass, its depth left alone. Set 0 is
+  // the view's fog set.
+  inline GraphicsPipelineOptions createFogApplyPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                               const vk::DescriptorSetLayout fogDescriptorSetLayout)
   {
     GraphicsPipelineOptions options = createFullscreenPassPipelineOptions(
       "assets/shaders/post/FogApply.frag.spv", gps::colorBlendStateFog, { fogDescriptorSetLayout }, 0,
@@ -150,6 +155,8 @@ namespace vke::PipelineConfig {
 
     // It reads everything from its set
     options.pushConstantRanges.clear();
+    options.states.multisampleState = gps::getMultsampleState(logicalDevice);
+    options.hasDepthAttachment = true;
 
     return options;
   }

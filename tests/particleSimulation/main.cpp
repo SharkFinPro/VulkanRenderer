@@ -1,6 +1,7 @@
 #include "Bounds.h"
 #include "Checks.h"
 #include "Finish.h"
+#include "FogScene.h"
 #include "Motion.h"
 #include "Profile.h"
 #include "Sort.h"
@@ -609,6 +610,7 @@ namespace {
 namespace {
   struct Options {
     bool raster = false;
+    bool fogCheck = false;
     uint32_t profileFrames = 0; // 0: the scripted checks
   };
 
@@ -636,6 +638,10 @@ namespace {
       {
         options.raster = true;
       }
+      else if (std::strcmp(argv[i], "--fog-check") == 0)
+      {
+        options.fogCheck = true;
+      }
       else if (std::strcmp(argv[i], "--profile") == 0 && i + 1 < argc)
       {
         options.profileFrames = parseFrameCount(argv[++i]);
@@ -655,7 +661,8 @@ namespace {
   }
 }
 
-// --raster turns ray tracing off; --profile N measures N frames of 100,000 live particles instead of the checks
+// --raster turns ray tracing off; --profile N measures N frames of 100,000 live particles instead of the checks, and
+// --fog-check shows the still scene of FogScene.h instead
 int main(const int argc,
          char** argv)
 {
@@ -663,7 +670,7 @@ int main(const int argc,
 
   if (!parseArguments(argc, argv, options))
   {
-    std::cerr << "Usage: particleSimulation [--raster] [--profile N]\n";
+    std::cerr << "Usage: particleSimulation [--raster] [--profile N | --fog-check]\n";
     return EXIT_FAILURE;
   }
 
@@ -675,6 +682,12 @@ int main(const int argc,
     if (options.profileFrames != 0)
     {
       runParticleProfile(options.raster, options.profileFrames);
+      return EXIT_SUCCESS;
+    }
+
+    if (options.fogCheck)
+    {
+      runFogScene(options.raster);
       return EXIT_SUCCESS;
     }
 

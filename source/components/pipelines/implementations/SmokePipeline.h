@@ -16,7 +16,8 @@ namespace vke {
   public:
     SmokePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                   const std::shared_ptr<DescriptorSet>& lightingDescriptorSet,
-                  vk::DescriptorSetLayout smokeSystemDescriptorSetLayout);
+                  vk::DescriptorSetLayout smokeSystemDescriptorSetLayout,
+                  vk::DescriptorSetLayout fogDescriptorSetLayout);
 
     void compute(const std::shared_ptr<CommandBuffer>& commandBuffer,
                  uint32_t currentFrame,
@@ -27,6 +28,9 @@ namespace vke {
 
   private:
     std::shared_ptr<DescriptorSet> m_lightingDescriptorSet;
+
+    // For a view with fog, its fog set at set 2
+    std::unique_ptr<GraphicsPipeline> m_foggedPipeline;
   };
 
 } // namespace vke

@@ -304,6 +304,8 @@ namespace vke {
                            bool rendered,
                            RayTracedPath rayPath) const;
 
+    [[nodiscard]] static bool hasFog(const RenderInfo& info);
+
     // What a view's frame takes from the images its target holds
     static void setTargetInfo(RenderInfo& info,
                               const RenderTarget& target);
@@ -355,28 +357,35 @@ namespace vke {
                          const std::shared_ptr<PipelineManager>& pipelineManager,
                          const std::shared_ptr<LightingManager>& lightingManager);
 
-    // The traced image composited or the raster scene, then the overlays
+    // The traced image composited or the raster scene. Without fog it goes on to the draws that blend and the overlays;
+    // with fog the pass holds only what is opaque, and recordViewFoggedPass follows the fog's volumes
     void recordViewScenePass(size_t viewIndex,
                              bool traced,
                              const std::shared_ptr<PipelineManager>& pipelineManager,
                              const std::shared_ptr<LightingManager>& lightingManager);
 
-    // The post chain over the view's scene color, ending in its display image: the fog, the exposure, then the chain's
-    // passes, with the temporal resolve and the bloom when the view's target holds their images (as
-    // collectRenderedViews left it)
+    // The scene pass's surfaces, everything in it that does not blend
+    void recordSceneSurfaces(size_t viewIndex,
+                             bool traced,
+                             const std::shared_ptr<PipelineManager>& pipelineManager,
+                             const std::shared_ptr<LightingManager>& lightingManager);
+
+    // In a view with fog, the rest of the scene pass: the fog blended over what is opaque, then the draws that blend,
+    // which take the fog at their own depth, and the overlays
+    void recordViewFoggedPass(size_t viewIndex,
+                              const std::shared_ptr<PipelineManager>& pipelineManager);
+
+    // What blends over the opaque scene, then the overlays
+    void recordSceneBlends(size_t viewIndex,
+                           const std::shared_ptr<PipelineManager>& pipelineManager);
+
+    // The post chain over the view's scene color, ending in its display image: the exposure, then the chain's passes,
+    // with the temporal resolve and the bloom when the view's target holds their images (as collectRenderedViews left it)
     void recordViewPost(size_t viewIndex,
                         const std::shared_ptr<PipelineManager>& pipelineManager,
                         const std::shared_ptr<LightingManager>& lightingManager);
 
-    // The steps of the post chain that are not passes of it, since they write no image of the chain: the fog, which
-    // blends into the scene image in place, then the exposure measurement
-    void recordViewPreChain(size_t viewIndex,
-                            bool debug,
-                            const std::shared_ptr<PipelineManager>& pipelineManager,
-                            const std::shared_ptr<LightingManager>& lightingManager);
-
-    // The view's volumetric fog, composited into its scene image before the rest of the post chain; recorded only when
-    // the view's target holds fog
+    // The compute passes of the view's volumetric fog; recorded only when the view's target holds fog
     void recordViewFog(size_t viewIndex,
                        const std::shared_ptr<PipelineManager>& pipelineManager,
                        const std::shared_ptr<LightingManager>& lightingManager);

@@ -18,11 +18,12 @@ namespace {
   };
 
   vke::GraphicsPipelineOptions createLinePipelineOptions(const std::shared_ptr<vke::LogicalDevice>& logicalDevice,
-                                                         const vk::PipelineDepthStencilStateCreateInfo& depthStencilState)
+                                                         const vk::PipelineDepthStencilStateCreateInfo& depthStencilState,
+                                                         const vk::DescriptorSetLayout fogDescriptorSetLayout = {})
   {
     namespace gps = vke::gps;
 
-    return {
+    vke::GraphicsPipelineOptions options {
       .shaders {
         .vertexShader = "assets/shaders/Line.vert.spv",
         .fragmentShader = "assets/shaders/Line.frag.spv"
@@ -45,16 +46,29 @@ namespace {
         }
       }
     };
+
+    if (fogDescriptorSetLayout)
+    {
+      options.shaders.fragmentShader = "assets/shaders/LineFogged.frag.spv";
+      options.descriptorSetLayouts = { fogDescriptorSetLayout };
+    }
+
+    return options;
   }
 
 }
 
 namespace vke {
 
-  LinePipeline::LinePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice)
+  LinePipeline::LinePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                             const vk::DescriptorSetLayout fogDescriptorSetLayout)
     : m_testedPipeline(logicalDevice, createLinePipelineOptions(logicalDevice, gps::depthStencilState)),
       m_onTopPipeline(logicalDevice, createLinePipelineOptions(logicalDevice, gps::depthStencilStateNone)),
-      m_hiddenPipeline(logicalDevice, createLinePipelineOptions(logicalDevice, gps::depthStencilStateBehind))
+      m_hiddenPipeline(logicalDevice, createLinePipelineOptions(logicalDevice, gps::depthStencilStateBehind)),
+      m_foggedTestedPipeline(
+        logicalDevice, createLinePipelineOptions(logicalDevice, gps::depthStencilState, fogDescriptorSetLayout)),
+      m_foggedHiddenPipeline(
+        logicalDevice, createLinePipelineOptions(logicalDevice, gps::depthStencilStateBehind, fogDescriptorSetLayout))
   {
     createVertexBuffers(logicalDevice);
   }
@@ -93,20 +107,30 @@ namespace vke {
     const auto tested = m_uploadedCounts[static_cast<size_t>(DebugDepth::tested)];
     const auto xray = m_uploadedCounts[static_cast<size_t>(DebugDepth::xray)];
 
+    const bool fogged = static_cast<bool>(renderInfo->fogSet);
+    const GraphicsPipeline& testedPipeline = fogged ? m_foggedTestedPipeline : m_testedPipeline;
+    const GraphicsPipeline& hiddenPipeline = fogged ? m_foggedHiddenPipeline : m_hiddenPipeline;
+
+    // Both fogged pipelines have this layout, so the set stays bound across them
+    if (fogged && (tested > 0 || xray > 0))
+    {
+      testedPipeline.bindDescriptorSet(renderInfo->commandBuffer, renderInfo->fogSet, 0);
+    }
+
     // The hidden parts go first, so only the scene's own depth decides what is hidden
     if (xray > 0)
     {
-      draw(renderInfo, m_hiddenPipeline, DebugDepth::xray, xray, s_hiddenAlphaScale);
+      draw(renderInfo, hiddenPipeline, DebugDepth::xray, xray, s_hiddenAlphaScale);
     }
 
     if (tested > 0)
     {
-      draw(renderInfo, m_testedPipeline, DebugDepth::tested, tested, 1.0f);
+      draw(renderInfo, testedPipeline, DebugDepth::tested, tested, 1.0f);
     }
 
     if (xray > 0)
     {
-      draw(renderInfo, m_testedPipeline, DebugDepth::xray, xray, 1.0f);
+      draw(renderInfo, testedPipeline, DebugDepth::xray, xray, 1.0f);
     }
   }
 
