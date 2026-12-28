@@ -16,7 +16,7 @@ void main()
   const uint object = objectSlot();
 
   fragPos = vec3(objects[object].model * vec4(inPosition, 1.0));
-  fragTexCoord = inTexCoord;
+  fragTexCoord = transformTextureCoord(inTexCoord, objects[object].textureTransform);
   fragNormal = mat3(objects[object].normalMatrix) * inNormal;
   fragObject = object;
 

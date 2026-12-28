@@ -15,6 +15,7 @@ struct Vertex {
 };
 
 struct MeshInfo {
+  vec4 textureTransform; // The object's texture scale and offset (transformTextureCoord)
   uint vertexOffset;
   uint indexOffset;
   uint textureIndex;
@@ -40,6 +41,7 @@ layout(binding = 5, set = 0) readonly buffer MeshInfoBuffer {
   MeshInfo meshInfos[];
 };
 
+#include "../common/TextureTransform.glsl"
 #include "HitAttributes.glsl"
 #include "TracedTextures.glsl"
 
@@ -58,7 +60,8 @@ HitAttributes hitAttributes(MeshInfo info, uint primitive, vec2 barycentrics, ma
   const Vertex v2 = vertices[info.vertexOffset + i2];
 
   const vec3 normal = normalize(bary.x * v0.normal   + bary.y * v1.normal   + bary.z * v2.normal);
-  const vec2 texCoord = bary.x * v0.texCoord + bary.y * v1.texCoord + bary.z * v2.texCoord;
+  const vec2 modelTexCoord = bary.x * v0.texCoord + bary.y * v1.texCoord + bary.z * v2.texCoord;
+  const vec2 texCoord = transformTextureCoord(modelTexCoord, info.textureTransform);
 
   // The pixel's footprint on the triangle, as texture gradients for the anisotropic filtering raster has
   const mat3 linear = mat3(objectToWorld);
@@ -67,8 +70,12 @@ HitAttributes hitAttributes(MeshInfo info, uint primitive, vec2 barycentrics, ma
   const vec3 faceNormal = normalize(cross(edge1, edge2));
   const vec3 across = coneAcrossAxis(rayDirection, faceNormal, hitWidth);
   const vec3 along = coneAlongAxis(rayDirection, faceNormal, hitWidth);
-  const vec2 gradAcross = footprintGradient(across, edge1, edge2, v1.texCoord - v0.texCoord, v2.texCoord - v0.texCoord);
-  const vec2 gradAlong = footprintGradient(along, edge1, edge2, v1.texCoord - v0.texCoord, v2.texCoord - v0.texCoord);
+  // The gradients take the transform's scale too, which picks the mip level
+  const vec2 scale = info.textureTransform.xy;
+  const vec2 gradAcross =
+    scale * footprintGradient(across, edge1, edge2, v1.texCoord - v0.texCoord, v2.texCoord - v0.texCoord);
+  const vec2 gradAlong =
+    scale * footprintGradient(along, edge1, edge2, v1.texCoord - v0.texCoord, v2.texCoord - v0.texCoord);
 
   const vec3 localPos = bary.x * v0.pos + bary.y * v1.pos + bary.z * v2.pos;
 

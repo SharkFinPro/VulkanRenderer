@@ -20,7 +20,7 @@ void main()
 
   currentClip = velocityCamera.viewProjection * (objects[object].model * position);
   previousClip = velocityCamera.previousViewProjection * (previousModels[object] * position);
-  fragTexCoord = inTexCoord;
+  fragTexCoord = transformTextureCoord(inTexCoord, objects[object].textureTransform);
 
   gl_Position = scene.proj * scene.view * objects[object].model * position;
 }

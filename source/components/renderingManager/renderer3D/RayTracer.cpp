@@ -944,6 +944,7 @@ namespace vke {
       const auto& geometry = m_modelGeometry.at(renderObject->getModel().get());
 
       meshInfos[i] = {
+        .textureTransform = renderObject->getTextureTransform(),
         .vertexOffset = geometry.vertexOffset,
         .indexOffset = geometry.indexOffset,
         .textureIndex = getTextureIndex(renderObject->getTexture().get()),

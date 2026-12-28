@@ -9,6 +9,10 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   bind/push-constant/descriptor helpers. Most graphics pipelines are option structs built in
   `pipelineManager/PipelineConfig*.h` and registered in `PipelineManager::createPipelines`; pipelines with their own
   class live in `implementations/`, and vertex input definitions in `implementations/vertexInputs/`.
+- Every shader that samples an object's texture takes its coordinates through `transformTextureCoord`
+  (`shaders/common/TextureTransform.glsl`), so every pass agrees
+  ([texture transform](../../../docs/architecture/rendering.md#texture-transform)). `StandardObject.vert` gives them at
+  location 4, beside the model's own at location 1.
 - A new `PipelineType` is added to the `VKE_PIPELINE_TYPES` list, which declares the enumerators and their debug
   names (`pipelineTypeName`) in one place. One drawn through `renderObject` is also added to `isObjectPipeline`'s
   list (`objectPipelineTypes`), or it is refused.

@@ -3,11 +3,10 @@
 Agents load this file when they read a file in `source/shaders/`. It holds what a change here must keep. The build
 rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
 
-- Shaders are globbed and compiled to `bin/assets/shaders/<path under source/shaders>.spv`. A new shader file needs a
-  CMake reconfigure, or the app fails at run time with "failed to open file!".
-- Object shaders use the shared set numbering: set 0 scene, set 1 material, then pipeline-specific sets (see
-  `source/components/pipelines/AGENTS.md`). Vertex shaders read the object through `objectSlot()`
-  (`common/SceneData.glsl`); a later stage that needs it takes the slot as a `flat` varying.
+- Shaders are globbed and compiled to `bin/assets/shaders/<path under source/shaders>.spv`. A new one needs a CMake
+  reconfigure (else: "failed to open file!").
+- Object shaders number sets as `source/components/pipelines/AGENTS.md` says. Vertex shaders read the object through
+  `objectSlot()` (`common/SceneData.glsl`); a later stage that needs it takes the slot as a `flat` varying.
 - `common/` files are shared, and several are mirrored in C++ with headless tests. Change both sides together:
   - `SceneData.glsl` <-> `renderingManager/renderer3D/ObjectTable.h`, `ObjectFlags.h`
   - `2D/Instance2D.glsl` <-> `pipelines/implementations/vertexInputs/Instance2D.h`
@@ -51,6 +50,7 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
     `static_assert`s)
   - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
     the kind's pipeline (`foliageLayout` reads these files)
+  - `common/TextureTransform.glsl` is compiled as C++ (`textureScroll`, which checks `ObjectData` and `MeshInfo` too)
 - `rayTracing/Refraction.glsl` holds how glass bends a ray, in the subset GLSL and GLM share: the `refraction` check
   compiles it as C++ and reads `object.rchit` and `RayQueryShading.glsl`.
 - `RayQueryShading.glsl` shares the hit shaders' includes: change traced shading there, with no `gl_*` ray tracing

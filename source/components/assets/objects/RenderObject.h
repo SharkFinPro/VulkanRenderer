@@ -2,8 +2,11 @@
 #define VKE_RENDEROBJECT_H
 
 #include "components/logicalDevice/DeviceObject.h"
+#include "utilities/TextureScroll.h"
 #include "utilities/TransformHistory.h"
 #include <glm/gtc/quaternion.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec4.hpp>
 #include <cstdint>
 #include <memory>
 
@@ -42,6 +45,41 @@ namespace vke {
     [[nodiscard]] const std::shared_ptr<Texture>& getTexture() const;
 
     [[nodiscard]] const std::shared_ptr<Texture>& getSpecularMap() const;
+
+    // Moves and scales the object's texture and specular map over its model, without touching the model:
+    //   sampled uv = model uv * scale + offset + scrolled
+    // Applied by every pass that samples them: the object and texturedPlane pipelines, magnifyWhirlMosaic (whose lens
+    // stays put while the texture moves under it), picking and outlines of cut out textures, and ray tracing. Patterns
+    // that are computed from the texture coordinates rather than sampled (ellipticalDots, noisyEllipticalDots) do not
+    // follow it, and curtain, bumpyCurtain, cubeMap, crosses and snake sample no object texture in raster views; ray
+    // traced views shade all of these with the transformed texture. Scale 1, offset 0 and scroll 0, the defaults, leave
+    // the object as its model has it. The values are read when the frame is rendered, at no pipeline or descriptor cost.
+    // The setters throw std::invalid_argument for a value that is not finite.
+    void setTextureOffset(glm::vec2 offset);
+    void setTextureScale(glm::vec2 scale);
+    void setTextureScale(float scale);
+
+    // The speed the engine scrolls the texture at, in texture repeats per second along u and v, after the scale: (1, 0)
+    // passes one whole image per second at any scale. The sampled coordinate grows, so the image moves toward -u. The
+    // distance is accumulated once per frame the object is submitted in, however many views draw it, so a new speed does
+    // not move the texture; frames without a submission count in full at the next one, and a zero speed holds the
+    // texture where it is. The accumulated distance is wrapped by two repeats, which repeating textures cannot show; a
+    // clamped texture (loadTexture with repeat false) slides off and returns every two repeats.
+    void setTextureScroll(glm::vec2 speed);
+
+    [[nodiscard]] glm::vec2 getTextureOffset() const;
+    [[nodiscard]] glm::vec2 getTextureScale() const;
+    [[nodiscard]] glm::vec2 getTextureScroll() const;
+
+    // The distance scrolled as of the last frame the object was submitted and rendered in, within (-2, 2)
+    [[nodiscard]] glm::vec2 getTextureScrollOffset() const;
+
+    // What the shaders are given: the scale in xy, offset plus scrolled distance in zw (TextureTransform.glsl)
+    [[nodiscard]] glm::vec4 getTextureTransform() const;
+
+    // Scrolls the texture up to time, in seconds on the renderer's frame clock. The renderer calls it (through the const
+    // object it is handed) at each submission; the application never does.
+    void advanceTextureScroll(double time) const;
 
     void setReflectivity(float reflectivity);
 
@@ -82,6 +120,10 @@ namespace vke {
     std::shared_ptr<Material> m_material;
     std::shared_ptr<Model> m_model;
 
+    glm::vec2 m_textureOffset { 0.0f };
+    glm::vec2 m_textureScale { 1.0f };
+    glm::vec2 m_textureScrollSpeed { 0.0f };
+
     glm::vec3 m_position = glm::vec3(0);
     glm::vec3 m_scale = glm::vec3(1);
     glm::quat m_orientation = glm::quat(1, 0, 0, 0);
@@ -93,6 +135,7 @@ namespace vke {
 
     // Written by the renderer while it records, through the const object it is handed
     mutable TransformHistory m_transformHistory;
+    mutable TextureScroll m_textureScroll;
   };
 
 } // namespace vke
