@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "AllocationCheck.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
 #include <source/components/lighting/lights/SpotLight.h>
@@ -49,13 +50,15 @@ namespace {
     bool checkAssets = false;
     // Passes every light setter and create call a value it must refuse and expects std::invalid_argument
     bool checkLights = false;
+    // Creates thousands of resources and fails unless they share few device allocations
+    bool checkAllocations = false;
     // 0 runs until the window closes; holdSubsystems and the checks without it run a few frames
     uint64_t frames = 0;
 
     // Whether an option asks for a run that must end by itself
     [[nodiscard]] bool unattended() const
     {
-      return holdSubsystems || checkNull || checkLights || checkAssets;
+      return holdSubsystems || checkNull || checkLights || checkAssets || checkAllocations;
     }
   };
 
@@ -81,6 +84,10 @@ namespace {
       else if (std::strcmp(argv[i], "--check-assets") == 0)
       {
         options.checkAssets = true;
+      }
+      else if (std::strcmp(argv[i], "--check-allocations") == 0)
+      {
+        options.checkAllocations = true;
       }
       else if (std::strcmp(argv[i], "--check-lights") == 0)
       {
@@ -558,6 +565,7 @@ namespace {
     const bool nullsRefused = !options.checkNull || checkNull(renderer, held);
     const bool assetsRefused = !options.checkAssets || checkAssets(*renderer.getAssetManager());
     const bool lightsRefused = !options.checkLights || checkLights(renderer);
+    const bool allocationsShared = !options.checkAllocations || checkAllocations(renderer);
 
     runScene(renderer, options, held);
 
@@ -570,7 +578,7 @@ namespace {
       held = {};
     }
 
-    return nullsRefused && lightsRefused && assetsRefused;
+    return nullsRefused && lightsRefused && assetsRefused && allocationsShared;
   }
 
   // Drops what outlived the engine, calling it first with checkInert
@@ -598,7 +606,7 @@ int main(const int argc,
   if (!parseOptions(argc, argv, options))
   {
     std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null] [--check-lights]"
-              << " [--check-assets]"
+              << " [--check-assets] [--check-allocations]"
               << std::endl;
     return EXIT_FAILURE;
   }

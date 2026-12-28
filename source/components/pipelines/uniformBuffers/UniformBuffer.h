@@ -1,6 +1,7 @@
 #ifndef VKE_UNIFORMBUFFER_H
 #define VKE_UNIFORMBUFFER_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
@@ -48,8 +49,8 @@ namespace vke {
   protected:
     void destroyVulkanObjects() override;
 
+    std::vector<PooledMemory> m_uniformBuffersMemory;
     std::vector<vk::raii::Buffer> m_uniformBuffers;
-    std::vector<vk::raii::DeviceMemory> m_uniformBuffersMemory;
     std::vector<void*> m_uniformBuffersMapped;
 
     std::vector<vk::DescriptorBufferInfo> m_bufferInfos;

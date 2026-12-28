@@ -1,6 +1,7 @@
 #ifndef VKE_ATTACHMENTIMAGES_H
 #define VKE_ATTACHMENTIMAGES_H
 
+#include "utilities/Images.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <utility>
@@ -12,7 +13,7 @@ namespace vke {
   // Helpers for the images a view's prepasses render into and later passes sample (VelocityTarget, GBufferTarget)
 
   // A single sample, single level, device local 2D image that is sampled besides its attachment usage
-  [[nodiscard]] std::pair<vk::raii::Image, vk::raii::DeviceMemory> createSampledAttachmentImage(
+  [[nodiscard]] Images::BoundImage createSampledAttachmentImage(
     const std::shared_ptr<LogicalDevice>& logicalDevice,
     vk::Extent2D extent,
     vk::Format format,

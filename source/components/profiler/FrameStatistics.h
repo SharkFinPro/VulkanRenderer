@@ -88,6 +88,13 @@ namespace vke {
       // Heaps that are not device-local (system memory on a discrete GPU).
       uint64_t hostUsageBytes = 0;
       uint64_t hostBudgetBytes = 0;
+      // The engine's own device memory, not ImGui's or the driver's: the bytes its resources hold, the bytes of the
+      // allocations they are parts of, how many allocations that is and the most the device allows
+      // (maxMemoryAllocationCount).
+      uint64_t engineUsedBytes = 0;
+      uint64_t engineReservedBytes = 0;
+      uint32_t allocationCount = 0;
+      uint32_t maxAllocationCount = 0;
     } memory;
   };
 

@@ -1,6 +1,7 @@
 #ifndef VKE_VELOCITYTARGET_H
 #define VKE_VELOCITYTARGET_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "Velocity.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
@@ -77,9 +78,9 @@ namespace vke {
     MotionHistory m_motionHistory;
 
     // Declared in the order they are destroyed in reverse: the set's pool, the views, the images, their memory
-    vk::raii::DeviceMemory m_velocityMemory = nullptr;
+    PooledMemory m_velocityMemory;
     vk::raii::Image m_velocityImage = nullptr;
-    vk::raii::DeviceMemory m_depthMemory = nullptr;
+    PooledMemory m_depthMemory;
     vk::raii::Image m_depthImage = nullptr;
     vk::raii::ImageView m_velocityView = nullptr;
     vk::raii::ImageView m_depthView = nullptr;

@@ -1,6 +1,7 @@
 #ifndef VKE_DOTSPIPELINE_H
 #define VKE_DOTSPIPELINE_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "components/pipelines/ComputePipeline.h"
 #include "components/pipelines/GraphicsPipeline.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
@@ -31,8 +32,8 @@ namespace vke {
     void render(const RenderInfo* renderInfo) const;
 
   private:
+    std::vector<PooledMemory> m_shaderStorageBuffersMemory;
     std::vector<vk::raii::Buffer> m_shaderStorageBuffers;
-    std::vector<vk::raii::DeviceMemory> m_shaderStorageBuffersMemory;
     std::vector<vk::DescriptorBufferInfo> m_shaderStorageBufferInfos;
 
     std::shared_ptr<DescriptorSet> m_dotsDescriptorSet;

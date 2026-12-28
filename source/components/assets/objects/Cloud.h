@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_CLOUD_H
 #define VULKANPROJECT_CLOUD_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
@@ -62,8 +63,8 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
+    PooledMemory m_blasBufferMemory;
     vk::raii::Buffer m_blasBuffer = nullptr;
-    vk::raii::DeviceMemory m_blasBufferMemory = nullptr;
     vk::raii::AccelerationStructureKHR m_blas = nullptr;
 
     vk::AabbPositionsKHR m_aabbPositions {
@@ -71,8 +72,8 @@ namespace vke {
       1.0f, 1.0f, 1.0f
     };
 
+    PooledMemory m_aabbBufferMemory;
     vk::raii::Buffer m_aabbBuffer = nullptr;
-    vk::raii::DeviceMemory m_aabbBufferMemory = nullptr;
 
     CloudUniform m_uniformData;
 

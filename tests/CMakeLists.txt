@@ -292,6 +292,10 @@ add_subdirectory(uploadSchedule)
 add_test(NAME uploadSchedule COMMAND uploadSchedule)
 add_dependencies(build_all uploadSchedule)
 
+add_subdirectory(memorySuballocator)
+add_test(NAME memorySuballocator COMMAND memorySuballocator)
+add_dependencies(build_all memorySuballocator)
+
 add_subdirectory(skyModel)
 add_test(NAME skyModel COMMAND skyModel)
 add_dependencies(build_all skyModel)

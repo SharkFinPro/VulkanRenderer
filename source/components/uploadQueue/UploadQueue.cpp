@@ -31,7 +31,7 @@ namespace vke {
     request.stagingSize = stagingSize;
     request.owner = std::move(owner);
 
-    Buffers::createPooledBuffer(
+    Buffers::createBuffer(
       m_logicalDevice,
       stagingSize,
       vk::BufferUsageFlagBits::eTransferSrc,

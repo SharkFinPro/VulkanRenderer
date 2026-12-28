@@ -84,6 +84,8 @@ namespace vke {
     [[nodiscard]] uint32_t findMemoryType(uint32_t typeFilter,
                                           const vk::MemoryPropertyFlags& properties) const;
 
+    [[nodiscard]] vk::PhysicalDeviceMemoryProperties getMemoryProperties() const;
+
     void updateSwapChainSupportDetails();
 
     [[nodiscard]] vk::FormatProperties getFormatProperties(vk::Format format) const;
