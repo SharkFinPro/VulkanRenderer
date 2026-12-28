@@ -21,6 +21,7 @@ set(TESTS
   smoke
   snake
   swordfern
+  twoSided
   volumeSeams
   volumeSurface
 )

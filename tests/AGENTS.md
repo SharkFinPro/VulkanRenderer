@@ -33,7 +33,7 @@ One system each:
 - `multiView`: the reference for runtime views. A "Scene View" with the engine camera, and a "Views" panel whose
   "Add view" button creates "View N" with a camera of its own and "Remove" destroys it; hovering an object in any view
   outlines it. `--raster` turns ray tracing off, `--main-window` drops the dockspace and fills the main window with one
-  view, `--script` adds five views (more than ImGui's texture pool holds), removes one and adds another by itself,
+  view, `--script` adds five views, removes one and adds another by itself,
   resizes an undocked one every frame for 60 frames and prints the count, mean and max CPU time of the profiler's
   "Views" span over those frames, destroys the last and then the first view through `getViews()`'s own entries (exiting
   non-zero if another view changed), then closes the window after about 320 frames. `--preview` docks a "Preview" view
@@ -68,6 +68,7 @@ One system each:
   rays bounce between them up to the recursion limit. `--light-range R` gives the lights a range.
 - `rayTracing`: a checkered floor and a mirror on it, for traced texture filtering; `--raster`, `--main-window`,
   `--camera X,Y,Z`, `--slide` (moves the camera, to see shimmer) and `--frames N` as in `glass`.
+- `twoSided`: a two-sided sheet seen and lit from either side; flags in its `main.cpp` header comment.
 - `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
   picture; `--raster`, `--main-window`, `--camera X,Y,Z`, and `--frames N` prints the GPU time of the trace.
 - `objectLoading`: `--frames N` runs N frames, then exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
@@ -83,7 +84,7 @@ One system each:
   a size no device can hold, and exits non-zero unless each throws `std::runtime_error` naming the file, then runs the frames.
   `--check-allocations` checks allocation counts.
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time, switch
-  presets (Streaks and Ripples show the velocity and horizontal facings) and toggle looping. `--preset E P` (repeatable)
+  presets and toggle looping. `--preset E P` (repeatable)
   starts emitter E on preset P; `--second-view` adds a second camera; `--raster` turns ray tracing off; `--frames N`
   runs a scripted check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.
 - `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--raster` as above,
