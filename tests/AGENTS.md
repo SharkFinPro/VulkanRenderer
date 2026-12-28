@@ -61,6 +61,7 @@ One system each:
   anything or a 17-material palette was not refused.
 - `volumeSeams`: surfaces tiling one curved field, `--tiles N` of them, shade their shared borders identically, or
   with `--no-apron` as one-sided differences; `--frames N` prints the seams' screen positions and exits.
+- `conveyor`: scrolling textures on belts and a cut out plane; flags in its `main.cpp` header comment.
 - `swordfern`: two sword ferns with a GUI per fern; `--raster` starts with ray tracing off, `--mirror` stands a
   mirror behind them so the traced image shows them reflected, `--mirrors` stands two facing mirrors around them, so
   rays bounce between them up to the recursion limit. `--light-range R` gives the lights a range.

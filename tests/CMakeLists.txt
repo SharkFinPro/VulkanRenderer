@@ -1,6 +1,7 @@
 set(TESTS
   2D
   clouds
+  conveyor
   crosses
   cubeMap
   customTitleBar
