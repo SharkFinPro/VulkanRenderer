@@ -172,7 +172,7 @@ namespace vke {
     [[nodiscard]] bool samplesShadowMaps(const RenderInfo& view,
                                          const bool rayTraced)
     {
-      return !rayTraced || view.fog;
+      return !rayTraced || view.fogSet;
     }
 
     [[nodiscard]] bool anySamplesShadowMaps(const std::span<const RenderInfo> views,
@@ -1406,9 +1406,15 @@ namespace vke {
     }
 
     pipelineManager->renderSwordfernPipeline(renderInfo, m_swordfernsToRender, m_foliageTime);
+  }
 
+  void Renderer3D::renderBlended(const RenderInfo* renderInfo,
+                                 const std::shared_ptr<PipelineManager>& pipelineManager) const
+  {
+    // Smoke isn't in the acceleration structure; over a trace it blends, occluded by the traced depth
     renderSmokeSystems(renderInfo, pipelineManager);
 
+    // Likewise particles: drawn depth tested over the trace
     renderParticleSystems(renderInfo, pipelineManager);
 
     renderLinesAndGrid(renderInfo, pipelineManager);
@@ -1608,14 +1614,6 @@ namespace vke {
 
       renderRenderObjects(pipelineManager, lightingManager, renderInfo, pipelineType, runs);
     }
-
-    // Smoke isn't in the acceleration structure; it blends over the trace, occluded by the traced depth
-    renderSmokeSystems(renderInfo, pipelineManager);
-
-    // Likewise particles: drawn depth tested over the trace
-    renderParticleSystems(renderInfo, pipelineManager);
-
-    renderLinesAndGrid(renderInfo, pipelineManager);
   }
 
   void Renderer3D::buildLineBatches()
@@ -2437,7 +2435,14 @@ namespace vke {
   void Renderer3D::renderGrid(const std::shared_ptr<PipelineManager>& pipelineManager,
                               const RenderInfo* renderInfo)
   {
-    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, PipelineType::grid);
+    const PipelineType type = renderInfo->fogSet ? PipelineType::gridFog : PipelineType::grid;
+
+    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, type);
+
+    if (renderInfo->fogSet)
+    {
+      pipelineManager->bindGraphicsPipelineDescriptorSet(renderInfo->commandBuffer, type, renderInfo->fogSet, 0);
+    }
 
     const GridPushConstant gridPC {
       .viewProj = renderInfo->getJitteredProjectionMatrix() * renderInfo->viewMatrix,
@@ -2446,7 +2451,7 @@ namespace vke {
 
     pipelineManager->pushGraphicsPipelineConstants<GridPushConstant>(
       renderInfo->commandBuffer,
-      PipelineType::grid,
+      type,
       vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
       0,
       gridPC

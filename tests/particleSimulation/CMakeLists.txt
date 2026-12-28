@@ -6,6 +6,8 @@ add_executable(${PROJECT_NAME} main.cpp
   Checks.h
   Finish.cpp
   Finish.h
+  FogScene.cpp
+  FogScene.h
   Motion.cpp
   Motion.h
   Profile.cpp

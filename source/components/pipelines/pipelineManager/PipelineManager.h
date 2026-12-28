@@ -106,8 +106,8 @@ namespace vke {
                         const ExposureAveragePush& push,
                         bool buffersZeroed) const;
 
-    // The compute passes of a view's volumetric fog (FogPipeline::record); once per view, in the post chain before the
-    // exposure, outside render passes.
+    // The compute passes of a view's volumetric fog (FogPipeline::record); once per view, between the two parts of its
+    // scene pass
     void recordFog(const FogRecordInfo& info) const;
 
     // The compute pass of the frame's light tiles (LightTilePipeline::record), before the views that read them

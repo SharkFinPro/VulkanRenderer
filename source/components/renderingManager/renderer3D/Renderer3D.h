@@ -191,8 +191,8 @@ namespace vke {
                    const std::shared_ptr<PipelineManager>& pipelineManager) const;
 
     // Whether render() draws anything in the view at viewIndex whose fragments read the view's light tiles, after
-    // updateSceneData, the deferred lighting pass of what the view's G-buffer holds included. renderViewOnly draws
-    // nothing that does.
+    // updateSceneData, the deferred lighting pass of what the view's G-buffer holds included. renderViewOnly and
+    // renderBlended draw nothing that does.
     [[nodiscard]] bool drawsWithLightTiles(size_t viewIndex) const;
 
     // The scene pass of the view at viewIndex. In a deferred view (RenderInfo::deferred) its objects and volume
@@ -204,13 +204,19 @@ namespace vke {
                 size_t viewIndex,
                 vk::DescriptorSet gbufferSet);
 
+    // Draws what blends over the opaque scene: smoke, particle systems, tested and x-ray lines, the grid. Call after
+    // render or renderViewOnly, in the same pass or, in a view with fog, after the fog's apply draw, whose volume these
+    // sample (RenderInfo::fogSet).
+    void renderBlended(const RenderInfo* renderInfo,
+                       const std::shared_ptr<PipelineManager>& pipelineManager) const;
+
     // Draws the lines submitted with DebugDepth::onTop. Call after everything else in the scene pass, outlines
     // included, so that nothing covers them.
     void renderOnTopLines(const RenderInfo* renderInfo,
                           const std::shared_ptr<PipelineManager>& pipelineManager) const;
 
-    // Draws what the ray tracer does not model over a ray traced image: the objects of view-only pipelines, smoke
-    // systems, the lines and the grid. Call after renderRayTracingComposite.
+    // Draws the objects of view-only pipelines, which the ray tracer does not model, over a ray traced image. Call after
+    // renderRayTracingComposite.
     void renderViewOnly(const RenderInfo* renderInfo,
                         const std::shared_ptr<PipelineManager>& pipelineManager,
                         const std::shared_ptr<LightingManager>& lightingManager,
@@ -240,8 +246,8 @@ namespace vke {
                                                           ViewMask viewMask,
                                                           const LightingManager& lightingManager) const;
 
-    // Draws the traced color into the scene pass, and the traced depth only when something renderViewOnly draws tests
-    // depth in the view at viewIndex.
+    // Draws the traced color into the scene pass, and the traced depth only when something renderViewOnly or
+    // renderBlended draws tests depth in the view at viewIndex.
     void renderRayTracingComposite(const RenderInfo* renderInfo,
                                    const std::shared_ptr<PipelineManager>& pipelineManager,
                                    vk::DescriptorSet rayTracingImagesDescriptorSet,
@@ -731,9 +737,9 @@ namespace vke {
 
     void buildLineBatches();
 
-    // Whether anything renderViewOnly draws in the view this frame tests depth: view-only objects, smoke, particle
-    // systems, tested or x-ray lines, the grid. Keep in step with renderViewOnly: a depth-tested draw added there must be
-    // counted here
+    // Whether anything renderViewOnly or renderBlended draws in the view this frame tests depth: view-only objects,
+    // smoke, particle systems, tested or x-ray lines, the grid. Keep in step with both: a depth-tested draw added there
+    // must be counted here
     [[nodiscard]] bool viewOnlyDrawsTestDepth(const ViewDrawLists& lists) const;
 
     // Whether a particle system submission or a tested or x-ray line is drawn in the view

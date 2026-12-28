@@ -352,8 +352,8 @@ frames in a row without a reader.
   about 0.008 and 0.012 ms for 16 and 128 lights, and the CPU's about 0.005 and 0.015 ms. Tiles of 16 pixels walk
   about an eighth fewer lights for four times the mask memory, and tiles of 64 about a fifth more (the `lightTiles`
   test's grid of 1024 lights, with the tile size changed).
-- The same scene with fog, half point and half spot lights: walking the tiles, the "Fog" span is about 0.09 ms for 128
-  ranged lights (0.21 testing every light in the inject pass) and 0.071 ms for one (0.065). A traced view pays the
+- The same scene with fog, half point and half spot lights: walking the tiles, the fog's passes take about 0.09 ms for
+  128 ranged lights (0.21 testing every light in the inject pass) and 0.071 ms for one (0.065). A traced view pays the
   tile pass as well. Swordferns with 128 ranged lights went from 0.50 to 0.12 ms, but where nearly every light reaches
   every leaf the walk costs more than a plain loop: up to a quarter more with 128 lights without a range.
 - Lit once per particle, 12 million smoke particles with 128 ranged lights take 4.6 ms where lighting each pixel took

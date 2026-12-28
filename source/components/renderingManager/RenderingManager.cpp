@@ -906,6 +906,11 @@ namespace vke {
     }
   }
 
+  bool RenderingManager::hasFog(const RenderInfo& info)
+  {
+    return static_cast<bool>(info.fogSet);
+  }
+
   void RenderingManager::setTargetInfo(RenderInfo& info,
                                        const RenderTarget& target)
   {
@@ -913,7 +918,8 @@ namespace vke {
 
     setTemporalInfo(info, target.getTemporalTarget());
 
-    info.fog = target.getFogTarget() != nullptr;
+    FogTarget* const fogTarget = target.getFogTarget();
+    info.fogSet = fogTarget ? fogTarget->getDescriptorSet(info.currentFrame) : vk::DescriptorSet {};
     info.gbuffer = target.getGBufferTarget() != nullptr;
     info.deferred = info.gbuffer && target.isDeferred();
   }
@@ -948,7 +954,7 @@ namespace vke {
                                                 const std::shared_ptr<LightingManager>& lightingManager,
                                                 const uint32_t currentFrame) const
   {
-    const bool anyFog = std::ranges::any_of(m_viewInfos, [](const RenderInfo& info) { return info.fog; });
+    const bool anyFog = std::ranges::any_of(m_viewInfos, &RenderingManager::hasFog);
 
     if (anyFog)
     {
@@ -1413,36 +1419,6 @@ namespace vke {
       .lightingSet = lightingManager->getLightingDescriptorSet()->getDescriptorSet(currentFrame),
       .currentFrame = currentFrame
     });
-
-    target.beginFogRendering(renderInfo.commandBuffer, currentFrame);
-
-    pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, PipelineType::fogApply);
-    pipelineManager->bindGraphicsPipelineDescriptorSet(
-      renderInfo.commandBuffer, PipelineType::fogApply, fogTarget.getDescriptorSet(currentFrame), 0);
-
-    renderInfo.commandBuffer->draw(3, 1, 0, 0);
-
-    target.endFogRendering(renderInfo.commandBuffer, currentFrame);
-  }
-
-  void RenderingManager::recordViewPreChain(const size_t viewIndex,
-                                            const bool debug,
-                                            const std::shared_ptr<PipelineManager>& pipelineManager,
-                                            const std::shared_ptr<LightingManager>& lightingManager)
-  {
-    const View& view = *m_renderedViews[viewIndex];
-
-    // Before the exposure, so an automatic exposure measures the fogged image
-    if (view.m_renderTarget->getFogTarget())
-    {
-      recordViewFog(viewIndex, pipelineManager, lightingManager);
-    }
-
-    // A manual exposure records nothing here
-    if (!debug && view.getPostProcessSettings().exposure.mode == ExposureMode::automatic)
-    {
-      recordViewExposure(viewIndex, pipelineManager);
-    }
   }
 
   void RenderingManager::recordViewPost(const size_t viewIndex,
@@ -1456,10 +1432,14 @@ namespace vke {
 
     const RenderTarget& target = *view.m_renderTarget;
 
-    // A debug view has no use for an exposure
     const PostDebugView debugView = shownDebugView(target);
 
-    recordViewPreChain(viewIndex, debugView != PostDebugView::none, pipelineManager, lightingManager);
+    // Not a pass of the chain, since it writes no image of it. A debug view has no use for an exposure, and a manual one
+    // records nothing
+    if (debugView == PostDebugView::none && view.getPostProcessSettings().exposure.mode == ExposureMode::automatic)
+    {
+      recordViewExposure(viewIndex, pipelineManager);
+    }
 
     std::array<PostPass, s_postPassCount> passes;
     // The temporal resolve and the bloom are in the chain exactly when the target holds their images, and a debug pass
@@ -1554,6 +1534,14 @@ namespace vke {
     {
       recordViewVelocity(viewIndex, pipelineManager);
     }
+
+    // The fog reads the depth of everything opaque, and what blends comes after it
+    if (renderInfo.fogSet)
+    {
+      recordViewFog(viewIndex, pipelineManager, lightingManager);
+
+      recordViewFoggedPass(viewIndex, pipelineManager);
+    }
   }
 
   void RenderingManager::recordViewScenePass(const size_t viewIndex,
@@ -1567,14 +1555,46 @@ namespace vke {
 
     const GpuProfileScope sceneScope(*renderInfo.commandBuffer, "Scene");
 
-    target.beginOffscreenRendering(renderInfo.commandBuffer, currentFrame);
+    // With fog this pass holds only what is opaque, and recordViewFoggedPass finishes the scene
+    if (renderInfo.fogSet)
+    {
+      target.beginOpaqueRendering(renderInfo.commandBuffer, currentFrame);
+    }
+    else
+    {
+      target.beginOffscreenRendering(renderInfo.commandBuffer, currentFrame);
+    }
+
+    recordSceneSurfaces(viewIndex, traced, pipelineManager, lightingManager);
+
+    if (renderInfo.fogSet)
+    {
+      renderInfo.commandBuffer->endRendering();
+      return;
+    }
+
+    recordSceneBlends(viewIndex, pipelineManager);
+
+    // After the Overlays region closes, so the region nests inside the render pass
+    target.endOffscreenRendering(renderInfo.commandBuffer, currentFrame);
+  }
+
+  void RenderingManager::recordSceneSurfaces(const size_t viewIndex,
+                                             const bool traced,
+                                             const std::shared_ptr<PipelineManager>& pipelineManager,
+                                             const std::shared_ptr<LightingManager>& lightingManager)
+  {
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+    const uint32_t currentFrame = renderInfo.currentFrame;
 
     if (m_rayTracingEnabled)
     {
       // With nothing traced the images hold garbage, so the sky stands in for them
       if (traced)
       {
-        m_renderer3D->renderRayTracingComposite(&renderInfo, pipelineManager, target.getRayTracingImagesDescriptorSet(currentFrame), viewIndex);
+        m_renderer3D->renderRayTracingComposite(
+          &renderInfo, pipelineManager, target.getRayTracingImagesDescriptorSet(currentFrame), viewIndex);
       }
       else
       {
@@ -1592,11 +1612,40 @@ namespace vke {
 
       m_renderer3D->render(&renderInfo, pipelineManager, lightingManager, viewIndex, gbufferSet);
     }
+  }
+
+  void RenderingManager::recordViewFoggedPass(const size_t viewIndex,
+                                              const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    const RenderInfo& renderInfo = m_viewInfos[viewIndex];
+    const RenderTarget& target = *m_renderedViews[viewIndex]->m_renderTarget;
+    const uint32_t currentFrame = renderInfo.currentFrame;
+
+    const GpuProfileScope sceneScope(*renderInfo.commandBuffer, "Fogged scene");
+
+    target.resumeOffscreenRendering(renderInfo.commandBuffer, currentFrame);
+
+    {
+      const GpuProfileScope applyScope(*renderInfo.commandBuffer, "Fog apply");
+
+      pipelineManager->bindGraphicsPipeline(renderInfo.commandBuffer, PipelineType::fogApply);
+      pipelineManager->bindGraphicsPipelineDescriptorSet(
+        renderInfo.commandBuffer, PipelineType::fogApply, renderInfo.fogSet, 0);
+
+      renderInfo.commandBuffer->draw(3, 1, 0, 0);
+    }
+
+    recordSceneBlends(viewIndex, pipelineManager);
+
+    target.endOffscreenRendering(renderInfo.commandBuffer, currentFrame);
+  }
+
+  void RenderingManager::recordSceneBlends(const size_t viewIndex,
+                                           const std::shared_ptr<PipelineManager>& pipelineManager)
+  {
+    m_renderer3D->renderBlended(&m_viewInfos[viewIndex], pipelineManager);
 
     recordSceneOverlays(viewIndex, pipelineManager);
-
-    // After the Overlays region closes, so the region nests inside the render pass
-    target.endOffscreenRendering(renderInfo.commandBuffer, currentFrame);
   }
 
   void RenderingManager::recordSceneOverlays(const size_t viewIndex,
@@ -1706,7 +1755,7 @@ namespace vke {
       // The fog reads them too; ray tracing rasterizes no surface that does
       const bool lit = !m_rayTracingEnabled && m_renderer3D->drawsWithLightTiles(i);
 
-      if (!lit && !info.fog && !showsLightTiles(shownDebugView(*m_renderedViews[i]->m_renderTarget)))
+      if (!lit && !info.fogSet && !showsLightTiles(shownDebugView(*m_renderedViews[i]->m_renderTarget)))
       {
         continue;
       }
@@ -1745,7 +1794,7 @@ namespace vke {
       .farPlane = info.farPlane
     };
 
-    if (!info.fog)
+    if (!info.fogSet)
     {
       return camera;
     }
@@ -1785,7 +1834,7 @@ namespace vke {
   bool RenderingManager::drawsShadowMaps() const
   {
     // Ray tracing shadows its surfaces itself, but fog samples the maps
-    return !m_rayTracingEnabled || std::ranges::any_of(m_viewInfos, [](const RenderInfo& info) { return info.fog; });
+    return !m_rayTracingEnabled || std::ranges::any_of(m_viewInfos, &RenderingManager::hasFog);
   }
 
   void RenderingManager::recordSwapchainCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,

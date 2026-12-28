@@ -586,10 +586,58 @@ namespace vke {
   void RenderTarget::beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                              const uint32_t currentFrame) const
   {
+    clearSceneAttachments(commandBuffer, currentFrame, resolveDiscardBarrier(currentFrame));
+
+    beginScenePass(commandBuffer, currentFrame, { .loadOp = vk::AttachmentLoadOp::eClear,
+                                                  .depthStoreOp = vk::AttachmentStoreOp::eDontCare,
+                                                  .resolves = true });
+  }
+
+  void RenderTarget::beginOpaqueRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                          const uint32_t currentFrame) const
+  {
+    clearSceneAttachments(commandBuffer, currentFrame, std::nullopt);
+
+    beginScenePass(commandBuffer, currentFrame, { .loadOp = vk::AttachmentLoadOp::eClear,
+                                                  .depthStoreOp = vk::AttachmentStoreOp::eStore,
+                                                  .resolves = false });
+  }
+
+  void RenderTarget::resumeOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                              const uint32_t currentFrame) const
+  {
+    constexpr vk::PipelineStageFlags2 depthStages =
+      vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests;
+
+    // What beginOpaqueRendering's pass stored is loaded again, in the layouts it left
+    vk::ImageMemoryBarrier2 colorImageBarrier = colorAttachmentBarrier(
+      m_offscreenColorImageResources.at(currentFrame).getImage(), vk::PipelineStageFlagBits2::eColorAttachmentOutput);
+    colorImageBarrier.dstAccessMask |= vk::AccessFlagBits2::eColorAttachmentRead;
+    colorImageBarrier.oldLayout = vk::ImageLayout::eColorAttachmentOptimal;
+
+    vk::ImageMemoryBarrier2 depthImageBarrier = depthAttachmentBarrier(
+      m_offscreenDepthImageResources.at(currentFrame).getImage(), m_depthAspectMask);
+    depthImageBarrier.srcStageMask = depthStages;
+    depthImageBarrier.oldLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
+
+    const std::array imageMemoryBarriers { resolveDiscardBarrier(currentFrame), colorImageBarrier, depthImageBarrier };
+
+    commandBuffer->pipelineBarrier({
+      .imageMemoryBarrierCount = static_cast<uint32_t>(imageMemoryBarriers.size()),
+      .pImageMemoryBarriers = imageMemoryBarriers.data()
+    });
+
+    beginScenePass(commandBuffer, currentFrame, { .loadOp = vk::AttachmentLoadOp::eLoad,
+                                                  .depthStoreOp = vk::AttachmentStoreOp::eDontCare,
+                                                  .resolves = true });
+  }
+
+  vk::ImageMemoryBarrier2 RenderTarget::resolveDiscardBarrier(const uint32_t currentFrame) const
+  {
     // The resolve image was last sampled as SHADER_READ_ONLY_OPTIMAL (by the post chain's fragment shader and the
     // exposure's histogram compute shader), or is in its initial layout. Its contents are fully overwritten by the
     // resolve, so discard them.
-    const vk::ImageMemoryBarrier2 resolveImageBarrier {
+    return {
       .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
       .srcAccessMask = vk::AccessFlagBits2::eNone,
       .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -607,40 +655,51 @@ namespace vke {
         .layerCount = 1
       }
     };
+  }
 
+  void RenderTarget::clearSceneAttachments(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                           const uint32_t currentFrame,
+                                           const std::optional<vk::ImageMemoryBarrier2>& resolveImageBarrier) const
+  {
     // The multisampled color and depth images are cleared and never read by a later frame; they are created in
     // UNDEFINED, so the frame brings them to their layouts.
-    const vk::ImageMemoryBarrier2 colorImageBarrier = colorAttachmentBarrier(
-      m_offscreenColorImageResources.at(currentFrame).getImage(), vk::PipelineStageFlagBits2::eColorAttachmentOutput);
-
-    const vk::ImageMemoryBarrier2 depthImageBarrier = depthAttachmentBarrier(
-      m_offscreenDepthImageResources.at(currentFrame).getImage(), m_depthAspectMask);
-
-    const std::array imageMemoryBarriers { resolveImageBarrier, colorImageBarrier, depthImageBarrier };
-
-    const vk::DependencyInfo dependencyInfo {
-      .imageMemoryBarrierCount = static_cast<uint32_t>(imageMemoryBarriers.size()),
-      .pImageMemoryBarriers = imageMemoryBarriers.data()
+    const std::array imageMemoryBarriers {
+      colorAttachmentBarrier(m_offscreenColorImageResources.at(currentFrame).getImage(),
+                             vk::PipelineStageFlagBits2::eColorAttachmentOutput),
+      depthAttachmentBarrier(m_offscreenDepthImageResources.at(currentFrame).getImage(), m_depthAspectMask),
+      resolveImageBarrier.value_or(vk::ImageMemoryBarrier2 {})
     };
 
-    commandBuffer->pipelineBarrier(dependencyInfo);
+    commandBuffer->pipelineBarrier({
+      .imageMemoryBarrierCount = resolveImageBarrier ? 3u : 2u,
+      .pImageMemoryBarriers = imageMemoryBarriers.data()
+    });
+  }
 
+  void RenderTarget::beginScenePass(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                    const uint32_t currentFrame,
+                                    const ScenePass& pass) const
+  {
     vk::RenderingAttachmentInfo colorRenderingAttachmentInfo {
       .imageView = m_offscreenColorImageResources.at(currentFrame).getImageView(),
       .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-      .resolveMode = vk::ResolveModeFlagBits::eAverage,
-      .resolveImageView = m_offscreenResolveImageResources.at(currentFrame).getImageView(),
-      .resolveImageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-      .loadOp = vk::AttachmentLoadOp::eClear,
+      .loadOp = pass.loadOp,
       .storeOp = vk::AttachmentStoreOp::eStore,
       .clearValue = s_clearColor
     };
 
+    if (pass.resolves)
+    {
+      colorRenderingAttachmentInfo.resolveMode = vk::ResolveModeFlagBits::eAverage;
+      colorRenderingAttachmentInfo.resolveImageView = m_offscreenResolveImageResources.at(currentFrame).getImageView();
+      colorRenderingAttachmentInfo.resolveImageLayout = vk::ImageLayout::eColorAttachmentOptimal;
+    }
+
     vk::RenderingAttachmentInfo depthRenderingAttachmentInfo {
       .imageView = m_offscreenDepthImageResources.at(currentFrame).getImageView(),
       .imageLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal,
-      .loadOp = vk::AttachmentLoadOp::eClear,
-      .storeOp = vk::AttachmentStoreOp::eDontCare,
+      .loadOp = pass.loadOp,
+      .storeOp = pass.depthStoreOp,
       .clearValue = s_clearDepth
     };
 
@@ -664,8 +723,7 @@ namespace vke {
     commandBuffer->endRendering();
 
     // Hand the resolved image over to the post chain, whose first pass samples it in the fragment shader, and to the
-    // exposure measurement, which samples it in compute. The fog's barrier (beginFogRendering) chains from this one's
-    // destination stages.
+    // exposure measurement, which samples it in compute.
     const vk::ImageMemoryBarrier2 resolveImageBarrier =
       sceneOutputBarrier(m_offscreenResolveImageResources.at(currentFrame).getImage());
 
@@ -675,60 +733,6 @@ namespace vke {
     };
 
     commandBuffer->pipelineBarrier(dependencyInfo);
-  }
-
-  void RenderTarget::beginFogRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                       const uint32_t currentFrame) const
-  {
-    const ImageResource& image = m_offscreenResolveImageResources.at(currentFrame);
-
-    // Chains from endOffscreenRendering's barrier, which made the resolve's writes available
-    const vk::ImageMemoryBarrier2 imageBarrier {
-      .srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
-      .srcAccessMask = vk::AccessFlagBits2::eNone,
-      .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-      .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite,
-      .oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-      .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
-      .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
-      .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-      .image = image.getImage(),
-      .subresourceRange = {
-        .aspectMask = vk::ImageAspectFlagBits::eColor,
-        .baseMipLevel = 0,
-        .levelCount = 1,
-        .baseArrayLayer = 0,
-        .layerCount = 1
-      }
-    };
-
-    commandBuffer->pipelineBarrier({ .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &imageBarrier });
-
-    const vk::RenderingAttachmentInfo colorRenderingAttachmentInfo {
-      .imageView = image.getImageView(),
-      .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-      .resolveMode = vk::ResolveModeFlagBits::eNone,
-      .loadOp = vk::AttachmentLoadOp::eLoad,
-      .storeOp = vk::AttachmentStoreOp::eStore
-    };
-
-    commandBuffer->beginRendering({
-      .renderArea = { .offset = { 0, 0 }, .extent = m_extent },
-      .layerCount = 1,
-      .colorAttachmentCount = 1,
-      .pColorAttachments = &colorRenderingAttachmentInfo
-    });
-  }
-
-  void RenderTarget::endFogRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                     const uint32_t currentFrame) const
-  {
-    commandBuffer->endRendering();
-
-    const vk::ImageMemoryBarrier2 imageBarrier =
-      sceneOutputBarrier(m_offscreenResolveImageResources.at(currentFrame).getImage());
-
-    commandBuffer->pipelineBarrier({ .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &imageBarrier });
   }
 
   void RenderTarget::beginPostRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,

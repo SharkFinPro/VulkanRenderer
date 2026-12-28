@@ -422,7 +422,7 @@ namespace vke {
   {
     m_dotsPipeline = std::make_unique<DotsPipeline>(m_logicalDevice, m_commandPool, m_descriptorPool);
 
-    m_linePipeline = std::make_unique<LinePipeline>(m_logicalDevice);
+    m_linePipeline = std::make_unique<LinePipeline>(m_logicalDevice, renderingManager->getFogDescriptorSetLayout());
 
     m_swordfernPipeline = std::make_unique<SwordfernPipeline>(
       m_logicalDevice, m_commandPool, m_descriptorPool, lightingManager->getLightingDescriptorSet(),
@@ -451,10 +451,11 @@ namespace vke {
 
     m_smokePipeline = std::make_unique<SmokePipeline>(
       m_logicalDevice, lightingManager->getLightingDescriptorSet(),
-      assetManager->getSmokeSystemDescriptorSetLayout());
+      assetManager->getSmokeSystemDescriptorSetLayout(), renderingManager->getFogDescriptorSetLayout());
 
     m_particlePipeline = std::make_unique<ParticlePipeline>(
-      m_logicalDevice, *m_descriptorPool, assetManager->getParticleSystemDescriptorSetLayout());
+      m_logicalDevice, *m_descriptorPool, assetManager->getParticleSystemDescriptorSetLayout(),
+      renderingManager->getFogDescriptorSetLayout());
   }
 
   void PipelineManager::createBloomPipelines(const std::shared_ptr<RenderingManager>& renderingManager)
@@ -497,7 +498,11 @@ namespace vke {
     m_fogPipeline = std::make_unique<FogPipeline>(
       m_logicalDevice, fogLayout, lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout());
 
-    createGraphicsPipeline(PipelineType::fogApply, PipelineConfig::createFogApplyPipelineOptions(fogLayout));
+    createGraphicsPipeline(PipelineType::fogApply,
+      PipelineConfig::createFogApplyPipelineOptions(m_logicalDevice, fogLayout));
+
+    createGraphicsPipeline(PipelineType::gridFog,
+      PipelineConfig::createGridPipelineOptions(m_logicalDevice, "assets/shaders/GridFogged.frag.spv", { fogLayout }));
   }
 
   void PipelineManager::createCommandPool()

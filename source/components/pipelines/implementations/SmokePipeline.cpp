@@ -11,7 +11,8 @@ namespace vke {
 
   SmokePipeline::SmokePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                const std::shared_ptr<DescriptorSet>& lightingDescriptorSet,
-                               vk::DescriptorSetLayout smokeSystemDescriptorSetLayout)
+                               vk::DescriptorSetLayout smokeSystemDescriptorSetLayout,
+                               const vk::DescriptorSetLayout fogDescriptorSetLayout)
   : m_lightingDescriptorSet(lightingDescriptorSet)
   {
     const ComputePipelineOptions computePipelineOptions {
@@ -25,7 +26,7 @@ namespace vke {
 
     ComputePipeline::createPipeline(logicalDevice, computePipelineOptions);
 
-    const GraphicsPipelineOptions graphicsPipelineOptions {
+    GraphicsPipelineOptions graphicsPipelineOptions {
       .shaders {
         .vertexShader = "assets/shaders/Smoke.vert.spv",
         .fragmentShader = "assets/shaders/Smoke.frag.spv"
@@ -47,6 +48,11 @@ namespace vke {
     };
 
     GraphicsPipeline::createPipeline(logicalDevice, graphicsPipelineOptions);
+
+    graphicsPipelineOptions.shaders.fragmentShader = "assets/shaders/SmokeFogged.frag.spv";
+    graphicsPipelineOptions.descriptorSetLayouts.push_back(fogDescriptorSetLayout);
+
+    m_foggedPipeline = std::make_unique<GraphicsPipeline>(logicalDevice, graphicsPipelineOptions);
   }
 
   void SmokePipeline::compute(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -71,23 +77,30 @@ namespace vke {
   void SmokePipeline::render(const RenderInfo* renderInfo,
                              const std::vector<std::shared_ptr<SmokeSystem>>* systems) const
   {
-    bind(renderInfo->commandBuffer);
+    const GraphicsPipeline& unfogged = *this;
+    const GraphicsPipeline& pipeline = renderInfo->fogSet ? *m_foggedPipeline : unfogged;
 
-    bindDescriptorSet(
+    pipeline.bind(renderInfo->commandBuffer);
+
+    pipeline.bindDescriptorSet(
       renderInfo->commandBuffer,
       m_lightingDescriptorSet->getDescriptorSet(renderInfo->currentFrame),
       1
     );
 
+    if (renderInfo->fogSet)
+    {
+      pipeline.bindDescriptorSet(renderInfo->commandBuffer, renderInfo->fogSet, 2);
+    }
+
     constexpr vk::DeviceSize offsets = 0;
 
     for (const auto& system : *systems)
     {
-      renderInfo->commandBuffer->bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics,
-        GraphicsPipeline::m_pipelineLayout,
-        0,
-        { system->getSmokeSystemDescriptorSet()->getDescriptorSet(renderInfo->currentFrame) }
+      pipeline.bindDescriptorSet(
+        renderInfo->commandBuffer,
+        system->getSmokeSystemDescriptorSet()->getDescriptorSet(renderInfo->currentFrame),
+        0
       );
 
       renderInfo->commandBuffer->bindVertexBuffers(

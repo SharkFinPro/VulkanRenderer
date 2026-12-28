@@ -48,6 +48,9 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   draws such objects (`usesAlphaCutout`) with the matching `mousePickingAlphaTested` pipeline so transparent texels
   aren't pickable, and the outline mask draws it with `outlineMaskAlphaTested` for the same reason; it casts no
   shadow, being view-only.
+- A pipeline that blends over the opaque scene (smoke, particles, tested and x-ray lines, the grid: `gridFog`) has a
+  second fragment shader for a view with fog, taking the fog set and the fog at its fragment's depth
+  ([volumetric fog](../../../docs/architecture/rendering.md#volumetric-fog)).
 - A pipeline that alpha blends into the scene or a view uses `gps::colorBlendStateTransparent`; any other blending
   state there leaves the destination's alpha alone (headless test `blendStates`: a state it does not list fails it).
 - A pipeline that should be rasterized even with ray tracing on is view-only (`isViewOnlyPipeline`): it casts no

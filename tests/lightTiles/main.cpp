@@ -1047,7 +1047,7 @@ namespace {
 
     const std::string manager = readFile(VKE_RENDERING_MANAGER_CPP);
 
-    for (const char* line : { "if (!lit && !info.fog && !showsLightTiles(",
+    for (const char* line : { "if (!lit && !info.fogSet && !showsLightTiles(",
                               "m_lightTileCameras.push_back(lightTileCamera(i));",
                               "return coveringRayDistances(camera, range.start, range.end);" })
     {
