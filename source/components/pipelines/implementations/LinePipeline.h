@@ -24,7 +24,9 @@ namespace vke {
     // Opacity of the hidden parts of x-ray lines, as a fraction of the line's alpha
     static constexpr float s_hiddenAlphaScale = 0.35f;
 
-    explicit LinePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice);
+    // The tested and x-ray lines of a view with fog take it from that view's set, of fogDescriptorSetLayout
+    LinePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                 vk::DescriptorSetLayout fogDescriptorSetLayout);
 
     // Uploads every mode's lines for the frame, once per frame however many views draw them.
     void upload(uint32_t currentFrame,
@@ -40,6 +42,8 @@ namespace vke {
     GraphicsPipeline m_testedPipeline;
     GraphicsPipeline m_onTopPipeline;
     GraphicsPipeline m_hiddenPipeline;
+    GraphicsPipeline m_foggedTestedPipeline;
+    GraphicsPipeline m_foggedHiddenPipeline;
 
     // One host-visible instance buffer per frame in flight, persistently mapped. Line data is
     // written straight into the current frame's buffer at record time, so there is no staging

@@ -67,9 +67,10 @@ Point light shadow map per cube, all six faces, then one Spot light shadow map p
 (Foliage, Acceleration structures, with Static shadow BLAS in it in the frames that rebuild it), Light tiles (only for views reading them), one View per rendered view (Particle
 sort, Directional shadow maps (raster, or a traced view with fog), Mouse picking, Outline mask, Ray tracing (Trace),
 Velocity (a view that wants velocity and has no G-buffer), G-buffer (only for a view with one), Scene (Deferred
-lighting for a deferred view, Particles), Overlays, Velocity (a view with a G-buffer), Post
-(Fog only for a view with fog, its compute passes and apply draw together, Exposure when automatic, Temporal when TAA is
-on, Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or Light tile debug in its place)) and ImGui.
+lighting for a deferred view; without fog also Particles and Overlays), Velocity (a view with a G-buffer), Fog and Fogged
+scene (only for a view with fog: its compute passes, then Fog apply, Particles and Overlays), Post (Exposure when
+automatic, Temporal when TAA is on,
+Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or Light tile debug in its place)) and ImGui.
 
 - The begin timestamp is written at the top of the pipe and the end one once all earlier commands complete, so a span
   can include time the GPU was still finishing earlier work, and pipelined passes can overlap.

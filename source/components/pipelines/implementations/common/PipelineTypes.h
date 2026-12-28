@@ -27,6 +27,7 @@
   X(ellipse) \
   X(font) \
   X(grid) \
+  X(gridFog) \
   X(mousePicking) \
   X(mousePickingAlphaTested) \
   X(outline) \

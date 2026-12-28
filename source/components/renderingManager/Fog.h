@@ -152,6 +152,21 @@ namespace vke {
     return { path.inScatter + scattering * (weight * path.transmittance), path.transmittance * passed };
   }
 
+  // What a draw that blends over the fogged scene shows, over the path to its own fragment (FogSample.glsl). Alpha
+  // blended, it brings the in-scatter of its distance with it.
+  [[nodiscard]] inline glm::vec3 fogBlendedColor(const glm::vec3& color,
+                                                 const FogPath& path)
+  {
+    return color * path.transmittance + path.inScatter;
+  }
+
+  // Added, it brings none: what it adds to holds the in-scatter already
+  [[nodiscard]] inline glm::vec3 fogAddedColor(const glm::vec3& color,
+                                               const FogPath& path)
+  {
+    return color * path.transmittance;
+  }
+
 } // namespace vke
 
 #endif //VKE_FOG_H

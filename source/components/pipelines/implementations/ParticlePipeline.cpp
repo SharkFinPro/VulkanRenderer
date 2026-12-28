@@ -93,7 +93,8 @@ namespace vke {
 
   ParticlePipeline::ParticlePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                      const vk::DescriptorPool descriptorPool,
-                                     const vk::DescriptorSetLayout particleSystemDescriptorSetLayout)
+                                     const vk::DescriptorSetLayout particleSystemDescriptorSetLayout,
+                                     const vk::DescriptorSetLayout fogDescriptorSetLayout)
     : m_cameraUniform(std::make_shared<UniformBuffer>(logicalDevice, sizeof(CameraUniform)))
   {
     createCameraDescriptorSet(logicalDevice, descriptorPool);
@@ -120,14 +121,46 @@ namespace vke {
 
     m_sortPipeline = std::make_unique<ParticleSortPipeline>(logicalDevice, particleSystemDescriptorSetLayout);
 
-    // Both leave the target's alpha alone: the scene image is itself drawn alpha blended into the UI
+    createGraphicsPipelines(logicalDevice, particleSystemDescriptorSetLayout, fogDescriptorSetLayout);
+  }
+
+  void ParticlePipeline::createGraphicsPipelines(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                 const vk::DescriptorSetLayout particleSystemDescriptorSetLayout,
+                                                 const vk::DescriptorSetLayout fogDescriptorSetLayout)
+  {
+    // All leave the target's alpha alone: the scene image is itself drawn alpha blended into the UI
     m_alphaPipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
-                                             gps::colorBlendStateOverlay);
+                                             gps::colorBlendStateOverlay,
+                                             "assets/shaders/particles/Particle.frag.spv");
     m_alphaPipeline->setDebugName(*logicalDevice, "particlesAlpha");
 
     m_additivePipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
-                                                gps::colorBlendStateParticleAdditive);
+                                                gps::colorBlendStateParticleAdditive,
+                                                "assets/shaders/particles/Particle.frag.spv");
     m_additivePipeline->setDebugName(*logicalDevice, "particlesAdditive");
+
+    m_foggedAlphaPipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
+                                                   gps::colorBlendStateOverlay,
+                                                   "assets/shaders/particles/ParticleFogged.frag.spv",
+                                                   fogDescriptorSetLayout);
+    m_foggedAlphaPipeline->setDebugName(*logicalDevice, "particlesAlphaFogged");
+
+    m_foggedAdditivePipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
+                                                      gps::colorBlendStateParticleAdditive,
+                                                      "assets/shaders/particles/ParticleFoggedAdditive.frag.spv",
+                                                      fogDescriptorSetLayout);
+    m_foggedAdditivePipeline->setDebugName(*logicalDevice, "particlesAdditiveFogged");
+  }
+
+  const GraphicsPipeline& ParticlePipeline::drawPipeline(const bool additive,
+                                                         const bool fogged) const
+  {
+    if (fogged)
+    {
+      return additive ? *m_foggedAdditivePipeline : *m_foggedAlphaPipeline;
+    }
+
+    return additive ? *m_additivePipeline : *m_alphaPipeline;
   }
 
   void ParticlePipeline::recordViewUniforms(const RenderInfo& renderInfo) const
@@ -312,17 +345,14 @@ namespace vke {
     particleSystemDrawOrder(m_drawItems, m_drawOrder);
 
     const GraphicsPipeline* bound = nullptr;
-    const vk::DescriptorSet cameraSet = m_cameraDescriptorSet->getDescriptorSet(renderInfo->currentFrame);
-
     for (const uint32_t drawn : m_drawOrder)
     {
       const ParticleSystem& system = *m_drawn[drawn]->system;
-      const GraphicsPipeline& pipeline = system.isAdditive() ? *m_additivePipeline : *m_alphaPipeline;
+      const GraphicsPipeline& pipeline = drawPipeline(system.isAdditive(), static_cast<bool>(renderInfo->fogSet));
 
       if (&pipeline != bound)
       {
-        pipeline.bind(renderInfo->commandBuffer);
-        pipeline.bindDescriptorSet(renderInfo->commandBuffer, cameraSet, 1);
+        bindDrawPipeline(pipeline, *renderInfo);
 
         bound = &pipeline;
       }
@@ -332,6 +362,20 @@ namespace vke {
       // The step wrote the live count into the draw's instance count
       renderInfo->commandBuffer->drawIndirect(system.getCounterBuffer(renderInfo->currentFrame), 0, 1,
                                               sizeof(ParticleCounters));
+    }
+  }
+
+  void ParticlePipeline::bindDrawPipeline(const GraphicsPipeline& pipeline,
+                                          const RenderInfo& renderInfo) const
+  {
+    pipeline.bind(renderInfo.commandBuffer);
+
+    pipeline.bindDescriptorSet(renderInfo.commandBuffer,
+                               m_cameraDescriptorSet->getDescriptorSet(renderInfo.currentFrame), 1);
+
+    if (renderInfo.fogSet)
+    {
+      pipeline.bindDescriptorSet(renderInfo.commandBuffer, renderInfo.fogSet, 2);
     }
   }
 
@@ -360,12 +404,14 @@ namespace vke {
   std::unique_ptr<GraphicsPipeline> ParticlePipeline::createGraphicsPipeline(
     const std::shared_ptr<LogicalDevice>& logicalDevice,
     const vk::DescriptorSetLayout particleSystemDescriptorSetLayout,
-    const vk::PipelineColorBlendStateCreateInfo& colorBlendState) const
+    const vk::PipelineColorBlendStateCreateInfo& colorBlendState,
+    const char* fragmentShader,
+    const vk::DescriptorSetLayout fogDescriptorSetLayout) const
   {
-    const GraphicsPipelineOptions options {
+    GraphicsPipelineOptions options {
       .shaders {
         .vertexShader = "assets/shaders/particles/Particle.vert.spv",
-        .fragmentShader = "assets/shaders/particles/Particle.frag.spv"
+        .fragmentShader = fragmentShader
       },
       .states {
         .colorBlendState = colorBlendState,
@@ -382,6 +428,11 @@ namespace vke {
         m_cameraDescriptorSet->getDescriptorSetLayout()
       }
     };
+
+    if (fogDescriptorSetLayout)
+    {
+      options.descriptorSetLayouts.push_back(fogDescriptorSetLayout);
+    }
 
     return std::make_unique<GraphicsPipeline>(logicalDevice, options);
   }

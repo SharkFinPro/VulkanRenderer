@@ -60,7 +60,7 @@ Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.
   `RenderTarget::setBloomWanted` in `collectRenderedViews`; the post chain is built from whether the target holds them,
   never from the live settings, so a settings change after collection cannot leave a bloom pass without images.
 - A view's fog (`FogTarget`) follows `fogActive` as collected (`setFogWanted`, after the velocity images whose depth
-  it reads; `RenderInfo::fog`), and makes a traced frame render the shadow maps
+  it reads; `RenderInfo::fogSet`), and makes a traced frame render the shadow maps.
   ([rendering.md](../../../docs/architecture/rendering.md#volumetric-fog)).
 - A view's G-buffer images (`GBufferTarget`) exist only while `gbufferWanted` or ray queries read them, set by
   `setGBufferWanted` after the velocity images. Its pass precedes the scene pass and the velocity pass follows it, so

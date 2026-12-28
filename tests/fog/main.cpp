@@ -382,10 +382,41 @@ namespace {
   {
     const std::string frag = readFile(VKE_FOG_APPLY_FRAG);
 
+    const std::string sample = readFile(VKE_FOG_SAMPLE_GLSL);
+
     check(contains(frag, "if (depth >= 1.0) { return fog.range.y; }"), "the sky is at the volume's far end");
-    check(contains(frag, "return length(position.xyz / position.w);"), "a surface is at its radial distance");
+    check(contains(frag, "return fogDepthDistance(uv, depth);")
+          && contains(sample, "return length(position.xyz / position.w);"), "a surface is at its radial distance");
     check(contains(frag, "(ditherNoise(pixel) - 0.5) * FOG_DITHER_SLICES"), "the dither");
     check(contains(frag, "outColor = vec4(path.rgb, path.a);"), "the output is in-scatter and transmittance");
+  }
+
+  void testShaderSample()
+  {
+    const std::string sample = readFile(VKE_FOG_SAMPLE_GLSL);
+
+    check(contains(sample, "return mix(vec4(0.0, 0.0, 0.0, 1.0), path, min(slice, 1.0));"),
+          "the path to the start of the volume is empty");
+    check(contains(sample, "return fogPathTo(uv, fogDistanceSlice(fogDepthDistance(uv, depth)));"),
+          "a fragment takes the path to its own distance");
+    check(contains(sample, "return color * path.a + path.rgb;"), "a blended color");
+    check(contains(sample, "return color * path.a;"), "an added color");
+  }
+
+  // A draw over the fogged scene must come out as if the fog had been applied over the finished picture, for one at the
+  // same distance as what is behind it
+  void testBlendedDraws()
+  {
+    const FogPath path = integrateFogStep({}, glm::vec3(0.2f, 0.3f, 0.4f), 0.5f, 2.0f);
+    const glm::vec3 behind(1.0f, 2.0f, 3.0f);
+    const glm::vec3 color(0.5f, 0.25f, 4.0f);
+    const float alpha = 0.3f;
+
+    const glm::vec3 blended = glm::mix(fogBlendedColor(behind, path), fogBlendedColor(color, path), alpha);
+    const glm::vec3 added = fogBlendedColor(behind, path) + fogAddedColor(color, path) * alpha;
+
+    check(glm::distance(blended, fogBlendedColor(glm::mix(behind, color, alpha), path)) < 1e-5f, "alpha blending");
+    check(glm::distance(added, fogBlendedColor(behind + color * alpha, path)) < 1e-5f, "adding");
   }
 
   // The apply pass's blend, with the factors checked below
@@ -471,6 +502,8 @@ int main()
   testShaderInject();
   testShaderGroupSize();
   testShaderApply();
+  testShaderSample();
+  testBlendedDraws();
   testBlend();
   testShaderBlock();
 

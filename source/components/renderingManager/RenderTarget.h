@@ -9,6 +9,7 @@
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace vke {
@@ -135,20 +136,22 @@ namespace vke {
     // functions.
     void recreateImageResources(vk::Extent2D extent);
 
+    // The scene pass, cleared, resolving into the scene image as it ends
     void beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                  uint32_t currentFrame) const;
+
+    // The scene pass in two parts, for a view with fog: the first keeps its color and depth and resolves nothing, and
+    // the caller ends it with endRendering; the second loads both, resolves and ends with endOffscreenRendering
+    void beginOpaqueRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                              uint32_t currentFrame) const;
+
+    void resumeOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                  uint32_t currentFrame) const;
 
     void endOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                uint32_t currentFrame) const;
 
     // Renders one post pass into destination, whose contents are discarded.
-    // The fog's apply pass, which blends into the scene image in place, between the scene pass and its readers
-    void beginFogRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                           uint32_t currentFrame) const;
-
-    void endFogRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                         uint32_t currentFrame) const;
-
     void beginPostRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                             uint32_t currentFrame,
                             PostImage destination) const;
@@ -261,6 +264,24 @@ namespace vke {
     std::vector<ImageResource> m_mousePickingDepthImageResources;
 
     std::vector<ImageResource> m_outlineMaskImageResources;
+
+    // How one part of the scene pass treats its attachments
+    struct ScenePass {
+      vk::AttachmentLoadOp loadOp;
+      vk::AttachmentStoreOp depthStoreOp;
+      bool resolves;
+    };
+
+    [[nodiscard]] vk::ImageMemoryBarrier2 resolveDiscardBarrier(uint32_t currentFrame) const;
+
+    // Brings the attachments a pass clears to their layouts, and the resolve image where the pass resolves
+    void clearSceneAttachments(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                               uint32_t currentFrame,
+                               const std::optional<vk::ImageMemoryBarrier2>& resolveImageBarrier) const;
+
+    void beginScenePass(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                        uint32_t currentFrame,
+                        const ScenePass& pass) const;
 
     void createDescriptorPool();
 

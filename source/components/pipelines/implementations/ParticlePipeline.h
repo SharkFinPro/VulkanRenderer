@@ -27,7 +27,8 @@ namespace vke {
   public:
     ParticlePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                      vk::DescriptorPool descriptorPool,
-                     vk::DescriptorSetLayout particleSystemDescriptorSetLayout);
+                     vk::DescriptorSetLayout particleSystemDescriptorSetLayout,
+                     vk::DescriptorSetLayout fogDescriptorSetLayout);
 
     // Records the view's camera, which the vertex shader reads, into the frame's buffer; once per view, with the
     // barriers Renderer3D::recordViewUniforms issues around it.
@@ -56,6 +57,8 @@ namespace vke {
 
     std::unique_ptr<GraphicsPipeline> m_alphaPipeline;
     std::unique_ptr<GraphicsPipeline> m_additivePipeline;
+    std::unique_ptr<GraphicsPipeline> m_foggedAlphaPipeline;
+    std::unique_ptr<GraphicsPipeline> m_foggedAdditivePipeline;
 
     // Scratch of render, kept to avoid an allocation a frame: the systems drawn and how they order
     mutable std::vector<const ParticleSystemSubmission*> m_drawn;
@@ -75,6 +78,10 @@ namespace vke {
                          uint32_t currentFrame,
                          const std::vector<ParticleSystemSubmission>& submissions) const;
 
+    // A draw pipeline with the sets every system of the view shares
+    void bindDrawPipeline(const GraphicsPipeline& pipeline,
+                          const RenderInfo& renderInfo) const;
+
     void bindSystem(const CommandBuffer& commandBuffer,
                     const ParticleSystem& system,
                     uint32_t currentFrame) const;
@@ -82,10 +89,21 @@ namespace vke {
     void createCameraDescriptorSet(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                    vk::DescriptorPool descriptorPool);
 
+    // The four draw pipelines, each blend with and without fog
+    void createGraphicsPipelines(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                 vk::DescriptorSetLayout particleSystemDescriptorSetLayout,
+                                 vk::DescriptorSetLayout fogDescriptorSetLayout);
+
+    // With fogDescriptorSetLayout, a variant for a view with fog, that view's fog set at set 2
     [[nodiscard]] std::unique_ptr<GraphicsPipeline> createGraphicsPipeline(
       const std::shared_ptr<LogicalDevice>& logicalDevice,
       vk::DescriptorSetLayout particleSystemDescriptorSetLayout,
-      const vk::PipelineColorBlendStateCreateInfo& colorBlendState) const;
+      const vk::PipelineColorBlendStateCreateInfo& colorBlendState,
+      const char* fragmentShader,
+      vk::DescriptorSetLayout fogDescriptorSetLayout = {}) const;
+
+    [[nodiscard]] const GraphicsPipeline& drawPipeline(bool additive,
+                                                       bool fogged) const;
   };
 
 } // namespace vke

@@ -71,8 +71,10 @@ shadow maps for the rendered views' cameras
    once (foliage triangles, merged geometry, TLAS, cloud uniform).
 4. For each view, in a "View" GPU span: its camera uniforms, then (when it has cascades) its directional light shadow
    maps, its
-   viewport, picking (the picking view only), its outline mask, then the traced or raster scene into its target, the
-   overlays and, if the view draws 2D, `Renderer2D`, then the post chain into its display image.
+   viewport, picking (the picking view only), its outline mask, then the scene into its target in this order: what is
+   opaque, traced or raster; what blends (smoke, particles, tested and x-ray lines, the grid); the overlays (outlines,
+   on-top lines and, if the view draws 2D, `Renderer2D`). A view with [fog](#volumetric-fog) applies it between the
+   first two. Then the post chain into its display image.
 
 The camera-dependent uniforms (the scene camera, the lighting camera position, the directional lights' shadow array
 with the view's cascades, the foliage view projection, the smoke transforms, the ray tracing camera) are shared by the
@@ -166,7 +168,8 @@ the transform.
   the operators and the 0.18 middle grey reshape the range rather than manage color: a scene lit for the 8-bit look
   comes out darker under automatic exposure than in a linear-light pipeline, and `exposureEv` compensates.
 - Outlines, on-top lines and 2D are drawn in the scene pass, so they pass through the chain.
-- [Volumetric fog](#volumetric-fog), off by default, is blended into the scene image in place, before the exposure.
+- [Volumetric fog](#volumetric-fog), off by default, is applied in the scene pass, so the whole chain reads the fogged
+  image.
 - A debug view (`PostProcessSettings::debugView`, `PostDebugView`) replaces the tonemap as the chain's only pass with a
   fullscreen pass that shows an internal image. While one is shown the chain has no bloom and the automatic exposure
   is not measured, since nothing reads them.
@@ -190,7 +193,8 @@ the transform.
 
 - A view that wants velocity (`velocityWanted(settings, shading)` in `PostProcess.h`: a debug view, temporal
   anti-aliasing, fog, which reads only its depth, and the [G-buffer](#g-buffer)) records a velocity prepass, a
-  "Velocity" GPU span before its "Scene" span (after it in a view with a G-buffer), into a `VelocityTarget`: a
+  "Velocity" GPU span before its "Scene" span (after it, and before any fog, in a view with a G-buffer), into a
+  `VelocityTarget`: a
   single-sample `velocityFormat` image (RG16F) and a single-sample depth
   image (`PhysicalDevice::findDepthFormat`), at the view's extent, both sampled by later passes through one set
   (`RenderTargetLayouts::getVelocityImagesDescriptorSetLayout`: velocity at binding 0, depth at 1, readable by the
@@ -443,10 +447,21 @@ near plane to `maxDistance`, cut at the far plane. Two RGBA16F 3D images hold it
 frame in flight, since barriers order a frame's passes after the previous frame's. They are built and retired like the
 bloom images.
 
-**Passes**, in a "Fog" span inside "Post", before the exposure, so automatic exposure measures the fogged image: two
-compute passes (`FogPipeline`) and a fragment pass (`PipelineType::fogApply`). They are not a `PostPass`: the chain's
-planner describes passes that each write a new image from the last one, and the fog blends into the scene image in
-place.
+**Order.** The draws that blend write no prepass depth, so the fog goes over the opaque scene before them, and each
+takes the fog at its own depth. In a view with fog the scene pass is therefore two passes:
+
+1. "Scene" span: the sky, the deferred lighting or the trace composite, the opaque objects, volume surfaces, foliage
+   and view-only objects. The multisampled color and depth are stored and nothing resolves
+   (`RenderTarget::beginOpaqueRendering`).
+2. The velocity pass of a view with a G-buffer, which completes the depth the fog reads.
+3. "Fog" span: the two compute passes (`FogPipeline`), outside a render pass.
+4. "Fogged scene" span: color and depth are loaded (`resumeOffscreenRendering`), one fullscreen triangle applies the
+   fog ("Fog apply", `PipelineType::fogApply`), then smoke, particles, tested and x-ray lines and the grid draw with
+   their fogged pipelines, then the overlays, and the pass resolves.
+
+A view without fog records one scene pass, with no other attachment operations, barriers or pipelines. The fog is not a
+`PostPass`: the chain's planner describes passes that each write a new image from the last one. Automatic exposure
+measures the fogged image.
 
 1. Inject (`FogInject.comp`), one thread per froxel, at its center, lit by the
    [light tile](lighting-and-shadows.md#light-tiles) and depth bin that hold that point: extinction is
@@ -456,13 +471,20 @@ place.
 2. Integrate (`FogIntegrate.comp`), one thread per column, near to far: each slice's in-scatter is integrated
    analytically against its own extinction (Hillaire 2015), `(S - S * exp(-e * dz)) / e`, taken as `S * dz` for a
    small `e * dz`. A texel holds the in-scatter and transmittance up to the far side of its slice.
-3. Apply (`FogApply.frag`), one fullscreen triangle into the scene image, loaded: reads the prepass depth, takes the
+3. Apply (`FogApply.frag`), one fullscreen triangle over the opaque scene: reads the prepass depth, takes the
    distance to the surface (the far end of the volume for the sky), samples the volume trilinearly at that distance,
    dithered by a quarter slice either way (interleaved gradient noise), and outputs the in-scatter and transmittance,
    which the blend composes as `inScatter + color * transmittance`, keeping the image's alpha. With temporal
    anti-aliasing the noise changes each frame, for the resolve to average; without it the noise stays still, since a
-   moving one would shimmer. For fog views only, the image goes `SHADER_READ_ONLY` to the attachment layout and back
-   (`RenderTarget::beginFogRendering`, `endFogRendering`).
+   moving one would shimmer.
+
+**Draws that blend.** Smoke, particles, tested and x-ray lines and the grid have a second fragment shader each
+(`*Fogged.frag`, sharing a body with the plain one), bound where `RenderInfo::fogSet` is set, so a view without fog
+binds no fog set and pays nothing. Each samples the volume once, at the distance its own fragment's depth stands for
+(`post/FogSample.glsl`, which `FogApply.frag` reads through too), without dither: the volume filters linearly. An
+alpha blended one composes as `color * transmittance + inScatter`; an additive one as `color * transmittance`, since
+what it adds to holds the in-scatter already. A new blending draw in the scene pass needs such a variant, or it shows
+unfogged.
 
 **Lighting.** Each froxel evaluates the point and spot lights that the [light tile](lighting-and-shadows.md#light-tiles)
 and depth bin of its sample point hold, the lights without a range and the directional lights. The view's tiles are
@@ -494,12 +516,11 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 
 **Known limits.**
 
-- What writes no prepass depth (particles, smoke, lines, the grid, clouds, crosses and snake) is fogged at the
-  distance of the opaque surface behind it, or at the volume's far end against the sky.
-- Overlays drawn into the scene image (2D, text, outlines, on-top lines) are fogged the same way; over the sky they are
-  fogged at `maxDistance`.
-- With MSAA a silhouette pixel takes the one depth of the single-sample prepass, so an edge that blends a near and a far
-  surface gets one amount of fog. Temporal anti-aliasing partly hides it.
+- What is drawn with the opaque scene but writes no prepass depth (crosses, the snake, and clouds when traced) is
+  fogged at the distance of the opaque surface behind it, or at the volume's far end against the sky.
+- Overlays (outlines, on-top lines, 2D and text) are drawn over the scene and take no fog.
+- With MSAA the apply draw gives a silhouette pixel the one depth of the single-sample prepass, so an edge between a
+  near and a far surface gets one amount of fog. Temporal anti-aliasing partly hides it.
 - There is no temporal reprojection of the froxels, so a shaft's edge is as sharp and as aliased as the grid.
 
 ## The scene set

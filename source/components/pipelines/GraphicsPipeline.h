@@ -58,8 +58,8 @@ namespace vke {
     RayTracedPath rayPath = RayTracedPath::pipeline;
     // What the ray query shader has to shade, when the path is one of its own
     RayQueryFeatures rayFeatures {};
-    // Whether the view holds fog this frame
-    bool fog = false;
+    // The view's fog set (FogTarget), from which the draws that blend take the fog; null without fog this frame
+    vk::DescriptorSet fogSet;
     // The view's first word of light tile data, when it reads light tiles (lighting/lights/LightTiles.h)
     uint32_t lightTileBase = 0;
     glm::mat4 previousViewProjection { 1.0f };

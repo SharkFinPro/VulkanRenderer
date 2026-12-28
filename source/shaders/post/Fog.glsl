@@ -7,7 +7,11 @@ const float FOG_LIGHT_IRRADIANCE = 3.14159265;
 const float FOG_DITHER_SLICES = 0.5;
 const float FOG_PI = 3.14159265;
 
-layout(set = 0, binding = 0) uniform Fog {
+#ifndef FOG_SET
+#define FOG_SET 0
+#endif
+
+layout(set = FOG_SET, binding = 0) uniform Fog {
   mat4 inverseProjection; // Unjittered; NDC to view space
   mat4 inverseView;
   vec4 albedoAnisotropy;  // Albedo, Henyey-Greenstein g
