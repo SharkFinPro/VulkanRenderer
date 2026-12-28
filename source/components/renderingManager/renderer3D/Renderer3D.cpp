@@ -600,7 +600,6 @@ namespace vke {
 
     entry = makeObjectData(model, pickId);
     entry.reflectivity = object.getReflectivity();
-
     entry.flags = objectFlags(model, object.isTwoSided());
 
     if (previousEntry)
@@ -747,7 +746,8 @@ namespace vke {
         distance = glm::dot(toBounds, toBounds);
       }
 
-      m_drawItems.push_back({ nullptr, nullptr, draw.maskValue, m_volumeDrawChunks[drawIndex].slot, chunk.mesh, distance, 0, 0, draw.surface->getPalette() });
+      m_drawItems.push_back({ nullptr, nullptr, draw.maskValue, m_volumeDrawChunks[drawIndex].slot, chunk.mesh, distance, 0,
+                              0, draw.surface->getPalette() });
     };
 
     if (firstDraw == 0 && drawCount == m_volumeSurfacesToRender.size())

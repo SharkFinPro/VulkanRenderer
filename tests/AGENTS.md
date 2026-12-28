@@ -79,14 +79,13 @@ One system each:
   build, which asserts that nothing else holds the device. `--check-null` makes every checked
   public call with a null before the first frame and exits non-zero unless each throws `std::invalid_argument` naming
   the call and argument (and the documented null no-ops do not throw), then runs the frames (60 without `--frames`).
-  `--check-lights` does so with the values light setters and create calls must refuse.
-  `--check-assets` loads a texture, model and font from a missing file and one of another kind, and a font at
-  a size no device can hold, and exits non-zero unless each throws `std::runtime_error` naming the file, then runs the frames.
+  `--check-lights` does so with the values light setters and create calls must refuse, and `--check-assets` with a
+  missing file, one of another kind and a font too large for any device, expecting `std::runtime_error` naming the file.
   `--check-allocations` checks allocation counts.
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time, switch
-  presets and toggle looping. `--preset E P` (repeatable)
-  starts emitter E on preset P; `--second-view` adds a second camera; `--raster` turns ray tracing off; `--frames N`
-  runs a scripted check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.
+  presets and toggle looping. `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera;
+  `--raster` turns ray tracing off; `--frames N` runs a scripted check at 1/60 s steps, failing on an error or if N (at
+  least 230) frames do not reach its end.
 - `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--raster` as above,
   `--profile N` times 100k, `--fog-check` shows `FogScene.h`.
 - `customTitleBar`: an application-drawn title bar; flags in its `main.cpp` header comment.

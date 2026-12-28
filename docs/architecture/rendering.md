@@ -736,10 +736,11 @@ both paths show the same background, and a ray traced frame with nothing to trac
 - Glass (an object with `refractivity` above 0) bends a ray at both surfaces (`rayTracing/Refraction.glsl`, which the
   `refraction` check compiles). A ray entering it is lit and blended with what the bent ray finds by `refractivity`,
   and that ray is the one kind that does not cull back faces, so a back face hit of a one-sided object means a ray
-  inside glass ([two-sided objects](#two-sided-objects) are hit from behind by any ray). There the normal is flipped, and a refractive object only transmits: no lights, reflection or blend. The ray that goes on out
-  culls back faces again; one reflected past the critical angle stays inside and does not. An object without
-  refractivity seen from behind inside glass is lit as its other side. A pane takes three recursion levels (entry,
-  exit, what is behind) and two in a row take five, so what is behind both is at the limit.
+  inside glass ([two-sided objects](#two-sided-objects) are hit from behind by any ray). There the normal is flipped,
+  and a refractive object only transmits: no lights, reflection or blend. The ray that goes on out culls back faces
+  again; one reflected past the critical angle stays inside and does not. An object without refractivity seen from
+  behind inside glass is lit as its other side. A pane takes three recursion levels (entry, exit, what is behind) and
+  two in a row take five, so what is behind both is at the limit.
 - Glass must be a closed mesh with outward winding: a single-sided sheet has no exit surface, so the ray keeps the
   bent direction and goes on seeing back faces. A leaf or a cloud passes the ray on with the flags it came with, so it
   finds the exit too. There is no record of nested media: leaving any glass object puts a ray back in air, and between
@@ -779,8 +780,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   smaller than the hit shaders, so the GPU runs many more threads at once. It writes the same color and depth images
   (general layout, compute writes), so everything after is unchanged, and its span is also named "Trace".
 - What a frame needs beyond opaque objects is a set of specialization constants (`RayQueryFeatures`: glass, foliage,
-  volume surfaces, more lights than cull entries, two-sided objects). `PipelineManager` creates a pipeline for each combination when a
-  frame first uses it, so the rest, the ray stack included, is compiled out.
+  volume surfaces, more lights than cull entries, two-sided objects). `PipelineManager` creates a pipeline for each
+  combination when a frame first uses it, so the rest, the ray stack included, is compiled out.
 - The first surface of a pixel comes from the view's [G-buffer](#g-buffer), recorded before the dispatch: `object`
   surfaces, through `gbufferObjectTraced`, which also writes the reflectivity into the specular image's alpha, and
   volume surfaces, which write reflectivity 0 and a color alpha of 0.75 that marks them. Unmarked pixels show the sky.
