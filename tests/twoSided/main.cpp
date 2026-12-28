@@ -303,8 +303,9 @@ namespace {
     view.setCameraParameters(position, glm::lookAt(position, { 0.0f, 1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }));
   }
 
-  // The sheet's middle in the view, which fills the window
-  Cursor projectSheet(const vke::View& view)
+  // Puts the cursor on the sheet's middle in the view, which fills the window
+  void aimAtSheet(const vke::View& view,
+                  Cursor& cursor)
   {
     const auto rect = view.getRect();
     glm::mat4 projection = glm::perspective(glm::radians(view.getFieldOfView()), rect.width / rect.height,
@@ -313,8 +314,8 @@ namespace {
 
     const glm::vec4 clip = projection * view.getViewMatrix() * glm::vec4(s_sheetCenter, 1.0f);
 
-    return { rect.x + (clip.x / clip.w * 0.5f + 0.5f) * rect.width,
-             rect.y + (clip.y / clip.w * 0.5f + 0.5f) * rect.height };
+    cursor.x = rect.x + (clip.x / clip.w * 0.5f + 0.5f) * rect.width;
+    cursor.y = rect.y + (clip.y / clip.w * 0.5f + 0.5f) * rect.height;
   }
 
   // Queued after the window's own mouse events, so it wins; the real cursor is not touched
@@ -390,7 +391,7 @@ namespace {
 
       if (options.pick && view->getRect().height > 0.0f)
       {
-        cursor = projectSheet(*view);
+        aimAtSheet(*view, cursor);
       }
 
       submitScene(renderer, scene, options, picked);
