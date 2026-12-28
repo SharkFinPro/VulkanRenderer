@@ -1,6 +1,7 @@
 #ifndef VKE_VOLUMEPALETTE_H
 #define VKE_VOLUMEPALETTE_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "VolumeMaterial.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include <glm/vec4.hpp>
@@ -78,8 +79,8 @@ namespace vke {
     std::shared_ptr<Texture2DArray> m_albedo;
     std::shared_ptr<Texture2DArray> m_specular;
 
+    PooledMemory m_bufferMemory;
     vk::raii::Buffer m_buffer = nullptr;
-    vk::raii::DeviceMemory m_bufferMemory = nullptr;
     vk::DeviceAddress m_dataAddress = 0;
 
     std::shared_ptr<DescriptorSet> m_descriptorSet;

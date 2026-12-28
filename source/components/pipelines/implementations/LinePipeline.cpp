@@ -181,9 +181,9 @@ namespace vke {
       Buffers::createBuffer(logicalDevice, m_maxVertexBufferSize, vk::BufferUsageFlagBits::eVertexBuffer,
                             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                             m_vertexBuffers.emplace_back(nullptr),
-                            m_vertexBuffersMemory.emplace_back(nullptr));
+                            m_vertexBuffersMemory.emplace_back());
 
-      m_vertexBuffersMapped[i] = m_vertexBuffersMemory[i].mapMemory(0, m_maxVertexBufferSize, vk::MemoryMapFlags{});
+      m_vertexBuffersMapped[i] = m_vertexBuffersMemory[i].map();
     }
   }
 

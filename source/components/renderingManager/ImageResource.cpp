@@ -115,7 +115,7 @@ namespace vke {
         imageUsageFlags |= vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled;
       }
 
-      auto [image, imageMemory] = Images::createImage(
+      auto [imageMemory, image] = Images::createImage(
         config.logicalDevice,
         {
           .flags = config.isCubeMap ? vk::ImageCreateFlagBits::eCubeCompatible : vk::ImageCreateFlags{},

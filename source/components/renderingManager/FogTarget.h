@@ -1,6 +1,7 @@
 #ifndef VKE_FOGTARGET_H
 #define VKE_FOGTARGET_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "Fog.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
@@ -43,13 +44,13 @@ namespace vke {
 
   private:
     struct Volume {
-      vk::raii::DeviceMemory memory = nullptr;
+      PooledMemory memory;
       vk::raii::Image image = nullptr;
       vk::raii::ImageView view = nullptr;
     };
 
     struct Frame {
-      vk::raii::DeviceMemory memory = nullptr;
+      PooledMemory memory;
       vk::raii::Buffer buffer = nullptr;
       void* mapped = nullptr;
       vk::DescriptorSet descriptorSet = nullptr;

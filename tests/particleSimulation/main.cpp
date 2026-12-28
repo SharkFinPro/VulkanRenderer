@@ -97,6 +97,8 @@ namespace {
     std::shared_ptr<vke::ParticleSystem> bursts;
     std::shared_ptr<vke::ParticleSystem> full;
     std::shared_ptr<vke::ParticleSystem> prewarm;
+    std::shared_ptr<vke::ParticleSystem> longPrewarm; // particles outlive the duration
+    std::shared_ptr<vke::ParticleSystem> latePrewarm; // advanced before it is first submitted
     std::shared_ptr<vke::ParticleSystem> large;
     std::vector<std::shared_ptr<vke::ParticleSystem>> many;
 
@@ -176,15 +178,16 @@ namespace {
     return description;
   }
 
-  // A prewarm spawns 500 over 5 s of which the youngest 100 are still alive, and fewer than the capacity of 150
-  vke::ParticleEmitterDescription prewarmDescription()
+  // 100 a second, prewarmed, with room to spare
+  vke::ParticleEmitterDescription prewarmDescription(const float duration,
+                                                     const float lifetime)
   {
-    vke::ParticleEmitterDescription description = longLived(150);
-    description.duration = 5.0f;
+    vke::ParticleEmitterDescription description = longLived(static_cast<uint32_t>(150.0f * lifetime));
+    description.duration = duration;
     description.looping = true;
     description.prewarm = true;
     description.rate = 100.0f;
-    description.lifetime = { 1.0f, 1.0f };
+    description.lifetime = { lifetime, lifetime };
 
     return description;
   }
@@ -196,7 +199,9 @@ namespace {
       .skipped = assets.createParticleSystem(rateDescription(), 6),
       .bursts = assets.createParticleSystem(burstsDescription(), 2),
       .full = assets.createParticleSystem(fullDescription(), 3),
-      .prewarm = assets.createParticleSystem(prewarmDescription(), 4),
+      .prewarm = assets.createParticleSystem(prewarmDescription(5.0f, 1.0f), 4),
+      .longPrewarm = assets.createParticleSystem(prewarmDescription(1.0f, 5.0f), 7),
+      .latePrewarm = assets.createParticleSystem(prewarmDescription(5.0f, 1.0f), 8),
       .large = assets.createParticleSystem(burst(LARGE_PARTICLES), 5),
       .many = {},
       .rateReference = vke::ParticleEmitterClock(rateDescription()),
@@ -261,6 +266,8 @@ namespace {
 
     // Frozen from the start: only the prewarm step spawns
     systems.prewarm->advance(0.0f);
+    systems.longPrewarm->advance(0.0f);
+    systems.latePrewarm->advance(frame == 0 ? 4.0f : 0.0f);
 
     const float burstStep = frame < 10 ? STEP : 0.0f;
 
@@ -444,6 +451,18 @@ namespace {
       expect(alive == 99 || alive == 100,
              "a prewarm keeps the 100 particles still alive and spends no slot on the dead ones (" +
              std::to_string(alive) + " alive)");
+
+      const uint32_t longAlive = systems.longPrewarm->getAliveCount();
+
+      expect(longAlive == 499 || longAlive == 500,
+             "a prewarm whose particles outlive the duration starts with all 500 of them (" +
+             std::to_string(longAlive) + " alive)");
+
+      const uint32_t lateAlive = systems.latePrewarm->getAliveCount();
+
+      expect(lateAlive == 99 || lateAlive == 100,
+             "a prewarm advanced by 4 s before its first submission keeps its rate (" + std::to_string(lateAlive) +
+             " alive)");
     }
   }
 
@@ -491,7 +510,8 @@ namespace {
       renderer3D.renderParticleSystem(systems.skipped, model);
     }
 
-    for (const auto* system : { &systems.rate, &systems.bursts, &systems.full, &systems.prewarm, &systems.large })
+    for (const auto* system : { &systems.rate, &systems.bursts, &systems.full, &systems.prewarm, &systems.longPrewarm,
+                                &systems.latePrewarm, &systems.large })
     {
       renderer3D.renderParticleSystem(*system, model);
     }

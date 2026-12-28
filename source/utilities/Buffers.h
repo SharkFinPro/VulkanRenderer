@@ -10,21 +10,14 @@ namespace vke {
   class LogicalDevice;
 
   namespace Buffers {
+    // The memory is a range of the device's memory (LogicalDevice::allocateMemory). Declare it before the buffer in
+    // whatever struct holds them.
     void createBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
                       vk::DeviceSize size,
                       vk::BufferUsageFlags usage,
                       vk::MemoryPropertyFlags properties,
                       vk::raii::Buffer& buffer,
-                      vk::raii::DeviceMemory& bufferMemory);
-
-    // As createBuffer, but the memory comes from the device's pool and returns to it when destroyed (see
-    // LogicalDevice::allocatePooledMemory). Declare the memory before the buffer in whatever struct is retired.
-    void createPooledBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                            vk::DeviceSize size,
-                            vk::BufferUsageFlags usage,
-                            vk::MemoryPropertyFlags properties,
-                            vk::raii::Buffer& buffer,
-                            PooledMemory& bufferMemory);
+                      PooledMemory& bufferMemory);
 
     void copyBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
                     const vk::CommandPool& commandPool,
@@ -33,25 +26,13 @@ namespace vke {
                     vk::Buffer dstBuffer,
                     vk::DeviceSize size);
 
-    // Maps the whole memory, calls operationFunction(void* data) and unmaps, also when it throws. A template so a
-    // lambda with a large capture never allocates.
+    // Calls operationFunction(void* data) with the memory mapped. A template so a lambda with a large capture never
+    // allocates.
     template<typename OperationFunction>
-    void doMappedMemoryOperation(const vk::raii::DeviceMemory& deviceMemory,
+    void doMappedMemoryOperation(PooledMemory& deviceMemory,
                                  OperationFunction&& operationFunction)
     {
-      void* data = deviceMemory.mapMemory(0, vk::WholeSize);
-
-      try
-      {
-        operationFunction(data);
-      }
-      catch (...)
-      {
-        deviceMemory.unmapMemory();
-        throw;
-      }
-
-      deviceMemory.unmapMemory();
+      operationFunction(deviceMemory.map());
     }
   }
 

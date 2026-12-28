@@ -1,6 +1,7 @@
 #ifndef VKE_TEMPORALTARGET_H
 #define VKE_TEMPORALTARGET_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "Temporal.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
@@ -66,7 +67,7 @@ namespace vke {
     bool m_readImageReady = false;
 
     // Declared in the order they are destroyed in reverse: the sets' pool, the views, the images, their memory
-    std::array<vk::raii::DeviceMemory, 2> m_memories { nullptr, nullptr };
+    std::array<PooledMemory, 2> m_memories;
     std::array<vk::raii::Image, 2> m_images { nullptr, nullptr };
     std::array<vk::raii::ImageView, 2> m_views { nullptr, nullptr };
     vk::raii::DescriptorPool m_descriptorPool = nullptr;

@@ -24,9 +24,9 @@ namespace vke {
                               vk::BufferUsageFlagBits::eTransferDst,
                             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                             m_uniformBuffers.emplace_back(nullptr),
-                            m_uniformBuffersMemory.emplace_back(nullptr));
+                            m_uniformBuffersMemory.emplace_back());
 
-      m_uniformBuffersMapped[i] = m_uniformBuffersMemory[i].mapMemory(0, m_bufferSize, vk::MemoryMapFlags{});
+      m_uniformBuffersMapped[i] = m_uniformBuffersMemory[i].map();
 
       m_bufferInfos.push_back({
         .buffer = *m_uniformBuffers[i],
@@ -45,7 +45,7 @@ namespace vke {
 
     // Buffers are declared after the memory they are bound to, so they are destroyed first.
     struct Retired {
-      std::vector<vk::raii::DeviceMemory> memory;
+      std::vector<PooledMemory> memory;
       std::vector<vk::raii::Buffer> buffers;
     };
 

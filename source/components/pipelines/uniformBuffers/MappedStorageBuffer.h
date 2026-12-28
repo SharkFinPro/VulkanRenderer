@@ -1,6 +1,7 @@
 #ifndef VKE_MAPPEDSTORAGEBUFFER_H
 #define VKE_MAPPEDSTORAGEBUFFER_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
 #include <memory>
@@ -38,7 +39,7 @@ namespace vke {
 
   private:
     // Memory is declared first so that, on destruction, the buffer goes before the memory bound to it.
-    vk::raii::DeviceMemory m_memory = nullptr;
+    PooledMemory m_memory;
     vk::raii::Buffer m_buffer = nullptr;
     void* m_mapped = nullptr;
     size_t m_capacity = 0;

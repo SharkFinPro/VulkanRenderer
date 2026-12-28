@@ -1,10 +1,9 @@
 #include "AttachmentImages.h"
 #include "components/logicalDevice/LogicalDevice.h"
-#include "utilities/Images.h"
 
 namespace vke {
 
-  std::pair<vk::raii::Image, vk::raii::DeviceMemory> createSampledAttachmentImage(
+  Images::BoundImage createSampledAttachmentImage(
     const std::shared_ptr<LogicalDevice>& logicalDevice,
     const vk::Extent2D extent,
     const vk::Format format,

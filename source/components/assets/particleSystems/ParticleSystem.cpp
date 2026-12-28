@@ -127,15 +127,16 @@ namespace vke {
       }
     }
 
-    // Binds every buffer to one new allocation of a memory type they all accept; returns each buffer's offset
-    std::vector<vk::DeviceSize> bindToOneAllocation(const LogicalDevice& logicalDevice,
+    // Binds every buffer to one new range of a memory type they all accept; returns each buffer's offset in it
+    std::vector<vk::DeviceSize> bindToOneAllocation(LogicalDevice& logicalDevice,
                                                     const std::vector<vk::raii::Buffer*>& buffers,
                                                     const vk::MemoryPropertyFlags required,
                                                     const vk::MemoryPropertyFlags preferred,
-                                                    vk::raii::DeviceMemory& memory)
+                                                    PooledMemory& memory)
     {
       std::vector<vk::DeviceSize> offsets;
       vk::DeviceSize size = 0;
+      vk::DeviceSize alignment = 1;
       uint32_t memoryTypeBits = ~0u;
 
       for (const vk::raii::Buffer* buffer : buffers)
@@ -145,18 +146,19 @@ namespace vke {
         size = (size + requirements.alignment - 1) / requirements.alignment * requirements.alignment;
         offsets.push_back(size);
         size += requirements.size;
+        alignment = std::max(alignment, requirements.alignment);
         memoryTypeBits &= requirements.memoryTypeBits;
       }
 
-      logicalDevice.allocateMemory({
-        .allocationSize = size,
-        .memoryTypeIndex = findPreferredMemoryType(*logicalDevice.getPhysicalDevice(), memoryTypeBits, required,
-                                                   preferred)
-      }, memory);
+      memory = logicalDevice.allocateMemory({
+        .size = size,
+        .alignment = alignment,
+        .memoryType = findPreferredMemoryType(*logicalDevice.getPhysicalDevice(), memoryTypeBits, required, preferred)
+      });
 
       for (size_t i = 0; i < buffers.size(); ++i)
       {
-        buffers[i]->bindMemory(memory, offsets[i]);
+        buffers[i]->bindMemory(*memory.get(), memory.getOffset() + offsets[i]);
       }
 
       return offsets;
@@ -209,6 +211,9 @@ namespace vke {
 
     retireBuffers();
     retireReadback();
+
+    // Frames in flight may still sample them
+    m_logicalDevice->retireHandles(std::move(m_boundTextures));
   }
 
   void ParticleSystem::destroyVulkanObjects()
@@ -216,7 +221,7 @@ namespace vke {
     m_descriptorSet.reset();
     m_boundTextures.clear();
 
-    // Freeing the host memory unmaps it
+    // Moved out, so that each struct destroys its buffers before returning the memory under them
     {
       const FrameBuffers destroyed = std::move(m_buffers);
       const ReadbackBuffer readback = std::move(m_readback);
@@ -290,6 +295,13 @@ namespace vke {
     const uint32_t spawn = m_clock.advance(seconds);
 
     m_pendingSeconds += seconds;
+
+    // A prewarm not yet simulated ages by the step, whose spawns follow its own
+    if (m_spawnWindow > 0.0f)
+    {
+      m_spawnWindow += seconds;
+    }
+
     // Saturating: the step keeps only the youngest spawns that fit (trimParticleSpawns)
     m_pendingSpawn = static_cast<uint32_t>(std::min<uint64_t>(std::numeric_limits<uint32_t>::max(),
                                                               static_cast<uint64_t>(m_pendingSpawn) + spawn));
@@ -566,7 +578,7 @@ namespace vke {
                             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                             m_readback.buffer, m_readback.memory);
 
-      m_readback.mapped = m_readback.memory.mapMemory(0, vk::WholeSize);
+      m_readback.mapped = m_readback.memory.map();
       m_readback.capacity = m_capacity;
     }
 
@@ -596,13 +608,14 @@ namespace vke {
       m_logicalDevice->retireHandles(std::move(m_sortReadback));
     }
 
+    m_sortReadback.buffer.clear();
     m_sortReadback = ReadbackBuffer {};
 
     Buffers::createBuffer(m_logicalDevice, sortBufferBytes(m_capacity), vk::BufferUsageFlagBits::eTransferDst,
                           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                           m_sortReadback.buffer, m_sortReadback.memory);
 
-    m_sortReadback.mapped = m_sortReadback.memory.mapMemory(0, vk::WholeSize);
+    m_sortReadback.mapped = m_sortReadback.memory.map();
     m_sortReadback.capacity = m_capacity;
   }
 
@@ -628,6 +641,9 @@ namespace vke {
       m_logicalDevice->retireHandles(std::move(m_sortReadback));
     }
 
+    // One still holding a buffer here failed to map and was never used; it goes before its memory is returned
+    m_readback.buffer.clear();
+    m_sortReadback.buffer.clear();
     m_readback = ReadbackBuffer {};
     m_sortReadback = ReadbackBuffer {};
   }
@@ -705,7 +721,7 @@ namespace vke {
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
       vk::MemoryPropertyFlagBits::eDeviceLocal, buffers.hostMemory);
 
-    auto* const mapped = static_cast<std::byte*>(buffers.hostMemory.mapMemory(0, vk::WholeSize));
+    auto* const mapped = static_cast<std::byte*>(buffers.hostMemory.map());
 
     for (uint32_t i = 0; i < m_framesInFlight; ++i)
     {
@@ -769,6 +785,8 @@ namespace vke {
     m_descriptorSet = std::make_shared<DescriptorSet>(m_logicalDevice, m_descriptorAllocator, m_descriptorSetLayout);
 
     m_boundInput.assign(m_framesInFlight, 0);
+    // The replaced set's textures: frames in flight may still sample them
+    m_logicalDevice->retireHandles(std::move(m_boundTextures));
     m_boundTextures.assign(m_framesInFlight, nullptr);
 
     // Until a step says otherwise a slot reads the buffer of the slot before it
@@ -825,10 +843,12 @@ namespace vke {
   {
     const ParticleEmitterDescription& description = m_clock.getDescription();
 
-    if (description.looping && description.prewarm)
+    if (description.looping && description.prewarm && m_clock.isPlaying())
     {
-      m_pendingSpawn = prewarmSpawnCount(description);
-      m_spawnWindow = description.duration;
+      const ParticleSpawnSpan spawns = prewarmSpawns(description, m_clock.getTime());
+
+      m_pendingSpawn = spawns.count;
+      m_spawnWindow = spawns.window;
     }
   }
 

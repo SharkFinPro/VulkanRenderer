@@ -158,9 +158,9 @@ namespace vke {
                         m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxStorageBufferRange,
                         "light tiles");
 
-    Buffers::createPooledBuffer(m_logicalDevice, tiles.capacity * sizeof(uint32_t),
-                                vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst,
-                                vk::MemoryPropertyFlagBits::eDeviceLocal, tiles.buffer, tiles.memory);
+    Buffers::createBuffer(m_logicalDevice, tiles.capacity * sizeof(uint32_t),
+                          vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst,
+                          vk::MemoryPropertyFlagBits::eDeviceLocal, tiles.buffer, tiles.memory);
 
     if (frame.tiles.capacity > 0)
     {

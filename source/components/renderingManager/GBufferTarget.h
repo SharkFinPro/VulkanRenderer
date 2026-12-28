@@ -1,6 +1,7 @@
 #ifndef VKE_GBUFFERTARGET_H
 #define VKE_GBUFFERTARGET_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
 #include <memory>
@@ -39,7 +40,7 @@ namespace vke {
 
   private:
     struct Attachment {
-      vk::raii::DeviceMemory memory = nullptr;
+      PooledMemory memory;
       vk::raii::Image image = nullptr;
       vk::raii::ImageView view = nullptr;
     };

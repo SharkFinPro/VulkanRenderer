@@ -1,16 +1,14 @@
 #ifndef VKE_LOGICALDEVICE_H
 #define VKE_LOGICALDEVICE_H
 
+#include "DeviceMemoryAllocator.h"
 #include "PooledMemory.h"
-#include "PooledMemoryKey.h"
 #include "ResourceKind.h"
 #include "utilities/ShutdownRegistry.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
 #include <atomic>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -56,7 +54,7 @@ namespace vke {
     }
 
     // Ends the device's life: waits until it is idle, destroys what was retired, shuts down every registered
-    // DeviceObject (newest first, so an object goes before what it was built from), empties the memory pool and destroys
+    // DeviceObject (newest first, so an object goes before what it was built from), frees the device memory and destroys
     // the Vulkan device. The object stays valid but inert: queues and creation functions must not be used afterwards,
     // and retiring is an error. Idempotent; the destructor calls it, but the engine calls it explicitly, after its own
     // subsystems, so the device goes before the instance whatever the application still holds.
@@ -138,29 +136,21 @@ namespace vke {
 
     [[nodiscard]] vk::raii::Buffer createBuffer(const vk::BufferCreateInfo& bufferCreateInfo) const;
 
-    void allocateMemory(const vk::MemoryAllocateInfo& memoryAllocateInfo,
-                        vk::raii::DeviceMemory& deviceMemory) const;
+    // A range of a shared block, or a dedicated allocation, for a buffer or image to be bound to (Buffers and Images do
+    // both)
+    [[nodiscard]] PooledMemory allocateMemory(const MemoryRequest& request);
 
-    // Memory for a buffer whose memory is recycled instead of freed: the size is rounded up so blocks of similar
-    // buffers are interchangeable, and a block that is destroyed goes back to the pool for the next request with the
-    // same key. Skips the driver's allocation, which dominates creating many small meshes.
-    [[nodiscard]] PooledMemory allocatePooledMemory(vk::DeviceSize requiredSize,
-                                                    uint32_t memoryTypeIndex,
-                                                    bool deviceAddress);
-
-    // For PooledMemory: takes a block back, evicting other idle blocks when the pool is full. A block larger than the
-    // pooled size limit, or one that cannot be stored, is freed instead.
-    void releaseToPool(const PooledMemoryKey& key,
-                       PooledBlock&& block) noexcept;
-
-    // Frees every idle pooled block.
-    void trimPool();
+    [[nodiscard]] MemoryStatistics getMemoryStatistics() const;
 
     [[nodiscard]] vk::raii::Sampler createSampler(const vk::SamplerCreateInfo& samplerCreateInfo) const;
 
     [[nodiscard]] vk::raii::ImageView createImageView(const vk::ImageViewCreateInfo& imageViewCreateInfo) const;
 
     [[nodiscard]] vk::raii::Image createImage(const vk::ImageCreateInfo& imageCreateInfo) const;
+
+    // With whether the driver wants the image in a dedicated allocation
+    [[nodiscard]] vk::StructureChain<vk::MemoryRequirements2, vk::MemoryDedicatedRequirements> getImageMemoryRequirements(
+      vk::Image image) const;
 
     [[nodiscard]] vk::raii::ShaderModule createShaderModule(const vk::ShaderModuleCreateInfo& shaderModuleCreateInfo) const;
 
@@ -199,22 +189,12 @@ namespace vke {
 
     vk::raii::Device m_device = nullptr;
 
+    // Declared after m_device so the blocks are freed before the device, and before the deferred queue, whose
+    // resources give their ranges back to it.
+    std::unique_ptr<DeviceMemoryAllocator> m_memoryAllocator;
+
     // Declared after m_device so retired resources are destroyed before the device.
     std::unique_ptr<DeferredDestructionQueue> m_retiredResources;
-
-    // Declared after m_device so the blocks are freed before the device. Retired blocks return here from the deferred
-    // queue, which the destructor empties in its body while this is still alive.
-    std::mutex m_poolMutex;
-    std::map<PooledMemoryKey, std::vector<PooledBlock>> m_memoryPool;
-    vk::DeviceSize m_pooledBytes = 0;
-
-    // Stores the block under the lock and returns what must be freed (evicted blocks, or the block itself when it is
-    // too large to pool), so the caller frees them after the lock is released.
-    [[nodiscard]] std::vector<PooledBlock> storeInPool(const PooledMemoryKey& key,
-                                                       PooledBlock&& block);
-
-    // Empties the pool under the lock and returns its blocks for the caller to free.
-    [[nodiscard]] std::map<PooledMemoryKey, std::vector<PooledBlock>> takePool();
 
     ShutdownRegistry<DeviceObject> m_objects;
 

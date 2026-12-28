@@ -1,6 +1,7 @@
 #ifndef VKE_LINEPIPELINE_H
 #define VKE_LINEPIPELINE_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "vertexInputs/LineInstance.h"
 #include "components/pipelines/GraphicsPipeline.h"
 #include <vulkan/vulkan_raii.hpp>
@@ -48,8 +49,8 @@ namespace vke {
     // One host-visible instance buffer per frame in flight, persistently mapped. Line data is
     // written straight into the current frame's buffer at record time, so there is no staging
     // copy (and its device stall) between recording and drawing.
+    std::vector<PooledMemory> m_vertexBuffersMemory;
     std::vector<vk::raii::Buffer> m_vertexBuffers;
-    std::vector<vk::raii::DeviceMemory> m_vertexBuffersMemory;
     std::vector<void*> m_vertexBuffersMapped;
     size_t m_maxVertexBufferSize = sizeof(LineInstance) * s_maxLines * s_debugDepthModeCount;
     bool m_warnedAboutLineLimit = false;

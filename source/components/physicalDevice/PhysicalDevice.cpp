@@ -183,6 +183,11 @@ namespace vke {
     throw std::runtime_error("failed to find suitable memory type!");
   }
 
+  vk::PhysicalDeviceMemoryProperties PhysicalDevice::getMemoryProperties() const
+  {
+    return m_physicalDevice.getMemoryProperties();
+  }
+
   void PhysicalDevice::updateSwapChainSupportDetails()
   {
     m_swapChainSupportDetails = querySwapChainSupport(m_physicalDevice);

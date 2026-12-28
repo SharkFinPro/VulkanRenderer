@@ -1,29 +1,24 @@
 #ifndef VKE_POOLEDMEMORY_H
 #define VKE_POOLEDMEMORY_H
 
-#include "PooledMemoryKey.h"
 #include <vulkan/vulkan_raii.hpp>
 
 namespace vke {
 
-  class LogicalDevice;
+  class DeviceMemoryAllocator;
+  struct DeviceMemoryBlock;
 
-  // A block of device memory and, once map() has been called, its persistent mapping.
-  struct PooledBlock {
-    vk::raii::DeviceMemory memory = nullptr;
-    void* mapped = nullptr;
-  };
-
-  // Device memory that goes back to its device's pool instead of being freed when this is destroyed, so a buffer that
-  // is created and dropped often skips the driver's allocation. Like any memory, destroy it only once the GPU is done
-  // with it: held in a struct that is retired, it is destroyed after the buffers declared after it.
+  // A range of device memory, given back to the DeviceMemoryAllocator when this is destroyed, after which another
+  // resource may get the same bytes. So destroy it only after what is bound to it, and both only once the GPU is done
+  // with them: in a struct, declare it before the buffer or image, and clear that before move assigning over a live one.
   class PooledMemory {
   public:
     PooledMemory() = default;
 
-    PooledMemory(LogicalDevice* device,
-                 const PooledMemoryKey& key,
-                 PooledBlock&& block);
+    PooledMemory(DeviceMemoryAllocator& allocator,
+                 DeviceMemoryBlock& block,
+                 vk::DeviceSize offset,
+                 vk::DeviceSize size);
 
     PooledMemory(PooledMemory&& other) noexcept;
 
@@ -35,18 +30,25 @@ namespace vke {
 
     ~PooledMemory();
 
+    // The block this range is part of; bind at getOffset(). Only for a range that is held.
     [[nodiscard]] const vk::raii::DeviceMemory& get() const;
 
-    // Maps the whole block the first time and keeps it mapped, also while the block waits in the pool. The memory must
-    // be host visible and coherent.
+    [[nodiscard]] vk::DeviceSize getOffset() const;
+
+    // 0 when nothing is held
+    [[nodiscard]] vk::DeviceSize getSize() const;
+
+    // Where the range is mapped; it stays mapped as long as it is held. The memory must be host visible and coherent.
     [[nodiscard]] void* map();
 
-  private:
-    LogicalDevice* m_device = nullptr;
-    PooledMemoryKey m_key;
-    PooledBlock m_block;
+    // Gives the range back now
+    void clear();
 
-    void release();
+  private:
+    DeviceMemoryAllocator* m_allocator = nullptr;
+    DeviceMemoryBlock* m_block = nullptr;
+    vk::DeviceSize m_offset = 0;
+    vk::DeviceSize m_size = 0;
   };
 
 } // namespace vke

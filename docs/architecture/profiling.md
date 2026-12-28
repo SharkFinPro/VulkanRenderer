@@ -99,7 +99,9 @@ Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or Light tile deb
   materials, lights, volume surfaces; the engine's own included). A kind is passed to the `DeviceObject` constructor;
   `LogicalDevice` counts objects as they register and unregister, so a shut-down object no longer counts.
 - `memory` is the process's device-local and other heap usage and budget from `VK_EXT_memory_budget`, enabled when the
-  device has it; without it usage is 0 and the budgets are the heap sizes.
+  device has it; without it usage is 0 and the budgets are the heap sizes. `engineUsedBytes`, `engineReservedBytes`
+  and `allocationCount` are the engine's own [device memory](resources.md#device-memory) (ImGui's and the driver's is
+  not counted), and `maxAllocationCount` is the device's limit.
 - `pendingUploadBytes` is the mesh data still queued in the `UploadQueue`.
 
 All three are read at the end of the frame's `render()`.

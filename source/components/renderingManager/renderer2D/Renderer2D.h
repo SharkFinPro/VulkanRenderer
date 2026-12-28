@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_RENDERER2D_H
 #define VULKANPROJECT_RENDERER2D_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "Draw2DRuns.h"
 #include "FontSelection.h"
 #include "components/logicalDevice/DeviceObject.h"
@@ -95,7 +96,7 @@ namespace vke {
     // One frame in flight's host-visible, persistently mapped instances. The memory is declared first, so the buffer
     // is destroyed before it.
     struct InstanceBuffer {
-      vk::raii::DeviceMemory memory = nullptr;
+      PooledMemory memory;
       vk::raii::Buffer buffer = nullptr;
       void* mapped = nullptr;
       size_t capacity = 0;

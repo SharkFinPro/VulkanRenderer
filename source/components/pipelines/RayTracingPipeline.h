@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_RAYTRACINGPIPELINE_H
 #define VULKANPROJECT_RAYTRACINGPIPELINE_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "Pipeline.h"
 #include "shaderModules/ShaderModule.h"
 #include <stdexcept>
@@ -102,8 +103,8 @@ namespace vke {
                            uint32_t location) const;
 
   protected:
+    PooledMemory m_shaderBindingTableMemory;
     vk::raii::Buffer m_shaderBindingTableBuffer = nullptr;
-    vk::raii::DeviceMemory m_shaderBindingTableMemory = nullptr;
 
     vk::StridedDeviceAddressRegionKHR m_rayGenerationRegion{};
     vk::StridedDeviceAddressRegionKHR m_missRegion{};

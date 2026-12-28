@@ -28,9 +28,9 @@ namespace vke {
 
     // Acceleration structures go before their buffers, buffers before their memory.
     struct Retired {
-      vk::raii::DeviceMemory aabbBufferMemory;
+      PooledMemory aabbBufferMemory;
       vk::raii::Buffer aabbBuffer;
-      vk::raii::DeviceMemory blasBufferMemory;
+      PooledMemory blasBufferMemory;
       vk::raii::Buffer blasBuffer;
       vk::raii::AccelerationStructureKHR blas;
     };
@@ -135,8 +135,8 @@ namespace vke {
 
   void Cloud::createAABBBuffer(const vk::CommandPool& commandPool)
   {
+    PooledMemory stagingBufferMemory;
     vk::raii::Buffer stagingBuffer = nullptr;
-    vk::raii::DeviceMemory stagingBufferMemory = nullptr;
     Buffers::createBuffer(
       m_logicalDevice,
       AABB_BUFFER_SIZE,
@@ -235,8 +235,8 @@ namespace vke {
                            vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo,
                            const vk::AccelerationStructureBuildSizesInfoKHR& buildSizesInfo) const
   {
+    PooledMemory scratchBufferMemory;
     vk::raii::Buffer scratchBuffer = nullptr;
-    vk::raii::DeviceMemory scratchBufferMemory = nullptr;
 
     Buffers::createBuffer(
       m_logicalDevice,

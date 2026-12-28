@@ -174,8 +174,7 @@ namespace vke {
       ? vk::BufferUsageFlagBits::eShaderDeviceAddress | vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR
       : vk::BufferUsageFlags{};
 
-    // Pooled, since a volume surface creates and drops a mesh per edited chunk and the driver's allocation is slow.
-    Buffers::createPooledBuffer(
+    Buffers::createBuffer(
       logicalDevice,
       vertexBytes,
       vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eStorageBuffer | rayTracingUsage,
@@ -184,7 +183,7 @@ namespace vke {
       m_resources.vertexMemory
     );
 
-    Buffers::createPooledBuffer(
+    Buffers::createBuffer(
       logicalDevice,
       indexBytes,
       vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eStorageBuffer | rayTracingUsage,
@@ -216,7 +215,7 @@ namespace vke {
     const vk::AccelerationStructureBuildSizesInfoKHR buildSizesInfo = queryBlasSizes(
       logicalDevice, vertexAddress, createInfo.vertexStride, m_vertexCount - 1, indexAddress, primitiveCount);
 
-    Buffers::createPooledBuffer(
+    Buffers::createBuffer(
       logicalDevice,
       buildSizesInfo.accelerationStructureSize,
       vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress,
@@ -241,7 +240,7 @@ namespace vke {
     build.primitiveCount = primitiveCount;
     build.destination = *m_resources.blas;
 
-    Buffers::createPooledBuffer(
+    Buffers::createBuffer(
       logicalDevice,
       buildSizesInfo.buildScratchSize,
       vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,

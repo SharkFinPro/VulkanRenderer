@@ -206,10 +206,6 @@ namespace vke {
   // The index buffer's length in uints: the dead list in [0, capacity) and the alive list in [capacity, 2 * capacity)
   [[nodiscard]] uint64_t particleIndexCount(uint32_t capacity);
 
-  // As many particles as one full cycle emits (rate * duration rounded down plus every burst), saturating at the
-  // largest uint32_t; trimParticleSpawns then keeps the ones that can be alive.
-  [[nodiscard]] uint32_t prewarmSpawnCount(const ParticleEmitterDescription& description);
-
   // A step's spawns, spread evenly over the window before its end: the k-th youngest of count is window * (k + u) / count
   // old, u random in [0, 1).
   struct ParticleSpawnSpan {
@@ -222,6 +218,13 @@ namespace vke {
   [[nodiscard]] ParticleSpawnSpan trimParticleSpawns(const ParticleSpawnSpan& span,
                                                      float maxLifetime,
                                                      uint32_t capacity);
+
+  // What a looping emitter that has always run emitted within lifetime.max before cycleTime, seconds into its cycle: the
+  // rate over that time, rounded down, and each burst it reaches back to. One due at cycleTime has not fired, as in
+  // ParticleEmitterClock. Saturates at the largest uint32_t. The window is lifetime.max, or 0 without spawns, so bursts
+  // spread over it like the rate; trimParticleSpawns applies the capacity.
+  [[nodiscard]] ParticleSpawnSpan prewarmSpawns(const ParticleEmitterDescription& description,
+                                                float cycleTime);
 
   // Which of the frames-in-flight buffers holds the latest particles, and whether a slot's alive-count readback is
   // current. A system is simulated only on frames it is submitted, so the newest buffer is not always the previous

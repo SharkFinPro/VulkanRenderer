@@ -1,6 +1,7 @@
 #ifndef VKE_PARTICLESYSTEM_H
 #define VKE_PARTICLESYSTEM_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "ParticleBounds.h"
 #include "ParticleEmitterClock.h"
 #include "ParticleEmitterDescription.h"
@@ -152,11 +153,11 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
-    // Per frame slot, in two allocations for the whole system, so many small systems stay far from the device's
-    // allocation count. Destroyed member by member in reverse order, buffers before the memory they are bound to.
+    // Per frame slot, in two ranges of device memory for the whole system. Destroyed member by member in reverse order,
+    // buffers before the memory they are bound to.
     struct FrameBuffers {
-      vk::raii::DeviceMemory deviceMemory = nullptr; // particles, index lists and sort lists
-      vk::raii::DeviceMemory hostMemory = nullptr;   // parameters and counters, mapped while it lives
+      PooledMemory deviceMemory; // particles, index lists and sort lists
+      PooledMemory hostMemory;   // parameters and counters, mapped while it lives
       std::vector<vk::raii::Buffer> particleBuffers;
       std::vector<vk::raii::Buffer> indexBuffers;
       std::vector<vk::raii::Buffer> sortBuffers;
@@ -168,7 +169,7 @@ namespace vke {
 
     // Host-visible copy of one frame's particles; destroyed in reverse order, the buffer before its memory
     struct ReadbackBuffer {
-      vk::raii::DeviceMemory memory = nullptr;
+      PooledMemory memory;
       vk::raii::Buffer buffer = nullptr;
       void* mapped = nullptr;
       uint32_t capacity = 0;
@@ -255,7 +256,7 @@ namespace vke {
 
     void retireBuffers();
 
-    // The next step spawns one full cycle, spread over the duration, when the description asks for a prewarm
+    // The next step spawns what an emitter that always ran would have alive, when the description asks for a prewarm
     void armPrewarm();
 
     // The step's conversion of the live particles into the description's space; sets clear instead when there is none

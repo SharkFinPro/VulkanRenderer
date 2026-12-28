@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_SMOKESYSTEM_H
 #define VULKANPROJECT_SMOKESYSTEM_H
 
+#include "components/logicalDevice/PooledMemory.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
@@ -66,8 +67,8 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
+    std::vector<PooledMemory> m_shaderStorageBuffersMemory;
     std::vector<vk::raii::Buffer> m_shaderStorageBuffers;
-    std::vector<vk::raii::DeviceMemory> m_shaderStorageBuffersMemory;
     std::vector<vk::DescriptorBufferInfo> m_shaderStorageBufferInfos;
 
     std::shared_ptr<DescriptorSet> m_smokeSystemDescriptorSet;
