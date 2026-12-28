@@ -46,9 +46,10 @@ namespace {
     bool RayQueryFeatures::* feature; // Null for what the shader needs nothing extra for
   };
 
-  constexpr std::array<Case, 7> cases {{
+  constexpr std::array<Case, 8> cases {{
     { &RayQueryScene::volumeSurfaces, RayQueryBlocker::none, &RayQueryFeatures::volume },
     { &RayQueryScene::manyLights, RayQueryBlocker::none, &RayQueryFeatures::manyLights },
+    { &RayQueryScene::twoSidedObjects, RayQueryBlocker::none, &RayQueryFeatures::twoSided },
     { &RayQueryScene::refraction, RayQueryBlocker::refraction, &RayQueryFeatures::glass },
     { &RayQueryScene::foliage, RayQueryBlocker::foliage, &RayQueryFeatures::foliage },
     { &RayQueryScene::forwardObjects, RayQueryBlocker::forwardObject, nullptr },
@@ -104,6 +105,7 @@ namespace {
     check(RayQueryFeatures { .foliage = true }.bits() == 2u, "foliage is constant 1");
     check(RayQueryFeatures { .volume = true }.bits() == 4u, "volume is constant 2");
     check(RayQueryFeatures { .manyLights = true }.bits() == 8u, "many lights is constant 3");
+    check(RayQueryFeatures { .twoSided = true }.bits() == 16u, "two-sided is constant 4");
   }
 
   void checkReachableFeatures()
@@ -111,12 +113,13 @@ namespace {
     using vke::reachableRayQueryFeatures;
 
     const RayQueryFeatures own { .foliage = true, .manyLights = true };
-    check(reachableRayQueryFeatures(own, true, true, true) == own, "views told apart hold only their own");
-    check(reachableRayQueryFeatures(own, false, false, false) == own, "nothing traced adds nothing");
+    check(reachableRayQueryFeatures(own, true, true, true, true) == own, "views told apart hold only their own");
+    check(reachableRayQueryFeatures(own, false, false, false, false) == own, "nothing traced adds nothing");
 
-    const auto shared = reachableRayQueryFeatures(own, false, true, true);
-    check(shared == RayQueryFeatures { .glass = true, .foliage = true, .volume = true, .manyLights = true },
-          "views sharing a class hold every traced glass and volume surface");
+    const auto shared = reachableRayQueryFeatures(own, false, true, true, true);
+    check(shared == RayQueryFeatures { .glass = true, .foliage = true, .volume = true, .manyLights = true,
+                                       .twoSided = true },
+          "views sharing a class hold every traced glass, volume surface and two-sided object");
   }
 
   void checkDescriptions()

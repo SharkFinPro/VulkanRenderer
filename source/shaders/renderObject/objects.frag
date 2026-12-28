@@ -7,6 +7,7 @@
 #include "../common/LightWalk.glsl"
 #include "../common/SurfaceLighting.glsl"
 #include "ObjectMaterial.glsl"
+#include "../common/TwoSided.glsl"
 
 layout(location = 0) in vec3 fragPos;
 layout(location = 1) in vec2 fragTexCoord;
@@ -22,10 +23,10 @@ void main()
   vec3 specColor;
   sampleObjectMaterial(fragTexCoord, texColor, specColor);
 
-  vec3 shadowNormal = normalize(fragNormal);
+  const vec3 normal = twoSidedFragmentNormal(fragNormal);
+  vec3 shadowNormal = normalize(normal);
 
-  const vec3 result = surfaceLighting(fragPos, uvec2(gl_FragCoord.xy), texColor, specColor, fragNormal,
-                                      shadowNormal);
+  const vec3 result = surfaceLighting(fragPos, uvec2(gl_FragCoord.xy), texColor, specColor, normal, shadowNormal);
 
   outColor = vec4(result, 1.0);
 }

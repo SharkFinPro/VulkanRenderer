@@ -40,6 +40,8 @@ namespace vke {
     bool forwardObjects = false;
     // An object whose model matrix mirrors it, which raster and rays cull by opposite faces
     bool mirroredObjects = false;
+    // A two-sided object, whose back faces rays hit
+    bool twoSidedObjects = false;
     // A reflectivity the G-buffer's UNORM alpha cannot hold
     bool reflectivityOutOfRange = false;
   };
@@ -50,17 +52,19 @@ namespace vke {
     bool foliage = false;
     bool volume = false;
     bool manyLights = false;
+    bool twoSided = false;
 
     // The shader's specialization constants, by constant id
     [[nodiscard]] constexpr uint32_t bits() const
     {
-      return (glass ? 1u : 0u) | (foliage ? 2u : 0u) | (volume ? 4u : 0u) | (manyLights ? 8u : 0u);
+      return (glass ? 1u : 0u) | (foliage ? 2u : 0u) | (volume ? 4u : 0u) | (manyLights ? 8u : 0u) |
+             (twoSided ? 16u : 0u);
     }
 
     [[nodiscard]] bool operator==(const RayQueryFeatures&) const = default;
   };
 
-  constexpr uint32_t rayQueryFeatureCount = 4;
+  constexpr uint32_t rayQueryFeatureCount = 5;
 
   struct RayTracedChoice {
     RayTracedPath path = RayTracedPath::pipeline;
@@ -71,16 +75,19 @@ namespace vke {
   };
 
   // What a view's shader has to hold at record time. Past the view classes the TLAS tells apart (RayViewClasses), its
-  // rays also hit other views' glass and volume surfaces, and a shader without volume would read a chunk as a mesh
+  // rays also hit other views' glass, volume surfaces and two-sided objects, and a shader without volume would read a
+  // chunk as a mesh
   [[nodiscard]] constexpr RayQueryFeatures reachableRayQueryFeatures(RayQueryFeatures features,
                                                                      const bool viewsToldApart,
                                                                      const bool tracedGlass,
-                                                                     const bool tracedVolume)
+                                                                     const bool tracedVolume,
+                                                                     const bool tracedTwoSided)
   {
     if (!viewsToldApart)
     {
       features.glass = features.glass || tracedGlass;
       features.volume = features.volume || tracedVolume;
+      features.twoSided = features.twoSided || tracedTwoSided;
     }
 
     return features;
@@ -115,7 +122,8 @@ namespace vke {
       .glass = scene.refraction,
       .foliage = scene.foliage,
       .volume = scene.volumeSurfaces,
-      .manyLights = scene.manyLights
+      .manyLights = scene.manyLights,
+      .twoSided = scene.twoSidedObjects
     };
 
     if (requested == RayTracedPath::rayQueryGBuffer)

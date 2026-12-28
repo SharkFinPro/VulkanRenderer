@@ -179,6 +179,9 @@ namespace vke {
 
     // False for pipelines drawn in a pass that has no depth attachment.
     bool hasDepthAttachment = true;
+
+    // Specialization constant 0 of every stage (shaders/common/TwoSided.glsl), set for a two-sided variant
+    bool twoSided = false;
   };
 
   class GraphicsPipeline : public Pipeline {

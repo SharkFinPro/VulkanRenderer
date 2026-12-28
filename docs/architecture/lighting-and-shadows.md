@@ -282,6 +282,9 @@ where the noise reaches them.
 - `Light::setShadowBias` (`ShadowBias`, in texels; the defaults live in `ShadowBias.h`) sets the three terms per
   light, and they travel in each shadow entry's `bias`; the lookups take the unit shading normal.
 
+A [two-sided object](rendering.md#two-sided-objects) casts from both faces, and as a receiver its offsets follow the
+normal turned toward the viewer. Its unlit face looks away from the light, so it takes no diffuse from it.
+
 ## Shadow filtering
 
 - Lookups are filtered (PCF) and the callers blend the lit and shadowed results by the returned fraction rather than

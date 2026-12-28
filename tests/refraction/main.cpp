@@ -253,10 +253,28 @@ namespace {
     check(contains(body, "isTouched(depth, fragPos, "),
           "a surface touching the glass is looked for where a ray leaves");
     check(contains(body, "fragNormal = -fragNormal;"), "a back face is shaded as its other side");
+    check(contains(body, "!sheet && info.refractivity > 0.0"), "a two-sided sheet is not the inside of glass");
+    check(contains(body, "passSheet(gl_WorldRayDirectionEXT, insideGlass)"), "a ray passes a sheet unbent");
 
     const size_t leaving = body.find("info.indexOfRefraction, false)");
     check(leaving != std::string::npos && leaving < body.find("popLight("),
           "a ray leaving the glass is traced on before any light is shaded");
+  }
+
+  // A two-sided sheet bends nothing, keeps the ray in whatever it was in, and is left behind
+  void checkSheet()
+  {
+    const glm::vec3 direction = glm::normalize(glm::vec3(1.0f, -1.0f, 0.5f));
+    const glm::vec3 position(1.0f, 2.0f, 3.0f);
+
+    for (const bool inside : { false, true })
+    {
+      const shader::Bend bend = shader::passSheet(direction, inside);
+      check(glm::length(bend.direction - direction) == 0.0f, "a sheet does not bend the ray");
+      check(bend.insideGlass == inside, "a sheet keeps the ray inside or outside");
+    }
+
+    check(glm::dot(shader::sheetRayOrigin(position, direction) - position, direction) > 0.0f, "the ray starts past the sheet");
   }
 
   // The same for the ray query shading, which follows the rays in a loop
@@ -275,6 +293,8 @@ namespace {
     check(contains(text, "isTouched(level, hit.position, rayDirection,"),
           "compute: a surface touching the glass is looked for where a ray leaves");
     check(contains(text, "surface.normal = -surface.normal;"), "compute: a back face is shaded as its other side");
+    check(contains(text, "hasGlass && !sheet && refractivity > 0.0"), "compute: a sheet is not the inside of glass");
+    check(contains(text, "passSheet(rayDirection, insideGlass)"), "compute: a ray passes a sheet unbent");
 
     const size_t leaving = text.find("indexOfRefraction, false)");
     check(leaving != std::string::npos && leaving < text.find("shadeAllLights(surface);"),
@@ -296,6 +316,7 @@ int main()
 
   checkLimits();
   checkOrigins();
+  checkSheet();
   checkHitShader();
   checkRayQueryShader();
 

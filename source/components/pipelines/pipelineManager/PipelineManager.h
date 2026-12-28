@@ -33,8 +33,18 @@ namespace vke {
                     const std::shared_ptr<LightingManager>& lightingManager,
                     const std::shared_ptr<AssetManager>& assetManager);
 
+    // twoSided binds the pipeline's two-sided variant, where it has one (hasTwoSidedVariant). Its layout is defined as
+    // the main pipeline's is, so bound descriptor sets and pushed constants carry over between the two.
     void bindGraphicsPipeline(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                              PipelineType pipelineType) const;
+                              PipelineType pipelineType,
+                              bool twoSided = false) const;
+
+    // For a loop over draw runs with the pipeline bound: binds the other variant where a run's sidedness differs from
+    // bound, which it updates
+    void bindSidedness(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                       PipelineType pipelineType,
+                       bool twoSided,
+                       bool& bound) const;
 
     template<typename T>
     void pushGraphicsPipelineConstants(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -163,6 +173,8 @@ namespace vke {
     std::unique_ptr<SwordfernPipeline> m_swordfernPipeline;
 
     std::unordered_map<PipelineType, std::unique_ptr<GraphicsPipeline>> m_graphicsPipelines;
+
+    std::unordered_map<PipelineType, std::unique_ptr<GraphicsPipeline>> m_twoSidedPipelines;
 
     std::unique_ptr<RayTracingPipeline> m_rayTracingPipeline;
 

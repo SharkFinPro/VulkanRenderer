@@ -30,11 +30,28 @@ namespace vke {
   }
 
   void PipelineManager::bindGraphicsPipeline(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                             const PipelineType pipelineType) const
+                                             const PipelineType pipelineType,
+                                             const bool twoSided) const
   {
-    const auto& graphicsPipeline = getGraphicsPipeline(pipelineType);
+    if (twoSided && hasTwoSidedVariant(pipelineType))
+    {
+      m_twoSidedPipelines.at(pipelineType)->bind(commandBuffer);
+      return;
+    }
 
-    graphicsPipeline.bind(commandBuffer);
+    getGraphicsPipeline(pipelineType).bind(commandBuffer);
+  }
+
+  void PipelineManager::bindSidedness(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                      const PipelineType pipelineType,
+                                      const bool twoSided,
+                                      bool& bound) const
+  {
+    if (twoSided != bound)
+    {
+      bound = twoSided;
+      bindGraphicsPipeline(commandBuffer, pipelineType, twoSided);
+    }
   }
 
   void PipelineManager::bindGraphicsPipelineDescriptorSet(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -196,6 +213,17 @@ namespace vke {
     m_graphicsPipelines[pipelineType] = std::make_unique<GraphicsPipeline>(m_logicalDevice, graphicsPipelineOptions);
 
     m_graphicsPipelines[pipelineType]->setDebugName(*m_logicalDevice, pipelineTypeName(pipelineType));
+
+    if (hasTwoSidedVariant(pipelineType))
+    {
+      GraphicsPipelineOptions twoSidedOptions = graphicsPipelineOptions;
+      twoSidedOptions.states.rasterizationState = gps::rasterizationStateNoCull;
+      twoSidedOptions.twoSided = true;
+
+      auto& variant = m_twoSidedPipelines[pipelineType];
+      variant = std::make_unique<GraphicsPipeline>(m_logicalDevice, twoSidedOptions);
+      variant->setDebugName(*m_logicalDevice, std::string(pipelineTypeName(pipelineType)) + " two-sided");
+    }
   }
 
   void PipelineManager::createPipelines(const std::shared_ptr<AssetManager>& assetManager,

@@ -5,6 +5,7 @@
 #extension GL_EXT_control_flow_attributes : require
 #include "../common/SceneLighting.glsl"
 #include "../common/LightWalk.glsl"
+#include "../common/TwoSided.glsl"
 
 layout(push_constant) uniform PushConstants {
   float wiggle;
@@ -46,24 +47,26 @@ void main()
   color.b -= tension;
   color.r += tension;
 
+  const vec3 normal = twoSidedFragmentNormal(fragNormal);
+
   vec3 result = vec3(0);
   LightWalk points = pointLightWalk(fragPos);
 
   for (int i = nextLight(points); i >= 0; i = nextLight(points))
   {
-    result += StandardPointLightAffect(pointLights[i], color, fragNormal, fragPos, camera.position, 10);
+    result += StandardPointLightAffect(pointLights[i], color, normal, fragPos, camera.position, 10);
   }
 
   LightWalk spots = spotLightWalk(fragPos);
 
   for (int i = nextLight(spots); i >= 0; i = nextLight(spots))
   {
-    result += StandardSpotLightAffect(spotLights[i], color, fragNormal, fragPos, camera.position, 10);
+    result += StandardSpotLightAffect(spotLights[i], color, normal, fragPos, camera.position, 10);
   }
 
   for (int i = 0; i < numDirectionalLights; i++)
   {
-    result += StandardDirectionalLightAffect(directionalLights[i], color, fragNormal, fragPos, camera.position, 10);
+    result += StandardDirectionalLightAffect(directionalLights[i], color, normal, fragPos, camera.position, 10);
   }
 
   outColor = vec4(result, 1.0);

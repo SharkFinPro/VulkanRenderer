@@ -588,6 +588,25 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - So no pass rewrites a per-object buffer or rebinds a per-object set, and draws within a pass are no longer in
   submission order (the pipelines don't blend, so only exact depth ties can change).
 
+## Two-sided objects
+
+- `RenderObject::setTwoSided` draws both faces of an object's triangles, a back face shaded with its normal turned
+  toward the viewer. The front is the counter-clockwise side, which the vertex normals point to.
+- Raster passes use a second variant of each pipeline (`hasTwoSidedVariant`), with no culling and with
+  `shaders/common/TwoSided.glsl` compiled in. `DrawItem::twoSided` sorts a list's two-sided runs after its one-sided ones
+  and `bindGraphicsPipeline` switches between the two, so a frame with nothing two-sided records the commands it would
+  without the option. The variants are built at startup with the rest.
+- A mirroring model matrix turns the winding around on screen, so the object table marks a mirrored two-sided object
+  (`ObjectFlags.h`) and the vertex shaders hand its normal on reversed. Rays take facing from object space and need
+  nothing.
+- The curtain pipelines compute a normal facing +z, which a two-sided sheet turns to the side its mesh normals are on.
+- Traced, the object's TLAS instance disables facing culls (`eTriangleFacingCullDisable`) and its `MeshInfo` carries
+  `meshTwoSidedFlag`. A back face hit of it is an ordinary surface, not a way out of glass. With `refractivity` above 0
+  it is a sheet with no inside: the ray goes on unbent (`passSheet`), blended by that share, and stays inside or outside
+  glass as it was; the index of refraction is ignored. Ray query shading holds this as the `twoSided` feature.
+- One-sided objects are unaffected when traced too: their shadow rays hit both faces as they always have, so a
+  one-sided sheet casts a traced shadow from behind and no raster one.
+
 ## Pipeline parameters
 
 - A pipeline with settings has a parameter struct (`PipelineParameters.h`, header-only, headless test
@@ -695,8 +714,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   (`checkRayTracingSupport`).
 - Glass (an object with `refractivity` above 0) bends a ray at both surfaces (`rayTracing/Refraction.glsl`, which the
   `refraction` check compiles). A ray entering it is lit and blended with what the bent ray finds by `refractivity`,
-  and that ray is the one kind that does not cull back faces, so a back face hit means a ray inside glass. There the
-  normal is flipped, and a refractive object only transmits: no lights, reflection or blend. The ray that goes on out
+  and that ray is the one kind that does not cull back faces, so a back face hit of a one-sided object means a ray
+  inside glass ([two-sided objects](#two-sided-objects) are hit from behind by any ray). There the normal is flipped, and a refractive object only transmits: no lights, reflection or blend. The ray that goes on out
   culls back faces again; one reflected past the critical angle stays inside and does not. An object without
   refractivity seen from behind inside glass is lit as its other side. A pane takes three recursion levels (entry,
   exit, what is behind) and two in a row take five, so what is behind both is at the limit.
@@ -739,7 +758,7 @@ both paths show the same background, and a ray traced frame with nothing to trac
   smaller than the hit shaders, so the GPU runs many more threads at once. It writes the same color and depth images
   (general layout, compute writes), so everything after is unchanged, and its span is also named "Trace".
 - What a frame needs beyond opaque objects is a set of specialization constants (`RayQueryFeatures`: glass, foliage,
-  volume surfaces, more lights than cull entries). `PipelineManager` creates a pipeline for each combination when a
+  volume surfaces, more lights than cull entries, two-sided objects). `PipelineManager` creates a pipeline for each combination when a
   frame first uses it, so the rest, the ray stack included, is compiled out.
 - The first surface of a pixel comes from the view's [G-buffer](#g-buffer), recorded before the dispatch: `object`
   surfaces, through `gbufferObjectTraced`, which also writes the reflectivity into the specular image's alpha, and

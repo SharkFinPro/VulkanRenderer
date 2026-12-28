@@ -6,6 +6,7 @@
 #include "../common/SceneLighting.glsl"
 #include "../common/LightWalk.glsl"
 #include "../common/SceneData.glsl"
+#include "../common/TwoSided.glsl"
 
 layout(push_constant) uniform CurtainPC {
   float amplitude;
@@ -25,6 +26,7 @@ void main()
 {
   vec3 fragColor = vec3(0.855, 0.647, 0.125);
   vec3 normal = mat3(objects[fragObject].normalMatrix) * fragNormal;
+  normal = twoSidedFragmentNormal(normal);
 
   // now use fragColor in the per-fragment lighting equations:
   vec3 result = vec3(0);
