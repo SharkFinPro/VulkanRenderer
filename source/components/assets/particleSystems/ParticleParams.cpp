@@ -344,16 +344,25 @@ namespace vke {
     return 2 * static_cast<uint64_t>(capacity);
   }
 
-  uint32_t prewarmSpawnCount(const ParticleEmitterDescription& description)
+  ParticleSpawnSpan prewarmSpawns(const ParticleEmitterDescription& description)
   {
-    double total = std::floor(static_cast<double>(description.rate) * static_cast<double>(description.duration));
+    const double window = description.lifetime.max;
+    const double duration = description.duration;
+
+    // The tolerance the clock floors with
+    double total = std::floor(static_cast<double>(description.rate) * window + 1e-5);
 
     for (const ParticleBurst& burst : description.bursts)
     {
-      total += burst.count;
+      // Cycles k >= 1 whose burst is less than the window old: k * duration - time < window
+      const double cycles = std::ceil((window + burst.time) / duration) - 1.0;
+      total += std::max(0.0, cycles) * burst.count;
     }
 
-    return static_cast<uint32_t>(std::min(total, static_cast<double>(std::numeric_limits<uint32_t>::max())));
+    return {
+      .count = static_cast<uint32_t>(std::min(total, static_cast<double>(std::numeric_limits<uint32_t>::max()))),
+      .window = description.lifetime.max
+    };
   }
 
   ParticleSpawnSpan trimParticleSpawns(const ParticleSpawnSpan& span,

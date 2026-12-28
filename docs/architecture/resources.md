@@ -74,8 +74,8 @@ allocation, `Mesh` and the upload queue, pooled memory and deferred destruction.
   whatever order the GPU's atomics give). `trimParticleSpawns` keeps the youngest spawns at the same rate: none older
   than `lifetime.max`, which would spawn dead, and at most `maxParticles`; a spawn that is past its own lifetime
   takes no slot. When a full system drops spawns, which ones it drops follows the same atomics. A prewarm (looping
-  and `prewarm`, at creation, `restart` and reallocation) spawns one full cycle's worth at once over the duration,
-  trimmed the same way.
+  and `prewarm`, at creation, `restart` and reallocation) spawns at once what the emitter would have emitted in the
+  last `lifetime.max` had it always run (`prewarmSpawns`), spread over that time and trimmed the same way.
 - A system's buffers for every frame slot share two allocations, one device local (particles, index lists and the sort
   list, an 8-byte entry for each of `particleSortCount` slots, the capacity rounded up to a power of two; binding 6 of
   the system's set, which the sort writes per view and the vertex shader reads) and

@@ -1,6 +1,7 @@
 // Headless checks of a particle system's packed parameters, its curve evaluation, ring spawning and frame history, the
 // step's motion, noise, catch-up and space conversion, and the shader constants and uniform block they mirror. No
 // engine, no GPU: ctest runs this.
+#include "components/assets/particleSystems/ParticleEmitterClock.h"
 #include "components/assets/particleSystems/ParticleMotion.h"
 #include "components/assets/particleSystems/ParticleParams.h"
 #include <glm/common.hpp>
@@ -659,30 +660,66 @@ namespace {
     check(vke::particleGroupCount(257) == 2, "one more than a group");
     check(vke::particleGroupCount(1000000) == 3907, "a million particles");
 
+  }
+
+  Description prewarmed(const float rate,
+                        const float duration,
+                        const float lifetime,
+                        const std::vector<vke::ParticleBurst>& bursts = {})
+  {
     Description d = makeDescription();
-    d.rate = 10.0f;
-    d.duration = 2.0f;
-    check(vke::prewarmSpawnCount(d) == 20, "rate times duration");
+    d.looping = true;
+    d.prewarm = true;
+    d.rate = rate;
+    d.duration = duration;
+    d.lifetime = { lifetime * 0.5f, lifetime };
+    d.bursts = bursts;
 
-    d.rate = 3.0f;
-    d.duration = 0.5f;
-    check(vke::prewarmSpawnCount(d) == 1, "rate times duration rounds down");
+    return d;
+  }
 
-    d.rate = 10.0f;
-    d.duration = 2.0f;
-    d.bursts = { { 0.0f, 5 }, { 1.0f, 7 } };
-    check(vke::prewarmSpawnCount(d) == 32, "every burst is added");
+  void testPrewarm()
+  {
+    check(spanIs(vke::prewarmSpawns(prewarmed(10.0f, 1.0f, 17.0f)), 170, 17.0f),
+          "particles that outlive the duration fill their whole lifetime");
+    check(spanIs(vke::prewarmSpawns(prewarmed(100.0f, 5.0f, 1.0f)), 100, 1.0f),
+          "a duration past the lifetime adds nothing");
+    check(vke::prewarmSpawns(prewarmed(3.0f, 2.0f, 0.5f)).count == 1, "a part spawn rounds down");
 
+    const std::vector<vke::ParticleBurst> bursts { { 0.0f, 5 }, { 1.0f, 7 } };
+    check(vke::prewarmSpawns(prewarmed(0.0f, 2.0f, 5.0f, bursts)).count == 2 * 5 + 2 * 7,
+          "each burst counts once per cycle the lifetime reaches back to");
+    check(vke::prewarmSpawns(prewarmed(0.0f, 2.0f, 0.5f, bursts)).count == 0, "bursts that have died out are left out");
+    check(vke::prewarmSpawns(prewarmed(0.0f, 2.0f, 1.0f, bursts)).count == 0, "one exactly a lifetime old is dead");
+
+    Description d = prewarmed(10.0f, 1.0f, 17.0f);
     d.maxParticles = 25;
-    check(vke::prewarmSpawnCount(d) == 32, "not capped at the capacity; the step trims it");
+    check(vke::prewarmSpawns(d).count == 170, "not capped at the capacity; the step trims it");
+    check(vke::prewarmSpawns(prewarmed(4.0e9f, 1.0f, 10.0f)).count == UINT32_MAX, "saturates");
+  }
 
-    d.rate = 4.0e9f;
-    d.duration = 10.0f;
-    check(vke::prewarmSpawnCount(d) == UINT32_MAX, "saturates");
+  // The clock, run for whole cycles, emits in its last lifetime what a prewarm starts with
+  void testPrewarmMatchesClock()
+  {
+    constexpr int stepsPerSecond = 64;
 
-    d.rate = 0.0f;
-    d.maxParticles = 500;
-    check(vke::prewarmSpawnCount(d) == 12, "bursts alone");
+    for (const Description& d : { prewarmed(10.0f, 1.0f, 17.0f), prewarmed(100.0f, 5.0f, 1.0f),
+                                  prewarmed(8.0f, 2.0f, 5.0f, { { 0.0f, 5 }, { 1.5f, 7 } }),
+                                  prewarmed(0.0f, 4.0f, 3.0f, { { 0.5f, 11 }, { 2.0f, 13 } }) })
+    {
+      vke::ParticleEmitterClock clock(d);
+      const int steps = static_cast<int>(d.duration * 40.0f) * stepsPerSecond;
+      const int counted = static_cast<int>(d.lifetime.max * stepsPerSecond);
+      uint32_t emitted = 0;
+
+      for (int i = 0; i < steps; ++i)
+      {
+        const uint32_t spawns = clock.advance(1.0f / stepsPerSecond);
+        emitted += i >= steps - counted ? spawns : 0;
+      }
+
+      check(vke::prewarmSpawns(d).count == emitted, "a prewarm holds what the running emitter would");
+    }
   }
 
   void testHistoryOrder()
@@ -1190,6 +1227,8 @@ int main()
   testLists();
   testSpawnTrim();
   testCounts();
+  testPrewarm();
+  testPrewarmMatchesClock();
   testHistoryOrder();
   testHistoryReadbacks();
   testHistoryOrderedReadbacks();

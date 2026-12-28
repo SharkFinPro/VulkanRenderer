@@ -827,8 +827,10 @@ namespace vke {
 
     if (description.looping && description.prewarm)
     {
-      m_pendingSpawn = prewarmSpawnCount(description);
-      m_spawnWindow = description.duration;
+      const ParticleSpawnSpan spawns = prewarmSpawns(description);
+
+      m_pendingSpawn = spawns.count;
+      m_spawnWindow = spawns.window;
     }
   }
 

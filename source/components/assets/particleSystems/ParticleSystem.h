@@ -255,7 +255,7 @@ namespace vke {
 
     void retireBuffers();
 
-    // The next step spawns one full cycle, spread over the duration, when the description asks for a prewarm
+    // The next step spawns what an emitter that always ran would have alive, when the description asks for a prewarm
     void armPrewarm();
 
     // The step's conversion of the live particles into the description's space; sets clear instead when there is none
