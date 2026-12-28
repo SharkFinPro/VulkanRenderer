@@ -23,7 +23,7 @@ void main()
 
   currentClip = velocityCamera.viewProjection * (objects[object].model * position);
   previousClip = velocityCamera.previousViewProjection * (previousModels[object] * position);
-  fragTexCoord = inTexCoord;
+  fragTexCoord = transformTextureCoord(inTexCoord, objects[object].textureTransform);
   fragNormal = mat3(objects[object].normalMatrix) * inNormal;
 #ifdef VKE_GBUFFER_REFLECTIVITY
   fragReflectivity = objects[object].reflectivity;

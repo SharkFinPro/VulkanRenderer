@@ -648,6 +648,9 @@ namespace vke {
     std::chrono::steady_clock::time_point m_foliageEpoch = std::chrono::steady_clock::now();
     float m_foliageTime = 0.0f;
 
+    // The same moment in double precision, which the objects' textures scroll by
+    double m_frameTime = 0.0;
+
     // The foliage time of the frame before, which the velocity prepass poses the foliage at to find its sway motion
     float m_previousFoliageTime = 0.0f;
     bool m_hasFoliageTime = false;

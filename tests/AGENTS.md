@@ -54,10 +54,8 @@ One system each:
   buffer (`gbufferColor`... a G-buffer channel), `--forward` shades its views forward (as in `manyLights`,
   `manyObjects`, `volumeSurface`), and the hidden `--orbit-camera` moves the first view's camera around
   the scene, spins an object and adds a curtain, a textured plane and a fern, so each velocity pipeline draws motion.
-- `volumeSurface`: hold the left mouse button over the scene to add material to an edited distance field, Shift to
-  carve, or tick Paint to change the material of the covered samples (a material selector over the palette). It
-  starts with a textured palette of four materials from `tests/assets` (the Textured palette box restores default
-  colors, Swap texture replaces material 0's albedo); two lights, a cube and a tunnel show the shadows, Pick
+- `volumeSurface`: hold the left mouse button to add material to an edited distance field, Shift to carve, or tick
+  Paint. It starts with a textured palette of four materials; two lights, a cube and a tunnel show the shadows, Pick
   mode and Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame
   times, edit-to-shown latency and the chunk counts, then swaps palettes and exits non-zero if that re-extracted
   anything or a 17-material palette was not refused.

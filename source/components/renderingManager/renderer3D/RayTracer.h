@@ -7,6 +7,7 @@
 #include "foliage/FoliageLayout.h"
 #include "utilities/TextureSlots.h"
 #include <array>
+#include <cstddef>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
@@ -33,6 +34,8 @@ namespace vke {
   class VolumePalette;
 
   struct MeshInfo {
+    // RenderObject::getTextureTransform
+    glm::vec4 textureTransform { 1.0f, 1.0f, 0.0f, 0.0f };
     uint32_t vertexOffset = 0;
     uint32_t indexOffset = 0;
     uint32_t textureIndex = 0;
@@ -42,6 +45,9 @@ namespace vke {
     float indexOfRefraction = 1.0f;
     float padding = 0.0f;
   };
+
+  static_assert(sizeof(MeshInfo) == 48 && offsetof(MeshInfo, vertexOffset) == 16,
+                "MeshInfo must match the std430 layout in HitGeometry.glsl");
 
   // One displayed chunk of a volume surface: its mesh (which must have a BLAS), the surface's model matrix and its TLAS
   // instance mask (the view classes that see it, plus s_shadowCasterInstanceMask when it casts traced shadows).

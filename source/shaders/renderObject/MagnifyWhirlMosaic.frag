@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "../common/SceneData.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D texSampler;
 layout(set = 1, binding = 1) uniform sampler2D specSampler;
@@ -20,6 +22,12 @@ layout(location = 3) flat in uint fragObject;
 
 layout(location = 0) out vec4 outColor;
 
+// The lens and the mosaic stay where they are on the model while the texture moves under them
+vec3 sampleTexture(vec2 uv)
+{
+  return texture(texSampler, transformTextureCoord(uv, objects[fragObject].textureTransform)).rgb;
+}
+
 void main()
 {
   vec2 lensST = vec2(pc.lensS, pc.lensT);
@@ -29,7 +37,7 @@ void main()
 
   if (r > pc.lensRadius)
   {
-    vec3 texColor = texture(texSampler, fragTexCoord).rgb;
+    vec3 texColor = sampleTexture(fragTexCoord);
 
     outColor = vec4(texColor, 1.0);
     return;
@@ -60,6 +68,6 @@ void main()
   st.t = tc;
 
   // Sample final texture
-  vec3 texColor = texture(texSampler, st).rgb;
+  vec3 texColor = sampleTexture(st);
   outColor = vec4(texColor, 1.0);
 }

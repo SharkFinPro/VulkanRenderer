@@ -1,10 +1,13 @@
+#include "TextureTransform.glsl"
+
 // Scene set (set 0): the per-frame object table, draw slots and camera, shared by every object pipeline. A draw's first
 // instance indexes drawSlots, whose entry is the object's slot in the table, so one instanced draw covers several
 // objects. Vertex shaders get their object's slot with objectSlot(); later stages receive it as a flat varying.
 // Keep ObjectData in step with the C++ struct in ObjectTable.h (144 bytes).
 struct ObjectData {
   mat4 model;
-  mat4 normalMatrix; // mat4(transpose(inverse(mat3(model))))
+  mat3 normalMatrix; // transpose(inverse(mat3(model)))
+  vec4 textureTransform; // For transformTextureCoord: the object's texture scale and offset
   uint pickId;       // 1-based picking id, or 0 when the submission is not pickable
   float reflectivity; // The object's, which only the ray traced views' G-buffer reads
   uint pad1;

@@ -106,6 +106,62 @@ namespace vke {
     return m_material->getSpecularMap();
   }
 
+  void RenderObject::setTextureOffset(const glm::vec2 offset)
+  {
+    requireFiniteTextureValue(offset, "RenderObject::setTextureOffset");
+
+    m_textureOffset = offset;
+  }
+
+  void RenderObject::setTextureScale(const glm::vec2 scale)
+  {
+    requireFiniteTextureValue(scale, "RenderObject::setTextureScale");
+
+    m_textureScale = scale;
+  }
+
+  void RenderObject::setTextureScale(const float scale)
+  {
+    setTextureScale(glm::vec2(scale));
+  }
+
+  void RenderObject::setTextureScroll(const glm::vec2 speed)
+  {
+    requireFiniteTextureValue(speed, "RenderObject::setTextureScroll");
+
+    m_textureScrollSpeed = speed;
+  }
+
+  glm::vec2 RenderObject::getTextureOffset() const
+  {
+    return m_textureOffset;
+  }
+
+  glm::vec2 RenderObject::getTextureScale() const
+  {
+    return m_textureScale;
+  }
+
+  glm::vec2 RenderObject::getTextureScroll() const
+  {
+    return m_textureScrollSpeed;
+  }
+
+  glm::vec2 RenderObject::getTextureScrollOffset() const
+  {
+    return glm::vec2(m_textureScroll.offset);
+  }
+
+  glm::vec4 RenderObject::getTextureTransform() const
+  {
+    return packTextureTransform(m_textureScale, m_textureOffset, m_textureScroll.offset);
+  }
+
+  void RenderObject::advanceTextureScroll(const double time) const
+  {
+    m_textureScroll.advance(m_textureScrollSpeed, time);
+  }
+
   void RenderObject::setReflectivity(const float reflectivity)
   {
     m_reflectivity = reflectivity;

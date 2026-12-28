@@ -280,6 +280,10 @@ add_subdirectory(computeDispatch)
 add_test(NAME computeDispatch COMMAND computeDispatch)
 add_dependencies(build_all computeDispatch)
 
+add_subdirectory(textureScroll)
+add_test(NAME textureScroll COMMAND textureScroll)
+add_dependencies(build_all textureScroll)
+
 add_subdirectory(textureSlots)
 add_test(NAME textureSlots COMMAND textureSlots)
 add_dependencies(build_all textureSlots)

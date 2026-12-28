@@ -375,6 +375,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/RequireArgument.h
   utilities/ShutdownRegistry.h
   utilities/TextureSlots.h
+  utilities/TextureScroll.h
   utilities/TimingSpans.h
   utilities/TransformHistory.h
   utilities/UploadSchedule.h
