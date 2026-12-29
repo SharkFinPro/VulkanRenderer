@@ -4,6 +4,7 @@
 // GPU: ctest runs this.
 #include "components/lighting/lights/LightUnits.h"
 #include <glm/glm.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
