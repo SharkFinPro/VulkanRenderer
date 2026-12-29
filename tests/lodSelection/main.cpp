@@ -312,8 +312,14 @@ namespace {
     check(close, "and at most a step more");
     check(marked, "no error looks like a volume surface or an empty pixel");
     check(shader::encodeLodError(infinity) > 0.9f, "nor does one past the last step");
-    check(readShader("rayTracing/RayQueryShading.glsl").find("albedo.a < 0.9)") != std::string::npos,
+
+    const std::string shading = readShader("rayTracing/RayQueryShading.glsl");
+
+    check(shading.find("albedo.a < 0.9)") != std::string::npos,
           "RayQueryShading.glsl tells volume surfaces by that alpha");
+    check(shading.find("surface.shadowOrigin += surface.normal * lift;") != std::string::npos &&
+          shading.find("rayOrigin = surface.position + surface.normal * lift;") != std::string::npos,
+          "and starts the shadow rays and the reflected ray the error off the surface");
   }
 
 } // namespace

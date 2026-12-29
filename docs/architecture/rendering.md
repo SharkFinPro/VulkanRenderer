@@ -899,11 +899,13 @@ both paths show the same background, and a ray traced frame with nothing to trac
   along the normal as `volume.rchit`'s do. Those rays aim at their light from where they start. A shadow caster closer
   to a surface than the offset casts no shadow on it; the offset grows with d^2 / near.
 - The G-buffer holds an object at its [level of detail](#levels-of-detail) while the rays meet the model itself, so
-  a point of a coarser level can lie inside the traced surface, which would shadow it in patches. The shadow rays of
-  such a pixel therefore start the level's error further along the normal, which is about the pixel error seen from
-  the camera. The error travels as the color image's alpha, in steps of a factor of the square root of 2 rounded up
-  (`common/LodError.glsl`, headless test `lodSelection`). Reflected rays need nothing: they skip back faces and
-  their first 0.1 units. Primary ray queries and the ray tracing pipeline start from the model itself.
+  a point of a coarser level can lie inside the traced surface, which would shadow it in patches and, on a two-sided
+  object, whose back faces rays do not skip, reflect it in itself once the way out of it is longer than the 0.1 units
+  a reflected ray skips. The shadow rays and the reflected ray of such a pixel therefore start the level's error
+  further along the normal, which is about the pixel error seen from the camera. The error travels as the color
+  image's alpha, in steps of a factor of the square root of 2 rounded up (`common/LodError.glsl`, headless test
+  `lodSelection`). No other ray starts from the G-buffer, as a view with glass has none. Primary ray queries and the
+  ray tracing pipeline start from the model itself.
 - What differs from the pipeline with the G-buffer: the first surfaces' textures are filtered by raster's derivatives
   rather than by ray cones, colors and the reflectivity are 8 bit and the normal octahedral, and single pixels on
   silhouettes can fall to the other side. With primary ray queries the image is the pipeline's but for rounding, and
