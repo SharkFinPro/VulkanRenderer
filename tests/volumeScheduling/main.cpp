@@ -1,6 +1,6 @@
 // Headless checks of VolumeChunkGrid (the chunk grid and its 1-before, 2-after sample border) and VolumeScheduler (the
-// batch bookkeeping behind a volume surface). No engine, no GPU, no threads: ctest runs this. The tests set job phases
-// by hand where a worker would.
+// first build and batch bookkeeping behind a volume surface). No engine, no GPU, no threads: ctest runs this. The tests
+// set job phases by hand where a worker would.
 #include "source/components/assets/volume/VolumeChunking.h"
 #include "source/components/assets/volume/VolumeScheduler.h"
 #include <glm/vec3.hpp>
@@ -437,6 +437,14 @@ namespace {
     // Chunk and mesh in install order, -1 for a cleared chunk
     std::vector<std::pair<uint32_t, int>> installs;
 
+    Scheduler::JobList load(const Chunks& chunks)
+    {
+      Scheduler::JobList jobs;
+      scheduler.load(chunks, jobs);
+
+      return jobs;
+    }
+
     Scheduler::JobList invalidate(const Chunks& chunks)
     {
       Scheduler::JobList jobs;
@@ -784,6 +792,354 @@ namespace {
     check(h.finish(stranger, 5).empty() && h.swap() == 0, "a result for a job nobody scheduled is ignored");
   }
 
+  void checkProgressiveFirstBuild()
+  {
+    Harness h(4);
+    const auto jobs = h.load({ 0, 1, 2, 3 });
+    check(jobs.size() == 4 && jobs[3]->chunk == 3 && jobs[0]->firstBuild, "the first build has a job per chunk");
+    check(h.scheduler.openBatchCount() == 0 && h.scheduler.pendingFraction() == 1.0f, "the first build is no batch");
+
+    h.finish(jobs[2], 12);
+    check(h.swap() == 0 && h.shown.size() == 1 && h.shown[2] == 12, "a first-build chunk shows on its own");
+    check(h.scheduler.pendingFraction() == 0.75f && !h.scheduler.isPending(2) && h.scheduler.isPending(0),
+          "and stops pending, the others do not");
+
+    h.unready.insert(11);
+    h.finish(jobs[1], 11);
+    h.finish(jobs[0], 10);
+    h.swap();
+    check(h.shown.size() == 2 && h.shown[0] == 10 && h.scheduler.isPending(1), "an unready mesh waits, pending, alone");
+
+    h.unready.clear();
+    h.swap();
+    check(h.shown[1] == 11, "it shows once ready");
+
+    h.finish(jobs[3], std::nullopt);
+    check(h.scheduler.pendingCount() == 0, "a chunk without a surface is done with its result, before any swap");
+    h.installs.clear();
+    h.swap();
+    check(h.installs.empty(), "and installs nothing");
+  }
+
+  void checkFailedFirstExtraction()
+  {
+    Harness failing(1);
+    failing.finish(failing.load({ 0 })[0], std::nullopt, true);
+    check(failing.scheduler.pendingCount() == 0 && failing.installs.empty(), "a failed first extraction is done too");
+  }
+
+  void checkEditTakesOverQueuedFirstBuild()
+  {
+    Harness h(3);
+    const auto first = h.load({ 0, 1, 2 });
+
+    const auto edit = h.invalidate({ 0, 1 });
+    check(edit.size() == 2 && edit[0] == first[0] && edit[1] == first[1], "the edit submits the waiting jobs again");
+    check(!first[0]->firstBuild && first[2]->firstBuild, "they are no longer part of the first build");
+    check(h.scheduler.openBatchCount() == 1, "they wait in the edit's batch");
+
+    h.finish(first[2], 22);
+    h.swap();
+    check(h.shown.size() == 1 && h.shown[2] == 22, "the edit does not hold back the other chunks");
+
+    h.finish(edit[0], 20);
+    check(h.swap() == 0 && h.shown.size() == 1, "a taken over chunk no longer shows alone");
+
+    h.finish(edit[1], 21);
+    check(h.swap() == 1 && h.shown[0] == 20 && h.shown[1] == 21, "the edit's chunks show together");
+  }
+
+  void checkEditReplacesStartedFirstBuild()
+  {
+    Harness h(2);
+    const auto first = h.load({ 0, 1 });
+    first[0]->setPhase(Phase::started);
+    first[1]->setPhase(Phase::finished);
+
+    const auto edit = h.invalidate({ 0, 1 });
+    check(edit.size() == 2 && edit[0] != first[0] && edit[1] != first[1],
+          "a job that may have read the old samples is replaced, not followed up");
+    check(!h.scheduler.wantsResult(first[0]) && !h.scheduler.wantsResult(first[1]), "its result is unwanted");
+
+    h.finish(first[0], 30);
+    h.finish(first[1], 31);
+    h.swap();
+    check(h.installs.empty(), "stale first results never show");
+
+    h.finish(edit[0], 40);
+    check(h.swap() == 0, "the edit waits for all of its chunks");
+    h.finish(edit[1], 41);
+    check(h.swap() == 1 && h.shown[0] == 40 && h.shown[1] == 41, "then shows them together");
+    check(h.scheduler.pendingCount() == 0, "nothing stays pending");
+  }
+
+  void checkEditAcrossShownAndUnshown()
+  {
+    Harness h(3);
+    const auto first = h.load({ 0, 1, 2 });
+    h.finish(first[0], 50);
+    h.swap();
+
+    const auto edit = h.invalidate({ 0, 1 });
+    h.finish(edit[0], 60);
+    check(h.swap() == 0 && h.shown[0] == 50, "the shown chunk waits for its unshown neighbor in the edit");
+
+    h.finish(edit[1], 61);
+    check(h.swap() == 1 && h.shown[0] == 60 && h.shown[1] == 61, "both change in one swap");
+    check(h.scheduler.isPending(2) && h.shown.size() == 2, "the untouched chunk is still building");
+  }
+
+  void checkEditOfDeliveredUnreadyFirstBuild()
+  {
+    Harness h(1);
+    const auto first = h.load({ 0 });
+    h.unready.insert(70);
+    h.finish(first[0], 70);
+
+    const auto edit = h.invalidate({ 0 });
+    check(edit.size() == 1, "a delivered first result is extracted again");
+
+    h.finish(edit[0], 71);
+    check(h.swap() == 1 && h.shown[0] == 71, "the edit shows first");
+
+    h.unready.clear();
+    h.installs.clear();
+    h.swap();
+    check(h.installs.empty() && h.shown[0] == 71 && h.scheduler.pendingCount() == 0,
+          "the older first mesh never replaces it");
+  }
+
+  void checkCancelDuringFirstBuild()
+  {
+    Harness h(2);
+    const auto first = h.load({ 0, 1 });
+    h.unready.insert(80);
+    h.finish(first[0], 80);
+    h.scheduler.cancelAll();
+
+    h.finish(first[1], 81);
+    h.unready.clear();
+    h.swap();
+    check(h.installs.empty() && h.scheduler.pendingCount() == 0, "cancelAll drops the first build");
+  }
+
+  // Random edits, job progress and mesh uploads during a first build, against a model in which each chunk's samples
+  // have a version, a job takes the version at its start and a mesh shows the version its job took.
+  struct Model {
+    static constexpr uint32_t chunkCount = 12;
+
+    struct Edit {
+      int version = 0;
+      // The touched chunks that must change together: all but those whose running job the edit can only follow up
+      Chunks together;
+    };
+
+    Harness h { chunkCount };
+    std::mt19937 generator;
+    std::vector<int> version = std::vector<int>(chunkCount, 0);
+    std::vector<std::shared_ptr<vke::ChunkJob>> latest = std::vector<std::shared_ptr<vke::ChunkJob>>(chunkCount);
+    std::vector<std::shared_ptr<vke::ChunkJob>> queued;
+    // Started jobs with the version they read
+    std::vector<std::pair<std::shared_ptr<vke::ChunkJob>, int>> running;
+    std::vector<int> highest = std::vector<int>(chunkCount, -1);
+    std::vector<Edit> edits;
+    // Held, so a freed job's address is never taken for a delivered one
+    std::set<std::shared_ptr<vke::ChunkJob>> delivered;
+    std::set<uint32_t> untouched;
+    int lastVersion = 0;
+    bool together = true;
+    bool forward = true;
+
+    explicit Model(const uint32_t seed)
+      : generator(seed)
+    {
+      Chunks all;
+
+      for (uint32_t chunk = 0; chunk < chunkCount; ++chunk)
+      {
+        all.push_back(chunk);
+        untouched.insert(chunk);
+      }
+
+      take(h.load(all));
+    }
+
+    uint32_t below(const size_t count)
+    {
+      return std::uniform_int_distribution<uint32_t>(0, static_cast<uint32_t>(count) - 1)(generator);
+    }
+
+    void take(const Scheduler::JobList& jobs)
+    {
+      for (const auto& job : jobs)
+      {
+        latest[job->chunk] = job;
+        queued.push_back(job);
+      }
+    }
+
+    void edit()
+    {
+      Edit change;
+      change.version = ++lastVersion;
+      const uint32_t first = below(chunkCount);
+      Chunks chunks;
+
+      for (uint32_t i = 0; i <= below(4) && first + i < chunkCount; ++i)
+      {
+        const uint32_t chunk = first + i;
+        const auto& job = latest[chunk];
+        // A running job of a batch is followed up; a first-build one is replaced
+        const bool followed = job && !delivered.contains(job) && job->getPhase() != Phase::queued &&
+                              !job->firstBuild;
+
+        chunks.push_back(chunk);
+        version[chunk] = change.version;
+        untouched.erase(chunk);
+
+        if (!followed)
+        {
+          change.together.push_back(chunk);
+        }
+      }
+
+      take(h.invalidate(chunks));
+      edits.push_back(std::move(change));
+    }
+
+    void start()
+    {
+      if (queued.empty())
+      {
+        return;
+      }
+
+      const uint32_t index = below(queued.size());
+      const auto job = queued[index];
+      queued.erase(queued.begin() + index);
+
+      // A job submitted twice runs once
+      if (job->tryStart())
+      {
+        running.emplace_back(job, version[job->chunk]);
+      }
+    }
+
+    void finish()
+    {
+      if (running.empty())
+      {
+        return;
+      }
+
+      const uint32_t index = below(running.size());
+      const auto [job, read] = running[index];
+      running.erase(running.begin() + index);
+      delivered.insert(job);
+
+      const int mesh = read * static_cast<int>(chunkCount) + static_cast<int>(job->chunk);
+
+      if (below(3) == 0)
+      {
+        h.unready.insert(mesh);
+      }
+
+      take(h.finish(job, mesh));
+    }
+
+    void upload()
+    {
+      if (!h.unready.empty())
+      {
+        h.unready.erase(std::next(h.unready.begin(), below(h.unready.size())));
+      }
+    }
+
+    void swap()
+    {
+      h.swap();
+
+      for (const auto& [chunk, mesh] : h.shown)
+      {
+        const int shown = mesh / static_cast<int>(chunkCount);
+        forward = forward && shown >= highest[chunk];
+        highest[chunk] = shown;
+      }
+
+      for (const Edit& change : edits)
+      {
+        const auto has = [this, &change](const uint32_t chunk) { return highest[chunk] >= change.version; };
+        together = together &&
+                   (std::ranges::all_of(change.together, has) || std::ranges::none_of(change.together, has));
+      }
+    }
+
+    // One thing that can happen between two frames, or a frame
+    void step()
+    {
+      switch (below(10))
+      {
+        case 0: edit(); break;
+        case 1: case 2: case 3: start(); break;
+        case 4: case 5: case 6: finish(); break;
+        case 7: upload(); break;
+        default: swap(); break;
+      }
+    }
+
+    void settle()
+    {
+      while (!queued.empty() || !running.empty())
+      {
+        start();
+        finish();
+        swap();
+      }
+
+      h.unready.clear();
+      swap();
+    }
+
+    [[nodiscard]] bool showsLatest() const
+    {
+      for (uint32_t chunk = 0; chunk < chunkCount; ++chunk)
+      {
+        if (highest[chunk] != version[chunk])
+        {
+          return false;
+        }
+      }
+
+      return h.scheduler.pendingCount() == 0 && h.scheduler.openBatchCount() == 0;
+    }
+  };
+
+  void checkRandomEditsDuringFirstBuild()
+  {
+    bool together = true;
+    bool forward = true;
+    bool settled = true;
+
+    for (uint32_t seed = 0; seed < 2000; ++seed)
+    {
+      Model model(seed);
+
+      for (int step = 0; step < 150; ++step)
+      {
+        model.step();
+      }
+
+      model.settle();
+      together = together && model.together;
+      forward = forward && model.forward;
+      settled = settled && model.showsLatest();
+    }
+
+    check(together, "random: the chunks of an edit change in the same swap");
+    check(forward, "random: no chunk goes back to older samples");
+    check(settled, "random: everything ends up showing the latest samples, with nothing pending");
+  }
+
 } // namespace
 
 int main()
@@ -814,6 +1170,14 @@ int main()
   checkPendingFraction();
   checkCancelAll();
   checkUnknownJobIgnored();
+  checkProgressiveFirstBuild();
+  checkFailedFirstExtraction();
+  checkEditTakesOverQueuedFirstBuild();
+  checkEditReplacesStartedFirstBuild();
+  checkEditAcrossShownAndUnshown();
+  checkEditOfDeliveredUnreadyFirstBuild();
+  checkCancelDuringFirstBuild();
+  checkRandomEditsDuringFirstBuild();
 
   std::cout << g_checks << " checks, " << g_failures << " failures" << std::endl;
 

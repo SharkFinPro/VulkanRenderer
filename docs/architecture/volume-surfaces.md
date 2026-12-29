@@ -34,9 +34,8 @@ All `VolumeSurface` and `AssetManager` calls stay on the frame thread.
   material gets copies of its vertices listing the triangle's up to three materials in ascending slots with the full
   weight on their own, so the weights blend across it. That leaves material boundaries unwelded in the index buffer
   but continuous in position and normal.
-- Results come back through a `CompletionQueue`, and `VolumeSurface::update()` (called by
-  `AssetManager::updateVolumeSurfaces()` right after the upload queue's `beginFrame`) turns them into `Mesh`es (at
-  most 16 per update, the rest wait a frame).
+- Results come back through a `CompletionQueue`, and `AssetManager::updateVolumeSurfaces()` (once a frame, after the
+  upload queue's `beginFrame`) turns them into `Mesh`es within the [mesh time budget](#mesh-time-budget).
 - `chunkCells` is at most 64, since each worker keeps edge scratch of (cells+1)^3 entries.
 
 ## Scheduling
@@ -44,12 +43,67 @@ All `VolumeSurface` and `AssetManager` calls stay on the frame thread.
 `VolumeScheduler` (header-only, engine-independent; headless test `volumeScheduling`) keeps the batches:
 
 - Everything one `invalidate` schedules swaps in during one frame, once every chunk has a result and every mesh is
-  ready, and batches swap in order.
+  ready, and batches swap in order. An edit schedules every chunk that reads a changed sample, so a shown chunk and an
+  edited neighbor change together and no crack opens between them.
 - An edit of a chunk whose job has not started shares that job. One whose job has started or finished but not been
   delivered gets one follow-up extraction once that result arrives (edits meanwhile share it, so a chunk runs one
   extraction at a time and the older result still shows). One whose result was delivered gets a new job.
 - An absorbing batch also takes every batch opened after the absorbed one, so nothing swaps ahead of an absorbed
   entry.
+
+## First build
+
+The chunks of a new surface belong to no batch: each shows as soon as its own mesh is ready, and one whose result has
+no surface counts as shown once the result is in. A failed extraction also ends a chunk's first build.
+
+An edit during the first build takes over the chunks it touches and leaves the others building:
+
+- A chunk not shown yet joins the edit's batch, so it first appears in the same frame as the rest of the edit, the
+  shown chunks included, which keep their old meshes until then.
+- Its job is submitted again at an edit's priority if it has not started. A started or delivered one is replaced and
+  its result discarded: it may have read the samples from before the edit.
+
+So the guarantee of an edit is the same during loading: its chunks change in one frame, and no chunk ever goes back to
+older samples. What it does not cover is a follow-up (above): a chunk whose job an earlier *edit* already started shows
+that older result first. Chunks the edit does not touch may show before or after it; they read no changed sample.
+
+### Order
+
+`VolumeLoading.h` (header-only, engine-independent; headless test `volumeLoading`) orders and paces the first build:
+
+- A chunk's key is its distance to the nearest camera that draws the surface, in world units, counted twice over when
+  no camera's frustum holds it, so chunks in view fill in first and the rest is not left to the end.
+- The cameras are every view of the frame, and the model matrices and view masks are those of the surface's last
+  submitting frame. A surface never submitted counts as drawn untransformed in every view; without any view, chunks
+  build in grid order.
+- Only a window of first-build extractions is at the job pool or waiting for a mesh at once, per surface: 48 a worker,
+  from 256 to 1024. Each update tops that window up with the nearest waiting chunks, so a camera that turns changes what
+  comes next and finished results take bounded memory. Meshes are created nearest first across all surfaces.
+- First-build jobs run at pool priorities below an edit's, the nearer the higher. A stream of edits that keeps every
+  worker busy therefore holds the first build back until it lets up.
+
+### Mesh time budget
+
+`RenderingManager::setVolumeMeshTimeBudget` (`EngineConfig::Rendering::volumeMeshMillisecondsPerFrame`, default 2) is
+the CPU time a frame may spend creating volume meshes, for all surfaces together. `VolumeMeshPacer` measures each
+creation and predicts the next from its size:
+
+- Edits come first. 16 of their meshes are created every frame whatever they cost, and one of the first build, so
+  neither a slow machine nor a stream of edits stops the other; beyond that a mesh predicted to overrun waits.
+- While the upload queue already holds a frame's worth of bytes (`setUploadBytesPerFrame`), only that one first-build
+  mesh is created: more would only queue up.
+- Swapping, submitting jobs and releasing old meshes are not in the budget. The `Volume surfaces` CPU span
+  ([profiling.md](profiling.md)) times the whole update.
+
+A faster machine creates more meshes in the budget and extracts more on more workers. A large budget at a low frame
+rate is limited by the window instead, which is refilled once a frame.
+
+### Pending work
+
+`VolumeSurface::pendingFraction()` is the share of the chunks with a change not shown yet (the first build included),
+and `pendingFraction(point, radius)` that share among the chunks whose boxes come within `radius` of `point`, in the
+surface's local space, the space of `invalidate`. It is 0 when no chunk is that near, so an application can hold a
+loading screen until it reaches 0 around the player.
 
 ## Drawing
 

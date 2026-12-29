@@ -66,6 +66,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/volume/SurfaceExtractor.h
     components/assets/volume/VolumeChunking.cpp
     components/assets/volume/VolumeChunking.h
+    components/assets/volume/VolumeLoading.h
     components/assets/volume/VolumeMaterial.h
     components/assets/volume/VolumePalette.cpp
     components/assets/volume/VolumePalette.h

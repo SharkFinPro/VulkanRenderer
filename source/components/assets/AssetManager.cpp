@@ -14,9 +14,11 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorAllocator.h"
 #include "components/physicalDevice/PhysicalDevice.h"
+#include "components/uploadQueue/UploadQueue.h"
 #include "utilities/RequireArgument.h"
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <stdexcept>
 
 namespace vke {
@@ -219,23 +221,98 @@ namespace vke {
     queueRelease(std::move(texture));
   }
 
-  void AssetManager::updateVolumeSurfaces()
+  void AssetManager::updateVolumeSurfaces(const std::span<const VolumeView> views,
+                                          const double meshBudgetSeconds)
   {
     if (isShutDown())
     {
       return;
     }
 
-    std::erase_if(m_volumeSurfaces, [](const std::weak_ptr<VolumeSurface>& weak) {
-      const std::shared_ptr<VolumeSurface> surface = weak.lock();
+    std::erase_if(m_volumeSurfaces, [this](const std::weak_ptr<VolumeSurface>& weak) {
+      std::shared_ptr<VolumeSurface> surface = weak.lock();
+      const bool expired = !surface;
 
       if (surface)
       {
-        surface->update();
+        m_updatingSurfaces.push_back(std::move(surface));
       }
 
-      return !surface;
+      return expired;
     });
+
+    for (const auto& surface : m_updatingSurfaces)
+    {
+      surface->beginUpdate(views);
+    }
+
+    m_volumeMeshPacer.beginFrame(meshBudgetSeconds);
+
+    buildVolumeEditMeshes();
+
+    buildVolumeLoadMeshes();
+
+    for (const auto& surface : m_updatingSurfaces)
+    {
+      surface->endUpdate();
+    }
+
+    m_updatingSurfaces.clear();
+  }
+
+  void AssetManager::buildVolumeEditMeshes()
+  {
+    bool built = true;
+
+    while (built)
+    {
+      built = false;
+
+      for (const auto& surface : m_updatingSurfaces)
+      {
+        const std::optional<size_t> bytes = surface->nextEditBytes();
+
+        if (bytes && m_volumeMeshPacer.allows(VolumeMeshPacer::Kind::edit, *bytes))
+        {
+          surface->buildNextEdit(m_volumeMeshPacer);
+          built = true;
+        }
+      }
+    }
+  }
+
+  void AssetManager::buildVolumeLoadMeshes()
+  {
+    constexpr auto kind = VolumeMeshPacer::Kind::firstBuild;
+
+    while (true)
+    {
+      VolumeSurface* best = nullptr;
+      std::pair<float, size_t> next;
+
+      for (const auto& surface : m_updatingSurfaces)
+      {
+        const auto load = surface->nextLoad();
+
+        if (load && (best == nullptr || load->first < next.first))
+        {
+          best = surface.get();
+          next = *load;
+        }
+      }
+
+      // With a frame's worth of uploads already waiting, more meshes would only queue up behind them, out of reach of
+      // a camera that turns
+      const bool backlogged = m_uploadQueue->getPendingBytes() >= m_uploadQueue->getBytesPerFrame();
+
+      if (best == nullptr || (backlogged && m_volumeMeshPacer.hasBuilt(kind)) ||
+          !m_volumeMeshPacer.allows(kind, next.second))
+      {
+        return;
+      }
+
+      best->buildNextLoad(m_volumeMeshPacer);
+    }
   }
 
   bool AssetManager::destroyReleasedResources()
@@ -266,6 +343,7 @@ namespace vke {
   void AssetManager::destroyVulkanObjects()
   {
     m_volumeSurfaces.clear();
+    m_updatingSurfaces.clear();
     m_materials.clear();
     m_fonts.clear();
     m_releasedResources.clear();
