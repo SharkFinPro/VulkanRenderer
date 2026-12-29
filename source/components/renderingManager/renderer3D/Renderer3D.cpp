@@ -521,7 +521,7 @@ namespace vke {
     for (size_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
     {
       writeObjectEntry(entries[slot], previous ? previous + slot : nullptr, *m_renderObjectsToRenderFlattened[slot],
-                       m_pickIds[slot], collectAlphaCutoff(slot));
+                       m_pickIds[slot], collectAlphaCutout(slot));
     }
 
     std::ranges::sort(m_alphaCutoutObjects);
@@ -533,7 +533,7 @@ namespace vke {
     for (size_t i = 0; i < m_outlineObjects.size(); ++i)
     {
       const auto& outlined = m_outlineObjects[i].object;
-      writeObjectEntry(entries[i], previous ? previous + i : nullptr, *outlined, 0, outlineAlphaCutoff(outlined.get()));
+      writeObjectEntry(entries[i], previous ? previous + i : nullptr, *outlined, 0, outlineAlphaCutout(outlined.get()));
     }
 
     // The volume surfaces' entries, one per submission and outline, shared by all of its chunks. They are not in
@@ -599,15 +599,14 @@ namespace vke {
                                     glm::mat4* previousEntry,
                                     const RenderObject& object,
                                     const uint32_t pickId,
-                                    const float alphaCutoff)
+                                    const AlphaCutout cutout)
   {
     const glm::mat4 model = object.getModelMatrix();
 
     entry = makeObjectData(model, pickId);
     entry.reflectivity = object.getReflectivity();
-    entry.flags = objectFlags(model, object.isTwoSided()) |
-                  (alphaCutoff > 0.0f && !object.isTwoSided() ? s_objectCullBackFlag : 0u);
-    entry.alphaCutoff = alphaCutoff;
+    entry.flags = objectFlags(model, object.isTwoSided()) | (cutout.cullsBack ? s_objectCullBackFlag : 0u);
+    entry.alphaCutoff = cutout.cutoff;
 
     // One time for the whole frame, so every submission, view and pass sees the texture at the same place
     object.advanceTextureScroll(m_frameTime);
@@ -619,7 +618,7 @@ namespace vke {
     }
 
     m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get(),
-                           variantBits({ .twoSided = object.isTwoSided(), .alphaCutout = alphaCutoff > 0.0f }) });
+                           variantBits({ .twoSided = object.isTwoSided(), .alphaCutout = cutout.cutoff > 0.0f }) });
 
     m_slotBounds.push_back(transformAABB(object.getModel()->getBounds(), model));
   }
@@ -1145,29 +1144,25 @@ namespace vke {
     return offset;
   }
 
-  float Renderer3D::slotAlphaCutoff(const uint32_t slot) const
+  AlphaCutout Renderer3D::collectAlphaCutout(const uint32_t slot)
   {
-    return appliedAlphaCutoff(m_slotPipelineTypes[slot], m_renderObjectsToRenderFlattened[slot]->getAlphaCutoff());
-  }
+    const RenderObject& object = *m_renderObjectsToRenderFlattened[slot];
+    const AlphaCutout cutout = alphaCutoutOf(m_slotPipelineTypes[slot], object.getAlphaCutoff(), object.isTwoSided());
 
-  float Renderer3D::collectAlphaCutoff(const uint32_t slot)
-  {
-    const float cutoff = slotAlphaCutoff(slot);
-
-    if (cutoff > 0.0f)
+    if (cutout.cutoff > 0.0f)
     {
-      m_alphaCutoutObjects.emplace_back(m_renderObjectsToRenderFlattened[slot].get(), cutoff);
+      m_alphaCutoutObjects.emplace_back(&object, cutout);
     }
 
-    return cutoff;
+    return cutout;
   }
 
-  float Renderer3D::outlineAlphaCutoff(const RenderObject* object) const
+  AlphaCutout Renderer3D::outlineAlphaCutout(const RenderObject* object) const
   {
     const auto found = std::ranges::lower_bound(m_alphaCutoutObjects, object, {},
-                                                &std::pair<const RenderObject*, float>::first);
+                                                &std::pair<const RenderObject*, AlphaCutout>::first);
 
-    return found != m_alphaCutoutObjects.end() && found->first == object ? found->second : 0.0f;
+    return found != m_alphaCutoutObjects.end() && found->first == object ? found->second : AlphaCutout{};
   }
 
   uint32_t Renderer3D::buildOutlineRuns(std::span<uint32_t> drawSlots,
@@ -1190,7 +1185,7 @@ namespace vke {
         const OutlineObject& outline = m_outlineObjects[i];
 
         if (outline.viewMask.includes(lists.viewMask) &&
-            (outlineAlphaCutoff(outline.object.get()) > 0.0f) == alphaTested)
+            (outlineAlphaCutout(outline.object.get()).cutoff > 0.0f) == alphaTested)
         {
           addVisibleDrawItem(camera, firstSlot + i, alphaTested, outline.maskValue);
         }

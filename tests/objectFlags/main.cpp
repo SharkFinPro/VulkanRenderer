@@ -87,6 +87,13 @@ namespace {
           appliedAlphaCutoff(PipelineType::texturedPlane, 0.9f) == vke::s_texturedPlaneAlphaCutoff,
           "the textured plane keeps its own cutoff");
 
+    check(vke::alphaCutoutOf(PipelineType::object, 0.5f, false).cullsBack, "a one-sided cut-out hides its back");
+    check(!vke::alphaCutoutOf(PipelineType::object, 0.5f, true).cullsBack, "a two-sided cut-out shows its back");
+    check(!vke::alphaCutoutOf(PipelineType::object, 0.0f, false).cullsBack, "without a cutoff nothing changes");
+    check(!vke::alphaCutoutOf(PipelineType::texturedPlane, 0.0f, false).cullsBack, "the plane shows both sides");
+    check(vke::alphaCutoutOf(PipelineType::texturedPlane, 0.0f, false) <
+          vke::alphaCutoutOf(PipelineType::object, 0.1f, false), "an outline follows the submission with both sides");
+
     for (const auto type : { PipelineType::ellipticalDots, PipelineType::noisyEllipticalDots, PipelineType::cubeMap,
                              PipelineType::curtain, PipelineType::bumpyCurtain, PipelineType::snake })
     {

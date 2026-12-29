@@ -221,6 +221,26 @@ namespace vke {
     return pipelineType == PipelineType::object ? objectAlphaCutoff : 0.0f;
   }
 
+  // How a submission is cut out (Renderer3D). Ordered so that of an object's submissions one drawn from both sides is
+  // first, which is the one its outline follows.
+  struct AlphaCutout {
+    // The passes that draw both sides whatever the pipeline (picking and the outline mask) leave the back faces out
+    bool cullsBack = false;
+    float cutoff = 0.0f;
+
+    [[nodiscard]] auto operator<=>(const AlphaCutout&) const = default;
+  };
+
+  // The back faces are left out where the submission's own pipeline culls them; texturedPlane draws both sides
+  [[nodiscard]] constexpr AlphaCutout alphaCutoutOf(const PipelineType pipelineType,
+                                                    const float objectAlphaCutoff,
+                                                    const bool twoSided)
+  {
+    const float cutoff = appliedAlphaCutoff(pipelineType, objectAlphaCutoff);
+
+    return { .cullsBack = cutoff > 0.0f && !twoSided && !usesAlphaCutout(pipelineType), .cutoff = cutoff };
+  }
+
   // The velocity prepass pipeline that stands for a main pass pipeline. pushesConstants says whether its layout
   // declares the main pipeline's push constants, so the renderer pushes them (only the curtains' velocity vertex
   // shader reads any); the other main pipelines' constants are fragment-only and have no range in the velocity layout.

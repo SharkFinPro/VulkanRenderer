@@ -563,7 +563,7 @@ namespace vke {
 
     // Scratch: this frame's submitted objects drawn with an alpha cutout pipeline, sorted, which the outline mask
     // cuts out the same way
-    std::vector<std::pair<const RenderObject*, float>> m_alphaCutoutObjects;
+    std::vector<std::pair<const RenderObject*, AlphaCutout>> m_alphaCutoutObjects;
 
     // Each outlined object with its value in the mask, which is its color's index plus one (zero is no outline), and the
     // views the outline is drawn in
@@ -799,7 +799,7 @@ namespace vke {
                           glm::mat4* previousEntry,
                           const RenderObject& object,
                           uint32_t pickId,
-                          float alphaCutoff);
+                          AlphaCutout cutout);
 
     // Counts the frame, decides m_velocityActive from the views and, when it holds, makes the frame's previous model
     // buffer fit objectCount entries
@@ -864,14 +864,11 @@ namespace vke {
                                          const Frustum& camera,
                                          ViewMask view);
 
-    // The cutoff of a render submission's pipeline and object
-    [[nodiscard]] float slotAlphaCutoff(uint32_t slot) const;
+    // How a render submission is cut out, noting a cut-out object in m_alphaCutoutObjects, which the views' outline lists cut out by
+    [[nodiscard]] AlphaCutout collectAlphaCutout(uint32_t slot);
 
-    // The same, noting a cut-out object in m_alphaCutoutObjects, which the views' outline lists cut out by
-    [[nodiscard]] float collectAlphaCutoff(uint32_t slot);
-
-    // The cutoff an outlined object is cut out with, 0 for none
-    [[nodiscard]] float outlineAlphaCutoff(const RenderObject* object) const;
+    // How an outlined object is cut out, with a cutoff of 0 for none
+    [[nodiscard]] AlphaCutout outlineAlphaCutout(const RenderObject* object) const;
 
     [[nodiscard]] uint32_t buildOutlineRuns(std::span<uint32_t> drawSlots,
                                             uint32_t offset,

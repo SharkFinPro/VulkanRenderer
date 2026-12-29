@@ -18,7 +18,7 @@ namespace vke {
   // MeshInfo::flags (meshTwoSidedFlag in shaders/rayTracing/HitGeometry.glsl)
   inline constexpr uint32_t s_meshTwoSidedFlag = 1u;
 
-  // ObjectData::flags bit: a one-sided object with an alpha cutoff, whose back faces the passes that otherwise draw
+  // ObjectData::flags bit (AlphaCutout::cullsBack): a one-sided object with an alpha cutoff, whose back faces the passes that otherwise draw
   // both sides (picking and the outline mask, shared with the textured plane) discard, or they would show through holes
   inline constexpr uint32_t s_objectCullBackFlag = 2u;
 

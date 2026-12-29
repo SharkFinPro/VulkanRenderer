@@ -6,6 +6,7 @@
 // --off              leaves the alpha cutoff at 0, which draws the whole quad
 // --on-from N        leaves it at 0 until frame N, after the fence has settled into the static shadow BLAS at 60
 // --off-from N       sets it back to 0 at frame N
+// --plane            draws the fence with the texturedPlane pipeline, which has a cutoff and both sides of its own
 // --two-sided        draws the fence from both sides
 // --camera-back      looks at the fence from behind, without the wall
 // --light-back       puts the light behind the fence
@@ -69,6 +70,7 @@ namespace {
     uint32_t offFrom = UINT32_MAX;
     bool check = false;
     bool off = false;
+    bool plane = false;
     bool twoSided = false;
     bool cameraBack = false;
     bool lightBack = false;
@@ -108,24 +110,30 @@ namespace {
     bool twoSided;
     bool cameraBack;
     Picks picks;
+    vke::PipelineType pipeline = vke::PipelineType::object;
   };
 
-  constexpr std::array<Expectation, 7> s_expectations {{
+  constexpr std::array<Expectation, 9> s_expectations {{
     { "a hole shows the wall", s_holeTexCoord, s_cutoff, false, false, { .fence = false, .wall = true } },
     { "a bar is the fence", s_barTexCoord, s_cutoff, false, false, { .fence = true, .wall = false } },
     { "without a cutoff the hole is the fence", s_holeTexCoord, 0.0f, false, false, { .fence = true, .wall = false } },
     { "set again, the hole shows the wall", s_holeTexCoord, s_cutoff, false, false, { .fence = false, .wall = true } },
     { "one-sided, a bar is not met from behind", s_barTexCoord, s_cutoff, false, true, {} },
     { "two-sided, a bar is met from behind", s_barTexCoord, s_cutoff, true, true, { .fence = true, .wall = false } },
-    { "two-sided, a hole is not met from behind", s_holeTexCoord, s_cutoff, true, true, {} }
+    { "two-sided, a hole is not met from behind", s_holeTexCoord, s_cutoff, true, true, {} },
+    { "a textured plane's bar is met from behind", s_barTexCoord, 0.0f, false, true, { .fence = true, .wall = false },
+      vke::PipelineType::texturedPlane },
+    { "a textured plane's hole is not met from behind", s_holeTexCoord, 0.0f, false, true, {},
+      vke::PipelineType::texturedPlane }
   }};
 
   bool parseSwitch(const std::string_view flag,
                    Options& options)
   {
-    const std::array<std::pair<std::string_view, bool*>, 12> switches {{
+    const std::array<std::pair<std::string_view, bool*>, 13> switches {{
       { "--check", &options.check },
       { "--off", &options.off },
+      { "--plane", &options.plane },
       { "--two-sided", &options.twoSided },
       { "--camera-back", &options.cameraBack },
       { "--light-back", &options.lightBack },
@@ -344,13 +352,14 @@ namespace {
   void submitScene(const vke::VulkanEngine& renderer,
                    const Scene& scene,
                    const Options& options,
+                   const vke::PipelineType fencePipeline,
                    const bool back,
                    Picks& picks)
   {
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
     r3d->renderObject(scene.floor, vke::PipelineType::object);
-    r3d->renderObject(scene.fence, vke::PipelineType::object, options.check ? &picks.fence : nullptr);
+    r3d->renderObject(scene.fence, fencePipeline, options.check ? &picks.fence : nullptr);
 
     if (!back)
     {
@@ -392,7 +401,7 @@ namespace {
         aimAt(view, pointOn(s_fenceCenter, expected.texCoord), cursor);
       }
 
-      submitScene(renderer, scene, options, expected.cameraBack, picks);
+      submitScene(renderer, scene, options, expected.pipeline, expected.cameraBack, picks);
       renderer.render();
     }
 
@@ -424,6 +433,7 @@ namespace {
                 const Scene& scene,
                 const Options& options)
   {
+    const auto pipeline = options.plane ? vke::PipelineType::texturedPlane : vke::PipelineType::object;
     Picks picks;
     scene.fence->setTwoSided(options.twoSided);
 
@@ -434,7 +444,7 @@ namespace {
 
       const float slide = options.velocity ? 0.05f * static_cast<float>(frame % 40) : 0.0f;
       placeCamera(view, options.distance, options.cameraBack, slide);
-      submitScene(renderer, scene, options, options.cameraBack, picks);
+      submitScene(renderer, scene, options, pipeline, options.cameraBack, picks);
       renderer.render();
     }
   }
