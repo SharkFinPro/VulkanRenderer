@@ -253,9 +253,10 @@ namespace vke {
     // Draws the button over the view's image that takes its mouse presses, and updates the view's hover, focus and drag
     void updateGuiWindowViewInput(View& view);
 
-    // Gives the view's target images of the extent without idling the device (View::resizeRenderTarget)
-    void resizeView(View& view,
-                    vk::Extent2D extent) const;
+    // Gives the view's target images of the extent, which is not zero, without idling the device
+    // (View::resizeRenderTarget). Returns whether the view can be rendered, which it can't without memory for them.
+    [[nodiscard]] bool resizeView(View& view,
+                                  vk::Extent2D extent) const;
 
     void recordOffscreenCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
                                       const std::shared_ptr<LightingManager>& lightingManager,

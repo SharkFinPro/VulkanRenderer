@@ -9,6 +9,7 @@
 #include "components/assets/volume/VolumePalette.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/lighting/LightingManager.h"
+#include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/GraphicsPipeline.h"
@@ -54,6 +55,19 @@ namespace vke {
     uint32_t growCapacity(const size_t count)
     {
       return std::bit_ceil(std::max(static_cast<uint32_t>(count), s_minimumCapacity));
+    }
+
+    // Between a bottom level build and the TLAS build that reads it
+    void recordBottomLevelBuildBarrier(const CommandBuffer& commandBuffer)
+    {
+      constexpr vk::MemoryBarrier2 barrier {
+        .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
+        .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
+        .dstStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
+        .dstAccessMask = vk::AccessFlagBits2::eAccelerationStructureReadKHR
+      };
+
+      commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
     }
   }
 
@@ -548,11 +562,12 @@ namespace vke {
   void RayTracer::setStaticShadowCasterMerging(const bool merges)
   {
     m_mergesStaticShadows = merges;
-    m_staticShadowsOutOfMemory = false;
+    m_staticShadowRetry = s_newStaticShadowRetry;
 
     if (!merges)
     {
-      retireStaticShadowBLAS();
+      // Between frames, so the last one may have traced it
+      m_logicalDevice->retire(takeStaticShadowBLAS());
       m_staticShadowSet = {};
       m_shadowCasters.clear();
     }
@@ -563,24 +578,25 @@ namespace vke {
     return *m_staticShadowBlas && m_staticShadowSet.isMerged(objectIndex);
   }
 
-  void RayTracer::retireStaticShadowBLAS()
+  std::shared_ptr<void> RayTracer::takeStaticShadowBLAS()
   {
     if (!*m_staticShadowBlas)
     {
-      return;
+      return nullptr;
     }
 
-    // Frames still in flight trace it
     struct RetiredBLAS {
       DeviceBuffer buffer;
       // Declared last so it is destroyed before the buffer backing it.
       vk::raii::AccelerationStructureKHR blas = nullptr;
     };
 
-    m_logicalDevice->retireHandles(RetiredBLAS { .buffer = std::move(m_staticShadowBlasBuffer),
-                                                 .blas = std::move(m_staticShadowBlas) });
+    auto taken = std::make_shared<RetiredBLAS>(RetiredBLAS { .buffer = std::move(m_staticShadowBlasBuffer),
+                                                             .blas = std::move(m_staticShadowBlas) });
     m_staticShadowBlas = nullptr;
     m_staticShadowBlasBuffer = {};
+
+    return taken;
   }
 
   void RayTracer::updateStaticShadows(const RenderInfo* renderInfo,
@@ -611,33 +627,42 @@ namespace vke {
 
     if (m_staticShadowSet.update(m_shadowCasters))
     {
-      const GpuProfileScope scope(*renderInfo->commandBuffer, "Static shadow BLAS");
+      rebuildStaticShadows(renderInfo, renderObjects);
+    }
+  }
 
-      try
+  void RayTracer::rebuildStaticShadows(const RenderInfo* renderInfo,
+                                       const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
+  {
+    const GpuProfileScope scope(*renderInfo->commandBuffer, "Static shadow BLAS");
+
+    m_staticShadowBytes = 0;
+
+    try
+    {
+      buildStaticShadowBLAS(renderInfo, renderObjects);
+    }
+    catch (const vk::SystemError& error)
+    {
+      if (!isOutOfMemory(error))
       {
-        buildStaticShadowBLAS(renderInfo, renderObjects);
-      }
-      catch (const vk::OutOfDeviceMemoryError& error)
-      {
-        stopMergingForMemory(error.what());
-      }
-      catch (...)
-      {
-        // Nothing was built, so nothing is merged
         m_staticShadowSet = {};
         throw;
       }
+
+      stopMergingForMemory(error.what());
+    }
+    catch (...)
+    {
+      // Nothing was built, so nothing is merged
+      m_staticShadowSet = {};
+      throw;
     }
   }
 
   bool RayTracer::mergesStaticShadowsNow()
   {
-    if (m_staticShadowsOutOfMemory && m_logicalDevice->getMemoryUsage().pressure == MemoryPressure::comfortable)
-    {
-      m_staticShadowsOutOfMemory = false;
-    }
-
-    return m_mergesStaticShadows && !m_staticShadowsOutOfMemory;
+    return m_mergesStaticShadows && m_staticShadowRetry.isDue(m_logicalDevice->getMemoryRoom());
   }
 
   void RayTracer::stopMergingForMemory(const char* error)
@@ -645,7 +670,7 @@ namespace vke {
     // The old BLAS was retired and no new one was recorded, so every caster keeps its own shadow bit
     m_staticShadowSet = {};
     m_shadowCasters.clear();
-    m_staticShadowsOutOfMemory = true;
+    m_staticShadowRetry.fail(m_staticShadowBytes);
 
     if (!m_warnedStaticShadowMemory)
     {
@@ -657,7 +682,9 @@ namespace vke {
   void RayTracer::buildStaticShadowBLAS(const RenderInfo* renderInfo,
                                         const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
   {
-    retireStaticShadowBLAS();
+    // This frame has not used it: its TLAS, the only thing that names it, is built after this. So its memory can go to
+    // the new one.
+    m_logicalDevice->retireFromPreviousFrame(takeStaticShadowBLAS());
 
     collectStaticShadowGeometries(renderInfo->currentFrame, renderObjects);
 
@@ -727,10 +754,15 @@ namespace vke {
     const auto buildSizesInfo = m_logicalDevice->getAccelerationStructureBuildSizes(buildGeometryInfo,
                                                                                    m_shadowTriangleCounts);
 
+    m_staticShadowBytes = buildSizesInfo.accelerationStructureSize + buildSizesInfo.buildScratchSize;
+
+    // Shadows are right without it, so only the first failure is worth waiting for the GPU
+    const MemoryRecovery recovery = m_staticShadowRetry.hasFailed() ? MemoryRecovery::none : MemoryRecovery::reclaim;
+
     // Local until the build is recorded, so that a failed allocation leaves no unbuilt BLAS to trace
     auto blasBuffer = createDeviceBuffer(buildSizesInfo.accelerationStructureSize,
                                          vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR |
-                                         vk::BufferUsageFlagBits::eShaderDeviceAddress);
+                                         vk::BufferUsageFlagBits::eShaderDeviceAddress, recovery);
 
     auto blas = m_logicalDevice->createAccelerationStructure({
       .buffer = *blasBuffer.buffer,
@@ -740,37 +772,32 @@ namespace vke {
 
     auto scratch = createDeviceBuffer(buildSizesInfo.buildScratchSize,
                                       vk::BufferUsageFlagBits::eStorageBuffer |
-                                      vk::BufferUsageFlagBits::eShaderDeviceAddress);
+                                      vk::BufferUsageFlagBits::eShaderDeviceAddress, recovery);
 
     buildGeometryInfo.dstAccelerationStructure = *blas;
     buildGeometryInfo.scratchData.deviceAddress = m_logicalDevice->getBufferDeviceAddress(*scratch.buffer);
 
     renderInfo->commandBuffer->buildAccelerationStructure(buildGeometryInfo, m_shadowBuildRanges.data());
 
-    // Before this frame's TLAS build reads it
-    constexpr vk::MemoryBarrier2 barrier {
-      .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
-      .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
-      .dstStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
-      .dstAccessMask = vk::AccessFlagBits2::eAccelerationStructureReadKHR
-    };
-
-    renderInfo->commandBuffer->pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+    recordBottomLevelBuildBarrier(*renderInfo->commandBuffer);
 
     // Kept alive until this frame's build has run
     m_logicalDevice->retireHandles(std::move(scratch));
 
     m_staticShadowBlasBuffer = std::move(blasBuffer);
     m_staticShadowBlas = std::move(blas);
+
+    m_staticShadowRetry.succeed();
   }
 
   RayTracer::DeviceBuffer RayTracer::createDeviceBuffer(const vk::DeviceSize size,
-                                                        const vk::BufferUsageFlags usage) const
+                                                        const vk::BufferUsageFlags usage,
+                                                        const MemoryRecovery recovery) const
   {
     DeviceBuffer buffer;
 
     Buffers::createBuffer(m_logicalDevice, size, usage, vk::MemoryPropertyFlagBits::eDeviceLocal, buffer.buffer,
-                          buffer.memory);
+                          buffer.memory, recovery);
 
     return buffer;
   }

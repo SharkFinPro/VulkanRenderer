@@ -461,7 +461,26 @@ namespace vke {
     m_fogTarget.reset();
   }
 
-  void RenderTarget::recreateImageResources(const vk::Extent2D extent)
+  void RenderTarget::recreateImageResources(const vk::Extent2D extent,
+                                            const MemoryRecovery recovery)
+  {
+    destroyImageResources();
+
+    try
+    {
+      createImageResources(extent, recovery);
+    }
+    catch (...)
+    {
+      destroyImageResources();
+      throw;
+    }
+
+    // Last, since a target with an extent is rendered
+    m_extent = extent;
+  }
+
+  void RenderTarget::destroyImageResources()
   {
     // The target has no frames in flight, so nothing needs retiring
     resetOptionalTargets();
@@ -480,17 +499,40 @@ namespace vke {
 
     m_outlineMaskImageResources.clear();
 
-    m_extent = extent;
+    m_extent = vk::Extent2D {};
+  }
 
-    createOffscreenImageResources(extent);
-    createPostImageResources(extent);
-    createMousePickingImageResources(extent);
-    createOutlineMaskImageResources(extent);
+  void RenderTarget::createImageResources(const vk::Extent2D extent,
+                                          const MemoryRecovery recovery)
+  {
+    const auto physicalDevice = m_logicalDevice->getPhysicalDevice();
+
+    if (physicalDevice->supportsRayTracing())
+    {
+      createRayTracingImageResources(extent, recovery);
+    }
+
+    createOffscreenImageResources(extent, recovery);
+    createPostImageResources(extent, recovery);
+    createMousePickingImageResources(extent, recovery);
+    createOutlineMaskImageResources(extent, recovery);
 
     updateOffscreenImageDescriptorSets();
 
     updateExposureDescriptorSets();
 
+    updateOutlineMaskDescriptorSets();
+
+    if (physicalDevice->supportsRayTracing())
+    {
+      updateRayTracingImagesDescriptorSets();
+
+      updateRayTracingOutputDescriptorSets();
+    }
+  }
+
+  void RenderTarget::updateOutlineMaskDescriptorSets()
+  {
     m_outlineMaskImageInfos.clear();
     for (const auto& maskImageResource : m_outlineMaskImageResources)
     {
@@ -516,12 +558,10 @@ namespace vke {
 
       return descriptorWrites;
     });
+  }
 
-    if (m_offscreenRayTracingImageResources.empty())
-    {
-      return;
-    }
-
+  void RenderTarget::updateRayTracingImagesDescriptorSets()
+  {
     m_rayTracingImageInfos.clear();
     for (size_t frame = 0; frame < m_offscreenRayTracingImageResources.size(); ++frame)
     {
@@ -554,12 +594,10 @@ namespace vke {
 
       return descriptorWrites;
     });
+  }
 
-    if (!m_rayTracingOutputDescriptorSet)
-    {
-      return;
-    }
-
+  void RenderTarget::updateRayTracingOutputDescriptorSets()
+  {
     m_rayTracingOutputDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, const size_t frame)
     {
       const std::array descriptorWrites {
@@ -1124,7 +1162,38 @@ namespace vke {
     });
   }
 
-  void RenderTarget::createOffscreenImageResources(vk::Extent2D extent)
+  void RenderTarget::createRayTracingImageResources(const vk::Extent2D extent,
+                                                    const MemoryRecovery recovery)
+  {
+    const ImageResourceConfig colorConfig {
+      .imageResourceType = ImageResourceType::RayTracingOutput,
+      .logicalDevice = m_logicalDevice,
+      .extent = extent,
+      .commandPool = m_commandPool,
+      .rayTracingFormat = sceneColorFormat,
+      .numSamples = vk::SampleCountFlagBits::e1,
+      .sampler = m_layouts->getSampler(),
+      .transitionOnCreate = false,
+      .memoryRecovery = recovery
+    };
+
+    auto depthConfig = colorConfig;
+    depthConfig.rayTracingFormat = vk::Format::eR32Sfloat;
+
+    const auto numImages = m_logicalDevice->getMaxFramesInFlight();
+
+    m_offscreenRayTracingImageResources.reserve(numImages);
+    m_offscreenRayTracingDepthImageResources.reserve(numImages);
+
+    for (size_t i = 0; i < numImages; ++i)
+    {
+      m_offscreenRayTracingImageResources.emplace_back(colorConfig);
+      m_offscreenRayTracingDepthImageResources.emplace_back(depthConfig);
+    }
+  }
+
+  void RenderTarget::createOffscreenImageResources(const vk::Extent2D extent,
+                                                   const MemoryRecovery recovery)
   {
     ImageResourceConfig imageResourceConfig {
       .logicalDevice = m_logicalDevice,
@@ -1135,30 +1204,11 @@ namespace vke {
       .resolveFormat = sceneColorFormat,
       .numSamples = m_logicalDevice->getPhysicalDevice()->getMsaaSamples(),
       .sampler = m_layouts->getSampler(),
-      .transitionOnCreate = false
+      .transitionOnCreate = false,
+      .memoryRecovery = recovery
     };
 
     const auto numImages = m_logicalDevice->getMaxFramesInFlight();
-
-    if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
-    {
-      auto rayTracingImageResourceConfig = imageResourceConfig;
-      rayTracingImageResourceConfig.imageResourceType = ImageResourceType::RayTracingOutput;
-      rayTracingImageResourceConfig.rayTracingFormat = sceneColorFormat;
-      rayTracingImageResourceConfig.numSamples = vk::SampleCountFlagBits::e1;
-
-      auto rayTracingDepthImageResourceConfig = rayTracingImageResourceConfig;
-      rayTracingDepthImageResourceConfig.rayTracingFormat = vk::Format::eR32Sfloat;
-
-      m_offscreenRayTracingImageResources.reserve(numImages);
-      m_offscreenRayTracingDepthImageResources.reserve(numImages);
-
-      for (size_t i = 0; i < numImages; ++i)
-      {
-        m_offscreenRayTracingImageResources.emplace_back(rayTracingImageResourceConfig);
-        m_offscreenRayTracingDepthImageResources.emplace_back(rayTracingDepthImageResourceConfig);
-      }
-    }
 
     auto colorImageResourceConfig = imageResourceConfig;
     colorImageResourceConfig.imageResourceType = ImageResourceType::Color;
@@ -1182,7 +1232,8 @@ namespace vke {
     }
   }
 
-  void RenderTarget::createPostImageResources(const vk::Extent2D extent)
+  void RenderTarget::createPostImageResources(const vk::Extent2D extent,
+                                              const MemoryRecovery recovery)
   {
     ImageResourceConfig imageResourceConfig {
       .imageResourceType = ImageResourceType::Resolve,
@@ -1192,7 +1243,8 @@ namespace vke {
       .resolveFormat = displayColorFormat,
       .numSamples = vk::SampleCountFlagBits::e1,
       .sampler = m_layouts->getSampler(),
-      .transitionOnCreate = false
+      .transitionOnCreate = false,
+      .memoryRecovery = recovery
     };
 
     const auto numImages = m_logicalDevice->getMaxFramesInFlight();
@@ -1265,7 +1317,8 @@ namespace vke {
     return m_displayImageResources.at(currentFrame);
   }
 
-  void RenderTarget::createMousePickingImageResources(const vk::Extent2D extent)
+  void RenderTarget::createMousePickingImageResources(const vk::Extent2D extent,
+                                                      const MemoryRecovery recovery)
   {
     const ImageResourceConfig imageResourceConfig {
       .logicalDevice = m_logicalDevice,
@@ -1274,7 +1327,8 @@ namespace vke {
       .colorFormat = vk::Format::eR32G32B32A32Uint,
       .depthFormat = m_logicalDevice->getPhysicalDevice()->findDepthFormat(),
       .numSamples = vk::SampleCountFlagBits::e1,
-      .transitionOnCreate = false
+      .transitionOnCreate = false,
+      .memoryRecovery = recovery
     };
 
     auto colorImageResourceConfig = imageResourceConfig;
@@ -1295,7 +1349,8 @@ namespace vke {
     }
   }
 
-  void RenderTarget::createOutlineMaskImageResources(const vk::Extent2D extent)
+  void RenderTarget::createOutlineMaskImageResources(const vk::Extent2D extent,
+                                                     const MemoryRecovery recovery)
   {
     const ImageResourceConfig imageResourceConfig {
       .imageResourceType = ImageResourceType::Color,
@@ -1304,7 +1359,8 @@ namespace vke {
       .commandPool = m_commandPool,
       .colorFormat = vk::Format::eR8Uint,
       .numSamples = vk::SampleCountFlagBits::e1,
-      .transitionOnCreate = false
+      .transitionOnCreate = false,
+      .memoryRecovery = recovery
     };
 
     const auto numImages = m_logicalDevice->getMaxFramesInFlight();

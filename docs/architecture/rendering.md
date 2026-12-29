@@ -49,9 +49,13 @@ and update it in the same change when that behavior moves. Mouse picking has its
   deferred destruction queue, so the device is not idled. A resize does the same: a target that already has images is
   replaced by a new target at the new size and retired, while one that was never sized (a new view's first layout) is
   sized in place (`chooseViewTargetResize`). With no memory for both targets, the old one makes way before the new one
-  is built ([Running out of memory](resources.md#running-out-of-memory)). A target's images are created
-  without a queue submission and transitioned from UNDEFINED by the frame that first renders them. A swapchain rebuild
-  leaves the views' targets alone.
+  is built ([Running out of memory](resources.md#running-out-of-memory)). With no memory for the new one alone, the
+  target is left with no images and an extent of 0 x 0, `std::cerr` says so once, and the view is treated as one with no
+  area: not rendered, nothing given to ImGui or the swapchain pass, no overlay. While it is laid out it tries again
+  after 4 frames, then after waits that double up to 64 (`MemoryRetry`), each attempt without waiting for the GPU. An
+  allocation for the images a setting adds (bloom, velocity, G-buffer, temporal, fog) still throws from `render()`. A
+  target's images are created without a queue submission and transitioned from UNDEFINED by the frame that first
+  renders them. A swapchain rebuild leaves the views' targets alone.
 - A view with no area (a collapsed or zero-sized window) is not rendered. With no rendered view the frame still records
   the uploads and nothing else.
 
@@ -742,7 +746,12 @@ both paths show the same background, and a ray traced frame with nothing to trac
   Volume surfaces, foliage, the cloud and [cut-out](#alpha-cutout) objects are not merged; one that becomes cut out
   leaves as a moved one does, but may join again once it is not.
   `EngineConfig::Rendering::mergeStaticShadowCasters` (`RenderingManager::setStaticShadowCasterMerging`) turns it off.
-  When there is no memory for the BLAS, the casters keep their own instances until the memory pressure is gone.
+  When there is no memory for the BLAS and its scratch, which a rebuild may first wait for the GPU to get back, the
+  casters keep their own instances, whose shadows are the same. They merge again (after settling for 60 frames) once 240
+  traced frames have passed and the memory budget has room for a quarter more than the build needed
+  (`MemoryRetry`, headless test `memoryBudget`). Each further failure doubles that wait, up to 15360 frames, and those
+  attempts do not wait for the GPU, so a still scene whose BLAS never fits does not hitch. The bytes are the failed
+  build's, so a scene that shrinks a lot can wait longer than it needs to; setting the merging again starts over.
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, not opaque, as a
   [cut-out](#alpha-cutout) object's is, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
 - View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced, and casting no shadow),

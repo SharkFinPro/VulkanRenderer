@@ -4,6 +4,7 @@
 #include "ImageResource.h"
 #include "PostChain.h"
 #include "PostProcess.h"
+#include "components/logicalDevice/MemoryRecovery.h"
 #include "components/logicalDevice/PooledMemory.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include <vulkan/vulkan_raii.hpp>
@@ -75,6 +76,7 @@ namespace vke {
     // return false. Outside render passes, before the first exposure pass.
     bool zeroExposureBuffers(const std::shared_ptr<CommandBuffer>& commandBuffer);
 
+    // 0 x 0 while it has no images. It must not be rendered or shown then, since its sets name none.
     [[nodiscard]] vk::Extent2D getExtent() const;
 
     // Has the bloom images exactly while the view wants them (bloomActive): builds them the first time it does, and
@@ -131,10 +133,11 @@ namespace vke {
     [[nodiscard]] bool isDeferred() const;
 
     // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: a
-    // target in use is replaced instead (View::resizeRenderTarget). The bloom,
-    // velocity, G-buffer, temporal and fog images are dropped, to be built again at the new size by their set...Wanted
-    // functions.
-    void recreateImageResources(vk::Extent2D extent);
+    // target in use is replaced instead (View::resizeRenderTarget). The bloom, velocity, G-buffer, temporal and fog
+    // images are dropped, to be built again at the new size by their set...Wanted functions. A throw leaves no images
+    // and an extent of 0 x 0.
+    void recreateImageResources(vk::Extent2D extent,
+                                MemoryRecovery recovery);
 
     // The scene pass, cleared, resolving into the scene image as it ends
     void beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -303,22 +306,41 @@ namespace vke {
 
     void updateExposureDescriptorSets();
 
-    void createOffscreenImageResources(vk::Extent2D extent);
+    // Leaves the target with no images and an extent of 0 x 0
+    void destroyImageResources();
+
+    void createImageResources(vk::Extent2D extent,
+                              MemoryRecovery recovery);
+
+    void createOffscreenImageResources(vk::Extent2D extent,
+                                       MemoryRecovery recovery);
+
+    void createRayTracingImageResources(vk::Extent2D extent,
+                                        MemoryRecovery recovery);
 
     // Drops the bloom, velocity, G-buffer, temporal and fog images, which their set...Wanted functions build again at
     // the new size
     void resetOptionalTargets();
 
-    void createPostImageResources(vk::Extent2D extent);
+    void createPostImageResources(vk::Extent2D extent,
+                                  MemoryRecovery recovery);
 
     void updateOffscreenImageDescriptorSets();
+
+    void updateOutlineMaskDescriptorSets();
+
+    void updateRayTracingImagesDescriptorSets();
+
+    void updateRayTracingOutputDescriptorSets();
 
     [[nodiscard]] const ImageResource& getPostImageResource(PostImage image,
                                                             uint32_t currentFrame) const;
 
-    void createMousePickingImageResources(vk::Extent2D extent);
+    void createMousePickingImageResources(vk::Extent2D extent,
+                                          MemoryRecovery recovery);
 
-    void createOutlineMaskImageResources(vk::Extent2D extent);
+    void createOutlineMaskImageResources(vk::Extent2D extent,
+                                         MemoryRecovery recovery);
   };
 
 } // namespace vke
