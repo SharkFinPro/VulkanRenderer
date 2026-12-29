@@ -577,13 +577,8 @@ namespace vke {
       float scaleSquared;
     };
 
-    struct LodView {
-      LodCamera camera;
-      ViewMask viewMask;
-    };
-
     std::vector<LodSlot> m_lodSlots;
-    std::vector<LodView> m_lodViews;
+    std::vector<LodCamera> m_lodCameras; // By view
 
     // By submission slot, the pipeline each was submitted with
     std::vector<PipelineType> m_slotPipelineTypes;
@@ -828,13 +823,15 @@ namespace vke {
                           uint32_t pickId,
                           AlphaCutout cutout);
 
-    // Chooses the level of detail of every object that has some, one for the whole frame: the finest that a view drawing
-    // it needs, so that every pass and view draws the same triangles and the shadow maps hold what the views show.
+    // Chooses the level of detail of every object that has some, one for the whole frame: the finest that a view it
+    // is drawn in or can cast a shadow into needs, so that every pass and view draws the same triangles and the shadow
+    // maps hold what the views show.
     void selectLevels(std::span<const RenderInfo> views,
                       ObjectData* entries);
 
-    // The largest error, squared and in world units, the object's level may have in this frame's views
-    [[nodiscard]] float allowedErrorSquared(const LodSlot& lodSlot) const;
+    // The largest error, squared and in world units, the slot's object may be drawn with in this frame's views
+    [[nodiscard]] float allowedErrorSquared(uint32_t slot,
+                                            std::span<const RenderInfo> views) const;
 
     // The views a table slot is drawn in
     [[nodiscard]] ViewMask slotViewMask(uint32_t slot) const;

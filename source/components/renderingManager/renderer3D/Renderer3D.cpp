@@ -44,7 +44,6 @@
 #include <cmath>
 #include <iostream>
 #include <iterator>
-#include <limits>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -641,15 +640,12 @@ namespace vke {
       return;
     }
 
-    m_lodViews.clear();
+    m_lodCameras.clear();
 
     for (const RenderInfo& view : views)
     {
-      m_lodViews.push_back({
-        makeLodCamera(glm::vec3(glm::inverse(view.viewMatrix)[3]), view.getProjectionMatrix(),
-                      static_cast<float>(view.extent.height), m_levelOfDetail.pixelError),
-        view.viewMask
-      });
+      m_lodCameras.push_back(makeLodCamera(glm::vec3(glm::inverse(view.viewMatrix)[3]), view.getProjectionMatrix(),
+                                           static_cast<float>(view.extent.height), m_levelOfDetail.pixelError));
     }
 
     // All of an object's submissions and outlines before the first choice, as they share its level
@@ -664,7 +660,7 @@ namespace vke {
       }
       else
       {
-        state.allow(allowedErrorSquared(lodSlot), m_sceneFrame);
+        state.allow(allowedErrorSquared(lodSlot.slot, views), m_sceneFrame);
       }
     }
 
@@ -684,28 +680,17 @@ namespace vke {
     }
   }
 
-  float Renderer3D::allowedErrorSquared(const LodSlot& lodSlot) const
+  float Renderer3D::allowedErrorSquared(const uint32_t slot,
+                                        const std::span<const RenderInfo> views) const
   {
-    const uint32_t slot = lodSlot.slot;
-
     const ViewMask viewMask = slotViewMask(slot);
-    float drawn = std::numeric_limits<float>::max();
-    float anywhere = std::numeric_limits<float>::max();
 
-    for (const LodView& view : m_lodViews)
-    {
-      const float allowed = allowedLodErrorSquared(view.camera, m_slotBounds[slot]);
+    // The shadow lists take every submission; the slots after those are the outlines
+    const bool castsShadows = slot < m_slotPipelineTypes.size();
 
-      anywhere = std::min(anywhere, allowed);
-
-      if (viewMask.includes(view.viewMask))
-      {
-        drawn = std::min(drawn, allowed);
-      }
-    }
-
-    // One that no view draws still casts shadows into them
-    return drawn < std::numeric_limits<float>::max() ? drawn : anywhere;
+    return allowedLodErrorSquared(m_lodCameras, m_slotBounds[slot], castsShadows, [&](const size_t view) {
+      return viewMask.includes(views[view].viewMask);
+    });
   }
 
   ViewMask Renderer3D::slotViewMask(const uint32_t slot) const

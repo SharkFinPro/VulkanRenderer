@@ -649,10 +649,10 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   and an object costs nothing for it.
 - `Renderer3D::selectLevels` chooses one level per object and frame, before the draw lists are built: the coarsest
   whose error, scaled by the longest axis of the model matrix, covers less than `pixelError` at the point of the
-  object's world bounds nearest the camera, in every view that draws the object. An object no view draws, but which may
-  cast a shadow into one, takes the view that needs the finest. The math is `utilities/LodSelection.h` (engine
-  independent, headless test `lodSelection`): squared errors against a squared allowance, so no square root or
-  division per level. A camera inside the bounds allows no error, which gives level 0 or `finestLevel`.
+  object's world bounds nearest the camera, in every view. That includes the views whose mask leaves the object out, as
+  the shadow maps hold every submission and its shadow can fall into them. An outline counts only in the views that
+  draw it. The math is `utilities/LodSelection.h` (engine independent, headless test `lodSelection`): squared errors
+  against a squared allowance, so no square root or division per level. A camera inside the bounds allows no error, which gives level 0 or `finestLevel`.
 - The measure takes the object at the middle of the view: at the edge of a wide one an error covers up to
   1 / cos(angle) times as many pixels. It is the simplifier's estimate, not a bound.
 - All views, passes and shadow maps of a frame draw an object at that one level. The passes of a view would z-fight

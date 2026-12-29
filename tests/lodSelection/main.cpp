@@ -244,6 +244,33 @@ namespace {
     }
   }
 
+  // A far view that draws the object and a near one that does not, as a map in a corner and the main view
+  void checkViews()
+  {
+    std::array<vke::LodCamera, 2> cameras { camera(), camera() };
+    cameras[0].position.z = -1000.0f;
+
+    const vke::AABB box = boxAt(8.0f);
+    const auto level = [&](const bool castsShadows, const uint32_t drawing) {
+      return vke::coarsestLod(errorsSquared, vke::allowedLodErrorSquared(cameras, box, castsShadows,
+        [drawing](const size_t view) { return (drawing >> view & 1u) != 0; }));
+    };
+
+    check(level(false, 0b01) == 3 && level(false, 0b10) == 1, "the view that draws an object decides its level");
+    check(level(false, 0b11) == 1, "of several, the one that needs the finest");
+    check(level(true, 0b01) == 1, "a shadow caster is also as fine as a view its shadow alone reaches needs");
+    check(level(true, 0b00) == 1, "even when no view draws it");
+
+    vke::LodState unseen;
+    unseen.allow(vke::allowedLodErrorSquared(cameras, box, false, [](size_t) { return false; }), 1);
+    check(unseen.select(errorsSquared, 1.0f, 0) == 3, "an outline no view draws asks for nothing");
+
+    cameras[0].allowedErrorSquared = infinity;
+    vke::LodState state;
+    state.allow(vke::allowedLodErrorSquared(cameras, box, false, [](size_t) { return true; }), 1);
+    check(state.select(errorsSquared, 1.0f, 2) == 0, "a view without area among others draws the model itself");
+  }
+
   void checkSettings()
   {
     check(vke::LevelOfDetail {}.isEnabled(), "levels are on by default");
@@ -335,6 +362,7 @@ int main()
   checkSharedState();
   checkCap();
   checkWhole();
+  checkViews();
   checkSettings();
   checkErrorBits();
   checkErrorAlpha();

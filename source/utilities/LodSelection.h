@@ -62,6 +62,38 @@ namespace vke {
     return glm::dot(offset, offset) * camera.allowedErrorSquared;
   }
 
+  // The largest squared error a frame's views allow an object with these world bounds: the smallest any that counts does,
+  // or the largest float when none counts. Those that draw the object do, draws(i) for cameras[i]. For one that casts
+  // shadows all do: the shadow maps hold it whatever views draw it, and its shadow can fall where any of them looks. Not
+  // finite as soon as one view's is not.
+  template <typename Draws>
+  [[nodiscard]] float allowedLodErrorSquared(const std::span<const LodCamera> cameras,
+                                             const AABB& bounds,
+                                             const bool castsShadows,
+                                             const Draws& draws)
+  {
+    float smallest = std::numeric_limits<float>::max();
+
+    for (size_t i = 0; i < cameras.size(); ++i)
+    {
+      if (!castsShadows && !draws(i))
+      {
+        continue;
+      }
+
+      const float allowed = allowedLodErrorSquared(cameras[i], bounds);
+
+      if (!std::isfinite(allowed))
+      {
+        return allowed;
+      }
+
+      smallest = std::min(smallest, allowed);
+    }
+
+    return smallest;
+  }
+
   // The square of the most the matrix stretches along one of the object's axes, which scales its errors
   [[nodiscard]] inline float largestScaleSquared(const glm::mat4& model)
   {
