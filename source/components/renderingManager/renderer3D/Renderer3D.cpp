@@ -516,15 +516,15 @@ namespace vke {
 
     m_slotKeys.clear();
     m_slotBounds.clear();
-
-    // Ahead of the entries, which the outlines' take their cutoffs from
-    gatherAlphaCutoutObjects();
+    m_alphaCutoutObjects.clear();
 
     for (size_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
     {
       writeObjectEntry(entries[slot], previous ? previous + slot : nullptr, *m_renderObjectsToRenderFlattened[slot],
-                       m_pickIds[slot], slotAlphaCutoff(slot));
+                       m_pickIds[slot], collectAlphaCutoff(slot));
     }
+
+    std::ranges::sort(m_alphaCutoutObjects);
 
     // The outlines' entries follow the render submissions'
     entries += m_renderObjectsToRenderFlattened.size();
@@ -618,8 +618,8 @@ namespace vke {
       *previousEntry = object.getTransformHistory().advance(model, m_sceneFrame);
     }
 
-    m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get(), object.isTwoSided(),
-                           alphaCutoff > 0.0f });
+    m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get(),
+                           variantBits({ .twoSided = object.isTwoSided(), .alphaCutout = alphaCutoff > 0.0f }) });
 
     m_slotBounds.push_back(transformAABB(object.getModel()->getBounds(), model));
   }
@@ -757,7 +757,7 @@ namespace vke {
       }
 
       m_drawItems.push_back({ nullptr, nullptr, draw.maskValue, m_volumeDrawChunks[drawIndex].slot, chunk.mesh, distance, 0,
-                              0, 0, draw.surface->getPalette() });
+                              0, draw.surface->getPalette() });
     };
 
     if (firstDraw == 0 && drawCount == m_volumeSurfacesToRender.size())
@@ -851,10 +851,10 @@ namespace vke {
     const SlotKey& key = m_slotKeys[slot];
 
     // A cut-out draw samples its material in every pass, so the lists keyed by model alone split it by material too
-    const Material* material = byMaterial || key.alphaCutout ? key.material : nullptr;
+    const Material* material = byMaterial || (key.variant & s_alphaCutoutVariantBit) != 0 ? key.material : nullptr;
 
     return { .model = key.model, .material = material, .maskValue = maskValue, .slot = slot,
-             .twoSided = key.twoSided, .alphaCutout = key.alphaCutout };
+             .variant = key.variant };
   }
 
   void Renderer3D::addVisibleDrawItem(const Frustum& frustum,
@@ -1132,7 +1132,8 @@ namespace vke {
       for (const auto& entry : m_mousePicker->m_renderObjectsToMousePick)
       {
         // Volume surfaces have no table slot of a render object; their pick runs are built from the submissions
-        if (!entry.surface && entry.alphaTested == alphaTested && m_slotViewMasks[entry.slot].includes(view))
+        if (!entry.surface && m_slotViewMasks[entry.slot].includes(view) &&
+            ((m_slotKeys[entry.slot].variant & s_alphaCutoutVariantBit) != 0) == alphaTested)
         {
           addVisibleDrawItem(camera, entry.slot, alphaTested, 0);
         }
@@ -1144,25 +1145,21 @@ namespace vke {
     return offset;
   }
 
-  void Renderer3D::gatherAlphaCutoutObjects()
-  {
-    // An outlined object is cut out like the pipeline it is drawn with this frame, found by object
-    m_alphaCutoutObjects.clear();
-
-    for (uint32_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
-    {
-      if (const float cutoff = slotAlphaCutoff(slot); cutoff > 0.0f)
-      {
-        m_alphaCutoutObjects.emplace_back(m_renderObjectsToRenderFlattened[slot].get(), cutoff);
-      }
-    }
-
-    std::ranges::sort(m_alphaCutoutObjects);
-  }
-
   float Renderer3D::slotAlphaCutoff(const uint32_t slot) const
   {
     return appliedAlphaCutoff(m_slotPipelineTypes[slot], m_renderObjectsToRenderFlattened[slot]->getAlphaCutoff());
+  }
+
+  float Renderer3D::collectAlphaCutoff(const uint32_t slot)
+  {
+    const float cutoff = slotAlphaCutoff(slot);
+
+    if (cutoff > 0.0f)
+    {
+      m_alphaCutoutObjects.emplace_back(m_renderObjectsToRenderFlattened[slot].get(), cutoff);
+    }
+
+    return cutoff;
   }
 
   float Renderer3D::outlineAlphaCutoff(const RenderObject* object) const
@@ -1571,7 +1568,7 @@ namespace vke {
         pushParameters(pipelineManager, renderInfo, pipelineType, velocityType, run.parameters);
       }
 
-      if ((readsMaterial || run.alphaCutout) && run.material != boundMaterial)
+      if ((readsMaterial || variantOf(run).alphaCutout) && run.material != boundMaterial)
       {
         boundMaterial = run.material;
 
@@ -2047,7 +2044,7 @@ namespace vke {
 
     if (mousePicked)
     {
-      m_pickIds[slot] = m_mousePicker->renderObject(renderObject, mousePicked, slotAlphaCutoff(slot) > 0.0f, slot);
+      m_pickIds[slot] = m_mousePicker->renderObject(renderObject, mousePicked, slot);
     }
   }
 
@@ -2064,7 +2061,7 @@ namespace vke {
 
     const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size() - 1);
 
-    m_pickIds[slot] = m_mousePicker->renderObject(renderObject, nullptr, slotAlphaCutoff(slot) > 0.0f, slot);
+    m_pickIds[slot] = m_mousePicker->renderObject(renderObject, nullptr, slot);
   }
 
   std::optional<PickResult> Renderer3D::getPickResult() const

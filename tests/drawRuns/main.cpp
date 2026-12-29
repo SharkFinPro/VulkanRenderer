@@ -188,11 +188,11 @@ namespace {
   void checkSidedness()
   {
     std::vector<vke::DrawItem> items {
-      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 0, .twoSided = 1 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 0, .variant = vke::s_twoSidedVariantBit },
       { .model = model(0), .material = material(0), .maskValue = 0, .slot = 1 },
-      { .model = model(1), .material = material(1), .maskValue = 0, .slot = 2, .twoSided = 1 },
+      { .model = model(1), .material = material(1), .maskValue = 0, .slot = 2, .variant = vke::s_twoSidedVariantBit },
       { .model = model(1), .material = material(1), .maskValue = 0, .slot = 3 },
-      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 4, .twoSided = 1 }
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 4, .variant = vke::s_twoSidedVariantBit }
     };
     std::vector<vke::DrawRun> runs;
     std::array<uint32_t, 5> slots {};
@@ -200,14 +200,15 @@ namespace {
     [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 0, runs);
 
     check(runs.size() == 4, "sidedness starts a new run");
-    check(runs.size() == 4 && !runs[0].twoSided && !runs[1].twoSided && runs[2].twoSided && runs[3].twoSided,
+    check(runs.size() == 4 && !vke::variantOf(runs[0]).twoSided && !vke::variantOf(runs[1]).twoSided &&
+          vke::variantOf(runs[2]).twoSided && vke::variantOf(runs[3]).twoSided,
           "one-sided runs come first");
 
     uint32_t twoSidedInstances = 0;
 
     for (const vke::DrawRun& run : runs)
     {
-      twoSidedInstances += run.twoSided ? run.instanceCount : 0u;
+      twoSidedInstances += vke::variantOf(run).twoSided ? run.instanceCount : 0u;
     }
 
     check(twoSidedInstances == 3, "two-sided objects that share a model and material share a run");
@@ -218,12 +219,16 @@ namespace {
   void checkAlphaCutout()
   {
     std::vector<vke::DrawItem> items {
-      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 0, .twoSided = 1, .alphaCutout = 1 },
-      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 1, .alphaCutout = 1 },
-      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 2, .twoSided = 1 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 0,
+        .variant = vke::s_twoSidedVariantBit | vke::s_alphaCutoutVariantBit },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 1,
+        .variant = vke::s_alphaCutoutVariantBit },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 2, .variant = vke::s_twoSidedVariantBit },
       { .model = model(0), .material = material(0), .maskValue = 0, .slot = 3 },
-      { .model = model(0), .material = material(1), .maskValue = 0, .slot = 4, .alphaCutout = 1 },
-      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 5, .alphaCutout = 1 }
+      { .model = model(0), .material = material(1), .maskValue = 0, .slot = 4,
+        .variant = vke::s_alphaCutoutVariantBit },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 5,
+        .variant = vke::s_alphaCutoutVariantBit }
     };
     std::vector<vke::DrawRun> runs;
     std::array<uint32_t, 6> slots {};
@@ -329,9 +334,9 @@ namespace {
     const auto* paletteA = reinterpret_cast<const vke::VolumePalette*>(&slots[0]);
     const auto* paletteB = reinterpret_cast<const vke::VolumePalette*>(&slots[1]);
     std::vector<vke::DrawItem> palettes {
-      { nullptr, nullptr, 0, 1, mesh(0), 1.0f, 0, 0, 0, paletteA },
-      { nullptr, nullptr, 0, 2, mesh(0), 2.0f, 0, 0, 0, paletteB },
-      { nullptr, nullptr, 0, 3, mesh(1), 3.0f, 0, 0, 0, paletteB }
+      { nullptr, nullptr, 0, 1, mesh(0), 1.0f, 0, 0, paletteA },
+      { nullptr, nullptr, 0, 2, mesh(0), 2.0f, 0, 0, paletteB },
+      { nullptr, nullptr, 0, 3, mesh(1), 3.0f, 0, 0, paletteB }
     };
     std::vector<vke::DrawRun> paletteRuns;
 

@@ -21,6 +21,15 @@ namespace vke {
     [[nodiscard]] bool operator==(const PipelineVariant&) const = default;
   };
 
+  // The bits of DrawItem::variant; the cutout one is the higher, so those draws sort last
+  inline constexpr uint32_t s_twoSidedVariantBit = 1u;
+  inline constexpr uint32_t s_alphaCutoutVariantBit = 2u;
+
+  [[nodiscard]] constexpr uint32_t variantBits(const PipelineVariant variant)
+  {
+    return (variant.twoSided ? s_twoSidedVariantBit : 0u) | (variant.alphaCutout ? s_alphaCutoutVariantBit : 0u);
+  }
+
   // A draw to be grouped: the object table slot it draws and what neighboring draws must share to be one instanced draw.
   // A key a list does not group by (the material of a shadow list, the mask value of a main pass list) is null or zero.
   struct DrawItem {
@@ -35,10 +44,9 @@ namespace vke {
     float distance = 0.0f;
     // Index of the object's pipeline parameters in the frame's list; zero in a list whose pass doesn't read them
     uint32_t parameters : 30 = 0;
-    // Drawn with the two-sided variant of the pass's pipeline
-    uint32_t twoSided : 1 = 0;
-    // Drawn with the alpha cutout variant, which samples the material, so such an item has one in every list
-    uint32_t alphaCutout : 1 = 0;
+    // The variant of the pass's pipeline that draws it (variantBits): two-sided, alpha cutout, both or neither. The
+    // cutout variant samples the material, so such an item has one in every list.
+    uint32_t variant : 2 = 0;
     // The palette a volume surface chunk is drawn with. Not a grouping key: a chunk's mesh belongs to one surface, so
     // items with the same mesh have the same palette
     const VolumePalette* palette = nullptr;
@@ -53,8 +61,7 @@ namespace vke {
     uint32_t firstInstance;
     uint32_t instanceCount;
     uint32_t parameters : 30 = 0;
-    uint32_t twoSided : 1 = 0;
-    uint32_t alphaCutout : 1 = 0;
+    uint32_t variant : 2 = 0;
     const Mesh* mesh = nullptr;
     // From the run's first item (see DrawItem)
     const VolumePalette* palette = nullptr;
@@ -62,24 +69,24 @@ namespace vke {
 
   [[nodiscard]] inline PipelineVariant variantOf(const DrawRun& run)
   {
-    return { .twoSided = run.twoSided != 0, .alphaCutout = run.alphaCutout != 0 };
+    return { .twoSided = (run.variant & s_twoSidedVariantBit) != 0,
+             .alphaCutout = (run.variant & s_alphaCutoutVariantBit) != 0 };
   }
 
-  // parameters, twoSided and alphaCutout sit in what was padding, so neither struct grew
+  // parameters and variant sit in what was padding, so neither struct grew
   static_assert(sizeof(void*) != 8 || (sizeof(DrawItem) == 48 && sizeof(DrawRun) == 48));
 
-  // The order buildDrawRuns sorts items into: (maskValue, alphaCutout, twoSided, parameters, material, mesh, model,
-  // slot), pointers by
-  // std::less. A caller building many lists from the same candidates can sort them once with it, and buildDrawRuns then
-  // finds each list already in order.
+  // The order buildDrawRuns sorts items into: (maskValue, variant, parameters, material, mesh, model,
+  // slot), pointers by std::less. A caller building many lists from the same candidates can sort them once with it, and
+  // buildDrawRuns then finds each list already in order.
   [[nodiscard]] bool drawsBefore(const DrawItem& a,
                                  const DrawItem& b);
 
-  // Sorts the items by (maskValue, alphaCutout, twoSided, parameters, material, mesh, model, slot) unless they already
-  // are in that order (drawsBefore), writes their slots to drawSlots starting at offset, and appends one run per
-  // distinct (maskValue, alphaCutout, twoSided, parameters, material, mesh, model) to runs. Returns the offset after
-  // the last slot written. Items that don't fit in drawSlots are left out, so nothing is written past its end. The slot
-  // is the last key, so the order within a run is the submission order without a stable sort, which would allocate.
+  // Sorts the items by (maskValue, variant, parameters, material, mesh, model, slot) unless they already are in that
+  // order (drawsBefore), writes their slots to drawSlots starting at offset, and appends one run per distinct
+  // (maskValue, variant, parameters, material, mesh, model) to runs. Returns the offset after the last slot written.
+  // Items that don't fit in drawSlots are left out, so nothing is written past its end. The slot is the last key, so
+  // the order within a run is the submission order without a stable sort, which would allocate.
   [[nodiscard]] uint32_t buildDrawRuns(std::vector<DrawItem>& items,
                                        std::span<uint32_t> drawSlots,
                                        uint32_t offset,

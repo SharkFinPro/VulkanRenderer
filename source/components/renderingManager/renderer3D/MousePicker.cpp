@@ -162,7 +162,6 @@ namespace vke {
 
   uint32_t MousePicker::renderObject(const std::shared_ptr<RenderObject>& renderObject,
                                      bool* mousePicked,
-                                     const bool alphaTested,
                                      const uint32_t slot)
   {
     if (!isPicking())
@@ -176,7 +175,7 @@ namespace vke {
     }
 
     const auto objectID = static_cast<uint32_t>(m_renderObjectsToMousePick.size()) + 1;
-    m_renderObjectsToMousePick.push_back({ renderObject, slot, alphaTested });
+    m_renderObjectsToMousePick.push_back({ renderObject, slot });
     m_mousePickingFlags.push_back(mousePicked);
 
     if (mousePicked)
@@ -201,7 +200,7 @@ namespace vke {
     }
 
     const auto objectID = static_cast<uint32_t>(m_renderObjectsToMousePick.size()) + 1;
-    m_renderObjectsToMousePick.push_back({ nullptr, 0, false, surface });
+    m_renderObjectsToMousePick.push_back({ nullptr, 0, surface });
     m_mousePickingFlags.push_back(mousePicked);
 
     if (mousePicked)

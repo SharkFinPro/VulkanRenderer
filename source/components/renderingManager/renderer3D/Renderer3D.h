@@ -553,8 +553,7 @@ namespace vke {
     struct SlotKey {
       const Model* model;
       const Material* material;
-      bool twoSided;
-      bool alphaCutout;
+      uint32_t variant; // DrawItem::variant
     };
 
     std::vector<SlotKey> m_slotKeys;
@@ -865,11 +864,11 @@ namespace vke {
                                          const Frustum& camera,
                                          ViewMask view);
 
-    // Fills m_alphaCutoutObjects, which the views' outline lists cut out by
-    void gatherAlphaCutoutObjects();
-
     // The cutoff of a render submission's pipeline and object
     [[nodiscard]] float slotAlphaCutoff(uint32_t slot) const;
+
+    // The same, noting a cut-out object in m_alphaCutoutObjects, which the views' outline lists cut out by
+    [[nodiscard]] float collectAlphaCutoff(uint32_t slot);
 
     // The cutoff an outlined object is cut out with, 0 for none
     [[nodiscard]] float outlineAlphaCutoff(const RenderObject* object) const;
