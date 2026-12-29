@@ -30,6 +30,10 @@ namespace vke {
     return (variant.twoSided ? s_twoSidedVariantBit : 0u) | (variant.alphaCutout ? s_alphaCutoutVariantBit : 0u);
   }
 
+  // The width of a level of detail in a draw, which every level a model can have must fit in (s_maxModelLods, asserted in
+  // Renderer3D.cpp)
+  inline constexpr uint32_t s_drawLevelBits = 4;
+
   // A draw to be grouped: the object table slot it draws and what neighboring draws must share to be one instanced draw.
   // A key a list does not group by (the material of a shadow list, the mask value of a main pass list) is null or zero.
   struct DrawItem {
@@ -44,8 +48,8 @@ namespace vke {
     float distance = 0.0f;
     // Index of the object's pipeline parameters in the frame's list; zero in a list whose pass doesn't read them
     uint32_t parameters : 26 = 0;
-    // The level of detail of the model to draw (Model::draw); 4 bits, as many as s_maxModelLods needs
-    uint32_t level : 4 = 0;
+    // The level of detail of the model to draw (Model::draw)
+    uint32_t level : s_drawLevelBits = 0;
     // The variant of the pass's pipeline that draws it (variantBits): two-sided, alpha cutout, both or neither. The
     // cutout variant samples the material, so such an item has one in every list.
     uint32_t variant : 2 = 0;
@@ -63,7 +67,7 @@ namespace vke {
     uint32_t firstInstance;
     uint32_t instanceCount;
     uint32_t parameters : 26 = 0;
-    uint32_t level : 4 = 0;
+    uint32_t level : s_drawLevelBits = 0;
     uint32_t variant : 2 = 0;
     const Mesh* mesh = nullptr;
     // From the run's first item (see DrawItem)
@@ -80,16 +84,16 @@ namespace vke {
   static_assert(sizeof(void*) != 8 || (sizeof(DrawItem) == 48 && sizeof(DrawRun) == 48));
 
   // The order buildDrawRuns sorts items into: (maskValue, variant, parameters, material, mesh, model, level, slot),
-  // pointers by std::less. A caller building many lists from the same candidates can sort them once with it, and buildDrawRuns
-  // then finds each list already in order.
+  // pointers by std::less. A caller building many lists from the same candidates can sort them once with it, and
+  // buildDrawRuns then finds each list already in order.
   [[nodiscard]] bool drawsBefore(const DrawItem& a,
                                  const DrawItem& b);
 
   // Sorts the items by (maskValue, variant, parameters, material, mesh, model, level, slot) unless they already are in
   // that order (drawsBefore), writes their slots to drawSlots starting at offset, and appends one run per distinct
-  // (maskValue, variant, parameters, material, mesh, model, level) to runs. Returns the offset after the last slot written.
-  // Items that don't fit in drawSlots are left out, so nothing is written past its end. The slot is the last key, so
-  // the order within a run is the submission order without a stable sort, which would allocate.
+  // (maskValue, variant, parameters, material, mesh, model, level) to runs. Returns the offset after the last slot
+  // written. Items that don't fit in drawSlots are left out, so nothing is written past its end. The slot is the last
+  // key, so the order within a run is the submission order without a stable sort, which would allocate.
   [[nodiscard]] uint32_t buildDrawRuns(std::vector<DrawItem>& items,
                                        std::span<uint32_t> drawSlots,
                                        uint32_t offset,

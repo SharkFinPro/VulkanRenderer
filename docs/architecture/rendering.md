@@ -653,8 +653,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   the shadow maps hold every submission and its shadow can fall into them. An outline counts only in the views that
   draw it. The math is `utilities/LodSelection.h` (engine independent, headless test `lodSelection`): squared errors
   against a squared allowance, so no square root or division per level. A camera inside the bounds allows no error, which gives level 0 or `finestLevel`.
-- The measure takes the object at the middle of the view: at the edge of a wide one an error covers up to
-  1 / cos(angle) times as many pixels. It is the simplifier's estimate, not a bound.
+- The measure takes the object at the middle of the view: an error seen at an angle to the view direction covers up to
+  1 / cos^2(angle) times as many pixels, twice as many at 45 degrees. It is the simplifier's estimate, not a bound.
 - All views, passes and shadow maps of a frame draw an object at that one level. The passes of a view would z-fight
   otherwise, and the shadow maps, which the views share, would cast one level's shadow on another's surface: the
   [shadow bias](lighting-and-shadows.md#shadow-bias) is sized for a map's texels, not for the distance between two

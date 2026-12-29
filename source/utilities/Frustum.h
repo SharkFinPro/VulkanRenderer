@@ -3,6 +3,7 @@
 
 #include "Bounds.h"
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <array>
@@ -29,6 +30,11 @@ namespace vke {
   private:
     std::array<glm::vec4, 6> m_planes {};
   };
+
+  // Put before a view-projection, narrows it to the 3x3 pixels around one of a framebuffer of that size, whose rows
+  // follow NDC y
+  [[nodiscard]] glm::mat4 pixelZoom(glm::ivec2 pixel,
+                                    glm::vec2 extent);
 
 } // namespace vke
 

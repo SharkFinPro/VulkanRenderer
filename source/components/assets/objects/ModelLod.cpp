@@ -1,5 +1,6 @@
 #include "ModelLod.h"
 #include "VertexSnap.h"
+#include "utilities/JobPool.h"
 #include <glm/vec3.hpp>
 #include <meshoptimizer.h>
 #include <algorithm>

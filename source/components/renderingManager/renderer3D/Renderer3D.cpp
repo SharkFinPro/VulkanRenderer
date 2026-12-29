@@ -7,6 +7,7 @@
 #include "components/assets/AssetManager.h"
 #include "components/assets/objects/Material.h"
 #include "components/assets/objects/Model.h"
+#include "components/assets/objects/ModelLod.h"
 #include "components/assets/objects/RenderObject.h"
 #include "components/assets/objects/Mesh.h"
 #include "components/assets/particleSystems/ParticleSystem.h"
@@ -44,6 +45,7 @@
 #include <cmath>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -52,6 +54,10 @@
 #include <utility>
 
 namespace {
+
+  // Every level a model can have fits in where it is kept
+  static_assert(vke::s_maxModelLods < (1u << vke::s_drawLevelBits));
+  static_assert(vke::s_maxModelLods <= std::numeric_limits<decltype(vke::LodState::level)>::max());
 
   // The pipelines whose fragment shaders light the object, which take the lighting set at set 2
   [[nodiscard]] bool usesLightingSet(const vke::PipelineType pipelineType)
@@ -843,8 +849,8 @@ namespace vke {
         distance = glm::dot(toBounds, toBounds);
       }
 
-      m_drawItems.push_back({ nullptr, nullptr, draw.maskValue, m_volumeDrawChunks[drawIndex].slot, chunk.mesh, distance, 0, 0,
-                              0, draw.surface->getPalette() });
+      m_drawItems.push_back({ .maskValue = draw.maskValue, .slot = m_volumeDrawChunks[drawIndex].slot,
+                              .mesh = chunk.mesh, .distance = distance, .palette = draw.surface->getPalette() });
     };
 
     if (firstDraw == 0 && drawCount == m_volumeSurfacesToRender.size())

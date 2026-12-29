@@ -2,7 +2,6 @@
 #define VKE_MODELLOD_H
 
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
-#include "utilities/JobPool.h"
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -13,15 +12,19 @@
 
 namespace vke {
 
-  // How many levels coarser than the mesh itself, which is level 0, a mesh can have: DrawItem::level holds four bits
+  class CancellationToken;
+
+  // How many levels coarser than the mesh itself, which is level 0, a mesh can have: as many as a draw's level can name
+  // (s_drawLevelBits)
   inline constexpr uint32_t s_maxModelLods = 15;
 
   // The fewest triangles a mesh needs to get levels, and about the fewest a level has: below that a draw costs as much
   // as its triangles
   inline constexpr size_t s_minModelLodTriangles = 256;
 
-  // One coarser level: a range of ModelLods::indices, and about how far its surface is from the mesh's where it is
-  // furthest, in the model's units (the simplifier's estimate, not a bound)
+  // One coarser level: a range of ModelLods::indices, and its error in the model's units. That is the simplifier's
+  // estimate, not a bound, of how far its surface is from the mesh's where it is furthest, combined with how far the
+  // normals and texture coordinates are off, weighed as distances: usually more than the distance alone.
   struct ModelLod {
     uint32_t firstIndex = 0;
     uint32_t indexCount = 0;
@@ -42,7 +45,7 @@ namespace vke {
   // each level, a cancelled token ends it with the levels so far.
   [[nodiscard]] ModelLods generateModelLods(std::span<const Vertex> vertices,
                                             std::span<const uint32_t> indices,
-                                            const CancellationToken& cancellation = {});
+                                            const CancellationToken& cancellation);
 
 } // namespace vke
 

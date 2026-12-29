@@ -8,8 +8,8 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
 #include "utilities/Buffers.h"
+#include "utilities/Frustum.h"
 #include "utilities/RequireArgument.h"
-#include <glm/ext/matrix_projection.hpp>
 #include <glm/matrix.hpp>
 #include <glm/vec4.hpp>
 #include <cmath>
@@ -420,11 +420,7 @@ namespace vke {
 
   glm::mat4 MousePicker::getPixelZoom(const glm::ivec2 pixel) const
   {
-    // The rows of a Vulkan framebuffer follow NDC y, as glm assumes of its window coordinates
-    const glm::vec4 viewport(0.0f, 0.0f, static_cast<float>(m_viewportExtent.width),
-                             static_cast<float>(m_viewportExtent.height));
-
-    return glm::pickMatrix(glm::vec2(pixel) + 0.5f, glm::vec2(3.0f), viewport);
+    return pixelZoom(pixel, { static_cast<float>(m_viewportExtent.width), static_cast<float>(m_viewportExtent.height) });
   }
 
   glm::vec3 MousePicker::getWorldPosition(const ReadbackSlot& slot,

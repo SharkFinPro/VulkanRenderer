@@ -497,10 +497,10 @@ namespace vke {
     // outline (the volume surfaces' last).
     //
     // Lists are culled against the view they are drawn from, using the submissions' world bounds: the picking list against
-    // the pixels around the cursor in the picking view, a view's outline lists and pipelines' lists (those whose vertex stage keeps geometry
-    // within the model's bounds) against its camera, a spot light's shadow list against the light's frustum, a directional
-    // light's cascade lists against the cascade's, a point light's face lists against its shadow range and then the face's
-    // frustum.
+    // the pixels around the cursor in the picking view, a view's outline lists and pipelines' lists (those whose vertex
+    // stage keeps geometry within the model's bounds) against its camera, a spot light's shadow list against the light's
+    // frustum, a directional light's cascade lists against the cascade's, a point light's face lists against its shadow
+    // range and then the face's frustum.
     std::vector<DrawRun> m_pickRuns;
     std::vector<DrawRun> m_pickAlphaTestedRuns;
     std::vector<DrawRun> m_volumePickRuns;
