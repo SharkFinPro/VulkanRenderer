@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -94,6 +95,12 @@ namespace vke {
     std::shared_ptr<std::atomic<bool>> m_cancelled;
   };
 
+  // One job of a batch submission
+  struct PrioritizedJob {
+    Job job;
+    int priority = 0;
+  };
+
   // Fixed worker threads draining a priority queue. Workers block while idle. A job that throws is counted and
   // reported, never propagated. Anything a job produces for the GPU must go through a CompletionQueue.
   class JobPool {
@@ -127,6 +134,11 @@ namespace vke {
                 const CancellationToken& token,
                 int priority = 0);
 
+    // Moves the jobs out of the span and queues them as submit would one by one, but under one lock and waking the
+    // workers once: for hundreds of jobs a frame, where a lock and a wake-up each would cost the caller milliseconds.
+    void submit(std::span<PrioritizedJob> jobs,
+                const CancellationToken& token);
+
     // Queued and not yet started.
     [[nodiscard]] size_t pendingCount() const;
 
@@ -159,6 +171,9 @@ namespace vke {
     std::vector<std::thread> m_workers;
 
     void enqueue(Entry entry);
+
+    // With the mutex held
+    void push(Entry entry);
 
     void workerLoop();
   };
