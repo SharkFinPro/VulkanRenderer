@@ -1,6 +1,7 @@
 #ifndef VKE_DEVICEMEMORYALLOCATOR_H
 #define VKE_DEVICEMEMORYALLOCATOR_H
 
+#include "MemoryRecovery.h"
 #include "MemorySuballocator.h"
 #include "PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
@@ -23,6 +24,8 @@ namespace vke {
     bool linear = true;
     // Set when the image gets an allocation of its own (needsDedicatedImageMemory)
     vk::Image dedicatedImage = nullptr;
+    // Used by LogicalDevice::allocateMemory
+    MemoryRecovery recovery = MemoryRecovery::reclaim;
   };
 
   struct MemoryStatistics {

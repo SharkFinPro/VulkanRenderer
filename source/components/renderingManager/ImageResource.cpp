@@ -119,11 +119,7 @@ namespace vke {
         config.logicalDevice,
         {
           .flags = config.isCubeMap ? vk::ImageCreateFlagBits::eCubeCompatible : vk::ImageCreateFlags{},
-          .extent = {
-            .width = config.extent.width,
-            .height = config.extent.height,
-            .depth = 1,
-          },
+          .extent = { .width = config.extent.width, .height = config.extent.height, .depth = 1 },
           .mipLevels = 1,
           .numSamples = config.numSamples,
           .format = getFormat(config),
@@ -131,7 +127,8 @@ namespace vke {
           .usage = imageUsageFlags,
           .imageType = vk::ImageType::e2D,
           .layerCount = getLayerCount(config),
-          .properties = vk::MemoryPropertyFlagBits::eDeviceLocal
+          .properties = vk::MemoryPropertyFlagBits::eDeviceLocal,
+          .recovery = config.memoryRecovery
         }
       );
 

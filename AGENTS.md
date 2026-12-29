@@ -44,7 +44,7 @@
 | `CMakePresets.json` | Ninja configure presets `vke-debug`, `vke-release`, `vke-profile`, each writing to `cmake-build-<preset>`. |
 | `source/` | The `VulkanEngine` library. The only place engine code lives. |
 | `source/VulkanEngine.{h,cpp}` | Engine facade: owns all subsystems, exposes accessors, drives the frame. |
-| `source/EngineConfig.h` | `EngineConfig` - window/camera/ImGui/rendering/jobs startup configuration. |
+| `source/EngineConfig.h` | `EngineConfig` - window/camera/ImGui/rendering/jobs/memory startup configuration. |
 | `source/components/` | The engine subsystems, one subdirectory each (see Architecture Overview). |
 | `source/components/pipelines/` | Pipeline infrastructure (`Pipeline`, `GraphicsPipeline`, `ComputePipeline`, `RayTracingPipeline`), descriptor sets, uniform buffers, shader modules, `PipelineManager`; concrete pipelines and `PipelineTypes.h` under `implementations/`. |
 | `source/components/assets/volume/` | Volume surfaces: source, chunk grid, extractor, scheduler, palette, `VolumeSurface`. |

@@ -10,7 +10,8 @@ namespace vke::Buffers {
                     const vk::BufferUsageFlags usage,
                     const vk::MemoryPropertyFlags properties,
                     vk::raii::Buffer& buffer,
-                    PooledMemory& bufferMemory)
+                    PooledMemory& bufferMemory,
+                    const MemoryRecovery recovery)
   {
     const vk::BufferCreateInfo bufferInfo {
       .size = size,
@@ -26,7 +27,8 @@ namespace vke::Buffers {
       .size = memoryRequirements.size,
       .alignment = memoryRequirements.alignment,
       .memoryType = logicalDevice->getPhysicalDevice()->findMemoryType(memoryRequirements.memoryTypeBits, properties),
-      .deviceAddress = static_cast<bool>(usage & vk::BufferUsageFlagBits::eShaderDeviceAddress)
+      .deviceAddress = static_cast<bool>(usage & vk::BufferUsageFlagBits::eShaderDeviceAddress),
+      .recovery = recovery
     });
 
     buffer.bindMemory(*bufferMemory.get(), bufferMemory.getOffset());

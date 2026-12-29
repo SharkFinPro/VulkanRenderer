@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_IMAGERESOURCE_H
 #define VULKANPROJECT_IMAGERESOURCE_H
 
+#include "components/logicalDevice/MemoryRecovery.h"
 #include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
@@ -32,6 +33,7 @@ namespace vke {
     bool isCubeMap = false;
     uint32_t layerCount = 1; // Above 1 makes a 2D array image; ignored for cube maps, which have 6
     bool transitionOnCreate = true; // false: left in UNDEFINED, for images whose first use transitions them
+    MemoryRecovery memoryRecovery = MemoryRecovery::reclaim;
   };
 
   class ImageResource final {

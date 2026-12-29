@@ -28,7 +28,8 @@ namespace vke::Images {
         .memoryType = logicalDevice.getPhysicalDevice()->findMemoryType(requirements.memoryTypeBits,
                                                                         imageConfig.properties),
         .linear = imageConfig.tiling == vk::ImageTiling::eLinear,
-        .dedicatedImage = alone ? image : nullptr
+        .dedicatedImage = alone ? image : nullptr,
+        .recovery = imageConfig.recovery
       });
     }
 

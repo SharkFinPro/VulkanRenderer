@@ -260,7 +260,8 @@ Every buffer and image the engine creates is bound to a range of a few large all
 - The budget is a target, not a limit: an allocation past it is made as long as the driver allows it, and the first
   frame that ends past it prints one warning.
 - `LogicalDevice::updateMemoryUsage` asks the driver once, at the end of `render()`; `getMemoryUsage` returns that
-  answer, so reading it costs nothing.
+  answer and `getMemoryRoom` what it leaves of the budget, so reading them costs nothing. The message of an allocation
+  that fails for good asks again.
 
 ### Running out of memory
 
@@ -278,10 +279,19 @@ When the driver still refuses, `LogicalDevice::allocateMemory` gets memory back 
   frame being recorded signals. What that frame retired itself stays, since its commands may use it.
   `FrameScheduler` tells the device which frame that is (`setFrameProgress`).
 - `retireFromPreviousFrame` is for a resource the frame being recorded has not used and will not, so this can free it
-  within the frame. A view's resize uses it when there is no room for the old and the new target together.
+  within the frame. A view's resize uses it when there is no room for the old and the new target together, and so does
+  a rebuild of the [static shadow casters](rendering.md#ray-tracing).
 - It runs only on the thread that created the engine, since retired resources are not synchronized, and not inside
   itself; an allocation elsewhere fails at once. No allocator lock is held meanwhile.
 - The final error keeps the type vulkan-hpp gives the result (`vk::OutOfDeviceMemoryError` and its siblings) and says
   what was asked for, what the engine holds and the budget (`describeMemoryShortage`).
-- Work that only makes frames faster should catch it and go without, as the merged
-  [static shadow casters](rendering.md) do.
+- A caller with something to fall back on asks with `MemoryRecovery::none` (`MemoryRequest`, `Buffers::createBuffer`,
+  `ImageConfig`): none of the steps above, no query of the driver, and the same exception types at once. So the storage
+  buffers the CPU writes (`MappedStorageBuffer`) fall back from device-local to host memory without waiting for the GPU
+  each time one grows, and a view's resize tries the new target beside the old one first.
+- Work that can be left out should catch the error (`isOutOfMemory` covers its three types) and go without: the merged
+  [static shadow casters](rendering.md#ray-tracing), a [view's images](rendering.md#renderingmanager-and-views),
+  [shadow maps](lighting-and-shadows.md#shadow-map-pool). `MemoryRetry` (same headless test) says when to ask again:
+  after a wait in frames that doubles with each failure in a row, and only with room in the budget for a quarter more
+  than what failed, where that is known. A later attempt asks with `MemoryRecovery::none`, since what was retired has
+  been freed by then.

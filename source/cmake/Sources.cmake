@@ -144,6 +144,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/logicalDevice/DeviceMemoryAllocator.h
   components/logicalDevice/MemoryBudget.h
   components/logicalDevice/MemoryReclaimer.h
+  components/logicalDevice/MemoryRecovery.h
+  components/logicalDevice/MemoryRetry.h
   components/logicalDevice/MemoryShortage.cpp
   components/logicalDevice/MemoryShortage.h
   components/logicalDevice/MemorySuballocator.cpp
