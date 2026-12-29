@@ -61,7 +61,10 @@ numbers mean, the same for every light type and shading path. `color` multiplies
   three. Smoke and foliage have no normal or highlight and take `A + D` as a facing surface, `A` outside a spot light's
   cone; without a range they fall off by `softLightAttenuation`, so an unranged light still thins them out with distance.
   [Fog](#fog) scatters `D` as irradiance and takes no `A` (its ambient is the sky's) and no `S`. The other object
-  pipelines, particle systems and clouds are unlit, though clouds [shadow](#cloud-shadows) what is under them.
+  pipelines are unlit in raster only: a ray traced view lights every traced object as a surface, whatever its pipeline.
+  Particle systems and clouds are unlit, though clouds [shadow](#cloud-shadows) what is under them.
+- Exception: raster crosses are lit at their object space position (`Crosses.frag`), so for a moved or scaled one the
+  distance and angle to a light are not the world space ones.
 - Shadow map ranking (`lightBrightness`, `color` times `A + D + S`) and the hit shader's skipped shadow rays
   (`isShadowWorthTesting`, times `D + S`) are estimates of strength in the same units.
 

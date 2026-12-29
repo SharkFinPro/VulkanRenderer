@@ -25,11 +25,12 @@ namespace vke {
   inline constexpr float s_lightIrradiancePerIntensity = 3.14159265f;
 
   // The diffuse to give a light so that a white matte surface facing it, distance away, shows brightness: what a
-  // directional light of that diffuse shows. range is the light's (Light::getRange, 0 for none); distance and range are
-  // in world units. Ambient and specular scale the same way. Smoke and foliage match it under a ranged light, but fall
-  // off by their own curve under one without a range. Throws std::invalid_argument for a value that is not finite or is
-  // negative, a range Light::setRange refuses, and a distance at or beyond the range, where no diffuse reaches (or so
-  // close to it that the result is no finite float).
+  // directional light of that diffuse shows. range is the light's (Light::getRange, 0 for none), and 0 for a
+  // directional light, which ignores any range set on it; distance and range are in world units. Ambient and specular
+  // scale the same way. Smoke and foliage match it under a ranged light, but fall off by their own curve under one
+  // without a range. Throws std::invalid_argument for a value that is not finite or is negative, a range
+  // Light::setRange refuses, and a distance at or beyond the range, where no diffuse reaches (or so close to it that
+  // the result is no finite float).
   [[nodiscard]] inline float diffuseForBrightness(const float brightness,
                                                   const float distance,
                                                   const float range)
