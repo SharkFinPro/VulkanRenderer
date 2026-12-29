@@ -1,10 +1,14 @@
 #include "ModelImport.h"
 #include <assimp/Importer.hpp>
+#include <assimp/GltfMaterial.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <glm/mat4x4.hpp>
+#include <algorithm>
 #include <cstdint>
 #include <stdexcept>
+#include <string_view>
+#include <cmath>
 #include <vector>
 
 namespace {
@@ -72,6 +76,26 @@ namespace {
            twoSided != 0;
   }
 
+  // 0 unless the mesh's material is alpha masked
+  [[nodiscard]] float maskCutoff(const aiScene* scene,
+                                 const aiMesh* mesh)
+  {
+    aiString mode;
+
+    if (mesh->mMaterialIndex >= scene->mNumMaterials ||
+        scene->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_GLTF_ALPHAMODE, mode) != aiReturn_SUCCESS ||
+        std::string_view(mode.C_Str()) != "MASK")
+    {
+      return 0.0f;
+    }
+
+    // glTF's default
+    float cutoff = 0.5f;
+    static_cast<void>(scene->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_GLTF_ALPHACUTOFF, cutoff));
+
+    return std::isfinite(cutoff) && cutoff > 0.0f ? cutoff : 0.0f;
+  }
+
 } // namespace
 
 namespace vke {
@@ -118,6 +142,7 @@ namespace vke {
       appendVertices(mesh, orientationMatrix, model.vertices);
       appendTriangles(mesh, firstVertex, model.indices);
       model.doubleSided = model.doubleSided || isDoubleSided(scene, mesh);
+      model.alphaCutoff = std::max(model.alphaCutoff, maskCutoff(scene, mesh));
     }
 
     if (model.indices.empty())

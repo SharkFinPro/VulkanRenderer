@@ -93,6 +93,7 @@ namespace vke {
     m_vertices = std::move(imported.vertices);
     m_indices = std::move(imported.indices);
     m_doubleSided = imported.doubleSided;
+    m_alphaCutoff = imported.alphaCutoff;
   }
 
   void Model::computeBounds()
@@ -316,6 +317,11 @@ namespace vke {
   bool Model::isDoubleSided() const
   {
     return m_doubleSided;
+  }
+
+  float Model::getAlphaCutoff() const
+  {
+    return m_alphaCutoff;
   }
 
   const AABB& Model::getBounds() const

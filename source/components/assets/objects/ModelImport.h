@@ -17,6 +17,8 @@ namespace vke {
     std::vector<uint32_t> indices;
     // Whether any of the meshes' materials is two-sided (glTF's doubleSided)
     bool doubleSided = false;
+    // The largest cutoff of the meshes' alpha masked materials (glTF's alphaMode MASK), 0 where none is masked
+    float alphaCutoff = 0.0f;
   };
 
   // Reads a model file with Assimp. Only triangles are kept; a missing texture coordinate is zero and a missing normal
