@@ -40,10 +40,11 @@ namespace {
     glm::mat4 matrix{1.0f};
     uint32_t triangles = 12;
     bool casts = true;
+    bool cutout = false;
 
     [[nodiscard]] StaticShadowSet::Caster caster() const
     {
-      return { address, alive, &models[model], matrix, triangles, casts };
+      return { address, alive, &models[model], matrix, triangles, casts, cutout };
     }
   };
 
@@ -87,6 +88,12 @@ namespace {
                   const bool casts)
   {
     object.casts = casts;
+  }
+
+  void setCutout(Object& object,
+                 const bool cutout)
+  {
+    object.cutout = cutout;
   }
 
   void checkSettling()
@@ -285,6 +292,28 @@ namespace {
     check(!set.isMerged(4), "an object that casts no shadow is not merged");
   }
 
+  // A cut-out caster is never merged; turning a merged one cut out takes it out at once, and back again it may rejoin
+  void checkAlphaCutout()
+  {
+    StaticShadowSet set;
+    Object fence;
+    fence.cutout = true;
+    Object wall;
+    const std::vector<const Object*> objects{ &fence, &wall };
+
+    settle(set, objects);
+    check(!set.isMerged(0) && set.isMerged(1), "a cut-out caster is not merged");
+
+    setCutout(wall, true);
+    check(update(set, objects), "a merged caster turned cut out leaves at once");
+    check(!set.isMerged(1), "it is its own instance again");
+
+    setCutout(wall, false);
+    setCutout(fence, false);
+    settle(set, objects);
+    check(set.isMerged(0) && set.isMerged(1), "opaque again and still, both casters are merged");
+  }
+
   void checkBudget()
   {
     StaticShadowSet set;
@@ -315,6 +344,7 @@ int main()
   checkReusedAddress();
   checkDestroyed();
   checkIneligible();
+  checkAlphaCutout();
   checkBudget();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " checks passed\n";

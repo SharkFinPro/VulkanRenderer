@@ -7,21 +7,28 @@ namespace vke {
 
   namespace {
 
-    constexpr vk::Bool32 s_enabled = vk::True;
-    constexpr vk::SpecializationMapEntry s_twoSidedEntry { .constantID = 0, .offset = 0, .size = sizeof(vk::Bool32) };
-    constexpr vk::SpecializationInfo s_twoSidedSpecialization {
-      .mapEntryCount = 1,
-      .pMapEntries = &s_twoSidedEntry,
-      .dataSize = sizeof(s_enabled),
-      .pData = &s_enabled
+    // Specialization constants 0 and 1 of every stage: two-sided (shaders/common/TwoSided.glsl) and alpha cutout.
+    // values must outlive the pipeline's creation, and so must the info returned.
+    constexpr std::array s_variantEntries {
+      vk::SpecializationMapEntry { .constantID = 0, .offset = 0, .size = sizeof(vk::Bool32) },
+      vk::SpecializationMapEntry { .constantID = 1, .offset = sizeof(vk::Bool32), .size = sizeof(vk::Bool32) }
     };
 
-    // Sets specialization constant 0 of every stage (shaders/common/TwoSided.glsl)
-    void specializeTwoSided(std::vector<vk::PipelineShaderStageCreateInfo>& stages)
+    [[nodiscard]] vk::SpecializationInfo specializationOf(const std::array<vk::Bool32, 2>& values)
+    {
+      return {
+        .mapEntryCount = static_cast<uint32_t>(s_variantEntries.size()),
+        .pMapEntries = s_variantEntries.data(),
+        .dataSize = sizeof(values),
+        .pData = values.data()
+      };
+    }
+
+    void specialize(std::vector<vk::PipelineShaderStageCreateInfo>& stages, const vk::SpecializationInfo& info)
     {
       for (auto& stage : stages)
       {
-        stage.pSpecializationInfo = &s_twoSidedSpecialization;
+        stage.pSpecializationInfo = &info;
       }
     }
 
@@ -89,9 +96,15 @@ namespace vke {
     auto shaderStages = graphicsPipelineOptions.shaders.getShaderStages(shaderModules);
 
     // Left at its default otherwise, which compiles the two-sided code out
-    if (graphicsPipelineOptions.twoSided)
+    const std::array<vk::Bool32, 2> variantValues {
+      graphicsPipelineOptions.twoSided ? vk::True : vk::False,
+      graphicsPipelineOptions.alphaCutout ? vk::True : vk::False
+    };
+    const vk::SpecializationInfo variantSpecialization = specializationOf(variantValues);
+
+    if (graphicsPipelineOptions.twoSided || graphicsPipelineOptions.alphaCutout)
     {
-      specializeTwoSided(shaderStages);
+      specialize(shaderStages, variantSpecialization);
     }
 
     const std::vector<vk::Format> colorFormats = colorAttachmentFormats(graphicsPipelineOptions);

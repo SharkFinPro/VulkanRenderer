@@ -182,6 +182,9 @@ namespace vke {
 
     // Specialization constant 0 of every stage (shaders/common/TwoSided.glsl), set for a two-sided variant
     bool twoSided = false;
+
+    // Specialization constant 1, set for an alpha cutout variant (shaders/renderObject)
+    bool alphaCutout = false;
   };
 
   class GraphicsPipeline : public Pipeline {

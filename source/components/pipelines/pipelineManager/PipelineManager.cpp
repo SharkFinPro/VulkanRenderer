@@ -31,35 +31,30 @@ namespace vke {
 
   void PipelineManager::bindGraphicsPipeline(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                              const PipelineType pipelineType,
-                                             const bool twoSided) const
+                                             const PipelineVariant variant) const
   {
-    if (twoSided && hasTwoSidedVariant(pipelineType))
-    {
-      m_twoSidedPipelines.at(pipelineType)->bind(commandBuffer);
-      return;
-    }
-
-    getGraphicsPipeline(pipelineType).bind(commandBuffer);
+    getGraphicsPipeline(pipelineType, variant).bind(commandBuffer);
   }
 
-  void PipelineManager::bindSidedness(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                                      const PipelineType pipelineType,
-                                      const bool twoSided,
-                                      bool& bound) const
+  void PipelineManager::bindVariant(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                                    const PipelineType pipelineType,
+                                    const PipelineVariant variant,
+                                    PipelineVariant& bound) const
   {
-    if (twoSided != bound)
+    if (variant != bound)
     {
-      bound = twoSided;
-      bindGraphicsPipeline(commandBuffer, pipelineType, twoSided);
+      bound = variant;
+      bindGraphicsPipeline(commandBuffer, pipelineType, variant);
     }
   }
 
   void PipelineManager::bindGraphicsPipelineDescriptorSet(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                                           const PipelineType pipelineType,
                                                           const vk::DescriptorSet descriptorSet,
-                                                          const uint32_t location) const
+                                                          const uint32_t location,
+                                                          const PipelineVariant variant) const
   {
-    const auto& graphicsPipeline = getGraphicsPipeline(pipelineType);
+    const auto& graphicsPipeline = getGraphicsPipeline(pipelineType, variant);
 
     graphicsPipeline.bindDescriptorSet(commandBuffer, descriptorSet, location);
   }
@@ -216,14 +211,44 @@ namespace vke {
 
     if (hasTwoSidedVariant(pipelineType))
     {
-      GraphicsPipelineOptions twoSidedOptions = graphicsPipelineOptions;
-      twoSidedOptions.states.rasterizationState = gps::rasterizationStateNoCull;
-      twoSidedOptions.twoSided = true;
-
-      auto& variant = m_twoSidedPipelines[pipelineType];
-      variant = std::make_unique<GraphicsPipeline>(m_logicalDevice, twoSidedOptions);
-      variant->setDebugName(*m_logicalDevice, std::string(pipelineTypeName(pipelineType)) + " two-sided");
+      createVariantPipeline(pipelineType, { .twoSided = true }, graphicsPipelineOptions);
     }
+  }
+
+  void PipelineManager::createAlphaCutoutPipelines(const PipelineType pipelineType,
+                                                   GraphicsPipelineOptions graphicsPipelineOptions)
+  {
+    graphicsPipelineOptions.alphaCutout = true;
+
+    createVariantPipeline(pipelineType, { .alphaCutout = true }, graphicsPipelineOptions);
+
+    if (hasTwoSidedVariant(pipelineType))
+    {
+      createVariantPipeline(pipelineType, { .twoSided = true, .alphaCutout = true }, graphicsPipelineOptions);
+    }
+  }
+
+  size_t PipelineManager::variantIndex(const PipelineVariant variant)
+  {
+    // Past the base pipeline, which is in m_graphicsPipelines
+    return (variant.twoSided ? 1u : 0u) + (variant.alphaCutout ? 2u : 0u) - 1u;
+  }
+
+  void PipelineManager::createVariantPipeline(const PipelineType pipelineType,
+                                              const PipelineVariant variant,
+                                              GraphicsPipelineOptions graphicsPipelineOptions)
+  {
+    if (variant.twoSided)
+    {
+      graphicsPipelineOptions.states.rasterizationState = gps::rasterizationStateNoCull;
+      graphicsPipelineOptions.twoSided = true;
+    }
+
+    auto& pipeline = m_variantPipelines[pipelineType][variantIndex(variant)];
+    pipeline = std::make_unique<GraphicsPipeline>(m_logicalDevice, graphicsPipelineOptions);
+    pipeline->setDebugName(*m_logicalDevice, std::string(pipelineTypeName(pipelineType)) +
+                                             (variant.alphaCutout ? " alpha cutout" : "") +
+                                             (variant.twoSided ? " two-sided" : ""));
   }
 
   void PipelineManager::createPipelines(const std::shared_ptr<AssetManager>& assetManager,
@@ -264,6 +289,10 @@ namespace vke {
     const auto lightingDescriptorSetLayout = lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout();
 
     createGraphicsPipeline(PipelineType::object,
+      PipelineConfig::createObjectsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
+      lightingDescriptorSetLayout));
+
+    createAlphaCutoutPipelines(PipelineType::object,
       PipelineConfig::createObjectsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
@@ -327,6 +356,13 @@ namespace vke {
     createGraphicsPipeline(PipelineType::mousePicking,
       PipelineConfig::createMousePickingPipelineOptions(sceneDescriptorSetLayout));
 
+    createAlphaCutoutPipelines(PipelineType::shadow,
+      PipelineConfig::createShadowMapAlphaCutoutPipelineOptions(sceneDescriptorSetLayout, materialDescriptorSetLayout));
+
+    createAlphaCutoutPipelines(PipelineType::pointLightShadowMap,
+      PipelineConfig::createPointLightShadowMapAlphaCutoutPipelineOptions(sceneDescriptorSetLayout,
+                                                                          materialDescriptorSetLayout));
+
     createGraphicsPipeline(PipelineType::mousePickingAlphaTested,
       PipelineConfig::createMousePickingAlphaTestedPipelineOptions(sceneDescriptorSetLayout, materialDescriptorSetLayout));
 
@@ -369,6 +405,9 @@ namespace vke {
     createGraphicsPipeline(PipelineType::velocityObjectCullBack,
       PipelineConfig::createVelocityObjectCullBackPipelineOptions(sceneLayout, materialLayout, velocityLayout));
 
+    createAlphaCutoutPipelines(PipelineType::velocityObjectCullBack,
+      PipelineConfig::createVelocityObjectAlphaCutoutPipelineOptions(sceneLayout, materialLayout, velocityLayout));
+
     createGraphicsPipeline(PipelineType::velocityTexturedPlane,
       PipelineConfig::createVelocityTexturedPlanePipelineOptions(sceneLayout, materialLayout, velocityLayout));
 
@@ -400,6 +439,14 @@ namespace vke {
                                                          velocityLayout));
 
     createGraphicsPipeline(PipelineType::gbufferObjectTraced,
+      PipelineConfig::createGBufferObjectTracedPipelineOptions(sceneLayout,
+        assetManager->getMaterialDescriptorSetLayout(), velocityLayout));
+
+    createAlphaCutoutPipelines(PipelineType::gbufferObject,
+      PipelineConfig::createGBufferObjectPipelineOptions(sceneLayout, assetManager->getMaterialDescriptorSetLayout(),
+                                                         velocityLayout));
+
+    createAlphaCutoutPipelines(PipelineType::gbufferObjectTraced,
       PipelineConfig::createGBufferObjectTracedPipelineOptions(sceneLayout,
         assetManager->getMaterialDescriptorSetLayout(), velocityLayout));
 
@@ -531,8 +578,17 @@ namespace vke {
     m_descriptorPool = m_logicalDevice->createDescriptorPool(poolCreateInfo);
   }
 
-  const GraphicsPipeline& PipelineManager::getGraphicsPipeline(const PipelineType pipelineType) const
+  const GraphicsPipeline& PipelineManager::getGraphicsPipeline(const PipelineType pipelineType,
+                                                               PipelineVariant variant) const
   {
+    variant.twoSided = variant.twoSided && hasTwoSidedVariant(pipelineType);
+    variant.alphaCutout = variant.alphaCutout && hasAlphaCutoutVariant(pipelineType);
+
+    if (variant != PipelineVariant {})
+    {
+      return *m_variantPipelines.at(pipelineType)[variantIndex(variant)];
+    }
+
     const auto it = m_graphicsPipelines.find(pipelineType);
     if (it == m_graphicsPipelines.end())
     {
@@ -559,7 +615,7 @@ namespace vke {
           "assets/shaders/rayTracing/shadow.rmiss.spv"
         },
         .hitGroups = {
-          { .closestHitShader = "assets/shaders/rayTracing/object.rchit.spv" },
+          { .closestHitShader = "assets/shaders/rayTracing/object.rchit.spv", .anyHitShader = "assets/shaders/rayTracing/object.rahit.spv" },
           { .closestHitShader = "assets/shaders/rayTracing/cloud.rchit.spv", .intersectionShader = "assets/shaders/rayTracing/cloud.rint.spv" },
           { .closestHitShader = "assets/shaders/rayTracing/volume.rchit.spv" },
           { .closestHitShader = "assets/shaders/rayTracing/foliage.rchit.spv", .anyHitShader = "assets/shaders/rayTracing/foliage.rahit.spv" }

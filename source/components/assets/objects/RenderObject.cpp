@@ -3,6 +3,8 @@
 #include "Model.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include <cmath>
+#include <stdexcept>
 
 namespace vke {
 
@@ -144,6 +146,21 @@ namespace vke {
   bool RenderObject::isTwoSided() const
   {
     return m_twoSided;
+  }
+
+  void RenderObject::setAlphaCutoff(const float alphaCutoff)
+  {
+    if (!std::isfinite(alphaCutoff) || alphaCutoff < 0.0f)
+    {
+      throw std::invalid_argument("RenderObject::setAlphaCutoff: alphaCutoff must be finite and not below 0");
+    }
+
+    m_alphaCutoff = alphaCutoff;
+  }
+
+  float RenderObject::getAlphaCutoff() const
+  {
+    return m_alphaCutoff;
   }
 
 } // namespace vke

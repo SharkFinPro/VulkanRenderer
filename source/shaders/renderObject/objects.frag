@@ -8,6 +8,8 @@
 #include "../common/SurfaceLighting.glsl"
 #include "ObjectMaterial.glsl"
 #include "../common/TwoSided.glsl"
+#include "../common/AlphaCutoff.glsl"
+#include "../common/SceneData.glsl"
 
 layout(location = 0) in vec3 fragPos;
 layout(location = 1) in vec2 fragTexCoord;
@@ -22,6 +24,12 @@ void main()
   vec3 texColor;
   vec3 specColor;
   sampleObjectMaterial(fragTexCoord, texColor, specColor);
+
+  // After the samples above, whose implicit derivatives a discard would leave undefined
+  if (isAlphaCutout && texture(texSampler, fragTexCoord).a < objects[fragObject].alphaCutoff)
+  {
+    discard;
+  }
 
   const vec3 normal = twoSidedFragmentNormal(fragNormal);
   vec3 shadowNormal = normalize(normal);

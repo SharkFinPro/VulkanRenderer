@@ -17,6 +17,7 @@
 #include <memory>
 #include <span>
 #include <unordered_map>
+#include "components/renderingManager/renderer3D/DrawRun.h"
 #include <vector>
 
 namespace vke {
@@ -33,18 +34,19 @@ namespace vke {
                     const std::shared_ptr<LightingManager>& lightingManager,
                     const std::shared_ptr<AssetManager>& assetManager);
 
-    // twoSided binds the pipeline's two-sided variant, where it has one (hasTwoSidedVariant). Its layout is defined as
-    // the main pipeline's is, so bound descriptor sets and pushed constants carry over between the two.
+    // The variant asked for, or the closest the pipeline has (hasTwoSidedVariant, hasAlphaCutoutVariant). A two-sided
+    // variant's layout is defined as the main pipeline's is, so bound descriptor sets and pushed constants carry over;
+    // an alpha cutout shadow variant adds the material set, at 1, to its layout.
     void bindGraphicsPipeline(const std::shared_ptr<CommandBuffer>& commandBuffer,
                               PipelineType pipelineType,
-                              bool twoSided = false) const;
+                              PipelineVariant variant = {}) const;
 
-    // For a loop over draw runs with the pipeline bound: binds the other variant where a run's sidedness differs from
-    // bound, which it updates
-    void bindSidedness(const std::shared_ptr<CommandBuffer>& commandBuffer,
-                       PipelineType pipelineType,
-                       bool twoSided,
-                       bool& bound) const;
+    // For a loop over draw runs with the pipeline bound: binds another variant where a run's differs from bound, which
+    // it updates
+    void bindVariant(const std::shared_ptr<CommandBuffer>& commandBuffer,
+                     PipelineType pipelineType,
+                     PipelineVariant variant,
+                     PipelineVariant& bound) const;
 
     template<typename T>
     void pushGraphicsPipelineConstants(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -56,7 +58,8 @@ namespace vke {
     void bindGraphicsPipelineDescriptorSet(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                            PipelineType pipelineType,
                                            vk::DescriptorSet descriptorSet,
-                                           uint32_t location) const;
+                                           uint32_t location,
+                                           PipelineVariant variant = {}) const;
 
     // Once per frame, before any view is recorded.
     void updateDotsPipeline(uint32_t currentFrame) const;
@@ -174,7 +177,8 @@ namespace vke {
 
     std::unordered_map<PipelineType, std::unique_ptr<GraphicsPipeline>> m_graphicsPipelines;
 
-    std::unordered_map<PipelineType, std::unique_ptr<GraphicsPipeline>> m_twoSidedPipelines;
+    // Two-sided, alpha cutout and both (variantIndex)
+    std::unordered_map<PipelineType, std::array<std::unique_ptr<GraphicsPipeline>, 3>> m_variantPipelines;
 
     std::unique_ptr<RayTracingPipeline> m_rayTracingPipeline;
 
@@ -187,6 +191,16 @@ namespace vke {
 
     void createGraphicsPipeline(PipelineType pipelineType,
                                 const GraphicsPipelineOptions& graphicsPipelineOptions);
+
+    // The alpha cutout variants of a pipeline in alphaCutoutPipelineTypes, from the options of their one-sided one
+    void createAlphaCutoutPipelines(PipelineType pipelineType,
+                                    GraphicsPipelineOptions graphicsPipelineOptions);
+
+    void createVariantPipeline(PipelineType pipelineType,
+                               PipelineVariant variant,
+                               GraphicsPipelineOptions graphicsPipelineOptions);
+
+    [[nodiscard]] static size_t variantIndex(PipelineVariant variant);
 
     void createPipelines(const std::shared_ptr<AssetManager>& assetManager,
                          const std::shared_ptr<RenderingManager>& renderingManager,
@@ -223,7 +237,8 @@ namespace vke {
 
     void createDescriptorPool();
 
-    [[nodiscard]] const GraphicsPipeline& getGraphicsPipeline(PipelineType pipelineType) const;
+    [[nodiscard]] const GraphicsPipeline& getGraphicsPipeline(PipelineType pipelineType,
+                                                              PipelineVariant variant = {}) const;
 
     void createRayTracingPipeline(const std::shared_ptr<AssetManager>& assetManager,
                                   const std::shared_ptr<RenderingManager>& renderingManager,

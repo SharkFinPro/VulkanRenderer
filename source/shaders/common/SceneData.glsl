@@ -8,7 +8,7 @@ struct ObjectData {
   uint pickId;       // 1-based picking id, or 0 when the submission is not pickable
   float reflectivity; // The object's, which only the ray traced views' G-buffer reads
   uint flags;        // Per-object bits (objectMirroredFlag)
-  uint pad;
+  float alphaCutoff; // Cut-out shaders discard texels with less alpha
 };
 
 // The model matrix mirrors the object; set for two-sided objects only

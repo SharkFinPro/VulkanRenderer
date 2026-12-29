@@ -10,7 +10,8 @@ namespace vke {
                                  const DrawItem& b)
     {
       return a.model == b.model && a.material == b.material && a.mesh == b.mesh &&
-             a.maskValue == b.maskValue && a.parameters == b.parameters && a.twoSided == b.twoSided;
+             a.maskValue == b.maskValue && a.parameters == b.parameters && a.twoSided == b.twoSided &&
+             a.alphaCutout == b.alphaCutout;
     }
 
   } // namespace
@@ -26,7 +27,13 @@ namespace vke {
       return a.maskValue < b.maskValue;
     }
 
-    // Ahead of the rest, so a pass switches between its two pipelines once
+    // Ahead of the rest, so a pass switches to each of its pipeline variants once. Cut-out draws come last, after the
+    // opaque ones have filled the depth that rejects them early.
+    if (a.alphaCutout != b.alphaCutout)
+    {
+      return a.alphaCutout < b.alphaCutout;
+    }
+
     if (a.twoSided != b.twoSided)
     {
       return a.twoSided < b.twoSided;
@@ -80,7 +87,7 @@ namespace vke {
       if (next == offset || !sharesRun(items[next - offset - 1], item))
       {
         runs.push_back({ item.model, item.material, item.maskValue, next, 0, item.parameters,
-                         item.twoSided, item.mesh, item.palette });
+                         item.twoSided, item.alphaCutout, item.mesh, item.palette });
       }
 
       ++runs.back().instanceCount;

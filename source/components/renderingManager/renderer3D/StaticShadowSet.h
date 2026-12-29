@@ -27,6 +27,8 @@ namespace vke {
       glm::mat4 matrix{1.0f};
       uint32_t triangleCount = 0;
       bool castsShadows = true;
+      // Cut out by its texture's alpha, which the merged BLAS's opaque triangles cannot do
+      bool alphaCutout = false;
     };
 
     // Frames a caster holds still before it can be merged, and the fewest between rebuilds that only add casters
@@ -87,6 +89,7 @@ namespace vke {
       uint64_t seenFrame = 0;
       uint32_t triangleCount = 0;
       bool castsShadows = true;
+      bool alphaCutout = false;
       bool merged = false;
       // Left the merged set once, so it stays its own instance
       bool restless = false;
@@ -106,6 +109,16 @@ namespace vke {
         entry = {};
         inserted = true;
       }
+
+      // Not a move: a caster that turns cut out leaves, and may merge again once it is opaque and has settled
+      if (!inserted && entry.alphaCutout != caster.alphaCutout)
+      {
+        removed |= entry.merged;
+        entry.merged = false;
+        entry.stillSince = m_frame;
+      }
+
+      entry.alphaCutout = caster.alphaCutout;
 
       if (inserted || differs(entry, caster))
       {
@@ -218,7 +231,7 @@ namespace vke {
 
     [[nodiscard]] bool isEligible(const Entry& entry) const
     {
-      return !entry.merged && !entry.restless && entry.castsShadows && entry.triangleCount > 0 &&
+      return !entry.merged && !entry.restless && entry.castsShadows && !entry.alphaCutout && entry.triangleCount > 0 &&
              m_frame - entry.stillSince >= s_settleFrames && canTransform(entry.matrix);
     }
 

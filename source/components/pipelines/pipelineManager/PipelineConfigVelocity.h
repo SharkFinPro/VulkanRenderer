@@ -59,6 +59,26 @@ namespace vke::PipelineConfig {
     return options;
   }
 
+  // Discards the clear texels of the material at set 1, by the object's cutoff
+  inline void useVelocityAlphaCutout(GraphicsPipelineOptions& options)
+  {
+    options.shaders.vertexShader = "assets/shaders/renderObject/VelocityAlphaCutout.vert.spv";
+    options.shaders.fragmentShader = "assets/shaders/renderObject/VelocityAlphaCutout.frag.spv";
+  }
+
+  // `object`'s with an alpha cutoff, discarding as its main pass variant does
+  inline GraphicsPipelineOptions createVelocityObjectAlphaCutoutPipelineOptions(const vk::DescriptorSetLayout sceneDescriptorSetLayout,
+                                                                                const vk::DescriptorSetLayout materialDescriptorSetLayout,
+                                                                                const vk::DescriptorSetLayout velocityDescriptorSetLayout)
+  {
+    auto options = createVelocityObjectCullBackPipelineOptions(sceneDescriptorSetLayout, materialDescriptorSetLayout,
+                                                               velocityDescriptorSetLayout);
+
+    useVelocityAlphaCutout(options);
+
+    return options;
+  }
+
   // Cut out by the texture's alpha as TexturedPlane.frag does, and drawn from both sides as the plane is
   inline GraphicsPipelineOptions createVelocityTexturedPlanePipelineOptions(const vk::DescriptorSetLayout sceneDescriptorSetLayout,
                                                                             const vk::DescriptorSetLayout materialDescriptorSetLayout,
@@ -67,7 +87,7 @@ namespace vke::PipelineConfig {
     auto options = createVelocityObjectPipelineOptions(sceneDescriptorSetLayout, materialDescriptorSetLayout,
                                                        velocityDescriptorSetLayout);
 
-    options.shaders.fragmentShader = "assets/shaders/renderObject/VelocityTexturedPlane.frag.spv";
+    useVelocityAlphaCutout(options);
 
     return options;
   }

@@ -182,6 +182,36 @@ namespace vke::PipelineConfig {
     return options;
   }
 
+  // The shadow pipelines of cut-out casters, which sample the material at set 1 and discard below the object's cutoff
+  inline void useAlphaCutoutCaster(GraphicsPipelineOptions& options,
+                                   const vk::DescriptorSetLayout materialDescriptorSetLayout)
+  {
+    options.shaders.vertexShader = "assets/shaders/renderObject/ShadowAlphaCutout.vert.spv";
+    options.shaders.fragmentShader = "assets/shaders/renderObject/ShadowAlphaCutout.frag.spv";
+    options.states.vertexInputState = gps::vertexInputStateVertexPositionAndTexCoord;
+    options.descriptorSetLayouts.push_back(materialDescriptorSetLayout);
+  }
+
+  inline GraphicsPipelineOptions createShadowMapAlphaCutoutPipelineOptions(
+    const vk::DescriptorSetLayout sceneDescriptorSetLayout,
+    const vk::DescriptorSetLayout materialDescriptorSetLayout)
+  {
+    auto options = createShadowMapPipelineOptions(sceneDescriptorSetLayout);
+    useAlphaCutoutCaster(options, materialDescriptorSetLayout);
+
+    return options;
+  }
+
+  inline GraphicsPipelineOptions createPointLightShadowMapAlphaCutoutPipelineOptions(
+    const vk::DescriptorSetLayout sceneDescriptorSetLayout,
+    const vk::DescriptorSetLayout materialDescriptorSetLayout)
+  {
+    auto options = createPointLightShadowMapPipelineOptions(sceneDescriptorSetLayout);
+    useAlphaCutoutCaster(options, materialDescriptorSetLayout);
+
+    return options;
+  }
+
   inline GraphicsPipelineOptions createEllipticalDotsPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                                                      vk::DescriptorSetLayout sceneDescriptorSetLayout,
                                                                      vk::DescriptorSetLayout materialDescriptorSetLayout,

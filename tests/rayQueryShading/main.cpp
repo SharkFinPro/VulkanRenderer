@@ -46,10 +46,11 @@ namespace {
     bool RayQueryFeatures::* feature; // Null for what the shader needs nothing extra for
   };
 
-  constexpr std::array<Case, 8> cases {{
+  constexpr std::array<Case, 9> cases {{
     { &RayQueryScene::volumeSurfaces, RayQueryBlocker::none, &RayQueryFeatures::volume },
     { &RayQueryScene::manyLights, RayQueryBlocker::none, &RayQueryFeatures::manyLights },
     { &RayQueryScene::twoSidedObjects, RayQueryBlocker::none, &RayQueryFeatures::twoSided },
+    { &RayQueryScene::alphaCutouts, RayQueryBlocker::none, &RayQueryFeatures::alphaCutouts },
     { &RayQueryScene::refraction, RayQueryBlocker::refraction, &RayQueryFeatures::glass },
     { &RayQueryScene::foliage, RayQueryBlocker::foliage, &RayQueryFeatures::foliage },
     { &RayQueryScene::forwardObjects, RayQueryBlocker::forwardObject, nullptr },
@@ -106,6 +107,7 @@ namespace {
     check(RayQueryFeatures { .volume = true }.bits() == 4u, "volume is constant 2");
     check(RayQueryFeatures { .manyLights = true }.bits() == 8u, "many lights is constant 3");
     check(RayQueryFeatures { .twoSided = true }.bits() == 16u, "two-sided is constant 4");
+    check(RayQueryFeatures { .alphaCutouts = true }.bits() == 32u, "alpha cutouts is constant 5");
   }
 
   void checkReachableFeatures()

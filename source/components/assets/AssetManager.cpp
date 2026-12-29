@@ -565,21 +565,24 @@ namespace vke {
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eCompute |
-                      vk::ShaderStageFlagBits::eClosestHitKHR
+                      vk::ShaderStageFlagBits::eClosestHitKHR |
+                      vk::ShaderStageFlagBits::eAnyHitKHR
       },
       vk::DescriptorSetLayoutBinding {
         .binding = 4,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eCompute |
-                      vk::ShaderStageFlagBits::eClosestHitKHR
+                      vk::ShaderStageFlagBits::eClosestHitKHR |
+                      vk::ShaderStageFlagBits::eAnyHitKHR
       },
       vk::DescriptorSetLayoutBinding {
         .binding = 5,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
         .stageFlags = vk::ShaderStageFlagBits::eCompute |
-                      vk::ShaderStageFlagBits::eClosestHitKHR
+                      vk::ShaderStageFlagBits::eClosestHitKHR |
+                      vk::ShaderStageFlagBits::eAnyHitKHR
       },
       vk::DescriptorSetLayoutBinding {
         .binding = 6,

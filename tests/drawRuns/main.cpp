@@ -213,6 +213,34 @@ namespace {
     check(twoSidedInstances == 3, "two-sided objects that share a model and material share a run");
   }
 
+  // Cut-out draws sample their material, so they never share a run with opaque ones; a list's cut-out runs follow all
+  // its opaque ones, and each of the four variants is one stretch
+  void checkAlphaCutout()
+  {
+    std::vector<vke::DrawItem> items {
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 0, .twoSided = 1, .alphaCutout = 1 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 1, .alphaCutout = 1 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 2, .twoSided = 1 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 3 },
+      { .model = model(0), .material = material(1), .maskValue = 0, .slot = 4, .alphaCutout = 1 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 5, .alphaCutout = 1 }
+    };
+    std::vector<vke::DrawRun> runs;
+    std::array<uint32_t, 6> slots {};
+
+    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 0, runs);
+
+    check(runs.size() == 5, "the cutout and the material of cut-out draws start runs");
+    check(runs.size() == 5 && vke::variantOf(runs[0]) == vke::PipelineVariant {} &&
+          vke::variantOf(runs[1]) == vke::PipelineVariant { .twoSided = true } &&
+          vke::variantOf(runs[2]) == vke::PipelineVariant { .alphaCutout = true } &&
+          vke::variantOf(runs[3]) == vke::PipelineVariant { .alphaCutout = true } &&
+          vke::variantOf(runs[4]) == vke::PipelineVariant { .twoSided = true, .alphaCutout = true },
+          "variants are contiguous, opaque before cut out");
+    check(runs.size() == 5 && runs[2].instanceCount == 2 && runs[2].material == material(0),
+          "cut-out draws that share a material share a run");
+  }
+
   void checkAppendsToRuns()
   {
     // Each pass's runs go into their own vector, but buildDrawRuns appends, so earlier runs survive.
@@ -301,9 +329,9 @@ namespace {
     const auto* paletteA = reinterpret_cast<const vke::VolumePalette*>(&slots[0]);
     const auto* paletteB = reinterpret_cast<const vke::VolumePalette*>(&slots[1]);
     std::vector<vke::DrawItem> palettes {
-      { nullptr, nullptr, 0, 1, mesh(0), 1.0f, 0, 0, paletteA },
-      { nullptr, nullptr, 0, 2, mesh(0), 2.0f, 0, 0, paletteB },
-      { nullptr, nullptr, 0, 3, mesh(1), 3.0f, 0, 0, paletteB }
+      { nullptr, nullptr, 0, 1, mesh(0), 1.0f, 0, 0, 0, paletteA },
+      { nullptr, nullptr, 0, 2, mesh(0), 2.0f, 0, 0, 0, paletteB },
+      { nullptr, nullptr, 0, 3, mesh(1), 3.0f, 0, 0, 0, paletteB }
     };
     std::vector<vke::DrawRun> paletteRuns;
 
@@ -420,6 +448,7 @@ int main()
   checkGroupsByMaterialThenModel();
   checkMaskValueBreaksRuns();
   checkSidedness();
+  checkAlphaCutout();
   checkAppendsToRuns();
   checkParametersBreakRuns();
   checkMeshBreaksRuns();

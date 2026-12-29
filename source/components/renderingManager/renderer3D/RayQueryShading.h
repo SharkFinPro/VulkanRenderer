@@ -44,6 +44,8 @@ namespace vke {
     bool twoSidedObjects = false;
     // A reflectivity the G-buffer's UNORM alpha cannot hold
     bool reflectivityOutOfRange = false;
+    // A traced object with an alpha cutoff, in any view: shadow rays of every view meet it
+    bool alphaCutouts = false;
   };
 
   // What the ray query shader has to be able to shade; the rest is compiled out of the pipeline a view uses
@@ -53,18 +55,19 @@ namespace vke {
     bool volume = false;
     bool manyLights = false;
     bool twoSided = false;
+    bool alphaCutouts = false;
 
     // The shader's specialization constants, by constant id
     [[nodiscard]] constexpr uint32_t bits() const
     {
       return (glass ? 1u : 0u) | (foliage ? 2u : 0u) | (volume ? 4u : 0u) | (manyLights ? 8u : 0u) |
-             (twoSided ? 16u : 0u);
+             (twoSided ? 16u : 0u) | (alphaCutouts ? 32u : 0u);
     }
 
     [[nodiscard]] bool operator==(const RayQueryFeatures&) const = default;
   };
 
-  constexpr uint32_t rayQueryFeatureCount = 5;
+  constexpr uint32_t rayQueryFeatureCount = 6;
 
   struct RayTracedChoice {
     RayTracedPath path = RayTracedPath::pipeline;
@@ -123,7 +126,8 @@ namespace vke {
       .foliage = scene.foliage,
       .volume = scene.volumeSurfaces,
       .manyLights = scene.manyLights,
-      .twoSided = scene.twoSidedObjects
+      .twoSided = scene.twoSidedObjects,
+      .alphaCutouts = scene.alphaCutouts
     };
 
     if (requested == RayTracedPath::rayQueryGBuffer)

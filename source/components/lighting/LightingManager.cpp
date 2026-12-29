@@ -12,6 +12,7 @@
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
+#include "components/assets/objects/Material.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
 #include "components/profiler/Profiler.h"
 #include "components/renderingManager/ImageResource.h"
@@ -32,17 +33,29 @@ namespace {
 
   // One instanced draw per run; the runs' first instances index the draw slots the shadow shaders read. The scene set is
   // bound by the caller.
-  // Called with the pipeline bound, its one-sided variant, and switches to the other for the two-sided runs
+  // Called with the pipeline's plain variant bound, and switches to the others for two-sided and cut-out runs, the
+  // latter binding their material too
   void drawShadowCasters(const std::shared_ptr<vke::CommandBuffer>& commandBuffer,
                          const std::shared_ptr<vke::PipelineManager>& pipelineManager,
                          const vke::PipelineType pipeline,
-                         const std::span<const vke::DrawRun> runs)
+                         const std::span<const vke::DrawRun> runs,
+                         const uint32_t currentFrame)
   {
-    bool twoSided = false;
+    vke::PipelineVariant bound;
+    const vke::Material* boundMaterial = nullptr;
 
     for (const vke::DrawRun& run : runs)
     {
-      pipelineManager->bindSidedness(commandBuffer, pipeline, run.twoSided, twoSided);
+      const vke::PipelineVariant variant = vke::variantOf(run);
+      pipelineManager->bindVariant(commandBuffer, pipeline, variant, bound);
+
+      if (variant.alphaCutout && run.material != boundMaterial)
+      {
+        boundMaterial = run.material;
+
+        pipelineManager->bindGraphicsPipelineDescriptorSet(
+          commandBuffer, pipeline, boundMaterial->getDescriptorSet(currentFrame), 1, variant);
+      }
 
       run.model->draw(commandBuffer, run.firstInstance, run.instanceCount);
     }
@@ -746,7 +759,7 @@ namespace vke {
                                          const uint32_t currentFrame) const
   {
     renderPointLightShadowMaps(commandBuffer, pipelineManager, lists.pointLightFaceRuns, lists.volumePointLightFaceRuns,
-                               sceneDescriptorSet);
+                               sceneDescriptorSet, currentFrame);
 
     renderSpotLightShadowMaps(commandBuffer, pipelineManager, lists.spotLightRuns, lists.volumeSpotLightRuns,
                               sceneDescriptorSet, currentFrame);
@@ -1013,7 +1026,8 @@ namespace vke {
                                                    const std::shared_ptr<PipelineManager>& pipelineManager,
                                                    const std::span<const std::vector<DrawRun>> faceRuns,
                                                    const std::span<const std::vector<DrawRun>> volumeFaceRuns,
-                                                   const vk::DescriptorSet sceneDescriptorSet) const
+                                                   const vk::DescriptorSet sceneDescriptorSet,
+                                                   const uint32_t currentFrame) const
   {
     for (size_t map = 0; map < m_shadowedPointLights.size(); ++map)
     {
@@ -1055,7 +1069,7 @@ namespace vke {
 
           pipelineManager->bindGraphicsPipelineDescriptorSet(commandBuffer, pipeline, sceneDescriptorSet, 0);
 
-          drawShadowCasters(commandBuffer, pipelineManager, pipeline, runs);
+          drawShadowCasters(commandBuffer, pipelineManager, pipeline, runs, currentFrame);
         }
 
         if (!volumeRuns.empty())
@@ -1134,7 +1148,7 @@ namespace vke {
         0
       );
 
-      drawShadowCasters(shadowRenderInfo.commandBuffer, pipelineManager, PipelineType::shadow, runs);
+      drawShadowCasters(shadowRenderInfo.commandBuffer, pipelineManager, PipelineType::shadow, runs, currentFrame);
 
       if (!volumeRuns.empty())
       {
@@ -1167,7 +1181,8 @@ namespace vke {
                                                     const std::span<const std::vector<DrawRun>> directionalLightRuns,
                                                     const std::span<const std::vector<DrawRun>> volumeDirectionalLightRuns,
                                                     const std::span<const DirectionalCascades> cascades,
-                                                    const vk::DescriptorSet sceneDescriptorSet) const
+                                                    const vk::DescriptorSet sceneDescriptorSet,
+                                                    const uint32_t currentFrame) const
   {
     for (size_t map = 0; map < m_shadowedDirectionalLights.size(); ++map)
     {
@@ -1205,7 +1220,7 @@ namespace vke {
 
           pipelineManager->bindGraphicsPipelineDescriptorSet(commandBuffer, pipeline, sceneDescriptorSet, 0);
 
-          drawShadowCasters(commandBuffer, pipelineManager, pipeline, runs);
+          drawShadowCasters(commandBuffer, pipelineManager, pipeline, runs, currentFrame);
         }
 
         if (!volumeRuns.empty())

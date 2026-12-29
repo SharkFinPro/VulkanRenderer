@@ -5,7 +5,8 @@
 // query shading (RayQueryShading.glsl), so both light alike. Before the include, the includer declares the acceleration
 // structure tlas and cloudTransmittance(origin, toLight, lightDistance), includes ../common/Lighting.glsl,
 // InstanceMasks.glsl and RayRecursion.glsl, and enables GL_EXT_ray_query, GL_EXT_control_flow_attributes,
-// GL_KHR_shader_subgroup_arithmetic and the buffer reference extensions of HitLights.glsl.
+// GL_KHR_shader_subgroup_arithmetic and the buffer reference extensions of HitLights.glsl. It also includes
+// HitGeometry.glsl and declares hasAlphaCutouts, whether a traced object may be cut out.
 
 #include "../common/LightBuffers.glsl"
 #include "HitLights.glsl"
@@ -16,11 +17,14 @@
 #define VKE_SHADOW_RAY_AIMS_FROM_ORIGIN false
 #endif
 
+// The ray cone's width at the surface being shaded, which the alpha of a cut-out caster is filtered to
+float tracedConeWidth = 0.0;
+
 // Whether anything that casts traced shadows (instance mask bit shadowCasterMask) lies along the ray, as an inline ray
 // query rather than a traced ray: no miss shader or payload, and no call, so the values this shader keeps across a
-// shadow test stay in registers instead of being saved to and restored from local memory around it. Every instance with
-// that bit is opaque (foliage, the one that is not, casts no traced shadow), so the query forces opaque and has no
-// candidates to resolve. Past the recursion limit no solid shadows anything, as for a traced shadow ray.
+// shadow test stay in registers instead of being saved to and restored from local memory around it. The instances with
+// that bit are opaque but for cut-out objects (foliage casts no traced shadow), so without those the query forces opaque
+// and has no candidates to resolve. Past the recursion limit no solid shadows anything, as for a traced shadow ray.
 bool isOccludedRay(int depth, vec3 origin, vec3 direction, float tMax)
 {
   if (!canTraceFrom(depth))
@@ -29,11 +33,16 @@ bool isOccludedRay(int depth, vec3 origin, vec3 direction, float tMax)
   }
 
   rayQueryEXT query;
-  rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, shadowCasterMask,
-                        origin, 0.001, direction, tMax);
+  rayQueryInitializeEXT(query, tlas,
+                        gl_RayFlagsTerminateOnFirstHitEXT | (hasAlphaCutouts ? gl_RayFlagsNoneEXT : gl_RayFlagsOpaqueEXT),
+                        shadowCasterMask, origin, 0.001, direction, tMax);
 
   while (rayQueryProceedEXT(query))
   {
+    if (hasAlphaCutouts && VKE_CANDIDATE_PASSES_CUTOUT(query, direction, tracedConeWidth))
+    {
+      rayQueryConfirmIntersectionEXT(query);
+    }
   }
 
   return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;

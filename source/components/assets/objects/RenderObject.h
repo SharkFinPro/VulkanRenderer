@@ -69,6 +69,16 @@ namespace vke {
 
     [[nodiscard]] bool isTwoSided() const;
 
+    // Cuts out the texels of the object's texture whose alpha is below alphaCutoff, for leaves, fences and decal sheets.
+    // 0, the default, is off, as no alpha is below it; a value above 1 cuts everything. Throws std::invalid_argument for a
+    // value that is not finite or is below 0. The color drawn follows it for the `object` pipeline; texturedPlane keeps
+    // its own cutoff of 0.5, and the other pipelines draw their surface whole. Shadows and ray tracing follow it under
+    // every pipeline that casts and traces, and so do picking and outlines. A cut-out object costs a texture read in the
+    // shadow passes and in every ray that meets it, and stays out of the merged static shadow BLAS.
+    void setAlphaCutoff(float alphaCutoff);
+
+    [[nodiscard]] float getAlphaCutoff() const;
+
     // The model matrix the renderer last submitted this object with, and the one before, for the velocity buffer. The
     // renderer keeps it (Renderer3D::updateSceneData); the application never sets it, and moving the object through the
     // setters is all it takes for the velocity to follow.
@@ -90,6 +100,7 @@ namespace vke {
     float m_refractivity = 0.0f;
     float m_indexOfRefraction = 1.0f;
     bool m_twoSided = false;
+    float m_alphaCutoff = 0.0f;
 
     // Written by the renderer while it records, through the const object it is handed
     mutable TransformHistory m_transformHistory;

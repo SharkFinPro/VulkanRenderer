@@ -25,7 +25,8 @@ namespace vke {
     float reflectivity;
     // Per-object bits (ObjectFlags.h)
     uint32_t flags;
-    uint32_t pad;
+    // Texels of the texture with less alpha are cut out by the shaders that cut; 0 cuts nothing
+    float alphaCutoff;
   };
 
   static_assert(sizeof(ObjectData) == 144, "ObjectData must match the std430 layout in SceneData.glsl");

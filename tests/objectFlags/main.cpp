@@ -49,6 +49,15 @@ namespace {
           "HitGeometry.glsl has the two-sided bit");
     check(readShader("common/TwoSided.glsl").find("constant_id = 0) const bool isTwoSided = false;") != std::string::npos,
           "TwoSided.glsl takes specialization constant 0, off by default");
+    check(declares(readShader("renderObject/CutoutPixel.glsl"), "objectCullBackFlag", vke::s_objectCullBackFlag),
+          "CutoutPixel.glsl has the cull back bit");
+
+    const std::string alphaCutoff = readShader("common/AlphaCutoff.glsl");
+    check(alphaCutoff.find("constant_id = 1) const bool isAlphaCutout = false;") != std::string::npos,
+          "AlphaCutoff.glsl takes specialization constant 1, off by default");
+    check(alphaCutoff.find("const float ALPHA_CUTOFF = 0.5;") != std::string::npos &&
+          vke::s_texturedPlaneAlphaCutoff == 0.5f,
+          "the textured plane's cutoff is mirrored");
   }
 
   void checkMirroredFlag()
@@ -65,6 +74,34 @@ namespace {
     check(vke::objectFlags(turned, true) == vke::s_objectMirroredFlag, "a turned mirrored object stays mirrored");
     check(vke::objectFlags(moved, true) == 0, "a translation does not mirror");
     check(vke::objectFlags(once, false) == 0, "a one-sided object has no bit, mirrored or not");
+  }
+
+  // Which submissions are cut out, and which passes have a variant to cut them with
+  void checkAlphaCutout()
+  {
+    using vke::appliedAlphaCutoff;
+
+    check(appliedAlphaCutoff(PipelineType::object, 0.25f) == 0.25f, "object follows the object's cutoff");
+    check(appliedAlphaCutoff(PipelineType::object, 0.0f) == 0.0f, "object without a cutoff is whole");
+    check(appliedAlphaCutoff(PipelineType::texturedPlane, 0.0f) == vke::s_texturedPlaneAlphaCutoff &&
+          appliedAlphaCutoff(PipelineType::texturedPlane, 0.9f) == vke::s_texturedPlaneAlphaCutoff,
+          "the textured plane keeps its own cutoff");
+
+    for (const auto type : { PipelineType::ellipticalDots, PipelineType::noisyEllipticalDots, PipelineType::cubeMap,
+                             PipelineType::curtain, PipelineType::bumpyCurtain, PipelineType::snake })
+    {
+      check(appliedAlphaCutoff(type, 0.5f) == 0.0f,
+            std::string("draws whole: ") + std::string(vke::pipelineTypeName(type)));
+    }
+
+    const auto velocity = vke::velocityPipelineFor(PipelineType::object);
+    check(vke::hasAlphaCutoutVariant(PipelineType::object) && velocity &&
+          vke::hasAlphaCutoutVariant(velocity->type), "the main and velocity passes cut");
+    check(vke::hasAlphaCutoutVariant(PipelineType::gbufferObject) &&
+          vke::hasAlphaCutoutVariant(PipelineType::gbufferObjectTraced), "the G-buffer passes cut");
+    check(vke::hasAlphaCutoutVariant(PipelineType::shadow) &&
+          vke::hasAlphaCutoutVariant(PipelineType::pointLightShadowMap), "the shadow passes cut");
+    check(!vke::hasAlphaCutoutVariant(PipelineType::mousePicking), "cut-out picks take the alpha tested pipeline");
   }
 
   void checkVariants()
@@ -103,6 +140,7 @@ int main()
   checkShaderConstants();
   checkMirroredFlag();
   checkVariants();
+  checkAlphaCutout();
 
   std::cout << g_checks - g_failures << " of " << g_checks << " checks passed\n";
 

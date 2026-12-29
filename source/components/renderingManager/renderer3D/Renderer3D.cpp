@@ -141,7 +141,7 @@ namespace {
       .pickId = pickId,
       .reflectivity = 0.0f,
       .flags = 0,
-      .pad = 0
+      .alphaCutoff = 0.0f
     };
   }
 
@@ -275,7 +275,7 @@ namespace vke {
                                                  std::span(lists.directionalShadowRuns).first(lists.directionalShadowCount),
                                                  std::span(lists.volumeDirectionalShadowRuns).first(lists.directionalShadowCount),
                                                  lists.directionalCascades,
-                                                 m_sceneDescriptorSet->getDescriptorSet(currentFrame));
+                                                 m_sceneDescriptorSet->getDescriptorSet(currentFrame), currentFrame);
   }
 
   void Renderer3D::updateSceneData(const std::span<const RenderInfo> views,
@@ -517,10 +517,14 @@ namespace vke {
     m_slotKeys.clear();
     m_slotBounds.clear();
 
+    // Ahead of the entries, which the outlines' take their cutoffs from
+    gatherAlphaCutoutObjects();
+
     for (size_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
     {
       writeObjectEntry(entries[slot], previous ? previous + slot : nullptr, *m_renderObjectsToRenderFlattened[slot],
-                       m_pickIds[slot]);
+                       m_pickIds[slot],
+                       appliedAlphaCutoff(m_slotPipelineTypes[slot], m_renderObjectsToRenderFlattened[slot]->getAlphaCutoff()));
     }
 
     // The outlines' entries follow the render submissions'
@@ -529,7 +533,9 @@ namespace vke {
 
     for (size_t i = 0; i < m_outlineObjects.size(); ++i)
     {
-      writeObjectEntry(entries[i], previous ? previous + i : nullptr, *m_outlineObjects[i].object, 0);
+      const RenderObject& outlined = *m_outlineObjects[i].object;
+
+      writeObjectEntry(entries[i], previous ? previous + i : nullptr, outlined, 0, outlineAlphaCutoff(&outlined));
     }
 
     // The volume surfaces' entries, one per submission and outline, shared by all of its chunks. They are not in
@@ -594,20 +600,23 @@ namespace vke {
   void Renderer3D::writeObjectEntry(ObjectData& entry,
                                     glm::mat4* previousEntry,
                                     const RenderObject& object,
-                                    const uint32_t pickId)
+                                    const uint32_t pickId,
+                                    const float alphaCutoff)
   {
     const glm::mat4 model = object.getModelMatrix();
 
     entry = makeObjectData(model, pickId);
     entry.reflectivity = object.getReflectivity();
-    entry.flags = objectFlags(model, object.isTwoSided());
+    entry.flags = objectFlags(model, object.isTwoSided()) |
+                  (alphaCutoff > 0.0f && !object.isTwoSided() ? s_objectCullBackFlag : 0u);
+    entry.alphaCutoff = alphaCutoff;
 
     if (previousEntry)
     {
       *previousEntry = object.getTransformHistory().advance(model, m_sceneFrame);
     }
 
-    m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get(), object.isTwoSided() });
+    m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get(), object.isTwoSided(), alphaCutoff > 0.0f });
 
     m_slotBounds.push_back(transformAABB(object.getModel()->getBounds(), model));
   }
@@ -619,8 +628,6 @@ namespace vke {
                                       const bool rayTraced)
   {
     sortDrawCandidates();
-
-    gatherAlphaCutoutObjects();
 
     uint32_t offset = buildShadowRuns(drawSlots, 0, lightingManager);
 
@@ -747,7 +754,7 @@ namespace vke {
       }
 
       m_drawItems.push_back({ nullptr, nullptr, draw.maskValue, m_volumeDrawChunks[drawIndex].slot, chunk.mesh, distance, 0,
-                              0, draw.surface->getPalette() });
+                              0, 0, draw.surface->getPalette() });
     };
 
     if (firstDraw == 0 && drawCount == m_volumeSurfacesToRender.size())
@@ -840,8 +847,11 @@ namespace vke {
   {
     const SlotKey& key = m_slotKeys[slot];
 
-    return { .model = key.model, .material = byMaterial ? key.material : nullptr, .maskValue = maskValue, .slot = slot,
-             .twoSided = key.twoSided };
+    // A cut-out draw samples its material in every pass, so the lists keyed by model alone split it by material too
+    const Material* material = byMaterial || key.alphaCutout ? key.material : nullptr;
+
+    return { .model = key.model, .material = material, .maskValue = maskValue, .slot = slot,
+             .twoSided = key.twoSided, .alphaCutout = key.alphaCutout };
   }
 
   void Renderer3D::addVisibleDrawItem(const Frustum& frustum,
@@ -1136,18 +1146,26 @@ namespace vke {
     // An outlined object is cut out like the pipeline it is drawn with this frame, found by object
     m_alphaCutoutObjects.clear();
 
-    for (const auto& [pipelineType, draws] : m_renderObjectsToRender)
+    for (uint32_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
     {
-      if (usesAlphaCutout(pipelineType))
+      const RenderObject* object = m_renderObjectsToRenderFlattened[slot].get();
+      const float cutoff = appliedAlphaCutoff(m_slotPipelineTypes[slot], object->getAlphaCutoff());
+
+      if (cutoff > 0.0f)
       {
-        for (const uint32_t slot : draws.slots)
-        {
-          m_alphaCutoutObjects.push_back(m_renderObjectsToRenderFlattened[slot].get());
-        }
+        m_alphaCutoutObjects.emplace_back(object, cutoff);
       }
     }
 
     std::ranges::sort(m_alphaCutoutObjects);
+  }
+
+  float Renderer3D::outlineAlphaCutoff(const RenderObject* object) const
+  {
+    const auto found = std::ranges::lower_bound(m_alphaCutoutObjects, object, {},
+                                                &std::pair<const RenderObject*, float>::first);
+
+    return found != m_alphaCutoutObjects.end() && found->first == object ? found->second : 0.0f;
   }
 
   uint32_t Renderer3D::buildOutlineRuns(std::span<uint32_t> drawSlots,
@@ -1170,7 +1188,7 @@ namespace vke {
         const OutlineObject& outline = m_outlineObjects[i];
 
         if (outline.viewMask.includes(lists.viewMask) &&
-            std::ranges::binary_search(m_alphaCutoutObjects, outline.object.get()) == alphaTested)
+            (outlineAlphaCutoff(outline.object.get()) > 0.0f) == alphaTested)
         {
           addVisibleDrawItem(camera, firstSlot + i, alphaTested, outline.maskValue);
         }
@@ -1520,9 +1538,9 @@ namespace vke {
   {
     const auto& commandBuffer = renderInfo->commandBuffer;
     const PipelineType velocityType = variant.type;
-    bool twoSided = runs.front().twoSided;
+    PipelineVariant bound = variantOf(runs.front());
 
-    pipelineManager->bindGraphicsPipeline(commandBuffer, velocityType, twoSided);
+    pipelineManager->bindGraphicsPipeline(commandBuffer, velocityType, bound);
 
     pipelineManager->bindGraphicsPipelineDescriptorSet(
       commandBuffer, velocityType, m_sceneDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 0);
@@ -1530,7 +1548,7 @@ namespace vke {
     pipelineManager->bindGraphicsPipelineDescriptorSet(
       commandBuffer, velocityType, m_velocityDescriptorSet->getDescriptorSet(renderInfo->currentFrame), 2);
 
-    // The textured plane reads its material for the alpha cutout, the G-buffer for the colors
+    // The textured plane and cut-out draws read their material for the alpha cutout, the G-buffer for the colors
     const bool readsMaterial = velocityType == PipelineType::velocityTexturedPlane
                                || velocityType == PipelineType::gbufferObject
                                || velocityType == PipelineType::gbufferObjectTraced;
@@ -1539,7 +1557,7 @@ namespace vke {
 
     for (const DrawRun& run : runs)
     {
-      pipelineManager->bindSidedness(commandBuffer, velocityType, run.twoSided, twoSided);
+      pipelineManager->bindVariant(commandBuffer, velocityType, variantOf(run), bound);
 
       // Only a variant whose layout has the range (the curtains', whose vertex shader reads them) gets the constants
       if (variant.pushesConstants && run.parameters != pushedParameters)
@@ -1548,7 +1566,7 @@ namespace vke {
         pushParameters(pipelineManager, renderInfo, pipelineType, velocityType, run.parameters);
       }
 
-      if (readsMaterial && run.material != boundMaterial)
+      if ((readsMaterial || run.alphaCutout) && run.material != boundMaterial)
       {
         boundMaterial = run.material;
 
@@ -1672,11 +1690,19 @@ namespace vke {
       m_rayTracedInstanceMasks.push_back(m_rayViewClasses.getVisibility(viewMask) | s_shadowCasterInstanceMask);
     }
 
+    m_rayTracedAlphaCutoffs.clear();
+
+    for (size_t i = 0; i < m_rayTracedRenderObjects.size(); ++i)
+    {
+      m_rayTracedAlphaCutoffs.push_back(tracedAlphaCutoff(i));
+    }
+
     return m_rayTracer->prepare(
       renderInfo,
       pipelineManager,
       m_rayTracedRenderObjects,
       m_rayTracedInstanceMasks,
+      m_rayTracedAlphaCutoffs,
       m_cloudToRender,
       m_tracedVolumeChunks,
       FoliageSubmissions {
@@ -1684,6 +1710,11 @@ namespace vke {
         .time = m_foliageTime
       }
     );
+  }
+
+  float Renderer3D::tracedAlphaCutoff(const size_t object) const
+  {
+    return appliedAlphaCutoff(m_rayTracedPipelineTypes[object], m_rayTracedRenderObjects[object]->getAlphaCutoff());
   }
 
   void Renderer3D::traceView(const RenderInfo* renderInfo,
@@ -1729,6 +1760,9 @@ namespace vke {
 
     for (size_t i = 0; i < m_rayTracedRenderObjects.size(); ++i)
     {
+      // Before the view filter: the shadow rays of every view meet every caster
+      scene.alphaCutouts = scene.alphaCutouts || tracedAlphaCutoff(i) > 0.0f;
+
       if (!m_rayTracedViewMasks[i].includes(viewMask))
       {
         continue;
@@ -1872,10 +1906,12 @@ namespace vke {
     m_slotInScene.clear();
     m_slotViewMasks.clear();
     m_slotParameters.clear();
+    m_slotPipelineTypes.clear();
     m_parameterList.clear();
     m_sceneMembership.clear();
     m_rayTracedRenderObjects.clear();
     m_rayTracedViewMasks.clear();
+    m_rayTracedPipelineTypes.clear();
     m_forwardSceneViews = ViewMask::none();
 
     m_outlineObjects.clear();
@@ -1959,6 +1995,7 @@ namespace vke {
     m_slotParameters.push_back(m_parameterList.add(resolved));
 
     m_renderObjectsToRender[pipelineType].slots.push_back(slot);
+    m_slotPipelineTypes.push_back(pipelineType);
 
     m_renderObjectsToRenderFlattened.push_back(renderObject);
 
@@ -1982,6 +2019,7 @@ namespace vke {
     {
       m_rayTracedRenderObjects.push_back(renderObject);
       m_rayTracedViewMasks.push_back(viewMask);
+      m_rayTracedPipelineTypes.push_back(pipelineType);
     }
     else if (admission.entry != SceneMembership::s_noEntry)
     {
@@ -1990,7 +2028,8 @@ namespace vke {
 
     if (mousePicked)
     {
-      m_pickIds[slot] = m_mousePicker->renderObject(renderObject, mousePicked, usesAlphaCutout(pipelineType), slot);
+      m_pickIds[slot] = m_mousePicker->renderObject(renderObject, mousePicked, appliedAlphaCutoff(pipelineType, renderObject->getAlphaCutoff()) > 0.0f,
+                                                    slot);
     }
   }
 
@@ -2007,7 +2046,8 @@ namespace vke {
 
     const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size() - 1);
 
-    m_pickIds[slot] = m_mousePicker->renderObject(renderObject, nullptr, usesAlphaCutout(pipelineType), slot);
+    m_pickIds[slot] = m_mousePicker->renderObject(renderObject, nullptr, appliedAlphaCutoff(pipelineType, renderObject->getAlphaCutoff()) > 0.0f,
+                                                    slot);
   }
 
   std::optional<PickResult> Renderer3D::getPickResult() const
@@ -2466,9 +2506,9 @@ namespace vke {
                                        const PipelineType pipelineType,
                                        const std::vector<DrawRun>& runs) const
   {
-    bool twoSided = runs.front().twoSided;
+    PipelineVariant bound = variantOf(runs.front());
 
-    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType, twoSided);
+    pipelineManager->bindGraphicsPipeline(renderInfo->commandBuffer, pipelineType, bound);
 
     bindDescriptorSets(pipelineManager, lightingManager, renderInfo->commandBuffer, pipelineType, renderInfo->currentFrame);
 
@@ -2478,7 +2518,7 @@ namespace vke {
 
     for (const DrawRun& run : runs)
     {
-      pipelineManager->bindSidedness(renderInfo->commandBuffer, pipelineType, run.twoSided, twoSided);
+      pipelineManager->bindVariant(renderInfo->commandBuffer, pipelineType, variantOf(run), bound);
 
       if (run.parameters != pushedParameters)
       {

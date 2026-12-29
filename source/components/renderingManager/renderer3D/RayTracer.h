@@ -42,6 +42,8 @@ namespace vke {
     float refractivity = 0.0f;
     float indexOfRefraction = 1.0f;
     uint32_t flags = 0; // ObjectFlags.h
+    // Rays pass the texels of the texture at textureIndex with less alpha; 0 for an instance that is opaque
+    float alphaCutoff = 0.0f;
   };
 
   // One displayed chunk of a volume surface: its mesh (which must have a BLAS), the surface's model matrix and its TLAS
@@ -82,11 +84,13 @@ namespace vke {
     // The part of ray tracing that does not depend on the view, recorded once per frame: the foliage triangles and their
     // BLAS, the merged geometry, the TLAS and the barrier that orders them before the traces. renderInfo gives the command
     // buffer and the frame. False when there was nothing to trace, which leaves traceView with nothing to do.
-    // objectInstanceMasks holds the TLAS instance mask of each render object, in the same order.
+    // objectInstanceMasks holds the TLAS instance mask of each render object, and objectAlphaCutoffs the alpha it is cut
+    // out below (0 for none), in the same order.
     [[nodiscard]] bool prepare(const RenderInfo* renderInfo,
                                const std::shared_ptr<PipelineManager>& pipelineManager,
                                const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                                std::span<const uint32_t> objectInstanceMasks,
+                               std::span<const float> objectAlphaCutoffs,
                                const std::shared_ptr<Cloud>& cloud,
                                std::span<const TracedVolumeChunk> volumeChunks,
                                const FoliageSubmissions& foliage);
@@ -212,6 +216,9 @@ namespace vke {
     bool m_mergesStaticShadows = true;
     StaticShadowSet m_staticShadowSet;
     std::vector<StaticShadowSet::Caster> m_shadowCasters;
+
+    // prepare's objectAlphaCutoffs, for the length of that call
+    std::span<const float> m_objectAlphaCutoffs;
     DeviceBuffer m_staticShadowBlasBuffer;
     vk::raii::AccelerationStructureKHR m_staticShadowBlas = nullptr;
 

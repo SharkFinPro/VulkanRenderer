@@ -1,6 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-#include "../common/AlphaCutoff.glsl"
+#include "CutoutPixel.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D texSampler;
 
@@ -11,7 +11,7 @@ layout(location = 0) out uvec4 outColor;
 
 void main()
 {
-  if (texture(texSampler, fragTexCoord).a < ALPHA_CUTOFF)
+  if (isCutOut(texture(texSampler, fragTexCoord).a))
   {
     discard;
   }

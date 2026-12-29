@@ -26,6 +26,9 @@ layout(location = 0) rayPayloadInEXT RayPayload payload;
 
 hitAttributeEXT vec2 barycentrics;
 
+// The pipeline is built once, so its ray queries always allow for cut-out casters
+const bool hasAlphaCutouts = true;
+
 #include "HitShading.glsl"
 #include "GlassContact.glsl"
 
@@ -63,6 +66,8 @@ void main()
   const int depth = payload.depth;
   // The cone's width at the hit, also read now: it is the width where the secondary rays start
   const float hitWidth = coneWidthAt(payload.coneWidth, payload.coneSpread, gl_HitTEXT);
+
+  tracedConeWidth = hitWidth;
 
   MeshInfo info = meshInfos[gl_InstanceCustomIndexEXT];
 
