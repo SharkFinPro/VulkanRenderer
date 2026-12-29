@@ -15,7 +15,7 @@ void main()
 {
   const uint object = objectSlot();
 
-  fragTexCoord = inTexCoord;
+  fragTexCoord = transformTextureCoord(inTexCoord, objects[object].textureTransform);
   pickId = objects[object].pickId;
   fragAlphaCutoff = objects[object].alphaCutoff;
   fragObjectFlags = objects[object].flags;

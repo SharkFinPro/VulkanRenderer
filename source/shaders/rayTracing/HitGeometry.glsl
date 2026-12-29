@@ -15,6 +15,7 @@ struct Vertex {
 };
 
 struct MeshInfo {
+  vec4 textureTransform; // The object's texture scale and offset (transformTextureCoord)
   uint vertexOffset;
   uint indexOffset;
   uint textureIndex;
@@ -42,6 +43,7 @@ layout(binding = 5, set = 0) readonly buffer MeshInfoBuffer {
   MeshInfo meshInfos[];
 };
 
+#include "../common/TextureTransform.glsl"
 #include "HitAttributes.glsl"
 #include "TracedTextures.glsl"
 
@@ -72,7 +74,9 @@ HitTriangle hitTriangle(MeshInfo info, uint primitive, vec2 barycentrics, mat4x3
   tri.v1 = vertices[info.vertexOffset + i1];
   tri.v2 = vertices[info.vertexOffset + i2];
 
-  tri.texCoord = tri.bary.x * tri.v0.texCoord + tri.bary.y * tri.v1.texCoord + tri.bary.z * tri.v2.texCoord;
+  const vec2 modelTexCoord =
+    tri.bary.x * tri.v0.texCoord + tri.bary.y * tri.v1.texCoord + tri.bary.z * tri.v2.texCoord;
+  tri.texCoord = transformTextureCoord(modelTexCoord, info.textureTransform);
 
   const mat3 linear = mat3(objectToWorld);
   const vec3 edge1 = linear * (tri.v1.pos - tri.v0.pos);
@@ -82,8 +86,10 @@ HitTriangle hitTriangle(MeshInfo info, uint primitive, vec2 barycentrics, mat4x3
   const vec3 along = coneAlongAxis(rayDirection, faceNormal, hitWidth);
   const vec2 uvEdge1 = tri.v1.texCoord - tri.v0.texCoord;
   const vec2 uvEdge2 = tri.v2.texCoord - tri.v0.texCoord;
-  tri.gradAcross = footprintGradient(across, edge1, edge2, uvEdge1, uvEdge2);
-  tri.gradAlong = footprintGradient(along, edge1, edge2, uvEdge1, uvEdge2);
+  // The gradients take the transform's scale too, which picks the mip level
+  const vec2 scale = info.textureTransform.xy;
+  tri.gradAcross = scale * footprintGradient(across, edge1, edge2, uvEdge1, uvEdge2);
+  tri.gradAlong = scale * footprintGradient(along, edge1, edge2, uvEdge1, uvEdge2);
 
   return tri;
 }

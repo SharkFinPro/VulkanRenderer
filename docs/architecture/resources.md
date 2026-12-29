@@ -28,6 +28,8 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
 - A `Material` holds a texture and specular map with the descriptor set that binds them. `AssetManager` keeps one per
   (texture, specular map) pair (weakly, so it lives as long as a render object uses it), and draws bind a material's
   set only when it changes.
+- A render object also has a [texture transform](rendering.md#texture-transform), which moves and scales its material's
+  textures over its model.
 
 ## Fonts and text
 

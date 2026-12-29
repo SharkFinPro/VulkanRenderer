@@ -18,6 +18,8 @@
 // --mirror-floor     makes the floor reflect the fence, seen when ray tracing
 // --outline          outlines the fence
 // --velocity         shows the velocity buffer while the camera slides sideways
+// --texture-offset X --texture-scale S --texture-scroll V
+//                    offsets, scales and scrolls (in u, per second) the fence's texture
 // --frames N         runs N frames and exits
 #include <source/VulkanEngine.h>
 #include <source/components/assets/AssetManager.h>
@@ -59,6 +61,9 @@ namespace {
   struct Options {
     std::string light = "directional";
     float distance = 6.0f;
+    float textureOffset = 0.0f;
+    float textureScale = 1.0f;
+    float textureScroll = 0.0f;
     uint32_t frames = 0;
     uint32_t onFrom = 0;
     uint32_t offFrom = UINT32_MAX;
@@ -151,6 +156,9 @@ namespace {
   {
     if (flag == "--light") options.light = value;
     else if (flag == "--distance") options.distance = std::stof(value);
+    else if (flag == "--texture-offset") options.textureOffset = std::stof(value);
+    else if (flag == "--texture-scale") options.textureScale = std::stof(value);
+    else if (flag == "--texture-scroll") options.textureScroll = std::stof(value);
     else if (flag == "--frames") options.frames = static_cast<uint32_t>(std::stoul(value));
     else if (flag == "--on-from") options.onFrom = static_cast<uint32_t>(std::stoul(value));
     else if (flag == "--off-from") options.offFrom = static_cast<uint32_t>(std::stoul(value));
@@ -276,6 +284,9 @@ namespace {
       .light = createLight(*renderer.getLightingManager(), options)
     };
 
+    scene.fence->setTextureOffset(glm::vec2(options.textureOffset, 0.0f));
+    scene.fence->setTextureScale(glm::vec2(options.textureScale));
+    scene.fence->setTextureScroll(glm::vec2(options.textureScroll, 0.0f));
     scene.floor->setReflectivity(options.mirrorFloor ? 0.5f : 0.0f);
 
     if (options.glass)

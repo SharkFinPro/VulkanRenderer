@@ -18,7 +18,7 @@ void main()
 {
   const uint object = objectSlot();
 
-  fragTexCoord = inTexCoord;
+  fragTexCoord = transformTextureCoord(inTexCoord, objects[object].textureTransform);
   fragAlphaCutoff = objects[object].alphaCutoff;
 
   // As Shadow.vert computes it

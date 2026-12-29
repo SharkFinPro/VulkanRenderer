@@ -2,7 +2,9 @@
 #define VKE_OBJECTTABLE_H
 
 #include "components/pipelines/uniformBuffers/MappedStorageBuffer.h"
+#include <glm/mat3x4.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec4.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -17,8 +19,11 @@ namespace vke {
   // One entry of the object table, as the shaders read it (ObjectData in shaders/common/SceneData.glsl, std430).
   struct ObjectData {
     glm::mat4 model;
-    // mat4(transpose(inverse(mat3(model)))), so the shaders never invert a matrix per vertex or fragment
-    glm::mat4 normalMatrix;
+    // transpose(inverse(mat3(model))), so the shaders never invert a matrix per vertex or fragment; each column is
+    // padded to 16 bytes, as std430 lays out a mat3
+    glm::mat3x4 normalMatrix;
+    // The object's texture scale (xy) and offset (zw), as RenderObject::getTextureTransform; identity for surfaces
+    glm::vec4 textureTransform { 1.0f, 1.0f, 0.0f, 0.0f };
     // The 1-based picking id of the submission, or 0 when it is not pickable
     uint32_t pickId;
     // The object's reflectivity, which only the ray traced views' G-buffer reads
@@ -29,7 +34,9 @@ namespace vke {
     float alphaCutoff;
   };
 
-  static_assert(sizeof(ObjectData) == 144, "ObjectData must match the std430 layout in SceneData.glsl");
+  static_assert(sizeof(ObjectData) == 144 && offsetof(ObjectData, textureTransform) == 112 &&
+                  offsetof(ObjectData, pickId) == 128,
+                "ObjectData must match the std430 layout in SceneData.glsl");
 
   // The per-frame data the object shaders read through the scene set: the table of object data (binding 0) and the draw
   // slots (binding 2). A draw's first instance indexes the draw slots, whose entry is the object's index in the table,

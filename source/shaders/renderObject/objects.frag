@@ -12,7 +12,7 @@
 #include "../common/SceneData.glsl"
 
 layout(location = 0) in vec3 fragPos;
-layout(location = 1) in vec2 fragTexCoord;
+layout(location = 4) in vec2 fragTextureCoord;
 layout(location = 2) in vec3 fragNormal;
 // Written by the shared vertex shader; only some fragment shaders need the object
 layout(location = 3) flat in uint fragObject;
@@ -23,10 +23,10 @@ void main()
 {
   vec3 texColor;
   vec3 specColor;
-  sampleObjectMaterial(fragTexCoord, texColor, specColor);
+  sampleObjectMaterial(fragTextureCoord, texColor, specColor);
 
   // After the samples above, whose implicit derivatives a discard would leave undefined
-  if (isAlphaCutout && texture(texSampler, fragTexCoord).a < objects[fragObject].alphaCutoff)
+  if (isAlphaCutout && texture(texSampler, fragTextureCoord).a < objects[fragObject].alphaCutoff)
   {
     discard;
   }

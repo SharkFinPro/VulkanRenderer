@@ -137,7 +137,7 @@ namespace {
   {
     return {
       .model = model,
-      .normalMatrix = glm::mat4(glm::transpose(glm::inverse(glm::mat3(model)))),
+      .normalMatrix = glm::mat3x4(glm::transpose(glm::inverse(glm::mat3(model)))),
       .pickId = pickId,
       .reflectivity = 0.0f,
       .flags = 0,
@@ -610,6 +610,10 @@ namespace vke {
     entry.flags = objectFlags(model, object.isTwoSided()) |
                   (alphaCutoff > 0.0f && !object.isTwoSided() ? s_objectCullBackFlag : 0u);
     entry.alphaCutoff = alphaCutoff;
+
+    // One time for the whole frame, so every submission, view and pass sees the texture at the same place
+    object.advanceTextureScroll(m_frameTime);
+    entry.textureTransform = object.getTextureTransform();
 
     if (previousEntry)
     {
@@ -1949,7 +1953,9 @@ namespace vke {
 
   void Renderer3D::advanceFoliageTime(const std::chrono::steady_clock::time_point now)
   {
-    const float foliageTime = std::chrono::duration<float>(now - m_foliageEpoch).count();
+    m_frameTime = std::chrono::duration<double>(now - m_foliageEpoch).count();
+
+    const auto foliageTime = static_cast<float>(m_frameTime);
 
     // The first frame has no frame before it, so the velocity prepass sees no sway
     m_previousFoliageTime = m_hasFoliageTime ? m_foliageTime : foliageTime;

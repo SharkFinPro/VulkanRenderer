@@ -432,8 +432,11 @@ the transform.
 - Known limits: anything the velocity prepass does not draw (particles, smoke, lines, the grid, 2D, the cloud, the
   crosses and snake pipelines, and what ray tracing draws without a raster twin) has the camera's own motion, so a
   moving one smears or ghosts until the clip catches up, and a transparent effect behind which the history shows
-  ghosts; a fern whose params the application changes between frames is not tracked ([foliage.md](foliage.md)); and
-  a ray traced view is anti-aliased by one sample a frame, so its edges settle over the 8 phases.
+  ghosts; a scrolled texture ([Texture transform](#texture-transform)) has no velocity of its own, its surface being
+  still, so history softens a moving one (the `conveyor` belt keeps 68 to 76% of its still sharpness, from a quarter of
+  a pixel to 16 pixels a frame; neighborhood clipping keeps it from trailing); a fern whose params the application
+  changes between frames is not tracked ([foliage.md](foliage.md)); and a ray traced view is anti-aliased by one sample
+  a frame, so its edges settle over the 8 phases.
 
 ## Volumetric fog
 
@@ -526,9 +529,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 ## The scene set
 
 - Every pass that draws render objects reads them from the per-frame scene set (set 0): an object table, one
-  `ObjectData` (model matrix, normal matrix, picking id; `ObjectTable.h`, `shaders/common/SceneData.glsl`) per render
-  submission in submission order, followed by one per `renderOutline` submission, then one per volume surface
-  submission ([volume-surfaces.md](volume-surfaces.md)).
+  `ObjectData` (model and normal matrices, texture transform, picking id; `ObjectTable.h`,
+  `shaders/common/SceneData.glsl`) per render submission in submission order, followed by one per `renderOutline`
+  submission, then one per volume surface submission ([volume-surfaces.md](volume-surfaces.md)).
 - The table is a persistently mapped storage buffer per frame in flight (grow-only, power-of-two, retired through
   the deferred queue when replaced), next to the camera view and projection in a uniform buffer and a draw-slot
   buffer (`DrawSlots`, binding 2; same persistently mapped, grow-only policy). `ObjectTable` owns all of them; the two
@@ -536,6 +539,22 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - `Renderer3D::updateSceneData` writes all of them once per frame before the first pass, since a buffer can't be
   replaced once commands using the set are recorded. The camera and [sky](#sky) uniforms are the exception: they
   hold the current view's, recorded by command per view.
+
+## Texture transform
+
+- A `RenderObject` has a texture offset, scale and scroll speed: the object's texture and specular map are sampled at
+  `uv * scale + offset + scrolled` (`RenderObject::setTextureOffset` documents which pipelines follow it). It is four
+  floats in the object's `ObjectData` (and `MeshInfo` for rays): no pipeline, descriptor or geometry change, and draws
+  stay instanced across objects with different values.
+- `shaders/common/TextureTransform.glsl` holds the one formula. Raster applies it in the vertex shaders (the scene
+  pass, the G-buffer, the textured plane's velocity, cut out picking and outlines), so fragments pay nothing and the
+  derivatives are scaled with it; `magnifyWhirlMosaic` applies it where it samples. Traced hits transform the
+  interpolated coordinate and scale the gradients that pick the mip level (`HitGeometry.glsl`). A pass that
+  starts to sample an object's texture, such as a cut out shadow, goes through the same include.
+- The engine accumulates the scroll (`utilities/TextureScroll.h`, headless test `textureScroll`): at each submission
+  `Renderer3D` adds the speed times the time since the last one, on the frame's one clock (the foliage's, taken by
+  `createNewFrame`), so all views and passes agree and more submissions add nothing. The distance is kept in double
+  precision within two texture repeats (`s_textureScrollWrap`), which repeating and mirrored samplers cannot show.
 
 ## Draw lists, sorting and culling
 
