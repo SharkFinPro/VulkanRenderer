@@ -472,7 +472,8 @@ namespace {
       const float x = (static_cast<float>(i % columns) - static_cast<float>(columns - 1) * 0.5f) * options.spread;
       const float scale = objectScale(options, *object->getModel());
       object->setScale(scale);
-      object->setPosition(glm::vec3(x, 0.0f, rowDepth(options, i / columns)) - objectCenter(options, *object->getModel()) * scale);
+      object->setPosition(glm::vec3(x, 0.0f, rowDepth(options, i / columns)) -
+                          objectCenter(options, *object->getModel()) * scale);
       scene.objects.push_back(object);
     }
   }
