@@ -49,7 +49,8 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
     `static_assert`s)
   - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
     the kind's pipeline (`foliageLayout` reads these files)
-  - `common/TextureTransform.glsl` is compiled as C++ (`textureScroll`, which checks `ObjectData` and `MeshInfo` too)
+  - `common/TextureTransform.glsl` is compiled as C++ (`textureScroll`, which checks `ObjectData`,
+    `MeshInfo` and the traced `Vertex` too)
 - `rayTracing/Refraction.glsl` holds how glass bends a ray, in the subset GLSL and GLM share: the `refraction` check
   compiles it as C++ and reads `object.rchit` and `RayQueryShading.glsl`.
 - `RayQueryShading.glsl` shares the hit shaders' includes: change traced shading there, with no `gl_*` ray tracing
@@ -59,9 +60,8 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
   `common/SurfaceLighting.glsl`; keep them there, so forward and deferred views light alike.
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`
   by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike (and `ObjectMaterial.glsl` and
-  `VolumeSurfaceMaterial.glsl` by the forward and G-buffer shaders). Keep them shared, as foliage
-  shares its shape (`foliage/<Kind>.glsl`, vertex and generator shaders) and shading (`foliage/FoliageShading.glsl`,
-  `Foliage.frag` and the foliage hit shaders); see [foliage.md](../../docs/architecture/foliage.md).
+  `VolumeSurfaceMaterial.glsl` by the forward and G-buffer shaders). Keep them shared, as
+  [foliage](../../docs/architecture/foliage.md) is.
 - A TLAS instance mask is bit 7 (0x80, `rayTracing/InstanceMasks.glsl`, `s_shadowCasterInstanceMask`) for a shadow
   caster and bits 0..6 (0x7F) for the view classes that see it. Shadow rays and ray queries use `shadowCasterMask`; a
   view's primary rays use the camera block's `cullMask` and every other ray traces with `payload.cullMask`

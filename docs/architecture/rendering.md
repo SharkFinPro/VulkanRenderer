@@ -70,7 +70,7 @@ shadow maps for the rendered views' cameras
    else the first rendered one) and hold only the submissions whose view mask includes it.
    `getVolumeChunkCounts()` reports the first rendered view's counts.
 3. The point and spot light shadow maps once (raster, or any view has fog), then under ray tracing its preparation
-   once (foliage triangles, merged geometry, TLAS, cloud uniform).
+   once (foliage triangles, static shadow BLAS, TLAS, cloud uniform).
 4. For each view, in a "View" GPU span: its camera uniforms, then (when it has cascades) its directional light shadow
    maps, its
    viewport, picking (the picking view only), its outline mask, then the scene into its target in this order: what is
@@ -806,10 +806,16 @@ both paths show the same background, and a ray traced frame with nothing to trac
   anisotropically. No hit shader calls `texture()`, which would read mip 0. Known limit: curved mirrors and glass do
   not widen or narrow the cone.
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
-  them, grow-only), records the TLAS build into the frame's command buffer, and re-merges model geometry only when a
-  model it hasn't merged is traced, so a steady scene allocates nothing and never waits on the queue. It rewrites
-  only the current frame's descriptor set (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may
-  still be in use.
+  them, grow-only) and records the TLAS build into the frame's command buffer, so a steady scene allocates nothing and
+  never waits on the queue. It rewrites only the current frame's descriptor set
+  (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may still be in use.
+- A hit on an object reads its triangle from the model's own vertex and index buffers, the ones raster draws, so ray
+  tracing keeps no copy of the geometry. Each object's `MeshInfo` (binding 5 of the ray tracing set, in the order of the
+  TLAS instances) carries the two buffers' device addresses, read through `ModelVertexRef` and `IndexRef`
+  (`HitGeometry.glsl`), as a volume surface chunk's `VolumeChunkInfo` does. The shader's `Vertex` is `Vertex.h`'s: a
+  `static_assert` there and the `textureScroll` check hold both to one std430 layout. A frame's instances and mesh infos
+  come from the same submissions, and a released model is retired whole, so its buffers live as long as its BLAS does
+  for every frame that traces it.
 - The traced textures (object textures, specular maps and foliage textures) share one array in binding 11 of the ray
   tracing set. Its size is `PhysicalDevice::getRayTracingTextureCapacity()`: the smallest of the device's sampler and
   sampled image limits per stage and per set, less a reserve for the other bindings, capped at 8192

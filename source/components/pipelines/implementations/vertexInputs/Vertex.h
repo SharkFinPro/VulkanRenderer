@@ -5,6 +5,7 @@
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
+#include <cstddef>
 
 namespace vke {
 
@@ -87,6 +88,10 @@ namespace vke {
       return {{ full[0], full[2] }};
     }
   };
+
+  static_assert(sizeof(Vertex) == 48 && offsetof(Vertex, pos) == 0 && offsetof(Vertex, normal) == 16 &&
+                offsetof(Vertex, texCoord) == 32,
+                "Vertex must match the std430 layout in rayTracing/HitGeometry.glsl");
 
 } // namespace vke
 

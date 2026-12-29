@@ -1,7 +1,7 @@
 // Headless checks of the texture offset, scale and scroll: the accumulation (utilities/TextureScroll.h), the transform
-// the shaders apply (common/TextureTransform.glsl, compiled here as C++), the std430 layouts that carry it, and that
-// every shader that samples an object's texture goes through it and the renderer fills it in. No engine, no GPU: ctest
-// runs this.
+// the shaders apply (common/TextureTransform.glsl, compiled here as C++), the std430 layouts that carry it and the
+// vertices the hit shaders apply it to, and that every shader that samples an object's texture goes through it and the
+// renderer fills it in. No engine, no GPU: ctest runs this.
 #include "utilities/TextureScroll.h"
 #include <glm/geometric.hpp>
 #include <algorithm>
@@ -176,7 +176,10 @@ namespace {
     };
 
     const std::map<std::string, Type> types {
-      { "mat4", { 64, 16 } }, { "mat3", { 48, 16 } }, { "vec4", { 16, 16 } }, { "vec2", { 8, 8 } }, { "uint", { 4, 4 } }, { "float", { 4, 4 } }
+      { "mat4", { 64, 16 } }, { "mat3", { 48, 16 } }, { "vec4", { 16, 16 } }, { "vec3", { 12, 16 } }, { "vec2", { 8, 8 } },
+      { "uint", { 4, 4 } }, { "float", { 4, 4 } },
+      // Buffer references are 64-bit addresses
+      { "ModelVertexRef", { 8, 8 } }, { "IndexRef", { 8, 8 } }
     };
 
     const std::string source = readShader(shader);
@@ -202,7 +205,7 @@ namespace {
     return layout;
   }
 
-  // The numbers ObjectTable.h and RayTracer.h assert of their structs
+  // The numbers ObjectTable.h, RayTracer.h and Vertex.h assert of their structs
   void checkLayouts()
   {
     const Layout object = layoutOf("common/SceneData.glsl", "ObjectData");
@@ -212,7 +215,17 @@ namespace {
 
     const Layout mesh = layoutOf("rayTracing/HitGeometry.glsl", "MeshInfo");
     check(mesh.size == 64, "MeshInfo is 64 bytes");
-    check(mesh.offsets.at("textureTransform") == 0 && mesh.offsets.at("vertexOffset") == 16, "MeshInfo's offsets");
+    check(mesh.offsets.at("textureTransform") == 0 && mesh.offsets.at("vertexBuffer") == 16 &&
+          mesh.offsets.at("indexBuffer") == 24 && mesh.offsets.at("textureIndex") == 32, "MeshInfo's offsets");
+
+    // The hit shaders read the vertex buffers rasterization binds, so the array stride (the size) has to match too
+    const Layout vertex = layoutOf("rayTracing/HitGeometry.glsl", "Vertex");
+    check(vertex.size == 48, "Vertex is 48 bytes");
+    check(vertex.offsets.at("pos") == 0 && vertex.offsets.at("normal") == 16 && vertex.offsets.at("texCoord") == 32,
+          "Vertex's offsets");
+    check(readShader("rayTracing/HitGeometry.glsl").find(
+            "layout(buffer_reference, std430) readonly buffer ModelVertexRef {\n  Vertex vertices[];\n};") !=
+          std::string::npos, "the vertices are read as std430");
   }
 
   // A pass that samples an object's texture without the transform would show it somewhere else than the others

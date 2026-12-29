@@ -20,6 +20,9 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
   file with no meshes or no triangles throws `std::runtime_error`. A model also comes from
   `AssetManager::createModel` with vertices and triangle indices held in memory (validated, `std::invalid_argument`
   otherwise), with the same buffers and BLAS as a loaded one.
+- A `Model`'s vertices and indices are copied from one staging buffer in one submission, which also builds the BLAS on a
+  device that ray traces, and whose barrier covers every later reader: draws, builds and the hit shaders, which read
+  the buffers through `getVertexBufferAddress` and `getIndexBufferAddress`.
   `Model::getBounds` gives a model's local-space bounds, and `Model::isDoubleSided` whether the file marks a material
   double-sided (`AI_MATKEY_TWOSIDED`; any mesh counts, since they draw as one). The application decides what to do
   with it ([two-sided objects](rendering.md#two-sided-objects)). `Model::getAlphaCutoff` likewise reports a glTF

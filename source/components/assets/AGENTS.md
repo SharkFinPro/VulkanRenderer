@@ -13,7 +13,8 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
 - `RenderObject` and `VolumeSurface` carry a `TransformHistory` the renderer writes while it records (the matrices of
   the last two frames, for the velocity buffer). It is renderer state, not the application's: nothing else sets it.
   So is a `RenderObject`'s scrolled distance (`advanceTextureScroll`).
-- `Model` is the synchronous path (CPU arrays, BLAS built and waited for at creation); `Mesh` is the non-blocking one
+- `Model` is the synchronous path (CPU arrays, BLAS built and waited for at creation), and rays read its buffers by
+  address, so they must stay until the last frame that traces it; `Mesh` is the non-blocking one
   through the upload queue, and `Mesh::draw` on a mesh that is not ready is skipped, not an error.
 - Image files are read through `loadImageFile` (`textures/ImageFile.h`) only; it is the one translation unit with the
   stb implementation and must stay free of the engine and the GPU so the `imageFile` check can compile it.
