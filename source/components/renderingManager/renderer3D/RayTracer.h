@@ -52,7 +52,12 @@ namespace vke {
     float padding = 0.0f;
   };
 
-  static_assert(sizeof(MeshInfo) == 64 && offsetof(MeshInfo, vertexAddress) == 16 && offsetof(MeshInfo, textureIndex) == 32,
+  static_assert(sizeof(MeshInfo) == 64 && offsetof(MeshInfo, textureTransform) == 0 &&
+                offsetof(MeshInfo, vertexAddress) == 16 && offsetof(MeshInfo, indexAddress) == 24 &&
+                offsetof(MeshInfo, textureIndex) == 32 && offsetof(MeshInfo, specularIndex) == 36 &&
+                offsetof(MeshInfo, reflectivity) == 40 && offsetof(MeshInfo, refractivity) == 44 &&
+                offsetof(MeshInfo, indexOfRefraction) == 48 && offsetof(MeshInfo, flags) == 52 &&
+                offsetof(MeshInfo, alphaCutoff) == 56 && offsetof(MeshInfo, padding) == 60,
                 "MeshInfo must match the std430 layout in HitGeometry.glsl");
 
   // One displayed chunk of a volume surface: its mesh (which must have a BLAS), the surface's model matrix and its TLAS
@@ -91,10 +96,10 @@ namespace vke {
     ~RayTracer();
 
     // The part of ray tracing that does not depend on the view, recorded once per frame: the foliage triangles and their
-    // BLAS, the static shadow BLAS when it changes, the TLAS and the barrier that orders them before the traces. renderInfo gives the command
-    // buffer and the frame. False when there was nothing to trace, which leaves traceView with nothing to do.
-    // objectInstanceMasks holds the TLAS instance mask of each render object, and objectAlphaCutoffs the alpha it is
-    // cut out below (0 for none), in the same order.
+    // BLAS, the static shadow BLAS when it changes, the TLAS and the barrier that orders them before the traces.
+    // renderInfo gives the command buffer and the frame. False when there was nothing to trace, which leaves traceView
+    // with nothing to do. objectInstanceMasks holds the TLAS instance mask of each render object, and
+    // objectAlphaCutoffs the alpha it is cut out below (0 for none), in the same order.
     [[nodiscard]] bool prepare(const RenderInfo* renderInfo,
                                const std::shared_ptr<PipelineManager>& pipelineManager,
                                const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
