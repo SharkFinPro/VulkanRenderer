@@ -87,6 +87,8 @@ namespace vke {
     m_descriptorAllocator = std::make_shared<DescriptorAllocator>(*m_logicalDevice);
 
     createDescriptorSetLayouts();
+
+    m_memoryReclaimerId = m_logicalDevice->addMemoryReclaimer([this] { retireReleasedGeometry(); });
   }
 
   std::shared_ptr<Texture2D> AssetManager::loadTexture(const char* path,
@@ -186,17 +188,17 @@ namespace vke {
 
   void AssetManager::release(std::shared_ptr<RenderObject> renderObject)
   {
-    queueRelease(std::move(renderObject));
+    queueRelease(m_releasedObjects, std::move(renderObject));
   }
 
   void AssetManager::release(std::shared_ptr<Model> model)
   {
-    queueRelease(std::move(model));
+    queueRelease<void>(m_releasedGeometry, std::move(model));
   }
 
   void AssetManager::release(std::shared_ptr<Mesh> mesh)
   {
-    queueRelease(std::move(mesh));
+    queueRelease<void>(m_releasedGeometry, std::move(mesh));
   }
 
   void AssetManager::release(std::shared_ptr<VolumeSurface> surface)
@@ -206,17 +208,17 @@ namespace vke {
       surface->cancel();
     }
 
-    queueRelease(std::move(surface));
+    queueRelease<void>(m_releasedResources, std::move(surface));
   }
 
   void AssetManager::release(std::shared_ptr<Texture> texture)
   {
-    queueRelease(std::move(texture));
+    queueRelease<void>(m_releasedResources, std::move(texture));
   }
 
   void AssetManager::release(std::shared_ptr<Texture2D> texture)
   {
-    queueRelease(std::move(texture));
+    queueRelease<void>(m_releasedResources, std::move(texture));
   }
 
   void AssetManager::updateVolumeSurfaces()
@@ -247,27 +249,36 @@ namespace vke {
 
     // A retired render object leaves its texture and model sole-owned only once the device destroys it, so
     // they are retired by a later call.
-    const auto firstSoleOwned = std::stable_partition(m_releasedResources.begin(), m_releasedResources.end(), [](const std::shared_ptr<void>& resource) {
-      return resource.use_count() != 1;
-    });
+    const bool retiredObjects = retireSoleOwned(m_releasedObjects);
+    const bool retiredGeometry = retireSoleOwned(m_releasedGeometry);
+    const bool retiredResources = retireSoleOwned(m_releasedResources);
 
-    const bool retiredAny = firstSoleOwned != m_releasedResources.end();
+    return retiredObjects || retiredGeometry || retiredResources;
+  }
 
-    for (auto it = firstSoleOwned; it != m_releasedResources.end(); ++it)
+  void AssetManager::retireReleasedGeometry()
+  {
+    for (const std::shared_ptr<RenderObject>& object : m_releasedObjects)
     {
-      m_logicalDevice->retire(std::move(*it));
+      if (object.use_count() == 1)
+      {
+        queueRelease<void>(m_releasedResources, object->getMaterial());
+      }
     }
 
-    m_releasedResources.erase(firstSoleOwned, m_releasedResources.end());
-
-    return retiredAny;
+    retireSoleOwned(m_releasedObjects);
+    retireSoleOwned(m_releasedGeometry);
   }
 
   void AssetManager::destroyVulkanObjects()
   {
+    m_logicalDevice->removeMemoryReclaimer(m_memoryReclaimerId);
+
     m_volumeSurfaces.clear();
     m_materials.clear();
     m_fonts.clear();
+    m_releasedObjects.clear();
+    m_releasedGeometry.clear();
     m_releasedResources.clear();
     m_defaultVolumePalette.reset();
 
@@ -692,7 +703,9 @@ namespace vke {
     m_commandPool = m_logicalDevice->createCommandPool(poolInfo);
   }
 
-  void AssetManager::queueRelease(std::shared_ptr<void> resource)
+  template <typename T>
+  void AssetManager::queueRelease(std::vector<std::shared_ptr<T>>& queue,
+                                  std::shared_ptr<T> resource) const
   {
     // After shutdown the resource is simply dropped: it has nothing left to destroy
     if (!resource || isShutDown())
@@ -700,14 +713,33 @@ namespace vke {
       return;
     }
 
-    const auto alreadyQueued = std::ranges::any_of(m_releasedResources, [&resource](const std::shared_ptr<void>& queued) {
+    const auto alreadyQueued = std::ranges::any_of(queue, [&resource](const std::shared_ptr<T>& queued) {
       return !queued.owner_before(resource) && !resource.owner_before(queued);
     });
 
     if (!alreadyQueued)
     {
-      m_releasedResources.push_back(std::move(resource));
+      queue.push_back(std::move(resource));
     }
+  }
+
+  template <typename T>
+  bool AssetManager::retireSoleOwned(std::vector<std::shared_ptr<T>>& queue) const
+  {
+    const auto firstSoleOwned = std::stable_partition(queue.begin(), queue.end(), [](const std::shared_ptr<T>& resource) {
+      return resource.use_count() != 1;
+    });
+
+    const bool retiredAny = firstSoleOwned != queue.end();
+
+    for (auto it = firstSoleOwned; it != queue.end(); ++it)
+    {
+      m_logicalDevice->retire(std::move(*it));
+    }
+
+    queue.erase(firstSoleOwned, queue.end());
+
+    return retiredAny;
   }
 
   std::shared_ptr<Material> AssetManager::getMaterial(const std::shared_ptr<Texture2D>& texture,

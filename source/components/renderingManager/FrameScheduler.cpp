@@ -10,10 +10,14 @@ namespace vke {
     : DeviceObject(std::move(logicalDevice)), m_profiler(std::move(profiler))
   {
     createSemaphores();
+
+    m_logicalDevice->setFrameProgress([this](const bool waitForSubmitted) { return getProgress(waitForSubmitted); });
   }
 
   void FrameScheduler::destroyVulkanObjects()
   {
+    m_logicalDevice->setFrameProgress(nullptr);
+
     m_renderFinishedSemaphores.clear();
     m_imageAvailableSemaphores.clear();
     m_timelineSemaphore.clear();
@@ -109,7 +113,7 @@ namespace vke {
   }
 
   void FrameScheduler::submitSwapchainCommandBuffer(const uint32_t imageIndex,
-                                                    const vk::CommandBuffer commandBuffer) const
+                                                    const vk::CommandBuffer commandBuffer)
   {
     // The views' display images are sampled in the fragment shader (a view's ImGui window /
     // offscreenToSwapchain); the swapchain image is first written as a color attachment.
@@ -160,9 +164,11 @@ namespace vke {
     };
 
     m_logicalDevice->submitToGraphicsQueue(submitInfo);
+
+    m_lastSubmittedFrame = m_frameNumber;
   }
 
-  void FrameScheduler::submitFrameEndWithoutSwapchain() const
+  void FrameScheduler::submitFrameEndWithoutSwapchain()
   {
     // Graphics queue submission order covers the offscreen pass and detached windows; compute may run on another queue.
     const vk::SemaphoreSubmitInfo waitSemaphoreInfo {
@@ -185,6 +191,8 @@ namespace vke {
     };
 
     m_logicalDevice->submitToGraphicsQueue(submitInfo);
+
+    m_lastSubmittedFrame = m_frameNumber;
   }
 
   vk::Result FrameScheduler::acquireNextImage(const vk::SwapchainKHR swapchain,
@@ -232,8 +240,10 @@ namespace vke {
     }
   }
 
-  void FrameScheduler::completeAbortedFrame() const
+  void FrameScheduler::completeAbortedFrame()
   {
+    m_lastSubmittedFrame = m_frameNumber;
+
     const uint64_t frameEndValue = FrameTimeline::frameEndValue(m_frameNumber);
 
     if (m_timelineSemaphore.getCounterValue() >= frameEndValue)
@@ -252,6 +262,21 @@ namespace vke {
   uint64_t FrameScheduler::frameBaseValue() const
   {
     return FrameTimeline::baseValue(m_frameNumber);
+  }
+
+  FrameProgress FrameScheduler::getProgress(const bool waitForSubmitted) const
+  {
+    if (waitForSubmitted && m_lastSubmittedFrame > 0)
+    {
+      const CpuProfileScope wait(*m_profiler, "Wait to free memory", true);
+
+      waitForTimelineValue(FrameTimeline::frameEndValue(m_lastSubmittedFrame));
+    }
+
+    return {
+      .completedFrame = m_timelineSemaphore.getCounterValue() / FrameTimeline::signalsPerFrame,
+      .recording = m_frameNumber != m_lastSubmittedFrame
+    };
   }
 
   void FrameScheduler::waitForTimelineValue(const uint64_t value) const

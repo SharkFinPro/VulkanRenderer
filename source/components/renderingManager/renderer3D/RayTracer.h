@@ -224,6 +224,9 @@ namespace vke {
     bool m_mergesStaticShadows = true;
     StaticShadowSet m_staticShadowSet;
     std::vector<StaticShadowSet::Caster> m_shadowCasters;
+    // There was no memory for the BLAS; tried again once the memory pressure is gone
+    bool m_staticShadowsOutOfMemory = false;
+    bool m_warnedStaticShadowMemory = false;
 
     // prepare's objectAlphaCutoffs, for the length of that call
     std::span<const float> m_objectAlphaCutoffs;
@@ -239,6 +242,12 @@ namespace vke {
     void updateStaticShadows(const RenderInfo* renderInfo,
                              const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                              std::span<const uint32_t> objectInstanceMasks);
+
+    // Whether to merge this frame: false when merging is off, or waits for memory
+    [[nodiscard]] bool mergesStaticShadowsNow();
+
+    // Leaves every caster its own instance until there is memory for the BLAS again
+    void stopMergingForMemory(const char* error);
 
     // Records the build, ahead of the frame's TLAS build
     void buildStaticShadowBLAS(const RenderInfo* renderInfo,

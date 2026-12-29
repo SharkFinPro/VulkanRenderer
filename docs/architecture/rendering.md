@@ -48,8 +48,10 @@ and update it in the same change when that behavior moves. Mouse picking has its
   are owned once by `RenderTargetLayouts`, so they do not depend on any view. `destroyView` hands the target to the
   deferred destruction queue, so the device is not idled. A resize does the same: a target that already has images is
   replaced by a new target at the new size and retired, while one that was never sized (a new view's first layout) is
-  sized in place (`chooseViewTargetResize`). A target's images are created without a queue submission and transitioned
-  from UNDEFINED by the frame that first renders them. A swapchain rebuild leaves the views' targets alone.
+  sized in place (`chooseViewTargetResize`). With no memory for both targets, the old one makes way before the new one
+  is built ([Running out of memory](resources.md#running-out-of-memory)). A target's images are created
+  without a queue submission and transitioned from UNDEFINED by the frame that first renders them. A swapchain rebuild
+  leaves the views' targets alone.
 - A view with no area (a collapsed or zero-sized window) is not rendered. With no rendered view the frame still records
   the uploads and nothing else.
 
@@ -740,6 +742,7 @@ both paths show the same background, and a ray traced frame with nothing to trac
   Volume surfaces, foliage, the cloud and [cut-out](#alpha-cutout) objects are not merged; one that becomes cut out
   leaves as a moved one does, but may join again once it is not.
   `EngineConfig::Rendering::mergeStaticShadowCasters` (`RenderingManager::setStaticShadowCasterMerging`) turns it off.
+  When there is no memory for the BLAS, the casters keep their own instances until the memory pressure is gone.
 - Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, not opaque, as a
   [cut-out](#alpha-cutout) object's is, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
 - View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced, and casting no shadow),

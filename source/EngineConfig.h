@@ -65,6 +65,14 @@ namespace vke {
       ShadowMapLimits shadowMapLimits;
     } rendering;
 
+    struct Memory {
+      // Bytes of device-local memory (the GPU's own, or its share of system memory on an integrated GPU) for the whole
+      // process to keep to; 0 = automatic: what the driver says this process can use, less a sixteenth, or three
+      // quarters of the memory when the driver doesn't say. More than the driver's figure counts as that figure.
+      // Reported, with how close the use is, in FrameStatistics::memory; passing it is not an error.
+      uint64_t deviceBudgetBytes = 0;
+    } memory;
+
     struct Jobs {
       // Worker threads for engine CPU work; 0 = hardware threads minus two, at least one.
       uint32_t workerCount = 0;

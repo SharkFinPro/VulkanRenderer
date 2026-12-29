@@ -43,14 +43,14 @@ One system each:
   filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon, `--raster` turns ray tracing off,
   `--second-view` docks a "Second View" with a camera of its own beside the scene view, 190 units away at a pillar whose
   sun shadow only that view's cascades reach (with `--sun --raster`). `--tonemap clamp|reinhard|aces|neutral`,
-  `--exposure EV` and `--auto-exposure` set the views' post processing, which Scene Options
-  changes per view; `--bloom`, `--bloom-intensity F` and `--bloom-threshold F` turn bloom on and set it, and
-  `--bloom-toggle N` flips bloom on the first view every N frames (validates create and retire). `--taa`
+  `--exposure EV` and `--auto-exposure` set the views' post processing (per view in Scene Options);
+  `--bloom`, `--bloom-intensity F` and `--bloom-threshold F` set bloom, and
+  `--bloom-toggle N` flips it on the first view every N frames. `--taa`
   turns temporal anti-aliasing on, `--taa-weight F` (0.02 to 0.5) sets its current weight, and the hidden `--taa-toggle
-  N` flips it on the first view every N frames; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for
+  N` flips it; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for
   `cubeMap`, `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
   `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, the shared parser reads them too, and the
-  hidden `--fog-toggle N` flips it on the first view every N frames. `--debug-view velocity` shows the views' velocity
+  hidden `--fog-toggle N` flips it. `--debug-view velocity` shows the views' velocity
   buffer (`gbufferColor`... a G-buffer channel), `--forward` shades its views forward (as in `manyLights`,
   `manyObjects`, `volumeSurface`), and the hidden `--orbit-camera` moves the first view's camera around
   the scene, spins an object and adds a curtain, a textured plane and a fern, so each velocity pipeline draws motion.
@@ -93,12 +93,12 @@ One system each:
   capture shows the scene's colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape
   alone), `transform` (ellipses beside rectangles under the same transforms), `alpha` (each kind at half alpha on
   black) and `order` (shapes of different kinds and text under see-through ones).
-- `clouds`: a ray traced cloud over a ground. `--row` passes a row of cubes through a small one, `--shadows` casts its
-  shadow across a floor object and a volume surface, `--freeze` holds it still so captures compare; `--camera X,Y,Z`
+- `clouds`: a ray traced cloud over a ground. `--row` passes cubes through a small one, `--shadows` casts its
+  shadow on a floor and a volume surface, `--freeze` stops it; `--camera X,Y,Z`
   and `--frames N` as in `glass`.
 - `sky`: a Sky window switches presets and edits every `SkySettings` value; flags in its `main.cpp` header comment.
-- `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, so a run far
-  from the origin can be compared with one at it; `--light-range R` gives the lights a range.
+- `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, to test far
+  from the origin; `--light-range R` gives the lights a range.
 - `cubeMap`, `crosses`, `magicLens`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
   take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
   whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
@@ -112,7 +112,7 @@ Combine systems into a small interactive app (e.g. `snake`).
 
 ## Benchmarks
 
-They measure CPU cost. `--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and
+`--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and
 the present mode (`mailbox` if not given, since vsync would hold the timings); `--frames N` prints a summary of
 per-frame timings, excluding the first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, and
 exits.
@@ -122,12 +122,12 @@ exits.
   `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
-- `memoryStress` fills device memory with large models and textures; exits 3 when out of it. Flags: its `main.cpp`
-  header comment.
+- `memoryStress` fills device memory with large models and textures; exits 3 when out of it. `--reload` releases the
+  scene and loads it again. Flags: its `main.cpp` header comment.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes;
   its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles).
   `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and exits non-zero on a wrong shadow map count.
   It takes none of the flags above except `--frames`.
 - `meshStream` streams small procedural meshes through `createMesh` (`createModel` with `--blocking`) while a
-  small scene renders (`--per-frame N`, `--lifetime N` frames), reporting create-call and frame time and frames until
+  small scene renders (`--per-frame N`, `--lifetime N` frames), reporting times and frames until
   ready, and exits non-zero if a mesh never became ready or stays alive after release.

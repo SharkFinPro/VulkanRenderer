@@ -28,10 +28,15 @@ namespace vke {
   struct MemoryStatistics {
     uint64_t usedBytes = 0;
     uint64_t reservedBytes = 0;
+    // The part of reservedBytes in device-local heaps
+    uint64_t deviceLocalReservedBytes = 0;
     uint32_t allocationCount = 0;
     // The device's maxMemoryAllocationCount
     uint32_t maxAllocationCount = 0;
   };
+
+  // Whether the driver ran out of device memory, host memory or allocations
+  [[nodiscard]] bool isOutOfMemory(const vk::SystemError& error);
 
   // Blocks of one kind serve each other's requests. Buffers and optimally tiled images never share a block, so
   // bufferImageGranularity does not apply.
@@ -108,6 +113,11 @@ namespace vke {
     [[nodiscard]] std::unique_ptr<DeviceMemoryBlock> createBlock(const MemoryBlockKind& kind,
                                                                  uint64_t blockSize,
                                                                  uint64_t size);
+
+    // Takes a block that is about to be freed out of the counts; the lock is held
+    void uncountBlock(const DeviceMemoryBlock& block) noexcept;
+
+    [[nodiscard]] bool isDeviceLocal(uint32_t memoryType) const noexcept;
 
     // Frees the empty blocks and tries once more when the driver is out of memory or allocations
     [[nodiscard]] vk::raii::DeviceMemory allocateDeviceMemory(const vk::MemoryAllocateInfo& allocateInfo);

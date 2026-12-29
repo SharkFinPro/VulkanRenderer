@@ -3,7 +3,9 @@
 #include "components/camera/Camera.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include <cmath>
+#include <memory>
 #include <stdexcept>
+#include <utility>
 
 namespace vke {
 
@@ -249,19 +251,34 @@ namespace vke {
         m_renderTarget->recreateImageResources(extent);
         break;
       case ViewTargetResize::replace:
-      {
-        // Built whole before the old one is retired, so a throw leaves the view its old target
-        auto replacement = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
+        try
+        {
+          replaceRenderTarget(extent);
+        }
+        catch (const vk::OutOfDeviceMemoryError&)
+        {
+          // No memory for both, so the old one, which this frame has not used, makes way first
+          auto imageless = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
 
-        replacement->recreateImageResources(extent);
+          m_logicalDevice->retireFromPreviousFrame(std::exchange(m_renderTarget, std::move(imageless)));
 
-        // Copied rather than moved, so the view still holds the old target if retire throws
-        m_logicalDevice->retire(m_renderTarget);
-
-        m_renderTarget = std::move(replacement);
+          replaceRenderTarget(extent);
+        }
         break;
-      }
     }
+  }
+
+  void View::replaceRenderTarget(const vk::Extent2D extent)
+  {
+    // Built whole before the old one is retired, so a throw leaves the view its old target
+    auto replacement = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
+
+    replacement->recreateImageResources(extent);
+
+    // Copied rather than moved, so the view still holds the old target if retire throws
+    m_logicalDevice->retire(m_renderTarget);
+
+    m_renderTarget = std::move(replacement);
   }
 
 } // namespace vke

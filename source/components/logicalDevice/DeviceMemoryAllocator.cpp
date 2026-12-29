@@ -15,14 +15,6 @@ namespace vke {
     // requirements do not include these.
     constexpr vk::DeviceSize s_deviceAddressAlignment = 256;
 
-    [[nodiscard]] bool isOutOfMemory(const vk::SystemError& error)
-    {
-      const auto result = static_cast<vk::Result>(error.code().value());
-
-      return result == vk::Result::eErrorOutOfDeviceMemory || result == vk::Result::eErrorOutOfHostMemory ||
-             result == vk::Result::eErrorTooManyObjects;
-    }
-
     [[nodiscard]] vk::MemoryAllocateFlagsInfo allocateFlags(const bool deviceAddress)
     {
       return {
@@ -31,6 +23,14 @@ namespace vke {
     }
 
   } // namespace
+
+  bool isOutOfMemory(const vk::SystemError& error)
+  {
+    const auto result = static_cast<vk::Result>(error.code().value());
+
+    return result == vk::Result::eErrorOutOfDeviceMemory || result == vk::Result::eErrorOutOfHostMemory ||
+           result == vk::Result::eErrorTooManyObjects;
+  }
 
   DeviceMemoryAllocator::DeviceMemoryAllocator(const vk::raii::Device& device,
                                                const vk::PhysicalDeviceMemoryProperties& memoryProperties,
@@ -124,14 +124,11 @@ namespace vke {
           continue;
         }
 
-        const uint64_t size = (*block)->ranges.getSize();
+        m_idleBytes -= (*block)->ranges.getSize();
+        uncountBlock(**block);
 
         discarded.push_back(std::move(*block));
         block = blocks.erase(block);
-
-        m_idleBytes -= size;
-        m_statistics.reservedBytes -= size;
-        m_statistics.allocationCount--;
       }
     }
   }
@@ -338,10 +335,12 @@ namespace vke {
                                                      std::unique_ptr<DeviceMemoryBlock> block)
   {
     const uint64_t size = block->ranges.getSize();
+    const bool deviceLocal = isDeviceLocal(block->kind.memoryType);
 
     blocks.push_back(std::move(block));
 
     m_statistics.reservedBytes += size;
+    m_statistics.deviceLocalReservedBytes += deviceLocal ? size : 0;
     m_statistics.allocationCount++;
 
     return *blocks.back();
@@ -360,10 +359,25 @@ namespace vke {
     auto removed = std::move(*found);
     blocks.erase(found);
 
-    m_statistics.reservedBytes -= removed->ranges.getSize();
-    m_statistics.allocationCount--;
+    uncountBlock(*removed);
 
     return removed;
+  }
+
+  void DeviceMemoryAllocator::uncountBlock(const DeviceMemoryBlock& block) noexcept
+  {
+    const uint64_t size = block.ranges.getSize();
+
+    m_statistics.reservedBytes -= size;
+    m_statistics.deviceLocalReservedBytes -= isDeviceLocal(block.kind.memoryType) ? size : 0;
+    m_statistics.allocationCount--;
+  }
+
+  bool DeviceMemoryAllocator::isDeviceLocal(const uint32_t memoryType) const noexcept
+  {
+    const uint32_t heap = m_memoryProperties.memoryTypes[memoryType].heapIndex;
+
+    return static_cast<bool>(m_memoryProperties.memoryHeaps[heap].flags & vk::MemoryHeapFlagBits::eDeviceLocal);
   }
 
   std::unique_ptr<DeviceMemoryBlock> DeviceMemoryAllocator::keepOrRemove(DeviceMemoryBlock& block) noexcept

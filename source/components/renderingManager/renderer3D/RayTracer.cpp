@@ -548,6 +548,7 @@ namespace vke {
   void RayTracer::setStaticShadowCasterMerging(const bool merges)
   {
     m_mergesStaticShadows = merges;
+    m_staticShadowsOutOfMemory = false;
 
     if (!merges)
     {
@@ -586,7 +587,7 @@ namespace vke {
                                       const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                                       const std::span<const uint32_t> objectInstanceMasks)
   {
-    if (!m_mergesStaticShadows)
+    if (!mergesStaticShadowsNow())
     {
       return;
     }
@@ -616,12 +617,40 @@ namespace vke {
       {
         buildStaticShadowBLAS(renderInfo, renderObjects);
       }
+      catch (const vk::OutOfDeviceMemoryError& error)
+      {
+        stopMergingForMemory(error.what());
+      }
       catch (...)
       {
         // Nothing was built, so nothing is merged
         m_staticShadowSet = {};
         throw;
       }
+    }
+  }
+
+  bool RayTracer::mergesStaticShadowsNow()
+  {
+    if (m_staticShadowsOutOfMemory && m_logicalDevice->getMemoryUsage().pressure == MemoryPressure::comfortable)
+    {
+      m_staticShadowsOutOfMemory = false;
+    }
+
+    return m_mergesStaticShadows && !m_staticShadowsOutOfMemory;
+  }
+
+  void RayTracer::stopMergingForMemory(const char* error)
+  {
+    // The old BLAS was retired and no new one was recorded, so every caster keeps its own shadow bit
+    m_staticShadowSet = {};
+    m_shadowCasters.clear();
+    m_staticShadowsOutOfMemory = true;
+
+    if (!m_warnedStaticShadowMemory)
+    {
+      m_warnedStaticShadowMemory = true;
+      std::cerr << "Still shadow casters are not merged while memory is short (" << error << ")" << std::endl;
     }
   }
 

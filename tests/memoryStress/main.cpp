@@ -1,6 +1,8 @@
 // Loads a configurable amount of high-resolution geometry and textures, to reproduce and measure device memory
 // pressure. Flags: --models N, --triangles T (per model), --textures N, --texture-size S, --objects-per-model K,
-// --spread F, --frames N (0 = interactive), --warmup N, --raster (ray tracing off).
+// --spread F, --frames N (0 = interactive), --warmup N, --raster (ray tracing off), --budget-mib M (0 = automatic),
+// --reload (after the frames, releases the scene, loads it again before another frame and runs the frames once more, so
+// a scene that fits once but not twice needs the released memory back at once).
 // Exit codes: 0 success, 1 other error, 2 bad arguments, 3 out of memory.
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -65,8 +67,10 @@ namespace {
     uint32_t objectsPerModel = 1;
     uint32_t frames = 0;
     uint32_t warmup = 60;
+    uint32_t budgetMebibytes = 0;
     float spread = 2.5f;
     bool raster = false;
+    bool reload = false;
   };
 
   struct Geometry {
@@ -106,14 +110,15 @@ namespace {
       uint32_t* value;
     };
 
-    const std::array<Target, 7> targets {{
+    const std::array<Target, 8> targets {{
       { "--models", &options.models },
       { "--triangles", &options.triangles },
       { "--textures", &options.textures },
       { "--texture-size", &options.textureSize },
       { "--objects-per-model", &options.objectsPerModel },
       { "--frames", &options.frames },
-      { "--warmup", &options.warmup }
+      { "--warmup", &options.warmup },
+      { "--budget-mib", &options.budgetMebibytes }
     }};
 
     for (const Target& target : targets)
@@ -148,6 +153,10 @@ namespace {
       if (flag == "--raster")
       {
         options.raster = true;
+      }
+      else if (flag == "--reload")
+      {
+        options.reload = true;
       }
       else if (i + 1 >= argc || !parseFlag(flag, argv[++i], options))
       {
@@ -426,6 +435,8 @@ namespace {
     ImGui::Text("Budget available: %s", memory.budgetAvailable ? "yes" : "no");
     ImGui::Text("Device local usage: %.1f MiB", toMebibytes(memory.deviceLocalUsageBytes));
     ImGui::Text("Device local budget: %.1f MiB", toMebibytes(memory.deviceLocalBudgetBytes));
+    ImGui::Text("Effective budget: %.1f MiB (%s)", toMebibytes(memory.effectiveBudgetBytes),
+                vke::memoryPressureName(memory.pressure));
     ImGui::Text("Engine used: %.1f MiB", toMebibytes(memory.engineUsedBytes));
     ImGui::Text("Engine reserved: %.1f MiB", toMebibytes(memory.engineReservedBytes));
     ImGui::Text("Frame: %.3f ms", statistics.cpu.frameMilliseconds);
@@ -548,6 +559,8 @@ namespace {
     std::cout << "budgetAvailable: " << (memory.budgetAvailable ? "true" : "false") << '\n'
               << "deviceLocalUsage MiB: " << toMebibytes(memory.deviceLocalUsageBytes) << '\n'
               << "deviceLocalBudget MiB: " << toMebibytes(memory.deviceLocalBudgetBytes) << '\n'
+              << "effectiveBudget MiB: " << toMebibytes(memory.effectiveBudgetBytes) << '\n'
+              << "memory pressure: " << vke::memoryPressureName(memory.pressure) << '\n'
               << "engineUsed MiB: " << toMebibytes(memory.engineUsedBytes) << '\n'
               << "engineReserved MiB: " << toMebibytes(memory.engineReservedBytes) << '\n'
               << "draw calls: " << statistics.commands.drawCalls << '\n'
@@ -588,8 +601,64 @@ namespace {
       .rendering {
         .rayTracingEnabled = !options.raster,
         .presentMode = vke::PresentMode::mailbox
+      },
+      .memory {
+        .deviceBudgetBytes = static_cast<uint64_t>(options.budgetMebibytes) * 1024 * 1024
       }
     };
+  }
+
+  // Hands everything to the engine, which has rendered no frame since
+  void releaseScene(vke::AssetManager& assets,
+                    Scene& scene)
+  {
+    std::cout << "releasing the scene" << std::endl;
+
+    for (auto& object : scene.objects)
+    {
+      assets.release(std::move(object));
+    }
+
+    for (auto& model : scene.models)
+    {
+      assets.release(std::move(model));
+    }
+
+    for (auto& texture : scene.textures)
+    {
+      assets.release(std::move(texture));
+    }
+
+    scene = {};
+  }
+
+  // Returns EXIT_SUCCESS, or the exit code of the part that failed
+  int loadAndRun(vke::VulkanEngine& renderer,
+                 const Options& options,
+                 const Geometry& sphere,
+                 Samples& samples)
+  {
+    Scene scene;
+    int result = loadScene(renderer, options, sphere, scene);
+
+    if (result == EXIT_SUCCESS)
+    {
+      result = runLoop(renderer, scene, options, samples);
+    }
+
+    if (result == EXIT_SUCCESS && options.reload)
+    {
+      releaseScene(*renderer.getAssetManager(), scene);
+      samples = {};
+      result = loadScene(renderer, options, sphere, scene);
+
+      if (result == EXIT_SUCCESS)
+      {
+        result = runLoop(renderer, scene, options, samples);
+      }
+    }
+
+    return result;
   }
 
   int run(const Options& options)
@@ -603,14 +672,8 @@ namespace {
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
-    Scene scene;
     Samples samples;
-
-    int result = loadScene(renderer, options, sphere, scene);
-    if (result == EXIT_SUCCESS)
-    {
-      result = runLoop(renderer, scene, options, samples);
-    }
+    const int result = loadAndRun(renderer, options, sphere, samples);
 
     if (result == EXIT_SUCCESS && options.frames > 0)
     {
@@ -634,7 +697,7 @@ int main(int argc, char** argv)
       std::cerr << "Usage: memoryStress [--models N (>= 1)] [--triangles T (8 to " << MAX_TRIANGLES << ")]"
                 << " [--textures N (>= 1)] [--texture-size S (power of two, 4 to " << MAX_TEXTURE_SIZE << ")]"
                 << " [--objects-per-model K (>= 1)] [--spread F (> 0)] [--frames N] [--warmup N] [--raster]"
-                << std::endl;
+                << " [--budget-mib M] [--reload]" << std::endl;
       return EXIT_USAGE;
     }
 

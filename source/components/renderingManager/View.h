@@ -183,8 +183,11 @@ namespace vke {
     void retireRenderTarget();
 
     // Gives the target the extent without idling the device (chooseViewTargetResize): a target with no images is sized
-    // in place, one with images is replaced by a new target and retired. A throw leaves the old target in place.
+    // in place, one with images is replaced by a new target and retired. Only while a frame is recorded, before it uses
+    // the view's images. A throw leaves the old target in place, or one with no images when there is no memory.
     void resizeRenderTarget(vk::Extent2D extent);
+
+    void replaceRenderTarget(vk::Extent2D extent);
 
     std::string m_name;
 
