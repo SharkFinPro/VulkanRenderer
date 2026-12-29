@@ -27,9 +27,10 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
 - A `Model`'s vertices and indices are copied from one staging buffer in one submission, which also builds the BLAS on a
   device that ray traces, and whose barrier covers every later reader: draws, builds and the hit shaders, which read
   the buffers through `getVertexBufferAddress` and `getIndexBufferAddress`. A second submission copies the BLAS into one
-  of its compacted size, which the first one's query gives, and the original goes; when there is no memory for the copy
-  the original stays. So creating a model waits for the queue twice, or once without ray tracing. A `Mesh`'s BLAS, the
-  static shadow BLAS and foliage's are not compacted.
+  of its compacted size, which the first one's query gives, and the original goes. That is skipped when it would save
+  less than 64 KiB (`s_minCompactionSaving` in `Model.cpp`), and when there is no memory for the copy the original
+  stays. So creating a model waits for the queue at most twice: once without ray tracing or for a BLAS not worth
+  compacting. A `Mesh`'s BLAS, the static shadow BLAS and foliage's are not compacted.
 - A `Model` of enough triangles gains [levels of detail](#levels-of-detail) some frames after it was created.
 - A `RenderObject` is a model, a transform and a shared `Material`; it has no uniform buffer or descriptor set of its
   own.

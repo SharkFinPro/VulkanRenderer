@@ -17,6 +17,9 @@
 namespace vke {
 
   namespace {
+    // Compacting waits for a submission of its own, a stall a model created during play should not pay for less
+    constexpr vk::DeviceSize s_minCompactionSaving = 64 * 1024;
+
     // Orders an acceleration structure build or copy before what reads its result
     void recordBlasBarrier(const CommandBuffer& commandBuffer)
     {
@@ -396,17 +399,30 @@ namespace vke {
                           const vk::CommandPool& commandPool,
                           const vk::DeviceSize size)
   {
-    if (size >= m_blas.buffer.getMemoryRequirements().size)
+    if (size + s_minCompactionSaving > m_blas.buffer.getMemoryRequirements().size)
     {
       return;
     }
 
-    Blas compacted;
-
     try
     {
       // The one that was built works as well, only larger, so this is not worth a wait for the GPU
-      compacted = createBLAS(logicalDevice, size, MemoryRecovery::none);
+      Blas compacted = createBLAS(logicalDevice, size, MemoryRecovery::none);
+
+      const auto commandBuffer = SingleUseCommandBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue());
+
+      commandBuffer.record([&] {
+        commandBuffer.copyAccelerationStructure({
+          .src = *m_blas.handle,
+          .dst = *compacted.handle,
+          .mode = vk::CopyAccelerationStructureModeKHR::eCompact
+        });
+
+        recordBlasBarrier(commandBuffer);
+      });
+
+      // The queue is idle and no frame has used the original, which goes with this scope
+      std::swap(m_blas, compacted);
     }
     catch (const vk::SystemError& error)
     {
@@ -414,24 +430,7 @@ namespace vke {
       {
         throw;
       }
-
-      return;
     }
-
-    const auto commandBuffer = SingleUseCommandBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue());
-
-    commandBuffer.record([&] {
-      commandBuffer.copyAccelerationStructure({
-        .src = *m_blas.handle,
-        .dst = *compacted.handle,
-        .mode = vk::CopyAccelerationStructureModeKHR::eCompact
-      });
-
-      recordBlasBarrier(commandBuffer);
-    });
-
-    // The queue is idle and no frame has used the original, which goes with this scope
-    std::swap(m_blas, compacted);
   }
 
   void Model::draw(const std::shared_ptr<CommandBuffer>& commandBuffer,
