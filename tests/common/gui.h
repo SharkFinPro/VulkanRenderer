@@ -673,6 +673,9 @@ inline void displayFrameCounts(const vke::FrameStatistics& statistics)
   ImGui::Text("Engine memory %.1f / %.1f MiB in %u of %u allocations", memory.engineUsedBytes / mebibyte,
               memory.engineReservedBytes / mebibyte, memory.allocationCount, memory.maxAllocationCount);
 
+  ImGui::Text("Engine memory budget %.1f MiB: %s", memory.effectiveBudgetBytes / mebibyte,
+              vke::memoryPressureName(memory.pressure));
+
   ImGui::Text("Pending uploads %.2f MiB", statistics.pendingUploadBytes / mebibyte);
 }
 

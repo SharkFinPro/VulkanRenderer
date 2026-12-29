@@ -50,7 +50,8 @@ it:
 | Application | Everything until the next `render()`, with the application's own spans nested in it |
 
 A span marked `wait` is time blocked rather than working: the frame rate cap, the GPU freeing a frame slot, swapchain
-acquire and present, and waiting for events while minimized. `cpu.waitMilliseconds` adds them up (a wait inside
+acquire and present, waiting for events while minimized, and Wait to free memory, in whichever span
+[runs out of it](resources.md#running-out-of-memory). `cpu.waitMilliseconds` adds them up (a wait inside
 another wait counts once, `waitMilliseconds`), so `workMilliseconds()` separates a frame limited by pacing or by the
 GPU from one limited by CPU work. An application times its own work with a `CpuProfileScope` between `render()`
 calls; a span still open when `render()` starts is closed there.
@@ -102,7 +103,10 @@ Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or Light tile deb
 - `memory` is the process's device-local and other heap usage and budget from `VK_EXT_memory_budget`, enabled when the
   device has it; without it usage is 0 and the budgets are the heap sizes. `engineUsedBytes`, `engineReservedBytes`
   and `allocationCount` are the engine's own [device memory](resources.md#device-memory) (ImGui's and the driver's is
-  not counted), and `maxAllocationCount` is the device's limit.
+  not counted), and `maxAllocationCount` is the device's limit. `engineDeviceLocalBytes` is the device-local part of
+  the reserved bytes. `effectiveBudgetBytes` and `pressure` are the [budget](resources.md#the-budget) the engine works
+  to and how close use is to it. `LogicalDevice::updateMemoryUsage` makes the frame's one query, which the rest of the
+  engine reads too; only the message of an allocation that fails for good asks the driver again.
 - `pendingUploadBytes` is the mesh data still queued in the `UploadQueue`.
 
 All three are read at the end of the frame's `render()`.

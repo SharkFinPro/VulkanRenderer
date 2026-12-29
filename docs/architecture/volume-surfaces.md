@@ -89,8 +89,12 @@ that older result first. Chunks the edit does not touch may show before or after
 the CPU time a frame may spend creating volume meshes, for all surfaces together. `VolumeMeshPacer` measures each
 creation and predicts the next from its size:
 
-- Edits come first, the surfaces taking turns. 16 of their meshes are created every frame whatever they cost, and one of the first build, so
-  neither a slow machine nor a stream of edits stops the other; beyond that a mesh predicted to overrun waits.
+- Edits come first, the surfaces taking turns. 16 of their meshes are created every frame whatever they cost, and one of
+  the first build, so neither a slow machine nor a stream of edits stops the other; beyond that a mesh predicted to
+  overrun waits.
+- A mesh there is no memory for, which may first wait for the GPU ([resources.md](resources.md#running-out-of-memory)),
+  counts against the frame like any other and is reported on `std::cerr`. Its chunk goes on as after a failed
+  extraction: it keeps what it showed, or stays empty, until an edit extracts it again.
 - While the upload queue already holds a frame's worth of bytes (`setUploadBytesPerFrame`), only that one first-build
   mesh is created: more would only queue up.
 - The first frame that creates meshes creates only those minimums and the second has half the budget, since the

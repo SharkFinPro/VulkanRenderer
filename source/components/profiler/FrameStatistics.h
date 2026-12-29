@@ -1,6 +1,7 @@
 #ifndef VKE_FRAMESTATISTICS_H
 #define VKE_FRAMESTATISTICS_H
 
+#include "components/logicalDevice/MemoryBudget.h"
 #include "utilities/TimingSpans.h"
 #include <cstdint>
 #include <vector>
@@ -93,8 +94,14 @@ namespace vke {
       // (maxMemoryAllocationCount).
       uint64_t engineUsedBytes = 0;
       uint64_t engineReservedBytes = 0;
+      // The part of engineReservedBytes in device-local heaps.
+      uint64_t engineDeviceLocalBytes = 0;
       uint32_t allocationCount = 0;
       uint32_t maxAllocationCount = 0;
+      // The device-local memory the engine keeps to (EngineConfig::Memory), and how close deviceLocalUsageBytes, or
+      // engineDeviceLocalBytes without VK_EXT_memory_budget, is to it.
+      uint64_t effectiveBudgetBytes = 0;
+      MemoryPressure pressure = MemoryPressure::comfortable;
     } memory;
   };
 

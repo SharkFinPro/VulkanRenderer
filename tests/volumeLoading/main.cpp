@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -247,6 +248,49 @@ namespace {
     check(mixed.allows(Kind::firstBuild, 1000), "a frame spent on edits still builds one of the first build");
   }
 
+  // Creations that throw, as those the device has no memory for do, each after seconds of the fake clock
+  int failFrame(vke::VolumeMeshPacer& pacer,
+                const Kind kind,
+                const double budget,
+                const double seconds)
+  {
+    double now = 0.0;
+    int failed = 0;
+    pacer.beginFrame(budget);
+
+    while (failed < 1000 && pacer.allows(kind, 1000))
+    {
+      try
+      {
+        pacer.build(kind, 1000, [&now] { return now; }, [&now, seconds] {
+          now += seconds;
+          throw std::runtime_error("no memory");
+        });
+      }
+      catch (const std::runtime_error&)
+      {
+        ++failed;
+      }
+    }
+
+    return failed;
+  }
+
+  void checkMeshPacerFailures()
+  {
+    constexpr double budget = 1.0 / 512.0;
+    constexpr double mesh = 1.0 / 8192.0;
+    constexpr double wait = 1.0 / 64.0;
+    vke::VolumeMeshPacer pacer;
+
+    buildFrame(pacer, budget, mesh, 1000);
+    buildFrame(pacer, budget, mesh, 1000);
+    check(failFrame(pacer, Kind::firstBuild, budget, wait) == 1, "a mesh that waits for memory and fails ends the frame's");
+    check(failFrame(pacer, Kind::edit, budget, wait) == static_cast<int>(vke::s_minimumEditMeshes),
+          "edits that fail stop at their minimum");
+    check(buildFrame(pacer, budget, mesh, 1000) == 16, "failures leave the prediction as it was");
+  }
+
   void checkPendingShareNear()
   {
     // Chunks of one unit in a row along x
@@ -278,6 +322,7 @@ int main()
   checkJobQueue();
   checkJobQueueClear();
   checkMeshPacer();
+  checkMeshPacerFailures();
   checkPendingShareNear();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

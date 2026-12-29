@@ -1,6 +1,7 @@
 #ifndef VKE_IMAGES_H
 #define VKE_IMAGES_H
 
+#include "components/logicalDevice/MemoryRecovery.h"
 #include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
@@ -22,6 +23,7 @@ namespace vke {
       vk::ImageType imageType;
       uint32_t layerCount;
       vk::MemoryPropertyFlags properties;
+      MemoryRecovery recovery = MemoryRecovery::reclaim;
     };
 
     // An image and the memory it is bound to, declared first so that the image is destroyed first

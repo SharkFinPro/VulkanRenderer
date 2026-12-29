@@ -1,19 +1,41 @@
 #include "LogicalDevice.h"
 #include "DeferredDestructionQueue.h"
+#include "MemoryBudget.h"
+#include "MemoryShortage.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/instance/Instance.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <iostream>
 #include <set>
 #include <string>
 
 namespace vke {
 
+  namespace {
+
+    // The types vulkan-hpp throws for these results, since callers catch by type
+    [[noreturn]] void throwOutOfMemory(const vk::Result result,
+                                       const std::string& message)
+    {
+      switch (result)
+      {
+        case vk::Result::eErrorOutOfHostMemory: throw vk::OutOfHostMemoryError(message);
+        case vk::Result::eErrorTooManyObjects: throw vk::TooManyObjectsError(message);
+        default: throw vk::OutOfDeviceMemoryError(message);
+      }
+    }
+
+  } // namespace
+
   LogicalDevice::LogicalDevice(const std::shared_ptr<PhysicalDevice>& physicalDevice,
-                               const bool debugUtilsEnabled)
-    : m_physicalDevice(physicalDevice), m_debugUtilsEnabled(debugUtilsEnabled)
+                               const bool debugUtilsEnabled,
+                               const uint64_t requestedMemoryBudget)
+    : m_physicalDevice(physicalDevice),
+      m_requestedMemoryBudget(requestedMemoryBudget),
+      m_debugUtilsEnabled(debugUtilsEnabled)
   {
     createDevice();
 
@@ -167,10 +189,22 @@ namespace vke {
     m_retiredResources->push(std::move(resource));
   }
 
+  void LogicalDevice::retireFromPreviousFrame(std::shared_ptr<void> resource)
+  {
+    assert(m_frameProgress && m_frameProgress(false).recording && "only a frame being recorded has a previous one");
+
+    m_retiredResources->pushFromPreviousFrame(std::move(resource));
+  }
+
   void LogicalDevice::beginFrameDestruction(const uint64_t frameNumber,
                                             const uint64_t lastCompletedFrame)
   {
     m_retiredResources->beginFrame(frameNumber, lastCompletedFrame);
+  }
+
+  void LogicalDevice::setFrameProgress(std::function<FrameProgress(bool waitForSubmitted)> frameProgress)
+  {
+    m_frameProgress = std::move(frameProgress);
   }
 
   void LogicalDevice::destroyRetiredResources()
@@ -271,12 +305,143 @@ namespace vke {
 
   PooledMemory LogicalDevice::allocateMemory(const MemoryRequest& request)
   {
-    return m_memoryAllocator->allocate(request);
+    PooledMemory memory;
+    vk::Result result = tryAllocateMemory(request, memory);
+
+    if (result == vk::Result::eSuccess)
+    {
+      return memory;
+    }
+
+    const auto attempt = [this, &request, &memory, &result] {
+      result = tryAllocateMemory(request, memory);
+      return result == vk::Result::eSuccess;
+    };
+
+    const auto drain = [this](const bool waitForSubmitted) {
+      return drainRetiredResources(waitForSubmitted);
+    };
+
+    const auto betweenFrames = [this] {
+      return m_frameProgress && !m_frameProgress(false).recording;
+    };
+
+    if (!m_memoryReclaimer.retry(request.recovery, attempt, drain, betweenFrames))
+    {
+      // Describing it asks the driver, which a caller that falls back has no use for
+      throwOutOfMemory(result, request.recovery == MemoryRecovery::none ? "No memory" : describeShortage(request));
+    }
+
+    return memory;
   }
 
-  MemoryStatistics LogicalDevice::getMemoryStatistics() const
+  vk::Result LogicalDevice::tryAllocateMemory(const MemoryRequest& request,
+                                              PooledMemory& memory)
   {
-    return m_memoryAllocator->getStatistics();
+    try
+    {
+      memory = m_memoryAllocator->allocate(request);
+    }
+    catch (const vk::SystemError& error)
+    {
+      if (!isOutOfMemory(error))
+      {
+        throw;
+      }
+
+      return static_cast<vk::Result>(error.code().value());
+    }
+
+    return vk::Result::eSuccess;
+  }
+
+  size_t LogicalDevice::drainRetiredResources(const bool waitForSubmitted)
+  {
+    // With nothing retired, waiting would free nothing
+    if (!m_frameProgress || m_retiredResources->empty())
+    {
+      return 0;
+    }
+
+    return m_retiredResources->destroyCompleted(m_frameProgress(waitForSubmitted).completedFrame);
+  }
+
+  uint64_t LogicalDevice::addMemoryReclaimer(MemoryReclaimer::Reclaim reclaim)
+  {
+    return m_memoryReclaimer.add(std::move(reclaim));
+  }
+
+  void LogicalDevice::removeMemoryReclaimer(const uint64_t id)
+  {
+    m_memoryReclaimer.remove(id);
+  }
+
+  std::string LogicalDevice::describeShortage(const MemoryRequest& request) const
+  {
+    const vk::PhysicalDeviceMemoryProperties properties = m_physicalDevice->getMemoryProperties();
+    const FrameStatistics::Memory memory = queryMemoryUsage();
+
+    return describeMemoryShortage({
+      .requestBytes = request.size,
+      .image = !request.linear || request.dedicatedImage,
+      .deviceLocal = static_cast<bool>(properties.memoryTypes[request.memoryType].propertyFlags &
+                                       vk::MemoryPropertyFlagBits::eDeviceLocal),
+      .engineUsedBytes = memory.engineUsedBytes,
+      .engineReservedBytes = memory.engineReservedBytes,
+      .allocationCount = memory.allocationCount,
+      .maxAllocationCount = memory.maxAllocationCount,
+      .usageBytes = budgetedUsage(memory),
+      .budgetBytes = memory.effectiveBudgetBytes
+    });
+  }
+
+  void LogicalDevice::updateMemoryUsage()
+  {
+    m_memoryUsage = queryMemoryUsage();
+
+    if (m_memoryUsage.pressure == MemoryPressure::overBudget && !m_warnedOverBudget)
+    {
+      m_warnedOverBudget = true;
+
+      constexpr uint64_t mebibyte = 1024 * 1024;
+
+      std::cerr << "Device memory use (" << budgetedUsage(m_memoryUsage) / mebibyte << " MiB) is past its budget ("
+                << m_memoryUsage.effectiveBudgetBytes / mebibyte << " MiB); frames may slow down or run out of memory"
+                << std::endl;
+    }
+  }
+
+  const FrameStatistics::Memory& LogicalDevice::getMemoryUsage() const
+  {
+    return m_memoryUsage;
+  }
+
+  uint64_t LogicalDevice::getMemoryRoom() const
+  {
+    return memoryRoom(budgetedUsage(m_memoryUsage), m_memoryUsage.effectiveBudgetBytes);
+  }
+
+  FrameStatistics::Memory LogicalDevice::queryMemoryUsage() const
+  {
+    const MemoryStatistics engine = m_memoryAllocator->getStatistics();
+
+    FrameStatistics::Memory memory = m_physicalDevice->getMemoryUsage();
+    memory.engineUsedBytes = engine.usedBytes;
+    memory.engineReservedBytes = engine.reservedBytes;
+    memory.engineDeviceLocalBytes = engine.deviceLocalReservedBytes;
+    memory.allocationCount = engine.allocationCount;
+    memory.maxAllocationCount = engine.maxAllocationCount;
+
+    memory.effectiveBudgetBytes = effectiveMemoryBudget(memory.budgetAvailable, memory.deviceLocalBudgetBytes,
+                                                        m_requestedMemoryBudget);
+    memory.pressure = memoryPressure(budgetedUsage(memory), memory.effectiveBudgetBytes);
+
+    return memory;
+  }
+
+  uint64_t LogicalDevice::budgetedUsage(const FrameStatistics::Memory& memory)
+  {
+    return memory.budgetAvailable ? memory.deviceLocalUsageBytes : memory.engineDeviceLocalBytes;
   }
 
   vk::raii::Sampler LogicalDevice::createSampler(const vk::SamplerCreateInfo& samplerCreateInfo) const

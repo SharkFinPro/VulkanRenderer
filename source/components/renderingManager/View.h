@@ -7,6 +7,7 @@
 #include "ViewRules.h"
 #include "renderer3D/RayQueryShading.h"
 #include "components/logicalDevice/DeviceObject.h"
+#include "components/logicalDevice/MemoryRetry.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
@@ -160,7 +161,8 @@ namespace vke {
 
     [[nodiscard]] ViewRect getRect() const;
 
-    // Framebuffer pixels of the image rendered this frame; 0 x 0 when the view has no area and is not rendered.
+    // Framebuffer pixels of the image rendered this frame; 0 x 0 when the view is not rendered: it has no area, or there
+    // is no memory for its images, which is said on std::cerr and tried again until there is.
     [[nodiscard]] vk::Extent2D getExtent() const;
 
     // Called once per frame right after the view's image is drawn; pass nullptr / an empty function to clear. The callback
@@ -182,9 +184,18 @@ namespace vke {
     // Hands the target to the device's deferred destruction queue
     void retireRenderTarget();
 
-    // Gives the target the extent without idling the device (chooseViewTargetResize): a target with no images is sized
-    // in place, one with images is replaced by a new target and retired. A throw leaves the old target in place.
-    void resizeRenderTarget(vk::Extent2D extent);
+    // Gives the target the extent, which is not zero, without idling the device (chooseViewTargetResize): a target with
+    // no images is sized in place, one with images is replaced by a new target and retired. Only while a frame is
+    // recorded, before it uses the view's images. Returns false when the target doesn't have the extent for want of
+    // memory, so the view must not be rendered or shown: call it again each frame, and it tries again when m_sizingRetry
+    // says so.
+    [[nodiscard]] bool resizeRenderTarget(vk::Extent2D extent);
+
+    // Throws when there is no memory, leaving a target with no images, or the old one when not even that can be made
+    void sizeRenderTarget(ViewTargetResize resize,
+                          vk::Extent2D extent);
+
+    void replaceRenderTarget(vk::Extent2D extent);
 
     std::string m_name;
 
@@ -233,6 +244,9 @@ namespace vke {
     std::shared_ptr<const RenderTargetLayouts> m_layouts;
 
     std::shared_ptr<RenderTarget> m_renderTarget;
+
+    // For the target's images. The first wait outlasts the frames in flight, so what they used has been freed by then.
+    MemoryRetry m_sizingRetry { 4, 64 };
   };
 
 } // namespace vke

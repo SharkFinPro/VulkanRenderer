@@ -2,14 +2,20 @@
 #define VKE_LOGICALDEVICE_H
 
 #include "DeviceMemoryAllocator.h"
+#include "MemoryReclaimer.h"
 #include "PooledMemory.h"
 #include "ResourceKind.h"
+#include "components/profiler/FrameStatistics.h"
 #include "utilities/ShutdownRegistry.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -21,10 +27,20 @@ namespace vke {
   class DeviceObject;
   class PhysicalDevice;
 
+  // Where the frame timeline stands
+  struct FrameProgress {
+    // Every frame up to this one has finished on the GPU
+    uint64_t completedFrame = 0;
+    // The current frame has begun and its last submission has not been made
+    bool recording = false;
+  };
+
   class LogicalDevice {
   public:
+    // requestedMemoryBudget: EngineConfig::Memory::deviceBudgetBytes
     explicit LogicalDevice(const std::shared_ptr<PhysicalDevice>& physicalDevice,
-                           bool debugUtilsEnabled = false);
+                           bool debugUtilsEnabled = false,
+                           uint64_t requestedMemoryBudget = 0);
 
     ~LogicalDevice();
 
@@ -70,6 +86,10 @@ namespace vke {
     // completed, then destroys it. Never waits on the device.
     void retire(std::shared_ptr<void> resource);
 
+    // The same for a resource the frame being recorded has not used and will not, so that allocateMemory can get its
+    // memory back within the frame. Only while a frame is recorded.
+    void retireFromPreviousFrame(std::shared_ptr<void> resource);
+
     // Moves handles (raii objects, a vector of them, a struct of them) into the retire queue. Members of a
     // struct are destroyed in reverse declaration order.
     template <typename T>
@@ -81,6 +101,10 @@ namespace vke {
     // Called once per frame by the frame scheduler.
     void beginFrameDestruction(uint64_t frameNumber,
                                uint64_t lastCompletedFrame);
+
+    // The frame scheduler's, for allocateMemory: reports the progress, having waited for every frame submitted so far when
+    // its argument is true. Null to clear.
+    void setFrameProgress(std::function<FrameProgress(bool waitForSubmitted)> frameProgress);
 
     // Destroys everything retired so far. Requires an idle device.
     void destroyRetiredResources();
@@ -137,10 +161,27 @@ namespace vke {
     [[nodiscard]] vk::raii::Buffer createBuffer(const vk::BufferCreateInfo& bufferCreateInfo) const;
 
     // A range of a shared block, or a dedicated allocation, for a buffer or image to be bound to (Buffers and Images do
-    // both)
+    // both). When there is no memory for it, the frame thread destroys what was retired, waiting for the frames already
+    // submitted, has the reclaimers retire what they can, and tries again; other threads, and a request with
+    // MemoryRecovery::none, don't. Throws vk::OutOfDeviceMemoryError, vk::OutOfHostMemoryError or
+    // vk::TooManyObjectsError (isOutOfMemory), naming the request and the budget unless recovery is none.
     [[nodiscard]] PooledMemory allocateMemory(const MemoryRequest& request);
 
-    [[nodiscard]] MemoryStatistics getMemoryStatistics() const;
+    // Has reclaim called, between frames, when an allocation fails: it retires memory its owner can do without. See
+    // MemoryReclaimer. Frame thread only; returns the id to remove it with.
+    uint64_t addMemoryReclaimer(MemoryReclaimer::Reclaim reclaim);
+
+    void removeMemoryReclaimer(uint64_t id);
+
+    // Asks the driver for the memory usage and budget; once per frame, by the engine. Warns the first time the usage is
+    // past the budget.
+    void updateMemoryUsage();
+
+    // As of the last updateMemoryUsage(). Frame thread only.
+    [[nodiscard]] const FrameStatistics::Memory& getMemoryUsage() const;
+
+    // What is left of the effective budget, as of the last updateMemoryUsage(). Frame thread only.
+    [[nodiscard]] uint64_t getMemoryRoom() const;
 
     [[nodiscard]] vk::raii::Sampler createSampler(const vk::SamplerCreateInfo& samplerCreateInfo) const;
 
@@ -196,6 +237,16 @@ namespace vke {
     // Declared after m_device so retired resources are destroyed before the device.
     std::unique_ptr<DeferredDestructionQueue> m_retiredResources;
 
+    std::function<FrameProgress(bool waitForSubmitted)> m_frameProgress;
+
+    MemoryReclaimer m_memoryReclaimer;
+
+    uint64_t m_requestedMemoryBudget = 0;
+
+    FrameStatistics::Memory m_memoryUsage;
+
+    bool m_warnedOverBudget = false;
+
     ShutdownRegistry<DeviceObject> m_objects;
 
     std::array<std::atomic<uint32_t>, resourceKindCount> m_residentCounts {};
@@ -219,6 +270,21 @@ namespace vke {
     vk::raii::Queue m_computeQueue = nullptr;
 
     uint8_t m_maxFramesInFlight = 2;
+
+    // eSuccess with the memory, or how the driver ran out of it
+    [[nodiscard]] vk::Result tryAllocateMemory(const MemoryRequest& request,
+                                               PooledMemory& memory);
+
+    // Destroys the retired resources whose frames have finished; see MemoryReclaimer::retry
+    size_t drainRetiredResources(bool waitForSubmitted);
+
+    // The message of a request that failed for good; asks the driver for the usage and budget at that moment
+    [[nodiscard]] std::string describeShortage(const MemoryRequest& request) const;
+
+    [[nodiscard]] FrameStatistics::Memory queryMemoryUsage() const;
+
+    // What counts against the budget: the engine's own allocations when the driver reports no usage
+    [[nodiscard]] static uint64_t budgetedUsage(const FrameStatistics::Memory& memory);
 
     void createDevice();
   };

@@ -129,6 +129,11 @@ namespace vke {
     // else holds to the logical device's deferred destruction; returns whether it handed over any.
     bool destroyReleasedResources();
 
+    // Called when device memory runs out between frames, when a scene released since the last one still waits for the
+    // end of the next: hands over the render objects, models and meshes now. Textures wait, as ImGui may draw them in
+    // the coming frame, those of the render objects included.
+    void retireReleasedGeometry();
+
     void registerFont(std::string fontName,
                       std::string fontPath);
 
@@ -214,7 +219,13 @@ namespace vke {
     std::unordered_map<std::string, std::string> m_fontNames;
     std::unordered_map<FontKey, std::shared_ptr<Font>, FontKeyHash> m_fonts;
 
+    // Released resources that something else may still hold, the render objects and geometry (models and meshes) apart
+    // for retireReleasedGeometry
+    std::vector<std::shared_ptr<RenderObject>> m_releasedObjects;
+    std::vector<std::shared_ptr<void>> m_releasedGeometry;
     std::vector<std::shared_ptr<void>> m_releasedResources;
+
+    uint64_t m_memoryReclaimerId = 0;
 
     // Materials by texture and specular map, so render objects with the same textures share one. Weak, so a material
     // lives as long as a render object uses it; expired entries are pruned as the map grows.
@@ -240,7 +251,13 @@ namespace vke {
 
     void createCommandPool();
 
-    void queueRelease(std::shared_ptr<void> resource);
+    template <typename T>
+    void queueRelease(std::vector<std::shared_ptr<T>>& queue,
+                      std::shared_ptr<T> resource) const;
+
+    // Retires the resources of the queue nothing else holds; returns whether there were any
+    template <typename T>
+    bool retireSoleOwned(std::vector<std::shared_ptr<T>>& queue) const;
 
     [[nodiscard]] std::shared_ptr<Material> getMaterial(const std::shared_ptr<Texture2D>& texture,
                                                         const std::shared_ptr<Texture2D>& specularMap);

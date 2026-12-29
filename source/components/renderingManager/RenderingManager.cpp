@@ -537,29 +537,29 @@ namespace vke {
     }
   }
 
-  void RenderingManager::resizeView(View& view,
+  bool RenderingManager::resizeView(View& view,
                                     const vk::Extent2D extent) const
   {
-    view.m_extent = extent;
+    const bool sized = view.resizeRenderTarget(extent);
 
-    view.resizeRenderTarget(extent);
+    view.m_extent = sized ? extent : vk::Extent2D {};
+
+    return sized;
   }
 
   void RenderingManager::renderGuiMainWindowView(View& view)
   {
     const vk::Extent2D extent = m_swapChain->getExtent();
 
-    if (extent.width == 0 || extent.height == 0)
+    if (extent.width == 0 || extent.height == 0 || !resizeView(view, extent))
     {
-      view.m_extent = extent;
+      view.m_extent = vk::Extent2D{};
       view.m_rect = ViewRect{};
       view.m_isFocused = false;
       view.m_isHovered = false;
       view.m_ownsRightDrag = false;
       return;
     }
-
-    resizeView(view, extent);
 
     view.m_pixelsPer2DUnit = m_window->getContentScale();
 
@@ -628,16 +628,14 @@ namespace vke {
     // density still gets 2D content at the same size.
     view.m_pixelsPer2DUnit = framebufferScale.x * m_window->getContentScale() / ImGui::GetMainViewport()->FramebufferScale.x;
 
-    if (currentExtent.width == 0 || currentExtent.height == 0)
+    if (currentExtent.width == 0 || currentExtent.height == 0 || !resizeView(view, currentExtent))
     {
-      view.m_extent = currentExtent;
+      view.m_extent = vk::Extent2D{};
       view.m_rect = ViewRect{};
       view.m_ownsRightDrag = false;
       ImGui::End();
       return;
     }
-
-    resizeView(view, currentExtent);
 
     // The picker compares this against io.MousePos, which is an absolute screen coordinate once windows can
     // detach (and main-window-client-relative, matching this, with viewports disabled), so no window-relative

@@ -175,14 +175,15 @@ the lights chosen for it ([below](#which-lights-get-a-shadow-map)), the light of
   set's arrays and the shadow arrays are sized to it once; it says nothing about how much memory there is.
 - Each map has a memory allocation of its own, so even the ceilings (576 maps) stay well within the 4096 allocations
   a device may be limited to.
-- When there is no memory for a map (`vk::OutOfDeviceMemoryError` or `vk::OutOfHostMemoryError` while making it), the
+- When there is no memory for a map ([running out](resources.md#running-out-of-memory) in any of its three ways), the
   pool keeps the maps it has and reports it once per type on `std::cerr`. The frame goes on with those, going to the
   lights of most impact, and the others have no map. The pool can take the device's last memory, so that a later
   allocation of something else fails with its usual exception. No more maps are asked for, so no later frame retries,
   until `setShadowMapLimits` is called, which tries again even with the same limits. In the few frames after that call a
-  failure is tried again each frame, since maps the call freed keep their memory until the frames in flight end. A
-  driver that pages device memory instead of failing (common on Windows) never gets here; the limits are what bound the
-  memory there.
+  failure is tried again each frame, since maps the call freed keep their memory until the frames in flight end. As a
+  failure stands, each attempt is worth a wait for the GPU to get memory back (`MemoryRecovery::reclaim`): one frame
+  per type, or those few after the call, can hitch, and no others. A driver that pages device memory instead of
+  failing (common on Windows) never gets here; the limits are what bound the memory there.
 - A map is made when a frame needs it, or ahead of that, one a frame, while there are more shadow casting lights than
   maps, wherever they are: making many at once stalls a frame, which would show when the camera turns to them. It is
   freed after `s_shadowMapIdleFrames` rendered frames in which there are too few such lights to use it, one a frame

@@ -5,12 +5,20 @@ keep. The full notes are in [docs/architecture/resources.md](../../../docs/archi
 
 - `DeferredDestructionQueue` destroys a retired resource once the frame timeline shows the last frame that could use
   it has finished, so destroying a resource never idles the device. Device-idle waits remain only for teardown,
-  swapchain and view resizes, and `SingleUseCommandBuffer`; don't add one elsewhere.
+  swapchain rebuilds and `SingleUseCommandBuffer`; don't add one elsewhere. The one other wait, for the frames already
+  submitted, is `allocateMemory`'s when the driver is out of memory; it never waits for the frame being recorded.
+- A memory reclaimer (`addMemoryReclaimer`) only retires resources, on the frame thread between frames, and its owner
+  removes it on shutdown. `retireFromPreviousFrame` takes only what the frame being recorded has not used.
+- The driver's memory budget is queried once a frame, by `updateMemoryUsage`, and once more for the message of an
+  allocation that fails for good; read `getMemoryUsage` or `getMemoryRoom` instead.
+- A caller with something to fall back on asks with `MemoryRecovery::none`, which never waits. Work that goes without
+  asks again only when its `MemoryRetry` is due. Catch running out by `isOutOfMemory`, which covers all three errors.
 - Block grouping, sizes, dedicated allocations, the idle cap and alignment are specified in the Device memory section
   of `resources.md`; change that section with them.
 - A `PooledMemory` is declared before the buffer or image bound to it and both are retired as one item, so the
   resource is destroyed first and its range is reused only after the last frame that could use it.
-- Only `DeviceMemoryAllocator` calls `vkAllocateMemory` or `vkMapMemory`. `MemorySuballocator` stays free of Vulkan.
+- Only `DeviceMemoryAllocator` calls `vkAllocateMemory` or `vkMapMemory`. `MemorySuballocator`,
+  `MemoryBudget`, `MemoryReclaimer`, `MemoryRetry` and `MemoryShortage` stay free of Vulkan.
 - `vk::raii` owns every handle; don't destroy one manually.
 - A `DeviceObject` constructed with a `ResourceKind` is counted while registered; that count is
   `FrameStatistics::resources`. A new kind goes before or replaces the last one, which `resourceKindCount` follows,

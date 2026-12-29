@@ -148,9 +148,12 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
   buffers, lights, clouds, smoke systems and render objects dropped by their owner) are `retire`d to it and destroyed
   once the frame timeline shows the last frame that could use them has finished, so destroying a resource never
   idles the device.
-- Device-idle waits remain only for teardown, swapchain rebuilds and `SingleUseCommandBuffer`.
+- Device-idle waits remain only for teardown, swapchain rebuilds and `SingleUseCommandBuffer`. One more wait, for the
+  frames already submitted rather than the whole device, happens only when an allocation would otherwise fail
+  ([Running out of memory](#running-out-of-memory)).
 - `AssetManager::release()` takes a render object, model or texture and retires it at the end of a frame once nothing
-  else holds it; its descriptor sets go back to their pool.
+  else holds it; its descriptor sets go back to their pool. Render objects, models and meshes go sooner when memory
+  runs out between frames; textures never do, as ImGui may draw them in the coming frame.
 
 ## Shutdown and application-held resources
 
@@ -232,7 +235,8 @@ Every buffer and image the engine creates is bound to a range of a few large all
   so that many textures stay below the allocation limit on a driver that prefers it for all.
 - A block that empties is kept for reuse, one per kind (the largest) and 256 MB in all; others are freed.
 - When the driver is out of memory or allocations, every empty block is freed and the allocation tried again, then
-  smaller blocks down to the request's own size.
+  smaller blocks down to the request's own size, and then what
+  [Running out of memory](#running-out-of-memory) describes.
 - A buffer with `eShaderDeviceAddress` usage is aligned to at least 256 bytes. Its memory requirements do not cover
   what uses of the address need (acceleration structure scratch data up to 256, shader binding tables up to 64,
   instances 16), and only a resource alone at the start of an allocation gets that for free.
@@ -244,3 +248,51 @@ Every buffer and image the engine creates is bound to a range of a few large all
   struct that may still hold a resource clears it before being assigned over.
 - A range is not zeroed: it holds what was there before.
 - `FrameStatistics::memory` reports the bytes held, the bytes allocated and the allocation count.
+
+### The budget
+
+- `effectiveMemoryBudget` (`MemoryBudget.h`) is how much device-local memory the engine should use: the driver's
+  budget (`VK_EXT_memory_budget`) less a sixteenth, as other processes can shrink it at any time, or three quarters of
+  the heaps on a device that reports none. `EngineConfig::Memory::deviceBudgetBytes` replaces it, up to the driver's
+  budget; 0 leaves it automatic.
+- `MemoryPressure` compares the process's use with it: `nearBudget` from 90%, `overBudget` past it. Use is the
+  driver's figure, or what the engine allocated on a device that reports none.
+- The budget is a target, not a limit: an allocation past it is made as long as the driver allows it, and the first
+  frame that ends past it prints one warning.
+- `LogicalDevice::updateMemoryUsage` asks the driver once, at the end of `render()`; `getMemoryUsage` returns that
+  answer and `getMemoryRoom` what it leaves of the budget, so reading them costs nothing. The message of an allocation
+  that fails for good asks again.
+
+### Running out of memory
+
+When the driver still refuses, `LogicalDevice::allocateMemory` gets memory back and tries again before it throws
+(`MemoryReclaimer`, checked with a fake device by the `memoryBudget` headless test):
+
+1. It destroys the retired resources whose frames have finished, without waiting.
+2. Between frames only, it calls the memory reclaimers (`LogicalDevice::addMemoryReclaimer`), which retire what their
+   owner can do without. `AssetManager` registers one for the render objects, models and meshes released since the last
+   frame, so an application can release a scene and load the next without a frame in between.
+3. It waits for the frames already submitted, destroys what is retired up to there and tries again, back to step 2
+   until nothing is left to destroy.
+
+- The wait is safe while a frame is recorded: it covers only frames submitted in full, which wait for nothing the
+  frame being recorded signals. What that frame retired itself stays, since its commands may use it.
+  `FrameScheduler` tells the device which frame that is (`setFrameProgress`).
+- `retireFromPreviousFrame` is for a resource the frame being recorded has not used and will not, so this can free it
+  within the frame. A view's resize uses it when there is no room for the old and the new target together, and so does
+  a rebuild of the [static shadow casters](rendering.md#ray-tracing).
+- It runs only on the thread that created the engine, since retired resources are not synchronized, and not inside
+  itself; an allocation elsewhere fails at once. No allocator lock is held meanwhile.
+- The final error keeps the type vulkan-hpp gives the result (`vk::OutOfDeviceMemoryError` and its siblings) and says
+  what was asked for, what the engine holds and the budget (`describeMemoryShortage`).
+- A caller with something to fall back on asks with `MemoryRecovery::none` (`MemoryRequest`, `Buffers::createBuffer`,
+  `ImageConfig`): none of the steps above, no query of the driver, and the same exception types at once. So the storage
+  buffers the CPU writes (`MappedStorageBuffer`) fall back from device-local to host memory without waiting for the GPU
+  each time one grows, and a view's resize tries the new target beside the old one first.
+- Work that can be left out should catch the error (`isOutOfMemory` covers its three types) and go without: the merged
+  [static shadow casters](rendering.md#ray-tracing), a [view's images](rendering.md#renderingmanager-and-views),
+  [shadow maps](lighting-and-shadows.md#shadow-map-pool), a volume surface's
+  [chunks](volume-surfaces.md#mesh-time-budget), which do not ask again. `MemoryRetry` (same headless test) says when
+  to ask again: after a wait in frames that doubles with each failure in a row, and only with room in the budget for a
+  quarter more than what failed, where that is known. A later attempt asks with `MemoryRecovery::none`, since what was
+  retired has been freed by then.

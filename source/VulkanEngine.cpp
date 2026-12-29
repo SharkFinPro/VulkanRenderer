@@ -176,6 +176,9 @@ namespace vke {
       m_assetManager->destroyReleasedResources();
     }
 
+    // The frame's one query of the driver, which the profiler reports
+    m_logicalDevice->updateMemoryUsage();
+
     profiler->endFrame(m_uploadQueue->getPendingBytes());
   }
 
@@ -279,7 +282,8 @@ namespace vke {
 
     m_physicalDevice = std::make_shared<PhysicalDevice>(m_instance, m_surface);
 
-    m_logicalDevice = std::make_shared<LogicalDevice>(m_physicalDevice, m_instance->debugUtilsEnabled());
+    m_logicalDevice = std::make_shared<LogicalDevice>(m_physicalDevice, m_instance->debugUtilsEnabled(),
+                                                      engineConfig.memory.deviceBudgetBytes);
   }
 
   void VulkanEngine::createComponents(const EngineConfig& engineConfig)

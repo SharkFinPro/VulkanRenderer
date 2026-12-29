@@ -120,7 +120,8 @@ namespace vke {
 
     [[nodiscard]] TimestampSupport getTimestampSupport() const;
 
-    // Current usage and budget of the device-local and the other heaps; see FrameStatistics::Memory.
+    // Current usage and budget of the device-local and the other heaps; the rest of FrameStatistics::Memory is left for
+    // LogicalDevice::updateMemoryUsage. Safe to call from any thread.
     [[nodiscard]] FrameStatistics::Memory getMemoryUsage() const;
 
     [[nodiscard]] GpuCapabilities getCapabilities() const;

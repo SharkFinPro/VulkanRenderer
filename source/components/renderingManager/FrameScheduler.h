@@ -10,6 +10,7 @@ namespace vke {
 
   class LogicalDevice;
   class Profiler;
+  struct FrameProgress;
 
   // Owns the frame synchronization objects and the per-frame submit/present policy.
   //
@@ -37,13 +38,13 @@ namespace vke {
     void submitOffscreenCommandBuffer(vk::CommandBuffer commandBuffer) const;
 
     void submitSwapchainCommandBuffer(uint32_t imageIndex,
-                                      vk::CommandBuffer commandBuffer) const;
+                                      vk::CommandBuffer commandBuffer);
 
     // Ends a frame that has no swapchain pass (the main window is minimized) in place of
     // submitSwapchainCommandBuffer: signals the frame's final timeline value on the graphics queue
     // once the frame's compute work and everything submitted to the graphics queue before it has
     // finished, so frame pacing stays ordered behind the GPU.
-    void submitFrameEndWithoutSwapchain() const;
+    void submitFrameEndWithoutSwapchain();
 
     vk::Result acquireNextImage(vk::SwapchainKHR swapchain,
                                 uint32_t* imageIndex) const;
@@ -59,7 +60,7 @@ namespace vke {
     // Brings the timeline up to the current frame's final value after the frame was abandoned
     // (out-of-date swapchain at acquire), so later frame-pacing waits cannot deadlock.
     // Requires an idle device (no in-flight timeline signals).
-    void completeAbortedFrame() const;
+    void completeAbortedFrame();
 
   protected:
     void destroyVulkanObjects() override;
@@ -76,10 +77,18 @@ namespace vke {
     // Monotonic frame counter; the first beginFrame() makes it 1.
     uint64_t m_frameNumber = 0;
 
+    // The last frame whose final timeline value is certain to be reached: every submission of it was made. A frame an
+    // exception ended early never gets there.
+    uint64_t m_lastSubmittedFrame = 0;
+
     // Whether the current frame submitted compute, which decides whether later submissions wait for it.
     bool m_computeSubmitted = false;
 
     [[nodiscard]] uint64_t frameBaseValue() const;
+
+    // For LogicalDevice::setFrameProgress. Waiting is safe while a frame is recorded: it covers only frames submitted
+    // in full, and nothing they wait for comes from the frame being recorded.
+    [[nodiscard]] FrameProgress getProgress(bool waitForSubmitted) const;
 
     void waitForTimelineValue(uint64_t value) const;
 
