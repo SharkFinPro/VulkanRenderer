@@ -153,7 +153,8 @@ namespace vke {
 
     [[nodiscard]] double getVolumeMeshTimeBudget() const;
 
-    // Appends the views with area, as laid out last frame, which order volume surfaces' first builds
+    // Appends the views with area, as laid out last frame, which order volume surfaces' first builds. While none has
+    // any, every view, as if it had a common shape.
     void appendVolumeViews(std::vector<VolumeView>& out) const;
 
     // Sleeps then spins until the next frame may start; VulkanEngine::render calls it once per frame.

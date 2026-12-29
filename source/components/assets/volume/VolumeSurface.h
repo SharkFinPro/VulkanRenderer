@@ -193,6 +193,9 @@ namespace vke {
     std::vector<VolumePlacement> m_placements;
     std::vector<ChunkViewpoint> m_viewpoints;
 
+    // What the chunks are ordered by when there is no viewpoint
+    float m_unplacedKey = 0.0f;
+
     // Scratch reused by every call
     std::vector<uint32_t> m_touched;
     mutable std::vector<VolumeVertex> m_vertexScratch;

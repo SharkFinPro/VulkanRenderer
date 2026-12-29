@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -236,6 +237,9 @@ namespace vke {
 
     makeChunkViewpoints(placements, views, m_viewpoints);
 
+    // Views but no viewpoint: every submission flattens the surface, so it waits for those that can be seen
+    m_unplacedKey = views.empty() ? 0.0f : std::numeric_limits<float>::max();
+
     rankLoadResults();
   }
 
@@ -426,7 +430,7 @@ namespace vke {
 
   float VolumeSurface::loadKey(const uint32_t chunk) const
   {
-    return chunkLoadKey(m_grid.localBounds(chunk, m_description.cellSize), m_viewpoints);
+    return chunkLoadKey(m_grid.localBounds(chunk, m_description.cellSize), m_viewpoints, m_unplacedKey);
   }
 
   void VolumeSurface::takeResult(ChunkResult&& result)

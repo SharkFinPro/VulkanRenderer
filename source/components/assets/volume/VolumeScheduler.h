@@ -61,7 +61,7 @@ namespace vke {
   // workers touch nothing but their ChunkJob's phase.
   //
   // The first build (load) is not a batch: each chunk shows on its own as soon as its mesh is ready, and a chunk
-  // without a surface is done with its result. An edit of a chunk whose first result has not arrived takes it over into
+  // without a surface is done with its result. An edit of a chunk whose first mesh does not show yet takes it over into
   // the edit's batch: the waiting job is kept if it has not read the samples, and replaced if it has. So everything one
   // invalidate touches swaps in together, and no edit holds back the first build of chunks it does not touch.
   //
@@ -310,14 +310,14 @@ namespace vke {
     {
       Entry* latest = m_chunks[chunk].latest;
 
+      if (latest != nullptr && latest->batch == nullptr)
+      {
+        takeOver(chunk, batch, newJobs);
+        return;
+      }
+
       if (latest != nullptr && !latest->done)
       {
-        if (latest->batch == nullptr)
-        {
-          takeOver(chunk, batch, newJobs);
-          return;
-        }
-
         if (latest->job->getPhase() == ChunkJob::Phase::queued)
         {
           absorb(*latest->batch, batch);
@@ -367,16 +367,18 @@ namespace vke {
       into.pending += from.pending;
     }
 
-    // Moves a chunk whose first result has not arrived into an edit's batch
+    // Moves a chunk whose first build does not show yet into an edit's batch
     void takeOver(const uint32_t chunk,
                   Batch& batch,
                   JobList& newJobs)
     {
       std::unique_ptr<Entry> entry = std::move(m_first[chunk]);
 
-      if (entry->job->getPhase() != ChunkJob::Phase::queued)
+      if (entry->done || entry->job->getPhase() != ChunkJob::Phase::queued)
       {
-        // It may have read the samples before the edit, and nothing shows yet, so its result is not worth waiting for
+        // It may have read the samples before the edit, and nothing shows yet, so neither its result nor a mesh still
+        // uploading is worth waiting for
+        std::erase(m_loaded, chunk);
         close(*entry);
         addEntry(chunk, batch, newJobs);
         return;

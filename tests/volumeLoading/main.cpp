@@ -105,10 +105,17 @@ namespace {
     const auto twice = keys(viewpoints(
       { identity, { glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 20.0f)), vke::ViewMask::all() } },
       { viewFrom(eye, forward) }));
-    check(twice.second < twice.first || twice.second == 90.25f, "a surface submitted twice takes its nearer placement");
+    check(twice.first == 90.25f && twice.second == 90.25f, "a surface submitted twice takes its nearer placement");
 
     check(viewpoints({ { glm::mat4(0.0f), vke::ViewMask::all() } }, { viewFrom(eye, forward) }).empty(),
           "a flattened placement has no viewpoint");
+    check(vke::chunkLoadKey(ahead, {}, 1.0e30f) == 1.0e30f, "and its surface can be ranked behind all others");
+
+    // A camera beside the chunk behind, of a view that does not draw the surface
+    const vke::VolumeView elsewhere = viewFrom({ 0, 0, -10 }, forward, vke::ViewMask::fromSlot(1));
+    const auto drawn = keys(viewpoints({ firstViewOnly }, { elsewhere, viewFrom(eye, forward) }));
+    check(drawn.first < drawn.second, "a view that does not draw the surface does not order it");
+    check(keys(viewpoints({ firstViewOnly }, { elsewhere })).second == 0.0f, "unless no view does");
     check(viewpoints(std::vector<vke::VolumePlacement>(100, identity), { viewFrom(eye, forward) }).size() ==
             vke::s_maxChunkViewpoints,
           "viewpoints are bounded");

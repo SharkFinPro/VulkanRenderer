@@ -60,8 +60,8 @@ An edit during the first build takes over the chunks it touches and leaves the o
 
 - A chunk not shown yet joins the edit's batch, so it first appears in the same frame as the rest of the edit, the
   shown chunks included, which keep their old meshes until then.
-- Its job is submitted again at an edit's priority if it has not started. A started or delivered one is replaced and
-  its result discarded: it may have read the samples from before the edit.
+- Its job is submitted again at an edit's priority if it has not started. A started or delivered one is replaced, and
+  its result or a mesh still uploading is discarded: it may have read the samples from before the edit.
 
 So the guarantee of an edit is the same during loading: its chunks change in one frame, and no chunk ever goes back to
 older samples. What it does not cover is a follow-up (above): a chunk whose job an earlier *edit* already started shows
@@ -74,8 +74,9 @@ that older result first. Chunks the edit does not touch may show before or after
 - A chunk's key is its distance to the nearest camera that draws the surface, in world units, counted twice over when
   no camera's frustum holds it, so chunks in view fill in first and the rest is not left to the end.
 - The cameras are every view of the frame, and the model matrices and view masks are those of the surface's last
-  submitting frame. A surface never submitted counts as drawn untransformed in every view; without any view, chunks
-  build in grid order.
+  submitting frame. A surface never submitted counts as drawn untransformed in every view, one no view draws is ordered
+  by all of them, and one scaled flat comes after the others. Before the first frame lays a view out, each counts as
+  16:9. Without any view, chunks build in grid order.
 - Only a window of first-build extractions is at the job pool or waiting for a mesh at once, per surface: 48 a worker,
   from 256 to 1024. Each update tops that window up with the nearest waiting chunks, so a camera that turns changes what
   comes next and finished results take bounded memory. Meshes are created nearest first across all surfaces.
@@ -88,7 +89,7 @@ that older result first. Chunks the edit does not touch may show before or after
 the CPU time a frame may spend creating volume meshes, for all surfaces together. `VolumeMeshPacer` measures each
 creation and predicts the next from its size:
 
-- Edits come first. 16 of their meshes are created every frame whatever they cost, and one of the first build, so
+- Edits come first, the surfaces taking turns. 16 of their meshes are created every frame whatever they cost, and one of the first build, so
   neither a slow machine nor a stream of edits stops the other; beyond that a mesh predicted to overrun waits.
 - While the upload queue already holds a frame's worth of bytes (`setUploadBytesPerFrame`), only that one first-build
   mesh is created: more would only queue up.

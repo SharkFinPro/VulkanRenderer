@@ -899,14 +899,13 @@ namespace {
     const auto edit = h.invalidate({ 0 });
     check(edit.size() == 1, "a delivered first result is extracted again");
 
-    h.finish(edit[0], 71);
-    check(h.swap() == 1 && h.shown[0] == 71, "the edit shows first");
-
     h.unready.clear();
-    h.installs.clear();
     h.swap();
-    check(h.installs.empty() && h.shown[0] == 71 && h.scheduler.pendingCount() == 0,
-          "the older first mesh never replaces it");
+    check(h.installs.empty() && h.scheduler.isPending(0), "the mesh from before the edit no longer shows");
+
+    h.finish(edit[0], 71);
+    check(h.swap() == 1 && h.shown[0] == 71 && h.installs.size() == 1 && h.scheduler.pendingCount() == 0,
+          "the chunk first appears with the edit");
   }
 
   void checkCancelDuringFirstBuild()

@@ -180,6 +180,9 @@ namespace vke {
 
     VolumeMeshPacer m_volumeMeshPacer;
 
+    // The updates so far, which decide the surface whose edits come first
+    size_t m_volumeEditTurn = 0;
+
     // The surfaces being updated; scratch reused every frame
     std::vector<std::shared_ptr<VolumeSurface>> m_updatingSurfaces;
 

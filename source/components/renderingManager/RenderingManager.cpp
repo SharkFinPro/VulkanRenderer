@@ -775,15 +775,23 @@ namespace vke {
 
   void RenderingManager::appendVolumeViews(std::vector<VolumeView>& out) const
   {
+    const auto hasArea = [](const std::shared_ptr<View>& view) {
+      return view->m_extent.width > 0 && view->m_extent.height > 0;
+    };
+
+    // Before the first frame has laid a view out, a surface created up front still builds from the cameras outward
+    const bool anyArea = std::ranges::any_of(m_views, hasArea);
+    constexpr vk::Extent2D nominalExtent { 16, 9 };
+
     for (const auto& view : m_views)
     {
-      if (view->m_extent.width == 0 || view->m_extent.height == 0)
+      if (anyArea && !hasArea(view))
       {
         continue;
       }
 
       const RenderInfo info {
-        .extent = view->m_extent,
+        .extent = anyArea ? view->m_extent : nominalExtent,
         .fieldOfView = view->m_fieldOfView,
         .nearPlane = view->m_nearPlane,
         .farPlane = view->m_farPlane

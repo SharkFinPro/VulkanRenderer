@@ -17,6 +17,7 @@
 #include "components/uploadQueue/UploadQueue.h"
 #include "utilities/RequireArgument.h"
 #include <algorithm>
+#include <cstddef>
 #include <array>
 #include <optional>
 #include <stdexcept>
@@ -229,6 +230,9 @@ namespace vke {
       return;
     }
 
+    // Not empty when the last update threw
+    m_updatingSurfaces.clear();
+
     std::erase_if(m_volumeSurfaces, [this](const std::weak_ptr<VolumeSurface>& weak) {
       std::shared_ptr<VolumeSurface> surface = weak.lock();
       const bool expired = !surface;
@@ -262,6 +266,14 @@ namespace vke {
 
   void AssetManager::buildVolumeEditMeshes()
   {
+    // Each frame starts at the next surface, so that with more edited surfaces than guaranteed meshes none is left out
+    if (m_updatingSurfaces.size() > 1)
+    {
+      const auto first = static_cast<std::ptrdiff_t>(m_volumeEditTurn++ % m_updatingSurfaces.size());
+
+      std::rotate(m_updatingSurfaces.begin(), m_updatingSurfaces.begin() + first, m_updatingSurfaces.end());
+    }
+
     bool built = true;
 
     while (built)

@@ -44,20 +44,19 @@ namespace vke {
     // The world length of a local unit along each axis
     glm::vec3 scale { 1.0f };
     Frustum frustum;
-    // False when the placement's view mask leaves the view out, so nothing is visible to it
+    // False when no view draws the surface, so nothing is visible to this one
     bool draws = true;
   };
 
   // Bounds what a surface submitted very many times costs each frame
   inline constexpr size_t s_maxChunkViewpoints = 16;
 
-  // Replaces out with a viewpoint per placement and view. A placement that flattens the surface has none.
-  inline void makeChunkViewpoints(const std::span<const VolumePlacement> placements,
-                                  const std::span<const VolumeView> views,
-                                  std::vector<ChunkViewpoint>& out)
+  // Adds a viewpoint per placement and view, of the pairs whose masks draw the placement in the view or of the others
+  inline void appendChunkViewpoints(const std::span<const VolumePlacement> placements,
+                                    const std::span<const VolumeView> views,
+                                    const bool draws,
+                                    std::vector<ChunkViewpoint>& out)
   {
-    out.clear();
-
     for (const VolumePlacement& placement : placements)
     {
       const float determinant = glm::determinant(placement.model);
@@ -74,6 +73,11 @@ namespace vke {
 
       for (const VolumeView& view : views)
       {
+        if (placement.mask.includes(view.mask) != draws)
+        {
+          continue;
+        }
+
         if (out.size() == s_maxChunkViewpoints)
         {
           return;
@@ -81,9 +85,24 @@ namespace vke {
 
         // The planes of viewProjection * model are the frustum in local space, mirrored or scaled alike
         out.push_back({ glm::vec3(toLocal * glm::vec4(view.position, 1.0f)), scale,
-                        Frustum::fromViewProjection(view.viewProjection * placement.model),
-                        placement.mask.includes(view.mask) });
+                        Frustum::fromViewProjection(view.viewProjection * placement.model), draws });
       }
+    }
+  }
+
+  // Replaces out with a viewpoint per placement and view that draws it, or, when no view draws any, per placement and
+  // view. A placement that flattens the surface has none.
+  inline void makeChunkViewpoints(const std::span<const VolumePlacement> placements,
+                                  const std::span<const VolumeView> views,
+                                  std::vector<ChunkViewpoint>& out)
+  {
+    out.clear();
+
+    appendChunkViewpoints(placements, views, true, out);
+
+    if (out.empty())
+    {
+      appendChunkViewpoints(placements, views, false, out);
     }
   }
 
@@ -92,13 +111,15 @@ namespace vke {
   inline constexpr float s_hiddenDistanceFactor = 2.0f;
 
   // What a chunk is ordered by, lowest first: the squared world distance from the nearest view to its bounds, scaled up
-  // where the view does not see it. 0 without viewpoints, which leaves the chunks in the order they were given.
+  // where the view does not see it. Without viewpoints it is unplacedKey, which leaves the chunks in the order they were
+  // given.
   [[nodiscard]] inline float chunkLoadKey(const AABB& bounds,
-                                          const std::span<const ChunkViewpoint> viewpoints)
+                                          const std::span<const ChunkViewpoint> viewpoints,
+                                          const float unplacedKey = 0.0f)
   {
     if (viewpoints.empty())
     {
-      return 0.0f;
+      return unplacedKey;
     }
 
     float key = std::numeric_limits<float>::max();
