@@ -14,9 +14,7 @@ hitAttributeEXT vec2 barycentrics;
 
 void main()
 {
-  // A shadow ray (volume.rchit) carries no cone, its payload being a bool, and reads the base level
-  const bool shadow = (gl_IncomingRayFlagsEXT & gl_RayFlagsTerminateOnFirstHitEXT) != 0u;
-  const float width = shadow ? 0.0 : coneWidthAt(payload.coneWidth, payload.coneSpread, gl_HitTEXT);
+  const float width = coneWidthAt(payload.coneWidth, payload.coneSpread, gl_HitTEXT);
 
   if (!passesCutout(gl_InstanceCustomIndexEXT, gl_PrimitiveID, barycentrics, gl_ObjectToWorldEXT,
                     gl_WorldRayDirectionEXT, width))

@@ -22,7 +22,8 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
   otherwise), with the same buffers and BLAS as a loaded one.
   `Model::getBounds` gives a model's local-space bounds, and `Model::isDoubleSided` whether the file marks a material
   double-sided (`AI_MATKEY_TWOSIDED`; any mesh counts, since they draw as one). The application decides what to do
-  with it ([two-sided objects](rendering.md#two-sided-objects)).
+  with it ([two-sided objects](rendering.md#two-sided-objects)). `Model::getAlphaCutoff` likewise reports a glTF
+  `MASK` material's cutoff (the largest of them; 0 without one), for [alpha cutout](rendering.md#alpha-cutout).
 - A `RenderObject` is a model, a transform and a shared `Material`; it has no uniform buffer or descriptor set of its
   own.
 - A `Material` holds a texture and specular map with the descriptor set that binds them. `AssetManager` keeps one per

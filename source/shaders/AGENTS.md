@@ -1,7 +1,6 @@
 # AGENTS.md - Shaders
 
-Agents load this file when they read a file in `source/shaders/`. It holds what a change here must keep. The build
-rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
+What a change here must keep; build rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
 
 - Shaders are globbed and compiled to `bin/assets/shaders/<path under source/shaders>.spv`. A new one needs a CMake
   reconfigure (else: "failed to open file!").
@@ -69,8 +68,8 @@ rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
   (`rayTracing/RayPayload.glsl`, the one declaration of the payload). The `viewMasks` check compares the constant.
   A caster in the static shadow BLAS is the exception: that BLAS's instance has only bit 7, and the caster's
   own instance only its view bits ([rendering.md](../../docs/architecture/rendering.md#ray-tracing)).
-- Rays are not forced opaque (`gl_RayFlagsOpaqueEXT`), so foliage's any hit shader runs; every other TLAS instance
-  is `eForceOpaque`.
+- Rays are not forced opaque (`gl_RayFlagsOpaqueEXT`): any hit runs for foliage and cut-out objects, and every
+  other TLAS instance is `eForceOpaque`. A `traceRayEXT` that can run one passes a `RayPayload`.
 - **Ray recursion.** `rayTracing/RayRecursion.glsl` holds the one limit the pipeline requests (`RayRecursion.h`),
   and every `traceRayEXT` and shadow `rayQueryInitializeEXT` outside the ray generation shader sits behind
   `canTraceFrom(depth)`. A new trace call needs the guard; the `rayRecursion` check scans for it.
