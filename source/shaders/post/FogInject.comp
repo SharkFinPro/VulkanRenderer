@@ -22,7 +22,7 @@ vec3 scatteredLight(vec3 color, float diffuse, vec3 toLight, vec3 viewDirection)
 {
   float phase = henyeyGreenstein(dot(viewDirection, toLight), fog.albedoAnisotropy.w);
 
-  return color * (diffuse * FOG_LIGHT_IRRADIANCE * phase);
+  return color * (diffuse * LIGHT_IRRADIANCE_PER_INTENSITY * phase);
 }
 
 // pixel is the one position is seen through, whose light tile holds the lights that can reach it

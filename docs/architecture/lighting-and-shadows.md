@@ -41,6 +41,49 @@ and `lightLayout` for the buffer structs): change both sides together.
   light is lit unshadowed, an error under half of an 8-bit step per light. Raster still shadows it, so the two agree
   to within that, not exactly.
 
+## Light units
+
+`lights/LightUnits.h` (shader side `common/LightUnits.glsl`, headless test `lightUnits`) defines what a light's
+numbers mean, the same for every light type and shading path. `color` multiplies each of the three intensities once, and
+`att` is the range attenuation above (1 for a directional light and a light without a range):
+
+| Value | What a surface shows | Irradiance it stands for, on a surface facing the light |
+|-------|----------------------|---------------------------------------------------------|
+| diffuse D | `albedo * D * color * att * cos` | `pi * D * color * att` |
+| ambient A | `albedo * A * color * att`, never shadowed | `pi * A * color * att`, from all around |
+| specular S | highlight peak `S * color * att * specular map` | none: Phong only, not scaled by the albedo |
+
+- The results are scene color values, where 1 is full scale before exposure and tone mapping. Nothing is converted from
+  or to sRGB.
+- A shading model built on irradiance takes `lightIrradiance` (`LightUnits.glsl`): a Lambert BRDF, `albedo / pi`, fed it
+  and multiplied by the cosine gives exactly the Phong diffuse.
+- Who reads what: lit objects, curtains, dots, snake, crosses, volume surfaces (forward, deferred and traced) use all
+  three. Smoke and foliage have no normal or highlight and take `A + D` as a facing surface, `A` outside a spot light's
+  cone; without a range they fall off by `softLightAttenuation`, so an unranged light still thins them out with distance.
+  [Fog](#fog) scatters `D` as irradiance and takes no `A` (its ambient is the sky's) and no `S`. The other object
+  pipelines are unlit in raster only: a ray traced view lights every traced object as a surface, whatever its pipeline.
+  Particle systems and clouds are unlit, though clouds [shadow](#cloud-shadows) what is under them.
+- Exception: raster crosses are lit at their object space position (`Crosses.frag`), so for a moved or scaled one the
+  distance and angle to a light are not the world space ones.
+- Shadow map ranking (`lightBrightness`, `color` times `A + D + S`) and the hit shader's skipped shadow rays
+  (`isShadowWorthTesting`, times `D + S`) are estimates of strength in the same units.
+
+A range attenuates by the distance in world units, so the diffuse that works for a directional light is far too weak for
+a ranged one, the more so in a scene with several units per meter. `diffuseForBrightness(brightness, distance, range)`
+gives the diffuse with which a light lights a surface facing it, `distance` away, as a directional light of diffuse
+`brightness` does; nearer surfaces are brighter. For a brightness of 1 (`-`: at or beyond the range):
+
+<!-- light-units samples: the lightUnits test compares every cell with diffuseForBrightness -->
+| Distance | Range 10 | Range 20 | Range 40 | Range 100 | No range |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 2.00 | 2.00 | 2.00 | 2.00 | 1 |
+| 2 | 5.02 | 5.00 | 5.00 | 5.00 | 1 |
+| 5 | 29.6 | 26.2 | 26.0 | 26.0 | 1 |
+| 8 | 186 | 68.5 | 65.2 | 65.0 | 1 |
+| 10 | - | 115 | 102 | 101 | 1 |
+| 20 | - | - | 456 | 402 | 1 |
+| 30 | - | - | 1928 | 916 | 1 |
+
 ## Light and shadow buffers
 
 The structs are in `lights/LightUniforms.h` and `common/Lighting.glsl` (std430; the headless test `lightLayout` parses
