@@ -304,7 +304,8 @@ namespace vke {
              (m_warmupFrames > 0 && m_spentSeconds + m_secondsPerByte * cost(bytes) <= m_budgetSeconds);
     }
 
-    // Runs create, timing it by now(), a clock in seconds
+    // Runs create, timing it by now(), a clock in seconds. One that throws counts against the frame too, as it may have
+    // waited for memory first: with none to be had, the meshes that fail are spread over frames as others are.
     template <typename Now, typename Create>
     void build(const Kind kind,
                const size_t bytes,
@@ -313,15 +314,21 @@ namespace vke {
     {
       const double start = now();
 
-      create();
+      try
+      {
+        create();
+      }
+      catch (...)
+      {
+        charge(kind, now() - start);
+        throw;
+      }
 
-      const double seconds = std::max(now() - start, 0.0);
+      const double seconds = charge(kind, now() - start);
       const double rate = seconds / cost(bytes);
 
       // A running average, so one slow allocation doesn't stall the frames after it
       m_secondsPerByte = m_secondsPerByte == 0.0 ? rate : m_secondsPerByte + (rate - m_secondsPerByte) * 0.1;
-      m_spentSeconds += seconds;
-      ++m_built[static_cast<size_t>(kind)];
     }
 
     [[nodiscard]] double spentSeconds() const
@@ -340,6 +347,18 @@ namespace vke {
 
     // The earlier frames that have created meshes, up to 2
     uint32_t m_warmupFrames = 0;
+
+    // Counts a mesh against the frame and returns the seconds it took
+    double charge(const Kind kind,
+                  const double elapsedSeconds)
+    {
+      const double seconds = std::max(elapsedSeconds, 0.0);
+
+      m_spentSeconds += seconds;
+      ++m_built[static_cast<size_t>(kind)];
+
+      return seconds;
+    }
 
     [[nodiscard]] static double cost(const size_t bytes)
     {
