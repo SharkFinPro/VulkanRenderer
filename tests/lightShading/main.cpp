@@ -112,6 +112,10 @@ namespace {
     const glm::vec3 color(1.0f, 0.5f, 0.25f);
     const glm::vec3 none(0.0f);
 
+    // Shadow takes the diffuse and specular and leaves the ambient, still in the light's color
+    check(nearlyEqual(combine(t, 0.0f, color, 1.0f), t.ambient * color), "shadowed ambient is in the light's color");
+    check(nearlyEqual(shader::ambientLight(0.2f, glm::vec3(0.8f, 0.6f, 0.4f), color, 1.0f), t.ambient * color),
+          "ambientLight is in the light's color");
     check(nearlyEqual(shader::combineLight(none, t.diffuse, none, 1.0f, color, 1.0f), t.diffuse * color),
           "diffuse is scaled by the color once");
     check(nearlyEqual(shader::combineLight(none, none, t.specular, 1.0f, color, 1.0f), t.specular * color),
