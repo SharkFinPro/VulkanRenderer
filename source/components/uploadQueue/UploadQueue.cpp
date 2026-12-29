@@ -23,7 +23,8 @@ namespace vke {
   }
 
   UploadRequest UploadQueue::createRequest(std::weak_ptr<UploadState> owner,
-                                           const vk::DeviceSize stagingSize) const
+                                           const vk::DeviceSize stagingSize,
+                                           const MemoryRecovery recovery) const
   {
     requireActive("UploadQueue::createRequest");
 
@@ -37,7 +38,8 @@ namespace vke {
       vk::BufferUsageFlagBits::eTransferSrc,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
       request.stagingBuffer,
-      request.stagingMemory
+      request.stagingMemory,
+      recovery
     );
 
     request.mapped = request.stagingMemory.map();

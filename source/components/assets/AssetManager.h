@@ -25,6 +25,7 @@ namespace vke {
   struct MeshCreateInfo;
   class Mesh;
   class Model;
+  class ModelLodBuilder;
   class RenderObject;
   struct ParticleEmitterDescription;
   class ParticleSystem;
@@ -65,6 +66,8 @@ namespace vke {
     AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
                  std::shared_ptr<UploadQueue> uploadQueue,
                  const std::shared_ptr<JobPool>& jobPool);
+
+    ~AssetManager() override;
 
     // Throws std::runtime_error with the path and reason if the file cannot be read or decoded, or if the image is
     // larger than the device allows.
@@ -120,6 +123,17 @@ namespace vke {
     // Called by the engine once per frame, right after the upload queue marks the previous frame's meshes ready, so
     // those can swap in this frame: takes finished chunk extractions and swaps in the batches that are ready.
     void updateVolumeSurfaces();
+
+    // Called by the engine once per frame, beside updateVolumeSurfaces: gives models their levels of detail, which are
+    // made on the job pool (ModelLodBuilder).
+    void updateModelLods();
+
+    // Whether models get levels of detail; off until Renderer3D::setLevelOfDetail says so. Models loaded while it was off
+    // get theirs once it is on.
+    void setModelLodsEnabled(bool enabled) const;
+
+    // Called by the engine before it waits for the job pool's running jobs: makes those that generate levels return early.
+    void cancelModelLods() const;
 
     // Called by the engine at the end of each frame and before teardown. Hands every released resource nothing
     // else holds to the logical device's deferred destruction; returns whether it handed over any.
@@ -178,6 +192,8 @@ namespace vke {
     std::weak_ptr<JobPool> m_jobPool;
 
     std::vector<std::weak_ptr<VolumeSurface>> m_volumeSurfaces;
+
+    std::unique_ptr<ModelLodBuilder> m_modelLodBuilder;
 
     vk::raii::CommandPool m_commandPool { nullptr };
 

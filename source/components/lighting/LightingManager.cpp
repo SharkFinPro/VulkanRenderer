@@ -57,7 +57,7 @@ namespace {
           commandBuffer, pipeline, boundMaterial->getDescriptorSet(currentFrame), 1, variant);
       }
 
-      run.model->draw(commandBuffer, run.firstInstance, run.instanceCount);
+      run.model->draw(commandBuffer, run.firstInstance, run.instanceCount, run.level);
     }
   }
 

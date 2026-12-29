@@ -2,6 +2,7 @@
 #define VKE_ENGINECONFIG_H
 
 #include "components/lighting/lights/ShadowMapLimits.h"
+#include "components/renderingManager/LevelOfDetail.h"
 #include "components/window/PresentMode.h"
 #include "components/window/TitleBar.h"
 #include <glm/vec3.hpp>
@@ -63,6 +64,9 @@ namespace vke {
       // Bounds the memory of the shadow maps, up to GpuCapabilities::maxShadowMaps; more than that is refused
       // (std::invalid_argument). LightingManager::setShadowMapLimits changes it at runtime.
       ShadowMapLimits shadowMapLimits;
+      // How finely models are drawn from afar: full quality by default, or coarser for a weak GPU.
+      // RenderingManager::setLevelOfDetail changes it at runtime.
+      LevelOfDetail levelOfDetail;
     } rendering;
 
     struct Memory {

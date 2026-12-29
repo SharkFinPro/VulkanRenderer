@@ -12,8 +12,11 @@ and update it in the same change when that behavior moves. The pick request book
 - The copy is recorded into the frame's command buffer and read once that frame-in-flight slot comes around again,
   so it never waits on the GPU and results arrive up to the frames in flight late (`canMousePick` describes the
   latest frame).
-- It works with ray tracing off or unsupported and matches exactly what was rasterized (a ray query could be added
-  later as an alternative backend).
+- Its lists hold only what may cover the pixel under the cursor (culled against the frustum of the 3x3 pixels around
+  it), and nothing while the cursor is not over the scene. Those few objects are drawn whole, never at a coarser
+  [level of detail](rendering.md#levels-of-detail), so `PickResult::triangleIndex` numbers the model's own triangles.
+- It works with ray tracing off or unsupported and matches what was rasterized, to within a level of detail's error (a
+  ray query could be added later as an alternative backend).
 - The picking pass draws only the submissions whose view mask includes the picking view, so an object hidden from a view
   cannot be picked in it ([rendering.md](rendering.md#view-masks)).
 - Alpha-cutout objects (`texturedPlane`, and an `object` submission with an

@@ -214,6 +214,37 @@ namespace {
     check(twoSidedInstances == 3, "two-sided objects that share a model and material share a run");
   }
 
+  // Each level of detail of a model is its own index range, so a run holds objects at one level
+  void checkLevels()
+  {
+    std::vector<vke::DrawItem> items {
+      { .model = model(0), .material = nullptr, .maskValue = 0, .slot = 0, .level = 15 },
+      { .model = model(0), .material = nullptr, .maskValue = 0, .slot = 1 },
+      { .model = model(1), .material = nullptr, .maskValue = 0, .slot = 2, .level = 1 },
+      { .model = model(0), .material = nullptr, .maskValue = 0, .slot = 3, .level = 15 },
+      { .model = model(0), .material = nullptr, .maskValue = 0, .slot = 4, .level = 1 }
+    };
+    std::vector<vke::DrawRun> runs;
+    std::array<uint32_t, 5> slots {};
+
+    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 0, runs);
+
+    struct Expected {
+      const vke::Model* model;
+      uint32_t level;
+      uint32_t instanceCount;
+    };
+
+    // A model's levels follow each other, finest first
+    const std::array<Expected, 4> expected {{ { model(0), 0, 1 }, { model(0), 1, 1 }, { model(0), 15, 2 },
+                                              { model(1), 1, 1 } }};
+
+    check(std::ranges::equal(runs, expected, [](const vke::DrawRun& run, const Expected& wanted) {
+      return run.model == wanted.model && run.level == wanted.level && run.instanceCount == wanted.instanceCount;
+    }), "a run for each level of a model");
+    check(slots == std::array<uint32_t, 5> { 1, 4, 0, 3, 2 }, "objects at the same level share a run");
+  }
+
   // Cut-out draws sample their material, so they never share a run with opaque ones; a list's cut-out runs follow all
   // its opaque ones, and each of the four variants is one stretch
   void checkAlphaCutout()
@@ -334,9 +365,9 @@ namespace {
     const auto* paletteA = reinterpret_cast<const vke::VolumePalette*>(&slots[0]);
     const auto* paletteB = reinterpret_cast<const vke::VolumePalette*>(&slots[1]);
     std::vector<vke::DrawItem> palettes {
-      { nullptr, nullptr, 0, 1, mesh(0), 1.0f, 0, 0, paletteA },
-      { nullptr, nullptr, 0, 2, mesh(0), 2.0f, 0, 0, paletteB },
-      { nullptr, nullptr, 0, 3, mesh(1), 3.0f, 0, 0, paletteB }
+      { nullptr, nullptr, 0, 1, mesh(0), 1.0f, 0, 0, 0, paletteA },
+      { nullptr, nullptr, 0, 2, mesh(0), 2.0f, 0, 0, 0, paletteB },
+      { nullptr, nullptr, 0, 3, mesh(1), 3.0f, 0, 0, 0, paletteB }
     };
     std::vector<vke::DrawRun> paletteRuns;
 
@@ -453,6 +484,7 @@ int main()
   checkGroupsByMaterialThenModel();
   checkMaskValueBreaksRuns();
   checkSidedness();
+  checkLevels();
   checkAlphaCutout();
   checkAppendsToRuns();
   checkParametersBreakRuns();

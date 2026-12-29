@@ -94,6 +94,10 @@ add_subdirectory(imageFile)
 add_test(NAME imageFile COMMAND imageFile)
 add_dependencies(build_all imageFile)
 
+add_subdirectory(lodSelection)
+add_test(NAME lodSelection COMMAND lodSelection)
+add_dependencies(build_all lodSelection)
+
 add_subdirectory(modelLod)
 add_test(NAME modelLod COMMAND modelLod)
 add_dependencies(build_all modelLod)

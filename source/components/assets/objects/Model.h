@@ -1,6 +1,7 @@
 #ifndef VKE_MODEL_H
 #define VKE_MODEL_H
 
+#include "ModelLod.h"
 #include "components/logicalDevice/MemoryRecovery.h"
 #include "components/logicalDevice/PooledMemory.h"
 #include "utilities/Bounds.h"
@@ -9,6 +10,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
@@ -17,6 +19,14 @@ namespace vke {
 
   class CommandBuffer;
   class LogicalDevice;
+  class UploadQueue;
+  struct UploadState;
+
+  // The CPU side of a model. It never changes, so jobs read it without a copy, and they keep it alive.
+  struct ModelGeometry {
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+  };
 
   class Model : public DeviceObject {
   public:
@@ -35,11 +45,33 @@ namespace vke {
           std::span<const Vertex> vertices,
           std::span<const uint32_t> indices);
 
-    // Binds the buffers and draws instanceCount instances. firstInstance reaches the vertex shader as gl_InstanceIndex,
+    ~Model() override;
+
+    // Binds the buffers and draws instanceCount instances of a level of detail (0 is the model itself, getLodCount()
+    // the coarsest). firstInstance reaches the vertex shader as gl_InstanceIndex,
     // which the object pipelines use as the index into the frame's draw slots.
     void draw(const std::shared_ptr<CommandBuffer>& commandBuffer,
               uint32_t firstInstance = 0,
-              uint32_t instanceCount = 1) const;
+              uint32_t instanceCount = 1,
+              uint32_t level = 0) const;
+
+    // The geometry shared with the jobs that read it
+    [[nodiscard]] const std::shared_ptr<const ModelGeometry>& getGeometry() const;
+
+    // How many levels coarser than the model itself can be drawn; 0 until they were made and uploaded
+    // (AssetManager::updateModelLods), and for good when the model is small or there was no memory for them.
+    [[nodiscard]] uint32_t getLodCount() const;
+
+    // The squared error of each of those levels in the model's units, level 1 first (LodSelection.h)
+    [[nodiscard]] std::span<const float> getLodErrorsSquared() const;
+
+    // The error of a level in the model's units; 0 for level 0
+    [[nodiscard]] float getLodError(uint32_t level) const;
+
+    // Uploads the coarser levels through the queue, which the model draws from once they arrived. For ModelLodBuilder,
+    // once per model. Returns whether there was memory for them.
+    bool uploadLods(const ModelLods& lods,
+                    UploadQueue& uploadQueue);
 
     [[nodiscard]] vk::AccelerationStructureKHR getBLAS() const;
 
@@ -72,8 +104,7 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
-    std::vector<Vertex> m_vertices;
-    std::vector<uint32_t> m_indices;
+    std::shared_ptr<const ModelGeometry> m_geometry;
     AABB m_bounds;
     bool m_doubleSided = false;
     float m_alphaCutoff = 0.0f;
@@ -95,6 +126,20 @@ namespace vke {
     };
 
     Blas m_blas;
+
+    // The coarser levels: their indices in one buffer, into the model's vertices
+    struct LodBuffer {
+      PooledMemory memory;
+      vk::raii::Buffer buffer = nullptr;
+    };
+
+    LodBuffer m_lodBuffer;
+
+    std::vector<ModelLod> m_lods;
+    std::vector<float> m_lodErrorsSquared;
+
+    // Set while the queue may write into m_lodBuffer or has; ready once the levels can be drawn
+    std::shared_ptr<UploadState> m_lodUpload;
 
     void loadModel(const char* path,
                    glm::quat orientation);
@@ -119,7 +164,8 @@ namespace vke {
                       vk::Buffer stagingBuffer,
                       bool rayTracing) const;
 
-    void bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
+    void createLodBuffer(const ModelLods& lods,
+                         UploadQueue& uploadQueue);
 
     // Returns the size the BLAS can be compacted to
     [[nodiscard]] vk::DeviceSize uploadAndBuildBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,

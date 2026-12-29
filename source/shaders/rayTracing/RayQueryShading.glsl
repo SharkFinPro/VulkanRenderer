@@ -24,6 +24,7 @@
 #ifndef VKE_PRIMARY_RAY_QUERY
 #include "../common/GBufferNormal.glsl"
 #include "../common/DeferredPosition.glsl"
+#include "../common/LodError.glsl"
 #endif
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -196,6 +197,11 @@ void main()
     {
       onVolume = true;
       surface.shadowOrigin += surface.normal * 0.01;
+    }
+    else
+    {
+      // The rays meet the model itself, which a coarser level drawn here may lie inside of by its error
+      surface.shadowOrigin += surface.normal * (decodeLodError(albedo.a) * viewDepth / abs(camera.projection[1][1]));
     }
 
     reflectivity = specular.a;

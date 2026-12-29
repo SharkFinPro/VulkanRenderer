@@ -39,6 +39,11 @@ namespace vke {
   VulkanEngine::~VulkanEngine()
   {
     // Jobs may reference subsystems, so the workers must be gone before anything else, the device included.
+    if (m_assetManager)
+    {
+      m_assetManager->cancelModelLods();
+    }
+
     m_jobPool.reset();
 
     if (m_logicalDevice)
@@ -138,6 +143,8 @@ namespace vke {
 
       // The meshes beginFrame just marked ready can swap in this frame
       m_assetManager->updateVolumeSurfaces();
+
+      m_assetManager->updateModelLods();
     }
 
     const uint32_t currentFrame = frameScheduler->getCurrentFrame();
@@ -297,6 +304,8 @@ namespace vke {
       m_assetManager,
       m_uploadQueue
     );
+
+    m_renderingManager->setLevelOfDetail(engineConfig.rendering.levelOfDetail);
 
     m_lightingManager = std::make_shared<LightingManager>(m_logicalDevice, engineConfig.rendering.shadowMapLimits);
 

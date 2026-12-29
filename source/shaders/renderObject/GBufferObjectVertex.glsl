@@ -15,6 +15,7 @@ layout(location = 2) out vec2 fragTexCoord;
 layout(location = 3) out vec3 fragNormal;
 #ifdef VKE_GBUFFER_REFLECTIVITY
 layout(location = 4) flat out float fragReflectivity;
+layout(location = 6) flat out float fragLodError;
 #endif
 layout(location = 5) flat out float fragAlphaCutoff;
 
@@ -30,6 +31,7 @@ void main()
   fragNormal = twoSidedVertexNormal(mat3(objects[object].normalMatrix) * inNormal, object);
 #ifdef VKE_GBUFFER_REFLECTIVITY
   fragReflectivity = objects[object].reflectivity;
+  fragLodError = objectLodError(object) * abs(scene.proj[1][1]);
 #endif
 
   // As StandardObject.vert computes it, so the depths agree with the scene pass's

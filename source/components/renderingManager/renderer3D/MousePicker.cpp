@@ -9,7 +9,9 @@
 #include "components/pipelines/pipelineManager/PipelineManager.h"
 #include "utilities/Buffers.h"
 #include "utilities/RequireArgument.h"
+#include <glm/ext/matrix_projection.hpp>
 #include <glm/matrix.hpp>
+#include <glm/vec4.hpp>
 #include <cmath>
 #include <cstring>
 
@@ -89,8 +91,7 @@ namespace vke {
 
   void MousePicker::updateCanMousePick()
   {
-    int32_t mouseX, mouseY;
-    validateMousePickingMousePosition(mouseX, mouseY);
+    m_canMousePick = findCursorPixel().has_value();
   }
 
   bool MousePicker::canMousePick() const
@@ -277,7 +278,7 @@ namespace vke {
         );
       }
 
-      run.model->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount);
+      run.model->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount, run.level);
     }
   }
 
@@ -357,22 +358,23 @@ namespace vke {
                                    const uint32_t currentFrame)
   {
     // Checked even with nothing to pick, so canMousePick() still says whether the cursor is over the scene.
-    int32_t mouseX, mouseY;
-    const bool canPick = validateMousePickingMousePosition(mouseX, mouseY) && !m_renderObjectsToMousePick.empty();
+    const std::optional<glm::ivec2> pixel = findCursorPixel();
+
+    m_canMousePick = pixel.has_value();
 
     auto& slot = m_readbackSlots[currentFrame];
 
     // The frame's requests resolve with it, with nothing when it could not pick.
     m_pickRequests.take(slot.callbacks);
 
-    if (!canPick)
+    if (!pixel || m_renderObjectsToMousePick.empty())
     {
       return;
     }
 
     slot.pending = true;
-    slot.mouseX = mouseX;
-    slot.mouseY = mouseY;
+    slot.mouseX = pixel->x;
+    slot.mouseY = pixel->y;
     slot.extent = m_viewportExtent;
     slot.viewMatrix = m_viewMatrix;
     slot.projectionMatrix = m_projectionMatrix;
@@ -385,8 +387,7 @@ namespace vke {
     recordPixelCopy(*commandBuffer, image, slot);
   }
 
-  bool MousePicker::validateMousePickingMousePosition(int32_t& mouseX,
-                                                      int32_t& mouseY)
+  std::optional<glm::ivec2> MousePicker::findCursorPixel() const
   {
     const ImVec2 mousePos = ImGui::GetIO().MousePos;
 
@@ -395,31 +396,35 @@ namespace vke {
     if (!m_sceneHovered || m_viewportExtent.width == 0 || m_viewportExtent.height == 0 ||
         m_viewportDisplaySize.x <= 0.0f || m_viewportDisplaySize.y <= 0.0f || !ImGui::IsMousePosValid(&mousePos))
     {
-      m_canMousePick = false;
+      return std::nullopt;
     }
-    else
+
+    // Both mousePos and m_viewportPos are absolute screen coordinates, so this holds whichever OS window (main or
+    // a detached viewport) the cursor and the scene image are actually in. The offset is then scaled from the size
+    // the image is displayed at to the picking image's pixels, which differ on high-density displays.
+    const float scaleX = static_cast<float>(m_viewportExtent.width) / m_viewportDisplaySize.x;
+    const float scaleY = static_cast<float>(m_viewportExtent.height) / m_viewportDisplaySize.y;
+
+    const float pixelX = std::floor((mousePos.x - m_viewportPos.x) * scaleX);
+    const float pixelY = std::floor((mousePos.y - m_viewportPos.y) * scaleY);
+
+    // Checked as floats so a cursor far outside the image can't overflow the conversion to a pixel index.
+    if (pixelX >= 0.0f && pixelX < static_cast<float>(m_viewportExtent.width) &&
+        pixelY >= 0.0f && pixelY < static_cast<float>(m_viewportExtent.height))
     {
-      // Both mousePos and m_viewportPos are absolute screen coordinates, so this holds whichever OS window (main or
-      // a detached viewport) the cursor and the scene image are actually in. The offset is then scaled from the size
-      // the image is displayed at to the picking image's pixels, which differ on high-density displays.
-      const float scaleX = static_cast<float>(m_viewportExtent.width) / m_viewportDisplaySize.x;
-      const float scaleY = static_cast<float>(m_viewportExtent.height) / m_viewportDisplaySize.y;
-
-      const float pixelX = std::floor((mousePos.x - m_viewportPos.x) * scaleX);
-      const float pixelY = std::floor((mousePos.y - m_viewportPos.y) * scaleY);
-
-      // Checked as floats so a cursor far outside the image can't overflow the conversion to a pixel index.
-      m_canMousePick = pixelX >= 0.0f && pixelX < static_cast<float>(m_viewportExtent.width) &&
-                       pixelY >= 0.0f && pixelY < static_cast<float>(m_viewportExtent.height);
-
-      if (m_canMousePick)
-      {
-        mouseX = static_cast<int32_t>(pixelX);
-        mouseY = static_cast<int32_t>(pixelY);
-      }
+      return glm::ivec2(static_cast<int32_t>(pixelX), static_cast<int32_t>(pixelY));
     }
 
-    return m_canMousePick;
+    return std::nullopt;
+  }
+
+  glm::mat4 MousePicker::getPixelZoom(const glm::ivec2 pixel) const
+  {
+    // The rows of a Vulkan framebuffer follow NDC y, as glm assumes of its window coordinates
+    const glm::vec4 viewport(0.0f, 0.0f, static_cast<float>(m_viewportExtent.width),
+                             static_cast<float>(m_viewportExtent.height));
+
+    return glm::pickMatrix(glm::vec2(pixel) + 0.5f, glm::vec2(3.0f), viewport);
   }
 
   glm::vec3 MousePicker::getWorldPosition(const ReadbackSlot& slot,

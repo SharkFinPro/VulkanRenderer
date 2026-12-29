@@ -21,6 +21,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/ModelImport.h
     components/assets/objects/ModelLod.cpp
     components/assets/objects/ModelLod.h
+    components/assets/objects/ModelLodBuilder.cpp
+    components/assets/objects/ModelLodBuilder.h
     components/assets/objects/RenderObject.cpp
     components/assets/objects/RenderObject.h
     components/assets/objects/VertexSnap.cpp
@@ -222,6 +224,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/FrameTimeline.h
   components/renderingManager/ImageResource.cpp
   components/renderingManager/ImageResource.h
+  components/renderingManager/LevelOfDetail.h
   components/renderingManager/PostChain.h
   components/renderingManager/PostProcess.h
   components/renderingManager/RenderingManager.cpp
@@ -383,6 +386,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/Images.h
   utilities/JobPool.cpp
   utilities/JobPool.h
+  utilities/LodSelection.h
   utilities/RequireArgument.h
   utilities/ShutdownRegistry.h
   utilities/TextureSlots.h

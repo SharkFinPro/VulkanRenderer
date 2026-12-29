@@ -7,6 +7,7 @@
 #include "PickRequests.h"
 #include "PickResult.h"
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <imgui.h>
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
@@ -125,6 +126,14 @@ namespace vke {
     // Whether this frame's submissions are picked: always in continuous mode, otherwise only with a request active.
     [[nodiscard]] bool isPicking() const;
 
+    // The pixel of the picking image under the cursor; nullopt when it is not over the scene. The same throughout a
+    // frame's rendering.
+    [[nodiscard]] std::optional<glm::ivec2> findCursorPixel() const;
+
+    // Of what the picking view draws, the pixel read back and the ones around it: a matrix for its view-projection to
+    // be multiplied with, whose frustum then holds just what can be picked
+    [[nodiscard]] glm::mat4 getPixelZoom(glm::ivec2 pixel) const;
+
     // Refreshes canMousePick for a frame that skips picking.
     void updateCanMousePick();
 
@@ -206,9 +215,6 @@ namespace vke {
                     vk::DescriptorSet sceneDescriptorSet,
                     std::span<const DrawRun> runs,
                     bool alphaTested) const;
-
-    bool validateMousePickingMousePosition(int32_t& mouseX,
-                                           int32_t& mouseY);
 
     void storePick(const ReadbackSlot& slot,
                    const std::array<uint32_t, 4>& pixel);

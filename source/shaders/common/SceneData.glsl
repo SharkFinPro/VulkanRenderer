@@ -10,7 +10,7 @@ struct ObjectData {
   vec4 textureTransform; // For transformTextureCoord: the object's texture scale and offset
   uint pickId;       // 1-based picking id, or 0 when the submission is not pickable
   float reflectivity; // The object's, which only the ray traced views' G-buffer reads
-  uint flags;        // Per-object bits (objectMirroredFlag)
+  uint flags;        // Per-object bits (objectMirroredFlag) and objectLodError
   float alphaCutoff; // Cut-out shaders discard texels with less alpha
 };
 
@@ -20,6 +20,12 @@ const uint objectMirroredFlag = 1u;
 layout(std430, set = 0, binding = 0) readonly buffer ObjectTable {
   ObjectData objects[];
 };
+
+// How far the level of detail drawn may be from the model itself, in world units: a half float in the flags' high bits
+float objectLodError(const uint object)
+{
+  return unpackHalf2x16(objects[object].flags).y;
+}
 
 layout(std430, set = 0, binding = 2) readonly buffer DrawSlots {
   uint drawSlots[];

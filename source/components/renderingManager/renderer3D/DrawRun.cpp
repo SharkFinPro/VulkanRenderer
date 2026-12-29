@@ -9,7 +9,7 @@ namespace vke {
     [[nodiscard]] bool sharesRun(const DrawItem& a,
                                  const DrawItem& b)
     {
-      return a.model == b.model && a.material == b.material && a.mesh == b.mesh &&
+      return a.model == b.model && a.level == b.level && a.material == b.material && a.mesh == b.mesh &&
              a.maskValue == b.maskValue && a.parameters == b.parameters && a.variant == b.variant;
     }
 
@@ -53,6 +53,11 @@ namespace vke {
       return pointerLess(a.model, b.model);
     }
 
+    if (a.level != b.level)
+    {
+      return a.level < b.level;
+    }
+
     return a.slot < b.slot;
   }
 
@@ -81,7 +86,7 @@ namespace vke {
       if (next == offset || !sharesRun(items[next - offset - 1], item))
       {
         runs.push_back({ item.model, item.material, item.maskValue, next, 0, item.parameters,
-                         item.variant, item.mesh, item.palette });
+                         item.level, item.variant, item.mesh, item.palette });
       }
 
       ++runs.back().instanceCount;

@@ -35,7 +35,7 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
     `post/LightTileDebug.frag` push block <-> `LightTileDebugPush` there (`lightTiles` compiles the include as C++)
   - `common/LightHierarchy.glsl` <-> `lighting/lights/LightHierarchy.h` (`lightHierarchy` compiles the include as C++)
   - `SmokeMotion.glsl`, used by `Smoke.comp`, is compiled as C++ (`smokeMotion`)
-  - `common/CurtainWave.glsl`, the curtains' wave and normal, is compiled as C++ (`curtainNormals`)
+  - `common/CurtainWave.glsl` (`curtainNormals`) and `common/LodError.glsl` (`lodSelection`) are compiled as C++
   - `common/GBufferNormal.glsl` is compiled as C++ (`gbuffer`); `post/GBufferDebug.frag`'s push block <->
     `GBufferDebugPush` (`renderingManager/GBuffer.h`), and its channel constants follow `PostDebugView`
   - `common/DeferredPosition.glsl` is compiled as C++ (`deferred`);

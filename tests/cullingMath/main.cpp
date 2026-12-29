@@ -167,6 +167,31 @@ namespace {
     expect(frustum.intersects(vke::AABB {}), false, "empty box");
   }
 
+  // As the picking lists are culled: the frustum of the pixels around the one under the cursor alone
+  void checkPixelFrustum()
+  {
+    const glm::vec4 viewport(0.0f, 0.0f, 800.0f, 600.0f);
+    const glm::mat4 view = glm::lookAt(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 viewProjection = cameraProjection(true) * view;
+
+    // Where a point lands in the framebuffer, whose rows follow NDC y
+    const glm::vec3 point { 2.0f, 1.0f, 10.0f };
+    const glm::vec4 clip = viewProjection * glm::vec4(point, 1.0f);
+    const glm::vec2 pixel = (glm::vec2(clip) / clip.w * 0.5f + 0.5f) * glm::vec2(viewport.z, viewport.w);
+    const float pixelSize = 2.0f * clip.w / (std::abs(cameraProjection(true)[1][1]) * viewport.w);
+
+    const auto frustumAt = [&](const glm::vec2 center) {
+      return vke::Frustum::fromViewProjection(glm::pickMatrix(center, glm::vec2(3.0f), viewport) * viewProjection);
+    };
+    const vke::AABB small = boxAt(point, pixelSize * 0.1f);
+
+    check(frustumAt(pixel).intersects(small), "an object under the cursor is in the pixel's frustum");
+    check(frustumAt(pixel + glm::vec2(1.0f, -1.0f)).intersects(small), "so is one a pixel away");
+    check(!frustumAt(pixel + glm::vec2(3.0f, 0.0f)).intersects(small), "one three pixels to the side is not");
+    check(!frustumAt(pixel + glm::vec2(0.0f, 3.0f)).intersects(small), "nor one three pixels below");
+    check(frustumAt({ 400.0f, 300.0f }).intersects(boxAt(point, 3.0f)), "a large object is wherever it covers");
+  }
+
   void checkFrustumSpheres()
   {
     const vke::Frustum frustum = cameraFrustum(true);
@@ -242,6 +267,7 @@ int main()
   checkPlanes();
   checkFrustumBoxes(true);
   checkFrustumBoxes(false);
+  checkPixelFrustum();
   checkFrustumSpheres();
   checkSpotLight();
   checkBoxSphere();

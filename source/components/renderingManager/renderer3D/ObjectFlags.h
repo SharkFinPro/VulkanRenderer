@@ -4,6 +4,9 @@
 #include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/matrix.hpp>
+#include <glm/packing.hpp>
+#include <glm/vec2.hpp>
+#include <algorithm>
 #include <cstdint>
 
 // The per-object bits the shaders read, with no Vulkan so a headless check can compare them with the shaders
@@ -27,6 +30,21 @@ namespace vke {
                                             const bool twoSided)
   {
     return twoSided && glm::determinant(glm::mat3(model)) < 0.0f ? s_objectMirroredFlag : 0u;
+  }
+
+  // The high half of ObjectData::flags (objectLodError in shaders/common/SceneData.glsl): how far the level of detail
+  // the object is drawn at may be from the model itself, in world units, as a half float that is not below it
+  [[nodiscard]] inline uint32_t objectLodErrorBits(const float worldError)
+  {
+    constexpr float largestHalf = 65504.0f;
+    constexpr float smallestHalf = 6.0e-8f;
+
+    if (!(worldError > 0.0f))
+    {
+      return 0;
+    }
+
+    return glm::packHalf2x16({ 0.0f, std::min(worldError * 1.001f + smallestHalf, largestHalf) });
   }
 
 } // namespace vke

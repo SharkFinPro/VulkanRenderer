@@ -12,7 +12,10 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
   table. Materials are shared per (texture, specular map) pair and held weakly by `AssetManager`.
 - `RenderObject` and `VolumeSurface` carry a `TransformHistory` the renderer writes while it records (the matrices of
   the last two frames, for the velocity buffer). It is renderer state, not the application's: nothing else sets it.
-  So is a `RenderObject`'s scrolled distance (`advanceTextureScroll`).
+  So are a `RenderObject`'s scrolled distance (`advanceTextureScroll`) and level of detail (`getLodState`).
+- `Model`'s `ModelGeometry` never changes after creation: level of detail jobs read it on worker threads and share its
+  ownership. A job never holds a `Model`, and its result reaches one only on the frame thread
+  (`ModelLodBuilder::update`). `ModelLod.cpp` and `VertexSnap.cpp` stay free of the engine (`modelLod` check).
 - `Model` is the synchronous path (CPU arrays, BLAS built and waited for at creation), and rays read its buffers by
   address, so they must stay until the last frame that traces it; `Mesh` is the non-blocking one
   through the upload queue, and `Mesh::draw` on a mesh that is not ready is skipped, not an error.

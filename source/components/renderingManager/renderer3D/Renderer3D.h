@@ -16,7 +16,9 @@
 #include "components/renderingManager/ViewMask.h"
 #include "DebugShapes.h"
 #include "foliage/Swordfern.h"
+#include "components/renderingManager/LevelOfDetail.h"
 #include "utilities/Bounds.h"
+#include "utilities/LodSelection.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
@@ -224,6 +226,11 @@ namespace vke {
 
     // RenderingManager::setStaticShadowCasterMerging; nothing without ray tracing support
     void setStaticShadowCasterMerging(bool merges) const;
+
+    // RenderingManager::setLevelOfDetail
+    void setLevelOfDetail(const LevelOfDetail& levelOfDetail);
+
+    [[nodiscard]] const LevelOfDetail& getLevelOfDetail() const;
 
     // What ray tracing does once per frame whatever the views: the foliage triangles, the geometry, the TLAS. renderInfo
     // gives the command buffer and the frame. Returns false when there was nothing to trace, in which case traceView must
@@ -490,7 +497,7 @@ namespace vke {
     // outline (the volume surfaces' last).
     //
     // Lists are culled against the view they are drawn from, using the submissions' world bounds: the picking list against
-    // the picking view's camera, a view's outline lists and pipelines' lists (those whose vertex stage keeps geometry
+    // the pixels around the cursor in the picking view, a view's outline lists and pipelines' lists (those whose vertex stage keeps geometry
     // within the model's bounds) against its camera, a spot light's shadow list against the light's frustum, a directional
     // light's cascade lists against the cascade's, a point light's face lists against its shadow range and then the face's
     // frustum.
@@ -554,9 +561,29 @@ namespace vke {
       const Model* model;
       const Material* material;
       uint32_t variant; // DrawItem::variant
+      uint32_t level = 0; // DrawItem::level, set by selectLevels
     };
 
     std::vector<SlotKey> m_slotKeys;
+
+    LevelOfDetail m_levelOfDetail;
+
+    // Scratch: the object table slots whose model has levels of detail to choose from, with what the choice needs.
+    // Empty in a scene of small models, which then pays nothing for them.
+    struct LodSlot {
+      const RenderObject* object;
+      uint32_t slot;
+      uint32_t flags; // ObjectData::flags, which the choice adds to
+      float scaleSquared;
+    };
+
+    struct LodView {
+      LodCamera camera;
+      ViewMask viewMask;
+    };
+
+    std::vector<LodSlot> m_lodSlots;
+    std::vector<LodView> m_lodViews;
 
     // By submission slot, the pipeline each was submitted with
     std::vector<PipelineType> m_slotPipelineTypes;
@@ -801,6 +828,17 @@ namespace vke {
                           uint32_t pickId,
                           AlphaCutout cutout);
 
+    // Chooses the level of detail of every object that has some, one for the whole frame: the finest that a view drawing
+    // it needs, so that every pass and view draws the same triangles and the shadow maps hold what the views show.
+    void selectLevels(std::span<const RenderInfo> views,
+                      ObjectData* entries);
+
+    // The largest error, squared and in world units, the object's level may have in this frame's views
+    [[nodiscard]] float allowedErrorSquared(const LodSlot& lodSlot) const;
+
+    // The views a table slot is drawn in
+    [[nodiscard]] ViewMask slotViewMask(uint32_t slot) const;
+
     // Counts the frame, decides m_velocityActive from the views and, when it holds, makes the frame's previous model
     // buffer fit objectCount entries
     void prepareVelocity(std::span<const RenderInfo> views,
@@ -875,7 +913,8 @@ namespace vke {
                                             const Frustum& camera,
                                             ViewDrawLists& lists);
 
-    // The picking lists (render objects and volume surfaces), against the view the picking pass draws
+    // The picking lists (render objects and volume surfaces): what may cover the pixel under the cursor in the view the
+    // picking pass draws, or nothing without a cursor over it
     [[nodiscard]] uint32_t buildPickLists(std::span<uint32_t> drawSlots,
                                           uint32_t offset,
                                           const RenderInfo& pickView);

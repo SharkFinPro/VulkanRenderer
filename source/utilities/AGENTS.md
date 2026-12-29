@@ -5,8 +5,8 @@ the home of the utility semantics below.
 
 - Utilities depend on nothing engine-specific. Several compile straight into headless tests without the engine:
   `Frustum.cpp` (`cullingMath`), `FrameLimiter.cpp` (`frameLimiter`), `JobPool.cpp` (`jobPool`), `ComputeDispatch.h`
-  (`computeDispatch`), `UploadSchedule.h` (`uploadSchedule`), `TextureSlots.h` (`textureSlots`). Keep those free of
-  Vulkan and engine includes.
+  (`computeDispatch`), `UploadSchedule.h` (`uploadSchedule`), `TextureSlots.h` (`textureSlots`),
+  `LodSelection.h` (`lodSelection`). Keep those free of Vulkan and engine includes.
 - `requireArgument` (`RequireArgument.h`, engine independent) is the null check of public calls. It builds its message
   only when it throws, so it is free to use on per-frame paths.
 - `EventSystem` is header-only with typed listener tuples (e.g. `FramebufferResizeEvent`). Listeners may add or

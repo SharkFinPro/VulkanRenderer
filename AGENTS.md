@@ -123,14 +123,14 @@ Each design note is the single home for its topic. A folder's `AGENTS.md` loads 
 
 | Topic | Read before you change | Note |
 |-------|------------------------|------|
-| Rendering | views, post chain, fog, the scene set, draw lists, culling, G-buffer, deferred shading, ray tracing, outlines, debug lines, frame sync | [rendering.md](docs/architecture/rendering.md) |
+| Rendering | views, post chain, fog, the scene set, draw lists, culling, levels of detail, G-buffer, deferred shading, ray tracing, outlines, debug lines, frame sync | [rendering.md](docs/architecture/rendering.md) |
 | Mouse picking | `MousePicker`, pick modes and requests, `PickResult` | [mouse-picking.md](docs/architecture/mouse-picking.md) |
 | Frame pacing | present modes, the frame rate cap | [frame-pacing.md](docs/architecture/frame-pacing.md) |
 | Profiling | `Profiler`, CPU and GPU spans, `FrameStatistics`, command and resource counts | [profiling.md](docs/architecture/profiling.md) |
 | Lighting and shadows | lights, ranges, light tiles, shadow maps, cascades, bias, filtering | [lighting-and-shadows.md](docs/architecture/lighting-and-shadows.md) |
 | Volume surfaces | sources, chunking, extraction, scheduling, palettes, traced chunks | [volume-surfaces.md](docs/architecture/volume-surfaces.md) |
 | Foliage | foliage kinds, their pipelines and generators, the foliage BLAS and hit shaders, adding a kind | [foliage.md](docs/architecture/foliage.md) |
-| Resources | assets, materials, release, descriptor allocation, `Mesh`, uploads, device memory | [resources.md](docs/architecture/resources.md) |
+| Resources | assets, materials, making levels of detail, release, descriptor allocation, `Mesh`, uploads, device memory | [resources.md](docs/architecture/resources.md) |
 | ImGui and windows | the dockspace, detached windows, DPI, window input, fullscreen, close requests, the swapchain format | [imgui-and-windows.md](docs/architecture/imgui-and-windows.md) |
 | Custom title bars | the custom decoration, title bar layouts, the native backends per window system | [custom-title-bars.md](docs/architecture/custom-title-bars.md) |
 | Build | presets, dependencies, the CI compiler cache, shader compilation, assets, header copies, the precompiled header | [build.md](docs/architecture/build.md) |
