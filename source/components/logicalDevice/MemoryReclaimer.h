@@ -1,6 +1,7 @@
 #ifndef VKE_MEMORYRECLAIMER_H
 #define VKE_MEMORYRECLAIMER_H
 
+#include "MemoryRecovery.h"
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -15,7 +16,7 @@ namespace vke {
   // headless test.
   //
   // Belongs to the thread that creates it, the frame thread: retired resources and their owners are not synchronized,
-  // so on any other thread retry() does nothing.
+  // so on any other thread retry() does nothing, also while the frame thread is inside it.
   class MemoryReclaimer {
   public:
     // Retires memory its owner can do without. Called between frames only. An allocation that fails inside the call
@@ -36,16 +37,19 @@ namespace vke {
       std::erase_if(m_reclaims, [id](const Entry& entry) { return entry.id == id; });
     }
 
-    // attempt() tries the allocation again and returns whether it succeeded. drain(wait) destroys the retired resources
-    // whose frames have finished, having waited for the frames already submitted when wait is true, and returns how many
-    // there were. betweenFrames() is false while a frame is recorded, when nothing newly retired could be freed in time.
-    // Returns false once nothing is left to destroy, with attempt() never having succeeded.
+    // Does nothing when recovery is none. attempt() tries the allocation again and returns whether it succeeded.
+    // drain(wait) destroys the retired resources whose frames have finished, having waited for the frames already
+    // submitted when wait is true, and returns how many there were. betweenFrames() is false while a frame is
+    // recorded, when nothing newly retired could be freed in time. Returns false once nothing is left to destroy,
+    // with attempt() never having succeeded.
     template <typename Attempt, typename Drain, typename BetweenFrames>
-    [[nodiscard]] bool retry(Attempt&& attempt,
+    [[nodiscard]] bool retry(const MemoryRecovery recovery,
+                             Attempt&& attempt,
                              Drain&& drain,
                              BetweenFrames&& betweenFrames)
     {
-      if (m_running || std::this_thread::get_id() != m_thread)
+      // The thread first: m_running is the frame thread's alone
+      if (recovery == MemoryRecovery::none || std::this_thread::get_id() != m_thread || m_running)
       {
         return false;
       }

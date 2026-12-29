@@ -1,11 +1,15 @@
 // Headless checks of the device memory budget (MemoryBudget.h), the message of an allocation that fails for good
-// (MemoryShortage.h) and what happens before it does (MemoryReclaimer.h), with a fake heap and frame timeline and the
-// engine's own deferred destruction queue. No engine, no GPU: ctest runs this.
+// (MemoryShortage.h), what happens before it does (MemoryReclaimer.h), with a fake heap and frame timeline and the
+// engine's own deferred destruction queue, and when work that went without memory asks again (MemoryRetry.h). No engine,
+// no GPU: ctest runs this.
 #include <components/logicalDevice/DeferredDestructionQueue.h>
 #include <components/logicalDevice/MemoryBudget.h>
 #include <components/logicalDevice/MemoryReclaimer.h>
+#include <components/logicalDevice/MemoryRecovery.h>
+#include <components/logicalDevice/MemoryRetry.h>
 #include <components/logicalDevice/MemoryShortage.h>
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -62,6 +66,65 @@ namespace {
     CHECK(vke::memoryPressure(1, 0) == overBudget);
 
     CHECK(vke::memoryPressureName(overBudget) == std::string("over budget"));
+  }
+
+  void testRoom()
+  {
+    CHECK(vke::memoryRoom(300, 1000) == 700);
+    CHECK(vke::memoryRoom(1000, 1000) == 0);
+    CHECK(vke::memoryRoom(1200, 1000) == 0);
+  }
+
+  // Frames until the retry is due, up to most
+  int framesUntilDue(vke::MemoryRetry& retry,
+                     const uint64_t roomBytes,
+                     const int most)
+  {
+    int frames = 0;
+
+    while (frames < most && !retry.isDue(roomBytes))
+    {
+      ++frames;
+    }
+
+    return frames;
+  }
+
+  void testRetryWaits()
+  {
+    vke::MemoryRetry retry(4, 10);
+    CHECK(retry.isDue(0));
+    CHECK(!retry.hasFailed());
+
+    // Twice as long after each failure in a row, up to the longest
+    for (const int wait : { 4, 8, 10, 10 })
+    {
+      retry.fail(0);
+      CHECK(retry.hasFailed());
+      CHECK(framesUntilDue(retry, 0, 100) == wait);
+      CHECK(retry.isDue(0));
+    }
+
+    retry.succeed();
+    CHECK(retry.isDue(0));
+    CHECK(!retry.hasFailed());
+
+    retry.fail(0);
+    CHECK(framesUntilDue(retry, 0, 100) == 4);
+  }
+
+  void testRetryNeedsRoom()
+  {
+    vke::MemoryRetry retry(4, 1000);
+    retry.fail(80 * MiB);
+
+    // What does not fit is never tried again, however long it takes
+    CHECK(framesUntilDue(retry, 99 * MiB, 10'000) == 10'000);
+    CHECK(retry.isDue(100 * MiB));
+
+    // Room alone is not enough: it was there when the allocation failed, so the budget is not what stands in the way
+    retry.fail(80 * MiB);
+    CHECK(framesUntilDue(retry, 1000 * MiB, 100) == 8);
   }
 
   void testDescription()
@@ -124,9 +187,11 @@ namespace {
       return true;
     }
 
-    bool allocate(const uint64_t bytes)
+    bool allocate(const uint64_t bytes,
+                  const vke::MemoryRecovery recovery = vke::MemoryRecovery::reclaim)
     {
-      return tryAllocate(bytes) || reclaimer.retry([this, bytes] { return tryAllocate(bytes); },
+      return tryAllocate(bytes) || reclaimer.retry(recovery,
+                                                   [this, bytes] { return tryAllocate(bytes); },
                                                    [this](const bool wait) { return drain(wait); },
                                                    [this] { return currentFrame == submittedFrame; });
     }
@@ -217,6 +282,28 @@ namespace {
     CHECK(device.allocate(80));
     CHECK(device.waits == 1);
     CHECK(device.completedFrame == 1);
+  }
+
+  // A caller with a fallback pays for the attempt alone, though there is memory to get back
+  void testWithoutRecovery()
+  {
+    FakeDevice device;
+    int reclaims = 0;
+    device.reclaimer.add([&reclaims] { ++reclaims; });
+
+    device.beginFrame();
+    device.retired.push(makeResource(device, 60));
+    device.submitFrame();
+    device.completedFrame = 1;
+
+    CHECK(!device.allocate(80, vke::MemoryRecovery::none));
+    CHECK(device.attempts == 2);
+    CHECK(device.waits == 0);
+    CHECK(reclaims == 0);
+    CHECK(!device.retired.empty());
+
+    CHECK(device.allocate(40, vke::MemoryRecovery::none));
+    CHECK(device.allocate(60));
   }
 
   void testNothingToFree()
@@ -335,22 +422,63 @@ namespace {
     CHECK(device.allocate(80));
   }
 
+  // The other thread starts before the retry and is let go by a relaxed flag, so nothing but the reclaimer itself orders
+  // its call with the retry: a thread sanitizer reports what the two share
+  void testOtherThreadDuringRetry()
+  {
+    vke::MemoryReclaimer reclaimer;
+    std::atomic<bool> retrying = false;
+    bool refused = false;
+    int calls = 0;
+
+    std::thread other([&reclaimer, &retrying, &refused, &calls] {
+      while (!retrying.load(std::memory_order_relaxed))
+      {
+        std::this_thread::yield();
+      }
+
+      refused = !reclaimer.retry(vke::MemoryRecovery::reclaim,
+                                 [&calls] { ++calls; return true; },
+                                 [&calls](bool) { ++calls; return size_t { 1 }; },
+                                 [&calls] { ++calls; return true; });
+    });
+
+    const bool allocated = reclaimer.retry(vke::MemoryRecovery::reclaim,
+                                           [] { return true; },
+                                           [&retrying, &other](bool) {
+                                             retrying.store(true, std::memory_order_relaxed);
+                                             other.join();
+
+                                             return size_t { 1 };
+                                           },
+                                           [] { return true; });
+
+    CHECK(allocated);
+    CHECK(refused);
+    CHECK(calls == 0);
+  }
+
 } // namespace
 
 int main()
 {
   testEffectiveBudget();
   testPressure();
+  testRoom();
+  testRetryWaits();
+  testRetryNeedsRoom();
   testDescription();
   testRetiredMemoryComesBack();
   testFinishedFramesNeedNoWait();
   testWhileRecording();
   testPreviousFrameWhileRecording();
+  testWithoutRecovery();
   testNothingToFree();
   testReclaimersGoAgain();
   testReentry();
   testThrowingReclaimer();
   testOtherThread();
+  testOtherThreadDuringRetry();
 
   if (s_failures > 0)
   {

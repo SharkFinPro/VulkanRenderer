@@ -1,8 +1,11 @@
 #include "View.h"
 #include "RenderTarget.h"
 #include "components/camera/Camera.h"
+#include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/logicalDevice/MemoryRecovery.h"
 #include <cmath>
+#include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -239,33 +242,79 @@ namespace vke {
     m_renderTarget.reset();
   }
 
-  void View::resizeRenderTarget(const vk::Extent2D extent)
+  bool View::resizeRenderTarget(const vk::Extent2D extent)
   {
     const vk::Extent2D current = m_renderTarget->getExtent();
+    const ViewTargetResize resize = chooseViewTargetResize(current.width, current.height, extent.width, extent.height);
 
-    switch (chooseViewTargetResize(current.width, current.height, extent.width, extent.height))
+    if (resize == ViewTargetResize::none)
     {
-      case ViewTargetResize::none:
-        break;
-      case ViewTargetResize::sizeInPlace:
-        m_renderTarget->recreateImageResources(extent);
-        break;
-      case ViewTargetResize::replace:
-        try
-        {
-          replaceRenderTarget(extent);
-        }
-        catch (const vk::OutOfDeviceMemoryError&)
-        {
-          // No memory for both, so the old one, which this frame has not used, makes way first
-          auto imageless = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
+      m_sizingRetry.succeed();
 
-          m_logicalDevice->retireFromPreviousFrame(std::exchange(m_renderTarget, std::move(imageless)));
-
-          replaceRenderTarget(extent);
-        }
-        break;
+      return true;
     }
+
+    // What the images need is not known until they are made, so only the wait counts
+    if (!m_sizingRetry.isDue(0))
+    {
+      return false;
+    }
+
+    try
+    {
+      sizeRenderTarget(resize, extent);
+    }
+    catch (const vk::SystemError& error)
+    {
+      if (!isOutOfMemory(error))
+      {
+        throw;
+      }
+
+      if (!m_sizingRetry.hasFailed())
+      {
+        std::cerr << "View '" << m_name << "' is not drawn until there is memory for its images (" << error.what() << ")"
+                  << std::endl;
+      }
+
+      m_sizingRetry.fail(0);
+
+      return false;
+    }
+
+    m_sizingRetry.succeed();
+
+    return true;
+  }
+
+  void View::sizeRenderTarget(const ViewTargetResize resize,
+                              const vk::Extent2D extent)
+  {
+    if (resize == ViewTargetResize::replace)
+    {
+      try
+      {
+        replaceRenderTarget(extent);
+
+        return;
+      }
+      catch (const vk::SystemError& error)
+      {
+        if (!isOutOfMemory(error))
+        {
+          throw;
+        }
+      }
+
+      // No memory for both, so the old one, which this frame has not used, makes way first
+      auto imageless = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
+
+      m_logicalDevice->retireFromPreviousFrame(std::exchange(m_renderTarget, std::move(imageless)));
+    }
+
+    // Only the first failure is worth waiting for the GPU: by the next attempt, all that was retired has been freed
+    m_renderTarget->recreateImageResources(extent, m_sizingRetry.hasFailed() ? MemoryRecovery::none
+                                                                             : MemoryRecovery::reclaim);
   }
 
   void View::replaceRenderTarget(const vk::Extent2D extent)
@@ -273,7 +322,8 @@ namespace vke {
     // Built whole before the old one is retired, so a throw leaves the view its old target
     auto replacement = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
 
-    replacement->recreateImageResources(extent);
+    // sizeRenderTarget has a way to go on without the memory for both
+    replacement->recreateImageResources(extent, MemoryRecovery::none);
 
     // Copied rather than moved, so the view still holds the old target if retire throws
     m_logicalDevice->retire(m_renderTarget);

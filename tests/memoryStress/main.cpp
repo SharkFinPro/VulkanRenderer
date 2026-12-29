@@ -2,8 +2,9 @@
 // pressure. Flags: --models N, --triangles T (per model), --textures N, --texture-size S, --objects-per-model K,
 // --spread F, --frames N (0 = interactive), --warmup N, --raster (ray tracing off), --budget-mib M (0 = automatic),
 // --reload (after the frames, releases the scene, loads it again before another frame and runs the frames once more, so
-// a scene that fits once but not twice needs the released memory back at once). Textures beyond the number of objects
-// are loaded but never drawn.
+// a scene that fits once but not twice needs its models' memory back at once. Released textures keep theirs until a
+// frame is rendered, so the models and two sets of the textures must fit, or the exit code is 3). Textures
+// beyond the number of objects are loaded but never drawn.
 // Exit codes: 0 success, 1 other error, 2 bad arguments, 3 out of memory.
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -710,7 +711,7 @@ namespace {
     };
   }
 
-  // Hands everything to the engine, which has rendered no frame since
+  // Hands everything to the engine; no frame is rendered before the reload
   void releaseScene(vke::AssetManager& assets,
                     Scene& scene)
   {
@@ -776,6 +777,13 @@ namespace {
 
     Samples samples;
     const int result = loadAndRun(renderer, options, sphere, samples);
+
+    // The engine goes on without a view it has no memory for, whose frames measure nothing
+    if (result == EXIT_SUCCESS && options.frames > 0 && view->getExtent() == vk::Extent2D {})
+    {
+      std::cerr << "out of memory: the view is not rendered" << std::endl;
+      return EXIT_OUT_OF_MEMORY;
+    }
 
     if (result == EXIT_SUCCESS && options.frames > 0)
     {

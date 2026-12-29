@@ -1,5 +1,6 @@
 #include "LogicalDevice.h"
 #include "DeferredDestructionQueue.h"
+#include "MemoryBudget.h"
 #include "MemoryShortage.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/instance/Instance.h"
@@ -12,6 +13,22 @@
 #include <string>
 
 namespace vke {
+
+  namespace {
+
+    // The types vulkan-hpp throws for these results, since callers catch by type
+    [[noreturn]] void throwOutOfMemory(const vk::Result result,
+                                       const std::string& message)
+    {
+      switch (result)
+      {
+        case vk::Result::eErrorOutOfHostMemory: throw vk::OutOfHostMemoryError(message);
+        case vk::Result::eErrorTooManyObjects: throw vk::TooManyObjectsError(message);
+        default: throw vk::OutOfDeviceMemoryError(message);
+      }
+    }
+
+  } // namespace
 
   LogicalDevice::LogicalDevice(const std::shared_ptr<PhysicalDevice>& physicalDevice,
                                const bool debugUtilsEnabled,
@@ -309,9 +326,10 @@ namespace vke {
       return m_frameProgress && !m_frameProgress(false).recording;
     };
 
-    if (!m_memoryReclaimer.retry(attempt, drain, betweenFrames))
+    if (!m_memoryReclaimer.retry(request.recovery, attempt, drain, betweenFrames))
     {
-      throwOutOfMemory(request, result);
+      // Describing it asks the driver, which a caller that falls back has no use for
+      throwOutOfMemory(result, request.recovery == MemoryRecovery::none ? "No memory" : describeShortage(request));
     }
 
     return memory;
@@ -358,13 +376,12 @@ namespace vke {
     m_memoryReclaimer.remove(id);
   }
 
-  void LogicalDevice::throwOutOfMemory(const MemoryRequest& request,
-                                       const vk::Result result) const
+  std::string LogicalDevice::describeShortage(const MemoryRequest& request) const
   {
     const vk::PhysicalDeviceMemoryProperties properties = m_physicalDevice->getMemoryProperties();
     const FrameStatistics::Memory memory = queryMemoryUsage();
 
-    const std::string message = describeMemoryShortage({
+    return describeMemoryShortage({
       .requestBytes = request.size,
       .image = !request.linear || request.dedicatedImage,
       .deviceLocal = static_cast<bool>(properties.memoryTypes[request.memoryType].propertyFlags &
@@ -376,14 +393,6 @@ namespace vke {
       .usageBytes = budgetedUsage(memory),
       .budgetBytes = memory.effectiveBudgetBytes
     });
-
-    // The types vulkan-hpp throws for these results, since callers catch by type
-    switch (result)
-    {
-      case vk::Result::eErrorOutOfHostMemory: throw vk::OutOfHostMemoryError(message);
-      case vk::Result::eErrorTooManyObjects: throw vk::TooManyObjectsError(message);
-      default: throw vk::OutOfDeviceMemoryError(message);
-    }
   }
 
   void LogicalDevice::updateMemoryUsage()
@@ -405,6 +414,11 @@ namespace vke {
   const FrameStatistics::Memory& LogicalDevice::getMemoryUsage() const
   {
     return m_memoryUsage;
+  }
+
+  uint64_t LogicalDevice::getMemoryRoom() const
+  {
+    return memoryRoom(budgetedUsage(m_memoryUsage), m_memoryUsage.effectiveBudgetBytes);
   }
 
   FrameStatistics::Memory LogicalDevice::queryMemoryUsage() const

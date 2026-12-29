@@ -1,6 +1,8 @@
 #ifndef VULKANPROJECT_RAYTRACER_H
 #define VULKANPROJECT_RAYTRACER_H
 
+#include "components/logicalDevice/MemoryRecovery.h"
+#include "components/logicalDevice/MemoryRetry.h"
 #include "components/logicalDevice/PooledMemory.h"
 #include "ObjectFlags.h"
 #include "RayViewClasses.h"
@@ -206,8 +208,12 @@ namespace vke {
     bool m_mergesStaticShadows = true;
     StaticShadowSet m_staticShadowSet;
     std::vector<StaticShadowSet::Caster> m_shadowCasters;
-    // There was no memory for the BLAS; tried again once the memory pressure is gone
-    bool m_staticShadowsOutOfMemory = false;
+    // For the BLAS and its scratch, in frames that trace; the longest wait is minutes, since a still scene that never
+    // fits gains nothing from another attempt
+    static constexpr MemoryRetry s_newStaticShadowRetry { 240, 15360 };
+    MemoryRetry m_staticShadowRetry = s_newStaticShadowRetry;
+    // What the build being made needs, or 0 while that is not known
+    vk::DeviceSize m_staticShadowBytes = 0;
     bool m_warnedStaticShadowMemory = false;
 
     // prepare's objectAlphaCutoffs, for the length of that call
@@ -228,7 +234,11 @@ namespace vke {
     // Whether to merge this frame: false when merging is off, or waits for memory
     [[nodiscard]] bool mergesStaticShadowsNow();
 
-    // Leaves every caster its own instance until there is memory for the BLAS again
+    // Builds the BLAS of the casters that merge now, or leaves every caster its own instance when there is no memory
+    void rebuildStaticShadows(const RenderInfo* renderInfo,
+                              const std::vector<std::shared_ptr<RenderObject>>& renderObjects);
+
+    // Leaves every caster its own instance until m_staticShadowRetry says to try again
     void stopMergingForMemory(const char* error);
 
     // Records the build, ahead of the frame's TLAS build
@@ -242,9 +252,12 @@ namespace vke {
     void recordStaticShadowBuild(const RenderInfo* renderInfo);
 
     [[nodiscard]] DeviceBuffer createDeviceBuffer(vk::DeviceSize size,
-                                                  vk::BufferUsageFlags usage) const;
+                                                  vk::BufferUsageFlags usage,
+                                                  MemoryRecovery recovery) const;
 
-    void retireStaticShadowBLAS();
+    // Leaves no static shadow BLAS. Returns the old one, null when there was none, for the caller to retire: frames
+    // still in flight trace it.
+    [[nodiscard]] std::shared_ptr<void> takeStaticShadowBLAS();
 
     [[nodiscard]] bool isStaticShadowCaster(size_t objectIndex) const;
 

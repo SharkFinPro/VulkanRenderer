@@ -1,5 +1,6 @@
 #include "ShadowMapPool.h"
 #include "lights/Light.h"
+#include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/renderingManager/ImageResource.h"
 #include <iostream>
@@ -32,12 +33,13 @@ namespace vke {
         m_maps.push_back(makeMap(logicalDevice));
       }
     }
-    catch (const vk::OutOfDeviceMemoryError& error)
+    catch (const vk::SystemError& error)
     {
-      stopAtOutOfMemory(error.what());
-    }
-    catch (const vk::OutOfHostMemoryError& error)
-    {
+      if (!isOutOfMemory(error))
+      {
+        throw;
+      }
+
       stopAtOutOfMemory(error.what());
     }
   }

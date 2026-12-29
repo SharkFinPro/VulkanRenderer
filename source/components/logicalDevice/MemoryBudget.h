@@ -59,6 +59,13 @@ namespace vke {
     return usageBytes >= budgetBytes - budgetBytes / 10 ? MemoryPressure::nearBudget : MemoryPressure::comfortable;
   }
 
+  // What is left of the budget
+  [[nodiscard]] constexpr uint64_t memoryRoom(const uint64_t usageBytes,
+                                              const uint64_t budgetBytes)
+  {
+    return budgetBytes - std::min(usageBytes, budgetBytes);
+  }
+
 } // namespace vke
 
 #endif //VKE_MEMORYBUDGET_H

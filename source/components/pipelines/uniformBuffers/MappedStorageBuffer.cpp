@@ -1,5 +1,6 @@
 #include "MappedStorageBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/logicalDevice/MemoryRecovery.h"
 #include "utilities/BufferGrowth.h"
 #include "utilities/Buffers.h"
 #include <stdexcept>
@@ -60,11 +61,12 @@ namespace vke {
     constexpr auto hostAccess = vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent;
 
     // Device-local memory the host can write (resizable BAR, unified memory) puts the data where the GPU reads it
-    // fastest; otherwise plain host memory.
+    // fastest; otherwise plain host memory. On a device with a small heap of it, one that is full must not make each
+    // growth wait for the GPU, so the first attempt gives up at once.
     try
     {
       Buffers::createBuffer(logicalDevice, size, usage, hostAccess | vk::MemoryPropertyFlagBits::eDeviceLocal,
-                            m_buffer, m_memory);
+                            m_buffer, m_memory, MemoryRecovery::none);
     }
     catch (const std::runtime_error&)
     {

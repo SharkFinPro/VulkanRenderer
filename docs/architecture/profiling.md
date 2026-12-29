@@ -104,7 +104,7 @@ Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or Light tile deb
   not counted), and `maxAllocationCount` is the device's limit. `engineDeviceLocalBytes` is the device-local part of
   the reserved bytes. `effectiveBudgetBytes` and `pressure` are the [budget](resources.md#the-budget) the engine works
   to and how close use is to it. `LogicalDevice::updateMemoryUsage` makes the frame's one query, which the rest of the
-  engine reads too.
+  engine reads too; only the message of an allocation that fails for good asks the driver again.
 - `pendingUploadBytes` is the mesh data still queued in the `UploadQueue`.
 
 All three are read at the end of the frame's `render()`.

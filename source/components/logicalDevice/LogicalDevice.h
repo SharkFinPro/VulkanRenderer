@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -161,8 +162,9 @@ namespace vke {
 
     // A range of a shared block, or a dedicated allocation, for a buffer or image to be bound to (Buffers and Images do
     // both). When there is no memory for it, the frame thread destroys what was retired, waiting for the frames already
-    // submitted, has the reclaimers retire what they can, and tries again; other threads don't. Throws
-    // vk::OutOfDeviceMemoryError (vk::OutOfHostMemoryError, vk::TooManyObjectsError) naming the request and the budget.
+    // submitted, has the reclaimers retire what they can, and tries again; other threads, and a request with
+    // MemoryRecovery::none, don't. Throws vk::OutOfDeviceMemoryError, vk::OutOfHostMemoryError or
+    // vk::TooManyObjectsError (isOutOfMemory), naming the request and the budget unless recovery is none.
     [[nodiscard]] PooledMemory allocateMemory(const MemoryRequest& request);
 
     // Has reclaim called, between frames, when an allocation fails: it retires memory its owner can do without. See
@@ -177,6 +179,9 @@ namespace vke {
 
     // As of the last updateMemoryUsage(). Frame thread only.
     [[nodiscard]] const FrameStatistics::Memory& getMemoryUsage() const;
+
+    // What is left of the effective budget, as of the last updateMemoryUsage(). Frame thread only.
+    [[nodiscard]] uint64_t getMemoryRoom() const;
 
     [[nodiscard]] vk::raii::Sampler createSampler(const vk::SamplerCreateInfo& samplerCreateInfo) const;
 
@@ -273,8 +278,8 @@ namespace vke {
     // Destroys the retired resources whose frames have finished; see MemoryReclaimer::retry
     size_t drainRetiredResources(bool waitForSubmitted);
 
-    [[noreturn]] void throwOutOfMemory(const MemoryRequest& request,
-                                       vk::Result result) const;
+    // The message of a request that failed for good; asks the driver for the usage and budget at that moment
+    [[nodiscard]] std::string describeShortage(const MemoryRequest& request) const;
 
     [[nodiscard]] FrameStatistics::Memory queryMemoryUsage() const;
 
