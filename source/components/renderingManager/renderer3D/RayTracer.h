@@ -16,7 +16,6 @@
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <span>
-#include <unordered_map>
 #include <vector>
 
 namespace vke {
@@ -28,7 +27,6 @@ namespace vke {
   class LightingManager;
   class LogicalDevice;
   class Mesh;
-  class Model;
   class PipelineManager;
   struct RenderInfo;
   class RenderObject;
@@ -39,8 +37,9 @@ namespace vke {
   struct MeshInfo {
     // RenderObject::getTextureTransform
     glm::vec4 textureTransform { 1.0f, 1.0f, 0.0f, 0.0f };
-    uint32_t vertexOffset = 0;
-    uint32_t indexOffset = 0;
+    // The model's own buffers, which the hit shaders read through buffer references
+    vk::DeviceAddress vertexAddress = 0;
+    vk::DeviceAddress indexAddress = 0;
     uint32_t textureIndex = 0;
     uint32_t specularIndex = 0;
     float reflectivity = 0.0f;
@@ -50,10 +49,15 @@ namespace vke {
     // Rays pass the texels of the texture at textureIndex with less alpha; 0 for an instance that is opaque
     float alphaCutoff = 0.0f;
     // std430 rounds the struct up to its vec4's alignment
-    float padding[3] {};
+    float padding = 0.0f;
   };
 
-  static_assert(sizeof(MeshInfo) == 64 && offsetof(MeshInfo, vertexOffset) == 16,
+  static_assert(sizeof(MeshInfo) == 64 && offsetof(MeshInfo, textureTransform) == 0 &&
+                offsetof(MeshInfo, vertexAddress) == 16 && offsetof(MeshInfo, indexAddress) == 24 &&
+                offsetof(MeshInfo, textureIndex) == 32 && offsetof(MeshInfo, specularIndex) == 36 &&
+                offsetof(MeshInfo, reflectivity) == 40 && offsetof(MeshInfo, refractivity) == 44 &&
+                offsetof(MeshInfo, indexOfRefraction) == 48 && offsetof(MeshInfo, flags) == 52 &&
+                offsetof(MeshInfo, alphaCutoff) == 56 && offsetof(MeshInfo, padding) == 60,
                 "MeshInfo must match the std430 layout in HitGeometry.glsl");
 
   // One displayed chunk of a volume surface: its mesh (which must have a BLAS), the surface's model matrix and its TLAS
@@ -92,10 +96,10 @@ namespace vke {
     ~RayTracer();
 
     // The part of ray tracing that does not depend on the view, recorded once per frame: the foliage triangles and their
-    // BLAS, the merged geometry, the TLAS and the barrier that orders them before the traces. renderInfo gives the command
-    // buffer and the frame. False when there was nothing to trace, which leaves traceView with nothing to do.
-    // objectInstanceMasks holds the TLAS instance mask of each render object, and objectAlphaCutoffs the alpha it is
-    // cut out below (0 for none), in the same order.
+    // BLAS, the static shadow BLAS when it changes, the TLAS and the barrier that orders them before the traces.
+    // renderInfo gives the command buffer and the frame. False when there was nothing to trace, which leaves traceView
+    // with nothing to do. objectInstanceMasks holds the TLAS instance mask of each render object, and
+    // objectAlphaCutoffs the alpha it is cut out below (0 for none), in the same order.
     [[nodiscard]] bool prepare(const RenderInfo* renderInfo,
                                const std::shared_ptr<PipelineManager>& pipelineManager,
                                const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
@@ -175,14 +179,6 @@ namespace vke {
       MappedBuffer staticShadowTransforms;
     };
 
-    // Where a model's vertices and indices start in the merged buffers. The weak pointer tells a live
-    // model from a new one allocated at a released model's address.
-    struct ModelGeometry {
-      std::weak_ptr<Model> model;
-      uint32_t vertexOffset = 0;
-      uint32_t indexOffset = 0;
-    };
-
     std::shared_ptr<LogicalDevice> m_logicalDevice;
 
     std::vector<FrameResources> m_frameResources;
@@ -192,15 +188,6 @@ namespace vke {
     std::shared_ptr<UniformBuffer> m_skyUniform;
 
     std::shared_ptr<DescriptorSet> m_rayTracingDescriptorSet;
-
-    // Merged geometry of every model traced since the last rebuild, shared by all frames in flight. Rebuilt
-    // only when a model it doesn't hold is traced; object transforms live in the TLAS instances instead.
-    DeviceBuffer m_mergedVertexBuffer;
-    DeviceBuffer m_mergedIndexBuffer;
-    std::unordered_map<const Model*, ModelGeometry> m_modelGeometry;
-
-    vk::DescriptorBufferInfo m_vertexBufferInfo = { nullptr, 0, vk::WholeSize };
-    vk::DescriptorBufferInfo m_indexBufferInfo = { nullptr, 0, vk::WholeSize };
 
     // The texture array binding holds this many textures (PhysicalDevice::getRayTracingTextureCapacity), the same count
     // its layout and the descriptor pool are sized with. Slots and their image infos are rebuilt every frame in first-seen
@@ -214,8 +201,8 @@ namespace vke {
     std::vector<const VolumePalette*> m_volumePalettes;
     std::array<vk::DescriptorImageInfo, 2 * s_maxTracedVolumePalettes> m_volumePaletteImageInfos{};
 
-    // Scratch for updateRTDescriptorSet, which runs every frame: 9 fixed bindings, the palette arrays and the texture array.
-    std::array<vk::WriteDescriptorSet, 11> m_descriptorWrites{};
+    // Scratch for updateRTDescriptorSet, which runs every frame: 7 fixed bindings, the palette arrays and the texture array.
+    std::array<vk::WriteDescriptorSet, 9> m_descriptorWrites{};
 
     std::shared_ptr<UniformBuffer> m_cloudUniform;
 
@@ -281,21 +268,20 @@ namespace vke {
 
     [[nodiscard]] static vk::TransformMatrixKHR toTransformMatrix(const glm::mat4& matrix);
 
-    // Orders this frame's TLAS build (and any merged geometry upload) before the trace.
-    static void recordTraceInputBarrier(const RenderInfo* renderInfo,
-                                        bool copiedGeometry);
+    // Orders this frame's TLAS build before the trace.
+    static void recordTraceInputBarrier(const RenderInfo* renderInfo);
 
     // Written every frame, so a frame without a cloud says so and nothing is shadowed by the last one
     void updateCloudUniform(uint32_t currentFrame,
                             const std::shared_ptr<Cloud>& cloud) const;
 
-    // Records the builds this frame needs, the TLAS last. Returns true when it recorded a merged geometry copy.
-    [[nodiscard]] bool buildAccelerationStructures(const RenderInfo* renderInfo,
-                                                   const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
-                                                   std::span<const uint32_t> objectInstanceMasks,
-                                                   const std::shared_ptr<Cloud>& cloud,
-                                                   std::span<const TracedVolumeChunk> volumeChunks,
-                                                   bool tracesFoliage);
+    // Records the builds this frame needs, the TLAS last.
+    void buildAccelerationStructures(const RenderInfo* renderInfo,
+                                     const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                     std::span<const uint32_t> objectInstanceMasks,
+                                     const std::shared_ptr<Cloud>& cloud,
+                                     std::span<const TracedVolumeChunk> volumeChunks,
+                                     bool tracesFoliage);
 
     // Records a build of this frame's TLAS into the frame's command buffer.
     void buildTLAS(const RenderInfo* renderInfo,
@@ -337,24 +323,6 @@ namespace vke {
                                                                     uint32_t hitGroupOffset,
                                                                     uint32_t mask,
                                                                     vk::GeometryInstanceFlagsKHR flags = {}) const;
-
-    // Returns true when it recorded a copy into the merged geometry buffers.
-    [[nodiscard]] bool updateMergedGeometry(const RenderInfo* renderInfo,
-                                            const std::vector<std::shared_ptr<RenderObject>>& renderObjects);
-
-    [[nodiscard]] bool mergedGeometryIsCurrent(const std::vector<std::shared_ptr<RenderObject>>& renderObjects) const;
-
-    [[nodiscard]] std::vector<std::shared_ptr<Model>> collectModelsToMerge(const std::vector<std::shared_ptr<RenderObject>>& renderObjects) const;
-
-    void rebuildMergedGeometry(const RenderInfo* renderInfo,
-                               const std::vector<std::shared_ptr<RenderObject>>& renderObjects);
-
-    // Records a copy of data into a new device-local storage buffer, through a staging buffer retired with
-    // the frame.
-    void uploadStorageBuffer(const RenderInfo* renderInfo,
-                             const void* data,
-                             vk::DeviceSize size,
-                             DeviceBuffer& outBuffer) const;
 
     void updateMeshInfos(FrameResources& frame,
                          const std::vector<std::shared_ptr<RenderObject>>& renderObjects);

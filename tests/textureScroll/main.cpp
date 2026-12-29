@@ -1,12 +1,13 @@
 // Headless checks of the texture offset, scale and scroll: the accumulation (utilities/TextureScroll.h), the transform
-// the shaders apply (common/TextureTransform.glsl, compiled here as C++), the std430 layouts that carry it, and that
-// every shader that samples an object's texture goes through it and the renderer fills it in. No engine, no GPU: ctest
-// runs this.
+// the shaders apply (common/TextureTransform.glsl, compiled here as C++), the std430 layouts that carry it and the
+// vertices and indices the hit shaders apply it to, and that every shader that samples an object's texture goes through
+// it and the renderer fills it in. No engine, no GPU: ctest runs this.
 #include "utilities/TextureScroll.h"
 #include <glm/geometric.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -166,21 +167,33 @@ namespace {
     size_t size = 0;
   };
 
-  // The std430 offsets of a struct's members
+  struct Type {
+    size_t size;
+    size_t alignment;
+  };
+
+  // The std430 size and alignment of each type the checked structs use
+  const std::map<std::string, Type> s_types {
+    { "mat4", { 64, 16 } }, { "mat3", { 48, 16 } }, { "vec4", { 16, 16 } }, { "vec3", { 12, 16 } }, { "vec2", { 8, 8 } },
+    { "uint", { 4, 4 } }, { "float", { 4, 4 } },
+    // Buffer references are 64-bit addresses
+    { "ModelVertexRef", { 8, 8 } }, { "IndexRef", { 8, 8 } }
+  };
+
+  // The std430 offsets of a struct's members. A struct or a member type that is not found fails a check and ends the
+  // layout there
   Layout layoutOf(const std::string& shader,
                   const std::string& name)
   {
-    struct Type {
-      size_t size;
-      size_t alignment;
-    };
-
-    const std::map<std::string, Type> types {
-      { "mat4", { 64, 16 } }, { "mat3", { 48, 16 } }, { "vec4", { 16, 16 } }, { "vec2", { 8, 8 } }, { "uint", { 4, 4 } }, { "float", { 4, 4 } }
-    };
-
     const std::string source = readShader(shader);
     const size_t start = source.find("struct " + name + " {");
+
+    if (start == std::string::npos)
+    {
+      check(false, shader + " has struct " + name);
+      return {};
+    }
+
     const std::string body = source.substr(start, source.find("};", start) - start);
     const std::regex member(R"(\n\s*(\w+)\s+(\w+);)");
 
@@ -189,7 +202,15 @@ namespace {
 
     for (std::sregex_iterator it(body.begin(), body.end(), member), end; it != end; ++it)
     {
-      const Type type = types.at((*it)[1]);
+      const auto known = s_types.find((*it)[1].str());
+
+      if (known == s_types.end())
+      {
+        check(false, name + "." + (*it)[2].str() + " has a type with a known layout, not " + (*it)[1].str());
+        return layout;
+      }
+
+      const Type type = known->second;
 
       layout.size = (layout.size + type.alignment - 1) / type.alignment * type.alignment;
       layout.offsets[(*it)[2]] = layout.size;
@@ -202,17 +223,46 @@ namespace {
     return layout;
   }
 
-  // The numbers ObjectTable.h and RayTracer.h assert of their structs
+  struct Member {
+    const char* name;
+    size_t offset;
+  };
+
+  void checkOffsets(const Layout& layout,
+                    const std::string& name,
+                    const std::initializer_list<Member> members)
+  {
+    for (const auto& [member, offset] : members)
+    {
+      const auto found = layout.offsets.find(member);
+
+      check(found != layout.offsets.end() && found->second == offset,
+            name + " has " + member + " at offset " + std::to_string(offset));
+    }
+  }
+
+  // The numbers ObjectTable.h, RayTracer.h and Vertex.h assert of their structs
   void checkLayouts()
   {
     const Layout object = layoutOf("common/SceneData.glsl", "ObjectData");
     check(object.size == 144, "ObjectData is 144 bytes");
-    check(object.offsets.at("textureTransform") == 112 && object.offsets.at("pickId") == 128,
-          "ObjectData's offsets");
+    checkOffsets(object, "ObjectData", { { "textureTransform", 112 }, { "pickId", 128 } });
 
     const Layout mesh = layoutOf("rayTracing/HitGeometry.glsl", "MeshInfo");
     check(mesh.size == 64, "MeshInfo is 64 bytes");
-    check(mesh.offsets.at("textureTransform") == 0 && mesh.offsets.at("vertexOffset") == 16, "MeshInfo's offsets");
+    checkOffsets(mesh, "MeshInfo", {
+      { "textureTransform", 0 }, { "vertexBuffer", 16 }, { "indexBuffer", 24 }, { "textureIndex", 32 },
+      { "specularIndex", 36 }, { "reflectivity", 40 }, { "refractivity", 44 }, { "indexOfRefraction", 48 },
+      { "flags", 52 }, { "alphaCutoff", 56 }
+    });
+
+    // The hit shaders read the vertex buffers rasterization binds, so the array stride (the size) has to match too
+    const Layout vertex = layoutOf("rayTracing/HitGeometry.glsl", "Vertex");
+    check(vertex.size == 48, "Vertex is 48 bytes");
+    checkOffsets(vertex, "Vertex", { { "pos", 0 }, { "normal", 16 }, { "texCoord", 32 } });
+    check(readShader("rayTracing/HitGeometry.glsl").find(
+            "layout(buffer_reference, std430) readonly buffer ModelVertexRef {\n  Vertex vertices[];\n};") !=
+          std::string::npos, "the vertices are read as std430");
   }
 
   // A pass that samples an object's texture without the transform would show it somewhere else than the others
@@ -300,6 +350,16 @@ namespace {
     check(found == known, "the shaders that sample an object's texture are the ones checked here");
   }
 
+  // The hit shaders read the index buffers that are bound and built from, so all three take one index type
+  void checkIndexType()
+  {
+    checkStatements(VKE_SHADERS, { { "rayTracing/IndexRef.glsl", "uint indices[];" } });
+    checkStatements(std::filesystem::path(VKE_RENDERER_3D) / "../../assets/objects", {
+      { "Model.cpp", "bindIndexBuffer(*m_indexBuffer, 0, vk::IndexType::eUint32);" },
+      { "Model.cpp", ".indexType = vk::IndexType::eUint32," }
+    });
+  }
+
   // Both structs default to the identity, so a lost assignment would show nowhere else without a GPU
   void checkRendererFillsTransforms()
   {
@@ -314,14 +374,23 @@ namespace {
 
 int main()
 {
-  checkAccumulation();
-  checkWrapping();
-  checkTransform();
-  checkValues();
-  checkLayouts();
-  checkSamplingShaders();
-  checkSamplingShadersAreKnown();
-  checkRendererFillsTransforms();
+  try
+  {
+    checkAccumulation();
+    checkWrapping();
+    checkTransform();
+    checkValues();
+    checkLayouts();
+    checkIndexType();
+    checkSamplingShaders();
+    checkSamplingShadersAreKnown();
+    checkRendererFillsTransforms();
+  }
+  catch (const std::exception& e)
+  {
+    std::cout << "FAIL: " << e.what() << '\n';
+    return 1;
+  }
 
   std::cout << g_checks - g_failures << " of " << g_checks << " checks passed\n";
 

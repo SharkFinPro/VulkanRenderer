@@ -661,23 +661,7 @@ namespace vke {
                       vk::ShaderStageFlagBits::eClosestHitKHR |
                       vk::ShaderStageFlagBits::eAnyHitKHR
       },
-      vk::DescriptorSetLayoutBinding {
-        .binding = 3,
-        .descriptorType = vk::DescriptorType::eStorageBuffer,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eCompute |
-                      vk::ShaderStageFlagBits::eClosestHitKHR |
-                      vk::ShaderStageFlagBits::eAnyHitKHR
-      },
-      vk::DescriptorSetLayoutBinding {
-        .binding = 4,
-        .descriptorType = vk::DescriptorType::eStorageBuffer,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eCompute |
-                      vk::ShaderStageFlagBits::eClosestHitKHR |
-                      vk::ShaderStageFlagBits::eAnyHitKHR
-      },
-      vk::DescriptorSetLayoutBinding {
+      vk::DescriptorSetLayoutBinding { // Buffer addresses, textures and material values of the traced objects
         .binding = 5,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .descriptorCount = 1,
@@ -735,8 +719,6 @@ namespace vke {
     // partially bound; binding 11, the last, uses variable descriptor count and partial binding (a
     // variable count binding must be the highest numbered).
     constexpr std::array bindingFlags {
-      vk::DescriptorBindingFlags {},
-      vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},
       vk::DescriptorBindingFlags {},

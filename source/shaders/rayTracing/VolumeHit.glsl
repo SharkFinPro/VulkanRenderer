@@ -6,6 +6,7 @@
 // GL_EXT_buffer_reference_uvec2 and GL_EXT_nonuniform_qualifier.
 #include "../common/VolumeMaterial.glsl"
 #include "HitAttributes.glsl"
+#include "IndexRef.glsl"
 #include "RayCone.glsl"
 
 // Mirrors VolumeVertex, spelled out in scalars so std430 gives the same 32-byte layout
@@ -18,10 +19,6 @@ struct VolumeVertex {
 
 layout(buffer_reference, std430) readonly buffer VertexRef {
   VolumeVertex vertices[];
-};
-
-layout(buffer_reference, std430) readonly buffer IndexRef {
-  uint indices[];
 };
 
 // The palette's uniform block (VolumePaletteData), read through its device address

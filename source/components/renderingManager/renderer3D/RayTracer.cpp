@@ -14,7 +14,6 @@
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/GraphicsPipeline.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
-#include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
 #include "components/pipelines/uniformBuffers/UniformBuffer.h"
 #include "components/profiler/Profiler.h"
@@ -139,10 +138,9 @@ namespace vke {
       return false;
     }
 
-    const bool copiedGeometry = buildAccelerationStructures(renderInfo, renderObjects, objectInstanceMasks, cloud,
-                                                            volumeChunks, tracesFoliage);
+    buildAccelerationStructures(renderInfo, renderObjects, objectInstanceMasks, cloud, volumeChunks, tracesFoliage);
 
-    recordTraceInputBarrier(renderInfo, copiedGeometry);
+    recordTraceInputBarrier(renderInfo);
 
     updateCloudUniform(renderInfo->currentFrame, cloud);
 
@@ -152,7 +150,7 @@ namespace vke {
     return true;
   }
 
-  bool RayTracer::buildAccelerationStructures(const RenderInfo* renderInfo,
+  void RayTracer::buildAccelerationStructures(const RenderInfo* renderInfo,
                                               const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                                               const std::span<const uint32_t> objectInstanceMasks,
                                               const std::shared_ptr<Cloud>& cloud,
@@ -161,10 +159,8 @@ namespace vke {
   {
     auto& frame = m_frameResources[renderInfo->currentFrame];
 
-    // The merged geometry's BLAS, when it is rebuilt, the static shadow BLAS, likewise, and the frame's TLAS
+    // The static shadow BLAS, when it is rebuilt, and the frame's TLAS
     const GpuProfileScope accelerationStructureScope(*renderInfo->commandBuffer, "Acceleration structures");
-
-    const bool copiedGeometry = updateMergedGeometry(renderInfo, renderObjects);
 
     updateMeshInfos(frame, renderObjects);
 
@@ -175,8 +171,6 @@ namespace vke {
     updateStaticShadows(renderInfo, renderObjects, objectInstanceMasks);
 
     buildTLAS(renderInfo, renderObjects, objectInstanceMasks, cloud, volumeChunks, tracesFoliage);
-
-    return copiedGeometry;
   }
 
   void RayTracer::updateCloudUniform(const uint32_t currentFrame,
@@ -268,38 +262,19 @@ namespace vke {
                                            renderInfo->rayFeatures, renderInfo->extent);
   }
 
-  void RayTracer::recordTraceInputBarrier(const RenderInfo* renderInfo,
-                                          const bool copiedGeometry)
+  void RayTracer::recordTraceInputBarrier(const RenderInfo* renderInfo)
   {
-    // Host writes (instances, mesh infos) are made visible to the device by the queue submission itself. The
-    // copy barrier is only recorded in the frame that uploaded the merged geometry; later frames read it
-    // without one, which is still ordered because a barrier's second scope covers every later command
-    // submitted to the same queue.
-    // The traces run in the ray tracing pipeline or, for ray query shading, in compute
-    constexpr auto traceStages = vk::PipelineStageFlagBits2::eRayTracingShaderKHR |
-                                 vk::PipelineStageFlagBits2::eComputeShader;
-
-    const std::array memoryBarriers {
-      vk::MemoryBarrier2 {
-        .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
-        .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
-        .dstStageMask = traceStages,
-        .dstAccessMask = vk::AccessFlagBits2::eAccelerationStructureReadKHR
-      },
-      vk::MemoryBarrier2 {
-        .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
-        .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
-        .dstStageMask = traceStages,
-        .dstAccessMask = vk::AccessFlagBits2::eShaderStorageRead
-      }
+    // Host writes (instances, mesh infos) are made visible to the device by the queue submission itself, and the models'
+    // and chunks' buffers by the barriers recorded after their uploads. The traces run in the ray tracing pipeline or,
+    // for ray query shading, in compute.
+    constexpr vk::MemoryBarrier2 memoryBarrier {
+      .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
+      .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
+      .dstStageMask = vk::PipelineStageFlagBits2::eRayTracingShaderKHR | vk::PipelineStageFlagBits2::eComputeShader,
+      .dstAccessMask = vk::AccessFlagBits2::eAccelerationStructureReadKHR
     };
 
-    const vk::DependencyInfo dependencyInfo {
-      .memoryBarrierCount = copiedGeometry ? 2u : 1u,
-      .pMemoryBarriers = memoryBarriers.data()
-    };
-
-    renderInfo->commandBuffer->pipelineBarrier(dependencyInfo);
+    renderInfo->commandBuffer->pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &memoryBarrier });
   }
 
   void RayTracer::buildTLAS(const RenderInfo* renderInfo,
@@ -834,149 +809,6 @@ namespace vke {
     };
   }
 
-  bool RayTracer::updateMergedGeometry(const RenderInfo* renderInfo,
-                                       const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
-  {
-    if (mergedGeometryIsCurrent(renderObjects))
-    {
-      return false;
-    }
-
-    rebuildMergedGeometry(renderInfo, renderObjects);
-
-    return true;
-  }
-
-  bool RayTracer::mergedGeometryIsCurrent(const std::vector<std::shared_ptr<RenderObject>>& renderObjects) const
-  {
-    if (!*m_mergedVertexBuffer.buffer)
-    {
-      return false;
-    }
-
-    return std::ranges::all_of(renderObjects, [this](const auto& renderObject) {
-      const auto entry = m_modelGeometry.find(renderObject->getModel().get());
-
-      // An expired entry is a released model; a live model at the same address is a different one.
-      return entry != m_modelGeometry.end() && !entry->second.model.expired();
-    });
-  }
-
-  std::vector<std::shared_ptr<Model>> RayTracer::collectModelsToMerge(const std::vector<std::shared_ptr<RenderObject>>& renderObjects) const
-  {
-    // Models merged before stay while they are alive, so a model that stops being traced for a while and
-    // comes back doesn't force another rebuild; released models drop out here.
-    std::vector<std::shared_ptr<Model>> models;
-    models.reserve(m_modelGeometry.size() + renderObjects.size());
-
-    // A plain loop: clang 14 with libstdc++ 12 rejects std::views::values over an unordered_map.
-    for (const auto& [modelAddress, geometry] : m_modelGeometry)
-    {
-      if (auto model = geometry.model.lock())
-      {
-        models.push_back(std::move(model));
-      }
-    }
-
-    for (const auto& renderObject : renderObjects)
-    {
-      models.push_back(renderObject->getModel());
-    }
-
-    return models;
-  }
-
-  void RayTracer::rebuildMergedGeometry(const RenderInfo* renderInfo,
-                                        const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
-  {
-    const auto models = collectModelsToMerge(renderObjects);
-
-    m_modelGeometry.clear();
-
-    std::vector<Vertex> mergedVertices;
-    std::vector<uint32_t> mergedIndices;
-
-    for (const auto& model : models)
-    {
-      const auto [entry, inserted] = m_modelGeometry.try_emplace(model.get());
-      if (!inserted)
-      {
-        continue;
-      }
-
-      entry->second = {
-        .model = model,
-        .vertexOffset = static_cast<uint32_t>(mergedVertices.size()),
-        .indexOffset = static_cast<uint32_t>(mergedIndices.size())
-      };
-
-      const auto& vertices = model->getVertices();
-      const auto& indices = model->getIndices();
-
-      mergedVertices.insert(mergedVertices.end(), vertices.begin(), vertices.end());
-      mergedIndices.insert(mergedIndices.end(), indices.begin(), indices.end());
-    }
-
-    // The descriptors need a buffer even when only a cloud is traced, and a buffer can't be empty.
-    if (mergedVertices.empty())
-    {
-      mergedVertices.emplace_back();
-    }
-
-    if (mergedIndices.empty())
-    {
-      mergedIndices.push_back(0);
-    }
-
-    // Frames still in flight may be reading the old buffers.
-    if (*m_mergedVertexBuffer.buffer)
-    {
-      m_logicalDevice->retireHandles(std::move(m_mergedVertexBuffer));
-      m_logicalDevice->retireHandles(std::move(m_mergedIndexBuffer));
-    }
-
-    uploadStorageBuffer(renderInfo, mergedVertices.data(), mergedVertices.size() * sizeof(Vertex), m_mergedVertexBuffer);
-    uploadStorageBuffer(renderInfo, mergedIndices.data(), mergedIndices.size() * sizeof(uint32_t), m_mergedIndexBuffer);
-
-    m_vertexBufferInfo.buffer = *m_mergedVertexBuffer.buffer;
-    m_indexBufferInfo.buffer = *m_mergedIndexBuffer.buffer;
-  }
-
-  void RayTracer::uploadStorageBuffer(const RenderInfo* renderInfo,
-                                      const void* data,
-                                      const vk::DeviceSize size,
-                                      DeviceBuffer& outBuffer) const
-  {
-    DeviceBuffer stagingBuffer;
-
-    Buffers::createBuffer(
-      m_logicalDevice,
-      size,
-      vk::BufferUsageFlagBits::eTransferSrc,
-      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-      stagingBuffer.buffer,
-      stagingBuffer.memory
-    );
-
-    Buffers::doMappedMemoryOperation(stagingBuffer.memory, [data, size](void* ptr) {
-      std::memcpy(ptr, data, size);
-    });
-
-    Buffers::createBuffer(
-      m_logicalDevice,
-      size,
-      vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer,
-      vk::MemoryPropertyFlagBits::eDeviceLocal,
-      outBuffer.buffer,
-      outBuffer.memory
-    );
-
-    renderInfo->commandBuffer->copyBuffer(*stagingBuffer.buffer, *outBuffer.buffer, vk::BufferCopy { .size = size });
-
-    // Kept alive until this frame's copy has run.
-    m_logicalDevice->retireHandles(std::move(stagingBuffer));
-  }
-
   void RayTracer::updateMeshInfos(FrameResources& frame,
                                   const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
   {
@@ -1004,13 +836,12 @@ namespace vke {
     {
       const auto& renderObject = renderObjects[i];
 
-      // updateMergedGeometry has just made sure every traced model is in the merged buffers.
-      const auto& geometry = m_modelGeometry.at(renderObject->getModel().get());
+      const auto& model = renderObject->getModel();
 
       meshInfos[i] = {
         .textureTransform = renderObject->getTextureTransform(),
-        .vertexOffset = geometry.vertexOffset,
-        .indexOffset = geometry.indexOffset,
+        .vertexAddress = model->getVertexBufferAddress(),
+        .indexAddress = model->getIndexBufferAddress(),
         .textureIndex = getTextureIndex(renderObject->getTexture().get()),
         .specularIndex = getTextureIndex(renderObject->getSpecularMap().get()),
         .reflectivity = renderObject->getReflectivity(),
@@ -1196,26 +1027,20 @@ namespace vke {
 
     m_descriptorWrites[1] = m_cameraUniformRT->getDescriptorSet(2, descriptorSet, currentFrame);
 
-    m_descriptorWrites[2] = write(3, vk::DescriptorType::eStorageBuffer);
-    m_descriptorWrites[2].pBufferInfo = &m_vertexBufferInfo;
+    m_descriptorWrites[2] = write(5, vk::DescriptorType::eStorageBuffer);
+    m_descriptorWrites[2].pBufferInfo = &frameResources.meshInfoInfo;
 
-    m_descriptorWrites[3] = write(4, vk::DescriptorType::eStorageBuffer);
-    m_descriptorWrites[3].pBufferInfo = &m_indexBufferInfo;
+    m_descriptorWrites[3] = m_cloudUniform->getDescriptorSet(6, descriptorSet, currentFrame);
 
-    m_descriptorWrites[4] = write(5, vk::DescriptorType::eStorageBuffer);
-    m_descriptorWrites[4].pBufferInfo = &frameResources.meshInfoInfo;
+    m_descriptorWrites[4] = write(8, vk::DescriptorType::eStorageBuffer);
+    m_descriptorWrites[4].pBufferInfo = &frameResources.volumeChunkInfoInfo;
 
-    m_descriptorWrites[5] = m_cloudUniform->getDescriptorSet(6, descriptorSet, currentFrame);
+    m_descriptorWrites[5] = write(10, vk::DescriptorType::eStorageBuffer);
+    m_descriptorWrites[5].pBufferInfo = &frameResources.foliageGeometryInfoInfo;
 
-    m_descriptorWrites[6] = write(8, vk::DescriptorType::eStorageBuffer);
-    m_descriptorWrites[6].pBufferInfo = &frameResources.volumeChunkInfoInfo;
+    m_descriptorWrites[6] = m_skyUniform->getDescriptorSet(7, descriptorSet, currentFrame);
 
-    m_descriptorWrites[7] = write(10, vk::DescriptorType::eStorageBuffer);
-    m_descriptorWrites[7].pBufferInfo = &frameResources.foliageGeometryInfoInfo;
-
-    m_descriptorWrites[8] = m_skyUniform->getDescriptorSet(7, descriptorSet, currentFrame);
-
-    uint32_t count = 9;
+    uint32_t count = 7;
 
     // Partially bound: nothing is written when no volume surface is traced
     if (!m_volumePalettes.empty())

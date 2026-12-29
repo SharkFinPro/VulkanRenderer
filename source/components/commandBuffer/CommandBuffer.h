@@ -160,6 +160,14 @@ namespace vke {
     void buildAccelerationStructure(const vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo,
                                     const vk::AccelerationStructureBuildRangeInfoKHR* buildRangeInfo) const;
 
+    // Writes the size a compacted copy of a built acceleration structure needs into the pool's query, which it resets.
+    // The build must allow compaction and be made visible to acceleration structure reads in the build stage.
+    void writeCompactedSize(vk::AccelerationStructureKHR accelerationStructure,
+                            vk::QueryPool queryPool,
+                            uint32_t query) const;
+
+    void copyAccelerationStructure(const vk::CopyAccelerationStructureInfoKHR& copyInfo) const;
+
     void traceRays(const vk::StridedDeviceAddressRegionKHR& raygenShaderBindingTable,
                    const vk::StridedDeviceAddressRegionKHR& missShaderBindingTable,
                    const vk::StridedDeviceAddressRegionKHR& hitShaderBindingTable,

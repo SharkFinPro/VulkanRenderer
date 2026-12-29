@@ -273,6 +273,25 @@ namespace vke {
     );
   }
 
+  void CommandBuffer::writeCompactedSize(const vk::AccelerationStructureKHR accelerationStructure,
+                                         const vk::QueryPool queryPool,
+                                         const uint32_t query) const
+  {
+    m_commandBuffers[m_currentFrame].resetQueryPool(queryPool, query, 1);
+
+    m_commandBuffers[m_currentFrame].writeAccelerationStructuresPropertiesKHR(
+      accelerationStructure,
+      vk::QueryType::eAccelerationStructureCompactedSizeKHR,
+      queryPool,
+      query
+    );
+  }
+
+  void CommandBuffer::copyAccelerationStructure(const vk::CopyAccelerationStructureInfoKHR& copyInfo) const
+  {
+    m_commandBuffers[m_currentFrame].copyAccelerationStructureKHR(copyInfo);
+  }
+
   void CommandBuffer::traceRays(const vk::StridedDeviceAddressRegionKHR& raygenShaderBindingTable,
                                 const vk::StridedDeviceAddressRegionKHR& missShaderBindingTable,
                                 const vk::StridedDeviceAddressRegionKHR& hitShaderBindingTable,

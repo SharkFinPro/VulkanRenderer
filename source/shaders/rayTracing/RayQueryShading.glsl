@@ -337,7 +337,7 @@ void main()
         }
         else
         {
-          const MeshInfo info = meshInfos[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)];
+          MeshInfo info = meshInfos[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)];
           const HitAttributes hit = hitAttributes(info, rayQueryGetIntersectionPrimitiveIndexEXT(query, true),
                                                   rayQueryGetIntersectionBarycentricsEXT(query, true),
                                                   rayQueryGetIntersectionObjectToWorldEXT(query, true),

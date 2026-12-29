@@ -1,6 +1,7 @@
 #ifndef VKE_MODEL_H
 #define VKE_MODEL_H
 
+#include "components/logicalDevice/MemoryRecovery.h"
 #include "components/logicalDevice/PooledMemory.h"
 #include "utilities/Bounds.h"
 #include "components/logicalDevice/DeviceObject.h"
@@ -46,6 +47,12 @@ namespace vke {
     // device that ray traces.
     [[nodiscard]] vk::AccelerationStructureGeometryTrianglesDataKHR getTriangles() const;
 
+    // Device addresses of the vertex and index buffers, for shaders that read them directly; 0 when ray tracing is
+    // unsupported.
+    [[nodiscard]] vk::DeviceAddress getVertexBufferAddress() const;
+
+    [[nodiscard]] vk::DeviceAddress getIndexBufferAddress() const;
+
     [[nodiscard]] const std::vector<Vertex>& getVertices() const;
 
     [[nodiscard]] const std::vector<uint32_t>& getIndices() const;
@@ -77,40 +84,56 @@ namespace vke {
     PooledMemory m_indexBufferMemory;
     vk::raii::Buffer m_indexBuffer = nullptr;
 
-    PooledMemory m_blasBufferMemory;
-    vk::raii::Buffer m_blasBuffer = nullptr;
-    vk::raii::AccelerationStructureKHR m_blas = nullptr;
+    vk::DeviceAddress m_vertexAddress = 0;
+    vk::DeviceAddress m_indexAddress = 0;
+
+    // Members are destroyed in reverse order: the acceleration structure, then its buffer, then the memory
+    struct Blas {
+      PooledMemory memory;
+      vk::raii::Buffer buffer = nullptr;
+      vk::raii::AccelerationStructureKHR handle = nullptr;
+    };
+
+    Blas m_blas;
 
     void loadModel(const char* path,
                    glm::quat orientation);
 
     void computeBounds();
 
+    // Uploads the geometry and, on a device that ray traces, builds the BLAS, in one submission that is waited for; a
+    // second one compacts a BLAS worth compacting.
     void createBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
                        const vk::CommandPool& commandPool);
 
-    static void createDeviceLocalBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
+    void createDeviceBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                             bool rayTracing);
+
+    // Returns the size the BLAS can be compacted to, or 0 without one
+    [[nodiscard]] vk::DeviceSize upload(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                         const vk::CommandPool& commandPool,
-                                        const void* data,
-                                        vk::DeviceSize bufferSize,
-                                        vk::BufferUsageFlagBits usage,
-                                        vk::raii::Buffer& buffer,
-                                        PooledMemory& bufferMemory);
+                                        bool rayTracing);
+
+    // Records the copies out of a buffer holding the vertices, then the indices
+    void recordUpload(const CommandBuffer& commandBuffer,
+                      vk::Buffer stagingBuffer,
+                      bool rayTracing) const;
 
     void bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
 
-    void createBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                    const vk::CommandPool& commandPool);
+    // Returns the size the BLAS can be compacted to
+    [[nodiscard]] vk::DeviceSize uploadAndBuildBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                    const vk::CommandPool& commandPool,
+                                                    vk::Buffer stagingBuffer);
 
-    void createCoreBLASData(vk::AccelerationStructureGeometryTrianglesDataKHR& trianglesData,
-                            vk::AccelerationStructureGeometryKHR& geometry,
-                            vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo) const;
+    // Replaces the BLAS with a copy of the given size, unless that saves too little or there is no memory for it
+    void compactBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                     const vk::CommandPool& commandPool,
+                     vk::DeviceSize size);
 
-    void populateBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                      const vk::CommandPool& commandPool,
-                      vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo,
-                      const vk::AccelerationStructureBuildSizesInfoKHR& buildSizesInfo,
-                      uint32_t primitiveCount) const;
+    [[nodiscard]] static Blas createBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                         vk::DeviceSize size,
+                                         MemoryRecovery recovery);
   };
 
 } // namespace vke

@@ -24,6 +24,13 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
   double-sided (`AI_MATKEY_TWOSIDED`; any mesh counts, since they draw as one). The application decides what to do
   with it ([two-sided objects](rendering.md#two-sided-objects)). `Model::getAlphaCutoff` likewise reports a glTF
   `MASK` material's cutoff (the largest of them; 0 without one), for [alpha cutout](rendering.md#alpha-cutout).
+- A `Model`'s vertices and indices are copied from one staging buffer in one submission, which also builds the BLAS on a
+  device that ray traces, and whose barrier covers every later reader: draws, builds and the hit shaders, which read
+  the buffers through `getVertexBufferAddress` and `getIndexBufferAddress`. A second submission copies the BLAS into one
+  of its compacted size, which the first one's query gives, and the original goes. That is skipped when it would save
+  less than 64 KiB (`s_minCompactionSaving` in `Model.cpp`), and when there is no memory for the copy the original
+  stays. So creating a model waits for the queue at most twice: once without ray tracing or for a BLAS not worth
+  compacting. A `Mesh`'s BLAS, the static shadow BLAS and foliage's are not compacted.
 - A `RenderObject` is a model, a transform and a shared `Material`; it has no uniform buffer or descriptor set of its
   own.
 - A `Material` holds a texture and specular map with the descriptor set that binds them. `AssetManager` keeps one per
