@@ -7,7 +7,8 @@
 // samples it covers without changing the distance. With --frames N it runs scripted brush edits
 // in bursts instead, prints frame time percentiles and how long edits took to show, and exits non-zero if the surface
 // never settled; after the edits it swaps the palette and checks that nothing is extracted again and that a palette of
-// 17 materials is refused. The field's lock makes each edit and its invalidate call atomic to the engine's worker threads (see
+// 17 materials is refused. --large shows a surface of 4732 chunks filling in instead (flags in LargeScene.h).
+// The field's lock makes each edit and its invalidate call atomic to the engine's worker threads (see
 // vke::VolumeSource).
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -21,6 +22,7 @@
 #include <source/components/lighting/lights/Light.h>
 #include <source/components/lighting/lights/SpotLight.h>
 #include "../common/shading.h"
+#include "LargeScene.h"
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
@@ -1114,13 +1116,18 @@ int main(int argc, char** argv)
 
   try
   {
+    if (argc > 1 && std::strcmp(argv[1], "--large") == 0)
+    {
+      return large::run(argc, argv);
+    }
+
     Options options;
 
     if (!parseOptions(argc, argv, options))
     {
       std::cerr << "Usage: volumeSurface [--frames N] [--warmup N] [--burst N (>= 1)] [--pause N]"
                 << " [--frame-rate-limit N (0 = unlimited)] [--present-mode fifo|fifoRelaxed|mailbox|immediate]"
-                << " [--ray-tracing on|off] [--forward]" << std::endl;
+                << " [--ray-tracing on|off] [--forward], or --large (see LargeScene.h)" << std::endl;
       return EXIT_FAILURE;
     }
 
