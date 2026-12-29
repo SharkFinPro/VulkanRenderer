@@ -4,6 +4,7 @@ set(TESTS
   crosses
   cubeMap
   customTitleBar
+  cutout
   glass
   magicLens
   manyLights

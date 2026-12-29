@@ -69,6 +69,7 @@ One system each:
 - `rayTracing`: a checkered floor and a mirror on it, for traced texture filtering; `--raster`, `--main-window`,
   `--camera X,Y,Z`, `--slide` (moves the camera, to see shimmer) and `--frames N` as in `glass`.
 - `twoSided`: a two-sided sheet seen and lit from either side; flags in its `main.cpp` header comment.
+- `cutout`: an alpha cut-out fence; `--check` fails on a wrong pick.
 - `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
   picture; `--raster`, `--main-window`, `--camera X,Y,Z`, and `--frames N` prints the GPU time of the trace.
 - `objectLoading`: `--frames N` runs N frames, then exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
