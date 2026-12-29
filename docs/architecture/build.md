@@ -15,13 +15,18 @@ update it in the same change when that behavior moves. The modules live in `sour
 ## Library and dependencies
 
 - Built as a **shared library** (`BUILD_SHARED_LIBS ON`); on MSVC, `WINDOWS_EXPORT_ALL_SYMBOLS`.
-- Dependencies are declared with `FetchContent` in `External.cmake`: GLFW 3.5.1, GLM 1.0.3, Assimp 6.0.6, stb (the commit the
-  vcpkg port builds), ImGui 1.93.1 (the `v1.93.1-docking` tag), FreeType 2.15.0. Vulkan is `find_package`d. A fetched
-  `imgui` is compiled as a local static target with the GLFW+Vulkan backends, and the backend headers are included as `<imgui_impl_vulkan.h>`
-  because both paths put them on the include path. Under vcpkg (below) glfw, glm, assimp, freetype and imgui come
-  prebuilt instead.
-- The engine links the same target names in both paths: `glfw`, `assimp::assimp`, `glm::glm-header-only` and
-  `freetype`. Configure prints one status line per package saying whether `find_package` or `FetchContent` supplied it.
+- Dependencies are declared with `FetchContent` in `External.cmake`: GLFW 3.5.1, GLM 1.0.3, Assimp 6.0.6, stb (the
+  commit the vcpkg port builds), ImGui 1.93.1 (the `v1.93.1-docking` tag), FreeType 2.15.0, meshoptimizer 1.3. Vulkan is
+  `find_package`d. A fetched `imgui` is compiled as a local static target with the GLFW+Vulkan backends, and the backend
+  headers are included as `<imgui_impl_vulkan.h>` because both paths put them on the include path. Under vcpkg (below)
+  glfw, glm, assimp, freetype, meshoptimizer and imgui come prebuilt instead.
+- The engine links the same target names in both paths: `glfw`, `assimp::assimp`, `glm::glm-header-only`,
+  `freetype` and `meshoptimizer::meshoptimizer`. Configure prints one status line per package saying whether
+  `find_package` or `FetchContent` supplied it.
+- meshoptimizer is private to the engine: a fetched one is a static library inside the engine's. Only `ModelLod.cpp`
+  includes it, and `source/CMakeLists.txt` gives its include path and definitions to that one source (`LINK_ONLY` for
+  the rest), because a definition on the whole target would differ from what the tests that reuse the engine's
+  precompiled header compile with.
 
 - `Headers.cmake` copies public headers (`*.h`) into `include/VulkanEngine/` for external (FetchContent) consumers.
   The copies are not self-contained: their rooted includes resolve through the exported `source/` directory, so a
@@ -60,10 +65,10 @@ update it in the same change when that behavior moves. The modules live in `sour
   vcpkg.
 - The clone needs the git history of the pinned versions, so clone it fully: a shallow clone lacks it, and a
   blobless one fetches it lazily during configure.
-- With a toolchain, `External.cmake` adds `FIND_PACKAGE_ARGS` (`CONFIG GLOBAL`) to the glm, assimp and freetype
-  declares, and to glfw and imgui except on Linux, so `find_package` runs first and `FetchContent` only when it fails. Without a
-  toolchain nothing is looked up, so a system or Homebrew copy is never picked up by accident. `GLOBAL` lets `tests/`,
-  a sibling of `source/`, see the targets. Configure prints which way each package was supplied.
+- With a toolchain, `External.cmake` adds `FIND_PACKAGE_ARGS` (`CONFIG GLOBAL`) to the glm, assimp, freetype and
+  meshoptimizer declares, and to glfw and imgui except on Linux, so `find_package` runs first and `FetchContent` only
+  when it fails. Without a toolchain nothing is looked up, so a system or Homebrew copy is never picked up by accident.
+  `GLOBAL` lets `tests/`, a sibling of `source/`, see the targets. Configure prints which way each package was supplied.
 - stb comes from the port, found with `find_package(Stb)` (a find module: `External.cmake` calls it itself, since
   `FIND_PACKAGE_ARGS` cannot) and exposed as `VKE_STB_INCLUDE_DIR`, with `FetchContent` as the fallback. stb has no
   release tags, so vcpkg versions it by date (`version-date` in `vcpkg.json`) and the fetched copy is pinned to the
@@ -107,7 +112,8 @@ update it in the same change when that behavior moves. The modules live in `sour
   normal triplets, since they also build Debug. The release workflow job copies vcpkg's shared libraries from
   `vcpkg_installed` into `bin/` on Linux and macOS before zipping.
 - vcpkg reads only the top-level manifest. An application that adds the engine must list `glm`, `glfw3`, `assimp`,
-  `freetype` and `imgui` (features `docking-experimental` and `glfw-binding`) in its own `vcpkg.json` to use vcpkg for them. Any it omits are built by `FetchContent` as before.
+  `freetype`, `meshoptimizer` and `imgui` (features `docking-experimental` and `glfw-binding`) in its own `vcpkg.json`
+  to use vcpkg for them. Any it omits are built by `FetchContent` as before.
 
 ## Compiler cache in CI
 

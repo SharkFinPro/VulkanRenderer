@@ -11,8 +11,9 @@ notes are in [docs/architecture/build.md](../../docs/architecture/build.md).
   declare gets `FIND_PACKAGE_ARGS ... GLOBAL` under `VCPKG_TOOLCHAIN`. The `vcpkgPins` check fails on a mismatch.
 - `Vcpkg.cmake` runs before `project()` and sets a toolchain only after its own `vcpkg install` succeeded; keep that
   failure path, which is what makes `FetchContent` a real fallback.
-- Link the same target names in both paths: `assimp::assimp`, `glm::glm-header-only`, `glfw`, `freetype`, `imgui`
-  (an interface target over the port's `imgui::imgui` and a Vulkan backend compiled from `imgui_backends`, since the
+- Link the same target names in both paths: `assimp::assimp`, `glm::glm-header-only`, `glfw`, `freetype`,
+  `meshoptimizer::meshoptimizer` (private, given to `ModelLod.cpp` alone), `imgui` (an interface target over the port's
+  `imgui::imgui` and a Vulkan backend compiled from `imgui_backends`, since the
   port's `vulkan-binding` would install a Vulkan loader that shadows the SDK). stb has no target: its port is a find
   module, so `VKE_STB_INCLUDE_DIR` holds its include directory either way. Tests link the targets, so vcpkg ones must
   be `GLOBAL`. imgui is the docking branch either way, and engine code includes its backends as
