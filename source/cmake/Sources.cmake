@@ -19,8 +19,12 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/Model.h
     components/assets/objects/ModelImport.cpp
     components/assets/objects/ModelImport.h
+    components/assets/objects/ModelLod.cpp
+    components/assets/objects/ModelLod.h
     components/assets/objects/RenderObject.cpp
     components/assets/objects/RenderObject.h
+    components/assets/objects/VertexSnap.cpp
+    components/assets/objects/VertexSnap.h
 
     # Particle Systems
     components/assets/particleSystems/ParticleBounds.cpp
