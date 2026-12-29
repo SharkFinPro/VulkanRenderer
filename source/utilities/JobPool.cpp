@@ -96,6 +96,24 @@ namespace vke {
     enqueue(std::move(entry));
   }
 
+  void JobPool::submit(const std::span<PrioritizedJob> jobs,
+                       const CancellationToken& token)
+  {
+    {
+      const std::lock_guard lock(m_mutex);
+
+      for (PrioritizedJob& job : jobs)
+      {
+        if (job.job)
+        {
+          push({ std::move(job.job), token, job.priority });
+        }
+      }
+    }
+
+    m_wakeup.notify_all();
+  }
+
   size_t JobPool::pendingCount() const
   {
     const std::lock_guard lock(m_mutex);
@@ -134,12 +152,17 @@ namespace vke {
     {
       const std::lock_guard lock(m_mutex);
 
-      entry.sequence = m_nextSequence++;
-      m_queue.push_back(std::move(entry));
-      std::push_heap(m_queue.begin(), m_queue.end(), runsAfter);
+      push(std::move(entry));
     }
 
     m_wakeup.notify_one();
+  }
+
+  void JobPool::push(Entry entry)
+  {
+    entry.sequence = m_nextSequence++;
+    m_queue.push_back(std::move(entry));
+    std::push_heap(m_queue.begin(), m_queue.end(), runsAfter);
   }
 
   void JobPool::workerLoop()

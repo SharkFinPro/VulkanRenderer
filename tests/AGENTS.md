@@ -58,6 +58,7 @@ One system each:
   mode and Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame
   times, edit-to-shown latency and the chunk counts, then swaps palettes and exits non-zero if that re-extracted
   anything or a 17-material palette was not refused.
+  `--large` times a 4732-chunk surface filling in (flags in `LargeScene.h`).
 - `volumeSeams`: surfaces tiling one curved field, `--tiles N` of them, shade their shared borders identically, or
   with `--no-apron` as one-sided differences; `--frames N` prints the seams' screen positions and exits.
 - `conveyor`: scrolling textures on belts and a cut out plane; flags in its `main.cpp` header comment.

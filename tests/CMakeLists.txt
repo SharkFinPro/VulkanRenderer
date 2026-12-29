@@ -353,6 +353,10 @@ add_subdirectory(viewMasks)
 add_test(NAME viewMasks COMMAND viewMasks)
 add_dependencies(build_all viewMasks)
 
+add_subdirectory(volumeLoading)
+add_test(NAME volumeLoading COMMAND volumeLoading)
+add_dependencies(build_all volumeLoading)
+
 add_subdirectory(volumeScheduling)
 add_test(NAME volumeScheduling COMMAND volumeScheduling)
 add_dependencies(build_all volumeScheduling)
