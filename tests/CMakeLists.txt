@@ -240,6 +240,10 @@ add_subdirectory(lightLayout)
 add_test(NAME lightLayout COMMAND lightLayout)
 add_dependencies(build_all lightLayout)
 
+add_subdirectory(lightUnits)
+add_test(NAME lightUnits COMMAND lightUnits)
+add_dependencies(build_all lightUnits)
+
 add_subdirectory(lightShading)
 add_test(NAME lightShading COMMAND lightShading)
 add_dependencies(build_all lightShading)
@@ -364,6 +368,10 @@ add_dependencies(build_all viewRules)
 add_subdirectory(viewMasks)
 add_test(NAME viewMasks COMMAND viewMasks)
 add_dependencies(build_all viewMasks)
+
+add_subdirectory(volumeLoading)
+add_test(NAME volumeLoading COMMAND volumeLoading)
+add_dependencies(build_all volumeLoading)
 
 add_subdirectory(volumeScheduling)
 add_test(NAME volumeScheduling COMMAND volumeScheduling)

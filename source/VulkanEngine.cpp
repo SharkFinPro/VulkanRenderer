@@ -1,5 +1,6 @@
 #include "VulkanEngine.h"
 #include "components/assets/AssetManager.h"
+#include "components/assets/volume/VolumeLoading.h"
 #include "components/camera/Camera.h"
 #include "components/computingManager/ComputingManager.h"
 #include "components/imGui/ImGuiInstance.h"
@@ -140,10 +141,22 @@ namespace vke {
       profiler->beginGpuFrame(frameScheduler->getCurrentFrame());
 
       m_uploadQueue->beginFrame();
+    }
 
-      // The meshes beginFrame just marked ready can swap in this frame
-      m_assetManager->updateVolumeSurfaces();
+    {
+      const CpuProfileScope volumeScope(*profiler, "Volume surfaces");
 
+      // The meshes the upload queue just marked ready can swap in this frame
+      m_volumeViews.clear();
+      m_renderingManager->appendVolumeViews(m_volumeViews);
+
+      m_assetManager->updateVolumeSurfaces(m_volumeViews, m_renderingManager->getVolumeMeshTimeBudget() / 1000.0);
+    }
+
+    {
+      const CpuProfileScope levelsScope(*profiler, "Model levels");
+
+      // After the volume surfaces, whose missing chunks show, for what they left of the frame's uploads
       m_assetManager->updateModelLods();
     }
 
@@ -301,6 +314,7 @@ namespace vke {
       engineConfig.rendering.mergeStaticShadowCasters,
       engineConfig.rendering.presentMode,
       engineConfig.rendering.frameRateLimit,
+      engineConfig.rendering.volumeMeshMillisecondsPerFrame,
       m_assetManager,
       m_uploadQueue
     );

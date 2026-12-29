@@ -21,6 +21,7 @@ namespace vke {
   class RenderingManager;
   class Surface;
   class UploadQueue;
+  struct VolumeView;
   class Window;
 
   class VulkanEngine {
@@ -74,6 +75,9 @@ namespace vke {
 
     // Scratch for updateInput: the cameras already driven this frame
     std::vector<const Camera*> m_processedCameras;
+
+    // Scratch reused every frame
+    std::vector<VolumeView> m_volumeViews;
 
     void initializeVulkanAndWindow(const EngineConfig& engineConfig);
 

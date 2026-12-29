@@ -19,6 +19,6 @@ the home of the utility semantics below.
   spin, drift-free, resync after a stall ([frame-pacing.md](../../docs/architecture/frame-pacing.md)).
 - `JobPool` runs CPU work on fixed `std::thread` workers: a priority queue, FIFO within a priority; a
   `CancellationToken` is checked before a job starts; a throwing job is caught, counted and reported; the destructor
-  finishes running jobs and discards queued ones; an idle pool blocks, so it costs nothing per frame.
+  finishes running jobs and discards queued ones; an idle pool blocks, so it costs nothing per frame. Submit many jobs a frame as one batch (`PrioritizedJob`).
 - `CompletionQueue` is the only route from a job to the GPU: jobs push results from any thread, the frame thread
   drains them at one known point per frame, and nothing a job produces is handed to Vulkan anywhere else.

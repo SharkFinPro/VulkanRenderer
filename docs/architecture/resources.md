@@ -324,7 +324,8 @@ When the driver still refuses, `LogicalDevice::allocateMemory` gets memory back 
   each time one grows, and a view's resize tries the new target beside the old one first.
 - Work that can be left out should catch the error (`isOutOfMemory` covers its three types) and go without: the merged
   [static shadow casters](rendering.md#ray-tracing), a [view's images](rendering.md#renderingmanager-and-views),
-  [shadow maps](lighting-and-shadows.md#shadow-map-pool). `MemoryRetry` (same headless test) says when to ask again:
-  after a wait in frames that doubles with each failure in a row, and only with room in the budget for a quarter more
-  than what failed, where that is known. A later attempt asks with `MemoryRecovery::none`, since what was retired has
-  been freed by then.
+  [shadow maps](lighting-and-shadows.md#shadow-map-pool), a volume surface's
+  [chunks](volume-surfaces.md#mesh-time-budget), which do not ask again. `MemoryRetry` (same headless test) says when
+  to ask again: after a wait in frames that doubles with each failure in a row, and only with room in the budget for a
+  quarter more than what failed, where that is known. A later attempt asks with `MemoryRecovery::none`, since what was
+  retired has been freed by then.

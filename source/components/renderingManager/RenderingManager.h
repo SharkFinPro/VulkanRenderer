@@ -27,6 +27,7 @@ namespace vke {
   class LightingManager;
   class LogicalDevice;
   class PipelineManager;
+  struct VolumeView;
   enum class PipelineType;
   struct PostStep;
   class Profiler;
@@ -51,6 +52,7 @@ namespace vke {
                      bool mergeStaticShadowCasters,
                      PresentMode presentMode,
                      double frameRateLimit,
+                     double volumeMeshMillisecondsPerFrame,
                      const std::shared_ptr<AssetManager>& assetManager,
                      std::shared_ptr<UploadQueue> uploadQueue);
 
@@ -151,6 +153,17 @@ namespace vke {
 
     [[nodiscard]] uint64_t getUploadBytesPerFrame() const;
 
+    // Milliseconds a frame spends creating volume surface meshes
+    // (EngineConfig::Rendering::volumeMeshMillisecondsPerFrame). Takes effect from the next frame. Throws
+    // std::invalid_argument unless finite and not negative.
+    void setVolumeMeshTimeBudget(double millisecondsPerFrame);
+
+    [[nodiscard]] double getVolumeMeshTimeBudget() const;
+
+    // Appends the views with area, as laid out last frame, which order volume surfaces' first builds. While none has
+    // any, every view, as if it had a common shape.
+    void appendVolumeViews(std::vector<VolumeView>& out) const;
+
     // Sleeps then spins until the next frame may start; VulkanEngine::render calls it once per frame.
     void waitForFrameRateLimit();
 
@@ -230,6 +243,8 @@ namespace vke {
     PresentMode m_presentModePreference;
 
     FrameLimiter m_frameLimiter;
+
+    double m_volumeMeshMilliseconds = 0.0;
 
     // The seconds since the previous doRendering, at most a quarter of a second, 0 for the first
     std::chrono::steady_clock::time_point m_lastFrameStart;

@@ -6,6 +6,9 @@
 
 namespace vke {
 
+  // Near plane of every shadow map projection; a light's range and shadow range must lie beyond it
+  inline constexpr float s_lightShadowNearPlane = 0.1f;
+
   // True when range is 0 (no range) or finite and greater than the shadow near plane
   [[nodiscard]] inline bool isValidLightRange(const float range, const float shadowNearPlane)
   {

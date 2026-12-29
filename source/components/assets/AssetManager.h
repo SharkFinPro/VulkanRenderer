@@ -2,6 +2,7 @@
 #define VKE_ASSETMANAGER_H
 
 #include "particleSystems/SmokeCapacity.h"
+#include "volume/VolumeLoading.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include <glm/vec3.hpp>
@@ -121,8 +122,11 @@ namespace vke {
     void release(std::shared_ptr<Texture2D> texture);
 
     // Called by the engine once per frame, right after the upload queue marks the previous frame's meshes ready, so
-    // those can swap in this frame: takes finished chunk extractions and swaps in the batches that are ready.
-    void updateVolumeSurfaces();
+    // those can swap in this frame: takes finished chunk extractions, spends meshBudgetSeconds creating meshes for all
+    // volume surfaces together (the views order the first build, see VolumeMeshPacer for the budget) and shows what is
+    // ready.
+    void updateVolumeSurfaces(std::span<const VolumeView> views,
+                              double meshBudgetSeconds);
 
     // Called by the engine once per frame, beside updateVolumeSurfaces: gives models their levels of detail, which are
     // made on the job pool (ModelLodBuilder).
@@ -192,6 +196,20 @@ namespace vke {
     std::weak_ptr<JobPool> m_jobPool;
 
     std::vector<std::weak_ptr<VolumeSurface>> m_volumeSurfaces;
+
+    VolumeMeshPacer m_volumeMeshPacer;
+
+    // The updates so far, which decide the surface whose edits come first
+    size_t m_volumeEditTurn = 0;
+
+    // The surfaces being updated; scratch reused every frame
+    std::vector<std::shared_ptr<VolumeSurface>> m_updatingSurfaces;
+
+    // Edits first, taking the surfaces in turn
+    void buildVolumeEditMeshes();
+
+    // Then the first builds, the chunk ranked first of all surfaces each time
+    void buildVolumeLoadMeshes();
 
     std::unique_ptr<ModelLodBuilder> m_modelLodBuilder;
 

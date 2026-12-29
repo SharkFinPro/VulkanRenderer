@@ -46,7 +46,7 @@ namespace vke {
     static constexpr auto s_shadowMapFormat = vk::Format::eD32Sfloat;
 
     // Near plane of every shadow map projection; a shadow range must lie beyond it
-    static constexpr float s_shadowNearPlane = 0.1f;
+    static constexpr float s_shadowNearPlane = s_lightShadowNearPlane;
 
     static constexpr float s_defaultShadowRange = 1000.0f;
 
@@ -58,6 +58,9 @@ namespace vke {
           const CommonLightData& commonLightData,
           const char* function);
 
+    // What color and the three intensities mean is defined in LightUnits.h, the same for every light type and shading
+    // path: a white matte surface facing the light shows diffuse * color * attenuation, ambient adds the same without
+    // facing or shadows, and specular is the highlight's peak. diffuseForBrightness gives the diffuse for a distance.
     [[nodiscard]] glm::vec3 getPosition() const;
     [[nodiscard]] glm::vec3 getColor() const;
     [[nodiscard]] float getAmbient() const;

@@ -2394,6 +2394,8 @@ namespace vke {
 
     const uint32_t pickId = mousePicked ? m_mousePicker->renderVolumeSurface(surface, mousePicked) : 0;
 
+    surface->noteSubmission(modelMatrix, viewMask);
+
     m_volumeSurfacesToRender.push_back({ surface, modelMatrix, pickId, 0, viewMask });
   }
 

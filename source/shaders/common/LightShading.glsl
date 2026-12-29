@@ -1,5 +1,6 @@
-// The shading of one light from plain values: no light structs and no resources. Written in the subset GLSL and GLM
-// share (vec3 and float functions, no swizzles, inout or layout), so the lightShading check compiles this file as C++.
+// The shading of one light from plain values, in the units of LightUnits.glsl: no light structs and no resources.
+// Written in the subset GLSL and GLM share (vec3 and float functions, no swizzles, inout or layout), so the lightShading
+// check compiles this file as C++.
 #ifndef VKE_LIGHT_SHADING_GLSL
 #define VKE_LIGHT_SHADING_GLSL
 
