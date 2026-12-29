@@ -1,6 +1,7 @@
 #ifndef VKE_MODEL_H
 #define VKE_MODEL_H
 
+#include "components/logicalDevice/MemoryRecovery.h"
 #include "components/logicalDevice/PooledMemory.h"
 #include "utilities/Bounds.h"
 #include "components/logicalDevice/DeviceObject.h"
@@ -131,7 +132,8 @@ namespace vke {
                      vk::DeviceSize size);
 
     [[nodiscard]] static Blas createBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                         vk::DeviceSize size);
+                                         vk::DeviceSize size,
+                                         MemoryRecovery recovery);
   };
 
 } // namespace vke

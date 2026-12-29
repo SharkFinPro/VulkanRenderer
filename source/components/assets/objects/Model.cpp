@@ -2,6 +2,7 @@
 #include "ModelImport.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/commandBuffer/SingleUseCommandBuffer.h"
+#include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "utilities/Buffers.h"
@@ -306,7 +307,8 @@ namespace vke {
   }
 
   Model::Blas Model::createBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                const vk::DeviceSize size)
+                                const vk::DeviceSize size,
+                                const MemoryRecovery recovery)
   {
     Blas blas;
 
@@ -316,7 +318,8 @@ namespace vke {
       vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress,
       vk::MemoryPropertyFlagBits::eDeviceLocal,
       blas.buffer,
-      blas.memory
+      blas.memory,
+      recovery
     );
 
     blas.handle = logicalDevice->createAccelerationStructure({
@@ -353,7 +356,7 @@ namespace vke {
     const auto buildSizesInfo = logicalDevice->getAccelerationStructureBuildSizes(buildGeometryInfo,
                                                                                  buildRangeInfo.primitiveCount);
 
-    m_blas = createBLAS(logicalDevice, buildSizesInfo.accelerationStructureSize);
+    m_blas = createBLAS(logicalDevice, buildSizesInfo.accelerationStructureSize, MemoryRecovery::reclaim);
 
     const ScratchBuffer scratch = createScratchBuffer(logicalDevice, buildSizesInfo.buildScratchSize);
 
@@ -392,11 +395,16 @@ namespace vke {
 
     try
     {
-      compacted = createBLAS(logicalDevice, size);
+      // The one that was built works as well, only larger, so this is not worth a wait for the GPU
+      compacted = createBLAS(logicalDevice, size, MemoryRecovery::none);
     }
-    catch (const vk::OutOfDeviceMemoryError&)
+    catch (const vk::SystemError& error)
     {
-      // The one that was built works as well, only larger
+      if (!isOutOfMemory(error))
+      {
+        throw;
+      }
+
       return;
     }
 
