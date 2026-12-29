@@ -3,6 +3,7 @@
 
 #include "VolumeChunking.h"
 #include "components/logicalDevice/DeviceObject.h"
+#include "VolumeLoading.h"
 #include "VolumeMaterial.h"
 #include "VolumePalette.h"
 #include "VolumeScheduler.h"
@@ -15,7 +16,9 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace vke {
@@ -30,9 +33,12 @@ namespace vke {
     std::shared_ptr<ChunkJob> job;
     SurfaceMesh mesh;
     bool failed = false;
+    // Where a first-build result waiting for its mesh ranks, lowest first
+    float key = 0.0f;
   };
 
-  // A chunk's mesh as the renderer draws it. The mesh belongs to the surface and stays valid until its next update().
+  // A chunk's mesh as the renderer draws it. The mesh belongs to the surface and stays valid until the next frame's
+  // update.
   struct DisplayedChunk {
     const Mesh* mesh = nullptr;
     // In the surface's local space
@@ -40,9 +46,9 @@ namespace vke {
   };
 
   // The zero surface of a signed distance field the application owns (see VolumeSource), drawn by the engine. The
-  // engine chunks the volume, extracts each chunk on the job pool, uploads the meshes and swaps edits in a batch at a
-  // time, so the application never sees a mesh. Create one with AssetManager::createVolumeSurface and release it with
-  // AssetManager::release. Frame thread only.
+  // engine chunks the volume, extracts each chunk on the job pool, uploads the meshes, fills the surface in from the
+  // views outward and then swaps edits in a batch at a time, so the application never sees a mesh. Create one with
+  // AssetManager::createVolumeSurface and release it with AssetManager::release. Frame thread only.
   class VolumeSurface final : public DeviceObject {
   public:
     // Throws std::invalid_argument on a null source, a cell size that is not finite and positive, an invalid chunk size
@@ -69,6 +75,13 @@ namespace vke {
     // reported so far.
     [[nodiscard]] float pendingFraction() const;
 
+    // The same share of the chunks whose bounds come within radius of point, both in the surface's local space (cells
+    // times the cell size): 0 once everything there shows, and 0 when no chunk is that near. Cheap enough to call every
+    // frame, say to hold a loading screen. Throws std::invalid_argument unless point is finite and radius finite and
+    // not negative.
+    [[nodiscard]] float pendingFraction(glm::vec3 point,
+                                        float radius) const;
+
     // Sets the materials that vertex material indices select (at most s_maxVolumeMaterials, see VolumeMaterial), at the
     // cost of building two texture arrays now. The textures are copied into the arrays, so replacing a palette texture
     // means calling this again. An empty palette restores the default (eight flat colors). An index at or above the
@@ -79,9 +92,27 @@ namespace vke {
 
     // The following are called by the engine.
 
-    // Once per frame: takes finished extractions, creates their meshes (at most 16 per call) and swaps in every batch that is complete and
-    // uploaded.
-    void update();
+    // Where the renderer was asked to draw the surface this frame, which orders its first build until the next frame
+    // that submits it
+    void noteSubmission(const glm::mat4& modelMatrix,
+                        ViewMask viewMask);
+
+    // Once per frame, in this order: beginUpdate takes the finished extractions and ranks them for the views, the build
+    // calls create meshes while the frame's budget lasts, and endUpdate shows what is ready and hands the pool more
+    // work.
+    void beginUpdate(std::span<const VolumeView> views);
+
+    // The mesh data of the next edit's result waiting for a mesh
+    [[nodiscard]] std::optional<size_t> nextEditBytes() const;
+
+    void buildNextEdit(VolumeMeshPacer& pacer);
+
+    // The rank and mesh data of the first-build result to mesh next
+    [[nodiscard]] std::optional<std::pair<float, size_t>> nextLoad() const;
+
+    void buildNextLoad(VolumeMeshPacer& pacer);
+
+    void endUpdate();
 
     // Stops all work; the surface keeps showing what it shows. Done when it is released.
     void cancel();
@@ -96,7 +127,7 @@ namespace vke {
     // The palette to draw with, never null while the surface is alive
     [[nodiscard]] const VolumePalette* getPalette() const;
 
-    // The chunks to draw, in no particular order, valid until the next update().
+    // The chunks to draw, in no particular order, valid until the next frame's update.
     [[nodiscard]] std::span<const DisplayedChunk> getDisplayedChunks() const;
 
     // The model matrix the renderer last submitted the surface with, and the one before, for the velocity buffer; kept
@@ -108,8 +139,11 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
-    // Meshes created per update(), so a broad edit spreads over frames; the rest of the results wait their turn
-    static constexpr size_t s_maxMeshesPerUpdate = 16;
+    // First-build extractions in the pool or waiting for a mesh: enough a worker that it is the budget, not this, that
+    // paces the build, and few enough that a moved camera soon changes what comes next
+    static constexpr size_t s_loadWindowPerWorker = 48;
+    static constexpr size_t s_minimumLoadWindow = 256;
+    static constexpr size_t s_maximumLoadWindow = 1024;
 
     using Scheduler = VolumeScheduler<std::shared_ptr<Mesh>>;
 
@@ -148,25 +182,52 @@ namespace vke {
     std::vector<DisplayedChunk> m_displayed;
     bool m_displayedChanged = false;
 
-    // Drained results not handled yet, oldest first
-    std::deque<ChunkResult> m_backlog;
+    // Edits' results waiting for a mesh, oldest first, and the first build's, best last
+    std::deque<ChunkResult> m_editResults;
+    std::vector<ChunkResult> m_loadResults;
+
+    VolumeJobQueue m_loadJobs;
+
+    // Since the last update, and of the last frame that submitted the surface
+    std::vector<VolumePlacement> m_submitted;
+    std::vector<VolumePlacement> m_placements;
+    std::vector<ChunkViewpoint> m_viewpoints;
+
+    // What the chunks are ordered by when there is no viewpoint
+    float m_unplacedKey = 0.0f;
 
     // Scratch reused by every call
     std::vector<uint32_t> m_touched;
     mutable std::vector<VolumeVertex> m_vertexScratch;
     Scheduler::JobList m_newJobs;
+    // What this update hands the pool, at once
+    std::vector<PrioritizedJob> m_batch;
 
     void scheduleAll();
 
     void submitNewJobs();
 
-    void submitJob(JobPool& pool,
-                   const std::shared_ptr<ChunkJob>& job) const;
+    // Hands the pool what submitNewJobs and submitLoadJobs gathered
+    void submitBatch();
 
-    // Whether a mesh was created
-    bool handleResult(ChunkResult& result);
+    [[nodiscard]] Job chunkTask(const std::shared_ptr<ChunkJob>& job) const;
 
-    void handleBacklog();
+    void submitLoadJobs();
+
+    [[nodiscard]] float loadKey(uint32_t chunk) const;
+
+    // Sorts the results into the two queues, taking those that need no mesh at once
+    void takeResult(ChunkResult&& result);
+
+    // Whether the result still has a mesh to build
+    [[nodiscard]] bool needsMesh(const ChunkResult& result) const;
+
+    void rankLoadResults();
+
+    // Hands the result to the scheduler, with a mesh if it needs one
+    void handleResult(ChunkResult& result,
+                      VolumeMeshPacer* pacer,
+                      VolumeMeshPacer::Kind kind);
 
     [[nodiscard]] std::shared_ptr<Mesh> createMesh(const SurfaceMesh& mesh) const;
 

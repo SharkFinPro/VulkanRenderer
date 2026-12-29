@@ -26,6 +26,20 @@ namespace vke {
     uint32_t chunk = 0;
     uint64_t generation = 0;
 
+    // Frame thread only. Whether the job is the first extraction of its chunk (see VolumeScheduler::load), and whether
+    // it counts against the VolumeJobQueue's window.
+    bool firstBuild = false;
+    bool inWindow = false;
+
+    // For the worker, right before it reads the samples. False when another task of the same job already has: an edit
+    // submits a waiting first-build job again, at its own priority.
+    [[nodiscard]] bool tryStart()
+    {
+      auto expected = static_cast<uint8_t>(Phase::queued);
+
+      return m_phase.compare_exchange_strong(expected, static_cast<uint8_t>(Phase::started), std::memory_order_acq_rel);
+    }
+
     // The worker sets started right before it reads the samples and finished before it pushes its result; the scheduler
     // reads with acquire.
     void setPhase(const Phase value)
@@ -46,10 +60,14 @@ namespace vke {
   // whatever a chunk displays (a shared_ptr to a mesh); the scheduler only stores and moves it. Frame thread only; the
   // workers touch nothing but their ChunkJob's phase.
   //
-  // A batch is everything one invalidate call scheduled (creation touches every chunk) and gets a generation above all
-  // earlier ones. A batch swaps in, every chunk replacing its displayed mesh in the same call, once every job in it has
-  // a final result and every mesh is ready. Batches swap in generation order, so a finished batch waits for older open
-  // ones.
+  // The first build (load) is not a batch: each chunk shows on its own as soon as its mesh is ready, and a chunk
+  // without a surface is done with its result. An edit of a chunk whose first mesh does not show yet takes it over into
+  // the edit's batch: the waiting job is kept if it has not read the samples, and replaced if it has. So everything one
+  // invalidate touches swaps in together, and no edit holds back the first build of chunks it does not touch.
+  //
+  // A batch is everything one invalidate call scheduled and gets a generation above all earlier ones. A batch swaps in,
+  // every chunk replacing its displayed mesh in the same call, once every job in it has a final result and every mesh
+  // is ready. Batches swap in generation order, so a finished batch waits for older open ones.
   //
   // An edit of a chunk whose latest job has not read the samples yet needs no new job: the queued job reads post-edit
   // data, so the new batch absorbs the old one. A job that has started may have read pre-edit data: its result still
@@ -69,8 +87,25 @@ namespace vke {
     using JobList = std::vector<std::shared_ptr<ChunkJob>>;
 
     explicit VolumeScheduler(const uint32_t chunkCount)
-      : m_chunks(chunkCount)
+      : m_chunks(chunkCount),
+        m_first(chunkCount)
     {
+    }
+
+    // The first build of the chunks, which must have nothing scheduled: appends a job for each to newJobs.
+    void load(const std::span<const uint32_t> chunks,
+              JobList& newJobs)
+    {
+      const uint64_t generation = ++m_lastGeneration;
+
+      for (const uint32_t chunk : chunks)
+      {
+        auto entry = createEntry(chunk, generation);
+        entry->job->firstBuild = true;
+
+        newJobs.push_back(entry->job);
+        m_first[chunk] = std::move(entry);
+      }
     }
 
     // Opens a batch for the chunks and appends the jobs to run to newJobs, which the caller submits. Chunks must be
@@ -124,6 +159,12 @@ namespace vke {
       entry.failed = failed;
       entry.mesh = std::move(mesh);
 
+      if (entry.batch == nullptr)
+      {
+        onFirstResult(entry);
+        return;
+      }
+
       --entry.batch->pending;
 
       if (entry.followUp)
@@ -147,13 +188,15 @@ namespace vke {
       return found != m_entries.end();
     }
 
-    // Swaps in every leading batch that is complete and whose meshes are ready: calls install(chunk,
-    // std::optional<MeshHandle>&&) for each entry newer than what the chunk shows (an empty optional clears it).
-    // Returns how many batches swapped.
+    // Shows every first-build mesh that is ready and swaps in every leading batch that is complete and whose meshes are
+    // ready: calls install(chunk, std::optional<MeshHandle>&&) for each entry newer than what the chunk shows (an empty
+    // optional clears it). Returns how many batches swapped.
     template <typename IsReady, typename Install>
     size_t collectSwaps(IsReady&& isReady,
                         Install&& install)
     {
+      installLoaded(isReady, install);
+
       size_t swapped = 0;
 
       while (!m_batches.empty() && batchIsReady(m_batches.front(), isReady))
@@ -167,7 +210,18 @@ namespace vke {
       return swapped;
     }
 
-    // Chunks in any open batch over all chunks; 0 with no chunks.
+    // Whether the chunk waits for its first build or for an edit to show
+    [[nodiscard]] bool isPending(const uint32_t chunk) const
+    {
+      return m_chunks[chunk].openEntries > 0;
+    }
+
+    [[nodiscard]] size_t pendingCount() const
+    {
+      return m_pendingChunks;
+    }
+
+    // Chunks in the first build or any open batch over all chunks; 0 with no chunks.
     [[nodiscard]] float pendingFraction() const
     {
       if (m_chunks.empty())
@@ -188,6 +242,12 @@ namespace vke {
     {
       m_batches.clear();
       m_entries.clear();
+      m_loaded.clear();
+
+      for (auto& entry : m_first)
+      {
+        entry.reset();
+      }
 
       for (ChunkState& chunk : m_chunks)
       {
@@ -202,6 +262,7 @@ namespace vke {
     struct Batch;
 
     struct Entry {
+      // Null while the entry is part of the first build
       Batch* batch = nullptr;
       std::shared_ptr<ChunkJob> job;
       uint32_t chunk = 0;
@@ -236,6 +297,10 @@ namespace vke {
 
     std::unordered_map<const ChunkJob*, Entry*> m_entries;
 
+    // The first build's entries by chunk, and the chunks of those whose mesh is waiting to be ready
+    std::vector<std::unique_ptr<Entry>> m_first;
+    std::vector<uint32_t> m_loaded;
+
     uint64_t m_lastGeneration = 0;
     size_t m_pendingChunks = 0;
 
@@ -244,6 +309,12 @@ namespace vke {
                          JobList& newJobs)
     {
       Entry* latest = m_chunks[chunk].latest;
+
+      if (latest != nullptr && latest->batch == nullptr)
+      {
+        takeOver(chunk, batch, newJobs);
+        return;
+      }
 
       if (latest != nullptr && !latest->done)
       {
@@ -296,19 +367,43 @@ namespace vke {
       into.pending += from.pending;
     }
 
-    void addEntry(const uint32_t chunk,
+    // Moves a chunk whose first build does not show yet into an edit's batch
+    void takeOver(const uint32_t chunk,
                   Batch& batch,
                   JobList& newJobs)
     {
+      std::unique_ptr<Entry> entry = std::move(m_first[chunk]);
+
+      if (entry->done || entry->job->getPhase() != ChunkJob::Phase::queued)
+      {
+        // It may have read the samples before the edit, and nothing shows yet, so neither its result nor a mesh still
+        // uploading is worth waiting for
+        std::erase(m_loaded, chunk);
+        close(*entry);
+        addEntry(chunk, batch, newJobs);
+        return;
+      }
+
+      entry->batch = &batch;
+      entry->generation = batch.generation;
+      entry->job->firstBuild = false;
+
+      newJobs.push_back(entry->job);
+      batch.entries.push_back(std::move(entry));
+      ++batch.pending;
+    }
+
+    [[nodiscard]] std::unique_ptr<Entry> createEntry(const uint32_t chunk,
+                                                     const uint64_t generation)
+    {
       auto job = std::make_shared<ChunkJob>();
       job->chunk = chunk;
-      job->generation = batch.generation;
+      job->generation = generation;
 
       auto entry = std::make_unique<Entry>();
-      entry->batch = &batch;
-      entry->job = job;
+      entry->job = std::move(job);
       entry->chunk = chunk;
-      entry->generation = batch.generation;
+      entry->generation = generation;
 
       ChunkState& state = m_chunks[chunk];
       state.latest = entry.get();
@@ -318,11 +413,87 @@ namespace vke {
         ++m_pendingChunks;
       }
 
-      m_entries[job.get()] = entry.get();
+      m_entries[entry->job.get()] = entry.get();
+
+      return entry;
+    }
+
+    void addEntry(const uint32_t chunk,
+                  Batch& batch,
+                  JobList& newJobs)
+    {
+      auto entry = createEntry(chunk, batch.generation);
+      entry->batch = &batch;
+
+      newJobs.push_back(entry->job);
       batch.entries.push_back(std::move(entry));
       ++batch.pending;
+    }
 
-      newJobs.push_back(std::move(job));
+    // Forgets an entry; what it holds is destroyed with it
+    void close(const Entry& entry)
+    {
+      ChunkState& state = m_chunks[entry.chunk];
+
+      if (state.latest == &entry)
+      {
+        state.latest = nullptr;
+      }
+
+      if (--state.openEntries == 0)
+      {
+        --m_pendingChunks;
+      }
+
+      m_entries.erase(entry.job.get());
+    }
+
+    void onFirstResult(Entry& entry)
+    {
+      if (entry.mesh.has_value())
+      {
+        m_loaded.push_back(entry.chunk);
+        return;
+      }
+
+      // No surface there, or a failure: nothing to wait for
+      close(entry);
+      m_first[entry.chunk].reset();
+    }
+
+    // The chunk shows the entry's mesh unless it already shows newer data
+    template <typename Install>
+    void show(Entry& entry,
+              Install& install)
+    {
+      ChunkState& state = m_chunks[entry.chunk];
+
+      if (!entry.failed && entry.generation > state.shownGeneration)
+      {
+        state.shownGeneration = entry.generation;
+        install(entry.chunk, std::move(entry.mesh));
+      }
+
+      close(entry);
+    }
+
+    template <typename IsReady, typename Install>
+    void installLoaded(IsReady& isReady,
+                       Install& install)
+    {
+      std::erase_if(m_loaded, [this, &isReady, &install](const uint32_t chunk) {
+        Entry& entry = *m_first[chunk];
+
+        if (!isReady(*entry.mesh))
+        {
+          return false;
+        }
+
+        show(entry, install);
+        m_first[chunk].reset();
+
+        return true;
+      });
     }
 
     template <typename IsReady>
@@ -345,25 +516,7 @@ namespace vke {
     {
       for (auto& entry : batch.entries)
       {
-        ChunkState& state = m_chunks[entry->chunk];
-
-        if (!entry->failed && entry->generation > state.shownGeneration)
-        {
-          state.shownGeneration = entry->generation;
-          install(entry->chunk, std::move(entry->mesh));
-        }
-
-        if (state.latest == entry.get())
-        {
-          state.latest = nullptr;
-        }
-
-        if (--state.openEntries == 0)
-        {
-          --m_pendingChunks;
-        }
-
-        m_entries.erase(entry->job.get());
+        show(*entry, install);
       }
     }
   };

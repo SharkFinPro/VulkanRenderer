@@ -2,11 +2,14 @@
 #include "MarchingCubesExtractor.h"
 #include "components/assets/objects/Mesh.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -35,6 +38,16 @@ namespace vke {
       return description;
     }
 
+    [[nodiscard]] double steadySeconds()
+    {
+      return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    [[nodiscard]] size_t meshBytes(const SurfaceMesh& mesh)
+    {
+      return mesh.vertices.size() * sizeof(VolumeVertex) + mesh.indices.size() * sizeof(uint32_t);
+    }
+
     // One chunk extraction as the job pool runs it. It holds shared state only, never the surface, so it may outlive it.
     struct ChunkTask {
       std::shared_ptr<const VolumeSource> source;
@@ -47,6 +60,12 @@ namespace vke {
 
       void operator()() const
       {
+        // Another task of this job already ran it
+        if (!job->tryStart())
+        {
+          return;
+        }
+
         ChunkResult result { job, {}, false };
 
         try
@@ -79,8 +98,6 @@ namespace vke {
       {
         std::vector<float> distance(sampleCount(region));
         std::vector<uint8_t> material(sampleCount(region));
-
-        job->setPhase(ChunkJob::Phase::started);
 
         // Pairs with the fence in VolumeScheduler::invalidate: either it sees started, or fill sees the edit
         std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -145,7 +162,9 @@ namespace vke {
 
     m_scheduler.invalidate(m_touched, m_newJobs);
 
+    // Now, not at the next update, so an edit's extraction has this frame to run in
     submitNewJobs();
+    submitBatch();
   }
 
   float VolumeSurface::pendingFraction() const
@@ -153,22 +172,125 @@ namespace vke {
     return m_scheduler.pendingFraction();
   }
 
-  void VolumeSurface::update()
+  float VolumeSurface::pendingFraction(const glm::vec3 point,
+                                       const float radius) const
+  {
+    if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z) || !std::isfinite(radius) ||
+        radius < 0.0f)
+    {
+      throw std::invalid_argument(
+        "VolumeSurface::pendingFraction needs a finite point and a finite, non-negative radius.");
+    }
+
+    if (m_scheduler.pendingCount() == 0)
+    {
+      return 0.0f;
+    }
+
+    return pendingShareNear(
+      m_grid.chunkCount(), point, radius,
+      [this](const uint32_t chunk) {
+        return m_grid.localBounds(chunk, m_description.cellSize);
+      },
+      [this](const uint32_t chunk) {
+        return m_scheduler.isPending(chunk);
+      });
+  }
+
+  void VolumeSurface::noteSubmission(const glm::mat4& modelMatrix,
+                                     const ViewMask viewMask)
+  {
+    if (m_submitted.size() < s_maxChunkViewpoints)
+    {
+      m_submitted.push_back({ modelMatrix, viewMask });
+    }
+  }
+
+  void VolumeSurface::beginUpdate(const std::span<const VolumeView> views)
   {
     if (m_cancelled)
     {
       return;
     }
 
+    if (!m_submitted.empty())
+    {
+      m_placements.swap(m_submitted);
+      m_submitted.clear();
+    }
+
     m_results->drain([this](ChunkResult& result) {
-      m_backlog.push_back(std::move(result));
+      takeResult(std::move(result));
     });
 
-    handleBacklog();
+    // Only the first build is ordered, so a settled surface does nothing here
+    if (m_loadResults.empty() && m_loadJobs.waitingCount() == 0)
+    {
+      return;
+    }
+
+    // Until a frame submits it, the surface is taken to be where it was built
+    static const VolumePlacement unplaced { glm::mat4(1.0f), ViewMask::all() };
+
+    const std::span<const VolumePlacement> placements =
+      m_placements.empty() ? std::span<const VolumePlacement>(&unplaced, 1) : std::span(m_placements);
+
+    makeChunkViewpoints(placements, views, m_viewpoints);
+
+    // Views but no viewpoint: every submission flattens the surface, so it waits for those that can be seen
+    m_unplacedKey = views.empty() ? 0.0f : std::numeric_limits<float>::max();
+
+    rankLoadResults();
+  }
+
+  std::optional<size_t> VolumeSurface::nextEditBytes() const
+  {
+    if (m_editResults.empty())
+    {
+      return std::nullopt;
+    }
+
+    return meshBytes(m_editResults.front().mesh);
+  }
+
+  void VolumeSurface::buildNextEdit(VolumeMeshPacer& pacer)
+  {
+    handleResult(m_editResults.front(), &pacer, VolumeMeshPacer::Kind::edit);
+
+    m_editResults.pop_front();
+  }
+
+  std::optional<std::pair<float, size_t>> VolumeSurface::nextLoad() const
+  {
+    if (m_loadResults.empty())
+    {
+      return std::nullopt;
+    }
+
+    return std::pair { m_loadResults.back().key, meshBytes(m_loadResults.back().mesh) };
+  }
+
+  void VolumeSurface::buildNextLoad(VolumeMeshPacer& pacer)
+  {
+    handleResult(m_loadResults.back(), &pacer, VolumeMeshPacer::Kind::firstBuild);
+
+    m_loadResults.pop_back();
+  }
+
+  void VolumeSurface::endUpdate()
+  {
+    if (m_cancelled)
+    {
+      return;
+    }
 
     swapReadyBatches();
 
     submitNewJobs();
+
+    submitLoadJobs();
+
+    submitBatch();
 
     if (m_displayedChanged)
     {
@@ -186,7 +308,11 @@ namespace vke {
 
     m_newJobs.clear();
 
-    m_backlog.clear();
+    m_loadJobs.clear();
+
+    m_editResults.clear();
+
+    m_loadResults.clear();
   }
 
   const VolumeSurfaceDescription& VolumeSurface::getDescription() const
@@ -238,28 +364,38 @@ namespace vke {
   {
     m_grid.touchedChunks(m_grid.getBounds(), m_touched);
 
-    m_scheduler.invalidate(m_touched, m_newJobs);
+    m_scheduler.load(m_touched, m_newJobs);
 
-    submitNewJobs();
-  }
-
-  void VolumeSurface::submitNewJobs()
-  {
-    const std::shared_ptr<JobPool> pool = m_jobPool.lock();
-
-    if (pool)
+    // Submitted by the updates, nearest the views first
+    for (std::shared_ptr<ChunkJob>& job : m_newJobs)
     {
-      for (const std::shared_ptr<ChunkJob>& job : m_newJobs)
-      {
-        submitJob(*pool, job);
-      }
+      m_loadJobs.add(std::move(job));
     }
 
     m_newJobs.clear();
   }
 
-  void VolumeSurface::submitJob(JobPool& pool,
-                                const std::shared_ptr<ChunkJob>& job) const
+  void VolumeSurface::submitNewJobs()
+  {
+    for (const std::shared_ptr<ChunkJob>& job : m_newJobs)
+    {
+      m_batch.push_back({ chunkTask(job), 0 });
+    }
+
+    m_newJobs.clear();
+  }
+
+  void VolumeSurface::submitBatch()
+  {
+    if (const std::shared_ptr<JobPool> pool = m_jobPool.lock(); pool && !m_batch.empty())
+    {
+      pool->submit(m_batch, m_cancellation);
+    }
+
+    m_batch.clear();
+  }
+
+  Job VolumeSurface::chunkTask(const std::shared_ptr<ChunkJob>& job) const
   {
     ChunkTask task;
     task.source = m_source;
@@ -270,35 +406,91 @@ namespace vke {
     task.cells = m_grid.cellRange(job->chunk);
     task.cellSize = m_description.cellSize;
 
-    pool.submit(Job(std::move(task)), m_cancellation);
+    return Job(std::move(task));
   }
 
-  void VolumeSurface::handleBacklog()
+  void VolumeSurface::submitLoadJobs()
   {
-    size_t created = 0;
+    const std::shared_ptr<JobPool> pool = m_jobPool.lock();
 
-    while (!m_backlog.empty() && created < s_maxMeshesPerUpdate)
+    if (!pool)
     {
-      if (handleResult(m_backlog.front()))
-      {
-        ++created;
-      }
+      return;
+    }
 
-      m_backlog.pop_front();
+    m_loadJobs.submitNearest(
+      std::clamp(s_loadWindowPerWorker * pool->workerCount(), s_minimumLoadWindow, s_maximumLoadWindow),
+      [this](const ChunkJob& job) {
+        return loadKey(job.chunk);
+      },
+      [this](const std::shared_ptr<ChunkJob>& job, const float key) {
+        m_batch.push_back({ chunkTask(job), chunkLoadPriority(key) });
+      });
+  }
+
+  float VolumeSurface::loadKey(const uint32_t chunk) const
+  {
+    return chunkLoadKey(m_grid.localBounds(chunk, m_description.cellSize), m_viewpoints, m_unplacedKey);
+  }
+
+  void VolumeSurface::takeResult(ChunkResult&& result)
+  {
+    if (!needsMesh(result))
+    {
+      handleResult(result, nullptr, VolumeMeshPacer::Kind::edit);
+    }
+    else if (result.job->firstBuild)
+    {
+      m_loadResults.push_back(std::move(result));
+    }
+    else
+    {
+      m_editResults.push_back(std::move(result));
     }
   }
 
-  bool VolumeSurface::handleResult(ChunkResult& result)
+  bool VolumeSurface::needsMesh(const ChunkResult& result) const
+  {
+    // A result about to be discarded is not worth a GPU mesh
+    return !result.failed && !result.mesh.indices.empty() && m_scheduler.wantsResult(result.job);
+  }
+
+  void VolumeSurface::rankLoadResults()
+  {
+    // An edit may have moved a waiting result into its batch or made it stale
+    std::erase_if(m_loadResults, [this](ChunkResult& result) {
+      if (result.job->firstBuild && needsMesh(result))
+      {
+        return false;
+      }
+
+      takeResult(std::move(result));
+
+      return true;
+    });
+
+    for (ChunkResult& result : m_loadResults)
+    {
+      result.key = loadKey(result.job->chunk);
+    }
+
+    std::ranges::sort(m_loadResults, std::ranges::greater {}, &ChunkResult::key);
+  }
+
+  void VolumeSurface::handleResult(ChunkResult& result,
+                                   VolumeMeshPacer* pacer,
+                                   const VolumeMeshPacer::Kind kind)
   {
     std::optional<std::shared_ptr<Mesh>> mesh;
     bool failed = result.failed;
 
-    // A result about to be discarded is not worth a GPU mesh
-    if (!failed && !result.mesh.indices.empty() && m_scheduler.wantsResult(result.job))
+    if (pacer != nullptr && needsMesh(result))
     {
       try
       {
-        mesh = createMesh(result.mesh);
+        pacer->build(kind, meshBytes(result.mesh), steadySeconds, [this, &mesh, &result] {
+          mesh = createMesh(result.mesh);
+        });
       }
       catch (const std::exception& e)
       {
@@ -307,11 +499,9 @@ namespace vke {
       }
     }
 
-    const bool created = mesh.has_value();
+    m_loadJobs.delivered(*result.job);
 
     m_scheduler.onResult(result.job, std::move(mesh), failed, m_newJobs);
-
-    return created;
   }
 
   std::shared_ptr<Mesh> VolumeSurface::createMesh(const SurfaceMesh& mesh) const
@@ -342,18 +532,14 @@ namespace vke {
 
   void VolumeSurface::swapReadyBatches()
   {
-    const size_t swapped = m_scheduler.collectSwaps(
+    m_scheduler.collectSwaps(
       [](const std::shared_ptr<Mesh>& mesh) {
         return mesh->isReady();
       },
       [this](const uint32_t chunk, std::optional<std::shared_ptr<Mesh>>&& mesh) {
         m_meshes[chunk] = mesh ? std::move(*mesh) : nullptr;
+        m_displayedChanged = true;
       });
-
-    if (swapped > 0)
-    {
-      m_displayedChanged = true;
-    }
   }
 
   void VolumeSurface::rebuildDisplayed()

@@ -41,7 +41,8 @@ it:
 |------|----------------|
 | Frame rate limit | `FrameLimiter`'s wait ([frame-pacing.md](frame-pacing.md)) |
 | Input | Window events and the camera |
-| Begin frame | `FrameScheduler::beginFrame` (Wait for GPU: the frame slot's previous frame), uploads, volume surfaces |
+| Begin frame | `FrameScheduler::beginFrame` (Wait for GPU: the frame slot's previous frame), uploads |
+| Volume surfaces | `AssetManager::updateVolumeSurfaces`: volume meshes, batch swaps and extraction jobs |
 | Compute | Recording and submitting the compute pass |
 | Rendering | Acquire, Views (ImGui layout of the views), Record offscreen (Light hierarchy when ray tracing; Light tiles, only for views reading them), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
 | New frame | ImGui's next frame, clearing the frame's lights and render requests |

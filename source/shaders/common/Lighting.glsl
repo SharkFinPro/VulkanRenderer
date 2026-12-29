@@ -263,8 +263,9 @@ vec3 SpecularMapSpotLightAffect(SpotLight light,
   return combineLight(ambient, diffuse, specular, litFraction, light.color, attenuation);
 }
 
-// How a light reaches smoke and foliage: as it reaches surfaces when it has a range, else by a fixed falloff.
-// LightRange.h mirrors it on the CPU.
+// Smoke and foliage have no normal or highlight: they take ambient and diffuse as a surface facing the light would
+// (LightUnits.glsl). A light reaches them as it reaches surfaces when it has a range, else by a fixed falloff, so that
+// smoke still thins out with the distance from an unranged light. LightRange.h mirrors the falloff on the CPU.
 float softLightAttenuation(float range, vec3 lightPosition, vec3 fragPos)
 {
   if (range > 0.0)
@@ -281,8 +282,7 @@ vec3 SmokePointLightAffect(PointLight light, vec3 color, vec3 fragPos)
 {
   float attenuation = softLightAttenuation(light.range, light.position, fragPos);
 
-  // Combined Output
-  return (light.ambient + light.diffuse) * color * light.color * attenuation; // Color * Color for brighter color
+  return (light.ambient + light.diffuse) * color * light.color * attenuation;
 }
 
 vec3 SmokeSpotLightAffect(SpotLight light, vec3 color, vec3 fragPos)
@@ -291,12 +291,10 @@ vec3 SmokeSpotLightAffect(SpotLight light, vec3 color, vec3 fragPos)
 
   if (!isInSpotlight(light, fragPos))
   {
-    // Combined Output
-    return (light.ambient) * color * light.color * attenuation; // Color * Color for brighter color
+    return (light.ambient) * color * light.color * attenuation;
   }
 
-  // Combined Output
-  return (light.ambient + light.diffuse) * color * light.color * attenuation; // Color * Color for brighter color
+  return (light.ambient + light.diffuse) * color * light.color * attenuation;
 }
 
 vec3 StandardDirectionalLightAffect(DirectionalLight light,
@@ -337,7 +335,7 @@ vec3 SpecularMapDirectionalLightAffect(DirectionalLight light,
 
 vec3 SmokeDirectionalLightAffect(DirectionalLight light, vec3 color)
 {
-  return (light.ambient + light.diffuse) * color * light.color; // Color * Color for brighter color
+  return (light.ambient + light.diffuse) * color * light.color;
 }
 
 #endif

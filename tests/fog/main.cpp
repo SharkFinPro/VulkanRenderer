@@ -325,7 +325,7 @@ namespace {
     check(!glsl.empty(), "Fog.glsl is readable");
     check(constantEquals(glsl, "FOG_SLICES", static_cast<float>(s_fogSliceCount)), "FOG_SLICES");
     check(constantEquals(glsl, "FOG_THIN_STEP", s_fogThinStep), "FOG_THIN_STEP");
-    check(constantEquals(glsl, "FOG_LIGHT_IRRADIANCE", s_fogLightIrradiance), "FOG_LIGHT_IRRADIANCE");
+    check(contains(glsl, "#include \"../common/LightUnits.glsl\""), "the light units' shader side is included");
     check(constantEquals(glsl, "FOG_DITHER_SLICES", s_fogDitherSlices), "FOG_DITHER_SLICES");
   }
 
@@ -361,7 +361,7 @@ namespace {
           "the phase's angle is between the view ray and the direction to the light");
     check(contains(comp, "(vec2(froxel.xy) + 0.5) / vec2(size.xy)")
           && contains(comp, "fogSliceDistance(float(froxel.z) + 0.5)"), "a froxel is lit at its center");
-    check(contains(comp, "color * (diffuse * FOG_LIGHT_IRRADIANCE * phase)"), "the irradiance factor");
+    check(contains(comp, "color * (diffuse * LIGHT_IRRADIANCE_PER_INTENSITY * phase)"), "the irradiance factor");
     check(contains(comp, "vec3 scattering = fog.albedoAnisotropy.rgb * extinction;")
           && contains(comp, "vec4(light * scattering, extinction)"), "scattering is albedo times extinction");
     check(contains(comp, "vec3 light = fog.ambient.rgb;"), "the sky's ambient comes from the uniform block");
