@@ -122,6 +122,8 @@ exits.
   `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
+- `memoryStress` fills device memory with large models and textures; exits 3 when out of it. Flags: its `main.cpp`
+  header comment.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes;
   its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles).
   `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and exits non-zero on a wrong shadow map count.

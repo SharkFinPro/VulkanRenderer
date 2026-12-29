@@ -1,0 +1,647 @@
+// Loads a configurable amount of high-resolution geometry and textures, to reproduce and measure device memory
+// pressure. Flags: --models N, --triangles T (per model), --textures N, --texture-size S, --objects-per-model K,
+// --spread F, --frames N (0 = interactive), --warmup N, --raster (ray tracing off).
+// Exit codes: 0 success, 1 other error, 2 bad arguments, 3 out of memory.
+#include <source/components/assets/AssetManager.h>
+#include <source/components/assets/objects/RenderObject.h>
+#include <source/components/imGui/ImGuiInstance.h>
+#include <source/components/lighting/LightingManager.h>
+#include <source/components/pipelines/implementations/common/PipelineTypes.h>
+#include <source/components/pipelines/implementations/vertexInputs/Vertex.h>
+#include <source/components/profiler/Profiler.h>
+#include <source/components/renderingManager/RenderingManager.h>
+#include <source/components/renderingManager/View.h>
+#include <source/components/renderingManager/renderer3D/Renderer3D.h>
+#include <source/components/window/PresentMode.h>
+#include <source/VulkanEngine.h>
+#include <vulkan/vulkan_raii.hpp>
+#include <glm/glm.hpp>
+#include <imgui.h>
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <charconv>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <memory>
+#include <new>
+#include <numbers>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+#ifdef _MSC_VER
+#include <crtdbg.h>
+#endif
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+namespace {
+
+  constexpr int EXIT_USAGE = 2;
+  constexpr int EXIT_OUT_OF_MEMORY = 3;
+  constexpr uint32_t MAX_TRIANGLES = 20'000'000;
+  constexpr uint32_t MAX_TEXTURE_SIZE = 8192;
+  constexpr size_t TGA_HEADER_BYTES = 18;
+  constexpr double MEBIBYTE = 1024.0 * 1024.0;
+
+  struct Options {
+    uint32_t models = 64;
+    uint32_t triangles = 200'000;
+    uint32_t textures = 16;
+    uint32_t textureSize = 2048;
+    uint32_t objectsPerModel = 1;
+    uint32_t frames = 0;
+    uint32_t warmup = 60;
+    float spread = 2.5f;
+    bool raster = false;
+  };
+
+  struct Geometry {
+    std::vector<vke::Vertex> vertices;
+    std::vector<uint32_t> indices;
+  };
+
+  struct Scene {
+    std::vector<std::shared_ptr<vke::Texture2D>> textures;
+    std::vector<std::shared_ptr<vke::Model>> models;
+    std::vector<std::shared_ptr<vke::RenderObject>> objects;
+    std::shared_ptr<vke::Light> light;
+  };
+
+  struct Samples {
+    std::vector<double> frame;
+    std::vector<double> gpu;
+    uint64_t lastProfiledFrame = 0;
+  };
+
+  using Clock = std::chrono::steady_clock;
+
+  template <typename T>
+  bool parseValue(const std::string_view text,
+                  T& value)
+  {
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+    return result.ec == std::errc() && result.ptr == text.data() + text.size();
+  }
+
+  bool parseFlag(const std::string_view flag,
+                 const std::string_view text,
+                 Options& options)
+  {
+    struct Target {
+      std::string_view name;
+      uint32_t* value;
+    };
+
+    const std::array<Target, 7> targets {{
+      { "--models", &options.models },
+      { "--triangles", &options.triangles },
+      { "--textures", &options.textures },
+      { "--texture-size", &options.textureSize },
+      { "--objects-per-model", &options.objectsPerModel },
+      { "--frames", &options.frames },
+      { "--warmup", &options.warmup }
+    }};
+
+    for (const Target& target : targets)
+    {
+      if (flag == target.name)
+      {
+        return parseValue(text, *target.value);
+      }
+    }
+
+    return flag == "--spread" && parseValue(text, options.spread);
+  }
+
+  bool validOptions(const Options& options)
+  {
+    const bool counts = options.models >= 1 && options.textures >= 1 && options.objectsPerModel >= 1;
+    const bool triangles = options.triangles >= 8 && options.triangles <= MAX_TRIANGLES;
+    const bool size = std::has_single_bit(options.textureSize) && options.textureSize >= 4 &&
+                      options.textureSize <= MAX_TEXTURE_SIZE;
+
+    return counts && triangles && size && std::isfinite(options.spread) && options.spread > 0.0f;
+  }
+
+  bool parseOptions(const int argc,
+                    char** argv,
+                    Options& options)
+  {
+    for (int i = 1; i < argc; ++i)
+    {
+      const std::string_view flag = argv[i];
+
+      if (flag == "--raster")
+      {
+        options.raster = true;
+      }
+      else if (i + 1 >= argc || !parseFlag(flag, argv[++i], options))
+      {
+        return false;
+      }
+    }
+
+    return validOptions(options);
+  }
+
+  void suppressCrashDialogs()
+  {
+#ifdef _MSC_VER
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    for (const int type : { _CRT_WARN, _CRT_ERROR, _CRT_ASSERT })
+    {
+      _CrtSetReportMode(type, _CRTDBG_MODE_FILE);
+      _CrtSetReportFile(type, _CRTDBG_FILE_STDERR);
+    }
+#endif
+
+#ifdef _WIN32
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+#endif
+  }
+
+  // A checker over a two-axis gradient, so that every mip level differs
+  void writeTgaPixels(std::ofstream& file,
+                      const uint32_t size)
+  {
+    const uint32_t cell = std::max(size / 16, 1u);
+    std::vector<unsigned char> row(static_cast<size_t>(size) * 4);
+
+    for (uint32_t y = 0; y < size; ++y)
+    {
+      for (uint32_t x = 0; x < size; ++x)
+      {
+        const bool dark = ((x / cell) + (y / cell)) % 2 == 0;
+        unsigned char* pixel = &row[static_cast<size_t>(x) * 4];
+        pixel[0] = dark ? 40 : 220;
+        pixel[1] = static_cast<unsigned char>(y * 255 / size);
+        pixel[2] = static_cast<unsigned char>(x * 255 / size);
+        pixel[3] = 255;
+      }
+
+      file.write(reinterpret_cast<const char*>(row.data()), static_cast<std::streamsize>(row.size()));
+    }
+  }
+
+  // An uncompressed 32-bit TGA in the temp directory, reused by later runs
+  std::string createTextureFile(const uint32_t size)
+  {
+    const auto directory = std::filesystem::temp_directory_path() / "vke-memoryStress";
+    std::filesystem::create_directories(directory);
+    const auto path = directory / ("texture_" + std::to_string(size) + ".tga");
+    const uint64_t expected = TGA_HEADER_BYTES + static_cast<uint64_t>(size) * size * 4;
+
+    std::error_code error;
+    if (std::filesystem::file_size(path, error) == expected && !error)
+    {
+      return path.string();
+    }
+
+    std::array<unsigned char, TGA_HEADER_BYTES> header {};
+    header[2] = 2; // Uncompressed true color
+    header[12] = static_cast<unsigned char>(size & 0xff);
+    header[13] = static_cast<unsigned char>(size >> 8);
+    header[14] = header[12];
+    header[15] = header[13];
+    header[16] = 32;
+    header[17] = 8; // Eight alpha bits
+
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    file.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
+    writeTgaPixels(file, size);
+
+    if (!file.flush())
+    {
+      throw std::runtime_error("Failed to write " + path.string());
+    }
+
+    return path.string();
+  }
+
+  // Segments are twice the rings, and the pole rows have one triangle per segment
+  uint32_t sphereRings(const uint32_t triangles)
+  {
+    const double rings = (1.0 + std::sqrt(1.0 + static_cast<double>(triangles))) * 0.5;
+    return std::max(static_cast<uint32_t>(std::lround(rings)), 2u);
+  }
+
+  std::vector<vke::Vertex> sphereVertices(const uint32_t rings,
+                                          const uint32_t segments)
+  {
+    std::vector<vke::Vertex> vertices;
+    vertices.reserve(static_cast<size_t>(rings + 1) * (segments + 1));
+
+    for (uint32_t ring = 0; ring <= rings; ++ring)
+    {
+      const float v = static_cast<float>(ring) / static_cast<float>(rings);
+      const float polar = v * std::numbers::pi_v<float>;
+
+      for (uint32_t segment = 0; segment <= segments; ++segment)
+      {
+        const float u = static_cast<float>(segment) / static_cast<float>(segments);
+        const float azimuth = u * 2.0f * std::numbers::pi_v<float>;
+        const glm::vec3 point { std::sin(polar) * std::cos(azimuth), std::cos(polar),
+                                std::sin(polar) * std::sin(azimuth) };
+
+        vertices.push_back({ .pos = point, .normal = point, .texCoord = { u, v } });
+      }
+    }
+
+    return vertices;
+  }
+
+  // Counter-clockwise seen from outside
+  std::vector<uint32_t> sphereIndices(const uint32_t rings,
+                                      const uint32_t segments)
+  {
+    std::vector<uint32_t> indices;
+    indices.reserve(static_cast<size_t>(6) * segments * (rings - 1));
+
+    for (uint32_t ring = 0; ring < rings; ++ring)
+    {
+      for (uint32_t segment = 0; segment < segments; ++segment)
+      {
+        const uint32_t top = ring * (segments + 1) + segment;
+        const uint32_t bottom = top + segments + 1;
+
+        if (ring > 0)
+        {
+          indices.insert(indices.end(), { top, top + 1, bottom });
+        }
+
+        if (ring + 1 < rings)
+        {
+          indices.insert(indices.end(), { top + 1, bottom + 1, bottom });
+        }
+      }
+    }
+
+    return indices;
+  }
+
+  Geometry createSphere(const uint32_t triangles)
+  {
+    const uint32_t rings = sphereRings(triangles);
+
+    return {
+      .vertices = sphereVertices(rings, rings * 2),
+      .indices = sphereIndices(rings, rings * 2)
+    };
+  }
+
+  uint32_t objectCount(const Options& options)
+  {
+    return options.models * options.objectsPerModel;
+  }
+
+  uint32_t gridColumns(const Options& options)
+  {
+    return std::max(static_cast<uint32_t>(std::ceil(std::sqrt(objectCount(options) * 0.5))), 1u);
+  }
+
+  // Rows move apart with distance, so that most objects are small on screen
+  float rowDepth(const Options& options,
+                 const uint32_t row)
+  {
+    const auto r = static_cast<float>(row);
+    return options.spread * (r + 0.25f * r * r);
+  }
+
+  void loadTextures(vke::AssetManager& assets,
+                    const Options& options,
+                    Scene& scene)
+  {
+    const std::string path = createTextureFile(options.textureSize);
+    std::cout << "loading " << options.textures << " textures from " << path << std::endl;
+
+    for (uint32_t i = 0; i < options.textures; ++i)
+    {
+      scene.textures.push_back(assets.loadTexture(path.c_str()));
+    }
+  }
+
+  void loadModels(vke::AssetManager& assets,
+                  const Options& options,
+                  const Geometry& sphere,
+                  Scene& scene)
+  {
+    std::cout << "loading " << options.models << " models of " << sphere.indices.size() / 3 << " triangles"
+              << std::endl;
+
+    for (uint32_t i = 0; i < options.models; ++i)
+    {
+      scene.models.push_back(assets.createModel(sphere.vertices, sphere.indices));
+    }
+  }
+
+  void loadObjects(vke::AssetManager& assets,
+                   const Options& options,
+                   Scene& scene)
+  {
+    const uint32_t count = objectCount(options);
+    const uint32_t columns = gridColumns(options);
+    const auto specularMap = assets.loadTexture("assets/textures/blank_specular.png");
+    std::cout << "creating " << count << " render objects" << std::endl;
+
+    for (uint32_t i = 0; i < count; ++i)
+    {
+      const auto object = assets.loadRenderObject(scene.textures[i % scene.textures.size()], specularMap,
+                                                  scene.models[i % scene.models.size()]);
+      const float x = (static_cast<float>(i % columns) - static_cast<float>(columns - 1) * 0.5f) * options.spread;
+      object->setPosition({ x, 0.0f, rowDepth(options, i / columns) });
+      scene.objects.push_back(object);
+    }
+  }
+
+  // By type: the error category behind code() differs between the engine's DLL and this executable
+  bool isOutOfMemory(const std::exception& error)
+  {
+    return dynamic_cast<const std::bad_alloc*>(&error) != nullptr ||
+           dynamic_cast<const vk::OutOfDeviceMemoryError*>(&error) != nullptr ||
+           dynamic_cast<const vk::OutOfHostMemoryError*>(&error) != nullptr;
+  }
+
+  int reportFailure(const std::exception& error,
+                    const std::string& progress)
+  {
+    const bool outOfMemory = isOutOfMemory(error);
+    std::cerr << (outOfMemory ? "out of memory " : "failed ") << progress << ": " << error.what() << std::endl;
+
+    return outOfMemory ? EXIT_OUT_OF_MEMORY : EXIT_FAILURE;
+  }
+
+  // Returns EXIT_SUCCESS, or the exit code after reporting how far loading got
+  int loadScene(const vke::VulkanEngine& renderer,
+                const Options& options,
+                const Geometry& sphere,
+                Scene& scene)
+  {
+    try
+    {
+      const auto assets = renderer.getAssetManager();
+      const auto start = Clock::now();
+
+      loadTextures(*assets, options, scene);
+      loadModels(*assets, options, sphere, scene);
+      loadObjects(*assets, options, scene);
+
+      scene.light = renderer.getLightingManager()->createPointLight({ 0.0f, 12.0f, 0.0f }, { 1.0f, 1.0f, 1.0f },
+                                                                    0.2f, 0.7f, 1.0f);
+
+      std::cout << "loaded in " << std::chrono::duration<double>(Clock::now() - start).count() << " s" << std::endl;
+    }
+    catch (const std::exception& e)
+    {
+      return reportFailure(e, "after " + std::to_string(scene.models.size()) + " models and " +
+                              std::to_string(scene.textures.size()) + " textures");
+    }
+
+    return EXIT_SUCCESS;
+  }
+
+  double toMebibytes(const uint64_t bytes)
+  {
+    return static_cast<double>(bytes) / MEBIBYTE;
+  }
+
+  void displayMemory(const vke::FrameStatistics& statistics)
+  {
+    const auto& memory = statistics.memory;
+
+    ImGui::Begin("Memory");
+    ImGui::Text("Budget available: %s", memory.budgetAvailable ? "yes" : "no");
+    ImGui::Text("Device local usage: %.1f MiB", toMebibytes(memory.deviceLocalUsageBytes));
+    ImGui::Text("Device local budget: %.1f MiB", toMebibytes(memory.deviceLocalBudgetBytes));
+    ImGui::Text("Engine used: %.1f MiB", toMebibytes(memory.engineUsedBytes));
+    ImGui::Text("Engine reserved: %.1f MiB", toMebibytes(memory.engineReservedBytes));
+    ImGui::Text("Frame: %.3f ms", statistics.cpu.frameMilliseconds);
+    ImGui::End();
+  }
+
+  void runFrame(vke::VulkanEngine& renderer,
+                const Scene& scene,
+                const uint64_t frameIndex)
+  {
+    // The first frame has built the dock tree
+    if (frameIndex == 1)
+    {
+      renderer.getImGuiInstance()->dockCenter("Scene View");
+      renderer.getImGuiInstance()->dockBottom("Memory");
+    }
+
+    displayMemory(renderer.getRenderingManager()->getProfiler()->getFrameStatistics());
+
+    const auto r3d = renderer.getRenderingManager()->getRenderer3D();
+    for (const auto& object : scene.objects)
+    {
+      r3d->renderObject(object, vke::PipelineType::object);
+    }
+
+    renderer.getLightingManager()->renderLight(scene.light);
+    renderer.render();
+  }
+
+  void recordFrame(const vke::VulkanEngine& renderer,
+                   const double frameMilliseconds,
+                   Samples& samples)
+  {
+    samples.frame.push_back(frameMilliseconds);
+
+    const auto& statistics = renderer.getRenderingManager()->getProfiler()->getFrameStatistics();
+    if (statistics.frameNumber > samples.lastProfiledFrame && statistics.gpu.available)
+    {
+      samples.lastProfiledFrame = statistics.frameNumber;
+      samples.gpu.push_back(statistics.gpu.frameMilliseconds);
+    }
+  }
+
+  // Returns EXIT_SUCCESS, or the exit code after reporting the frame that failed
+  int runLoop(vke::VulkanEngine& renderer,
+              const Scene& scene,
+              const Options& options,
+              Samples& samples)
+  {
+    uint64_t frameIndex = 0;
+
+    try
+    {
+      while (renderer.isActive() && (options.frames == 0 || samples.frame.size() < options.frames))
+      {
+        const auto start = Clock::now();
+        runFrame(renderer, scene, frameIndex);
+
+        if (options.frames > 0 && frameIndex >= options.warmup)
+        {
+          recordFrame(renderer, std::chrono::duration<double, std::milli>(Clock::now() - start).count(), samples);
+        }
+
+        ++frameIndex;
+      }
+    }
+    catch (const std::exception& e)
+    {
+      return reportFailure(e, "in frame " + std::to_string(frameIndex));
+    }
+
+    return EXIT_SUCCESS;
+  }
+
+  void printTimes(const std::string_view name,
+                  std::vector<double>& values)
+  {
+    if (values.empty())
+    {
+      return;
+    }
+
+    std::ranges::sort(values);
+
+    double sum = 0.0;
+    for (const double value : values)
+    {
+      sum += value;
+    }
+
+    const auto p95 = static_cast<size_t>(std::ceil(0.95 * static_cast<double>(values.size()))) - 1;
+
+    std::cout << name << " mean ms: " << sum / static_cast<double>(values.size()) << '\n'
+              << name << " p95 ms: " << values[p95] << '\n'
+              << name << " max ms: " << values.back() << '\n';
+  }
+
+  void printScene(const Options& options,
+                  const Geometry& sphere)
+  {
+    const uint64_t textureBytes = static_cast<uint64_t>(options.textureSize) * options.textureSize * 4 * 4 / 3 *
+                                  options.textures;
+    const uint64_t geometryBytes = (sphere.vertices.size() * sizeof(vke::Vertex) +
+                                    sphere.indices.size() * sizeof(uint32_t)) * options.models;
+
+    std::cout << "ray tracing requested: " << (options.raster ? "no" : "yes") << '\n'
+              << "models: " << options.models << '\n'
+              << "triangles per model: " << sphere.indices.size() / 3 << '\n'
+              << "objects: " << objectCount(options) << '\n'
+              << "textures: " << options.textures << '\n'
+              << "texture size: " << options.textureSize << '\n'
+              << "estimated texture bytes: " << textureBytes << '\n'
+              << "estimated geometry bytes: " << geometryBytes << '\n';
+  }
+
+  void printStatistics(const vke::FrameStatistics& statistics)
+  {
+    const auto& memory = statistics.memory;
+
+    std::cout << "budgetAvailable: " << (memory.budgetAvailable ? "true" : "false") << '\n'
+              << "deviceLocalUsage MiB: " << toMebibytes(memory.deviceLocalUsageBytes) << '\n'
+              << "deviceLocalBudget MiB: " << toMebibytes(memory.deviceLocalBudgetBytes) << '\n'
+              << "engineUsed MiB: " << toMebibytes(memory.engineUsedBytes) << '\n'
+              << "engineReserved MiB: " << toMebibytes(memory.engineReservedBytes) << '\n'
+              << "draw calls: " << statistics.commands.drawCalls << '\n'
+              << "drawn triangles: " << statistics.commands.triangles << std::endl;
+  }
+
+  void printReport(const vke::VulkanEngine& renderer,
+                   const Options& options,
+                   const Geometry& sphere,
+                   Samples& samples)
+  {
+    std::cout << std::fixed << std::setprecision(1);
+    printScene(options, sphere);
+    std::cout << "measured frames: " << samples.frame.size() << '\n' << std::setprecision(3);
+    printTimes("frame", samples.frame);
+    printTimes("gpu", samples.gpu);
+    std::cout << std::setprecision(1);
+    printStatistics(renderer.getRenderingManager()->getProfiler()->getFrameStatistics());
+  }
+
+  vke::EngineConfig createConfig(const Options& options)
+  {
+    return {
+      .window {
+        .width = 1280,
+        .height = 720,
+        .title = "Memory Stress",
+        .closeOnEscape = true
+      },
+      .camera {
+        .position = { 0.0f, options.spread * 1.5f, -options.spread * 3.0f }
+      },
+      // A detached window would change what is rendered and presented between runs
+      .imGui {
+        .detachableWindows = false
+      },
+      // Vsync would hold the timings to the display rate
+      .rendering {
+        .rayTracingEnabled = !options.raster,
+        .presentMode = vke::PresentMode::mailbox
+      }
+    };
+  }
+
+  int run(const Options& options)
+  {
+    const Geometry sphere = createSphere(options.triangles);
+    vke::VulkanEngine renderer(createConfig(options));
+
+    const float depth = rowDepth(options, (objectCount(options) - 1) / gridColumns(options));
+    const auto view = renderer.getRenderingManager()->createView(
+      { .name = "Scene View", .camera = renderer.getCamera(), .farPlane = std::max(1000.0f, depth * 1.5f) });
+
+    ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
+
+    Scene scene;
+    Samples samples;
+
+    int result = loadScene(renderer, options, sphere, scene);
+    if (result == EXIT_SUCCESS)
+    {
+      result = runLoop(renderer, scene, options, samples);
+    }
+
+    if (result == EXIT_SUCCESS && options.frames > 0)
+    {
+      printReport(renderer, options, sphere, samples);
+    }
+
+    return result;
+  }
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+  suppressCrashDialogs();
+
+  try
+  {
+    Options options;
+    if (!parseOptions(argc, argv, options))
+    {
+      std::cerr << "Usage: memoryStress [--models N (>= 1)] [--triangles T (8 to " << MAX_TRIANGLES << ")]"
+                << " [--textures N (>= 1)] [--texture-size S (power of two, 4 to " << MAX_TEXTURE_SIZE << ")]"
+                << " [--objects-per-model K (>= 1)] [--spread F (> 0)] [--frames N] [--warmup N] [--raster]"
+                << std::endl;
+      return EXIT_USAGE;
+    }
+
+    return run(options);
+  }
+  catch (const std::exception& e)
+  {
+    return reportFailure(e, "during startup or shutdown");
+  }
+}
