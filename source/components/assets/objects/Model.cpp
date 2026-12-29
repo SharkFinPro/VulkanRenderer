@@ -5,7 +5,9 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "utilities/Buffers.h"
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include <utility>
@@ -13,10 +15,11 @@
 namespace vke {
 
   namespace {
-    // Orders an acceleration structure build before what reads its result
+    // Orders an acceleration structure build or copy before what reads its result
     void recordBlasBarrier(const CommandBuffer& commandBuffer)
     {
-      // The build stage is that of the TLAS builds; the traces run in the ray tracing pipeline or in compute
+      // The build stage is that of the TLAS builds, the compacted size query and the copy; the traces run in the ray
+      // tracing pipeline or in compute
       constexpr vk::MemoryBarrier2 barrier {
         .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
         .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
@@ -27,6 +30,40 @@ namespace vke {
       };
 
       commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+    }
+
+    // Memory first, so that the buffer is destroyed before the memory bound to it
+    struct ScratchBuffer {
+      PooledMemory memory;
+      vk::raii::Buffer buffer = nullptr;
+    };
+
+    ScratchBuffer createScratchBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                      const vk::DeviceSize size)
+    {
+      ScratchBuffer scratch;
+
+      Buffers::createBuffer(
+        logicalDevice,
+        size,
+        vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,
+        vk::MemoryPropertyFlagBits::eDeviceLocal,
+        scratch.buffer,
+        scratch.memory
+      );
+
+      return scratch;
+    }
+
+    // 0 when the query was not written
+    vk::DeviceSize readCompactedSize(const LogicalDevice& logicalDevice,
+                                     const vk::QueryPool queryPool)
+    {
+      // The size, then its availability
+      std::array<uint64_t, 2> result {};
+      const bool read = logicalDevice.getQueryPoolResults(queryPool, 0, 1, result);
+
+      return read && result[1] != 0 ? result[0] : 0;
     }
   }
 
@@ -136,6 +173,17 @@ namespace vke {
 
     createDeviceBuffers(logicalDevice, rayTracing);
 
+    // The staging and scratch buffers are gone by the time the copy is allocated
+    if (const vk::DeviceSize compactedSize = upload(logicalDevice, commandPool, rayTracing); compactedSize > 0)
+    {
+      compactBLAS(logicalDevice, commandPool, compactedSize);
+    }
+  }
+
+  vk::DeviceSize Model::upload(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                               const vk::CommandPool& commandPool,
+                               const bool rayTracing)
+  {
     const vk::DeviceSize vertexBytes = m_vertices.size() * sizeof(Vertex);
     const vk::DeviceSize indexBytes = m_indices.size() * sizeof(uint32_t);
 
@@ -157,8 +205,7 @@ namespace vke {
 
     if (rayTracing)
     {
-      uploadAndBuildBLAS(logicalDevice, commandPool, *stagingBuffer);
-      return;
+      return uploadAndBuildBLAS(logicalDevice, commandPool, *stagingBuffer);
     }
 
     const auto commandBuffer = SingleUseCommandBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue());
@@ -166,6 +213,8 @@ namespace vke {
     commandBuffer.record([this, &commandBuffer, &stagingBuffer] {
       recordUpload(commandBuffer, *stagingBuffer, false);
     });
+
+    return 0;
   }
 
   void Model::createDeviceBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -279,9 +328,9 @@ namespace vke {
     return blas;
   }
 
-  void Model::uploadAndBuildBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                 const vk::CommandPool& commandPool,
-                                 const vk::Buffer stagingBuffer)
+  vk::DeviceSize Model::uploadAndBuildBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                           const vk::CommandPool& commandPool,
+                                           const vk::Buffer stagingBuffer)
   {
     const vk::AccelerationStructureGeometryKHR geometry {
       .geometryType = vk::GeometryTypeKHR::eTriangles,
@@ -291,7 +340,8 @@ namespace vke {
 
     vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {
       .type = vk::AccelerationStructureTypeKHR::eBottomLevel,
-      .flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace,
+      .flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace |
+               vk::BuildAccelerationStructureFlagBitsKHR::eAllowCompaction,
       .geometryCount = 1,
       .pGeometries = &geometry
     };
@@ -305,19 +355,15 @@ namespace vke {
 
     m_blas = createBLAS(logicalDevice, buildSizesInfo.accelerationStructureSize);
 
-    PooledMemory scratchMemory;
-    vk::raii::Buffer scratchBuffer = nullptr;
-    Buffers::createBuffer(
-      logicalDevice,
-      buildSizesInfo.buildScratchSize,
-      vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,
-      vk::MemoryPropertyFlagBits::eDeviceLocal,
-      scratchBuffer,
-      scratchMemory
-    );
+    const ScratchBuffer scratch = createScratchBuffer(logicalDevice, buildSizesInfo.buildScratchSize);
 
     buildGeometryInfo.dstAccelerationStructure = *m_blas.handle;
-    buildGeometryInfo.scratchData.deviceAddress = logicalDevice->getBufferDeviceAddress(*scratchBuffer);
+    buildGeometryInfo.scratchData.deviceAddress = logicalDevice->getBufferDeviceAddress(*scratch.buffer);
+
+    const vk::raii::QueryPool compactedSizeQuery = logicalDevice->createQueryPool({
+      .queryType = vk::QueryType::eAccelerationStructureCompactedSizeKHR,
+      .queryCount = 1
+    });
 
     const auto commandBuffer = SingleUseCommandBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue());
 
@@ -325,9 +371,49 @@ namespace vke {
       recordUpload(commandBuffer, stagingBuffer, true);
 
       commandBuffer.buildAccelerationStructure(buildGeometryInfo, &buildRangeInfo);
+      recordBlasBarrier(commandBuffer);
+
+      commandBuffer.writeCompactedSize(*m_blas.handle, *compactedSizeQuery, 0);
+    });
+
+    return readCompactedSize(*logicalDevice, *compactedSizeQuery);
+  }
+
+  void Model::compactBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                          const vk::CommandPool& commandPool,
+                          const vk::DeviceSize size)
+  {
+    if (size >= m_blas.buffer.getMemoryRequirements().size)
+    {
+      return;
+    }
+
+    Blas compacted;
+
+    try
+    {
+      compacted = createBLAS(logicalDevice, size);
+    }
+    catch (const vk::OutOfDeviceMemoryError&)
+    {
+      // The one that was built works as well, only larger
+      return;
+    }
+
+    const auto commandBuffer = SingleUseCommandBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue());
+
+    commandBuffer.record([&] {
+      commandBuffer.copyAccelerationStructure({
+        .src = *m_blas.handle,
+        .dst = *compacted.handle,
+        .mode = vk::CopyAccelerationStructureModeKHR::eCompact
+      });
 
       recordBlasBarrier(commandBuffer);
     });
+
+    // The queue is idle and no frame has used the original, which goes with this scope
+    std::swap(m_blas, compacted);
   }
 
   void Model::draw(const std::shared_ptr<CommandBuffer>& commandBuffer,

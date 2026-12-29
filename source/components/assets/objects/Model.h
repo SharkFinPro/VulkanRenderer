@@ -100,12 +100,18 @@ namespace vke {
 
     void computeBounds();
 
-    // Uploads the geometry and, on a device that ray traces, builds the BLAS, in one submission that is waited for.
+    // Uploads the geometry and, on a device that ray traces, builds the BLAS, in one submission that is waited for; a
+    // second one compacts the BLAS.
     void createBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
                        const vk::CommandPool& commandPool);
 
     void createDeviceBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
                              bool rayTracing);
+
+    // Returns the size the BLAS can be compacted to, or 0 without one
+    [[nodiscard]] vk::DeviceSize upload(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                        const vk::CommandPool& commandPool,
+                                        bool rayTracing);
 
     // Records the copies out of a buffer holding the vertices, then the indices
     void recordUpload(const CommandBuffer& commandBuffer,
@@ -114,9 +120,15 @@ namespace vke {
 
     void bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
 
-    void uploadAndBuildBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                            const vk::CommandPool& commandPool,
-                            vk::Buffer stagingBuffer);
+    // Returns the size the BLAS can be compacted to
+    [[nodiscard]] vk::DeviceSize uploadAndBuildBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                    const vk::CommandPool& commandPool,
+                                                    vk::Buffer stagingBuffer);
+
+    // Replaces the BLAS with a copy of the given size
+    void compactBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                     const vk::CommandPool& commandPool,
+                     vk::DeviceSize size);
 
     [[nodiscard]] static Blas createBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                          vk::DeviceSize size);
