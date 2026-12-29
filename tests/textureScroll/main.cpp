@@ -350,12 +350,14 @@ namespace {
     check(found == known, "the shaders that sample an object's texture are the ones checked here");
   }
 
-  // The hit shaders read the index buffers that are bound and built from, so all three take one index type
+  // The hit shaders read the index buffers that are bound and built from, so all of those take one index type, as does
+  // the buffer of a model's coarser levels, which holds the same indices
   void checkIndexType()
   {
     checkStatements(VKE_SHADERS, { { "rayTracing/IndexRef.glsl", "uint indices[];" } });
     checkStatements(std::filesystem::path(VKE_RENDERER_3D) / "../../assets/objects", {
       { "Model.cpp", "bindIndexBuffer(*m_indexBuffer, 0, vk::IndexType::eUint32);" },
+      { "Model.cpp", "bindIndexBuffer(*m_lodBuffer.buffer, 0, vk::IndexType::eUint32);" },
       { "Model.cpp", ".indexType = vk::IndexType::eUint32," }
     });
   }
