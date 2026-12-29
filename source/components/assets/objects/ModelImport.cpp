@@ -5,10 +5,10 @@
 #include <assimp/scene.h>
 #include <glm/mat4x4.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <stdexcept>
 #include <string_view>
-#include <cmath>
 #include <vector>
 
 namespace {
