@@ -1,9 +1,10 @@
 // Shared by the volumetric fog passes: the set they read (RenderTargetLayouts::getFogDescriptorSetLayout) and the math
 // that renderingManager/Fog.h mirrors (headless test fog).
 
+#include "../common/LightUnits.glsl"
+
 const float FOG_SLICES = 64.0;
 const float FOG_THIN_STEP = 1e-4;
-const float FOG_LIGHT_IRRADIANCE = 3.14159265;
 const float FOG_DITHER_SLICES = 0.5;
 const float FOG_PI = 3.14159265;
 

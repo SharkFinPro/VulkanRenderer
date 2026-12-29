@@ -11,6 +11,9 @@ keep. The full notes are in
   `receiverPlaneTapOffset` (test `shadowFilter`, which also reads the disc and constants out of
   `shaders/common/SceneLighting.glsl`), and `DirectionalShadow.h` is the cascade fit (test `directionalShadow`).
   Keep these headers free of Vulkan and engine includes so the tests compile them alone.
+- What color, ambient, diffuse and specular mean is defined once, in `lights/LightUnits.h` and
+  `shaders/common/LightUnits.glsl` (test `lightUnits`, which also checks the sample values in the design note). A shading
+  path or a new model reads lights that way ([Light units](../../../docs/architecture/lighting-and-shadows.md#light-units)).
 - What the light setters and constructors accept is checked by `lights/LightValues.h` (test `lightValues`): a light
   never holds a non-finite value, its direction is unit length and a spot cone stays inside the two limits.
 - The structs of `lights/LightUniforms.h` mirror the GLSL ones in `shaders/common/Lighting.glsl`; change both sides

@@ -65,6 +65,9 @@ namespace vke {
     // Every light submitted in a frame is lit. A directional light, and a point or spot light without a range
     // (Light::setRange), reaches everything, so every pixel pays for it; a light with a range costs by what it reaches
     // (docs/architecture/lighting-and-shadows.md has the figures). A new point or spot light has no range.
+    // color, ambient, diffuse and specular of the three create calls are as lights/LightUnits.h defines them. A range set
+    // afterwards attenuates all three by the distance in world units, so a ranged light needs a far larger diffuse than a
+    // directional one (diffuseForBrightness gives it).
     [[nodiscard]] std::shared_ptr<Light> createPointLight(glm::vec3 position,
                                                           glm::vec3 color,
                                                           float ambient,

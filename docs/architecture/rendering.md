@@ -497,8 +497,8 @@ range costs its attenuation, a Henyey-Greenstein phase value and, when it casts,
 light in the cascade blend band takes two). Attenuation, the spot cone and the shadow lookups are the surfaces' own
 (`SceneLighting.glsl`), with the filter radius taken as 0 (one hardware 2x2 sample instead of 16 taps; the volume's
 trilinear filtering softens the rest) and the direction to the light as the normal of the shadow bias. A light
-scatters `color * diffuse * pi * phase`: a diffuse intensity lights a facing surface to `albedo * diffuse`, so the
-irradiance it stands for is pi times that. A light's `ambient` term does not scatter. Surfaces have no sky ambient
+scatters `color * diffuse * pi * phase`, the irradiance its diffuse intensity stands for
+([light units](lighting-and-shadows.md#light-units)). A light's `ambient` term does not scatter. Surfaces have no sky ambient
 (their ambient is each light's `ambient`), so the fog's ambient is the mean of the view's sky gradient over 16
 directions times `ambientIntensity`, computed on the CPU into the uniform block (`fogSkyAmbient` in `Fog.h`, from
 `skyGradient` in `Sky.h`, which mirrors `common/SkyModel.glsl`). The sky's disc and stars are left out: the disc stands
