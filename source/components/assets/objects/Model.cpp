@@ -139,10 +139,9 @@ namespace vke {
 
   Model::~Model()
   {
-    // The frame being recorded may copy into the levels, even of a model that was never drawn
-    if (m_logicalDevice && m_lodUpload)
+    if (m_logicalDevice)
     {
-      m_logicalDevice->retireHandles(std::move(m_lodBuffer));
+      dropLods();
     }
   }
 
@@ -476,13 +475,20 @@ namespace vke {
   }
 
   bool Model::uploadLods(const ModelLods& lods,
+                         const size_t first,
+                         const size_t count,
                          UploadQueue& uploadQueue)
   {
     requireActive("Model::uploadLods");
 
     try
     {
-      createLodBuffer(lods, uploadQueue);
+      if (first == 0)
+      {
+        createLodBuffer(lods);
+      }
+
+      enqueueLodIndices(lods, first, count, uploadQueue);
     }
     catch (const vk::SystemError& error)
     {
@@ -492,30 +498,22 @@ namespace vke {
       }
 
       // The model draws whole, as it did
-      m_lodBuffer.buffer.clear();
-      m_lodBuffer.memory.clear();
+      dropLods();
 
       return false;
-    }
-
-    m_lods = lods.levels;
-
-    for (const ModelLod& lod : m_lods)
-    {
-      m_lodErrorsSquared.push_back(lod.error * lod.error);
     }
 
     return true;
   }
 
-  void Model::createLodBuffer(const ModelLods& lods,
-                              UploadQueue& uploadQueue)
+  void Model::createLodBuffer(const ModelLods& lods)
   {
-    const vk::DeviceSize size = lods.indices.size() * sizeof(uint32_t);
+    // Set first, so that dropLods clears what a failure leaves
+    m_lodUpload = std::make_shared<UploadState>();
 
     Buffers::createBuffer(
       m_logicalDevice,
-      size,
+      lods.indices.size() * sizeof(uint32_t),
       vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eIndexBuffer,
       vk::MemoryPropertyFlagBits::eDeviceLocal,
       m_lodBuffer.buffer,
@@ -523,15 +521,45 @@ namespace vke {
       MemoryRecovery::none
     );
 
-    auto upload = std::make_shared<UploadState>();
-    UploadRequest request = uploadQueue.createRequest(upload, size, MemoryRecovery::none);
+    m_lods = lods.levels;
 
-    request.write(0, lods.indices.data(), size);
-    request.copies.push_back({ .destination = *m_lodBuffer.buffer, .size = size });
+    for (const ModelLod& lod : m_lods)
+    {
+      m_lodErrorsSquared.push_back(lod.error * lod.error);
+    }
+  }
+
+  void Model::enqueueLodIndices(const ModelLods& lods,
+                                const size_t first,
+                                const size_t count,
+                                UploadQueue& uploadQueue) const
+  {
+    const vk::DeviceSize size = count * sizeof(uint32_t);
+    UploadRequest request = uploadQueue.createRequest(m_lodUpload, size, MemoryRecovery::none);
+
+    request.write(0, lods.indices.data() + first, size);
+    request.copies.push_back({
+      .destination = *m_lodBuffer.buffer,
+      .destinationOffset = first * sizeof(uint32_t),
+      .size = size
+    });
+    request.completes = first + count == lods.indices.size();
 
     uploadQueue.enqueue(std::move(request));
+  }
 
-    m_lodUpload = std::move(upload);
+  void Model::dropLods()
+  {
+    if (!m_lodUpload)
+    {
+      return;
+    }
+
+    // The queue drops the requests of an owner that is gone
+    m_lodUpload.reset();
+    m_logicalDevice->retireHandles(std::move(m_lodBuffer));
+    m_lods.clear();
+    m_lodErrorsSquared.clear();
   }
 
   vk::AccelerationStructureKHR Model::getBLAS() const

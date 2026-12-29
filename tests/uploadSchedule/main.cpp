@@ -1,6 +1,7 @@
 // Headless checks of UploadSchedule, the FIFO with a per-frame byte budget behind the mesh upload queue. No engine, no
 // GPU: ctest runs this.
 #include "source/utilities/UploadSchedule.h"
+#include <algorithm>
 #include <cstdint>
 #include <iostream>
 #include <memory>
@@ -182,6 +183,64 @@ namespace {
     check(value == 7, "move-only items are taken");
   }
 
+  void checkUploadPart()
+  {
+    constexpr uint64_t least = vke::s_minUploadPart;
+    constexpr uint64_t budget = least * 8;
+
+    check(vke::nextUploadPart(budget * 5, 0, budget) == budget, "a large upload's part is the budget");
+    check(vke::nextUploadPart(100, 0, budget) == 100, "a small upload is one part");
+    check(vke::nextUploadPart(budget * 5, least * 3, budget) == least * 5, "a part leaves room for what is pending");
+    check(vke::nextUploadPart(budget * 5, budget, budget) == 0, "a full frame takes no part");
+    check(vke::nextUploadPart(budget * 5, budget * 9, budget) == 0, "nor does one with more pending than its budget");
+    check(vke::nextUploadPart(budget * 5, budget - least + 1, budget) == 0, "a sliver of room is not worth a part");
+    check(vke::nextUploadPart(100, budget - 100, budget) == 100, "unless it holds the rest");
+    check(vke::nextUploadPart(0, 0, budget) == 0, "nothing left is no part");
+    check(vke::nextUploadPart(budget, 0, 0) == least, "a tiny budget still makes progress");
+    check(vke::nextUploadPart(budget, 1, 0) == 0, "one part at a time");
+  }
+
+  // An upload in parts beside others, frame by frame as the model levels' are made
+  void checkPartsKeepToTheBudget()
+  {
+    constexpr uint64_t budget = vke::s_minUploadPart * 4;
+    constexpr uint64_t total = budget * 6 + 12;
+
+    Schedule schedule;
+    uint64_t remaining = total;
+    uint64_t largestFrame = 0;
+    uint64_t arrived = 0;
+    int parts = 0;
+
+    // Bounded, so a rule that stops making progress fails here instead of hanging
+    for (int frame = 0; frame < 100 && (remaining > 0 || !schedule.empty()); ++frame)
+    {
+      schedule.push(-1, budget / 4);
+
+      const uint64_t part = vke::nextUploadPart(remaining, schedule.pendingBytes(), budget);
+
+      if (part > 0)
+      {
+        schedule.push(static_cast<int>(part), part);
+        remaining -= part;
+        ++parts;
+      }
+
+      uint64_t bytes = 0;
+
+      for (const int id : takeFrame(schedule, budget, &bytes))
+      {
+        arrived += id > 0 ? static_cast<uint64_t>(id) : 0;
+      }
+
+      largestFrame = std::max(largestFrame, bytes);
+    }
+
+    check(remaining == 0 && arrived == total, "an upload in parts arrives whole");
+    check(largestFrame == budget, "no frame uploads more than its budget, and full ones all of it");
+    check(parts == 9, "in no more parts than the room beside the other uploads needs");
+  }
+
   struct RandomRun {
     std::vector<uint64_t> sizes;
     std::vector<int> taken;
@@ -286,6 +345,8 @@ int main()
   checkZeroBudget();
   checkBookkeeping();
   checkMoveOnlyItems();
+  checkUploadPart();
+  checkPartsKeepToTheBudget();
   checkRandomized();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

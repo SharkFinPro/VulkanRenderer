@@ -36,7 +36,8 @@ namespace vke {
     // Off by default. While off no model is started on, but the ones added are remembered for when it is turned on.
     void setEnabled(bool enabled);
 
-    // Once per frame: uploads finished levels, within the upload queue's budget for a frame, and starts further models
+    // Once per frame: uploads finished levels, as much of them as the upload queue's budget for a frame has room for, and
+    // starts further models
     void update();
 
     // Makes the jobs return early. For the engine's teardown, which waits for them.
@@ -72,8 +73,9 @@ namespace vke {
     std::vector<Build> m_builds;
     size_t m_trianglesInFlight = 0;
 
-    // Finished and waiting for their share of a frame's uploads
+    // Finished and waiting for their share of a frame's uploads, and how many indices of the first one had theirs
     std::deque<Result> m_finished;
+    size_t m_uploadedIndices = 0;
 
     void startBuilds();
 
@@ -84,8 +86,11 @@ namespace vke {
 
     void uploadFinished();
 
-    // Uploads one model's levels, or drops them if it is gone
-    void finishBuild(const Result& result);
+    // Uploads what the frame has room for of the first finished model's levels. Returns whether that was the rest, or
+    // there is nothing to upload: no levels, no memory or no model any more.
+    [[nodiscard]] bool uploadFirst();
+
+    void finishFirst();
   };
 
 } // namespace vke

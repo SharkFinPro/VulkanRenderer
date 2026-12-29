@@ -10,6 +10,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -68,10 +69,13 @@ namespace vke {
     // The error of a level in the model's units; 0 for level 0
     [[nodiscard]] float getLodError(uint32_t level) const;
 
-    // Uploads the coarser levels through the queue, which the model draws from once they arrived. For ModelLodBuilder,
-    // once per model. Returns whether there was memory for them.
-    bool uploadLods(const ModelLods& lods,
-                    UploadQueue& uploadQueue);
+    // Uploads count of the levels' indices from first on through the queue. For ModelLodBuilder, once per model from the
+    // first index to the last, in as many calls as it likes; the model draws from the levels once the last ones arrived.
+    // Returns false without memory for them, and the model is then drawn whole for good.
+    [[nodiscard]] bool uploadLods(const ModelLods& lods,
+                                  size_t first,
+                                  size_t count,
+                                  UploadQueue& uploadQueue);
 
     [[nodiscard]] vk::AccelerationStructureKHR getBLAS() const;
 
@@ -138,7 +142,7 @@ namespace vke {
     std::vector<ModelLod> m_lods;
     std::vector<float> m_lodErrorsSquared;
 
-    // Set while the queue may write into m_lodBuffer or has; ready once the levels can be drawn
+    // Set while the queue may write into m_lodBuffer or has; ready once all of the levels can be drawn
     std::shared_ptr<UploadState> m_lodUpload;
 
     void loadModel(const char* path,
@@ -164,8 +168,16 @@ namespace vke {
                       vk::Buffer stagingBuffer,
                       bool rayTracing) const;
 
-    void createLodBuffer(const ModelLods& lods,
-                         UploadQueue& uploadQueue);
+    void createLodBuffer(const ModelLods& lods);
+
+    void enqueueLodIndices(const ModelLods& lods,
+                           size_t first,
+                           size_t count,
+                           UploadQueue& uploadQueue) const;
+
+    // Drops the levels and what the queue still has of them. The frame being recorded and those in flight may copy into
+    // the buffer.
+    void dropLods();
 
     // Returns the size the BLAS can be compacted to
     [[nodiscard]] vk::DeviceSize uploadAndBuildBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,

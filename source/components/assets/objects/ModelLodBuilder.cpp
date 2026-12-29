@@ -1,6 +1,7 @@
 #include "ModelLodBuilder.h"
 #include "Model.h"
 #include "components/uploadQueue/UploadQueue.h"
+#include "utilities/UploadSchedule.h"
 #include <algorithm>
 #include <exception>
 #include <iostream>
@@ -24,7 +25,8 @@ namespace vke {
       return model.getIndices().size() / 3;
     }
 
-    // Half of the workers at most, so that jobs of the engine's other systems never wait for a whole model
+    // Half of the workers at most, so that the engine's other jobs find a free one while models take seconds each. With
+    // a single worker they do wait for the model it is on.
     [[nodiscard]] size_t maxBuilds(const JobPool& pool)
     {
       return std::max<size_t>(pool.workerCount() / 2, 1);
@@ -169,39 +171,59 @@ namespace vke {
       m_finished.push_back(std::move(result));
     });
 
-    // What the queue already holds goes first. The staging buffers are written here, so this bounds the frame's work too.
-    const uint64_t budget = m_uploadQueue->getBytesPerFrame();
-
-    while (!m_finished.empty())
+    while (!m_finished.empty() && uploadFirst())
     {
-      const uint64_t bytes = m_finished.front().lods.indices.size() * sizeof(uint32_t);
-      const uint64_t pending = m_uploadQueue->getPendingBytes();
-
-      // An upload larger than the budget goes alone
-      if (bytes > 0 && pending > 0 && pending + bytes > budget)
-      {
-        return;
-      }
-
-      const Result result = std::move(m_finished.front());
-      m_finished.pop_front();
-
-      finishBuild(result);
+      finishFirst();
     }
   }
 
-  void ModelLodBuilder::finishBuild(const Result& result)
+  bool ModelLodBuilder::uploadFirst()
   {
-    const auto build = std::ranges::find(m_builds, result.id, &Build::id);
+    const auto& [id, lods] = m_finished.front();
+    const std::shared_ptr<Model> model = std::ranges::find(m_builds, id, &Build::id)->model.lock();
 
-    if (const std::shared_ptr<Model> model = build->model.lock(); model && !result.lods.levels.empty())
+    if (!model || lods.levels.empty())
     {
-      // Without memory for them the model draws whole
-      static_cast<void>(model->uploadLods(result.lods, *m_uploadQueue));
+      return true;
     }
+
+    // What the queue already holds goes first. The staging buffers are made and written here, so this bounds the frame's
+    // work too.
+    const uint64_t bytes = nextUploadPart((lods.indices.size() - m_uploadedIndices) * sizeof(uint32_t),
+                                          m_uploadQueue->getPendingBytes(), m_uploadQueue->getBytesPerFrame());
+    const auto count = static_cast<size_t>(bytes / sizeof(uint32_t));
+
+    if (count == 0)
+    {
+      return false;
+    }
+
+    // Without memory for them the model draws whole
+    if (!model->uploadLods(lods, m_uploadedIndices, count, *m_uploadQueue))
+    {
+      return true;
+    }
+
+    m_uploadedIndices += count;
+
+    return m_uploadedIndices == lods.indices.size();
+  }
+
+  void ModelLodBuilder::finishFirst()
+  {
+    const auto build = std::ranges::find(m_builds, m_finished.front().id, &Build::id);
 
     m_trianglesInFlight -= build->triangles;
     m_builds.erase(build);
+
+    // Giving back tens of megabytes takes milliseconds, so a worker does it
+    if (const std::shared_ptr<JobPool> pool = m_jobPool.lock())
+    {
+      pool->submit(Job([lods = std::move(m_finished.front().lods)] {}), jobPriority);
+    }
+
+    m_finished.pop_front();
+    m_uploadedIndices = 0;
   }
 
 } // namespace vke

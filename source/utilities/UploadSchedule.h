@@ -1,12 +1,30 @@
 #ifndef VKE_UPLOADSCHEDULE_H
 #define VKE_UPLOADSCHEDULE_H
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <utility>
 
 namespace vke {
+
+  // The least worth a part of its own of an upload made in parts, and what goes in a frame whose budget is below it
+  inline constexpr uint64_t s_minUploadPart = 64 * 1024;
+
+  // How many bytes of an upload made in parts to push now, with remainingBytes of it left: what the budget has room for
+  // beside the pending bytes, so that no frame gets more than the budget. 0 to wait for a later frame.
+  [[nodiscard]] constexpr uint64_t nextUploadPart(const uint64_t remainingBytes,
+                                                  const uint64_t pendingBytes,
+                                                  const uint64_t budgetBytes)
+  {
+    const uint64_t least = std::min(remainingBytes, s_minUploadPart);
+    // Alone, a part goes whatever the budget, or it would wait for ever
+    const uint64_t room = pendingBytes == 0 ? std::max(budgetBytes, least)
+                                            : budgetBytes - std::min(pendingBytes, budgetBytes);
+
+    return room < least ? 0 : std::min(remainingBytes, room);
+  }
 
   // A FIFO of pending uploads with a per-frame byte budget. Engine-independent so the scheduling rules are unit tested
   // without a GPU.
