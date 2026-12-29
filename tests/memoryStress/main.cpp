@@ -2,7 +2,8 @@
 // pressure. Flags: --models N, --triangles T (per model), --textures N, --texture-size S, --objects-per-model K,
 // --spread F, --frames N (0 = interactive), --warmup N, --raster (ray tracing off), --budget-mib M (0 = automatic),
 // --reload (after the frames, releases the scene, loads it again before another frame and runs the frames once more, so
-// a scene that fits once but not twice needs the released memory back at once).
+// a scene that fits once but not twice needs the released memory back at once). Textures beyond the number of objects
+// are loaded but never drawn.
 // Exit codes: 0 success, 1 other error, 2 bad arguments, 3 out of memory.
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -56,6 +57,11 @@ namespace {
   constexpr int EXIT_OUT_OF_MEMORY = 3;
   constexpr uint32_t MAX_TRIANGLES = 20'000'000;
   constexpr uint32_t MAX_TEXTURE_SIZE = 8192;
+  constexpr uint64_t MAX_OBJECTS = 100'000;
+  // Frames past the last measured one to wait for its statistics
+  constexpr uint64_t MAX_DRAIN_FRAMES = 16;
+  // Changes with what the texture writer produces, so that an older file is not reused
+  constexpr int TEXTURE_FILE_VERSION = 1;
   constexpr size_t TGA_HEADER_BYTES = 18;
   constexpr double MEBIBYTE = 1024.0 * 1024.0;
 
@@ -88,6 +94,10 @@ namespace {
   struct Samples {
     std::vector<double> frame;
     std::vector<double> gpu;
+    // Counted from the start of this run, as lastProfiledFrame is; FrameStatistics::frameNumber also counts the frames
+    // of the run before a reload
+    uint64_t framesBefore = 0;
+    uint64_t framesRendered = 0;
     uint64_t lastProfiledFrame = 0;
   };
 
@@ -99,6 +109,17 @@ namespace {
   {
     const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
     return result.ec == std::errc() && result.ptr == text.data() + text.size();
+  }
+
+  // Not from_chars, which Apple's libc++ lacks for floating point
+  bool parseFloat(const std::string_view text,
+                  float& value)
+  {
+    const std::string terminated(text);
+    char* end = nullptr;
+    value = std::strtof(terminated.c_str(), &end);
+
+    return !terminated.empty() && end == terminated.c_str() + terminated.size();
   }
 
   bool parseFlag(const std::string_view flag,
@@ -129,12 +150,13 @@ namespace {
       }
     }
 
-    return flag == "--spread" && parseValue(text, options.spread);
+    return flag == "--spread" && parseFloat(text, options.spread);
   }
 
   bool validOptions(const Options& options)
   {
-    const bool counts = options.models >= 1 && options.textures >= 1 && options.objectsPerModel >= 1;
+    const uint64_t objects = static_cast<uint64_t>(options.models) * options.objectsPerModel;
+    const bool counts = options.textures >= 1 && objects >= 1 && objects <= MAX_OBJECTS;
     const bool triangles = options.triangles >= 8 && options.triangles <= MAX_TRIANGLES;
     const bool size = std::has_single_bit(options.textureSize) && options.textureSize >= 4 &&
                       options.textureSize <= MAX_TEXTURE_SIZE;
@@ -206,20 +228,9 @@ namespace {
     }
   }
 
-  // An uncompressed 32-bit TGA in the temp directory, reused by later runs
-  std::string createTextureFile(const uint32_t size)
+  void writeTgaFile(const std::filesystem::path& path,
+                    const uint32_t size)
   {
-    const auto directory = std::filesystem::temp_directory_path() / "vke-memoryStress";
-    std::filesystem::create_directories(directory);
-    const auto path = directory / ("texture_" + std::to_string(size) + ".tga");
-    const uint64_t expected = TGA_HEADER_BYTES + static_cast<uint64_t>(size) * size * 4;
-
-    std::error_code error;
-    if (std::filesystem::file_size(path, error) == expected && !error)
-    {
-      return path.string();
-    }
-
     std::array<unsigned char, TGA_HEADER_BYTES> header {};
     header[2] = 2; // Uncompressed true color
     header[12] = static_cast<unsigned char>(size & 0xff);
@@ -232,11 +243,34 @@ namespace {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     file.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
     writeTgaPixels(file, size);
+    file.close();
 
-    if (!file.flush())
+    if (file.fail())
     {
       throw std::runtime_error("Failed to write " + path.string());
     }
+  }
+
+  // An uncompressed 32-bit TGA in the temp directory, reused by later runs
+  std::string createTextureFile(const uint32_t size)
+  {
+    const auto directory = std::filesystem::temp_directory_path() / "vke-memoryStress";
+    std::filesystem::create_directories(directory);
+    const auto path = directory / ("texture_v" + std::to_string(TEXTURE_FILE_VERSION) + "_" +
+                                   std::to_string(size) + ".tga");
+    const uint64_t expected = TGA_HEADER_BYTES + static_cast<uint64_t>(size) * size * 4;
+
+    std::error_code error;
+    if (std::filesystem::file_size(path, error) == expected && !error)
+    {
+      return path.string();
+    }
+
+    // Renamed into place when complete, so that no run reads a partly written file
+    auto temporary = path;
+    temporary += "." + std::to_string(Clock::now().time_since_epoch().count()) + ".tmp";
+    writeTgaFile(temporary, size);
+    std::filesystem::rename(temporary, path);
 
     return path.string();
   }
@@ -334,6 +368,12 @@ namespace {
                     const Options& options,
                     Scene& scene)
   {
+    if (options.textures > objectCount(options))
+    {
+      std::cerr << "warning: " << options.textures - objectCount(options)
+                << " textures are loaded but never drawn, as there are fewer objects than textures" << std::endl;
+    }
+
     const std::string path = createTextureFile(options.textureSize);
     std::cout << "loading " << options.textures << " textures from " << path << std::endl;
 
@@ -381,7 +421,8 @@ namespace {
   {
     return dynamic_cast<const std::bad_alloc*>(&error) != nullptr ||
            dynamic_cast<const vk::OutOfDeviceMemoryError*>(&error) != nullptr ||
-           dynamic_cast<const vk::OutOfHostMemoryError*>(&error) != nullptr;
+           dynamic_cast<const vk::OutOfHostMemoryError*>(&error) != nullptr ||
+           dynamic_cast<const vk::TooManyObjectsError*>(&error) != nullptr;
   }
 
   int reportFailure(const std::exception& error,
@@ -466,18 +507,48 @@ namespace {
     renderer.render();
   }
 
+  // The number of frames of a run up to its last measured one
+  uint64_t measuredEnd(const Options& options)
+  {
+    return static_cast<uint64_t>(options.warmup) + options.frames;
+  }
+
+  // Statistics arrive some frames late, so a GPU time is kept by the frame it belongs to
   void recordFrame(const vke::VulkanEngine& renderer,
+                   const Options& options,
+                   const uint64_t frameIndex,
                    const double frameMilliseconds,
                    Samples& samples)
   {
-    samples.frame.push_back(frameMilliseconds);
+    if (frameIndex >= options.warmup && frameIndex < measuredEnd(options))
+    {
+      samples.frame.push_back(frameMilliseconds);
+    }
 
     const auto& statistics = renderer.getRenderingManager()->getProfiler()->getFrameStatistics();
-    if (statistics.frameNumber > samples.lastProfiledFrame && statistics.gpu.available)
+    if (statistics.frameNumber <= samples.framesBefore + samples.lastProfiledFrame)
     {
-      samples.lastProfiledFrame = statistics.frameNumber;
+      return;
+    }
+
+    samples.lastProfiledFrame = statistics.frameNumber - samples.framesBefore;
+
+    const bool measured = samples.lastProfiledFrame > options.warmup &&
+                          samples.lastProfiledFrame <= measuredEnd(options);
+    if (measured && statistics.gpu.available)
+    {
       samples.gpu.push_back(statistics.gpu.frameMilliseconds);
     }
+  }
+
+  bool isComplete(const Options& options,
+                  const Samples& samples,
+                  const uint64_t frameIndex)
+  {
+    const uint64_t end = measuredEnd(options);
+
+    return options.frames > 0 && frameIndex >= end &&
+           (samples.lastProfiledFrame >= end || frameIndex >= end + MAX_DRAIN_FRAMES);
   }
 
   // Returns EXIT_SUCCESS, or the exit code after reporting the frame that failed
@@ -490,14 +561,15 @@ namespace {
 
     try
     {
-      while (renderer.isActive() && (options.frames == 0 || samples.frame.size() < options.frames))
+      while (renderer.isActive() && !isComplete(options, samples, frameIndex))
       {
         const auto start = Clock::now();
         runFrame(renderer, scene, frameIndex);
 
-        if (options.frames > 0 && frameIndex >= options.warmup)
+        if (options.frames > 0)
         {
-          recordFrame(renderer, std::chrono::duration<double, std::milli>(Clock::now() - start).count(), samples);
+          const double milliseconds = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+          recordFrame(renderer, options, frameIndex, milliseconds, samples);
         }
 
         ++frameIndex;
@@ -506,6 +578,15 @@ namespace {
     catch (const std::exception& e)
     {
       return reportFailure(e, "in frame " + std::to_string(frameIndex));
+    }
+
+    samples.framesRendered = frameIndex;
+
+    if (samples.frame.size() < options.frames)
+    {
+      std::cerr << "window closed after " << samples.frame.size() << " of " << options.frames << " measured frames"
+                << std::endl;
+      return EXIT_FAILURE;
     }
 
     return EXIT_SUCCESS;
@@ -554,6 +635,12 @@ namespace {
 
   void printStatistics(const vke::FrameStatistics& statistics)
   {
+    if (statistics.frameNumber == 0)
+    {
+      std::cout << "frame statistics: not available" << std::endl;
+      return;
+    }
+
     const auto& memory = statistics.memory;
 
     std::cout << "budgetAvailable: " << (memory.budgetAvailable ? "true" : "false") << '\n'
@@ -567,14 +654,29 @@ namespace {
               << "drawn triangles: " << statistics.commands.triangles << std::endl;
   }
 
+  void printPresentation(const vke::VulkanEngine& renderer,
+                         const vke::View& view)
+  {
+    const auto renderingManager = renderer.getRenderingManager();
+    const auto extent = view.getExtent();
+
+    std::cout << "present mode: " << vke::toString(renderingManager->getActivePresentMode()) << " (requested "
+              << vke::toString(renderingManager->getPresentMode()) << ")\n"
+              << "view size: " << extent.width << 'x' << extent.height << '\n';
+  }
+
   void printReport(const vke::VulkanEngine& renderer,
+                   const vke::View& view,
                    const Options& options,
                    const Geometry& sphere,
                    Samples& samples)
   {
     std::cout << std::fixed << std::setprecision(1);
     printScene(options, sphere);
-    std::cout << "measured frames: " << samples.frame.size() << '\n' << std::setprecision(3);
+    printPresentation(renderer, view);
+    std::cout << "measured frames: " << samples.frame.size() << '\n'
+              << "gpu samples: " << samples.gpu.size() << '\n'
+              << std::setprecision(3);
     printTimes("frame", samples.frame);
     printTimes("gpu", samples.gpu);
     std::cout << std::setprecision(1);
@@ -649,7 +751,7 @@ namespace {
     if (result == EXIT_SUCCESS && options.reload)
     {
       releaseScene(*renderer.getAssetManager(), scene);
-      samples = {};
+      samples = { .framesBefore = samples.framesRendered };
       result = loadScene(renderer, options, sphere, scene);
 
       if (result == EXIT_SUCCESS)
@@ -677,7 +779,7 @@ namespace {
 
     if (result == EXIT_SUCCESS && options.frames > 0)
     {
-      printReport(renderer, options, sphere, samples);
+      printReport(renderer, *view, options, sphere, samples);
     }
 
     return result;
@@ -697,7 +799,8 @@ int main(int argc, char** argv)
       std::cerr << "Usage: memoryStress [--models N (>= 1)] [--triangles T (8 to " << MAX_TRIANGLES << ")]"
                 << " [--textures N (>= 1)] [--texture-size S (power of two, 4 to " << MAX_TEXTURE_SIZE << ")]"
                 << " [--objects-per-model K (>= 1)] [--spread F (> 0)] [--frames N] [--warmup N] [--raster]"
-                << " [--budget-mib M] [--reload]" << std::endl;
+                << " [--budget-mib M] [--reload] (models times objects per model at most " << MAX_OBJECTS << ")"
+                << std::endl;
       return EXIT_USAGE;
     }
 
