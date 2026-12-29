@@ -12,7 +12,7 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
   - `Lighting.glsl` light and shadow structs <-> `lighting/lights/LightUniforms.h` (`lightLayout`);
     `lightAttenuation` and `softLightAttenuation` <-> `LightRange.h` (`lightRange`);
     `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`)
-  - `LightShading.glsl` is GLSL that also compiles as C++ (`lightShading` includes it): `vec3` and `float` functions
+  - `LightShading.glsl` is GLSL that also compiles as C++ (`lightShading`): `vec3` and `float` functions
     only, with no swizzles, `inout`, `layout` or resources. Phong surface shading applies a light's color and attenuation
     only in its `combineLight`
   - `LightUnits.glsl` <-> `LightUnits.h` (`lightUnits`)

@@ -216,15 +216,16 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
   place. It never moves a vertex, and an open border may shrink within the error. It joins vertices only where their
   positions are bit-identical, so positions that differ by rounding, such as the two sides of a texture seam, are made
   equal first (`snapPositions`, `objects/VertexSnap.h`), or each side would be simplified on its own and leave cracks.
-- `ModelLodBuilder`, owned by `AssetManager`, makes them on the `JobPool` at a low priority, so neither loading nor a
-  frame waits. A job shares ownership of the model's immutable `ModelGeometry` and knows neither the model nor the
-  engine; the builder holds models weakly, so releasing one drops its levels wherever they are. Jobs in flight are
-  bounded in number and in triangles, and further models wait as weak pointers. They start with the frame after a
-  model was created, not during a load, which they would slow down.
+- `ModelLodBuilder`, owned by `AssetManager`, makes them on the `JobPool` at the lowest priority, behind the chunks of
+  a [volume surface](volume-surfaces.md#order) still filling in, and on half of the workers at most, since a job that
+  runs does not make way for others. A job shares ownership of the model's immutable `ModelGeometry` and knows neither
+  the model nor the engine; the builder holds models weakly, so releasing one drops its levels wherever they are. Jobs
+  in flight are bounded in number and in triangles, and further models wait as weak pointers. They start with the frame
+  after a model was created, not during a load, which they would slow down.
 - Results come back through a `CompletionQueue` once a frame (`AssetManager::updateModelLods`). The indices go into
   one buffer of the model (`Model::uploadLods`) through the `UploadQueue`, started only as far as its bytes per frame
-  allow, and the levels are drawn from the frame after their copy was recorded. The buffer is asked for with
-  `MemoryRecovery::none`: without memory for it the model stays at level 0.
+  allow after what the frame's volume meshes took, and the levels are drawn from the frame after their copy was
+  recorded. The buffer is asked for with `MemoryRecovery::none`: without memory for it the model stays at level 0.
 - `VulkanEngine` cancels the builder before it destroys the `JobPool`.
 - Measured on one core of a desktop CPU: about 0.6 s for 500,000 triangles and 20 ms for 20,000. The levels' indices
   take about as much memory as the model's own.

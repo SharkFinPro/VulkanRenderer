@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <utility>
 
 namespace vke {
@@ -14,8 +15,9 @@ namespace vke {
     // bytes for each
     constexpr size_t maxTrianglesInFlight = 4'000'000;
 
-    // Behind the application's visible work, such as volume surface chunks
-    constexpr int jobPriority = -1;
+    // Behind all visible work: volume surface chunks run below 0 too in a first build (chunkLoadPriority), and until they
+    // are there the surface has holes, while a model without levels only costs more to draw
+    constexpr int jobPriority = std::numeric_limits<int>::min();
 
     [[nodiscard]] size_t triangleCount(const Model& model)
     {
