@@ -1,15 +1,14 @@
 # AGENTS.md - Test applications
 
-Agents load this file when they read a file in `tests/`. It holds what a change here must keep, and is the home of
-the test app catalog.
+What a change in `tests/` must keep, and the test app catalog.
 
 ## Rules
 
-- Each subdirectory is one executable: a `CMakeLists.txt` (`project(name)` + `add_executable` linking
+- Each subdirectory is one executable: a `CMakeLists.txt` (`project` + `add_executable` linking
   `VulkanEngine`) and a `main.cpp`. Register a new app in the `TESTS` list in `tests/CMakeLists.txt`
   (subdirectory, precompiled header reuse, `build_all`).
-- Tests consume the public engine API only; they must not reach into engine internals or modify engine behavior to
-  work. They include engine headers as `<source/...>` (the root `include_directories`). Tests never depend on each other.
+- Tests consume the public engine API only, never engine internals, and never change engine behavior to work. They
+  include engine headers as `<source/...>` (the root `include_directories`).
 - Pattern (`main.cpp`): build `vke::VulkanEngine` from an `EngineConfig`, set the ImGui context, load assets, then
   loop `while (renderer.isActive()) { GUI, submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
@@ -97,14 +96,14 @@ One system each:
   shadow across a floor object and a volume surface, `--freeze` holds it still so captures compare; `--camera X,Y,Z`
   and `--frames N` as in `glass`.
 - `sky`: a Sky window switches presets and edits every `SkySettings` value; flags in its `main.cpp` header comment.
-- `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, so a run far
-  from the origin can be compared with one at it; `--light-range R` gives the lights a range.
-- `cubeMap`, `crosses`, `magicLens`, `renderObject`. `cubeMap`, `magicLens` and `renderObject`
-  take `--debug-view velocity`, which shows their views' velocity buffer (so the prepass meets the cube map, magnify
-  whirl mosaic and the dots pipelines), and the hidden `renderObject --cycle-pipelines` steps through its pipeline types
-  every 120 frames. `renderObject --pipeline NAME` starts on one of its types (spelled as `pipelineTypeName` does:
-  `bumpyCurtain`, `curtain`, `ellipticalDots`, `noisyEllipticalDots`, `object`), and `--two-parameters` draws a second
-  object beside the first with the same pipeline and model but other parameters (`object` has none).
+- `smoke`: smoke systems over a floor; `--offset D` moves the floor, lights, systems and camera D along x, to compare a
+  run far from the origin with one at it; `--light-range R` gives the lights a range.
+- `cubeMap`, `crosses`, `magicLens`, `renderObject`. All but `crosses` take `--debug-view velocity`, which shows their
+  views' velocity buffer (so the prepass meets the cube map, magnify whirl mosaic and the dots pipelines). The hidden
+  `renderObject --cycle-pipelines` steps through its pipeline types every 120 frames; `renderObject --pipeline NAME`
+  starts on one of them (spelled as `pipelineTypeName` does: `bumpyCurtain`, `curtain`, `ellipticalDots`,
+  `noisyEllipticalDots`, `object`), and `--two-parameters` draws a second object beside the first with the same pipeline
+  and model but other parameters (`object` has none).
 
 ## Integration tests
 
@@ -112,20 +111,22 @@ Combine systems into a small interactive app (e.g. `snake`).
 
 ## Benchmarks
 
-They measure CPU cost. `--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and
+They measure cost. `--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and
 the present mode (`mailbox` if not given, since vsync would hold the timings); `--frames N` prints a summary of
 per-frame timings, excluding the first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, and
 exits.
 
 - `manyObjects` submits many objects sharing a few low-poly meshes (12 triangles or fewer, so the run stays
-  CPU-bound rather than geometry-bound) and materials, with point-light shadows and picking (`--objects N`). Its
+  CPU-bound) and materials, with point-light shadows and picking (`--objects N`). Its
   `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
+- `memoryStress` fills device memory with large models and textures; exits 3 when out of it. Of the flags above it
+  takes only `--frames` and `--warmup`; its `main.cpp` header lists the rest.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes;
   its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles).
   `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and exits non-zero on a wrong shadow map count.
-  It takes none of the flags above except `--frames`.
+  Of the flags above it takes only `--frames`.
 - `meshStream` streams small procedural meshes through `createMesh` (`createModel` with `--blocking`) while a
   small scene renders (`--per-frame N`, `--lifetime N` frames), reporting create-call and frame time and frames until
   ready, and exits non-zero if a mesh never became ready or stays alive after release.

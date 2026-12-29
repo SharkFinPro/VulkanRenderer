@@ -10,6 +10,7 @@ set(TESTS
   magicLens
   manyLights
   manyObjects
+  memoryStress
   meshStream
   mousePicking
   multiView
