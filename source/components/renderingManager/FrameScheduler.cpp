@@ -242,21 +242,20 @@ namespace vke {
 
   void FrameScheduler::completeAbortedFrame()
   {
-    m_lastSubmittedFrame = m_frameNumber;
-
     const uint64_t frameEndValue = FrameTimeline::frameEndValue(m_frameNumber);
 
-    if (m_timelineSemaphore.getCounterValue() >= frameEndValue)
+    if (m_timelineSemaphore.getCounterValue() < frameEndValue)
     {
-      return;
+      const vk::SemaphoreSignalInfo signalInfo {
+        .semaphore = *m_timelineSemaphore,
+        .value = frameEndValue
+      };
+
+      m_logicalDevice->signalSemaphore(signalInfo);
     }
 
-    const vk::SemaphoreSignalInfo signalInfo {
-      .semaphore = *m_timelineSemaphore,
-      .value = frameEndValue
-    };
-
-    m_logicalDevice->signalSemaphore(signalInfo);
+    // Only now, since getProgress waits for the value of the last submitted frame
+    m_lastSubmittedFrame = m_frameNumber;
   }
 
   uint64_t FrameScheduler::frameBaseValue() const
