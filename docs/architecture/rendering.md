@@ -635,7 +635,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - `RenderObject::setTwoSided` draws both faces of an object's triangles, a back face shaded with its normal turned
   toward the viewer. The front is the counter-clockwise side, which the vertex normals point to.
 - Raster passes use a second variant of each pipeline (`hasTwoSidedVariant`), with no culling and with
-  `shaders/common/TwoSided.glsl` compiled in. `DrawItem::twoSided` sorts a list's two-sided runs after its one-sided ones
+  `shaders/common/TwoSided.glsl` compiled in. `DrawItem::variant` sorts a list's two-sided runs after its one-sided ones
   and `bindGraphicsPipeline` switches between the two, so a frame with nothing two-sided records the commands it would
   without the option. The variants are built at startup with the rest.
 - A mirroring model matrix turns the winding around on screen, so the object table marks a mirrored two-sided object
@@ -656,7 +656,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   pass asks the same question, and it gives `texturedPlane` its fixed 0.5.
 - Color, velocity and shadow passes use further variants of the pipelines in `hasAlphaCutoutVariant`, each one-sided
   and two-sided (12 pipelines, built at startup), with specialization constant 1 (`shaders/common/AlphaCutoff.glsl`).
-  `DrawItem::alphaCutout` sorts cut-out runs last and splits them by material, shadow runs too, since they sample it;
+  `DrawItem::variant` also sorts cut-out runs last and splits them by material, shadow runs too, since they sample it;
   the pipeline switches and the material binds only happen in a list that has one. The other pipelines keep early depth
   testing, and their shadow draws read positions alone.
 - Picking and the outline mask reuse `texturedPlane`'s alpha-tested pipelines, which draw both sides, and discard the
