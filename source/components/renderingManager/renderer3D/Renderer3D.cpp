@@ -655,7 +655,17 @@ namespace vke {
     // All of an object's submissions and outlines before the first choice, as they share its level
     for (const LodSlot& lodSlot : m_lodSlots)
     {
-      lodSlot.object->getLodState().allow(allowedErrorSquared(lodSlot), m_sceneFrame);
+      LodState& state = lodSlot.object->getLodState();
+
+      // What a shader displaces or builds from the vertices can differ from the model by more than the level does
+      if (lodSlot.slot < m_slotPipelineTypes.size() && !cullsByBounds(m_slotPipelineTypes[lodSlot.slot]))
+      {
+        state.requireWhole(m_sceneFrame);
+      }
+      else
+      {
+        state.allow(allowedErrorSquared(lodSlot), m_sceneFrame);
+      }
     }
 
     for (const LodSlot& lodSlot : m_lodSlots)
@@ -677,12 +687,6 @@ namespace vke {
   float Renderer3D::allowedErrorSquared(const LodSlot& lodSlot) const
   {
     const uint32_t slot = lodSlot.slot;
-
-    // What a shader displaces or builds from the vertices can differ from the model by more than the level does
-    if (slot < m_slotPipelineTypes.size() && !cullsByBounds(m_slotPipelineTypes[slot]))
-    {
-      return 0.0f;
-    }
 
     const ViewMask viewMask = slotViewMask(slot);
     float drawn = std::numeric_limits<float>::max();

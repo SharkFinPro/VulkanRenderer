@@ -652,7 +652,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   object's world bounds nearest the camera, in every view that draws the object. An object no view draws, but which may
   cast a shadow into one, takes the view that needs the finest. The math is `utilities/LodSelection.h` (engine
   independent, headless test `lodSelection`): squared errors against a squared allowance, so no square root or
-  division per level. A camera inside the bounds, a view without area and values that are not finite give level 0.
+  division per level. A camera inside the bounds allows no error, which gives level 0 or `finestLevel`.
 - The measure takes the object at the middle of the view: at the edge of a wide one an error covers up to
   1 / cos(angle) times as many pixels. It is the simplifier's estimate, not a bound.
 - All views, passes and shadow maps of a frame draw an object at that one level. The passes of a view would z-fight
@@ -663,9 +663,11 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   than it has to be, so one at a boundary does not switch back and forth. The level it had is kept on the object
   (`RenderObject::getLodState`), and counts only if the object was drawn in the frame before.
 - The level is part of a draw's sort key and of `DrawRun`, so instances are drawn together per model and level.
-- Pipelines whose draws displace or emit geometry (those not in `cullsByBounds`) always draw level 0, and so does the
-  [picking pass](mouse-picking.md#how-a-pick-is-made). Rays meet level 0: BLASes, hit shaders and the static shadow
-  BLAS know no levels ([ray query shading](#ray-query-shading) says how the two meet).
+- Pipelines whose draws displace or emit geometry (those not in `cullsByBounds`) require the model itself
+  (`LodState::requireWhole`), and so do a view without area, a model matrix that scales to nothing and values that are
+  not finite: level 0 whatever `finestLevel` is. The [picking pass](mouse-picking.md#how-a-pick-is-made) always draws
+  level 0 too. Rays meet level 0: BLASes, hit shaders and the static shadow BLAS know no levels
+  ([ray query shading](#ray-query-shading) says how the two meet).
 
 ## Two-sided objects
 

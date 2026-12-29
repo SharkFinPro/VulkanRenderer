@@ -211,9 +211,37 @@ namespace {
     check(levelWith(1000.0f, 2) == 3, "one far away is as coarse as without it");
     check(levelWith(1.0f, 9) == 3, "a model without that level is drawn at its coarsest");
 
+    check(levelWith(-1.0f, 2) == 2, "nor is one the camera is inside of");
+
     vke::LodState none;
     none.allow(1.0f, 1);
     check(none.select({}, 1.0f, 9) == 0, "and one without levels whole");
+  }
+
+  // What must be the model itself stays so whatever the finest level
+  void checkWhole()
+  {
+    vke::LodState state;
+    state.allow(1.0f, 1);
+    state.requireWhole(1);
+    state.allow(1.0f, 1);
+    check(state.select(errorsSquared, 1.0f, 2) == 0, "a draw that needs the model itself gets it despite a finest level");
+    check(state.select(errorsSquared, 1.0f, 2) == 0, "and so do the object's other draws of the frame");
+
+    state.allow(1.0f, 2);
+    check(state.select(errorsSquared, 1.0f, 2) == 3, "a later frame without such a draw does not");
+
+    for (const float value : { nan, infinity })
+    {
+      vke::LodState allowed;
+      allowed.allow(1.0f, 1);
+      allowed.allow(value, 1);
+      check(allowed.select(errorsSquared, 1.0f, 2) == 0, "an error that is not finite draws the model itself despite it");
+
+      vke::LodState scaled;
+      scaled.allow(1.0f, 1);
+      check(scaled.select(errorsSquared, value == infinity ? 0.0f : value, 2) == 0, "so does a scale of nothing or none");
+    }
   }
 
   void checkSettings()
@@ -300,6 +328,7 @@ int main()
   checkHysteresis();
   checkSharedState();
   checkCap();
+  checkWhole();
   checkSettings();
   checkErrorBits();
   checkErrorAlpha();

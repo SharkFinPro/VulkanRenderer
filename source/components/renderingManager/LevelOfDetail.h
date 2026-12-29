@@ -14,7 +14,8 @@ namespace vke {
     // 0, or a value that is negative or not finite, draws every model whole and makes no levels.
     float pixelError = 1.0f;
     // The finest level to draw of a model that has it, each about half the triangles of the one before; 0 is the model
-    // itself. For a weak GPU, whatever it looks like near by.
+    // itself. For a weak GPU, whatever it looks like near by. What is drawn with a pipeline that displaces or adds
+    // geometry (curtains, crosses, snake) stays whole.
     uint32_t finestLevel = 0;
 
     [[nodiscard]] bool isEnabled() const

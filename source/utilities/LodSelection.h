@@ -93,33 +93,46 @@ namespace vke {
   }
 
   // The level an object keeps between frames, on the object itself so that no map keyed by object can dangle. In each
-  // frame the renderer calls allow for every submission and view that draws the object, then select, whose level the
-  // whole frame uses: every pass, view and shadow map draws the same triangles.
+  // frame the renderer calls allow or requireWhole for every submission of the object, then select, whose level the whole
+  // frame uses: every pass, view and shadow map draws the same triangles.
   struct LodState {
     uint64_t frame = 0;
     float allowedSquared = 0.0f;
+    // Whether the frame needs the model itself, which the finest level to draw does not override
+    bool whole = false;
     uint8_t level = 0;
     // Whether level, until select replaces it, is the one the frame before drew
     bool hasLevel = false;
     bool selected = false;
 
-    // allowed is a squared error in world units; the smallest of a frame counts. Frames are counted from 1.
+    // allowed is a squared error in world units; the smallest of a frame counts, and one that is not finite requires the
+    // model itself. Frames are counted from 1.
     void allow(const float allowed,
                const uint64_t currentFrame)
     {
-      if (frame != currentFrame)
-      {
-        hasLevel = selected && frame + 1 == currentFrame;
-        selected = false;
-        frame = currentFrame;
-        allowedSquared = std::numeric_limits<float>::max();
-      }
+      beginFrame(currentFrame);
 
-      allowedSquared = std::min(allowedSquared, std::isfinite(allowed) ? allowed : 0.0f);
+      if (std::isfinite(allowed))
+      {
+        allowedSquared = std::min(allowedSquared, allowed);
+      }
+      else
+      {
+        whole = true;
+      }
+    }
+
+    // In place of allow, for a draw that no coarser level can stand in for
+    void requireWhole(const uint64_t currentFrame)
+    {
+      beginFrame(currentFrame);
+
+      whole = true;
     }
 
     // The level for this frame. scaleSquared is largestScaleSquared of the model matrix. finest is the finest level
-    // to draw, for a model that has it.
+    // to draw, for a model that has it; it applies to an allowed error of 0 too, but not where the model itself is
+    // required or the scale is no usable number.
     uint32_t select(const std::span<const float> errorsSquared,
                     const float scaleSquared,
                     const uint32_t finest)
@@ -129,7 +142,17 @@ namespace vke {
         return level;
       }
 
+      selected = true;
+
       const float allowedLocal = allowedSquared / scaleSquared;
+
+      if (whole || !std::isfinite(allowedLocal))
+      {
+        level = 0;
+
+        return level;
+      }
+
       const uint32_t coarsest = coarsestLod(errorsSquared, allowedLocal);
       uint32_t chosen = coarsest;
 
@@ -142,9 +165,23 @@ namespace vke {
       const auto levelCount = static_cast<uint32_t>(errorsSquared.size());
 
       level = static_cast<uint8_t>(std::max(chosen, std::min(finest, levelCount)));
-      selected = true;
 
       return level;
+    }
+
+  private:
+    void beginFrame(const uint64_t currentFrame)
+    {
+      if (frame == currentFrame)
+      {
+        return;
+      }
+
+      hasLevel = selected && frame + 1 == currentFrame;
+      selected = false;
+      whole = false;
+      frame = currentFrame;
+      allowedSquared = std::numeric_limits<float>::max();
     }
   };
 
