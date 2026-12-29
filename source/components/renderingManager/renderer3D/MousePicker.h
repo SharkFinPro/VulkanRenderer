@@ -129,14 +129,12 @@ namespace vke {
     void updateCanMousePick();
 
     // mousePicked may be null; otherwise it is set to whether the object was under the cursor in the frame the readback
-    // describes (see getPickResult), on every submission of that object this frame. An alpha-tested object is picked
-    // only where its texture is opaque enough, matching how it is drawn. slot is the object table slot of the render
-    // submission this is for (Renderer3D submits the object for rendering first). Returns the picking id the table
-    // entry of that slot must carry, which the picking shaders write. Returns 0 (nothing recorded) when the frame is not
-    // picking.
+    // describes (see getPickResult), on every submission of that object this frame. slot is the object table slot of
+    // the render submission this is for (Renderer3D submits the object for rendering first). Returns the picking id the
+    // table entry of that slot must carry, which the picking shaders write. Returns 0 (nothing recorded) when the frame
+    // is not picking.
     [[nodiscard]] uint32_t renderObject(const std::shared_ptr<RenderObject>& renderObject,
                                         bool* mousePicked,
-                                        bool alphaTested,
                                         uint32_t slot);
 
     // The same for a volume surface submission; the picking id comes from the surface's table entry, shared by its chunks.
@@ -159,7 +157,6 @@ namespace vke {
     struct PickEntry {
       std::shared_ptr<RenderObject> object;
       uint32_t slot;
-      bool alphaTested;
       // Set for a volume surface, which has no render object or slot of its own
       std::shared_ptr<VolumeSurface> surface = nullptr;
     };

@@ -1,0 +1,24 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_tracing : require
+#extension GL_EXT_nonuniform_qualifier : require
+#include "RayCone.glsl"
+#include "RayPayload.glsl"
+#include "HitGeometry.glsl"
+
+// Passes the rays through the clear texels of a cut-out object, the only object instances that are not opaque
+
+layout(location = 0) rayPayloadInEXT RayPayload payload;
+
+hitAttributeEXT vec2 barycentrics;
+
+void main()
+{
+  const float width = coneWidthAt(payload.coneWidth, payload.coneSpread, gl_HitTEXT);
+
+  if (!passesCutout(gl_InstanceCustomIndexEXT, gl_PrimitiveID, barycentrics, gl_ObjectToWorldEXT,
+                    gl_WorldRayDirectionEXT, width))
+  {
+    ignoreIntersectionEXT;
+  }
+}

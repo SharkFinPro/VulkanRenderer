@@ -24,6 +24,8 @@ struct MeshInfo {
   float refractivity;
   float indexOfRefraction;
   uint flags;
+  // Rays pass the texels of the texture at textureIndex with less alpha; 0 for an opaque instance
+  float alphaCutoff;
 };
 
 // MeshInfo.flags: a two-sided object, whose back faces rays hit too
@@ -45,47 +47,89 @@ layout(binding = 5, set = 0) readonly buffer MeshInfoBuffer {
 #include "HitAttributes.glsl"
 #include "TracedTextures.glsl"
 
-// The attributes at a hit of the ray, whose cone is hitWidth wide there
-HitAttributes hitAttributes(MeshInfo info, uint primitive, vec2 barycentrics, mat4x3 objectToWorld, mat4x3 worldToObject,
-                            vec3 rayDirection, float hitWidth)
+// What a hit needs of its triangle: the corners, their weights, and where the textures are sampled
+struct HitTriangle {
+  Vertex v0;
+  Vertex v1;
+  Vertex v2;
+  vec3 bary;
+  vec2 texCoord;
+  // The pixel's footprint on the triangle, as texture gradients for the anisotropic filtering raster has
+  vec2 gradAcross;
+  vec2 gradAlong;
+};
+
+// The triangle of a hit of the ray, whose cone is hitWidth wide there
+HitTriangle hitTriangle(MeshInfo info, uint primitive, vec2 barycentrics, mat4x3 objectToWorld, vec3 rayDirection,
+                        float hitWidth)
 {
-  const vec3 bary = vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
+  HitTriangle tri;
+  tri.bary = vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
 
   const uint i0 = indices[info.indexOffset + primitive * 3 + 0];
   const uint i1 = indices[info.indexOffset + primitive * 3 + 1];
   const uint i2 = indices[info.indexOffset + primitive * 3 + 2];
 
-  const Vertex v0 = vertices[info.vertexOffset + i0];
-  const Vertex v1 = vertices[info.vertexOffset + i1];
-  const Vertex v2 = vertices[info.vertexOffset + i2];
+  tri.v0 = vertices[info.vertexOffset + i0];
+  tri.v1 = vertices[info.vertexOffset + i1];
+  tri.v2 = vertices[info.vertexOffset + i2];
 
-  const vec3 normal = normalize(bary.x * v0.normal   + bary.y * v1.normal   + bary.z * v2.normal);
-  const vec2 modelTexCoord = bary.x * v0.texCoord + bary.y * v1.texCoord + bary.z * v2.texCoord;
-  const vec2 texCoord = transformTextureCoord(modelTexCoord, info.textureTransform);
+  const vec2 modelTexCoord =
+    tri.bary.x * tri.v0.texCoord + tri.bary.y * tri.v1.texCoord + tri.bary.z * tri.v2.texCoord;
+  tri.texCoord = transformTextureCoord(modelTexCoord, info.textureTransform);
 
-  // The pixel's footprint on the triangle, as texture gradients for the anisotropic filtering raster has
   const mat3 linear = mat3(objectToWorld);
-  const vec3 edge1 = linear * (v1.pos - v0.pos);
-  const vec3 edge2 = linear * (v2.pos - v0.pos);
+  const vec3 edge1 = linear * (tri.v1.pos - tri.v0.pos);
+  const vec3 edge2 = linear * (tri.v2.pos - tri.v0.pos);
   const vec3 faceNormal = normalize(cross(edge1, edge2));
   const vec3 across = coneAcrossAxis(rayDirection, faceNormal, hitWidth);
   const vec3 along = coneAlongAxis(rayDirection, faceNormal, hitWidth);
+  const vec2 uvEdge1 = tri.v1.texCoord - tri.v0.texCoord;
+  const vec2 uvEdge2 = tri.v2.texCoord - tri.v0.texCoord;
   // The gradients take the transform's scale too, which picks the mip level
   const vec2 scale = info.textureTransform.xy;
-  const vec2 gradAcross =
-    scale * footprintGradient(across, edge1, edge2, v1.texCoord - v0.texCoord, v2.texCoord - v0.texCoord);
-  const vec2 gradAlong =
-    scale * footprintGradient(along, edge1, edge2, v1.texCoord - v0.texCoord, v2.texCoord - v0.texCoord);
+  tri.gradAcross = scale * footprintGradient(across, edge1, edge2, uvEdge1, uvEdge2);
+  tri.gradAlong = scale * footprintGradient(along, edge1, edge2, uvEdge1, uvEdge2);
 
-  const vec3 localPos = bary.x * v0.pos + bary.y * v1.pos + bary.z * v2.pos;
+  return tri;
+}
+
+// The attributes at a hit of the ray, whose cone is hitWidth wide there
+HitAttributes hitAttributes(MeshInfo info, uint primitive, vec2 barycentrics, mat4x3 objectToWorld,
+                            mat4x3 worldToObject, vec3 rayDirection, float hitWidth)
+{
+  const HitTriangle tri = hitTriangle(info, primitive, barycentrics, objectToWorld, rayDirection, hitWidth);
+
+  const vec3 normal = normalize(tri.bary.x * tri.v0.normal + tri.bary.y * tri.v1.normal + tri.bary.z * tri.v2.normal);
+  const vec3 localPos = tri.bary.x * tri.v0.pos + tri.bary.y * tri.v1.pos + tri.bary.z * tri.v2.pos;
 
   HitAttributes hit;
   hit.position = vec3(objectToWorld * vec4(localPos, 1.0));
   hit.normal = normalize(normal * mat3(worldToObject));
-  hit.color = textureGrad(textures[nonuniformEXT(info.textureIndex)], texCoord, gradAcross, gradAlong).rgb;
-  hit.specular = textureGrad(textures[nonuniformEXT(info.specularIndex)], texCoord, gradAcross, gradAlong).rgb;
+  hit.color = textureGrad(textures[nonuniformEXT(info.textureIndex)], tri.texCoord, tri.gradAcross, tri.gradAlong).rgb;
+  hit.specular = textureGrad(textures[nonuniformEXT(info.specularIndex)], tri.texCoord, tri.gradAcross,
+                             tri.gradAlong).rgb;
 
   return hit;
 }
+
+// Whether the ray meets a cut-out object's surface at this hit rather than passing through a clear texel, as the raster
+// passes discard them. instance is its custom index.
+bool passesCutout(uint instance, uint primitive, vec2 barycentrics, mat4x3 objectToWorld, vec3 rayDirection,
+                  float hitWidth)
+{
+  const MeshInfo info = meshInfos[instance];
+  const HitTriangle tri = hitTriangle(info, primitive, barycentrics, objectToWorld, rayDirection, hitWidth);
+
+  return textureGrad(textures[nonuniformEXT(info.textureIndex)], tri.texCoord, tri.gradAcross, tri.gradAlong).a >=
+         info.alphaCutoff;
+}
+
+// The same for the candidate of a ray query, whose triangle candidates that are not foliage are cut-out objects
+#define VKE_CANDIDATE_PASSES_CUTOUT(query, rayDirection, hitWidth)                  \
+  passesCutout(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),         \
+               rayQueryGetIntersectionPrimitiveIndexEXT(query, false),              \
+               rayQueryGetIntersectionBarycentricsEXT(query, false),                \
+               rayQueryGetIntersectionObjectToWorldEXT(query, false), rayDirection, hitWidth)
 
 #endif

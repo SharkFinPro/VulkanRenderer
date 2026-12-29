@@ -1,6 +1,7 @@
 #include "ObjectMaterial.glsl"
 #include "../common/GBufferOutput.glsl"
 #include "../common/TwoSided.glsl"
+#include "../common/AlphaCutoff.glsl"
 
 // The surface objects.frag lights, written instead of lit
 
@@ -11,12 +12,19 @@ layout(location = 3) in vec3 fragNormal;
 #ifdef VKE_GBUFFER_REFLECTIVITY
 layout(location = 4) flat in float fragReflectivity;
 #endif
+layout(location = 5) flat in float fragAlphaCutoff;
 
 void main()
 {
   vec3 texColor;
   vec3 specColor;
   sampleObjectMaterial(fragTexCoord, texColor, specColor);
+
+  // As objects.frag cuts it out
+  if (isAlphaCutout && texture(texSampler, fragTexCoord).a < fragAlphaCutoff)
+  {
+    discard;
+  }
 
   writeGBuffer(velocityFromClip(currentClip, previousClip), texColor, specColor,
                normalize(twoSidedFragmentNormal(fragNormal)));

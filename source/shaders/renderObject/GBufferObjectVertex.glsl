@@ -16,6 +16,7 @@ layout(location = 3) out vec3 fragNormal;
 #ifdef VKE_GBUFFER_REFLECTIVITY
 layout(location = 4) flat out float fragReflectivity;
 #endif
+layout(location = 5) flat out float fragAlphaCutoff;
 
 void main()
 {
@@ -25,6 +26,7 @@ void main()
   currentClip = velocityCamera.viewProjection * (objects[object].model * position);
   previousClip = velocityCamera.previousViewProjection * (previousModels[object] * position);
   fragTexCoord = transformTextureCoord(inTexCoord, objects[object].textureTransform);
+  fragAlphaCutoff = objects[object].alphaCutoff;
   fragNormal = twoSidedVertexNormal(mat3(objects[object].normalMatrix) * inNormal, object);
 #ifdef VKE_GBUFFER_REFLECTIVITY
   fragReflectivity = objects[object].reflectivity;

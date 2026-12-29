@@ -250,7 +250,8 @@ Lights are told apart by `Light::getId`, which is never reused.
 ## Point light shadows
 
 A point light renders its cube map one face at a time (a 2D view per layer, `ImageResource::getFaceImageView`), each
-face drawing only its own culled list with `Shadow.vert` and no fragment shader: the face's view-projection is
+face drawing only its own culled list with `Shadow.vert` and no fragment shader
+([cut-out casters](rendering.md#alpha-cutout) aside, in every shadow map type): the face's view-projection is
 pushed, and the depth is the hardware's, reversed (near plane 1, shadow range 0,
 `PointLight::getLightViewProjectionMatrices`) so 32-bit float depth stays precise across the range.
 `pointLightShadow` in `SceneLighting.glsl` rebuilds that depth from the major-axis distance (the near plane comes in
@@ -281,6 +282,8 @@ where the noise reaches them.
   (`ShadowCascade::texelSize`).
 - `Light::setShadowBias` (`ShadowBias`, in texels; the defaults live in `ShadowBias.h`) sets the three terms per
   light, and they travel in each shadow entry's `bias`; the lookups take the unit shading normal.
+
+A [cut-out object](rendering.md#alpha-cutout) casts the shadow of its cut-out shape, raster and traced.
 
 A [two-sided object](rendering.md#two-sided-objects) casts from both faces, and as a receiver its offsets follow the
 normal turned toward the viewer. Its unlit face looks away from the light, so it takes no diffuse from it.

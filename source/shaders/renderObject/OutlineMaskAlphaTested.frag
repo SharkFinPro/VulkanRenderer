@@ -1,6 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-#include "../common/AlphaCutoff.glsl"
+#include "CutoutPixel.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D texSampler;
 
@@ -17,7 +17,7 @@ layout(location = 0) out uint outMask;
 void main()
 {
   // The same cutout as the object's own shader, so the mask follows the visible shape
-  if (texture(texSampler, fragTexCoord).a < ALPHA_CUTOFF)
+  if (isCutOut(texture(texSampler, fragTexCoord).a))
   {
     discard;
   }

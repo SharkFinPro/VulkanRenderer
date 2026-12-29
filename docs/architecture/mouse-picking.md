@@ -16,7 +16,8 @@ and update it in the same change when that behavior moves. The pick request book
   later as an alternative backend).
 - The picking pass draws only the submissions whose view mask includes the picking view, so an object hidden from a view
   cannot be picked in it ([rendering.md](rendering.md#view-masks)).
-- Alpha-cutout objects (`usesAlphaCutout`) draw with the `mousePickingAlphaTested` pipeline so transparent texels
+- Alpha-cutout objects (`texturedPlane`, and an `object` submission with an
+  [alpha cutoff](rendering.md#alpha-cutout)) draw with the `mousePickingAlphaTested` pipeline so transparent texels
   aren't pickable, at the coordinates the [texture transform](rendering.md#texture-transform) gives, so picking
   follows a moved or scrolled texture.
 - The cursor comes from `ImGui::GetIO().MousePos`, an absolute screen coordinate once viewports are enabled, rather

@@ -34,6 +34,7 @@ layout(constant_id = 1) const bool hasFoliage = false;
 layout(constant_id = 2) const bool hasVolume = false;
 layout(constant_id = 3) const bool hasManyLights = false;
 layout(constant_id = 4) const bool hasTwoSided = false;
+layout(constant_id = 5) const bool hasAlphaCutouts = false;
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
@@ -199,6 +200,7 @@ void main()
 
     reflectivity = specular.a;
     coneWidth = coneWidthAt(0.0, coneSpread, hitDistance);
+    tracedConeWidth = coneWidth;
   }
 #endif
 
@@ -219,16 +221,29 @@ void main()
 
     if (traceNext)
     {
-      // Rays inside glass must see the back faces; only foliage is not opaque, and a candidate only where it is cut out
+      // Rays inside glass must see the back faces; only foliage and cut-out objects are not opaque, and their
+      // candidates hit only where the texture is not clear
       const uint facing = hasGlass && insideGlass ? gl_RayFlagsNoneEXT : gl_RayFlagsCullBackFacingTrianglesEXT;
-      const uint opacity = hasFoliage ? gl_RayFlagsNoneEXT : gl_RayFlagsOpaqueEXT;
+      const uint opacity = hasFoliage || hasAlphaCutouts ? gl_RayFlagsNoneEXT : gl_RayFlagsOpaqueEXT;
 
       rayQueryEXT query;
       rayQueryInitializeEXT(query, tlas, facing | opacity, camera.cullMask, rayOrigin, tMin, rayDirection, tMax);
 
       while (rayQueryProceedEXT(query))
       {
-        if (hasFoliage)
+        if (hasAlphaCutouts &&
+            (!hasFoliage ||
+             rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) != foliageHitGroup))
+        {
+          // As object.rahit
+          const float width = coneWidthAt(coneWidth, coneSpread, rayQueryGetIntersectionTEXT(query, false));
+
+          if (VKE_CANDIDATE_PASSES_CUTOUT(query, rayDirection, width))
+          {
+            rayQueryConfirmIntersectionEXT(query);
+          }
+        }
+        else if (hasFoliage)
         {
           // As foliage.rahit passes the rays through the clear texels
           const float width = coneWidthAt(coneWidth, coneSpread, rayQueryGetIntersectionTEXT(query, false));
@@ -263,6 +278,7 @@ void main()
                               ? rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, true)
                               : 0u;
         coneWidth = coneWidthAt(coneWidth, coneSpread, hitDistance);
+        tracedConeWidth = coneWidth;
 
 #ifdef VKE_PRIMARY_RAY_QUERY
         if (level == 1)

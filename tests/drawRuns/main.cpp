@@ -188,11 +188,11 @@ namespace {
   void checkSidedness()
   {
     std::vector<vke::DrawItem> items {
-      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 0, .twoSided = 1 },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 0, .variant = vke::s_twoSidedVariantBit },
       { .model = model(0), .material = material(0), .maskValue = 0, .slot = 1 },
-      { .model = model(1), .material = material(1), .maskValue = 0, .slot = 2, .twoSided = 1 },
+      { .model = model(1), .material = material(1), .maskValue = 0, .slot = 2, .variant = vke::s_twoSidedVariantBit },
       { .model = model(1), .material = material(1), .maskValue = 0, .slot = 3 },
-      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 4, .twoSided = 1 }
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 4, .variant = vke::s_twoSidedVariantBit }
     };
     std::vector<vke::DrawRun> runs;
     std::array<uint32_t, 5> slots {};
@@ -200,17 +200,50 @@ namespace {
     [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 0, runs);
 
     check(runs.size() == 4, "sidedness starts a new run");
-    check(runs.size() == 4 && !runs[0].twoSided && !runs[1].twoSided && runs[2].twoSided && runs[3].twoSided,
+    check(runs.size() == 4 && !vke::variantOf(runs[0]).twoSided && !vke::variantOf(runs[1]).twoSided &&
+          vke::variantOf(runs[2]).twoSided && vke::variantOf(runs[3]).twoSided,
           "one-sided runs come first");
 
     uint32_t twoSidedInstances = 0;
 
     for (const vke::DrawRun& run : runs)
     {
-      twoSidedInstances += run.twoSided ? run.instanceCount : 0u;
+      twoSidedInstances += vke::variantOf(run).twoSided ? run.instanceCount : 0u;
     }
 
     check(twoSidedInstances == 3, "two-sided objects that share a model and material share a run");
+  }
+
+  // Cut-out draws sample their material, so they never share a run with opaque ones; a list's cut-out runs follow all
+  // its opaque ones, and each of the four variants is one stretch
+  void checkAlphaCutout()
+  {
+    std::vector<vke::DrawItem> items {
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 0,
+        .variant = vke::s_twoSidedVariantBit | vke::s_alphaCutoutVariantBit },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 1,
+        .variant = vke::s_alphaCutoutVariantBit },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 2, .variant = vke::s_twoSidedVariantBit },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 3 },
+      { .model = model(0), .material = material(1), .maskValue = 0, .slot = 4,
+        .variant = vke::s_alphaCutoutVariantBit },
+      { .model = model(0), .material = material(0), .maskValue = 0, .slot = 5,
+        .variant = vke::s_alphaCutoutVariantBit }
+    };
+    std::vector<vke::DrawRun> runs;
+    std::array<uint32_t, 6> slots {};
+
+    [[maybe_unused]] const uint32_t end = vke::buildDrawRuns(items, slots, 0, runs);
+
+    check(runs.size() == 5, "the cutout and the material of cut-out draws start runs");
+    check(runs.size() == 5 && vke::variantOf(runs[0]) == vke::PipelineVariant {} &&
+          vke::variantOf(runs[1]) == vke::PipelineVariant { .twoSided = true } &&
+          vke::variantOf(runs[2]) == vke::PipelineVariant { .alphaCutout = true } &&
+          vke::variantOf(runs[3]) == vke::PipelineVariant { .alphaCutout = true } &&
+          vke::variantOf(runs[4]) == vke::PipelineVariant { .twoSided = true, .alphaCutout = true },
+          "variants are contiguous, opaque before cut out");
+    check(runs.size() == 5 && runs[2].instanceCount == 2 && runs[2].material == material(0),
+          "cut-out draws that share a material share a run");
   }
 
   void checkAppendsToRuns()
@@ -420,6 +453,7 @@ int main()
   checkGroupsByMaterialThenModel();
   checkMaskValueBreaksRuns();
   checkSidedness();
+  checkAlphaCutout();
   checkAppendsToRuns();
   checkParametersBreakRuns();
   checkMeshBreaksRuns();

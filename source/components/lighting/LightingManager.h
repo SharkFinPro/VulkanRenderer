@@ -172,7 +172,8 @@ namespace vke {
                                      std::span<const std::vector<DrawRun>> directionalLightRuns,
                                      std::span<const std::vector<DrawRun>> volumeDirectionalLightRuns,
                                      std::span<const DirectionalCascades> cascades,
-                                     vk::DescriptorSet sceneDescriptorSet) const;
+                                     vk::DescriptorSet sceneDescriptorSet,
+                                     uint32_t currentFrame) const;
 
   protected:
     void destroyVulkanObjects() override;
@@ -318,7 +319,8 @@ namespace vke {
                                     const std::shared_ptr<PipelineManager>& pipelineManager,
                                     std::span<const std::vector<DrawRun>> faceRuns,
                                     std::span<const std::vector<DrawRun>> volumeFaceRuns,
-                                    vk::DescriptorSet sceneDescriptorSet) const;
+                                    vk::DescriptorSet sceneDescriptorSet,
+                                    uint32_t currentFrame) const;
 
     void renderSpotLightShadowMaps(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                    const std::shared_ptr<PipelineManager>& pipelineManager,

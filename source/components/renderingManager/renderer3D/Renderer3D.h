@@ -231,6 +231,11 @@ namespace vke {
     [[nodiscard]] bool prepareRayTracing(const RenderInfo* renderInfo,
                                          const std::shared_ptr<PipelineManager>& pipelineManager);
 
+    // The cutoff the traced views cut the traced object at this index with, 0 for none
+    [[nodiscard]] float tracedAlphaCutoff(size_t object) const;
+
+    [[nodiscard]] bool tracesAlphaCutouts() const;
+
     // Traces the view into the images of rayTracingOutputDescriptorSet, after prepareRayTracing returned true and
     // recordViewUniforms recorded the view's camera with rayTracing set, as RenderInfo::rayPath says. gbufferSet is the
     // view's G-buffer set, recorded for this frame, for RayTracedPath::rayQueryGBuffer, else null.
@@ -459,6 +464,10 @@ namespace vke {
     // submissions
     std::vector<ViewMask> m_rayTracedViewMasks;
 
+    // The pipeline of each traced object's entry submission, and the cutoff it applies this frame
+    std::vector<PipelineType> m_rayTracedPipelineTypes;
+    std::vector<float> m_rayTracedAlphaCutoffs;
+
     // The views that draw a traced object with a pipeline the G-buffer does not hold
     ViewMask m_forwardSceneViews = ViewMask::none();
 
@@ -544,14 +553,17 @@ namespace vke {
     struct SlotKey {
       const Model* model;
       const Material* material;
-      bool twoSided;
+      uint32_t variant; // DrawItem::variant
     };
 
     std::vector<SlotKey> m_slotKeys;
 
+    // By submission slot, the pipeline each was submitted with
+    std::vector<PipelineType> m_slotPipelineTypes;
+
     // Scratch: this frame's submitted objects drawn with an alpha cutout pipeline, sorted, which the outline mask
     // cuts out the same way
-    std::vector<const RenderObject*> m_alphaCutoutObjects;
+    std::vector<std::pair<const RenderObject*, AlphaCutout>> m_alphaCutoutObjects;
 
     // Each outlined object with its value in the mask, which is its color's index plus one (zero is no outline), and the
     // views the outline is drawn in
@@ -786,7 +798,8 @@ namespace vke {
     void writeObjectEntry(ObjectData& entry,
                           glm::mat4* previousEntry,
                           const RenderObject& object,
-                          uint32_t pickId);
+                          uint32_t pickId,
+                          AlphaCutout cutout);
 
     // Counts the frame, decides m_velocityActive from the views and, when it holds, makes the frame's previous model
     // buffer fit objectCount entries
@@ -851,8 +864,11 @@ namespace vke {
                                          const Frustum& camera,
                                          ViewMask view);
 
-    // Fills m_alphaCutoutObjects, which the views' outline lists cut out by
-    void gatherAlphaCutoutObjects();
+    // How a render submission is cut out, noting a cut-out object in m_alphaCutoutObjects, which the views' outline lists cut out by
+    [[nodiscard]] AlphaCutout collectAlphaCutout(uint32_t slot);
+
+    // How an outlined object is cut out, with a cutoff of 0 for none
+    [[nodiscard]] AlphaCutout outlineAlphaCutout(const RenderObject* object) const;
 
     [[nodiscard]] uint32_t buildOutlineRuns(std::span<uint32_t> drawSlots,
                                             uint32_t offset,

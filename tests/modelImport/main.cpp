@@ -203,6 +203,16 @@ namespace {
     check(load(writeObj(directory, "mixed.gltf", gltf(mixed))).doubleSided, "gltf: one double-sided material");
     check(!load(writeObj(directory, "obj.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")).doubleSided,
           "obj: nothing says double-sided");
+
+  // glTF's alphaMode MASK reports its cutoff (0.5 unless given), the largest of the materials', and nothing else does
+  const std::string blended = R"({"name":"a","alphaMode":"BLEND","alphaCutoff":0.7},{"name":"b"})";
+  const std::string masked = R"({"name":"a","alphaMode":"MASK"},{"name":"b"})";
+  const std::string twoMasks =
+    R"({"name":"a","alphaMode":"MASK","alphaCutoff":0.25},{"name":"b","alphaMode":"MASK","alphaCutoff":0.75})";
+  check(load(writeObj(directory, "blend.gltf", gltf(blended))).alphaCutoff == 0.0f, "gltf: blended is not a mask");
+  check(load(writeObj(directory, "mask.gltf", gltf(masked))).alphaCutoff == 0.5f, "gltf: a mask's default cutoff");
+  check(load(writeObj(directory, "masks.gltf", gltf(twoMasks))).alphaCutoff == 0.75f, "gltf: the largest cutoff");
+  check(load(directory / "obj.obj").alphaCutoff == 0.0f, "obj: nothing says masked");
   }
 
   void checkLinesAndPoints(const std::filesystem::path& directory)

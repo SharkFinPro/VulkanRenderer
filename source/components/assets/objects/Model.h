@@ -54,6 +54,10 @@ namespace vke {
     // such material says it for the whole model. Nothing turns it on by itself: pass it to RenderObject::setTwoSided.
     [[nodiscard]] bool isDoubleSided() const;
 
+    // The cutoff of a material the model file marks alpha masked (glTF's alphaMode MASK and alphaCutoff), else 0; the
+    // largest one where several do. Nothing applies it by itself: pass it to RenderObject::setAlphaCutoff.
+    [[nodiscard]] float getAlphaCutoff() const;
+
     // Local-space bounds of the vertex positions.
     [[nodiscard]] const AABB& getBounds() const;
 
@@ -65,6 +69,7 @@ namespace vke {
     std::vector<uint32_t> m_indices;
     AABB m_bounds;
     bool m_doubleSided = false;
+    float m_alphaCutoff = 0.0f;
 
     PooledMemory m_vertexBufferMemory;
     vk::raii::Buffer m_vertexBuffer = nullptr;

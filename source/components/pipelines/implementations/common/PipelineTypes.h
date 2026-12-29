@@ -139,6 +139,23 @@ namespace vke {
     return std::ranges::find(twoSidedPipelineTypes, pipelineType) != twoSidedPipelineTypes.end();
   }
 
+  // The pipelines PipelineManager also builds alpha cutout variants of (one-sided, and two-sided where it has a
+  // two-sided one), which sample the material's texture and discard below the object's cutoff. The passes that have no
+  // entry here draw cut-out objects with a pipeline of their own that already samples it (the outline mask).
+  inline constexpr std::array alphaCutoutPipelineTypes {
+    PipelineType::gbufferObject,
+    PipelineType::gbufferObjectTraced,
+    PipelineType::object,
+    PipelineType::pointLightShadowMap,
+    PipelineType::shadow,
+    PipelineType::velocityObjectCullBack
+  };
+
+  [[nodiscard]] constexpr bool hasAlphaCutoutVariant(const PipelineType pipelineType)
+  {
+    return std::ranges::find(alphaCutoutPipelineTypes, pipelineType) != alphaCutoutPipelineTypes.end();
+  }
+
   // The main pass pipeline of volume surfaces and its variants for the shadow, picking and outline mask passes. Surfaces
   // are drawn with Renderer3D::renderVolumeSurface, not renderObject.
   [[nodiscard]] constexpr bool isVolumeSurfacePipeline(const PipelineType pipelineType)
@@ -187,6 +204,41 @@ namespace vke {
   [[nodiscard]] constexpr bool usesAlphaCutout(const PipelineType pipelineType)
   {
     return pipelineType == PipelineType::texturedPlane;
+  }
+
+  // The alpha below which a submission with this pipeline cuts its texture out, 0 for none: the object's
+  // (RenderObject::setAlphaCutoff) under `object`, and texturedPlane's own (ALPHA_CUTOFF in common/AlphaCutoff.glsl).
+  // The other pipelines draw their surface whole, in every pass alike.
+  inline constexpr float s_texturedPlaneAlphaCutoff = 0.5f;
+
+  [[nodiscard]] constexpr float appliedAlphaCutoff(const PipelineType pipelineType, const float objectAlphaCutoff)
+  {
+    if (usesAlphaCutout(pipelineType))
+    {
+      return s_texturedPlaneAlphaCutoff;
+    }
+
+    return pipelineType == PipelineType::object ? objectAlphaCutoff : 0.0f;
+  }
+
+  // How a submission is cut out (Renderer3D). Ordered so that of an object's submissions one drawn from both sides is
+  // first, which is the one its outline follows.
+  struct AlphaCutout {
+    // The passes that draw both sides whatever the pipeline (picking and the outline mask) leave the back faces out
+    bool cullsBack = false;
+    float cutoff = 0.0f;
+
+    [[nodiscard]] auto operator<=>(const AlphaCutout&) const = default;
+  };
+
+  // The back faces are left out where the submission's own pipeline culls them; texturedPlane draws both sides
+  [[nodiscard]] constexpr AlphaCutout alphaCutoutOf(const PipelineType pipelineType,
+                                                    const float objectAlphaCutoff,
+                                                    const bool twoSided)
+  {
+    const float cutoff = appliedAlphaCutoff(pipelineType, objectAlphaCutoff);
+
+    return { .cullsBack = cutoff > 0.0f && !twoSided && !usesAlphaCutout(pipelineType), .cutoff = cutoff };
   }
 
   // The velocity prepass pipeline that stands for a main pass pipeline. pushesConstants says whether its layout

@@ -215,8 +215,9 @@ the transform.
   draw lists (`Renderer3D::renderVelocity`; nothing is culled or sorted again) and draws the opaque geometry through
   the velocity variants (`velocityPipelineFor` in `PipelineTypes.h`, which also says whether the variant declares the
   main pipeline's push constants): object, ellipticalDots, noisyEllipticalDots and cubeMap share
-  `velocityObjectCullBack`; magnifyWhirlMosaic has `velocityObject`; texturedPlane has `velocityTexturedPlane` (alpha
-  below `ALPHA_CUTOFF` discarded, its material at set 1); curtain and bumpyCurtain have `velocityCurtain`, which
+  `velocityObjectCullBack`; magnifyWhirlMosaic has `velocityObject`; texturedPlane has `velocityTexturedPlane`, which,
+  as the [cut-out](#alpha-cutout) variant of `velocityObjectCullBack`, reads the material at set 1 and discards; curtain
+  and bumpyCurtain have `velocityCurtain`, which
   displaces with the same `curtainPosition` and is the only variant that pushes the main pipeline's constants (the
   others' are fragment-only); volume surfaces have `velocityVolumeSurface`; swordferns draw through the foliage
   pipeline's own velocity pipeline (`FoliagePipeline::beginVelocityRendering`), cut out at `FOLIAGE_DISCARD_ALPHA` and
@@ -529,7 +530,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 ## The scene set
 
 - Every pass that draws render objects reads them from the per-frame scene set (set 0): an object table, one
-  `ObjectData` (model and normal matrices, texture transform, picking id; `ObjectTable.h`,
+  `ObjectData` (model and normal matrices, texture transform, alpha cutoff, picking id; `ObjectTable.h`,
   `shaders/common/SceneData.glsl`) per render submission in submission order, followed by one per `renderOutline`
   submission, then one per volume surface submission ([volume-surfaces.md](volume-surfaces.md)).
 - The table is a persistently mapped storage buffer per frame in flight (grow-only, power-of-two, retired through
@@ -550,7 +551,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   pass, the G-buffer, the textured plane's velocity, cut out picking and outlines), so fragments pay nothing and the
   derivatives are scaled with it; `magnifyWhirlMosaic` applies it where it samples. Traced hits transform the
   interpolated coordinate and scale the gradients that pick the mip level (`HitGeometry.glsl`). A pass that
-  starts to sample an object's texture, such as a cut out shadow, goes through the same include.
+  starts to sample an object's texture goes through the same include.
 - The engine accumulates the scroll (`utilities/TextureScroll.h`, headless test `textureScroll`): at each submission
   `Renderer3D` adds the speed times the time since the last one, on the frame's one clock (the foliage's, taken by
   `createNewFrame`), so all views and passes agree and more submissions add nothing. The distance is kept in double
@@ -571,6 +572,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   same lists) and its volume surface
   chunks nearest first (`sortRunsFrontToBack`, so the early depth test rejects hidden chunk fragments before the lit
   shader runs; each chunk is its own draw, so the order merges nothing); alpha-tested picking by material then model;
+  [cut-out](#alpha-cutout) submissions after the others, by material then model in every list, the shadow ones too;
   the outline mask by mask value then model, opaque outlines first and then the alpha-tested ones by mask value,
   material and model (so where outlines of different colors overlap, an alpha-tested one is drawn over an opaque one).
 - A view's pipeline, volume surface and outline lists, and the picking lists, leave out the submissions whose view mask
@@ -633,7 +635,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - `RenderObject::setTwoSided` draws both faces of an object's triangles, a back face shaded with its normal turned
   toward the viewer. The front is the counter-clockwise side, which the vertex normals point to.
 - Raster passes use a second variant of each pipeline (`hasTwoSidedVariant`), with no culling and with
-  `shaders/common/TwoSided.glsl` compiled in. `DrawItem::twoSided` sorts a list's two-sided runs after its one-sided ones
+  `shaders/common/TwoSided.glsl` compiled in. `DrawItem::variant` sorts a list's two-sided runs after its one-sided ones
   and `bindGraphicsPipeline` switches between the two, so a frame with nothing two-sided records the commands it would
   without the option. The variants are built at startup with the rest.
 - A mirroring model matrix turns the winding around on screen, so the object table marks a mirrored two-sided object
@@ -646,6 +648,29 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   glass as it was; the index of refraction is ignored. Ray query shading holds this as the `twoSided` feature.
 - One-sided objects are unaffected when traced too: their shadow rays hit both faces as they always have, so a
   one-sided sheet casts a traced shadow from behind and no raster one.
+
+## Alpha cutout
+
+- `RenderObject::setAlphaCutoff` cuts out the texels of an object's texture with less alpha; the setter documents the
+  range and that only `object` submissions follow it. `appliedAlphaCutoff` (`PipelineTypes.h`) is that rule, so every
+  pass asks the same question, and it gives `texturedPlane` its fixed 0.5.
+- Color, velocity and shadow passes use further variants of the pipelines in `hasAlphaCutoutVariant`, each one-sided
+  and two-sided (12 pipelines, built at startup), with specialization constant 1 (`shaders/common/AlphaCutoff.glsl`).
+  `DrawItem::variant` also sorts cut-out runs last and splits them by material, shadow runs too, since they sample it;
+  the pipeline switches and the material binds only happen in a list that has one. The other pipelines keep early depth
+  testing, and their shadow draws read positions alone.
+- Picking and the outline mask reuse `texturedPlane`'s alpha-tested pipelines, which draw both sides, and discard the
+  back faces of a one-sided cut-out themselves (`renderObject/CutoutPixel.glsl`).
+- Traced, the object's TLAS instance is `eForceNoOpaque` and its `MeshInfo` carries the cutoff. `object.rahit` (ray
+  tracing pipeline) and the candidate loops of the ray queries (first surfaces, shadows, reflections, refraction and
+  `isTouched`) sample with the gradients a color hit would use and pass the ray through a clear texel. Ray query shading
+  holds this as the `alphaCutouts` feature, so a frame without one forces its queries opaque as before. The ray tracing
+  pipeline is built once, and its shadow queries always allow for candidates. A shadow ray's cone keeps the width it
+  has at the shaded surface.
+- A cut-out caster stays out of the [static shadow BLAS](#ray-tracing), whose triangles are opaque.
+- Limits: coverage is per fragment, with no alpha to coverage, so edges alias under MSAA. A distant cut-out samples
+  smaller mips, whose averaged alpha crosses the cutoff differently, so thin parts thicken or vanish, and the color of
+  clear texels bleeds into the edges unless the image dilates its colors into them.
 
 ## Pipeline parameters
 
@@ -712,10 +737,11 @@ both paths show the same background, and a ray traced frame with nothing to trac
   and does not join again while it lives. If the last rebuild was fewer than 60 frames before, the BLAS is released
   instead, every caster gets its shadow bit back that frame, and the still ones merge again after that gap. An
   application should submit off-screen casters every frame, since a member that is missed once never merges again.
-  Volume surfaces, foliage and the cloud are not merged.
+  Volume surfaces, foliage, the cloud and [cut-out](#alpha-cutout) objects are not merged; one that becomes cut out
+  leaves as a moved one does, but may join again once it is not.
   `EngineConfig::Rendering::mergeStaticShadowCasters` (`RenderingManager::setStaticShadowCasterMerging`) turns it off.
-- Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, the only one not
-  opaque, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
+- Foliage is traced, not drawn over the trace: its generated triangles are one more TLAS instance, not opaque, as a
+  [cut-out](#alpha-cutout) object's is, so camera and secondary rays are not forced opaque ([foliage.md](foliage.md)).
 - View-only geometry (`isViewOnlyPipeline`: `texturedPlane`, rasterized rather than traced, and casting no shadow),
   smoke systems (alpha blended, not in the acceleration structure), particle systems, lines, grid, outlines, on-top
   lines and 2D then draw as in raster, and the view-only objects, smoke, particles, tested and x-ray lines and the grid
@@ -799,8 +825,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   smaller than the hit shaders, so the GPU runs many more threads at once. It writes the same color and depth images
   (general layout, compute writes), so everything after is unchanged, and its span is also named "Trace".
 - What a frame needs beyond opaque objects is a set of specialization constants (`RayQueryFeatures`: glass, foliage,
-  volume surfaces, more lights than cull entries, two-sided objects). `PipelineManager` creates a pipeline for each
-  combination when a frame first uses it, so the rest, the ray stack included, is compiled out.
+  volume surfaces, more lights than cull entries, two-sided objects, alpha cutouts). `PipelineManager` creates a
+  pipeline for each combination when a frame first uses it, so the rest, the ray stack included, is compiled out.
 - The first surface of a pixel comes from the view's [G-buffer](#g-buffer), recorded before the dispatch: `object`
   surfaces, through `gbufferObjectTraced`, which also writes the reflectivity into the specular image's alpha, and
   volume surfaces, which write reflectivity 0 and a color alpha of 0.75 that marks them. Unmarked pixels show the sky.
@@ -850,7 +876,8 @@ outlined objects' own draw calls, without a depth test so the outline shows thro
 border around the masked pixels, inside the scene pass. The mask follows whatever geometry an object's draw call
 produces, so skinned or instanced objects would be outlined without changes here.
 
-An object submitted this frame with an alpha cutout pipeline (`usesAlphaCutout`, e.g. `texturedPlane`) is outlined
+An object submitted this frame with an alpha cutout pipeline (`usesAlphaCutout`, e.g. `texturedPlane`) or with a
+[cutoff](#alpha-cutout) that applies is outlined
 with `outlineMaskAlphaTested`, which samples the material's texture and discards below the cutoff, so the outline
 follows the visible shape rather than the quad. `buildOutlineRuns` finds those objects by looking them up among the
 frame's submissions (a reused, sorted scratch list) and builds a second run list for them, grouped by material too;

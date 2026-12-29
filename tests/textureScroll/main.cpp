@@ -211,7 +211,7 @@ namespace {
           "ObjectData's offsets");
 
     const Layout mesh = layoutOf("rayTracing/HitGeometry.glsl", "MeshInfo");
-    check(mesh.size == 48, "MeshInfo is 48 bytes");
+    check(mesh.size == 64, "MeshInfo is 64 bytes");
     check(mesh.offsets.at("textureTransform") == 0 && mesh.offsets.at("vertexOffset") == 16, "MeshInfo's offsets");
   }
 
@@ -253,7 +253,8 @@ namespace {
       { "renderObject/objects.frag", "sampleObjectMaterial(fragTextureCoord, texColor, specColor);" },
       { "renderObject/GBufferObjectVertex.glsl", vertexTransform },
       { "renderObject/TexturedPlane.vert", vertexTransform },
-      { "renderObject/VelocityObject.vert", vertexTransform },
+      { "renderObject/VelocityObjectVertex.glsl", vertexTransform },
+      { "renderObject/ShadowAlphaCutout.vert", vertexTransform },
       { "renderObject/MousePickingAlphaTested.vert", vertexTransform },
       { "rayTracing/HitGeometry.glsl", "texCoord = transformTextureCoord(modelTexCoord, info.textureTransform);" },
       { "rayTracing/HitGeometry.glsl", "vec2 scale = info.textureTransform.xy;" },
@@ -278,7 +279,7 @@ namespace {
     const std::set<std::string> known { "GBufferObjectFragment.glsl", "MagnifyWhirlMosaic.frag",
                                         "MousePickingAlphaTested.frag", "ObjectMaterial.glsl", "objects.frag",
                                         "OutlineMaskAlphaTested.frag", "TexturedPlane.frag",
-                                        "VelocityTexturedPlane.frag" };
+                                        "ShadowAlphaCutout.frag", "VelocityAlphaCutout.frag" };
     std::set<std::string> found;
 
     for (const auto& entry : std::filesystem::recursive_directory_iterator(VKE_SHADERS))

@@ -18,11 +18,23 @@ layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
 layout(location = 0) rayPayloadInEXT RayPayload payload;
 
-layout(location = 1) rayPayloadEXT bool isShadowed;
+// A shadow ray's payload is a RayPayload too, which object.rahit reads the cone from: hitDistance stays 0 where the ray
+// is stopped, and shadow.rmiss makes it -1
+layout(location = 1) rayPayloadEXT RayPayload shadow;
 
 hitAttributeEXT vec2 barycentrics;
 
 #include "../common/LightBuffers.glsl"
+
+// The cone's width at the hit, which the alpha of a cut-out caster is filtered to, as the ray queries' is
+float casterConeWidth = 0.0;
+
+void armShadowRay()
+{
+  shadow.hitDistance = 0.0;
+  shadow.coneWidth = casterConeWidth;
+  shadow.coneSpread = 0.0;
+}
 
 // Starts off the surface along the normal facing the ray, since facing culling is off and a ray from the hit point could
 // hit its own triangle again
@@ -36,7 +48,7 @@ bool isOccluded(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
   const vec3 origin = fragPos + normal * 0.01;
   const vec3 toLight = lightPosition - origin;
 
-  isShadowed = true;
+  armShadowRay();
   traceRayEXT(
     tlas,
     gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
@@ -51,7 +63,7 @@ bool isOccluded(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
     1
   );
 
-  return isShadowed;
+  return shadow.hitDistance >= 0.0;
 }
 
 // A directional light has no position: the ray along the light vector has no end
@@ -64,7 +76,7 @@ bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLight
 
   const vec3 origin = fragPos + normal * 0.01;
 
-  isShadowed = true;
+  armShadowRay();
   traceRayEXT(
     tlas,
     gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
@@ -79,7 +91,7 @@ bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLight
     1
   );
 
-  return isShadowed;
+  return shadow.hitDistance >= 0.0;
 }
 
 // The share of a positional light that reaches the surface: none behind a solid, else what the cloud lets through
@@ -182,11 +194,11 @@ void main()
 {
   // The level this hit runs at, read before any trace below changes the payload
   const int depth = payload.depth;
+  casterConeWidth = coneWidthAt(payload.coneWidth, payload.coneSpread, gl_HitTEXT);
 
   const HitAttributes hit = volumeHitAttributes(gl_InstanceCustomIndexEXT, gl_PrimitiveID, barycentrics,
                                                 gl_ObjectToWorldEXT, gl_WorldToObjectEXT, gl_WorldRayDirectionEXT,
-                                                coneWidthAt(payload.coneWidth, payload.coneSpread, gl_HitTEXT),
-                                                gl_HitKindEXT == gl_HitKindBackFacingTriangleEXT);
+                                                casterConeWidth, gl_HitKindEXT == gl_HitKindBackFacingTriangleEXT);
   const vec3 fragPos = hit.position;
   const vec3 normal = hit.normal;
   const vec3 albedo = hit.color;

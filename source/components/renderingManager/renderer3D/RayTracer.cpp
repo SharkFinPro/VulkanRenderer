@@ -96,11 +96,15 @@ namespace vke {
                           const std::shared_ptr<PipelineManager>& pipelineManager,
                           const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                           const std::span<const uint32_t> objectInstanceMasks,
+                          const std::span<const float> objectAlphaCutoffs,
                           const std::shared_ptr<Cloud>& cloud,
                           const std::span<const TracedVolumeChunk> volumeChunks,
                           const FoliageSubmissions& foliage)
   {
     assert(objectInstanceMasks.size() == renderObjects.size());
+    assert(objectAlphaCutoffs.size() == renderObjects.size());
+
+    m_objectAlphaCutoffs = objectAlphaCutoffs;
 
     if (renderObjects.empty() && !cloud && volumeChunks.empty() && foliage.empty())
     {
@@ -527,8 +531,11 @@ namespace vke {
         ? objectInstanceMasks[i] & ~s_shadowCasterInstanceMask
         : objectInstanceMasks[i];
 
-      // Both faces of a two-sided object are hit by the rays that cull back faces
-      vk::GeometryInstanceFlagsKHR flags = vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
+      // Only a cut-out object's hits are candidates, which the any hit shader and the ray queries test against its
+      // alpha. Both faces of a two-sided object are hit by the rays that cull back faces.
+      vk::GeometryInstanceFlagsKHR flags = m_objectAlphaCutoffs[i] > 0.0f
+        ? vk::GeometryInstanceFlagBitsKHR::eForceNoOpaque
+        : vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
       if (renderObject->isTwoSided())
       {
         flags |= vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable;
@@ -596,7 +603,8 @@ namespace vke {
         .model = renderObject->getModel().get(),
         .matrix = renderObject->getModelMatrix(),
         .triangleCount = static_cast<uint32_t>(renderObject->getModel()->getIndices().size() / 3),
-        .castsShadows = (objectInstanceMasks[i] & s_shadowCasterInstanceMask) != 0
+        .castsShadows = (objectInstanceMasks[i] & s_shadowCasterInstanceMask) != 0,
+        .alphaCutout = m_objectAlphaCutoffs[i] > 0.0f
       });
     }
 
@@ -952,7 +960,8 @@ namespace vke {
         .reflectivity = renderObject->getReflectivity(),
         .refractivity = renderObject->getRefractivity(),
         .indexOfRefraction = renderObject->getIndexOfRefraction(),
-        .flags = renderObject->isTwoSided() ? s_meshTwoSidedFlag : 0u
+        .flags = renderObject->isTwoSided() ? s_meshTwoSidedFlag : 0u,
+        .alphaCutoff = m_objectAlphaCutoffs[i]
       };
     }
   }
