@@ -41,7 +41,8 @@ it:
 |------|----------------|
 | Frame rate limit | `FrameLimiter`'s wait ([frame-pacing.md](frame-pacing.md)) |
 | Input | Window events and the camera |
-| Begin frame | `FrameScheduler::beginFrame` (Wait for GPU: the frame slot's previous frame), uploads, volume surfaces |
+| Begin frame | `FrameScheduler::beginFrame` (Wait for GPU: the frame slot's previous frame), uploads |
+| Volume surfaces | `AssetManager::updateVolumeSurfaces`: volume meshes, batch swaps and extraction jobs |
 | Compute | Recording and submitting the compute pass |
 | Rendering | Acquire, Views (ImGui layout of the views), Record offscreen (Light hierarchy when ray tracing; Light tiles, only for views reading them), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
 | New frame | ImGui's next frame, clearing the frame's lights and render requests |
@@ -49,7 +50,8 @@ it:
 | Application | Everything until the next `render()`, with the application's own spans nested in it |
 
 A span marked `wait` is time blocked rather than working: the frame rate cap, the GPU freeing a frame slot, swapchain
-acquire and present, and waiting for events while minimized. `cpu.waitMilliseconds` adds them up (a wait inside
+acquire and present, waiting for events while minimized, and Wait to free memory, in whichever span
+[runs out of it](resources.md#running-out-of-memory). `cpu.waitMilliseconds` adds them up (a wait inside
 another wait counts once, `waitMilliseconds`), so `workMilliseconds()` separates a frame limited by pacing or by the
 GPU from one limited by CPU work. An application times its own work with a `CpuProfileScope` between `render()`
 calls; a span still open when `render()` starts is closed there.

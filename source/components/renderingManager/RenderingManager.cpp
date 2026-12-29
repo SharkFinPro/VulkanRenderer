@@ -1,4 +1,5 @@
 #include "RenderingManager.h"
+#include "components/assets/volume/VolumeLoading.h"
 #include "FrameScheduler.h"
 #include "Fog.h"
 #include "FogTarget.h"
@@ -38,6 +39,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <span>
@@ -52,6 +54,7 @@ namespace vke {
                                      const bool mergeStaticShadowCasters,
                                      const PresentMode presentMode,
                                      const double frameRateLimit,
+                                     const double volumeMeshMillisecondsPerFrame,
                                      const std::shared_ptr<AssetManager>& assetManager,
                                      std::shared_ptr<UploadQueue> uploadQueue)
     : DeviceObject(std::move(logicalDevice)),
@@ -66,6 +69,7 @@ namespace vke {
       m_presentModePreference(presentMode)
   {
     m_frameLimiter.setTargetFrameRate(frameRateLimit);
+    setVolumeMeshTimeBudget(volumeMeshMillisecondsPerFrame);
 
     createCommandPool();
 
@@ -750,6 +754,49 @@ namespace vke {
     requireActive("RenderingManager::getUploadBytesPerFrame");
 
     return m_uploadQueue->getBytesPerFrame();
+  }
+
+  void RenderingManager::setVolumeMeshTimeBudget(const double millisecondsPerFrame)
+  {
+    if (!std::isfinite(millisecondsPerFrame) || millisecondsPerFrame < 0.0)
+    {
+      throw std::invalid_argument("The volume mesh time budget must be finite and not negative.");
+    }
+
+    m_volumeMeshMilliseconds = millisecondsPerFrame;
+  }
+
+  double RenderingManager::getVolumeMeshTimeBudget() const
+  {
+    return m_volumeMeshMilliseconds;
+  }
+
+  void RenderingManager::appendVolumeViews(std::vector<VolumeView>& out) const
+  {
+    const auto hasArea = [](const std::shared_ptr<View>& view) {
+      return view->m_extent.width > 0 && view->m_extent.height > 0;
+    };
+
+    // Before the first frame has laid a view out, a surface created up front still builds from the cameras outward
+    const bool anyArea = std::ranges::any_of(m_views, hasArea);
+    constexpr vk::Extent2D nominalExtent { 16, 9 };
+
+    for (const auto& view : m_views)
+    {
+      if (anyArea && !hasArea(view))
+      {
+        continue;
+      }
+
+      const RenderInfo info {
+        .extent = anyArea ? view->m_extent : nominalExtent,
+        .fieldOfView = view->m_fieldOfView,
+        .nearPlane = view->m_nearPlane,
+        .farPlane = view->m_farPlane
+      };
+
+      out.push_back({ view->getViewMask(), info.getProjectionMatrix() * view->m_viewMatrix, view->m_cameraPosition });
+    }
   }
 
   void RenderingManager::waitForFrameRateLimit()

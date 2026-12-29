@@ -24,10 +24,6 @@ namespace vke {
   // Below this optical depth a step takes its first order form
   inline constexpr float s_fogThinStep = 1e-4f;
 
-  // A light's diffuse intensity lights a surface facing it to albedo * diffuse, so the irradiance it stands for is pi
-  // times that; the fog scatters the irradiance
-  inline constexpr float s_fogLightIrradiance = 3.14159265f;
-
   // The dither of the lookup into the volume, in slices
   inline constexpr float s_fogDitherSlices = 0.5f;
 

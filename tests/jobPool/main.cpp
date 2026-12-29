@@ -252,6 +252,52 @@ namespace {
     check(order == expected, "higher priority runs first, FIFO within a priority");
   }
 
+  void checkBatchSubmit()
+  {
+    Gate gate;
+    Counter started;
+    Counter done;
+    std::mutex orderMutex;
+    std::vector<int> order;
+    CancellationToken token;
+    JobPool pool(1);
+
+    blockWorker(pool, gate, started);
+    check(started.waitFor(1), "the batch's gate job starts");
+
+    const auto record = [&](const int id) {
+      return [&, id] {
+        {
+          const std::lock_guard lock(orderMutex);
+          order.push_back(id);
+        }
+
+        done.add();
+      };
+    };
+
+    std::vector<vke::PrioritizedJob> batch;
+    batch.push_back({ record(0), 1 });
+    batch.push_back({ vke::Job(), 9 });
+    batch.push_back({ record(1), 2 });
+    batch.push_back({ record(2), 1 });
+    pool.submit(batch, token);
+
+    check(pool.pendingCount() == 3, "a batch queues every job that is not empty");
+
+    gate.release();
+    check(done.waitFor(3), "batched jobs run");
+    check(order == std::vector<int>({ 1, 0, 2 }), "in priority order, FIFO within a priority");
+
+    token.cancel();
+    batch.clear();
+    batch.push_back({ record(3), 0 });
+    pool.submit(batch, token);
+    pool.submit(record(4));
+    check(done.waitFor(4), "a job after a cancelled batch runs");
+    check(order.back() == 4 && pool.cancelledCount() == 1, "the batch's token cancels its jobs");
+  }
+
   // Many jobs, so the heap has to keep ties in submission order
   void checkFifoAcrossManyJobs()
   {
@@ -501,6 +547,7 @@ int main()
   checkCompletionQueue();
   checkCompletionQueueDrain();
   checkPriorityOrder();
+  checkBatchSubmit();
   checkFifoAcrossManyJobs();
   checkCancellation();
   checkDestructionWithFullQueue();
