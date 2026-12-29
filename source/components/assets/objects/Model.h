@@ -102,7 +102,7 @@ namespace vke {
     void computeBounds();
 
     // Uploads the geometry and, on a device that ray traces, builds the BLAS, in one submission that is waited for; a
-    // second one compacts the BLAS.
+    // second one compacts a BLAS worth compacting.
     void createBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
                        const vk::CommandPool& commandPool);
 
@@ -126,7 +126,7 @@ namespace vke {
                                                     const vk::CommandPool& commandPool,
                                                     vk::Buffer stagingBuffer);
 
-    // Replaces the BLAS with a copy of the given size
+    // Replaces the BLAS with a copy of the given size, unless that saves too little or there is no memory for it
     void compactBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
                      const vk::CommandPool& commandPool,
                      vk::DeviceSize size);
