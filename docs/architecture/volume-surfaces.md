@@ -92,8 +92,11 @@ creation and predicts the next from its size:
   neither a slow machine nor a stream of edits stops the other; beyond that a mesh predicted to overrun waits.
 - While the upload queue already holds a frame's worth of bytes (`setUploadBytesPerFrame`), only that one first-build
   mesh is created: more would only queue up.
-- Swapping, submitting jobs and releasing old meshes are not in the budget. The `Volume surfaces` CPU span
-  ([profiling.md](profiling.md)) times the whole update.
+- The first frame that creates meshes creates only those minimums and the second has half the budget, since the
+  driver's first uploads and acceleration structure builds cost those frames a few milliseconds of their own.
+- Swapping, submitting jobs and releasing old meshes are not in the budget, and neither is recording the meshes'
+  uploads, which takes the frame up to about as long again. The `Volume surfaces` CPU span
+  ([profiling.md](profiling.md)) times the whole update without that recording.
 
 A faster machine creates more meshes in the budget and extracts more on more workers. A large budget at a low frame
 rate is limited by the window instead, which is refilled once a frame.

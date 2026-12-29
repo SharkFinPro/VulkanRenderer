@@ -37,7 +37,8 @@ namespace vke {
     float key = 0.0f;
   };
 
-  // A chunk's mesh as the renderer draws it. The mesh belongs to the surface and stays valid until the next frame's update.
+  // A chunk's mesh as the renderer draws it. The mesh belongs to the surface and stays valid until the next frame's
+  // update.
   struct DisplayedChunk {
     const Mesh* mesh = nullptr;
     // In the surface's local space

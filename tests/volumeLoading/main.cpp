@@ -203,15 +203,23 @@ namespace {
     constexpr double mesh = 1.0 / 8192.0;
     vke::VolumeMeshPacer pacer;
 
-    check(buildFrame(pacer, budget, mesh, 1000) == 16, "meshes are built until the budget is spent");
+    pacer.beginFrame(budget);
+    pacer.beginFrame(budget);
+    check(buildFrame(pacer, budget, mesh, 1000) == 1, "the first frame with meshes builds the minimum, idle ones or not");
+    check(buildFrame(pacer, budget, mesh, 1000) == 8, "the second spends half the budget");
+    check(buildFrame(pacer, budget, mesh, 1000) == 16, "then meshes are built until the budget is spent");
     check(buildFrame(pacer, budget, mesh, 1000) == 16, "and again the next frame");
     check(buildFrame(pacer, 0.0, mesh, 1000) == 1, "a budget of zero still builds one a frame");
     check(buildFrame(pacer, budget, 0.5, 1000) == 1, "so does a machine slower than the budget");
 
     vke::VolumeMeshPacer faster;
+    buildFrame(faster, budget, mesh / 16.0, 1000);
+    buildFrame(faster, budget, mesh / 16.0, 1000);
     check(buildFrame(faster, budget, mesh / 16.0, 1000) == 256, "a faster machine builds more");
 
     vke::VolumeMeshPacer mixed;
+    buildFrame(mixed, budget, mesh, 1000);
+    buildFrame(mixed, budget, mesh, 1000);
     check(buildFrame(mixed, budget, mesh, 1000) == 16, "warm");
     mixed.beginFrame(budget);
     check(mixed.allows(Kind::firstBuild, 100'000'000), "the first mesh of a frame is let through whatever its size");

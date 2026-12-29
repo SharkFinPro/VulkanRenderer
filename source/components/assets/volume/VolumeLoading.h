@@ -248,6 +248,8 @@ namespace vke {
 
   // Spends a time budget a frame on creating meshes, for all surfaces together: beyond the edits' minimum, and one mesh
   // of the first build so that edits never stop it, a mesh predicted to overrun what is left waits for the next frame.
+  // The first frame that creates any creates only those, and the second has half the budget: the driver's first uploads
+  // and acceleration structure builds cost those frames milliseconds of their own, on top of what is budgeted.
   class VolumeMeshPacer {
   public:
     enum class Kind : uint8_t {
@@ -257,7 +259,12 @@ namespace vke {
 
     void beginFrame(const double budgetSeconds)
     {
-      m_budgetSeconds = budgetSeconds;
+      if (m_warmupFrames < 2 && m_built != std::array<uint32_t, 2> {})
+      {
+        ++m_warmupFrames;
+      }
+
+      m_budgetSeconds = budgetSeconds * 0.5 * m_warmupFrames;
       m_spentSeconds = 0.0;
       m_built = {};
     }
@@ -273,7 +280,7 @@ namespace vke {
       const uint32_t guaranteed = kind == Kind::edit ? s_minimumEditMeshes : 1;
 
       return m_built[static_cast<size_t>(kind)] < guaranteed ||
-             m_spentSeconds + m_secondsPerByte * cost(bytes) <= m_budgetSeconds;
+             (m_warmupFrames > 0 && m_spentSeconds + m_secondsPerByte * cost(bytes) <= m_budgetSeconds);
     }
 
     // Runs create, timing it by now(), a clock in seconds
@@ -309,6 +316,9 @@ namespace vke {
     double m_spentSeconds = 0.0;
     double m_secondsPerByte = 0.0;
     std::array<uint32_t, 2> m_built {};
+
+    // The earlier frames that have created meshes, up to 2
+    uint32_t m_warmupFrames = 0;
 
     [[nodiscard]] static double cost(const size_t bytes)
     {
