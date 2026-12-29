@@ -5,11 +5,30 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "utilities/Buffers.h"
+#include <cstddef>
 #include <cstring>
 #include <stdexcept>
 #include <utility>
 
 namespace vke {
+
+  namespace {
+    // Orders an acceleration structure build before what reads its result
+    void recordBlasBarrier(const CommandBuffer& commandBuffer)
+    {
+      // The build stage is that of the TLAS builds; the traces run in the ray tracing pipeline or in compute
+      constexpr vk::MemoryBarrier2 barrier {
+        .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
+        .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
+        .dstStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
+                        vk::PipelineStageFlagBits2::eRayTracingShaderKHR |
+                        vk::PipelineStageFlagBits2::eComputeShader,
+        .dstAccessMask = vk::AccessFlagBits2::eAccelerationStructureReadKHR
+      };
+
+      commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+    }
+  }
 
   Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
                const vk::CommandPool& commandPool,
@@ -76,14 +95,18 @@ namespace vke {
 
   void Model::destroyVulkanObjects()
   {
-    // Acceleration structure, then its buffer, then each buffer before its memory
-    m_blas.clear();
-    m_blasBuffer.clear();
-    m_blasBufferMemory.clear();
+    {
+      // Moved out, so its members are destroyed in reverse order of declaration
+      const Blas destroyed = std::move(m_blas);
+    }
+
+    // Each buffer before its memory
     m_indexBuffer.clear();
     m_indexBufferMemory.clear();
     m_vertexBuffer.clear();
     m_vertexBufferMemory.clear();
+    m_vertexAddress = 0;
+    m_indexAddress = 0;
   }
 
   void Model::loadModel(const char* path,
@@ -109,70 +132,108 @@ namespace vke {
   void Model::createBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
                             const vk::CommandPool& commandPool)
   {
-    createDeviceLocalBuffer(
+    const bool rayTracing = logicalDevice->getPhysicalDevice()->supportsRayTracing();
+
+    createDeviceBuffers(logicalDevice, rayTracing);
+
+    const vk::DeviceSize vertexBytes = m_vertices.size() * sizeof(Vertex);
+    const vk::DeviceSize indexBytes = m_indices.size() * sizeof(uint32_t);
+
+    PooledMemory stagingMemory;
+    vk::raii::Buffer stagingBuffer = nullptr;
+    Buffers::createBuffer(
       logicalDevice,
-      commandPool,
-      m_vertices.data(),
-      sizeof(m_vertices[0]) * m_vertices.size(),
-      vk::BufferUsageFlagBits::eVertexBuffer,
+      vertexBytes + indexBytes,
+      vk::BufferUsageFlagBits::eTransferSrc,
+      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
+      stagingBuffer,
+      stagingMemory
+    );
+
+    Buffers::doMappedMemoryOperation(stagingMemory, [this, vertexBytes, indexBytes](void* mapped) {
+      std::memcpy(mapped, m_vertices.data(), vertexBytes);
+      std::memcpy(static_cast<std::byte*>(mapped) + vertexBytes, m_indices.data(), indexBytes);
+    });
+
+    if (rayTracing)
+    {
+      uploadAndBuildBLAS(logicalDevice, commandPool, *stagingBuffer);
+      return;
+    }
+
+    const auto commandBuffer = SingleUseCommandBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue());
+
+    commandBuffer.record([this, &commandBuffer, &stagingBuffer] {
+      recordUpload(commandBuffer, *stagingBuffer, false);
+    });
+  }
+
+  void Model::createDeviceBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                  const bool rayTracing)
+  {
+    const vk::BufferUsageFlags rayTracingUsage = rayTracing
+      ? vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress |
+        vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR
+      : vk::BufferUsageFlags{};
+
+    Buffers::createBuffer(
+      logicalDevice,
+      m_vertices.size() * sizeof(Vertex),
+      vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eVertexBuffer | rayTracingUsage,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
       m_vertexBuffer,
       m_vertexBufferMemory
     );
 
-    createDeviceLocalBuffer(
+    Buffers::createBuffer(
       logicalDevice,
-      commandPool,
-      m_indices.data(),
-      sizeof(m_indices[0]) * m_indices.size(),
-      vk::BufferUsageFlagBits::eIndexBuffer,
+      m_indices.size() * sizeof(uint32_t),
+      vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eIndexBuffer | rayTracingUsage,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
       m_indexBuffer,
       m_indexBufferMemory
     );
 
-    createBLAS(logicalDevice, commandPool);
+    if (rayTracing)
+    {
+      m_vertexAddress = logicalDevice->getBufferDeviceAddress(*m_vertexBuffer);
+      m_indexAddress = logicalDevice->getBufferDeviceAddress(*m_indexBuffer);
+    }
   }
 
-  void Model::createDeviceLocalBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                      const vk::CommandPool& commandPool,
-                                      const void* data,
-                                      const vk::DeviceSize bufferSize,
-                                      const vk::BufferUsageFlagBits usage,
-                                      vk::raii::Buffer& buffer,
-                                      PooledMemory& bufferMemory)
+  void Model::recordUpload(const CommandBuffer& commandBuffer,
+                           const vk::Buffer stagingBuffer,
+                           const bool rayTracing) const
   {
-    PooledMemory stagingBufferMemory;
-    vk::raii::Buffer stagingBuffer = nullptr;
-    Buffers::createBuffer(
-      logicalDevice,
-      bufferSize,
-      vk::BufferUsageFlagBits::eTransferSrc,
-      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-      stagingBuffer,
-      stagingBufferMemory
-    );
+    const vk::DeviceSize vertexBytes = m_vertices.size() * sizeof(Vertex);
 
-    Buffers::doMappedMemoryOperation(stagingBufferMemory, [data, bufferSize](void* mapped) {
-      std::memcpy(mapped, data, bufferSize);
+    commandBuffer.copyBuffer(stagingBuffer, *m_vertexBuffer, vk::BufferCopy { .size = vertexBytes });
+    commandBuffer.copyBuffer(stagingBuffer, *m_indexBuffer, vk::BufferCopy {
+      .srcOffset = vertexBytes,
+      .size = m_indices.size() * sizeof(uint32_t)
     });
 
-    Buffers::createBuffer(
-      logicalDevice,
-      bufferSize,
-      vk::BufferUsageFlagBits::eTransferDst | usage |
-      (logicalDevice->getPhysicalDevice()->supportsRayTracing() ? vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress | vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR : vk::BufferUsageFlags{}),
-      vk::MemoryPropertyFlagBits::eDeviceLocal,
-      buffer,
-      bufferMemory
-    );
+    // Everything that reads the buffers, in this submission or a later one: draws, acceleration structure builds and the
+    // hit shading, in the ray tracing pipeline or in compute
+    vk::PipelineStageFlags2 dstStages = vk::PipelineStageFlagBits2::eVertexInput;
+    vk::AccessFlags2 dstAccess = vk::AccessFlagBits2::eVertexAttributeRead | vk::AccessFlagBits2::eIndexRead;
 
-    Buffers::copyBuffer(
-      logicalDevice,
-      commandPool,
-      logicalDevice->getGraphicsQueue(),
-      stagingBuffer,
-      buffer,
-      bufferSize
-    );
+    if (rayTracing)
+    {
+      dstStages |= vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
+                   vk::PipelineStageFlagBits2::eRayTracingShaderKHR |
+                   vk::PipelineStageFlagBits2::eComputeShader;
+      dstAccess |= vk::AccessFlagBits2::eShaderRead;
+    }
+
+    const vk::MemoryBarrier2 barrier {
+      .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
+      .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+      .dstStageMask = dstStages,
+      .dstAccessMask = dstAccess
+    };
+
+    commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
   }
 
   void Model::bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const
@@ -183,110 +244,89 @@ namespace vke {
     commandBuffer->bindIndexBuffer(*m_indexBuffer, 0, vk::IndexType::eUint32);
   }
 
-  void Model::createBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                         const vk::CommandPool& commandPool)
-  {
-    if (!logicalDevice->getPhysicalDevice()->supportsRayTracing())
-    {
-      return;
-    }
-
-    vk::AccelerationStructureGeometryTrianglesDataKHR trianglesData{};
-    vk::AccelerationStructureGeometryKHR geometry{};
-    vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo{};
-
-    createCoreBLASData(trianglesData, geometry, buildGeometryInfo);
-
-    const auto primitiveCount = static_cast<uint32_t>(m_indices.size() / 3);
-
-    vk::AccelerationStructureBuildSizesInfoKHR buildSizesInfo{};
-
-    logicalDevice->getAccelerationStructureBuildSizes(buildGeometryInfo, primitiveCount, buildSizesInfo);
-
-    Buffers::createBuffer(
-      logicalDevice,
-      buildSizesInfo.accelerationStructureSize,
-      vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress,
-      vk::MemoryPropertyFlagBits::eDeviceLocal,
-      m_blasBuffer,
-      m_blasBufferMemory
-    );
-
-    const vk::AccelerationStructureCreateInfoKHR accelerationStructureCreateInfo {
-      .buffer = *m_blasBuffer,
-      .size = buildSizesInfo.accelerationStructureSize,
-      .type = vk::AccelerationStructureTypeKHR::eBottomLevel
-    };
-
-    m_blas = logicalDevice->createAccelerationStructure(accelerationStructureCreateInfo);
-
-    populateBLAS(logicalDevice, commandPool, buildGeometryInfo, buildSizesInfo, primitiveCount);
-  }
-
   vk::AccelerationStructureGeometryTrianglesDataKHR Model::getTriangles() const
   {
     return {
       .vertexFormat = vk::Format::eR32G32B32Sfloat,
-      .vertexData = m_logicalDevice->getBufferDeviceAddress(*m_vertexBuffer),
+      .vertexData = m_vertexAddress,
       .vertexStride = sizeof(Vertex),
       .maxVertex = static_cast<uint32_t>(m_vertices.size() - 1),
       .indexType = vk::IndexType::eUint32,
-      .indexData = m_logicalDevice->getBufferDeviceAddress(*m_indexBuffer)
+      .indexData = m_indexAddress
     };
   }
 
-  void Model::createCoreBLASData(vk::AccelerationStructureGeometryTrianglesDataKHR& trianglesData,
-                                 vk::AccelerationStructureGeometryKHR& geometry,
-                                 vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo) const
+  Model::Blas Model::createBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                const vk::DeviceSize size)
   {
-    trianglesData = getTriangles();
+    Blas blas;
 
-    geometry = {
+    Buffers::createBuffer(
+      logicalDevice,
+      size,
+      vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      blas.buffer,
+      blas.memory
+    );
+
+    blas.handle = logicalDevice->createAccelerationStructure({
+      .buffer = *blas.buffer,
+      .size = size,
+      .type = vk::AccelerationStructureTypeKHR::eBottomLevel
+    });
+
+    return blas;
+  }
+
+  void Model::uploadAndBuildBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                 const vk::CommandPool& commandPool,
+                                 const vk::Buffer stagingBuffer)
+  {
+    const vk::AccelerationStructureGeometryKHR geometry {
       .geometryType = vk::GeometryTypeKHR::eTriangles,
-      .geometry = trianglesData,
+      .geometry = getTriangles(),
       .flags = vk::GeometryFlagBitsKHR::eOpaque
     };
 
-    buildGeometryInfo = {
+    vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {
       .type = vk::AccelerationStructureTypeKHR::eBottomLevel,
       .flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace,
       .geometryCount = 1,
       .pGeometries = &geometry
     };
-  }
 
-  void Model::populateBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                           const vk::CommandPool& commandPool,
-                           vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo,
-                           const vk::AccelerationStructureBuildSizesInfoKHR& buildSizesInfo,
-                           const uint32_t primitiveCount) const
-  {
-    PooledMemory scratchBufferMemory;
+    const vk::AccelerationStructureBuildRangeInfoKHR buildRangeInfo {
+      .primitiveCount = static_cast<uint32_t>(m_indices.size() / 3)
+    };
+
+    const auto buildSizesInfo = logicalDevice->getAccelerationStructureBuildSizes(buildGeometryInfo,
+                                                                                 buildRangeInfo.primitiveCount);
+
+    m_blas = createBLAS(logicalDevice, buildSizesInfo.accelerationStructureSize);
+
+    PooledMemory scratchMemory;
     vk::raii::Buffer scratchBuffer = nullptr;
-
     Buffers::createBuffer(
       logicalDevice,
       buildSizesInfo.buildScratchSize,
       vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,
       vk::MemoryPropertyFlagBits::eDeviceLocal,
       scratchBuffer,
-      scratchBufferMemory
+      scratchMemory
     );
 
-    buildGeometryInfo.dstAccelerationStructure = *m_blas;
+    buildGeometryInfo.dstAccelerationStructure = *m_blas.handle;
     buildGeometryInfo.scratchData.deviceAddress = logicalDevice->getBufferDeviceAddress(*scratchBuffer);
-
-    const vk::AccelerationStructureBuildRangeInfoKHR buildRangeInfo {
-      .primitiveCount = primitiveCount,
-      .primitiveOffset = 0,
-      .firstVertex = 0,
-      .transformOffset = 0
-    };
 
     const auto commandBuffer = SingleUseCommandBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue());
 
-    commandBuffer.record([&commandBuffer, buildGeometryInfo, buildRangeInfo] {
+    commandBuffer.record([&] {
+      recordUpload(commandBuffer, stagingBuffer, true);
+
       commandBuffer.buildAccelerationStructure(buildGeometryInfo, &buildRangeInfo);
+
+      recordBlasBarrier(commandBuffer);
     });
   }
 
@@ -301,7 +341,17 @@ namespace vke {
 
   vk::AccelerationStructureKHR Model::getBLAS() const
   {
-    return *m_blas;
+    return *m_blas.handle;
+  }
+
+  vk::DeviceAddress Model::getVertexBufferAddress() const
+  {
+    return m_vertexAddress;
+  }
+
+  vk::DeviceAddress Model::getIndexBufferAddress() const
+  {
+    return m_indexAddress;
   }
 
   const std::vector<Vertex>& Model::getVertices() const
