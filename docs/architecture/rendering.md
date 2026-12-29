@@ -216,7 +216,8 @@ the transform.
   the velocity variants (`velocityPipelineFor` in `PipelineTypes.h`, which also says whether the variant declares the
   main pipeline's push constants): object, ellipticalDots, noisyEllipticalDots and cubeMap share
   `velocityObjectCullBack`; magnifyWhirlMosaic has `velocityObject`; texturedPlane has `velocityTexturedPlane`, which,
-  as the [cut-out](#alpha-cutout) variant of `velocityObjectCullBack`, reads the material at set 1 and discards; curtain and bumpyCurtain have `velocityCurtain`, which
+  as the [cut-out](#alpha-cutout) variant of `velocityObjectCullBack`, reads the material at set 1 and discards; curtain
+  and bumpyCurtain have `velocityCurtain`, which
   displaces with the same `curtainPosition` and is the only variant that pushes the main pipeline's constants (the
   others' are fragment-only); volume surfaces have `velocityVolumeSurface`; swordferns draw through the foliage
   pipeline's own velocity pipeline (`FoliagePipeline::beginVelocityRendering`), cut out at `FOLIAGE_DISCARD_ALPHA` and
@@ -824,8 +825,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   smaller than the hit shaders, so the GPU runs many more threads at once. It writes the same color and depth images
   (general layout, compute writes), so everything after is unchanged, and its span is also named "Trace".
 - What a frame needs beyond opaque objects is a set of specialization constants (`RayQueryFeatures`: glass, foliage,
-  volume surfaces, more lights than cull entries, two-sided objects, alpha cutouts). `PipelineManager` creates a pipeline for each
-  combination when a frame first uses it, so the rest, the ray stack included, is compiled out.
+  volume surfaces, more lights than cull entries, two-sided objects, alpha cutouts). `PipelineManager` creates a
+  pipeline for each combination when a frame first uses it, so the rest, the ray stack included, is compiled out.
 - The first surface of a pixel comes from the view's [G-buffer](#g-buffer), recorded before the dispatch: `object`
   surfaces, through `gbufferObjectTraced`, which also writes the reflectivity into the specular image's alpha, and
   volume surfaces, which write reflectivity 0 and a color alpha of 0.75 that marks them. Unmarked pixels show the sky.

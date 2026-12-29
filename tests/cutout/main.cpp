@@ -1,5 +1,5 @@
-// A fence cut out by its texture's alpha: one upright quad over a floor, before a checkered wall, with one light. Its holes
-// show the wall and its shadow has their shape. Nothing moves, so any frame of a run is as good as another.
+// A fence cut out by its texture's alpha: one upright quad over a floor, before a checkered wall, with one light. Its
+// holes show the wall and its shadow has their shape. Nothing moves, so any frame of a run is as good as another.
 //
 // --check            picks through a hole and on a bar, with the cutoff on and off and from behind, and exits non-zero
 //                    if a pick meets the wrong object
@@ -278,7 +278,8 @@ namespace {
     Scene scene {
       .fence = createUpright(*assets, "assets/textures/fence.png", s_fenceCenter, 2.0f),
       .floor = createQuad(*assets, "assets/textures/white.png",
-                          {{ { 6.0f, 0.0f, -6.0f }, { -6.0f, 0.0f, -6.0f }, { -6.0f, 0.0f, 6.0f }, { 6.0f, 0.0f, 6.0f } }},
+                          {{ { 6.0f, 0.0f, -6.0f }, { -6.0f, 0.0f, -6.0f },
+                             { -6.0f, 0.0f, 6.0f }, { 6.0f, 0.0f, 6.0f } }},
                           { 0.0f, 1.0f, 0.0f }),
       .wall = createUpright(*assets, "assets/textures/checker.png", { 0.0f, 1.5f, 3.0f }, 4.0f),
       .light = createLight(*renderer.getLightingManager(), options)

@@ -92,8 +92,8 @@ namespace vke {
     // The part of ray tracing that does not depend on the view, recorded once per frame: the foliage triangles and their
     // BLAS, the merged geometry, the TLAS and the barrier that orders them before the traces. renderInfo gives the command
     // buffer and the frame. False when there was nothing to trace, which leaves traceView with nothing to do.
-    // objectInstanceMasks holds the TLAS instance mask of each render object, and objectAlphaCutoffs the alpha it is cut
-    // out below (0 for none), in the same order.
+    // objectInstanceMasks holds the TLAS instance mask of each render object, and objectAlphaCutoffs the alpha it is
+    // cut out below (0 for none), in the same order.
     [[nodiscard]] bool prepare(const RenderInfo* renderInfo,
                                const std::shared_ptr<PipelineManager>& pipelineManager,
                                const std::vector<std::shared_ptr<RenderObject>>& renderObjects,

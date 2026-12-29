@@ -234,6 +234,8 @@ namespace vke {
     // The cutoff the traced views cut the traced object at this index with, 0 for none
     [[nodiscard]] float tracedAlphaCutoff(size_t object) const;
 
+    [[nodiscard]] bool tracesAlphaCutouts() const;
+
     // Traces the view into the images of rayTracingOutputDescriptorSet, after prepareRayTracing returned true and
     // recordViewUniforms recorded the view's camera with rayTracing set, as RenderInfo::rayPath says. gbufferSet is the
     // view's G-buffer set, recorded for this frame, for RayTracedPath::rayQueryGBuffer, else null.
@@ -865,6 +867,9 @@ namespace vke {
 
     // Fills m_alphaCutoutObjects, which the views' outline lists cut out by
     void gatherAlphaCutoutObjects();
+
+    // The cutoff of a render submission's pipeline and object
+    [[nodiscard]] float slotAlphaCutoff(uint32_t slot) const;
 
     // The cutoff an outlined object is cut out with, 0 for none
     [[nodiscard]] float outlineAlphaCutoff(const RenderObject* object) const;

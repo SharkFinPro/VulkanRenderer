@@ -293,8 +293,8 @@ namespace vke {
       lightingDescriptorSetLayout));
 
     createAlphaCutoutPipelines(PipelineType::object,
-      PipelineConfig::createObjectsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
-      lightingDescriptorSetLayout));
+      PipelineConfig::createObjectsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout,
+      materialDescriptorSetLayout, lightingDescriptorSetLayout));
 
     createGraphicsPipeline(PipelineType::ellipticalDots,
       PipelineConfig::createEllipticalDotsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
@@ -615,7 +615,8 @@ namespace vke {
           "assets/shaders/rayTracing/shadow.rmiss.spv"
         },
         .hitGroups = {
-          { .closestHitShader = "assets/shaders/rayTracing/object.rchit.spv", .anyHitShader = "assets/shaders/rayTracing/object.rahit.spv" },
+          { .closestHitShader = "assets/shaders/rayTracing/object.rchit.spv",
+            .anyHitShader = "assets/shaders/rayTracing/object.rahit.spv" },
           { .closestHitShader = "assets/shaders/rayTracing/cloud.rchit.spv", .intersectionShader = "assets/shaders/rayTracing/cloud.rint.spv" },
           { .closestHitShader = "assets/shaders/rayTracing/volume.rchit.spv" },
           { .closestHitShader = "assets/shaders/rayTracing/foliage.rchit.spv", .anyHitShader = "assets/shaders/rayTracing/foliage.rahit.spv" }

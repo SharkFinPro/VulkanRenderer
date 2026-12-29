@@ -76,10 +76,10 @@ namespace vke {
                                  const DrawItem& b);
 
   // Sorts the items by (maskValue, alphaCutout, twoSided, parameters, material, mesh, model, slot) unless they already
-  // are in that order (drawsBefore), writes their slots to drawSlots starting at offset, and appends one run per distinct
-  // (maskValue, alphaCutout, twoSided, parameters, material, mesh, model) to runs. Returns the offset after the last slot written.
-  // Items that don't fit in drawSlots are left out, so nothing is written past its end. The slot is the last key, so
-  // the order within a run is the submission order without a stable sort, which would allocate.
+  // are in that order (drawsBefore), writes their slots to drawSlots starting at offset, and appends one run per
+  // distinct (maskValue, alphaCutout, twoSided, parameters, material, mesh, model) to runs. Returns the offset after
+  // the last slot written. Items that don't fit in drawSlots are left out, so nothing is written past its end. The slot
+  // is the last key, so the order within a run is the submission order without a stable sort, which would allocate.
   [[nodiscard]] uint32_t buildDrawRuns(std::vector<DrawItem>& items,
                                        std::span<uint32_t> drawSlots,
                                        uint32_t offset,

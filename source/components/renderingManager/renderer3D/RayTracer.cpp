@@ -531,8 +531,8 @@ namespace vke {
         ? objectInstanceMasks[i] & ~s_shadowCasterInstanceMask
         : objectInstanceMasks[i];
 
-      // Only a cut-out object's hits are candidates, which the any hit shader and the ray queries test against its alpha.
-      // Both faces of a two-sided object are hit by the rays that cull back faces.
+      // Only a cut-out object's hits are candidates, which the any hit shader and the ray queries test against its
+      // alpha. Both faces of a two-sided object are hit by the rays that cull back faces.
       vk::GeometryInstanceFlagsKHR flags = m_objectAlphaCutoffs[i] > 0.0f
         ? vk::GeometryInstanceFlagBitsKHR::eForceNoOpaque
         : vk::GeometryInstanceFlagBitsKHR::eForceOpaque;

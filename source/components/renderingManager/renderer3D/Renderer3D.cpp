@@ -523,8 +523,7 @@ namespace vke {
     for (size_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
     {
       writeObjectEntry(entries[slot], previous ? previous + slot : nullptr, *m_renderObjectsToRenderFlattened[slot],
-                       m_pickIds[slot],
-                       appliedAlphaCutoff(m_slotPipelineTypes[slot], m_renderObjectsToRenderFlattened[slot]->getAlphaCutoff()));
+                       m_pickIds[slot], slotAlphaCutoff(slot));
     }
 
     // The outlines' entries follow the render submissions'
@@ -533,9 +532,8 @@ namespace vke {
 
     for (size_t i = 0; i < m_outlineObjects.size(); ++i)
     {
-      const RenderObject& outlined = *m_outlineObjects[i].object;
-
-      writeObjectEntry(entries[i], previous ? previous + i : nullptr, outlined, 0, outlineAlphaCutoff(&outlined));
+      const auto& outlined = m_outlineObjects[i].object;
+      writeObjectEntry(entries[i], previous ? previous + i : nullptr, *outlined, 0, outlineAlphaCutoff(outlined.get()));
     }
 
     // The volume surfaces' entries, one per submission and outline, shared by all of its chunks. They are not in
@@ -620,7 +618,8 @@ namespace vke {
       *previousEntry = object.getTransformHistory().advance(model, m_sceneFrame);
     }
 
-    m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get(), object.isTwoSided(), alphaCutoff > 0.0f });
+    m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get(), object.isTwoSided(),
+                           alphaCutoff > 0.0f });
 
     m_slotBounds.push_back(transformAABB(object.getModel()->getBounds(), model));
   }
@@ -1152,16 +1151,18 @@ namespace vke {
 
     for (uint32_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
     {
-      const RenderObject* object = m_renderObjectsToRenderFlattened[slot].get();
-      const float cutoff = appliedAlphaCutoff(m_slotPipelineTypes[slot], object->getAlphaCutoff());
-
-      if (cutoff > 0.0f)
+      if (const float cutoff = slotAlphaCutoff(slot); cutoff > 0.0f)
       {
-        m_alphaCutoutObjects.emplace_back(object, cutoff);
+        m_alphaCutoutObjects.emplace_back(m_renderObjectsToRenderFlattened[slot].get(), cutoff);
       }
     }
 
     std::ranges::sort(m_alphaCutoutObjects);
+  }
+
+  float Renderer3D::slotAlphaCutoff(const uint32_t slot) const
+  {
+    return appliedAlphaCutoff(m_slotPipelineTypes[slot], m_renderObjectsToRenderFlattened[slot]->getAlphaCutoff());
   }
 
   float Renderer3D::outlineAlphaCutoff(const RenderObject* object) const
@@ -1721,6 +1722,19 @@ namespace vke {
     return appliedAlphaCutoff(m_rayTracedPipelineTypes[object], m_rayTracedRenderObjects[object]->getAlphaCutoff());
   }
 
+  bool Renderer3D::tracesAlphaCutouts() const
+  {
+    for (size_t i = 0; i < m_rayTracedRenderObjects.size(); ++i)
+    {
+      if (tracedAlphaCutoff(i) > 0.0f)
+      {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   void Renderer3D::traceView(const RenderInfo* renderInfo,
                              const std::shared_ptr<PipelineManager>& pipelineManager,
                              const std::shared_ptr<LightingManager>& lightingManager,
@@ -1759,14 +1773,13 @@ namespace vke {
         return draw.viewMask.includes(viewMask);
       }),
       .manyLights = !lightingManager.lightsFitCullEntries(),
-      .forwardObjects = m_forwardSceneViews.includes(viewMask)
+      .forwardObjects = m_forwardSceneViews.includes(viewMask),
+      // Of every object, whatever the view: the shadow rays of each view meet every caster
+      .alphaCutouts = tracesAlphaCutouts()
     };
 
     for (size_t i = 0; i < m_rayTracedRenderObjects.size(); ++i)
     {
-      // Before the view filter: the shadow rays of every view meet every caster
-      scene.alphaCutouts = scene.alphaCutouts || tracedAlphaCutoff(i) > 0.0f;
-
       if (!m_rayTracedViewMasks[i].includes(viewMask))
       {
         continue;
@@ -2034,8 +2047,7 @@ namespace vke {
 
     if (mousePicked)
     {
-      m_pickIds[slot] = m_mousePicker->renderObject(renderObject, mousePicked, appliedAlphaCutoff(pipelineType, renderObject->getAlphaCutoff()) > 0.0f,
-                                                    slot);
+      m_pickIds[slot] = m_mousePicker->renderObject(renderObject, mousePicked, slotAlphaCutoff(slot) > 0.0f, slot);
     }
   }
 
@@ -2052,8 +2064,7 @@ namespace vke {
 
     const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size() - 1);
 
-    m_pickIds[slot] = m_mousePicker->renderObject(renderObject, nullptr, appliedAlphaCutoff(pipelineType, renderObject->getAlphaCutoff()) > 0.0f,
-                                                    slot);
+    m_pickIds[slot] = m_mousePicker->renderObject(renderObject, nullptr, slotAlphaCutoff(slot) > 0.0f, slot);
   }
 
   std::optional<PickResult> Renderer3D::getPickResult() const

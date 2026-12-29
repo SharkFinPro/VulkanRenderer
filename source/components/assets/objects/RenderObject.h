@@ -107,12 +107,13 @@ namespace vke {
 
     [[nodiscard]] bool isTwoSided() const;
 
-    // Cuts out the texels of the object's texture whose alpha is below alphaCutoff, for leaves, fences and decal sheets.
-    // 0, the default, is off, as no alpha is below it; a value above 1 cuts everything. Throws std::invalid_argument for a
-    // value that is not finite or is below 0. Only submissions with the `object` pipeline follow it, in every pass alike:
-    // color, velocity, shadows, picking, outlines and ray tracing (where the object's first scene submission decides).
-    // texturedPlane keeps its own cutoff of 0.5, and the other pipelines draw their surface whole. A cut-out object costs
-    // a texture read in the shadow passes and in every ray that meets it, and stays out of the merged static shadow BLAS.
+    // Cuts out the texels of the object's texture whose alpha is below alphaCutoff, for leaves, fences and decal
+    // sheets. 0, the default, is off, as no alpha is below it; a value above 1 cuts everything. Throws
+    // std::invalid_argument for a value that is not finite or is below 0. Only submissions with the `object` pipeline
+    // follow it, in every pass alike: color, velocity, shadows, picking, outlines and ray tracing (where the object's
+    // first scene submission decides). texturedPlane keeps its own cutoff of 0.5, and the other pipelines draw their
+    // surface whole. A cut-out object costs a texture read in the shadow passes and in every ray that meets it, and
+    // stays out of the merged static shadow BLAS.
     void setAlphaCutoff(float alphaCutoff);
 
     [[nodiscard]] float getAlphaCutoff() const;

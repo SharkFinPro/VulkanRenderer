@@ -95,8 +95,8 @@ HitTriangle hitTriangle(MeshInfo info, uint primitive, vec2 barycentrics, mat4x3
 }
 
 // The attributes at a hit of the ray, whose cone is hitWidth wide there
-HitAttributes hitAttributes(MeshInfo info, uint primitive, vec2 barycentrics, mat4x3 objectToWorld, mat4x3 worldToObject,
-                            vec3 rayDirection, float hitWidth)
+HitAttributes hitAttributes(MeshInfo info, uint primitive, vec2 barycentrics, mat4x3 objectToWorld,
+                            mat4x3 worldToObject, vec3 rayDirection, float hitWidth)
 {
   const HitTriangle tri = hitTriangle(info, primitive, barycentrics, objectToWorld, rayDirection, hitWidth);
 

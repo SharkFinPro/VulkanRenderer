@@ -221,8 +221,8 @@ void main()
 
     if (traceNext)
     {
-      // Rays inside glass must see the back faces; only foliage and cut-out objects are not opaque, and their candidates
-      // hit only where the texture is not clear
+      // Rays inside glass must see the back faces; only foliage and cut-out objects are not opaque, and their
+      // candidates hit only where the texture is not clear
       const uint facing = hasGlass && insideGlass ? gl_RayFlagsNoneEXT : gl_RayFlagsCullBackFacingTrianglesEXT;
       const uint opacity = hasFoliage || hasAlphaCutouts ? gl_RayFlagsNoneEXT : gl_RayFlagsOpaqueEXT;
 
@@ -232,7 +232,8 @@ void main()
       while (rayQueryProceedEXT(query))
       {
         if (hasAlphaCutouts &&
-            (!hasFoliage || rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) != foliageHitGroup))
+            (!hasFoliage ||
+             rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) != foliageHitGroup))
         {
           // As object.rahit
           const float width = coneWidthAt(coneWidth, coneSpread, rayQueryGetIntersectionTEXT(query, false));

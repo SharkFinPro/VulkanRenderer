@@ -67,9 +67,10 @@ namespace vke::PipelineConfig {
   }
 
   // `object`'s with an alpha cutoff, discarding as its main pass variant does
-  inline GraphicsPipelineOptions createVelocityObjectAlphaCutoutPipelineOptions(const vk::DescriptorSetLayout sceneDescriptorSetLayout,
-                                                                                const vk::DescriptorSetLayout materialDescriptorSetLayout,
-                                                                                const vk::DescriptorSetLayout velocityDescriptorSetLayout)
+  inline GraphicsPipelineOptions createVelocityObjectAlphaCutoutPipelineOptions(
+    const vk::DescriptorSetLayout sceneDescriptorSetLayout,
+    const vk::DescriptorSetLayout materialDescriptorSetLayout,
+    const vk::DescriptorSetLayout velocityDescriptorSetLayout)
   {
     auto options = createVelocityObjectCullBackPipelineOptions(sceneDescriptorSetLayout, materialDescriptorSetLayout,
                                                                velocityDescriptorSetLayout);

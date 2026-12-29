@@ -7,14 +7,17 @@ namespace vke {
 
   namespace {
 
-    // Specialization constants 0 and 1 of every stage: two-sided (shaders/common/TwoSided.glsl) and alpha cutout.
-    // values must outlive the pipeline's creation, and so must the info returned.
+    // Specialization constants 0 and 1 of every stage: two-sided (shaders/common/TwoSided.glsl) and alpha cutout
     constexpr std::array s_variantEntries {
       vk::SpecializationMapEntry { .constantID = 0, .offset = 0, .size = sizeof(vk::Bool32) },
       vk::SpecializationMapEntry { .constantID = 1, .offset = sizeof(vk::Bool32), .size = sizeof(vk::Bool32) }
     };
 
-    [[nodiscard]] vk::SpecializationInfo specializationOf(const std::array<vk::Bool32, 2>& values)
+    constexpr std::array<std::array<vk::Bool32, 2>, 3> s_variantValues {{
+      { vk::True, vk::False }, { vk::False, vk::True }, { vk::True, vk::True }
+    }};
+
+    [[nodiscard]] constexpr vk::SpecializationInfo specializationOf(const std::array<vk::Bool32, 2>& values)
     {
       return {
         .mapEntryCount = static_cast<uint32_t>(s_variantEntries.size()),
@@ -24,11 +27,27 @@ namespace vke {
       };
     }
 
-    void specialize(std::vector<vk::PipelineShaderStageCreateInfo>& stages, const vk::SpecializationInfo& info)
+    constexpr std::array s_variantSpecializations {
+      specializationOf(s_variantValues[0]),
+      specializationOf(s_variantValues[1]),
+      specializationOf(s_variantValues[2])
+    };
+
+    // Left at its default for neither, which compiles the variants' code out
+    void specialize(std::vector<vk::PipelineShaderStageCreateInfo>& stages,
+                    const bool twoSided,
+                    const bool alphaCutout)
     {
+      const size_t variant = (twoSided ? 1 : 0) + (alphaCutout ? 2 : 0);
+
+      if (variant == 0)
+      {
+        return;
+      }
+
       for (auto& stage : stages)
       {
-        stage.pSpecializationInfo = &info;
+        stage.pSpecializationInfo = &s_variantSpecializations[variant - 1];
       }
     }
 
@@ -95,17 +114,7 @@ namespace vke {
     const auto shaderModules = graphicsPipelineOptions.shaders.getShaderModules(logicalDevice);
     auto shaderStages = graphicsPipelineOptions.shaders.getShaderStages(shaderModules);
 
-    // Left at its default otherwise, which compiles the two-sided code out
-    const std::array<vk::Bool32, 2> variantValues {
-      graphicsPipelineOptions.twoSided ? vk::True : vk::False,
-      graphicsPipelineOptions.alphaCutout ? vk::True : vk::False
-    };
-    const vk::SpecializationInfo variantSpecialization = specializationOf(variantValues);
-
-    if (graphicsPipelineOptions.twoSided || graphicsPipelineOptions.alphaCutout)
-    {
-      specialize(shaderStages, variantSpecialization);
-    }
+    specialize(shaderStages, graphicsPipelineOptions.twoSided, graphicsPipelineOptions.alphaCutout);
 
     const std::vector<vk::Format> colorFormats = colorAttachmentFormats(graphicsPipelineOptions);
 

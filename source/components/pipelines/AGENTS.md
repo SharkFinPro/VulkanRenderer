@@ -32,10 +32,10 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   set in its layout ([alpha cutout](../../../docs/architecture/rendering.md#alpha-cutout)).
 - The velocity prepass pipelines (`velocityObject`, `velocityObjectCullBack`, `velocityTexturedPlane`,
   `velocityCurtain`, `velocityVolumeSurface`; `velocityPipelineFor` maps a main pipeline to its variant) take the scene
-  set at 0, the material set at 1 (only what discards by alpha reads it) and the velocity set at 2 (previous models and the
-  two view-projections), and a variant culls as the pipelines it stands for do. Only `velocityCurtain` has a push
-  range; the others get none of the main pipeline's constants. Each foliage kind's velocity pipeline is built by its
-  `FoliagePipeline` (set 0 as its raster pipeline's, set 2 the velocity set) and is not a `PipelineType`.
+  set at 0, the material set at 1 (only what discards by alpha reads it) and the velocity set at 2 (previous models
+  and the two view-projections), and a variant culls as the pipelines it stands for do. Only `velocityCurtain` has a
+  push range; the others get none of the main pipeline's constants. Each foliage kind's velocity pipeline is built by
+  its `FoliagePipeline` (set 0 as its raster pipeline's, set 2 the velocity set) and is not a `PipelineType`.
 - The G-buffer pipelines (`gbufferObject`, `gbufferVolumeSurface`; `gbufferPipelineFor` says which main pipelines the
   G-buffer pass takes) use the velocity pipelines' sets, the volume surface's with its palette at set 1, and add color
   formats through `additionalColorFormats`, in the order of the shader's outputs. `gbufferObjectTraced` takes the place

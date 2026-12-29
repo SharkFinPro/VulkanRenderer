@@ -23,8 +23,9 @@ float tracedConeWidth = 0.0;
 // Whether anything that casts traced shadows (instance mask bit shadowCasterMask) lies along the ray, as an inline ray
 // query rather than a traced ray: no miss shader or payload, and no call, so the values this shader keeps across a
 // shadow test stay in registers instead of being saved to and restored from local memory around it. The instances with
-// that bit are opaque but for cut-out objects (foliage casts no traced shadow), so without those the query forces opaque
-// and has no candidates to resolve. Past the recursion limit no solid shadows anything, as for a traced shadow ray.
+// that bit are opaque but for cut-out objects (foliage casts no traced shadow), so without those the query forces
+// opaque and has no candidates to resolve. Past the recursion limit no solid shadows anything, as for a traced shadow
+// ray.
 bool isOccludedRay(int depth, vec3 origin, vec3 direction, float tMax)
 {
   if (!canTraceFrom(depth))
@@ -34,7 +35,8 @@ bool isOccludedRay(int depth, vec3 origin, vec3 direction, float tMax)
 
   rayQueryEXT query;
   rayQueryInitializeEXT(query, tlas,
-                        gl_RayFlagsTerminateOnFirstHitEXT | (hasAlphaCutouts ? gl_RayFlagsNoneEXT : gl_RayFlagsOpaqueEXT),
+                        gl_RayFlagsTerminateOnFirstHitEXT |
+                          (hasAlphaCutouts ? gl_RayFlagsNoneEXT : gl_RayFlagsOpaqueEXT),
                         shadowCasterMask, origin, 0.001, direction, tMax);
 
   while (rayQueryProceedEXT(query))
