@@ -32,6 +32,8 @@ namespace vke {
     uint32_t maxLevels = 0;
     ResidencyControl control = ResidencyControl::automatic;
     uint64_t residentBytes = 0;
+    // Whether the resident levels are block compressed (EngineConfig::Assets::textureCompression)
+    bool compressed = false;
   };
 
   // Which levels of detail the GPU holds of a model and why, see AssetManager::getModelResidency. Levels are numbered
@@ -174,6 +176,9 @@ namespace vke {
     // Models whose levels are still being made
     PendingAssets<Model> m_pendingModels;
 
+    // Textures that are still to be compressed
+    PendingAssets<Texture2D> m_pendingTextures;
+
     ResidencyStatistics m_statistics;
     uint32_t m_coarserObjects = 0;
 
@@ -196,6 +201,9 @@ namespace vke {
     [[nodiscard]] ResidencyPlanner::Memory getMemoryNow() const;
 
     [[nodiscard]] ResidencySize sizeOf(const Texture2D& texture) const;
+
+    // How many times the size's bytes what it holds takes
+    [[nodiscard]] static uint8_t residentTimesOf(const Texture2D& texture);
 
     // Sets the bytes at each number of levels up, which the size refers to
     [[nodiscard]] ResidencySize sizeOf(const Model& model,

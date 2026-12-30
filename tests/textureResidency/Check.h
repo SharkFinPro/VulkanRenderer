@@ -22,4 +22,7 @@ void checkReclaim();
 // The same for thousands of textures: how soon they are attended to
 void checkManyTextures();
 
+// The same while some of the textures take several times as much until they are converted
+void checkConversion();
+
 #endif //VKE_TESTS_TEXTURERESIDENCY_CHECK_H

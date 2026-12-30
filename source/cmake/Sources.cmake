@@ -83,13 +83,17 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/residency/TextureResidencyManager.h
 
     # Textures
+    components/assets/textures/BlockCompression.cpp
+    components/assets/textures/BlockCompression.h
     components/assets/textures/ImageFile.cpp
     components/assets/textures/ImageFile.h
     components/assets/textures/MipCache.cpp
     components/assets/textures/MipCache.h
     components/assets/textures/MipChain.cpp
     components/assets/textures/MipChain.h
+    components/assets/textures/MipFormat.h
     components/assets/textures/MipStreaming.h
+    components/assets/textures/MipVulkanFormat.h
     components/assets/textures/Texture.cpp
     components/assets/textures/Texture.h
     components/assets/textures/Texture2D.cpp
@@ -99,6 +103,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/textures/Texture3D.cpp
     components/assets/textures/Texture3D.h
     components/assets/textures/Texture3DSize.h
+    components/assets/textures/TextureCompression.h
     components/assets/textures/TextureCubemap.cpp
     components/assets/textures/TextureCubemap.h
     components/assets/textures/TextureGlyph.cpp
@@ -439,6 +444,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/ParallelFor.h
   utilities/RequireArgument.h
   utilities/ShutdownRegistry.h
+  utilities/TexelBlock.h
   utilities/TextureDemand.h
   utilities/DemandAlerts.h
   utilities/TextureSlots.h

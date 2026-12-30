@@ -260,6 +260,7 @@ fewer. The engine itself asks for what is drawn, within the memory budget ([Text
   alpha. Alpha is averaged as it is, so coverage is what plain averaging gives. How a texture will be used is not known
   when it is loaded, so this also applies to an image with varying alpha that is drawn opaque or whose alpha means
   something else (`AssetManager::loadTexture` says so).
+- The levels can be [compressed](#texture-compression) after that, each from its own texels.
 - One core of a desktop CPU takes about 6 ms for 2048 x 2048 and 25 ms for 4096 x 4096, and about twice that with
   varying alpha: a fraction of decoding the file. sRGB takes about six times as long. A blocking load shares that with
   the `JobPool`'s free workers (`parallelFor`), which brings 4096 x 4096 to about 6 ms.
@@ -303,7 +304,51 @@ fewer. The engine itself asks for what is drawn, within the memory budget ([Text
     state, so asking it of every texture each frame costs a read each.
   - Cancelled work ends before the next level; a decode that runs is finished first.
   - With no change under way it costs nothing.
-- `FrameStatistics::memory` has the texels resident and those of all chains.
+- `FrameStatistics::memory` has the texels resident, how much of them is compressed, and those of all chains.
+
+### Texture compression
+
+`EngineConfig::Assets::textureCompression` is `none` by default, which changes nothing: textures are RGBA8. With `fast`
+the textures of `loadTexture` are kept in block compressed formats, an eighth of the size without alpha and a quarter
+with it, on the GPU and in the derived data cache.
+
+- **Formats** (`MipFormat.h`, headless test `blockCompression`). A texture whose every texel has alpha 255 is BC1, any
+  other BC3. BC1 could hold an alpha of one bit, but that would harden the edges of cutouts and lose the color of clear
+  texels. The file decides, not the use, which is unknown when it is loaded. Formats are UNORM, as the shaders decode
+  nothing; `vulkanFormat` (`MipVulkanFormat.h`) has the sRGB ones for `MipEncoding::srgb`.
+- **What is not compressed.** Images of less than 64 KiB with their levels, which gain nothing in blocks of device
+  memory; volume palettes, whose arrays scale and mix textures of any size (a compressed one is read again
+  uncompressed); the leaves of the foliage, fonts, ImGui's own textures, cube maps, 3D textures and whatever the engine
+  writes or reads back. There are no normal maps in the engine: a texture that holds directions or data instead of
+  color would show the errors of BC1 more, and needs BC5 with shaders that make up its third coordinate. A role for it
+  belongs in `loadTexture`; until there is one, `fast` compresses all of them.
+- **Encoder.** `compressMips` (`BlockCompression.h`, the one translation unit with stb_dxt) compresses each level from
+  its own RGBA texels. A block over the edge of a level, as in one of an odd size or of less than 4 texels, repeats the
+  last row and column. It uses stb_dxt's normal mode: the high quality one gains 0.15 to 0.25 dB on the repository's
+  textures and takes 5 to 30% longer (`blockCompression --time PATH...` prints both). Normal reaches 36 to 40 dB on
+  photographic textures at about 50 million texels a second for each core, so one of 4096 x 4096 takes about 0.4 s,
+  which the `JobPool`'s free workers share.
+- **Nothing waits for it.** What the cache has is loaded compressed. Anything else is loaded uncompressed and drawn at
+  once, and `ResidencyManager` has it converted: a job reads the source again, compresses it and stores it, and the
+  texture takes the new image as it does for other [levels](#resident-levels), which ImGui ids and descriptor sets
+  follow. The levels are decoded a second time for that, since keeping them would take several times the memory of the
+  result until the last texture is done. Conversions are read after everything that lacks levels, and about 64 MiB of
+  them are under way at once.
+- **Loading within the budget.** Uncompressed levels are temporary, so they get no more than half of the memory budget
+  (`residencyInterimBytes`). Past that a texture starts with few levels, and its finer ones arrive compressed. So a
+  scene that fits only compressed loads without passing the budget, and looks coarse for the first seconds of the first
+  run. Its later runs find it in the cache.
+- **Levels.** One that gains levels before it was converted gets all of them compressed. One that loses levels is copied
+  as it is, since memory is wanted back at once, and converted later. The planner counts each texture with what it has
+  now and with what it takes once converted (`ResidencySample::residentTimes`), so goals are set by the final size.
+- **When it fails**, because the file is gone or there is no memory, the texture stays uncompressed and complete, and
+  asks again as one that lacks levels does. A file that lost its opaqueness since it was loaded counts as failed.
+- **Without device support** (`GpuCapabilities::textureCompression`: the feature `textureCompressionBC` and sampling,
+  linear filtering and copies of the formats) everything stays RGBA8 and `AssetManager::getTextureCompression` returns
+  `none`. Desktop devices have it, mobile ones often do not.
+- `FrameStatistics::memory.textureCompressedBytes` has what is compressed, `residency.awaitingCompression` how many are
+  still to be, and `getTextureResidency` whether a texture is. `objectLoading --check-compression` checks all of this on
+  a device.
 
 ### Texture residency
 
@@ -415,7 +460,9 @@ What still depends on the order:
 
 The defaults are the same on every device. For one without device memory of its own, where a budget is part of the
 system's memory and bandwidth is short, `maxTextureDimension = 2048`, or 1024 on a display of 1080 lines or fewer, is
-recommended. `FrameStatistics::residency` has the changes, the textures below their demand and the levels withheld.
+recommended, and [`textureCompression = fast`](#texture-compression), which also saves bandwidth: with both a texture of
+4096 x 4096 takes 0.7 MiB instead of 85. `FrameStatistics::residency` has the changes, the textures below their demand
+and the levels withheld.
 
 ### Descriptors of a texture
 
@@ -530,19 +577,22 @@ test `derivedDataCache` (`--time` prints what its steps cost).
 - **Keys.** An entry's name says what it is of and its stamp which state of that, so a changed asset replaces its own
   entry instead of leaving one behind.
   - A texture's name is the path the system finds its file by, links resolved, and `MipEncoding`, so no spelling of a
-    path has another file's entry. Its stamp is the file's size, its time of last change, a hash of 4 KiB at its start,
-    middle and end, and `s_mipChainVersion`. The samples are for uncompressed images, whose size says nothing, and for
-    installers and copies that give files a fixed time. What is not noticed is a change between the samples that keeps
-    the size *and* the time: touch the file after one, or clear the cache. Hashing all of the file would notice it, but
-    takes as long as reading the levels does. The stamp is taken before the file is decoded and again after, and nothing
-    is stored when it changed.
+    path has another file's entry. That of its [compressed](#texture-compression) levels has the compression too, so
+    both can be stored, and turning it on or off finds what is there. Its stamp is the file's size, its time of last
+    change, a hash of 4 KiB at its start, middle and end, and `s_mipChainVersion`, with `s_blockCompressionVersion` for
+    compressed ones. The samples are for uncompressed images, whose size says nothing, and for installers and copies
+    that give files a fixed time. What is not noticed is a change between the samples that keeps the size *and* the
+    time: touch the file after one, or clear the cache. Hashing all of the file would notice it, but takes as long as
+    reading the levels does. The stamp is taken before the file is decoded and again after, and nothing is stored when
+    it changed.
   - A model's name is a hash of the positions, normals, texture coordinates and indices, which are in memory anyway: 1.5
     ms for 500,000 triangles, whose levels take 0.7 s to make. So models from files and `createModel` are stored alike,
     and equal ones once. Its stamp is `modelLodVersion`: the simplifier's version, every constant and option that
     decides what is made, the snapping's included, and a version of the steps. The packed model has the same name.
-  - **Change `s_mipChainVersion` (`MipChain.h`) or `algorithmVersion` (`ModelLod.cpp`) with anything that changes what is
-    made**, stb_image included. The `mipChain` check fails when the levels of an image are others than before; those of
-    models are made in floating point, which compilers do differently, so nothing checks them.
+  - **Change `s_mipChainVersion` (`MipChain.h`) or `algorithmVersion` (`ModelLod.cpp`) with anything that changes what
+    is made**, stb_image included, and `s_blockCompressionVersion` (`BlockCompression.h`) with the encoder or its
+    settings. The `mipChain` check fails when the levels of an image are others than before; those of models are made in
+    floating point, which compilers do differently, so nothing checks them.
 - **What is not stored.** Images of less than 64 KiB with their levels, and models of fewer than 2048 triangles: finding
   a file takes about as long as making those. Also not cube maps, 3D textures, fonts and volume chunks.
 - **Format** (`CacheFile.h`). A header with a magic number, version, the key, four numbers for the kind and a table of
@@ -552,8 +602,8 @@ test `derivedDataCache` (`--time` prints what its steps cost).
   add up to them, which bounds them by the model's own. A mip chain's sections are its levels, coarsest
   first, so the levels a texture lacks are one read, and only they are read and hashed. A packed model's are the
   vertices and indices each level adds, so coarse ones are read without the finer, and then the number each vertex had
-  in the model, to give that back as it was. The mip chain's format number is there for
-  block compressed texels.
+  in the model, to give that back as it was. A mip chain's format number says how its texels are compressed, and one
+  that is not what the compression asked for makes counts as damaged.
 - **Writing** goes to a temporary file beside the entry, which takes its place in one step. So several engines share a
   directory: a reader finds the old entry or the new one, and of two writers the last one stays. Data is not forced to
   the disk, since the hashes find what a power failure left out.

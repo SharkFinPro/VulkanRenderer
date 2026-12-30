@@ -80,7 +80,7 @@ namespace vke {
 
   // How much an asset takes at a number of levels, counted from the coarsest
   struct ResidencySize {
-    // Of all its levels
+    // Of all its levels, as they are once converted (ResidencySample::residentTimes)
     uint64_t bytes = 0;
     uint8_t levels = 0;
     // The most it may have, which says nothing of what it has
@@ -360,6 +360,17 @@ namespace vke {
     const uint64_t high = residencyMarks(budgetBytes).high;
 
     return std::max(high - std::min(usedBytes, high), (budgetBytes - std::min(usedBytes, budgetBytes)) / 16);
+  }
+
+  // The same for what takes several times as much until it is converted, in the background: what fits in half of the
+  // budget, so that the other half has room for the converted ones beside it. Past that little enough for many, but
+  // enough to tell what it is until its finer levels come converted.
+  [[nodiscard]] constexpr uint64_t residencyInterimBytes(const uint64_t usedBytes,
+                                                         const uint64_t budgetBytes)
+  {
+    const uint64_t half = budgetBytes / 2;
+
+    return std::max(half - std::min(usedBytes, half), (budgetBytes - std::min(usedBytes, budgetBytes)) / 1024);
   }
 
 } // namespace vke

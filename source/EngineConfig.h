@@ -1,6 +1,7 @@
 #ifndef VKE_ENGINECONFIG_H
 #define VKE_ENGINECONFIG_H
 
+#include "components/assets/textures/TextureCompression.h"
 #include "components/lighting/lights/ShadowMapLimits.h"
 #include "components/renderingManager/LevelOfDetail.h"
 #include "components/window/PresentMode.h"
@@ -96,7 +97,8 @@ namespace vke {
         // deletes.
         std::filesystem::path directory;
         // What all files of the directory take at most, whoever wrote them, but for the time until the ones unused for
-        // longest are deleted: 0 empties it at startup. The levels of a 4096 x 4096 texture are 85 MiB.
+        // longest are deleted: 0 empties it at startup. The levels of a 4096 x 4096 texture are 85 MiB, or
+        // 11 to 21 compressed.
         uint64_t maxBytes = 4ull * 1024 * 1024 * 1024;
       } cache;
 
@@ -118,6 +120,13 @@ namespace vke {
         // read them again the first time they are called. For one model, call one of those after loading it instead.
         bool keepModelGeometry = false;
       } residency;
+
+      // Whether AssetManager::loadTexture's textures are compressed, which takes an eighth of the memory, or a quarter
+      // with alpha, at the cost of slight errors in their colors. fast is worth it on a device without memory of its own
+      // and for scenes that do not fit in the budget. A texture is drawn uncompressed until that is done in the
+      // background, or compressed from the start once the derived data cache has it. Without device support
+      // (GpuCapabilities::textureCompression) nothing is compressed: docs/architecture/resources.md, Texture compression.
+      TextureCompression textureCompression = TextureCompression::none;
     } assets;
 
     struct Jobs {

@@ -105,9 +105,11 @@ namespace vke {
       uint32_t maxAllocationCount = 0;
       // The texels of the mip levels the 2D textures hold, and what they would be with every level resident. The
       // images a change is still filling, those it replaced until the GPU is done with them, and what the driver adds to
-      // an image are not in it.
+      // an image are not in it. A texture that is still to be compressed counts with what it takes uncompressed.
       uint64_t textureResidentBytes = 0;
       uint64_t textureFullBytes = 0;
+      // The part of textureResidentBytes that is compressed (EngineConfig::Assets::textureCompression)
+      uint64_t textureCompressedBytes = 0;
       // The same of the models: the vertices, indices and acceleration structures of the levels of detail they hold, and
       // about what they would be with every level. The difference is what the memory budget withholds.
       uint64_t geometryResidentBytes = 0;

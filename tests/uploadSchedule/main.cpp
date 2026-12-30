@@ -277,7 +277,7 @@ namespace {
                      const uint32_t levels,
                      const uint64_t allowed)
   {
-    vke::MipUploadCursor cursor(width, height, levels, 4);
+    vke::MipUploadCursor cursor(width, height, levels, {});
     MipRowFollower rows { .width = width, .height = height, .level = levels - 1 };
     const uint64_t total = cursor.remainingBytes();
     uint64_t arrived = 0;
@@ -304,8 +304,8 @@ namespace {
 
   void checkMipUpload()
   {
-    check(vke::MipUploadCursor(4, 4, 3, 4).remainingBytes() == 84, "the bytes of a chain");
-    check(vke::MipUploadCursor(1024, 512, 1, 4).remainingBytes() == 1024 * 512 * 4, "and of its finest level alone");
+    check(vke::MipUploadCursor(4, 4, 3, {}).remainingBytes() == 84, "the bytes of a chain");
+    check(vke::MipUploadCursor(1024, 512, 1, {}).remainingBytes() == 1024 * 512 * 4, "and of its finest level alone");
 
     checkMipParts(256, 256, 9, uint64_t { 1 } << 40);
     checkMipParts(256, 256, 9, 10000);
@@ -314,11 +314,11 @@ namespace {
     checkMipParts(37, 1, 6, 12);
     checkMipParts(64, 64, 2, 1);
 
-    vke::MipUploadCursor cursor(64, 64, 2, 4);
+    vke::MipUploadCursor cursor(64, 64, 2, {});
     int calls = 0;
 
     check(cursor.take(0, [&calls](const vke::MipRows&) { ++calls; }) == 0 && calls == 0, "nothing allowed, no rows");
-    check(vke::MipUploadCursor(64, 64, 0, 4).take(100, [&calls](const vke::MipRows&) { ++calls; }) == 0 && calls == 0,
+    check(vke::MipUploadCursor(64, 64, 0, {}).take(100, [&calls](const vke::MipRows&) { ++calls; }) == 0 && calls == 0,
           "no levels, no rows");
 
     // The coarser level whole and the rest of the part from the finer one

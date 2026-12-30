@@ -109,7 +109,8 @@ Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or Light tile deb
   to and how close use is to it. All are of the query at the end of the frame (`LogicalDevice::updateMemoryUsage`,
   [the budget](resources.md#the-budget)), which the rest of the engine reads too.
   `textureResidentBytes` and `textureFullBytes` are the texels of the 2D textures'
-  [resident levels](resources.md#resident-levels) and of all their levels, counted when a texture changes, and
+  [resident levels](resources.md#resident-levels) and of all their levels, counted when a texture changes,
+  `textureCompressedBytes` is the part of the first that is [compressed](resources.md#texture-compression), and
   `geometryResidentBytes` and `geometryFullBytes` are the same for models, acceleration structures included
   ([Geometry residency](resources.md#geometry-residency)). `textureSpareBytes` is what is free in the blocks only these
   textures and models share.

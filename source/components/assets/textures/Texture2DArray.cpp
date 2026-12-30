@@ -219,7 +219,7 @@ namespace vke {
       }
     }
 
-    // For a texture that holds all of its levels
+    // For a texture that holds all of its levels uncompressed
     void copyResidentSource(const SingleUseCommandBuffer& commandBuffer,
                             const LayerCopy& copy,
                             const Texture2D& source)
@@ -254,9 +254,17 @@ namespace vke {
               s_transferRead, s_sampled);
     }
 
+    // Whether a texture's image lacks levels, or has them in a format that cannot be copied to the array's
     bool isPartial(const std::shared_ptr<Texture2D>& source)
     {
-      return source && source->getResidentMipLevels() < source->getMipLevels();
+      return source && (source->getResidentMipLevels() < source->getMipLevels() || source->isCompressed());
+    }
+
+    TextureSource uncompressed(TextureSource source)
+    {
+      source.compression = TextureCompression::none;
+
+      return source;
     }
 
     // All levels of the layers that take a solid color or a texture the GPU has all of
@@ -284,8 +292,8 @@ namespace vke {
       }
     }
 
-    // Copies a texture that does not hold all of its levels, read from its source again, into the layers that take it.
-    // Each step is waited for, so that what it needed goes before the next.
+    // Copies a texture that does not hold all of its levels uncompressed, read from its source again, into the layers
+    // that take it. Each step is waited for, so that what it needed goes before the next.
     class PartialSourceLoader {
     public:
       PartialSourceLoader(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -293,7 +301,7 @@ namespace vke {
                           const Texture2D& source)
         : m_logicalDevice(logicalDevice),
           m_commandPool(commandPool),
-          m_chain(loadMipChain(source.getSource(),
+          m_chain(loadMipChain(uncompressed(source.getSource()),
                                logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension2D,
                                Texture2D::getEncoding()))
       {
@@ -352,7 +360,7 @@ namespace vke {
                   const uint32_t levelCount) const
       {
         MipUploadCursor cursor(mipExtent(m_chain.getWidth(), sourceLevel), mipExtent(m_chain.getHeight(), sourceLevel),
-                               levelCount, s_mipTexelBytes);
+                               levelCount, texelBlock(m_chain.getFormat()));
 
         while (cursor.remainingBytes() > 0)
         {

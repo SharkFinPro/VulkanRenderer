@@ -1,6 +1,7 @@
 #include "PhysicalDevice.h"
 #include "DeviceRanking.h"
 #include "RayRecursion.h"
+#include "components/assets/textures/MipVulkanFormat.h"
 #include "components/instance/Instance.h"
 #include "components/window/Surface.h"
 #include "utilities/TextureSlots.h"
@@ -98,6 +99,11 @@ namespace vke {
     // Optional: lets the profiler reset its timestamp queries from the CPU. Without it GPU work is not timed.
     constexpr std::array hostQueryResetFeatures {
       FeatureSpec<vk::PhysicalDeviceVulkan12Features>{ "hostQueryReset", &vk::PhysicalDeviceVulkan12Features::hostQueryReset }
+    };
+
+    // Optional: lets textures be compressed. Without it they stay as they are.
+    constexpr std::array textureCompressionFeatures {
+      FeatureSpec<vk::PhysicalDeviceFeatures>{ "textureCompressionBC", &vk::PhysicalDeviceFeatures::textureCompressionBC }
     };
 
     template <typename Features, size_t N>
@@ -276,6 +282,11 @@ namespace vke {
     return m_supportsMemoryBudget;
   }
 
+  bool PhysicalDevice::supportsTextureCompression() const
+  {
+    return m_supportsTextureCompression;
+  }
+
   TimestampSupport PhysicalDevice::getTimestampSupport() const
   {
     const auto limits = m_physicalDevice.getProperties().limits;
@@ -355,6 +366,7 @@ namespace vke {
       .deviceType = properties.deviceType,
       .apiVersion = properties.apiVersion,
       .rayTracing = m_supportsRayTracing,
+      .textureCompression = m_supportsTextureCompression,
       .msaaSamples = m_msaaSamples,
       .depthFormat = findDepthFormat(),
       .maxShadowMaps = getMaxShadowMaps()
@@ -381,11 +393,18 @@ namespace vke {
 
   PhysicalDevice::FeatureChain PhysicalDevice::makeEnabledFeatures(const bool rayTracing,
                                                                    const bool relaxedExtendedInstruction,
-                                                                   const bool hostQueryReset)
+                                                                   const bool hostQueryReset,
+                                                                   const bool textureCompression)
   {
     FeatureChain chain;
 
     enableFeatures(coreFeatures, chain.get<vk::PhysicalDeviceFeatures2>().features);
+
+    if (textureCompression)
+    {
+      enableFeatures(textureCompressionFeatures, chain.get<vk::PhysicalDeviceFeatures2>().features);
+    }
+
     enableFeatures(vulkan12Features, chain.get<vk::PhysicalDeviceVulkan12Features>());
 
     if (hostQueryReset)
@@ -466,6 +485,7 @@ namespace vke {
     m_supportsHostQueryReset = checkHostQueryResetSupport(best->device);
     const std::array memoryBudgetExtensions { memoryBudgetExtension };
     m_supportsMemoryBudget = findMissingExtension(best->device, memoryBudgetExtensions).empty();
+    m_supportsTextureCompression = checkTextureCompressionSupport(best->device);
     m_msaaSamples = getMaxUsableSampleCount();
     m_bloomFormat = chooseBloomFormat(best->device);
   }
@@ -634,6 +654,25 @@ namespace vke {
 
     return !findMissingFeature(relaxedExtendedInstructionFeatures,
                                features.get<vk::PhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR>());
+  }
+
+  bool PhysicalDevice::checkTextureCompressionSupport(const vk::raii::PhysicalDevice& device)
+  {
+    if (findMissingFeature(textureCompressionFeatures, device.getFeatures()))
+    {
+      return false;
+    }
+
+    static constexpr vk::FormatFeatureFlags needed = vk::FormatFeatureFlagBits::eSampledImage
+      | vk::FormatFeatureFlagBits::eSampledImageFilterLinear | vk::FormatFeatureFlagBits::eTransferSrc
+      | vk::FormatFeatureFlagBits::eTransferDst;
+
+    // The feature promises all of this, so the check is defensive
+    return std::ranges::all_of(std::array { MipFormat::bc1, MipFormat::bc3 }, [&device](const MipFormat format) {
+      const vk::Format imageFormat = vulkanFormat(format, MipEncoding::linear);
+
+      return (device.getFormatProperties(imageFormat).optimalTilingFeatures & needed) == needed;
+    });
   }
 
   bool PhysicalDevice::checkHostQueryResetSupport(const vk::raii::PhysicalDevice& device)

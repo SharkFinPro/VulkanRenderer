@@ -118,6 +118,9 @@ namespace vke {
 
     [[nodiscard]] bool supportsMemoryBudget() const;
 
+    // Whether 2D textures can be in the block compressed formats of MipVulkanFormat.h
+    [[nodiscard]] bool supportsTextureCompression() const;
+
     [[nodiscard]] TimestampSupport getTimestampSupport() const;
 
     // Current usage and budget of the device-local and the other heaps; the rest of FrameStatistics::Memory is left for
@@ -145,7 +148,8 @@ namespace vke {
 
     [[nodiscard]] static FeatureChain makeEnabledFeatures(bool rayTracing,
                                                           bool relaxedExtendedInstruction,
-                                                          bool hostQueryReset);
+                                                          bool hostQueryReset,
+                                                          bool textureCompression);
 
     friend class ImGuiInstance;
 
@@ -170,6 +174,8 @@ namespace vke {
 
     bool m_supportsMemoryBudget = false;
 
+    bool m_supportsTextureCompression = false;
+
     void pickPhysicalDevice(const std::shared_ptr<Instance>& instance);
 
     // The first missing requirement, or nothing when the device is suitable.
@@ -185,6 +191,8 @@ namespace vke {
     [[nodiscard]] static bool checkRelaxedExtendedInstructionSupport(const vk::raii::PhysicalDevice& device);
 
     [[nodiscard]] static bool checkHostQueryResetSupport(const vk::raii::PhysicalDevice& device);
+
+    [[nodiscard]] static bool checkTextureCompressionSupport(const vk::raii::PhysicalDevice& device);
 
     [[nodiscard]] SwapChainSupportDetails querySwapChainSupport(const vk::raii::PhysicalDevice& device) const;
 

@@ -17,6 +17,7 @@ add_executable(${PROJECT_NAME}
   ${ASSETS_SOURCES}/objects/ModelLod.cpp
   ${ASSETS_SOURCES}/objects/ModelLodCache.cpp
   ${ASSETS_SOURCES}/objects/VertexSnap.cpp
+  ${ASSETS_SOURCES}/textures/BlockCompression.cpp
   ${ASSETS_SOURCES}/textures/ImageFile.cpp
   ${ASSETS_SOURCES}/textures/MipCache.cpp
   ${ASSETS_SOURCES}/textures/MipChain.cpp

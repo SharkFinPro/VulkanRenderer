@@ -1,11 +1,11 @@
 #include "MipChain.h"
+#include "BlockCompression.h"
 #include "MipCache.h"
 #include "utilities/ParallelFor.h"
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -16,9 +16,6 @@ namespace vke {
 
     // Enough of a level to be worth handing to another thread
     constexpr size_t s_bandBytes = 256 * 1024;
-
-    // Before everything else, since a thread waits for it
-    constexpr int s_bandPriority = std::numeric_limits<int>::max();
 
     // The source texels a destination texel covers along one axis, and how much of it each makes up
     struct Taps {
@@ -282,7 +279,7 @@ namespace vke {
 
     // Calls work(MipRowRange) for all of the rows, in parts that the pool's threads share, if there is one
     template <typename F>
-    void forEachBand(JobPool* pool,
+    void forEachBand(const MipWork& how,
                      const uint32_t rows,
                      const size_t rowBytes,
                      F&& work)
@@ -290,13 +287,13 @@ namespace vke {
       const auto bandRows = static_cast<uint32_t>(std::max<size_t>(s_bandBytes / rowBytes, 1));
       const uint32_t bands = (rows + bandRows - 1) / bandRows;
 
-      if (pool == nullptr || bands < 2)
+      if (how.pool == nullptr || bands < 2)
       {
         work(MipRowRange { .first = 0, .count = rows });
         return;
       }
 
-      parallelFor(*pool, bands, s_bandPriority, [&](const uint32_t band) {
+      parallelFor(*how.pool, bands, how.priority, [&](const uint32_t band) {
         const uint32_t first = band * bandRows;
 
         work(MipRowRange { .first = first, .count = std::min(bandRows, rows - first) });
@@ -320,7 +317,7 @@ namespace vke {
     }
 
     [[nodiscard]] bool hasOneAlpha(const ImageFile& image,
-                                   JobPool* pool)
+                                   const MipWork& how)
     {
       if (!image.hasAlpha)
       {
@@ -331,7 +328,7 @@ namespace vke {
       const size_t rowBytes = static_cast<size_t>(image.width) * s_mipTexelBytes;
       std::atomic<bool> same { true };
 
-      forEachBand(pool, image.height, rowBytes, [&](const MipRowRange rows) {
+      forEachBand(how, image.height, rowBytes, [&](const MipRowRange rows) {
         for (uint32_t row = rows.first; row < rows.first + rows.count && same.load(std::memory_order_relaxed); ++row)
         {
           if (!rowHasAlpha(texels + row * rowBytes, rowBytes, texels[3]))
@@ -342,6 +339,15 @@ namespace vke {
       });
 
       return same;
+    }
+
+    void requireFormat(const TextureSource& source,
+                       const MipFormat format)
+    {
+      if (source.width != 0 && source.compression != TextureCompression::none && format != source.format)
+      {
+        throw std::runtime_error("Image " + source.path + " is no longer as opaque as when it was loaded");
+      }
     }
 
     void requireSize(const TextureSource& source,
@@ -389,6 +395,7 @@ namespace vke {
     : m_width(stored.width),
       m_height(stored.height),
       m_finestLevel(stored.finestLevel),
+      m_format(stored.format),
       m_levels(stored.levelCount)
   {
     const unsigned char* texels = stored.texels.get();
@@ -396,7 +403,7 @@ namespace vke {
     for (uint32_t i = stored.levelCount; i-- > 0;)
     {
       m_levels[i] = texels;
-      texels += mipLevelBytes(m_width, m_height, m_finestLevel + i);
+      texels += mipLevelBytes(m_width, m_height, m_finestLevel + i, m_format);
     }
 
     m_texels = std::shared_ptr<const unsigned char[]>(std::move(stored.texels));
@@ -410,7 +417,9 @@ namespace vke {
   {
     const uint32_t levels = getLevelCount();
     const uint64_t coarserBytes = mipTailBytes(m_width, m_height, levels) - image.byteCount();
-    const bool weigh = !hasOneAlpha(image, work.pool);
+    const bool oneAlpha = hasOneAlpha(image, work);
+
+    m_opaque = oneAlpha && image.pixels.get()[3] == 255;
 
     const auto texels = std::make_shared<Texels>();
     texels->image = std::move(image);
@@ -431,7 +440,7 @@ namespace vke {
         return;
       }
 
-      makeLevel(level, encoding, weigh, work.pool, destination);
+      makeLevel(level, encoding, !oneAlpha, work, destination);
       m_levels.push_back(destination);
 
       destination += mipLevelBytes(m_width, m_height, level);
@@ -447,7 +456,7 @@ namespace vke {
   void MipChain::makeLevel(const uint32_t level,
                            const MipEncoding encoding,
                            const bool weighColorByAlpha,
-                           JobPool* pool,
+                           const MipWork& work,
                            unsigned char* destination) const
   {
     const unsigned char* source = getLevel(level - 1);
@@ -455,7 +464,7 @@ namespace vke {
     const uint32_t height = mipExtent(m_height, level - 1);
     const size_t rowBytes = static_cast<size_t>(mipExtent(m_width, level)) * s_mipTexelBytes;
 
-    forEachBand(pool, mipExtent(m_height, level), rowBytes, [&](const MipRowRange rows) {
+    forEachBand(work, mipExtent(m_height, level), rowBytes, [&](const MipRowRange rows) {
       downsampleMip(source, width, height, encoding, weighColorByAlpha, rows, destination);
     });
   }
@@ -480,6 +489,16 @@ namespace vke {
     return mipLevelCount(m_width, m_height);
   }
 
+  MipFormat MipChain::getFormat() const
+  {
+    return m_format;
+  }
+
+  bool MipChain::isOpaque() const
+  {
+    return m_opaque;
+  }
+
   uint32_t MipChain::getFinestLevel() const
   {
     return m_finestLevel;
@@ -495,12 +514,58 @@ namespace vke {
     const auto count = static_cast<uint32_t>(m_levels.size());
     const uint32_t coarser = getLevelCount() - m_finestLevel - count;
 
-    return mipTailBytes(m_width, m_height, coarser + count) - mipTailBytes(m_width, m_height, coarser);
+    return mipTailBytes(m_width, m_height, coarser + count, m_format) - mipTailBytes(m_width, m_height, coarser, m_format);
   }
 
   std::shared_ptr<const void> MipChain::getOwner() const
   {
     return m_texels;
+  }
+
+  MipFormat finalMipFormat(const TextureSource& source,
+                           const MipChain& chain)
+  {
+    if (chain.getFormat() != MipFormat::rgba8)
+    {
+      return chain.getFormat();
+    }
+
+    return chooseMipFormat(source.compression,
+                           mipTailBytes(chain.getWidth(), chain.getHeight(), chain.getLevelCount()), chain.isOpaque());
+  }
+
+  // Compresses and stores a chain that was just made as far as its source asks for that
+  static MipChain finishChain(MipChain chain,
+                              const TextureSource& source,
+                              const std::optional<CacheKey>& key,
+                              const MipEncoding encoding,
+                              const MipWork& work)
+  {
+    const MipFormat format = finalMipFormat(source, chain);
+    requireFormat(source, format);
+
+    const bool compresses = format != MipFormat::rgba8;
+
+    if (compresses && work.interim)
+    {
+      return chain;
+    }
+
+    if (compresses)
+    {
+      // The cache takes whole chains only
+      const uint32_t levels = key ? chain.getLevelCount()
+                                  : neededMipLevels(chain.getWidth(), chain.getHeight(), work.needed, format);
+
+      chain = compressMips(chain, format, levels, work);
+    }
+
+    if (key && !chain.empty())
+    {
+      cacheMips(source, *key, encoding, chain);
+    }
+
+    return chain;
   }
 
   MipChain loadMipChain(const TextureSource& source,
@@ -514,7 +579,8 @@ namespace vke {
     }
 
     // Of the file before it is read
-    const std::optional<CacheKey> key = source.cache ? mipCacheKey(source.path, encoding) : std::nullopt;
+    const std::optional<CacheKey> key = source.cache ? mipCacheKey(source.path, encoding, source.compression)
+                                                     : std::nullopt;
 
     if (MipChain cached = key ? readCachedMips(source, *key, maxDimension, work.needed) : MipChain {}; !cached.empty())
     {
@@ -526,12 +592,7 @@ namespace vke {
 
     MipChain chain(std::move(image), encoding, work);
 
-    if (key && !chain.empty())
-    {
-      cacheMips(source, *key, encoding, chain);
-    }
-
-    return chain;
+    return chain.empty() ? MipChain {} : finishChain(std::move(chain), source, key, encoding, work);
   }
 
 } // namespace vke

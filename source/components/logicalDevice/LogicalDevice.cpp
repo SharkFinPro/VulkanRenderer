@@ -116,9 +116,11 @@ namespace vke {
   }
 
   void LogicalDevice::addTextureBytes(const int64_t residentBytes,
+                                      const int64_t compressedBytes,
                                       const int64_t fullBytes)
   {
     m_textureResidentBytes += residentBytes;
+    m_textureCompressedBytes += compressedBytes;
     m_textureFullBytes += fullBytes;
   }
 
@@ -464,6 +466,7 @@ namespace vke {
     memory.allocationCount = engine.allocationCount;
     memory.maxAllocationCount = engine.maxAllocationCount;
     memory.textureResidentBytes = static_cast<uint64_t>(m_textureResidentBytes);
+    memory.textureCompressedBytes = static_cast<uint64_t>(m_textureCompressedBytes);
     memory.textureFullBytes = static_cast<uint64_t>(m_textureFullBytes);
     memory.geometryResidentBytes = static_cast<uint64_t>(m_geometryResidentBytes);
     memory.geometryFullBytes = static_cast<uint64_t>(m_geometryFullBytes);
@@ -598,17 +601,17 @@ namespace vke {
 
   void LogicalDevice::createDevice()
   {
-    auto queueFamilyIndices = m_physicalDevice->getQueueFamilies();
-
-    std::vector<vk::DeviceQueueCreateInfo> queueCreateInfos;
-    std::set uniqueQueueFamilies = {
+    const QueueFamilyIndices queueFamilyIndices = m_physicalDevice->getQueueFamilies();
+    const std::set uniqueQueueFamilies = {
       queueFamilyIndices.graphicsFamily.value(),
       queueFamilyIndices.presentFamily.value(),
       queueFamilyIndices.computeFamily.value()
     };
 
-    float queuePriority = 1.0f;
-    for (uint32_t queueFamily : uniqueQueueFamilies)
+    constexpr float queuePriority = 1.0f;
+    std::vector<vk::DeviceQueueCreateInfo> queueCreateInfos;
+
+    for (const uint32_t queueFamily : uniqueQueueFamilies)
     {
       const vk::DeviceQueueCreateInfo queueCreateInfo {
         .queueFamilyIndex = queueFamily,
@@ -621,24 +624,10 @@ namespace vke {
 
     auto enabledFeatures = PhysicalDevice::makeEnabledFeatures(m_physicalDevice->supportsRayTracing(),
                                                                 m_physicalDevice->supportsRelaxedExtendedInstruction(),
-                                                                m_physicalDevice->supportsHostQueryReset());
+                                                                m_physicalDevice->supportsHostQueryReset(),
+                                                                m_physicalDevice->supportsTextureCompression());
 
-    auto extensions = std::vector(deviceExtensions.begin(), deviceExtensions.end());
-
-    if (m_physicalDevice->supportsRayTracing())
-    {
-      extensions.insert(extensions.end(), rayTracingDeviceExtensions.begin(), rayTracingDeviceExtensions.end());
-    }
-
-    if (m_physicalDevice->supportsRelaxedExtendedInstruction())
-    {
-      extensions.push_back(relaxedExtendedInstructionExtension);
-    }
-
-    if (m_physicalDevice->supportsMemoryBudget())
-    {
-      extensions.push_back(memoryBudgetExtension);
-    }
+    const std::vector<const char*> extensions = findEnabledExtensions();
 
     const vk::DeviceCreateInfo createInfo {
       .pNext = &enabledFeatures.get<vk::PhysicalDeviceFeatures2>(),
@@ -655,6 +644,33 @@ namespace vke {
     m_graphicsQueue = m_device.getQueue(queueFamilyIndices.graphicsFamily.value(), 0);
     m_presentQueue = m_device.getQueue(queueFamilyIndices.presentFamily.value(), 0);
 
+    nameQueues();
+  }
+
+  std::vector<const char*> LogicalDevice::findEnabledExtensions() const
+  {
+    std::vector<const char*> extensions(deviceExtensions.begin(), deviceExtensions.end());
+
+    if (m_physicalDevice->supportsRayTracing())
+    {
+      extensions.insert(extensions.end(), rayTracingDeviceExtensions.begin(), rayTracingDeviceExtensions.end());
+    }
+
+    if (m_physicalDevice->supportsRelaxedExtendedInstruction())
+    {
+      extensions.push_back(relaxedExtendedInstructionExtension);
+    }
+
+    if (m_physicalDevice->supportsMemoryBudget())
+    {
+      extensions.push_back(memoryBudgetExtension);
+    }
+
+    return extensions;
+  }
+
+  void LogicalDevice::nameQueues() const
+  {
     // One VkQueue is never named twice: a shared queue keeps the first name
     setObjectName(*m_graphicsQueue, "Graphics queue");
 

@@ -206,13 +206,15 @@ namespace {
     std::vector<Bytes> sections;
 
     ForgedMips(const uint32_t width,
-               const uint32_t height)
+               const uint32_t height,
+               const vke::MipFormat format = vke::MipFormat::rgba8)
       : info { width, height, vke::mipLevelCount(width, height),
-               static_cast<uint32_t>(vke::CachedPixelFormat::rgba8) }
+               static_cast<uint32_t>(format == vke::MipFormat::rgba8 ? vke::CachedPixelFormat::rgba8
+                                                                     : vke::CachedPixelFormat::bc3) }
     {
       for (uint32_t level = info[2]; level-- > 0;)
       {
-        sections.emplace_back(static_cast<size_t>(vke::mipLevelBytes(width, height, level)));
+        sections.emplace_back(static_cast<size_t>(vke::mipLevelBytes(width, height, level, format)));
       }
     }
 
@@ -500,6 +502,74 @@ namespace {
     source.cache->cancel();
   }
 
+  // Entries of compressed and uncompressed levels of one file, each found by what asks for it
+  void checkCompressed(const TestDirectory& directory,
+                       vke::JobPool& pool)
+  {
+    const auto path = directory.path() / "compressed.tga";
+    writeFile(path, makeTga(300, 200, 11));
+
+    constexpr auto fast = vke::TextureCompression::fast;
+    const auto cache = openCache(directory.cachePath() / "compressedCache", pool);
+    const auto load = [&](const vke::TextureCompression compression,
+                          const vke::MipWork& work = {}) {
+      MipChain chain = vke::loadMipChain({ .path = path.string(), .cache = cache, .compression = compression }, 4096,
+                                         MipEncoding::linear, work);
+      check(waitForCache(*cache), "the cache comes to rest");
+
+      return chain;
+    };
+
+    const MipChain uncompressed = load(vke::TextureCompression::none);
+    const MipChain interim = load(fast, { .interim = true });
+    check(interim.getFormat() == vke::MipFormat::rgba8 && cache->getStatistics().entriesWritten == 1,
+          "uncompressed levels are not stored for a texture that is to be compressed");
+
+    // Needing few, it still makes all for the cache
+    const MipChain made = load(fast, { .needed = { .levels = 7 } });
+    const uint64_t hits = cache->getStatistics().hits;
+    const MipChain found = load(fast, { .interim = true });
+    check(made.getFormat() == vke::MipFormat::bc3 && hits == 0, "levels of another form are not taken for them");
+    check(cache->getStatistics().hits == 1 && found.getFinestLevel() == 0 && found.byteCount() == made.byteCount() &&
+          std::memcmp(found.getLevel(8), made.getLevel(8), static_cast<size_t>(made.byteCount())) == 0,
+          "compressed ones are found as they were made, also where uncompressed ones would do");
+    check(load(fast, { .needed = { .levels = 7, .resident = 6 } }).byteCount() ==
+          vke::mipLevelBytes(300, 200, 2, vke::MipFormat::bc3), "and read as far as needed");
+    check(matches(load(vke::TextureCompression::none), uncompressed, 0, uncompressed.getLevelCount()) &&
+          cache->getStatistics().entriesWritten == 2, "without taking the place of the others");
+    cache->cancel();
+  }
+
+  void checkHostileCompressed(const TestDirectory& directory,
+                              vke::JobPool& pool)
+  {
+    const auto path = directory.path() / "hostileBlocks.tga";
+    writeFile(path, makeTga(256, 200, 2));
+
+    ForgedReader reader {
+      .source = { .path = path.string(), .cache = openCache(directory.cachePath() / "hostileBlocksCache", pool),
+                  .compression = vke::TextureCompression::fast },
+      .key = *vke::mipCacheKey(path.string(), MipEncoding::linear, vke::TextureCompression::fast)
+    };
+    const ForgedMips blocks(256, 200, vke::MipFormat::bc3);
+
+    check(reader.key.name != vke::mipCacheKey(path.string(), MipEncoding::linear)->name, "each form has its own entry");
+    check(reader.accepts(blocks), "one of blocks is used");
+    check(!reader.accepts(ForgedMips(256, 200)), "but not one of texels");
+
+    ForgedMips wrong = blocks;
+    wrong.info[3] = static_cast<uint32_t>(vke::CachedPixelFormat::bc1);
+    check(!reader.accepts(wrong), "nor one that says it has other blocks than it has");
+    wrong.info[3] = 3;
+    check(!reader.accepts(wrong), "or blocks nobody knows");
+
+    reader.source.width = 256;
+    reader.source.height = 200;
+    reader.source.format = vke::MipFormat::bc1;
+    check(!reader.accepts(blocks), "nor one of another format than the texture has");
+    reader.source.cache->cancel();
+  }
+
   void checkSmallImage(const TestDirectory& directory,
                        vke::JobPool& pool)
   {
@@ -530,6 +600,8 @@ void checkMipCache()
   checkSamples(directory);
   checkSmallSamples(directory);
   checkChangeWhileDecoding(directory, pool);
+  checkCompressed(directory, pool);
+  checkHostileCompressed(directory, pool);
   checkSmallImage(directory, pool);
 }
 

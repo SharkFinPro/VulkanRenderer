@@ -59,6 +59,7 @@ namespace vke {
       const ResidencyPlanner::Memory memory = getMemoryNow();
 
       needed.maxBytes = residencyLoadBytes(memory.usedBytes, memory.budgetBytes);
+      needed.maxInterimBytes = residencyInterimBytes(memory.usedBytes, memory.budgetBytes);
     }
 
     return needed;
@@ -106,7 +107,8 @@ namespace vke {
 
   void ResidencyManager::add(const std::shared_ptr<Texture2D>& texture)
   {
-    const uint32_t index = m_planner.add(sizeOf(*texture), texture->getResidentMipLevels());
+    const uint32_t index = m_planner.add(sizeOf(*texture), texture->getResidentMipLevels(),
+                                         residentTimesOf(*texture));
 
     place(index, { .texture = texture.get(), .owner = texture });
     texture->m_residencyIndex = index;
@@ -114,6 +116,11 @@ namespace vke {
     texture->getDemand().alertIndex = index;
     texture->getDemand().alerts = &m_planner.getAlerts();
     alertBeyond(m_planner.knownLevels(index), *texture);
+
+    if (texture->awaitsCompression())
+    {
+      m_pendingTextures.add(texture);
+    }
   }
 
   void ResidencyManager::add(const std::shared_ptr<Model>& model)
@@ -316,14 +323,14 @@ namespace vke {
   TextureResidencyState ResidencyManager::getState(const Texture2D& texture) const
   {
     const ResidencyPlanner::Item& item = m_planner.getItem(texture.m_residencyIndex);
-    const vk::Extent2D extent = texture.getExtent();
 
     return {
       .residentLevels = texture.getResidentMipLevels(),
       .demandedLevels = std::min<uint32_t>(item.demand.levels, item.size.maxLevels),
       .maxLevels = item.size.maxLevels,
       .control = item.control,
-      .residentBytes = mipTailBytes(extent.width, extent.height, texture.getResidentMipLevels())
+      .residentBytes = texture.getResidentBytes(),
+      .compressed = texture.isCompressed()
     };
   }
 
@@ -430,6 +437,15 @@ namespace vke {
     }
 
     m_statistics = m_planner.update(memory, m_settings.enabled && m_drawn, *this);
+
+    // After those that lack levels, which get theirs compressed
+    m_pendingTextures.look([this](const Texture2D& texture) {
+      m_planner.convert(texture.m_residencyIndex, *this);
+
+      return texture.awaitsCompression();
+    });
+
+    m_statistics.awaitingCompression = static_cast<uint32_t>(m_pendingTextures.size());
     m_statistics.coarserObjects = std::exchange(m_coarserObjects, 0);
     m_drawn = false;
   }
@@ -469,11 +485,16 @@ namespace vke {
     const uint32_t most = neededMipLevels(extent.width, extent.height, { .maxExtent = m_settings.maxTextureDimension });
 
     return {
-      .bytes = mipTailBytes(extent.width, extent.height, texture.getMipLevels()),
+      .bytes = mipTailBytes(extent.width, extent.height, texture.getMipLevels(), texture.getSource().format),
       .levels = static_cast<uint8_t>(texture.getMipLevels()),
       .maxLevels = static_cast<uint8_t>(most),
       .floorLevels = static_cast<uint8_t>(texture.getFloorMipLevels())
     };
+  }
+
+  uint8_t ResidencyManager::residentTimesOf(const Texture2D& texture)
+  {
+    return texture.awaitsCompression() ? uncompressedTimes(texture.getSource().format) : uint8_t { 1 };
   }
 
   ResidencySize ResidencyManager::sizeOf(const Model& model,
@@ -550,7 +571,8 @@ namespace vke {
       .residentLevels = texture.getResidentMipLevels(),
       .changeBytes = texture.getChangeImageBytes(),
       .demandedLevels = demanded,
-      .seen = demand.seen
+      .seen = demand.seen,
+      .residentTimes = residentTimesOf(texture)
     };
   }
 
@@ -600,6 +622,7 @@ namespace vke {
     {
       m_textureStreamer.shrinkNow(texture, levels, m_commandPool);
       changed.levels = texture->getResidentMipLevels();
+      changed.residentTimes = residentTimesOf(*texture);
     }
     else if (const std::shared_ptr<Model> model = lockModel(m_assets[index]))
     {

@@ -5,6 +5,7 @@ set(ENGINE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../source)
 
 add_executable(${PROJECT_NAME}
   main.cpp
+  Conversion.cpp
   Demand.cpp
   Device.cpp
   Many.cpp

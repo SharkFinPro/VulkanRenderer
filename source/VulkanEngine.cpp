@@ -326,7 +326,8 @@ namespace vke {
                                                       .maxTextureDimension = residency.maxTextureDimension,
                                                       .finestModelLod = residency.finestModelLod,
                                                       .keepModelGeometry = residency.keepModelGeometry
-                                                    });
+                                                    },
+                                                    engineConfig.assets.textureCompression);
 
     m_renderingManager = std::make_shared<RenderingManager>(
       m_logicalDevice,

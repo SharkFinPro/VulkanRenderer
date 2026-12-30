@@ -32,6 +32,8 @@ namespace vke {
     // What was asked of it since the last sample, 0 for nothing
     uint32_t demandedLevels = 0;
     bool seen = false;
+    // How many times its ResidencySize what is resident takes: 1 but for what is not converted yet
+    uint8_t residentTimes = 1;
   };
 
   // Decides, once per frame, which assets gain and lose levels, so that what is drawn has the levels it shows and all
@@ -48,6 +50,8 @@ namespace vke {
       uint32_t levels = 0;
       // What it is made from cannot be read, so asking again soon is of no use
       bool lost = false;
+      // As ResidencySample's
+      uint8_t residentTimes = 1;
     };
 
     class Assets {
@@ -58,7 +62,8 @@ namespace vke {
       // should be added to getAlerts, once.
       [[nodiscard]] virtual ResidencySample sample(uint32_t index) = 0;
 
-      // Has the asset hold the coarsest levels levels some frames from now, whatever it was asked for before
+      // Has the asset hold the coarsest levels levels some frames from now, whatever it was asked for before. Converted,
+      // unless they are fewer than it has.
       virtual void change(uint32_t index,
                           uint32_t levels) = 0;
 
@@ -82,6 +87,9 @@ namespace vke {
       uint8_t residentLevels = 0;
       // What it was asked to hold; residentLevels when no change is under way
       uint8_t targetLevels = 0;
+      // What they take, in times of the size (ResidencySample::residentTimes)
+      uint8_t residentTimes = 1;
+      uint8_t targetTimes = 1;
       bool gone = false;
       bool changing = false;
       // Of the last sample
@@ -95,11 +103,22 @@ namespace vke {
       // The last time it gained levels, 0 for never
       uint64_t refinedFrame = 0;
       uint64_t retryFrame = 0;
+
+      [[nodiscard]] uint64_t residentBytes() const
+      {
+        return size.bytesOf(residentLevels) * residentTimes;
+      }
+
+      [[nodiscard]] uint64_t targetBytes() const
+      {
+        return size.bytesOf(targetLevels) * targetTimes;
+      }
     };
 
     // The index is another asset's once a sample says this one is gone
     [[nodiscard]] uint32_t add(const ResidencySize& size,
-                               uint32_t residentLevels);
+                               uint32_t residentLevels,
+                               uint8_t residentTimes = 1);
 
     [[nodiscard]] const Item& getItem(uint32_t index) const;
 
@@ -141,6 +160,12 @@ namespace vke {
                                uint32_t levels,
                                const Memory& memory,
                                Assets& assets);
+
+    // Has an asset that takes more than its size says be converted, with the levels it has, if there is room for that
+    // beside what is under way: that of others which lack levels goes before it. The caller asks again until a sample
+    // says it takes no more, since a change may fail or lead elsewhere.
+    void convert(uint32_t index,
+                 Assets& assets);
 
     // Takes levels away at once, between two updates, until there are bytes less or every asset it may take some from is
     // at its floor. All give way evenly, as if so many levels were withheld from them, whatever they gained lately;
@@ -363,8 +388,10 @@ namespace vke {
                   uint32_t above,
                   Assets& assets);
 
-    void refine(const ResidencyMarks& marks,
-                Assets& assets);
+    void refine(Assets& assets);
+
+    // Whether something that takes so much more has to wait for others to give memory back
+    [[nodiscard]] bool isStarved(uint64_t bytes) const;
 
     // The levels to ask for now
     [[nodiscard]] uint32_t refineGoal(const ResidencyCandidate& candidate) const;
@@ -372,6 +399,10 @@ namespace vke {
     // Whether what grows by bytes, and is whole then, has room already. If it never will, others have to make some.
     [[nodiscard]] bool fitsNow(uint64_t bytes,
                                uint64_t whole);
+
+    // Whether what grows by bytes stays under the mark up to which levels are added. What takes no more than before does.
+    [[nodiscard]] bool fitsBudget(uint64_t bytes,
+                                  uint64_t others = 0) const;
 
     // Whether so many bytes can be asked for beside those under way
     [[nodiscard]] bool fitsUnderWay(uint64_t bytes,

@@ -47,7 +47,8 @@ namespace vke {
     bool first = false;
     // Only with the first part, whose copies write other levels
     std::optional<UploadKeptMips> kept;
-    // Out of the staging buffer. Offsets are multiples of the texel size.
+    // Out of the staging buffer. Offsets are multiples of the size of a texel, or of a block of
+    // them in a compressed format.
     std::vector<vk::BufferImageCopy> copies;
   };
 

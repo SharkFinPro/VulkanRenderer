@@ -77,6 +77,18 @@ namespace vke {
     // The size of the image itself, which is that of the finest resident level
     [[nodiscard]] vk::Extent2D getResidentExtent() const;
 
+    // How the levels it holds are stored
+    [[nodiscard]] MipFormat getFormat() const;
+
+    // Whether they are block compressed
+    [[nodiscard]] bool isCompressed() const;
+
+    // Whether they are uncompressed only until compressed ones take their place
+    [[nodiscard]] bool awaitsCompression() const;
+
+    // The texel bytes of the levels it holds
+    [[nodiscard]] uint64_t getResidentBytes() const;
+
     // How its color is stored, which its format says
     [[nodiscard]] static MipEncoding getEncoding();
 
@@ -96,6 +108,7 @@ namespace vke {
     struct Change {
       ViewedImage image;
       uint32_t mipLevels = 0;
+      MipFormat format = MipFormat::rgba8;
       bool begun = false;
       MipUploadCursor cursor;
       std::shared_ptr<UploadState> upload;
@@ -103,9 +116,16 @@ namespace vke {
 
     TextureSource m_source;
 
+    MipFormat m_format = MipFormat::rgba8;
+
     // The texel bytes LogicalDevice counts for this texture: 0 until it is loaded
-    uint64_t m_residentBytes = 0;
-    uint64_t m_fullBytes = 0;
+    struct TexelBytes {
+      uint64_t resident = 0;
+      uint64_t compressed = 0;
+      uint64_t full = 0;
+    };
+
+    TexelBytes m_countedBytes;
 
     std::optional<Change> m_change;
 
@@ -123,8 +143,9 @@ namespace vke {
     // The steps of a change of the resident levels, for TextureStreamer. Until finishChange the texture shows what it
     // did. Dropping the texture at any step is safe.
 
-    // Creates the image for the coarsest mipLevels levels. Returns false without memory for it.
-    [[nodiscard]] bool beginChange(uint32_t mipLevels);
+    // Creates the image for the coarsest mipLevels levels in the format. Returns false without memory for it.
+    [[nodiscard]] bool beginChange(uint32_t mipLevels,
+                                   MipFormat format);
 
     // Of the levels the texture does not hold yet
     [[nodiscard]] uint64_t getChangeBytesLeft() const;
@@ -158,7 +179,17 @@ namespace vke {
               JobPool* jobPool);
 
     void createChange(uint32_t mipLevels,
+                      MipFormat format,
                       MemoryRecovery recovery);
+
+    // How many of the coarsest levels an image of so many in the format can take over from the texture's: none from one
+    // in another format
+    [[nodiscard]] uint32_t keptLevels(uint32_t mipLevels,
+                                      MipFormat format) const;
+
+    // The texel bytes of the coarsest mipLevels levels in the format
+    [[nodiscard]] uint64_t texelBytes(uint32_t mipLevels,
+                                      MipFormat format) const;
 
     // The next part of the change, written into request's staging buffer
     void fillRequest(UploadRequest& request,
@@ -168,8 +199,8 @@ namespace vke {
     // The size of an image that holds the coarsest mipLevels levels
     [[nodiscard]] vk::Extent2D extentFor(uint32_t mipLevels) const;
 
-    // Tells the device's statistics how much of the chain is resident
-    void updateResidentBytes();
+    // Tells the device's statistics what the texture takes now
+    void countBytes(const TexelBytes& bytes);
 
     // The change's
     void createImageView(const std::shared_ptr<LogicalDevice>& logicalDevice) override;

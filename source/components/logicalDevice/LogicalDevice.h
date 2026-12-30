@@ -132,9 +132,10 @@ namespace vke {
     // Registered (not yet destroyed or shut down) DeviceObjects of a kind.
     [[nodiscard]] uint32_t getResidentCount(ResourceKind kind) const;
 
-    // Adds to the texel bytes the 2D textures hold and to those of their whole mip chains (FrameStatistics::Memory).
-    // Frame thread only.
+    // Adds to the texel bytes the 2D textures hold, to the part of them that is compressed and to those of their whole
+    // mip chains (FrameStatistics::Memory). Frame thread only.
     void addTextureBytes(int64_t residentBytes,
+                         int64_t compressedBytes,
                          int64_t fullBytes);
 
     // The same for the bytes of the models' levels
@@ -271,6 +272,7 @@ namespace vke {
     FrameStatistics::Memory m_memoryUsage;
 
     int64_t m_textureResidentBytes = 0;
+    int64_t m_textureCompressedBytes = 0;
     int64_t m_textureFullBytes = 0;
 
     int64_t m_geometryResidentBytes = 0;
@@ -318,6 +320,11 @@ namespace vke {
     [[nodiscard]] static uint64_t budgetedUsage(const FrameStatistics::Memory& memory);
 
     void createDevice();
+
+    // Those the engine requires and the optional ones the device has
+    [[nodiscard]] std::vector<const char*> findEnabledExtensions() const;
+
+    void nameQueues() const;
   };
 
 } // namespace vke

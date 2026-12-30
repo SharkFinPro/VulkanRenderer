@@ -9,6 +9,7 @@ add_executable(${PROJECT_NAME}
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/cache/CacheFile.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/cache/DerivedDataCache.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/cache/RegularFile.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/textures/BlockCompression.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/textures/ImageFile.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/textures/MipCache.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/textures/MipChain.cpp

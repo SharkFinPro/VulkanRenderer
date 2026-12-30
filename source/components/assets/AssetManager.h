@@ -2,6 +2,7 @@
 #define VKE_ASSETMANAGER_H
 
 #include "particleSystems/SmokeCapacity.h"
+#include "textures/TextureCompression.h"
 #include "volume/VolumeLoading.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
@@ -82,7 +83,8 @@ namespace vke {
                  std::shared_ptr<UploadQueue> uploadQueue,
                  const std::shared_ptr<JobPool>& jobPool,
                  std::shared_ptr<DerivedDataCache> cache,
-                 const ResidencySettings& residency);
+                 const ResidencySettings& residency,
+                 TextureCompression textureCompression);
 
     ~AssetManager() override;
 
@@ -148,6 +150,11 @@ namespace vke {
     void setMaxTextureDimension(uint32_t maxTextureDimension);
 
     [[nodiscard]] uint32_t getMaxTextureDimension() const;
+
+    // How loadTexture's textures are stored: EngineConfig::Assets::textureCompression, or none where the device cannot
+    // sample compressed ones (GpuCapabilities::textureCompression). ResidencyStatistics::awaitingCompression says how
+    // many are still to be compressed, and TextureResidencyState::compressed whether one is.
+    [[nodiscard]] TextureCompression getTextureCompression() const;
 
     // Begins to load the model's levels of detail from finest on (0, the default, is the model itself) before anything
     // draws it, as preloadTexture does for a texture. True for a model that has all of them already or none to lose.
@@ -317,6 +324,8 @@ namespace vke {
 
     // Weak, so surfaces never keep the pool alive past the engine
     std::weak_ptr<JobPool> m_jobPool;
+
+    TextureCompression m_textureCompression;
 
     // Null when it is off
     std::shared_ptr<DerivedDataCache> m_cache;

@@ -24,7 +24,8 @@ namespace vke {
   } // namespace
 
   uint32_t ResidencyPlanner::add(const ResidencySize& size,
-                                 const uint32_t residentLevels)
+                                 const uint32_t residentLevels,
+                                 const uint8_t residentTimes)
   {
     const auto levels = static_cast<uint8_t>(residentLevels);
 
@@ -32,11 +33,13 @@ namespace vke {
     item.size = size;
     item.residentLevels = levels;
     item.targetLevels = levels;
+    item.residentTimes = residentTimes;
+    item.targetTimes = residentTimes;
     item.demand.levels = levels;
     item.demand.levelsFrame = m_frame;
 
-    m_residentBytes += size.bytesOf(levels);
-    m_targetBytes += size.bytesOf(levels);
+    m_residentBytes += item.residentBytes();
+    m_targetBytes += item.targetBytes();
     m_fullBytes += size.bytes;
     m_idle = m_idle && levels >= size.maxLevels;
 
@@ -106,14 +109,16 @@ namespace vke {
     }
 
     m_fullBytes = m_fullBytes - item.size.bytes + size.bytes;
-    m_residentBytes = m_residentBytes - item.size.bytesOf(item.residentLevels) + size.bytesOf(levels);
-    m_targetBytes = m_targetBytes - item.size.bytesOf(item.targetLevels) + size.bytesOf(levels);
+    m_residentBytes = m_residentBytes - item.residentBytes() + size.bytesOf(levels);
+    m_targetBytes = m_targetBytes - item.targetBytes() + size.bytesOf(levels);
 
     const uint64_t reservedUntil = item.demand.reservedLevels > 0 ? item.demand.reservedUntil : 0;
 
     item.size = size;
     item.residentLevels = levels;
     item.targetLevels = levels;
+    item.residentTimes = 1;
+    item.targetTimes = 1;
     item.demand = {
       .levels = levels,
       .reservedLevels = reservedUntil > 0 ? size.levels : uint8_t { 0 },
@@ -162,9 +167,9 @@ namespace vke {
 
     if (wanted > item.targetLevels)
     {
-      const uint64_t bytes = item.size.bytesOf(wanted) - item.size.bytesOf(item.targetLevels);
+      const uint64_t whole = item.size.bytesOf(wanted);
 
-      if (settledBytes() + bytes > residencyMarks(m_memory.budgetBytes).refine || !fitsBeside(item.size.bytesOf(wanted)))
+      if (!fitsBudget(excess(whole, item.targetBytes())) || !fitsBeside(whole))
       {
         return false;
       }
@@ -181,6 +186,24 @@ namespace vke {
     m_items[index].demand.reserve(wanted, m_frame);
 
     return true;
+  }
+
+  void ResidencyPlanner::convert(const uint32_t index,
+                                 Assets& assets)
+  {
+    const Item& item = m_items[index];
+
+    if (item.gone || item.changing || item.residentTimes == 1 || m_frame < item.retryFrame)
+    {
+      return;
+    }
+
+    const uint64_t bytes = item.size.bytesOf(item.residentLevels);
+
+    if (fitsUnderWay(bytes, false) && fitsBeside(bytes) && m_underWay.size() < s_maxUnderWay)
+    {
+      startChange(index, item.residentLevels, assets);
+    }
   }
 
   uint64_t ResidencyPlanner::reclaim(const uint64_t bytes,
@@ -246,15 +269,20 @@ namespace vke {
                                        Assets& assets)
   {
     Item& item = m_items[index];
-    const uint64_t before = item.size.bytesOf(item.residentLevels);
+    const uint64_t before = item.residentBytes();
     const ChangedNow changed = assets.changeNow(index, levels);
-    const auto after = static_cast<uint8_t>(changed.levels);
 
-    m_residentBytes = m_residentBytes - before + item.size.bytesOf(after);
-    m_targetBytes = m_targetBytes - item.size.bytesOf(item.targetLevels) + item.size.bytesOf(after);
+    m_targetBytes -= item.targetBytes();
 
-    item.residentLevels = after;
-    item.targetLevels = after;
+    item.residentLevels = static_cast<uint8_t>(changed.levels);
+    item.residentTimes = changed.residentTimes;
+    item.targetLevels = item.residentLevels;
+    item.targetTimes = item.residentTimes;
+
+    const uint64_t after = item.residentBytes();
+
+    m_residentBytes = m_residentBytes - before + after;
+    m_targetBytes += after;
     m_idle = false;
 
     if (changed.lost)
@@ -263,7 +291,7 @@ namespace vke {
       waitToRetry(item, ResidencySample::Failure::source);
     }
 
-    return before - item.size.bytesOf(after);
+    return excess(before, after);
   }
 
   bool ResidencyPlanner::isStuck(const Item& item) const
@@ -288,7 +316,7 @@ namespace vke {
 
       for (const Item& item : m_items)
       {
-        freed += item.size.bytesOf(item.residentLevels) - item.size.bytesOf(levelsKept(item, withheld));
+        freed += item.residentBytes() - item.size.bytesOf(levelsKept(item, withheld)) * item.residentTimes;
       }
 
       if (freed >= bytes)
@@ -331,11 +359,13 @@ namespace vke {
 
   ResidencyPlanner::UnderWay ResidencyPlanner::bytesUnderWay(const Item& item)
   {
-    const uint64_t from = item.size.bytesOf(item.residentLevels);
-    const uint64_t to = item.targetLevels == item.residentLevels ? 0 : item.size.bytesOf(item.targetLevels);
+    const bool converts = item.targetTimes != item.residentTimes;
+    // What is converted takes nothing over from what is there
+    const uint64_t from = converts ? 0 : item.residentBytes();
+    const uint64_t to = !converts && item.targetLevels == item.residentLevels ? 0 : item.targetBytes();
 
     return {
-      .gained = to - std::min(from, to),
+      .gained = excess(to, from),
       .allocated = item.changeBytes,
       .coming = to - std::min(item.changeBytes, to)
     };
@@ -374,11 +404,13 @@ namespace vke {
       m_underWay.push_back(index);
     }
 
-    m_targetBytes -= item.size.bytesOf(item.targetLevels);
-    m_targetBytes += item.size.bytesOf(levels);
+    m_targetBytes -= item.targetBytes();
 
     item.changing = true;
     item.targetLevels = static_cast<uint8_t>(levels);
+    item.targetTimes = levels < item.residentLevels ? item.residentTimes : uint8_t { 1 };
+
+    m_targetBytes += item.targetBytes();
 
     countChange(item);
 
@@ -427,7 +459,7 @@ namespace vke {
 
     if (!isShort())
     {
-      refine(residencyMarks(m_memory.budgetBytes), assets);
+      refine(assets);
     }
   }
 
@@ -525,16 +557,15 @@ namespace vke {
   void ResidencyPlanner::followChange(Item& item,
                                       const ResidencySample& sample)
   {
-    if (sample.residentLevels == item.residentLevels)
+    if (sample.residentLevels == item.residentLevels && sample.residentTimes == item.residentTimes)
     {
       // Less is new than before when what was made is given up
       settle(excess(item.changeBytes, sample.changeBytes));
     }
     else
     {
-      const uint64_t before = item.size.bytesOf(item.residentLevels);
-
-      const uint64_t after = item.size.bytesOf(sample.residentLevels);
+      const uint64_t before = item.residentBytes();
+      const uint64_t after = item.size.bytesOf(sample.residentLevels) * sample.residentTimes;
 
       // With what was only there to make the new
       settle(before + excess(item.changeBytes, sample.changeBytes + after));
@@ -548,6 +579,7 @@ namespace vke {
     }
 
     item.residentLevels = static_cast<uint8_t>(sample.residentLevels);
+    item.residentTimes = sample.residentTimes;
     item.changeBytes = sample.changeBytes;
   }
 
@@ -557,10 +589,11 @@ namespace vke {
     item.stuck = sample.failure == ResidencySample::Failure::source && item.targetLevels < item.residentLevels;
 
     // Another than what was asked for when it failed
-    m_targetBytes = m_targetBytes - item.size.bytesOf(item.targetLevels) + item.size.bytesOf(item.residentLevels);
+    m_targetBytes = m_targetBytes - item.targetBytes() + item.residentBytes();
 
     item.changing = false;
     item.targetLevels = item.residentLevels;
+    item.targetTimes = item.residentTimes;
 
     if (sample.failure != ResidencySample::Failure::none)
     {
@@ -642,7 +675,7 @@ namespace vke {
 
     if (!isManaged(item))
     {
-      m_sweep.totals.addFixed(item.size.bytesOf(item.targetLevels));
+      m_sweep.totals.addFixed(item.targetBytes());
       return;
     }
 
@@ -743,7 +776,7 @@ namespace vke {
     }
 
     shrink(marks, assets);
-    refine(marks, assets);
+    refine(assets);
 
     m_statistics.belowDemand = m_sweep.belowDemand;
     m_statistics.worstShortfall = m_sweep.worstShortfall;
@@ -823,7 +856,7 @@ namespace vke {
         continue;
       }
 
-      bytes -= std::min(bytes, item.size.bytesOf(item.residentLevels) - item.size.bytesOf(goal));
+      bytes -= std::min(bytes, item.residentBytes() - item.size.bytesOf(goal) * item.residentTimes);
 
       startChange(candidate.index, goal, assets);
       ++m_statistics.shrunk;
@@ -833,8 +866,7 @@ namespace vke {
     return any;
   }
 
-  void ResidencyPlanner::refine(const ResidencyMarks& marks,
-                                Assets& assets)
+  void ResidencyPlanner::refine(Assets& assets)
   {
     m_starvedBytes = 0;
     m_starvedExtraBytes = 0;
@@ -851,11 +883,11 @@ namespace vke {
       }
 
       const uint64_t whole = item.size.bytesOf(goal);
-      const uint64_t bytes = whole - item.size.bytesOf(item.residentLevels);
+      // None for what takes less converted than its fewer levels do now
+      const uint64_t bytes = excess(whole, item.residentBytes());
 
-      if (m_starvedBytes + m_starvedExtraBytes > 0 || settledBytes() + bytes > marks.refine)
+      if (isStarved(bytes))
       {
-        // Those after it wait too, or small ones would keep taking the room it needs
         (candidate.extra ? m_starvedExtraBytes : m_starvedBytes) += bytes;
         continue;
       }
@@ -878,6 +910,12 @@ namespace vke {
     m_refines.clear();
   }
 
+  bool ResidencyPlanner::isStarved(const uint64_t bytes) const
+  {
+    // Those after the first wait too, or small ones would keep taking the room it needs
+    return bytes > 0 && (m_starvedBytes + m_starvedExtraBytes > 0 || !fitsBudget(bytes));
+  }
+
   uint32_t ResidencyPlanner::refineGoal(const ResidencyCandidate& candidate) const
   {
     const Item& item = m_items[candidate.index];
@@ -892,7 +930,7 @@ namespace vke {
     // What was replaced may be gone already, and still counts here
     const uint64_t settling = settlingBytes();
 
-    if (fitsBeside(whole) && settledBytes() + settling + bytes <= residencyMarks(m_memory.budgetBytes).refine)
+    if (fitsBeside(whole) && fitsBudget(bytes, settling))
     {
       return true;
     }
@@ -904,6 +942,12 @@ namespace vke {
     }
 
     return false;
+  }
+
+  bool ResidencyPlanner::fitsBudget(const uint64_t bytes,
+                                    const uint64_t others) const
+  {
+    return bytes == 0 || settledBytes() + others + bytes <= residencyMarks(m_memory.budgetBytes).refine;
   }
 
   bool ResidencyPlanner::fitsUnderWay(const uint64_t bytes,
@@ -925,10 +969,10 @@ namespace vke {
   {
     const Item& item = m_items[index];
 
-    m_residentBytes -= item.size.bytesOf(item.residentLevels);
-    m_targetBytes -= item.size.bytesOf(item.targetLevels);
+    m_residentBytes -= item.residentBytes();
+    m_targetBytes -= item.targetBytes();
     m_fullBytes -= item.size.bytes;
-    settle(item.size.bytesOf(item.residentLevels) + item.changeBytes);
+    settle(item.residentBytes() + item.changeBytes);
 
     m_items[index] = {};
     m_items[index].gone = true;

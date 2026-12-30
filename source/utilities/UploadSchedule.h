@@ -1,6 +1,7 @@
 #ifndef VKE_UPLOADSCHEDULE_H
 #define VKE_UPLOADSCHEDULE_H
 
+#include "TexelBlock.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -26,7 +27,8 @@ namespace vke {
     return room < least ? 0 : std::min(remainingBytes, room);
   }
 
-  // Whole rows of one mip level
+  // Whole rows of one mip level, in texels. In a compressed format they begin where a row of blocks does, and end where
+  // one does or with the level.
   struct MipRows {
     uint32_t level = 0;
     uint32_t firstRow = 0;
@@ -35,10 +37,13 @@ namespace vke {
     // Where they start in the part, and how much of it they take
     uint64_t offset = 0;
     uint64_t bytes = 0;
+    // Where they start in the level
+    uint64_t levelOffset = 0;
   };
 
   // The rows of an image's finest mip levels in the order they are uploaded: from the coarsest of them to level 0, each
-  // from its first row on, in parts of the size nextUploadPart allows. A level larger than a part is split between rows.
+  // from its first row on, in parts of the size nextUploadPart allows. A level larger than a part is split between rows, of
+  // blocks in a compressed format.
   class MipUploadCursor {
   public:
     constexpr MipUploadCursor() = default;
@@ -47,15 +52,15 @@ namespace vke {
     constexpr MipUploadCursor(const uint32_t width,
                               const uint32_t height,
                               const uint32_t levelCount,
-                              const uint32_t texelBytes)
+                              const TexelBlock block)
       : m_width(width),
         m_height(height),
         m_levelsLeft(levelCount),
-        m_texelBytes(texelBytes)
+        m_block(block)
     {
       for (uint32_t level = 0; level < levelCount; ++level)
       {
-        m_remainingBytes += rowBytes(level) * extent(m_height, level);
+        m_remainingBytes += rowBytes(level) * m_block.count(extent(m_height, level));
       }
     }
 
@@ -75,7 +80,8 @@ namespace vke {
       while (m_levelsLeft > 0 && allowedBytes > 0)
       {
         const uint32_t level = m_levelsLeft - 1;
-        const uint32_t rowsLeft = extent(m_height, level) - m_row;
+        const uint32_t height = extent(m_height, level);
+        const uint32_t rowsLeft = m_block.count(height) - m_row;
         const uint64_t fitting = (allowedBytes - std::min(taken, allowedBytes)) / rowBytes(level);
         // A row larger than what is allowed goes alone, or it would wait for ever
         const uint64_t rows = std::min<uint64_t>(rowsLeft, taken == 0 ? std::max<uint64_t>(fitting, 1) : fitting);
@@ -86,14 +92,16 @@ namespace vke {
         }
 
         const uint64_t bytes = rows * rowBytes(level);
+        const uint32_t firstRow = m_row * m_block.extent;
 
         onRows(MipRows {
           .level = level,
-          .firstRow = m_row,
-          .rowCount = static_cast<uint32_t>(rows),
+          .firstRow = firstRow,
+          .rowCount = std::min(static_cast<uint32_t>(rows) * m_block.extent, height - firstRow),
           .width = extent(m_width, level),
           .offset = taken,
-          .bytes = bytes
+          .bytes = bytes,
+          .levelOffset = m_row * rowBytes(level)
         });
 
         taken += bytes;
@@ -122,7 +130,8 @@ namespace vke {
     uint32_t m_width = 0;
     uint32_t m_height = 0;
     uint32_t m_levelsLeft = 0;
-    uint32_t m_texelBytes = 0;
+    TexelBlock m_block;
+    // Of blocks
     uint32_t m_row = 0;
     uint64_t m_remainingBytes = 0;
 
@@ -134,7 +143,7 @@ namespace vke {
 
     [[nodiscard]] constexpr uint64_t rowBytes(const uint32_t level) const
     {
-      return static_cast<uint64_t>(extent(m_width, level)) * m_texelBytes;
+      return static_cast<uint64_t>(m_block.count(extent(m_width, level))) * m_block.bytes;
     }
   };
 

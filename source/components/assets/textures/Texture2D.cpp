@@ -1,4 +1,5 @@
 #include "Texture2D.h"
+#include "MipVulkanFormat.h"
 #include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
@@ -15,12 +16,7 @@ namespace vke {
   namespace {
 
     // The engine shades in the space textures are stored in, so what is sampled is not decoded
-    constexpr vk::Format s_format = vk::Format::eR8G8B8A8Unorm;
-
-    constexpr MipEncoding encodingOf(const vk::Format format)
-    {
-      return format == vk::Format::eR8G8B8A8Srgb ? MipEncoding::srgb : MipEncoding::linear;
-    }
+    constexpr MipEncoding s_encoding = MipEncoding::linear;
 
   } // namespace
 
@@ -43,7 +39,7 @@ namespace vke {
       return;
     }
 
-    m_logicalDevice->addTextureBytes(-static_cast<int64_t>(m_residentBytes), -static_cast<int64_t>(m_fullBytes));
+    countBytes({});
 
     dropChange();
   }
@@ -52,7 +48,7 @@ namespace vke {
   {
     m_change.reset();
 
-    m_logicalDevice->addTextureBytes(-static_cast<int64_t>(m_residentBytes), -static_cast<int64_t>(m_fullBytes));
+    countBytes({});
 
     Texture::destroyVulkanObjects();
   }
@@ -99,7 +95,27 @@ namespace vke {
 
   MipEncoding Texture2D::getEncoding()
   {
-    return encodingOf(s_format);
+    return s_encoding;
+  }
+
+  MipFormat Texture2D::getFormat() const
+  {
+    return m_format;
+  }
+
+  bool Texture2D::isCompressed() const
+  {
+    return m_format != MipFormat::rgba8;
+  }
+
+  bool Texture2D::awaitsCompression() const
+  {
+    return m_format != m_source.format;
+  }
+
+  uint64_t Texture2D::getResidentBytes() const
+  {
+    return texelBytes(m_mipLevels, m_format);
   }
 
   void Texture2D::addMaterial(const std::shared_ptr<Material>& material)
@@ -126,13 +142,23 @@ namespace vke {
     const vk::PhysicalDeviceProperties properties = m_logicalDevice->getPhysicalDevice()->getDeviceProperties();
 
     const MipChain chain = loadMipChain(m_source, properties.limits.maxImageDimension2D, getEncoding(),
-                                        { .pool = jobPool, .needed = needed });
+                                        { .pool = jobPool, .needed = needed, .interim = true });
 
     m_source.width = chain.getWidth();
     m_source.height = chain.getHeight();
+    m_source.format = finalMipFormat(m_source, chain);
+    m_format = chain.getFormat();
     m_mipLevels = 0;
 
-    createChange(neededMipLevels(m_source.width, m_source.height, needed), MemoryRecovery::reclaim);
+    MipsNeeded allowed = needed;
+
+    if (awaitsCompression())
+    {
+      allowed.maxBytes = std::min(needed.maxBytes, needed.maxInterimBytes);
+    }
+
+    createChange(neededMipLevels(m_source.width, m_source.height, allowed, m_format), m_format,
+                 MemoryRecovery::reclaim);
 
     while (getChangeBytesLeft() > 0)
     {
@@ -145,17 +171,15 @@ namespace vke {
       UploadRecorder::submitAndWait(m_logicalDevice, commandPool, request);
     }
 
-    m_fullBytes = mipTailBytes(m_source.width, m_source.height, getMipLevels());
-    m_logicalDevice->addTextureBytes(0, static_cast<int64_t>(m_fullBytes));
-
     finishChange();
   }
 
-  bool Texture2D::beginChange(const uint32_t mipLevels)
+  bool Texture2D::beginChange(const uint32_t mipLevels,
+                              const MipFormat format)
   {
     try
     {
-      createChange(mipLevels, MemoryRecovery::none);
+      createChange(mipLevels, format, MemoryRecovery::none);
     }
     catch (const vk::SystemError& error)
     {
@@ -173,21 +197,23 @@ namespace vke {
   }
 
   void Texture2D::createChange(const uint32_t mipLevels,
+                               const MipFormat format,
                                const MemoryRecovery recovery)
   {
     const vk::Extent2D extent = extentFor(mipLevels);
-    const uint32_t newLevels = mipLevels - std::min(mipLevels, m_mipLevels);
+    const uint32_t newLevels = mipLevels - keptLevels(mipLevels, format);
 
     m_change.emplace(Change{});
     m_change->mipLevels = mipLevels;
-    m_change->cursor = MipUploadCursor(extent.width, extent.height, newLevels, s_mipTexelBytes);
+    m_change->format = format;
+    m_change->cursor = MipUploadCursor(extent.width, extent.height, newLevels, texelBlock(format));
     m_change->upload = std::make_shared<UploadState>();
 
     auto [memory, image] = Images::createImage(m_logicalDevice, {
       .extent = { extent.width, extent.height, 1 },
       .mipLevels = mipLevels,
       .numSamples = vk::SampleCountFlagBits::e1,
-      .format = s_format,
+      .format = vulkanFormat(format, s_encoding),
       .tiling = vk::ImageTiling::eOptimal,
       .usage = vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst |
                vk::ImageUsageFlagBits::eSampled,
@@ -211,7 +237,7 @@ namespace vke {
 
   uint64_t Texture2D::getChangeImageBytes() const
   {
-    return m_change ? mipTailBytes(m_source.width, m_source.height, m_change->mipLevels) : 0;
+    return m_change ? texelBytes(m_change->mipLevels, m_change->format) : 0;
   }
 
   bool Texture2D::uploadChange(const MipChain& chain,
@@ -247,7 +273,7 @@ namespace vke {
                               const uint64_t allowedBytes)
   {
     Change& change = *m_change;
-    const uint32_t kept = std::min(change.mipLevels, m_mipLevels);
+    const uint32_t kept = keptLevels(change.mipLevels, change.format);
 
     UploadImage& upload = request.image.emplace();
     upload.destination = *change.image.image;
@@ -286,9 +312,14 @@ namespace vke {
   {
     std::weak_ptr<const void> replaced = replaceImage(std::move(m_change->image), m_change->mipLevels);
 
+    m_format = m_change->format;
+
     m_change.reset();
 
-    updateResidentBytes();
+    const uint64_t bytes = getResidentBytes();
+
+    countBytes({ .resident = bytes, .compressed = isCompressed() ? bytes : 0,
+                 .full = texelBytes(getMipLevels(), m_format) });
 
     return replaced;
   }
@@ -308,7 +339,7 @@ namespace vke {
   bool Texture2D::shrinkNow(const uint32_t mipLevels,
                             const vk::CommandPool commandPool)
   {
-    if (!beginChange(mipLevels))
+    if (!beginChange(mipLevels, m_format))
     {
       return false;
     }
@@ -332,13 +363,29 @@ namespace vke {
     return { mipExtent(m_source.width, level), mipExtent(m_source.height, level) };
   }
 
-  void Texture2D::updateResidentBytes()
+  uint32_t Texture2D::keptLevels(const uint32_t mipLevels,
+                                 const MipFormat format) const
   {
-    const uint64_t bytes = mipTailBytes(m_source.width, m_source.height, m_mipLevels);
+    return format == m_format ? std::min(mipLevels, m_mipLevels) : 0;
+  }
 
-    m_logicalDevice->addTextureBytes(static_cast<int64_t>(bytes) - static_cast<int64_t>(m_residentBytes), 0);
+  uint64_t Texture2D::texelBytes(const uint32_t mipLevels,
+                                 const MipFormat format) const
+  {
+    return mipTailBytes(m_source.width, m_source.height, mipLevels, format);
+  }
 
-    m_residentBytes = bytes;
+  void Texture2D::countBytes(const TexelBytes& bytes)
+  {
+    const auto added = [](const uint64_t now, const uint64_t before) {
+      return static_cast<int64_t>(now) - static_cast<int64_t>(before);
+    };
+
+    m_logicalDevice->addTextureBytes(added(bytes.resident, m_countedBytes.resident),
+                                     added(bytes.compressed, m_countedBytes.compressed),
+                                     added(bytes.full, m_countedBytes.full));
+
+    m_countedBytes = bytes;
   }
 
   void Texture2D::createImageView(const std::shared_ptr<LogicalDevice>& logicalDevice)
@@ -346,7 +393,7 @@ namespace vke {
     m_change->image.view = Images::createImageView(
       logicalDevice,
       *m_change->image.image,
-      s_format,
+      vulkanFormat(m_change->format, s_encoding),
       vk::ImageAspectFlagBits::eColor,
       m_change->mipLevels,
       vk::ImageViewType::e2D,
