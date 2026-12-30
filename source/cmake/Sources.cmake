@@ -259,6 +259,10 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   # Upload Queue
   components/uploadQueue/UploadQueue.cpp
   components/uploadQueue/UploadQueue.h
+  components/uploadQueue/UploadRecorder.cpp
+  components/uploadQueue/UploadRecorder.h
+  components/uploadQueue/UploadRequest.cpp
+  components/uploadQueue/UploadRequest.h
 
   # Windows
   components/window/PresentMode.cpp

@@ -1,5 +1,5 @@
-// Headless checks of UploadSchedule, the FIFO with a per-frame byte budget behind the mesh upload queue. No engine, no
-// GPU: ctest runs this.
+// Headless checks of UploadSchedule, the FIFO with a per-frame byte budget behind the upload queue, and of how large
+// uploads and textures' mip levels are split to fit it. No engine, no GPU: ctest runs this.
 #include "source/utilities/UploadSchedule.h"
 #include <algorithm>
 #include <cstdint>
@@ -241,6 +241,94 @@ namespace {
     check(parts == 9, "in no more parts than the room beside the other uploads needs");
   }
 
+  // Follows the rows a cursor gives, which must be those of every level exactly once, coarsest level first
+  struct MipRowFollower {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    // The row that must come next
+    uint32_t level = 0;
+    uint32_t row = 0;
+    // Of the current part
+    uint64_t offset = 0;
+    uint32_t rowsInPart = 0;
+    bool inOrder = true;
+    bool packed = true;
+
+    void operator()(const vke::MipRows& taken)
+    {
+      const uint64_t rowBytes = static_cast<uint64_t>(std::max(width >> taken.level, 1u)) * 4;
+
+      inOrder = inOrder && taken.level == level && taken.firstRow == row;
+      packed = packed && taken.offset == offset && taken.bytes == taken.rowCount * rowBytes;
+      offset += taken.bytes;
+      rowsInPart += taken.rowCount;
+      row += taken.rowCount;
+
+      if (row == std::max(height >> level, 1u))
+      {
+        row = 0;
+        --level;
+      }
+    }
+  };
+
+  void checkMipParts(const uint32_t width,
+                     const uint32_t height,
+                     const uint32_t levels,
+                     const uint64_t allowed)
+  {
+    vke::MipUploadCursor cursor(width, height, levels, 4);
+    MipRowFollower rows { .width = width, .height = height, .level = levels - 1 };
+    const uint64_t total = cursor.remainingBytes();
+    uint64_t arrived = 0;
+    bool bounded = true;
+
+    for (int part = 0; part < 100000 && cursor.remainingBytes() > 0; ++part)
+    {
+      const uint64_t announced = cursor.nextPartBytes(allowed);
+
+      rows.offset = 0;
+      rows.rowsInPart = 0;
+
+      const uint64_t bytes = cursor.take(allowed, rows);
+
+      bounded = bounded && bytes > 0 && bytes == announced && (bytes <= allowed || rows.rowsInPart == 1);
+      arrived += bytes;
+    }
+
+    check(rows.inOrder, "mip rows go coarsest level first, each once");
+    check(rows.packed, "the rows of a part are packed");
+    check(bounded, "a part keeps to what is allowed, unless a row is larger");
+    check(arrived == total && cursor.remainingBytes() == 0 && rows.level == 0xFFFFFFFFu, "every level arrives whole");
+  }
+
+  void checkMipUpload()
+  {
+    check(vke::MipUploadCursor(4, 4, 3, 4).remainingBytes() == 84, "the bytes of a chain");
+    check(vke::MipUploadCursor(1024, 512, 1, 4).remainingBytes() == 1024 * 512 * 4, "and of its finest level alone");
+
+    checkMipParts(256, 256, 9, uint64_t { 1 } << 40);
+    checkMipParts(256, 256, 9, 10000);
+    checkMipParts(613, 2030, 4, 65536);
+    checkMipParts(1, 37, 6, 12);
+    checkMipParts(37, 1, 6, 12);
+    checkMipParts(64, 64, 2, 1);
+
+    vke::MipUploadCursor cursor(64, 64, 2, 4);
+    int calls = 0;
+
+    check(cursor.take(0, [&calls](const vke::MipRows&) { ++calls; }) == 0 && calls == 0, "nothing allowed, no rows");
+    check(vke::MipUploadCursor(64, 64, 0, 4).take(100, [&calls](const vke::MipRows&) { ++calls; }) == 0 && calls == 0,
+          "no levels, no rows");
+
+    // The coarser level whole and the rest of the part from the finer one
+    std::vector<vke::MipRows> rows;
+    cursor.take(32 * 32 * 4 + 64 * 4 * 5 + 3, [&rows](const vke::MipRows& taken) { rows.push_back(taken); });
+
+    check(rows.size() == 2 && rows[0].level == 1 && rows[0].rowCount == 32 && rows[1].level == 0 &&
+          rows[1].rowCount == 5 && rows[1].width == 64 && rows[1].offset == 32 * 32 * 4, "a part may span levels");
+  }
+
   struct RandomRun {
     std::vector<uint64_t> sizes;
     std::vector<int> taken;
@@ -347,6 +435,7 @@ int main()
   checkMoveOnlyItems();
   checkUploadPart();
   checkPartsKeepToTheBudget();
+  checkMipUpload();
   checkRandomized();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

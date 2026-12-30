@@ -26,6 +26,118 @@ namespace vke {
     return room < least ? 0 : std::min(remainingBytes, room);
   }
 
+  // Whole rows of one mip level
+  struct MipRows {
+    uint32_t level = 0;
+    uint32_t firstRow = 0;
+    uint32_t rowCount = 0;
+    uint32_t width = 0;
+    // Where they start in the part, and how much of it they take
+    uint64_t offset = 0;
+    uint64_t bytes = 0;
+  };
+
+  // The rows of an image's finest mip levels in the order they are uploaded: from the coarsest of them to level 0, each
+  // from its first row on, in parts of the size nextUploadPart allows. A level larger than a part is split between rows.
+  class MipUploadCursor {
+  public:
+    constexpr MipUploadCursor() = default;
+
+    // width and height are level 0's, and levelCount how many levels to upload, from that one on
+    constexpr MipUploadCursor(const uint32_t width,
+                              const uint32_t height,
+                              const uint32_t levelCount,
+                              const uint32_t texelBytes)
+      : m_width(width),
+        m_height(height),
+        m_levelsLeft(levelCount),
+        m_texelBytes(texelBytes)
+    {
+      for (uint32_t level = 0; level < levelCount; ++level)
+      {
+        m_remainingBytes += rowBytes(level) * extent(m_height, level);
+      }
+    }
+
+    [[nodiscard]] constexpr uint64_t remainingBytes() const
+    {
+      return m_remainingBytes;
+    }
+
+    // What the next part holds at most given how many bytes are allowed: whole rows, and at least one
+    [[nodiscard]] constexpr uint64_t nextPartBytes(const uint64_t allowedBytes) const
+    {
+      MipUploadCursor ahead = *this;
+
+      return ahead.take(allowedBytes, [](const MipRows&) {});
+    }
+
+    // Moves past the next part, calling onRows(const MipRows&) for each level in it, and returns its bytes. 0 allowed
+    // bytes take nothing.
+    template <typename F>
+    constexpr uint64_t take(const uint64_t allowedBytes,
+                            F&& onRows)
+    {
+      uint64_t taken = 0;
+
+      while (m_levelsLeft > 0 && allowedBytes > 0)
+      {
+        const uint32_t level = m_levelsLeft - 1;
+        const uint32_t rowsLeft = extent(m_height, level) - m_row;
+        const uint64_t fitting = (allowedBytes - std::min(taken, allowedBytes)) / rowBytes(level);
+        // A row larger than what is allowed goes alone, or it would wait for ever
+        const uint64_t rows = std::min<uint64_t>(rowsLeft, taken == 0 ? std::max<uint64_t>(fitting, 1) : fitting);
+
+        if (rows == 0)
+        {
+          break;
+        }
+
+        const uint64_t bytes = rows * rowBytes(level);
+
+        onRows(MipRows {
+          .level = level,
+          .firstRow = m_row,
+          .rowCount = static_cast<uint32_t>(rows),
+          .width = extent(m_width, level),
+          .offset = taken,
+          .bytes = bytes
+        });
+
+        taken += bytes;
+        m_remainingBytes -= bytes;
+        m_row += static_cast<uint32_t>(rows);
+
+        if (rows == rowsLeft)
+        {
+          m_row = 0;
+          --m_levelsLeft;
+        }
+      }
+
+      return taken;
+    }
+
+  private:
+    uint32_t m_width = 0;
+    uint32_t m_height = 0;
+    uint32_t m_levelsLeft = 0;
+    uint32_t m_texelBytes = 0;
+    uint32_t m_row = 0;
+    uint64_t m_remainingBytes = 0;
+
+    [[nodiscard]] static constexpr uint32_t extent(const uint32_t size,
+                                                   const uint32_t level)
+    {
+      return std::max(size >> level, 1u);
+    }
+
+    [[nodiscard]] constexpr uint64_t rowBytes(const uint32_t level) const
+    {
+      return static_cast<uint64_t>(extent(m_width, level)) * m_texelBytes;
+    }
+  };
+
   // A FIFO of pending uploads with a per-frame byte budget. Engine-independent so the scheduling rules are unit tested
   // without a GPU.
   template <typename T>

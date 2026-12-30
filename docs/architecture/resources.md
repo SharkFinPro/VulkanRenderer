@@ -244,10 +244,14 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
   `UploadQueue` (owned by `VulkanEngine`, created before `AssetManager`, frame thread only): a host-visible staging
   buffer filled at creation, the copies, and an optional BLAS build with its scratch buffer. A large upload can be
   several requests of one `UploadState`, of which the last one `completes` it.
+- A request can instead write mip levels of a color image (`UploadImage`), from its staging buffer, from another image,
+  or both. The first part of an image's upload takes the whole of it from undefined, and the last leaves it ready to be
+  sampled. `UploadRecorder` records the copies of any requests; `submitAndWait` is the blocking use of it.
 - `RenderingManager` records the queue at the very start of the offscreen command buffer, oldest requests first up to
   `EngineConfig::Rendering::uploadBytesPerFrame` (an upload over the budget goes alone in a frame of its own; ordering
   and budget rules are the header-only `UploadSchedule`, headless test `uploadSchedule`), with one barrier after the
-  copies and one after the BLAS builds. A request whose `Mesh` is already gone is dropped.
+  copies and one after the BLAS builds, and one before the copies when there are images. A request whose owner is
+  already gone is dropped.
 - Staging and scratch buffers are retired through the deferred destruction queue in the frame they were recorded.
 - `VulkanEngine::render()` calls `UploadQueue::beginFrame()` after the frame scheduler's, which marks the previous
   frame's meshes ready, so a mesh is ready (`isReady()`) from the frame after its copies were recorded. `Mesh::draw`
