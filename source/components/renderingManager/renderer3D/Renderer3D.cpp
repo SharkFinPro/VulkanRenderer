@@ -335,7 +335,7 @@ namespace vke {
       });
     }
 
-    prepareTextureDemand(views, rayTraced);
+    prepareDemand(views, rayTraced);
 
     writeObjectTable(views, currentFrame);
 
@@ -632,19 +632,22 @@ namespace vke {
 
     const Model* mesh = object.getModel().get();
 
-    if (m_levelOfDetail.isEnabled() && mesh->getLodCount() > 0)
-    {
-      m_lodSlots.push_back({ &object, static_cast<uint32_t>(m_slotKeys.size()), entry.flags, largestScaleSquared(model) });
-    }
-
     m_slotKeys.push_back({ mesh, object.getMaterial().get(),
                            variantBits({ .twoSided = object.isTwoSided(), .alphaCutout = cutout.cutoff > 0.0f }) });
 
     m_slotBounds.push_back(transformAABB(mesh->getBounds(), model));
 
-    if (m_notesTextureDemand)
+    const auto slot = static_cast<uint32_t>(m_slotKeys.size() - 1);
+    const bool seen = m_notesDemand && isSeen(slot);
+
+    if (m_notesDemand)
     {
-      noteTextureDemand(object, model, cutout.cutoff > 0.0f);
+      noteTextureDemand(object, model, cutout.cutoff > 0.0f, seen);
+    }
+
+    if (m_levelOfDetail.isEnabled() && mesh->getLodCount() > 0)
+    {
+      m_lodSlots.push_back({ &object, slot, entry.flags, largestScaleSquared(model), seen });
     }
   }
 
@@ -661,15 +664,15 @@ namespace vke {
     m_outlineColorsUniform->update(currentFrame, colors.data());
   }
 
-  void Renderer3D::prepareTextureDemand(const std::span<const RenderInfo> views,
-                                        const bool rayTraced)
+  void Renderer3D::prepareDemand(const std::span<const RenderInfo> views,
+                                 const bool rayTraced)
   {
-    m_notesTextureDemand = m_assetManager->beginTextureDemand();
-    m_tracesTextures = rayTraced;
+    m_notesDemand = m_assetManager->beginDemand();
+    m_tracesObjects = rayTraced;
     m_textureCameras.clear();
     m_textureViews.clear();
 
-    if (!m_notesTextureDemand)
+    if (!m_notesDemand)
     {
       return;
     }
@@ -686,7 +689,8 @@ namespace vke {
 
   void Renderer3D::noteTextureDemand(const RenderObject& object,
                                      const glm::mat4& model,
-                                     const bool cutout) const
+                                     const bool cutout,
+                                     const bool seen) const
   {
     const auto slot = static_cast<uint32_t>(m_slotKeys.size() - 1);
     const bool submission = slot < m_slotPipelineTypes.size();
@@ -710,10 +714,6 @@ namespace vke {
       return;
     }
 
-    const bool seen = m_tracesTextures || std::ranges::any_of(m_textureViews, [&](const TextureView& view) {
-      return viewMask.includes(view.mask) && view.frustum.intersects(bounds);
-    });
-
     const float coords = submission && !showsTexturesUnscaled(m_slotPipelineTypes[slot])
       ? 0.0f
       : coordsPerPixelSquared(pixel, object.getModel()->getUvDensitySquared(), largestScaleSquared(model),
@@ -725,6 +725,15 @@ namespace vke {
     material.getSpecularMap()->getDemand().note(coords, seen);
   }
 
+  bool Renderer3D::isSeen(const uint32_t slot) const
+  {
+    const ViewMask viewMask = slotViewMask(slot);
+
+    return m_tracesObjects || std::ranges::any_of(m_textureViews, [&](const TextureView& view) {
+      return viewMask.includes(view.mask) && view.frustum.intersects(m_slotBounds[slot]);
+    });
+  }
+
   void Renderer3D::selectLevels(const std::span<const RenderInfo> views,
                                 ObjectData* entries)
   {
@@ -733,6 +742,41 @@ namespace vke {
       return;
     }
 
+    allowLevels(views);
+
+    uint32_t coarserObjects = 0;
+
+    for (const LodSlot& lodSlot : m_lodSlots)
+    {
+      SlotKey& key = m_slotKeys[lodSlot.slot];
+      const uint32_t selected = lodSlot.object->getLodState().select(key.model->getLodErrorsSquared(),
+                                                                     lodSlot.scaleSquared, m_levelOfDetail.finestLevel);
+
+      if (m_notesDemand)
+      {
+        lodSlot.object->getModel()->getDemand().note(selected, lodSlot.seen);
+      }
+
+      // Rays meet the finest resident level, whatever is drawn
+      const uint32_t traced = key.model->getFinestResidentLevel();
+
+      key.level = drawnLevel(selected, traced);
+
+      if (key.level > traced)
+      {
+        const float error = tracedLodError(key.model->getLodError(key.level), key.model->getLodError(traced));
+
+        entries[lodSlot.slot].flags = lodSlot.flags | objectLodErrorBits(error * std::sqrt(lodSlot.scaleSquared));
+      }
+
+      coarserObjects += key.level > selected && lodSlot.slot < m_slotPipelineTypes.size() ? 1 : 0;
+    }
+
+    m_assetManager->noteCoarserObjects(coarserObjects);
+  }
+
+  void Renderer3D::allowLevels(const std::span<const RenderInfo> views)
+  {
     m_lodCameras.clear();
 
     for (const RenderInfo& view : views)
@@ -754,21 +798,6 @@ namespace vke {
       else
       {
         state.allow(allowedErrorSquared(lodSlot.slot, views), m_sceneFrame);
-      }
-    }
-
-    for (const LodSlot& lodSlot : m_lodSlots)
-    {
-      SlotKey& key = m_slotKeys[lodSlot.slot];
-
-      key.level = lodSlot.object->getLodState().select(key.model->getLodErrorsSquared(), lodSlot.scaleSquared,
-                                                       m_levelOfDetail.finestLevel);
-
-      if (key.level > 0)
-      {
-        const float worldError = key.model->getLodError(key.level) * std::sqrt(lodSlot.scaleSquared);
-
-        entries[lodSlot.slot].flags = lodSlot.flags | objectLodErrorBits(worldError);
       }
     }
   }
@@ -1309,17 +1338,19 @@ namespace vke {
     {
       m_drawItems.clear();
 
-      for (const auto& entry : m_mousePicker->m_renderObjectsToMousePick)
+      for (auto& entry : m_mousePicker->m_renderObjectsToMousePick)
       {
         // Volume surfaces have no table slot of a render object; their pick runs are built from the submissions
         if (!entry.surface && m_slotViewMasks[entry.slot].includes(view) &&
             ((m_slotKeys[entry.slot].variant & s_alphaCutoutVariantBit) != 0) == alphaTested)
         {
           addVisibleDrawItem(camera, entry.slot, alphaTested, 0);
+          entry.level = pickedLevel(entry.object->getModel()->getFinestResidentLevel());
         }
       }
 
-      // Always the model itself, whose triangles PickResult numbers. The pass has a depth buffer of its own.
+      // The model itself, whose triangles PickResult numbers, or the finest level there is of it. The pass has a depth
+      // buffer of its own.
       for (DrawItem& item : m_drawItems)
       {
         item.level = 0;

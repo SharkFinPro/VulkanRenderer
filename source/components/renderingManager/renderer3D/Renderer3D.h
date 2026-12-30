@@ -576,6 +576,7 @@ namespace vke {
       uint32_t slot;
       uint32_t flags; // ObjectData::flags, which the choice adds to
       float scaleSquared;
+      bool seen; // Only while the frame notes demand
     };
 
     std::vector<LodSlot> m_lodSlots;
@@ -590,11 +591,11 @@ namespace vke {
     std::vector<LodCamera> m_textureCameras;
     std::vector<TextureView> m_textureViews;
 
-    // Whether this frame's objects note what they need of their textures
-    bool m_notesTextureDemand = false;
+    // Whether this frame's objects note what they need of their textures and models
+    bool m_notesDemand = false;
 
     // Rays hit what no view shows
-    bool m_tracesTextures = false;
+    bool m_tracesObjects = false;
 
     // By submission slot, the pipeline each was submitted with
     std::vector<PipelineType> m_slotPipelineTypes;
@@ -842,22 +843,30 @@ namespace vke {
     // Once for every view of the frame
     void updateOutlineColors(uint32_t currentFrame);
 
-    // Before writeObjectTable: asks whether to note this frame's texture demand, and takes the views for it
-    void prepareTextureDemand(std::span<const RenderInfo> views,
-                              bool rayTraced);
+    // Before writeObjectTable: asks whether to note what this frame's objects need, and takes the views for it
+    void prepareDemand(std::span<const RenderInfo> views,
+                       bool rayTraced);
 
     // Notes how finely the views show the textures of the object whose slot was written last (TextureDemand.h). By its
     // distance alone, wherever it is: what a ray finds in a reflection or through glass is at least as far as in a
     // straight line, and an object behind the camera may be turned to in the next frame.
     void noteTextureDemand(const RenderObject& object,
                            const glm::mat4& model,
-                           bool cutout) const;
+                           bool cutout,
+                           bool seen) const;
+
+    // Whether a view of the frame shows the slot's object, or rays may meet it. While the frame notes demand.
+    [[nodiscard]] bool isSeen(uint32_t slot) const;
 
     // Chooses the level of detail of every object that has some, one for the whole frame: the finest that a view it
     // is drawn in or can cast a shadow into needs, so that every pass and view draws the same triangles and the shadow
-    // maps hold what the views show.
+    // maps hold what the views show. What the GPU does not hold of a model is noted as needed, and drawn at the finest
+    // level it does.
     void selectLevels(std::span<const RenderInfo> views,
                       ObjectData* entries);
+
+    // What the views allow of each object, before the first choice
+    void allowLevels(std::span<const RenderInfo> views);
 
     // The largest error, squared and in world units, the slot's object may be drawn with in this frame's views
     [[nodiscard]] float allowedErrorSquared(uint32_t slot,

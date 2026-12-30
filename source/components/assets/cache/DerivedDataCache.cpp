@@ -210,12 +210,38 @@ namespace vke {
     schedule();
   }
 
-  void DerivedDataCache::write(CacheEntry entry)
+  DerivedDataCache::OpenReceipt::OpenReceipt(std::shared_ptr<CacheReceipt> receipt)
+    : m_receipt(std::move(receipt))
+  {
+  }
+
+  DerivedDataCache::OpenReceipt::~OpenReceipt()
+  {
+    finish(CacheReceipt::State::dropped);
+  }
+
+  DerivedDataCache::OpenReceipt& DerivedDataCache::OpenReceipt::operator=(OpenReceipt&& other) noexcept
+  {
+    std::swap(m_receipt, other.m_receipt);
+
+    return *this;
+  }
+
+  void DerivedDataCache::OpenReceipt::finish(const CacheReceipt::State state) const
+  {
+    if (m_receipt)
+    {
+      m_receipt->finish(state);
+    }
+  }
+
+  void DerivedDataCache::write(CacheEntry entry,
+                               std::shared_ptr<CacheReceipt> receipt)
   {
     try
     {
       // What it takes the place of comes back to be freed here, without the lock
-      static_cast<void>(enqueue(std::move(entry)));
+      static_cast<void>(enqueue(std::move(entry), OpenReceipt(std::move(receipt))));
     }
     catch (const std::exception&)
     {
@@ -236,7 +262,8 @@ namespace vke {
     ++m_statistics.entriesDropped;
   }
 
-  CacheEntry DerivedDataCache::enqueue(CacheEntry entry)
+  CacheEntry DerivedDataCache::enqueue(CacheEntry entry,
+                                       OpenReceipt receipt)
   {
     const uint64_t bytes = entry.byteCount();
 
@@ -249,8 +276,14 @@ namespace vke {
 
     const auto writing = m_writing.find(entry.key.name);
 
-    if (!m_writable || m_cancellation.isCancelled() || (writing != m_writing.end() && writing->second == entry.key))
+    if (!m_writable || m_cancellation.isCancelled())
     {
+      return replaced;
+    }
+
+    if (writing != m_writing.end() && writing->second.key == entry.key)
+    {
+      writing->second.receipts.push_back(std::move(receipt));
       return replaced;
     }
 
@@ -267,12 +300,13 @@ namespace vke {
       return replaced;
     }
 
-    const CacheKey key = entry.key;
+    Writing waiting { .key = entry.key, .receipts = {} };
+    waiting.receipts.push_back(std::move(receipt));
 
     m_writes.push_back(std::move(entry));
     m_waitingBytes += bytes;
     // Last, as without it the entry is only written twice
-    m_writing.insert_or_assign(key.name, key);
+    m_writing.insert_or_assign(waiting.key.name, std::move(waiting));
 
     return replaced;
   }
@@ -336,6 +370,7 @@ namespace vke {
     const std::lock_guard lock(m_mutex);
 
     dropped.swap(m_writes);
+    m_writing.clear();
     m_used.clear();
     m_trimDue = false;
     m_clearDue = false;
@@ -507,6 +542,25 @@ namespace vke {
     }
   }
 
+  void DerivedDataCache::finishReceipts(const CacheKey& key,
+                                        const CacheReceipt::State state)
+  {
+    const auto writing = m_writing.find(key.name);
+
+    // A newer one may wait by now
+    if (writing == m_writing.end() || !(writing->second.key == key))
+    {
+      return;
+    }
+
+    for (const OpenReceipt& receipt : writing->second.receipts)
+    {
+      receipt.finish(state);
+    }
+
+    m_writing.erase(writing);
+  }
+
   std::deque<CacheEntry> DerivedDataCache::finishWrite(const CacheEntry& entry,
                                                        const CacheWriteResult result)
   {
@@ -517,15 +571,14 @@ namespace vke {
 
     const std::lock_guard lock(m_mutex);
 
-    // A newer one may wait by now
-    if (const auto writing = m_writing.find(entry.key.name); writing != m_writing.end() && writing->second == entry.key)
-    {
-      m_writing.erase(writing);
-    }
+    const bool written = result == CacheWriteResult::written;
+
+    // A clear that is due deletes it next
+    finishReceipts(entry.key, written && !m_clearDue ? CacheReceipt::State::stored : CacheReceipt::State::dropped);
 
     m_waitingBytes -= bytes;
 
-    if (result == CacheWriteResult::written)
+    if (written)
     {
       ++m_statistics.entriesWritten;
       m_statistics.bytesWritten += bytes;
@@ -543,6 +596,7 @@ namespace vke {
       m_writable = false;
       m_statistics.entriesDropped += m_writes.size();
       dropped.swap(m_writes);
+      m_writing.clear();
     }
 
     return dropped;

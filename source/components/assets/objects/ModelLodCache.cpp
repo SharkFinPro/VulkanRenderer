@@ -1,5 +1,6 @@
 #include "ModelLodCache.h"
 #include "components/assets/cache/DerivedDataCache.h"
+#include "components/assets/cache/LittleEndian.h"
 #include "utilities/Hash64.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
@@ -18,18 +19,6 @@ namespace vke {
 
     // The numbers of a level in the entry
     constexpr size_t s_levelNumbers = 3;
-
-    // Between their order in the entry, little endian, and the machine's
-    void swapToLittleEndian(const std::span<uint32_t> values)
-    {
-      if constexpr (std::endian::native != std::endian::little)
-      {
-        for (uint32_t& value : values)
-        {
-          value = (value >> 24) | ((value >> 8) & 0xFF00u) | ((value << 8) & 0xFF0000u) | (value << 24);
-        }
-      }
-    }
 
     [[nodiscard]] std::span<const unsigned char> bytesOf(const std::vector<uint32_t>& values)
     {
@@ -211,7 +200,8 @@ namespace vke {
                  const CacheKey& key,
                  const size_t vertexCount,
                  const size_t indexCount,
-                 const ModelLods& lods)
+                 const ModelLods& lods,
+                 std::shared_ptr<CacheReceipt> receipt)
   {
     struct Stored {
       std::vector<uint32_t> levels;
@@ -238,22 +228,26 @@ namespace vke {
                   static_cast<uint32_t>(lods.levels.size()), 0 },
         .sections = { bytesOf(stored->levels), bytesOf(stored->indices) },
         .owner = stored
-      });
+      }, receipt);
     }
     catch (const std::exception&)
     {
       // No memory for a copy of them
       cache.countNotStored();
+      finishReceipt(receipt, CacheReceipt::State::dropped);
     }
   }
 
   ModelLods loadModelLods(const std::span<const Vertex> vertices,
                           const std::span<const uint32_t> indices,
                           DerivedDataCache* cache,
-                          const CancellationToken& cancellation)
+                          const CancellationToken& cancellation,
+                          const std::shared_ptr<CacheReceipt>& receipt)
   {
     if (cache == nullptr || indices.size() / 3 < s_minCachedLodTriangles || cancellation.isCancelled())
     {
+      finishReceipt(receipt, CacheReceipt::State::dropped);
+
       return generateModelLods(vertices, indices, cancellation);
     }
 
@@ -261,6 +255,8 @@ namespace vke {
 
     if (std::optional<ModelLods> cached = readCachedLods(*cache, key, vertices.size(), indices.size()))
     {
+      finishReceipt(receipt, CacheReceipt::State::stored);
+
       return std::move(*cached);
     }
 
@@ -269,7 +265,7 @@ namespace vke {
     // One that was cancelled may lack levels
     if (!cancellation.isCancelled())
     {
-      cacheLods(*cache, key, vertices.size(), indices.size(), lods);
+      cacheLods(*cache, key, vertices.size(), indices.size(), lods, receipt);
     }
 
     return lods;

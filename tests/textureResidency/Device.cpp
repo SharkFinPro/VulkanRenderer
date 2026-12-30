@@ -272,8 +272,8 @@ void Device::advanceChanges()
   }
 }
 
-uint32_t Device::changeNow(const uint32_t index,
-                           const uint32_t levels)
+vke::ResidencyPlanner::ChangedNow Device::changeNow(const uint32_t index,
+                                                    const uint32_t levels)
 {
   Texture& texture = textures[index];
 
@@ -285,7 +285,7 @@ uint32_t Device::changeNow(const uint32_t index,
   m_freed.clear();
   m_measured = used();
 
-  return texture.resident;
+  return { .levels = texture.resident };
 }
 
 uint64_t Device::shrinkingBytes() const

@@ -100,15 +100,23 @@ namespace vke {
         uint64_t maxBytes = 4ull * 1024 * 1024 * 1024;
       } cache;
 
-      // Which mip levels of the textures the GPU holds: docs/architecture/resources.md, Texture residency.
+      // Which mip levels of the textures and levels of detail of the models the GPU holds:
+      // docs/architecture/resources.md, Texture residency and Geometry residency.
       struct Residency {
         // Takes away levels nothing shows when device memory is nearly at its budget (Memory::deviceBudgetBytes), and
-        // adds those that are drawn. Off, every texture keeps all of its levels.
+        // adds those that are drawn. Off, everything keeps all of its levels.
         bool enabled = true;
         // The largest side of a mip level that AssetManager::loadTexture's textures have, 0 for no limit. Lowers the
         // quality for less memory and shorter loading, as a device without memory of its own may need: 2048 or 1024
         // there. AssetManager::setMaxTextureDimension changes it later and says what it leaves out.
         uint32_t maxTextureDimension = 0;
+        // The finest level of detail of the models, 0 for the model itself: about half the triangles for each. For less
+        // memory too, at the cost of detail. AssetManager::setFinestModelLod changes it later and says what it leaves out.
+        uint32_t finestModelLod = 0;
+        // Keeps the vertices and indices of every model in memory, 48 bytes for a vertex and 4 for an index. Otherwise
+        // a model from a file lets go of them once the cache has them, and Model::getVertices and Model::getIndices
+        // read them again the first time they are called. For one model, call one of those after loading it instead.
+        bool keepModelGeometry = false;
       } residency;
     } assets;
 

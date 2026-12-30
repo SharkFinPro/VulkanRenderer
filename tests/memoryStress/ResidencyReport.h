@@ -2,7 +2,7 @@
 #define VKE_MEMORYSTRESS_RESIDENCYREPORT_H
 
 #include <source/components/assets/AssetManager.h>
-#include <source/components/assets/residency/TextureResidencyManager.h>
+#include <source/components/assets/residency/ResidencyManager.h>
 #include <source/components/assets/textures/Texture2D.h>
 #include <source/components/profiler/FrameStatistics.h>
 #include <algorithm>
@@ -143,7 +143,7 @@ private:
 
     for (const auto& span : statistics.cpu.spans)
     {
-      if (span.name == std::string_view("Texture residency"))
+      if (span.name == std::string_view("Asset residency"))
       {
         m_spanSum += span.durationMilliseconds;
         m_spanMost = std::max(m_spanMost, span.durationMilliseconds);

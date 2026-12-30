@@ -168,6 +168,8 @@ namespace vke {
       uint32_t slot;
       // Set for a volume surface, which has no render object or slot of its own
       std::shared_ptr<VolumeSurface> surface = nullptr;
+      // PickResult::level
+      uint32_t level = 0;
     };
 
     std::vector<PickEntry> m_renderObjectsToMousePick;
@@ -184,6 +186,7 @@ namespace vke {
       uint32_t triangleIndex;
       glm::vec3 worldPosition;
       float depth;
+      uint32_t level = 0;
     };
     std::optional<Pick> m_pick;
 

@@ -30,7 +30,7 @@ namespace vke {
 
   bool UploadRequest::hasWork() const
   {
-    return !copies.empty() || image || blas;
+    return !copies.empty() || image || blas || compaction;
   }
 
   void UploadRequest::drop()
@@ -38,6 +38,7 @@ namespace vke {
     copies.clear();
     image.reset();
     blas.reset();
+    compaction.reset();
   }
 
   UploadRequest createUploadRequest(const std::shared_ptr<LogicalDevice>& logicalDevice,

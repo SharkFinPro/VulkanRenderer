@@ -14,7 +14,12 @@ and update it in the same change when that behavior moves. The pick request book
   latest frame).
 - Its lists hold only what may cover the pixel under the cursor (culled against the frustum of the 3x3 pixels around
   it), and nothing while the cursor is not over the scene. Those few objects are drawn whole, never at a coarser
-  [level of detail](rendering.md#levels-of-detail), so `PickResult::triangleIndex` numbers the model's own triangles.
+  [level of detail](rendering.md#levels-of-detail), so `PickResult::triangleIndex` numbers the model's own triangles,
+  those of `Model::getIndices`, whenever the GPU holds the model itself, which it does unless memory is short
+  ([geometry residency](resources.md#geometry-residency)).
+  Where it does not, the number is of the finest level there is, and `PickResult::level` is that level instead of 0
+  (`pickedLevel`). It is not turned into one of the model's own: simplifying keeps no such relation. An application that
+  uses the number checks `level`, or pins the models it needs it of.
 - It works with ray tracing off or unsupported and matches what was rasterized, to within a level of detail's error (a
   ray query could be added later as an alternative backend).
 - The picking pass draws only the submissions whose view mask includes the picking view, so an object hidden from a view

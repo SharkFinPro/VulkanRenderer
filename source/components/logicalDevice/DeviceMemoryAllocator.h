@@ -22,8 +22,8 @@ namespace vke {
     bool deviceAddress = false;
     // A buffer or a linearly tiled image
     bool linear = true;
-    // imageMemoryGroup of an optimally tiled image
-    uint8_t imageGroup = 0;
+    // imageMemoryGroup of an optimally tiled image, streamedMemoryGroup of a buffer that is replaced by smaller ones
+    uint8_t group = 0;
     // Set when the image gets an allocation of its own (needsDedicatedImageMemory)
     vk::Image dedicatedImage = nullptr;
     // Used by LogicalDevice::allocateMemory
@@ -35,7 +35,7 @@ namespace vke {
     uint64_t reservedBytes = 0;
     // The part of reservedBytes in device-local heaps
     uint64_t deviceLocalReservedBytes = 0;
-    // What is free in the shared blocks of streamed images, for the next of them
+    // What is free in the shared blocks of streamed resources, for the next of them
     uint64_t streamedSpareBytes = 0;
     uint32_t allocationCount = 0;
     // The device's maxMemoryAllocationCount
@@ -51,8 +51,8 @@ namespace vke {
     uint32_t memoryType = 0;
     bool deviceAddress = false;
     bool linear = true;
-    // MemoryRequest::imageGroup
-    uint8_t imageGroup = 0;
+    // MemoryRequest::group
+    uint8_t group = 0;
 
     auto operator<=>(const MemoryBlockKind&) const = default;
   };
@@ -131,7 +131,7 @@ namespace vke {
     // Frees the empty blocks and tries once more when the driver is out of memory or allocations
     [[nodiscard]] vk::raii::DeviceMemory allocateDeviceMemory(const vk::MemoryAllocateInfo& allocateInfo);
 
-    // Counts bytes that became free in the block or are no longer: only in those of streamed images; the lock is held
+    // Counts bytes that became free in the block or are no longer: only in those of streamed resources; the lock is held
     void countSpare(const DeviceMemoryBlock& block,
                     int64_t bytes) noexcept;
 

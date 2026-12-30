@@ -29,7 +29,7 @@ destruction.
   device that ray traces, and whose barrier covers every later reader: draws, builds and the hit shaders, which read
   the buffers through `getVertexBufferAddress` and `getIndexBufferAddress`. A second submission copies the BLAS into one
   of its compacted size, which the first one's query gives, and the original goes. That is skipped when it would save
-  less than 64 KiB (`s_minCompactionSaving` in `Model.cpp`), and when there is no memory for the copy the original
+  less than 64 KiB (`s_minCompactionSaving` in `ModelBuffers.cpp`), and when there is no memory for the copy the original
   stays. So creating a model waits for the queue at most twice: once without ray tracing or for a BLAS not worth
   compacting. A `Mesh`'s BLAS, the static shadow BLAS and foliage's are not compacted.
 - A `Model` of enough triangles gains [levels of detail](#levels-of-detail) some frames after it was created.
@@ -210,7 +210,8 @@ destruction.
 - How they are chosen and drawn is in [rendering.md](rendering.md#levels-of-detail). `generateModelLods`
   (`objects/ModelLod.h`, engine independent, headless test `modelLod`) makes them with meshoptimizer: one index list
   for all of them over the model's own vertices, with each level's range and error, as plain data that the
-  [derived data cache](#derived-data-cache) stores.
+  [derived data cache](#derived-data-cache) stores. The GPU may hold only the coarser ones
+  ([Geometry residency](#geometry-residency)).
   Each level is simplified from the one before to half its triangles, and the last is the one after which too few
   triangles go (`maxKeptShare`), which a limit on a step's error of a tenth of the model's size also causes, or the
   first below `s_minModelLodTriangles`.
@@ -221,7 +222,8 @@ destruction.
 - `ModelLodBuilder`, owned by `AssetManager`, makes them on the `JobPool` at the lowest priority, behind the chunks of
   a [volume surface](volume-surfaces.md#order) still filling in, and on half of the workers at most, since a job that
   runs does not make way for others. A job shares ownership of the model's immutable `ModelGeometry` and knows neither
-  the model nor the engine; the builder holds models weakly, so releasing one drops its levels wherever they are. Jobs
+  the model nor the engine; the builder holds models weakly, so releasing one drops its levels wherever they are. The last
+  step of a job may let go of the geometry ([the CPU's copy](#the-cpus-copy)). Jobs
   in flight are bounded in number and in triangles, and further models wait as weak pointers. They start with the frame
   after a model was created, not during a load, which they would slow down.
 - Results come back through a `CompletionQueue` once a frame (`AssetManager::updateLevels`). The indices go into
@@ -305,7 +307,8 @@ fewer. The engine itself asks for what is drawn, within the memory budget ([Text
 
 ### Texture residency
 
-`TextureResidencyManager` (`assets/residency/`), owned by `AssetManager`, decides how many levels each `Texture2D` has.
+`ResidencyManager` (`assets/residency/`), owned by `AssetManager`, decides how many levels each `Texture2D` has, and
+which levels of detail each `Model` ([Geometry residency](#geometry-residency)), under one budget.
 Applications do nothing for it, and nothing is lost while memory is comfortable: a texture loads whole and stays whole.
 Only near the [budget](#the-budget) does it take levels away that no draw shows, and it adds them again when one does.
 
@@ -326,7 +329,7 @@ neighboring pixels, over all uses of a texture in a frame:
   its demand usually looks the same. The `textureResidency` headless test compares the formula with what an anisotropic
   sampler picks for random planes.
 - `Renderer3D` notes it on `Texture::getDemand()` while it writes the object table: a comparison per texture, without a
-  lookup or an allocation, and not at all in frames where the manager has nothing to decide (`beginTextureDemand`).
+  lookup or an allocation, and not at all in frames where the manager has nothing to decide (`beginDemand`).
 - What the application does not draw demands nothing. One that culls objects itself has their textures fall to the floor
   when memory is short, and should pin or preload those that come into view at once.
 - A model whose bounds contain the camera, such as a landscape in one piece, counts as at no distance from it, so its
@@ -342,7 +345,8 @@ finite. A new use of a texture outside the object table must note its demand, or
 texture, fonts, cube maps, 3D textures and texture arrays are not managed.
 
 **The policy** is `ResidencyPlanner` with the rules and numbers of `ResidencyPolicy.h`: engine-independent, simulated by
-the same headless test, and knowing assets by index and size only, so another kind of asset with levels can use it.
+the headless tests `textureResidency` and `modelResidency`, and knowing assets by index and size only. What it says of
+textures below holds for models too.
 
 - Above 90% of the budget it takes levels away until use is below 80%; it adds levels up to 85%.
 - The goal of a texture is one level more than demanded, or the floor for what nothing draws. Where all goals do not
@@ -355,6 +359,8 @@ the same headless test, and knowing assets by index and size only, so another ki
   frames, and the number of withheld levels falls at most every 120, then as far as fits below 80%. It never rises
   past what leaves every texture at its floor. So after a short squeeze all is back within about 120 frames and the time
   the uploads take.
+- While all levels of everything loaded fit below 85%, nothing can be withheld, and what each number of withheld levels
+  would take is not added up.
 - Per frame it looks at 64 textures, or 256 while some lack levels or memory is short, and every 16th frame only while
   all is well. A draw that asks for more than the planner knew puts its texture on a list (`DemandAlerts`), which costs
   the draw a comparison, and up to 256 of those are looked at in the next frame. With memory to spare, levels are asked
@@ -372,19 +378,20 @@ the same headless test, and knowing assets by index and size only, so another ki
   every 960, while there are none.
 - A texture that got no memory asks again after 60 frames, then after twice as many each time, up to 3840. One whose
   file cannot be read asks again after 960, as a file can be locked for a moment, and only counts with what it has. It
-  still gives levels up, which takes no file. `unpinTexture`, `pinTexture` and `setResidentMips` let either try at once.
+  still gives levels up, which takes no file. A model needs its source for that too: one that has lost it counts with
+  all it holds, and the others make up for it, so that use stays below 90%. `unpinTexture`, `pinTexture` and `setResidentMips` let either try at once.
 - A frame that draws no objects, such as a minimized window's, decides nothing: demand is unknown then, not zero.
 - A texture loaded when memory is short starts with the levels that fit up to 90%, or in a sixteenth of what is left of
   the budget, so that a scene too large for the budget still loads. Only the floors, which are always loaded, can pass
   the budget then.
 
 **Loading order.** Textures loaded first take what is there, so what comes after them makes them give way before any
-frame does. `loadModel` and `createModel` end with `relieve`: above 90% of the budget textures lose levels until use is
-below 80%. An allocation that the driver refuses between frames takes them too, as far as it needs. Both withhold the
-same number of levels from all (`ResidencyPlanner::reclaim`), and what nothing has drawn yet counts as needed as it was
-loaded. Each texture is copied to its smaller image on the GPU, waited for, and its old image destroyed before the next
-is done, so this takes little memory besides. The following frames give back what draws need. What still depends on the
-order:
+frame does. `loadModel` and `createModel` end with `relieve`: above 90% of the budget textures and models lose levels
+until use is below 80%. An allocation that the driver refuses between frames takes them too, as far as it needs. Both
+withhold the same number of levels from all (`ResidencyPlanner::reclaim`), and what nothing has drawn yet counts as
+needed as it was loaded. Each texture is copied to its smaller image on the GPU, waited for, and its old image
+destroyed before the next is done, so this takes little memory besides. The following frames give back what draws need.
+What still depends on the order:
 
 - Meshes, volume surfaces, fonts and render targets do not relieve: textures give way for them in the next frames, or
   when an allocation is refused. While a frame is recorded nothing gives way for one.
@@ -428,12 +435,84 @@ holder of a descriptor writes that slot's again when its version is old, and the
 
 Font atlases, cube maps, 3D textures and texture arrays always hold all they have.
 
+## Geometry residency
+
+The GPU holds the levels of detail of a `Model` from one on: all of them unless memory is short, else without the finest.
+It is [Texture residency](#texture-residency) for models, with the same planner, marks, waits and override functions
+(`preloadModel`, `pinModel`, `unpinModel`, `getModelResidency`), and with memory to spare nothing differs from not
+having it.
+
+**What is in memory** (`ModelBuffers`, `objects/ModelLevels.h`, headless test `modelResidency`). A model as loaded has
+its own vertices and indices, the levels' indices in a buffer beside them and a BLAS of the model itself. One with fewer
+levels has one set of smaller buffers: the vertices its finest resident level uses, the indices of that level and of all
+coarser ones, coarsest first, and a BLAS of that level. `packModel` numbers the vertices so that each level uses the
+first so many, which makes what level k needs a beginning of what level k - 1 needs.
+
+- A change makes a new set and shows it whole, so every draw, ray and pick of a frame meets one state, and the old set
+  is retired. Vertex buffers of single levels, bound as needed, would save that copy but take more memory in the usual
+  case, all resident, and give hit shaders and the BLAS several buffers per model.
+- The triangles of a level are the same ones in the same order wherever they are drawn from.
+- `ModelStreamer` carries changes out as `TextureStreamer` does: read on the `JobPool`, uploaded in parts, the BLAS built
+  with the last part and compacted some frames later, for at most 250,000 triangles a frame or one larger model. All of
+  its device memory is allocated before the first part, the uncompacted BLAS and the build's scratch included, so one
+  that lacks memory uploads nothing in vain, and the planner counts all of that until it goes. Fewer levels wait for
+  memory longer after each failure until one change is through (`ModelStreaming.h`). The model shows what it had until then. One that goes retires the buffers a change made, as frames in flight may still write
+  them. Fewer levels need reading as well, as the larger set is not in that order.
+- The buffers of models are in memory blocks of their own, grouped by size like those of textures.
+
+**The levels that never leave** are those of fewer than 2048 triangles, and always the coarsest (`floorLevel`). A model
+without coarser levels is not managed.
+
+**Demand** is the finest level any object of the model was given by `Renderer3D::selectLevels`, noted on
+`Model::getDemand` (`utilities/GeometryDemand.h`). Picking asks for nothing: it takes the model itself, or the finest level there is ([mouse-picking.md](mouse-picking.md)). `seen`
+is as for textures, so while rays are traced nothing gives way for being out of view. What is asked for and not there
+is drawn at the finest level there is, by every pass (`drawnLevel`), and counted in
+`ResidencyStatistics::coarserObjects`.
+
+**In the policy** models go without one level fewer than textures from the second withheld on: half the triangles show
+more than a texture's next level.
+
+**Off** with the levels of detail (`Renderer3D::setLevelOfDetail` with a pixel error of 0): every model is then needed
+whole and none loses anything. `setTextureResidencyEnabled` is for both.
+
+**The limit.** `finestModelLod` (`EngineConfig::Assets::Residency`, `AssetManager::setFinestModelLod`) keeps finer levels
+out of device memory altogether, for hardware with little of it. `loadModel` then makes the levels before it returns, or
+reads them, which takes as long as [Levels of detail](#levels-of-detail) says without a cache entry.
+`LevelOfDetail::finestLevel` is the one that only draws coarser.
+
+**Loading.** A model gets the finest level whose buffers and compacted BLAS fit as a texture's would, and whose
+uncompacted BLAS and scratch fit in what is left of the budget besides. Render targets and shadow maps are created with
+the first frames, some hundred MiB that loading before them does not know of: a scene that fills the budget passes it for
+some frames then, until levels gave way.
+
+### The CPU's copy
+
+A model from a file drops its vertices and indices once its levels are known and the
+[derived data cache](#derived-data-cache) has written the packed geometry, which changes are then read from. The write
+happens some time after the levels are made, and may never: a `CacheReceipt` says which, and until it says stored
+everything stays (`ModelSource`, `ModelLodBuilder`). When the entry is gone later the file is imported again and stored
+again, and refused when it holds another model by now. An entry that is evicted or cleared once the disk is full
+therefore costs an import for each change. The copy stays
+
+- without a cache, for a model the cache dropped (`CacheStatistics::entriesDropped`), and for models of fewer than 2048
+  triangles, whose levels would take importing the file each time;
+- for `createModel`, which has no file: the triangles stay, the levels' indices until the cache has them;
+- without levels of detail, as nothing is read again then;
+- with `EngineConfig::Assets::Residency::keepModelGeometry`;
+- once `getGeometry`, `getVertices` or `getIndices` was called. The first call reads what was dropped again, from the
+  cache in the model's own order or else from the file, and keeps it for good, as the application may hold references.
+  They are safe on any thread. The caller pays: calling one right after loading, which is free, or the setting above
+  avoids that. Only the reading call and others that ask meanwhile wait for it, never the frame thread's own work.
+
+The file's path is made absolute when it is loaded, so the application may change its working directory.
+
 ## Derived data cache
 
 `DerivedDataCache` (`assets/cache/`) keeps what is made from assets as files: the mip levels of 2D textures
-(`textures/MipCache.h`) and the levels of detail of models (`objects/ModelLodCache.h`). It changes how long things take,
-never what they are: the levels read are the bytes that would be made. Everything about it is engine independent and
-covered by the headless test `derivedDataCache` (`--time` prints what its steps cost).
+(`textures/MipCache.h`), the levels of detail of models (`objects/ModelLodCache.h`) and models packed for
+[streaming](#geometry-residency) (`objects/PackedModelCache.h`). It changes how long things take, never what they are:
+the levels read are the bytes that would be made. Everything about it is engine independent and covered by the headless
+test `derivedDataCache` (`--time` prints what its steps cost).
 
 - **Where.** `EngineConfig::assets.cache` turns it off or names the directory. By default it is
   `VulkanEngine/DerivedData/<executable>` in `%LOCALAPPDATA%`, in `$XDG_CACHE_HOME` or `~/.cache`, or in
@@ -460,7 +539,7 @@ covered by the headless test `derivedDataCache` (`--time` prints what its steps 
   - A model's name is a hash of the positions, normals, texture coordinates and indices, which are in memory anyway: 1.5
     ms for 500,000 triangles, whose levels take 0.7 s to make. So models from files and `createModel` are stored alike,
     and equal ones once. Its stamp is `modelLodVersion`: the simplifier's version, every constant and option that
-    decides what is made, the snapping's included, and a version of the steps.
+    decides what is made, the snapping's included, and a version of the steps. The packed model has the same name.
   - **Change `s_mipChainVersion` (`MipChain.h`) or `algorithmVersion` (`ModelLod.cpp`) with anything that changes what is
     made**, stb_image included. The `mipChain` check fails when the levels of an image are others than before; those of
     models are made in floating point, which compilers do differently, so nothing checks them.
@@ -471,7 +550,9 @@ covered by the headless test `derivedDataCache` (`--time` prints what its steps 
   Every size is held to the file's before anything is allocated, and the readers above it check that the sections are
   levels of this texture or model, down to the range of each index. A model's indices get memory only once its levels
   add up to them, which bounds them by the model's own. A mip chain's sections are its levels, coarsest
-  first, so the levels a texture lacks are one read, and only they are read and hashed. Its format number is there for
+  first, so the levels a texture lacks are one read, and only they are read and hashed. A packed model's are the
+  vertices and indices each level adds, so coarse ones are read without the finer, and then the number each vertex had
+  in the model, to give that back as it was. The mip chain's format number is there for
   block compressed texels.
 - **Writing** goes to a temporary file beside the entry, which takes its place in one step. So several engines share a
   directory: a reader finds the old entry or the new one, and of two writers the last one stays. Data is not forced to
@@ -479,7 +560,7 @@ covered by the headless test `derivedDataCache` (`--time` prints what its steps 
 - **Threads.** Entries are read where they are needed: a worker, or the frame thread in a blocking load. Everything else
   is one job at a time at the lowest priority. Entries wait in memory to be written, sharing the texels with the upload,
   up to 512 MiB or one larger entry; past that they are dropped (`CacheStatistics::entriesDropped`) and stored when they
-  are loaded another time. `AssetManager::cancelJobs` cancels it before the `JobPool` goes: what waits is dropped, and a
+  are loaded another time. Who writes can ask for a `CacheReceipt`, which says stored or dropped once that is known. `AssetManager::cancelJobs` cancels it before the `JobPool` goes: what waits is dropped, and a
   write that runs ends within 4 MiB.
 - **Size.** Past `maxBytes` the entries unused for longest are deleted until a tenth is free. A use is the file's time of
   last change, which a job sets after a hit. The directory is listed once at startup and again when what was written
@@ -531,10 +612,10 @@ Every buffer and image the engine creates is bound to a range of a few large all
   the `memorySuballocator` headless test. A range comes from the smallest free range found that holds it, and
   neighboring free ranges are joined.
 - Blocks are shared by requests of one memory type, device-address flag and kind of resource (buffers and linear
-  images, or optimal images, which makes `bufferImageGranularity` irrelevant). Optimal images share only within
-  their group (`imageMemoryGroup`): what the GPU writes, what is loaded and stays, and `Texture2D`s below 1 MB, below
-  4 MB and larger (`ImageConfig::streamed`). When memory is short, those are replaced by smaller ones; anything else
-  among them would settle in a hole and keep the whole block.
+  images, or optimal images, which makes `bufferImageGranularity` irrelevant). Optimal images and buffers share only
+  within their group (`imageMemoryGroup`, `streamedMemoryGroup`): what the GPU writes, what is loaded and stays, and
+  `Texture2D`s below 1 MB, below 4 MB and larger (`ImageConfig::streamed`). When memory is short, those are replaced by
+  smaller ones; anything else among them would settle in a hole and keep the whole block.
 - The blocks of a kind start at 8 MB and double up to 64 MB, or an eighth of a smaller heap, and never exceed
   `maxMemoryAllocationSize`. Those of `Texture2D`s are of up to 16 MB, or four images, and a whole number of images of
   the size that needed it. So little is left over at their ends, and few textures have to go for a block to be freed.
@@ -583,7 +664,7 @@ When the driver still refuses, `LogicalDevice::allocateMemory` gets memory back 
 3. Between frames only, it calls the memory reclaimers (`LogicalDevice::addMemoryReclaimer`) one by one, which retire or
    free what their owner can do without, and does step 2 after each. `AssetManager` registers one for the render objects,
    models and meshes released since the last frame, so an application can release a scene and load the next without a
-   frame in between, and then one that takes [levels from textures](#texture-residency).
+   frame in between, and then one that takes [levels from textures and models](#texture-residency).
 4. Back to step 2 until nothing is left to free.
 
 - The wait is safe while a frame is recorded: it covers only frames submitted in full, which wait for nothing the

@@ -112,6 +112,10 @@ add_subdirectory(modelLod)
 add_test(NAME modelLod COMMAND modelLod)
 add_dependencies(build_all modelLod)
 
+add_subdirectory(modelResidency)
+add_test(NAME modelResidency COMMAND modelResidency)
+add_dependencies(build_all modelResidency)
+
 add_subdirectory(mipChain)
 add_test(NAME mipChain COMMAND mipChain)
 add_dependencies(build_all mipChain)

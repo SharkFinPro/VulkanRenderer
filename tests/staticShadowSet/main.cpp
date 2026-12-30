@@ -314,6 +314,33 @@ namespace {
     check(set.isMerged(0) && set.isMerged(1), "opaque again and still, both casters are merged");
   }
 
+  void setTriangles(Object& object,
+                    const uint32_t triangles)
+  {
+    object.triangles = triangles;
+  }
+
+  // A model that loses or gains levels of detail has another acceleration structure
+  void checkOtherLevel()
+  {
+    StaticShadowSet set;
+    Object a;
+    const Object b;
+    const std::vector<const Object*> objects{ &a, &b };
+
+    settle(set, objects);
+
+    setTriangles(a, 6);
+    check(update(set, objects), "a merged caster with other triangles leaves at once");
+    check(!set.isMerged(0) && !set.isMerged(1), "and all with it, so that nothing is built");
+    check(run(set, objects, 100) == 0, "nor later while others may follow");
+
+    setTriangles(a, 3);
+    check(run(set, objects, StaticShadowSet::s_streamedSettleFrames) == 0, "each of which starts the wait again");
+    check(update(set, objects), "then they are merged at once");
+    check(set.isMerged(0) && set.isMerged(1), "all of them");
+  }
+
   void checkBudget()
   {
     StaticShadowSet set;
@@ -345,6 +372,7 @@ int main()
   checkDestroyed();
   checkIneligible();
   checkAlphaCutout();
+  checkOtherLevel();
   checkBudget();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " checks passed\n";

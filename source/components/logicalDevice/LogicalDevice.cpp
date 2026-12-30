@@ -122,6 +122,13 @@ namespace vke {
     m_textureFullBytes += fullBytes;
   }
 
+  void LogicalDevice::addGeometryBytes(const int64_t residentBytes,
+                                       const int64_t fullBytes)
+  {
+    m_geometryResidentBytes += residentBytes;
+    m_geometryFullBytes += fullBytes;
+  }
+
   vk::raii::QueryPool LogicalDevice::createQueryPool(const vk::QueryPoolCreateInfo& queryPoolCreateInfo) const
   {
     return m_device.createQueryPool(queryPoolCreateInfo);
@@ -458,6 +465,8 @@ namespace vke {
     memory.maxAllocationCount = engine.maxAllocationCount;
     memory.textureResidentBytes = static_cast<uint64_t>(m_textureResidentBytes);
     memory.textureFullBytes = static_cast<uint64_t>(m_textureFullBytes);
+    memory.geometryResidentBytes = static_cast<uint64_t>(m_geometryResidentBytes);
+    memory.geometryFullBytes = static_cast<uint64_t>(m_geometryFullBytes);
     memory.textureSpareBytes = engine.streamedSpareBytes;
 
     memory.effectiveBudgetBytes = effectiveMemoryBudget(memory.budgetAvailable, memory.deviceLocalBudgetBytes,

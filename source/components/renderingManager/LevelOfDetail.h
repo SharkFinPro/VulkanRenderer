@@ -8,7 +8,7 @@ namespace vke {
 
   // How finely models are drawn. A model of a few hundred triangles or more gets coarser levels of detail once it is
   // loaded, made in the background, and each object is drawn at the coarsest one that looks the same from where it is
-  // seen. Rays always meet the model itself.
+  // seen. Rays meet the finest level the GPU holds, which is the model itself unless device memory is short.
   struct LevelOfDetail {
     // The most pixels a level may be off the model by. At 1 the picture is about the same; a few pixels suit a weak GPU.
     // 0, or a value that is negative or not finite, draws every model whole and makes no levels.

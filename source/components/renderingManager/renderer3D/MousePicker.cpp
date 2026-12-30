@@ -120,7 +120,8 @@ namespace vke {
       .volumeSurface = std::move(volumeSurface),
       .triangleIndex = m_pick->triangleIndex,
       .worldPosition = m_pick->worldPosition,
-      .depth = m_pick->depth
+      .depth = m_pick->depth,
+      .level = m_pick->level
     };
   }
 
@@ -332,7 +333,8 @@ namespace vke {
       .volumeSurface = entry.surface,
       .triangleIndex = triangleIndex,
       .worldPosition = getWorldPosition(slot, depth),
-      .depth = depth
+      .depth = depth,
+      .level = entry.level
     };
 
     flagCurrentSubmissions(entry.object.get(), entry.surface.get());

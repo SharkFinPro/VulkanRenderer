@@ -1,6 +1,7 @@
 #include "../common/gui.h"
 #include "../common/testConfig.h"
 #include "AllocationCheck.h"
+#include "GeometryCheck.h"
 #include "MipCheck.h"
 #include "ResidencyCheck.h"
 #include <source/components/lighting/LightingManager.h>
@@ -13,6 +14,7 @@
 #include <source/components/assets/objects/Model.h>
 #include <source/components/assets/particleSystems/ParticleSystem.h>
 #include <source/components/assets/particleSystems/SmokeSystem.h>
+#include <source/components/assets/residency/ResidencyManager.h>
 #include <source/components/assets/textures/Texture2D.h>
 #include <source/components/assets/volume/VolumeSource.h>
 #include <source/components/assets/volume/VolumeSurface.h>
@@ -64,6 +66,9 @@ namespace {
     // memory for it
     bool checkResidency = false;
     bool checkShortResidency = false;
+    // The same for the levels of detail of models
+    bool checkGeometry = false;
+    bool checkShortGeometry = false;
     // 0 runs until the window closes; holdSubsystems and the checks without it run a few frames
     uint64_t frames = 0;
 
@@ -71,7 +76,7 @@ namespace {
     [[nodiscard]] bool unattended() const
     {
       return holdSubsystems || checkNull || checkLights || checkAssets || checkAllocations || checkMips ||
-             checkResidency || checkShortResidency;
+             checkResidency || checkShortResidency || checkGeometry || checkShortGeometry;
     }
   };
 
@@ -83,7 +88,7 @@ namespace {
       bool* value;
     };
 
-    const std::array<Target, 9> targets {{
+    const std::array<Target, 11> targets {{
       { "--hold-subsystems", &options.holdSubsystems },
       { "--check-inert", &options.checkInert },
       { "--check-null", &options.checkNull },
@@ -92,7 +97,9 @@ namespace {
       { "--check-lights", &options.checkLights },
       { "--check-mips", &options.checkMips },
       { "--check-residency", &options.checkResidency },
-      { "--check-short-residency", &options.checkShortResidency }
+      { "--check-short-residency", &options.checkShortResidency },
+      { "--check-geometry", &options.checkGeometry },
+      { "--check-short-geometry", &options.checkShortGeometry }
     }};
 
     for (const Target& target : targets)
@@ -232,6 +239,9 @@ namespace {
     ok &= throwsLogicError("AssetManager::setResidentMips", [&held] {
       held.assets->setResidentMips(held.texture, 1);
     });
+    ok &= throwsLogicError("AssetManager::preloadModel", [&held] {
+      static_cast<void>(held.assets->preloadModel(held.model));
+    });
 
     // Plain numbers, which stay readable
     static_cast<void>(held.assets->getCacheStatistics());
@@ -322,6 +332,11 @@ namespace {
       { "AssetManager::isChangingResidentMips", "texture", [&] {
         static_cast<void>(assets.isChangingResidentMips(nullptr));
       } },
+      { "AssetManager::preloadModel", "model", [&] { static_cast<void>(assets.preloadModel(nullptr)); } },
+      { "AssetManager::pinModel", "model", [&] { assets.pinModel(nullptr); } },
+      { "AssetManager::unpinModel", "model", [&] { assets.unpinModel(nullptr); } },
+      { "AssetManager::getModelResidency", "model",
+        [&] { static_cast<void>(assets.getModelResidency(nullptr)); } },
       { "AssetManager::loadModel", "path", [&] { static_cast<void>(assets.loadModel(nullptr)); } },
       { "AssetManager::loadRenderObject", "texture",
         [&] { static_cast<void>(assets.loadRenderObject(noTexture, held.specular, held.model)); } },
@@ -572,6 +587,13 @@ namespace {
     }
   }
 
+  [[nodiscard]] bool runGeometryChecks(vke::VulkanEngine& renderer,
+                                       const Options& options)
+  {
+    return (!options.checkGeometry || checkGeometry(renderer)) &&
+           (!options.checkShortGeometry || checkShortGeometry(renderer));
+  }
+
   [[nodiscard]] bool runTextureChecks(vke::VulkanEngine& renderer,
                                       const Options& options)
   {
@@ -591,7 +613,7 @@ namespace {
     const bool allocationsShared = !options.checkAllocations || checkAllocations(renderer);
 
     return nullsRefused && lightsRefused && assetsRefused && allocationsShared &&
-           runTextureChecks(renderer, options);
+           runTextureChecks(renderer, options) && runGeometryChecks(renderer, options);
   }
 
   // Runs the engine in its own scope. With --hold-subsystems the application's references outlive it, which the
@@ -611,9 +633,15 @@ namespace {
       }
     };
 
-    if (options.checkShortResidency)
+    if (options.checkShortResidency || options.checkShortGeometry)
     {
       engineConfig.memory.deviceBudgetBytes = s_hopelessBudgetBytes;
+    }
+
+    if (options.checkGeometry || options.checkShortGeometry)
+    {
+      // Thousands of frames, which a window that does not show may be given a few of a second with vsync
+      engineConfig.rendering.presentMode = vke::PresentMode::mailbox;
     }
 
     vke::VulkanEngine renderer(testConfig(engineConfig));
@@ -673,7 +701,7 @@ int main(int argc,
   {
     std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null] [--check-lights]"
               << " [--check-assets] [--check-allocations] [--check-mips]"
-              << " [--check-residency | --check-short-residency]"
+              << " [--check-residency | --check-short-residency] [--check-geometry | --check-short-geometry]"
               << std::endl;
     return EXIT_FAILURE;
   }
