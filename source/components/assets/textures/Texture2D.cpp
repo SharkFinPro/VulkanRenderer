@@ -194,7 +194,8 @@ namespace vke {
       .imageType = vk::ImageType::e2D,
       .layerCount = 1,
       .properties = vk::MemoryPropertyFlagBits::eDeviceLocal,
-      .recovery = recovery
+      .recovery = recovery,
+      .streamed = true
     });
 
     m_change->image.memory = std::move(memory);

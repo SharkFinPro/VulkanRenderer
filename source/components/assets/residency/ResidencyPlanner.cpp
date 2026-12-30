@@ -233,7 +233,9 @@ namespace vke {
 
   uint64_t ResidencyPlanner::otherBytes() const
   {
-    return excess(m_memory.usedBytes, m_residentBytes + m_changes.allocated + settlingBytes());
+    const uint64_t used = residencyUsedBytes(m_memory.usedBytes, m_memory.spareBytes, m_memory.budgetBytes);
+
+    return excess(used, m_residentBytes + m_changes.allocated + settlingBytes());
   }
 
   uint64_t ResidencyPlanner::settlingBytes() const

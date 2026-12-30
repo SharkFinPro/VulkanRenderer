@@ -197,8 +197,9 @@ namespace vke {
     // What is held against the effective budget, as of the last updateMemoryUsage(). Frame thread only.
     [[nodiscard]] uint64_t getUsedMemory() const;
 
-    // Gives the driver back the blocks nothing is in, which are kept for the next allocations otherwise
-    void trimMemory();
+    // Gives the driver back the blocks nothing is in, which are kept for the next allocations otherwise. Returns their
+    // bytes.
+    uint64_t trimMemory();
 
     // What is left of the effective budget, as of the last updateMemoryUsage(). Frame thread only.
     [[nodiscard]] uint64_t getMemoryRoom() const;

@@ -58,6 +58,8 @@ public:
   vke::ResidencyPlanner planner;
   vke::ResidencyStatistics statistics;
   int framesOverBudget = 0;
+  // Free in the blocks the textures share, and in use for the driver
+  uint64_t spare = 0;
   // With 0 a texture gains levels in a fixed number of frames, however many others do
   uint64_t uploadBytesPerFrame = 0;
 

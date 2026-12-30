@@ -9,8 +9,10 @@ namespace vke {
 
   namespace {
 
-    // Giving memory back to the driver takes a while, so not in every frame that is short of it
-    constexpr uint32_t trimInterval = 60;
+    // Giving memory back to the driver takes a while, so not in every frame that is short of it, and less often while
+    // there is none to give
+    constexpr uint32_t shortestTrimWait = 60;
+    constexpr uint32_t longestTrimWait = 960;
 
     constexpr uint64_t unlimitedBytes = std::numeric_limits<uint64_t>::max();
 
@@ -189,7 +191,9 @@ namespace vke {
     const ResidencyPlanner::Memory memory = getMemory();
     const ResidencyMarks marks = residencyMarks(memory.budgetBytes);
 
-    if (memory.usedBytes > marks.high && reclaim(memory.usedBytes - marks.low))
+    const uint64_t used = residencyUsedBytes(memory.usedBytes, memory.spareBytes, memory.budgetBytes);
+
+    if (used > marks.high && reclaim(used - marks.low))
     {
       m_logicalDevice.trimMemory();
       m_logicalDevice.updateMemoryUsage();
@@ -218,13 +222,16 @@ namespace vke {
 
   void TextureResidencyManager::trimMemory(const ResidencyPlanner::Memory& memory)
   {
-    m_trimWait -= m_trimWait > 0 ? 1 : 0;
-
-    // Blocks kept for the next allocations count as used, and would cost textures their levels
-    if (m_trimWait == 0 && memory.usedBytes > residencyMarks(memory.budgetBytes).high)
+    if (m_trimFrames > 0)
     {
-      m_logicalDevice.trimMemory();
-      m_trimWait = trimInterval;
+      --m_trimFrames;
+    }
+    // Blocks kept for the next allocations count as used, and would cost textures their levels
+    else if (memory.usedBytes > residencyMarks(memory.budgetBytes).high)
+    {
+      m_trimWait = m_logicalDevice.trimMemory() > 0 ? shortestTrimWait
+                                                    : std::clamp(m_trimWait * 2, shortestTrimWait, longestTrimWait);
+      m_trimFrames = m_trimWait;
     }
   }
 
@@ -237,7 +244,8 @@ namespace vke {
   {
     return {
       .usedBytes = m_logicalDevice.getUsedMemory(),
-      .budgetBytes = m_logicalDevice.getMemoryUsage().effectiveBudgetBytes
+      .budgetBytes = m_logicalDevice.getMemoryUsage().effectiveBudgetBytes,
+      .spareBytes = m_logicalDevice.getMemoryUsage().textureSpareBytes
     };
   }
 

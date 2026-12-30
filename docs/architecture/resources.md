@@ -365,7 +365,11 @@ the same headless test, and knowing assets by index and size only, so another ki
   what each texture holds, what it has allocated beside that and what is still to go, all by its whole mip chain
   whatever limit it has. The rest of use is someone else's. Levels are added when use will be below 85% once all has
   settled, and when the new image fits in the budget beside everything until then.
-- Above the high mark, idle blocks of device memory are given back too, at most every 60 frames.
+- Free space in the shared [blocks](#device-memory) of 2D textures counts as in use for the driver, but only these
+  textures can use it, so it is not someone else's either: up to a tenth of the budget of it does not count
+  (`residencyUsedBytes`), which keeps use itself within the budget.
+- Above the high mark, idle blocks of device memory are given back too, every 60 frames at most, and less often, down to
+  every 960, while there are none.
 - A texture that got no memory asks again after 60 frames, then after twice as many each time, up to 3840. One whose
   file cannot be read asks again after 960, as a file can be locked for a moment, and only counts with what it has. It
   still gives levels up, which takes no file. `unpinTexture`, `pinTexture` and `setResidentMips` let either try at once.
@@ -528,11 +532,12 @@ Every buffer and image the engine creates is bound to a range of a few large all
   neighboring free ranges are joined.
 - Blocks are shared by requests of one memory type, device-address flag and kind of resource (buffers and linear
   images, or optimal images, which makes `bufferImageGranularity` irrelevant). Optimal images share only within
-  their group (`imageMemoryGroup`): what the GPU writes, and textures below 1 MB, below 4 MB and larger. When memory is
-  short, textures are replaced by smaller ones; a render target or a small texture among the large ones would settle in
-  a hole and keep the whole block.
+  their group (`imageMemoryGroup`): what the GPU writes, what is loaded and stays, and `Texture2D`s below 1 MB, below
+  4 MB and larger (`ImageConfig::streamed`). When memory is short, those are replaced by smaller ones; anything else
+  among them would settle in a hole and keep the whole block.
 - The blocks of a kind start at 8 MB and double up to 64 MB, or an eighth of a smaller heap, and never exceed
-  `maxMemoryAllocationSize`.
+  `maxMemoryAllocationSize`. Those of `Texture2D`s are of up to 16 MB, or four images, and a whole number of images of
+  the size that needed it. So little is left over at their ends, and few textures have to go for a block to be freed.
 - A request over half the largest block gets an allocation of its own, freed as soon as it is released. So does an
   image over 16 MB, of which only a few would fit in a block, and one the driver requires alone
   (`VkMemoryDedicatedRequirements`), or prefers alone from 8 MB up: smaller ones share, so that many textures stay below

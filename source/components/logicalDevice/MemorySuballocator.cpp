@@ -179,17 +179,22 @@ namespace vke {
   }
 
   uint8_t imageMemoryGroup(const uint64_t size,
-                           const bool written)
+                           const ImageLifetime lifetime)
   {
     constexpr uint64_t mebibyte = 1024 * 1024;
 
-    if (written)
+    if (lifetime != ImageLifetime::streamed)
     {
-      return 0;
+      return lifetime == ImageLifetime::target ? 0 : 1;
     }
 
     // With a full mip chain at four bytes a texel: up to 256 texels a side, 512, and 1024
-    return size < mebibyte ? 1 : size < 4 * mebibyte ? 2 : 3;
+    return size < mebibyte ? 2 : size < 4 * mebibyte ? 3 : 4;
+  }
+
+  bool isStreamedMemoryGroup(const uint8_t group)
+  {
+    return group >= imageMemoryGroup(0, ImageLifetime::streamed);
   }
 
   uint64_t newMemoryBlockSize(const size_t blockCount,
@@ -209,6 +214,16 @@ namespace vke {
     }
 
     return std::max(blockSize, size);
+  }
+
+  uint64_t newStreamedBlockSize(const size_t blockCount,
+                                const uint64_t size,
+                                const uint64_t maxBlockSize)
+  {
+    const uint64_t about = newMemoryBlockSize(blockCount, size, std::min(maxBlockSize, s_maxStreamedBlockBytes));
+    const uint64_t count = std::clamp<uint64_t>(about / size, 4, std::max<uint64_t>(maxBlockSize / size, 4));
+
+    return std::min(count * size, std::max(maxBlockSize, size));
   }
 
   std::optional<uint64_t> smallerMemoryBlockSize(const uint64_t blockSize,

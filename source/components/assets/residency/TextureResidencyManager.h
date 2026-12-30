@@ -110,7 +110,8 @@ namespace vke {
     // not known rather than nothing.
     bool m_drawn = false;
 
-    // Frames until idle blocks of device memory are given back again
+    // Frames until idle blocks of device memory are given back again, and how many there were last
+    uint32_t m_trimFrames = 0;
     uint32_t m_trimWait = 0;
 
     [[nodiscard]] ResidencyPlanner::Memory getMemory() const;

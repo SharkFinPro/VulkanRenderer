@@ -1008,6 +1008,7 @@ namespace {
               << "engineReserved MiB: " << toMebibytes(memory.engineReservedBytes) << '\n'
               << "texture levels resident MiB: " << toMebibytes(memory.textureResidentBytes) << '\n'
               << "texture levels in all MiB: " << toMebibytes(memory.textureFullBytes) << '\n'
+              << "texture memory spare MiB: " << toMebibytes(memory.textureSpareBytes) << '\n'
               << "draw calls: " << statistics.commands.drawCalls << '\n'
               << "drawn triangles: " << statistics.commands.triangles << std::endl;
   }

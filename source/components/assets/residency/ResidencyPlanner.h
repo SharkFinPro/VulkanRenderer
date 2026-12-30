@@ -64,6 +64,8 @@ namespace vke {
     struct Memory {
       uint64_t usedBytes = 0;
       uint64_t budgetBytes = 0;
+      // What is free of usedBytes, for these assets only (residencyUsedBytes)
+      uint64_t spareBytes = 0;
     };
 
     struct Item {

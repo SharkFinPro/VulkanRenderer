@@ -66,7 +66,7 @@ uint64_t Device::bytesOf(const uint32_t levels)
 
 uint64_t Device::used() const
 {
-  uint64_t bytes = m_others;
+  uint64_t bytes = m_others + spare;
 
   for (const Texture& texture : textures)
   {
@@ -84,7 +84,7 @@ uint64_t Device::used() const
 
 vke::ResidencyPlanner::Memory Device::memory() const
 {
-  return { .usedBytes = m_measured, .budgetBytes = m_budget };
+  return { .usedBytes = m_measured, .budgetBytes = m_budget, .spareBytes = spare };
 }
 
 void Device::setBudget(const uint64_t budget)

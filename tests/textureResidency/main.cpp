@@ -162,6 +162,13 @@ namespace {
   }
 
   // A scene of seven times the budget
+  void checkUse()
+  {
+    check(vke::residencyUsedBytes(500, 100, 2000) == 400, "what is spare for textures is not in use");
+    check(vke::residencyUsedBytes(500, 300, 2000) == 300, "up to a tenth of the budget");
+    check(vke::residencyUsedBytes(50, 100, 2000) == 0, "and no more than there is");
+  }
+
   void checkLoading()
   {
     constexpr uint64_t budget = 1000 * mebibyte;
@@ -208,6 +215,7 @@ int main()
   checkReservedDemand();
   checkOrder();
   checkWithheld();
+  checkUse();
   checkLoading();
   checkDemand();
   checkPlanner();

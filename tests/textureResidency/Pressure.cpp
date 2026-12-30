@@ -267,6 +267,28 @@ namespace {
     }
   }
 
+  // Space that is left over between textures costs them nothing until there is much of it
+  void checkSpareMemory()
+  {
+    const auto residentAt = [](const uint64_t spare) {
+      Device device(3000 * mebibyte, 500 * mebibyte);
+      device.spare = spare;
+      device.loadScene(60);
+      device.demandAll(allLevels);
+      device.run(1500);
+
+      check(device.used() <= 3000 * mebibyte, "use is within the budget with " + std::to_string(spare / mebibyte) +
+                                              " MiB to spare");
+
+      return device.used() - 500 * mebibyte - spare;
+    };
+
+    const uint64_t resident = residentAt(0);
+
+    check(residentAt(250 * mebibyte) == resident, "what is spare for textures is no one else's");
+    check(residentAt(1000 * mebibyte) < resident, "but a lot of it counts");
+  }
+
   // Anything in any order, then rest: errors in what the planner counts would add up and show
   void checkAnyOrder()
   {
@@ -313,5 +335,6 @@ void checkPressureChanges()
   checkCapDuringChanges();
   checkGrowthBesideOld();
   checkLargeTexture();
+  checkSpareMemory();
   checkAnyOrder();
 }

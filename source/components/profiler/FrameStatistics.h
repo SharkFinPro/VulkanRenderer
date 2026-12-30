@@ -108,6 +108,8 @@ namespace vke {
       // an image are not in it.
       uint64_t textureResidentBytes = 0;
       uint64_t textureFullBytes = 0;
+      // The part of engineReservedBytes that is free, but only for the images of 2D textures.
+      uint64_t textureSpareBytes = 0;
       // The device-local memory the engine keeps to (EngineConfig::Memory), and how close deviceLocalUsageBytes, or
       // engineDeviceLocalBytes without VK_EXT_memory_budget, is to it.
       uint64_t effectiveBudgetBytes = 0;

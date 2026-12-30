@@ -68,6 +68,16 @@ namespace vke {
     };
   }
 
+  // What counts of the memory in use. Of usedBytes, spareBytes are free but only for more such assets, so they are none
+  // of what others use. All of them up to a tenth of the budget: use itself stays within it, and where more is spare
+  // some has to be given back, by blocks that empty as assets lose levels.
+  [[nodiscard]] constexpr uint64_t residencyUsedBytes(const uint64_t usedBytes,
+                                                      const uint64_t spareBytes,
+                                                      const uint64_t budgetBytes)
+  {
+    return usedBytes - std::min({ usedBytes, spareBytes, budgetBytes / 10 });
+  }
+
   // How much an asset takes at a number of levels, counted from the coarsest
   struct ResidencySize {
     // Of all its levels

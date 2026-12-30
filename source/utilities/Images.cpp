@@ -27,7 +27,8 @@ namespace vke::Images {
       constexpr vk::ImageUsageFlags writes = vk::ImageUsageFlagBits::eColorAttachment |
                                              vk::ImageUsageFlagBits::eDepthStencilAttachment |
                                              vk::ImageUsageFlagBits::eStorage;
-      const bool written = static_cast<bool>(imageConfig.usage & writes);
+      const auto lifetime = imageConfig.usage & writes ? ImageLifetime::target
+                          : imageConfig.streamed ? ImageLifetime::streamed : ImageLifetime::fixed;
 
       return logicalDevice.allocateMemory({
         .size = requirements.size,
@@ -35,7 +36,7 @@ namespace vke::Images {
         .memoryType = logicalDevice.getPhysicalDevice()->findMemoryType(requirements.memoryTypeBits,
                                                                         imageConfig.properties),
         .linear = linear,
-        .imageGroup = linear ? uint8_t { 0 } : imageMemoryGroup(requirements.size, written),
+        .imageGroup = linear ? uint8_t { 0 } : imageMemoryGroup(requirements.size, lifetime),
         .dedicatedImage = alone ? image : nullptr,
         .recovery = imageConfig.recovery
       });

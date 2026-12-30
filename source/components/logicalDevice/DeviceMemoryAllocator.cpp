@@ -82,7 +82,10 @@ namespace vke {
 
     try
     {
-      m_statistics.usedBytes -= block.ranges.free(offset);
+      const uint64_t freed = block.ranges.free(offset);
+
+      m_statistics.usedBytes -= freed;
+      countSpare(block, static_cast<int64_t>(freed));
     }
     catch (...)
     {
@@ -112,12 +115,13 @@ namespace vke {
     return block.mapped;
   }
 
-  void DeviceMemoryAllocator::trim()
+  uint64_t DeviceMemoryAllocator::trim()
   {
     // Freed after the lock is released
     Blocks discarded;
 
     const std::lock_guard lock(m_mutex);
+    const uint64_t before = m_statistics.reservedBytes;
 
     for (auto& [kind, blocks] : m_sharedBlocks)
     {
@@ -136,6 +140,8 @@ namespace vke {
         block = blocks.erase(block);
       }
     }
+
+    return before - m_statistics.reservedBytes;
   }
 
   void DeviceMemoryAllocator::shutdown()
@@ -247,8 +253,11 @@ namespace vke {
       blockCount = m_sharedBlocks[kind].size();
     }
 
-    auto block = createBlock(kind, newMemoryBlockSize(blockCount, request.size, maxBlockSize(kind.memoryType)),
-                             request.size);
+    const uint64_t most = maxBlockSize(kind.memoryType);
+
+    auto block = createBlock(kind, isStreamedMemoryGroup(kind.imageGroup)
+                                     ? newStreamedBlockSize(blockCount, request.size, most)
+                                     : newMemoryBlockSize(blockCount, request.size, most), request.size);
 
     const std::lock_guard lock(m_mutex);
 
@@ -319,6 +328,7 @@ namespace vke {
     }
 
     m_statistics.usedBytes += request.size;
+    countSpare(block, -static_cast<int64_t>(request.size));
 
     return { *this, block, *offset, request.size };
   }
@@ -352,6 +362,8 @@ namespace vke {
     m_statistics.deviceLocalReservedBytes += deviceLocal ? size : 0;
     m_statistics.allocationCount++;
 
+    countSpare(*blocks.back(), static_cast<int64_t>(size));
+
     return *blocks.back();
   }
 
@@ -380,6 +392,17 @@ namespace vke {
     m_statistics.reservedBytes -= size;
     m_statistics.deviceLocalReservedBytes -= isDeviceLocal(block.kind.memoryType) ? size : 0;
     m_statistics.allocationCount--;
+    countSpare(block, -static_cast<int64_t>(size));
+  }
+
+  void DeviceMemoryAllocator::countSpare(const DeviceMemoryBlock& block,
+                                         const int64_t bytes) noexcept
+  {
+    // Of a dedicated block the kind does not say, and nothing of it is spare
+    if (!block.dedicated && isStreamedMemoryGroup(block.kind.imageGroup))
+    {
+      m_statistics.streamedSpareBytes += static_cast<uint64_t>(bytes);
+    }
   }
 
   bool DeviceMemoryAllocator::isDeviceLocal(const uint32_t memoryType) const noexcept

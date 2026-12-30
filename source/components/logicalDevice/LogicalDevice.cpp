@@ -436,9 +436,9 @@ namespace vke {
     return budgetedUsage(m_memoryUsage);
   }
 
-  void LogicalDevice::trimMemory()
+  uint64_t LogicalDevice::trimMemory()
   {
-    m_memoryAllocator->trim();
+    return m_memoryAllocator->trim();
   }
 
   uint64_t LogicalDevice::getMemoryRoom() const
@@ -458,6 +458,7 @@ namespace vke {
     memory.maxAllocationCount = engine.maxAllocationCount;
     memory.textureResidentBytes = static_cast<uint64_t>(m_textureResidentBytes);
     memory.textureFullBytes = static_cast<uint64_t>(m_textureFullBytes);
+    memory.textureSpareBytes = engine.streamedSpareBytes;
 
     memory.effectiveBudgetBytes = effectiveMemoryBudget(memory.budgetAvailable, memory.deviceLocalBudgetBytes,
                                                         m_requestedMemoryBudget);
