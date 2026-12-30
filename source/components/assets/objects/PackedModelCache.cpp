@@ -234,11 +234,11 @@ namespace vke {
       return geometry;
     }
 
-    // What read makes of the entry, which is worth keeping if that is anything
-    template <typename Read>
+    // What parse makes of the entry, which is worth keeping if that is anything
+    template <typename Parse>
     [[nodiscard]] auto readEntry(DerivedDataCache& cache,
                                  const CacheKey& key,
-                                 const Read& read) -> decltype(read(std::declval<CacheFileReader&>()))
+                                 const Parse& parse) -> decltype(parse(std::declval<CacheFileReader&>()))
     {
       try
       {
@@ -249,7 +249,7 @@ namespace vke {
           return std::nullopt;
         }
 
-        auto model = read(*reader);
+        auto model = parse(*reader);
 
         if (model)
         {
