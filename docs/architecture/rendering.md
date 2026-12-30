@@ -780,7 +780,9 @@ both paths show the same background, and a ray traced frame with nothing to trac
   instead, every caster gets its shadow bit back that frame, and the still ones merge again after that gap. An
   application should submit off-screen casters every frame, since a member that is missed once never merges again.
   Volume surfaces, foliage, the cloud and [cut-out](#alpha-cutout) objects are not merged; one that becomes cut out
-  leaves as a moved one does, but may join again once it is not.
+  leaves as a moved one does, but may join again once it is not. When a caster's model gains or loses levels in device
+  memory, others usually follow, so the BLAS is released and nothing merged until 600 frames passed without one
+  (`s_streamedSettleFrames`).
   `EngineConfig::Rendering::mergeStaticShadowCasters` (`RenderingManager::setStaticShadowCasterMerging`) turns it off.
   When there is no memory for the BLAS and its scratch, which a rebuild may first wait for the GPU to get back, the
   casters keep their own instances, whose shadows are the same. They merge again (after settling for 60 frames) once 240
