@@ -303,8 +303,8 @@ fewer. The engine itself never asks.
 `Texture::getImageVersion` changes with the image. A set of the frame slot being recorded is no longer in use, so each
 holder of a descriptor writes that slot's again when its version is old, and the retired image outlives the others:
 
-- `Material`: `AssetManager::updateLevels` refreshes the slot's sets of all materials in the first frame of each slot
-  after an image was replaced, and otherwise looks at none.
+- `Material`: a texture knows its materials, and `AssetManager::updateLevels` refreshes theirs in the first frame of each
+  slot after its image was replaced. It looks at no other, as going over thousands takes a third of a millisecond.
 - The ray tracer's texture array is written every frame.
 - `ParticleSystem` compares when it prepares a slot, `FoliagePipeline` before the frame's first draw.
 - ImGui: an id (`getImGuiTexture`) is for the frame being built, and the application asks for it each frame. The set

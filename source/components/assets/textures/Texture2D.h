@@ -5,12 +5,15 @@
 #include "Texture.h"
 #include "components/logicalDevice/MemoryRecovery.h"
 #include "utilities/UploadSchedule.h"
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace vke {
 
+  class Material;
   class UploadQueue;
   struct UploadRequest;
   struct UploadState;
@@ -77,6 +80,11 @@ namespace vke {
     // How its color is stored, which its format says
     [[nodiscard]] static MipEncoding getEncoding();
 
+    // The materials that hold a descriptor of the texture, for AssetManager, which tells it of each. Some may be gone.
+    void addMaterial(const std::shared_ptr<Material>& material);
+
+    [[nodiscard]] const std::vector<std::weak_ptr<Material>>& getMaterials() const;
+
   protected:
     void destroyVulkanObjects() override;
 
@@ -99,6 +107,9 @@ namespace vke {
     uint64_t m_fullBytes = 0;
 
     std::optional<Change> m_change;
+
+    std::vector<std::weak_ptr<Material>> m_materials;
+    size_t m_materialPruneThreshold = 16;
 
     // TextureStreamer's, kept here so that it need not search for them. The id is that of its change while the status is
     // changing.

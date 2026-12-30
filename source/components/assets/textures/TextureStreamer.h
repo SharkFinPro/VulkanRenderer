@@ -38,9 +38,9 @@ namespace vke {
     void setResidentMips(const std::shared_ptr<Texture2D>& texture,
                          uint32_t mipLevels);
 
-    // Once per frame, after the upload queue's beginFrame and before anything is recorded. Returns whether a texture
-    // has another image now, so that the descriptors of it have to be written again.
-    [[nodiscard]] bool update();
+    // Once per frame, after the upload queue's beginFrame and before anything is recorded. Adds the textures that have
+    // another image now to replaced, since the descriptors of them have to be written again.
+    void update(std::vector<std::shared_ptr<Texture2D>>& replaced);
 
     // Makes the jobs skip what they have not begun of decoding the image and making each level. For the engine's
     // teardown, which waits for them.
@@ -125,9 +125,8 @@ namespace vke {
                                        Texture2D& texture,
                                        uint32_t target);
 
-    // Shows the images whose uploads are complete, and forgets the changes of released textures. Returns whether there
-    // were any images.
-    bool finishUploads();
+    // Shows the images whose uploads are complete, and forgets the changes of released textures
+    void finishUploads(std::vector<std::shared_ptr<Texture2D>>& replaced);
 
     void finishImage(Change& change,
                      Texture2D& texture);

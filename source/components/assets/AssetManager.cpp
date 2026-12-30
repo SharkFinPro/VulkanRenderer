@@ -391,27 +391,32 @@ namespace vke {
 
   void AssetManager::updateTextures(const uint32_t currentFrame)
   {
-    if (m_textureStreamer->update())
+    m_textureStreamer->update(m_replacedTextures);
+
+    const uint32_t allSlots = (1u << m_logicalDevice->getMaxFramesInFlight()) - 1;
+
+    for (const std::shared_ptr<Texture2D>& texture : m_replacedTextures)
     {
-      m_staleMaterialSlots = ~0u;
+      for (const std::weak_ptr<Material>& material : texture->getMaterials())
+      {
+        m_staleMaterials.push_back({ .material = material, .slots = allSlots });
+      }
     }
 
-    const uint32_t slot = 1u << currentFrame;
+    m_replacedTextures.clear();
 
-    if ((m_staleMaterialSlots & slot) == 0)
-    {
-      return;
-    }
+    std::erase_if(m_staleMaterials, [currentFrame](StaleMaterial& stale) {
+      const std::shared_ptr<Material> material = stale.material.lock();
 
-    m_staleMaterialSlots &= ~slot;
-
-    for (const auto& [textures, weakMaterial] : m_materials)
-    {
-      if (const std::shared_ptr<Material> material = weakMaterial.lock())
+      if (material)
       {
         material->refreshDescriptorSet(currentFrame);
       }
-    }
+
+      stale.slots &= ~(1u << currentFrame);
+
+      return !material || stale.slots == 0;
+    });
   }
 
   void AssetManager::cancelJobs() const
@@ -466,6 +471,7 @@ namespace vke {
     m_volumeSurfaces.clear();
     m_updatingSurfaces.clear();
     m_materials.clear();
+    m_staleMaterials.clear();
     m_fonts.clear();
     m_releasedObjects.clear();
     m_releasedGeometry.clear();
@@ -930,6 +936,9 @@ namespace vke {
     auto material = std::make_shared<Material>(m_logicalDevice, m_descriptorAllocator, *m_materialDescriptorSetLayout,
                                                texture, specularMap);
     cached = material;
+
+    texture->addMaterial(material);
+    specularMap->addMaterial(material);
 
     if (m_materials.size() >= m_materialPruneThreshold)
     {

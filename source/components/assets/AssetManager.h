@@ -239,8 +239,16 @@ namespace vke {
 
     std::unique_ptr<TextureStreamer> m_textureStreamer;
 
-    // A bit for each frame slot whose material sets may hold an image a texture no longer has
-    uint32_t m_staleMaterialSlots = 0;
+    // A material of a texture that has another image, and a bit for each frame slot whose set may hold the last one
+    struct StaleMaterial {
+      std::weak_ptr<Material> material;
+      uint32_t slots = 0;
+    };
+
+    std::vector<StaleMaterial> m_staleMaterials;
+
+    // Of the frame being updated; scratch reused every frame
+    std::vector<std::shared_ptr<Texture2D>> m_replacedTextures;
 
     void updateTextures(uint32_t currentFrame);
 

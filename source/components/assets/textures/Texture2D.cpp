@@ -102,6 +102,23 @@ namespace vke {
     return encodingOf(s_format);
   }
 
+  void Texture2D::addMaterial(const std::shared_ptr<Material>& material)
+  {
+    if (m_materials.size() >= m_materialPruneThreshold)
+    {
+      std::erase_if(m_materials, [](const std::weak_ptr<Material>& weak) { return weak.expired(); });
+
+      m_materialPruneThreshold = std::max<size_t>(16, m_materials.size() * 2);
+    }
+
+    m_materials.push_back(material);
+  }
+
+  const std::vector<std::weak_ptr<Material>>& Texture2D::getMaterials() const
+  {
+    return m_materials;
+  }
+
   void Texture2D::load(const vk::CommandPool commandPool,
                        const TextureResidency residency,
                        JobPool* jobPool)

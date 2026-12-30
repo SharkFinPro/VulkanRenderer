@@ -164,14 +164,14 @@ namespace vke {
     return true;
   }
 
-  bool TextureStreamer::update()
+  void TextureStreamer::update(std::vector<std::shared_ptr<Texture2D>>& replaced)
   {
     if (m_changes.empty() && m_reading == 0)
     {
-      return false;
+      return;
     }
 
-    const bool replaced = finishUploads();
+    finishUploads(replaced);
 
     takeResults();
 
@@ -182,8 +182,6 @@ namespace vke {
     startReading();
 
     eraseDone();
-
-    return replaced;
   }
 
   void TextureStreamer::cancel() const
@@ -195,10 +193,8 @@ namespace vke {
     }
   }
 
-  bool TextureStreamer::finishUploads()
+  void TextureStreamer::finishUploads(std::vector<std::shared_ptr<Texture2D>>& replaced)
   {
-    bool replaced = false;
-
     for (Change& change : m_changes)
     {
       const std::shared_ptr<Texture2D> texture = change.texture.lock();
@@ -210,11 +206,9 @@ namespace vke {
       else if (change.stage == Stage::finishing && texture->isChangeReady())
       {
         finishImage(change, *texture);
-        replaced = true;
+        replaced.push_back(texture);
       }
     }
-
-    return replaced;
   }
 
   void TextureStreamer::finishImage(Change& change,
