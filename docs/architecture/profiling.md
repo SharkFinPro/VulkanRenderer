@@ -43,7 +43,7 @@ it:
 | Input | Window events and the camera |
 | Begin frame | `FrameScheduler::beginFrame` (Wait for GPU: the frame slot's previous frame), uploads |
 | Volume surfaces | `AssetManager::updateVolumeSurfaces`: volume meshes, batch swaps and extraction jobs |
-| Model and texture levels | `AssetManager::updateLevels`: which [mip levels](resources.md#texture-residency) textures should have (Texture residency), changes of them under way, uploads of finished levels of detail and jobs for further ones |
+| Model and texture levels | `AssetManager::updateLevels`: which [mip levels](resources.md#texture-residency) textures and [levels of detail](resources.md#geometry-residency) models should have (Asset residency), changes of them under way, uploads of finished levels of detail and jobs for further ones |
 | Compute | Recording and submitting the compute pass |
 | Rendering | Acquire, Views (ImGui layout of the views), Record offscreen (Light hierarchy when ray tracing; Light tiles, only for views reading them), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
 | New frame | ImGui's next frame, clearing the frame's lights and render requests |

@@ -143,7 +143,7 @@ private:
 
     for (const auto& span : statistics.cpu.spans)
     {
-      if (span.name == std::string_view("Texture residency"))
+      if (span.name == std::string_view("Asset residency"))
       {
         m_spanSum += span.durationMilliseconds;
         m_spanMost = std::max(m_spanMost, span.durationMilliseconds);

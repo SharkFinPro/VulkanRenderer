@@ -540,7 +540,7 @@ namespace vke {
     }
 
     {
-      const CpuProfileScope residencyScope(profiler, "Texture residency");
+      const CpuProfileScope residencyScope(profiler, "Asset residency");
 
       m_residency->update();
     }
