@@ -4,14 +4,19 @@
 #include "JobPool.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 namespace vke {
 
   namespace ParallelForDetail {
+
+    // How long a helper keeps its worker before it lets jobs of a higher priority go first
+    inline constexpr std::chrono::milliseconds s_helperTurn { 2 };
 
     // Shared with the helper jobs, of which some may start after the call has returned and then find nothing left
     struct Progress {
@@ -21,18 +26,28 @@ namespace vke {
       uint32_t done = 0;
     };
 
-    // work is only touched for an index below count, and the caller waits for all of those
-    template <typename F>
-    void takeAll(Progress& progress,
-                 const uint32_t count,
-                 F* work)
+    // Until none are left or, looked at after each, isOver() holds. work is only touched for an index below count, and
+    // the caller waits for all of those.
+    template <typename F, typename IsOver>
+    void take(Progress& progress,
+              const uint32_t count,
+              F* work,
+              const IsOver& isOver)
     {
       uint32_t taken = 0;
 
-      for (uint32_t i = progress.next++; i < count; i = progress.next++)
+      for (bool over = false; !over;)
       {
-        (*work)(i);
-        ++taken;
+        const uint32_t i = progress.next++;
+        const bool exists = i < count;
+
+        if (exists)
+        {
+          (*work)(i);
+          ++taken;
+        }
+
+        over = !exists || isOver();
       }
 
       if (taken > 0)
@@ -43,11 +58,33 @@ namespace vke {
       }
     }
 
+    // Has a worker take part, for a turn at a time
+    template <typename F>
+    void submitHelper(JobPool& pool,
+                      std::shared_ptr<Progress> progress,
+                      const uint32_t count,
+                      const int priority,
+                      F* work)
+    {
+      // A job only runs while its pool is there
+      pool.submit(Job([&pool, progress = std::move(progress), count, priority, work]() mutable {
+        const auto end = std::chrono::steady_clock::now() + s_helperTurn;
+
+        take(*progress, count, work, [end] { return std::chrono::steady_clock::now() >= end; });
+
+        if (progress->next < count)
+        {
+          submitHelper(pool, std::move(progress), count, priority, work);
+        }
+      }), priority);
+    }
+
   } // namespace ParallelForDetail
 
   // Calls work(i) for each i below count and returns once all of them have run. The calling thread takes part, and does
-  // alone whatever no worker of the pool is free for, so a busy pool never holds it up. work must not throw. Allocates,
-  // so it is not for per-frame paths.
+  // alone whatever no worker of the pool is free for, so a busy pool never holds it up. Nor does it hold up jobs of a
+  // higher priority: each worker looks for them again every few milliseconds, or after a longer call of work. work must
+  // not throw. Allocates, so it is not for per-frame paths.
   template <typename F>
   void parallelFor(JobPool& pool,
                    const uint32_t count,
@@ -60,10 +97,10 @@ namespace vke {
 
     for (uint32_t i = 0; i < helpers; ++i)
     {
-      pool.submit(Job([progress, count, call] { ParallelForDetail::takeAll(*progress, count, call); }), priority);
+      ParallelForDetail::submitHelper(pool, progress, count, priority, call);
     }
 
-    ParallelForDetail::takeAll(*progress, count, call);
+    ParallelForDetail::take(*progress, count, call, [] { return false; });
 
     std::unique_lock lock(progress->mutex);
     progress->finished.wait(lock, [&progress, count] { return progress->done == count; });

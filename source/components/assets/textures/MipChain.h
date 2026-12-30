@@ -2,6 +2,8 @@
 #define VKE_MIPCHAIN_H
 
 #include "ImageFile.h"
+#include "MipFormat.h"
+#include "TextureCompression.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
 #include <bit>
@@ -60,24 +62,30 @@ namespace vke {
     return levels - finest;
   }
 
+  // A level smaller than a block still takes one
   [[nodiscard]] constexpr uint64_t mipLevelBytes(const uint32_t width,
                                                  const uint32_t height,
-                                                 const uint32_t level)
+                                                 const uint32_t level,
+                                                 const MipFormat format = MipFormat::rgba8)
   {
-    return static_cast<uint64_t>(mipExtent(width, level)) * mipExtent(height, level) * s_mipTexelBytes;
+    const TexelBlock block = texelBlock(format);
+
+    return static_cast<uint64_t>(block.count(mipExtent(width, level))) * block.count(mipExtent(height, level)) *
+           block.bytes;
   }
 
   // The bytes of the coarsest levelCount levels of a width x height texture's chain
   [[nodiscard]] constexpr uint64_t mipTailBytes(const uint32_t width,
                                                 const uint32_t height,
-                                                const uint32_t levelCount)
+                                                const uint32_t levelCount,
+                                                const MipFormat format = MipFormat::rgba8)
   {
     const uint32_t levels = mipLevelCount(width, height);
     uint64_t bytes = 0;
 
     for (uint32_t level = levels - std::min(levelCount, levels); level < levels; ++level)
     {
-      bytes += mipLevelBytes(width, height, level);
+      bytes += mipLevelBytes(width, height, level, format);
     }
 
     return bytes;
@@ -113,12 +121,15 @@ namespace vke {
     // large as they are.
     uint32_t maxExtent = 0;
     uint64_t maxBytes = std::numeric_limits<uint64_t>::max();
+    // The same for levels that are uncompressed only until they are replaced by compressed ones
+    uint64_t maxInterimBytes = std::numeric_limits<uint64_t>::max();
   };
 
-  // How many levels of a width x height texture that is, counted from the coarsest
+  // How many levels of a width x height texture that is when they are stored in the format, counted from the coarsest
   [[nodiscard]] constexpr uint32_t neededMipLevels(const uint32_t width,
                                                    const uint32_t height,
-                                                   const MipsNeeded& needed)
+                                                   const MipsNeeded& needed,
+                                                   const MipFormat format = MipFormat::rgba8)
   {
     const uint32_t levels = mipLevelCount(width, height);
     const uint32_t floor = mipFloorCount(width, height);
@@ -126,7 +137,7 @@ namespace vke {
 
     const auto tooLarge = [&] {
       return (needed.maxExtent > 0 && mipExtent(std::max(width, height), levels - count) > needed.maxExtent) ||
-             mipTailBytes(width, height, count) > needed.maxBytes;
+             mipTailBytes(width, height, count, format) > needed.maxBytes;
     };
 
     while (count > floor && tooLarge())
@@ -141,10 +152,17 @@ namespace vke {
   struct MipWork {
     // Shares the work with the calling thread. Null: that does it alone, as on a worker, which has others beside it.
     JobPool* pool = nullptr;
+    // Of what is shared: before everything else where a thread waits for it
+    int priority = std::numeric_limits<int>::max();
     // Looked at before decoding and before each level. A decode that has begun runs to its end.
     const CancellationToken* cancellation = nullptr;
     // A chain that was read from the cache has only these; one made from the image has every level
     MipsNeeded needed;
+    // Gives levels that must be made uncompressed, whatever the source says, and leaves it to a later call to make and
+    // cache the compressed ones
+    bool interim = false;
+    // Whether levels that had to be made go to the cache
+    bool stores = true;
 
     [[nodiscard]] bool isCancelled() const
     {
@@ -159,11 +177,12 @@ namespace vke {
     uint32_t height = 0;
     uint32_t finestLevel = 0;
     uint32_t levelCount = 0;
+    MipFormat format = MipFormat::rgba8;
     std::unique_ptr<unsigned char[]> texels;
   };
 
-  // An image and the levels under it down to 1x1, or some of these levels, tightly packed RGBA8. The texels never
-  // change, and copies share them.
+  // An image and the levels under it down to 1x1, or some of these levels, tightly packed. The texels never change,
+  // and copies share them.
   class MipChain {
   public:
     MipChain() = default;
@@ -183,6 +202,11 @@ namespace vke {
 
     // Of the whole chain
     [[nodiscard]] uint32_t getLevelCount() const;
+
+    [[nodiscard]] MipFormat getFormat() const;
+
+    // Whether every texel's alpha is 255, for a chain made from an image
+    [[nodiscard]] bool isOpaque() const;
 
     // The finest level that is there, 0 in a chain made from an image
     [[nodiscard]] uint32_t getFinestLevel() const;
@@ -208,6 +232,8 @@ namespace vke {
     uint32_t m_width = 0;
     uint32_t m_height = 0;
     uint32_t m_finestLevel = 0;
+    MipFormat m_format = MipFormat::rgba8;
+    bool m_opaque = false;
 
     std::shared_ptr<const void> m_texels;
 
@@ -217,7 +243,7 @@ namespace vke {
     void makeLevel(uint32_t level,
                    MipEncoding encoding,
                    bool weighColorByAlpha,
-                   JobPool* pool,
+                   const MipWork& work,
                    unsigned char* destination) const;
 
     void clear();
@@ -232,11 +258,19 @@ namespace vke {
     uint32_t height = 0;
     // Null: the file is decoded every time
     std::shared_ptr<DerivedDataCache> cache;
+    TextureCompression compression = TextureCompression::none;
+    // What its levels are in once they are compressed, which it must stay like the size
+    MipFormat format = MipFormat::rgba8;
   };
 
+  // What the source's levels should be in, going by some of them
+  [[nodiscard]] MipFormat finalMipFormat(const TextureSource& source,
+                                         const MipChain& chain);
+
   // Reads the levels that are needed from the source's cache, or else its file and makes all of them, which it hands to
-  // the cache; the one place textures get them from. May run on any thread. Throws as loadImageFile does, and
-  // std::runtime_error when the size is not the source's. Empty when cancelled.
+  // the cache; the one place textures get them from. They are compressed as the source says. Without a cache only those
+  // needed are. May run on any thread. Throws as loadImageFile does, and std::runtime_error when the size or the format
+  // is not the source's. Empty when cancelled.
   [[nodiscard]] MipChain loadMipChain(const TextureSource& source,
                                       uint32_t maxDimension,
                                       MipEncoding encoding,

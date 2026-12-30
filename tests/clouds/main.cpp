@@ -121,7 +121,7 @@ void run(const Options& options);
 
 int main(int argc, char** argv)
 {
-  takeCacheFlag(argc, argv);
+  takeSharedFlags(argc, argv);
 
   try
   {

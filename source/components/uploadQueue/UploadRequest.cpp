@@ -18,7 +18,7 @@ namespace vke {
                                                const unsigned char* texels,
                                                const vk::ImageSubresourceLayers& subresource) const
   {
-    write(rows.offset, texels + rows.firstRow * (rows.bytes / rows.rowCount), rows.bytes);
+    write(rows.offset, texels + rows.levelOffset, rows.bytes);
 
     return {
       .bufferOffset = rows.offset,

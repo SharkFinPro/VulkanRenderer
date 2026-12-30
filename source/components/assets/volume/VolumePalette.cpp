@@ -52,9 +52,9 @@ namespace vke {
                                Layers&& layers)
     : DeviceObject(context.logicalDevice),
       m_albedo(std::make_shared<Texture2DArray>(context.logicalDevice, context.commandPool, layers.albedo,
-                                                vk::SamplerAddressMode::eRepeat)),
+                                                vk::SamplerAddressMode::eRepeat, context.jobPool.lock().get())),
       m_specular(std::make_shared<Texture2DArray>(context.logicalDevice, context.commandPool, layers.specular,
-                                                  vk::SamplerAddressMode::eRepeat))
+                                                  vk::SamplerAddressMode::eRepeat, context.jobPool.lock().get()))
   {
     createUniformBuffer(context.logicalDevice, layers.scales);
 

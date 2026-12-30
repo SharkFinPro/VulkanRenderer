@@ -222,6 +222,7 @@ int main()
   checkPressureChanges();
   checkManyTextures();
   checkReclaim();
+  checkConversion();
 
   if (g_failures > 0)
   {

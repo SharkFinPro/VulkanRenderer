@@ -20,6 +20,8 @@ namespace vke {
     // How many levels each goes without, as what the draws ask for does not fit in the budget. The first is only the one
     // held ahead of demand. From the second on models go without one fewer than textures.
     uint32_t withheldLevels = 0;
+    // Textures that are still uncompressed but will not stay so (EngineConfig::Assets::textureCompression)
+    uint32_t awaitingCompression = 0;
   };
 
 } // namespace vke

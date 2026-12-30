@@ -80,7 +80,7 @@ namespace vke {
 
   // How much an asset takes at a number of levels, counted from the coarsest
   struct ResidencySize {
-    // Of all its levels
+    // Of all its levels, as they are once converted (ResidencySample::residentTimes)
     uint64_t bytes = 0;
     uint8_t levels = 0;
     // The most it may have, which says nothing of what it has
@@ -185,6 +185,14 @@ namespace vke {
     return std::clamp<uint32_t>(ahead - std::min(ahead, without), size.floorLevels, size.maxLevels);
   }
 
+  // What an asset holds that is not converted, and stays so for now. Its other levels would come converted.
+  struct UnconvertedLevels {
+    // From the coarsest, 0 for none
+    uint32_t count = 0;
+    // As ResidencySample::residentTimes
+    uint32_t times = 1;
+  };
+
   // How many levels to ask for on the way to a goal. Most of the bytes are the last level's, so an asset that lacks
   // several gets the others first, which are there much sooner.
   [[nodiscard]] constexpr uint32_t refineStep(const uint32_t residentLevels,
@@ -198,11 +206,16 @@ namespace vke {
   public:
     void add(const ResidencySize& size,
              const HeldDemand& demand,
-             const uint32_t atLeast)
+             const uint32_t atLeast,
+             const UnconvertedLevels& unconverted = {})
     {
       for (uint32_t withheld = 0; withheld < m_bytes.size(); ++withheld)
       {
-        m_bytes[withheld] += size.bytesOf(std::max(residencyGoal(size, demand, withheld), atLeast));
+        const uint32_t levels = std::max(residencyGoal(size, demand, withheld), atLeast);
+        // Counted for more levels too, though they replace it, or withholding those would seem to free nothing
+        const uint64_t extra = size.bytesOf(std::min(levels, unconverted.count)) * (unconverted.times - 1);
+
+        m_bytes[withheld] += size.bytesOf(levels) + extra;
       }
     }
 
@@ -360,6 +373,17 @@ namespace vke {
     const uint64_t high = residencyMarks(budgetBytes).high;
 
     return std::max(high - std::min(usedBytes, high), (budgetBytes - std::min(usedBytes, budgetBytes)) / 16);
+  }
+
+  // The same for what takes several times as much until it is converted, in the background: what fits in half of the
+  // budget, so that the other half has room for the converted ones beside it. Past that little enough for many, but
+  // enough to tell what it is until its finer levels come converted.
+  [[nodiscard]] constexpr uint64_t residencyInterimBytes(const uint64_t usedBytes,
+                                                         const uint64_t budgetBytes)
+  {
+    const uint64_t half = budgetBytes / 2;
+
+    return std::max(half - std::min(usedBytes, half), (budgetBytes - std::min(usedBytes, budgetBytes)) / 1024);
   }
 
 } // namespace vke

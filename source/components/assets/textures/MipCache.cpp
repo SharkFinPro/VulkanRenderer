@@ -1,4 +1,5 @@
 #include "MipCache.h"
+#include "BlockCompression.h"
 #include "components/assets/cache/DerivedDataCache.h"
 #include "components/assets/cache/RegularFile.h"
 #include "utilities/Hash64.h"
@@ -18,23 +19,55 @@ namespace vke {
 
   namespace {
 
-    // Whether the entry is a chain of the texels the engine uses, no larger than allowed
+    [[nodiscard]] constexpr CachedPixelFormat cachedFormat(const MipFormat format)
+    {
+      switch (format)
+      {
+        case MipFormat::bc1:
+          return CachedPixelFormat::bc1;
+        case MipFormat::bc3:
+          return CachedPixelFormat::bc3;
+        default:
+          return CachedPixelFormat::rgba8;
+      }
+    }
+
+    // The format an entry of the source may have by what it says of itself, if any
+    [[nodiscard]] std::optional<MipFormat> formatOf(const CacheFileReader& reader,
+                                                    const TextureSource& source)
+    {
+      const bool compressed = source.compression != TextureCompression::none;
+
+      for (const MipFormat format : { MipFormat::rgba8, MipFormat::bc1, MipFormat::bc3 })
+      {
+        if (static_cast<uint32_t>(cachedFormat(format)) == reader.getInfo()[3])
+        {
+          const bool expected = source.width == 0 || !compressed || format == source.format;
+
+          return compressed == (format != MipFormat::rgba8) && expected ? std::optional(format) : std::nullopt;
+        }
+      }
+
+      return std::nullopt;
+    }
+
+    // Whether the entry is a chain of such texels, no larger than allowed
     [[nodiscard]] bool isMipChain(const CacheFileReader& reader,
+                                  const MipFormat format,
                                   const uint32_t maxDimension)
     {
-      const auto [width, height, levels, format] = reader.getInfo();
+      const auto [width, height, levels, storedFormat] = reader.getInfo();
 
       // The size first: the bytes of a level do not overflow then
       if (width == 0 || height == 0 || width > maxDimension || height > maxDimension ||
-          format != static_cast<uint32_t>(CachedPixelFormat::rgba8) || levels != mipLevelCount(width, height) ||
-          levels != reader.getSectionCount())
+          levels != mipLevelCount(width, height) || levels != reader.getSectionCount())
       {
         return false;
       }
 
       for (uint32_t level = 0; level < levels; ++level)
       {
-        if (reader.getSectionBytes(levels - 1 - level) != mipLevelBytes(width, height, level))
+        if (reader.getSectionBytes(levels - 1 - level) != mipLevelBytes(width, height, level, format))
         {
           return false;
         }
@@ -93,7 +126,8 @@ namespace vke {
   } // namespace
 
   std::optional<CacheKey> mipCacheKey(const std::string& path,
-                                      const MipEncoding encoding)
+                                      const MipEncoding encoding,
+                                      const TextureCompression compression)
   {
     try
     {
@@ -111,14 +145,22 @@ namespace vke {
       const std::filesystem::path resolved = resolve(file.path());
       const auto& native = resolved.native();
 
+      Hash64 name;
+      name.update(static_cast<uint64_t>(CacheKind::mipChain)).update(static_cast<uint64_t>(encoding));
+
+      Hash64 stamp;
+      stamp.update(bytes).update(modified).update(*samples).update(s_mipChainVersion);
+
+      if (compression != TextureCompression::none)
+      {
+        name.update(static_cast<uint64_t>(compression));
+        stamp.update(s_blockCompressionVersion);
+      }
+
       return CacheKey {
         .kind = CacheKind::mipChain,
-        .name = Hash64()
-          .update(static_cast<uint64_t>(CacheKind::mipChain))
-          .update(static_cast<uint64_t>(encoding))
-          .update(native.data(), native.size() * sizeof(native[0]))
-          .digest(),
-        .stamp = Hash64().update(bytes).update(modified).update(*samples).update(s_mipChainVersion).digest()
+        .name = name.update(native.data(), native.size() * sizeof(native[0])).digest(),
+        .stamp = stamp.digest()
       };
     }
     catch (const std::exception&)
@@ -137,21 +179,25 @@ namespace vke {
     {
       std::optional<CacheFileReader> reader = source.cache->find(key);
 
-      if (!reader || !isMipChain(*reader, maxDimension) || !hasSize(*reader, source))
+      const std::optional<MipFormat> format = reader ? formatOf(*reader, source) : std::nullopt;
+
+      if (!format || !isMipChain(*reader, *format, maxDimension) || !hasSize(*reader, source))
       {
         return {};
       }
 
-      const auto [width, height, levels, format] = reader->getInfo();
-      const uint32_t count = neededMipLevels(width, height, needed);
+      const auto [width, height, levels, storedFormat] = reader->getInfo();
+      const uint32_t count = neededMipLevels(width, height, needed, *format);
       const uint32_t resident = std::min(needed.resident, count - 1);
-      const uint64_t bytes = mipTailBytes(width, height, count) - mipTailBytes(width, height, resident);
+      const uint64_t bytes = mipTailBytes(width, height, count, *format) -
+                             mipTailBytes(width, height, resident, *format);
 
       StoredMips stored {
         .width = width,
         .height = height,
         .finestLevel = levels - count,
         .levelCount = count - resident,
+        .format = *format,
         // Not value initialized, as reading writes every byte
         .texels = std::unique_ptr<unsigned char[]>(new unsigned char[static_cast<size_t>(bytes)])
       };
@@ -180,12 +226,14 @@ namespace vke {
                  const MipEncoding encoding,
                  const MipChain& chain)
   {
-    if (chain.byteCount() < s_minCachedMipBytes)
+    const MipFormat format = chain.getFormat();
+
+    if (format == MipFormat::rgba8 && chain.byteCount() < s_smallMipBytes)
     {
       return;
     }
 
-    if (mipCacheKey(source.path, encoding) != key)
+    if (mipCacheKey(source.path, encoding, source.compression) != key)
     {
       source.cache->countNotStored();
       return;
@@ -196,7 +244,7 @@ namespace vke {
       CacheEntry entry {
         .key = key,
         .info = { chain.getWidth(), chain.getHeight(), chain.getLevelCount(),
-                  static_cast<uint32_t>(CachedPixelFormat::rgba8) },
+                  static_cast<uint32_t>(cachedFormat(format)) },
         .sections = {},
         .owner = chain.getOwner()
       };
@@ -204,7 +252,8 @@ namespace vke {
       for (uint32_t level = chain.getLevelCount(); level-- > 0;)
       {
         entry.sections.emplace_back(chain.getLevel(level),
-                                    static_cast<size_t>(mipLevelBytes(chain.getWidth(), chain.getHeight(), level)));
+                                    static_cast<size_t>(mipLevelBytes(chain.getWidth(), chain.getHeight(), level,
+                                                                      format)));
       }
 
       source.cache->write(std::move(entry));

@@ -34,6 +34,8 @@ namespace {
 
   // Longer than the manager holds a demand, a level it gained or one it withholds
   constexpr uint32_t s_manyFrames = 300;
+  // And than reading a model takes, as frames without vsync are short: what is not to happen would have by then
+  constexpr std::chrono::seconds s_longWatch { 5 };
   // Making levels takes a debug build on a busy machine many seconds
   constexpr std::chrono::minutes s_longestWait { 3 };
 
@@ -173,6 +175,17 @@ namespace {
       }
     }
 
+    // For what is not to change meanwhile
+    void watch()
+    {
+      const auto end = std::chrono::steady_clock::now() + s_longWatch;
+
+      for (uint32_t i = 0; (i < s_manyFrames || std::chrono::steady_clock::now() < end) && m_renderer.isActive(); ++i)
+      {
+        waitingFrame();
+      }
+    }
+
     // Until the model holds the levels from this one on, for as long as making and reading them may take
     [[nodiscard]] bool reaches(const std::shared_ptr<vke::Model>& model,
                                const uint32_t finest)
@@ -270,7 +283,7 @@ namespace {
 
     bool ok = require(scene.getsLevels(drawn) && scene.getsLevels(idle), "models get levels of detail");
 
-    scene.frames(s_manyFrames);
+    scene.watch();
     const vke::ModelResidencyState state = assets.getModelResidency(drawn);
     ok &= require(state.finestResidentLevel == 0 && state.demandedLevel == 0 && state.finestAllowedLevel == 0 &&
                   state.control == vke::ResidencyControl::automatic && state.residentBytes > 2'000'000,
@@ -447,7 +460,7 @@ bool checkShortGeometry(vke::VulkanEngine& renderer)
   const uint32_t floor = drawn->getFinestResidentLevel();
   bool ok = require(floor >= 2, "a model is loaded without its finer levels when there is no room");
 
-  scene.frames(s_manyFrames);
+  scene.watch();
   ok &= require(drawn->getFinestResidentLevel() == floor && assets->getModelResidency(drawn).levelCount > floor,
                 "and gains none however it is drawn");
 
@@ -465,7 +478,7 @@ bool checkShortGeometry(vke::VulkanEngine& renderer)
 
   assets->pinModel(kept);
   assets->setTextureResidencyEnabled(true);
-  scene.frames(s_manyFrames);
+  scene.watch();
   ok &= require(kept->getFinestResidentLevel() == 0 &&
                 assets->getModelResidency(kept).control == vke::ResidencyControl::pinned, "a pinned one stays");
 

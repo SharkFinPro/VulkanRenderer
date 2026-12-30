@@ -7,21 +7,21 @@ What a change in `tests/` must keep, and the test app catalog.
 - Each subdirectory is one executable: a `CMakeLists.txt` (`project` + `add_executable` linking
   `VulkanEngine`) and a `main.cpp`. Register a new app in the `TESTS` list in `tests/CMakeLists.txt`
   (subdirectory, precompiled header reuse, `build_all`).
-- Tests consume the public engine API only, never engine internals, and never change engine behavior to work. They
+- Tests consume the public engine API only, never engine internals, nor change engine behavior to work. They
   include engine headers as `<source/...>` (the root `include_directories`).
-- Pattern (`main.cpp`): `takeCacheFlag` first, build `vke::VulkanEngine` from `testConfig(config)`
+- Pattern (`main.cpp`): `takeSharedFlags` first, build `vke::VulkanEngine` from `testConfig(config)`
   (`tests/common/testConfig.h`), set the ImGui context, load assets, then loop `while (renderer.isActive()) { GUI,
   submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - `testConfig` turns the derived data cache off unless `--cache-dir DIR` is given, so no run depends on an earlier one
-  or fills the user's cache.
+  or fills the user's cache. `--compression none|fast` sets texture compression in every app.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
-- **Headless checks** need no GPU and are registered with CTest (the `add_test` entries of `tests/CMakeLists.txt` are
-  their list), so CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the
-  engine (its shared library needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to
+- **Headless checks** need no GPU and are registered with CTest (`add_test` in `tests/CMakeLists.txt`), so
+  CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine (which
+  needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to
   `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
-  engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine files include
-  each other by paths rooted there. `agentDocs` holds the agent docs to their budgets and checks their links.
+  engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, where engine includes
+  are rooted. `agentDocs` holds the agent docs to their budgets and checks their links.
 - The pipeline parameter sliders are `tests/common/pipelineGui.h`; an app shows them only while the raster pipeline
   draws.
 
@@ -29,15 +29,15 @@ What a change in `tests/` must keep, and the test app catalog.
 
 One system each. `--raster` turns ray tracing off wherever an app has it.
 
-- `mousePicking`: a "Pick on click" checkbox switches to on-request picking; `--icon-shadow` shows an icon in front of
-  a wall under a point light (the icon casts no shadow), `--twice` also submits every object with the `object`
-  pipeline, and `--outline-icon` outlines the ring icon every frame.
+- `mousePicking`: a "Pick on click" checkbox switches to on-request picking; `--icon-shadow` shows an icon, which casts
+  no shadow, before a wall under a point light, `--twice` also submits every object with the `object` pipeline, and
+  `--outline-icon` outlines the ring icon every frame.
 - `multiView`: the reference for runtime views. A "Scene View" with the engine camera, and a "Views" panel whose "Add
   view" button creates "View N" with a camera of its own and "Remove" destroys it; hovering an object in any view
   outlines it. `--main-window` drops the dockspace and fills the main window with one view, `--script` adds five views,
   removes one and adds another by itself, resizes an undocked one every frame for 60 frames and prints count, mean and
   max of the profiler's "Views" span over them, destroys the last and then the first view through `getViews()`'s own
-  entries (exiting non-zero if another view changed), then exits after about 320 frames. `--preview` docks a "Preview"
+  entries (failing if another view changed), then exits after ~320 frames. `--preview` docks a "Preview"
   view that alone draws one cube and draws none of the scene (view masks); `--no-masks` is the control.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
@@ -54,10 +54,10 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   the G-buffer), `--forward` shades its views forward (as in `manyLights`, `manyObjects`, `volumeSurface`), and the
   hidden `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a curtain, a
   textured plane and a fern, so each velocity pipeline draws motion.
-- `volumeSurface`: hold the left mouse button to add material to an edited distance field, Shift to carve, or tick
+- `volumeSurface`: the left mouse button adds material to an edited distance field, with Shift it carves; or tick
   Paint. It starts with four textured materials; two lights, a cube and a tunnel show the shadows, Pick
   mode and Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame
-  times, edit-to-shown latency and the chunk counts, then swaps palettes and exits non-zero if that re-extracted
+  times, edit-to-shown latency and the chunk counts, then swaps palettes and fails if that re-extracted
   anything or a 17-material palette was not refused.
   `--large` times a 4732-chunk surface filling in (flags in `LargeScene.h`).
 - `volumeSeams`: surfaces tiling one curved field, `--tiles N` of them, shade their shared borders identically, or
@@ -74,16 +74,17 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   picture; `--raster`, `--main-window`, `--camera X,Y,Z`, and `--frames N` prints the GPU time of the trace.
 - `objectLoading`: `--frames N` runs N frames, then exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
   resource of each kind past the engine's scope, then drops them, which must leave no validation error and exit code
-  0; `--check-inert` (implies it) also calls the held subsystems after the engine is gone and exits non-zero unless the
-  calls that need the GPU throw `std::logic_error`. Validate it in a debug build, which asserts that nothing else holds
-  the device. `--check-null` makes every checked public call with a null before the first frame and exits non-zero
+  0; `--check-inert` (implies it) also calls the held subsystems after the engine is gone and fails unless the calls
+  that need the GPU throw `std::logic_error`. Validate it in a debug build, which asserts that nothing else holds
+  the device. `--check-null` makes every checked public call with a null before the first frame and fails
   unless each throws `std::invalid_argument` naming the call and argument (and the documented null no-ops do not
   throw), then runs the frames (60 without `--frames`).
   `--check-lights` does so with the values light setters and create calls must refuse, and `--check-assets` with a
   missing file, one of another kind and too large a font, expecting `std::runtime_error` naming the file.
-  `--check-allocations` checks allocation counts, `--check-mips` changing textures' mip levels, `--check-residency` and
-  `--check-short-residency` texture residency, `--check-geometry` and `--check-short-geometry` that of models (run them
-  with and without `--cache-dir`).
+  `--check-allocations` checks allocation counts, `--check-mips` changing textures' mip levels (not with
+  `--compression fast`), `--check-compression` texture compression (nor this with `none`), `--check-residency` and
+  `--check-short-residency` texture residency, `--check-geometry` and `--check-short-geometry` that of models (run
+  them with and without `--cache-dir`).
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window of playback controls, presets and looping.
   `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera; `--frames N` runs a scripted
   check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.
@@ -91,9 +92,9 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   `--fog-check` shows `FogScene.h`.
 - `customTitleBar`: an application-drawn title bar; flags in its `main.cpp` header comment.
 - `2D`: 2D shapes and text over the sky. `--scene NAME` fills the main window with one small scene and no ImGui, so a
-  capture shows the scene's colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape
-  alone), `transform` (ellipses beside rectangles under the same transforms), `alpha` (each kind at half alpha on
-  black) and `order` (shapes of different kinds and text under see-through ones).
+  capture shows its colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape alone),
+  `transform` (ellipses beside rectangles under the same transforms), `alpha` (each kind at half alpha on black) and
+  `order` (shapes of different kinds and text under see-through ones).
 - `clouds`: a ray traced cloud over a ground. `--row` passes cubes through a small one, `--shadows` casts its
   shadow on a floor and a volume surface, `--freeze` stops it; `--camera X,Y,Z`
   and `--frames N` as in `glass`.
@@ -109,14 +110,13 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
 
 ## Integration tests
 
-Combine systems into a small interactive app (e.g. `snake`).
+Combine systems into an interactive app (e.g. `snake`).
 
 ## Benchmarks
 
-`--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and
-the present mode (`mailbox` if not given, since vsync would hold the timings); `--frames N` prints a summary of
-per-frame timings, excluding the first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, and
-exits.
+`--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and the present mode
+(`mailbox` if not given, since vsync would hold the timings); `--frames N` sums up per-frame timings, excluding the
+first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, and exits.
 
 - `manyObjects` submits many objects sharing a few meshes (12 triangles or fewer, so the run stays CPU-bound) and
   materials, with point-light shadows and picking (`--objects N`). Its `render` time includes GPU and present waits,
@@ -128,8 +128,8 @@ exits.
   Of the flags above it takes only `--frames` and `--warmup`; its `main.cpp` header lists the rest.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes;
   its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles).
-  `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and exits non-zero on a wrong shadow map count.
+  `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and fails on a wrong shadow map count.
   Of the flags above it takes only `--frames`.
 - `meshStream` streams small meshes through `createMesh` (`createModel` with `--blocking`) while a small scene renders
-  (`--per-frame N`, `--lifetime N` frames), reports times and frames until ready, and exits non-zero if a mesh never
+  (`--per-frame N`, `--lifetime N` frames), reports times and frames until ready, and fails if a mesh never
   became ready or outlives its release.

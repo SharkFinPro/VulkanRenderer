@@ -145,6 +145,11 @@ loading screen until it reaches 0 around the player.
   `volumeSurface` pipeline
   (`getVolumeMaterialDescriptorSetLayout`; `DrawItem`/`DrawRun::palette`, not a grouping key, rebinds it when a
   run's differs).
+- The copies are made on the GPU from textures that hold all of their levels uncompressed. Any other, one with fewer
+  levels or a [compressed](resources.md#texture-compression) one, is read again before `setPalette` returns, from the
+  derived data cache or its file, with the `JobPool`'s free workers. What is made uncompressed for a compressed texture
+  is not stored in the cache, so its file must still be there, and each new palette decodes it again. When it cannot be
+  read `setPalette` throws `std::runtime_error` and the surface keeps its palette.
 - A material index at or above the palette size wraps. Setting a palette extracts nothing again, and the previous one
   is retired.
 - `VolumeSurface.frag` blends the up to four materials of a fragment by the interpolated vertex weights, each sampled

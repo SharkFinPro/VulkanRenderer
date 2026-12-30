@@ -74,6 +74,10 @@ add_subdirectory(draw2DRuns)
 add_test(NAME draw2DRuns COMMAND draw2DRuns)
 add_dependencies(build_all draw2DRuns)
 
+add_subdirectory(blockCompression)
+add_test(NAME blockCompression COMMAND blockCompression)
+add_dependencies(build_all blockCompression)
+
 add_subdirectory(derivedDataCache)
 add_test(NAME derivedDataCache COMMAND derivedDataCache)
 # A cache that never comes to rest fails here instead of hanging

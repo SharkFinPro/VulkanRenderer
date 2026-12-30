@@ -38,6 +38,8 @@ public:
     Failure failure = Failure::none;
     // It cannot lose levels at once
     bool fixed = false;
+    // What it takes is so many times as much until it is converted, by a change that does not take levels away
+    uint8_t times = 1;
     // How the next changes to more levels end
     Failure refuses = Failure::none;
 
@@ -62,17 +64,32 @@ public:
   uint64_t spare = 0;
   // With 0 a texture gains levels in a fixed number of frames, however many others do
   uint64_t uploadBytesPerFrame = 0;
+  // Changes that need a larger image find no memory for it
+  uint64_t largestImage = UINT64_MAX;
 
   uint32_t load(uint32_t resident = allLevels,
-                uint32_t levels = allLevels);
+                uint32_t levels = allLevels,
+                uint8_t times = 1);
 
   // Everything within the budget, coarser where the policy says so
   void loadScene(uint32_t count);
+
+  // The same for textures that take so many times as much until they are converted
+  void loadUnconverted(uint32_t count,
+                       uint8_t times);
+
+  // How many are still to be converted
+  [[nodiscard]] int unconverted() const;
+
+  // What ResidencyManager does for them after each update
+  void convertAll();
 
   // What AssetManager::setMaxTextureDimension does
   void capLevels(uint32_t maxLevels);
 
   [[nodiscard]] static uint64_t bytesOf(uint32_t levels);
+
+  [[nodiscard]] static uint64_t bytesOf(const Texture& texture);
 
   [[nodiscard]] uint64_t used() const;
 
@@ -118,6 +135,7 @@ private:
   // At the end of the last frame, as the engine measures it
   uint64_t m_measured = 0;
   std::vector<Freed> m_freed;
+  bool m_converts = false;
 
   // What TextureStreamer does in a frame, after the planner
   void advanceChanges();
@@ -126,6 +144,9 @@ private:
   void draw();
 
   void finishChange(Texture& texture);
+
+  // Of the image that takes the texture's place
+  [[nodiscard]] static uint64_t targetBytes(const Texture& texture);
 
   // The new images of changes: of one that gains levels once its file is read, and of those that lose some as many at
   // once as TextureStreamer allows

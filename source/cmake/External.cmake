@@ -59,9 +59,10 @@ FetchContent_Declare(
 # stb has no release tags, so the fetched copy is pinned to the commit the vcpkg stb port builds:
 # vcpkg stb 2026-08-02 2c980bb59875b0d32144a71867fbdebb2f77cd20
 # (the date vcpkg.json overrides and the GIT_TAG below; vcpkgPins checks both). Bump them together, and
-# s_mipChainVersion (MipChain.h) with them, since what it decodes is kept on the user's disk. There is no GIT_SHALLOW: a
-# shallow fetch of a commit that is no longer the branch tip fails on GitHub. The port is a find module
-# (Stb_INCLUDE_DIR), which FIND_PACKAGE_ARGS cannot call, so it is looked up below instead.
+# s_mipChainVersion (MipChain.h) and s_blockCompressionVersion (BlockCompression.h) with them, since what it decodes and
+# compresses is kept on the user's disk. There is no GIT_SHALLOW: a shallow fetch of a commit that is no longer the
+# branch tip fails on GitHub. The port is a find module (Stb_INCLUDE_DIR), which FIND_PACKAGE_ARGS cannot call, so it is
+# looked up below instead.
 # STB
 FetchContent_Declare(
   stb

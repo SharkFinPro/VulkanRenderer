@@ -88,10 +88,13 @@ namespace vke {
                              std::shared_ptr<UploadQueue> uploadQueue,
                              const std::shared_ptr<JobPool>& jobPool,
                              std::shared_ptr<DerivedDataCache> cache,
-                             const ResidencySettings& residency)
+                             const ResidencySettings& residency,
+                             const TextureCompression textureCompression)
     : DeviceObject(std::move(logicalDevice)),
       m_uploadQueue(std::move(uploadQueue)),
       m_jobPool(jobPool),
+      m_textureCompression(usableCompression(textureCompression,
+                                             m_logicalDevice->getPhysicalDevice()->supportsTextureCompression())),
       m_cache(std::move(cache)),
       m_modelLodBuilder(std::make_unique<ModelLodBuilder>(jobPool, m_uploadQueue)),
       m_textureStreamer(std::make_unique<TextureStreamer>(
@@ -136,7 +139,7 @@ namespace vke {
     auto texture = std::make_shared<Texture2D>(
       m_logicalDevice,
       *m_commandPool,
-      TextureSource { .path = path, .cache = m_cache },
+      TextureSource { .path = path, .cache = m_cache, .compression = m_textureCompression },
       repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge,
       m_residency->neededForLoad(residency == TextureResidency::full ? s_allMips : 0),
       m_jobPool.lock().get()
@@ -197,6 +200,14 @@ namespace vke {
     return m_residency->getState(*texture);
   }
 
+  MipChain AssetManager::readTexture(const std::shared_ptr<Texture2D>& texture) const
+  {
+    requireActive("AssetManager::readTexture");
+    requireArgument(texture, "AssetManager::readTexture", "texture");
+
+    return texture->readBack(*m_commandPool);
+  }
+
   void AssetManager::setTextureResidencyEnabled(const bool enabled)
   {
     requireActive("AssetManager::setTextureResidencyEnabled");
@@ -214,6 +225,11 @@ namespace vke {
     requireActive("AssetManager::setMaxTextureDimension");
 
     m_residency->setMaxDimension(maxTextureDimension);
+  }
+
+  TextureCompression AssetManager::getTextureCompression() const
+  {
+    return m_textureCompression;
   }
 
   uint32_t AssetManager::getMaxTextureDimension() const
@@ -345,7 +361,8 @@ namespace vke {
       .logicalDevice = m_logicalDevice,
       .commandPool = *m_commandPool,
       .descriptorAllocator = m_descriptorAllocator,
-      .layout = *m_volumeMaterialDescriptorSetLayout
+      .layout = *m_volumeMaterialDescriptorSetLayout,
+      .jobPool = m_jobPool
     };
 
     if (!m_defaultVolumePalette)

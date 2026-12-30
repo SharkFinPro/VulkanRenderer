@@ -11,7 +11,8 @@ Device::Device(const uint64_t budget,
 }
 
 uint32_t Device::load(const uint32_t resident,
-                      const uint32_t levels)
+                      const uint32_t levels,
+                      const uint8_t times)
 {
   const vke::ResidencySize size {
     .bytes = bytesOf(levels),
@@ -19,11 +20,12 @@ uint32_t Device::load(const uint32_t resident,
     .maxLevels = static_cast<uint8_t>(levels),
     .floorLevels = floorLevels
   };
-  const uint32_t index = planner.add(size, resident);
+  const uint32_t index = planner.add(size, resident, times);
 
   textures.resize(std::max<size_t>(textures.size(), index + 1));
-  textures[index] = { .levels = levels, .resident = resident, .target = resident };
+  textures[index] = { .levels = levels, .resident = resident, .target = resident, .times = times };
   textures[index].alertAbove = planner.knownLevels(index);
+  m_converts = m_converts || times > 1;
   m_measured = used();
 
   return index;
@@ -41,6 +43,40 @@ void Device::loadScene(const uint32_t count)
     }
 
     load(levels);
+  }
+}
+
+void Device::loadUnconverted(const uint32_t count,
+                             const uint8_t times)
+{
+  for (uint32_t i = 0; i < count; ++i)
+  {
+    uint32_t levels = allLevels;
+
+    while (levels > floorLevels && bytesOf(levels) * times > vke::residencyInterimBytes(used(), m_budget))
+    {
+      --levels;
+    }
+
+    load(levels, allLevels, times);
+  }
+}
+
+int Device::unconverted() const
+{
+  return static_cast<int>(std::ranges::count_if(textures, [](const Texture& texture) {
+    return !texture.gone && texture.times > 1;
+  }));
+}
+
+void Device::convertAll()
+{
+  for (uint32_t i = 0; i < textures.size(); ++i)
+  {
+    if (!textures[i].gone && textures[i].times > 1)
+    {
+      planner.convert(i, *this);
+    }
   }
 }
 
@@ -64,13 +100,23 @@ uint64_t Device::bytesOf(const uint32_t levels)
   return wholeBytes >> (2 * (allLevels - levels));
 }
 
+uint64_t Device::bytesOf(const Texture& texture)
+{
+  return bytesOf(texture.resident) * texture.times;
+}
+
+uint64_t Device::targetBytes(const Texture& texture)
+{
+  return bytesOf(texture.target) * (texture.target < texture.resident ? texture.times : 1);
+}
+
 uint64_t Device::used() const
 {
   uint64_t bytes = m_others + spare;
 
   for (const Texture& texture : textures)
   {
-    bytes += texture.gone ? 0 : bytesOf(texture.resident);
+    bytes += texture.gone ? 0 : bytesOf(texture);
     bytes += texture.imageBytes;
   }
 
@@ -95,6 +141,11 @@ void Device::setBudget(const uint64_t budget)
 void Device::frame(const bool decide)
 {
   statistics = planner.update(memory(), decide, *this);
+
+  if (m_converts)
+  {
+    convertAll();
+  }
 
   advanceChanges();
 
@@ -209,7 +260,8 @@ vke::ResidencySample Device::sample(const uint32_t index)
     .residentLevels = texture.resident,
     .changeBytes = texture.imageBytes,
     .demandedLevels = texture.demanded,
-    .seen = texture.seen
+    .seen = texture.seen,
+    .residentTimes = texture.times
   };
 }
 
@@ -225,7 +277,8 @@ void Device::change(const uint32_t index,
   texture.imageBytes = 0;
   texture.failure = Failure::none;
   texture.target = levels;
-  texture.framesLeft = levels == texture.resident ? 0 : gains ? 12 : 3;
+  texture.framesLeft = gains || (levels == texture.resident && texture.times > 1) ? 12
+                     : levels == texture.resident ? 0 : 3;
   texture.uploadLeft = gains ? bytesOf(levels) - bytesOf(texture.resident) : 0;
 
   if (levels != texture.resident)
@@ -285,7 +338,7 @@ vke::ResidencyPlanner::ChangedNow Device::changeNow(const uint32_t index,
   m_freed.clear();
   m_measured = used();
 
-  return { .levels = texture.resident };
+  return { .levels = texture.resident, .residentTimes = texture.times };
 }
 
 uint64_t Device::shrinkingBytes() const
@@ -314,7 +367,7 @@ void Device::makeImages()
       continue;
     }
 
-    const uint64_t bytes = bytesOf(texture.target);
+    const uint64_t bytes = targetBytes(texture);
     const uint64_t shrinking = shrinkingBytes();
     const bool ready = texture.target < texture.resident ? shrinking == 0 || shrinking + bytes <= 64 * mebibyte
                                                          : texture.framesLeft <= 9;
@@ -325,10 +378,12 @@ void Device::makeImages()
 
 void Device::finishChange(Texture& texture)
 {
-  const bool refused = texture.target > texture.resident && texture.refuses != Failure::none;
+  const bool shrinks = texture.target < texture.resident;
+  const bool tooLarge = texture.imageBytes > largestImage;
+  const bool refused = !shrinks && (tooLarge || texture.refuses != Failure::none);
 
   m_freed.push_back({
-    .bytes = refused ? texture.imageBytes : bytesOf(texture.resident),
+    .bytes = refused ? texture.imageBytes : bytesOf(texture),
     .replacedBy = texture.target < texture.resident ? texture.imageBytes : 0,
     .framesLeft = 3
   });
@@ -336,11 +391,12 @@ void Device::finishChange(Texture& texture)
 
   if (refused)
   {
-    texture.failure = texture.refuses;
+    texture.failure = tooLarge ? Failure::memory : texture.refuses;
     return;
   }
 
   texture.resident = texture.target;
+  texture.times = shrinks ? texture.times : uint8_t { 1 };
 }
 
 namespace {

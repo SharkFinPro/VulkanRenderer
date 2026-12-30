@@ -19,11 +19,14 @@
 // --finest-model-lod N (the GPU holds no finer level of detail of any model), --cycle-models N (each N frames another
 // finest level, and the model itself for the last third of the measured frames), --cache-dir PATH (the cache's
 // directory, as in every test app; off without it. It is kept, so the second of two runs finds what the first one
-// stored: delete it, or name another one, to measure a run that stores), --no-cache (off all the same). Textures
+// stored: delete it, or name another one, to measure a run that stores), --no-cache (off all the same),
+// --compression fast (as in every test app: the textures are compressed), --texture-alpha (the generated ones have
+// alpha, which takes other blocks). Textures
 // beyond the number of objects are loaded but never drawn. Exit codes: 0 success, 1 other error (a texture without the
 // levels it was asked for is one), 2 bad arguments, 3 out of memory.
 #include "../common/ModelFile.h"
 #include "../common/testConfig.h"
+#include "CompressionReport.h"
 #include "GeometryReport.h"
 #include "LodReport.h"
 #include "ResidencyReport.h"
@@ -121,6 +124,7 @@ namespace {
     bool turn = false;
     bool noResidency = false;
     bool textureFloor = false;
+    bool textureAlpha = false;
     bool distinct = false;
     bool modelFiles = false;
     bool noCache = false;
@@ -151,6 +155,7 @@ namespace {
     LodReport lods;
     ResidencyReport residency;
     GeometryReport geometry;
+    CompressionReport compression;
   };
 
   using Clock = std::chrono::steady_clock;
@@ -237,7 +242,7 @@ namespace {
       bool* value;
     };
 
-    const std::array<Target, 13> targets {{
+    const std::array<Target, 14> targets {{
       { "--raster", &options.raster },
       { "--reload", &options.reload },
       { "--floor", &options.floor },
@@ -248,6 +253,7 @@ namespace {
       { "--mirror", &options.mirror },
       { "--no-residency", &options.noResidency },
       { "--texture-floor", &options.textureFloor },
+      { "--texture-alpha", &options.textureAlpha },
       { "--distinct", &options.distinct },
       { "--model-files", &options.modelFiles },
       { "--no-cache", &options.noCache }
@@ -309,9 +315,10 @@ namespace {
 #endif
   }
 
-  // A checker over a two-axis gradient, so that every mip level differs
+  // A checker over a two-axis gradient, so that every mip level differs, opaque or with another gradient of alpha
   void writeTgaPixels(std::ofstream& file,
-                      const uint32_t size)
+                      const uint32_t size,
+                      const bool alpha)
   {
     const uint32_t cell = std::max(size / 16, 1u);
     std::vector<unsigned char> row(static_cast<size_t>(size) * 4);
@@ -325,7 +332,7 @@ namespace {
         pixel[0] = dark ? 40 : 220;
         pixel[1] = static_cast<unsigned char>(y * 255 / size);
         pixel[2] = static_cast<unsigned char>(x * 255 / size);
-        pixel[3] = 255;
+        pixel[3] = alpha ? static_cast<unsigned char>(255 - (x + y) * 64 / size) : 255;
       }
 
       file.write(reinterpret_cast<const char*>(row.data()), static_cast<std::streamsize>(row.size()));
@@ -333,7 +340,8 @@ namespace {
   }
 
   void writeTgaFile(const std::filesystem::path& path,
-                    const uint32_t size)
+                    const uint32_t size,
+                    const bool alpha)
   {
     std::array<unsigned char, TGA_HEADER_BYTES> header {};
     header[2] = 2; // Uncompressed true color
@@ -346,7 +354,7 @@ namespace {
 
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     file.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
-    writeTgaPixels(file, size);
+    writeTgaPixels(file, size, alpha);
     file.close();
 
     if (file.fail())
@@ -361,12 +369,13 @@ namespace {
   }
 
   // An uncompressed 32-bit TGA in the temp directory, reused by later runs
-  std::string createTextureFile(const uint32_t size)
+  std::string createTextureFile(const uint32_t size,
+                                const bool alpha)
   {
     const auto directory = generatedDirectory();
     std::filesystem::create_directories(directory);
     const auto path = directory / ("texture_v" + std::to_string(TEXTURE_FILE_VERSION) + "_" +
-                                   std::to_string(size) + ".tga");
+                                   std::to_string(size) + (alpha ? "_alpha" : "") + ".tga");
     const uint64_t expected = TGA_HEADER_BYTES + static_cast<uint64_t>(size) * size * 4;
 
     std::error_code error;
@@ -378,7 +387,7 @@ namespace {
     // Renamed into place when complete, so that no run reads a partly written file
     auto temporary = path;
     temporary += "." + std::to_string(Clock::now().time_since_epoch().count()) + ".tmp";
-    writeTgaFile(temporary, size);
+    writeTgaFile(temporary, size, alpha);
     std::filesystem::rename(temporary, path);
 
     return path.string();
@@ -560,8 +569,9 @@ namespace {
   // One for each texture with --distinct, or one for all
   std::vector<std::string> texturePaths(const Options& options)
   {
-    std::vector<std::string> paths { options.texture.empty() ? createTextureFile(options.textureSize)
-                                                             : options.texture };
+    std::vector<std::string> paths { options.texture.empty()
+                                       ? createTextureFile(options.textureSize, options.textureAlpha)
+                                       : options.texture };
 
     for (uint32_t i = 1; options.distinct && i < options.textures; ++i)
     {
@@ -988,6 +998,8 @@ namespace {
           const double milliseconds = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
           recordFrame(renderer, options, frameIndex, milliseconds, samples);
           levels.addFrame(milliseconds, frameIndex);
+          samples.compression.addFrame(renderer.getRenderingManager()->getProfiler()->getFrameStatistics(),
+                                       milliseconds, frameIndex, frameIndex >= options.warmup);
           addReports(renderer, view, scene, options, frameIndex, samples);
         }
 
@@ -1134,6 +1146,7 @@ namespace {
     samples.lods.print(scene.objects);
     std::cout << std::setprecision(1);
     samples.residency.print();
+    samples.compression.print(renderer.getRenderingManager()->getProfiler()->getFrameStatistics());
     printProcess();
     samples.geometry.print(scene.models, renderer.getRenderingManager()->getProfiler()->getFrameStatistics());
     printStatistics(renderer.getRenderingManager()->getProfiler()->getFrameStatistics());
@@ -1292,7 +1305,7 @@ namespace {
 
 int main(int argc, char** argv)
 {
-  takeCacheFlag(argc, argv);
+  takeSharedFlags(argc, argv);
 
   suppressCrashDialogs();
 
@@ -1308,6 +1321,7 @@ int main(int argc, char** argv)
                 << " [--dolly] [--fly] [--turn] [--mirror]"
                 << " [--no-residency] [--max-texture N] [--fps N] [--texture-floor] [--refine-at N] [--cycle-levels N]"
                 << " [--texture PATH] [--distinct] [--model-files] [--finest-model-lod N] [--cycle-models N] [--no-cache] [--cache-dir PATH]"
+                << " [--compression none|fast] [--texture-alpha]"
                 << " (models times objects per model at most " << MAX_OBJECTS << ")"
                 << std::endl;
       return EXIT_USAGE;

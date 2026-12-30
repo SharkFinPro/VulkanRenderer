@@ -29,10 +29,13 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
   stb implementation and must stay free of the engine and the GPU so the `imageFile` check can compile it.
 - Texture levels are made by `loadMipChain` (`textures/MipChain.h`) only, on any thread and free of the engine
   (`mipChain` check); a palette copies them, and scales only what is finer than a source. A `Texture2D`'s image has only
-  its resident levels, so its size is `getResidentExtent`.
+  its resident levels, so its size is `getResidentExtent`. It may be compressed, so bytes come from `mipLevelBytes` or
+  `mipTailBytes` with its `getFormat`, never from its size alone. `BlockCompression.cpp` alone has the stb_dxt
+  implementation (`blockCompression` check).
 - What `loadMipChain` or `generateModelLods` returns is kept on disk (`cache/`, `MipCache.h`, `ModelLodCache.h`,
   `PackedModelCache.h`). A
-  change to what either makes needs another `s_mipChainVersion` or `algorithmVersion`, or users keep the old result.
+  change to what either makes needs another `s_mipChainVersion`, `s_blockCompressionVersion` or `algorithmVersion`, or
+  users keep the old result.
   The cache stays free of the engine (`derivedDataCache` check), and no failure of it may reach a load.
 - A texture's image can be replaced between frames. Whatever keeps a descriptor of one compares `getImageVersion` and
   writes its frame slot's set again; the list of them is in the resources note. An id for ImGui is asked for each frame.

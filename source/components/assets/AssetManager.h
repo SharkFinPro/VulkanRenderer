@@ -2,6 +2,7 @@
 #define VKE_ASSETMANAGER_H
 
 #include "particleSystems/SmokeCapacity.h"
+#include "textures/TextureCompression.h"
 #include "volume/VolumeLoading.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
@@ -26,6 +27,7 @@ namespace vke {
   class Font;
   class JobPool;
   class LogicalDevice;
+  class MipChain;
   class Material;
   struct MeshCreateInfo;
   class Mesh;
@@ -82,7 +84,8 @@ namespace vke {
                  std::shared_ptr<UploadQueue> uploadQueue,
                  const std::shared_ptr<JobPool>& jobPool,
                  std::shared_ptr<DerivedDataCache> cache,
-                 const ResidencySettings& residency);
+                 const ResidencySettings& residency,
+                 TextureCompression textureCompression);
 
     ~AssetManager() override;
 
@@ -91,7 +94,8 @@ namespace vke {
     // Throws std::runtime_error with the path and reason if the file cannot be read or decoded, or if the image is
     // larger than the device allows. In the coarser levels of an image with varying alpha each texel's color counts by
     // its alpha, as coverage; a file that keeps something else there, such as a roughness beside a specular color,
-    // should be split.
+    // should be split. With EngineConfig::Assets::textureCompression it is compressed whatever it is for, data (normals,
+    // masks, packed channels) and images shown through ImGui included, which can also tint a gray map slightly.
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
                                                          bool repeat = true);
 
@@ -133,6 +137,10 @@ namespace vke {
     // TextureResidencyState is in components/assets/residency/ResidencyManager.h
     [[nodiscard]] TextureResidencyState getTextureResidency(const std::shared_ptr<Texture2D>& texture) const;
 
+    // The mip levels the GPU holds of the texture, copied back from it as they are stored there. For tests and tools,
+    // as it waits for the GPU. Between frames only. MipChain is in components/assets/textures/MipChain.h.
+    [[nodiscard]] MipChain readTexture(const std::shared_ptr<Texture2D>& texture) const;
+
     // Whether the engine decides how many mip levels each texture has, and which levels of detail each model: it takes
     // levels nothing shows away when device memory is nearly at its budget (EngineConfig::Memory), and adds those that are
     // drawn. Turned off, both keep what they have, and loading loads all levels whatever the budget. See
@@ -148,6 +156,11 @@ namespace vke {
     void setMaxTextureDimension(uint32_t maxTextureDimension);
 
     [[nodiscard]] uint32_t getMaxTextureDimension() const;
+
+    // How loadTexture's textures are stored: EngineConfig::Assets::textureCompression, or none where the device cannot
+    // sample compressed ones (GpuCapabilities::textureCompression). ResidencyStatistics::awaitingCompression says how
+    // many are still to be compressed, and TextureResidencyState::compressed whether one is.
+    [[nodiscard]] TextureCompression getTextureCompression() const;
 
     // Begins to load the model's levels of detail from finest on (0, the default, is the model itself) before anything
     // draws it, as preloadTexture does for a texture. True for a model that has all of them already or none to lose.
@@ -317,6 +330,8 @@ namespace vke {
 
     // Weak, so surfaces never keep the pool alive past the engine
     std::weak_ptr<JobPool> m_jobPool;
+
+    TextureCompression m_textureCompression;
 
     // Null when it is off
     std::shared_ptr<DerivedDataCache> m_cache;

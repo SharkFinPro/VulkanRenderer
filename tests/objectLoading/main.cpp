@@ -1,6 +1,7 @@
 #include "../common/gui.h"
 #include "../common/testConfig.h"
 #include "AllocationCheck.h"
+#include "CompressionCheck.h"
 #include "GeometryCheck.h"
 #include "MipCheck.h"
 #include "ResidencyCheck.h"
@@ -66,6 +67,8 @@ namespace {
     // memory for it
     bool checkResidency = false;
     bool checkShortResidency = false;
+    // Has textures compressed and fails unless each is in the end, whatever happens meanwhile
+    bool checkCompression = false;
     // The same for the levels of detail of models
     bool checkGeometry = false;
     bool checkShortGeometry = false;
@@ -75,8 +78,13 @@ namespace {
     // Whether an option asks for a run that must end by itself
     [[nodiscard]] bool unattended() const
     {
-      return holdSubsystems || checkNull || checkLights || checkAssets || checkAllocations || checkMips ||
-             checkResidency || checkShortResidency || checkGeometry || checkShortGeometry;
+      return holdSubsystems || checkNull || checkLights || checkAssets || checkAllocations || checksMemory();
+    }
+
+    [[nodiscard]] bool checksMemory() const
+    {
+      return checkMips || checkResidency || checkShortResidency || checkCompression || checkGeometry ||
+             checkShortGeometry;
     }
   };
 
@@ -88,7 +96,7 @@ namespace {
       bool* value;
     };
 
-    const std::array<Target, 11> targets {{
+    const std::array<Target, 12> targets {{
       { "--hold-subsystems", &options.holdSubsystems },
       { "--check-inert", &options.checkInert },
       { "--check-null", &options.checkNull },
@@ -98,6 +106,7 @@ namespace {
       { "--check-mips", &options.checkMips },
       { "--check-residency", &options.checkResidency },
       { "--check-short-residency", &options.checkShortResidency },
+      { "--check-compression", &options.checkCompression },
       { "--check-geometry", &options.checkGeometry },
       { "--check-short-geometry", &options.checkShortGeometry }
     }};
@@ -135,6 +144,26 @@ namespace {
     if (options.unattended() && options.frames == 0)
     {
       options.frames = 60;
+    }
+
+    return true;
+  }
+
+  // Checks that say nothing with the other compression, and fail for it
+  [[nodiscard]] bool allowsCompression(const Options& options)
+  {
+    const auto compression = testTextureCompression();
+
+    if (options.checkMips && compression == vke::TextureCompression::fast)
+    {
+      std::cerr << "--check-mips counts what is uncompressed, so it takes no --compression fast" << std::endl;
+      return false;
+    }
+
+    if (options.checkCompression && compression == vke::TextureCompression::none)
+    {
+      std::cerr << "--check-compression takes no --compression none" << std::endl;
+      return false;
     }
 
     return true;
@@ -329,6 +358,7 @@ namespace {
     return throwsOnNull({
       { "AssetManager::loadTexture", "path", [&] { static_cast<void>(assets.loadTexture(nullptr)); } },
       { "AssetManager::setResidentMips", "texture", [&] { assets.setResidentMips(nullptr, 1); } },
+      { "AssetManager::readTexture", "texture", [&] { static_cast<void>(assets.readTexture(noTexture)); } },
       { "AssetManager::isChangingResidentMips", "texture", [&] {
         static_cast<void>(assets.isChangingResidentMips(nullptr));
       } },
@@ -599,7 +629,8 @@ namespace {
   {
     return (!options.checkMips || checkMips(renderer)) &&
            (!options.checkResidency || checkResidency(renderer)) &&
-           (!options.checkShortResidency || checkShortResidency(renderer));
+           (!options.checkShortResidency || checkShortResidency(renderer)) &&
+           (!options.checkCompression || checkCompression(renderer));
   }
 
   // Those of refused calls come before the first render(), so that what a refused submission leaves would land in it
@@ -616,10 +647,7 @@ namespace {
            runTextureChecks(renderer, options) && runGeometryChecks(renderer, options);
   }
 
-  // Runs the engine in its own scope. With --hold-subsystems the application's references outlive it, which the
-  // engine must survive: it destroys the device whatever is still held. Returns false when a check failed.
-  [[nodiscard]] bool runEngine(const Options& options,
-                               Held& held)
+  [[nodiscard]] vke::EngineConfig makeConfig(const Options& options)
   {
     vke::EngineConfig engineConfig {
       .window {
@@ -638,13 +666,26 @@ namespace {
       engineConfig.memory.deviceBudgetBytes = s_hopelessBudgetBytes;
     }
 
-    if (options.checkGeometry || options.checkShortGeometry)
+    if (options.checksMemory())
     {
       // Thousands of frames, which a window that does not show may be given a few of a second with vsync
       engineConfig.rendering.presentMode = vke::PresentMode::mailbox;
     }
 
-    vke::VulkanEngine renderer(testConfig(engineConfig));
+    if (options.checkCompression)
+    {
+      engineConfig.assets.textureCompression = vke::TextureCompression::fast;
+    }
+
+    return testConfig(engineConfig);
+  }
+
+  // Runs the engine in its own scope. With --hold-subsystems the application's references outlive it, which the
+  // engine must survive: it destroys the device whatever is still held. Returns false when a check failed.
+  [[nodiscard]] bool runEngine(const Options& options,
+                               Held& held)
+  {
+    vke::VulkanEngine renderer(makeConfig(options));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
 
@@ -693,16 +734,21 @@ namespace {
 int main(int argc,
          char** argv)
 {
-  takeCacheFlag(argc, argv);
+  takeSharedFlags(argc, argv);
 
   Options options;
 
   if (!parseOptions(argc, argv, options))
   {
     std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null] [--check-lights]"
-              << " [--check-assets] [--check-allocations] [--check-mips]"
+              << " [--check-assets] [--check-allocations] [--check-mips | --check-compression]"
               << " [--check-residency | --check-short-residency] [--check-geometry | --check-short-geometry]"
               << std::endl;
+    return EXIT_FAILURE;
+  }
+
+  if (!allowsCompression(options))
+  {
     return EXIT_FAILURE;
   }
 

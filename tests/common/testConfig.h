@@ -3,7 +3,10 @@
 
 #include <source/EngineConfig.h>
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
+#include <iostream>
+#include <optional>
 #include <string_view>
 
 // What --cache-dir names for this run, empty without it
@@ -14,25 +17,67 @@ inline std::filesystem::path& testCacheDirectory()
   return directory;
 }
 
-// Takes --cache-dir DIR out of the arguments, so that every app has the flag whatever else it reads. For the start of
-// main.
-inline void takeCacheFlag(int& argc,
-                          char** argv)
+// What --compression says for this run, empty without it
+inline std::optional<vke::TextureCompression>& testTextureCompression()
+{
+  static std::optional<vke::TextureCompression> compression;
+
+  return compression;
+}
+
+// Takes a flag and its value out of the arguments. Returns the value, or null without the flag; one that lacks its value
+// is left for the app to refuse.
+inline const char* takeFlag(const std::string_view name,
+                            int& argc,
+                            char** argv)
 {
   char** const end = argv + argc;
-  char** const flag = std::find_if(argv, end, [](const char* argument) {
-    return std::string_view(argument) == "--cache-dir";
-  });
+  char** const flag = std::find_if(argv, end, [name](const char* argument) { return std::string_view(argument) == name; });
 
-  // Without a directory it is left for the app to refuse
   if (end - flag < 2)
   {
-    return;
+    return nullptr;
   }
 
-  testCacheDirectory() = flag[1];
+  const char* const value = flag[1];
   std::copy(flag + 2, end, flag);
   argc -= 2;
+
+  return value;
+}
+
+[[noreturn]] inline void refuseArguments(const std::string_view reason)
+{
+  std::cerr << reason << std::endl;
+  std::exit(EXIT_FAILURE);
+}
+
+// Takes --cache-dir DIR and --compression none|fast out of the arguments, so that every app has the flags whatever else
+// it reads. Ends the program on another compression. For the start of main.
+inline void takeSharedFlags(int& argc,
+                            char** argv)
+{
+  if (const char* const directory = takeFlag("--cache-dir", argc, argv))
+  {
+    testCacheDirectory() = directory;
+  }
+
+  if (const char* const compression = takeFlag("--compression", argc, argv))
+  {
+    const std::string_view mode(compression);
+
+    if (mode != "none" && mode != "fast")
+    {
+      refuseArguments("--compression takes none or fast");
+    }
+
+    testTextureCompression() = mode == "fast" ? vke::TextureCompression::fast : vke::TextureCompression::none;
+  }
+  // Not every app looks at what it does not know
+  else if (std::string_view(argv[argc - 1]) == "--compression")
+  {
+    refuseArguments("--compression needs a value: none or fast");
+  }
 }
 
 // Every test app makes its engine from this. The derived data cache is off unless --cache-dir says where it goes: with the
@@ -41,6 +86,8 @@ inline void takeCacheFlag(int& argc,
 {
   config.assets.cache.enabled = !testCacheDirectory().empty();
   config.assets.cache.directory = testCacheDirectory();
+
+  config.assets.textureCompression = testTextureCompression().value_or(config.assets.textureCompression);
 
   return config;
 }

@@ -18,7 +18,9 @@ namespace vke {
 
   // Changes how many of a texture's mip levels the GPU holds, without waiting for anything: finer levels are read from
   // the texture's source on the job pool and copied through the upload queue, and the levels the texture keeps are
-  // copied on the GPU. It decides nothing itself. Frame thread only. A job knows the source and the results queue, never
+  // copied on the GPU. A texture that awaits compression gets a compressed image with the first change that reads its
+  // source, also with one for as many levels as it has; one for fewer is done at once with what it holds. It decides
+  // nothing itself. Frame thread only. A job knows the source and the results queue, never
   // the texture, which the application may release at any time.
   class TextureStreamer {
   public:
@@ -68,7 +70,7 @@ namespace vke {
     };
 
     enum class Stage : uint8_t {
-      // For a job to read the source. Only for more levels.
+      // For a job to read the source, for a change that reads it
       waiting,
       reading,
       // What the new image needs is in decoded
@@ -83,8 +85,8 @@ namespace vke {
       std::weak_ptr<Texture2D> texture;
       // What was asked for last
       uint32_t target = 0;
-      // More levels than are resident
-      bool finer = false;
+      // Needs levels from the source (needsSource)
+      bool reads = false;
       // The levels of the image being filled, 0 without one. When it is done and target is another, the next follows.
       uint32_t underWay = 0;
       Stage stage = Stage::waiting;
@@ -123,6 +125,11 @@ namespace vke {
 
     // Jobs whose results have not arrived, those of changes that are gone too
     size_t m_reading = 0;
+
+    // Whether the levels the texture holds are not enough for a change to target: when it has fewer, or as many and they
+    // are to be compressed
+    [[nodiscard]] static bool needsSource(const Texture2D& texture,
+                                          uint32_t target);
 
     // Null when there is none under way
     [[nodiscard]] Change* findChange(uint64_t id);
@@ -164,7 +171,12 @@ namespace vke {
     bool uploadPart(Change& change,
                     Texture2D& texture);
 
+    // Those that gain levels go before those that are only compressed
     void startReading();
+
+    // Of the changes that wait and whose texture gains levels or does not. Returns whether there may be room for more.
+    bool startReading(JobPool& pool,
+                      bool gaining);
 
     // Whether the next chain fits beside those in memory
     [[nodiscard]] bool canRead(const JobPool& pool,

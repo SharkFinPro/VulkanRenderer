@@ -27,12 +27,24 @@ namespace vke {
       return std::max<size_t>(pool.workerCount() / 2, 1);
     }
 
+    // Of the coarsest levels as the texture holds them
     [[nodiscard]] uint64_t tailBytes(const Texture2D& texture,
                                      const uint32_t mipLevels)
     {
       const vk::Extent2D extent = texture.getExtent();
 
-      return mipTailBytes(extent.width, extent.height, mipLevels);
+      return mipTailBytes(extent.width, extent.height, mipLevels, texture.getFormat());
+    }
+
+    // The most that reading the source takes: all levels as they are decoded, and beside them the compressed ones
+    [[nodiscard]] uint64_t readingBytes(const Texture2D& texture)
+    {
+      const vk::Extent2D extent = texture.getExtent();
+      const MipFormat format = texture.getSource().format;
+      const uint64_t decoded = mipTailBytes(extent.width, extent.height, texture.getMipLevels());
+
+      return format == MipFormat::rgba8
+               ? decoded : decoded + mipTailBytes(extent.width, extent.height, texture.getMipLevels(), format);
     }
 
     // How many levels a texture can have with those of the chain, which may lack the finest when the cache had it
@@ -44,16 +56,14 @@ namespace vke {
     // Leaves chain empty when the job was cancelled, or returns why there is none. The texture stays as it is then.
     [[nodiscard]] ResidentMipsStatus tryLoad(const TextureSource& source,
                                              const uint32_t maxDimension,
-                                             const MipsNeeded& needed,
-                                             const CancellationToken& cancellation,
+                                             const MipWork& work,
                                              MipChain& chain)
     {
       ResidentMipsStatus failure = ResidentMipsStatus::sourceFailed;
 
       try
       {
-        chain = loadMipChain(source, maxDimension, Texture2D::getEncoding(),
-                             { .cancellation = &cancellation, .needed = needed });
+        chain = loadMipChain(source, maxDimension, Texture2D::getEncoding(), work);
 
         return ResidentMipsStatus::complete;
       }
@@ -112,7 +122,7 @@ namespace vke {
       }
     }
 
-    if (target == texture->getResidentMipLevels())
+    if (target == texture->getResidentMipLevels() && !needsSource(*texture, target))
     {
       texture->m_residentMipsStatus = ResidentMipsStatus::complete;
       return;
@@ -156,6 +166,14 @@ namespace vke {
     return false;
   }
 
+  bool TextureStreamer::needsSource(const Texture2D& texture,
+                                    const uint32_t target)
+  {
+    const uint32_t resident = texture.getResidentMipLevels();
+
+    return target > resident || (target == resident && texture.awaitsCompression());
+  }
+
   TextureStreamer::Change* TextureStreamer::findChange(const uint64_t id)
   {
     const auto change = std::ranges::lower_bound(m_changes, id, {}, &Change::id);
@@ -166,7 +184,7 @@ namespace vke {
   void TextureStreamer::addChange(const std::shared_ptr<Texture2D>& texture,
                                   const uint32_t target)
   {
-    const bool finer = target > texture->getResidentMipLevels();
+    const bool reads = needsSource(*texture, target);
 
     texture->m_residentMipsStatus = ResidentMipsStatus::changing;
     texture->m_changeId = ++m_nextId;
@@ -175,8 +193,8 @@ namespace vke {
       .id = m_nextId,
       .texture = texture,
       .target = target,
-      .finer = finer,
-      .stage = finer ? Stage::waiting : Stage::uploading
+      .reads = reads,
+      .stage = reads ? Stage::waiting : Stage::uploading
     });
   }
 
@@ -186,16 +204,20 @@ namespace vke {
   {
     const uint32_t resident = texture.getResidentMipLevels();
 
-    if (target == resident || (target > resident) != change.finer)
+    const bool reads = needsSource(texture, target);
+
+    if ((target == resident && !reads) || reads != change.reads)
     {
       return false;
     }
 
     change.target = target;
 
-    // All of an image that gains levels is on its way already, and its decoded image may be gone
-    const bool finish = change.underWay == 0 || isOnTheWay(resident, change.underWay, target) ||
-                        (change.finer && change.stage == Stage::finishing);
+    const bool onTheWay = target == resident ? change.underWay == target
+                                             : isOnTheWay(resident, change.underWay, target);
+
+    // All of an image that takes levels from the source is on its way already, and its decoded image may be gone
+    const bool finish = change.underWay == 0 || onTheWay || (change.reads && change.stage == Stage::finishing);
 
     if (!finish)
     {
@@ -263,7 +285,7 @@ namespace vke {
     std::weak_ptr<const void> replacedImage = texture.finishChange();
     const uint32_t resident = texture.getResidentMipLevels();
 
-    if (!change.finer)
+    if (!change.reads)
     {
       m_shrunk.push_back({ .replaced = std::move(replacedImage), .bytes = tailBytes(texture, resident) });
     }
@@ -277,10 +299,10 @@ namespace vke {
     }
 
     // Something else was asked for meanwhile
-    change.finer = change.target > resident;
-    change.stage = change.finer && change.decoded.chain.empty() ? Stage::waiting : Stage::uploading;
+    change.reads = needsSource(texture, change.target);
+    change.stage = change.reads && change.decoded.chain.empty() ? Stage::waiting : Stage::uploading;
 
-    if (!change.finer)
+    if (!change.reads)
     {
       free(change.decoded);
     }
@@ -312,7 +334,7 @@ namespace vke {
 
   bool TextureStreamer::isWaitingToShrink(const Change& change)
   {
-    return !change.finer && change.stage == Stage::uploading;
+    return !change.reads && change.stage == Stage::uploading;
   }
 
   void TextureStreamer::shrink()
@@ -364,7 +386,7 @@ namespace vke {
   bool TextureStreamer::beginShrink(Change& change,
                                     Texture2D& texture) const
   {
-    if (!texture.beginChange(change.target) || !texture.uploadChange({}, 0, *m_uploadQueue))
+    if (!texture.beginChange(change.target, texture.getFormat()) || !texture.uploadChange({}, 0, *m_uploadQueue))
     {
       return false;
     }
@@ -388,7 +410,7 @@ namespace vke {
 
     for (const Change& change : m_changes)
     {
-      const std::shared_ptr<Texture2D> texture = !change.finer && change.underWay > 0 ? change.texture.lock() : nullptr;
+      const std::shared_ptr<Texture2D> texture = !change.reads && change.underWay > 0 ? change.texture.lock() : nullptr;
 
       bytes += texture ? tailBytes(*texture, change.underWay) : 0;
     }
@@ -400,7 +422,7 @@ namespace vke {
   {
     for (Change& change : m_changes)
     {
-      if (!change.finer || change.stage != Stage::uploading)
+      if (!change.reads || change.stage != Stage::uploading)
       {
         continue;
       }
@@ -431,7 +453,7 @@ namespace vke {
     {
       const uint32_t levels = std::min(change.target, reachable);
 
-      if (!texture.beginChange(levels))
+      if (!texture.beginChange(levels, change.decoded.chain.getFormat()))
       {
         end(change, texture, ResidentMipsStatus::outOfMemory);
         return true;
@@ -466,27 +488,33 @@ namespace vke {
   {
     const std::shared_ptr<JobPool> pool = m_jobPool.lock();
 
-    if (!pool)
+    if (pool && startReading(*pool, true))
     {
-      return;
+      startReading(*pool, false);
     }
+  }
 
+  bool TextureStreamer::startReading(JobPool& pool,
+                                     const bool gaining)
+  {
     for (Change& change : m_changes)
     {
       const std::shared_ptr<Texture2D> texture = change.stage == Stage::waiting ? change.texture.lock() : nullptr;
 
-      if (!texture)
+      if (!texture || (change.target > texture->getResidentMipLevels()) != gaining)
       {
         continue;
       }
 
-      if (!canRead(*pool, tailBytes(*texture, texture->getMipLevels())))
+      if (!canRead(pool, readingBytes(*texture)))
       {
-        return;
+        return false;
       }
 
-      submitRead(*pool, *texture, change);
+      submitRead(pool, *texture, change);
     }
+
+    return true;
   }
 
   bool TextureStreamer::canRead(const JobPool& pool,
@@ -499,17 +527,25 @@ namespace vke {
                                    const Texture2D& texture,
                                    Change& change)
   {
-    ByteShare share(m_decodedBytes, tailBytes(texture, texture.getMipLevels()));
+    ByteShare share(m_decodedBytes, readingBytes(texture));
+
+    // A compressed image takes nothing over from an uncompressed one
+    const uint32_t kept = texture.awaitsCompression() ? 0 : texture.getResidentMipLevels();
+    // Compressing takes several times as long as the rest, so workers with nothing else to do take part
+    JobPool* const helpers = texture.getSource().format != MipFormat::rgba8 ? &pool : nullptr;
 
     // The pool drops a job it was told is cancelled without running it, so the job checks the token itself: every one
     // that runs reports a result, which is what makes room for the next
     pool.submit(Job([id = change.id, source = texture.getSource(), maxDimension = m_maxDimension,
-                     needed = MipsNeeded { .levels = change.target, .resident = texture.getResidentMipLevels() },
+                     helpers,
+                     needed = MipsNeeded { .levels = change.target, .resident = kept },
                      cancellation = change.cancellation, results = m_results, share = std::move(share)]() mutable {
       Result result;
       result.id = id;
       result.decoded.share = std::move(share);
-      result.failure = tryLoad(source, maxDimension, needed, cancellation, result.decoded.chain);
+      result.failure = tryLoad(source, maxDimension, { .pool = helpers, .priority = jobPriority,
+                                                       .cancellation = &cancellation, .needed = needed },
+                               result.decoded.chain);
 
       if (!result.decoded.chain.empty())
       {

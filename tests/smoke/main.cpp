@@ -44,7 +44,7 @@ void displaySmokeSystemGui(const std::shared_ptr<vke::SmokeSystem>& smokeSystem,
 int main(int argc,
          char* argv[])
 {
-  takeCacheFlag(argc, argv);
+  takeSharedFlags(argc, argv);
 
   try
   {

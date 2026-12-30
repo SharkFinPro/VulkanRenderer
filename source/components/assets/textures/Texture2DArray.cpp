@@ -219,7 +219,7 @@ namespace vke {
       }
     }
 
-    // For a texture that holds all of its levels
+    // For a texture that holds all of its levels uncompressed
     void copyResidentSource(const SingleUseCommandBuffer& commandBuffer,
                             const LayerCopy& copy,
                             const Texture2D& source)
@@ -254,9 +254,23 @@ namespace vke {
               s_transferRead, s_sampled);
     }
 
+    // Whether a texture's image lacks levels, or has them in a format that cannot be copied to the array's
     bool isPartial(const std::shared_ptr<Texture2D>& source)
     {
-      return source && source->getResidentMipLevels() < source->getMipLevels();
+      return source && (source->getResidentMipLevels() < source->getMipLevels() || source->isCompressed());
+    }
+
+    // All levels of a source, uncompressed. A compressed texture's are not stored: they would take several times the
+    // room of what the cache keeps for it.
+    MipChain loadUncompressed(const LogicalDevice& logicalDevice,
+                              TextureSource source,
+                              JobPool* jobPool)
+    {
+      const bool stores = source.compression == TextureCompression::none;
+      source.compression = TextureCompression::none;
+
+      return loadMipChain(source, logicalDevice.getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension2D,
+                          Texture2D::getEncoding(), { .pool = jobPool, .stores = stores });
     }
 
     // All levels of the layers that take a solid color or a texture the GPU has all of
@@ -284,18 +298,17 @@ namespace vke {
       }
     }
 
-    // Copies a texture that does not hold all of its levels, read from its source again, into the layers that take it.
-    // Each step is waited for, so that what it needed goes before the next.
+    // Copies a texture that does not hold all of its levels uncompressed, read from its source again, into the layers
+    // that take it. Each step is waited for, so that what it needed goes before the next.
     class PartialSourceLoader {
     public:
       PartialSourceLoader(const std::shared_ptr<LogicalDevice>& logicalDevice,
                           const vk::CommandPool commandPool,
-                          const Texture2D& source)
+                          const Texture2D& source,
+                          JobPool* jobPool)
         : m_logicalDevice(logicalDevice),
           m_commandPool(commandPool),
-          m_chain(loadMipChain(source.getSource(),
-                               logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension2D,
-                               Texture2D::getEncoding()))
+          m_chain(loadUncompressed(*logicalDevice, source.getSource(), jobPool))
       {
       }
 
@@ -352,7 +365,7 @@ namespace vke {
                   const uint32_t levelCount) const
       {
         MipUploadCursor cursor(mipExtent(m_chain.getWidth(), sourceLevel), mipExtent(m_chain.getHeight(), sourceLevel),
-                               levelCount, s_mipTexelBytes);
+                               levelCount, texelBlock(m_chain.getFormat()));
 
         while (cursor.remainingBytes() > 0)
         {
@@ -383,7 +396,8 @@ namespace vke {
                             const vk::CommandPool commandPool,
                             const vk::Image image,
                             const vk::Extent2D extent,
-                            const std::span<const Texture2DArrayLayer> layers)
+                            const std::span<const Texture2DArrayLayer> layers,
+                            JobPool* jobPool)
     {
       for (size_t first = 0; first < layers.size(); ++first)
       {
@@ -396,7 +410,7 @@ namespace vke {
           continue;
         }
 
-        const PartialSourceLoader loader(logicalDevice, commandPool, *source);
+        const PartialSourceLoader loader(logicalDevice, commandPool, *source, jobPool);
 
         for (size_t i = first; i < layers.size(); ++i)
         {
@@ -413,7 +427,8 @@ namespace vke {
   Texture2DArray::Texture2DArray(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                  const vk::CommandPool commandPool,
                                  const std::span<const Texture2DArrayLayer> layers,
-                                 const vk::SamplerAddressMode samplerAddressMode)
+                                 const vk::SamplerAddressMode samplerAddressMode,
+                                 JobPool* jobPool)
     : Texture(logicalDevice, samplerAddressMode)
   {
     if (layers.empty())
@@ -423,7 +438,7 @@ namespace vke {
 
     m_layerCount = static_cast<uint32_t>(layers.size());
 
-    createTextureImage(logicalDevice, commandPool, layers);
+    createTextureImage(logicalDevice, commandPool, layers, jobPool);
 
     createImageView(logicalDevice);
   }
@@ -435,7 +450,8 @@ namespace vke {
 
   void Texture2DArray::createTextureImage(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                           const vk::CommandPool commandPool,
-                                          const std::span<const Texture2DArrayLayer> layers)
+                                          const std::span<const Texture2DArrayLayer> layers,
+                                          JobPool* jobPool)
   {
     checkBlitSupport(logicalDevice);
 
@@ -472,7 +488,7 @@ namespace vke {
       fillLayers(commandBuffer, dst, extent, layers);
     });
 
-    copyPartialSources(logicalDevice, commandPool, dst, extent, layers);
+    copyPartialSources(logicalDevice, commandPool, dst, extent, layers, jobPool);
 
     submitAndWait(logicalDevice, commandPool, [&](const SingleUseCommandBuffer& commandBuffer) {
       barrier(commandBuffer, dst, colorRange(0, m_mipLevels, 0, m_layerCount), Layout::eTransferDstOptimal,
