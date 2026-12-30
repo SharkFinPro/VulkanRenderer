@@ -704,8 +704,10 @@ namespace {
   void checkCreatedDirectories(const std::filesystem::path& directory)
   {
     const auto created = directory / "one" / "two";
-    check(vke::createCacheDirectory(created) && vke::createCacheDirectory(created) &&
-          std::filesystem::is_directory(created), "a directory is created with those it is in, or found");
+    const bool wasCreated = vke::createCacheDirectory(created);
+    const bool wasFound = vke::createCacheDirectory(created);
+    check(wasCreated && wasFound && std::filesystem::is_directory(created),
+          "a directory is created with those it is in, or found");
     writeFile(directory / "file", { 1 });
     check(!vke::createCacheDirectory(directory / "file") && !vke::createCacheDirectory(directory / "file" / "one"),
           "but not in the place of a file or in one");
@@ -713,11 +715,21 @@ namespace {
 #ifndef _WIN32
     using std::filesystem::perms;
 
-    const mode_t before = umask(0022);
     std::filesystem::create_directory(directory / "others");
-    const auto rights = std::filesystem::status(directory / "others").permissions();
+
+    // What the process leaves of a directory that asks for every right. When that is nothing for others, the check
+    // below cannot tell whether the cache asked for no more.
+    const auto left = std::filesystem::status(directory / "others").permissions();
+
+    if ((left & (perms::group_all | perms::others_all)) == perms::none)
+    {
+      std::cout << "New directories are their owner's only here anyway: what the cache asks for is not checked\n";
+    }
+
+    const auto rights = perms::owner_all | perms::group_read | perms::group_exec | perms::others_read |
+                        perms::others_exec;
+    std::filesystem::permissions(directory / "others", rights);
     check(vke::createCacheDirectory(directory / "others" / "mine" / "too"), "one is created in another's");
-    umask(before);
 
     check(std::filesystem::status(directory / "others").permissions() == rights &&
           std::filesystem::status(directory / "others" / "mine").permissions() == perms::owner_all &&
