@@ -16,6 +16,7 @@
 // --taa              temporal anti-aliasing
 // --pick X,Y         holds the cursor at this fraction of the view and prints what it picks of the plane
 // --frames N         runs N frames, prints the scroll and the frame statistics, and exits
+#include "../common/testConfig.h"
 #include <source/VulkanEngine.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Model.h>
@@ -409,7 +410,7 @@ namespace {
 
   void run(const Options& options)
   {
-    vke::VulkanEngine renderer(createConfig(options));
+    vke::VulkanEngine renderer(testConfig(createConfig(options)));
 
     const auto view = createView(renderer, options, "Scene View");
     const auto second = options.secondView ? createView(renderer, options, "Second View") : nullptr;
@@ -459,9 +460,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     run(parseOptions(argc, argv));

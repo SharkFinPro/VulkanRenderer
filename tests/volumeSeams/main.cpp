@@ -4,6 +4,7 @@
 // default sample bounds instead, which leaves the normals at the shared borders one-sided: a visible seam. The scene is
 // rasterized with one light high above, from a fixed camera, and --frames N runs N frames, prints where the seams are
 // on screen and exits non-zero if a surface never settled.
+#include "../common/testConfig.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/volume/VolumeSource.h>
 #include <source/components/assets/volume/VolumeSurface.h>
@@ -345,7 +346,7 @@ namespace {
 
   [[nodiscard]] int run(const Options& options)
   {
-    vke::VulkanEngine renderer(createConfig());
+    vke::VulkanEngine renderer(testConfig(createConfig()));
 
     const auto sceneView = renderer.getRenderingManager()->createView({
       .name = "Scene View",
@@ -417,6 +418,8 @@ namespace {
 
 int main(int argc, char** argv)
 {
+  takeCacheFlag(argc, argv);
+
 #ifdef _MSC_VER
   // A failed assert or abort must not leave a modal dialog behind in a scripted run.
   _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);

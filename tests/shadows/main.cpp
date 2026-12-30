@@ -1,5 +1,6 @@
 #include "../common/gui.h"
 #include "../common/pipelineGui.h"
+#include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/renderingManager/PostProcess.h>
 #include <source/components/renderingManager/View.h>
@@ -461,9 +462,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     // --light-range R gives every light that range (0 = none); --sun adds a directional light, whose cascade count and
@@ -586,7 +589,7 @@ int main(const int argc,
       }
     };
 
-    vke::VulkanEngine renderer(engineConfig);
+    vke::VulkanEngine renderer(testConfig(engineConfig));
 
     const auto sceneView = renderer.getRenderingManager()->createView({
       .name = "Scene View",

@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/renderingManager/renderer3D/MousePicker.h>
 #include <source/components/assets/objects/Model.h>
@@ -170,9 +171,11 @@ void renderScene(vke::VulkanEngine& renderer,
                  std::vector<MousePickingObject>& objects,
                  const std::vector<std::shared_ptr<vke::Light>>& lights);
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     parseOptions(argc, argv);
@@ -192,7 +195,7 @@ int main(const int argc,
       }
     };
 
-    vke::VulkanEngine renderer(engineConfig);
+    vke::VulkanEngine renderer(testConfig(engineConfig));
 
     const auto sceneView = createSceneView(renderer, argc, argv);
 

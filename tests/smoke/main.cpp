@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -40,9 +41,11 @@ void displaySmokeSystemsGui(const std::vector<std::shared_ptr<vke::SmokeSystem>>
 void displaySmokeSystemGui(const std::shared_ptr<vke::SmokeSystem>& smokeSystem,
                            uint32_t id);
 
-int main(const int argc,
+int main(int argc,
          char* argv[])
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     const auto [offset, lightRange] = parseOptions(argc, argv);
@@ -59,7 +62,7 @@ int main(const int argc,
       }
     };
 
-    vke::VulkanEngine renderer(engineConfig);
+    vke::VulkanEngine renderer(testConfig(engineConfig));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
 

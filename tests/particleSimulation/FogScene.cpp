@@ -1,3 +1,4 @@
+#include "../common/testConfig.h"
 #include "FogScene.h"
 #include "Profile.h"
 #include <source/components/assets/AssetManager.h>
@@ -94,7 +95,7 @@ void runFogScene(const bool raster)
   vke::EngineConfig config = createParticleEngineConfig(raster);
   config.imGui.useDockspace = false;
 
-  vke::VulkanEngine renderer(config);
+  vke::VulkanEngine renderer(testConfig(config));
   const auto view = createFogView(*renderer.getRenderingManager());
 
   ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());

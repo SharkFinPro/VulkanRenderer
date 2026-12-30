@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/testConfig.h"
 #include "AllocationCheck.h"
 #include "MipCheck.h"
 #include <source/components/lighting/LightingManager.h>
@@ -594,7 +595,7 @@ namespace {
       }
     };
 
-    vke::VulkanEngine renderer(engineConfig);
+    vke::VulkanEngine renderer(testConfig(engineConfig));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
 
@@ -640,9 +641,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   Options options;
 
   if (!parseOptions(argc, argv, options))

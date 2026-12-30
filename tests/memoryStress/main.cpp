@@ -4,18 +4,19 @@
 // --reload (after the frames, releases the scene, loads it again before another frame and runs the frames once more, so
 // a scene that fits once but not twice needs its models' memory back at once. Released textures keep theirs until a
 // frame is rendered, so the models and two sets of the textures must fit, or the exit code is 3), --lod-pixels P (the
-// levels of detail's error in pixels; 0 = off), --finest-lod N, --model PATH (that file, scaled to the spheres' size, in
-// place of them), --floor (under the objects, for their shadows), --outline (around every object), --dolly (scripts the
-// camera: after the warmup it approaches in steps back and forth, which with hysteresis switch few levels),
-// --texture-floor (loads only the coarsest mip levels), --refine-at N (the frame that asks for all of them, while frames
-// go on), --cycle-levels N (asks for other levels of every texture each N frames, and for all of them for the last third
-// of the measured frames), --texture PATH (that file in place of the generated one), --distinct (another file for each
-// texture and another sphere for each model, as in a real scene; without it the first one that the derived data cache
-// stores serves all others of the run), --no-cache, --cache-dir PATH (a directory beside the generated textures if not
-// given, never the user's; it is kept, so the second of two runs finds what the first one stored). Textures beyond the
-// number of objects are loaded but never drawn.
-// Exit codes: 0 success, 1 other error (a texture without the levels it was asked for is one), 2 bad arguments, 3 out of
-// memory.
+// levels of detail's error in pixels; 0 = off), --finest-lod N, --model PATH (that file, scaled to the spheres' size,
+// in place of them), --floor (under the objects, for their shadows), --outline (around every object), --dolly (scripts
+// the camera: after the warmup it approaches in steps back and forth, which with hysteresis switch few levels),
+// --texture-floor (loads only the coarsest mip levels), --refine-at N (the frame that asks for all of them, while
+// frames go on), --cycle-levels N (asks for other levels of every texture each N frames, and for all of them for the
+// last third of the measured frames), --texture PATH (that file in place of the generated one), --distinct (another
+// file for each texture and another sphere for each model, as in a real scene; without it the first one that the
+// derived data cache stores serves all others of the run), --cache-dir PATH (the cache's directory, as in every test
+// app; off without it. It is kept, so the second of two runs finds what the first one stored: delete it, or name
+// another one, to measure a run that stores), --no-cache (off all the same). Textures beyond the number of objects are
+// loaded but never drawn. Exit codes: 0 success, 1 other error (a texture without the levels it was asked for is one),
+// 2 bad arguments, 3 out of memory.
+#include "../common/testConfig.h"
 #include "LodReport.h"
 #include "TextureLevels.h"
 #include <source/components/assets/AssetManager.h>
@@ -96,7 +97,6 @@ namespace {
     float lodPixels = 1.0f;
     std::string model;
     std::string texture;
-    std::string cacheDirectory;
     bool raster = false;
     bool reload = false;
     bool floor = false;
@@ -158,8 +158,7 @@ namespace {
                  Options& options)
   {
     std::string* const path = flag == "--model" ? &options.model
-                              : flag == "--texture" ? &options.texture
-                              : flag == "--cache-dir" ? &options.cacheDirectory : nullptr;
+                              : flag == "--texture" ? &options.texture : nullptr;
 
     if (path != nullptr)
     {
@@ -987,13 +986,6 @@ namespace {
       },
       .memory {
         .deviceBudgetBytes = static_cast<uint64_t>(options.budgetMebibytes) * 1024 * 1024
-      },
-      .assets {
-        .cache {
-          .enabled = !options.noCache,
-          .directory = options.cacheDirectory.empty() ? generatedDirectory() / "cache"
-                                                      : std::filesystem::path(options.cacheDirectory)
-        }
       }
     };
   }
@@ -1082,7 +1074,9 @@ namespace {
   int run(const Options& options)
   {
     const Geometry sphere = createSphere(options.triangles);
-    vke::VulkanEngine renderer(createConfig(options));
+    vke::EngineConfig config = testConfig(createConfig(options));
+    config.assets.cache.enabled = config.assets.cache.enabled && !options.noCache;
+    vke::VulkanEngine renderer(config);
 
     const float depth = rowDepth(options, (objectCount(options) - 1) / gridColumns(options));
     const auto view = renderer.getRenderingManager()->createView(
@@ -1114,6 +1108,8 @@ namespace {
 
 int main(int argc, char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   suppressCrashDialogs();
 
   try

@@ -1,5 +1,6 @@
 #include "../common/gui.h"
 #include "../common/pipelineGui.h"
+#include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
@@ -85,11 +86,13 @@ std::shared_ptr<vke::RenderObject> createIconObject(const vke::VulkanEngine& ren
 // The hidden --cycle-pipelines switches the pipeline type every this many frames
 constexpr int CYCLE_FRAMES = 120;
 
-int main(const int argc, char** argv)
+int main(int argc, char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
-    vke::VulkanEngine renderer(ENGINE_CONFIG);
+    vke::VulkanEngine renderer(testConfig(ENGINE_CONFIG));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera(), .postProcess = parsePostProcessArgs(argc, argv) });
 

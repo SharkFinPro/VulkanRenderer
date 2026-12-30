@@ -1,3 +1,4 @@
+#include "../common/testConfig.h"
 #include "Bounds.h"
 #include "Checks.h"
 #include "Finish.h"
@@ -548,7 +549,7 @@ namespace {
 
   void runScript(const bool raster)
   {
-    vke::VulkanEngine renderer(createParticleEngineConfig(raster));
+    vke::VulkanEngine renderer(testConfig(createParticleEngineConfig(raster)));
 
     const auto sceneView = renderer.getRenderingManager()->createView({
       .name = "Scene View",
@@ -663,9 +664,11 @@ namespace {
 
 // --raster turns ray tracing off; --profile N measures N frames of 100,000 live particles instead of the checks, and
 // --fog-check shows the still scene of FogScene.h instead
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   Options options;
 
   if (!parseArguments(argc, argv, options))

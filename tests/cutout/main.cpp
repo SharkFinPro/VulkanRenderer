@@ -22,6 +22,7 @@
 // --texture-offset X --texture-scale S --texture-scroll V
 //                    offsets, scales and scrolls (in u, per second) the fence's texture
 // --frames N         runs N frames and exits
+#include "../common/testConfig.h"
 #include <source/VulkanEngine.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Model.h>
@@ -451,7 +452,7 @@ namespace {
 
   bool run(const Options& options)
   {
-    vke::VulkanEngine renderer(createConfig(options));
+    vke::VulkanEngine renderer(testConfig(createConfig(options)));
 
     const auto view = renderer.getRenderingManager()->createView({
       .name = "Scene View",
@@ -482,9 +483,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     return run(parseOptions(argc, argv)) ? EXIT_SUCCESS : EXIT_FAILURE;

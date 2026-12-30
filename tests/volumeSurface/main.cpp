@@ -22,6 +22,7 @@
 #include <source/components/lighting/lights/Light.h>
 #include <source/components/lighting/lights/SpotLight.h>
 #include "../common/shading.h"
+#include "../common/testConfig.h"
 #include "LargeScene.h"
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/components/renderingManager/RenderingManager.h>
@@ -1026,7 +1027,7 @@ namespace {
 
   [[nodiscard]] int run(const Options& options)
   {
-    vke::VulkanEngine renderer(createConfig());
+    vke::VulkanEngine renderer(testConfig(createConfig()));
 
     const auto sceneView = renderer.getRenderingManager()->createView(
       { .name = "Scene View", .camera = renderer.getCamera(), .shading = options.shading });
@@ -1104,6 +1105,8 @@ namespace {
 
 int main(int argc, char** argv)
 {
+  takeCacheFlag(argc, argv);
+
 #ifdef _MSC_VER
   // A failed assert or abort must not leave a modal dialog behind in a scripted run.
   _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);

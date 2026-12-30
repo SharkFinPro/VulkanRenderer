@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/testConfig.h"
 #include <source/VulkanEngine.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/renderingManager/renderer2D/Renderer2D.h>
@@ -206,7 +207,7 @@ namespace {
   // A scene fills the main window with no ImGui over it, so a capture shows the scene's own colors
   void run(const Scene* scene)
   {
-    vke::VulkanEngine renderer(engineConfigFor(scene));
+    vke::VulkanEngine renderer(testConfig(engineConfigFor(scene)));
 
     const auto sceneView = renderer.getRenderingManager()->createView({
       .name = "Scene View",
@@ -243,9 +244,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     run(parseScene(argc, argv));

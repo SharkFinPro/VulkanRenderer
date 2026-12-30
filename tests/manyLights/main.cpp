@@ -17,6 +17,7 @@
 // shades the view forward instead of deferred, whose G-buffer and lighting passes are in the GPU times. --view-size WxH
 // renders the view at that many pixels, however large the window is, and --taa turns temporal anti-aliasing on.
 #include "../common/shading.h"
+#include "../common/testConfig.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
@@ -800,7 +801,7 @@ namespace {
 
   bool run(const Options& options)
   {
-    vke::VulkanEngine renderer(engineConfig(options));
+    vke::VulkanEngine renderer(testConfig(engineConfig(options)));
 
     const auto view = createSceneView(renderer, options);
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
@@ -845,9 +846,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     return run(parseOptions(argc, argv)) ? EXIT_SUCCESS : EXIT_FAILURE;

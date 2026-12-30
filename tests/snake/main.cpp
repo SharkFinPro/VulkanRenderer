@@ -1,5 +1,6 @@
 #include "../common/gui.h"
 #include "../common/pipelineGui.h"
+#include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/AssetManager.h>
@@ -16,8 +17,11 @@ void populateLights(const vke::VulkanEngine& renderer,
 void animateWiggle(const std::shared_ptr<vke::RenderingManager>& renderingManager,
                    vke::SnakeParameters& parameters);
 
-int main()
+int main(int argc,
+         char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     const vke::EngineConfig engineConfig {
@@ -32,7 +36,7 @@ int main()
       }
     };
 
-    vke::VulkanEngine renderer(engineConfig);
+    vke::VulkanEngine renderer(testConfig(engineConfig));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
 

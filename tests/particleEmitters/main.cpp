@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -659,7 +660,7 @@ namespace {
   // Returns the number of failures
   int runApp(const Options& options)
   {
-    vke::VulkanEngine renderer(createEngineConfig(options));
+    vke::VulkanEngine renderer(testConfig(createEngineConfig(options)));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
     const auto secondView = createSecondView(renderer, options);
@@ -709,9 +710,11 @@ namespace {
   }
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   Options options;
 
   if (!parseArguments(argc, argv, options))
