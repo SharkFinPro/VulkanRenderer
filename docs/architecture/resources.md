@@ -315,9 +315,13 @@ neighboring pixels, over all uses of a texture in a frame:
 - `coords per pixel = world size of a pixel * UV density / object scale * texture scale`. The world size is
   `allowedLodErrorSquared` of the nearest point of the object's bounds to each view it is drawn in, at the view's
   corner, where pixels are closest together. The UV density is measured once when a `Model` is made: how far the
-  coordinates move along the direction a triangle stretches the texture most, for the most stretched triangle but for
-  0.1% of the area, which real models have as slivers. That is the axis an anisotropic sampler goes by, so grazing
-  angles need no term of their own. The level follows from it and the texture's shorter side.
+  coordinates move along the direction the most stretched triangle stretches the texture most. That is the axis an
+  anisotropic sampler goes by, so grazing angles need no term of their own. The level follows from it and the texture's
+  shorter side.
+- A triangle that shows less than 1/4096 of the texture across, as rounded corners make many in real models, counts by
+  the detail along that line, and one that shows a single point needs the coarsest level only: a model that takes its
+  colors from single texels of a texture with finer cells than the floor has should be pinned. 0.1% of the area may be
+  one level short of what it shows.
 - Each assumption errs toward the sharper level, by one or two levels for a typical model: a texture one level below
   its demand usually looks the same. The `textureResidency` headless test compares the formula with what an anisotropic
   sampler picks for random planes.
@@ -329,9 +333,9 @@ neighboring pixels, over all uses of a texture in a frame:
 - Shadow maps sample only the textures of cutouts, which therefore count for every view. Outlines sample them alike.
 
 Always demanded whole: textures shown through ImGui (`getImGuiTexture`), the sprites of particle systems, objects whose
-pipeline displaces or magnifies what it draws (`showsTexturesUnscaled`) and models without texture coordinates. A new
-use of a texture outside the object table must note its demand, or `noteWhole`. The foliage's leaf texture, fonts, cube
-maps, 3D textures and texture arrays are not managed.
+pipeline displaces or magnifies what it draws (`showsTexturesUnscaled`) and models whose texture coordinates are not
+finite. A new use of a texture outside the object table must note its demand, or `noteWhole`. The foliage's leaf
+texture, fonts, cube maps, 3D textures and texture arrays are not managed.
 
 **The policy** is `ResidencyPlanner` with the rules and numbers of `ResidencyPolicy.h`: engine-independent, simulated by
 the same headless test, and knowing assets by index and size only, so another kind of asset with levels can use it.

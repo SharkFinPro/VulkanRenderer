@@ -104,7 +104,7 @@ namespace vke {
     // Local-space bounds of the vertex positions.
     [[nodiscard]] const AABB& getBounds() const;
 
-    // How far at least the texture coordinates move over one unit of the surface, squared; 0 when they may not move at all
+    // How far at least the texture coordinates move over one unit of the surface, squared; 0 when that is not known
     // (UvDensity.h)
     [[nodiscard]] float getUvDensitySquared() const;
 

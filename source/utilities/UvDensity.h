@@ -16,21 +16,45 @@ namespace vke {
   // How far the texture coordinates move over a mesh's surface, which says how finely its textures can show. Engine
   // independent: checked by the textureResidency headless test.
 
-  // The part of a mesh's area whose triangles may be stretched more than leastUvDensitySquared says. Without it one
-  // sliver whose corners were rounded, as real models have, would make every texture of the model count as magnified.
+  // The part of a mesh's area whose triangles may be stretched further than leastUvDensitySquared says, and how much
+  // less their density may be than that, squared: one mip level. A model with a little of its surface in finer detail
+  // than the rest would make all of its textures count as magnified. That detail is one level short of what it shows at
+  // most, and only while memory is, as a texture is given a level more than it needs.
   inline constexpr double s_uvOutlierArea = 0.001;
+  inline constexpr float s_uvOutlierRatio = 4.0f;
+
+  // What of a texture is narrower than this shows no detail across: a texel of one 4096 wide, two of one 8192 wide. The
+  // triangles whose corners were rounded onto a line or a point of the texture, as real models have, are.
+  inline constexpr float s_uvDetail = 1.0f / 4096.0f;
+
+  // The density, squared, of what shows no detail at all, so that the coarsest level will do
+  inline constexpr float s_noUvDetail = 1.8446744e19f;
 
   // The least distance in texture coordinates that one unit along a triangle covers, squared, whichever way it goes:
   // the smaller singular value of the map from its plane to the texture. An anisotropic sampler picks the mip level by
-  // the shorter axis of a pixel's footprint, so it is this one that counts. 0 for a triangle that shows a point or a
-  // line of the texture. edgeArea is the length of the cross product of the edges, squared, and not 0.
+  // the shorter axis of a pixel's footprint, so it is this one that counts. For a triangle that shows a line of the
+  // texture it is the distance along that, and for one that shows a point s_noUvDetail. 0 when the coordinates are not
+  // finite. edgeArea is the length of the cross product of the edges, squared, and not 0.
   [[nodiscard]] inline float uvDensitySquared(const glm::vec3 edge1,
                                               const glm::vec3 edge2,
                                               const glm::vec2 uvEdge1,
                                               const glm::vec2 uvEdge2,
                                               const float edgeArea)
   {
+    const glm::vec2 uvEdge3 = uvEdge2 - uvEdge1;
     const float uvArea = uvEdge1.x * uvEdge2.y - uvEdge1.y * uvEdge2.x;
+    const float longest = std::max({ glm::dot(uvEdge1, uvEdge1), glm::dot(uvEdge2, uvEdge2),
+                                     glm::dot(uvEdge3, uvEdge3) });
+
+    if (!std::isfinite(uvArea) || !std::isfinite(longest))
+    {
+      return 0.0f;
+    }
+
+    if (longest < s_uvDetail * s_uvDetail)
+    {
+      return s_noUvDetail;
+    }
 
     // Both singular values squared: their sum and their product
     const float sum = (glm::dot(uvEdge1, uvEdge1) * glm::dot(edge2, edge2) -
@@ -39,7 +63,8 @@ namespace vke {
     const float product = uvArea * uvArea / edgeArea;
     const float larger = (sum + std::sqrt(std::max(sum * sum - 4.0f * product, 0.0f))) * 0.5f;
 
-    return larger > 0.0f ? product / larger : 0.0f;
+    // Its width is its height over the longest side
+    return uvArea * uvArea < longest * s_uvDetail * s_uvDetail ? larger : product / larger;
   }
 
   // The area of a mesh by the density of its triangles, in quarters of a power of two. The first holds 0 and what is next
@@ -97,9 +122,9 @@ namespace vke {
     }
   };
 
-  // A lower bound of uvDensitySquared over the triangles, rounded down by less than a sixth of a mip level, but for the
-  // most stretched s_uvOutlierArea of the area. 0 for a mesh without texture coordinates or area. Vertex has a pos and
-  // a texCoord.
+  // A lower bound of uvDensitySquared over the triangles, rounded down by less than a sixth of a mip level, but for what
+  // s_uvOutlierArea and s_uvOutlierRatio allow. s_noUvDetail, or somewhat less, for a mesh all of whose texture
+  // coordinates are the same, as without any. 0 for one without area. Vertex has a pos and a texCoord.
   template <typename Vertex>
   [[nodiscard]] float leastUvDensitySquared(const std::span<const Vertex> vertices,
                                             const std::span<const uint32_t> indices)
@@ -126,7 +151,7 @@ namespace vke {
                     std::sqrt(edgeArea));
     }
 
-    return histogram.leastWithout(s_uvOutlierArea);
+    return std::min(histogram.leastWithout(s_uvOutlierArea), histogram.leastWithout(0.0) * s_uvOutlierRatio);
   }
 
 } // namespace vke

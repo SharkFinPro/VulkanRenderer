@@ -66,17 +66,26 @@ namespace {
 
     check(close, "at any scale");
 
-    check(densityOf(std::array { triangle[0], triangle[1], Vertex { { 0, 4, 0 }, { 0.5f, 0 } } }) == 0.0f,
-          "a line of the texture stretched over a triangle has none");
-    check(densityOf(std::array { triangle[0], triangle[1], triangle[1] }) == 0.0f, "nor has a mesh without area");
-    check(densityOf({}) == 0.0f, "nor an empty one");
+    check(densityOf(std::array { triangle[0], triangle[1], triangle[1] }) == 0.0f, "a mesh without area has none");
+    check(densityOf({}) == 0.0f, "nor has an empty one");
 
     const float inf = std::numeric_limits<float>::infinity();
     check(densityOf(std::array { triangle[0], triangle[1], Vertex { { 0, 4, 0 }, { inf, 1 } } }) == 0.0f,
           "nor one with coordinates that are no numbers");
   }
 
-  void checkOutliers()
+  // The levels a texture of 4096 needs where a pixel covers the given distance of the surface
+  uint32_t levelsOf(const std::span<const Vertex> vertices,
+                    const float pixel)
+  {
+    vke::TextureDemand demand;
+    demand.note(vke::coordsPerPixelSquared(pixel * pixel, densityOf(vertices), 1.0f, { 1.0f, 1.0f }), true);
+
+    return vke::demandedMipLevels(demand, 4096, 4096, 13);
+  }
+
+  // Each a unit wide and high with all of the texture on it
+  std::vector<Vertex> plainTriangles()
   {
     std::vector<Vertex> vertices;
 
@@ -87,15 +96,56 @@ namespace {
       vertices.push_back({ { 0, 1, 0 }, { 0, 1 } });
     }
 
-    vertices[2].texCoord = { 0, 0 };
-    check(densityOf(vertices) == 1.0f, "one bad triangle in two thousand does not count");
+    return vertices;
+  }
+
+  // Triangles that show a line or a point of the texture
+  void checkCollapsed()
+  {
+    const auto withCorner = [](const glm::vec2 second, const glm::vec2 third) {
+      return std::array { Vertex { { 0, 0, 0 }, { 0.5f, 0.5f } }, Vertex { { 1, 0, 0 }, second },
+                          Vertex { { 0, 1, 0 }, third } };
+    };
+
+    const float line = densityOf(withCorner({ 0.75f, 0.5f }, { 0.5f, 0.5f }));
+    check(line <= 1.0f / 16.0f && line > 1.0f / 20.1f, "a line of the texture has the detail along it");
+
+    // Rounded coordinates of a line that is not along an axis
+    const float sliver = densityOf(withCorner({ 0.75f, 0.75f }, { 0.625f, 0.62501f }));
+    check(sliver > 1.0f / 16.0f, "and so has one with rounded corners");
+
+    const auto point = withCorner({ 0.5f, 0.5f }, { 0.5f, 0.5f });
+    check(levelsOf(point, 1.0e-6f) == 1, "a point has none, so the coarsest level will do");
+    check(levelsOf(point, 1.0e6f) == 1, "from any distance");
+
+    std::vector<Vertex> vertices = plainTriangles();
+    vertices[1].texCoord = vertices[2].texCoord = { 0, 0 };
+    vertices[5].texCoord = { 0.5f, 0 };
+    check(densityOf(vertices) > 0.7999f * 0.25f, "in a mesh neither makes the whole texture necessary");
+  }
+
+  // A small part of the surface with finer detail than the rest
+  void checkMixedDensity()
+  {
+    constexpr float pixel = 1.0f / 256.0f;
+
+    std::vector<Vertex> vertices = plainTriangles();
+    const uint32_t rest = levelsOf(vertices, pixel);
+
+    // Eight times as many pixels for each texel, so three levels more
+    vertices[1].texCoord = { 0.125f, 0 };
+    vertices[2].texCoord = { 0, 0.125f };
+    const uint32_t bounded = levelsOf(vertices, pixel);
+    check(bounded == rest + 2, "a twentieth of a percent of the surface is a level short at most (" +
+                               std::to_string(bounded) + " levels, " + std::to_string(rest) + " without it)");
 
     for (size_t i = 0; i < 30; i += 3)
     {
+      vertices[i + 1].texCoord = { 0.125f, 0 };
       vertices[i + 2].texCoord = { 0, 0.125f };
     }
 
-    check(densityOf(vertices) < 0.02f, "ten do");
+    check(levelsOf(vertices, pixel) == rest + 3, "and half a percent none");
   }
 
   void checkLevels()
@@ -140,6 +190,14 @@ namespace {
 
       return solution.x > 0.0f ? std::optional(uv1 * solution.y + uv2 * solution.z) : std::nullopt;
     }
+
+    // Whether it has so little of the texture across that this counts as a line
+    [[nodiscard]] bool showsLine() const
+    {
+      const float longest = std::max({ glm::length(uv1), glm::length(uv2), glm::length(uv2 - uv1) });
+
+      return std::abs(uv1.x * uv2.y - uv1.y * uv2.x) < longest * vke::s_uvDetail * 1.01f;
+    }
   };
 
   // The finest level an anisotropic sampler reads for a pixel: the shorter axis of its footprint sets it
@@ -171,7 +229,7 @@ namespace {
     const auto right = plane.coordinates(direction + glm::vec3(pixelSize, 0, 0));
     const auto below = plane.coordinates(direction + glm::vec3(0, pixelSize, 0));
 
-    if (!here || !right || !below || density < 1.0e-6f ||
+    if (!here || !right || !below || density < 1.0e-6f || plane.showsLine() ||
         std::abs(glm::dot(glm::normalize(cross), direction)) < 0.05f)
     {
       return std::nullopt;
@@ -251,7 +309,8 @@ namespace {
 void checkDemand()
 {
   checkDensity();
-  checkOutliers();
+  checkCollapsed();
+  checkMixedDensity();
   checkLevels();
   checkAgainstSampler();
   checkObject();
