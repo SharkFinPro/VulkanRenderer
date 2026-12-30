@@ -1,5 +1,6 @@
 #include "ModelLodBuilder.h"
 #include "Model.h"
+#include "components/assets/cache/DerivedDataCache.h"
 #include "components/uploadQueue/UploadQueue.h"
 #include "utilities/UploadSchedule.h"
 #include <algorithm>
@@ -60,7 +61,13 @@ namespace vke {
 
   void ModelLodBuilder::add(const std::shared_ptr<Model>& model)
   {
-    if (model->getTriangleCount() < s_minModelLodTriangles || model->hasLevels())
+    if (model->hasLevels())
+    {
+      awaitCache(model);
+      return;
+    }
+
+    if (model->getTriangleCount() < s_minModelLodTriangles)
     {
       return;
     }
@@ -90,7 +97,46 @@ namespace vke {
       uploadFinished();
     }
 
+    if (!m_storing.empty())
+    {
+      releaseStored();
+    }
+
     startBuilds();
+  }
+
+  void ModelLodBuilder::awaitCache(const std::shared_ptr<Model>& model)
+  {
+    if (model->m_sourceHold.receipt)
+    {
+      m_storing.push_back({ .model = model, .receipt = model->m_sourceHold.receipt });
+    }
+  }
+
+  void ModelLodBuilder::releaseStored()
+  {
+    std::erase_if(m_storing, [this](const Storing& storing) {
+      if (storing.receipt->getState() == CacheReceipt::State::waiting)
+      {
+        return false;
+      }
+
+      if (const std::shared_ptr<Model> model = storing.model.lock())
+      {
+        freeLater(model->releaseSource());
+      }
+
+      return true;
+    });
+  }
+
+  template <typename T>
+  void ModelLodBuilder::freeLater(T freed) const
+  {
+    if (const std::shared_ptr<JobPool> pool = m_jobPool.lock())
+    {
+      pool->submit(Job([freed = std::move(freed)] {}), jobPriority);
+    }
   }
 
   void ModelLodBuilder::cancel() const
@@ -140,7 +186,7 @@ namespace vke {
 
     // The pool drops a job it was told is cancelled without running it, so the job checks the token itself: every one
     // that runs reports a result, which is what ends the build
-    pool.submit(Job([id = build.id, source = model->m_source, cancellation = build.cancellation,
+    pool.submit(Job([id = build.id, source = model->getSource(), cancellation = build.cancellation,
                      results = m_results] {
       results->push({ .id = id, .made = tryMake(source, cancellation) });
     }), jobPriority);
@@ -210,21 +256,18 @@ namespace vke {
     const auto build = std::ranges::find(m_builds, m_finished.front().id, &Build::id);
 
     MadeLevels& made = m_finished.front().made;
-    std::shared_ptr<const void> geometry;
 
-    if (const std::shared_ptr<Model> model = build->model.lock(); model && !made.levels.empty())
+    if (const std::shared_ptr<Model> model = build->model.lock())
     {
-      geometry = model->settleSource(made);
+      // Nothing was made without memory for it, and it is not tried again
+      model->settleSource(made);
+      awaitCache(model);
     }
 
     m_trianglesInFlight -= build->triangles;
     m_builds.erase(build);
 
-    // Giving back tens of megabytes takes milliseconds, so a worker does it
-    if (const std::shared_ptr<JobPool> pool = m_jobPool.lock())
-    {
-      pool->submit(Job([freed = std::move(made), geometry = std::move(geometry)] {}), jobPriority);
-    }
+    freeLater(std::move(made));
 
     m_finished.pop_front();
     m_uploadedIndices = 0;

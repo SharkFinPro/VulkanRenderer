@@ -18,8 +18,16 @@ namespace vke {
     constexpr size_t s_levelNumbers = 3;
     constexpr size_t s_vertexNumbers = 8;
 
+    // Changes with what the sections hold
+    constexpr uint64_t s_packedVersion = 2;
+
     // The sections of all levels' vertices, and of their indices, follow each other after the first
-    static_assert(1 + 2 * (s_maxModelLods + 1) <= s_maxCacheSections);
+    [[nodiscard]] constexpr size_t orderSection(const size_t levelCount)
+    {
+      return 1 + 2 * levelCount;
+    }
+
+    static_assert(orderSection(s_maxModelLods + 1) < s_maxCacheSections);
 
     [[nodiscard]] std::vector<uint32_t> storedLevels(const std::span<const ModelLevel> levels)
     {
@@ -128,20 +136,27 @@ namespace vke {
       return numbers;
     }
 
+    // Whether the entry is of a model with these levels
+    [[nodiscard]] bool hasLevels(CacheFileReader& reader,
+                                 const std::span<const ModelLevel> levels)
+    {
+      const auto [vertexCount, indexCount, storedCount, unused] = reader.getInfo();
+
+      return vertexCount == levels.front().vertexCount && indexCount == levels.front().indexCount &&
+             storedCount == levels.size() && reader.getSectionCount() == orderSection(levels.size()) + 1 &&
+             readNumbers(reader, 0, 1, levels.size() * s_levelNumbers) == storedLevels(levels);
+    }
+
     [[nodiscard]] std::optional<PackedModel> readModel(CacheFileReader& reader,
                                                        const std::span<const ModelLevel> levels,
                                                        const uint32_t finest)
     {
-      const size_t levelCount = levels.size();
-      const auto [vertexCount, indexCount, storedCount, unused] = reader.getInfo();
-
-      if (vertexCount != levels.front().vertexCount || indexCount != levels.front().indexCount ||
-          storedCount != levelCount || reader.getSectionCount() != 1 + 2 * levelCount ||
-          readNumbers(reader, 0, 1, levelCount * s_levelNumbers) != storedLevels(levels))
+      if (!hasLevels(reader, levels))
       {
         return std::nullopt;
       }
 
+      const size_t levelCount = levels.size();
       const size_t readCount = levelCount - finest;
       const ModelLevel& level = levels[finest];
 
@@ -160,6 +175,96 @@ namespace vke {
       return model;
     }
 
+    // Whether each of the numbers below their count is there once
+    [[nodiscard]] bool isOrder(const std::vector<uint32_t>& numbers)
+    {
+      std::vector<bool> found(numbers.size());
+
+      for (const uint32_t number : numbers)
+      {
+        if (number >= numbers.size() || found[number])
+        {
+          return false;
+        }
+
+        found[number] = true;
+      }
+
+      return true;
+    }
+
+    // Puts the vertices back where the model had them
+    [[nodiscard]] std::optional<ModelGeometry> readGeometry(CacheFileReader& reader,
+                                                            const std::span<const ModelLevel> levels)
+    {
+      if (!hasLevels(reader, levels))
+      {
+        return std::nullopt;
+      }
+
+      const size_t vertexCount = levels.front().vertexCount;
+      const std::vector<Vertex> packed = loadedVertices(readNumbers(reader, 1, levels.size(),
+                                                                    vertexCount * s_vertexNumbers));
+      std::vector<uint32_t> order = readNumbers(reader, orderSection(levels.size()), 1, vertexCount);
+
+      ModelGeometry geometry;
+      // Of the finest level, which is the last
+      geometry.indices = readNumbers(reader, orderSection(levels.size()) - 1, 1, levels.front().indexCount);
+      swapToLittleEndian(order);
+      swapToLittleEndian(geometry.indices);
+
+      if (packed.empty() || order.size() != packed.size() || geometry.indices.empty() || !isOrder(order) ||
+          std::ranges::max(geometry.indices) >= packed.size())
+      {
+        return std::nullopt;
+      }
+
+      geometry.vertices.resize(packed.size());
+
+      for (size_t i = 0; i < packed.size(); ++i)
+      {
+        geometry.vertices[order[i]] = packed[i];
+      }
+
+      for (uint32_t& index : geometry.indices)
+      {
+        index = order[index];
+      }
+
+      return geometry;
+    }
+
+    // What read makes of the entry, which is worth keeping if that is anything
+    template <typename Read>
+    [[nodiscard]] auto readEntry(DerivedDataCache& cache,
+                                 const CacheKey& key,
+                                 const Read& read) -> decltype(read(std::declval<CacheFileReader&>()))
+    {
+      try
+      {
+        std::optional<CacheFileReader> reader = cache.find(key);
+
+        if (!reader)
+        {
+          return std::nullopt;
+        }
+
+        auto model = read(*reader);
+
+        if (model)
+        {
+          cache.countHit(key, reader->getBytesRead());
+        }
+
+        return model;
+      }
+      catch (const std::exception&)
+      {
+        // No memory for it, which importing the model may find or say it lacks
+        return std::nullopt;
+      }
+    }
+
   } // namespace
 
   CacheKey packedModelCacheKey(const uint64_t contentName)
@@ -168,19 +273,21 @@ namespace vke {
     return {
       .kind = CacheKind::packedModel,
       .name = Hash64().update(static_cast<uint64_t>(CacheKind::packedModel)).update(contentName).digest(),
-      .stamp = modelLodVersion()
+      .stamp = Hash64().update(modelLodVersion()).update(s_packedVersion).digest()
     };
   }
 
   void cachePackedModel(DerivedDataCache& cache,
                         const CacheKey& key,
                         const std::span<const ModelLevel> levels,
-                        const PackedModel& model)
+                        const PackedModel& model,
+                        const std::shared_ptr<CacheReceipt>& receipt)
   {
     struct Stored {
       std::vector<uint32_t> levels;
       std::vector<uint32_t> vertices;
       std::vector<uint32_t> indices;
+      std::vector<uint32_t> order;
     };
 
     try
@@ -189,7 +296,9 @@ namespace vke {
       stored->levels = storedLevels(levels);
       stored->vertices = storedVertices(model.vertices);
       stored->indices = model.indices;
+      stored->order = model.modelVertices;
       swapToLittleEndian(stored->indices);
+      swapToLittleEndian(stored->order);
 
       std::vector<std::span<const unsigned char>> sections;
       appendSections(sections, stored->levels, 1, [&](size_t) { return stored->levels.size(); });
@@ -199,18 +308,20 @@ namespace vke {
       appendSections(sections, stored->indices, levels.size(), [&](const size_t level) {
         return static_cast<size_t>(firstPackedIndex(levels, static_cast<uint32_t>(level))) + levels[level].indexCount;
       });
+      appendSections(sections, stored->order, 1, [&](size_t) { return stored->order.size(); });
 
       cache.write({
         .key = key,
         .info = { levels.front().vertexCount, levels.front().indexCount, static_cast<uint32_t>(levels.size()), 0 },
         .sections = std::move(sections),
         .owner = stored
-      });
+      }, receipt);
     }
     catch (const std::exception&)
     {
       // No memory for a copy of it
       cache.countNotStored();
+      finishReceipt(receipt, CacheReceipt::State::dropped);
     }
   }
 
@@ -219,23 +330,14 @@ namespace vke {
                                              const std::span<const ModelLevel> levels,
                                              const uint32_t finest)
   {
-    try
-    {
-      std::optional<CacheFileReader> reader = cache.find(key);
-      std::optional<PackedModel> model = reader ? readModel(*reader, levels, finest) : std::nullopt;
+    return readEntry(cache, key, [&](CacheFileReader& reader) { return readModel(reader, levels, finest); });
+  }
 
-      if (model)
-      {
-        cache.countHit(key, reader->getBytesRead());
-      }
-
-      return model;
-    }
-    catch (const std::exception&)
-    {
-      // No memory for it, which importing the model may find or say it lacks
-      return std::nullopt;
-    }
+  std::optional<ModelGeometry> readCachedGeometry(DerivedDataCache& cache,
+                                                  const CacheKey& key,
+                                                  const std::span<const ModelLevel> levels)
+  {
+    return readEntry(cache, key, [levels](CacheFileReader& reader) { return readGeometry(reader, levels); });
   }
 
 } // namespace vke

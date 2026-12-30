@@ -5,17 +5,42 @@
 #include "components/assets/cache/DerivedDataCache.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
+#include <exception>
+#include <filesystem>
 #include <optional>
 #include <stdexcept>
 #include <utility>
 
 namespace vke {
 
+  std::string absoluteModelPath(const std::string& path)
+  {
+    try
+    {
+      const std::u8string absolute = std::filesystem::absolute(std::u8string(path.begin(), path.end())).u8string();
+
+      return { absolute.begin(), absolute.end() };
+    }
+    catch (const std::exception&)
+    {
+      return path;
+    }
+  }
+
   std::shared_ptr<const ModelGeometry> loadGeometry(const ModelSource& source)
   {
     if (source.geometry)
     {
       return source.geometry;
+    }
+
+    if (!source.packedLevels.empty())
+    {
+      if (std::optional<ModelGeometry> cached = readCachedGeometry(*source.cache, packedModelCacheKey(source.contentName),
+                                                                   source.packedLevels))
+      {
+        return std::make_shared<const ModelGeometry>(std::move(*cached));
+      }
     }
 
     ImportedModel imported = importModel(source.path, source.orientation);
@@ -37,7 +62,15 @@ namespace vke {
     const std::vector<Vertex>& vertices = source.geometry->vertices;
     const std::vector<uint32_t>& indices = source.geometry->indices;
 
-    MadeLevels made { .lods = loadModelLods(vertices, indices, source.cache.get(), cancellation) };
+    MadeLevels made;
+    made.packed = !keepsGeometry(!source.path.empty(), source.cache != nullptr, indices.size() / 3);
+
+    if (source.cache && indices.size() / 3 >= s_minCachedLodTriangles)
+    {
+      made.receipt = std::make_shared<CacheReceipt>();
+    }
+
+    made.lods = loadModelLods(vertices, indices, source.cache.get(), cancellation, made.packed ? nullptr : made.receipt);
 
     if (cancellation.isCancelled())
     {
@@ -45,22 +78,58 @@ namespace vke {
     }
 
     made.levels = describeLevels(vertices.size(), indices, made.lods);
-    made.stored = !keepsGeometry(!source.path.empty(), source.cache != nullptr, indices.size() / 3);
 
-    if (made.stored)
+    if (made.packed)
     {
       made.contentName = modelLodCacheKey(vertices, indices).name;
 
       const CacheKey key = packedModelCacheKey(made.contentName);
 
-      // One that does not change its levels never needs it
-      if (!made.lods.levels.empty() && !source.cache->find(key))
+      if (source.cache->find(key))
       {
-        cachePackedModel(*source.cache, key, made.levels, packModel(vertices, indices, made.lods, 0));
+        made.receipt->finish(CacheReceipt::State::stored);
+      }
+      else
+      {
+        cachePackedModel(*source.cache, key, made.levels, packModel(vertices, indices, made.lods, 0), made.receipt);
       }
     }
 
     return made;
+  }
+
+  SourceHold settleSource(ModelSource& source,
+                          MadeLevels& made)
+  {
+    source.contentName = made.contentName;
+    source.lods = std::make_shared<const ModelLods>(std::move(made.lods));
+
+    return {
+      .receipt = std::move(made.receipt),
+      .packedLevels = made.packed ? std::move(made.levels) : std::vector<ModelLevel> {}
+    };
+  }
+
+  ReleasedSource releaseSource(ModelSource& source,
+                               SourceHold& hold,
+                               const bool keepsGeometry)
+  {
+    ReleasedSource released;
+
+    if (!hold.receipt || hold.receipt->getState() != CacheReceipt::State::stored)
+    {
+      return released;
+    }
+
+    released.lods = std::exchange(source.lods, nullptr);
+
+    if (!hold.packedLevels.empty())
+    {
+      source.packedLevels = std::move(hold.packedLevels);
+      released.geometry = keepsGeometry ? nullptr : std::exchange(source.geometry, nullptr);
+    }
+
+    return released;
   }
 
   namespace {
@@ -91,6 +160,7 @@ namespace vke {
         return packModel(geometry->vertices, geometry->indices, used, finest);
       }
 
+      // The entry is gone
       PackedModel packed = packModel(geometry->vertices, geometry->indices, used, 0);
 
       cachePackedModel(*source.cache, packedModelCacheKey(source.contentName), levels, packed);
@@ -111,7 +181,7 @@ namespace vke {
       return {};
     }
 
-    if (!source.geometry && source.cache)
+    if (!source.packedLevels.empty())
     {
       const CacheKey key = packedModelCacheKey(source.contentName);
 

@@ -12,10 +12,12 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <vector>
@@ -25,6 +27,7 @@ namespace vke {
   class CommandBuffer;
   class LogicalDevice;
   class UploadQueue;
+  struct UploadBlasBuild;
   struct UploadState;
 
   // Which levels to load a model with
@@ -33,7 +36,11 @@ namespace vke {
     uint32_t finest = 0;
     // What they may take. The model gets the finest level that fits, and the ones that never leave whatever this says.
     uint64_t maxBytes = std::numeric_limits<uint64_t>::max();
+    // The same with what only making them takes
+    uint64_t maxPeakBytes = std::numeric_limits<uint64_t>::max();
     std::shared_ptr<DerivedDataCache> cache;
+    // Whether the CPU keeps the geometry whatever the cache has
+    bool keepsGeometry = false;
   };
 
   // How the last change of a model's resident levels stands, whether the application asked for it or the engine did
@@ -85,9 +92,12 @@ namespace vke {
               uint32_t level = 0) const;
 
     // The whole model on the CPU, as it was loaded, whatever the GPU holds. A model from a file lets go of it once its
-    // levels of detail were made and the derived data cache has it. This, getVertices and getIndices then read the file
-    // again, once, and keep it for good; without the file, or with another model in it by now, they throw
-    // std::runtime_error. Frame thread only.
+    // levels of detail were made and the derived data cache is known to have it. The first call of this, getVertices or
+    // getIndices reads it again then, on the calling thread: some milliseconds per hundred thousand triangles from the
+    // cache, or as long as importing the file where the entry is gone. From then on it stays for good, so later calls
+    // cost nothing and references last as long as the model. Call it once after loading, or set
+    // EngineConfig::Assets::Residency::keepModelGeometry, where that would come at a bad time. Throws std::runtime_error
+    // when neither the cache nor the file has the model any more. Any thread.
     [[nodiscard]] const std::shared_ptr<const ModelGeometry>& getGeometry() const;
 
     // How many levels coarser than the model itself can be drawn; 0 until they were made and uploaded
@@ -165,6 +175,11 @@ namespace vke {
       };
 
       ModelBuffers buffers;
+      // Of the acceleration structure, until the last part takes it along. Made with the buffers, so that a change that
+      // lacks memory lacks it before anything is uploaded.
+      std::shared_ptr<UploadBlasBuild> build;
+      // The build's scratch memory, while there is some
+      uint64_t scratchBytes = 0;
       uint32_t finest = 0;
       // Of the vertices, then the indices
       uint64_t uploadedBytes = 0;
@@ -177,10 +192,17 @@ namespace vke {
     // Whether it is known by now which coarser levels there are, if any
     bool m_levelsSettled = false;
 
-    // Mutable, as reading the geometry again is no change anyone sees
+    // Mutable, as reading the geometry again is no change anyone sees. Guarded by m_sourceMutex, which is never held for
+    // longer than a copy.
     mutable ModelSource m_source;
-    // Set by whoever asked for the geometry, which may keep references to it
-    mutable bool m_keepsSource = false;
+    mutable std::mutex m_sourceMutex;
+    // One caller of getGeometry reads it, and the others wait for that
+    mutable std::mutex m_loadMutex;
+    // Set by whoever asked for the geometry, which may keep references to it. The source's geometry is there then and
+    // never changes again.
+    mutable std::atomic<bool> m_keepsSource = false;
+    // What it keeps until the cache has it
+    SourceHold m_sourceHold;
 
     AABB m_bounds;
     float m_uvDensitySquared = 0.0f;
@@ -192,7 +214,6 @@ namespace vke {
     std::vector<float> m_lodErrorsSquared;
 
     ModelBuffers m_buffers;
-    uint32_t m_finestLevel = 0;
     // Whether a change made the buffers. Frames in flight may still write them then, also when none draws the model.
     bool m_streamed = false;
     // Where each level's indices are in the buffer that has them
@@ -207,7 +228,9 @@ namespace vke {
     uint64_t m_countedResidentBytes = 0;
     uint64_t m_countedFullBytes = 0;
 
+    // From here to the change's id is what ResidencyManager reads of thousands of models, so it is close together
     GeometryDemand m_demand;
+    uint32_t m_finestLevel = 0;
 
     // ModelStreamer's, kept here so that it need not search for them. The id is that of its change while the status is
     // changing.
@@ -231,6 +254,15 @@ namespace vke {
     // that is the model itself.
     [[nodiscard]] bool createCoarserBuffers(vk::CommandPool commandPool,
                                             const ModelLevelsNeeded& needed);
+
+    // The finest of the levels that may be loaded
+    [[nodiscard]] uint32_t chooseLevel(std::span<const ModelLevel> levels,
+                                       const ModelLevelsNeeded& needed) const;
+
+    // Whether the level and all coarser ones may be loaded
+    [[nodiscard]] bool fits(std::span<const ModelLevel> levels,
+                            uint32_t finest,
+                            const ModelLevelsNeeded& needed) const;
 
     [[nodiscard]] ModelGeometryView viewOf(const PackedModel& packed) const;
 
@@ -258,22 +290,28 @@ namespace vke {
     // the buffer.
     void dropLods();
 
-    // Keeps of the geometry what the levels are made of again, and returns what need not be kept, to be freed elsewhere
-    [[nodiscard]] std::shared_ptr<const void> settleSource(MadeLevels& made);
+    // For jobs, and whatever else reads it without holding the mutex
+    [[nodiscard]] ModelSource getSource() const;
+
+    // Keeps what the levels are made of again, all of it until the cache has some
+    void settleSource(MadeLevels& made);
+
+    // Lets go of what the cache has once it said how that went, and returns it to be freed elsewhere
+    [[nodiscard]] ReleasedSource releaseSource();
 
     // The steps of a change of the resident levels, for ModelStreamer. Until finishChange the model shows what it did.
     // Dropping the model at any step is safe.
 
-    // Creates buffers for the levels packed. Returns false without memory for them.
+    // Creates everything for the levels packed but what their parts are staged in. Returns false without memory for that.
     [[nodiscard]] bool beginChange(const PackedModel& packed);
 
     [[nodiscard]] uint64_t getChangeBytesLeft(const PackedModel& packed) const;
 
-    // Of the change's buffers; 0 without one
+    // Of all it has allocated beside what is resident; 0 without one
     [[nodiscard]] uint64_t getChangeBytes() const;
 
     // Enqueues at most allowedBytes more of the geometry, and with the last of it the build. Returns false without
-    // memory for that, and the change is then dropped.
+    // memory to stage that in, and the change is then dropped.
     [[nodiscard]] bool uploadChange(const PackedModel& packed,
                                     uint64_t allowedBytes,
                                     UploadQueue& uploadQueue);

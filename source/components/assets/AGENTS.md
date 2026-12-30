@@ -15,9 +15,9 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
   So are a `RenderObject`'s scrolled distance (`advanceTextureScroll`) and level of detail (`getLodState`).
 - `Model`'s `ModelGeometry` never changes after creation: jobs read it on worker threads and share its ownership. It may
   be gone from the CPU, so internal code reads `getBounds`, `getTriangleCount` and the like, never `getGeometry`, which
-  imports the file again and keeps it. A job never holds a `Model`, and its result reaches one only on the frame
-  thread
-  (`ModelLodBuilder::update`). `ModelLod.cpp` and `VertexSnap.cpp` stay free of the engine (`modelLod` check).
+  reads it again and keeps it. It goes only once a `CacheReceipt` says the cache has it. `m_source` is read by any
+  thread, so take a copy with `getSource`. A job never holds a `Model`, and its result reaches one only on the frame
+  thread (`ModelLodBuilder::update`). `ModelLod.cpp` and `VertexSnap.cpp` stay free of the engine (`modelLod` check).
 - A `Model`'s buffers and BLAS can be replaced between frames by those of fewer or more levels of detail
   (`ModelStreamer`), so keep no buffer, address or index count of one across frames. A new user of a model's triangles
   draws them at `getFinestResidentLevel` or notes its demand (`Model::getDemand`). `ModelLevels`, `ModelSource` and

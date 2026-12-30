@@ -69,6 +69,17 @@ namespace vke {
                                                 const ModelGeometryView& geometry,
                                                 MemoryRecovery recovery);
 
+  // What the build of a model's acceleration structure takes until it is compacted
+  struct BlasBuildBytes {
+    uint64_t storage = 0;
+    uint64_t scratch = 0;
+  };
+
+  // Of an acceleration structure with so many triangles; nothing on a device without
+  [[nodiscard]] BlasBuildBytes getBlasBuildBytes(const LogicalDevice& logicalDevice,
+                                                 uint32_t vertexCount,
+                                                 uint32_t triangleCount);
+
   // Creates the buffers' acceleration structure and what the upload queue needs to build it
   [[nodiscard]] UploadBlasBuild createModelBlas(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                                 ModelBuffers& buffers,

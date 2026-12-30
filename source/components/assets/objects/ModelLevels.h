@@ -32,6 +32,9 @@ namespace vke {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     uint32_t finest = 0;
+    // The number each vertex had in the model, for the cache to give that back as it was. Only packModel sets it, and
+    // only with all levels.
+    std::vector<uint32_t> modelVertices;
   };
 
   // Levels with this many triangles or fewer never leave: all of them together are smaller than one that does

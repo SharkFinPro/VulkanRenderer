@@ -47,6 +47,22 @@ namespace vke {
         return gathered;
       }
 
+      // The vertex that has each number
+      [[nodiscard]] std::vector<uint32_t> inverse() const
+      {
+        std::vector<uint32_t> inverted(m_count);
+
+        for (uint32_t i = 0; i < m_numbers.size(); ++i)
+        {
+          if (m_numbers[i] != s_unused)
+          {
+            inverted[m_numbers[i]] = i;
+          }
+        }
+
+        return inverted;
+      }
+
     private:
       std::vector<uint32_t> m_numbers;
       uint32_t m_count = 0;
@@ -131,6 +147,11 @@ namespace vke {
 
     packed.vertices = numbers.gather(vertices);
 
+    if (finest == 0)
+    {
+      packed.modelVertices = numbers.inverse();
+    }
+
     return packed;
   }
 
@@ -145,6 +166,7 @@ namespace vke {
 
     model.vertices.resize(levels[finest].vertexCount);
     model.indices.resize(static_cast<size_t>(indexCountDownTo(levels, finest)));
+    model.modelVertices = {};
     model.finest = finest;
   }
 

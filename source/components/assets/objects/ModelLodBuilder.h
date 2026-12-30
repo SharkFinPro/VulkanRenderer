@@ -16,9 +16,9 @@ namespace vke {
   class UploadQueue;
 
   // Gives models their coarser levels of detail while they are drawn without: generated on the job pool, or read from
-  // the derived data cache there, and uploaded through the upload queue. The model lets go of its geometry then, where it
-  // can (keepsGeometry). Frame thread only. A job holds the model's geometry and the results queue, never the model,
-  // which the application may release at any time.
+  // the derived data cache there, and uploaded through the upload queue. The model lets go of its geometry once the
+  // cache has it, where it can (keepsGeometry). Frame thread only. A job holds the model's geometry and the results
+  // queue, never the model, which the application may release at any time.
   class ModelLodBuilder {
   public:
     ModelLodBuilder(std::weak_ptr<JobPool> jobPool,
@@ -31,8 +31,7 @@ namespace vke {
     ModelLodBuilder& operator=(const ModelLodBuilder&) = delete;
 
     // Remembers a new model for the next update, so that loading many before a frame does not share the CPU and memory
-    // with the first ones' jobs. Does nothing for one too small for levels, or that has
-    // them already.
+    // with the first ones' jobs. Nothing is made for one too small for levels, or that has them already.
     void add(const std::shared_ptr<Model>& model);
 
     // Off by default. While off no model is started on, but the ones added are remembered for when it is turned on.
@@ -60,6 +59,12 @@ namespace vke {
       size_t triangles = 0;
     };
 
+    // A model whose source keeps what the cache does not have yet
+    struct Storing {
+      std::weak_ptr<Model> model;
+      std::shared_ptr<CacheReceipt> receipt;
+    };
+
     std::weak_ptr<JobPool> m_jobPool;
     std::shared_ptr<UploadQueue> m_uploadQueue;
 
@@ -78,6 +83,17 @@ namespace vke {
     // Finished and waiting for their share of a frame's uploads, and how many indices of the first one had theirs
     std::deque<Result> m_finished;
     size_t m_uploadedIndices = 0;
+
+    std::vector<Storing> m_storing;
+
+    // Has the model let go of what the cache stores once it did
+    void awaitCache(const std::shared_ptr<Model>& model);
+
+    void releaseStored();
+
+    // Frees something on a worker: giving back tens of megabytes takes milliseconds
+    template <typename T>
+    void freeLater(T freed) const;
 
     void startBuilds();
 

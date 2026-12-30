@@ -44,6 +44,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/ModelSource.h
     components/assets/objects/ModelStreamer.cpp
     components/assets/objects/ModelStreamer.h
+    components/assets/objects/ModelStreaming.h
     components/assets/objects/PackedModelCache.cpp
     components/assets/objects/PackedModelCache.h
     components/assets/objects/RenderObject.cpp

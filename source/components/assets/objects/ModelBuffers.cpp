@@ -72,6 +72,27 @@ namespace vke {
       commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
     }
 
+    vk::AccelerationStructureBuildSizesInfoKHR getBlasSizes(const LogicalDevice& logicalDevice,
+                                                            const vk::AccelerationStructureGeometryTrianglesDataKHR& data,
+                                                            const uint32_t triangleCount)
+    {
+      const vk::AccelerationStructureGeometryKHR triangles {
+        .geometryType = vk::GeometryTypeKHR::eTriangles,
+        .geometry = data,
+        .flags = vk::GeometryFlagBitsKHR::eOpaque
+      };
+
+      const vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {
+        .type = vk::AccelerationStructureTypeKHR::eBottomLevel,
+        .flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace |
+                 vk::BuildAccelerationStructureFlagBitsKHR::eAllowCompaction,
+        .geometryCount = 1,
+        .pGeometries = &triangles
+      };
+
+      return logicalDevice.getAccelerationStructureBuildSizes(buildGeometryInfo, triangleCount);
+    }
+
     ModelBlas createBlas(const std::shared_ptr<LogicalDevice>& logicalDevice,
                          const vk::DeviceSize size,
                          const MemoryRecovery recovery)
@@ -282,25 +303,29 @@ namespace vke {
     return buffers;
   }
 
+  BlasBuildBytes getBlasBuildBytes(const LogicalDevice& logicalDevice,
+                                   const uint32_t vertexCount,
+                                   const uint32_t triangleCount)
+  {
+    if (!logicalDevice.getPhysicalDevice()->supportsRayTracing())
+    {
+      return {};
+    }
+
+    // The addresses do not matter for the sizes
+    ModelBuffers buffers;
+    buffers.vertexCount = vertexCount;
+
+    const auto sizes = getBlasSizes(logicalDevice, buffers.getTriangles(), triangleCount);
+
+    return { .storage = sizes.accelerationStructureSize, .scratch = sizes.buildScratchSize };
+  }
+
   UploadBlasBuild createModelBlas(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                   ModelBuffers& buffers,
                                   const MemoryRecovery recovery)
   {
-    const vk::AccelerationStructureGeometryKHR triangles {
-      .geometryType = vk::GeometryTypeKHR::eTriangles,
-      .geometry = buffers.getTriangles(),
-      .flags = vk::GeometryFlagBitsKHR::eOpaque
-    };
-
-    const vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {
-      .type = vk::AccelerationStructureTypeKHR::eBottomLevel,
-      .flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace |
-               vk::BuildAccelerationStructureFlagBitsKHR::eAllowCompaction,
-      .geometryCount = 1,
-      .pGeometries = &triangles
-    };
-
-    const auto sizes = logicalDevice->getAccelerationStructureBuildSizes(buildGeometryInfo, buffers.indexCount / 3);
+    const auto sizes = getBlasSizes(*logicalDevice, buffers.getTriangles(), buffers.indexCount / 3);
 
     buffers.blas = createBlas(logicalDevice, sizes.accelerationStructureSize, recovery);
 

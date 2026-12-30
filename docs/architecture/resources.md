@@ -450,8 +450,10 @@ first so many, which makes what level k needs a beginning of what level k - 1 ne
   case, all resident, and give hit shaders and the BLAS several buffers per model.
 - The triangles of a level are the same ones in the same order wherever they are drawn from.
 - `ModelStreamer` carries changes out as `TextureStreamer` does: read on the `JobPool`, uploaded in parts, the BLAS built
-  with the last part and compacted some frames later, for at most 250,000 triangles a frame or one larger model. The
-  model shows what it had until then. One that goes retires the buffers a change made, as frames in flight may still write
+  with the last part and compacted some frames later, for at most 250,000 triangles a frame or one larger model. All of
+  its device memory is allocated before the first part, the uncompacted BLAS and the build's scratch included, so one
+  that lacks memory uploads nothing in vain, and the planner counts all of that until it goes. Fewer levels wait for
+  memory longer after each failure until one change is through (`ModelStreaming.h`). The model shows what it had until then. One that goes retires the buffers a change made, as frames in flight may still write
   them. Fewer levels need reading as well, as the larger set is not in that order.
 - The buffers of models are in memory blocks of their own, grouped by size like those of textures.
 
@@ -475,14 +477,23 @@ out of device memory altogether, for hardware with little of it. `loadModel` the
 reads them, which takes as long as [Levels of detail](#levels-of-detail) says without a cache entry.
 `LevelOfDetail::finestLevel` is the one that only draws coarser.
 
+**Loading.** A model gets the finest level whose buffers and compacted BLAS fit as a texture's would, and whose
+uncompacted BLAS and scratch fit in what is left of the budget besides. Render targets and shadow maps are created with
+the first frames, some hundred MiB that loading before them does not know of: a scene that fills the budget passes it for
+some frames then, until levels gave way.
+
 ### The CPU's copy
 
 A model from a file drops its vertices and indices once its levels are known and the
-[derived data cache](#derived-data-cache) has the packed geometry, which changes are then read from. When the entry is
-gone the file is imported again, and refused when it holds another model by now (`ModelSource`). The copy stays
+[derived data cache](#derived-data-cache) has written the packed geometry, which changes are then read from. The write
+happens some time after the levels are made, and may never: a `CacheReceipt` says which, and until it says stored
+everything stays (`ModelSource`, `ModelLodBuilder`). When the entry is gone later the file is imported again and stored
+again, and refused when it holds another model by now. An entry that is evicted or cleared once the disk is full
+therefore costs an import for each change. The copy stays
 
-- without a cache, and for models of fewer than 2048 triangles, whose levels would take importing the file each time;
-- for `createModel`, which has no file: the triangles stay, the levels' indices only without a cache;
+- without a cache, for a model the cache dropped (`CacheStatistics::entriesDropped`), and for models of fewer than 2048
+  triangles, whose levels would take importing the file each time;
+- for `createModel`, which has no file: the triangles stay, the levels' indices until the cache has them;
 - without levels of detail, as nothing is read again then;
 - once `getGeometry`, `getVertices` or `getIndices` was called: they read the file again if they have to, on the frame
   thread, and keep it, as the application may hold references.
@@ -532,7 +543,8 @@ test `derivedDataCache` (`--time` prints what its steps cost).
   levels of this texture or model, down to the range of each index. A model's indices get memory only once its levels
   add up to them, which bounds them by the model's own. A mip chain's sections are its levels, coarsest
   first, so the levels a texture lacks are one read, and only they are read and hashed. A packed model's are the
-  vertices and indices each level adds, so coarse ones are read without the finer. Its format number is there for
+  vertices and indices each level adds, so coarse ones are read without the finer, and then the number each vertex had
+  in the model, to give that back as it was. The mip chain's format number is there for
   block compressed texels.
 - **Writing** goes to a temporary file beside the entry, which takes its place in one step. So several engines share a
   directory: a reader finds the old entry or the new one, and of two writers the last one stays. Data is not forced to

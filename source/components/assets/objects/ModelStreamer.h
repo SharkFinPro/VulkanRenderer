@@ -3,8 +3,8 @@
 
 #include "Model.h"
 #include "ModelSource.h"
+#include "ModelStreaming.h"
 #include "components/assets/textures/MipStreaming.h"
-#include "components/logicalDevice/MemoryRetry.h"
 #include "utilities/CompletionQueue.h"
 #include "utilities/JobPool.h"
 #include <vulkan/vulkan.hpp>
@@ -41,10 +41,11 @@ namespace vke {
 
     // The same for fewer levels than the model has, before it returns: reads the geometry here, waits for the GPU, and
     // is for between frames only. Ends a change under way. Takes fewer levels, down to those that never leave, where
-    // there is no memory for so many. Returns false, with the model as it was, when there is none at all.
-    bool shrinkNow(const std::shared_ptr<Model>& model,
-                   uint32_t finest,
-                   vk::CommandPool commandPool);
+    // there is no memory for so many. Returns how it went: complete also when the model has no more than that already,
+    // else it is as it was.
+    ResidentLevelsStatus shrinkNow(const std::shared_ptr<Model>& model,
+                                   uint32_t finest,
+                                   vk::CommandPool commandPool);
 
     // Once per frame, after the upload queue's beginFrame and before anything is recorded
     void update();
@@ -105,10 +106,9 @@ namespace vke {
     // By ascending id, which is the order they were asked for
     std::vector<Change> m_changes;
 
-    MemoryRetry m_shrinkRetry;
+    ShrinkGate m_shrinkGate;
 
-    // Of the acceleration structures whose builds this frame enqueued
-    uint32_t m_builtTriangles = 0;
+    BuildBudget m_buildBudget;
 
     // Jobs whose results have not arrived, those of changes that are gone too
     size_t m_reading = 0;
@@ -139,13 +139,18 @@ namespace vke {
     bool uploadPart(Change& change,
                     Model& model);
 
-    // Whether the frame has room for the change's acceleration structure, which is built with its last part
-    [[nodiscard]] bool mayBuild(const Model& model,
-                                uint32_t finest) const;
+    // Has its buffers made if they are not, and uploads so many bytes of it. Returns false without memory for that.
+    [[nodiscard]] bool pushPart(const Change& change,
+                                Model& model,
+                                uint64_t bytes);
 
-    // There was no memory for the change
+    // There was no memory for the change, whose buffers take so many bytes
     void refuse(Change& change,
-                Model& model);
+                Model& model,
+                uint64_t bytes);
+
+    // The last part is on its way
+    void completeUpload(Change& change);
 
     void startReading(JobPool& pool,
                       bool shrinking);

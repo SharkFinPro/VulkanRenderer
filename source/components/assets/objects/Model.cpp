@@ -1,6 +1,7 @@
 #include "Model.h"
 #include "ModelImport.h"
 #include "ModelLodCache.h"
+#include "components/assets/cache/DerivedDataCache.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
@@ -139,7 +140,7 @@ namespace vke {
       .vertices = std::move(imported.vertices),
       .indices = std::move(imported.indices)
     });
-    m_source.path = path;
+    m_source.path = absoluteModelPath(path);
     m_source.orientation = orientation;
     m_doubleSided = imported.doubleSided;
     m_alphaCutoff = imported.alphaCutoff;
@@ -163,6 +164,7 @@ namespace vke {
                             const ModelLevelsNeeded& needed)
   {
     m_source.cache = needed.cache;
+    m_keepsSource = needed.keepsGeometry;
 
     if (createCoarserBuffers(commandPool, needed))
     {
@@ -182,25 +184,16 @@ namespace vke {
                                    const ModelLevelsNeeded& needed)
   {
     const ModelGeometry& geometry = *m_source.geometry;
-    const size_t triangles = geometry.indices.size() / 3;
-    const uint64_t blasBytes = m_logicalDevice->getPhysicalDevice()->supportsRayTracing() ? s_blasTriangleBytes : 0;
-    const uint64_t bytes = geometry.vertices.size() * sizeof(Vertex) + geometry.indices.size() * sizeof(uint32_t) +
-                           triangles * blasBytes;
+    const auto indexCount = static_cast<uint32_t>(geometry.indices.size());
+    const ModelLevel whole { .vertexCount = static_cast<uint32_t>(geometry.vertices.size()), .indexCount = indexCount };
 
-    if (triangles < s_minModelLodTriangles || (needed.finest == 0 && bytes <= needed.maxBytes))
+    if (indexCount / 3 < s_minModelLodTriangles || (needed.finest == 0 && fits({ &whole, 1 }, 0, needed)))
     {
       return false;
     }
 
     MadeLevels made = makeLevels(m_source, {});
-    const uint32_t floor = floorLevel(made.levels);
-    uint32_t finest = std::min(needed.finest, floor);
-
-    while (finest < floor &&
-           packedBytes(made.levels, finest) + made.levels[finest].indexCount / 3 * blasBytes > needed.maxBytes)
-    {
-      ++finest;
-    }
+    const uint32_t finest = chooseLevel(made.levels, needed);
 
     if (finest == 0)
     {
@@ -213,9 +206,36 @@ namespace vke {
     show(uploadModel(m_logicalDevice, commandPool, viewOf(packed), MemoryRecovery::reclaim), finest);
 
     m_lodUpload = std::make_shared<UploadState>(UploadState { .ready = true });
-    static_cast<void>(settleSource(made));
+    settleSource(made);
 
     return true;
+  }
+
+  uint32_t Model::chooseLevel(const std::span<const ModelLevel> levels,
+                              const ModelLevelsNeeded& needed) const
+  {
+    const uint32_t floor = floorLevel(levels);
+    uint32_t finest = std::min(needed.finest, floor);
+
+    while (finest < floor && !fits(levels, finest, needed))
+    {
+      ++finest;
+    }
+
+    return finest;
+  }
+
+  bool Model::fits(const std::span<const ModelLevel> levels,
+                   const uint32_t finest,
+                   const ModelLevelsNeeded& needed) const
+  {
+    const uint32_t triangles = levels[finest].indexCount / 3;
+    const uint64_t bytes = packedBytes(levels, finest);
+    const BlasBuildBytes build = getBlasBuildBytes(*m_logicalDevice, levels.front().vertexCount, triangles);
+    const uint64_t blasBytes = build.storage > 0 ? triangles * s_blasTriangleBytes : 0;
+
+    return bytes + blasBytes <= needed.maxBytes &&
+           bytes + build.storage + std::max(build.scratch, blasBytes) <= needed.maxPeakBytes;
   }
 
   ModelGeometryView Model::viewOf(const PackedModel& packed) const
@@ -280,10 +300,32 @@ namespace vke {
 
   const std::shared_ptr<const ModelGeometry>& Model::getGeometry() const
   {
-    m_source.geometry = loadGeometry(m_source);
-    m_keepsSource = true;
+    if (m_keepsSource.load(std::memory_order_acquire))
+    {
+      return m_source.geometry;
+    }
+
+    const std::lock_guard loadLock(m_loadMutex);
+
+    std::shared_ptr<const ModelGeometry> geometry = loadGeometry(getSource());
+
+    const std::lock_guard lock(m_sourceMutex);
+
+    // Another caller may have been first
+    if (!m_keepsSource.load(std::memory_order_relaxed))
+    {
+      m_source.geometry = std::move(geometry);
+      m_keepsSource.store(true, std::memory_order_release);
+    }
 
     return m_source.geometry;
+  }
+
+  ModelSource Model::getSource() const
+  {
+    const std::lock_guard lock(m_sourceMutex);
+
+    return m_source;
   }
 
   uint32_t Model::getLodCount() const
@@ -351,6 +393,7 @@ namespace vke {
 
       // The model draws whole, as it did
       dropLods();
+      updateResidentBytes();
 
       return false;
     }
@@ -428,25 +471,24 @@ namespace vke {
     m_lodErrorsSquared.clear();
   }
 
-  std::shared_ptr<const void> Model::settleSource(MadeLevels& made)
+  void Model::settleSource(MadeLevels& made)
   {
-    m_source.contentName = made.contentName;
     m_levelsSettled = true;
 
-    if (made.stored && !m_keepsSource)
-    {
-      return std::exchange(m_source.geometry, nullptr);
-    }
+    const std::lock_guard lock(m_sourceMutex);
 
-    // The cache has the levels of whatever is large enough for it
-    const bool cached = m_source.cache && m_source.geometry->indices.size() / 3 >= s_minCachedLodTriangles;
+    m_sourceHold = vke::settleSource(m_source, made);
+  }
 
-    if (!cached && !made.lods.levels.empty())
-    {
-      m_source.lods = std::make_shared<const ModelLods>(std::move(made.lods));
-    }
+  ReleasedSource Model::releaseSource()
+  {
+    const std::lock_guard lock(m_sourceMutex);
 
-    return nullptr;
+    ReleasedSource released = vke::releaseSource(m_source, m_sourceHold, m_keepsSource.load(std::memory_order_relaxed));
+
+    m_sourceHold = {};
+
+    return released;
   }
 
   bool Model::beginChange(const PackedModel& packed)
@@ -455,6 +497,16 @@ namespace vke {
     {
       Change change;
       change.buffers = createModelBuffers(m_logicalDevice, viewOf(packed), MemoryRecovery::none);
+
+      if (change.buffers.vertexAddress != 0)
+      {
+        change.build = std::make_shared<UploadBlasBuild>(createModelBlas(m_logicalDevice, change.buffers,
+                                                                         MemoryRecovery::none));
+        change.scratchBytes = change.build->scratchMemory.getSize();
+        change.compactedSizeQuery = createCompactedSizeQuery(*m_logicalDevice);
+        change.build->compactedSizeQuery = *change.compactedSizeQuery;
+      }
+
       change.finest = packed.finest;
       change.upload = std::make_shared<UploadState>();
 
@@ -480,7 +532,7 @@ namespace vke {
 
   uint64_t Model::getChangeBytes() const
   {
-    return m_change ? m_change->buffers.byteCount() + m_change->compacted.memory.getSize() : 0;
+    return m_change ? m_change->buffers.byteCount() + m_change->compacted.memory.getSize() + m_change->scratchBytes : 0;
   }
 
   bool Model::uploadChange(const PackedModel& packed,
@@ -539,11 +591,10 @@ namespace vke {
 
     request.completes = bytes == getChangeBytesLeft(packed);
 
-    if (request.completes && m_change->buffers.vertexAddress != 0)
+    if (request.completes && m_change->build)
     {
-      request.blas = createModelBlas(m_logicalDevice, m_change->buffers, MemoryRecovery::none);
-      m_change->compactedSizeQuery = createCompactedSizeQuery(*m_logicalDevice);
-      request.blas->compactedSizeQuery = *m_change->compactedSizeQuery;
+      request.blas = std::move(*m_change->build);
+      m_change->build.reset();
     }
 
     uploadQueue.enqueue(std::move(request));
@@ -556,6 +607,9 @@ namespace vke {
     {
       return false;
     }
+
+    // Retired with the commands that used it
+    m_change->scratchBytes = 0;
 
     if (m_change->stage == Change::Stage::uploading && *m_change->buffers.blas.handle)
     {

@@ -18,6 +18,7 @@
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -78,13 +79,18 @@ namespace {
     return !cache.getStatistics().busy;
   }
 
+  bool sameVertices(const std::vector<vke::Vertex>& a,
+                    const std::vector<vke::Vertex>& b)
+  {
+    return std::ranges::equal(a, b, [](const vke::Vertex& x, const vke::Vertex& y) {
+      return x.pos == y.pos && x.normal == y.normal && x.texCoord == y.texCoord;
+    });
+  }
+
   bool same(const vke::PackedModel& a,
             const vke::PackedModel& b)
   {
-    return a.finest == b.finest && a.indices == b.indices &&
-           std::ranges::equal(a.vertices, b.vertices, [](const vke::Vertex& x, const vke::Vertex& y) {
-             return x.pos == y.pos && x.normal == y.normal && x.texCoord == y.texCoord;
-           });
+    return a.finest == b.finest && a.indices == b.indices && sameVertices(a.vertices, b.vertices);
   }
 
   // A source as Model has it, and what it must give whichever way
@@ -144,13 +150,24 @@ namespace {
     return setup;
   }
 
-  // Changes the last byte of a file, which is in the finest level
-  void damage(const std::filesystem::path& path)
+  // What the model does once the cache said how its write went
+  vke::ReleasedSource settle(Setup& setup)
+  {
+    // Kept for what the checks compare with
+    vke::MadeLevels made = setup.made;
+    vke::SourceHold hold = vke::settleSource(setup.source, made);
+
+    return vke::releaseSource(setup.source, hold, false);
+  }
+
+  // Changes a byte of a file, so far from its end
+  void damage(const std::filesystem::path& path,
+              const std::streamoff fromEnd)
   {
     std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
-    file.seekg(-1, std::ios::end);
+    file.seekg(fromEnd, std::ios::end);
     const int last = file.get();
-    file.seekp(-1, std::ios::end);
+    file.seekp(fromEnd, std::ios::end);
     file.put(static_cast<char>(last ^ 1));
   }
 
@@ -158,7 +175,8 @@ namespace {
   void checkDamaged(const Setup& setup)
   {
     const vke::CacheKey key = vke::packedModelCacheKey(setup.source.contentName);
-    damage(setup.source.cache->pathOf(key));
+    // In the indices of the finest level, before the numbers of the vertices
+    damage(setup.source.cache->pathOf(key), -1 - static_cast<std::streamoff>(setup.geometry->vertices.size() * 4));
 
     const bool whole = vke::readPackedModel(*setup.source.cache, key, setup.made.levels, 0).has_value();
     check(!whole, "a damaged entry is not used");
@@ -175,11 +193,13 @@ namespace {
     Setup setup = loadFile(path, cache);
 
     check(setup.made.levels.size() >= 4, "the model of the file has levels");
-    check(setup.made.stored, "and its geometry can go");
+    check(setup.made.packed, "and its geometry can go");
     check(setup.givesAll(), "its levels come from the geometry while it is there");
 
-    setup.source.geometry.reset();
     check(waitForCache(*cache), "the cache comes to rest");
+    check(setup.made.receipt->getState() == vke::CacheReceipt::State::stored, "and says that it has the model");
+    check(settle(setup).geometry == setup.geometry, "so the geometry goes");
+    check(!setup.source.geometry && !setup.source.lods, "with the levels");
 
     const uint64_t hits = cache->getStatistics().hits;
     check(setup.givesAll(), "then from the cache");
@@ -201,6 +221,8 @@ namespace {
     other[1].indexCount -= 3;
     check(!vke::readPackedModel(*cache, vke::packedModelCacheKey(setup.source.contentName), other, 0),
           "an entry with other levels is not used");
+    check(!vke::readCachedGeometry(*cache, vke::packedModelCacheKey(setup.source.contentName), other),
+          "nor for the geometry");
 
     checkDamaged(setup);
 
@@ -214,11 +236,15 @@ namespace {
                      const std::shared_ptr<vke::DerivedDataCache>& cache)
   {
     Setup setup = loadFile(path, cache);
-    setup.source.geometry.reset();
     check(waitForCache(*cache), "the cache comes to rest again");
+    static_cast<void>(settle(setup));
 
     std::filesystem::remove(path);
     check(setup.givesAll(), "with the file gone the cache is enough");
+
+    const std::shared_ptr<const vke::ModelGeometry> geometry = vke::loadGeometry(setup.source);
+    check(geometry->indices == setup.geometry->indices, "for the geometry too, its indices as they were");
+    check(sameVertices(geometry->vertices, setup.geometry->vertices), "and its vertices, unused ones included");
 
     cache->clear();
     check(waitForCache(*cache), "and is cleared again");
@@ -237,11 +263,71 @@ namespace {
     setup.geometry = std::make_shared<const vke::ModelGeometry>(vke::ModelGeometry { grid.vertices, grid.indices });
     setup.source.geometry = setup.geometry;
     setup.made = vke::makeLevels(setup.source, {});
-    check(!setup.made.stored, "a model made in memory keeps its geometry");
+    check(!setup.made.packed, "a model made in memory keeps its geometry");
     check(setup.givesAll(), "and makes its levels again without a cache");
 
     setup.source.lods = std::make_shared<const vke::ModelLods>(setup.made.lods);
     check(setup.givesAll(), "or takes those it kept");
+  }
+
+  // A write that has not happened yet: with the file gone, only what the source kept can give the levels
+  void checkPendingWrite(const std::string& path,
+                         const std::filesystem::path& directory)
+  {
+    vke::JobPool pool(1);
+    vke::CancellationToken release;
+
+    const auto cache = vke::DerivedDataCache::create(directory, 1ull << 30, pool, 0);
+    check(cache != nullptr && waitForCache(*cache), "a cache opens for what waits");
+
+    pool.submit(vke::Job([release] {
+      while (!release.isCancelled())
+      {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+    }), 1);
+
+    Setup setup = loadFile(path, cache);
+    std::filesystem::remove(path);
+
+    check(setup.made.receipt->getState() == vke::CacheReceipt::State::waiting, "the cache does not have it yet");
+    check(settle(setup).geometry == nullptr, "so the geometry stays");
+    check(setup.givesAll(), "and gives the levels");
+    check(cache->getStatistics().hits == 0, "without the cache");
+
+    release.cancel();
+    check(waitForCache(*cache), "which gets it later");
+    check(setup.made.receipt->getState() == vke::CacheReceipt::State::stored, "and says so");
+    cache->cancel();
+  }
+
+  // One that never happens
+  void checkDroppedWrite(const std::string& path,
+                         const std::filesystem::path& directory)
+  {
+    vke::JobPool pool(1);
+    // More has to stay free than any disk has
+    const auto cache = vke::DerivedDataCache::create(directory, 1ull << 30, pool, 1ull << 62);
+    check(cache != nullptr, "a cache opens on a full disk");
+
+    Setup setup = loadFile(path, cache);
+    std::filesystem::remove(path);
+
+    check(waitForCache(*cache), "it has nothing left to do");
+    check(setup.made.receipt->getState() == vke::CacheReceipt::State::dropped, "and says that it dropped the model");
+    check(settle(setup).geometry == nullptr, "whose geometry stays then too");
+    check(setup.givesAll(), "and gives the levels for good");
+    cache->cancel();
+  }
+
+  // The working directory may be another when the file is read again
+  void checkPaths()
+  {
+    const std::string absolute = vke::absoluteModelPath("models/tree.obj");
+    const std::string expected = (std::filesystem::current_path() / "models" / "tree.obj").string();
+
+    check(std::filesystem::path(absolute) == std::filesystem::path(expected), "a model's path is made absolute");
+    check(vke::absoluteModelPath(absolute) == absolute, "and stays so");
   }
 
 } // namespace
@@ -264,5 +350,11 @@ void checkSources()
     cache->cancel();
   }
 
+  writeObj(path, makeGrid(40));
+  checkPendingWrite(path, directory.path() / "pending");
+  writeObj(path, makeGrid(40));
+  checkDroppedWrite(path, directory.path() / "dropped");
+
   checkMemory();
+  checkPaths();
 }

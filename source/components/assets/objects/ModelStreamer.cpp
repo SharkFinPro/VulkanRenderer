@@ -16,10 +16,6 @@ namespace vke {
     // again takes more while it does.
     constexpr uint64_t maxLoadedBytes = 256ull * 1024 * 1024;
 
-    // The most triangles whose acceleration structures are built in one frame, unless there is only one model's: they
-    // take the GPU some milliseconds for each quarter million
-    constexpr uint32_t maxBuiltTriangles = 250'000;
-
     // With the levels of textures, which are missed as much
     constexpr int jobPriority = std::numeric_limits<int>::min() + 1;
 
@@ -63,9 +59,7 @@ namespace vke {
     : m_jobPool(std::move(jobPool)),
       m_uploadQueue(std::move(uploadQueue)),
       m_results(std::make_shared<CompletionQueue<Result>>()),
-      m_loadedBytes(std::make_shared<ByteShare::Total>(0)),
-      // From the frames retired resources take to go, to about a second
-      m_shrinkRetry(4, 64)
+      m_loadedBytes(std::make_shared<ByteShare::Total>(0))
   {
   }
 
@@ -105,9 +99,9 @@ namespace vke {
     addChange(model, target);
   }
 
-  bool ModelStreamer::shrinkNow(const std::shared_ptr<Model>& model,
-                                const uint32_t finest,
-                                const vk::CommandPool commandPool)
+  ResidentLevelsStatus ModelStreamer::shrinkNow(const std::shared_ptr<Model>& model,
+                                                const uint32_t finest,
+                                                const vk::CommandPool commandPool)
   {
     if (model->getResidentLevelsStatus() == ResidentLevelsStatus::changing)
     {
@@ -124,10 +118,15 @@ namespace vke {
     const uint32_t first = std::min(finest, floor);
     PackedModel packed;
 
-    if (first <= model->getFinestResidentLevel() ||
-        tryLoad(model->m_source, model->m_levels, first, {}, packed) != ResidentLevelsStatus::complete)
+    if (first <= model->getFinestResidentLevel())
     {
-      return false;
+      return ResidentLevelsStatus::complete;
+    }
+
+    if (const ResidentLevelsStatus loaded = tryLoad(model->getSource(), model->m_levels, first, {}, packed);
+        loaded != ResidentLevelsStatus::complete)
+    {
+      return loaded;
     }
 
     for (uint32_t level = first; level <= floor; ++level)
@@ -138,11 +137,11 @@ namespace vke {
       {
         model->m_residentLevelsStatus = ResidentLevelsStatus::complete;
 
-        return true;
+        return ResidentLevelsStatus::complete;
       }
     }
 
-    return false;
+    return ResidentLevelsStatus::outOfMemory;
   }
 
   ModelStreamer::Change* ModelStreamer::findChange(const uint64_t id)
@@ -171,22 +170,14 @@ namespace vke {
                                const Model& model,
                                const uint32_t target)
   {
-    const uint32_t resident = model.getFinestResidentLevel();
+    const bool begun = change.stage != Stage::waiting;
 
-    if (target == resident || (target > resident) != change.shrinks)
+    if (!leadsTo(model.getFinestResidentLevel(), change.underWay, target, begun))
     {
       return false;
     }
 
-    if (change.stage == Stage::waiting)
-    {
-      change.underWay = target;
-    }
-    else if (!isOnTheWay(resident, change.underWay, target))
-    {
-      return false;
-    }
-
+    change.underWay = begun ? change.underWay : target;
     change.target = target;
 
     return true;
@@ -199,18 +190,15 @@ namespace vke {
       return;
     }
 
-    m_builtTriangles = 0;
+    m_shrinkGate.beginFrame();
+    m_buildBudget.beginFrame();
 
     finishUploads();
 
     takeResults();
 
     // What gives memory back goes first
-    if (m_shrinkRetry.isDue(0))
-    {
-      upload(true);
-    }
-
+    upload(true);
     upload(false);
 
     if (const std::shared_ptr<JobPool> pool = m_jobPool.lock())
@@ -306,6 +294,13 @@ namespace vke {
                                  Model& model)
   {
     const PackedModel& packed = change.loaded.packed;
+    const uint64_t size = packedBytes(model.m_levels, packed.finest);
+
+    // The others may have more to upload
+    if (change.shrinks && !m_shrinkGate.allows(model.m_change.has_value(), size))
+    {
+      return true;
+    }
 
     // What the queue already holds goes first. The staging buffers are made and written here, so this bounds the
     // frame's work too. Asked first, so that no buffers are made before there is anything to put in them.
@@ -319,47 +314,55 @@ namespace vke {
 
     const bool last = bytes == model.getChangeBytesLeft(packed);
 
-    // The others may have more to upload
-    if (last && !mayBuild(model, packed.finest))
+    // The acceleration structure is built with the last part, on a device that has one
+    const uint32_t built = last && model.getVertexBufferAddress() != 0 ? model.m_levels[packed.finest].indexCount / 3 : 0;
+
+    if (built > 0 && !m_buildBudget.allows(built))
     {
       return true;
     }
 
-    if ((!model.m_change && !model.beginChange(packed)) || !model.uploadChange(packed, bytes, *m_uploadQueue))
+    if (!pushPart(change, model, bytes))
     {
-      refuse(change, model);
-
-      return true;
+      refuse(change, model, size);
     }
-
-    if (last)
+    else if (last)
     {
-      m_builtTriangles += model.m_levels[packed.finest].indexCount / 3;
-      change.stage = Stage::finishing;
-      discard(change.loaded);
-    }
-
-    if (change.shrinks)
-    {
-      m_shrinkRetry.succeed();
+      m_buildBudget.take(built);
+      completeUpload(change);
     }
 
     return true;
   }
 
-  bool ModelStreamer::mayBuild(const Model& model,
-                               const uint32_t finest) const
+  bool ModelStreamer::pushPart(const Change& change,
+                               Model& model,
+                               const uint64_t bytes)
   {
-    return m_builtTriangles == 0 || m_builtTriangles + model.m_levels[finest].indexCount / 3 <= maxBuiltTriangles;
+    const PackedModel& packed = change.loaded.packed;
+
+    return (model.m_change || model.beginChange(packed)) && model.uploadChange(packed, bytes, *m_uploadQueue);
+  }
+
+  void ModelStreamer::completeUpload(Change& change)
+  {
+    change.stage = Stage::finishing;
+    discard(change.loaded);
+
+    if (change.shrinks)
+    {
+      m_shrinkGate.complete();
+    }
   }
 
   void ModelStreamer::refuse(Change& change,
-                             Model& model)
+                             Model& model,
+                             const uint64_t bytes)
   {
     if (change.shrinks)
     {
       // It keeps what it read, and starts over with the buffers
-      m_shrinkRetry.fail(0);
+      m_shrinkGate.refuse(bytes);
       return;
     }
 
@@ -397,7 +400,7 @@ namespace vke {
   {
     // The pool drops a job it was told is cancelled without running it, so the job checks the token itself: every one
     // that runs reports a result, which is what makes room for the next
-    pool.submit(Job([id = change.id, source = model.m_source, levels = model.m_levels, finest = change.underWay,
+    pool.submit(Job([id = change.id, source = model.getSource(), levels = model.m_levels, finest = change.underWay,
                      cancellation = change.cancellation, results = m_results,
                      share = ByteShare(m_loadedBytes, bytes)]() mutable {
       Result result;
