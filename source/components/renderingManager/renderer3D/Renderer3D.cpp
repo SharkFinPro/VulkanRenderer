@@ -1345,7 +1345,7 @@ namespace vke {
             ((m_slotKeys[entry.slot].variant & s_alphaCutoutVariantBit) != 0) == alphaTested)
         {
           addVisibleDrawItem(camera, entry.slot, alphaTested, 0);
-          entry.level = entry.object->getModel()->getFinestResidentLevel();
+          entry.level = pickedLevel(entry.object->getModel()->getFinestResidentLevel());
         }
       }
 

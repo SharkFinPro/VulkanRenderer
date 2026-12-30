@@ -459,7 +459,7 @@ first so many, which makes what level k needs a beginning of what level k - 1 ne
 without coarser levels is not managed.
 
 **Demand** is the finest level any object of the model was given by `Renderer3D::selectLevels`, noted on
-`Model::getDemand` (`utilities/GeometryDemand.h`). Picking asks for nothing: it takes the finest level there is. `seen`
+`Model::getDemand` (`utilities/GeometryDemand.h`). Picking asks for nothing: it takes the model itself, or the finest level there is ([mouse-picking.md](mouse-picking.md)). `seen`
 is as for textures, so while rays are traced nothing gives way for being out of view. What is asked for and not there
 is drawn at the finest level there is, by every pass (`drawnLevel`), and counted in
 `ResidencyStatistics::coarserObjects`.

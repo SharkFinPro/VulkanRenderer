@@ -63,6 +63,13 @@ namespace vke {
     return std::max(selected, finestResident);
   }
 
+  // The level the triangle numbers of a pick are of (PickResult): the model's own whenever they are there, whatever the
+  // object is drawn at
+  [[nodiscard]] constexpr uint32_t pickedLevel(const uint32_t finestResident)
+  {
+    return drawnLevel(0, finestResident);
+  }
+
   // How far what is drawn at one level can be from the finer one that rays meet: what both can be from the model itself
   [[nodiscard]] constexpr float tracedLodError(const float drawnError,
                                                const float tracedError)
