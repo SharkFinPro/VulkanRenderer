@@ -354,8 +354,9 @@ the same headless test, and knowing assets by index and size only, so another ki
   whatever limit it has. The rest of use is someone else's. Levels are added when use will be below 85% once all has
   settled, and when the new image fits in the budget beside everything until then.
 - Above the high mark, idle blocks of device memory are given back too, at most every 60 frames.
-- A texture whose file is gone stays as it is. One that got no memory asks again after 60 frames, then after twice as
-  many each time, up to 3840.
+- A texture that got no memory asks again after 60 frames, then after twice as many each time, up to 3840. One whose
+  file cannot be read asks again after 960, as a file can be locked for a moment, and only counts with what it has. It
+  still gives levels up, which takes no file. `unpinTexture`, `pinTexture` and `setResidentMips` let either try at once.
 - A frame that draws no objects, such as a minimized window's, decides nothing: demand is unknown then, not zero.
 - A texture loaded when memory is short starts with the levels that fit up to 90%, or in a sixteenth of what is left of
   the budget, so that a scene too large for the budget still loads.

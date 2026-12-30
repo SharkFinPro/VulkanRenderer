@@ -81,6 +81,7 @@ namespace vke {
     }
 
     item.control = control;
+    forgetFailures(item);
     m_idle = false;
   }
 
@@ -88,8 +89,7 @@ namespace vke {
                                        const uint32_t levels,
                                        Assets& assets)
   {
-    m_items[index].stuck = false;
-    m_items[index].failures = 0;
+    forgetFailures(m_items[index]);
 
     startChange(index, levels, assets);
   }
@@ -322,7 +322,7 @@ namespace vke {
     if (sample.residentLevels > item.residentLevels)
     {
       item.refinedFrame = m_frame;
-      item.failures = 0;
+      forgetFailures(item);
     }
 
     item.residentLevels = static_cast<uint8_t>(sample.residentLevels);
@@ -337,15 +337,42 @@ namespace vke {
 
     item.changing = false;
     item.targetLevels = item.residentLevels;
-    item.stuck = sample.failure == ResidencySample::Failure::source;
 
-    if (sample.failure == ResidencySample::Failure::memory)
+    if (sample.failure != ResidencySample::Failure::none)
     {
-      const uint64_t delay = s_refineRetryFrames << std::min<uint32_t>(item.failures, 8);
-
-      item.retryFrame = m_frame + std::min(delay, s_longestRetryFrames);
-      item.failures = static_cast<uint8_t>(std::min(item.failures + 1, 8));
+      waitToRetry(item, sample.failure);
     }
+  }
+
+  void ResidencyPlanner::waitToRetry(Item& item,
+                                     const ResidencySample::Failure failure) const
+  {
+    item.unreadable = failure == ResidencySample::Failure::source;
+    item.failures = std::max(item.failures, item.unreadable ? s_sourceRetryDoublings : uint8_t { 0 });
+
+    const uint64_t delay = s_refineRetryFrames << std::min<uint32_t>(item.failures, 8);
+
+    item.retryFrame = m_frame + std::min(delay, s_longestRetryFrames);
+    item.failures = static_cast<uint8_t>(std::min(item.failures + 1, 8));
+  }
+
+  void ResidencyPlanner::forgetFailures(Item& item)
+  {
+    item.unreadable = false;
+    item.failures = 0;
+    item.retryFrame = 0;
+  }
+
+  ResidencySize ResidencyPlanner::reachableSize(const Item& item)
+  {
+    ResidencySize size = item.size;
+
+    if (item.unreadable)
+    {
+      size.maxLevels = std::max(std::min(size.maxLevels, item.targetLevels), size.floorLevels);
+    }
+
+    return size;
   }
 
   void ResidencyPlanner::settle(const uint64_t bytes)
@@ -384,7 +411,7 @@ namespace vke {
       return;
     }
 
-    m_sweep.totals.add(item.size, item.demand, item.control == ResidencyControl::pinned ? item.targetLevels : 0);
+    m_sweep.totals.add(reachableSize(item), item.demand, item.control == ResidencyControl::pinned ? item.targetLevels : 0);
     m_sweep.reduced += item.targetLevels < item.size.maxLevels ? 1 : 0;
 
     const uint32_t lacking = shortfall(item);
@@ -429,12 +456,12 @@ namespace vke {
 
   bool ResidencyPlanner::isManaged(const Item& item)
   {
-    return item.control != ResidencyControl::application && !item.stuck;
+    return item.control != ResidencyControl::application;
   }
 
   bool ResidencyPlanner::mayShrink(const Item& item) const
   {
-    return item.control == ResidencyControl::automatic && !item.gone && !item.stuck && !item.changing &&
+    return item.control == ResidencyControl::automatic && !item.gone && !item.changing &&
            (item.refinedFrame == 0 || m_frame >= item.refinedFrame + s_refinedDwellFrames);
   }
 

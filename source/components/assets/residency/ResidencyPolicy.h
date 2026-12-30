@@ -36,6 +36,10 @@ namespace vke {
   inline constexpr uint64_t s_refineRetryFrames = 60;
   inline constexpr uint64_t s_longestRetryFrames = 3840;
 
+  // How often that is doubled for the first failure of a source that cannot be read: one that is locked for a moment, or
+  // on a network that drops out, comes back, and one that is gone should not be looked for all the time
+  inline constexpr uint8_t s_sourceRetryDoublings = 4;
+
   // More than any asset has
   inline constexpr uint32_t s_maxWithheldLevels = 16;
 

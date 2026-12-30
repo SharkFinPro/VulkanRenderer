@@ -67,8 +67,9 @@ namespace vke {
       bool changing = false;
       // Of the last sample
       uint64_t changeBytes = 0;
-      // Its source cannot be read, so it keeps what it has
-      bool stuck = false;
+      // Its source could not be read when it last should have gained levels. It may still lose some, and tries again.
+      bool unreadable = false;
+      // In a row, each of which doubles the wait until retryFrame
       uint8_t failures = 0;
       // The last time it gained levels, 0 for never
       uint64_t refinedFrame = 0;
@@ -211,6 +212,16 @@ namespace vke {
 
     void endChange(Item& item,
                    const ResidencySample& sample);
+
+    // Sets when an asset asks again after a failure
+    void waitToRetry(Item& item,
+                     ResidencySample::Failure failure) const;
+
+    // Has it ask again at once
+    static void forgetFailures(Item& item);
+
+    // What an asset can have for now, which for one that cannot be read is what it has
+    [[nodiscard]] static ResidencySize reachableSize(const Item& item);
 
     // What the device frees within the next frames
     void settle(uint64_t bytes);

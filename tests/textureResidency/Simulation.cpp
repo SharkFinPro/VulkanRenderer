@@ -234,16 +234,51 @@ namespace {
 
     const int tries = device.textures[refused].refines;
     check(tries >= 5 && tries <= 7, "without memory it asks again, ever later (" + std::to_string(tries) + " times)");
-    check(device.textures[unreadable].refines == 1, "but not for a file that cannot be read");
+    const int reads = device.textures[unreadable].refines;
+    check(reads >= 2 && reads <= 3, "and seldom for a file that cannot be read (" + std::to_string(reads) + " times)");
 
     device.textures[refused].refuses = Failure::none;
     device.run(static_cast<int>(vke::s_longestRetryFrames) + 100);
     check(device.textures[refused].resident == allLevels, "and has its levels once there is memory");
 
     device.textures[unreadable].refuses = Failure::none;
-    device.planner.requestLevels(unreadable, allLevels, device);
+    device.planner.setControl(unreadable, vke::ResidencyControl::automatic);
+    device.textures[unreadable].demanded = allLevels;
     device.run(30);
-    check(device.textures[unreadable].resident == allLevels, "the application can still ask for the other");
+    check(device.textures[unreadable].resident == allLevels, "the application can have the other tried at once");
+  }
+
+  // A file that is locked for a moment, of a texture that has most of its levels
+  void checkLockedFile()
+  {
+    Device device(2000 * mebibyte);
+    const uint32_t locked = device.load(11);
+
+    for (int i = 0; i < 10; ++i)
+    {
+      device.textures[device.load()].demanded = 12;
+    }
+
+    device.textures[locked].demanded = allLevels;
+    device.textures[locked].refuses = Failure::source;
+    device.run(60);
+    device.textures[locked].refuses = Failure::none;
+    device.run(1200);
+    check(device.textures[locked].resident == allLevels, "a file that can be read again is");
+
+    device.textures[locked].refuses = Failure::source;
+    device.setBudget(150 * mebibyte);
+    device.run(400);
+    check(device.textures[locked].resident < allLevels, "under pressure the texture loses levels");
+
+    device.setBudget(2000 * mebibyte);
+    device.run(200);
+
+    const uint32_t before = device.textures[locked].resident;
+    device.setBudget(60 * mebibyte);
+    device.run(400);
+    check(before < allLevels, "it cannot get them back without the file");
+    check(device.textures[locked].resident < before, "and still gives up those it has");
   }
 
   void checkControl()
@@ -409,6 +444,7 @@ void checkPlanner()
   checkDwell();
   checkBytesUnderWay();
   checkFailures();
+  checkLockedFile();
   checkControl();
   checkPreload();
   checkPreloadAfterControl();
