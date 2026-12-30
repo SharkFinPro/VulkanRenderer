@@ -45,18 +45,17 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   `--second-view` docks a second view 190 units away at a pillar whose sun shadow only its cascades reach (with
   `--sun --raster`). `--tonemap clamp|reinhard|aces|neutral`,
   `--exposure EV` and `--auto-exposure` set the views' post processing; `--bloom`,
-  `--bloom-intensity F` and `--bloom-threshold F` set bloom, and `--bloom-toggle N` flips it on the first view every N
-  frames. `--taa` turns temporal anti-aliasing on, `--taa-weight F` (0.02 to 0.5) sets its current weight, and the
-  hidden `--taa-toggle N` flips it; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for `cubeMap`,
+  `--bloom-intensity F` and `--bloom-threshold F` set bloom, `--taa` turns temporal anti-aliasing on and
+  `--taa-weight F` (0.02 to 0.5) sets its current weight; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for `cubeMap`,
   `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
-  `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, the shared parser reads them too, and the
-  hidden `--fog-toggle N` flips it. `--fog-detail low|full`, `--render-scale F` and `--render-height N` set quality, the
-  hidden `--fog-detail-toggle N` and `--resolution-toggle N` switch it; `--frames N` prints GPU times and exits.
+  `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, and the shared parser reads them too.
+  `--fog-detail low|full`, `--render-scale F`, `--render-height N` and `--msaa auto|off|2|4|8` (in `manyLights` too) set
+  quality. Hidden: `--X-toggle N` switches X every N frames (`bloom`, `taa`, `fog`, `fog-detail`, `resolution`, `msaa`).
+  `--frames N` prints GPU times and exits.
   `--debug-view velocity` shows the views' velocity buffer (`gbufferColor`...:
   the G-buffer), `--forward` shades its views forward (as in `manyLights` and others), and the
   hidden `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a curtain, a
-  textured plane and a fern, so each velocity pipeline draws motion. `--msaa auto|off|2|4|8` (and `manyLights`) sets the
-  samples, hidden `--msaa-toggle N` switches them.
+  textured plane and a fern, so each velocity pipeline draws motion.
 - `volumeSurface`: the left mouse button adds material to an edited distance field, with Shift it carves; or tick
   Paint. Two lights, a cube and a tunnel show the shadows, Pick mode and
   Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame
