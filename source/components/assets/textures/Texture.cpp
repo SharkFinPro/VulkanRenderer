@@ -1,10 +1,8 @@
 #include "Texture.h"
-#include "components/commandBuffer/SingleUseCommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
-#include "utilities/Buffers.h"
 #include <imgui_impl_vulkan.h>
-#include <stdexcept>
+#include <utility>
 
 namespace vke {
 
@@ -20,19 +18,12 @@ namespace vke {
   Texture::~Texture()
   {
     // A texture the engine shut down has nothing left to remove
-    if (m_imGuiTexture)
-    {
-      ImGui_ImplVulkan_RemoveTexture(m_imGuiTexture);
-    }
+    removeImGuiTextures();
   }
 
   void Texture::destroyVulkanObjects()
   {
-    if (m_imGuiTexture)
-    {
-      ImGui_ImplVulkan_RemoveTexture(m_imGuiTexture);
-      m_imGuiTexture = nullptr;
-    }
+    removeImGuiTextures();
 
     m_imageInfo = vk::DescriptorImageInfo{};
 
@@ -78,154 +69,58 @@ namespace vke {
     return m_imageInfo;
   }
 
-  void Texture::generateMipmaps(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                const vk::CommandPool commandPool,
-                                const vk::Image image,
-                                const vk::Format imageFormat,
-                                const int32_t texWidth,
-                                const int32_t texHeight,
-                                const uint32_t mipLevels)
+  uint32_t Texture::getImageVersion() const
   {
-    const auto formatProperties = logicalDevice->getPhysicalDevice()->getFormatProperties(imageFormat);
+    return m_imageVersion;
+  }
 
-    if (!(formatProperties.optimalTilingFeatures & vk::FormatFeatureFlagBits::eSampledImageFilterLinear))
+  bool Texture::isShownByImGui() const
+  {
+    return m_imGuiTexture || !m_shownImages.empty();
+  }
+
+  void Texture::replaceImage(ViewedImage image,
+                             const uint32_t mipLevels)
+  {
+    ViewedImage replaced {
+      .memory = std::move(m_textureImageMemory),
+      .image = std::move(m_textureImage),
+      .view = std::move(m_textureImageView)
+    };
+
+    if (m_imGuiTexture)
     {
-      throw std::runtime_error("texture image format does not support linear blitting!");
+      m_shownImages.push_back({ .image = std::move(replaced), .imGuiTexture = m_imGuiTexture });
+      m_imGuiTexture = nullptr;
+    }
+    else if (*replaced.image)
+    {
+      m_logicalDevice->retireHandles(std::move(replaced));
     }
 
-    const auto commandBuffer = SingleUseCommandBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue());
+    m_textureImageMemory = std::move(image.memory);
+    m_textureImage = std::move(image.image);
+    m_textureImageView = std::move(image.view);
 
-    commandBuffer.record([&commandBuffer, image, texWidth, texHeight, mipLevels] {
-      vk::ImageMemoryBarrier2 barrier {
-        .oldLayout = vk::ImageLayout::eUndefined,
-        .newLayout = vk::ImageLayout::eUndefined,
-        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
-        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-        .image = image,
-        .subresourceRange = {
-          vk::ImageAspectFlagBits::eColor,
-          0, 1,
-          0, 1
-        }
-      };
-
-      int32_t mipWidth = texWidth;
-      int32_t mipHeight = texHeight;
-
-      for (uint32_t i = 1; i < mipLevels; i++)
-      {
-        transitionMipLevelToTransferSrc(commandBuffer, barrier, i - 1);
-
-        blitImage(commandBuffer, image, i - 1, mipWidth, mipHeight);
-
-        transitionMipLevelToShaderRead(commandBuffer, barrier);
-
-        if (mipWidth > 1)
-        {
-          mipWidth /= 2;
-        }
-
-        if (mipHeight > 1)
-        {
-          mipHeight /= 2;
-        }
-      }
-
-      transitionFinalMipLevelToShaderRead(commandBuffer, barrier, mipLevels - 1);
-    });
+    m_mipLevels = mipLevels;
+    m_imageInfo.imageView = *m_textureImageView;
+    ++m_imageVersion;
   }
 
-  void Texture::blitImage(const SingleUseCommandBuffer& commandBuffer,
-                          const vk::Image image,
-                          const uint32_t mipLevel,
-                          const int32_t mipWidth,
-                          const int32_t mipHeight)
+  void Texture::removeImGuiTextures()
   {
-    const vk::ImageBlit blit{
-      vk::ImageSubresourceLayers{
-        vk::ImageAspectFlagBits::eColor,
-        mipLevel,
-        0,
-        1
-      },
-      std::array{
-        vk::Offset3D{0, 0, 0},
-        vk::Offset3D{mipWidth, mipHeight, 1}
-      },
-      vk::ImageSubresourceLayers{
-        vk::ImageAspectFlagBits::eColor,
-        mipLevel + 1,
-        0,
-        1
-      },
-      std::array{
-        vk::Offset3D{0, 0, 0},
-        vk::Offset3D{mipWidth > 1 ? mipWidth / 2 : 1, mipHeight > 1 ? mipHeight / 2 : 1, 1}
-      }
-    };
+    if (m_imGuiTexture)
+    {
+      ImGui_ImplVulkan_RemoveTexture(m_imGuiTexture);
+      m_imGuiTexture = nullptr;
+    }
 
-    commandBuffer.blitImage(
-      image,
-      vk::ImageLayout::eTransferSrcOptimal,
-      image,
-      vk::ImageLayout::eTransferDstOptimal,
-      { blit },
-      vk::Filter::eLinear
-    );
-  }
+    for (const ShownImage& shown : m_shownImages)
+    {
+      ImGui_ImplVulkan_RemoveTexture(shown.imGuiTexture);
+    }
 
-  void Texture::transitionMipLevelToTransferSrc(const SingleUseCommandBuffer& commandBuffer,
-                                                vk::ImageMemoryBarrier2& barrier,
-                                                const uint32_t mipLevel)
-  {
-    barrier.subresourceRange.baseMipLevel = mipLevel;
-    barrier.oldLayout = vk::ImageLayout::eTransferDstOptimal;
-    barrier.newLayout = vk::ImageLayout::eTransferSrcOptimal;
-    barrier.srcStageMask = vk::PipelineStageFlagBits2::eTransfer;
-    barrier.srcAccessMask = vk::AccessFlagBits2::eTransferWrite;
-    barrier.dstStageMask = vk::PipelineStageFlagBits2::eTransfer;
-    barrier.dstAccessMask = vk::AccessFlagBits2::eTransferRead;
-
-    recordMipLevelBarrier(commandBuffer, barrier);
-  }
-
-  void Texture::transitionMipLevelToShaderRead(const SingleUseCommandBuffer& commandBuffer,
-                                               vk::ImageMemoryBarrier2& barrier)
-  {
-    barrier.oldLayout = vk::ImageLayout::eTransferSrcOptimal;
-    barrier.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-    barrier.srcStageMask = vk::PipelineStageFlagBits2::eTransfer;
-    barrier.srcAccessMask = vk::AccessFlagBits2::eTransferRead;
-    barrier.dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader;
-    barrier.dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead;
-
-    recordMipLevelBarrier(commandBuffer, barrier);
-  }
-
-  void Texture::transitionFinalMipLevelToShaderRead(const SingleUseCommandBuffer& commandBuffer,
-                                                    vk::ImageMemoryBarrier2& barrier,
-                                                    const uint32_t mipLevel)
-  {
-    barrier.subresourceRange.baseMipLevel = mipLevel;
-    barrier.oldLayout = vk::ImageLayout::eTransferDstOptimal;
-    barrier.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-    barrier.srcStageMask = vk::PipelineStageFlagBits2::eTransfer;
-    barrier.srcAccessMask = vk::AccessFlagBits2::eTransferWrite;
-    barrier.dstStageMask = vk::PipelineStageFlagBits2::eFragmentShader;
-    barrier.dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead;
-
-    recordMipLevelBarrier(commandBuffer, barrier);
-  }
-
-  void Texture::recordMipLevelBarrier(const SingleUseCommandBuffer& commandBuffer,
-                                      const vk::ImageMemoryBarrier2& barrier)
-  {
-    const vk::DependencyInfo dependencyInfo {
-      .imageMemoryBarrierCount = 1,
-      .pImageMemoryBarriers = &barrier
-    };
-
-    commandBuffer.pipelineBarrier(dependencyInfo);
+    m_shownImages.clear();
   }
 
   void Texture::createTextureSampler(const std::shared_ptr<LogicalDevice>& logicalDevice,

@@ -21,6 +21,10 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
   through the upload queue, and `Mesh::draw` on a mesh that is not ready is skipped, not an error.
 - Image files are read through `loadImageFile` (`textures/ImageFile.h`) only; it is the one translation unit with the
   stb implementation and must stay free of the engine and the GPU so the `imageFile` check can compile it.
+- Texture levels are made by `loadMipChain` (`textures/MipChain.h`) only, on any thread and free of the engine
+  (`mipChain` check). A `Texture2D`'s image has only its resident levels, so its size is `getResidentExtent`.
+- A texture's image can be replaced between frames. Whatever keeps a descriptor of one compares `getImageVersion` and
+  writes its frame slot's set again; the list of them is in the resources note.
 - Loading a model file goes through `importModel` (`objects/ModelImport.h`), which must stay free of the engine and the
   GPU so the `modelImport` check can compile it; `Model` only uploads what it returns.
 - `AssetManager::createModel` validates in-memory vertices and indices and throws `std::invalid_argument`; keep

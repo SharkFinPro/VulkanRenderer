@@ -136,9 +136,28 @@ namespace vke {
 
   void FoliagePipeline::recordViewUniforms(const RenderInfo& renderInfo) const
   {
+    refreshTextureDescriptor(renderInfo.currentFrame);
+
     const ViewProjectionUniform viewProjection = renderInfo.getJitteredProjectionMatrix() * renderInfo.viewMatrix;
 
     m_transformUniform->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &viewProjection);
+  }
+
+  void FoliagePipeline::refreshTextureDescriptor(const uint32_t currentFrame) const
+  {
+    const uint32_t version = m_texture->getImageVersion();
+
+    if (m_writtenTextureVersions[currentFrame] == version)
+    {
+      return;
+    }
+
+    m_writtenTextureVersions[currentFrame] = version;
+
+    m_foliageDescriptorSet->updateDescriptorSet(currentFrame, [this](const vk::DescriptorSet descriptorSet, size_t)
+    {
+      return m_texture->getDescriptorSet(1, descriptorSet);
+    });
   }
 
   void FoliagePipeline::beginRendering(const RenderInfo* renderInfo) const
@@ -189,6 +208,8 @@ namespace vke {
 
       return descriptorWrites;
     });
+
+    m_writtenTextureVersions.assign(logicalDevice->getMaxFramesInFlight(), m_texture->getImageVersion());
   }
 
 } // namespace vke

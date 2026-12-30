@@ -195,6 +195,7 @@ namespace vke {
     std::vector<uint32_t> m_boundInput; // per frame slot: the buffer binding 1 of its set points at
     // per frame slot: the texture binding 5 of its set holds, kept alive while it does
     std::vector<std::shared_ptr<Texture2D>> m_boundTextures;
+    std::vector<uint32_t> m_boundTextureVersions; // Texture::getImageVersion of each when it was bound
 
     uint32_t m_capacity = 0;
     uint32_t m_aliveCount = 0;
@@ -248,7 +249,8 @@ namespace vke {
     void bindInput(uint32_t currentFrame,
                    uint32_t input);
 
-    // Points the slot's sprite binding at the description's texture when the slot does not hold it already
+    // Points the slot's sprite binding at the description's texture when the slot does not hold it, or its image,
+    // already
     void bindTexture(uint32_t currentFrame);
 
     // Throws std::invalid_argument when this device cannot hold capacity particles

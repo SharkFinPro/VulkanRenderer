@@ -5,12 +5,13 @@
 #include "components/logicalDevice/DeviceObject.h"
 #include <imgui.h>
 #include <vulkan/vulkan_raii.hpp>
+#include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace vke {
 
   class LogicalDevice;
-  class SingleUseCommandBuffer;
 
   class Texture : public DeviceObject {
   public:
@@ -22,13 +23,33 @@ namespace vke {
     [[nodiscard]] vk::WriteDescriptorSet getDescriptorSet(uint32_t binding,
                                                           const vk::DescriptorSet& dstSet) const;
 
+    // Stays valid as long as the texture. Where a texture gains finer mips later, call it again each frame to see them.
     [[nodiscard]] ImTextureID getImGuiTexture();
 
+    // Whether an id from getImGuiTexture() may be in use, which the application can keep as long as it likes
+    [[nodiscard]] bool isShownByImGui() const;
+
     [[nodiscard]] vk::DescriptorImageInfo getImageInfo() const;
+
+    // Changes whenever getImageInfo() does. Whoever keeps a descriptor of the texture compares it, once per frame, with
+    // the one its frame slot's set was written at.
+    [[nodiscard]] uint32_t getImageVersion() const;
 
   protected:
     // Removes the ImGui descriptor set, then destroys the view, sampler, image and memory.
     void destroyVulkanObjects() override;
+
+    // An image, its view and its memory, which is destroyed last
+    struct ViewedImage {
+      PooledMemory memory;
+      vk::raii::Image image = nullptr;
+      vk::raii::ImageView view = nullptr;
+    };
+
+    // Puts another image in the place of the texture's own, which is retired, or kept while ImGui may show it. Between
+    // frames only: nothing recorded in the coming frame may have taken a descriptor yet.
+    void replaceImage(ViewedImage image,
+                      uint32_t mipLevels);
 
     // Declared before the image bound to it, so the image is destroyed first
     PooledMemory m_textureImageMemory;
@@ -42,38 +63,23 @@ namespace vke {
 
     vk::DescriptorSet m_imGuiTexture{};
 
-    static void generateMipmaps(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                vk::CommandPool commandPool,
-                                vk::Image image,
-                                vk::Format imageFormat,
-                                int32_t texWidth,
-                                int32_t texHeight,
-                                uint32_t mipLevels);
-
-    static void blitImage(const SingleUseCommandBuffer& commandBuffer,
-                          vk::Image image,
-                          uint32_t mipLevel,
-                          int32_t mipWidth,
-                          int32_t mipHeight);
-
-    static void transitionMipLevelToTransferSrc(const SingleUseCommandBuffer& commandBuffer,
-                                                vk::ImageMemoryBarrier2& barrier,
-                                                uint32_t mipLevel);
-
-    static void transitionMipLevelToShaderRead(const SingleUseCommandBuffer& commandBuffer,
-                                               vk::ImageMemoryBarrier2& barrier);
-
-    static void transitionFinalMipLevelToShaderRead(const SingleUseCommandBuffer& commandBuffer,
-                                                    vk::ImageMemoryBarrier2& barrier,
-                                                    uint32_t mipLevel);
-
-    static void recordMipLevelBarrier(const SingleUseCommandBuffer& commandBuffer,
-                                      const vk::ImageMemoryBarrier2& barrier);
-
     void createTextureSampler(const std::shared_ptr<LogicalDevice>& logicalDevice,
                               vk::SamplerAddressMode addressMode);
 
     virtual void createImageView(const std::shared_ptr<LogicalDevice>& logicalDevice) = 0;
+
+  private:
+    // A replaced image ImGui may still show, and the descriptor set that is its id
+    struct ShownImage {
+      ViewedImage image;
+      vk::DescriptorSet imGuiTexture;
+    };
+
+    std::vector<ShownImage> m_shownImages;
+
+    uint32_t m_imageVersion = 0;
+
+    void removeImGuiTextures();
   };
 
 } // namespace vke

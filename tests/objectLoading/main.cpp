@@ -1,5 +1,6 @@
 #include "../common/gui.h"
 #include "AllocationCheck.h"
+#include "MipCheck.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
 #include <source/components/lighting/lights/SpotLight.h>
@@ -31,6 +32,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #ifdef _MSC_VER
@@ -52,15 +54,47 @@ namespace {
     bool checkLights = false;
     // Creates thousands of resources and fails unless they share few device allocations
     bool checkAllocations = false;
+    // Changes how many mip levels textures hold and fails unless each request does what it says
+    bool checkMips = false;
     // 0 runs until the window closes; holdSubsystems and the checks without it run a few frames
     uint64_t frames = 0;
 
     // Whether an option asks for a run that must end by itself
     [[nodiscard]] bool unattended() const
     {
-      return holdSubsystems || checkNull || checkLights || checkAssets || checkAllocations;
+      return holdSubsystems || checkNull || checkLights || checkAssets || checkAllocations || checkMips;
     }
   };
+
+  [[nodiscard]] bool parseSwitch(const std::string_view flag,
+                                 Options& options)
+  {
+    struct Target {
+      std::string_view name;
+      bool* value;
+    };
+
+    const std::array<Target, 7> targets {{
+      { "--hold-subsystems", &options.holdSubsystems },
+      { "--check-inert", &options.checkInert },
+      { "--check-null", &options.checkNull },
+      { "--check-assets", &options.checkAssets },
+      { "--check-allocations", &options.checkAllocations },
+      { "--check-lights", &options.checkLights },
+      { "--check-mips", &options.checkMips }
+    }};
+
+    for (const Target& target : targets)
+    {
+      if (flag == target.name)
+      {
+        *target.value = true;
+        return true;
+      }
+    }
+
+    return false;
+  }
 
   [[nodiscard]] bool parseOptions(const int argc,
                                   char** argv,
@@ -68,40 +102,17 @@ namespace {
   {
     for (int i = 1; i < argc; ++i)
     {
-      if (std::strcmp(argv[i], "--hold-subsystems") == 0)
-      {
-        options.holdSubsystems = true;
-      }
-      else if (std::strcmp(argv[i], "--check-inert") == 0)
-      {
-        options.holdSubsystems = true;
-        options.checkInert = true;
-      }
-      else if (std::strcmp(argv[i], "--check-null") == 0)
-      {
-        options.checkNull = true;
-      }
-      else if (std::strcmp(argv[i], "--check-assets") == 0)
-      {
-        options.checkAssets = true;
-      }
-      else if (std::strcmp(argv[i], "--check-allocations") == 0)
-      {
-        options.checkAllocations = true;
-      }
-      else if (std::strcmp(argv[i], "--check-lights") == 0)
-      {
-        options.checkLights = true;
-      }
-      else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc)
+      if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc)
       {
         options.frames = std::stoull(argv[++i]);
       }
-      else
+      else if (!parseSwitch(argv[i], options))
       {
         return false;
       }
     }
+
+    options.holdSubsystems = options.holdSubsystems || options.checkInert;
 
     if (options.unattended() && options.frames == 0)
     {
@@ -205,6 +216,9 @@ namespace {
     ok &= throwsLogicError("AssetManager::loadTexture", [&held] {
       static_cast<void>(held.assets->loadTexture("assets/textures/viking_room.png"));
     });
+    ok &= throwsLogicError("AssetManager::setResidentMips", [&held] {
+      held.assets->setResidentMips(held.texture, 1);
+    });
     ok &= throwsLogicError("LightingManager::createPointLight", [&held] {
       static_cast<void>(held.lighting->createPointLight({ 0, 0, 0 }, { 1, 1, 1 }, 0.1f, 0.5f));
     });
@@ -286,6 +300,10 @@ namespace {
 
     return throwsOnNull({
       { "AssetManager::loadTexture", "path", [&] { static_cast<void>(assets.loadTexture(nullptr)); } },
+      { "AssetManager::setResidentMips", "texture", [&] { assets.setResidentMips(nullptr, 1); } },
+      { "AssetManager::isChangingResidentMips", "texture", [&] {
+        static_cast<void>(assets.isChangingResidentMips(nullptr));
+      } },
       { "AssetManager::loadModel", "path", [&] { static_cast<void>(assets.loadModel(nullptr)); } },
       { "AssetManager::loadRenderObject", "texture",
         [&] { static_cast<void>(assets.loadRenderObject(noTexture, held.specular, held.model)); } },
@@ -536,6 +554,20 @@ namespace {
     }
   }
 
+  // Before the first render(), so the refused submissions would land in the first frame had they left anything
+  [[nodiscard]] bool runChecks(vke::VulkanEngine& renderer,
+                               const Options& options,
+                               const Held& held)
+  {
+    const bool nullsRefused = !options.checkNull || checkNull(renderer, held);
+    const bool assetsRefused = !options.checkAssets || checkAssets(*renderer.getAssetManager());
+    const bool lightsRefused = !options.checkLights || checkLights(renderer);
+    const bool allocationsShared = !options.checkAllocations || checkAllocations(renderer);
+    const bool mipsKept = !options.checkMips || checkMips(renderer);
+
+    return nullsRefused && lightsRefused && assetsRefused && allocationsShared && mipsKept;
+  }
+
   // Runs the engine in its own scope. With --hold-subsystems the application's references outlive it, which the
   // engine must survive: it destroys the device whatever is still held. Returns false when a check failed.
   [[nodiscard]] bool runEngine(const Options& options,
@@ -561,11 +593,7 @@ namespace {
 
     createScene(renderer, held);
 
-    // Before the first render(), so the refused submissions would land in the first frame had they left anything
-    const bool nullsRefused = !options.checkNull || checkNull(renderer, held);
-    const bool assetsRefused = !options.checkAssets || checkAssets(*renderer.getAssetManager());
-    const bool lightsRefused = !options.checkLights || checkLights(renderer);
-    const bool allocationsShared = !options.checkAllocations || checkAllocations(renderer);
+    const bool checksPassed = runChecks(renderer, options, held);
 
     runScene(renderer, options, held);
 
@@ -578,7 +606,7 @@ namespace {
       held = {};
     }
 
-    return nullsRefused && lightsRefused && assetsRefused && allocationsShared;
+    return checksPassed;
   }
 
   // Drops what outlived the engine, calling it first with checkInert
@@ -606,7 +634,7 @@ int main(const int argc,
   if (!parseOptions(argc, argv, options))
   {
     std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null] [--check-lights]"
-              << " [--check-assets] [--check-allocations]"
+              << " [--check-assets] [--check-allocations] [--check-mips]"
               << std::endl;
     return EXIT_FAILURE;
   }

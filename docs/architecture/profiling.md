@@ -43,7 +43,7 @@ it:
 | Input | Window events and the camera |
 | Begin frame | `FrameScheduler::beginFrame` (Wait for GPU: the frame slot's previous frame), uploads |
 | Volume surfaces | `AssetManager::updateVolumeSurfaces`: volume meshes, batch swaps and extraction jobs |
-| Model levels | `AssetManager::updateModelLods`: uploads of finished levels of detail and jobs for further ones |
+| Model and texture levels | `AssetManager::updateLevels`: changes of [resident mip levels](resources.md#resident-levels) under way, uploads of finished levels of detail and jobs for further ones |
 | Compute | Recording and submitting the compute pass |
 | Rendering | Acquire, Views (ImGui layout of the views), Record offscreen (Light hierarchy when ray tracing; Light tiles, only for views reading them), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
 | New frame | ImGui's next frame, clearing the frame's lights and render requests |
@@ -108,7 +108,9 @@ Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or Light tile deb
   the reserved bytes. `effectiveBudgetBytes` and `pressure` are the [budget](resources.md#the-budget) the engine works
   to and how close use is to it. `LogicalDevice::updateMemoryUsage` makes the frame's one query, which the rest of the
   engine reads too; only the message of an allocation that fails for good asks the driver again.
-- `pendingUploadBytes` is the mesh data still queued in the `UploadQueue`.
+  `textureResidentBytes` and `textureFullBytes` are the texels of the 2D textures'
+  [resident levels](resources.md#resident-levels) and of all their levels, counted when a texture changes.
+- `pendingUploadBytes` is the mesh and texture data still queued in the `UploadQueue`.
 
 All three are read at the end of the frame's `render()`.
 

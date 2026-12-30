@@ -147,8 +147,8 @@ namespace vke {
 
     [[nodiscard]] double getFrameRateLimit() const;
 
-    // Bytes of mesh data copied to the GPU per frame (EngineConfig::Rendering::uploadBytesPerFrame). Takes effect from
-    // the next frame.
+    // Bytes of mesh and texture data copied to the GPU per frame (EngineConfig::Rendering::uploadBytesPerFrame). Takes
+    // effect from the next frame.
     void setUploadBytesPerFrame(uint64_t bytes);
 
     [[nodiscard]] uint64_t getUploadBytesPerFrame() const;

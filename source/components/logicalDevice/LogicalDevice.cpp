@@ -115,6 +115,13 @@ namespace vke {
     return m_residentCounts[static_cast<size_t>(kind)].load(std::memory_order_relaxed);
   }
 
+  void LogicalDevice::addTextureBytes(const int64_t residentBytes,
+                                      const int64_t fullBytes)
+  {
+    m_textureResidentBytes += residentBytes;
+    m_textureFullBytes += fullBytes;
+  }
+
   vk::raii::QueryPool LogicalDevice::createQueryPool(const vk::QueryPoolCreateInfo& queryPoolCreateInfo) const
   {
     return m_device.createQueryPool(queryPoolCreateInfo);
@@ -431,6 +438,8 @@ namespace vke {
     memory.engineDeviceLocalBytes = engine.deviceLocalReservedBytes;
     memory.allocationCount = engine.allocationCount;
     memory.maxAllocationCount = engine.maxAllocationCount;
+    memory.textureResidentBytes = static_cast<uint64_t>(m_textureResidentBytes);
+    memory.textureFullBytes = static_cast<uint64_t>(m_textureFullBytes);
 
     memory.effectiveBudgetBytes = effectiveMemoryBudget(memory.budgetAvailable, memory.deviceLocalBudgetBytes,
                                                         m_requestedMemoryBudget);

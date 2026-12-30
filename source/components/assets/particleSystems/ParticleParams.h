@@ -164,7 +164,7 @@ namespace vke {
                                              uint32_t columns,
                                              uint32_t rows);
 
-  // The texel size of a mip level as Texture::generateMipmaps builds it: each axis halved, rounded down, at least 1.
+  // The texel size of a mip level as MipChain builds it: each axis halved, rounded down, at least 1.
   // The shader reads it with textureSize.
   [[nodiscard]] glm::vec2 particleMipLevelSize(glm::vec2 baseSize,
                                                uint32_t level);

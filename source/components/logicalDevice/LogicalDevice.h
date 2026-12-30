@@ -132,6 +132,11 @@ namespace vke {
     // Registered (not yet destroyed or shut down) DeviceObjects of a kind.
     [[nodiscard]] uint32_t getResidentCount(ResourceKind kind) const;
 
+    // Adds to the texel bytes the 2D textures hold and to those of their whole mip chains (FrameStatistics::Memory).
+    // Frame thread only.
+    void addTextureBytes(int64_t residentBytes,
+                         int64_t fullBytes);
+
     // Requires the hostQueryReset feature for reset (PhysicalDevice::supportsHostQueryReset).
     [[nodiscard]] vk::raii::QueryPool createQueryPool(const vk::QueryPoolCreateInfo& queryPoolCreateInfo) const;
 
@@ -244,6 +249,9 @@ namespace vke {
     uint64_t m_requestedMemoryBudget = 0;
 
     FrameStatistics::Memory m_memoryUsage;
+
+    int64_t m_textureResidentBytes = 0;
+    int64_t m_textureFullBytes = 0;
 
     bool m_warnedOverBudget = false;
 

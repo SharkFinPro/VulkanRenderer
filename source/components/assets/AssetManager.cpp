@@ -12,6 +12,7 @@
 #include "volume/VolumeSource.h"
 #include "volume/VolumeSurface.h"
 #include "components/assets/textures/Texture2D.h"
+#include "components/assets/textures/TextureStreamer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorAllocator.h"
 #include "components/physicalDevice/PhysicalDevice.h"
@@ -85,7 +86,9 @@ namespace vke {
     : DeviceObject(std::move(logicalDevice)),
       m_uploadQueue(std::move(uploadQueue)),
       m_jobPool(jobPool),
-      m_modelLodBuilder(std::make_unique<ModelLodBuilder>(jobPool, m_uploadQueue))
+      m_modelLodBuilder(std::make_unique<ModelLodBuilder>(jobPool, m_uploadQueue)),
+      m_textureStreamer(std::make_unique<TextureStreamer>(
+        jobPool, m_uploadQueue, m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension2D))
   {
     createCommandPool();
 
@@ -101,6 +104,13 @@ namespace vke {
   std::shared_ptr<Texture2D> AssetManager::loadTexture(const char* path,
                                                        const bool repeat)
   {
+    return loadTexture(path, repeat, TextureResidency::full);
+  }
+
+  std::shared_ptr<Texture2D> AssetManager::loadTexture(const char* path,
+                                                       const bool repeat,
+                                                       const TextureResidency residency)
+  {
     requireActive("AssetManager::loadTexture");
     requireArgument(path, "AssetManager::loadTexture", "path");
 
@@ -108,8 +118,26 @@ namespace vke {
       m_logicalDevice,
       *m_commandPool,
       path,
-      repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge
+      repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge,
+      residency
     );
+  }
+
+  bool AssetManager::setResidentMips(const std::shared_ptr<Texture2D>& texture,
+                                     const uint32_t mipLevels)
+  {
+    requireActive("AssetManager::setResidentMips");
+    requireArgument(texture, "AssetManager::setResidentMips", "texture");
+
+    return m_textureStreamer->setResidentMips(texture, mipLevels);
+  }
+
+  bool AssetManager::isChangingResidentMips(const std::shared_ptr<Texture2D>& texture) const
+  {
+    requireActive("AssetManager::isChangingResidentMips");
+    requireArgument(texture, "AssetManager::isChangingResidentMips", "texture");
+
+    return m_textureStreamer->isChanging(*texture);
   }
 
   std::shared_ptr<Model> AssetManager::loadModel(const char* path,
@@ -341,14 +369,6 @@ namespace vke {
     }
   }
 
-  void AssetManager::updateModelLods()
-  {
-    if (m_modelLodBuilder)
-    {
-      m_modelLodBuilder->update();
-    }
-  }
-
   void AssetManager::setModelLodsEnabled(const bool enabled) const
   {
     if (m_modelLodBuilder)
@@ -357,11 +377,52 @@ namespace vke {
     }
   }
 
-  void AssetManager::cancelModelLods() const
+  void AssetManager::updateLevels(const uint32_t currentFrame)
+  {
+    if (isShutDown())
+    {
+      return;
+    }
+
+    updateTextures(currentFrame);
+    m_modelLodBuilder->update();
+  }
+
+  void AssetManager::updateTextures(const uint32_t currentFrame)
+  {
+    if (m_textureStreamer->update())
+    {
+      m_staleMaterialSlots = ~0u;
+    }
+
+    const uint32_t slot = 1u << currentFrame;
+
+    if ((m_staleMaterialSlots & slot) == 0)
+    {
+      return;
+    }
+
+    m_staleMaterialSlots &= ~slot;
+
+    for (const auto& [textures, weakMaterial] : m_materials)
+    {
+      if (const std::shared_ptr<Material> material = weakMaterial.lock())
+      {
+        material->refreshDescriptorSet(currentFrame);
+      }
+    }
+  }
+
+  void AssetManager::cancelJobs() const
   {
     if (m_modelLodBuilder)
     {
       m_modelLodBuilder->cancel();
+    }
+
+    if (m_textureStreamer)
+    {
+      m_textureStreamer->cancel();
     }
   }
 
@@ -400,6 +461,7 @@ namespace vke {
     m_logicalDevice->removeMemoryReclaimer(m_memoryReclaimerId);
 
     m_modelLodBuilder.reset();
+    m_textureStreamer.reset();
     m_volumeSurfaces.clear();
     m_updatingSurfaces.clear();
     m_materials.clear();

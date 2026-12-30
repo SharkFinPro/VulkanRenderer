@@ -66,6 +66,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/textures/TextureCubemap.h
     components/assets/textures/TextureGlyph.cpp
     components/assets/textures/TextureGlyph.h
+    components/assets/textures/TextureStreamer.cpp
+    components/assets/textures/TextureStreamer.h
 
     # Volume surfaces
     components/assets/volume/MarchingCubesExtractor.cpp

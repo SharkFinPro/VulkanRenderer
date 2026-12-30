@@ -7,7 +7,10 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstddef>
+#include <memory>
 #include <stdexcept>
+#include <vector>
 
 namespace vke {
 
@@ -145,9 +148,31 @@ namespace vke {
               s_transferRead, s_sampled);
     }
 
+    // For each layer, all of its texture where the source holds only some of its levels, and null where the source does
+    std::vector<std::unique_ptr<Texture2D>> loadPartialSources(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                               const vk::CommandPool commandPool,
+                                                               const std::span<const Texture2DArrayLayer> layers)
+    {
+      std::vector<std::unique_ptr<Texture2D>> whole(layers.size());
+
+      for (size_t i = 0; i < layers.size(); i++)
+      {
+        const auto& source = layers[i].source;
+
+        if (source && source->getResidentMipLevels() < source->getMipLevels())
+        {
+          whole[i] = std::make_unique<Texture2D>(logicalDevice, commandPool, source->getSource().path.c_str(),
+                                                 vk::SamplerAddressMode::eRepeat);
+        }
+      }
+
+      return whole;
+    }
+
     void fillLayers(const SingleUseCommandBuffer& commandBuffer,
                     const vk::Image dst,
                     const std::span<const Texture2DArrayLayer> layers,
+                    const std::span<const std::unique_ptr<Texture2D>> wholeSources,
                     const vk::Extent2D extent)
     {
       for (uint32_t i = 0; i < layers.size(); i++)
@@ -156,7 +181,7 @@ namespace vke {
 
         if (layer.source)
         {
-          blitSourceToLayer(commandBuffer, dst, i, *layer.source, extent);
+          blitSourceToLayer(commandBuffer, dst, i, wholeSources[i] ? *wholeSources[i] : *layer.source, extent);
         }
         else
         {
@@ -231,6 +256,9 @@ namespace vke {
   {
     checkBlitSupport(logicalDevice);
 
+    // The queue is idle when they go
+    const std::vector<std::unique_ptr<Texture2D>> wholeSources = loadPartialSources(logicalDevice, commandPool, layers);
+
     const vk::Extent2D extent = arrayExtent(layers);
 
     m_mipLevels = static_cast<uint32_t>(std::bit_width(std::max(extent.width, extent.height)));
@@ -263,7 +291,7 @@ namespace vke {
               Layout::eUndefined, Layout::eTransferDstOptimal,
               { vk::PipelineStageFlagBits2::eTopOfPipe, {} }, s_transferWrite);
 
-      fillLayers(commandBuffer, dst, layers, extent);
+      fillLayers(commandBuffer, dst, layers, wholeSources, extent);
 
       generateMips(commandBuffer, dst, extent, m_mipLevels, m_layerCount);
     });
