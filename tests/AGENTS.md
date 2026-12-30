@@ -33,9 +33,9 @@ One system each:
   "Add view" button creates "View N" with a camera of its own and "Remove" destroys it; hovering an object in any view
   outlines it. `--raster` turns ray tracing off, `--main-window` drops the dockspace and fills the main window with one
   view, `--script` adds five views, removes one and adds another by itself,
-  resizes an undocked one every frame for 60 frames and prints the count, mean and max CPU time of the profiler's
-  "Views" span over those frames, destroys the last and then the first view through `getViews()`'s own entries (exiting
-  non-zero if another view changed), then closes the window after about 320 frames. `--preview` docks a "Preview" view
+  resizes an undocked one every frame for 60 frames and prints count, mean and max of the profiler's "Views" span over
+  them, destroys the last and then the first view through `getViews()`'s own entries (exiting non-zero if another view
+  changed), then exits after about 320 frames. `--preview` docks a "Preview" view
   that alone draws one cube and draws none of the scene (view masks); `--no-masks` is the control.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades, `--light-range
   R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias, `--shadow-filter R` its
@@ -82,8 +82,7 @@ One system each:
   `--check-lights` does so with the values light setters and create calls must refuse, and `--check-assets` with a
   missing file, one of another kind and a font too large for any device, expecting `std::runtime_error` naming the file.
   `--check-allocations` checks allocation counts, `--check-mips` changing textures' mip levels.
-- `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time, switch
-  presets and toggle looping. `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera;
+- `particleEmitters`: a Fountain, Sparks and Fire, each with a window of playback controls, presets and looping. `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera;
   `--raster` turns ray tracing off; `--frames N` runs a scripted check at 1/60 s steps, failing on an error or if N (at
   least 230) frames do not reach its end.
 - `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--raster` as above,
@@ -117,18 +116,18 @@ the present mode (`mailbox` if not given, since vsync would hold the timings); `
 per-frame timings, excluding the first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, and
 exits.
 
-- `manyObjects` submits many objects sharing a few low-poly meshes (12 triangles or fewer, so the run stays
-  CPU-bound) and materials, with point-light shadows and picking (`--objects N`). Its
-  `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
+- `manyObjects` submits many objects sharing a few meshes (12 triangles or fewer, so the run stays CPU-bound) and
+  materials, with point-light shadows and picking (`--objects N`). Its `render` time includes GPU and present waits.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
 - `memoryStress` fills device memory with large models and textures; exits 3 when out of it. `--reload` loads the scene
-  a second time, `--cycle-levels N` streams textures' mips. Of the flags above it takes only `--frames` and `--warmup`;
-  its `main.cpp` header lists the rest.
+  twice, `--cycle-levels N` streams mips, `--distinct`, `--cache-dir` and `--no-cache` time the derived data cache. Of
+  the flags above it takes only `--frames` and `--warmup`; its `main.cpp` header lists the rest. Other apps use the
+  user's cache unless `LOCALAPPDATA` names another directory.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes;
   its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles).
   `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and exits non-zero on a wrong shadow map count.
   Of the flags above it takes only `--frames`.
-- `meshStream` streams small procedural meshes through `createMesh` (`createModel` with `--blocking`) while a
-  small scene renders (`--per-frame N`, `--lifetime N` frames), reporting times and frames until
-  ready, and exits non-zero if a mesh never became ready or stays alive after release.
+- `meshStream` streams small meshes through `createMesh` (`createModel` with `--blocking`) while a small scene renders
+  (`--per-frame N`, `--lifetime N` frames), reports times and frames until ready, and exits non-zero if a mesh never
+  became ready or outlives its release.

@@ -4,6 +4,7 @@
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/textures/Texture2D.h>
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
@@ -52,9 +53,16 @@ public:
       });
     }
 
+    const bool changed = m_changing;
+
     m_changing = std::ranges::any_of(textures, [&assets](const auto& texture) {
       return assets.isChangingResidentMips(texture);
     });
+
+    if (changed && !m_changing)
+    {
+      m_changeSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_requestTime).count();
+    }
   }
 
   void addFrame(const double milliseconds,
@@ -96,7 +104,8 @@ public:
   {
     std::cout << "texture level requests: " << m_requests << '\n'
               << "frames with changing textures after the warmup: " << m_frames.size()
-              << (m_changing ? " (not done)" : "") << '\n';
+              << (m_changing ? " (not done)" : "") << '\n'
+              << "seconds from the last request that completed until it had: " << m_changeSeconds << '\n';
   }
 
 private:
@@ -106,6 +115,8 @@ private:
   uint64_t m_requests = 0;
   bool m_settled = false;
   bool m_changing = false;
+  std::chrono::steady_clock::time_point m_requestTime;
+  double m_changeSeconds = 0.0;
 
   template <typename F>
   void ask(vke::AssetManager& assets,
@@ -113,6 +124,7 @@ private:
            F&& levels)
   {
     m_asked.resize(textures.size());
+    m_requestTime = std::chrono::steady_clock::now();
 
     for (size_t i = 0; i < textures.size(); ++i)
     {
