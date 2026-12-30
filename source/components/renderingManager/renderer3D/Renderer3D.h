@@ -323,6 +323,11 @@ namespace vke {
     void setParticleSorting(const bool sorts) { m_sortsParticles = sorts; }
     [[nodiscard]] bool isParticleSortingEnabled() const { return m_sortsParticles; }
 
+    // The frame's choice, held from before compute, which sizes the sort lists, to the draws: an overlay callback may
+    // change the setting in between
+    void latchParticleSorting() { m_frameSortsParticles = m_sortsParticles; }
+    [[nodiscard]] bool sortsParticlesThisFrame() const { return m_frameSortsParticles; }
+
     // Outline width in pixels of the view as shown, clamped to 1..8.
     void setOutlineWidth(float pixels);
 
@@ -635,6 +640,7 @@ namespace vke {
     float m_outlineWidth = 3.0f;
 
     bool m_sortsParticles = true;
+    bool m_frameSortsParticles = true;
 
     struct TimedLine {
       LineInstance line;

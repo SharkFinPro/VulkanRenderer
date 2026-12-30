@@ -20,7 +20,7 @@
 
 namespace vke {
 
-  // The most cascades a directional light's shadow map holds; it always has this many layers
+  // The most cascades a directional light is fitted; its shadow map has ShadowQuality::maxCascades layers
   inline constexpr uint32_t s_maxShadowCascades = 4;
 
   // What the camera contributes to fitting the cascades

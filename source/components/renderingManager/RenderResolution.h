@@ -64,6 +64,17 @@ namespace vke {
     return { side(shown.width, scale), resolution.targetHeight };
   }
 
+  // Whether images of the held size, made for a view shown at the given size, are not what the resolution now asks
+  // for. False for a view that was never shown or holds none.
+  [[nodiscard]] inline bool renderImagesStale(const vk::Extent2D shown,
+                                              const vk::Extent2D held,
+                                              const RenderResolution& resolution)
+  {
+    const vk::Extent2D wanted = renderExtent(shown, resolution);
+
+    return wanted.width != 0 && held.width != 0 && (wanted.width != held.width || wanted.height != held.height);
+  }
+
 } // namespace vke
 
 #endif //VKE_RENDERRESOLUTION_H

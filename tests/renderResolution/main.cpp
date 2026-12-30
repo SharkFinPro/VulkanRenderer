@@ -56,6 +56,17 @@ namespace {
     check(isExtent(renderExtent({ 5000, 32 }, { .targetHeight = 64 }), 5000, 32), "a view flatter than the target");
   }
 
+  void testStaleImages()
+  {
+    check(!renderImagesStale({ 1280, 720 }, { 1280, 720 }, {}), "images of the asked size are kept");
+    check(renderImagesStale({ 1280, 720 }, { 1280, 720 }, { .scale = 0.5f }), "lowered");
+    check(renderImagesStale({ 1280, 720 }, { 640, 360 }, {}), "raised");
+    check(renderImagesStale({ 1920, 1080 }, { 1920, 1080 }, { .targetHeight = 720 }), "a target height");
+    check(!renderImagesStale({ 800, 600 }, { 800, 600 }, { .targetHeight = 720 }), "a change that changes nothing");
+    check(!renderImagesStale({ 0, 0 }, { 1280, 720 }, { .scale = 0.5f }), "a view never shown");
+    check(!renderImagesStale({ 1280, 720 }, { 0, 0 }, { .scale = 0.5f }), "no images");
+  }
+
   void testRules()
   {
     check(isValidRenderResolution({}), "the default");
@@ -75,6 +86,7 @@ int main()
 {
   testScale();
   testTargetHeight();
+  testStaleImages();
   testRules();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " checks passed\n";

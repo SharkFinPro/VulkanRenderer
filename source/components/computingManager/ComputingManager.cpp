@@ -31,6 +31,7 @@ namespace vke {
   {
     // The dots' clock advances every frame, whether or not they run.
     pipelineManager->updateDotsPipeline(currentFrame);
+    renderer3D->latchParticleSorting();
 
     const bool doDots = renderer2D->shouldDoDots();
     const auto& smokeSystems = renderer3D->getSmokeSystems();
@@ -51,7 +52,7 @@ namespace vke {
     for (const ParticleSystemSubmission& submission : particleSystems)
     {
       submission.system->prepareSimulation(currentFrame, submission.modelMatrix,
-                                           renderer3D->isParticleSortingEnabled());
+                                           renderer3D->sortsParticlesThisFrame());
     }
 
     // FrameScheduler::beginFrame() has already waited for the previous use of this

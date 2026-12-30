@@ -176,8 +176,8 @@ namespace vke {
 
     // How large the image is rendered, from the next frame. It is stretched with bilinear filtering to the shown size,
     // 2D shapes and text included, which keep their size and place. A new rendered size builds new images and retires
-    // the old, so temporal history, motion and automatic exposure start over. Throws std::invalid_argument unless
-    // isValidRenderResolution.
+    // the old, so temporal history, motion and automatic exposure start over; a view that is not laid out gives its
+    // images up at once. Throws std::invalid_argument unless isValidRenderResolution.
     void setRenderResolution(const RenderResolution& resolution);
 
     [[nodiscard]] const RenderResolution& getRenderResolution() const;
@@ -212,6 +212,11 @@ namespace vke {
 
     // Hands the target to the device's deferred destruction queue
     void retireRenderTarget();
+
+    // For a view not laid out this frame: retires images of a size its resolution no longer asks for, leaving a target
+    // with none for resizeRenderTarget to size when the view is shown. Only before the frame being recorded has used
+    // them.
+    void releaseStaleImages();
 
     // Gives the target the extent, which is not zero, without idling the device (chooseViewTargetResize): a target with
     // no images is sized in place, one with images is replaced by a new target and retired. Only while a frame is
@@ -265,6 +270,8 @@ namespace vke {
 
     vk::Extent2D m_extent{ 0, 0 };
     vk::Extent2D m_shownExtent{ 0, 0 };
+    // The shown size the target's images were last made for, kept while the view is hidden
+    vk::Extent2D m_sizedShownExtent{ 0, 0 };
 
     ViewRect m_rect;
 

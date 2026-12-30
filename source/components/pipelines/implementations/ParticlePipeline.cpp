@@ -130,11 +130,6 @@ namespace vke {
 
   void ParticlePipeline::recreateScenePipelines(const std::shared_ptr<LogicalDevice>& logicalDevice)
   {
-    for (auto* pipeline : { &m_alphaPipeline, &m_additivePipeline, &m_foggedAlphaPipeline, &m_foggedAdditivePipeline })
-    {
-      logicalDevice->retire(std::move(*pipeline));
-    }
-
     createGraphicsPipelines(logicalDevice, m_particleSystemDescriptorSetLayout, m_fogDescriptorSetLayout);
   }
 
@@ -142,28 +137,42 @@ namespace vke {
                                                  const vk::DescriptorSetLayout particleSystemDescriptorSetLayout,
                                                  const vk::DescriptorSetLayout fogDescriptorSetLayout)
   {
+    const auto build = [&](const vk::PipelineColorBlendStateCreateInfo& blend,
+                           const char* fragmentShader,
+                           const char* name,
+                           const vk::DescriptorSetLayout fogLayout = {}) {
+      auto pipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout, blend, fragmentShader,
+                                             fogLayout);
+      pipeline->setDebugName(*logicalDevice, name);
+
+      return pipeline;
+    };
+
     // All leave the target's alpha alone: the scene image is itself drawn alpha blended into the UI
-    m_alphaPipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
-                                             gps::colorBlendStateOverlay,
-                                             "assets/shaders/particles/Particle.frag.spv");
-    m_alphaPipeline->setDebugName(*logicalDevice, "particlesAlpha");
+    auto alpha = build(gps::colorBlendStateOverlay, "assets/shaders/particles/Particle.frag.spv", "particlesAlpha");
+    auto additive = build(gps::colorBlendStateParticleAdditive, "assets/shaders/particles/Particle.frag.spv",
+                          "particlesAdditive");
+    auto foggedAlpha = build(gps::colorBlendStateOverlay, "assets/shaders/particles/ParticleFogged.frag.spv",
+                             "particlesAlphaFogged", fogDescriptorSetLayout);
+    auto foggedAdditive = build(gps::colorBlendStateParticleAdditive,
+                                "assets/shaders/particles/ParticleFoggedAdditive.frag.spv", "particlesAdditiveFogged",
+                                fogDescriptorSetLayout);
 
-    m_additivePipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
-                                                gps::colorBlendStateParticleAdditive,
-                                                "assets/shaders/particles/Particle.frag.spv");
-    m_additivePipeline->setDebugName(*logicalDevice, "particlesAdditive");
+    // All four exist, so the old ones can go; a throw above leaves them as they were
+    const auto replace = [&logicalDevice](std::unique_ptr<GraphicsPipeline>& pipeline,
+                                          std::unique_ptr<GraphicsPipeline>& replacement) {
+      if (pipeline)
+      {
+        logicalDevice->retire(std::move(pipeline));
+      }
 
-    m_foggedAlphaPipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
-                                                   gps::colorBlendStateOverlay,
-                                                   "assets/shaders/particles/ParticleFogged.frag.spv",
-                                                   fogDescriptorSetLayout);
-    m_foggedAlphaPipeline->setDebugName(*logicalDevice, "particlesAlphaFogged");
+      pipeline = std::move(replacement);
+    };
 
-    m_foggedAdditivePipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
-                                                      gps::colorBlendStateParticleAdditive,
-                                                      "assets/shaders/particles/ParticleFoggedAdditive.frag.spv",
-                                                      fogDescriptorSetLayout);
-    m_foggedAdditivePipeline->setDebugName(*logicalDevice, "particlesAdditiveFogged");
+    replace(m_alphaPipeline, alpha);
+    replace(m_additivePipeline, additive);
+    replace(m_foggedAlphaPipeline, foggedAlpha);
+    replace(m_foggedAdditivePipeline, foggedAdditive);
   }
 
   const GraphicsPipeline& ParticlePipeline::drawPipeline(const bool additive,

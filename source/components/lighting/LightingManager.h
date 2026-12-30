@@ -70,7 +70,7 @@ namespace vke {
     [[nodiscard]] ShadowQuality getShadowQuality() const;
 
     // Takes effect in the next frame. A new size or cascade limit frees every map it changes at once, without waiting
-    // for the GPU, and maps of the new shape are made as lights need them; the pool tries again if there was no memory.
+    // for the GPU, and maps of the new shape are made as lights need them; pools that had run out of memory try again.
     // Throws std::invalid_argument unless isValidShadowQuality for the device's image limits. Call between frames.
     void setShadowQuality(const ShadowQuality& quality);
 
@@ -114,11 +114,11 @@ namespace vke {
     // fading as they come to the limit (LightSelection.h). drawsShadowMaps says whether the frame draws the shadow
     // maps: only then are they lent to lights, since a lent map holds another light's depth until it is drawn. A map
     // moves from one light to another over a fraction of a second, by the time between calls (ShadowFade.h). Without
-    // drawsDirectionalShadowMaps, no view wanting them, no directional light has a map and the pool's are freed.
+    // keepsDirectionalShadowMaps, no view wanting them, no directional light has a map and the pool's are freed.
     void update(uint32_t currentFrame,
                 std::span<const CameraView> views,
                 bool drawsShadowMaps,
-                bool drawsDirectionalShadowMaps);
+                bool keepsDirectionalShadowMaps);
 
     // For a ray traced frame: builds the trees over the point and spot lights (lights/LightHierarchy.h) into the
     // frame's buffer and names it in the light metadata, which update() leaves saying there is none. Call after update

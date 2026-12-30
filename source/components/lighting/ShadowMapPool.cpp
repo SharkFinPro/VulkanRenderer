@@ -101,7 +101,7 @@ namespace vke {
     {
       m_reportedOutOfMemory = true;
       std::cerr << "No memory for another " << m_type << " light shadow map (" << error << "); " << m_maps.size()
-                << " are used until the shadow map limits are set again" << std::endl;
+                << " are used until the shadow map limits or quality are set again" << std::endl;
     }
   }
 

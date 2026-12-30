@@ -276,6 +276,18 @@ namespace vke {
     m_renderTarget.reset();
   }
 
+  void View::releaseStaleImages()
+  {
+    if (!renderImagesStale(m_sizedShownExtent, m_renderTarget->getExtent(), m_resolution))
+    {
+      return;
+    }
+
+    auto imageless = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
+
+    m_logicalDevice->retireFromPreviousFrame(std::exchange(m_renderTarget, std::move(imageless)));
+  }
+
   bool View::resizeRenderTarget(const vk::Extent2D extent)
   {
     const vk::Extent2D current = m_renderTarget->getExtent();

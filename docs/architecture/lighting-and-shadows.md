@@ -176,7 +176,7 @@ finest the engine drew before there was a setting.
 - A change of size, or of the cascades, frees every map of the kinds it changes in that call (`ShadowMapPool::reshape`);
   new ones are made at the new shape by the frames that need them. A light holds no view of a map, only the extent the
   quality gives (`Light::getShadowMapExtent`), and the freed images wait in the deferred destruction queue for the
-  frames in flight. A change also lets a pool that ran out of memory try again.
+  frames in flight. Setting a quality also lets every pool that ran out of memory try again.
 - The texel sizes the biases, the cascade snapping and the filter radius use follow the size in use. The radius stays a
   count of texels, so a coarser map is softer as well as coarser.
 - `minCasterTexels` leaves out a render object whose bounds' diagonal is under that many texels: a cascade's texel, or a
@@ -184,8 +184,8 @@ finest the engine drew before there was a setting.
   bounds are always drawn, and so are volume surface chunks, which are pieces of one surface.
 
 A view can do without the sun's shadows (`ViewConfig::directionalShadows`, `View::setDirectionalShadows`): it fits no
-cascades and builds no lists for them, and its directional lights read as lit, on surfaces and in its fog. While no view
-that draws the maps wants them, the directional maps are freed.
+cascades and builds no lists for them, and its directional lights read as lit, on surfaces and in its fog. The directional
+maps are freed once no view that draws the maps wants them, or, when no view draws any, no view wants them at all.
 
 ## Lighting detail
 
@@ -373,7 +373,8 @@ normal turned toward the viewer. Its unlit face looks away from the light, so it
 ## Shadow filtering
 
 - Lookups are filtered (PCF) and the callers blend the lit and shadowed results by the returned fraction rather than
-  thresholding it. Each lookup averages 16 taps (`s_shadowFilterTaps`) of a Poisson disc, rotated per pixel by
+  thresholding it. Each lookup averages up to 16 taps (`s_shadowFilterTaps`; `ShadowQuality::filterSamples` picks 16,
+  4 or a single lookup without the disc) of a Poisson disc, rotated per pixel by
   interleaved gradient noise, laid in world space on the plane facing the light and slid along the light onto the
   receiver's plane (so a surface the light grazes doesn't shadow itself; the slide is clamped like the slope bias,
   `receiverPlaneTapOffset` in `ShadowFilter.h`).

@@ -110,7 +110,7 @@ namespace vke {
 
     // Engine side: once per frame for a submitted system, before compute is recorded. Takes the frame slot's alive
     // readback, resets its counters, writes this step's parameters for the frame and picks the input buffer. sorts:
-    // RenderingManager::isParticleSortingEnabled, which the slot's sort list is sized for.
+    // the frame's particle sorting (Renderer3D::sortsParticlesThisFrame), which the slot's sort list is sized for.
     void prepareSimulation(uint32_t currentFrame,
                            const glm::mat4& modelMatrix,
                            bool sorts = true);

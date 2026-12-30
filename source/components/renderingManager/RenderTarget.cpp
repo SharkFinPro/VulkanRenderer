@@ -1209,7 +1209,9 @@ namespace vke {
 
   bool RenderTarget::needsNewSceneAttachments() const
   {
-    return m_extent.width != 0 && m_sceneSampleCount != m_logicalDevice->getSceneSampleCount();
+    // Without depth images, a rebuild threw before it made them
+    return m_extent.width != 0 && (m_sceneSampleCount != m_logicalDevice->getSceneSampleCount() ||
+                                   m_offscreenDepthImageResources.empty());
   }
 
   void RenderTarget::recreateSceneAttachments()
@@ -1225,7 +1227,7 @@ namespace vke {
   void RenderTarget::createSceneAttachments(const vk::Extent2D extent,
                                             const MemoryRecovery recovery)
   {
-    m_sceneSampleCount = m_logicalDevice->getSceneSampleCount();
+    const vk::SampleCountFlagBits sampleCount = m_logicalDevice->getSceneSampleCount();
 
     ImageResourceConfig imageResourceConfig {
       .logicalDevice = m_logicalDevice,
@@ -1233,7 +1235,7 @@ namespace vke {
       .commandPool = m_commandPool,
       .colorFormat = sceneColorFormat,
       .depthFormat = m_logicalDevice->getPhysicalDevice()->findDepthFormat(),
-      .numSamples = m_sceneSampleCount,
+      .numSamples = sampleCount,
       .sampler = m_layouts->getSampler(),
       .transitionOnCreate = false,
       .memoryRecovery = recovery
@@ -1246,18 +1248,25 @@ namespace vke {
     depthImageResourceConfig.imageResourceType = ImageResourceType::Depth;
 
     const auto numImages = m_logicalDevice->getMaxFramesInFlight();
-    m_offscreenColorImageResources.reserve(numImages);
-    m_offscreenDepthImageResources.reserve(numImages);
+    // Kept aside until all exist, so a throw never leaves images of two counts or a count without its images
+    std::vector<ImageResource> colorImages;
+    std::vector<ImageResource> depthImages;
+    colorImages.reserve(numImages);
+    depthImages.reserve(numImages);
 
     for (size_t i = 0; i < numImages; ++i)
     {
-      if (isMultisampled())
+      if (sampleCount != vk::SampleCountFlagBits::e1)
       {
-        m_offscreenColorImageResources.emplace_back(colorImageResourceConfig);
+        colorImages.emplace_back(colorImageResourceConfig);
       }
 
-      m_offscreenDepthImageResources.emplace_back(depthImageResourceConfig);
+      depthImages.emplace_back(depthImageResourceConfig);
     }
+
+    m_sceneSampleCount = sampleCount;
+    m_offscreenColorImageResources = std::move(colorImages);
+    m_offscreenDepthImageResources = std::move(depthImages);
   }
 
   void RenderTarget::createOffscreenImageResources(const vk::Extent2D extent,

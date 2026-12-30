@@ -15,6 +15,7 @@
 #include <vulkan/vulkan_raii.hpp>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -203,6 +204,9 @@ namespace vke {
 
     Multisampling m_multisampling = Multisampling::automatic;
 
+    // The count the pipelines and every view's images were last all made with; none while a switch is incomplete
+    std::optional<vk::SampleCountFlagBits> m_completedSampleCount;
+
     std::shared_ptr<Profiler> m_profiler;
 
     std::shared_ptr<FrameScheduler> m_frameScheduler;
@@ -278,9 +282,13 @@ namespace vke {
 
     [[nodiscard]] bool isMinimized() const;
 
-    // Puts the sample count the choice means now on the device and the views' images, before the frame records
-    // anything. Returns whether it changed, which the pipelines then have to follow.
-    [[nodiscard]] bool updateSampleCount();
+    // Puts the sample count the choice means now on the device, the scene pipelines (null before there are any) and the
+    // views' images, before the frame records anything. After a throw the next call does all of it again.
+    void updateSampleCount(PipelineManager* pipelineManager);
+
+    // updateSampleCount in a frame: a throw ends the frame before it reaches the caller
+    void updateSampleCountForFrame(PipelineManager& pipelineManager,
+                                   LightingManager& lightingManager);
 
     void renderWithoutSwapchain(const std::shared_ptr<PipelineManager>& pipelineManager,
                                 const std::shared_ptr<LightingManager>& lightingManager,
@@ -293,6 +301,9 @@ namespace vke {
 
     // Lays out every view: the ImGui window of each imGuiWindow view and the main window view's input and overlay.
     void renderGuiViews(uint32_t currentFrame);
+
+    // Releases the images of views not laid out this frame whose resolution has changed
+    void releaseHiddenViewImages() const;
 
     void renderGuiMainWindowView(View& view);
 
@@ -373,7 +384,7 @@ namespace vke {
     [[nodiscard]] bool drawsShadowMaps() const;
 
     // Whether a view of m_viewInfos samples the directional lights' maps
-    [[nodiscard]] bool drawsDirectionalShadowMaps() const;
+    [[nodiscard]] bool keepsDirectionalShadowMaps() const;
 
     // The shadow maps every view shares, which a traced frame renders only when a view has fog
     void recordSharedShadowMaps(const std::shared_ptr<PipelineManager>& pipelineManager,

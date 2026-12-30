@@ -133,12 +133,12 @@ namespace vke {
 
     [[nodiscard]] bool isDeferred() const;
 
-    // Whether the scene pass's images have another sample count than LogicalDevice::getSceneSampleCount
+    // Whether the scene pass's images have another sample count than LogicalDevice::getSceneSampleCount, or are missing
     [[nodiscard]] bool needsNewSceneAttachments() const;
 
     // Retires the scene pass's color and depth images and makes them again with that count. The scene image, which the
-    // descriptor sets name, stays. A throw leaves the target without them: it must not be drawn again. Only before the
-    // frame being recorded has used them.
+    // descriptor sets name, stays. A throw leaves the target without them: it must not be drawn until a call succeeds.
+    // Only before the frame being recorded has used them.
     void recreateSceneAttachments();
 
     // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: a

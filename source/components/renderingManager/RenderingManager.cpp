@@ -146,10 +146,7 @@ namespace vke {
     measureFrameSeconds();
 
     // Before the views are laid out, which creates images with the count
-    if (updateSampleCount())
-    {
-      pipelineManager->recreateScenePipelines();
-    }
+    updateSampleCountForFrame(*pipelineManager, *lightingManager);
 
     m_renderer3D->getMousePicker()->beginFrame();
 
@@ -417,6 +414,12 @@ namespace vke {
     // With nothing on screen, wait for the window system rather than render frames nobody sees.
     if (!ImGuiInstance::hasVisibleDetachedWindows())
     {
+      // No view is laid out, and the wait below may be long
+      for (const auto& view : m_views)
+      {
+        view->releaseStaleImages();
+      }
+
       m_frameScheduler->submitFrameEndWithoutSwapchain();
 
       const CpuProfileScope minimizedScope(*m_profiler, "Minimized", true);
@@ -563,6 +566,19 @@ namespace vke {
         renderGuiWindowView(*view, currentFrame);
       }
     }
+
+    releaseHiddenViewImages();
+  }
+
+  void RenderingManager::releaseHiddenViewImages() const
+  {
+    for (const auto& view : m_views)
+    {
+      if (view->m_extent.width == 0 || view->m_extent.height == 0)
+      {
+        view->releaseStaleImages();
+      }
+    }
   }
 
   bool RenderingManager::resizeView(View& view,
@@ -570,6 +586,11 @@ namespace vke {
   {
     const vk::Extent2D extent = renderExtent(shown, view.m_resolution);
     const bool sized = view.resizeRenderTarget(extent);
+
+    if (sized)
+    {
+      view.m_sizedShownExtent = shown;
+    }
 
     view.m_extent = sized ? extent : vk::Extent2D {};
     view.m_shownExtent = sized ? shown : vk::Extent2D {};
@@ -771,7 +792,25 @@ namespace vke {
     return m_logicalDevice->getSceneSampleCount();
   }
 
-  bool RenderingManager::updateSampleCount()
+  void RenderingManager::updateSampleCountForFrame(PipelineManager& pipelineManager,
+                                                   LightingManager& lightingManager)
+  {
+    try
+    {
+      updateSampleCount(&pipelineManager);
+    }
+    catch (...)
+    {
+      // Nothing was recorded. The frame still ends, or later frames would wait for it forever, and what was submitted
+      // for it goes, since the application submits it again
+      lightingManager.clearLightsToRender();
+      createNewFrame();
+      m_frameScheduler->submitFrameEndWithoutSwapchain();
+      throw;
+    }
+  }
+
+  void RenderingManager::updateSampleCount(PipelineManager* pipelineManager)
   {
     const bool anyViewForward = std::ranges::any_of(m_views, [](const std::shared_ptr<View>& view) {
       return view->getShading() == ViewShading::forward;
@@ -780,12 +819,18 @@ namespace vke {
     const vk::SampleCountFlagBits sampleCount = chooseSampleCount(
       m_multisampling, m_logicalDevice->getPhysicalDevice()->getSupportedSampleCounts(), anyViewForward);
 
-    if (sampleCount == m_logicalDevice->getSceneSampleCount())
+    if (sampleCount == m_completedSampleCount)
     {
-      return false;
+      return;
     }
 
+    m_completedSampleCount.reset();
     m_logicalDevice->setSceneSampleCount(sampleCount);
+
+    if (pipelineManager)
+    {
+      pipelineManager->recreateScenePipelines();
+    }
 
     for (const auto& view : m_views)
     {
@@ -796,7 +841,7 @@ namespace vke {
       }
     }
 
-    return true;
+    m_completedSampleCount = sampleCount;
   }
 
   PresentMode RenderingManager::setPresentMode(const PresentMode mode)
@@ -993,7 +1038,7 @@ namespace vke {
       setTargetInfo(m_viewInfos.back(), *view->m_renderTarget);
       m_viewInfos.back().pixelScale =
         static_cast<float>(view->m_extent.height) / static_cast<float>(view->m_shownExtent.height);
-      m_viewInfos.back().sortParticles = m_renderer3D->isParticleSortingEnabled();
+      m_viewInfos.back().sortParticles = m_renderer3D->sortsParticlesThisFrame();
       m_viewInfos.back().rayPath = rayChoice.path;
       m_viewInfos.back().rayFeatures = rayChoice.features;
 
@@ -1869,7 +1914,7 @@ namespace vke {
       });
     }
 
-    lightingManager.update(currentFrame, m_cameraViews, drawsShadowMaps(), drawsDirectionalShadowMaps());
+    lightingManager.update(currentFrame, m_cameraViews, drawsShadowMaps(), keepsDirectionalShadowMaps());
 
     if (m_rayTracingEnabled)
     {
@@ -1974,10 +2019,13 @@ namespace vke {
     return !m_rayTracingEnabled || std::ranges::any_of(m_viewInfos, &RenderingManager::hasFog);
   }
 
-  bool RenderingManager::drawsDirectionalShadowMaps() const
+  bool RenderingManager::keepsDirectionalShadowMaps() const
   {
-    return std::ranges::any_of(m_viewInfos, [this](const RenderInfo& info) {
-      return info.directionalShadows && (!m_rayTracingEnabled || hasFog(info));
+    // In a frame that draws no maps, those a view still wants idle out as any others do
+    const bool draws = drawsShadowMaps();
+
+    return std::ranges::any_of(m_viewInfos, [this, draws](const RenderInfo& info) {
+      return info.directionalShadows && (!draws || !m_rayTracingEnabled || hasFog(info));
     });
   }
 

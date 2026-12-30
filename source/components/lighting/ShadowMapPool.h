@@ -18,8 +18,8 @@ namespace vke {
   // the same frame. Maps are made as lights need them and never wait for the GPU: a new one is left in the UNDEFINED layout
   // for its first barrier, and one that is no longer needed is retired.
   //
-  // When there is no memory for a map, the pool keeps the ones it has and makes no more until limit() is called, and
-  // says so on std::cerr the first time. In the frames right after limit() it tries again, since maps that were just
+  // When there is no memory for a map, the pool keeps the ones it has and makes no more until limit() or clear() is
+  // called, and says so on std::cerr the first time. In the frames right after limit() it tries again, since maps that were just
   // freed keep their memory until the frames in flight end. A failure stands, so a map is worth the device's whole
   // recovery (MemoryRecovery::reclaim) first: it can wait for the GPU, but not frame after frame.
   class ShadowMapPool {

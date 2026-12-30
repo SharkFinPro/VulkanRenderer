@@ -69,7 +69,9 @@ A view is shown at one size and may be rendered at a lower one (`RenderResolutio
 `renderResolution`) never goes above the shown size in either dimension or below 1 x 1. `ImGui::Image` and the swapchain
 blit stretch the display image with a linear sampler clamped to its edges. A change of the rendered size replaces the
 target as a resize does, which resets the temporal history and the exposure; with a target height, dragging a window
-replaces it only when the rendered width or height changes. `ViewRect` and the cursor stay in ImGui units.
+replaces it only when the rendered width or height changes. `ViewRect` and the cursor stay in ImGui units. A view that
+is not laid out (collapsed, a background tab, a minimized window) keeps its images, unless its resolution now asks for
+another size than they have: they are then retired at once, and made again when it is next shown.
 
 What is measured in pixels:
 
@@ -144,6 +146,10 @@ highest it has. `getSampleCount` is the count in effect, kept on the `LogicalDev
 - Each view's scene color and depth images are made again (`RenderTarget::recreateSceneAttachments`). The scene image
   stays, so its sets, the histories and the exposure carry over. Without the memory the view gets a new target, as
   after a resize.
+
+With `automatic`, an application whose views shade forward has the scene pipelines made a second time on its first
+frame, unless `EngineConfig` sets the count. If a change throws, `render()` ends its frame without drawing, and the next
+frame does the whole change again: new pipelines and images replace old ones only once they exist.
 
 The old pipelines and images are retired through the deferred destruction queue. With one sample there is no
 multisampled color image and no resolve: the pass draws into the scene image. Foliage then has no alpha to coverage,
@@ -397,11 +403,12 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
   a shadow map comparison), which can fall to the other side in single pixels.
 - **Silhouettes have no multisampling.** The G-buffer is single sample, so the edges of deferred surfaces alias; use
   temporal anti-aliasing with a deferred view.
-- What is drawn forward in front of a deferred surface keeps its multisampling: the surface is in the G-buffer behind
-  it too, so the samples a leaf or a curtain's edge leaves uncovered show that surface, lit.
-- Other effects of the one depth per pixel: a deferred surface's edge can reach into the uncovered samples of a forward
-  edge beside it, and lines lying on a deferred surface test against the depth at the pixel's center for every sample.
-  The grid does too, so `Grid.frag` pulls its depth forward by half a pixel of the plane's slope and a little more, and
+- When the scene pass is multisampled, what is drawn forward in front of a deferred surface keeps its multisampling:
+  the surface is in the G-buffer behind it too, so the samples a leaf or a curtain's edge leaves uncovered show that
+  surface, lit.
+- Other effects of the one depth per pixel, when multisampled: a deferred surface's edge can reach into the uncovered
+  samples of a forward edge beside it, and lines lying on a deferred surface test against the depth at the pixel's
+  center for every sample. The grid does too, so `Grid.frag` pulls its depth forward by half a pixel of the plane's slope and a little more, and
   it draws over a surface lying on its plane in forward and deferred views alike, and over a depth tested line lying
   there. The little more is a fixed depth step, which covers more world distance the farther the camera is.
 - **When to choose forward.** Deferred shading lights each pixel once, whatever the overdraw. It is the default because
@@ -879,7 +886,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   (`PARTICLE_FLAG_SORTED`) instead of the alive list.
   `RenderingManager::setParticleSorting(false)` (`EngineConfig::Rendering::sortParticles`) records no sort and draws
   every system through the alive list, in no particular depth order; each system's sort buffers shrink to 8 bytes when
-  it is next submitted. The sort is recorded between views' passes, so one
+  it is next submitted, so one that is no longer submitted keeps them until then. A frame takes the setting as its
+  compute work is recorded, so a change made by an overlay callback applies from the next frame. The sort is recorded between views' passes, so one
   list per system and frame slot serves every view, with barriers before it (the earlier view's draw reads) and after it
   (the draw's vertex shader reads). Additive systems are not sorted. The offscreen pass waits for compute at the
   indirect, vertex input, vertex shader and compute shader stages (the sort reads the step's particles and counters).

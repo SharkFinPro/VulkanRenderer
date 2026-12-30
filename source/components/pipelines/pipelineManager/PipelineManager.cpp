@@ -27,7 +27,7 @@ namespace vke {
     createDescriptorPool();
 
     // No view exists yet, so only the pipelines follow the count
-    static_cast<void>(renderingManager->updateSampleCount());
+    renderingManager->updateSampleCount(nullptr);
 
     createPipelines(assetManager, renderingManager, lightingManager);
   }

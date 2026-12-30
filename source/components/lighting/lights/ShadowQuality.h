@@ -54,8 +54,8 @@ namespace vke {
            quality.minCasterTexels <= s_maxMinCasterTexels;
   }
 
-  // A light's filter radius as the shaders take it: 0, a single lookup without the disc, with 1 filter sample. The
-  // choice is made here because testing the sample count in the shader slows the lighting at every count.
+  // A light's filter radius as the shaders take it: 0, a single lookup without the disc, with 1 filter sample. Chosen
+  // here: a shader test when picking the radius cost about 23% of deferred lighting (the one after the rim taps, none).
   [[nodiscard]] inline float sampledShadowFilterRadius(const float radius,
                                                        const uint32_t filterSamples)
   {

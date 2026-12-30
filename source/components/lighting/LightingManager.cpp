@@ -419,6 +419,9 @@ namespace vke {
     m_pointShadowMaps.reshape(*m_logicalDevice, pointMapShape(quality));
     m_spotShadowMaps.reshape(*m_logicalDevice, spotMapShape(quality));
     m_directionalShadowMaps.reshape(*m_logicalDevice, directionalMapShape(quality));
+
+    // Pools that had run out of memory try again, the ones reshape left alone too
+    setShadowMapLimits(m_shadowMapLimits);
   }
 
   LightingDetail LightingManager::getLightingDetail() const
@@ -560,14 +563,14 @@ namespace vke {
   void LightingManager::update(const uint32_t currentFrame,
                                const std::span<const CameraView> views,
                                const bool drawsShadowMaps,
-                               const bool drawsDirectionalShadowMaps)
+                               const bool keepsDirectionalShadowMaps)
   {
     requireActive("LightingManager::update");
 
     ShadowMapLimits limits = drawsShadowMaps ? m_shadowMapLimits : ShadowMapLimits{ 0, 0, 0 };
 
     // Turned off by every view, so freed now rather than once idle
-    if (drawsShadowMaps && !drawsDirectionalShadowMaps)
+    if (!keepsDirectionalShadowMaps)
     {
       limits.directionalLights = 0;
       m_directionalShadowMaps.clear(*m_logicalDevice);
