@@ -27,8 +27,9 @@ namespace vke::Images {
       constexpr vk::ImageUsageFlags writes = vk::ImageUsageFlagBits::eColorAttachment |
                                              vk::ImageUsageFlagBits::eDepthStencilAttachment |
                                              vk::ImageUsageFlagBits::eStorage;
-      const auto lifetime = imageConfig.usage & writes ? ImageLifetime::target
-                          : imageConfig.streamed ? ImageLifetime::streamed : ImageLifetime::fixed;
+      const bool written = static_cast<bool>(imageConfig.usage & writes);
+      const auto unwritten = imageConfig.streamed ? ImageLifetime::streamed : ImageLifetime::fixed;
+      const auto lifetime = written ? ImageLifetime::target : unwritten;
 
       return logicalDevice.allocateMemory({
         .size = requirements.size,
