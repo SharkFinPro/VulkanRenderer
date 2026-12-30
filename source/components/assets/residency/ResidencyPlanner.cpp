@@ -1,5 +1,6 @@
 #include "ResidencyPlanner.h"
 #include <algorithm>
+#include <span>
 
 namespace vke {
 
@@ -38,6 +39,8 @@ namespace vke {
     m_targetBytes += size.bytesOf(levels);
     m_idle = m_idle && levels >= size.maxLevels;
 
+    m_alerts.reserve(m_items.size() + 1);
+
     if (!m_freeIndices.empty())
     {
       const uint32_t index = m_freeIndices.back();
@@ -60,6 +63,19 @@ namespace vke {
   uint32_t ResidencyPlanner::getItemCount() const
   {
     return static_cast<uint32_t>(m_items.size());
+  }
+
+  uint32_t ResidencyPlanner::knownLevels(const uint32_t index) const
+  {
+    const Item& item = m_items[index];
+    const uint32_t levels = std::max({ item.residentLevels, item.targetLevels, item.demand.levels });
+
+    return levels >= item.size.maxLevels ? item.size.levels : levels;
+  }
+
+  DemandAlerts& ResidencyPlanner::getAlerts()
+  {
+    return m_alerts;
   }
 
   void ResidencyPlanner::setMaxLevels(const uint32_t index,
@@ -232,14 +248,28 @@ namespace vke {
 
     m_idle = m_idle && !crowded;
 
-    if (!decide || m_items.empty() || (m_idle && m_frame % s_idleInterval != 0))
+    if (decide && !m_items.empty())
     {
-      return m_statistics;
+      look(crowded, assets);
     }
 
-    sweep(crowded || m_shedding || m_starvedBytes > 0, assets);
-
     return m_statistics;
+  }
+
+  void ResidencyPlanner::look(const bool crowded,
+                              Assets& assets)
+  {
+    visitAlerted(assets);
+
+    if (!m_idle || m_frame % s_idleInterval == 0)
+    {
+      sweep(crowded || m_shedding || m_starvedBytes > 0 || m_lagging || m_sweep.lagging, assets);
+    }
+
+    if (!isShort())
+    {
+      refine(residencyMarks(m_memory.budgetBytes), assets);
+    }
   }
 
   void ResidencyPlanner::sweep(const bool urgent,
@@ -260,6 +290,32 @@ namespace vke {
     {
       finishSweep(assets);
     }
+  }
+
+  void ResidencyPlanner::visitAlerted(Assets& assets)
+  {
+    const std::span<const uint32_t> alerted = m_alerts.first(s_urgentSlice);
+
+    for (const uint32_t index : alerted)
+    {
+      Item& item = m_items[index];
+
+      // Those that change were looked at already
+      const ResidencySample sample = item.gone || item.changing ? ResidencySample { .gone = true } : assets.sample(index);
+
+      if (!sample.gone)
+      {
+        item.demand.note(sample.demandedLevels, sample.seen, m_frame);
+        addRefine(index);
+      }
+    }
+
+    m_alerts.removeFirst(alerted.size());
+  }
+
+  bool ResidencyPlanner::isShort() const
+  {
+    return m_withheld > 0 || m_shedding || m_starvedBytes + m_starvedExtraBytes + m_starvedPeakBytes > 0;
   }
 
   bool ResidencyPlanner::wantsDemand() const
@@ -298,6 +354,9 @@ namespace vke {
       }
 
       endChange(item, sample);
+
+      // The next level of several, or what was asked of it meanwhile
+      addRefine(index);
 
       return true;
     });
@@ -419,32 +478,46 @@ namespace vke {
     m_sweep.belowDemand += lacking > 0 ? 1 : 0;
     m_sweep.worstShortfall = std::max(m_sweep.worstShortfall, lacking);
 
-    addCandidate(index, item);
+    addShrink(index);
+    addRefine(index);
   }
 
-  void ResidencyPlanner::addCandidate(const uint32_t index,
-                                      const Item& item)
+  void ResidencyPlanner::addShrink(const uint32_t index)
   {
+    const Item& item = m_items[index];
     const uint32_t goal = residencyGoal(item.size, item.demand, m_withheld);
-
-    ResidencyCandidate candidate {
-      .index = index,
-      .seen = item.demand.seen,
-      .demandFrame = item.demand.levelsFrame
-    };
 
     if (item.residentLevels > goal && mayShrink(item))
     {
-      candidate.levels = item.residentLevels - goal;
-      m_sweep.shrinks.add(candidate);
+      m_sweep.shrinks.add({
+        .index = index,
+        .levels = item.residentLevels - goal,
+        .demandFrame = item.demand.levelsFrame
+      });
     }
-    else if (const bool lacks = shortfall(item) > 0; (lacks || item.residentLevels < goal) && mayRefine(item))
+  }
+
+  void ResidencyPlanner::addRefine(const uint32_t index)
+  {
+    const Item& item = m_items[index];
+    const uint32_t goal = residencyGoal(item.size, item.demand, m_withheld);
+    const bool lacks = shortfall(item) > 0;
+
+    if ((!lacks && item.residentLevels >= goal) || !mayRefine(item))
     {
-      candidate.extra = item.residentLevels >= goal;
-      candidate.levels = (candidate.extra ? item.demand.levels : goal) - item.residentLevels;
-      candidate.visible = lacks;
-      m_sweep.refines.add(candidate);
+      return;
     }
+
+    const bool extra = item.residentLevels >= goal;
+
+    m_sweep.lagging = m_sweep.lagging || !extra;
+    m_refines.add({
+      .index = index,
+      .levels = (extra ? item.demand.levels : goal) - item.residentLevels,
+      .extra = extra,
+      .visible = lacks,
+      .seen = item.demand.seen
+    });
   }
 
   uint32_t ResidencyPlanner::shortfall(const Item& item)
@@ -485,6 +558,7 @@ namespace vke {
     m_statistics.withheldLevels = m_withheld;
 
     m_idle = m_sweep.reduced == 0 && m_underWay.empty() && !m_shedding && m_withheld == 0;
+    m_lagging = m_sweep.lagging || m_statistics.refined > 0;
     m_sweep = {};
   }
 
@@ -568,7 +642,7 @@ namespace vke {
     m_starvedExtraBytes = 0;
     m_starvedPeakBytes = 0;
 
-    for (const ResidencyCandidate& candidate : m_sweep.refines)
+    for (const ResidencyCandidate& candidate : m_refines)
     {
       const Item& item = m_items[candidate.index];
       const uint32_t goal = refineGoal(candidate);
@@ -590,7 +664,7 @@ namespace vke {
 
       if (m_underWay.size() >= s_maxUnderWay)
       {
-        return;
+        break;
       }
 
       if (!fitsUnderWay(bytes, candidate.visible) || !fitsNow(bytes, whole))
@@ -602,6 +676,8 @@ namespace vke {
       ++m_statistics.refined;
       m_statistics.refineBytes += bytes;
     }
+
+    m_refines.clear();
   }
 
   uint32_t ResidencyPlanner::refineGoal(const ResidencyCandidate& candidate) const
@@ -638,7 +714,8 @@ namespace vke {
     const uint64_t limit = visible ? s_maxRefineBytes : s_maxRefineBytes / 2;
 
     // What is larger than the limit goes alone. What is small does not wait for what is large.
-    return m_changes.gained == 0 || m_changes.gained + bytes <= limit || bytes <= s_smallRefineBytes;
+    return m_changes.gained == 0 || m_changes.gained + bytes <= limit ||
+           (bytes <= s_smallRefineBytes && m_changes.gained <= 2 * limit);
   }
 
   bool ResidencyPlanner::fitsBeside(const uint64_t bytes) const

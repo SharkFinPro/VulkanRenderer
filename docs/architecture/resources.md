@@ -347,8 +347,12 @@ the same headless test, and knowing assets by index and size only, so another ki
   frames, and the number of withheld levels falls at most every 120, then as far as fits below 80%. It never rises
   past what leaves every texture at its floor. So after a short squeeze all is back within about 120 frames and the time
   the uploads take.
-- Per frame it looks at 64 textures, or 256 while memory is short, and every 16th frame only while all is well. It has
-  at most 48 changes under way and 128 MiB to add, half of that for what no view shows.
+- Per frame it looks at 64 textures, or 256 while some lack levels or memory is short, and every 16th frame only while
+  all is well. A draw that asks for more than the planner knew puts its texture on a list (`DemandAlerts`), which costs
+  the draw a comparison, and up to 256 of those are looked at in the next frame. With memory to spare, levels are asked
+  for in the frame that finds them lacking; when it is short, once all textures were seen, so that they share.
+- At most 128 changes are under way, with 128 MiB to add, half of that for what no view shows, and as much again for
+  levels of up to 4 MiB, so that small textures do not wait for large ones.
 - While a texture changes its old and its new image exist, and the old one goes some frames after. So the planner counts
   what each texture holds, what it has allocated beside that and what is still to go, all by its whole mip chain
   whatever limit it has. The rest of use is someone else's. Levels are added when use will be below 85% once all has

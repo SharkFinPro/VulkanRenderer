@@ -23,6 +23,7 @@ uint32_t Device::load(const uint32_t resident,
 
   textures.resize(std::max<size_t>(textures.size(), index + 1));
   textures[index] = { .levels = levels, .resident = resident, .target = resident };
+  textures[index].alertAbove = planner.knownLevels(index);
   m_measured = used();
 
   return index;
@@ -97,8 +98,26 @@ void Device::frame(const bool decide)
 
   advanceChanges();
 
-  for (Texture& texture : textures)
+  draw();
+
+  m_measured = used();
+  framesOverBudget += m_measured > m_budget ? 1 : 0;
+}
+
+void Device::draw()
+{
+  const bool wanted = planner.wantsDemand();
+
+  for (uint32_t i = 0; i < textures.size(); ++i)
   {
+    Texture& texture = textures[i];
+
+    if (wanted && !texture.gone && texture.demanded > texture.alertAbove)
+    {
+      texture.alertAbove = allLevels;
+      planner.getAlerts().add(i);
+    }
+
     const uint32_t shortfall = texture.demanded - std::min(texture.demanded, texture.resident);
 
     if (texture.seen && shortfall > 0)
@@ -107,9 +126,6 @@ void Device::frame(const bool decide)
       texture.worstShortfall = std::max(texture.worstShortfall, shortfall);
     }
   }
-
-  m_measured = used();
-  framesOverBudget += m_measured > m_budget ? 1 : 0;
 }
 
 void Device::run(const int frames,
@@ -182,7 +198,9 @@ void Device::demandAll(const uint32_t levels)
 
 vke::ResidencySample Device::sample(const uint32_t index)
 {
-  const Texture& texture = textures[index];
+  Texture& texture = textures[index];
+
+  texture.alertAbove = std::max(planner.knownLevels(index), texture.demanded);
 
   return {
     .gone = texture.gone,

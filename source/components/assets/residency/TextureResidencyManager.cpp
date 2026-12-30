@@ -4,7 +4,6 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include <algorithm>
 #include <limits>
-#include <utility>
 
 namespace vke {
 
@@ -26,6 +25,17 @@ namespace vke {
       m_enabled(enabled),
       m_maxDimension(maxDimension)
   {
+  }
+
+  TextureResidencyManager::~TextureResidencyManager()
+  {
+    for (const std::weak_ptr<Texture2D>& weak : m_textures)
+    {
+      if (const std::shared_ptr<Texture2D> texture = weak.lock())
+      {
+        texture->getDemand().alertBelow = 0.0f;
+      }
+    }
   }
 
   MipsNeeded TextureResidencyManager::neededForLoad(const uint32_t levels) const
@@ -56,6 +66,18 @@ namespace vke {
 
     m_textures[index] = texture;
     texture->m_residencyIndex = index;
+
+    texture->getDemand().alertIndex = index;
+    texture->getDemand().alerts = &m_planner.getAlerts();
+    alertBeyond(m_planner.knownLevels(index), *texture);
+  }
+
+  void TextureResidencyManager::alertBeyond(const uint32_t known,
+                                            Texture2D& texture)
+  {
+    const vk::Extent2D extent = texture.getExtent();
+
+    texture.getDemand().alertBelow = coordsForMoreLevels(known, extent.width, extent.height, texture.getMipLevels());
   }
 
   void TextureResidencyManager::setEnabled(const bool enabled)
@@ -141,7 +163,7 @@ namespace vke {
 
     return {
       .residentLevels = texture.getResidentMipLevels(),
-      .demandedLevels = item.demand.levels,
+      .demandedLevels = std::min<uint32_t>(item.demand.levels, item.size.maxLevels),
       .maxLevels = item.size.maxLevels,
       .control = item.control,
       .residentBytes = mipTailBytes(extent.width, extent.height, texture.getResidentMipLevels())
@@ -217,7 +239,10 @@ namespace vke {
 
     const ResidentMipsStatus status = texture->getResidentMipsStatus();
     const vk::Extent2D extent = texture->getExtent();
-    const TextureDemand demand = std::exchange(texture->getDemand(), {});
+    const TextureDemand demand = texture->getDemand().take();
+    const uint32_t demanded = demandedMipLevels(demand, extent.width, extent.height, texture->getMipLevels());
+
+    alertBeyond(std::max(m_planner.knownLevels(index), demanded), *texture);
 
     using Failure = ResidencySample::Failure;
 
@@ -227,7 +252,7 @@ namespace vke {
                : status == ResidentMipsStatus::sourceFailed ? Failure::source : Failure::none,
       .residentLevels = texture->getResidentMipLevels(),
       .changeBytes = texture->getChangeImageBytes(),
-      .demandedLevels = demandedMipLevels(demand, extent.width, extent.height, texture->getMipLevels()),
+      .demandedLevels = demanded,
       .seen = demand.seen
     };
   }

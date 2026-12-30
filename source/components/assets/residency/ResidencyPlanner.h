@@ -3,6 +3,7 @@
 
 #include "ResidencyPolicy.h"
 #include "ResidencyStatistics.h"
+#include "utilities/DemandAlerts.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -34,7 +35,9 @@ namespace vke {
   };
 
   // Decides, once per frame, which assets gain and lose levels, so that what is drawn has the levels it shows and all
-  // of them stay within the memory budget. It goes over a slice of them each frame and acts when it has seen all. Knows
+  // of them stay within the memory budget. It goes over a slice of them each frame, and at once to those whose draws ask
+  // for more than it knew. While there is memory, what lacks levels gains them in the frame that finds it. While there is
+  // not, it acts when it has seen all, so that they share. Knows
   // the assets only by index; whoever owns them samples them and carries the changes out. Engine independent: checked
   // by the textureResidency headless test. The rules are in ResidencyPolicy.h.
   class ResidencyPlanner {
@@ -43,7 +46,8 @@ namespace vke {
     public:
       virtual ~Assets() = default;
 
-      // Takes the demand noted since the last sample
+      // Takes the demand noted since the last sample. From then on, more of it than knownLevels says or this returns
+      // should be added to getAlerts, once.
       [[nodiscard]] virtual ResidencySample sample(uint32_t index) = 0;
 
       // Has the asset hold the coarsest levels levels some frames from now, whatever it was asked for before
@@ -84,6 +88,12 @@ namespace vke {
 
     [[nodiscard]] uint32_t getItemCount() const;
 
+    // How many levels an asset has or is known to be asked for. The most when it may have no more.
+    [[nodiscard]] uint32_t knownLevels(uint32_t index) const;
+
+    // For whoever notes demand, with room for every asset
+    [[nodiscard]] DemandAlerts& getAlerts();
+
     // Changes the most levels an asset may have. It keeps what it has until it is asked for fewer.
     void setMaxLevels(uint32_t index,
                       uint32_t maxLevels);
@@ -118,16 +128,18 @@ namespace vke {
     // often, for what was needed last to be known when that changes.
     static constexpr uint64_t s_idleInterval = 16;
 
-    // Assets looked at per frame, the second while there is something to do about memory
+    // Assets looked at per frame, the second while some lack levels or memory is short, and as many again that were
+    // asked for more
     static constexpr uint32_t s_slice = 64;
     static constexpr uint32_t s_urgentSlice = 256;
 
-    // Asked for in one sweep, and under way at once
+    // Asked for at once, and under way
     static constexpr size_t s_maxRequests = 32;
-    static constexpr size_t s_maxUnderWay = 48;
+    static constexpr size_t s_maxUnderWay = 128;
 
     // The most bytes to gain that are under way at once, half of it for levels no view shows yet. They are uploaded in
-    // the order they were asked for, some megabytes a frame, so those asked for later wait for all of them.
+    // the order they were asked for, some megabytes a frame, so those asked for later wait for all of them. Small ones
+    // go beside them, up to as much again.
     static constexpr uint64_t s_maxRefineBytes = 128ull * 1024 * 1024;
     static constexpr uint64_t s_smallRefineBytes = 4ull * 1024 * 1024;
 
@@ -139,6 +151,8 @@ namespace vke {
 
     // Those that change
     std::vector<uint32_t> m_underWay;
+
+    DemandAlerts m_alerts;
 
     uint64_t m_frame = 0;
     Memory m_memory;
@@ -162,6 +176,8 @@ namespace vke {
     std::array<uint64_t, s_settleFrames> m_settlingBytes {};
 
     bool m_idle = false;
+    // The last sweep found some that lacked levels and could have asked for them, or had some gain levels
+    bool m_lagging = false;
     // Takes levels away until use is below the low mark, having been above the high one
     bool m_shedding = false;
     // What could not be added for lack of room, up to the goals and beyond them, and what lacked the room to be made
@@ -178,11 +194,15 @@ namespace vke {
       uint32_t reduced = 0;
       uint32_t belowDemand = 0;
       uint32_t worstShortfall = 0;
+      bool lagging = false;
       FirstCandidates<ShrinksBefore, s_maxRequests> shrinks;
-      FirstCandidates<RefinesBefore, s_maxRequests> refines;
     };
 
     Sweep m_sweep;
+
+    // Since the last time some were refined
+    FirstCandidates<RefinesBefore, s_maxRequests> m_refines;
+
     ResidencyStatistics m_statistics;
 
     // What the process uses beside these assets and what their changes leave behind
@@ -233,8 +253,18 @@ namespace vke {
     void visit(uint32_t index,
                Assets& assets);
 
-    void addCandidate(uint32_t index,
-                      const Item& item);
+    // Goes over some of the assets and acts on what it finds
+    void look(bool crowded,
+              Assets& assets);
+
+    // Looks at those that were asked for more since they were looked at
+    void visitAlerted(Assets& assets);
+
+    void addShrink(uint32_t index);
+    void addRefine(uint32_t index);
+
+    // Whether there is not enough memory for all, so that who gets some is decided with all of them in sight
+    [[nodiscard]] bool isShort() const;
 
     // How many levels that a view shows it lacks
     [[nodiscard]] static uint32_t shortfall(const Item& item);

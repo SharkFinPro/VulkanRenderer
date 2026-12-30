@@ -1,6 +1,7 @@
 #ifndef VKE_TEXTUREDEMAND_H
 #define VKE_TEXTUREDEMAND_H
 
+#include "DemandAlerts.h"
 #include "LodSelection.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 // Which mip levels the draws of a frame need of their textures, estimated on the CPU from where the objects are. Engine
 // independent: checked by the textureResidency headless test. The estimate errs toward finer levels: what a sampler
@@ -16,8 +18,8 @@
 
 namespace vke {
 
-  // What was asked of a texture since the last look at it. The renderer notes every use of it, so this costs a
-  // comparison.
+  // What was asked of a texture since the last look at it. The renderer notes every use of it, so this costs two
+  // comparisons.
   struct TextureDemand {
     // The least distance in texture coordinates from one pixel to the next, squared. The largest float: nothing drew
     // it.
@@ -25,18 +27,39 @@ namespace vke {
     // One of the draws was in a view, not only near one
     bool seen = false;
 
+    // Whom to tell once, and by which index, when a draw asks for more than this distance, squared
+    float alertBelow = 0.0f;
+    uint32_t alertIndex = 0;
+    DemandAlerts* alerts = nullptr;
+
     // Anything that is not finite, or NaN, needs every level
     void note(const float squared,
               const bool inView)
     {
       coordsPerPixelSquared = std::isfinite(squared) ? std::min(coordsPerPixelSquared, squared) : 0.0f;
       seen = seen || inView;
+
+      if (coordsPerPixelSquared < alertBelow)
+      {
+        alertBelow = 0.0f;
+        alerts->add(alertIndex);
+      }
     }
 
     // For a use whose size on screen is not known
     void noteWhole()
     {
       note(0.0f, true);
+    }
+
+    // Returns what was asked and starts over
+    [[nodiscard]] TextureDemand take()
+    {
+      TextureDemand taken;
+      taken.coordsPerPixelSquared = std::exchange(coordsPerPixelSquared, taken.coordsPerPixelSquared);
+      taken.seen = std::exchange(seen, false);
+
+      return taken;
     }
 
     [[nodiscard]] bool isNone() const
@@ -93,6 +116,18 @@ namespace vke {
       texelsSquared, std::numeric_limits<float>::max()))) / 2;
 
     return levels - std::min(finest, levels - 1);
+  }
+
+  // The distance in texture coordinates from one pixel to the next, squared, below which demandedMipLevels is more than
+  // known levels. 0 when none is.
+  [[nodiscard]] inline float coordsForMoreLevels(const uint32_t known,
+                                                 const uint32_t width,
+                                                 const uint32_t height,
+                                                 const uint32_t levels)
+  {
+    const auto side = static_cast<float>(std::min(width, height));
+
+    return known < levels ? std::ldexp(1.0f, static_cast<int>(levels - known) * 2) / (side * side) : 0.0f;
   }
 
 } // namespace vke

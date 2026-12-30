@@ -212,6 +212,7 @@ int main()
   checkDemand();
   checkPlanner();
   checkPressureChanges();
+  checkManyTextures();
 
   if (g_failures > 0)
   {

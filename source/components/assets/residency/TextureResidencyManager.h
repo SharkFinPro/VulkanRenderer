@@ -18,9 +18,9 @@ namespace vke {
   // from the coarsest.
   struct TextureResidencyState {
     uint32_t residentLevels = 0;
-    // What draws needed when the manager last looked, held for a while after they need less: 0 when nothing drew it.
-    // The manager looks at each texture in turn, less often while it has nothing to do. For a new texture what it came
-    // with.
+    // What draws needed when the manager last looked, held for a while after they need less, and at most maxLevels: 0
+    // when nothing drew it. The manager looks at each texture in turn, less often while it has nothing to do, but in the
+    // next frame at one that needs more. For a new texture what it came with.
     uint32_t demandedLevels = 0;
     // The most it may have, by AssetManager::setMaxTextureDimension
     uint32_t maxLevels = 0;
@@ -37,6 +37,12 @@ namespace vke {
                             TextureStreamer& streamer,
                             bool enabled,
                             uint32_t maxDimension);
+
+    // The textures, which may live on, no longer tell it of their demand
+    ~TextureResidencyManager() override;
+
+    TextureResidencyManager(const TextureResidencyManager&) = delete;
+    TextureResidencyManager& operator=(const TextureResidencyManager&) = delete;
 
     // The levels to load a texture with, for one that wants the coarsest levels levels at first
     [[nodiscard]] MipsNeeded neededForLoad(uint32_t levels) const;
@@ -99,6 +105,10 @@ namespace vke {
     [[nodiscard]] ResidencyPlanner::Memory getMemory() const;
 
     [[nodiscard]] ResidencySize sizeOf(const Texture2D& texture) const;
+
+    // Has draws that ask for more than known levels of the texture tell the planner
+    void alertBeyond(uint32_t known,
+                     Texture2D& texture);
 
     void applyMaxDimension(uint32_t index,
                            const Texture2D& texture);

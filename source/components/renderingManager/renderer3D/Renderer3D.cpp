@@ -669,6 +669,11 @@ namespace vke {
     m_textureCameras.clear();
     m_textureViews.clear();
 
+    if (!m_notesTextureDemand)
+    {
+      return;
+    }
+
     for (const RenderInfo& view : views)
     {
       const glm::mat4 projection = view.getProjectionMatrix();

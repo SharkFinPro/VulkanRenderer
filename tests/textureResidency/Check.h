@@ -16,4 +16,7 @@ void checkPlanner();
 // The same while the budget, the limits and the memory change: what it counts and how it recovers
 void checkPressureChanges();
 
+// The same for thousands of textures: how soon they are attended to
+void checkManyTextures();
+
 #endif //VKE_TESTS_TEXTURERESIDENCY_CHECK_H

@@ -274,13 +274,15 @@ namespace vke {
     }
   };
 
-  // The first few of many by an order, in that order
+  // The first few of many by an order, in that order, each at most once
   template <typename Before, size_t Capacity>
   class FirstCandidates {
   public:
     void add(const ResidencyCandidate& candidate)
     {
       constexpr Before before;
+
+      remove(candidate.index);
 
       if (m_count == Capacity && !before(candidate, m_candidates[Capacity - 1]))
       {
@@ -315,6 +317,16 @@ namespace vke {
   private:
     std::array<ResidencyCandidate, Capacity> m_candidates {};
     size_t m_count = 0;
+
+    void remove(const uint32_t index)
+    {
+      const auto first = m_candidates.begin();
+      const auto last = first + static_cast<std::ptrdiff_t>(m_count);
+
+      m_count = static_cast<size_t>(std::remove_if(first, last, [index](const ResidencyCandidate& candidate) {
+        return candidate.index == index;
+      }) - first);
+    }
   };
 
   // The most bytes an asset loaded now may take: what is left up to the high mark, and past it a sixteenth of what is

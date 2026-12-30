@@ -7,6 +7,7 @@ add_executable(${PROJECT_NAME}
   main.cpp
   Demand.cpp
   Device.cpp
+  Many.cpp
   Pressure.cpp
   Simulation.cpp
   ${ENGINE_SOURCES}/components/assets/residency/ResidencyPlanner.cpp

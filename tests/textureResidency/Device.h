@@ -24,6 +24,8 @@ public:
     uint32_t levels = allLevels;
     uint32_t resident = allLevels;
     uint32_t demanded = 0;
+    // The planner is told once when a draw asks for more
+    uint32_t alertAbove = allLevels;
     bool seen = true;
     bool gone = false;
 
@@ -112,6 +114,9 @@ private:
 
   // What TextureStreamer does in a frame, after the planner
   void advanceChanges();
+
+  // What the renderer does after that
+  void draw();
 
   void finishChange(Texture& texture);
 
