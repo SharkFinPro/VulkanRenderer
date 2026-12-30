@@ -540,7 +540,7 @@ test `derivedDataCache` (`--time` prints what its steps cost).
 - **Threads.** Entries are read where they are needed: a worker, or the frame thread in a blocking load. Everything else
   is one job at a time at the lowest priority. Entries wait in memory to be written, sharing the texels with the upload,
   up to 512 MiB or one larger entry; past that they are dropped (`CacheStatistics::entriesDropped`) and stored when they
-  are loaded another time. `AssetManager::cancelJobs` cancels it before the `JobPool` goes: what waits is dropped, and a
+  are loaded another time. Who writes can ask for a `CacheReceipt`, which says stored or dropped once that is known. `AssetManager::cancelJobs` cancels it before the `JobPool` goes: what waits is dropped, and a
   write that runs ends within 4 MiB.
 - **Size.** Past `maxBytes` the entries unused for longest are deleted until a tenth is free. A use is the file's time of
   last change, which a job sets after a hit. The directory is listed once at startup and again when what was written

@@ -4,6 +4,7 @@
 #include "CacheFile.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -33,6 +34,45 @@ namespace vke {
     // Whether something still waits to be written or tidied up, or is being. Never false in between.
     bool busy = false;
   };
+
+  // How the write of an entry went, for whoever may let go of what is in it once it is there. The cache sets it, on any
+  // thread; reading it takes no lock.
+  class CacheReceipt {
+  public:
+    enum class State : uint8_t {
+      waiting,
+      // The entry's file is there, for as long as nothing deletes it
+      stored,
+      // It never will be
+      dropped
+    };
+
+    [[nodiscard]] State getState() const
+    {
+      return m_state.load(std::memory_order_acquire);
+    }
+
+    // The first call counts
+    void finish(const State state)
+    {
+      State waiting = State::waiting;
+
+      m_state.compare_exchange_strong(waiting, state, std::memory_order_acq_rel);
+    }
+
+  private:
+    std::atomic<State> m_state { State::waiting };
+  };
+
+  // For a receipt that nobody may have asked for
+  inline void finishReceipt(const std::shared_ptr<CacheReceipt>& receipt,
+                            const CacheReceipt::State state)
+  {
+    if (receipt)
+    {
+      receipt->finish(state);
+    }
+  }
 
   // The file of an entry as a trim finds it
   struct StoredEntry {
@@ -80,8 +120,9 @@ namespace vke {
                   uint64_t bytesRead);
 
     // What the key names was made from its source. Stores it, some time later, in place of what still waits under that
-    // name with another stamp.
-    void write(CacheEntry entry);
+    // name with another stamp. The receipt, if there is one, says whether it was.
+    void write(CacheEntry entry,
+               std::shared_ptr<CacheReceipt> receipt = nullptr);
 
     // The same, but it cannot be stored
     void countNotStored();
@@ -109,6 +150,30 @@ namespace vke {
       CacheEntry entry;
     };
 
+    // Says that the entry was dropped unless it was stored, wherever on the way that happens. Move-only.
+    class OpenReceipt {
+    public:
+      explicit OpenReceipt(std::shared_ptr<CacheReceipt> receipt);
+
+      ~OpenReceipt();
+
+      OpenReceipt(OpenReceipt&& other) noexcept = default;
+      OpenReceipt& operator=(OpenReceipt&& other) noexcept;
+
+      void finish(CacheReceipt::State state) const;
+
+    private:
+      // Null for a caller that does not ask, and once moved from
+      std::shared_ptr<CacheReceipt> m_receipt;
+    };
+
+    // An entry that waits or is being written
+    struct Writing {
+      CacheKey key;
+      // Of everyone who asked for the same
+      std::vector<OpenReceipt> receipts;
+    };
+
     std::filesystem::path m_directory;
     uint64_t m_maxBytes;
     std::optional<uint64_t> m_reservedBytes;
@@ -130,7 +195,7 @@ namespace vke {
     uint64_t m_waitingBytes = 0;
 
     // By name, the newest of the entries that wait or are being written, which need not be written twice
-    std::unordered_map<uint64_t, CacheKey> m_writing;
+    std::unordered_map<uint64_t, Writing> m_writing;
 
     // Used since the last touch
     std::vector<CacheKey> m_used;
@@ -156,7 +221,8 @@ namespace vke {
                      std::optional<uint64_t> reservedBytes);
 
     // Returns the waiting entry that this one replaces, or an empty one, to be freed without the lock
-    [[nodiscard]] CacheEntry enqueue(CacheEntry entry);
+    [[nodiscard]] CacheEntry enqueue(CacheEntry entry,
+                                     OpenReceipt receipt);
 
     // With the mutex held: takes the entry of the name out of those that wait, if there is one
     [[nodiscard]] CacheEntry takeWaiting(uint64_t name);
@@ -179,6 +245,10 @@ namespace vke {
     void run(const Task& task);
 
     [[nodiscard]] CacheWriteResult writeEntry(const CacheEntry& entry) const;
+
+    // With the mutex held: the entry's write is over
+    void finishReceipts(const CacheKey& key,
+                        CacheReceipt::State state);
 
     // Returns what is dropped with a write that failed, to be freed without the lock
     [[nodiscard]] std::deque<CacheEntry> finishWrite(const CacheEntry& entry,
