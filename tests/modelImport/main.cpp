@@ -1,20 +1,28 @@
 // Headless checks of the model file import: meshes without texture coordinates, files with several meshes, point and
 // line elements next to triangles, and files with nothing to draw. Fixture files are written to a temp directory.
 // No engine, no GPU: ctest runs this.
+#include "source/components/assets/objects/ModelFile.h"
 #include "source/components/assets/objects/ModelImport.h"
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/trigonometric.hpp>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <system_error>
+#include <thread>
+#include <vector>
 
 namespace {
 
@@ -284,6 +292,160 @@ namespace {
     check(found, "uv: texture coordinates kept with v flipped");
   }
 
+  bool sameGeometry(const std::vector<vke::Vertex>& vertices,
+                    const std::vector<uint32_t>& indices,
+                    const vke::ModelGeometry& geometry)
+  {
+    return geometry.indices == indices && geometry.vertices.size() == vertices.size() &&
+           std::memcmp(geometry.vertices.data(), vertices.data(), vertices.size() * sizeof(vke::Vertex)) == 0;
+  }
+
+  // A square of two units whose texture coordinates cover half of the texture along each side
+  std::filesystem::path writeSquare(const std::filesystem::path& directory)
+  {
+    return writeObj(directory, "square.obj",
+      "v 1 0 0\nv 3 0 0\nv 3 2 0\nv 1 2 0\n"
+      "vt 0 0\nvt 0.5 0\nvt 0.5 0.5\nvt 0 0.5\n"
+      "vn 0 0 1\n"
+      "f 1/1/1 2/2/1 3/3/1\nf 1/1/1 3/3/1 4/4/1\n");
+  }
+
+  void checkModelFile(const std::filesystem::path& directory)
+  {
+    const auto path = writeSquare(directory);
+    const glm::quat turned(glm::radians(glm::vec3(90.0f, 0.0f, 0.0f)));
+    const auto imported = vke::importModel(path.string(), turned);
+    const auto file = vke::readModelFile(path.string().c_str(), turned);
+
+    check(sameGeometry(imported.vertices, imported.indices, *file.geometry), "file: the geometry importModel gives");
+    check(file.path == vke::absoluteModelPath(path.string()), "file: the absolute path");
+    check(file.orientation == turned, "file: the orientation");
+    check(!file.doubleSided && file.alphaCutoff == 0.0f, "file: an obj says neither double-sided nor masked");
+
+    glm::vec3 low = file.geometry->vertices.front().pos;
+    glm::vec3 high = low;
+
+    for (const auto& vertex : file.geometry->vertices)
+    {
+      low = glm::min(low, vertex.pos);
+      high = glm::max(high, vertex.pos);
+    }
+
+    check(file.bounds.min == low && file.bounds.max == high, "file: the bounds of the turned vertices");
+    check(high.z - low.z > 1.9f && high.y - low.y < 0.1f, "file: the square was turned flat");
+
+    // A quarter of the texture per unit, rounded down by less than a sixth of a mip level
+    check(file.uvDensitySquared > 0.05f && file.uvDensitySquared <= 0.0626f, "file: the texture coordinate density");
+
+    bool threw = false;
+
+    try
+    {
+      (void)vke::readModelFile((directory / "absent.obj").string().c_str(), turned);
+    }
+    catch (const std::runtime_error&)
+    {
+      threw = true;
+    }
+
+    check(threw, "file: a missing file throws std::runtime_error");
+  }
+
+  // A grid of squares, so that reads last long enough to overlap
+  std::filesystem::path writeGrid(const std::filesystem::path& directory,
+                                  const int side)
+  {
+    std::string text;
+
+    for (int y = 0; y <= side; ++y)
+    {
+      for (int x = 0; x <= side; ++x)
+      {
+        const std::string at = std::to_string(x) + " " + std::to_string(y);
+        text += "v " + at + " 0\nvt " + at + "\n";
+      }
+    }
+
+    for (int y = 0; y < side; ++y)
+    {
+      for (int x = 0; x < side; ++x)
+      {
+        const int first = y * (side + 1) + x + 1;
+        std::string face = "f";
+
+        for (const int corner : { first, first + 1, first + side + 2, first + side + 1 })
+        {
+          face += " " + std::to_string(corner) + "/" + std::to_string(corner);
+        }
+
+        text += face + "\n";
+      }
+    }
+
+    return writeObj(directory, "grid" + std::to_string(side) + ".obj", text);
+  }
+
+  bool sameFile(const vke::ModelFile& a,
+                const vke::ModelFile& b)
+  {
+    return a.path == b.path && a.doubleSided == b.doubleSided && a.alphaCutoff == b.alphaCutoff &&
+           a.bounds.min == b.bounds.min && a.bounds.max == b.bounds.max &&
+           a.uvDensitySquared == b.uvDensitySquared &&
+           sameGeometry(a.geometry->vertices, a.geometry->indices, *b.geometry);
+  }
+
+  // Each thread reads all the files, starting at another one, and compares with what one thread read
+  void checkModelFilesAtOnce(const std::filesystem::path& directory)
+  {
+    constexpr size_t threadCount = 8;
+    const glm::quat orientation(1.0f, 0.0f, 0.0f, 0.0f);
+
+    // The glTF file of checkDoubleSided goes through the engine's IO handler
+    std::vector<std::string> paths { (directory / "masks.gltf").string() };
+
+    for (const int side : { 8, 17, 30, 45 })
+    {
+      paths.push_back(writeGrid(directory, side).string());
+    }
+
+    std::vector<vke::ModelFile> serial;
+
+    for (const std::string& path : paths)
+    {
+      serial.push_back(vke::readModelFile(path.c_str(), orientation));
+    }
+
+    std::vector<int> wrong(threadCount, 0);
+    std::vector<std::thread> threads;
+
+    for (size_t t = 0; t < threadCount; ++t)
+    {
+      threads.emplace_back([&, t] {
+        for (size_t i = 0; i < 6 * paths.size(); ++i)
+        {
+          const size_t which = (t + i) % paths.size();
+
+          try
+          {
+            const auto file = vke::readModelFile(paths[which].c_str(), orientation);
+            wrong[t] += sameFile(file, serial[which]) ? 0 : 1;
+          }
+          catch (const std::exception&)
+          {
+            ++wrong[t];
+          }
+        }
+      });
+    }
+
+    for (std::thread& thread : threads)
+    {
+      thread.join();
+    }
+
+    check(wrong == std::vector<int>(threadCount, 0), "files read at once are what they are read one at a time");
+  }
+
 } // namespace
 
 int main()
@@ -301,6 +463,8 @@ int main()
     checkNothingToDraw(directory);
     checkTextureCoordinates(directory);
     checkFailureMessages(directory);
+    checkModelFile(directory);
+    checkModelFilesAtOnce(directory);
   }
   catch (const std::exception& e)
   {

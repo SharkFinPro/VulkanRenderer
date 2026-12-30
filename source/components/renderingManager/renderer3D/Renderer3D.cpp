@@ -35,6 +35,7 @@
 #include "components/renderingManager/ViewMask.h"
 #include "components/renderingManager/ViewRules.h"
 #include "utilities/Frustum.h"
+#include "utilities/ParallelRanges.h"
 #include "utilities/RequireArgument.h"
 #include "utilities/TextureDemand.h"
 #include "utilities/TransformHistory.h"
@@ -182,6 +183,13 @@ namespace {
 namespace vke {
 
   namespace {
+
+    // Objects a worker takes at a time when the object table is written: enough that taking a piece costs little
+    // beside it
+    constexpr uint32_t s_objectEntryGrain = 512;
+
+    // Draw candidates a worker tests against a frustum at a time
+    constexpr uint32_t s_cullGrain = 2048;
 
     // Whether the view samples directional shadow maps: every raster view does, a traced one only for its fog
     [[nodiscard]] bool samplesShadowMaps(const RenderInfo& view,
@@ -532,10 +540,50 @@ namespace vke {
     m_lodSlots.clear();
     m_alphaCutoutObjects.clear();
 
-    for (size_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
+    const auto submissions = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size());
+
+    m_slotKeys.resize(submissions);
+    m_slotBounds.resize(submissions);
+    m_slotFlags.resize(submissions);
+    m_slotCutouts.resize(submissions);
+    m_slotLodScales.resize(submissions);
+
+    // What a slot reads and advances of its own object, on the pool's free workers too. An object submitted twice has
+    // its scroll and history advanced by each of its slots in turn, so such a frame is written by this thread alone.
+    const std::shared_ptr<JobPool> pool = m_duplicateSubmissions ? nullptr : m_assetManager->getJobPool();
+
+    parallelRanges(pool.get(), submissions, s_objectEntryGrain, [&](const uint32_t begin, const uint32_t end) {
+      for (uint32_t slot = begin; slot < end; ++slot)
+      {
+        const RenderObject& object = *m_renderObjectsToRenderFlattened[slot];
+        const AlphaCutout cutout = alphaCutoutOf(m_slotPipelineTypes[slot], object.getAlphaCutoff(),
+                                                 object.isTwoSided());
+
+        m_slotCutouts[slot] = cutout;
+        m_slotFlags[slot] = fillObjectEntry(entries[slot], previous ? previous + slot : nullptr, object, m_pickIds[slot],
+                                            cutout, m_slotKeys[slot], m_slotBounds[slot]);
+        m_slotLodScales[slot] = lodScaleSquaredOf(object);
+      }
+    });
+
+    for (uint32_t slot = 0; slot < submissions; ++slot)
     {
-      writeObjectEntry(entries[slot], previous ? previous + slot : nullptr, *m_renderObjectsToRenderFlattened[slot],
-                       m_pickIds[slot], collectAlphaCutout(slot));
+      if (m_slotCutouts[slot].cutoff > 0.0f)
+      {
+        m_alphaCutoutObjects.emplace_back(m_renderObjectsToRenderFlattened[slot].get(), m_slotCutouts[slot]);
+      }
+    }
+
+    if (m_notesDemand || m_levelOfDetail.isEnabled())
+    {
+      for (uint32_t slot = 0; slot < submissions; ++slot)
+      {
+        if (m_notesDemand || m_slotLodScales[slot] >= 0.0f)
+        {
+          noteSlot(slot, *m_renderObjectsToRenderFlattened[slot], m_slotFlags[slot],
+                   m_slotCutouts[slot].cutoff > 0.0f, m_slotLodScales[slot]);
+        }
+      }
     }
 
     std::ranges::sort(m_alphaCutoutObjects);
@@ -614,11 +662,32 @@ namespace vke {
                                     const uint32_t pickId,
                                     const AlphaCutout cutout)
   {
+    m_slotKeys.emplace_back();
+    m_slotBounds.emplace_back();
+
+    const uint32_t flags = fillObjectEntry(entry, previousEntry, object, pickId, cutout, m_slotKeys.back(),
+                                           m_slotBounds.back());
+
+    noteSlot(static_cast<uint32_t>(m_slotKeys.size() - 1), object, flags, cutout.cutoff > 0.0f,
+             lodScaleSquaredOf(object));
+  }
+
+  uint32_t Renderer3D::fillObjectEntry(ObjectData& entry,
+                                       glm::mat4* previousEntry,
+                                       const RenderObject& object,
+                                       const uint32_t pickId,
+                                       const AlphaCutout cutout,
+                                       SlotKey& key,
+                                       AABB& bounds) const
+  {
     const glm::mat4 model = object.getModelMatrix();
+
+    // Kept in a local too: the entry is in mapped memory, which is slow to read back
+    const uint32_t flags = objectFlags(model, object.isTwoSided()) | (cutout.cullsBack ? s_objectCullBackFlag : 0u);
 
     entry = makeObjectData(model, pickId);
     entry.reflectivity = object.getReflectivity();
-    entry.flags = objectFlags(model, object.isTwoSided()) | (cutout.cullsBack ? s_objectCullBackFlag : 0u);
+    entry.flags = flags;
     entry.alphaCutoff = cutout.cutoff;
 
     // One time for the whole frame, so every submission, view and pass sees the texture at the same place
@@ -632,22 +701,37 @@ namespace vke {
 
     const Model* mesh = object.getModel().get();
 
-    m_slotKeys.push_back({ mesh, object.getMaterial().get(),
-                           variantBits({ .twoSided = object.isTwoSided(), .alphaCutout = cutout.cutoff > 0.0f }) });
+    key = { mesh, object.getMaterial().get(),
+            variantBits({ .twoSided = object.isTwoSided(), .alphaCutout = cutout.cutoff > 0.0f }) };
 
-    m_slotBounds.push_back(transformAABB(mesh->getBounds(), model));
+    bounds = transformAABB(mesh->getBounds(), model);
 
-    const auto slot = static_cast<uint32_t>(m_slotKeys.size() - 1);
+    return flags;
+  }
+
+  float Renderer3D::lodScaleSquaredOf(const RenderObject& object) const
+  {
+    return m_levelOfDetail.isEnabled() && object.getModel()->getLodCount() > 0
+      ? largestScaleSquared(object.getModelMatrix())
+      : -1.0f;
+  }
+
+  void Renderer3D::noteSlot(const uint32_t slot,
+                            const RenderObject& object,
+                            const uint32_t flags,
+                            const bool cutout,
+                            const float lodScaleSquared)
+  {
     const bool seen = m_notesDemand && isSeen(slot);
 
     if (m_notesDemand)
     {
-      noteTextureDemand(object, model, cutout.cutoff > 0.0f, seen);
+      noteTextureDemand(slot, object, object.getModelMatrix(), cutout, seen);
     }
 
-    if (m_levelOfDetail.isEnabled() && mesh->getLodCount() > 0)
+    if (lodScaleSquared >= 0.0f)
     {
-      m_lodSlots.push_back({ &object, slot, entry.flags, largestScaleSquared(model), seen });
+      m_lodSlots.push_back({ &object, slot, flags, lodScaleSquared, seen });
     }
   }
 
@@ -687,12 +771,12 @@ namespace vke {
     }
   }
 
-  void Renderer3D::noteTextureDemand(const RenderObject& object,
+  void Renderer3D::noteTextureDemand(const uint32_t slot,
+                                     const RenderObject& object,
                                      const glm::mat4& model,
                                      const bool cutout,
                                      const bool seen) const
   {
-    const auto slot = static_cast<uint32_t>(m_slotKeys.size() - 1);
     const bool submission = slot < m_slotPipelineTypes.size();
 
     // An outline samples the texture only to cut the object out
@@ -1014,43 +1098,75 @@ namespace vke {
   {
     // The scene entries as a list keyed by model alone (no material, no mask value) sorts them: the shadow lists.
     // Lists that also key by material (the scene and picking lists) build their own items and sort them.
+    // The items are built once rather than two per comparison. They go in in the last frame's order, which is this
+    // frame's too unless a key changed: a sorted list is found sorted in one pass, and drawsBefore ends on the slot, so
+    // where the items start does not change where they end.
+    m_previousSlotsByModel.swap(m_slotsByModel);
     m_slotsByModel.clear();
+    m_drawItems.clear();
+    m_slotPlaced.assign(m_slotInScene.size(), 0);
 
-    for (uint32_t slot = 0; slot < m_slotInScene.size(); ++slot)
+    for (const uint32_t slot : m_previousSlotsByModel)
     {
-      if (m_slotInScene[slot])
+      if (slot < m_slotInScene.size() && m_slotInScene[slot] && !m_slotPlaced[slot])
       {
-        m_slotsByModel.push_back(slot);
+        m_slotPlaced[slot] = 1;
+        m_drawItems.push_back(makeDrawItem(slot, false, 0));
       }
     }
 
-    std::ranges::sort(m_slotsByModel, [this](const uint32_t a, const uint32_t b)
+    for (uint32_t slot = 0; slot < m_slotInScene.size(); ++slot)
     {
-      return drawsBefore(makeDrawItem(a, false, 0), makeDrawItem(b, false, 0));
-    });
+      if (m_slotInScene[slot] && !m_slotPlaced[slot])
+      {
+        m_drawItems.push_back(makeDrawItem(slot, false, 0));
+      }
+    }
 
-    // The submitted surfaces' chunks, keyed as buildVolumeRuns keys them (mask value, mesh, slot)
+    if (!std::ranges::is_sorted(m_drawItems, drawsBefore))
+    {
+      std::ranges::sort(m_drawItems, drawsBefore);
+    }
+
+    for (const DrawItem& item : m_drawItems)
+    {
+      m_slotsByModel.push_back(item.slot);
+    }
+
+    m_drawItems.clear();
+
+    // The submitted surfaces' chunks, keyed as buildVolumeRuns keys them (mask value, mesh, slot). Each key is built
+    // once, beside its chunk, rather than two per comparison.
     m_volumeChunkOrder.clear();
+    m_volumeChunkItems.clear();
 
     for (uint32_t i = 0; i < m_volumeSurfacesToRender.size(); ++i)
     {
       const VolumeDrawChunks& chunks = m_volumeDrawChunks[i];
+      const uint32_t maskValue = getVolumeDraw(i).maskValue;
 
       for (uint32_t c = chunks.firstChunk; c < chunks.firstChunk + chunks.chunkCount; ++c)
       {
-        m_volumeChunkOrder.push_back({ i, c });
+        m_volumeChunkItems.push_back({ DrawItem { nullptr, nullptr, maskValue, chunks.slot, m_volumeChunks[c].mesh },
+                                       VolumeChunkRef { i, c } });
       }
     }
 
-    const auto chunkItem = [this](const VolumeChunkRef& ref) -> DrawItem {
-      return { nullptr, nullptr, getVolumeDraw(ref.draw).maskValue, m_volumeDrawChunks[ref.draw].slot,
-               m_volumeChunks[ref.chunk].mesh };
+    const auto chunkBefore = [](const std::pair<DrawItem, VolumeChunkRef>& a,
+                                const std::pair<DrawItem, VolumeChunkRef>& b)
+    {
+      return drawsBefore(a.first, b.first);
     };
 
-    std::ranges::sort(m_volumeChunkOrder, [&](const VolumeChunkRef& a, const VolumeChunkRef& b)
+    if (!std::ranges::is_sorted(m_volumeChunkItems, chunkBefore))
     {
-      return drawsBefore(chunkItem(a), chunkItem(b));
-    });
+      std::ranges::sort(m_volumeChunkItems, chunkBefore);
+    }
+
+    for (const auto& [item, ref] : m_volumeChunkItems)
+    {
+      m_volumeChunkOrder.push_back(ref);
+    }
   }
 
   DrawItem Renderer3D::makeDrawItem(const uint32_t slot,
@@ -1231,6 +1347,8 @@ namespace vke {
     lists.directionalCascades.clear();
     lists.directionalShadowCount = 0;
 
+    const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
+
     // The cascades slice the view's frustum, with what its scene projection uses
     const CascadeCamera cascadeCamera {
       .view = view.viewMatrix,
@@ -1269,9 +1387,24 @@ namespace vke {
 
         m_drawItems.clear();
 
-        for (const uint32_t slot : m_slotsByModel)
+        // Which candidates the cascade holds is asked of the pool's free workers too; the list is cut in order here
+        const auto candidates = static_cast<uint32_t>(m_slotsByModel.size());
+
+        m_candidateVisible.resize(candidates);
+
+        parallelRanges(pool.get(), candidates, s_cullGrain, [&](const uint32_t begin, const uint32_t end) {
+          for (uint32_t i = begin; i < end; ++i)
+          {
+            m_candidateVisible[i] = cascadeFrustum.intersects(m_slotBounds[m_slotsByModel[i]]) ? 1 : 0;
+          }
+        });
+
+        for (uint32_t i = 0; i < candidates; ++i)
         {
-          addVisibleDrawItem(cascadeFrustum, slot, false, 0);
+          if (m_candidateVisible[i])
+          {
+            m_drawItems.push_back(makeDrawItem(m_slotsByModel[i], false, 0));
+          }
         }
 
         offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
@@ -1360,19 +1493,6 @@ namespace vke {
     }
 
     return offset;
-  }
-
-  AlphaCutout Renderer3D::collectAlphaCutout(const uint32_t slot)
-  {
-    const RenderObject& object = *m_renderObjectsToRenderFlattened[slot];
-    const AlphaCutout cutout = alphaCutoutOf(m_slotPipelineTypes[slot], object.getAlphaCutoff(), object.isTwoSided());
-
-    if (cutout.cutoff > 0.0f)
-    {
-      m_alphaCutoutObjects.emplace_back(&object, cutout);
-    }
-
-    return cutout;
   }
 
   AlphaCutout Renderer3D::outlineAlphaCutout(const RenderObject* object) const
@@ -2141,6 +2261,7 @@ namespace vke {
     m_volumePickRuns.clear();
 
     m_renderObjectsToRenderFlattened.clear();
+    m_duplicateSubmissions = false;
     m_pickIds.clear();
     m_slotInScene.clear();
     m_slotViewMasks.clear();
@@ -2239,6 +2360,9 @@ namespace vke {
     m_slotPipelineTypes.push_back(pipelineType);
 
     m_renderObjectsToRenderFlattened.push_back(renderObject);
+
+    // m_sceneFrame moves once per rendered frame, after the frame's submissions
+    m_duplicateSubmissions = renderObject->noteSubmission(m_sceneFrame + 1) || m_duplicateSubmissions;
 
     m_pickIds.push_back(0);
 
@@ -2544,16 +2668,18 @@ namespace vke {
     requireActive("Renderer3D::renderParticleSystem");
     requireArgument(system, "Renderer3D::renderParticleSystem", "system");
 
-    const auto submitted = std::ranges::find(m_particleSystemsToRender, system, &ParticleSystemSubmission::system);
+    // The list only grows within a frame, so a system submitted in it is still where its hint says
+    const size_t hint = system->getSubmissionHint();
 
-    if (submitted != m_particleSystemsToRender.end())
+    if (hint < m_particleSystemsToRender.size() && m_particleSystemsToRender[hint].system == system)
     {
-      submitted->modelMatrix = modelMatrix;
-      submitted->viewMask = viewMask;
+      m_particleSystemsToRender[hint].modelMatrix = modelMatrix;
+      m_particleSystemsToRender[hint].viewMask = viewMask;
 
       return;
     }
 
+    system->setSubmissionHint(static_cast<uint32_t>(m_particleSystemsToRender.size()));
     m_particleSystemsToRender.push_back(ParticleSystemSubmission { system, modelMatrix, viewMask });
   }
 

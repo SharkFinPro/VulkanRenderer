@@ -148,6 +148,11 @@ namespace vke {
 
     [[nodiscard]] bool isAdditive() const;
 
+    // Where Renderer3D::renderParticleSystem last put the system among its frame's submissions, which is where it
+    // looks for a second submission of the frame rather than through all of them. Engine side.
+    [[nodiscard]] uint32_t getSubmissionHint() const { return m_submissionHint; }
+    void setSubmissionHint(const uint32_t index) { m_submissionHint = index; }
+
   protected:
     // The descriptor set is shut down on its own.
     void destroyVulkanObjects() override;
@@ -199,6 +204,7 @@ namespace vke {
 
     uint32_t m_capacity = 0;
     uint32_t m_aliveCount = 0;
+    uint32_t m_submissionHint = 0;
 
     // What the next simulated step does
     float m_pendingSeconds = 0.0f;

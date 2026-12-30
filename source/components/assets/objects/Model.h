@@ -2,6 +2,7 @@
 #define VKE_MODEL_H
 
 #include "ModelBuffers.h"
+#include "ModelFile.h"
 #include "ModelLevels.h"
 #include "ModelSource.h"
 #include "components/logicalDevice/DeviceObject.h"
@@ -75,6 +76,12 @@ namespace vke {
           glm::quat orientation,
           const ModelLevelsNeeded& needed = {});
 
+    // The same model as from the file's path
+    Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
+          const vk::CommandPool& commandPool,
+          ModelFile file,
+          const ModelLevelsNeeded& needed = {});
+
     Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
           const vk::CommandPool& commandPool,
           std::span<const Vertex> vertices,
@@ -125,6 +132,9 @@ namespace vke {
     [[nodiscard]] GeometryDemand& getDemand();
 
     [[nodiscard]] vk::AccelerationStructureKHR getBLAS() const;
+
+    // The device address of getBLAS(), kept from when it was made
+    [[nodiscard]] vk::DeviceAddress getBLASAddress() const;
 
     // How many triangles the acceleration structure has: those of the finest resident level
     [[nodiscard]] uint32_t getTracedTriangleCount() const;
@@ -239,9 +249,6 @@ namespace vke {
 
     // ResidencyManager's
     std::optional<uint32_t> m_residencyIndex;
-
-    void loadModel(const char* path,
-                   glm::quat orientation);
 
     // Its bounds and its texture density
     void measureGeometry();

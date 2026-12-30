@@ -4,6 +4,7 @@ project("modelImport")
 add_executable(${PROJECT_NAME}
   main.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/fonts/Utf8.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelFile.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelImport.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelIOSystem.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelReference.cpp
@@ -11,7 +12,8 @@ add_executable(${PROJECT_NAME}
 
 # Vulkan headers only (Vertex.h): the check never calls into the loader. Imported targets are directory-scoped.
 find_package(Vulkan REQUIRED)
-target_link_libraries(${PROJECT_NAME} PRIVATE Vulkan::Headers assimp::assimp glm::glm-header-only)
+find_package(Threads REQUIRED)
+target_link_libraries(${PROJECT_NAME} PRIVATE Vulkan::Headers assimp::assimp glm::glm-header-only Threads::Threads)
 target_compile_definitions(${PROJECT_NAME} PRIVATE
   VULKAN_HPP_NO_STRUCT_CONSTRUCTORS
   VULKAN_HPP_DISPATCH_LOADER_DYNAMIC

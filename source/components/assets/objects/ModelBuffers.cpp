@@ -116,6 +116,9 @@ namespace vke {
         .type = vk::AccelerationStructureTypeKHR::eBottomLevel
       });
 
+      const vk::AccelerationStructureDeviceAddressInfoKHR addressInfo { .accelerationStructure = *blas.handle };
+      blas.address = logicalDevice->getAccelerationStructureDeviceAddress(&addressInfo);
+
       return blas;
     }
 

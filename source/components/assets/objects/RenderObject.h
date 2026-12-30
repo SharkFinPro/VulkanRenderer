@@ -6,6 +6,7 @@
 #include "utilities/TextureScroll.h"
 #include "utilities/TransformHistory.h"
 #include <glm/gtc/quaternion.hpp>
+#include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 #include <cstdint>
@@ -38,6 +39,16 @@ namespace vke {
     [[nodiscard]] glm::quat getOrientationQuat() const;
 
     [[nodiscard]] const std::shared_ptr<Model>& getModel() const;
+
+    // Engine side: notes a submission in the frame and says whether the frame had one of the object already
+    [[nodiscard]] bool noteSubmission(uint64_t frame) const
+    {
+      const bool again = m_submittedFrame == frame;
+
+      m_submittedFrame = frame;
+
+      return again;
+    }
 
     [[nodiscard]] const std::shared_ptr<Material>& getMaterial() const;
 
@@ -133,6 +144,8 @@ namespace vke {
     void destroyVulkanObjects() override {}
 
   private:
+    void updateModelMatrix();
+
     std::shared_ptr<Material> m_material;
     std::shared_ptr<Model> m_model;
 
@@ -143,6 +156,11 @@ namespace vke {
     glm::vec3 m_position = glm::vec3(0);
     glm::vec3 m_scale = glm::vec3(1);
     glm::quat m_orientation = glm::quat(1, 0, 0, 0);
+
+    // Of the three above, composed when one is set: the renderer reads it several times a frame for every object
+    glm::mat4 m_modelMatrix { 1.0f };
+
+    mutable uint64_t m_submittedFrame = 0;
 
     float m_reflectivity = 0.0f;
     float m_refractivity = 0.0f;

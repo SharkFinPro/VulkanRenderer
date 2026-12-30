@@ -32,6 +32,7 @@ namespace vke {
   struct MeshCreateInfo;
   class Mesh;
   class Model;
+  struct ModelFile;
   class ModelLodBuilder;
   struct ModelResidencyState;
   class ModelStreamer;
@@ -162,6 +163,10 @@ namespace vke {
     // many are still to be compressed, and TextureResidencyState::compressed whether one is.
     [[nodiscard]] TextureCompression getTextureCompression() const;
 
+    // Engine side: the engine's pool, for work a frame splits; null once the engine has let go of it. Do not keep it, as
+    // the engine destroys the pool before the device.
+    [[nodiscard]] std::shared_ptr<JobPool> getJobPool() const;
+
     // Begins to load the model's levels of detail from finest on (0, the default, is the model itself) before anything
     // draws it, as preloadTexture does for a texture. True for a model that has all of them already or none to lose.
     // Model::getResidentLevelsStatus says how it stands.
@@ -201,6 +206,14 @@ namespace vke {
     // give up levels before it returns; all get back what they show once they are drawn (setTextureResidencyEnabled).
     [[nodiscard]] std::shared_ptr<Model> loadModel(const char* path,
                                                    glm::vec3 rotation = { 0, 0, 0 });
+
+    // The part of loadModel that reads the file, for an application that loads many models at once: it uses nothing
+    // of the engine, so it runs on any thread, several at a time. Throws what loadModel throws for the file.
+    [[nodiscard]] static ModelFile readModelFile(const char* path,
+                                                 glm::vec3 rotation = { 0, 0, 0 });
+
+    // The rest of loadModel, for a file readModelFile read. Throws std::invalid_argument for one without geometry.
+    [[nodiscard]] std::shared_ptr<Model> loadModel(ModelFile file);
 
     // Builds the same buffers and BLAS as loadModel from triangle data in memory. The data is copied, so the spans
     // need not outlive the call. Throws std::invalid_argument on empty input, an index count that is not a multiple

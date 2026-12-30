@@ -3,6 +3,7 @@
 #include "source/utilities/CompletionQueue.h"
 #include "source/utilities/JobPool.h"
 #include "source/utilities/ParallelFor.h"
+#include "source/utilities/ParallelRanges.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -588,6 +589,119 @@ namespace {
     check(doneBefore < count / 2, "which lets a job of a higher priority start soon");
   }
 
+  // Whether the call was one run of the whole range on the caller, or none at all for an empty one
+  bool runsSerially(JobPool* const pool,
+                    const uint32_t count,
+                    const uint32_t grain)
+  {
+    const std::thread::id caller = std::this_thread::get_id();
+    std::vector<std::pair<uint32_t, uint32_t>> ranges;
+    bool onCaller = true;
+
+    vke::parallelRanges(pool, count, grain, [&](const uint32_t begin, const uint32_t end) {
+      ranges.emplace_back(begin, end);
+      onCaller = onCaller && std::this_thread::get_id() == caller;
+    });
+
+    if (count == 0)
+    {
+      return ranges.empty();
+    }
+
+    return onCaller && ranges == std::vector<std::pair<uint32_t, uint32_t>>{ { 0u, count } };
+  }
+
+  void checkParallelRangesSerial()
+  {
+    JobPool pool(4);
+
+    check(runsSerially(nullptr, 1000, 10), "parallelRanges without a pool is one call on the caller");
+    check(runsSerially(nullptr, 0, 10), "parallelRanges of nothing without a pool runs nothing");
+    check(runsSerially(&pool, 10, 10), "parallelRanges of one grain is one call on the caller");
+    check(runsSerially(&pool, 9, 10), "parallelRanges of less than a grain is one call on the caller");
+    check(runsSerially(&pool, 0, 10), "parallelRanges of nothing runs nothing");
+  }
+
+  // Whether every index below count was visited once, in pieces of at most grain
+  bool coversOnce(JobPool& pool,
+                  const uint32_t count,
+                  const uint32_t grain)
+  {
+    std::vector<std::atomic<int>> visits(count);
+    std::atomic<bool> pieces { true };
+
+    vke::parallelRanges(&pool, count, grain, [&](const uint32_t begin, const uint32_t end) {
+      if (begin >= end || end > count || end - begin > grain)
+      {
+        pieces = false;
+        return;
+      }
+
+      for (uint32_t i = begin; i < end; ++i)
+      {
+        ++visits[i];
+      }
+    });
+
+    return pieces && std::ranges::all_of(visits, [](const std::atomic<int>& visit) { return visit == 1; });
+  }
+
+  void checkParallelRangesCoverage()
+  {
+    JobPool pool(4);
+
+    for (const uint32_t count : { 2u, 7u, 100u, 1000u, 1001u, 4096u, 4097u })
+    {
+      for (const uint32_t grain : { 1u, 3u, 64u, 1000u })
+      {
+        check(coversOnce(pool, count, grain), "parallelRanges visits every index once");
+      }
+    }
+  }
+
+  void checkThrowingParallelRanges()
+  {
+    constexpr uint32_t count = 1000;
+    constexpr uint32_t grain = 10;
+
+    JobPool pool(4);
+    std::atomic<uint32_t> visited { 0 };
+    bool caught = false;
+
+    try
+    {
+      vke::parallelRanges(&pool, count, grain, [&visited](const uint32_t begin, const uint32_t end) {
+        if (begin == 500)
+        {
+          throw std::runtime_error("piece");
+        }
+
+        visited += end - begin;
+      });
+    }
+    catch (const std::runtime_error&)
+    {
+      caught = true;
+    }
+
+    check(caught, "an exception of a piece reaches the caller of parallelRanges");
+    check(visited == count - grain, "the other pieces run all the same");
+
+    caught = false;
+
+    try
+    {
+      vke::parallelRanges(&pool, count, grain, [](uint32_t, uint32_t) { throw std::runtime_error("every piece"); });
+    }
+    catch (const std::runtime_error&)
+    {
+      caught = true;
+    }
+
+    check(caught, "one exception reaches the caller when every piece throws");
+    check(coversOnce(pool, count, grain), "the pool is still usable after a throwing parallelRanges");
+  }
+
   void checkThrowingDrain()
   {
     CompletionQueue<int> queue;
@@ -625,6 +739,9 @@ int main()
   checkParallelFor();
   checkParallelForWithoutWorkers();
   checkParallelForLetsOthersIn();
+  checkParallelRangesSerial();
+  checkParallelRangesCoverage();
+  checkThrowingParallelRanges();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
   return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

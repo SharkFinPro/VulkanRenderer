@@ -21,6 +21,7 @@
 namespace vke {
 
   class AssetManager;
+  class JobPool;
   class Cloud;
   class DescriptorSet;
   class FoliageTracer;
@@ -181,6 +182,9 @@ namespace vke {
 
     std::shared_ptr<LogicalDevice> m_logicalDevice;
 
+    // The engine's pool, which fills the TLAS instances of a large scene; weak, as the asset manager holds it
+    std::weak_ptr<JobPool> m_jobPool;
+
     std::vector<FrameResources> m_frameResources;
 
     std::shared_ptr<UniformBuffer> m_cameraUniformRT;
@@ -323,6 +327,14 @@ namespace vke {
                                                                     uint32_t hitGroupOffset,
                                                                     uint32_t mask,
                                                                     vk::GeometryInstanceFlagsKHR flags = {}) const;
+
+    // For a BLAS whose owner kept its device address (Model, Mesh)
+    [[nodiscard]] static vk::AccelerationStructureInstanceKHR makeInstance(const glm::mat4& modelMatrix,
+                                                                           vk::DeviceAddress blasAddress,
+                                                                           uint32_t customIndex,
+                                                                           uint32_t hitGroupOffset,
+                                                                           uint32_t mask,
+                                                                           vk::GeometryInstanceFlagsKHR flags = {});
 
     void updateMeshInfos(FrameResources& frame,
                          const std::vector<std::shared_ptr<RenderObject>>& renderObjects);

@@ -232,6 +232,11 @@ namespace vke {
     return m_textureCompression;
   }
 
+  std::shared_ptr<JobPool> AssetManager::getJobPool() const
+  {
+    return m_jobPool.lock();
+  }
+
   uint32_t AssetManager::getMaxTextureDimension() const
   {
     return m_residency ? m_residency->getMaxDimension() : 0;
@@ -311,6 +316,31 @@ namespace vke {
       *m_commandPool,
       path,
       rotation,
+      m_residency->neededForModel(m_cache)
+    );
+
+    addModel(model);
+
+    return model;
+  }
+
+  ModelFile AssetManager::readModelFile(const char* path,
+                                        const glm::vec3 rotation)
+  {
+    requireArgument(path, "AssetManager::readModelFile", "path");
+
+    return vke::readModelFile(path, glm::quat(glm::radians(rotation)));
+  }
+
+  std::shared_ptr<Model> AssetManager::loadModel(ModelFile file)
+  {
+    requireActive("AssetManager::loadModel");
+    requireArgument(file.geometry, "AssetManager::loadModel", "file");
+
+    auto model = std::make_shared<Model>(
+      m_logicalDevice,
+      *m_commandPool,
+      std::move(file),
       m_residency->neededForModel(m_cache)
     );
 

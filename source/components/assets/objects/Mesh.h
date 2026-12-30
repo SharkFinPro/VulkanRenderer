@@ -66,6 +66,9 @@ namespace vke {
     // Null unless built, and only meaningful once the mesh is ready.
     [[nodiscard]] vk::AccelerationStructureKHR getBLAS() const;
 
+    // The device address of getBLAS(), kept from when it was made; 0 without one.
+    [[nodiscard]] vk::DeviceAddress getBLASAddress() const;
+
     [[nodiscard]] vk::Buffer getVertexBuffer() const;
 
     [[nodiscard]] vk::Buffer getIndexBuffer() const;
@@ -90,6 +93,7 @@ namespace vke {
       PooledMemory blasMemory;
       vk::raii::Buffer blasBuffer = nullptr;
       vk::raii::AccelerationStructureKHR blas = nullptr;
+      vk::DeviceAddress blasAddress = 0;
     };
 
     std::shared_ptr<UploadState> m_state;

@@ -21,6 +21,10 @@ namespace vke {
     float alphaCutoff = 0.0f;
   };
 
+  // The path with the working directory in it, so that it still names the file when that changes; UTF-8 both, as the
+  // importer takes it. As it was given where that is no path.
+  [[nodiscard]] std::string absoluteModelPath(const std::string& path);
+
   // Reads a model file with Assimp. Only triangles are kept; a missing texture coordinate is zero and a missing normal
   // is up. Throws std::runtime_error if the file fails to import, has no meshes or has no triangles.
   // The path is UTF-8. The references of a glTF file may be percent-encoded (ModelIOSystem.h).
