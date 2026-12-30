@@ -178,7 +178,7 @@ namespace vke {
     const vk::Extent2D extent = extentFor(mipLevels);
     const uint32_t newLevels = mipLevels - std::min(mipLevels, m_mipLevels);
 
-    m_change.emplace();
+    m_change.emplace(Change{});
     m_change->mipLevels = mipLevels;
     m_change->cursor = MipUploadCursor(extent.width, extent.height, newLevels, s_mipTexelBytes);
     m_change->upload = std::make_shared<UploadState>();
