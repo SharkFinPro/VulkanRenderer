@@ -347,8 +347,11 @@ the same headless test, and knowing assets by index and size only, so another ki
   frames, and the number of withheld levels falls at most every 120.
 - Per frame it looks at 64 textures, or 256 while memory is short, and every 16th frame only while all is well. It has
   at most 48 changes under way and 128 MiB to add, half of that for what no view shows.
-- Memory that a change gives back returns some frames later, so use is counted with what is still to come and go.
-  Above the high mark, idle blocks of device memory are given back too, at most every 60 frames.
+- While a texture changes its old and its new image exist, and the old one goes some frames after. So the planner counts
+  what each texture holds, what it has allocated beside that and what is still to go, all by its whole mip chain
+  whatever limit it has. The rest of use is someone else's. Levels are added when use will be below 85% once all has
+  settled, and when the new image fits in the budget beside everything until then.
+- Above the high mark, idle blocks of device memory are given back too, at most every 60 frames.
 - A texture whose file is gone stays as it is. One that got no memory asks again after 60 frames, then after twice as
   many each time, up to 3840.
 - A frame that draws no objects, such as a minimized window's, decides nothing: demand is unknown then, not zero.

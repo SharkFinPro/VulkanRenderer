@@ -26,6 +26,8 @@ namespace vke {
     // How the last change ended
     Failure failure = Failure::none;
     uint32_t residentLevels = 0;
+    // What the change under way has allocated beside what is resident, which stays until it is done
+    uint64_t changeBytes = 0;
     // What was asked of it since the last sample, 0 for nothing
     uint32_t demandedLevels = 0;
     bool seen = false;
@@ -63,6 +65,8 @@ namespace vke {
       uint8_t targetLevels = 0;
       bool gone = false;
       bool changing = false;
+      // Of the last sample
+      uint64_t changeBytes = 0;
       // Its source cannot be read, so it keeps what it has
       bool stuck = false;
       uint8_t failures = 0;
@@ -79,9 +83,9 @@ namespace vke {
 
     [[nodiscard]] uint32_t getItemCount() const;
 
-    // Changes the most levels an asset may have
-    void setSize(uint32_t index,
-                 const ResidencySize& size);
+    // Changes the most levels an asset may have. It keeps what it has until it is asked for fewer.
+    void setMaxLevels(uint32_t index,
+                      uint32_t maxLevels);
 
     void setControl(uint32_t index,
                     ResidencyControl control);
@@ -137,26 +141,38 @@ namespace vke {
     uint64_t m_frame = 0;
     Memory m_memory;
 
-    // What the changes under way will take and give back
-    uint64_t m_growingBytes = 0;
-    uint64_t m_shrinkingBytes = 0;
-    // What those that ended gave back, by frame
+    // Of all assets: what they hold, and what they will once their changes are done
+    uint64_t m_residentBytes = 0;
+    uint64_t m_targetBytes = 0;
+
+    // Of the changes under way, each of which makes something new beside what the asset holds until it is done
+    struct UnderWay {
+      // To upload
+      uint64_t gained = 0;
+      // What is new and in use already, and what is not yet
+      uint64_t allocated = 0;
+      uint64_t coming = 0;
+    };
+
+    UnderWay m_changes;
+
+    // What changes that ended replaced, by frame
     std::array<uint64_t, s_settleFrames> m_settlingBytes {};
 
     bool m_idle = false;
     // Takes levels away until use is below the low mark, having been above the high one
     bool m_shedding = false;
-    // What could not be added for lack of room, up to the goals and beyond them
+    // What could not be added for lack of room, up to the goals and beyond them, and what lacked the room to be made
+    // beside what it replaces
     uint64_t m_starvedBytes = 0;
     uint64_t m_starvedExtraBytes = 0;
+    uint64_t m_starvedPeakBytes = 0;
     uint32_t m_withheld = 0;
     uint64_t m_withheldFrame = 0;
 
     struct Sweep {
       uint32_t next = 0;
       ResidencyTotals totals;
-      // Of all assets, once their changes are done
-      uint64_t targetBytes = 0;
       uint32_t reduced = 0;
       uint32_t belowDemand = 0;
       uint32_t worstShortfall = 0;
@@ -167,21 +183,36 @@ namespace vke {
     Sweep m_sweep;
     ResidencyStatistics m_statistics;
 
-    // What use will come to when the changes under way are done: at least, and at most
-    [[nodiscard]] uint64_t leastExpectedBytes() const;
-    [[nodiscard]] uint64_t mostExpectedBytes() const;
+    // What the process uses beside these assets and what their changes leave behind
+    [[nodiscard]] uint64_t otherBytes() const;
+
+    // What use will come to when the changes under way are done and what they replaced is gone
+    [[nodiscard]] uint64_t settledBytes() const;
+
+    // The most it can come to until then, when all that is new is there and nothing old has gone
+    [[nodiscard]] uint64_t peakBytes() const;
 
     void startChange(uint32_t index,
                      uint32_t levels,
                      Assets& assets);
 
-    // Takes the item's change out of the expected bytes
+    // Adds the item's change to those under way, or takes it out
+    void countChange(const Item& item);
     void uncountChange(const Item& item);
+
+    [[nodiscard]] static UnderWay bytesUnderWay(const Item& item);
 
     void followChanges(Assets& assets);
 
+    // Takes over what a changing asset holds now, which can change more than once on its way
+    void followChange(Item& item,
+                      const ResidencySample& sample);
+
     void endChange(Item& item,
                    const ResidencySample& sample);
+
+    // What the device frees within the next frames
+    void settle(uint64_t bytes);
 
     // Looks at the next few assets, and decides after the last
     void sweep(bool urgent,
@@ -218,9 +249,22 @@ namespace vke {
     void refine(const ResidencyMarks& marks,
                 Assets& assets);
 
+    // The levels to ask for now
+    [[nodiscard]] uint32_t refineGoal(const ResidencyCandidate& candidate) const;
+
+    // Whether what grows by bytes, and is whole then, has room already. If it never will, others have to make some.
+    [[nodiscard]] bool fitsNow(uint64_t bytes,
+                               uint64_t whole);
+
     // Whether so many bytes can be asked for beside those under way
     [[nodiscard]] bool fitsUnderWay(uint64_t bytes,
                                     bool visible) const;
+
+    // Whether something of so many bytes can be made beside all that is there, within the budget
+    [[nodiscard]] bool fitsBeside(uint64_t bytes) const;
+
+    // Of what changes that ended replaced
+    [[nodiscard]] uint64_t settlingBytes() const;
 
     void forget(uint32_t index);
   };

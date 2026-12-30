@@ -13,7 +13,7 @@ namespace {
 
   constexpr uint64_t mebibyte = 1024 * 1024;
 
-  constexpr vke::ResidencySize size { .bytes = 64 * mebibyte, .maxLevels = 13, .floorLevels = 7 };
+  constexpr vke::ResidencySize size { .bytes = 64 * mebibyte, .levels = 13, .maxLevels = 13, .floorLevels = 7 };
 
   vke::HeldDemand demandOf(const uint8_t levels,
                            const bool seen = true)
@@ -31,7 +31,8 @@ namespace {
     check(size.bytesOf(13) == 64 * mebibyte && size.bytesOf(12) == 16 * mebibyte,
           "each level is a quarter of the next");
 
-    const vke::ResidencySize mesh { .bytes = 64 * mebibyte, .maxLevels = 4, .floorLevels = 1, .stepShift = 1 };
+    const vke::ResidencySize mesh { .bytes = 64 * mebibyte, .levels = 4, .maxLevels = 4, .floorLevels = 1,
+                                   .stepShift = 1 };
     check(mesh.bytesOf(3) == 32 * mebibyte, "or a half, for another kind of asset");
 
     check(vke::residencyGoal(size, demandOf(10), 0) == 11, "one level is held ahead of the demand");
@@ -181,6 +182,7 @@ int main()
   checkLoading();
   checkDemand();
   checkPlanner();
+  checkPressureChanges();
 
   if (g_failures > 0)
   {

@@ -93,7 +93,7 @@ namespace vke {
     const uint32_t before = item.size.maxLevels;
     const uint32_t target = item.targetLevels;
 
-    m_planner.setSize(index, sizeOf(texture));
+    m_planner.setMaxLevels(index, sizeOf(texture).maxLevels);
 
     const uint32_t most = item.size.maxLevels;
 
@@ -208,11 +208,12 @@ namespace vke {
   ResidencySize TextureResidencyManager::sizeOf(const Texture2D& texture) const
   {
     const vk::Extent2D extent = texture.getExtent();
-    const uint32_t levels = neededMipLevels(extent.width, extent.height, { .maxExtent = m_maxDimension });
+    const uint32_t most = neededMipLevels(extent.width, extent.height, { .maxExtent = m_maxDimension });
 
     return {
-      .bytes = mipTailBytes(extent.width, extent.height, levels),
-      .maxLevels = static_cast<uint8_t>(levels),
+      .bytes = mipTailBytes(extent.width, extent.height, texture.getMipLevels()),
+      .levels = static_cast<uint8_t>(texture.getMipLevels()),
+      .maxLevels = static_cast<uint8_t>(most),
       .floorLevels = static_cast<uint8_t>(texture.getFloorMipLevels())
     };
   }
@@ -237,6 +238,7 @@ namespace vke {
       .failure = status == ResidentMipsStatus::outOfMemory ? Failure::memory
                : status == ResidentMipsStatus::sourceFailed ? Failure::source : Failure::none,
       .residentLevels = texture->getResidentMipLevels(),
+      .changeBytes = texture->getChangeImageBytes(),
       .demandedLevels = demandedMipLevels(demand, extent.width, extent.height, texture->getMipLevels()),
       .seen = demand.seen
     };

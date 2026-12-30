@@ -64,9 +64,10 @@ namespace vke {
 
   // How much an asset takes at a number of levels, counted from the coarsest
   struct ResidencySize {
-    // Of maxLevels levels
+    // Of all its levels
     uint64_t bytes = 0;
-    // The most it may have
+    uint8_t levels = 0;
+    // The most it may have, which says nothing of what it has
     uint8_t maxLevels = 0;
     // The fewest
     uint8_t floorLevels = 0;
@@ -74,9 +75,9 @@ namespace vke {
     uint8_t stepShift = 2;
 
     // Near enough for a budget: exact while every level is that much larger than the rest
-    [[nodiscard]] constexpr uint64_t bytesOf(const uint32_t levels) const
+    [[nodiscard]] constexpr uint64_t bytesOf(const uint32_t count) const
     {
-      return levels >= maxLevels ? bytes : bytes >> std::min(stepShift * (maxLevels - levels), 63u);
+      return count >= levels ? bytes : bytes >> std::min(stepShift * (levels - count), 63u);
     }
   };
 

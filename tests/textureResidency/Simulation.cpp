@@ -1,237 +1,13 @@
 #include "Check.h"
+#include "Device.h"
 #include "components/assets/residency/ResidencyPlanner.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <functional>
 #include <string>
 #include <vector>
 
 namespace {
-
-  constexpr uint64_t mebibyte = 1024 * 1024;
-
-  constexpr uint32_t allLevels = 13;
-  constexpr uint32_t floorLevels = 7;
-  constexpr uint64_t wholeBytes = 85 * mebibyte;
-
-  using Failure = vke::ResidencySample::Failure;
-
-  // Textures of 4096 x 4096 on a device that takes frames to change them, as TextureStreamer does, and more to free
-  // what it replaced
-  class Device final : public vke::ResidencyPlanner::Assets {
-  public:
-    struct Texture {
-      uint32_t resident = allLevels;
-      uint32_t demanded = 0;
-      bool seen = true;
-      bool gone = false;
-
-      uint32_t target = allLevels;
-      int framesLeft = 0;
-      Failure failure = Failure::none;
-      // How the next changes to more levels end
-      Failure refuses = Failure::none;
-
-      int refines = 0;
-      int shrinks = 0;
-      // Frames in which it had fewer levels than a view showed
-      int shortFrames = 0;
-      uint32_t worstShortfall = 0;
-    };
-
-    explicit Device(const uint64_t budget,
-                    const uint64_t others = 0)
-      : m_budget(budget),
-        m_others(others)
-    {
-    }
-
-    std::vector<Texture> textures;
-    vke::ResidencyPlanner planner;
-    vke::ResidencyStatistics statistics;
-    int framesOverBudget = 0;
-
-    uint32_t load(const uint32_t levels = allLevels)
-    {
-      const vke::ResidencySize size { .bytes = wholeBytes, .maxLevels = allLevels, .floorLevels = floorLevels };
-      const uint32_t index = planner.add(size, levels);
-
-      textures.resize(std::max<size_t>(textures.size(), index + 1));
-      textures[index] = { .resident = levels, .target = levels };
-
-      return index;
-    }
-
-    // Everything within the budget, coarser where the policy says so
-    void loadScene(const uint32_t count)
-    {
-      for (uint32_t i = 0; i < count; ++i)
-      {
-        uint32_t levels = allLevels;
-
-        while (levels > floorLevels && bytesOf(levels) > vke::residencyLoadBytes(used(), m_budget))
-        {
-          --levels;
-        }
-
-        load(levels);
-      }
-    }
-
-    [[nodiscard]] static uint64_t bytesOf(const uint32_t levels)
-    {
-      return wholeBytes >> (2 * (allLevels - levels));
-    }
-
-    [[nodiscard]] uint64_t used() const
-    {
-      uint64_t bytes = m_others;
-
-      for (const Texture& texture : textures)
-      {
-        bytes += texture.gone ? 0 : bytesOf(texture.resident);
-        bytes += texture.framesLeft > 0 ? bytesOf(texture.target) : 0;
-      }
-
-      for (const Freed& freed : m_freed)
-      {
-        bytes += freed.bytes;
-      }
-
-      return bytes;
-    }
-
-    [[nodiscard]] vke::ResidencyPlanner::Memory memory() const
-    {
-      return { .usedBytes = m_measured, .budgetBytes = m_budget };
-    }
-
-    void setBudget(const uint64_t budget)
-    {
-      m_budget = budget;
-    }
-
-    void frame(const bool decide = true)
-    {
-      finishChanges();
-
-      statistics = planner.update({ .usedBytes = m_measured, .budgetBytes = m_budget }, decide, *this);
-
-      for (Texture& texture : textures)
-      {
-        const uint32_t shortfall = texture.demanded - std::min(texture.demanded, texture.resident);
-
-        if (texture.seen && shortfall > 0)
-        {
-          ++texture.shortFrames;
-          texture.worstShortfall = std::max(texture.worstShortfall, shortfall);
-        }
-      }
-
-      m_measured = used();
-      framesOverBudget += m_measured > m_budget ? 1 : 0;
-    }
-
-    void run(const int frames,
-             const std::function<void(int)>& beforeFrame = {})
-    {
-      for (int i = 0; i < frames; ++i)
-      {
-        if (beforeFrame)
-        {
-          beforeFrame(i);
-        }
-
-        frame();
-      }
-    }
-
-    [[nodiscard]] int changes() const
-    {
-      int count = 0;
-
-      for (const Texture& texture : textures)
-      {
-        count += texture.refines + texture.shrinks;
-      }
-
-      return count;
-    }
-
-    void resetCounts()
-    {
-      framesOverBudget = 0;
-
-      for (Texture& texture : textures)
-      {
-        texture.refines = 0;
-        texture.shrinks = 0;
-        texture.shortFrames = 0;
-        texture.worstShortfall = 0;
-      }
-    }
-
-    vke::ResidencySample sample(const uint32_t index) override
-    {
-      const Texture& texture = textures[index];
-
-      return {
-        .gone = texture.gone,
-        .changing = texture.framesLeft > 0,
-        .failure = texture.failure,
-        .residentLevels = texture.resident,
-        .demandedLevels = texture.demanded,
-        .seen = texture.seen
-      };
-    }
-
-    void change(const uint32_t index,
-                const uint32_t levels) override
-    {
-      Texture& texture = textures[index];
-
-      texture.failure = Failure::none;
-      texture.target = levels;
-      texture.framesLeft = levels == texture.resident ? 0 : levels < texture.resident ? 3 : 12;
-      texture.refines += levels > texture.resident ? 1 : 0;
-      texture.shrinks += levels < texture.resident ? 1 : 0;
-    }
-
-  private:
-    struct Freed {
-      uint64_t bytes = 0;
-      int framesLeft = 0;
-    };
-
-    uint64_t m_budget;
-    uint64_t m_others;
-    // At the end of the last frame, as the engine measures it
-    uint64_t m_measured = 0;
-    std::vector<Freed> m_freed;
-
-    void finishChanges()
-    {
-      std::erase_if(m_freed, [](Freed& freed) { return --freed.framesLeft <= 0; });
-
-      for (Texture& texture : textures)
-      {
-        if (texture.framesLeft == 0 || --texture.framesLeft > 0)
-        {
-          continue;
-        }
-
-        if (texture.target > texture.resident && texture.refuses != Failure::none)
-        {
-          texture.failure = texture.refuses;
-          continue;
-        }
-
-        m_freed.push_back({ .bytes = bytesOf(texture.resident), .framesLeft = 3 });
-        texture.resident = texture.target;
-      }
-    }
-  };
 
   // The level a texture at that distance shows, for one that shows all of its texels at 10
   uint32_t demandAt(const float distance)
@@ -253,13 +29,6 @@ namespace {
       device.textures[i].demanded = demandAt(std::abs(offset));
       device.textures[i].seen = offset > 0.0f;
     }
-  }
-
-  bool allMeetDemand(const Device& device)
-  {
-    return std::ranges::all_of(device.textures, [](const Device::Texture& texture) {
-      return texture.resident >= texture.demanded;
-    });
   }
 
   void checkComfortable()
@@ -295,7 +64,7 @@ namespace {
     });
 
     check(settled < 60, "use falls below the high mark soon (frame " + std::to_string(settled) + ")");
-    check(allMeetDemand(device), "and everything keeps what it shows");
+    check(device.allMeetDemand(), "and everything keeps what it shows");
     check(std::ranges::all_of(device.textures, [](const auto& texture) { return texture.shortFrames == 0; }),
           "in every frame");
     check(device.used() > 2500 * mebibyte, "no more is taken away than has to be");
@@ -311,10 +80,7 @@ namespace {
     Device device(1000 * mebibyte);
     device.loadScene(60);
 
-    for (Device::Texture& texture : device.textures)
-    {
-      texture.demanded = allLevels;
-    }
+    device.demandAll(allLevels);
 
     device.run(1500);
     device.resetCounts();
@@ -337,10 +103,7 @@ namespace {
     Device device(1000 * mebibyte, 810 * mebibyte);
     device.loadScene(20);
 
-    for (Device::Texture& texture : device.textures)
-    {
-      texture.demanded = allLevels;
-    }
+    device.demandAll(allLevels);
 
     device.run(300);
     device.setBudget(850 * mebibyte);
@@ -473,7 +236,7 @@ namespace {
       most = std::max(most, bytes);
     }
 
-    check(allMeetDemand(device), "many textures gain levels at once");
+    check(device.allMeetDemand(), "many textures gain levels at once");
     check(most > 0 && most <= limit, "but never more bytes than are uploaded soon (" +
                                      std::to_string(most / mebibyte) + " MiB)");
   }
@@ -590,7 +353,7 @@ namespace {
     }
 
     device.run(600);
-    check(device.planner.getItemCount() == 30 && allMeetDemand(device) && device.used() < 1800 * mebibyte,
+    check(device.planner.getItemCount() == 30 && device.allMeetDemand() && device.used() < 1800 * mebibyte,
           "and all goes on as before");
   }
 
@@ -608,10 +371,7 @@ namespace {
     device.resetCounts();
 
     // A minimized window draws nothing, which says nothing of what is needed
-    for (Device::Texture& texture : device.textures)
-    {
-      texture.demanded = 0;
-    }
+    device.demandAll(0);
 
     for (int i = 0; i < 1000; ++i)
     {

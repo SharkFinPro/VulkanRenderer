@@ -208,6 +208,11 @@ namespace vke {
     return m_change->cursor.remainingBytes();
   }
 
+  uint64_t Texture2D::getChangeImageBytes() const
+  {
+    return m_change ? mipTailBytes(m_source.width, m_source.height, m_change->mipLevels) : 0;
+  }
+
   bool Texture2D::uploadChange(const MipChain& chain,
                                const uint64_t allowedBytes,
                                UploadQueue& uploadQueue)

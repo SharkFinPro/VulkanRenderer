@@ -6,6 +6,8 @@ set(ENGINE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../source)
 add_executable(${PROJECT_NAME}
   main.cpp
   Demand.cpp
+  Device.cpp
+  Pressure.cpp
   Simulation.cpp
   ${ENGINE_SOURCES}/components/assets/residency/ResidencyPlanner.cpp
 )

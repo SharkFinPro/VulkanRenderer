@@ -129,6 +129,9 @@ namespace vke {
     // Of the levels the texture does not hold yet
     [[nodiscard]] uint64_t getChangeBytesLeft() const;
 
+    // The texel bytes of the change's image, all of its levels; 0 without one
+    [[nodiscard]] uint64_t getChangeImageBytes() const;
+
     // Enqueues the next part of the change: at most about allowedBytes of the new levels, coarsest first, out of chain,
     // which is not read when there are none. Returns false without memory to stage it, and the change is then dropped.
     [[nodiscard]] bool uploadChange(const MipChain& chain,

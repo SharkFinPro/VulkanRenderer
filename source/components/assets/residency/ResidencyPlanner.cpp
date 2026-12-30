@@ -3,6 +3,25 @@
 
 namespace vke {
 
+  namespace {
+
+    // How far value is past limit
+    [[nodiscard]] constexpr uint64_t excess(const uint64_t value,
+                                            const uint64_t limit)
+    {
+      return value - std::min(value, limit);
+    }
+
+    // What has to go for wanted bytes more, if any are
+    [[nodiscard]] constexpr uint64_t missing(const uint64_t wanted,
+                                             const uint64_t used,
+                                             const uint64_t limit)
+    {
+      return wanted > 0 ? excess(used + wanted, limit) : 0;
+    }
+
+  } // namespace
+
   uint32_t ResidencyPlanner::add(const ResidencySize& size,
                                  const uint32_t residentLevels)
   {
@@ -15,6 +34,8 @@ namespace vke {
     item.demand.levels = levels;
     item.demand.levelsFrame = m_frame;
 
+    m_residentBytes += size.bytesOf(levels);
+    m_targetBytes += size.bytesOf(levels);
     m_idle = m_idle && levels >= size.maxLevels;
 
     if (!m_freeIndices.empty())
@@ -41,30 +62,10 @@ namespace vke {
     return static_cast<uint32_t>(m_items.size());
   }
 
-  void ResidencyPlanner::setSize(const uint32_t index,
-                                 const ResidencySize& size)
+  void ResidencyPlanner::setMaxLevels(const uint32_t index,
+                                      const uint32_t maxLevels)
   {
-    Item& item = m_items[index];
-
-    // The bytes of a change under way are counted by the size it began with
-    const bool counted = item.changing;
-
-    if (counted)
-    {
-      uncountChange(item);
-    }
-
-    item.size = size;
-
-    if (counted)
-    {
-      const uint64_t from = size.bytesOf(item.residentLevels);
-      const uint64_t to = size.bytesOf(item.targetLevels);
-
-      m_growingBytes += to - std::min(from, to);
-      m_shrinkingBytes += from - std::min(from, to);
-    }
-
+    m_items[index].size.maxLevels = static_cast<uint8_t>(maxLevels);
     m_idle = false;
   }
 
@@ -107,7 +108,7 @@ namespace vke {
     {
       const uint64_t bytes = item.size.bytesOf(wanted) - item.size.bytesOf(item.targetLevels);
 
-      if (mostExpectedBytes() + bytes > residencyMarks(m_memory.budgetBytes).refine)
+      if (settledBytes() + bytes > residencyMarks(m_memory.budgetBytes).refine || !fitsBeside(item.size.bytesOf(wanted)))
       {
         return false;
       }
@@ -123,21 +124,61 @@ namespace vke {
     return true;
   }
 
-  uint64_t ResidencyPlanner::leastExpectedBytes() const
+  uint64_t ResidencyPlanner::otherBytes() const
   {
-    uint64_t leaving = m_shrinkingBytes;
+    return excess(m_memory.usedBytes, m_residentBytes + m_changes.allocated + settlingBytes());
+  }
+
+  uint64_t ResidencyPlanner::settlingBytes() const
+  {
+    uint64_t sum = 0;
 
     for (const uint64_t bytes : m_settlingBytes)
     {
-      leaving += bytes;
+      sum += bytes;
     }
 
-    return m_memory.usedBytes - std::min(m_memory.usedBytes, leaving);
+    return sum;
   }
 
-  uint64_t ResidencyPlanner::mostExpectedBytes() const
+  uint64_t ResidencyPlanner::settledBytes() const
   {
-    return m_memory.usedBytes + m_growingBytes;
+    return otherBytes() + m_targetBytes;
+  }
+
+  uint64_t ResidencyPlanner::peakBytes() const
+  {
+    return m_memory.usedBytes + m_changes.coming;
+  }
+
+  ResidencyPlanner::UnderWay ResidencyPlanner::bytesUnderWay(const Item& item)
+  {
+    const uint64_t from = item.size.bytesOf(item.residentLevels);
+    const uint64_t to = item.targetLevels == item.residentLevels ? 0 : item.size.bytesOf(item.targetLevels);
+
+    return {
+      .gained = to - std::min(from, to),
+      .allocated = item.changeBytes,
+      .coming = to - std::min(item.changeBytes, to)
+    };
+  }
+
+  void ResidencyPlanner::countChange(const Item& item)
+  {
+    const UnderWay bytes = bytesUnderWay(item);
+
+    m_changes.gained += bytes.gained;
+    m_changes.allocated += bytes.allocated;
+    m_changes.coming += bytes.coming;
+  }
+
+  void ResidencyPlanner::uncountChange(const Item& item)
+  {
+    const UnderWay bytes = bytesUnderWay(item);
+
+    m_changes.gained -= bytes.gained;
+    m_changes.allocated -= bytes.allocated;
+    m_changes.coming -= bytes.coming;
   }
 
   void ResidencyPlanner::startChange(const uint32_t index,
@@ -155,26 +196,16 @@ namespace vke {
       m_underWay.push_back(index);
     }
 
+    m_targetBytes -= item.size.bytesOf(item.targetLevels);
+    m_targetBytes += item.size.bytesOf(levels);
+
     item.changing = true;
     item.targetLevels = static_cast<uint8_t>(levels);
 
-    const uint64_t from = item.size.bytesOf(item.residentLevels);
-    const uint64_t to = item.size.bytesOf(levels);
-
-    m_growingBytes += to - std::min(from, to);
-    m_shrinkingBytes += from - std::min(from, to);
+    countChange(item);
 
     m_idle = false;
     assets.change(index, levels);
-  }
-
-  void ResidencyPlanner::uncountChange(const Item& item)
-  {
-    const uint64_t from = item.size.bytesOf(item.residentLevels);
-    const uint64_t to = item.size.bytesOf(item.targetLevels);
-
-    m_growingBytes -= to - std::min(from, to);
-    m_shrinkingBytes -= from - std::min(from, to);
   }
 
   ResidencyStatistics ResidencyPlanner::update(const Memory& memory,
@@ -194,7 +225,7 @@ namespace vke {
 
     followChanges(assets);
 
-    const bool crowded = leastExpectedBytes() > residencyMarks(memory.budgetBytes).high;
+    const bool crowded = settledBytes() > residencyMarks(memory.budgetBytes).high;
 
     m_idle = m_idle && !crowded;
 
@@ -245,43 +276,63 @@ namespace vke {
         item.demand.note(sample.demandedLevels, sample.seen, m_frame);
       }
 
-      if (!sample.gone && sample.changing)
-      {
-        return false;
-      }
-
       uncountChange(item);
 
       if (sample.gone)
       {
         forget(index);
+
+        return true;
       }
-      else
+
+      followChange(item, sample);
+
+      if (sample.changing)
       {
-        endChange(item, sample);
+        countChange(item);
+
+        return false;
       }
+
+      endChange(item, sample);
 
       return true;
     });
   }
 
-  void ResidencyPlanner::endChange(Item& item,
-                                   const ResidencySample& sample)
+  void ResidencyPlanner::followChange(Item& item,
+                                      const ResidencySample& sample)
   {
-    const uint32_t before = item.residentLevels;
-
-    if (sample.residentLevels < before)
+    if (sample.residentLevels == item.residentLevels)
     {
-      m_settlingBytes[m_frame % s_settleFrames] += item.size.bytesOf(before) - item.size.bytesOf(sample.residentLevels);
+      // Less is new than before when what was made is given up
+      settle(excess(item.changeBytes, sample.changeBytes));
     }
-    else if (sample.residentLevels > before)
+    else
+    {
+      const uint64_t before = item.size.bytesOf(item.residentLevels);
+
+      settle(before);
+      m_residentBytes = m_residentBytes - before + item.size.bytesOf(sample.residentLevels);
+    }
+
+    if (sample.residentLevels > item.residentLevels)
     {
       item.refinedFrame = m_frame;
       item.failures = 0;
     }
 
-    item.changing = false;
     item.residentLevels = static_cast<uint8_t>(sample.residentLevels);
+    item.changeBytes = sample.changeBytes;
+  }
+
+  void ResidencyPlanner::endChange(Item& item,
+                                   const ResidencySample& sample)
+  {
+    // Another than what was asked for when it failed
+    m_targetBytes = m_targetBytes - item.size.bytesOf(item.targetLevels) + item.size.bytesOf(item.residentLevels);
+
+    item.changing = false;
     item.targetLevels = item.residentLevels;
     item.stuck = sample.failure == ResidencySample::Failure::source;
 
@@ -292,6 +343,11 @@ namespace vke {
       item.retryFrame = m_frame + std::min(delay, s_longestRetryFrames);
       item.failures = static_cast<uint8_t>(std::min(item.failures + 1, 8));
     }
+  }
+
+  void ResidencyPlanner::settle(const uint64_t bytes)
+  {
+    m_settlingBytes[m_frame % s_settleFrames] += bytes;
   }
 
   void ResidencyPlanner::visit(const uint32_t index,
@@ -318,8 +374,6 @@ namespace vke {
     }
 
     item.demand.note(sample.demandedLevels, sample.seen, m_frame);
-
-    m_sweep.targetBytes += item.size.bytesOf(item.targetLevels);
 
     if (!isManaged(item))
     {
@@ -406,10 +460,7 @@ namespace vke {
 
   void ResidencyPlanner::updateWithheld(const ResidencyMarks& marks)
   {
-    // What the process holds beside these assets
-    const uint64_t expected = leastExpectedBytes();
-    const uint64_t held = m_sweep.targetBytes - std::min(m_sweep.targetBytes, m_growingBytes);
-    const uint64_t others = expected - std::min(expected, held);
+    const uint64_t others = otherBytes();
     const auto room = [others](const uint64_t mark) { return mark - std::min(mark, others); };
 
     // Where the rest takes nearly all of the budget there is no room up to the low mark, but still some for a few
@@ -430,24 +481,21 @@ namespace vke {
   void ResidencyPlanner::shrink(const ResidencyMarks& marks,
                                 Assets& assets)
   {
-    const uint64_t expected = leastExpectedBytes();
-    const auto over = [expected](const uint64_t more, const uint64_t mark) {
-      return expected + more - std::min(expected + more, mark);
-    };
+    const uint64_t expected = settledBytes();
 
     m_shedding = expected > marks.high || (m_shedding && expected > marks.low);
 
-    const uint64_t shed = m_shedding ? over(0, marks.low) : 0;
-    const uint64_t starved = m_starvedBytes > 0 ? over(m_starvedBytes, marks.refine) : 0;
-    const bool any = shrinkBy(std::max(shed, starved), 0, assets);
+    const bool any = shrinkBy(std::max({ m_shedding ? excess(expected, marks.low) : 0,
+                                         missing(m_starvedBytes, expected, marks.refine),
+                                         missing(m_starvedPeakBytes, peakBytes(), m_memory.budgetBytes) }), 0, assets);
 
     // Nobody has anything to spare. Whoever has some later keeps it until use is above the high mark again.
     m_shedding = m_shedding && (any || !m_underWay.empty() || expected > marks.high);
 
     // Those with two levels more than others that lack one share them
-    if (!any && m_starvedExtraBytes > 0)
+    if (!any)
     {
-      shrinkBy(over(m_starvedExtraBytes, marks.refine), 1, assets);
+      shrinkBy(missing(m_starvedExtraBytes, expected, marks.refine), 1, assets);
     }
   }
 
@@ -488,21 +536,22 @@ namespace vke {
   {
     m_starvedBytes = 0;
     m_starvedExtraBytes = 0;
+    m_starvedPeakBytes = 0;
 
     for (const ResidencyCandidate& candidate : m_sweep.refines)
     {
       const Item& item = m_items[candidate.index];
-      const uint32_t goal = refineStep(item.residentLevels, std::min<uint32_t>(
-        residencyGoal(item.size, item.demand, m_withheld) + (candidate.extra ? 1 : 0), item.size.maxLevels));
+      const uint32_t goal = refineGoal(candidate);
 
       if (item.residentLevels >= goal || !mayRefine(item))
       {
         continue;
       }
 
-      const uint64_t bytes = item.size.bytesOf(goal) - item.size.bytesOf(item.residentLevels);
+      const uint64_t whole = item.size.bytesOf(goal);
+      const uint64_t bytes = whole - item.size.bytesOf(item.residentLevels);
 
-      if (m_starvedBytes + m_starvedExtraBytes > 0 || mostExpectedBytes() + bytes > marks.refine)
+      if (m_starvedBytes + m_starvedExtraBytes > 0 || settledBytes() + bytes > marks.refine)
       {
         // Those after it wait too, or small ones would keep taking the room it needs
         (candidate.extra ? m_starvedExtraBytes : m_starvedBytes) += bytes;
@@ -514,7 +563,7 @@ namespace vke {
         return;
       }
 
-      if (!fitsUnderWay(bytes, candidate.visible))
+      if (!fitsUnderWay(bytes, candidate.visible) || !fitsNow(bytes, whole))
       {
         continue;
       }
@@ -525,17 +574,56 @@ namespace vke {
     }
   }
 
+  uint32_t ResidencyPlanner::refineGoal(const ResidencyCandidate& candidate) const
+  {
+    const Item& item = m_items[candidate.index];
+    const uint32_t goal = residencyGoal(item.size, item.demand, m_withheld) + (candidate.extra ? 1 : 0);
+
+    return refineStep(item.residentLevels, std::min<uint32_t>(goal, item.size.maxLevels));
+  }
+
+  bool ResidencyPlanner::fitsNow(const uint64_t bytes,
+                                 const uint64_t whole)
+  {
+    // What was replaced may be gone already, and still counts here
+    const uint64_t settling = settlingBytes();
+
+    if (fitsBeside(whole) && settledBytes() + settling + bytes <= residencyMarks(m_memory.budgetBytes).refine)
+    {
+      return true;
+    }
+
+    // While others change or go there is less room than there will be
+    if (m_underWay.empty() && settling == 0)
+    {
+      m_starvedPeakBytes = std::max(m_starvedPeakBytes, whole);
+    }
+
+    return false;
+  }
+
   bool ResidencyPlanner::fitsUnderWay(const uint64_t bytes,
                                       const bool visible) const
   {
     const uint64_t limit = visible ? s_maxRefineBytes : s_maxRefineBytes / 2;
 
     // What is larger than the limit goes alone. What is small does not wait for what is large.
-    return m_growingBytes == 0 || m_growingBytes + bytes <= limit || bytes <= s_smallRefineBytes;
+    return m_changes.gained == 0 || m_changes.gained + bytes <= limit || bytes <= s_smallRefineBytes;
+  }
+
+  bool ResidencyPlanner::fitsBeside(const uint64_t bytes) const
+  {
+    return peakBytes() + bytes <= m_memory.budgetBytes;
   }
 
   void ResidencyPlanner::forget(const uint32_t index)
   {
+    const Item& item = m_items[index];
+
+    m_residentBytes -= item.size.bytesOf(item.residentLevels);
+    m_targetBytes -= item.size.bytesOf(item.targetLevels);
+    settle(item.size.bytesOf(item.residentLevels) + item.changeBytes);
+
     m_items[index] = {};
     m_items[index].gone = true;
     m_freeIndices.push_back(index);

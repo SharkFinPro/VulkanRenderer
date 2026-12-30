@@ -13,4 +13,7 @@ void checkDemand();
 // What the planner makes of it, on a device that is only simulated: ResidencyPlanner.h
 void checkPlanner();
 
+// The same while the budget, the limits and the memory change: what it counts and how it recovers
+void checkPressureChanges();
+
 #endif //VKE_TESTS_TEXTURERESIDENCY_CHECK_H
