@@ -11,7 +11,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
-#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 namespace vke {
@@ -25,10 +25,11 @@ namespace vke {
     uint64_t bytesRead = 0;
     uint64_t bytesWritten = 0;
     uint64_t entriesWritten = 0;
-    // Not stored: too much waited to be written already, or the write did not succeed
+    // Not stored: too much waited to be written already, a newer state of the same took its place there, the write did not
+    // succeed, there was no memory for it, or the source changed while it was read
     uint64_t entriesDropped = 0;
     uint64_t entriesEvicted = 0;
-    // Whether something still waits to be written or tidied up
+    // Whether something still waits to be written or tidied up, or is being. Never false in between.
     bool busy = false;
   };
 
@@ -71,8 +72,12 @@ namespace vke {
     void countHit(const CacheKey& key,
                   uint64_t bytesRead);
 
-    // What the key names was made from its source. Stores it, some time later.
+    // What the key names was made from its source. Stores it, some time later, in place of what still waits under that
+    // name with another stamp.
     void write(CacheEntry entry);
+
+    // The same, but it cannot be stored
+    void countNotStored();
 
     // Drops what waits and stops what runs at its next step. For the engine's teardown, which waits for the running job.
     // Reading goes on.
@@ -107,10 +112,12 @@ namespace vke {
     CacheStatistics m_statistics;
 
     std::deque<CacheEntry> m_writes;
+
+    // With the one being written
     uint64_t m_waitingBytes = 0;
 
-    // The entries that wait or are being written, which need not be written twice
-    std::unordered_set<uint64_t> m_writing;
+    // By name, the newest of the entries that wait or are being written, which need not be written twice
+    std::unordered_map<uint64_t, CacheKey> m_writing;
 
     // Used since the last touch
     std::vector<CacheKey> m_used;
@@ -123,18 +130,26 @@ namespace vke {
     // Off for good once a write failed
     bool m_writable = true;
 
-    // Whether a job is submitted or runs
+    // Whether a job is submitted or runs, and whether it runs. One that is submitted when the pool goes never does.
     bool m_scheduled = false;
+    bool m_running = false;
 
     DerivedDataCache(std::filesystem::path directory,
                      uint64_t maxBytes,
                      JobPool& jobPool);
 
-    // Whether the entry was taken
-    [[nodiscard]] bool enqueue(CacheEntry entry);
+    void enqueue(CacheEntry entry);
+
+    // With the mutex held: takes the entry of the name out of those that wait, if there is one
+    [[nodiscard]] CacheEntry takeWaiting(uint64_t name);
 
     // Submits a job unless there is one or nothing to do
     void schedule();
+
+    // The same for a job that ends
+    void scheduleNext();
+
+    void submit();
 
     // With the mutex held
     [[nodiscard]] bool hasWork() const;
@@ -145,7 +160,7 @@ namespace vke {
 
     void run(const Task& task);
 
-    void writeEntry(const CacheEntry& entry);
+    [[nodiscard]] CacheWriteResult writeEntry(const CacheEntry& entry) const;
 
     void finishWrite(const CacheEntry& entry,
                      CacheWriteResult result);

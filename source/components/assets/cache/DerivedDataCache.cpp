@@ -217,6 +217,7 @@ namespace vke {
   void DerivedDataCache::countHit(const CacheKey& key,
                                   const uint64_t bytesRead)
   {
+    try
     {
       const std::lock_guard lock(m_mutex);
 
@@ -229,28 +230,60 @@ namespace vke {
         m_used.push_back(key);
       }
     }
+    catch (const std::exception&)
+    {
+      // No memory to remember that it was used: it is only evicted earlier
+    }
 
     schedule();
   }
 
   void DerivedDataCache::write(CacheEntry entry)
   {
-    if (enqueue(std::move(entry)))
+    try
     {
-      schedule();
+      enqueue(std::move(entry));
     }
+    catch (const std::exception&)
+    {
+      // No memory for the queue
+      const std::lock_guard lock(m_mutex);
+
+      ++m_statistics.entriesDropped;
+    }
+
+    schedule();
   }
 
-  bool DerivedDataCache::enqueue(CacheEntry entry)
+  void DerivedDataCache::countNotStored()
+  {
+    const std::lock_guard lock(m_mutex);
+
+    ++m_statistics.misses;
+    ++m_statistics.entriesDropped;
+  }
+
+  void DerivedDataCache::enqueue(CacheEntry entry)
   {
     const uint64_t bytes = entry.byteCount();
+
+    // Freed without the lock
+    CacheEntry replaced;
+
     const std::lock_guard lock(m_mutex);
 
     ++m_statistics.misses;
 
-    if (!m_writable || m_cancellation.isCancelled() || m_writing.contains(entry.key.name))
+    const auto writing = m_writing.find(entry.key.name);
+
+    if (!m_writable || m_cancellation.isCancelled() || (writing != m_writing.end() && writing->second == entry.key))
     {
-      return false;
+      return;
+    }
+
+    if (writing != m_writing.end())
+    {
+      replaced = takeWaiting(entry.key.name);
     }
 
     const bool fits = m_waitingBytes == 0 || bytes <= maxWaitingBytes - std::min(maxWaitingBytes, m_waitingBytes);
@@ -258,14 +291,35 @@ namespace vke {
     if (!fits || bytes > m_maxBytes || entry.sections.size() > s_maxCacheSections)
     {
       ++m_statistics.entriesDropped;
-      return false;
+      return;
     }
 
-    m_writing.insert(entry.key.name);
-    m_waitingBytes += bytes;
-    m_writes.push_back(std::move(entry));
+    const CacheKey key = entry.key;
 
-    return true;
+    m_writes.push_back(std::move(entry));
+    m_waitingBytes += bytes;
+    // Last, as without it the entry is only written twice
+    m_writing.insert_or_assign(key.name, key);
+  }
+
+  CacheEntry DerivedDataCache::takeWaiting(const uint64_t name)
+  {
+    const auto waiting = std::ranges::find(m_writes, name, [](const CacheEntry& entry) { return entry.key.name; });
+
+    // It is being written, and the new one after it
+    if (waiting == m_writes.end())
+    {
+      return {};
+    }
+
+    CacheEntry taken = std::move(*waiting);
+
+    m_writes.erase(waiting);
+    m_writing.erase(name);
+    m_waitingBytes -= taken.byteCount();
+    ++m_statistics.entriesDropped;
+
+    return taken;
   }
 
   void DerivedDataCache::cancel()
@@ -287,7 +341,8 @@ namespace vke {
     const std::lock_guard lock(m_mutex);
 
     CacheStatistics statistics = m_statistics;
-    statistics.busy = m_scheduled;
+    // Once cancelled nothing more begins, though a job may still be submitted
+    statistics.busy = m_running || (!m_cancellation.isCancelled() && (m_scheduled || hasWork()));
 
     return statistics;
   }
@@ -310,7 +365,39 @@ namespace vke {
       m_scheduled = true;
     }
 
-    m_jobPool.submit(Job([cache = shared_from_this()] { cache->runNext(); }), jobPriority);
+    submit();
+  }
+
+  void DerivedDataCache::scheduleNext()
+  {
+    {
+      const std::lock_guard lock(m_mutex);
+
+      m_running = false;
+      m_scheduled = hasWork();
+
+      if (!m_scheduled)
+      {
+        return;
+      }
+    }
+
+    submit();
+  }
+
+  void DerivedDataCache::submit()
+  {
+    try
+    {
+      m_jobPool.submit(Job([cache = shared_from_this()] { cache->runNext(); }), jobPriority);
+    }
+    catch (const std::exception&)
+    {
+      // No memory for the job: what waits goes with the next one
+      const std::lock_guard lock(m_mutex);
+
+      m_scheduled = false;
+    }
   }
 
   // One task per job, so that a pool of one worker gets to other jobs in between
@@ -325,23 +412,12 @@ namespace vke {
       }
       catch (const std::exception& e)
       {
-        // Out of memory: the entry is not stored
+        // Out of memory
         std::cerr << "Derived data cache: " << e.what() << std::endl;
-
-        if (task.kind == Task::Kind::write)
-        {
-          finishWrite(task.entry, CacheWriteResult::dropped);
-        }
       }
     }
 
-    {
-      const std::lock_guard lock(m_mutex);
-
-      m_scheduled = false;
-    }
-
-    schedule();
+    scheduleNext();
   }
 
   DerivedDataCache::Task DerivedDataCache::takeTask()
@@ -349,6 +425,7 @@ namespace vke {
     const std::lock_guard lock(m_mutex);
 
     Task task;
+    m_running = true;
 
     if (!hasWork())
     {
@@ -386,20 +463,28 @@ namespace vke {
         touch(task.touched);
         break;
       case Task::Kind::write:
-        writeEntry(task.entry);
+        finishWrite(task.entry, writeEntry(task.entry));
         break;
       case Task::Kind::none:
         break;
     }
   }
 
-  void DerivedDataCache::writeEntry(const CacheEntry& entry)
+  CacheWriteResult DerivedDataCache::writeEntry(const CacheEntry& entry) const
   {
-    // It may have been deleted since
-    std::error_code error;
-    std::filesystem::create_directories(m_directory, error);
+    try
+    {
+      // It may have been deleted since
+      std::error_code error;
+      std::filesystem::create_directories(m_directory, error);
 
-    finishWrite(entry, error ? CacheWriteResult::failed : writeCacheFile(pathOf(entry.key), entry, m_cancellation));
+      return error ? CacheWriteResult::failed : writeCacheFile(pathOf(entry.key), entry, m_cancellation);
+    }
+    catch (const std::exception&)
+    {
+      // Out of memory
+      return CacheWriteResult::dropped;
+    }
   }
 
   void DerivedDataCache::finishWrite(const CacheEntry& entry,
@@ -412,7 +497,12 @@ namespace vke {
 
     const std::lock_guard lock(m_mutex);
 
-    m_writing.erase(entry.key.name);
+    // A newer one may wait by now
+    if (const auto writing = m_writing.find(entry.key.name); writing != m_writing.end() && writing->second == entry.key)
+    {
+      m_writing.erase(writing);
+    }
+
     m_waitingBytes -= bytes;
 
     if (result == CacheWriteResult::written)

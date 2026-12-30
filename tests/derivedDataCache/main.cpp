@@ -371,6 +371,89 @@ namespace {
     cache->cancel();
   }
 
+  // Keeps the only worker of a pool until it goes, so that whatever is submitted waits
+  class BusyWorker {
+  public:
+    explicit BusyWorker(vke::JobPool& pool)
+    {
+      pool.submit(vke::Job([release = m_release] {
+        while (!release.isCancelled())
+        {
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+      }), 1);
+    }
+
+    ~BusyWorker()
+    {
+      m_release.cancel();
+    }
+
+    BusyWorker(const BusyWorker&) = delete;
+    BusyWorker& operator=(const BusyWorker&) = delete;
+
+  private:
+    vke::CancellationToken m_release;
+  };
+
+  void checkWaitingWrites(const std::filesystem::path& directory)
+  {
+    vke::JobPool pool(1);
+    const auto cache = openCache(directory, pool);
+    CacheKey newer = s_key;
+    newer.stamp = 43;
+
+    {
+      const BusyWorker busy(pool);
+      cache->write(makeEntry(s_key, { counting(10) }));
+      cache->write(makeEntry(s_key, { counting(10) }));
+      check(cache->getStatistics().entriesDropped == 0, "what waits already is not written twice");
+      cache->write(makeEntry(newer, { counting(20) }));
+    }
+
+    check(waitForCache(*cache) && readEntry(cache->pathOf(newer), newer) == counting(20),
+          "a newer state takes the place of one that waits");
+    check(cache->getStatistics().entriesWritten == 1 && cache->getStatistics().entriesDropped == 1,
+          "which is not written");
+
+    cache->write(makeEntry(s_key, { counting(10) }));
+    check(waitForCache(*cache) && cache->find(s_key), "one that is not there any more can be written again");
+
+    {
+      const BusyWorker busy(pool);
+      cache->write(makeEntry(newer, { counting(20) }));
+      check(cache->getStatistics().busy, "a cache with something to write is busy");
+      cache->cancel();
+      check(!cache->getStatistics().busy, "but not once it was cancelled, though its job never ran");
+    }
+  }
+
+  // Whoever waits until the cache is not busy must find everything done, not only one of its jobs
+  void checkBusy(const std::filesystem::path& directory)
+  {
+    constexpr uint64_t writes = 300;
+
+    vke::JobPool pool(1);
+    const auto cache = openCache(directory, pool);
+
+    for (uint64_t i = 0; i < writes; ++i)
+    {
+      cache->write(makeEntry(numberedKey(i), { counting(10) }));
+    }
+
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    vke::CacheStatistics statistics = cache->getStatistics();
+
+    // Without a pause, so that it looks between any two jobs
+    while (statistics.busy && std::chrono::steady_clock::now() < end)
+    {
+      statistics = cache->getStatistics();
+    }
+
+    check(!statistics.busy && statistics.entriesWritten == writes, "a cache is busy until everything is written");
+    cache->cancel();
+  }
+
   void checkLostDirectory(const std::filesystem::path& directory)
   {
     vke::JobPool pool(2);
@@ -701,6 +784,8 @@ namespace {
     inDirectory("hostileHeaders", checkHostileHeaders);
     inDirectory("temporaryFile", checkTemporaryFile);
     inDirectory("store", checkStore);
+    inDirectory("waitingWrites", checkWaitingWrites);
+    inDirectory("busy", checkBusy);
     inDirectory("lostDirectory", checkLostDirectory);
 #ifndef _WIN32
     inDirectory("pipe", checkPipe);
