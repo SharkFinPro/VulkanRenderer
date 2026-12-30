@@ -324,7 +324,8 @@ namespace vke {
                                                     ResidencySettings {
                                                       .enabled = residency.enabled,
                                                       .maxTextureDimension = residency.maxTextureDimension,
-                                                      .finestModelLod = residency.finestModelLod
+                                                      .finestModelLod = residency.finestModelLod,
+                                                      .keepModelGeometry = residency.keepModelGeometry
                                                     });
 
     m_renderingManager = std::make_shared<RenderingManager>(

@@ -18,7 +18,7 @@ namespace vke {
     // Objects drawn at a coarser level of detail in the frame before than was chosen for them, as their model lacks that
     uint32_t coarserObjects = 0;
     // How many levels each goes without, as what the draws ask for does not fit in the budget. The first is only the one
-    // held ahead of demand. From the third on models go without one fewer than textures.
+    // held ahead of demand. From the second on models go without one fewer than textures.
     uint32_t withheldLevels = 0;
   };
 

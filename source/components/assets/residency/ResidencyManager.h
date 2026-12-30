@@ -1,6 +1,7 @@
 #ifndef VKE_RESIDENCYMANAGER_H
 #define VKE_RESIDENCYMANAGER_H
 
+#include "PendingAssets.h"
 #include "ResidencyPlanner.h"
 #include "ResidencyStatistics.h"
 #include "components/assets/objects/Model.h"
@@ -55,6 +56,7 @@ namespace vke {
     // 0 for no limit
     uint32_t maxTextureDimension = 0;
     uint32_t finestModelLod = 0;
+    bool keepModelGeometry = false;
   };
 
   // Decides how many mip levels each texture that AssetManager loads has, and which levels of detail each of its models:
@@ -156,15 +158,12 @@ namespace vke {
 
     ResidencyPlanner m_planner;
 
-    // Of the models whose levels are not known yet, how many are looked at per frame: a sixteenth, within these. Making
-    // the levels takes many frames, so sooner is of no use.
-    static constexpr size_t s_fewestPending = 4;
-    static constexpr size_t s_mostPending = 64;
-
-    // One of the two
+    // A texture or a model. Whether the pointer still points to one is what the weak one beside it says, which takes no
+    // atomic operation: assets are only released on this thread.
     struct Asset {
-      std::weak_ptr<Texture2D> texture;
-      std::weak_ptr<Model> model;
+      Texture2D* texture = nullptr;
+      Model* model = nullptr;
+      std::weak_ptr<const void> owner;
       // What the model takes at each number of levels, for the planner
       std::unique_ptr<uint64_t[]> modelBytes;
     };
@@ -173,8 +172,7 @@ namespace vke {
     std::vector<Asset> m_assets;
 
     // Models whose levels are still being made
-    std::vector<uint32_t> m_pendingModels;
-    size_t m_nextPending = 0;
+    PendingAssets<Model> m_pendingModels;
 
     ResidencyStatistics m_statistics;
     uint32_t m_coarserObjects = 0;
@@ -189,8 +187,13 @@ namespace vke {
 
     [[nodiscard]] ResidencyPlanner::Memory getMemory() const;
 
-    // The most that something loaded now may take
-    [[nodiscard]] uint64_t loadBytes() const;
+    // Null when the asset is no texture, or was released
+    [[nodiscard]] static std::shared_ptr<Texture2D> lockTexture(const Asset& asset);
+
+    [[nodiscard]] static std::shared_ptr<Model> lockModel(const Asset& asset);
+
+    // The same with what was loaded since the last frame
+    [[nodiscard]] ResidencyPlanner::Memory getMemoryNow() const;
 
     [[nodiscard]] ResidencySize sizeOf(const Texture2D& texture) const;
 
@@ -213,14 +216,13 @@ namespace vke {
     void alertBeyond(uint32_t known,
                      Texture2D& texture);
 
+    // levelCount is how many the planner knows of
     static void alertBeyond(uint32_t known,
+                            uint32_t levelCount,
                             Model& model);
 
-    // Tells the planner of the models whose levels were made
-    void takeModelLevels();
-
-    // Returns whether the model's levels are still to come
-    [[nodiscard]] bool awaitsLevels(uint32_t index);
+    // Tells the planner of the model's levels if they were made. Returns whether they are still to come.
+    [[nodiscard]] bool awaitsLevels(const Model& model);
 
     void applyMaxLevels(uint32_t index,
                         uint32_t maxLevels);
@@ -240,8 +242,8 @@ namespace vke {
     void change(uint32_t index,
                 uint32_t levels) override;
 
-    uint32_t changeNow(uint32_t index,
-                       uint32_t levels) override;
+    ResidencyPlanner::ChangedNow changeNow(uint32_t index,
+                                           uint32_t levels) override;
   };
 
 } // namespace vke

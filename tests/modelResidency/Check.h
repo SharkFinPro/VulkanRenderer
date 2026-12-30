@@ -27,6 +27,9 @@ void checkDemand();
 // Where the levels come from once the model let go of its geometry: ModelSource.h and PackedModelCache.h
 void checkSources();
 
+// How a change of the levels goes on, waits or gives way: ModelStreaming.h and PendingAssets.h
+void checkStreaming();
+
 // How models and textures share a budget, on a device that is only simulated: ResidencyPlanner.h
 void checkPolicy();
 

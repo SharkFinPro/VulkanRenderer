@@ -38,12 +38,12 @@ namespace vke {
   {
     for (const Asset& asset : m_assets)
     {
-      if (const std::shared_ptr<Texture2D> texture = asset.texture.lock())
+      if (const std::shared_ptr<Texture2D> texture = lockTexture(asset))
       {
         texture->getDemand().alertBelow = 0.0f;
       }
 
-      if (const std::shared_ptr<Model> model = asset.model.lock())
+      if (const std::shared_ptr<Model> model = lockModel(asset))
       {
         model->getDemand().alertBelow = 0;
       }
@@ -52,37 +52,63 @@ namespace vke {
 
   MipsNeeded ResidencyManager::neededForLoad(const uint32_t levels) const
   {
-    return {
-      .levels = levels,
-      .maxExtent = m_settings.maxTextureDimension,
-      .maxBytes = m_settings.enabled ? loadBytes() : unlimitedBytes
-    };
+    MipsNeeded needed { .levels = levels, .maxExtent = m_settings.maxTextureDimension };
+
+    if (m_settings.enabled)
+    {
+      const ResidencyPlanner::Memory memory = getMemoryNow();
+
+      needed.maxBytes = residencyLoadBytes(memory.usedBytes, memory.budgetBytes);
+    }
+
+    return needed;
   }
 
   ModelLevelsNeeded ResidencyManager::neededForModel(std::shared_ptr<DerivedDataCache> cache) const
   {
-    return {
+    ModelLevelsNeeded needed {
       .finest = m_settings.finestModelLod,
-      .maxBytes = m_settings.enabled && m_modelLodsEnabled ? loadBytes() : unlimitedBytes,
-      .cache = std::move(cache)
+      .cache = std::move(cache),
+      .keepsGeometry = m_settings.keepModelGeometry
     };
+
+    if (m_settings.enabled && m_modelLodsEnabled)
+    {
+      const ResidencyPlanner::Memory memory = getMemoryNow();
+
+      needed.maxBytes = residencyLoadBytes(memory.usedBytes, memory.budgetBytes);
+      needed.maxPeakBytes = memory.budgetBytes - std::min(memory.usedBytes, memory.budgetBytes);
+    }
+
+    return needed;
   }
 
-  uint64_t ResidencyManager::loadBytes() const
+  ResidencyPlanner::Memory ResidencyManager::getMemoryNow() const
   {
-    // What was loaded since the last frame counts too
     m_logicalDevice.updateMemoryUsage();
 
-    const ResidencyPlanner::Memory memory = getMemory();
+    return getMemory();
+  }
 
-    return residencyLoadBytes(memory.usedBytes, memory.budgetBytes);
+  std::shared_ptr<Texture2D> ResidencyManager::lockTexture(const Asset& asset)
+  {
+    std::shared_ptr<const void> owner = asset.texture != nullptr ? asset.owner.lock() : nullptr;
+
+    return owner ? std::shared_ptr<Texture2D>(std::move(owner), asset.texture) : nullptr;
+  }
+
+  std::shared_ptr<Model> ResidencyManager::lockModel(const Asset& asset)
+  {
+    std::shared_ptr<const void> owner = asset.model != nullptr ? asset.owner.lock() : nullptr;
+
+    return owner ? std::shared_ptr<Model>(std::move(owner), asset.model) : nullptr;
   }
 
   void ResidencyManager::add(const std::shared_ptr<Texture2D>& texture)
   {
     const uint32_t index = m_planner.add(sizeOf(*texture), texture->getResidentMipLevels());
 
-    place(index, { .texture = texture });
+    place(index, { .texture = texture.get(), .owner = texture });
     texture->m_residencyIndex = index;
 
     texture->getDemand().alertIndex = index;
@@ -101,16 +127,16 @@ namespace vke {
     const ResidencySize size = sizeOf(*model, bytes);
     const uint32_t index = m_planner.add(size, size.levels - model->getFinestResidentLevel());
 
-    place(index, { .model = model, .modelBytes = std::move(bytes) });
+    place(index, { .model = model.get(), .owner = model, .modelBytes = std::move(bytes) });
     model->m_residencyIndex = index;
 
     model->getDemand().alertIndex = index;
     model->getDemand().alerts = &m_planner.getAlerts();
-    alertBeyond(m_planner.knownLevels(index), *model);
+    alertBeyond(m_planner.knownLevels(index), size.levels, *model);
 
     if (!model->m_levelsSettled)
     {
-      m_pendingModels.push_back(index);
+      m_pendingModels.add(model);
     }
   }
 
@@ -125,49 +151,32 @@ namespace vke {
     m_assets[index] = std::move(asset);
   }
 
-  void ResidencyManager::takeModelLevels()
+  bool ResidencyManager::awaitsLevels(const Model& model)
   {
-    const size_t slice = std::clamp(m_pendingModels.size() / 16, s_fewestPending, s_mostPending);
-
-    // Without them being made none come
-    for (size_t i = 0; m_modelLodsEnabled && i < slice && !m_pendingModels.empty(); ++i)
-    {
-      m_nextPending = m_nextPending < m_pendingModels.size() ? m_nextPending : 0;
-
-      if (awaitsLevels(m_pendingModels[m_nextPending]))
-      {
-        ++m_nextPending;
-      }
-      else
-      {
-        m_pendingModels[m_nextPending] = m_pendingModels.back();
-        m_pendingModels.pop_back();
-      }
-    }
-  }
-
-  bool ResidencyManager::awaitsLevels(const uint32_t index)
-  {
-    Asset& asset = m_assets[index];
-    const std::shared_ptr<Model> model = asset.model.lock();
-
-    // Another asset may have the index by now
-    if (!model || (model->m_levelsSettled && !model->hasLevels()))
+    if (model.m_levelsSettled && !model.hasLevels())
     {
       return false;
     }
 
-    if (!model->m_levelsSettled || model->getLodCount() == 0)
+    // While objects are drawn whole nothing is to be taken from them, and no levels are made
+    if (!m_modelLodsEnabled || !model.m_levelsSettled || model.getLodCount() == 0)
     {
       return true;
     }
 
-    std::unique_ptr<uint64_t[]> bytes;
-    const ResidencySize size = sizeOf(*model, bytes);
+    const uint32_t index = *model.m_residencyIndex;
 
-    m_planner.setSize(index, size, size.levels - model->getFinestResidentLevel());
+    std::unique_ptr<uint64_t[]> bytes;
+    const ResidencySize size = sizeOf(model, bytes);
+
+    if (!m_planner.setSize(index, size, size.levels - model.getFinestResidentLevel()))
+    {
+      return true;
+    }
+
+    Asset& asset = m_assets[index];
     asset.modelBytes = std::move(bytes);
-    alertBeyond(m_planner.knownLevels(index), *model);
+    alertBeyond(m_planner.knownLevels(index), size.levels, *asset.model);
 
     // What it holds may be more than the limit allows
     applyMaxLevels(index, size.maxLevels);
@@ -176,10 +185,11 @@ namespace vke {
   }
 
   void ResidencyManager::alertBeyond(const uint32_t known,
+                                     const uint32_t levelCount,
                                      Model& model)
   {
     // Demand is numbered from the finest level
-    model.getDemand().alertBelow = model.getLodCount() + 1 - std::min(known, model.getLodCount() + 1);
+    model.getDemand().alertBelow = levelCount - std::min(known, levelCount);
   }
 
   void ResidencyManager::alertBeyond(const uint32_t known,
@@ -206,7 +216,7 @@ namespace vke {
 
     for (uint32_t index = 0; index < m_assets.size(); ++index)
     {
-      if (const std::shared_ptr<Texture2D> texture = m_assets[index].texture.lock())
+      if (const std::shared_ptr<Texture2D> texture = lockTexture(m_assets[index]))
       {
         applyMaxLevels(index, sizeOf(*texture).maxLevels);
       }
@@ -244,7 +254,7 @@ namespace vke {
   {
     for (uint32_t index = 0; index < m_assets.size(); ++index)
     {
-      const std::shared_ptr<Model> model = m_assets[index].model.lock();
+      const std::shared_ptr<Model> model = lockModel(m_assets[index]);
 
       // The others get theirs with their levels
       if (model && m_planner.getItem(index).size.levels > 1)
@@ -410,7 +420,7 @@ namespace vke {
 
   void ResidencyManager::update()
   {
-    takeModelLevels();
+    m_pendingModels.look([this](const Model& model) { return awaitsLevels(model); });
 
     const ResidencyPlanner::Memory memory = getMemory();
 
@@ -511,17 +521,14 @@ namespace vke {
 
   ResidencySample ResidencyManager::sample(const uint32_t index)
   {
-    if (const std::shared_ptr<Texture2D> texture = m_assets[index].texture.lock())
+    const Asset& asset = m_assets[index];
+
+    if (asset.owner.expired())
     {
-      return sampleTexture(index, *texture);
+      return { .gone = true };
     }
 
-    if (const std::shared_ptr<Model> model = m_assets[index].model.lock())
-    {
-      return sampleModel(index, *model);
-    }
-
-    return { .gone = true };
+    return asset.texture != nullptr ? sampleTexture(index, *asset.texture) : sampleModel(index, *asset.model);
   }
 
   ResidencySample ResidencyManager::sampleTexture(const uint32_t index,
@@ -555,7 +562,7 @@ namespace vke {
     const GeometryDemand demand = model.getDemand().take();
     const uint32_t demanded = demand.demandedLevels(levels);
 
-    alertBeyond(std::max(m_planner.knownLevels(index), demanded), model);
+    alertBeyond(std::max(m_planner.knownLevels(index), demanded), levels, model);
 
     using Failure = ResidencySample::Failure;
 
@@ -573,39 +580,41 @@ namespace vke {
   void ResidencyManager::change(const uint32_t index,
                                 const uint32_t levels)
   {
-    if (const std::shared_ptr<Texture2D> texture = m_assets[index].texture.lock())
+    if (const std::shared_ptr<Texture2D> texture = lockTexture(m_assets[index]))
     {
       m_textureStreamer.setResidentMips(texture, levels);
     }
-    else if (const std::shared_ptr<Model> model = m_assets[index].model.lock())
+    else if (const std::shared_ptr<Model> model = lockModel(m_assets[index]))
     {
       m_modelStreamer.setFinestLevel(model, m_planner.getItem(index).size.levels - levels);
     }
   }
 
-  uint32_t ResidencyManager::changeNow(const uint32_t index,
-                                       const uint32_t levels)
+  ResidencyPlanner::ChangedNow ResidencyManager::changeNow(const uint32_t index,
+                                                           const uint32_t levels)
   {
     // What a released one held was retired with it
-    uint32_t resident = levels;
+    ResidencyPlanner::ChangedNow changed { .levels = levels };
 
-    if (const std::shared_ptr<Texture2D> texture = m_assets[index].texture.lock())
+    if (const std::shared_ptr<Texture2D> texture = lockTexture(m_assets[index]))
     {
       m_textureStreamer.shrinkNow(texture, levels, m_commandPool);
-      resident = texture->getResidentMipLevels();
+      changed.levels = texture->getResidentMipLevels();
     }
-    else if (const std::shared_ptr<Model> model = m_assets[index].model.lock())
+    else if (const std::shared_ptr<Model> model = lockModel(m_assets[index]))
     {
       const uint32_t levelCount = m_planner.getItem(index).size.levels;
 
-      m_modelStreamer.shrinkNow(model, levelCount - levels, m_commandPool);
-      resident = levelCount - model->getFinestResidentLevel();
+      const ResidentLevelsStatus status = m_modelStreamer.shrinkNow(model, levelCount - levels, m_commandPool);
+
+      changed.lost = status == ResidentLevelsStatus::sourceFailed;
+      changed.levels = levelCount - model->getFinestResidentLevel();
     }
 
     // Each before the next, which may need its memory
     m_logicalDevice.destroyRetiredBetweenFrames();
 
-    return resident;
+    return changed;
   }
 
 } // namespace vke

@@ -42,6 +42,14 @@ namespace vke {
   // ResidencyPolicy.h.
   class ResidencyPlanner {
   public:
+    // How a change that was waited for ended
+    struct ChangedNow {
+      // As many as before where it cannot be done
+      uint32_t levels = 0;
+      // What it is made from cannot be read, so asking again soon is of no use
+      bool lost = false;
+    };
+
     class Assets {
     public:
       virtual ~Assets() = default;
@@ -55,10 +63,9 @@ namespace vke {
                           uint32_t levels) = 0;
 
       // The same before it returns, for no more levels than it has: what it held is free by then. Ends a change under
-      // way, also for as many. Returns the levels it has then: fewer where there was no memory for the new ones, as many
-      // as before where it cannot be done.
-      virtual uint32_t changeNow(uint32_t index,
-                                 uint32_t levels) = 0;
+      // way, also for as many. It may have fewer than asked for then, where there was no memory for the new ones.
+      virtual ChangedNow changeNow(uint32_t index,
+                                   uint32_t levels) = 0;
     };
 
     struct Memory {
@@ -81,7 +88,7 @@ namespace vke {
       uint64_t changeBytes = 0;
       // Its source could not be read when it last should have gained levels. It may still lose some, and tries again.
       bool unreadable = false;
-      // It could not even lose some without its source
+      // It could not even lose some without its source, so it counts with all it has
       bool stuck = false;
       // In a row, each of which doubles the wait until retryFrame
       uint8_t failures = 0;
@@ -115,11 +122,12 @@ namespace vke {
     void setControl(uint32_t index,
                     ResidencyControl control);
 
-    // The asset has other levels than it was added with, of which it holds residentLevels, and no change is under way.
-    // What it needs is not known then, so it counts as needing what it has until it is drawn. A preload counts for all.
-    void setSize(uint32_t index,
-                 const ResidencySize& size,
-                 uint32_t residentLevels);
+    // The asset has other levels than it was added with, of which it holds residentLevels. What it needs is not known
+    // then, so it counts as needing what it has until it is drawn. A preload counts for all. Returns false, having done
+    // nothing, while a change is under way, whose bytes are counted by the size it began with.
+    [[nodiscard]] bool setSize(uint32_t index,
+                               const ResidencySize& size,
+                               uint32_t residentLevels);
 
     // Asks for a change on someone else's behalf, which counts in the memory expected
     void requestLevels(uint32_t index,
@@ -188,6 +196,9 @@ namespace vke {
     uint64_t m_residentBytes = 0;
     uint64_t m_targetBytes = 0;
 
+    // Of all levels of all assets, which no goal is above
+    uint64_t m_fullBytes = 0;
+
     // Of the changes under way, each of which makes something new beside what the asset holds until it is done
     struct UnderWay {
       // To upload
@@ -217,6 +228,8 @@ namespace vke {
 
     struct Sweep {
       uint32_t next = 0;
+      // Whether the totals are of use: not while all levels of all assets fit
+      bool counted = false;
       ResidencyTotals totals;
       uint32_t reduced = 0;
       uint32_t belowDemand = 0;
@@ -269,9 +282,22 @@ namespace vke {
                        uint32_t levels,
                        Assets& assets);
 
+    struct Taken {
+      uint64_t bytes = 0;
+      // Some turned out to have lost their source, so the rest may have more to give
+      bool lost = false;
+    };
+
+    // Takes levels away from all, for bytes in all
+    Taken takeEvenly(uint64_t bytes,
+                     Assets& assets);
+
+    // Whether it cannot lose levels, and is not to be asked again yet
+    [[nodiscard]] bool isStuck(const Item& item) const;
+
     // The levels an asset keeps when so many are withheld from all to free memory at once
-    [[nodiscard]] static uint32_t levelsKept(const Item& item,
-                                             uint32_t withheld);
+    [[nodiscard]] uint32_t levelsKept(const Item& item,
+                                      uint32_t withheld) const;
 
     // The fewest levels to withhold for that to free bytes, or the most
     [[nodiscard]] uint32_t withheldToFree(uint64_t bytes) const;
@@ -285,6 +311,9 @@ namespace vke {
 
     // What an asset can have for now, which for one that cannot be read is what it has
     [[nodiscard]] static ResidencySize reachableSize(const Item& item);
+
+    // The fewest levels it can have for now
+    [[nodiscard]] static uint32_t leastLevels(const Item& item);
 
     // What the device frees within the next frames
     void settle(uint64_t bytes);
@@ -319,6 +348,9 @@ namespace vke {
     [[nodiscard]] bool mayRefine(const Item& item) const;
 
     void finishSweep(Assets& assets);
+
+    // Whether all levels of all assets fit, so that none has to be withheld whatever is drawn
+    [[nodiscard]] bool fitsWhole() const;
 
     void updateWithheld(const ResidencyMarks& marks);
 

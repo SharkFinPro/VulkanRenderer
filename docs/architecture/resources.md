@@ -359,6 +359,8 @@ textures below holds for models too.
   frames, and the number of withheld levels falls at most every 120, then as far as fits below 80%. It never rises
   past what leaves every texture at its floor. So after a short squeeze all is back within about 120 frames and the time
   the uploads take.
+- While all levels of everything loaded fit below 85%, nothing can be withheld, and what each number of withheld levels
+  would take is not added up.
 - Per frame it looks at 64 textures, or 256 while some lack levels or memory is short, and every 16th frame only while
   all is well. A draw that asks for more than the planner knew puts its texture on a list (`DemandAlerts`), which costs
   the draw a comparison, and up to 256 of those are looked at in the next frame. With memory to spare, levels are asked
@@ -376,7 +378,8 @@ textures below holds for models too.
   every 960, while there are none.
 - A texture that got no memory asks again after 60 frames, then after twice as many each time, up to 3840. One whose
   file cannot be read asks again after 960, as a file can be locked for a moment, and only counts with what it has. It
-  still gives levels up, which takes no file. `unpinTexture`, `pinTexture` and `setResidentMips` let either try at once.
+  still gives levels up, which takes no file. A model needs its source for that too: one that has lost it counts with
+  all it holds, and the others make up for it, so that use stays below 90%. `unpinTexture`, `pinTexture` and `setResidentMips` let either try at once.
 - A frame that draws no objects, such as a minimized window's, decides nothing: demand is unknown then, not zero.
 - A texture loaded when memory is short starts with the levels that fit up to 90%, or in a sixteenth of what is left of
   the budget, so that a scene too large for the budget still loads. Only the floors, which are always loaded, can pass
@@ -466,7 +469,7 @@ is as for textures, so while rays are traced nothing gives way for being out of 
 is drawn at the finest level there is, by every pass (`drawnLevel`), and counted in
 `ResidencyStatistics::coarserObjects`.
 
-**In the policy** models go without one level fewer than textures from the third withheld on: half the triangles show
+**In the policy** models go without one level fewer than textures from the second withheld on: half the triangles show
 more than a texture's next level.
 
 **Off** with the levels of detail (`Renderer3D::setLevelOfDetail` with a pixel error of 0): every model is then needed
@@ -495,8 +498,13 @@ therefore costs an import for each change. The copy stays
   triangles, whose levels would take importing the file each time;
 - for `createModel`, which has no file: the triangles stay, the levels' indices until the cache has them;
 - without levels of detail, as nothing is read again then;
-- once `getGeometry`, `getVertices` or `getIndices` was called: they read the file again if they have to, on the frame
-  thread, and keep it, as the application may hold references.
+- with `EngineConfig::Assets::Residency::keepModelGeometry`;
+- once `getGeometry`, `getVertices` or `getIndices` was called. The first call reads what was dropped again, from the
+  cache in the model's own order or else from the file, and keeps it for good, as the application may hold references.
+  They are safe on any thread. The caller pays: calling one right after loading, which is free, or the setting above
+  avoids that. Only the reading call and others that ask meanwhile wait for it, never the frame thread's own work.
+
+The file's path is made absolute when it is loaded, so the application may change its working directory.
 
 ## Derived data cache
 

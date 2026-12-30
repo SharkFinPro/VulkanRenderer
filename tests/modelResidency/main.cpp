@@ -64,6 +64,7 @@ int main()
     checkLayout();
     checkDemand();
     checkSources();
+    checkStreaming();
     checkPolicy();
   }
   catch (const std::exception& e)

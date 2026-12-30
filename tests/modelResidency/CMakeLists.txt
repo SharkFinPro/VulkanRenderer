@@ -12,6 +12,7 @@ add_executable(${PROJECT_NAME}
   Layout.cpp
   Policy.cpp
   Source.cpp
+  Streaming.cpp
   ${ASSETS_SOURCES}/cache/CacheDirectory.cpp
   ${ASSETS_SOURCES}/cache/CacheFile.cpp
   ${ASSETS_SOURCES}/cache/DerivedDataCache.cpp

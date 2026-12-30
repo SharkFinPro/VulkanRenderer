@@ -226,16 +226,18 @@ namespace {
       ++asset.changes;
     }
 
-    uint32_t changeNow(const uint32_t index,
-                       const uint32_t levels) override
+    vke::ResidencyPlanner::ChangedNow changeNow(const uint32_t index,
+                                                const uint32_t levels) override
     {
       Asset& asset = assets[index];
+      const bool fails = asset.lost && levels < asset.resident;
 
       asset.framesLeft = 0;
-      asset.resident = std::min(asset.resident, levels);
+      asset.changes += fails ? 1 : 0;
+      asset.resident = fails ? asset.resident : std::min(asset.resident, levels);
       m_measured = used();
 
-      return asset.resident;
+      return { .levels = asset.resident, .lost = fails };
     }
 
   private:
@@ -365,13 +367,13 @@ namespace {
     const std::array<uint64_t, 2> bytes { 0, modelBytes()[s_modelLevels] };
 
     // As it was before its coarser levels were made
-    device.planner.setSize(model, { .bytes = bytes[1], .levels = 1, .maxLevels = 1, .floorLevels = 1,
-                                    .bytesByLevels = bytes.data() }, 1);
-    device.planner.setSize(model, device.modelSize(), s_modelLevels);
+    check(device.planner.setSize(model, { .bytes = bytes[1], .levels = 1, .maxLevels = 1, .floorLevels = 1,
+                                          .bytesByLevels = bytes.data() }, 1), "a model has no levels at first");
+    check(device.planner.setSize(model, device.modelSize(), s_modelLevels), "and gets them later");
     device.assets[model].demanded = 5;
 
     const auto& item = device.planner.getItem(model);
-    check(item.residentLevels == s_modelLevels && item.targetLevels == s_modelLevels, "a model gets its levels late");
+    check(item.residentLevels == s_modelLevels && item.targetLevels == s_modelLevels, "all of which it holds then");
 
     device.budget = 60 * s_mebibyte;
     device.run(400);
@@ -395,11 +397,11 @@ namespace {
     const uint32_t model = device.addModel();
     const std::array<uint64_t, 2> bytes { 0, modelBytes()[s_modelLevels] };
 
-    device.planner.setSize(model, { .bytes = bytes[1], .levels = 1, .maxLevels = 1, .floorLevels = 1,
-                                    .bytesByLevels = bytes.data() }, 1);
+    check(device.planner.setSize(model, { .bytes = bytes[1], .levels = 1, .maxLevels = 1, .floorLevels = 1,
+                                          .bytesByLevels = bytes.data() }, 1), "another has none either");
     check(device.planner.preload(model, 1, { .usedBytes = 0, .budgetBytes = device.budget }, device),
           "a model can be preloaded before it has levels");
-    device.planner.setSize(model, device.modelSize(), s_modelLevels);
+    check(device.planner.setSize(model, device.modelSize(), s_modelLevels), "and gets them");
 
     // Room for it, but not without something to take levels from
     device.budget = 80 * s_mebibyte;
@@ -429,6 +431,83 @@ namespace {
     check(device.used() <= device.budget, "while the others make the room");
   }
 
+  // Half of the models, so that the others have to make up for what those cannot give
+  void checkManyLost()
+  {
+    Device device(8000 * s_mebibyte);
+
+    for (int i = 0; i < 20; ++i)
+    {
+      device.addModel();
+      device.assets.back().lost = i < 10;
+    }
+
+    device.demandAll();
+    device.run(300);
+    device.budget = 1000 * s_mebibyte;
+    device.run(600);
+    device.resetCounts();
+    device.run(3000);
+
+    check(device.used() <= vke::residencyMarks(device.budget).high,
+          "with half of the models lost use stays below the mark (" + std::to_string(device.used() * 100 / device.budget) +
+          "%)");
+    check(device.framesOverBudget == 0, "in every frame");
+  }
+
+  // The first ones asked cannot give anything, which is known only once they were
+  void checkLostReclaim()
+  {
+    Device device(8000 * s_mebibyte);
+
+    for (int i = 0; i < 20; ++i)
+    {
+      device.addModel();
+      device.assets.back().lost = i < 10;
+    }
+
+    const uint64_t freed = device.planner.reclaim(600 * s_mebibyte, device);
+    check(freed >= 600 * s_mebibyte, "with half of the models lost the others free what is wanted at once (" +
+                                     std::to_string(freed / s_mebibyte) + " MiB)");
+
+    for (int i = 0; i < 10; ++i)
+    {
+      device.planner.reclaim(1000 * s_mebibyte, device);
+    }
+
+    check(std::ranges::all_of(device.assets, [](const Device::Asset& asset) {
+      return asset.lost ? asset.changes == 1 : asset.resident == s_modelFloor;
+    }), "and each lost one was asked once");
+  }
+
+  // Its levels become known, or it is taken for another, while it changes. What is counted of the change must go again
+  // with it: here so often that anything left would fill the budget.
+  void checkResizedDuringChange()
+  {
+    Device device(4000 * s_mebibyte);
+    device.addModel();
+    device.demandAll();
+    int refused = 0;
+
+    for (int round = 0; round < 20; ++round)
+    {
+      device.budget = 40 * s_mebibyte;
+      device.run(600);
+      device.budget = 400 * s_mebibyte;
+
+      for (int i = 0; i < 600 && device.assets[0].framesLeft == 0; ++i)
+      {
+        device.frame();
+      }
+
+      refused += device.planner.setSize(0, device.modelSize(), device.assets[0].resident) ? 0 : 1;
+    }
+
+    check(refused == 20, "a size is not taken during a change");
+    device.run(5000);
+    check(device.assets[0].resident == s_modelLevels, "and what is counted of changes is right after them");
+  }
+
 } // namespace
 
 void checkPolicy()
@@ -440,4 +519,7 @@ void checkPolicy()
   checkAdoption();
   checkPreloaded();
   checkLost();
+  checkManyLost();
+  checkLostReclaim();
+  checkResizedDuringChange();
 }

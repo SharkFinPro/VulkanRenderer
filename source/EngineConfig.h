@@ -113,6 +113,10 @@ namespace vke {
         // The finest level of detail of the models, 0 for the model itself: about half the triangles for each. For less
         // memory too, at the cost of detail. AssetManager::setFinestModelLod changes it later and says what it leaves out.
         uint32_t finestModelLod = 0;
+        // Keeps the vertices and indices of every model in memory, 48 bytes for a vertex and 4 for an index. Otherwise
+        // a model from a file lets go of them once the cache has them, and Model::getVertices and Model::getIndices
+        // read them again the first time they are called. For one model, call one of those after loading it instead.
+        bool keepModelGeometry = false;
       } residency;
     } assets;
 

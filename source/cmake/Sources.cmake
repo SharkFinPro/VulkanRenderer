@@ -73,6 +73,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/particleSystems/SmokeSystem.h
 
     # Residency
+    components/assets/residency/PendingAssets.h
     components/assets/residency/ResidencyManager.cpp
     components/assets/residency/ResidencyManager.h
     components/assets/residency/ResidencyPlanner.cpp

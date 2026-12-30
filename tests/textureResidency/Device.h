@@ -102,8 +102,8 @@ public:
   void change(uint32_t index,
               uint32_t levels) override;
 
-  uint32_t changeNow(uint32_t index,
-                     uint32_t levels) override;
+  vke::ResidencyPlanner::ChangedNow changeNow(uint32_t index,
+                                              uint32_t levels) override;
 
 private:
   struct Freed {
