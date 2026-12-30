@@ -64,14 +64,6 @@ namespace vke {
       return m_remainingBytes;
     }
 
-    // What the next part holds at most given how many bytes are allowed: whole rows, and at least one
-    [[nodiscard]] constexpr uint64_t nextPartBytes(const uint64_t allowedBytes) const
-    {
-      MipUploadCursor ahead = *this;
-
-      return ahead.take(allowedBytes, [](const MipRows&) {});
-    }
-
     // Moves past the next part, calling onRows(const MipRows&) for each level in it, and returns its bytes. 0 allowed
     // bytes take nothing.
     template <typename F>
@@ -116,6 +108,14 @@ namespace vke {
       }
 
       return taken;
+    }
+
+    // What the next part holds at most given how many bytes are allowed: whole rows, and at least one
+    [[nodiscard]] constexpr uint64_t nextPartBytes(const uint64_t allowedBytes) const
+    {
+      MipUploadCursor ahead = *this;
+
+      return ahead.take(allowedBytes, [](const MipRows&) {});
     }
 
   private:

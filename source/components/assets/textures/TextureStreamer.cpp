@@ -447,7 +447,7 @@ namespace vke {
         return;
       }
 
-      read(*pool, *texture, change);
+      submitRead(*pool, *texture, change);
     }
   }
 
@@ -457,9 +457,9 @@ namespace vke {
     return m_reading < maxReading(pool) && fitsBeside(*m_decodedBytes, bytes, maxDecodedBytes);
   }
 
-  void TextureStreamer::read(JobPool& pool,
-                             const Texture2D& texture,
-                             Change& change)
+  void TextureStreamer::submitRead(JobPool& pool,
+                                   const Texture2D& texture,
+                                   Change& change)
   {
     ByteShare share(m_decodedBytes, tailBytes(texture, texture.getMipLevels()));
 

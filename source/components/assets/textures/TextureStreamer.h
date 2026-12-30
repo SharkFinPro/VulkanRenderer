@@ -160,9 +160,9 @@ namespace vke {
     [[nodiscard]] bool canRead(const JobPool& pool,
                                uint64_t bytes) const;
 
-    void read(JobPool& pool,
-              const Texture2D& texture,
-              Change& change);
+    void submitRead(JobPool& pool,
+                    const Texture2D& texture,
+                    Change& change);
 
     // Ends a change, whatever its stage
     void end(Change& change) const;
