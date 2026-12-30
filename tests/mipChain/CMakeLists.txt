@@ -5,6 +5,7 @@ find_package(Threads REQUIRED)
 # Relative to this file rather than CMAKE_SOURCE_DIR, which is the consumer's root when built through FetchContent
 add_executable(${PROJECT_NAME}
   main.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/cache/CacheDirectory.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/cache/CacheFile.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/cache/DerivedDataCache.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/cache/RegularFile.cpp

@@ -3,6 +3,7 @@
 // of it. No engine, no GPU: ctest runs this. All files are in a directory of its own under the system's temporary one,
 // deleted at the end. derivedDataCache --time prints what its steps cost.
 #include "Checks.h"
+#include "source/components/assets/cache/CacheDirectory.h"
 #include "source/components/assets/cache/CacheFile.h"
 #include "source/components/assets/cache/RegularFile.h"
 #include "source/utilities/Hash64.h"
@@ -14,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -614,6 +616,151 @@ namespace {
     second->cancel();
   }
 
+  void checkFolderNames()
+  {
+    check(vke::cacheFolderName("My_Game-1.2") == "My_Game-1.2", "an executable's cache has its name");
+
+    std::vector<std::string> names;
+
+    for (const std::filesystem::path& name : { std::filesystem::path(u8"\u00fc"), std::filesystem::path(u8"\u65e5"),
+                                               std::filesystem::path("a b"), std::filesystem::path("ab "),
+                                               std::filesystem::path(".."), std::filesystem::path("."),
+                                               std::filesystem::path(".ab"), std::filesystem::path("ab."),
+                                               std::filesystem::path(std::string(65, 'a')),
+                                               std::filesystem::path(std::string(66, 'a')), std::filesystem::path() })
+    {
+      names.push_back(vke::cacheFolderName(name));
+    }
+
+    check(names[0] == vke::cacheFolderName(std::filesystem::path(u8"\u00fc")), "the same one every time");
+    check(std::ranges::all_of(names, [](const std::string& name) {
+      return name.starts_with("app-") && name.size() <= 90 && name.back() != '.' &&
+             std::ranges::all_of(name, [](const char c) { return c > ' ' && c < 127 && c != '/' && c != '\\'; });
+    }), "one that would not do as a directory's has one that does");
+
+    std::ranges::sort(names);
+    check(std::ranges::adjacent_find(names) == names.end(), "and each another");
+  }
+
+  // Sets a variable of this process, or removes it, until this goes
+  class Variable {
+  public:
+    Variable(const char* name,
+             const char* value)
+      : m_name(name)
+    {
+#ifdef _WIN32
+      char* before = nullptr;
+      size_t length = 0;
+
+      if (_dupenv_s(&before, &length, name) == 0 && before != nullptr)
+      {
+        m_before = before;
+      }
+
+      std::free(before);
+#else
+      if (const char* before = std::getenv(name))
+      {
+        m_before = before;
+      }
+#endif
+
+      set(value);
+    }
+
+    ~Variable()
+    {
+      set(m_before ? m_before->c_str() : nullptr);
+    }
+
+    Variable(const Variable&) = delete;
+    Variable& operator=(const Variable&) = delete;
+
+  private:
+    std::string m_name;
+    std::optional<std::string> m_before;
+
+    void set(const char* value) const
+    {
+#ifdef _WIN32
+      // An empty value removes it
+      static_cast<void>(_putenv_s(m_name.c_str(), value != nullptr ? value : ""));
+#else
+      static_cast<void>(value != nullptr ? setenv(m_name.c_str(), value, 1) : unsetenv(m_name.c_str()));
+#endif
+    }
+  };
+
+  // Only this process's variables change, and nothing is created. The executable is called derivedDataCache.
+  void checkDefaultDirectory()
+  {
+#ifdef _WIN32
+    const std::filesystem::path end = std::filesystem::path("VulkanEngine") / "DerivedData" / "derivedDataCache";
+
+    const auto with = [](const char* value) {
+      const Variable variable("LOCALAPPDATA", value);
+
+      return vke::defaultCacheDirectory();
+    };
+
+    check(with("C:\\Users\\someone\\AppData\\Local") == "C:\\Users\\someone\\AppData\\Local" / end,
+          "the cache is in the user's directory, one for each executable");
+    check(with(nullptr).empty() && with("somewhere\\else").empty(), "there is none without one or with a relative one");
+#elif !defined(__APPLE__)
+    const std::filesystem::path end = std::filesystem::path("VulkanEngine") / "DerivedData" /
+                                      vke::cacheFolderName(std::filesystem::read_symlink("/proc/self/exe").filename());
+
+    const auto with = [](const char* caches, const char* home) {
+      const Variable first("XDG_CACHE_HOME", caches);
+      const Variable second("HOME", home);
+
+      return vke::defaultCacheDirectory();
+    };
+
+    check(with("/caches", "/home/someone") == "/caches" / end, "the cache is where the system wants caches");
+    check(with(nullptr, "/home/someone") == "/home/someone/.cache" / end, "or in the user's directory");
+    check(with("caches", "/home/someone") == "/home/someone/.cache" / end && with("", "/home/someone") ==
+          "/home/someone/.cache" / end, "a relative place for caches counts as none");
+    check(with(nullptr, nullptr).empty() && with("caches", "home").empty(), "there is no cache without either");
+#else
+    const auto with = [](const char* home) {
+      const Variable variable("HOME", home);
+
+      return vke::defaultCacheDirectory();
+    };
+
+    check(with("/Users/someone").string().starts_with("/Users/someone/Library/Caches/VulkanEngine/DerivedData/"),
+          "the cache is where the system wants caches");
+    check(with(nullptr).empty() && with("home").empty(), "there is none without one or with a relative one");
+#endif
+  }
+
+  void checkCreatedDirectories(const std::filesystem::path& directory)
+  {
+    const auto created = directory / "one" / "two";
+    check(vke::createCacheDirectory(created) && vke::createCacheDirectory(created) &&
+          std::filesystem::is_directory(created), "a directory is created with those it is in, or found");
+    writeFile(directory / "file", { 1 });
+    check(!vke::createCacheDirectory(directory / "file") && !vke::createCacheDirectory(directory / "file" / "one"),
+          "but not in the place of a file or in one");
+
+#ifndef _WIN32
+    using std::filesystem::perms;
+
+    const mode_t before = umask(0022);
+    std::filesystem::create_directory(directory / "others");
+    const auto rights = std::filesystem::status(directory / "others").permissions();
+    check(vke::createCacheDirectory(directory / "others" / "mine" / "too"), "one is created in another's");
+    umask(before);
+
+    check(std::filesystem::status(directory / "others").permissions() == rights &&
+          std::filesystem::status(directory / "others" / "mine").permissions() == perms::owner_all &&
+          std::filesystem::status(directory / "others" / "mine" / "too").permissions() == perms::owner_all,
+          "what is created is for its owner only, and what was there stays as it was");
+#endif
+  }
+
   // A pool that goes while entries wait and one is written
   void checkTeardown(const std::filesystem::path& directory)
   {
@@ -767,6 +914,9 @@ namespace {
     };
 
     checkHash();
+    checkFolderNames();
+    checkDefaultDirectory();
+    inDirectory("createdDirectories", checkCreatedDirectories);
     inDirectory("roundTrip", checkRoundTrip);
     inDirectory("otherKeys", checkOtherKeys);
     inDirectory("damage", checkDamage);

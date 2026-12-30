@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 namespace vke {
 
@@ -182,6 +183,20 @@ namespace vke {
       return hash ^ (hash >> 32);
     }
   };
+
+  // The sixteen digits of a hash, for names
+  [[nodiscard]] inline std::string toHexadecimal(const uint64_t hash)
+  {
+    constexpr const char* digits = "0123456789abcdef";
+    std::string text(16, '0');
+
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+      text[i] = digits[(hash >> (60 - 4 * i)) & 0xF];
+    }
+
+    return text;
+  }
 
 } // namespace vke
 

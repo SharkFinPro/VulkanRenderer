@@ -1,7 +1,8 @@
 #include "DerivedDataCache.h"
+#include "CacheDirectory.h"
+#include "utilities/Hash64.h"
 #include <algorithm>
 #include <chrono>
-#include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <limits>
@@ -21,54 +22,11 @@ namespace vke {
 
     constexpr const char* s_entryExtension = ".vkecache";
 
-    // Sixteen hexadecimal digits
+    // Of the hexadecimal digits before it
     constexpr size_t s_nameLength = 16;
 
     // No write takes this long, so what is older was left by a process that ended
     constexpr std::chrono::hours s_abandonedAfter { 1 };
-
-#ifdef _WIN32
-    std::filesystem::path environmentPath(const wchar_t* name)
-    {
-      wchar_t* value = nullptr;
-      size_t length = 0;
-      std::filesystem::path path;
-
-      if (_wdupenv_s(&value, &length, name) == 0 && value != nullptr)
-      {
-        path = value;
-      }
-
-      std::free(value);
-
-      return path;
-    }
-#else
-    std::filesystem::path environmentPath(const char* name)
-    {
-      const char* value = std::getenv(name);
-
-      return value != nullptr ? std::filesystem::path(value) : std::filesystem::path();
-    }
-#endif
-
-    std::filesystem::path userCacheDirectory()
-    {
-#ifdef _WIN32
-      return environmentPath(L"LOCALAPPDATA");
-#else
-      const std::filesystem::path home = environmentPath("HOME");
-
-#ifdef __APPLE__
-      return home / "Library" / "Caches";
-#else
-      const std::filesystem::path caches = environmentPath("XDG_CACHE_HOME");
-
-      // The specification has a relative one ignored
-      return caches.is_absolute() ? caches : home / ".cache";
-#endif
-#endif
-    }
 
     // For the log. Not string(), which throws for what the narrow encoding lacks.
     std::string printable(const std::filesystem::path& path)
@@ -76,19 +34,6 @@ namespace vke {
       const std::u8string text = path.u8string();
 
       return { text.begin(), text.end() };
-    }
-
-    std::string nameOf(const CacheKey& key)
-    {
-      constexpr const char* digits = "0123456789abcdef";
-      std::string name(s_nameLength, '0');
-
-      for (size_t i = 0; i < s_nameLength; ++i)
-      {
-        name[i] = digits[(key.name >> (60 - 4 * i)) & 0xF];
-      }
-
-      return name;
     }
 
     // Whether the name is one the cache gives, followed by what the rest says. The directory may hold others' files.
@@ -152,13 +97,6 @@ namespace vke {
     return count;
   }
 
-  std::filesystem::path defaultCacheDirectory()
-  {
-    const std::filesystem::path caches = userCacheDirectory();
-
-    return caches.is_absolute() ? caches / "VulkanEngine" / "DerivedData" : std::filesystem::path();
-  }
-
   std::shared_ptr<DerivedDataCache> DerivedDataCache::create(std::filesystem::path directory,
                                                              const uint64_t maxBytes,
                                                              JobPool& jobPool)
@@ -172,12 +110,7 @@ namespace vke {
     std::error_code error;
     directory = directory.empty() ? directory : std::filesystem::absolute(directory, error);
 
-    if (!directory.empty() && !error)
-    {
-      std::filesystem::create_directories(directory, error);
-    }
-
-    if (directory.empty() || error)
+    if (directory.empty() || error || !createCacheDirectory(directory))
     {
       std::cerr << "No derived data cache: " << (directory.empty() ? "the user has no cache directory"
                                                                    : printable(directory) + " cannot be created")
@@ -206,7 +139,7 @@ namespace vke {
 
   std::filesystem::path DerivedDataCache::pathOf(const CacheKey& key) const
   {
-    return m_directory / (nameOf(key) + s_entryExtension);
+    return m_directory / (toHexadecimal(key.name) + s_entryExtension);
   }
 
   std::optional<CacheFileReader> DerivedDataCache::find(const CacheKey& key) const
@@ -475,10 +408,8 @@ namespace vke {
     try
     {
       // It may have been deleted since
-      std::error_code error;
-      std::filesystem::create_directories(m_directory, error);
-
-      return error ? CacheWriteResult::failed : writeCacheFile(pathOf(entry.key), entry, m_cancellation);
+      return createCacheDirectory(m_directory) ? writeCacheFile(pathOf(entry.key), entry, m_cancellation)
+                                               : CacheWriteResult::failed;
     }
     catch (const std::exception&)
     {

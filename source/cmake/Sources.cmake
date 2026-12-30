@@ -2,6 +2,8 @@
 set(VULKAN_ENGINE_SOURCES_COMPONENTS
   # Asset Manager
     # Derived data cache
+    components/assets/cache/CacheDirectory.cpp
+    components/assets/cache/CacheDirectory.h
     components/assets/cache/CacheFile.cpp
     components/assets/cache/CacheFile.h
     components/assets/cache/DerivedDataCache.cpp

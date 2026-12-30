@@ -328,9 +328,13 @@ never what they are: the levels read are the bytes that would be made. Everythin
 covered by the headless test `derivedDataCache` (`--time` prints what its steps cost).
 
 - **Where.** `EngineConfig::assets.cache` turns it off or names the directory. By default it is
-  `VulkanEngine/DerivedData` in `%LOCALAPPDATA%`, in `$XDG_CACHE_HOME` or `~/.cache`, or in `~/Library/Caches`, shared by
-  the user's applications. File names are hashes, so they tell nothing of the assets. Any of the files can be deleted at
-  any time.
+  `VulkanEngine/DerivedData/<executable>` in `%LOCALAPPDATA%`, in `$XDG_CACHE_HOME` or `~/.cache`, or in
+  `~/Library/Caches` (`CacheDirectory.h`). The executable's name keeps applications apart, since `maxBytes` holds for a
+  directory: with a shared one, the application with the smallest limit would delete the others' files. It does not
+  change with where or in which version the application is installed; those with the same name do share. The files stay
+  after an uninstall and hold the content of images, though their names are hashes, so a shipped application should name
+  a directory of its own. Directories the engine creates are for their owner only (0700, on Windows what the user's own
+  give). Any of the files can be deleted at any time.
 - **It never makes anything fail.** A directory that cannot be created means no cache. After the first write that fails
   (a full disk, a directory that is read only) nothing more is stored in that run, and reading goes on. Either says so
   in one line of the log. A damaged or foreign file counts as none, and is replaced; so does an entry that is whole but

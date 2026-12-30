@@ -89,11 +89,14 @@ namespace vke {
       // instead of making them again: docs/architecture/resources.md, Derived data cache.
       struct Cache {
         bool enabled = true;
-        // Empty: VulkanEngine/DerivedData in the user's directory for caches (%LOCALAPPDATA%, $XDG_CACHE_HOME or
-        // ~/.cache, ~/Library/Caches), which applications share. Created when it is not there.
+        // Empty: VulkanEngine/DerivedData and the executable's name in the user's directory for caches
+        // (%LOCALAPPDATA%, $XDG_CACHE_HOME or ~/.cache, ~/Library/Caches), so applications whose executables have the
+        // same name share one. Created when it is not there. The files hold the content of images, though not their
+        // names, and stay when the application is uninstalled: one that ships should name a directory its uninstaller
+        // deletes.
         std::filesystem::path directory;
-        // What the files take at most, but for the time until the ones unused for longest are deleted. The levels of a
-        // 4096 x 4096 texture are 85 MiB.
+        // What all files of the directory take at most, whoever wrote them, but for the time until the ones unused for
+        // longest are deleted: 0 empties it at startup. The levels of a 4096 x 4096 texture are 85 MiB.
         uint64_t maxBytes = 4ull * 1024 * 1024 * 1024;
       } cache;
     } assets;

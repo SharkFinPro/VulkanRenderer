@@ -45,17 +45,13 @@ namespace vke {
   [[nodiscard]] size_t chooseEvictions(std::span<StoredEntry> entries,
                                        uint64_t maxBytes);
 
-  // Where the engine's caches go unless told otherwise: the user's directory for data that can be made again. Empty when
-  // the environment names none.
-  [[nodiscard]] std::filesystem::path defaultCacheDirectory();
-
   // Keeps what was made from assets as files, for the next time they are loaded (docs/architecture/resources.md, Derived
   // data cache). Any thread. Reading happens on the calling thread, everything else on the job pool, one thing at a time.
   // Nothing here throws or fails for the caller: what cannot be read was never stored, and what cannot be written is
   // not. Engine independent: checked by the derivedDataCache headless test.
   class DerivedDataCache : public std::enable_shared_from_this<DerivedDataCache> {
   public:
-    // An empty directory is the default one. Returns null, after a line in the log, when it cannot be created. The pool
+    // An empty directory is the default one (CacheDirectory.h). Returns null, after a line in the log, when it cannot be created. The pool
     // may go once cancel was called.
     [[nodiscard]] static std::shared_ptr<DerivedDataCache> create(std::filesystem::path directory,
                                                                   uint64_t maxBytes,

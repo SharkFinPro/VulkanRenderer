@@ -10,6 +10,7 @@ add_executable(${PROJECT_NAME}
   Checks.h
   LodChecks.cpp
   MipChecks.cpp
+  ${ASSETS_SOURCES}/cache/CacheDirectory.cpp
   ${ASSETS_SOURCES}/cache/CacheFile.cpp
   ${ASSETS_SOURCES}/cache/DerivedDataCache.cpp
   ${ASSETS_SOURCES}/cache/RegularFile.cpp
