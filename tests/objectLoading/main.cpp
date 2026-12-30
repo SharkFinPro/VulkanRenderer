@@ -2,6 +2,7 @@
 #include "../common/testConfig.h"
 #include "AllocationCheck.h"
 #include "MipCheck.h"
+#include "ResidencyCheck.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
 #include <source/components/lighting/lights/SpotLight.h>
@@ -59,13 +60,18 @@ namespace {
     bool checkAllocations = false;
     // Changes how many mip levels textures hold and fails unless each request does what it says
     bool checkMips = false;
+    // Lets the engine decide it and overrides that, and fails unless both do what AssetManager says; with or without
+    // memory for it
+    bool checkResidency = false;
+    bool checkShortResidency = false;
     // 0 runs until the window closes; holdSubsystems and the checks without it run a few frames
     uint64_t frames = 0;
 
     // Whether an option asks for a run that must end by itself
     [[nodiscard]] bool unattended() const
     {
-      return holdSubsystems || checkNull || checkLights || checkAssets || checkAllocations || checkMips;
+      return holdSubsystems || checkNull || checkLights || checkAssets || checkAllocations || checkMips ||
+             checkResidency || checkShortResidency;
     }
   };
 
@@ -77,14 +83,16 @@ namespace {
       bool* value;
     };
 
-    const std::array<Target, 7> targets {{
+    const std::array<Target, 9> targets {{
       { "--hold-subsystems", &options.holdSubsystems },
       { "--check-inert", &options.checkInert },
       { "--check-null", &options.checkNull },
       { "--check-assets", &options.checkAssets },
       { "--check-allocations", &options.checkAllocations },
       { "--check-lights", &options.checkLights },
-      { "--check-mips", &options.checkMips }
+      { "--check-mips", &options.checkMips },
+      { "--check-residency", &options.checkResidency },
+      { "--check-short-residency", &options.checkShortResidency }
     }};
 
     for (const Target& target : targets)
@@ -564,6 +572,14 @@ namespace {
     }
   }
 
+  [[nodiscard]] bool runTextureChecks(vke::VulkanEngine& renderer,
+                                      const Options& options)
+  {
+    return (!options.checkMips || checkMips(renderer)) &&
+           (!options.checkResidency || checkResidency(renderer)) &&
+           (!options.checkShortResidency || checkShortResidency(renderer));
+  }
+
   // Those of refused calls come before the first render(), so that what a refused submission leaves would land in it
   [[nodiscard]] bool runChecks(vke::VulkanEngine& renderer,
                                const Options& options,
@@ -573,9 +589,9 @@ namespace {
     const bool assetsRefused = !options.checkAssets || checkAssets(*renderer.getAssetManager());
     const bool lightsRefused = !options.checkLights || checkLights(renderer);
     const bool allocationsShared = !options.checkAllocations || checkAllocations(renderer);
-    const bool mipsKept = !options.checkMips || checkMips(renderer);
 
-    return nullsRefused && lightsRefused && assetsRefused && allocationsShared && mipsKept;
+    return nullsRefused && lightsRefused && assetsRefused && allocationsShared &&
+           runTextureChecks(renderer, options);
   }
 
   // Runs the engine in its own scope. With --hold-subsystems the application's references outlive it, which the
@@ -583,7 +599,7 @@ namespace {
   [[nodiscard]] bool runEngine(const Options& options,
                                Held& held)
   {
-    const vke::EngineConfig engineConfig {
+    vke::EngineConfig engineConfig {
       .window {
         .width = 800,
         .height = 600,
@@ -594,6 +610,11 @@ namespace {
         .speed = 0.5f
       }
     };
+
+    if (options.checkShortResidency)
+    {
+      engineConfig.memory.deviceBudgetBytes = s_hopelessBudgetBytes;
+    }
 
     vke::VulkanEngine renderer(testConfig(engineConfig));
 
@@ -652,6 +673,7 @@ int main(int argc,
   {
     std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null] [--check-lights]"
               << " [--check-assets] [--check-allocations] [--check-mips]"
+              << " [--check-residency | --check-short-residency]"
               << std::endl;
     return EXIT_FAILURE;
   }

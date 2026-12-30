@@ -2,6 +2,7 @@
 #define VKE_MEMORYRECLAIMER_H
 
 #include "MemoryRecovery.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -19,11 +20,13 @@ namespace vke {
   // so on any other thread retry() does nothing, also while the frame thread is inside it.
   class MemoryReclaimer {
   public:
-    // Retires memory its owner can do without. Called between frames only. An allocation that fails inside the call
-    // fails for good.
-    using Reclaim = std::function<void()>;
+    // Retires memory its owner can do without, or has it freed, for an allocation of so many bytes. Returns whether it
+    // freed any itself; what it retired is found out. Called between frames only, again as long as it finds something and
+    // the allocation fails. An allocation that fails inside the call fails for good.
+    using Reclaim = std::function<bool(uint64_t bytes)>;
 
-    // Returns the id to remove it with. Neither may be called from a Reclaim.
+    // Those added first are called first, and the others only when that was not enough. Returns the id to remove it with.
+    // Neither may be called from a Reclaim.
     uint64_t add(Reclaim reclaim)
     {
       const uint64_t id = m_nextId++;
@@ -37,19 +40,19 @@ namespace vke {
       std::erase_if(m_reclaims, [id](const Entry& entry) { return entry.id == id; });
     }
 
-    // Does nothing when recovery is none. attempt() tries the allocation again and returns whether it succeeded.
+    // Does nothing when recovery is none. attempt() tries the allocation of bytes again and returns whether it succeeded.
     // drain(wait) destroys the retired resources whose frames have finished, having waited for the frames already
     // submitted when wait is true, and returns how many there were. betweenFrames() is false while a frame is
-    // recorded, when nothing newly retired could be freed in time. Returns false once nothing is left to destroy,
-    // with attempt() never having succeeded.
+    // recorded, when nothing newly retired could be freed in time. Returns false once nothing is left to free, with
+    // attempt() never having succeeded.
     template <typename Attempt, typename Drain, typename BetweenFrames>
     [[nodiscard]] bool retry(const MemoryRecovery recovery,
-                             Attempt&& attempt,
-                             Drain&& drain,
-                             BetweenFrames&& betweenFrames)
+                             const uint64_t bytes,
+                             Attempt attempt,
+                             Drain drain,
+                             BetweenFrames betweenFrames)
     {
-      // The thread first: m_running is the frame thread's alone
-      if (recovery == MemoryRecovery::none || std::this_thread::get_id() != m_thread || m_running)
+      if (!mayRun(recovery))
       {
         return false;
       }
@@ -65,19 +68,21 @@ namespace vke {
       // Destroying one resource can leave another for its owner to retire (a model, once its render objects are gone)
       while (true)
       {
-        if (betweenFrames())
-        {
-          runReclaims();
-        }
+        bool freed = drain(true) > 0;
 
-        if (drain(true) == 0)
-        {
-          return false;
-        }
-
-        if (attempt())
+        if (freed && attempt())
         {
           return true;
+        }
+
+        if (betweenFrames() && tryReclaims(bytes, attempt, drain, freed))
+        {
+          return true;
+        }
+
+        if (!freed)
+        {
+          return false;
         }
       }
     }
@@ -113,12 +118,28 @@ namespace vke {
     uint64_t m_nextId = 1;
     bool m_running = false;
 
-    void runReclaims() const
+    // The thread first: m_running is the frame thread's alone
+    [[nodiscard]] bool mayRun(const MemoryRecovery recovery) const
     {
-      for (const Entry& entry : m_reclaims)
-      {
-        entry.reclaim();
-      }
+      return recovery != MemoryRecovery::none && std::this_thread::get_id() == m_thread && !m_running;
+    }
+
+    // Calls one after the other until attempt() succeeds, and returns whether it did. Sets freed when there is memory
+    // that there was not.
+    template <typename Attempt, typename Drain>
+    [[nodiscard]] bool tryReclaims(const uint64_t bytes,
+                                   Attempt& attempt,
+                                   Drain& drain,
+                                   bool& freed) const
+    {
+      return std::ranges::any_of(m_reclaims, [&](const Entry& entry) {
+        const bool gave = entry.reclaim(bytes);
+        const bool found = drain(true) > 0 || gave;
+
+        freed = freed || found;
+
+        return found && attempt();
+      });
     }
   };
 

@@ -36,6 +36,7 @@
 #include "components/renderingManager/ViewRules.h"
 #include "utilities/Frustum.h"
 #include "utilities/RequireArgument.h"
+#include "utilities/TextureDemand.h"
 #include "utilities/TransformHistory.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/matrix.hpp>
@@ -102,6 +103,14 @@ namespace {
       default:
         return false;
     }
+  }
+
+  // The pipelines that sample an object's textures as finely as its surface shows them, so that its distance says which
+  // mip levels it needs. The lens of magnifyWhirlMosaic magnifies them and its mosaic jumps from texel to texel, and what
+  // others displace or build from the vertices can be nearer than the object.
+  [[nodiscard]] bool showsTexturesUnscaled(const vke::PipelineType pipelineType)
+  {
+    return cullsByBounds(pipelineType) && pipelineType != vke::PipelineType::magnifyWhirlMosaic;
   }
 
   // How many lists the point and spot light shadow maps need: one per cube face of each point light that has a map and
@@ -326,6 +335,8 @@ namespace vke {
       });
     }
 
+    prepareTextureDemand(views, rayTraced);
+
     writeObjectTable(views, currentFrame);
 
     selectLevels(views, m_objectTable->getEntries(currentFrame));
@@ -340,13 +351,7 @@ namespace vke {
                                                                   pickingView, *lightingManager, rayTraced);
 
     // What every view draws from the same buffers, written once rather than per view
-    if (!m_outlineColors.empty())
-    {
-      std::array<glm::vec4, s_maxOutlineColors + 1> colors{};
-      std::ranges::copy(m_outlineColors, colors.begin());
-
-      m_outlineColorsUniform->update(currentFrame, colors.data());
-    }
+    updateOutlineColors(currentFrame);
 
     buildLineBatches();
 
@@ -636,6 +641,88 @@ namespace vke {
                            variantBits({ .twoSided = object.isTwoSided(), .alphaCutout = cutout.cutoff > 0.0f }) });
 
     m_slotBounds.push_back(transformAABB(mesh->getBounds(), model));
+
+    if (m_notesTextureDemand)
+    {
+      noteTextureDemand(object, model, cutout.cutoff > 0.0f);
+    }
+  }
+
+  void Renderer3D::updateOutlineColors(const uint32_t currentFrame)
+  {
+    if (m_outlineColors.empty())
+    {
+      return;
+    }
+
+    std::array<glm::vec4, s_maxOutlineColors + 1> colors{};
+    std::ranges::copy(m_outlineColors, colors.begin());
+
+    m_outlineColorsUniform->update(currentFrame, colors.data());
+  }
+
+  void Renderer3D::prepareTextureDemand(const std::span<const RenderInfo> views,
+                                        const bool rayTraced)
+  {
+    m_notesTextureDemand = m_assetManager->beginTextureDemand();
+    m_tracesTextures = rayTraced;
+    m_textureCameras.clear();
+    m_textureViews.clear();
+
+    if (!m_notesTextureDemand)
+    {
+      return;
+    }
+
+    for (const RenderInfo& view : views)
+    {
+      const glm::mat4 projection = view.getProjectionMatrix();
+
+      m_textureCameras.push_back(makeTextureCamera(glm::vec3(glm::inverse(view.viewMatrix)[3]), projection,
+                                                   static_cast<float>(view.extent.height)));
+      m_textureViews.push_back({ Frustum::fromViewProjection(projection * view.viewMatrix), view.viewMask });
+    }
+  }
+
+  void Renderer3D::noteTextureDemand(const RenderObject& object,
+                                     const glm::mat4& model,
+                                     const bool cutout) const
+  {
+    const auto slot = static_cast<uint32_t>(m_slotKeys.size() - 1);
+    const bool submission = slot < m_slotPipelineTypes.size();
+
+    // An outline samples the texture only to cut the object out
+    if (!submission && !cutout)
+    {
+      return;
+    }
+
+    const AABB& bounds = m_slotBounds[slot];
+    const ViewMask viewMask = slotViewMask(slot);
+
+    // The shadow maps of a cutout sample its texture in frames whose views do not draw it
+    const float pixel = allowedLodErrorSquared(m_textureCameras, bounds, cutout, [&](const size_t view) {
+      return viewMask.includes(m_textureViews[view].mask);
+    });
+
+    if (pixel == std::numeric_limits<float>::max())
+    {
+      return;
+    }
+
+    const bool seen = m_tracesTextures || std::ranges::any_of(m_textureViews, [&](const TextureView& view) {
+      return viewMask.includes(view.mask) && view.frustum.intersects(bounds);
+    });
+
+    const float coords = submission && !showsTexturesUnscaled(m_slotPipelineTypes[slot])
+      ? 0.0f
+      : coordsPerPixelSquared(pixel, object.getModel()->getUvDensitySquared(), largestScaleSquared(model),
+                              object.getTextureScale());
+
+    const Material& material = *object.getMaterial();
+
+    material.getTexture()->getDemand().note(coords, seen);
+    material.getSpecularMap()->getDemand().note(coords, seen);
   }
 
   void Renderer3D::selectLevels(const std::span<const RenderInfo> views,

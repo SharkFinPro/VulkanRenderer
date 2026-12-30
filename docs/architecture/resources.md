@@ -241,7 +241,7 @@ destruction.
 ## Textures and their mip levels
 
 A `Texture2D` has a full mip chain, of which the GPU holds the coarsest levels: all of them, unless something asked for
-fewer. The engine itself never asks.
+fewer. The engine itself asks for what is drawn, within the memory budget ([Texture residency](#texture-residency)).
 
 ### Making the levels
 
@@ -278,9 +278,9 @@ fewer. The engine itself never asks.
   always resident.
 - Loading goes through the same steps as a change (`beginChange`, parts, `finishChange`), but waits for each part of at
   most 32 MiB. `TextureResidency::floor` loads only the floor.
-- `AssetManager::setResidentMips` asks for a number of levels, counted from the coarsest, and returns at once. It is for
-  tests and tools, and for a policy to come. `TextureStreamer`, owned by `AssetManager`, carries requests out once per
-  frame, before anything is recorded. Its rules are in `MipStreaming.h` (headless test `mipChain`):
+- `AssetManager::setResidentMips` asks for a number of levels, counted from the coarsest, and returns at once, as
+  [Texture residency](#texture-residency) does by itself. `TextureStreamer`, owned by `AssetManager`, carries requests
+  out once per frame, before anything is recorded. Its rules are in `MipStreaming.h` (headless test `mipChain`):
   - Fewer levels need no data: the change is recorded in the same frame, unless uploads wait before it, and shown in the
     next. The new image exists beside the old one until the GPU is done with that, so changes to fewer levels wait for
     one another past 64 MiB of new images, or one larger image.
@@ -302,6 +302,113 @@ fewer. The engine itself never asks.
   - Cancelled work ends before the next level; a decode that runs is finished first.
   - With no change under way it costs nothing.
 - `FrameStatistics::memory` has the texels resident and those of all chains.
+
+### Texture residency
+
+`TextureResidencyManager` (`assets/residency/`), owned by `AssetManager`, decides how many levels each `Texture2D` has.
+Applications do nothing for it, and nothing is lost while memory is comfortable: a texture loads whole and stays whole.
+Only near the [budget](#the-budget) does it take levels away that no draw shows, and it adds them again when one does.
+
+**Demand** (`utilities/TextureDemand.h`, `UvDensity.h`) is the least distance in texture coordinates between
+neighboring pixels, over all uses of a texture in a frame:
+
+- `coords per pixel = world size of a pixel * UV density / object scale * texture scale`. The world size is
+  `allowedLodErrorSquared` of the nearest point of the object's bounds to each view it is drawn in, at the view's
+  corner, where pixels are closest together. The UV density is measured once when a `Model` is made: how far the
+  coordinates move along the direction the most stretched triangle stretches the texture most. That is the axis an
+  anisotropic sampler goes by, so grazing angles need no term of their own. The level follows from it and the texture's
+  shorter side.
+- A triangle that shows less than 1/4096 of the texture across, as rounded corners make many in real models, counts by
+  the detail along that line, and one that shows a single point needs the coarsest level only: a model that takes its
+  colors from single texels of a texture with finer cells than the floor has should be pinned. 0.1% of the area may be
+  one level short of what it shows.
+- Each assumption errs toward the sharper level, by one or two levels for a typical model: a texture one level below
+  its demand usually looks the same. The `textureResidency` headless test compares the formula with what an anisotropic
+  sampler picks for random planes.
+- `Renderer3D` notes it on `Texture::getDemand()` while it writes the object table: a comparison per texture, without a
+  lookup or an allocation, and not at all in frames where the manager has nothing to decide (`beginTextureDemand`).
+- What the application does not draw demands nothing. One that culls objects itself has their textures fall to the floor
+  when memory is short, and should pin or preload those that come into view at once.
+- A model whose bounds contain the camera, such as a landscape in one piece, counts as at no distance from it, so its
+  textures are demanded whole.
+- By distance only, in whatever direction the object is, so that turning the camera and rays that leave the view find
+  what they need: a ray's way is at least as long as the straight line. `seen`, which decides who gives way first, is
+  whether the bounds are in a view, or true for all objects in a frame that traces rays.
+- Shadow maps sample only the textures of cutouts, which therefore count for every view. Outlines sample them alike.
+
+Always demanded whole: textures shown through ImGui (`getImGuiTexture`), the sprites of particle systems, objects whose
+pipeline displaces or magnifies what it draws (`showsTexturesUnscaled`) and models whose texture coordinates are not
+finite. A new use of a texture outside the object table must note its demand, or `noteWhole`. The foliage's leaf
+texture, fonts, cube maps, 3D textures and texture arrays are not managed.
+
+**The policy** is `ResidencyPlanner` with the rules and numbers of `ResidencyPolicy.h`: engine-independent, simulated by
+the same headless test, and knowing assets by index and size only, so another kind of asset with levels can use it.
+
+- Above 90% of the budget it takes levels away until use is below 80%; it adds levels up to 85%.
+- The goal of a texture is one level more than demanded, or the floor for what nothing draws. Where all goals do not
+  fit, every texture goes without the same number of levels (`withheldLevels`), and what no view shows without one
+  more, so the lack is spread. Room left over gives single textures a level back.
+- Levels go first from the texture with the most to spare, and among equals from the one needed the longest ago. They
+  come first to what a view shows, then to the texture that lacks the most. One that lacks several gets all but the last
+  first, as the last is most of the bytes.
+- Against changing to and fro: a demand counts for 60 frames after it is gone, a texture keeps what it gained for 120
+  frames, and the number of withheld levels falls at most every 120, then as far as fits below 80%. It never rises
+  past what leaves every texture at its floor. So after a short squeeze all is back within about 120 frames and the time
+  the uploads take.
+- Per frame it looks at 64 textures, or 256 while some lack levels or memory is short, and every 16th frame only while
+  all is well. A draw that asks for more than the planner knew puts its texture on a list (`DemandAlerts`), which costs
+  the draw a comparison, and up to 256 of those are looked at in the next frame. With memory to spare, levels are asked
+  for in the frame that finds them lacking; when it is short, once all textures were seen, so that they share.
+- At most 128 changes are under way, with 128 MiB to add, half of that for what no view shows, and as much again for
+  levels of up to 4 MiB, so that small textures do not wait for large ones.
+- While a texture changes its old and its new image exist, and the old one goes some frames after. So the planner counts
+  what each texture holds, what it has allocated beside that and what is still to go, all by its whole mip chain
+  whatever limit it has. The rest of use is someone else's. Levels are added when use will be below 85% once all has
+  settled, and when the new image fits in the budget beside everything until then.
+- Free space in the shared [blocks](#device-memory) of 2D textures counts as in use for the driver, but only these
+  textures can use it, so it is not someone else's either: up to a tenth of the budget of it does not count
+  (`residencyUsedBytes`), which keeps use itself within the budget.
+- Above the high mark, idle blocks of device memory are given back too, every 60 frames at most, and less often, down to
+  every 960, while there are none.
+- A texture that got no memory asks again after 60 frames, then after twice as many each time, up to 3840. One whose
+  file cannot be read asks again after 960, as a file can be locked for a moment, and only counts with what it has. It
+  still gives levels up, which takes no file. `unpinTexture`, `pinTexture` and `setResidentMips` let either try at once.
+- A frame that draws no objects, such as a minimized window's, decides nothing: demand is unknown then, not zero.
+- A texture loaded when memory is short starts with the levels that fit up to 90%, or in a sixteenth of what is left of
+  the budget, so that a scene too large for the budget still loads. Only the floors, which are always loaded, can pass
+  the budget then.
+
+**Loading order.** Textures loaded first take what is there, so what comes after them makes them give way before any
+frame does. `loadModel` and `createModel` end with `relieve`: above 90% of the budget textures lose levels until use is
+below 80%. An allocation that the driver refuses between frames takes them too, as far as it needs. Both withhold the
+same number of levels from all (`ResidencyPlanner::reclaim`), and what nothing has drawn yet counts as needed as it was
+loaded. Each texture is copied to its smaller image on the GPU, waited for, and its old image destroyed before the next
+is done, so this takes little memory besides. The following frames give back what draws need. What still depends on the
+order:
+
+- Meshes, volume surfaces, fonts and render targets do not relieve: textures give way for them in the next frames, or
+  when an allocation is refused. While a frame is recorded nothing gives way for one.
+- One load passes the budget while it lasts if it is larger than the tenth that is left.
+- Textures that are pinned, the application's (`setResidentMips`) or given to ImGui give nothing, nor does any when
+  residency is off.
+- Until they are drawn, textures loaded late have fewer levels than those loaded before.
+
+**The application** can, but never has to, say more:
+
+- `preloadTexture` loads levels before anything draws them and returns false, changing nothing, when they do not fit.
+  They count as drawn in a view for 600 frames, also when they were there already or draws need more of them at first.
+- `pinTexture` keeps a texture's levels whatever else needs the memory. `setResidentMips` takes it over altogether: the
+  manager then leaves it alone. `unpinTexture` ends either.
+- `getTextureResidency` says what a texture has, what it is demanded with, who decides and its bytes.
+- `EngineConfig::Assets::Residency::enabled` or `setTextureResidencyEnabled` turns it off: textures keep all they have.
+- `maxTextureDimension` or `setMaxTextureDimension` limits the largest side of a level, for loads too. The derived data
+  cache still keeps the whole chain, so the limit is not part of its key, changing it needs no new entry, and a load that
+  finds one reads only the levels within the limit. Without an entry the image is decoded and stored whole. Only textures
+  of `loadTexture` are limited, not the palettes of volume surfaces or the leaves of the foliage.
+
+The defaults are the same on every device. For one without device memory of its own, where a budget is part of the
+system's memory and bandwidth is short, `maxTextureDimension = 2048`, or 1024 on a display of 1080 lines or fewer, is
+recommended. `FrameStatistics::residency` has the changes, the textures below their demand and the levels withheld.
 
 ### Descriptors of a texture
 
@@ -424,12 +531,17 @@ Every buffer and image the engine creates is bound to a range of a few large all
   the `memorySuballocator` headless test. A range comes from the smallest free range found that holds it, and
   neighboring free ranges are joined.
 - Blocks are shared by requests of one memory type, device-address flag and kind of resource (buffers and linear
-  images, or optimal images, which makes `bufferImageGranularity` irrelevant).
+  images, or optimal images, which makes `bufferImageGranularity` irrelevant). Optimal images share only within
+  their group (`imageMemoryGroup`): what the GPU writes, what is loaded and stays, and `Texture2D`s below 1 MB, below
+  4 MB and larger (`ImageConfig::streamed`). When memory is short, those are replaced by smaller ones; anything else
+  among them would settle in a hole and keep the whole block.
 - The blocks of a kind start at 8 MB and double up to 64 MB, or an eighth of a smaller heap, and never exceed
-  `maxMemoryAllocationSize`.
+  `maxMemoryAllocationSize`. Those of `Texture2D`s are of up to 16 MB, or four images, and a whole number of images of
+  the size that needed it. So little is left over at their ends, and few textures have to go for a block to be freed.
 - A request over half the largest block gets an allocation of its own, freed as soon as it is released. So does an
-  image the driver requires alone (`VkMemoryDedicatedRequirements`), or prefers alone from 8 MB up: smaller ones share,
-  so that many textures stay below the allocation limit on a driver that prefers it for all.
+  image over 16 MB, of which only a few would fit in a block, and one the driver requires alone
+  (`VkMemoryDedicatedRequirements`), or prefers alone from 8 MB up: smaller ones share, so that many textures stay below
+  the allocation limit on a driver that prefers it for all.
 - A block that empties is kept for reuse, one per kind (the largest) and 256 MB in all; others are freed.
 - When the driver is out of memory or allocations, every empty block is freed and the allocation tried again, then
   smaller blocks down to the request's own size, and then what
@@ -456,9 +568,10 @@ Every buffer and image the engine creates is bound to a range of a few large all
   driver's figure, or what the engine allocated on a device that reports none.
 - The budget is a target, not a limit: an allocation past it is made as long as the driver allows it, and the first
   frame that ends past it prints one warning.
-- `LogicalDevice::updateMemoryUsage` asks the driver once, at the end of `render()`; `getMemoryUsage` returns that
-  answer and `getMemoryRoom` what it leaves of the budget, so reading them costs nothing. The message of an allocation
-  that fails for good asks again.
+- `LogicalDevice::updateMemoryUsage` asks the driver, which takes about 3 microseconds: at the end of each `render()`,
+  before a texture is loaded or preloaded, since how much of it fits depends on what was loaded before, and after a
+  model is. `getMemoryUsage` returns the last answer and `getMemoryRoom` what it leaves of the budget, so reading them
+  costs nothing. The message of an allocation that fails for good asks too.
 
 ### Running out of memory
 
@@ -466,11 +579,12 @@ When the driver still refuses, `LogicalDevice::allocateMemory` gets memory back 
 (`MemoryReclaimer`, checked with a fake device by the `memoryBudget` headless test):
 
 1. It destroys the retired resources whose frames have finished, without waiting.
-2. Between frames only, it calls the memory reclaimers (`LogicalDevice::addMemoryReclaimer`), which retire what their
-   owner can do without. `AssetManager` registers one for the render objects, models and meshes released since the last
-   frame, so an application can release a scene and load the next without a frame in between.
-3. It waits for the frames already submitted, destroys what is retired up to there and tries again, back to step 2
-   until nothing is left to destroy.
+2. It waits for the frames already submitted, destroys what is retired up to there and tries again.
+3. Between frames only, it calls the memory reclaimers (`LogicalDevice::addMemoryReclaimer`) one by one, which retire or
+   free what their owner can do without, and does step 2 after each. `AssetManager` registers one for the render objects,
+   models and meshes released since the last frame, so an application can release a scene and load the next without a
+   frame in between, and then one that takes [levels from textures](#texture-residency).
+4. Back to step 2 until nothing is left to free.
 
 - The wait is safe while a frame is recorded: it covers only frames submitted in full, which wait for nothing the
   frame being recorded signals. What that frame retired itself stays, since its commands may use it.

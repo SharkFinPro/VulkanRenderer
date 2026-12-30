@@ -171,7 +171,7 @@ namespace vke {
       const CpuProfileScope levelsScope(*profiler, "Model and texture levels");
 
       // After the volume surfaces, whose missing chunks show, for what they left of the frame's uploads
-      m_assetManager->updateLevels(currentFrame);
+      m_assetManager->updateLevels(currentFrame, *profiler);
     }
 
     {
@@ -200,10 +200,10 @@ namespace vke {
       m_assetManager->destroyReleasedResources();
     }
 
-    // The frame's one query of the driver, which the profiler reports
+    // Once the frame has given back what it can, for the profiler and for what the next frame decides
     m_logicalDevice->updateMemoryUsage();
 
-    profiler->endFrame(m_uploadQueue->getPendingBytes());
+    profiler->endFrame(m_uploadQueue->getPendingBytes(), m_assetManager->getResidencyStatistics());
   }
 
   void VulkanEngine::updateInput()
@@ -317,7 +317,9 @@ namespace vke {
     m_uploadQueue = std::make_shared<UploadQueue>(m_logicalDevice, engineConfig.rendering.uploadBytesPerFrame);
 
     m_assetManager = std::make_shared<AssetManager>(m_logicalDevice, m_uploadQueue, m_jobPool,
-                                                    createCache(engineConfig.assets.cache, *m_jobPool));
+                                                    createCache(engineConfig.assets.cache, *m_jobPool),
+                                                    engineConfig.assets.residency.enabled,
+                                                    engineConfig.assets.residency.maxTextureDimension);
 
     m_renderingManager = std::make_shared<RenderingManager>(
       m_logicalDevice,

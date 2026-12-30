@@ -50,12 +50,12 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   hidden `--taa-toggle N` flips it; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for `cubeMap`,
   `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
   `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, the shared parser reads them too, and the
-  hidden `--fog-toggle N` flips it. `--debug-view velocity` shows the views' velocity buffer (`gbufferColor`... a
-  G-buffer channel), `--forward` shades its views forward (as in `manyLights`, `manyObjects`, `volumeSurface`), and the
+  hidden `--fog-toggle N` flips it. `--debug-view velocity` shows the views' velocity buffer (`gbufferColor`...:
+  the G-buffer), `--forward` shades its views forward (as in `manyLights`, `manyObjects`, `volumeSurface`), and the
   hidden `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a curtain, a
   textured plane and a fern, so each velocity pipeline draws motion.
 - `volumeSurface`: hold the left mouse button to add material to an edited distance field, Shift to carve, or tick
-  Paint. It starts with a textured palette of four materials; two lights, a cube and a tunnel show the shadows, Pick
+  Paint. It starts with four textured materials; two lights, a cube and a tunnel show the shadows, Pick
   mode and Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame
   times, edit-to-shown latency and the chunk counts, then swaps palettes and exits non-zero if that re-extracted
   anything or a 17-material palette was not refused.
@@ -81,8 +81,9 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   public call with a null before the first frame and exits non-zero unless each throws `std::invalid_argument` naming
   the call and argument (and the documented null no-ops do not throw), then runs the frames (60 without `--frames`).
   `--check-lights` does so with the values light setters and create calls must refuse, and `--check-assets` with a
-  missing file, one of another kind and a font too large for any device, expecting `std::runtime_error` naming the file.
-  `--check-allocations` checks allocation counts, `--check-mips` changing textures' mip levels.
+  missing file, one of another kind and too large a font, expecting `std::runtime_error` naming the file.
+  `--check-allocations` checks allocation counts, `--check-mips` changing textures' mip levels, `--check-residency` and
+  `--check-short-residency` texture residency.
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window of playback controls, presets and looping.
   `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera; `--frames N` runs a scripted
   check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.
@@ -112,7 +113,7 @@ Combine systems into a small interactive app (e.g. `snake`).
 
 ## Benchmarks
 
-They measure cost. `--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and
+`--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and
 the present mode (`mailbox` if not given, since vsync would hold the timings); `--frames N` prints a summary of
 per-frame timings, excluding the first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, and
 exits.
@@ -123,8 +124,8 @@ exits.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
 - `memoryStress` fills device memory with large models and textures; exits 3 when out of it. `--reload` loads the scene
-  twice, `--cycle-levels N` streams mips, `--distinct` with `--cache-dir` times the derived data cache. Of the flags
-  above it takes only `--frames` and `--warmup`; its `main.cpp` header lists the rest.
+  twice, `--cycle-levels N` streams mips, `--budget-mib M --fly` tests residency. Of the flags above it
+  takes only `--frames` and `--warmup`; its `main.cpp` header lists the rest.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes;
   its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles).
   `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and exits non-zero on a wrong shadow map count.

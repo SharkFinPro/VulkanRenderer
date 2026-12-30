@@ -460,6 +460,12 @@ namespace vke {
   {
     const std::shared_ptr<Texture2D>& texture = m_clock.getDescription().texture;
 
+    if (texture)
+    {
+      // Sprites have any size on screen
+      texture->getDemand().noteWhole();
+    }
+
     const uint32_t version = texture ? texture->getImageVersion() : 0;
 
     if (texture == m_boundTextures[currentFrame] && version == m_boundTextureVersions[currentFrame])

@@ -24,6 +24,8 @@ namespace vke {
       uint32_t layerCount;
       vk::MemoryPropertyFlags properties;
       MemoryRecovery recovery = MemoryRecovery::reclaim;
+      // Replaced by a smaller or larger image as memory allows
+      bool streamed = false;
     };
 
     // An image and the memory it is bound to, declared first so that the image is destroyed first

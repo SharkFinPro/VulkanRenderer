@@ -12,11 +12,13 @@
 #include "volume/VolumeSource.h"
 #include "volume/VolumeSurface.h"
 #include "components/assets/cache/DerivedDataCache.h"
+#include "components/assets/residency/TextureResidencyManager.h"
 #include "components/assets/textures/Texture2D.h"
 #include "components/assets/textures/TextureStreamer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorAllocator.h"
 #include "components/physicalDevice/PhysicalDevice.h"
+#include "components/profiler/Profiler.h"
 #include "components/uploadQueue/UploadQueue.h"
 #include "utilities/RequireArgument.h"
 #include <algorithm>
@@ -84,7 +86,9 @@ namespace vke {
   AssetManager::AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
                              std::shared_ptr<UploadQueue> uploadQueue,
                              const std::shared_ptr<JobPool>& jobPool,
-                             std::shared_ptr<DerivedDataCache> cache)
+                             std::shared_ptr<DerivedDataCache> cache,
+                             const bool residencyEnabled,
+                             const uint32_t maxTextureDimension)
     : DeviceObject(std::move(logicalDevice)),
       m_uploadQueue(std::move(uploadQueue)),
       m_jobPool(jobPool),
@@ -95,11 +99,22 @@ namespace vke {
   {
     createCommandPool();
 
+    m_textureResidency = std::make_unique<TextureResidencyManager>(*m_logicalDevice, *m_textureStreamer, *m_commandPool,
+                                                                   residencyEnabled, maxTextureDimension);
+
     m_descriptorAllocator = std::make_shared<DescriptorAllocator>(*m_logicalDevice);
 
     createDescriptorSetLayouts();
 
-    m_memoryReclaimerId = m_logicalDevice->addMemoryReclaimer([this] { retireReleasedGeometry(); });
+    // What nobody needs before what somebody does
+    m_geometryReclaimerId = m_logicalDevice->addMemoryReclaimer([this](uint64_t) {
+      retireReleasedGeometry();
+      return false;
+    });
+
+    m_textureReclaimerId = m_logicalDevice->addMemoryReclaimer([this](const uint64_t bytes) {
+      return m_textureResidency->reclaim(bytes);
+    });
   }
 
   AssetManager::~AssetManager() = default;
@@ -117,14 +132,18 @@ namespace vke {
     requireActive("AssetManager::loadTexture");
     requireArgument(path, "AssetManager::loadTexture", "path");
 
-    return std::make_shared<Texture2D>(
+    auto texture = std::make_shared<Texture2D>(
       m_logicalDevice,
       *m_commandPool,
       TextureSource { .path = path, .cache = m_cache },
       repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge,
-      residency,
+      m_textureResidency->neededForLoad(residency == TextureResidency::full ? s_allMips : 0),
       m_jobPool.lock().get()
     );
+
+    m_textureResidency->add(texture);
+
+    return texture;
   }
 
   void AssetManager::setResidentMips(const std::shared_ptr<Texture2D>& texture,
@@ -133,7 +152,7 @@ namespace vke {
     requireActive("AssetManager::setResidentMips");
     requireArgument(texture, "AssetManager::setResidentMips", "texture");
 
-    m_textureStreamer->setResidentMips(texture, mipLevels);
+    m_textureResidency->setResidentLevels(*texture, mipLevels);
   }
 
   bool AssetManager::isChangingResidentMips(const std::shared_ptr<Texture2D>& texture) const
@@ -142,6 +161,73 @@ namespace vke {
     requireArgument(texture, "AssetManager::isChangingResidentMips", "texture");
 
     return texture->getResidentMipsStatus() == ResidentMipsStatus::changing;
+  }
+
+  bool AssetManager::preloadTexture(const std::shared_ptr<Texture2D>& texture,
+                                    const uint32_t mipLevels)
+  {
+    requireActive("AssetManager::preloadTexture");
+    requireArgument(texture, "AssetManager::preloadTexture", "texture");
+
+    return m_textureResidency->preload(*texture, mipLevels);
+  }
+
+  void AssetManager::pinTexture(const std::shared_ptr<Texture2D>& texture)
+  {
+    requireActive("AssetManager::pinTexture");
+    requireArgument(texture, "AssetManager::pinTexture", "texture");
+
+    m_textureResidency->pin(*texture);
+  }
+
+  void AssetManager::unpinTexture(const std::shared_ptr<Texture2D>& texture)
+  {
+    requireActive("AssetManager::unpinTexture");
+    requireArgument(texture, "AssetManager::unpinTexture", "texture");
+
+    m_textureResidency->unpin(*texture);
+  }
+
+  TextureResidencyState AssetManager::getTextureResidency(const std::shared_ptr<Texture2D>& texture) const
+  {
+    requireActive("AssetManager::getTextureResidency");
+    requireArgument(texture, "AssetManager::getTextureResidency", "texture");
+
+    return m_textureResidency->getState(*texture);
+  }
+
+  void AssetManager::setTextureResidencyEnabled(const bool enabled)
+  {
+    requireActive("AssetManager::setTextureResidencyEnabled");
+
+    m_textureResidency->setEnabled(enabled);
+  }
+
+  bool AssetManager::isTextureResidencyEnabled() const
+  {
+    return m_textureResidency && m_textureResidency->isEnabled();
+  }
+
+  void AssetManager::setMaxTextureDimension(const uint32_t maxTextureDimension)
+  {
+    requireActive("AssetManager::setMaxTextureDimension");
+
+    m_textureResidency->setMaxDimension(maxTextureDimension);
+  }
+
+  uint32_t AssetManager::getMaxTextureDimension() const
+  {
+    return m_textureResidency ? m_textureResidency->getMaxDimension() : 0;
+  }
+
+  bool AssetManager::beginTextureDemand()
+  {
+    return m_textureResidency && m_textureResidency->beginDemand();
+  }
+
+  ResidencyStatistics AssetManager::getResidencyStatistics() const
+  {
+    return m_textureResidency ? m_textureResidency->getStatistics() : ResidencyStatistics {};
   }
 
   std::shared_ptr<Model> AssetManager::loadModel(const char* path,
@@ -158,6 +244,7 @@ namespace vke {
     );
 
     m_modelLodBuilder->add(model);
+    m_textureResidency->relieve();
 
     return model;
   }
@@ -175,6 +262,7 @@ namespace vke {
     );
 
     m_modelLodBuilder->add(model);
+    m_textureResidency->relieve();
 
     return model;
   }
@@ -381,11 +469,18 @@ namespace vke {
     }
   }
 
-  void AssetManager::updateLevels(const uint32_t currentFrame)
+  void AssetManager::updateLevels(const uint32_t currentFrame,
+                                  Profiler& profiler)
   {
     if (isShutDown())
     {
       return;
+    }
+
+    {
+      const CpuProfileScope residencyScope(profiler, "Texture residency");
+
+      m_textureResidency->update();
     }
 
     updateTextures(currentFrame);
@@ -485,9 +580,11 @@ namespace vke {
 
   void AssetManager::destroyVulkanObjects()
   {
-    m_logicalDevice->removeMemoryReclaimer(m_memoryReclaimerId);
+    m_logicalDevice->removeMemoryReclaimer(m_textureReclaimerId);
+    m_logicalDevice->removeMemoryReclaimer(m_geometryReclaimerId);
 
     m_modelLodBuilder.reset();
+    m_textureResidency.reset();
     m_textureStreamer.reset();
     m_volumeSurfaces.clear();
     m_updatingSurfaces.clear();

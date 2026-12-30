@@ -61,6 +61,9 @@ namespace vke {
   {
     requireActive("Texture::getImGuiTexture");
 
+    // At what size the application shows it is not known
+    m_demand.noteWhole();
+
     if (!m_imGuiTexture)
     {
       m_imGuiTexture.reset(ImGui_ImplVulkan_AddTexture(
@@ -71,6 +74,11 @@ namespace vke {
     }
 
     return reinterpret_cast<ImTextureID>(m_imGuiTexture.get());
+  }
+
+  bool Texture::isInImGui() const
+  {
+    return m_imGuiTexture != nullptr;
   }
 
   vk::DescriptorImageInfo Texture::getImageInfo() const

@@ -121,6 +121,41 @@ namespace vke {
     addChange(texture, target);
   }
 
+  bool TextureStreamer::shrinkNow(const std::shared_ptr<Texture2D>& texture,
+                                  const uint32_t mipLevels,
+                                  const vk::CommandPool commandPool)
+  {
+    if (texture->getResidentMipsStatus() == ResidentMipsStatus::changing)
+    {
+      texture->dropChange();
+      texture->m_residentMipsStatus = ResidentMipsStatus::complete;
+
+      if (Change* const change = findChange(texture->m_changeId))
+      {
+        end(*change);
+      }
+    }
+
+    if (mipLevels >= texture->getResidentMipLevels() || texture->isInImGui())
+    {
+      return false;
+    }
+
+    for (uint32_t levels = std::max(mipLevels, texture->getFloorMipLevels()); levels >= texture->getFloorMipLevels();
+         --levels)
+    {
+      if (texture->shrinkNow(levels, commandPool))
+      {
+        texture->m_residentMipsStatus = ResidentMipsStatus::complete;
+        m_shrunkNow.push_back(texture);
+
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   TextureStreamer::Change* TextureStreamer::findChange(const uint64_t id)
   {
     const auto change = std::ranges::lower_bound(m_changes, id, {}, &Change::id);
@@ -174,6 +209,9 @@ namespace vke {
 
   void TextureStreamer::update(std::vector<std::shared_ptr<Texture2D>>& replaced)
   {
+    replaced.insert(replaced.end(), m_shrunkNow.begin(), m_shrunkNow.end());
+    m_shrunkNow.clear();
+
     if (m_changes.empty() && m_reading == 0)
     {
       return;

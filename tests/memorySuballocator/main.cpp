@@ -249,7 +249,25 @@ namespace {
     CHECK(vke::needsDedicatedImageMemory(8 * MiB, true, false));
     CHECK(vke::needsDedicatedImageMemory(1, false, true));
     CHECK(!vke::needsDedicatedImageMemory(8 * MiB, false, false));
+    CHECK(!vke::needsDedicatedImageMemory(16 * MiB, false, false));
+    CHECK(vke::needsDedicatedImageMemory(16 * MiB + 1, false, false));
 
+    // Textures of 256, 512 and 1024 texels a side
+    CHECK(vke::imageMemoryGroup(350'000, vke::ImageLifetime::streamed) == 2);
+    CHECK(vke::imageMemoryGroup(1'400'000, vke::ImageLifetime::streamed) == 3);
+    CHECK(vke::imageMemoryGroup(5'600'000, vke::ImageLifetime::streamed) == 4);
+    // Whatever their size, others are not among them
+    CHECK(vke::imageMemoryGroup(350'000, vke::ImageLifetime::target) == 0);
+    CHECK(vke::imageMemoryGroup(5'600'000, vke::ImageLifetime::target) == 0);
+    CHECK(vke::imageMemoryGroup(350'000, vke::ImageLifetime::fixed) == 1);
+    CHECK(vke::imageMemoryGroup(5'600'000, vke::ImageLifetime::fixed) == 1);
+    CHECK(vke::isStreamedMemoryGroup(2));
+    CHECK(vke::isStreamedMemoryGroup(4));
+    CHECK(!vke::isStreamedMemoryGroup(1));
+  }
+
+  void testNewBlockSizes()
+  {
     CHECK(vke::newMemoryBlockSize(0, 100, 64 * MiB) == 8 * MiB);
     CHECK(vke::newMemoryBlockSize(1, 100, 64 * MiB) == 16 * MiB);
     CHECK(vke::newMemoryBlockSize(2, 100, 64 * MiB) == 32 * MiB);
@@ -258,6 +276,15 @@ namespace {
     CHECK(vke::newMemoryBlockSize(0, 20 * MiB, 64 * MiB) == 32 * MiB);
     CHECK(vke::newMemoryBlockSize(0, 100, 4 * MiB) == 4 * MiB);
     CHECK(vke::newMemoryBlockSize(5, 100, 4 * MiB) == 4 * MiB);
+
+    // Without anything left over for textures of one size
+    CHECK(vke::newStreamedBlockSize(0, MiB, 64 * MiB) == 8 * MiB);
+    CHECK(vke::newStreamedBlockSize(1000, MiB, 64 * MiB) == 16 * MiB);
+    CHECK(vke::newStreamedBlockSize(1000, 1'400'000, 64 * MiB) == 11 * 1'400'000);
+    CHECK(vke::newStreamedBlockSize(0, 5'600'000, 64 * MiB) == 4 * 5'600'000);
+    CHECK(vke::newStreamedBlockSize(1000, 5'600'000, 64 * MiB) == 4 * 5'600'000);
+    CHECK(vke::newStreamedBlockSize(0, 16 * MiB, 64 * MiB) == 64 * MiB);
+    CHECK(vke::newStreamedBlockSize(5, 2 * MiB, 4 * MiB) == 4 * MiB);
 
     CHECK(vke::smallerMemoryBlockSize(64 * MiB, 100) == 32 * MiB);
     CHECK(vke::smallerMemoryBlockSize(64 * MiB, 40 * MiB) == 40 * MiB);
@@ -275,6 +302,7 @@ int main()
   testFullBlock();
   testRandomized();
   testBlockSizes();
+  testNewBlockSizes();
 
   if (s_failures > 0)
   {

@@ -1,0 +1,25 @@
+#ifndef VKE_TESTS_TEXTURERESIDENCY_CHECK_H
+#define VKE_TESTS_TEXTURERESIDENCY_CHECK_H
+
+#include <string>
+
+// Counts a check, and prints the name of one that fails
+void check(bool condition,
+           const std::string& name);
+
+// What the draws need of a texture: TextureDemand.h and UvDensity.h
+void checkDemand();
+
+// What the planner makes of it, on a device that is only simulated: ResidencyPlanner.h
+void checkPlanner();
+
+// The same while the budget, the limits and the memory change: what it counts and how it recovers
+void checkPressureChanges();
+
+// What it takes away at once, between frames
+void checkReclaim();
+
+// The same for thousands of textures: how soon they are attended to
+void checkManyTextures();
+
+#endif //VKE_TESTS_TEXTURERESIDENCY_CHECK_H

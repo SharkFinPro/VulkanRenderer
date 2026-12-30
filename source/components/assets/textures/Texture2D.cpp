@@ -28,12 +28,12 @@ namespace vke {
                        const vk::CommandPool commandPool,
                        TextureSource source,
                        const vk::SamplerAddressMode samplerAddressMode,
-                       const TextureResidency residency,
+                       const MipsNeeded& needed,
                        JobPool* jobPool)
     : Texture(logicalDevice, samplerAddressMode),
       m_source(std::move(source))
   {
-    load(commandPool, residency, jobPool);
+    load(commandPool, needed, jobPool);
   }
 
   Texture2D::~Texture2D()
@@ -120,22 +120,19 @@ namespace vke {
   }
 
   void Texture2D::load(const vk::CommandPool commandPool,
-                       const TextureResidency residency,
+                       const MipsNeeded& needed,
                        JobPool* jobPool)
   {
     const vk::PhysicalDeviceProperties properties = m_logicalDevice->getPhysicalDevice()->getDeviceProperties();
 
     const MipChain chain = loadMipChain(m_source, properties.limits.maxImageDimension2D, getEncoding(),
-                                        {
-                                          .pool = jobPool,
-                                          .needed = { .levels = residency == TextureResidency::full ? s_allMips : 0 }
-                                        });
+                                        { .pool = jobPool, .needed = needed });
 
     m_source.width = chain.getWidth();
     m_source.height = chain.getHeight();
     m_mipLevels = 0;
 
-    createChange(residency == TextureResidency::full ? getMipLevels() : getFloorMipLevels(), MemoryRecovery::reclaim);
+    createChange(neededMipLevels(m_source.width, m_source.height, needed), MemoryRecovery::reclaim);
 
     while (getChangeBytesLeft() > 0)
     {
@@ -197,7 +194,8 @@ namespace vke {
       .imageType = vk::ImageType::e2D,
       .layerCount = 1,
       .properties = vk::MemoryPropertyFlagBits::eDeviceLocal,
-      .recovery = recovery
+      .recovery = recovery,
+      .streamed = true
     });
 
     m_change->image.memory = std::move(memory);
@@ -209,6 +207,11 @@ namespace vke {
   uint64_t Texture2D::getChangeBytesLeft() const
   {
     return m_change->cursor.remainingBytes();
+  }
+
+  uint64_t Texture2D::getChangeImageBytes() const
+  {
+    return m_change ? mipTailBytes(m_source.width, m_source.height, m_change->mipLevels) : 0;
   }
 
   bool Texture2D::uploadChange(const MipChain& chain,
@@ -300,6 +303,26 @@ namespace vke {
     // The queue drops the requests of an owner that is gone. What it recorded already still uses the image.
     m_logicalDevice->retireHandles(std::move(m_change->image));
     m_change.reset();
+  }
+
+  bool Texture2D::shrinkNow(const uint32_t mipLevels,
+                            const vk::CommandPool commandPool)
+  {
+    if (!beginChange(mipLevels))
+    {
+      return false;
+    }
+
+    // All it needs is in the image it has
+    UploadRequest request = createUploadRequest(m_logicalDevice, m_change->upload, 0, MemoryRecovery::none);
+
+    fillRequest(request, {}, 0);
+
+    UploadRecorder::submitAndWait(m_logicalDevice, commandPool, request);
+
+    finishChange();
+
+    return true;
   }
 
   vk::Extent2D Texture2D::extentFor(const uint32_t mipLevels) const

@@ -329,11 +329,7 @@ namespace vke {
       return drainRetiredResources(waitForSubmitted);
     };
 
-    const auto betweenFrames = [this] {
-      return m_frameProgress && !m_frameProgress(false).recording;
-    };
-
-    if (!m_memoryReclaimer.retry(request.recovery, attempt, drain, betweenFrames))
+    if (!m_memoryReclaimer.retry(request.recovery, request.size, attempt, drain, [this] { return isBetweenFrames(); }))
     {
       // Describing it asks the driver, which a caller that falls back has no use for
       throwOutOfMemory(result, request.recovery == MemoryRecovery::none ? "No memory" : describeShortage(request));
@@ -371,6 +367,18 @@ namespace vke {
     }
 
     return m_retiredResources->destroyCompleted(m_frameProgress(waitForSubmitted).completedFrame);
+  }
+
+  bool LogicalDevice::isBetweenFrames() const
+  {
+    return m_frameProgress && !m_frameProgress(false).recording;
+  }
+
+  void LogicalDevice::destroyRetiredBetweenFrames()
+  {
+    assert(isBetweenFrames() && "a frame being recorded may use what it retired");
+
+    drainRetiredResources(true);
   }
 
   uint64_t LogicalDevice::addMemoryReclaimer(MemoryReclaimer::Reclaim reclaim)
@@ -423,6 +431,16 @@ namespace vke {
     return m_memoryUsage;
   }
 
+  uint64_t LogicalDevice::getUsedMemory() const
+  {
+    return budgetedUsage(m_memoryUsage);
+  }
+
+  uint64_t LogicalDevice::trimMemory()
+  {
+    return m_memoryAllocator->trim();
+  }
+
   uint64_t LogicalDevice::getMemoryRoom() const
   {
     return memoryRoom(budgetedUsage(m_memoryUsage), m_memoryUsage.effectiveBudgetBytes);
@@ -440,6 +458,7 @@ namespace vke {
     memory.maxAllocationCount = engine.maxAllocationCount;
     memory.textureResidentBytes = static_cast<uint64_t>(m_textureResidentBytes);
     memory.textureFullBytes = static_cast<uint64_t>(m_textureFullBytes);
+    memory.textureSpareBytes = engine.streamedSpareBytes;
 
     memory.effectiveBudgetBytes = effectiveMemoryBudget(memory.budgetAvailable, memory.deviceLocalBudgetBytes,
                                                         m_requestedMemoryBudget);

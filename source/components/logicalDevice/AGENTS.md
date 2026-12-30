@@ -7,10 +7,13 @@ keep. The full notes are in [docs/architecture/resources.md](../../../docs/archi
   it has finished, so destroying a resource never idles the device. Device-idle waits remain only for teardown,
   swapchain rebuilds and `SingleUseCommandBuffer`; don't add one elsewhere. The one other wait, for the frames already
   submitted, is `allocateMemory`'s when the driver is out of memory; it never waits for the frame being recorded.
-- A memory reclaimer (`addMemoryReclaimer`) only retires resources, on the frame thread between frames, and its owner
-  removes it on shutdown. `retireFromPreviousFrame` takes only what the frame being recorded has not used.
-- The driver's memory budget is queried once a frame, by `updateMemoryUsage`, and once more for the message of an
-  allocation that fails for good; read `getMemoryUsage` or `getMemoryRoom` instead.
+- A memory reclaimer (`addMemoryReclaimer`) retires resources, or frees them (`destroyRetiredBetweenFrames`), on the
+  frame thread between frames, asks for memory with `MemoryRecovery::none` only, and must run out of things to give:
+  it is called again as long as it finds some. Its owner removes it on shutdown. `retireFromPreviousFrame` takes only
+  what the frame being recorded has not used.
+- The driver's memory budget is queried by `updateMemoryUsage`: at the end of a frame, and where a load, a preload or
+  what a load displaces depends on what others took since. It takes some microseconds, so elsewhere, and in anything
+  that runs per frame, read `getMemoryUsage` or `getMemoryRoom`.
 - A caller with something to fall back on asks with `MemoryRecovery::none`, which never waits. Work that goes without
   asks again only when its `MemoryRetry` is due. Catch running out by `isOutOfMemory`, which covers all three errors.
 - Block grouping, sizes, dedicated allocations, the idle cap and alignment are specified in the Device memory section

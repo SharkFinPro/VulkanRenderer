@@ -22,6 +22,8 @@ namespace vke {
     bool deviceAddress = false;
     // A buffer or a linearly tiled image
     bool linear = true;
+    // imageMemoryGroup of an optimally tiled image
+    uint8_t imageGroup = 0;
     // Set when the image gets an allocation of its own (needsDedicatedImageMemory)
     vk::Image dedicatedImage = nullptr;
     // Used by LogicalDevice::allocateMemory
@@ -33,6 +35,8 @@ namespace vke {
     uint64_t reservedBytes = 0;
     // The part of reservedBytes in device-local heaps
     uint64_t deviceLocalReservedBytes = 0;
+    // What is free in the shared blocks of streamed images, for the next of them
+    uint64_t streamedSpareBytes = 0;
     uint32_t allocationCount = 0;
     // The device's maxMemoryAllocationCount
     uint32_t maxAllocationCount = 0;
@@ -47,6 +51,8 @@ namespace vke {
     uint32_t memoryType = 0;
     bool deviceAddress = false;
     bool linear = true;
+    // MemoryRequest::imageGroup
+    uint8_t imageGroup = 0;
 
     auto operator<=>(const MemoryBlockKind&) const = default;
   };
@@ -80,8 +86,8 @@ namespace vke {
     // For PooledMemory: the start of the block's mapping
     [[nodiscard]] void* map(DeviceMemoryBlock& block);
 
-    // Frees every empty block
-    void trim();
+    // Frees every empty block, and returns the bytes of them
+    uint64_t trim();
 
     // Frees all device memory; every range should have been returned. Nothing may be allocated afterwards.
     void shutdown();
@@ -124,6 +130,10 @@ namespace vke {
 
     // Frees the empty blocks and tries once more when the driver is out of memory or allocations
     [[nodiscard]] vk::raii::DeviceMemory allocateDeviceMemory(const vk::MemoryAllocateInfo& allocateInfo);
+
+    // Counts bytes that became free in the block or are no longer: only in those of streamed images; the lock is held
+    void countSpare(const DeviceMemoryBlock& block,
+                    int64_t bytes) noexcept;
 
     // Takes the range and counts it; the lock is held
     [[nodiscard]] PooledMemory takeRange(DeviceMemoryBlock& block,

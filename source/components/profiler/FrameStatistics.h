@@ -1,6 +1,7 @@
 #ifndef VKE_FRAMESTATISTICS_H
 #define VKE_FRAMESTATISTICS_H
 
+#include "components/assets/residency/ResidencyStatistics.h"
 #include "components/logicalDevice/MemoryBudget.h"
 #include "utilities/TimingSpans.h"
 #include <cstdint>
@@ -81,6 +82,9 @@ namespace vke {
     // of render().
     uint64_t pendingUploadBytes = 0;
 
+    // Which textures gained and lost mip levels
+    ResidencyStatistics residency;
+
     // Device memory of this process, at the end of the frame's render().
     struct Memory {
       // VK_EXT_memory_budget is supported; without it usage is 0 and the budgets are the heap sizes.
@@ -104,6 +108,8 @@ namespace vke {
       // an image are not in it.
       uint64_t textureResidentBytes = 0;
       uint64_t textureFullBytes = 0;
+      // The part of engineReservedBytes that is free, but only for the images of 2D textures.
+      uint64_t textureSpareBytes = 0;
       // The device-local memory the engine keeps to (EngineConfig::Memory), and how close deviceLocalUsageBytes, or
       // engineDeviceLocalBytes without VK_EXT_memory_budget, is to it.
       uint64_t effectiveBudgetBytes = 0;

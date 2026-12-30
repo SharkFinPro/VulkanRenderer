@@ -53,9 +53,33 @@ namespace vke {
   inline constexpr uint64_t s_initialMemoryBlockBytes = 8ull * 1024 * 1024;
   inline constexpr uint64_t s_maxMemoryBlockBytes = 64ull * 1024 * 1024;
 
+  // Those of streamed images are about this large at most, unless four of them are larger
+  inline constexpr uint64_t s_maxStreamedBlockBytes = 16ull * 1024 * 1024;
+
   // Images below this share blocks even when the driver prefers otherwise, so that many textures do not reach the
   // device's allocation limit
   inline constexpr uint64_t s_minPreferredDedicatedBytes = 8ull * 1024 * 1024;
+
+  // Larger images never share: only two or three would fit in a block, and one that stays keeps all of it
+  inline constexpr uint64_t s_maxSharedImageBytes = 16ull * 1024 * 1024;
+
+  // What becomes of an image, which says what it may share a block with
+  enum class ImageLifetime : uint8_t {
+    // The GPU writes it
+    target,
+    // It is loaded and stays as it is
+    fixed,
+    // It is replaced by a smaller or a larger one as memory allows (Texture2D)
+    streamed
+  };
+
+  // Images share blocks only within their group: of one lifetime, and streamed ones of about one size. Anything else
+  // among streamed ones would keep their blocks in use when they are replaced by smaller ones.
+  [[nodiscard]] uint8_t imageMemoryGroup(uint64_t size,
+                                         ImageLifetime lifetime);
+
+  // Whether the group is one of streamed images
+  [[nodiscard]] bool isStreamedMemoryGroup(uint8_t group);
 
   // The largest shared block in a heap: at most an eighth of it, so that one block does not use up a small heap
   [[nodiscard]] uint64_t maxMemoryBlockSize(uint64_t heapSize,
@@ -65,7 +89,8 @@ namespace vke {
   [[nodiscard]] bool needsDedicatedMemory(uint64_t size,
                                           uint64_t maxBlockSize);
 
-  // Whether an image gets an allocation of its own for what the driver reports about it (VkMemoryDedicatedRequirements)
+  // Whether an image gets an allocation of its own for its size or for what the driver reports about it
+  // (VkMemoryDedicatedRequirements)
   [[nodiscard]] bool needsDedicatedImageMemory(uint64_t size,
                                                bool driverPrefers,
                                                bool driverRequires);
@@ -74,6 +99,12 @@ namespace vke {
   [[nodiscard]] uint64_t newMemoryBlockSize(size_t blockCount,
                                             uint64_t size,
                                             uint64_t maxBlockSize);
+
+  // The same for streamed images: a whole number of the request's size, as most textures are of few sizes, and small, so
+  // that few have to go for a block to be given back
+  [[nodiscard]] uint64_t newStreamedBlockSize(size_t blockCount,
+                                              uint64_t size,
+                                              uint64_t maxBlockSize);
 
   // What to try when a block of blockSize cannot be allocated: half of it, then the request's own size, then nothing
   [[nodiscard]] std::optional<uint64_t> smallerMemoryBlockSize(uint64_t blockSize,

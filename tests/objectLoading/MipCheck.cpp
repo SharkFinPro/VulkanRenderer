@@ -362,7 +362,11 @@ namespace {
 
 bool checkMips(vke::VulkanEngine& renderer)
 {
-  Scene scene = createScene(*renderer.getAssetManager());
+  // The levels are to change by request alone
+  const auto assets = renderer.getAssetManager();
+  assets->setTextureResidencyEnabled(false);
+
+  Scene scene = createScene(*assets);
 
   bool ok = checkChanges(renderer, scene);
   ok &= checkMissingFile(renderer, scene);
@@ -371,6 +375,8 @@ bool checkMips(vke::VulkanEngine& renderer)
   ok &= checkInterrupted(renderer, scene);
   dropChanges(renderer, scene);
   ok &= checkShownByImGui(renderer, scene);
+
+  assets->setTextureResidencyEnabled(true);
 
   return ok;
 }

@@ -104,12 +104,17 @@ namespace vke {
     // Local-space bounds of the vertex positions.
     [[nodiscard]] const AABB& getBounds() const;
 
+    // How far at least the texture coordinates move over one unit of the surface, squared; 0 when that is not known
+    // (UvDensity.h)
+    [[nodiscard]] float getUvDensitySquared() const;
+
   protected:
     void destroyVulkanObjects() override;
 
   private:
     std::shared_ptr<const ModelGeometry> m_geometry;
     AABB m_bounds;
+    float m_uvDensitySquared = 0.0f;
     bool m_doubleSided = false;
     float m_alphaCutoff = 0.0f;
 
@@ -148,7 +153,8 @@ namespace vke {
     void loadModel(const char* path,
                    glm::quat orientation);
 
-    void computeBounds();
+    // Its bounds and its texture density
+    void measureGeometry();
 
     // Uploads the geometry and, on a device that ray traces, builds the BLAS, in one submission that is waited for; a
     // second one compacts a BLAS worth compacting.
