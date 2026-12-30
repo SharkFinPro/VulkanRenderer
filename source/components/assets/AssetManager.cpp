@@ -200,6 +200,14 @@ namespace vke {
     return m_residency->getState(*texture);
   }
 
+  MipChain AssetManager::readTexture(const std::shared_ptr<Texture2D>& texture) const
+  {
+    requireActive("AssetManager::readTexture");
+    requireArgument(texture, "AssetManager::readTexture", "texture");
+
+    return texture->readBack(*m_commandPool);
+  }
+
   void AssetManager::setTextureResidencyEnabled(const bool enabled)
   {
     requireActive("AssetManager::setTextureResidencyEnabled");

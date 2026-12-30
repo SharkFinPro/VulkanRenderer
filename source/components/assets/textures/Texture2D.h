@@ -92,6 +92,9 @@ namespace vke {
     // How its color is stored, which its format says
     [[nodiscard]] static MipEncoding getEncoding();
 
+    // Copies the levels it holds back from the GPU, as they are stored there, and waits for that. Between frames only.
+    [[nodiscard]] MipChain readBack(vk::CommandPool commandPool) const;
+
     // The materials that hold a descriptor of the texture, for AssetManager, which tells it of each. Some may be gone.
     void addMaterial(const std::shared_ptr<Material>& material);
 

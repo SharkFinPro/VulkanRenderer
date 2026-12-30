@@ -1,15 +1,20 @@
 #include "Texture2D.h"
 #include "MipVulkanFormat.h"
+#include "components/commandBuffer/SingleUseCommandBuffer.h"
 #include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/uploadQueue/UploadQueue.h"
 #include "components/uploadQueue/UploadRecorder.h"
 #include "components/uploadQueue/UploadRequest.h"
+#include "utilities/Buffers.h"
 #include "utilities/Images.h"
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace vke {
 
@@ -17,6 +22,36 @@ namespace vke {
 
     // The engine shades in the space textures are stored in, so what is sampled is not decoded
     constexpr MipEncoding s_encoding = MipEncoding::linear;
+
+    // Makes the levels of an image that shaders sample ready to be copied, or ready for them again
+    void moveForCopy(const SingleUseCommandBuffer& commandBuffer,
+                     const vk::Image image,
+                     const uint32_t mipLevels,
+                     const bool begins)
+    {
+      constexpr auto sampled = vk::ImageLayout::eShaderReadOnlyOptimal;
+      constexpr auto copied = vk::ImageLayout::eTransferSrcOptimal;
+
+      const vk::ImageMemoryBarrier2 barrier {
+        .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .srcAccessMask = vk::AccessFlagBits2::eMemoryWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .dstAccessMask = begins ? vk::AccessFlagBits2::eTransferRead : vk::AccessFlagBits2::eShaderSampledRead,
+        .oldLayout = begins ? sampled : copied,
+        .newLayout = begins ? copied : sampled,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = image,
+        .subresourceRange = { vk::ImageAspectFlagBits::eColor, 0, mipLevels, 0, 1 }
+      };
+
+      const vk::DependencyInfo dependencyInfo {
+        .imageMemoryBarrierCount = 1,
+        .pImageMemoryBarriers = &barrier
+      };
+
+      commandBuffer.pipelineBarrier(dependencyInfo);
+    }
 
   } // namespace
 
@@ -116,6 +151,54 @@ namespace vke {
   uint64_t Texture2D::getResidentBytes() const
   {
     return texelBytes(m_mipLevels, m_format);
+  }
+
+  MipChain Texture2D::readBack(const vk::CommandPool commandPool) const
+  {
+    const auto bytes = static_cast<size_t>(getResidentBytes());
+    std::vector<vk::BufferImageCopy> regions;
+    vk::DeviceSize offset = 0;
+
+    // As StoredMips has them
+    for (uint32_t level = m_mipLevels; level-- > 0;)
+    {
+      const vk::Extent2D extent = extentFor(m_mipLevels - level);
+
+      regions.push_back({
+        .bufferOffset = offset,
+        .imageSubresource = { vk::ImageAspectFlagBits::eColor, level, 0, 1 },
+        .imageExtent = { extent.width, extent.height, 1 }
+      });
+
+      offset += mipLevelBytes(extent.width, extent.height, 0, m_format);
+    }
+
+    PooledMemory memory;
+    vk::raii::Buffer buffer = nullptr;
+    Buffers::createBuffer(m_logicalDevice, bytes, vk::BufferUsageFlagBits::eTransferDst,
+                          vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
+                          buffer, memory);
+
+    const SingleUseCommandBuffer commandBuffer(m_logicalDevice, commandPool, m_logicalDevice->getGraphicsQueue());
+
+    commandBuffer.record([&] {
+      moveForCopy(commandBuffer, *m_textureImage, m_mipLevels, true);
+      commandBuffer.copyImageToBuffer(*m_textureImage, vk::ImageLayout::eTransferSrcOptimal, *buffer, regions);
+      moveForCopy(commandBuffer, *m_textureImage, m_mipLevels, false);
+    });
+
+    StoredMips stored {
+      .width = m_source.width,
+      .height = m_source.height,
+      .finestLevel = getMipLevels() - m_mipLevels,
+      .levelCount = m_mipLevels,
+      .format = m_format,
+      .texels = std::make_unique<unsigned char[]>(bytes)
+    };
+
+    Buffers::doMappedMemoryOperation(memory, [&](const void* data) { std::memcpy(stored.texels.get(), data, bytes); });
+
+    return MipChain(std::move(stored));
   }
 
   void Texture2D::addMaterial(const std::shared_ptr<Material>& material)

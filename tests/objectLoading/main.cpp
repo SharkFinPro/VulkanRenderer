@@ -358,6 +358,7 @@ namespace {
     return throwsOnNull({
       { "AssetManager::loadTexture", "path", [&] { static_cast<void>(assets.loadTexture(nullptr)); } },
       { "AssetManager::setResidentMips", "texture", [&] { assets.setResidentMips(nullptr, 1); } },
+      { "AssetManager::readTexture", "texture", [&] { static_cast<void>(assets.readTexture(noTexture)); } },
       { "AssetManager::isChangingResidentMips", "texture", [&] {
         static_cast<void>(assets.isChangingResidentMips(nullptr));
       } },

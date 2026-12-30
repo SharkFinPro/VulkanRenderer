@@ -27,6 +27,7 @@ namespace vke {
   class Font;
   class JobPool;
   class LogicalDevice;
+  class MipChain;
   class Material;
   struct MeshCreateInfo;
   class Mesh;
@@ -93,7 +94,8 @@ namespace vke {
     // Throws std::runtime_error with the path and reason if the file cannot be read or decoded, or if the image is
     // larger than the device allows. In the coarser levels of an image with varying alpha each texel's color counts by
     // its alpha, as coverage; a file that keeps something else there, such as a roughness beside a specular color,
-    // should be split.
+    // should be split. With EngineConfig::Assets::textureCompression it is compressed whatever it is for, data (normals,
+    // masks, packed channels) and images shown through ImGui included, which can also tint a gray map slightly.
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
                                                          bool repeat = true);
 
@@ -134,6 +136,10 @@ namespace vke {
 
     // TextureResidencyState is in components/assets/residency/ResidencyManager.h
     [[nodiscard]] TextureResidencyState getTextureResidency(const std::shared_ptr<Texture2D>& texture) const;
+
+    // The mip levels the GPU holds of the texture, copied back from it as they are stored there. For tests and tools,
+    // as it waits for the GPU. Between frames only. MipChain is in components/assets/textures/MipChain.h.
+    [[nodiscard]] MipChain readTexture(const std::shared_ptr<Texture2D>& texture) const;
 
     // Whether the engine decides how many mip levels each texture has, and which levels of detail each model: it takes
     // levels nothing shows away when device memory is nearly at its budget (EngineConfig::Memory), and adds those that are

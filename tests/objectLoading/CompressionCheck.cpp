@@ -1,4 +1,5 @@
 #include "CompressionCheck.h"
+#include "TexelCheck.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/cache/DerivedDataCache.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -20,6 +21,7 @@
 #include <iostream>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -32,10 +34,14 @@ namespace {
 
   constexpr const char* s_opaquePath = "assets/textures/viking_room.png";
   constexpr const char* s_alphaPath = "assets/textures/fence.png";
+  // Of odd sizes from its third level on, and opaque though it has alpha
+  constexpr const char* s_oddPath = "assets/textures/container.png";
   constexpr const char* s_smallPath = "assets/textures/icon_ring.png";
   constexpr uint32_t s_mostFrames = 3000;
   // Until what was replaced is destroyed
   constexpr uint32_t s_settleFrames = 8;
+  // Longer than reading and compressing takes, for what is not to happen
+  constexpr std::chrono::seconds s_longWatch { 3 };
 
   bool require(const bool condition,
                const char* what)
@@ -176,6 +182,14 @@ namespace {
       }
     }
 
+    // For what is not to change meanwhile, however short the frames are
+    void watch() const
+    {
+      const auto end = std::chrono::steady_clock::now() + s_longWatch;
+
+      renderUntil([&] { return std::chrono::steady_clock::now() >= end; });
+    }
+
     // Whether it is compressed in the end
     [[nodiscard]] bool compresses(const std::shared_ptr<Texture2D>& texture) const
     {
@@ -204,7 +218,7 @@ namespace {
     [[nodiscard]] bool checkUnsupported()
     {
       show(load(s_opaquePath));
-      renderFrames(100);
+      watch();
 
       bool ok = require(m_assets.getTextureCompression() == vke::TextureCompression::none,
                         "without device support nothing is to be compressed");
@@ -234,6 +248,7 @@ namespace {
       ok &= require(texture->getFormat() == MipFormat::bc1, "without alpha, as it has none");
       ok &= require(texture->getResidentMipLevels() == all, "with the same levels");
       ok &= require(texture->getImGuiTexture() != image, "ImGui shows it then");
+      ok &= require(holdsItsTexels(m_assets, texture), "every level holds the blocks of its texels");
 
       const auto after = statistics();
       const uint64_t bytes = m_assets.getTextureResidency(texture).residentBytes;
@@ -268,8 +283,9 @@ namespace {
         return again->isCompressed();
       });
 
-      return require(again->isCompressed() && again->getResidentMipLevels() == again->getMipLevels(),
-                     "a texture in the cache is compressed from the start");
+      const bool whole = again->isCompressed() && again->getResidentMipLevels() == again->getMipLevels();
+
+      return require(whole && holdsItsTexels(m_assets, again), "a texture in the cache is compressed from the start");
     }
 
     [[nodiscard]] bool checkOthers()
@@ -279,6 +295,16 @@ namespace {
 
       bool ok = require(compresses(texture), "a texture with alpha is compressed");
       ok &= require(texture->getFormat() == MipFormat::bc3, "with its alpha");
+      ok &= require(holdsItsTexels(m_assets, texture), "in every level");
+
+      const auto odd = load(s_oddPath);
+      show(odd);
+      ok &= require(holdsItsTexels(m_assets, odd), "levels of odd sizes are there uncompressed");
+      ok &= require(compresses(odd), "and compressed");
+      ok &= require(odd->getFormat() == MipFormat::bc1, "as opaque ones");
+      ok &= require(holdsItsTexels(m_assets, odd), "with a block for each part of one over the edge");
+
+      watch();
       ok &= require(m_specular->getFormat() == MipFormat::rgba8, "a small one stays as it is");
 
       return ok;
@@ -298,7 +324,9 @@ namespace {
       ok &= require(changesTo(texture, all), "all of them");
       ok &= require(changesTo(texture, floor + 1), "a compressed texture loses levels");
       ok &= require(texture->isCompressed(), "and stays compressed");
+      ok &= require(holdsItsTexels(m_assets, texture), "with the blocks of those it keeps");
       ok &= require(changesTo(texture, all), "and gains them again");
+      ok &= require(holdsItsTexels(m_assets, texture), "each in its place");
 
       return ok;
     }
@@ -340,7 +368,7 @@ namespace {
       std::filesystem::remove(copy);
       show(texture);
       renderUntil([&] { return texture->getResidentMipsStatus() == vke::ResidentMipsStatus::sourceFailed; });
-      renderFrames(s_settleFrames);
+      watch();
 
       bool ok = require(texture->getResidentMipsStatus() == vke::ResidentMipsStatus::sourceFailed,
                         "a texture whose file is gone says so");
@@ -388,14 +416,40 @@ namespace {
     // The array of a palette is uncompressed, so one of these is read again for it
     [[nodiscard]] bool checkPalette()
     {
-      const auto texture = load(s_opaquePath);
-      const bool compressed = compresses(texture);
+      const std::filesystem::path file = createFile();
+      const auto texture = load(file.string().c_str());
+      bool ok = require(compresses(texture), "a texture is compressed before a palette takes it");
+
+      // With the last of what was compressed
+      watch();
+      const uint64_t entries = m_assets.getCacheStatistics().entriesWritten;
 
       m_surface = m_assets.createVolumeSurface({}, std::make_shared<Slab>());
       m_surface->setPalette(std::vector<vke::VolumeMaterial> { { .albedo = texture } });
-      renderFrames(30);
+      watch();
 
-      return require(compressed && texture->isCompressed(), "a palette takes a compressed texture, which stays so");
+      ok &= require(texture->isCompressed(), "a palette takes a compressed texture, which stays so");
+      ok &= require(m_assets.getCacheStatistics().entriesWritten == entries, "and caches no uncompressed one");
+
+      std::filesystem::remove(file);
+      ok &= require(refusesPalette(texture), "without its file a palette cannot take it");
+
+      return ok;
+    }
+
+    [[nodiscard]] bool refusesPalette(const std::shared_ptr<Texture2D>& texture) const
+    {
+      try
+      {
+        m_surface->setPalette(std::vector<vke::VolumeMaterial> { { .albedo = texture } });
+      }
+      catch (const std::runtime_error&)
+      {
+        renderFrames(s_settleFrames);
+        return true;
+      }
+
+      return false;
     }
   };
 

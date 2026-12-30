@@ -23,6 +23,8 @@ namespace {
   constexpr const char* s_path = "assets/textures/viking_room.png";
   // Longer than the manager holds a demand, a level it gained or one it withholds
   constexpr uint32_t s_manyFrames = 300;
+  // And than reading a file takes, as frames without vsync are short: what is not to happen would have by then
+  constexpr std::chrono::seconds s_longWatch { 5 };
   constexpr uint32_t s_maxChangeFrames = 3000;
 
   bool require(const bool condition,
@@ -52,11 +54,14 @@ namespace {
       m_objects.push_back(object);
     }
 
-    void frames(const uint32_t count)
+    // For what is not to change meanwhile
+    void watch()
     {
-      for (uint32_t i = 0; i < count && m_renderer.isActive(); ++i)
+      const auto end = std::chrono::steady_clock::now() + s_longWatch;
+
+      for (uint32_t i = 0; (i < s_manyFrames || std::chrono::steady_clock::now() < end) && m_renderer.isActive(); ++i)
       {
-        frame();
+        waitingFrame();
       }
     }
 
@@ -66,11 +71,17 @@ namespace {
     {
       for (uint32_t i = 0; i < s_maxChangeFrames && texture.getResidentMipLevels() != levels; ++i)
       {
-        frame();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        waitingFrame();
       }
 
       return texture.getResidentMipLevels() == levels;
+    }
+
+    // Leaves the workers some time
+    void waitingFrame()
+    {
+      frame();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
   private:
@@ -117,7 +128,7 @@ namespace {
     const uint32_t demanded = assets.getTextureResidency(drawn).demandedLevels;
     ok &= require(demanded > floor && demanded <= all, "which the manager knows");
 
-    scene.frames(s_manyFrames);
+    scene.watch();
     ok &= require(idle->getResidentMipLevels() == floor && assets.getTextureResidency(idle).demandedLevels == 0,
                   "one that nothing draws does not");
     ok &= require(whole->getResidentMipLevels() == all, "nor does it lose what there is room for");
@@ -136,7 +147,7 @@ namespace {
     assets.setResidentMips(texture, floor);
     bool ok = require(scene.reaches(*texture, floor), "the application can take levels away");
 
-    scene.frames(s_manyFrames);
+    scene.watch();
     ok &= require(texture->getResidentMipLevels() == floor &&
                   assets.getTextureResidency(texture).control == vke::ResidencyControl::application,
                   "which stay away though it is drawn");
@@ -173,7 +184,7 @@ namespace {
                   loaded->getExtent().width == 1024, "textures are loaded within it");
 
     assets.setResidentMips(loaded, all);
-    scene.frames(20);
+    scene.watch();
     ok &= require(loaded->getResidentMipLevels() == all - 2, "the application cannot pass it");
 
     assets.setMaxTextureDimension(0);
@@ -197,12 +208,11 @@ namespace {
     for (uint32_t i = 0; i < s_maxChangeFrames &&
                          texture->getResidentMipsStatus() != vke::ResidentMipsStatus::sourceFailed; ++i)
     {
-      scene.frames(1);
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      scene.waitingFrame();
     }
 
     // Reading it again would print another error each time
-    scene.frames(s_manyFrames);
+    scene.watch();
 
     return require(texture->getResidentMipsStatus() == vke::ResidentMipsStatus::sourceFailed &&
                    texture->getResidentMipLevels() == texture->getFloorMipLevels(),
@@ -238,7 +248,7 @@ bool checkShortResidency(vke::VulkanEngine& renderer)
 
   bool ok = require(drawn->getResidentMipLevels() == floor, "a texture is loaded with its floor when there is no room");
 
-  scene.frames(s_manyFrames);
+  scene.watch();
   ok &= require(drawn->getResidentMipLevels() == floor, "and gains none however it is drawn");
 
   const auto statistics = renderer.getRenderingManager()->getProfiler()->getFrameStatistics().residency;
@@ -251,11 +261,11 @@ bool checkShortResidency(vke::VulkanEngine& renderer)
   assets->setResidentMips(kept, all);
   ok &= require(scene.reaches(*kept, all), "the application can still ask for all levels");
 
-  scene.frames(s_manyFrames);
+  scene.watch();
   ok &= require(kept->getResidentMipLevels() == all, "and has them for good");
 
   assets->pinTexture(kept);
-  scene.frames(s_manyFrames);
+  scene.watch();
   ok &= require(kept->getResidentMipLevels() == all &&
                 assets->getTextureResidency(kept).control == vke::ResidencyControl::pinned,
                 "a pinned texture keeps them");
