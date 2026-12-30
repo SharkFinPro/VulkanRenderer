@@ -2,6 +2,7 @@
 // Every wait has a timeout that records a failure instead of hanging.
 #include "source/utilities/CompletionQueue.h"
 #include "source/utilities/JobPool.h"
+#include "source/utilities/ParallelFor.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -522,6 +523,47 @@ namespace {
     return false;
   }
 
+  void checkParallelFor()
+  {
+    JobPool pool(4);
+    std::vector<int> runs(1000, 0);
+
+    // Not atomic: each index is one thread's alone, and the call is over only when all are written
+    for (int round = 0; round < 50; ++round)
+    {
+      vke::parallelFor(pool, static_cast<uint32_t>(runs.size()), 0, [&runs](const uint32_t i) { ++runs[i]; });
+    }
+
+    check(std::ranges::all_of(runs, [](const int count) { return count == 50; }), "parallelFor runs every index once");
+
+    vke::parallelFor(pool, 0, 0, [&runs](uint32_t) { runs.clear(); });
+    check(!runs.empty(), "parallelFor of nothing runs nothing");
+  }
+
+  // The caller does all of it while the only worker is held up elsewhere
+  void checkParallelForWithoutWorkers()
+  {
+    Gate gate;
+    std::atomic<bool> started { false };
+    int runs = 0;
+
+    JobPool pool(1);
+    pool.submit(Job([&gate, &started] {
+      started = true;
+      gate.wait();
+    }));
+
+    while (!started)
+    {
+      std::this_thread::yield();
+    }
+
+    vke::parallelFor(pool, 8, 0, [&runs](uint32_t) { ++runs; });
+    check(runs == 8, "a busy pool does not hold parallelFor up");
+
+    gate.release();
+  }
+
   void checkThrowingDrain()
   {
     CompletionQueue<int> queue;
@@ -556,6 +598,8 @@ int main()
   checkJobIsMoveOnly();
   checkEmptyJobIsIgnored();
   checkThrowingDrain();
+  checkParallelFor();
+  checkParallelForWithoutWorkers();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
   return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

@@ -397,6 +397,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/JobPool.cpp
   utilities/JobPool.h
   utilities/LodSelection.h
+  utilities/ParallelFor.h
   utilities/RequireArgument.h
   utilities/ShutdownRegistry.h
   utilities/TextureSlots.h

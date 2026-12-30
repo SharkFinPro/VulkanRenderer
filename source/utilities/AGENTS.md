@@ -20,5 +20,7 @@ the home of the utility semantics below.
 - `JobPool` runs CPU work on fixed `std::thread` workers: a priority queue, FIFO within a priority; a
   `CancellationToken` is checked before a job starts; a throwing job is caught, counted and reported; the destructor
   finishes running jobs and discards queued ones; an idle pool blocks, so it costs nothing per frame. Submit many jobs a frame as one batch (`PrioritizedJob`).
+- `parallelFor` (`ParallelFor.h`, same test) splits work a thread waits for. The caller takes part, so it never depends on
+  a free worker; it allocates, so it is not for per-frame paths.
 - `CompletionQueue` is the only route from a job to the GPU: jobs push results from any thread, the frame thread
   drains them at one known point per frame, and nothing a job produces is handed to Vulkan anywhere else.
