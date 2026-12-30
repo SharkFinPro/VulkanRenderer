@@ -391,6 +391,10 @@ add_subdirectory(fontSelection)
 add_test(NAME fontSelection COMMAND fontSelection)
 add_dependencies(build_all fontSelection)
 
+add_subdirectory(renderResolution)
+add_test(NAME renderResolution COMMAND renderResolution)
+add_dependencies(build_all renderResolution)
+
 add_subdirectory(viewRules)
 add_test(NAME viewRules COMMAND viewRules)
 add_dependencies(build_all viewRules)

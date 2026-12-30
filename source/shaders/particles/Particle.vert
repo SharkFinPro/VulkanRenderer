@@ -5,6 +5,7 @@
 layout(set = 1, binding = 0) uniform Camera {
   mat4 view;
   mat4 proj;
+  uint sorted; // 0 while the views do not sort: the lists then hold nothing current
 } camera;
 
 // The frame's particles and the step's alive list: one instance per live particle (an indirect draw)
@@ -35,7 +36,8 @@ void main()
 {
   vec2 corner = CORNERS[gl_VertexIndex];
 
-  uint slot = hasFlag(PARTICLE_FLAG_SORTED) ? sorted[gl_InstanceIndex].y : indices[params.spawn.x + gl_InstanceIndex];
+  uint slot = hasFlag(PARTICLE_FLAG_SORTED) && camera.sorted != 0u ? sorted[gl_InstanceIndex].y
+                                                                   : indices[params.spawn.x + gl_InstanceIndex];
 
   Particle p = particles[slot];
 

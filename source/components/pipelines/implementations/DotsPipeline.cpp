@@ -56,6 +56,13 @@ namespace vke {
           .rasterizationState = gps::rasterizationStateNoCull,
           .vertexInputState = gps::vertexInputStateParticle,
           .viewportState = gps::viewportState
+        },
+        .pushConstantRanges {
+          {
+            .stageFlags = vk::ShaderStageFlagBits::eVertex,
+            .offset = 0,
+            .size = sizeof(float)
+          }
         }
       };
     }
@@ -121,6 +128,9 @@ namespace vke {
   void DotsPipeline::render(const RenderInfo* renderInfo) const
   {
     bind(renderInfo->commandBuffer);
+
+    GraphicsPipeline::pushConstants<float>(renderInfo->commandBuffer, vk::ShaderStageFlagBits::eVertex, 0,
+                                           renderInfo->pixelScale);
 
     renderInfo->commandBuffer->bindVertexBuffers(
       0,

@@ -66,6 +66,10 @@ namespace vke {
     float currentWeight = 0.1f;
   };
 
+  // The fog's froxel grid. low has a quarter of the columns and rows area (tiles twice as wide) and half the slices, so
+  // about an eighth of the work and memory; shafts and edges in the fog get softer.
+  enum class FogDetail : uint8_t { full, low };
+
   // Volumetric fog with light shafts: a froxel volume (Fog.h) lit by the lights and their shadow maps and composited
   // over the scene before the rest of the post chain. It is on only while fogActive.
   struct FogSettings {
@@ -83,6 +87,8 @@ namespace vke {
     float maxDistance = 100.0f;
     // Scales the sky's light scattered by the fog
     float ambientIntensity = 0.25f;
+    // Changing it builds new froxel images and retires the old ones
+    FogDetail detail = FogDetail::full;
   };
 
   // The defaults leave the scene as the 8-bit pipeline showed it: clamped, scaled by exactly 1, without bloom,
@@ -189,8 +195,8 @@ namespace vke {
       && isWithin(f.heightFalloff, 0.0f, s_maxFogHeightFalloff)
       && isWithin(f.baseHeight, -s_maxFogBaseHeight, s_maxFogBaseHeight);
 
-    return albedo && medium && std::fabs(f.anisotropy) < s_maxFogAnisotropy && f.maxDistance > 0.0f
-      && f.maxDistance <= s_maxFogDistance && isWithin(f.ambientIntensity, 0.0f, s_maxFogAmbientIntensity);
+    return albedo && medium && f.detail <= FogDetail::low && std::fabs(f.anisotropy) < s_maxFogAnisotropy
+      && f.maxDistance > 0.0f && f.maxDistance <= s_maxFogDistance && isWithin(f.ambientIntensity, 0.0f, s_maxFogAmbientIntensity);
   }
 
   // The EVs finite and within +-s_maxExposureEv, minEv <= maxEv, speeds finite and not negative, enums in range, the

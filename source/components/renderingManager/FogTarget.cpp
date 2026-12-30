@@ -42,8 +42,9 @@ namespace vke {
   FogTarget::FogTarget(const std::shared_ptr<LogicalDevice>& logicalDevice,
                        const RenderTargetLayouts& layouts,
                        const vk::Extent2D viewExtent,
-                       const vk::ImageView depthView)
-    : m_grid(fogGrid(viewExtent.width, viewExtent.height)),
+                       const vk::ImageView depthView,
+                       const FogDetail detail)
+    : m_grid(fogGrid(viewExtent.width, viewExtent.height, detail)),
       m_scattering(createVolume(logicalDevice, vk::ImageUsageFlagBits::eStorage)),
       m_integrated(createVolume(logicalDevice,
                                 vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled))
@@ -65,7 +66,7 @@ namespace vke {
     auto [memory, image] = Images::createImage(
       logicalDevice,
       {
-        .extent = { .width = m_grid.width, .height = m_grid.height, .depth = s_fogSliceCount },
+        .extent = { .width = m_grid.width, .height = m_grid.height, .depth = m_grid.slices },
         .mipLevels = 1,
         .numSamples = vk::SampleCountFlagBits::e1,
         .format = sceneColorFormat,

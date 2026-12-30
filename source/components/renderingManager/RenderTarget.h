@@ -116,7 +116,8 @@ namespace vke {
     // first time it does and hands them to the device's deferred destruction queue when it stops. After
     // setVelocityWanted, since fog reads the prepass depth. Before the frame is recorded. The target must be sized to
     // build them.
-    void setFogWanted(bool wanted);
+    void setFogWanted(bool wanted,
+                      FogDetail detail);
 
     // Null while no fog is wanted
     [[nodiscard]] FogTarget* getFogTarget() const;
@@ -132,10 +133,6 @@ namespace vke {
 
     [[nodiscard]] bool isDeferred() const;
 
-    // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: a
-    // target in use is replaced instead (View::resizeRenderTarget). The bloom, velocity, G-buffer, temporal and fog
-    // images are dropped, to be built again at the new size by their set...Wanted functions. A throw leaves no images
-    // and an extent of 0 x 0.
     // Whether the scene pass's images have another sample count than LogicalDevice::getSceneSampleCount
     [[nodiscard]] bool needsNewSceneAttachments() const;
 
@@ -144,6 +141,10 @@ namespace vke {
     // frame being recorded has used them.
     void recreateSceneAttachments();
 
+    // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: a
+    // target in use is replaced instead (View::resizeRenderTarget). The bloom, velocity, G-buffer, temporal and fog
+    // images are dropped, to be built again at the new size by their set...Wanted functions. A throw leaves no images
+    // and an extent of 0 x 0.
     void recreateImageResources(vk::Extent2D extent,
                                 MemoryRecovery recovery);
 

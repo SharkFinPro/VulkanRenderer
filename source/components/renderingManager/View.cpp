@@ -38,6 +38,8 @@ namespace vke {
 
     setShading(config.shading);
 
+    setRenderResolution(config.resolution);
+
     m_renderTarget = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
   }
 
@@ -216,9 +218,30 @@ namespace vke {
     return m_rect;
   }
 
+  void View::setRenderResolution(const RenderResolution& resolution)
+  {
+    if (!isValidRenderResolution(resolution))
+    {
+      throw std::invalid_argument(
+        "a render resolution needs a scale in [0.25, 1] and a target height of 0 or in [64, 16384]");
+    }
+
+    m_resolution = resolution;
+  }
+
+  const RenderResolution& View::getRenderResolution() const
+  {
+    return m_resolution;
+  }
+
   vk::Extent2D View::getExtent() const
   {
     return m_extent;
+  }
+
+  vk::Extent2D View::getShownExtent() const
+  {
+    return m_shownExtent;
   }
 
   void View::setOverlay(ViewOverlayCallback callback)

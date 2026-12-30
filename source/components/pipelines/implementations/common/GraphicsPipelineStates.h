@@ -260,7 +260,8 @@ namespace vke::gps {
       .sampleShadingEnable = vk::False,
       .minSampleShading = 1.0f,
       .pSampleMask = nullptr,
-      .alphaToCoverageEnable = logicalDevice->getSceneSampleCount() == vk::SampleCountFlagBits::e1 ? vk::False : vk::True,
+      .alphaToCoverageEnable = static_cast<vk::Bool32>(
+        logicalDevice->getSceneSampleCount() != vk::SampleCountFlagBits::e1),
       .alphaToOneEnable = vk::False
     };
   }

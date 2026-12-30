@@ -59,6 +59,29 @@ and update it in the same change when that behavior moves. Mouse picking has its
 - A view with no area (a collapsed or zero-sized window) is not rendered. With no rendered view the frame still records
   the uploads and nothing else.
 
+## Render resolution
+
+A view is shown at one size and may be rendered at a lower one (`RenderResolution`: a `scale` of 0.25 to 1, or a
+`targetHeight` of 64 to 16384 pixels, whose width follows the shown aspect ratio and which wins over the scale).
+`ViewConfig::resolution` and `View::setRenderResolution` set it, `View::getExtent` is the rendered size and
+`View::getShownExtent` the framebuffer size it is shown at. `renderExtent` (`RenderResolution.h`, headless test
+`renderResolution`) never goes above the shown size in either dimension or below 1 x 1. `ImGui::Image` and the swapchain
+blit stretch the display image with a linear sampler clamped to its edges. A change of the rendered size replaces the
+target as a resize does, which resets the temporal history and the exposure; with a target height, dragging a window
+replaces it only when the rendered width or height changes. `ViewRect` and the cursor stay in ImGui units.
+
+What is measured in pixels:
+
+- Widths an application gives are pixels of the view as shown: outline widths, line widths and the point sizes of smoke
+  and dots are multiplied by the rendered height over the shown one (`RenderInfo::pixelScale`). None goes below what a
+  rendered pixel can show: an outline and a point are at least 1 rendered pixel, a line at least 1 or its own width if
+  thinner. So at a low scale thin outlines and small points look heavier than at full size.
+- The 2D pass is laid out in the shown size (shapes and text keep their size and place) and rasterized at the rendered
+  one, so it softens with the scene.
+- Level of detail selection, texture residency demand and the light tiles use the rendered size: an error that is not
+  rendered is not worth its triangles or texels.
+- Mouse picking reads the rendered pixel under the cursor ([mouse-picking.md](mouse-picking.md)).
+
 ## One frame, several views
 
 Before recording, when any view is rendered, `LightingManager::update` writes the frame's lights and chooses their
@@ -97,7 +120,7 @@ recorded is never rewritten.
 in a single list in call order, and `appendShape2D` (`Draw2DRuns.h`, headless test `draw2DRuns`) counts neighbors of
 one kind, and for glyphs one font, into a run. `upload` copies the list once per frame, before any view records, into a
 host-visible vertex buffer per frame in flight (grow-only, the replaced one retired, none until something 2D is drawn).
-Each view that draws 2D pushes its 2D screen size once and draws each run with one instanced call, so the shapes are
+Each view that draws 2D pushes its 2D screen size (from the [shown size](#render-resolution)) once and draws each run with one instanced call, so the shapes are
 painted in call order. The 2D pipelines neither test nor write depth and use no alpha to coverage: blending alone
 applies an alpha. `shaders/2D/Ellipse.frag` computes its edge coverage from the position inside the ellipse, before
 the transform.
@@ -481,11 +504,13 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
 their shadow maps block it. It is on while `fogActive` holds (enabled, density above 0) and no debug view is shown.
 A view without it records no fog pass or barrier, holds no fog image, set or buffer and writes none.
 
-**Volume.** A froxel grid (`FogTarget`, `Fog.h` mirrored by `post/Fog.glsl`, headless test `fog`): one column per
-16 x 16 pixels, rounded up, and 64 slices spaced exponentially in distance from the eye (radial, not view z) from the
+**Volume.** A froxel grid (`FogTarget`, `Fog.h` mirrored by `post/Fog.glsl`, headless test `fog`): at
+`FogSettings::detail` `full`, one column per 16 x 16 rendered pixels, rounded up, and 64 slices; at `low`, 32 x 32 pixels
+and 32 slices, about an eighth of the froxels, with the same density and brightness. The slices are spaced exponentially in distance from the eye (radial, not view z) from the
 near plane to `maxDistance`, cut at the far plane. Two RGBA16F 3D images hold it, one pair per view rather than per
 frame in flight, since barriers order a frame's passes after the previous frame's. They are built and retired like the
-bloom images.
+bloom images, and replaced when the detail changes the grid. The shaders take the slice count from the uniform block
+(`range.w`).
 
 **Order.** The draws that blend write no prepass depth, so the fog goes over the opaque scene before them, and each
 takes the fog at its own depth. In a view with fog the scene pass is therefore two passes:
@@ -545,7 +570,9 @@ While any view has fog, a traced frame also renders the point and spot shadow ma
 renders the directional maps for each fog view. The fog therefore has the maps' limits (shadow range, shadow distance,
 no foliage casters) where traced surfaces do not.
 
-**Cost.** At 3840 x 2160 the grid is 240 x 135 x 64, about 2.1 million froxels, and the two volumes about 33 MB. The
+**Cost.** At 3840 x 2160 the full grid is 240 x 135 x 64, about 2.1 million froxels, and the two volumes about 33 MB;
+the low one is 120 x 68 x 32, about 4 MB. On an RTX 3070 Ti over a 980 x 515 view with a sun and two other lights, the
+"Fog" span took 0.27 ms at full and 0.027 ms at low. The
 inject cost grows with the froxels times the lights near each; apply is one volume sample and one blend per pixel. The
 scene image needs no usage a view without fog would not give it.
 
@@ -848,7 +875,10 @@ both paths show the same background, and a ray traced frame with nothing to trac
   (`ParticlePipeline::recordSort`, from `Renderer3D::recordViewUniforms`, a bitonic sort planned by
   `particleSortPasses`, keys from the view-space depth of the particle's center, equal keys ordered by slot so particles
   at one depth keep their order from frame to frame): the vertex shader reads the view's sorted list
-  (`PARTICLE_FLAG_SORTED`) instead of the alive list. The sort is recorded between views' passes, so one
+  (`PARTICLE_FLAG_SORTED`) instead of the alive list.
+  `RenderingManager::setParticleSorting(false)` (`EngineConfig::Rendering::sortParticles`) records no sort and draws
+  every system through the alive list, in no particular depth order; each system's sort buffers shrink to 8 bytes when
+  it is next submitted. The sort is recorded between views' passes, so one
   list per system and frame slot serves every view, with barriers before it (the earlier view's draw reads) and after it
   (the draw's vertex shader reads). Additive systems are not sorted. The offscreen pass waits for compute at the
   indirect, vertex input, vertex shader and compute shader stages (the sort reads the step's particles and counters).
@@ -975,7 +1005,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
 
 ## Outlines
 
-`Renderer3D::renderOutline(object, color)` outlines an object (width: `setOutlineWidth`, in scene-image pixels, and only
+`Renderer3D::renderOutline(object, color)` outlines an object (width: `setOutlineWidth`, in pixels of the view
+[as shown](#render-resolution), and only
 in the views its view mask includes) on
 top of however it is drawn normally, so it keeps its own material. A mask pass before the scene pass draws the
 outlined objects' own draw calls, without a depth test so the outline shows through occluders, into a single-sample
@@ -992,7 +1023,7 @@ an outlined object that isn't submitted is outlined as opaque, and one submitted
 
 ## Debug lines and shapes
 
-- `Renderer3D::renderLine` draws debug lines with a color, a pixel width (each segment is expanded to a screen-space
+- `Renderer3D::renderLine` draws debug lines with a color, a width in pixels of the view as shown (each segment is expanded to a screen-space
   quad in the vertex shader, so `wideLines` is not needed) and an optional lifetime.
 - `renderBox/Sphere/Capsule/Cylinder/Cone/Arrow/Frustum/Axes` build wireframe shapes (`DebugShapes`) out of those
   same lines, so they share the batch, its limit and its lifetimes.

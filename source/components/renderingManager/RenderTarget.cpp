@@ -407,24 +407,20 @@ namespace vke {
     return m_temporalTarget.get();
   }
 
-  void RenderTarget::setFogWanted(const bool wanted)
+  void RenderTarget::setFogWanted(const bool wanted,
+                                  const FogDetail detail)
   {
-    if (!wanted)
+    if (m_fogTarget && (!wanted || m_fogTarget->getGrid() != fogGrid(m_extent.width, m_extent.height, detail)))
     {
-      if (m_fogTarget)
-      {
-        // Copied rather than moved, so the target still holds it if retire throws
-        m_logicalDevice->retire(m_fogTarget);
-        m_fogTarget.reset();
-      }
-
-      return;
+      // Copied rather than moved, so the target still holds it if retire throws
+      m_logicalDevice->retire(m_fogTarget);
+      m_fogTarget.reset();
     }
 
-    if (!m_fogTarget)
+    if (wanted && !m_fogTarget)
     {
       m_fogTarget = std::make_shared<FogTarget>(m_logicalDevice, *m_layouts, m_extent,
-                                                m_velocityTarget->getDepthImageView());
+                                                m_velocityTarget->getDepthImageView(), detail);
     }
   }
 

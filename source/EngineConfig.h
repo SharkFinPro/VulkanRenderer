@@ -79,6 +79,10 @@ namespace vke {
       // Samples of the views' scene passes: automatic takes 4 only while a view shades forward.
       // RenderingManager::setMultisampling changes it at runtime.
       Multisampling multisampling = Multisampling::automatic;
+      // Whether alpha blended particles are sorted back to front for each view; off saves the sort passes and memory,
+      // and overlapping particles may blend in the wrong order. RenderingManager::setParticleSorting changes it at
+      // runtime.
+      bool sortParticles = true;
     } rendering;
 
     struct Memory {

@@ -31,7 +31,8 @@ and update it in the same change when that behavior moves. The pick request book
 - The cursor comes from `ImGui::GetIO().MousePos`, an absolute screen coordinate once viewports are enabled, rather
   than the main window's own cursor position. It is compared against an equally absolute viewport position
   `RenderingManager` sets, then the offset is scaled by the picking image's extent over the size the image is
-  displayed at, since window coordinates aren't pixels on high-density displays.
+  displayed at, since window coordinates aren't pixels on high-density displays and a view may be
+  [rendered below its shown size](rendering.md#render-resolution).
 
 A [two-sided object](rendering.md#two-sided-objects) is picked from both sides, and so is any `texturedPlane`; any
 other is picked only where its front faces draw.

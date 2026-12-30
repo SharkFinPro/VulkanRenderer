@@ -1,10 +1,10 @@
+#include "../common/frameTimes.h"
 #include "../common/gui.h"
 #include "../common/multisampling.h"
 #include "../common/pipelineGui.h"
 #include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/renderingManager/PostProcess.h>
-#include <source/components/profiler/Profiler.h>
 #include <source/components/renderingManager/View.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -22,9 +22,9 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
-#include <map>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 void setupScene(const vke::VulkanEngine& renderer,
                 std::vector<std::shared_ptr<vke::RenderObject>>& objects,
@@ -322,8 +322,40 @@ namespace {
     int taaToggleFrames = 0;
     int fogToggleFrames = 0;
     bool orbitCamera = false;
+    int fogDetailToggleFrames = 0;
+    vke::RenderResolution resolution;
+    int resolutionToggleFrames = 0;
     vke::ViewShading shading = vke::ViewShading::deferred;
   };
+
+  // Reads --render-scale F, --render-height N and the hidden --resolution-toggle N (switch the views between that
+  // resolution, half the shown size without one, and the shown size every N frames); false when argv[i] is another flag
+  bool parseResolutionFlag(const int argc,
+                           char** argv,
+                           int& i,
+                           PostFlags& flags)
+  {
+    const std::string flag = argv[i];
+
+    if (flag == "--render-scale")
+    {
+      flags.resolution.scale = parseNonNegative(flagValue(argc, argv, i), "--render-scale");
+    }
+    else if (flag == "--render-height")
+    {
+      flags.resolution.targetHeight = static_cast<uint32_t>(parseFrameCount(flagValue(argc, argv, i), "--render-height"));
+    }
+    else if (flag == "--resolution-toggle")
+    {
+      flags.resolutionToggleFrames = parseFrameCount(flagValue(argc, argv, i), "--resolution-toggle");
+    }
+    else
+    {
+      return false;
+    }
+
+    return true;
+  }
 
   // Reads any of the shading, post processing, bloom and motion flags; false when argv[i] is another flag
   bool parsePostFlags(const int argc,
@@ -352,7 +384,15 @@ namespace {
       return true;
     }
 
-    return parseShadingFlag(argv[i], flags.shading)
+    if (std::string(argv[i]) == "--fog-detail-toggle")
+    {
+      flags.fogDetailToggleFrames = parseFrameCount(flagValue(argc, argv, i), "--fog-detail-toggle");
+
+      return true;
+    }
+
+    return parseResolutionFlag(argc, argv, i, flags)
+      || parseShadingFlag(argv[i], flags.shading)
       || parsePostProcessFlag(argc, argv, i, flags.settings)
       || parseBloomFlag(argc, argv, i, flags.settings.bloom, flags.bloomToggleFrames)
       || parseTaaFlag(argc, argv, i, flags.settings.taa)
@@ -430,6 +470,32 @@ namespace {
     r3d->renderSwordfern(props.fern);
   }
 
+  // The resolution and the fog's detail, switched every so many frames (0 = never) while frames are in flight
+  void toggleQualityEvery(vke::View& view,
+                          const PostFlags& flags,
+                          const int frame)
+  {
+    const auto due = [frame](const int toggleFrames) {
+      return toggleFrames > 0 && frame != 0 && frame % toggleFrames == 0;
+    };
+
+    if (due(flags.resolutionToggleFrames))
+    {
+      const vke::RenderResolution low = flags.resolution == vke::RenderResolution{}
+        ? vke::RenderResolution{ .scale = 0.5f }
+        : flags.resolution;
+
+      view.setRenderResolution(view.getRenderResolution() == low ? vke::RenderResolution{} : low);
+    }
+
+    if (due(flags.fogDetailToggleFrames))
+    {
+      vke::PostProcessSettings settings = view.getPostProcessSettings();
+      settings.fog.detail = settings.fog.detail == vke::FogDetail::full ? vke::FogDetail::low : vke::FogDetail::full;
+      view.setPostProcessSettings(settings);
+    }
+  }
+
   // Every toggleFrames frames (0 = never) flips the view's bloom, TAA and fog, which build or retire their images while
   // frames are in flight
   void toggleEffectsEvery(vke::View& view,
@@ -470,6 +536,8 @@ namespace {
     PostFlags post;
     bool raster = false;
     bool secondView = false;
+    // Hidden: 0 runs until the window closes, N prints the GPU times after N frames and exits
+    int frames = 0;
     float lightRange = 0.0f;
     bool sun = false;
     int cascades = 0;
@@ -478,78 +546,7 @@ namespace {
     float shadowFilterRadius = vke::s_defaultShadowFilterRadius;
     glm::vec3 sunDirection { 0.4f, -1.0f, 0.3f };
     MultisamplingFlags multisampling;
-    // Ends after this many frames and prints the GPU times; 0 = until the window is closed
-    uint32_t frames = 0;
   };
-
-  // --msaa, --msaa-toggle or --frames; false when argv[i] is another flag
-  bool parseRunFlag(const int argc,
-                    char** argv,
-                    int& i,
-                    Options& options)
-  {
-    if (parseMultisamplingFlag(argc, argv, i, options.multisampling))
-    {
-      return true;
-    }
-
-    if (std::string(argv[i]) != "--frames" || i + 1 >= argc)
-    {
-      return false;
-    }
-
-    options.frames = static_cast<uint32_t>(std::stoul(argv[++i]));
-
-    return true;
-  }
-
-  // Every GPU span's time of each frame reported, by name; empty without GPU timing
-  struct GpuTimes {
-    std::map<std::string, std::vector<double>> spans;
-    uint64_t lastFrame = 0;
-  };
-
-  void recordGpuTimes(const vke::FrameStatistics& statistics,
-                      GpuTimes& times)
-  {
-    if (!statistics.gpu.available || statistics.frameNumber == times.lastFrame)
-    {
-      return;
-    }
-
-    times.lastFrame = statistics.frameNumber;
-    times.spans["frame"].push_back(statistics.gpu.frameMilliseconds);
-
-    std::map<std::string, double> sums;
-
-    for (const vke::TimingSpan& span : statistics.gpu.spans)
-    {
-      sums[std::string(span.name)] += span.durationMilliseconds;
-    }
-
-    for (const auto& [name, milliseconds] : sums)
-    {
-      times.spans[name].push_back(milliseconds);
-    }
-  }
-
-  void reportRun(const vke::VulkanEngine& renderer,
-                 GpuTimes& times)
-  {
-    const auto renderingManager = renderer.getRenderingManager();
-    const auto memory = renderingManager->getProfiler()->getFrameStatistics().memory.deviceLocalUsageBytes;
-
-    std::cout << "Samples: " << vk::to_string(renderingManager->getSampleCount()) << ", device local memory: "
-              << static_cast<double>(memory) / (1024.0 * 1024.0) << " MiB\nGPU time (median):";
-
-    for (auto& [name, milliseconds] : times.spans)
-    {
-      std::ranges::sort(milliseconds);
-      std::cout << ' ' << name << ' ' << milliseconds[milliseconds.size() / 2] << " ms;";
-    }
-
-    std::cout << std::endl;
-  }
 
   int parseCascadeCount(const std::string& text)
   {
@@ -611,6 +608,10 @@ namespace {
     {
       options.lightRange = std::stof(flagValue(argc, argv, i));
     }
+    else if (flag == "--frames")
+    {
+      options.frames = parseFrameCount(flagValue(argc, argv, i), "--frames");
+    }
     else if (flag == "--cascades")
     {
       options.cascades = parseCascadeCount(flagValue(argc, argv, i));
@@ -640,7 +641,8 @@ namespace {
   // --raster turns ray tracing off; --second-view adds a view far from the first, with a camera of its own, that
   // looks at a pillar whose sun shadow only that view's cascades reach; --tonemap clamp|reinhard|aces|neutral picks
   // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
-  // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
+  // --auto-exposure measures the scene to set it; --render-scale F and --render-height N lower the resolution the
+  // views are rendered at, and --fog-detail low|full picks the fog's froxel grid; --bloom turns the views' bloom on, --bloom-intensity F and
   // --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view NAME (velocity,
   // gbufferNormal...) shows a buffer; --forward shades the views forward
   Options parseOptions(const int argc,
@@ -650,7 +652,7 @@ namespace {
 
     for (int i = 1; i < argc; i++)
     {
-      if (!parseRunFlag(argc, argv, i, options) && !parsePostFlags(argc, argv, i, options.post) &&
+      if (!parseMultisamplingFlag(argc, argv, i, options.multisampling) && !parsePostFlags(argc, argv, i, options.post) &&
           !parseSwitchFlag(argv[i], options))
       {
         parseLightFlag(argc, argv, i, options);
@@ -696,7 +698,8 @@ namespace {
       .name = "Scene View",
       .camera = viewCamera(options.post, renderer),
       .shading = options.post.shading,
-      .postProcess = options.post.settings
+      .postProcess = options.post.settings,
+      .resolution = options.post.resolution
     });
 
     // A camera of its own, 190 units from the first view's, looking along +z at the pillar of setupScene
@@ -706,7 +709,7 @@ namespace {
 
       views.second = renderer.getRenderingManager()->createView(
         { .name = "Second View", .camera = camera, .shading = options.post.shading,
-          .postProcess = options.post.settings });
+          .postProcess = options.post.settings, .resolution = options.post.resolution });
 
       // Half the window, so the view is wide enough to show the pillar and its shadow
       renderer.getImGuiInstance()->setRightDockPercent(0.5f);
@@ -725,10 +728,10 @@ namespace {
   {
     const auto gui = renderer.getImGuiInstance();
     const auto renderingManager = renderer.getRenderingManager();
-    GpuTimes gpuTimes;
     int frame = 0;
+    FrameTimes times;
 
-    while (renderer.isActive() && (options.frames == 0 || frame < static_cast<int>(options.frames)))
+    while (renderer.isActive() && (options.frames == 0 || frame < options.frames))
     {
       toggleMultisampling(*renderingManager, options.multisampling, static_cast<uint32_t>(frame));
 
@@ -740,16 +743,18 @@ namespace {
 
       animateScene(options.post, sceneView, objects, motionProps, renderer, frame);
 
+      toggleQualityEvery(sceneView, options.post, frame);
+
       toggleEffectsEvery(sceneView, options.post, frame++);
 
       renderScene(renderer, gui, objects, lights);
 
-      recordGpuTimes(renderingManager->getProfiler()->getFrameStatistics(), gpuTimes);
+      times.record(renderer);
     }
 
     if (options.frames != 0)
     {
-      reportRun(renderer, gpuTimes);
+      times.print();
     }
   }
 

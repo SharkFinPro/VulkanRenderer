@@ -307,6 +307,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/View.h
   components/renderingManager/ViewMask.h
   components/renderingManager/ViewRules.h
+  components/renderingManager/RenderResolution.h
 
   # Upload Queue
   components/uploadQueue/UploadQueue.cpp

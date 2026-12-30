@@ -130,6 +130,13 @@ namespace vke {
 
     [[nodiscard]] bool isStaticShadowCasterMergingEnabled() const;
 
+    // Whether the particles of alpha blended systems are sorted per view (EngineConfig::Rendering::sortParticles). Off,
+    // they are drawn in the simulation's order, no sort is recorded and the sort lists are given up. Safe between
+    // frames; takes effect from the next frame.
+    void setParticleSorting(bool sorts);
+
+    [[nodiscard]] bool isParticleSortingEnabled() const;
+
     // How finely models are drawn (EngineConfig::Rendering::levelOfDetail). Safe between frames; takes effect from the
     // next frame. Turned on at runtime, the models loaded before get their levels over the following frames.
     void setLevelOfDetail(const LevelOfDetail& levelOfDetail);
@@ -295,10 +302,10 @@ namespace vke {
     // Draws the button over the view's image that takes its mouse presses, and updates the view's hover, focus and drag
     void updateGuiWindowViewInput(View& view);
 
-    // Gives the view's target images of the extent, which is not zero, without idling the device
+    // Gives the view's target images of the size rendered for the shown one, which is not zero, without idling the device
     // (View::resizeRenderTarget). Returns whether the view can be rendered, which it can't without memory for them.
     [[nodiscard]] bool resizeView(View& view,
-                                  vk::Extent2D extent) const;
+                                  vk::Extent2D shown) const;
 
     void recordOffscreenCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
                                       const std::shared_ptr<LightingManager>& lightingManager,
