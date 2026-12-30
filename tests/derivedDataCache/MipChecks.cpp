@@ -5,6 +5,7 @@
 #include "source/components/assets/textures/MipChain.h"
 #include "source/utilities/JobPool.h"
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -15,6 +16,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -33,11 +35,11 @@ namespace {
     Bytes bytes { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                   static_cast<unsigned char>(width & 0xff), static_cast<unsigned char>(width >> 8),
                   static_cast<unsigned char>(height & 0xff), static_cast<unsigned char>(height >> 8), 32, 8 };
-    std::mt19937 random(seed);
+    std::mt19937 numbers(seed);
 
     for (size_t i = 0; i < static_cast<size_t>(width) * height * 4; ++i)
     {
-      bytes.push_back(static_cast<unsigned char>(random()));
+      bytes.push_back(static_cast<unsigned char>(numbers()));
     }
 
     return bytes;
@@ -198,31 +200,151 @@ namespace {
     loader.cache->cancel();
   }
 
-  // Whole entries of the file's key that are no chains of this kind
+  // What an entry of a chain says of itself, with sections of the sizes these levels have
+  struct ForgedMips {
+    vke::CacheInfo info;
+    std::vector<Bytes> sections;
+
+    ForgedMips(const uint32_t width,
+               const uint32_t height)
+      : info { width, height, vke::mipLevelCount(width, height),
+               static_cast<uint32_t>(vke::CachedPixelFormat::rgba8) }
+    {
+      for (uint32_t level = info[2]; level-- > 0;)
+      {
+        sections.emplace_back(static_cast<size_t>(vke::mipLevelBytes(width, height, level)));
+      }
+    }
+
+    // Takes the place of the key's entry, with a header that says all is well
+    [[nodiscard]] bool store(const DerivedDataCache& cache,
+                             const CacheKey& key) const
+    {
+      vke::CacheEntry entry { .key = key, .info = info, .sections = {}, .owner = {} };
+
+      for (const Bytes& section : sections)
+      {
+        entry.sections.emplace_back(section);
+      }
+
+      return vke::writeCacheFile(cache.pathOf(key), entry, {}) == vke::CacheWriteResult::written;
+    }
+  };
+
+  // Whole entries of the file's key that are no chain a texture could have. Each differs in one thing from one that is,
+  // so that no other check refuses it.
   void checkHostileMips(const TestDirectory& directory,
                         vke::JobPool& pool)
   {
     const auto path = directory.path() / "hostile.tga";
     writeFile(path, makeTga(256, 200, 2));
 
-    const std::optional<CacheKey> key = vke::mipCacheKey(path.string(), MipEncoding::linear);
-    const auto cache = openCache(directory.cachePath() / "hostileCache", pool);
-    const std::vector<Bytes> sections(9, Bytes(4));
-    const auto store = [&](const vke::CacheInfo& info) {
-      vke::CacheEntry other { .key = *key, .info = info, .sections = {}, .owner = {} };
+    const vke::TextureSource source { .path = path.string(),
+                                      .cache = openCache(directory.cachePath() / "hostileCache", pool) };
+    const std::optional<CacheKey> key = vke::mipCacheKey(source.path, MipEncoding::linear);
 
-      for (const Bytes& section : sections)
-      {
-        other.sections.emplace_back(section);
-      }
+    const auto accepts = [&](const ForgedMips& forged, const uint32_t maxDimension = 4096) {
+      check(forged.store(*source.cache, *key), "the entry is written");
 
-      return vke::writeCacheFile(cache->pathOf(*key), other, {}) == vke::CacheWriteResult::written &&
-             vke::readCachedMips(*cache, *key, 4096, {}).empty();
+      return !vke::readCachedMips(source, *key, maxDimension, {}).empty();
     };
 
-    check(store({ 256, 200, 9, 0 }) && store({ 256, 200, 9, 1 }) && store({ 0, 0, 9, 0 }) &&
-          store({ 0xFFFFFFFF, 0xFFFFFFFF, 32, 0 }) && store({ 256, 200, 0xFFFFFFFF, 0 }),
-          "an entry whose sections are not the levels it names is not used");
+    const auto acceptsChange = [&](auto&& change) {
+      ForgedMips forged(256, 200);
+      change(forged);
+
+      return accepts(forged);
+    };
+
+    check(acceptsChange([](auto&) {}), "the entry is fine before it is changed");
+    check(accepts({ 256, 200 }, 256) && !accepts({ 256, 200 }, 255) && !accepts({ 200, 256 }, 255),
+          "one larger than the device allows is not used");
+    check(!acceptsChange([](auto& forged) { forged.info[3] = 1; }), "nor one of another pixel format");
+    check(!acceptsChange([](auto& forged) { forged.info[2] = 8; }) &&
+          !acceptsChange([](auto& forged) { forged.info[2] = 0xFFFFFFFF; }), "nor another number of levels");
+    check(!acceptsChange([](auto& forged) { forged.sections.pop_back(); }) &&
+          !acceptsChange([](auto& forged) { forged.sections.emplace_back(4); }), "nor another number of sections");
+    check(!acceptsChange([](auto& forged) { forged.info[0] = 255; }) &&
+          !acceptsChange([](auto& forged) { forged.info[1] = 201; }), "nor another size than its levels have");
+    check(!accepts({ 0, 200 }) && !accepts({ 256, 0 }), "nor one without texels");
+
+    bool refused = true;
+
+    for (size_t section = 0; section < ForgedMips(256, 200).sections.size(); ++section)
+    {
+      refused = refused && !acceptsChange([section](auto& forged) { forged.sections[section].push_back(0); }) &&
+                !acceptsChange([section](auto& forged) { forged.sections[section].pop_back(); });
+    }
+
+    check(refused, "nor one with a level that is longer or shorter");
+    source.cache->cancel();
+  }
+
+  // A chain that is one, but not of the size the texture has: it must be made again, not fail a file that is fine
+  void checkOtherSize(const TestDirectory& directory,
+                      vke::JobPool& pool)
+  {
+    const auto path = directory.path() / "otherSize.tga";
+    writeFile(path, makeTga(256, 200, 2));
+
+    const vke::TextureSource source { .path = path.string(), .width = 256, .height = 200,
+                                      .cache = openCache(directory.cachePath() / "otherSizeCache", pool) };
+    const std::optional<CacheKey> key = vke::mipCacheKey(source.path, MipEncoding::linear);
+    const MipChain whole = vke::loadMipChain({ .path = source.path }, 4096, MipEncoding::linear);
+    bool same = true;
+    bool replaced = true;
+
+    for (const auto& [width, height] : { std::pair { 128u, 200u }, std::pair { 256u, 100u } })
+    {
+      check(ForgedMips(width, height).store(*source.cache, *key), "the entry is written");
+
+      MipChain chain;
+      const bool failed = throws([&] { chain = vke::loadMipChain(source, 4096, MipEncoding::linear); });
+      same = same && !failed && matches(chain, whole, 0, whole.getLevelCount());
+      check(waitForCache(*source.cache), "the cache comes to rest");
+      replaced = replaced && matches(vke::readCachedMips(source, *key, 4096, {}), whole, 0, whole.getLevelCount());
+    }
+
+    check(same, "an entry of another size than the texture's is not used");
+    check(replaced, "and is replaced");
+    source.cache->cancel();
+  }
+
+  void checkPaths(const TestDirectory& directory,
+                  vke::JobPool& pool)
+  {
+    const auto images = directory.path() / "paths";
+    std::filesystem::create_directories(images / "sub");
+    writeFile(images / "a.tga", makeTga(200, 200, 6));
+
+    const auto cache = openCache(directory.cachePath() / "pathsCache", pool);
+    static_cast<void>(Loader { cache, (images / "a.tga").string() }.load());
+    check(Loader { cache, (images / "sub" / ".." / "." / "a.tga").string() }.hits(),
+          "another spelling of a path finds the same entry");
+
+    // A directory link/.. that is not the one the link is in, with a file of the same name, size and time
+    std::filesystem::create_directories(images / "other" / "target");
+    writeFile(images / "other" / "a.tga", makeTga(200, 200, 7));
+    std::filesystem::last_write_time(images / "other" / "a.tga", std::filesystem::last_write_time(images / "a.tga"));
+
+    std::error_code error;
+    std::filesystem::create_directory_symlink(images / "other" / "target", images / "link", error);
+
+    if (!error)
+    {
+      const std::string through = (images / "link" / ".." / "a.tga").string();
+      const MipChain direct = vke::loadMipChain({ .path = (images / "a.tga").string() }, 4096, MipEncoding::linear);
+      const MipChain linked = vke::loadMipChain({ .path = through }, 4096, MipEncoding::linear);
+      const auto fresh = openCache(directory.cachePath() / "linkCache", pool);
+
+      // What a link's .. is differs between systems. What is read must be what the system opens under each path.
+      check(matches(Loader { fresh, through }.load(), linked, 0, linked.getLevelCount()) &&
+            matches(Loader { fresh, (images / "a.tga").string() }.load(), direct, 0, direct.getLevelCount()) &&
+            matches(Loader { fresh, through }.load(), linked, 0, linked.getLevelCount()),
+            "a path through a link never has the entry of another file");
+      fresh->cancel();
+    }
+
     cache->cancel();
   }
 
@@ -246,11 +368,9 @@ namespace {
     std::filesystem::last_write_time(path, time + std::chrono::seconds(2));
     check(!loader.hits() && loader.hits(), "one that was only touched is read once more");
 
-    // The one change that size and time do not show: the documented limit of not reading the file
     writeFile(path, makeTga(200, 200, 5));
     std::filesystem::last_write_time(path, time + std::chrono::seconds(2));
-    check(loader.hits() && matches(loader.load(), changed, 0, changed.getLevelCount()),
-          "one replaced with its size and time kept is not noticed");
+    check(!loader.hits() && loader.hits(), "one replaced with its size and time kept is noticed by its samples");
 
     writeFile(path, makeTga(200, 201, 5));
     check(throws([&] {
@@ -269,6 +389,78 @@ namespace {
     std::filesystem::remove(path);
     check(throws([&] { static_cast<void>(loader.load()); }), "and a file that is gone");
     loader.cache->cancel();
+  }
+
+  // Which bytes of a file its stamp covers when its size and time stay
+  void checkSamples(const TestDirectory& directory)
+  {
+    const auto path = directory.path() / "samples.tga";
+    const Bytes original = makeTga(200, 200, 8);
+    writeFile(path, original);
+    const auto time = std::filesystem::last_write_time(path);
+    const std::optional<CacheKey> key = vke::mipCacheKey(path.string(), MipEncoding::linear);
+
+    const auto notices = [&](const size_t at) {
+      Bytes changed = original;
+      changed[at] ^= 1;
+      writeFile(path, changed);
+      std::filesystem::last_write_time(path, time);
+
+      return vke::mipCacheKey(path.string(), MipEncoding::linear) != key;
+    };
+
+    const size_t half = vke::s_mipSampleBytes / 2;
+    const size_t middle = original.size() / 2;
+    const size_t end = original.size();
+
+    check(notices(0) && notices(2 * half - 1), "a change at the start of a file is noticed");
+    check(notices(middle - half + 1) && notices(middle + half - 1), "in its middle");
+    check(notices(end - 2 * half) && notices(end - 1), "and at its end");
+    // The documented limit of not reading all of the file
+    check(!notices(4 * half) && !notices(end - 4 * half), "but not one in between");
+
+    bool all = true;
+
+    for (const size_t size : { size_t { 1 }, 2 * half, 6 * half })
+    {
+      const Bytes small(size);
+      writeFile(path, small);
+      std::filesystem::last_write_time(path, time);
+      const std::optional<CacheKey> before = vke::mipCacheKey(path.string(), MipEncoding::linear);
+
+      for (size_t at = 0; at < size; at += 511)
+      {
+        Bytes changed = small;
+        changed[at] = 1;
+        writeFile(path, changed);
+        std::filesystem::last_write_time(path, time);
+        all = all && before && vke::mipCacheKey(path.string(), MipEncoding::linear) != before;
+      }
+    }
+
+    check(all, "a small file is covered whole");
+    writeFile(path, {});
+    check(vke::mipCacheKey(path.string(), MipEncoding::linear).has_value(), "and an empty one has a key too");
+    check(!vke::mipCacheKey(directory.path().string(), MipEncoding::linear), "but not a directory");
+  }
+
+  // The file is another one by the time its levels are made
+  void checkChangeWhileDecoding(const TestDirectory& directory,
+                                vke::JobPool& pool)
+  {
+    const auto path = directory.path() / "decoding.tga";
+    writeFile(path, makeTga(200, 200, 9));
+
+    const vke::TextureSource source { .path = path.string(),
+                                      .cache = openCache(directory.cachePath() / "decodingCache", pool) };
+    const std::optional<CacheKey> before = vke::mipCacheKey(source.path, MipEncoding::linear);
+    const MipChain chain = vke::loadMipChain({ .path = source.path }, 4096, MipEncoding::linear);
+
+    writeFile(path, makeTga(200, 200, 10));
+    vke::cacheMips(source, *before, MipEncoding::linear, chain);
+    check(waitForCache(*source.cache) && !source.cache->find(*before) &&
+          source.cache->getStatistics().entriesDropped == 1, "levels of a file that changed meanwhile are not stored");
+    source.cache->cancel();
   }
 
   void checkSmallImage(const TestDirectory& directory,
@@ -295,7 +487,11 @@ void checkMipCache()
   checkPartialReads(directory, pool);
   checkMipDamage(directory, pool);
   checkHostileMips(directory, pool);
+  checkOtherSize(directory, pool);
+  checkPaths(directory, pool);
   checkChangedSource(directory, pool);
+  checkSamples(directory);
+  checkChangeWhileDecoding(directory, pool);
   checkSmallImage(directory, pool);
 }
 

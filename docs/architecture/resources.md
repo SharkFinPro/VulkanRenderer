@@ -333,13 +333,18 @@ covered by the headless test `derivedDataCache` (`--time` prints what its steps 
   any time.
 - **It never makes anything fail.** A directory that cannot be created means no cache. After the first write that fails
   (a full disk, a directory that is read only) nothing more is stored in that run, and reading goes on. Either says so
-  in one line of the log. A damaged or foreign file counts as none, and is replaced.
+  in one line of the log. A damaged or foreign file counts as none, and is replaced; so does an entry that is whole but
+  not what the texture or model needs, another size included, and one there is no memory for. What is not a regular file
+  is never waited for (`RegularFile`).
 - **Keys.** An entry's name says what it is of and its stamp which state of that, so a changed asset replaces its own
   entry instead of leaving one behind.
-  - A texture's name is its absolute path and `MipEncoding`, and its stamp the file's size and time of last change, read
-    before the file is, and `s_mipChainVersion`. So a file replaced by one of the same size *and* time is not noticed.
-    Reading the file to hash it would be, but takes as long as reading the levels does. After such a change, delete the
-    directory or touch the file.
+  - A texture's name is the path the system finds its file by, links resolved, and `MipEncoding`, so no spelling of a
+    path has another file's entry. Its stamp is the file's size, its time of last change, a hash of 4 KiB at its start,
+    middle and end, and `s_mipChainVersion`. The samples are for uncompressed images, whose size says nothing, and for
+    installers and copies that give files a fixed time. What is not noticed is a change between the samples that keeps
+    the size *and* the time: touch the file after one, or clear the cache. Hashing all of the file would notice it, but
+    takes as long as reading the levels does. The stamp is taken before the file is decoded and again after, and nothing
+    is stored when it changed.
   - A model's name is a hash of the positions, normals, texture coordinates and indices, which are in memory anyway: 1.5
     ms for 500,000 triangles, whose levels take 0.7 s to make. So models from files and `createModel` are stored alike,
     and equal ones once. Its stamp is `modelLodVersion`: the simplifier's version, every constant, and a version of the

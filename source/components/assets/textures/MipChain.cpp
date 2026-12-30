@@ -513,14 +513,11 @@ namespace vke {
       return {};
     }
 
-    // The file's state from before it is read, so that levels of what replaces it meanwhile do not pass for its own
+    // Of the file before it is read
     const std::optional<CacheKey> key = source.cache ? mipCacheKey(source.path, encoding) : std::nullopt;
 
-    if (MipChain cached = key ? readCachedMips(*source.cache, *key, maxDimension, work.needed) : MipChain {};
-        !cached.empty())
+    if (MipChain cached = key ? readCachedMips(source, *key, maxDimension, work.needed) : MipChain {}; !cached.empty())
     {
-      requireSize(source, cached.getWidth(), cached.getHeight());
-
       return cached;
     }
 
@@ -531,7 +528,7 @@ namespace vke {
 
     if (key && !chain.empty())
     {
-      cacheMips(*source.cache, *key, chain);
+      cacheMips(source, *key, encoding, chain);
     }
 
     return chain;
