@@ -161,6 +161,8 @@ namespace vke {
     // Gives levels that must be made uncompressed, whatever the source says, and leaves it to a later call to make and
     // cache the compressed ones
     bool interim = false;
+    // Whether levels that had to be made go to the cache
+    bool stores = true;
 
     [[nodiscard]] bool isCancelled() const
     {

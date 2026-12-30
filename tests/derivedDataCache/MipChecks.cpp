@@ -502,6 +502,25 @@ namespace {
     source.cache->cancel();
   }
 
+  // As a palette reads a compressed texture, of whose file the cache has uncompressed levels already or not
+  void checkNotStored(const std::filesystem::path& path,
+                      const std::shared_ptr<vke::DerivedDataCache>& cache)
+  {
+    const auto other = path.parent_path() / "notStored.tga";
+    writeFile(other, makeTga(300, 200, 12));
+
+    const auto before = cache->getStatistics();
+    const MipChain found = vke::loadMipChain({ .path = path.string(), .cache = cache }, 4096, MipEncoding::linear,
+                                             { .stores = false });
+    const MipChain made = vke::loadMipChain({ .path = other.string(), .cache = cache }, 4096, MipEncoding::linear,
+                                            { .stores = false });
+
+    check(waitForCache(*cache), "the cache comes to rest again");
+    check(cache->getStatistics().hits == before.hits + 1 && !found.empty(), "levels not to be stored are found");
+    check(cache->getStatistics().entriesWritten == before.entriesWritten && made.getFinestLevel() == 0,
+          "or made, and the cache is left as it was");
+  }
+
   // Entries of compressed and uncompressed levels of one file, each found by what asks for it
   void checkCompressed(const TestDirectory& directory,
                        vke::JobPool& pool)
@@ -537,6 +556,7 @@ namespace {
           vke::mipLevelBytes(300, 200, 2, vke::MipFormat::bc3), "and read as far as needed");
     check(matches(load(vke::TextureCompression::none), uncompressed, 0, uncompressed.getLevelCount()) &&
           cache->getStatistics().entriesWritten == 2, "without taking the place of the others");
+    checkNotStored(path, cache);
     cache->cancel();
   }
 

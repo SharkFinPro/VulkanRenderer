@@ -554,13 +554,13 @@ namespace vke {
     if (compresses)
     {
       // The cache takes whole chains only
-      const uint32_t levels = key ? chain.getLevelCount()
+      const uint32_t levels = key && work.stores ? chain.getLevelCount()
                                   : neededMipLevels(chain.getWidth(), chain.getHeight(), work.needed, format);
 
       chain = compressMips(chain, format, levels, work);
     }
 
-    if (key && !chain.empty())
+    if (key && work.stores && !chain.empty())
     {
       cacheMips(source, *key, encoding, chain);
     }

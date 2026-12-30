@@ -353,7 +353,8 @@ namespace vke {
       .logicalDevice = m_logicalDevice,
       .commandPool = *m_commandPool,
       .descriptorAllocator = m_descriptorAllocator,
-      .layout = *m_volumeMaterialDescriptorSetLayout
+      .layout = *m_volumeMaterialDescriptorSetLayout,
+      .jobPool = m_jobPool
     };
 
     if (!m_defaultVolumePalette)

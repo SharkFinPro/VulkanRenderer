@@ -16,6 +16,7 @@ namespace vke {
 
   class DescriptorAllocator;
   class DescriptorSet;
+  class JobPool;
   class LogicalDevice;
   class Texture2DArray;
 
@@ -35,6 +36,8 @@ namespace vke {
     vk::CommandPool commandPool;
     std::shared_ptr<DescriptorAllocator> descriptorAllocator;
     vk::DescriptorSetLayout layout;
+    // Shares the work of reading textures again. Expired is fine.
+    std::weak_ptr<JobPool> jobPool;
   };
 
   // A volume surface's materials as the shader reads them: an albedo array and a specular array (layer i is material
