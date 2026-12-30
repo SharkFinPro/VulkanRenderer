@@ -776,7 +776,7 @@ namespace vke {
 
     m_logicalDevice->retireHandles(std::move(current));
     current = std::move(next);
-    m_sortBufferInfos[currentFrame] = { .buffer = *current.buffer, .offset = 0, .range = bytes };
+    m_sortBufferInfos[currentFrame] = vk::DescriptorBufferInfo{ .buffer = *current.buffer, .offset = 0, .range = bytes };
 
     m_descriptorSet->updateDescriptorSet(currentFrame, [this, currentFrame](const vk::DescriptorSet set, size_t)
     {

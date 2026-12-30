@@ -706,9 +706,9 @@ namespace {
       },
       .rendering {
         .rayTracingEnabled = !options.raster,
-        .multisampling = options.multisampling.choice,
         .shadowQuality = options.shadowQuality,
-        .lightingDetail = options.lightingDetail
+        .lightingDetail = options.lightingDetail,
+        .multisampling = options.multisampling.choice
       }
     };
 

@@ -780,9 +780,9 @@ namespace {
         .rayTracingEnabled = !options.raster,
         .presentMode = vke::PresentMode::mailbox,
         .shadowMapLimits = limitsOf(options.shadowMaps),
-        .multisampling = options.multisampling.choice,
         .shadowQuality = options.shadowQuality,
-        .lightingDetail = options.lightingDetail
+        .lightingDetail = options.lightingDetail,
+        .multisampling = options.multisampling.choice
       }
     };
   }
