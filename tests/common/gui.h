@@ -679,8 +679,11 @@ inline void displayFrameCounts(const vke::FrameStatistics& statistics)
   ImGui::Text("Pending uploads %.2f MiB", statistics.pendingUploadBytes / mebibyte);
 
   const auto& residency = statistics.residency;
-  ImGui::Text("Texture levels %.1f / %.1f MiB, %u textures blurred", memory.textureResidentBytes / mebibyte,
+  ImGui::Text("Texture levels %.1f / %.1f MiB, %u textures and models short of levels", memory.textureResidentBytes / mebibyte,
               memory.textureFullBytes / mebibyte, residency.belowDemand);
+
+  ImGui::Text("Geometry %.1f / %.1f MiB, %u objects coarser than chosen", memory.geometryResidentBytes / mebibyte,
+              memory.geometryFullBytes / mebibyte, residency.coarserObjects);
 }
 
 // A combo over the names of an enum's values; returns whether the choice changed

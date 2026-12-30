@@ -1,8 +1,8 @@
 // Loads a configurable amount of high-resolution geometry and textures, to reproduce and measure device memory
 // pressure. Flags: --models N, --triangles T (per model), --textures N, --texture-size S, --objects-per-model K,
 // --spread F, --frames N (0 = interactive), --warmup N, --raster (ray tracing off), --budget-mib M (0 = automatic),
-// --reload (after the frames, releases the scene, loads it again before another frame and runs the frames once more, so
-// a scene that fits once but not twice needs its models' memory back at once. Released textures keep theirs until a
+// --reload (after the frames, releases the scene, loads it again before another frame and runs the frames once more,
+// so a scene that fits once but not twice needs its models' memory back at once. Released textures keep theirs until a
 // frame is rendered, so the models and two sets of the textures must fit, or the exit code is 3), --lod-pixels P (the
 // levels of detail's error in pixels; 0 = off), --finest-lod N, --model PATH (that file, scaled to the spheres' size,
 // in place of them), --floor (under the objects, for their shadows), --outline (around every object), --dolly (scripts
@@ -10,16 +10,21 @@
 // (instead, it flies low over all rows and back once in the measured frames), --turn (it turns around once, over the
 // middle of the rows), --mirror (it looks away from all objects, into a mirror), --no-residency (textures keep every
 // level, whatever the budget), --max-texture N (no texture holds a mip level with a larger side), --fps N (caps the
-// frame rate, so that the camera moves as in play), --texture-floor (loads only the coarsest mip levels), --refine-at N
-// (the frame that asks for all of them, while frames go on), --cycle-levels N (asks for other levels of every texture
-// each N frames, and for all of them for the last third of the measured frames), --texture PATH (that file in place of
-// the generated one), --distinct (another file for each texture and another sphere for each model, as in a real scene;
-// without it the first one that the derived data cache stores serves all others of the run), --cache-dir PATH (the
-// cache's directory, as in every test app; off without it. It is kept, so the second of two runs finds what the first
-// one stored: delete it, or name another one, to measure a run that stores), --no-cache (off all the same). Textures
+// frame rate, so that the camera moves as in play), --texture-floor (loads only the coarsest mip levels), --refine-at
+// N (the frame that asks for all of them, while frames go on), --cycle-levels N (asks for other levels of every
+// texture each N frames, and for all of them for the last third of the measured frames), --texture PATH (that file in
+// place of the generated one), --distinct (another file for each texture and another sphere for each model, as in a
+// real scene; without it the first one that the derived data cache stores serves all others of the run), --model-files
+// (the spheres come from files, which only then let go of their geometry on the CPU once the cache has it),
+// --finest-model-lod N (the GPU holds no finer level of detail of any model), --cycle-models N (each N frames another
+// finest level, and the model itself for the last third of the measured frames), --cache-dir PATH (the cache's
+// directory, as in every test app; off without it. It is kept, so the second of two runs finds what the first one
+// stored: delete it, or name another one, to measure a run that stores), --no-cache (off all the same). Textures
 // beyond the number of objects are loaded but never drawn. Exit codes: 0 success, 1 other error (a texture without the
 // levels it was asked for is one), 2 bad arguments, 3 out of memory.
+#include "../common/ModelFile.h"
 #include "../common/testConfig.h"
+#include "GeometryReport.h"
 #include "LodReport.h"
 #include "ResidencyReport.h"
 #include "TextureLevels.h"
@@ -69,6 +74,7 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <psapi.h>
 #endif
 
 namespace {
@@ -99,6 +105,8 @@ namespace {
     uint32_t refineAt = 0;
     uint32_t cycleLevels = 0;
     uint32_t maxTexture = 0;
+    uint32_t finestModelLod = 0;
+    uint32_t cycleModels = 0;
     uint32_t fps = 0;
     float lodPixels = 1.0f;
     std::string model;
@@ -114,6 +122,7 @@ namespace {
     bool noResidency = false;
     bool textureFloor = false;
     bool distinct = false;
+    bool modelFiles = false;
     bool noCache = false;
   };
 
@@ -141,6 +150,7 @@ namespace {
     uint64_t lastProfiledFrame = 0;
     LodReport lods;
     ResidencyReport residency;
+    GeometryReport geometry;
   };
 
   using Clock = std::chrono::steady_clock;
@@ -188,7 +198,7 @@ namespace {
       uint32_t* value;
     };
 
-    const std::array<Target, 13> targets {{
+    const std::array<Target, 15> targets {{
       { "--models", &options.models },
       { "--triangles", &options.triangles },
       { "--textures", &options.textures },
@@ -201,6 +211,8 @@ namespace {
       { "--refine-at", &options.refineAt },
       { "--cycle-levels", &options.cycleLevels },
       { "--max-texture", &options.maxTexture },
+      { "--finest-model-lod", &options.finestModelLod },
+      { "--cycle-models", &options.cycleModels },
       { "--fps", &options.fps }
     }};
 
@@ -225,7 +237,7 @@ namespace {
       bool* value;
     };
 
-    const std::array<Target, 12> targets {{
+    const std::array<Target, 13> targets {{
       { "--raster", &options.raster },
       { "--reload", &options.reload },
       { "--floor", &options.floor },
@@ -237,6 +249,7 @@ namespace {
       { "--no-residency", &options.noResidency },
       { "--texture-floor", &options.textureFloor },
       { "--distinct", &options.distinct },
+      { "--model-files", &options.modelFiles },
       { "--no-cache", &options.noCache }
     }};
 
@@ -474,6 +487,43 @@ namespace {
     return distinct;
   }
 
+  // The sphere as a file, reused by later runs
+  std::string createSphereFile(const Geometry& sphere,
+                               const uint32_t index)
+  {
+    const auto directory = generatedDirectory() / "models";
+    std::filesystem::create_directories(directory);
+    const auto path = directory / ("sphere_" + std::to_string(sphere.indices.size() / 3) + "_" +
+                                   std::to_string(index) + ".glb");
+
+    if (!std::filesystem::exists(path))
+    {
+      // Renamed into place when complete, so that no run reads a partly written file
+      auto temporary = path;
+      temporary += ".tmp";
+      ModelFile::write(temporary, sphere.vertices, sphere.indices);
+      std::filesystem::rename(temporary, path);
+    }
+
+    return path.string();
+  }
+
+  std::shared_ptr<vke::Model> loadSphere(vke::AssetManager& assets,
+                                         const Options& options,
+                                         const Geometry& sphere,
+                                         const uint32_t index)
+  {
+    const Geometry distinct = options.distinct ? createDistinctSphere(sphere, index) : Geometry {};
+    const Geometry& used = options.distinct ? distinct : sphere;
+
+    if (options.modelFiles)
+    {
+      return assets.loadModel(createSphereFile(used, options.distinct ? index : 0).c_str());
+    }
+
+    return assets.createModel(used.vertices, used.indices);
+  }
+
   uint32_t objectCount(const Options& options)
   {
     return options.models * options.objectsPerModel;
@@ -558,19 +608,8 @@ namespace {
 
     for (uint32_t i = 0; i < options.models; ++i)
     {
-      if (!options.model.empty())
-      {
-        scene.models.push_back(assets.loadModel(options.model.c_str()));
-      }
-      else if (options.distinct)
-      {
-        const Geometry distinct = createDistinctSphere(sphere, i);
-        scene.models.push_back(assets.createModel(distinct.vertices, distinct.indices));
-      }
-      else
-      {
-        scene.models.push_back(assets.createModel(sphere.vertices, sphere.indices));
-      }
+      scene.models.push_back(options.model.empty() ? loadSphere(assets, options, sphere, i)
+                                                   : assets.loadModel(options.model.c_str()));
     }
   }
 
@@ -894,6 +933,33 @@ namespace {
     }
   }
 
+  void cycleModels(vke::AssetManager& assets,
+                   const Options& options,
+                   const uint64_t frameIndex)
+  {
+    if (options.cycleModels > 0 && frameIndex % options.cycleModels == 0)
+    {
+      const bool settles = options.frames > 0 && frameIndex + options.frames / 3 >= measuredEnd(options);
+
+      assets.setFinestModelLod(settles ? 0 : static_cast<uint32_t>(frameIndex / options.cycleModels * 3 % 4));
+    }
+  }
+
+  void addReports(const vke::VulkanEngine& renderer,
+                  const vke::View& view,
+                  const Scene& scene,
+                  const Options& options,
+                  const uint64_t frameIndex,
+                  Samples& samples)
+  {
+    const auto& statistics = renderer.getRenderingManager()->getProfiler()->getFrameStatistics();
+    const bool measured = frameIndex >= options.warmup;
+
+    samples.lods.addFrame(scene.objects, scene.models, lodCamera(view, options), frameIndex);
+    samples.residency.addFrame(*renderer.getAssetManager(), scene.textures, statistics, frameIndex, measured);
+    samples.geometry.addFrame(scene.models, statistics, frameIndex, measured);
+  }
+
   // Returns EXIT_SUCCESS, or the exit code after reporting the frame that failed
   int runLoop(vke::VulkanEngine& renderer,
               vke::View& view,
@@ -905,6 +971,7 @@ namespace {
     uint64_t frameIndex = 0;
     samples.lods = {};
     samples.residency = {};
+    samples.geometry = {};
     try
     {
       while (renderer.isActive() && !isComplete(options, samples, frameIndex))
@@ -912,6 +979,7 @@ namespace {
         const auto start = Clock::now();
 
         scriptCamera(view, options, frameIndex);
+        cycleModels(*renderer.getAssetManager(), options, frameIndex);
         levels.update(*renderer.getAssetManager(), scene.textures, frameIndex);
         runFrame(renderer, scene, options, frameIndex);
 
@@ -920,10 +988,7 @@ namespace {
           const double milliseconds = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
           recordFrame(renderer, options, frameIndex, milliseconds, samples);
           levels.addFrame(milliseconds, frameIndex);
-          samples.lods.addFrame(scene.objects, scene.models, lodCamera(view, options), frameIndex);
-          samples.residency.addFrame(*renderer.getAssetManager(), scene.textures,
-                                     renderer.getRenderingManager()->getProfiler()->getFrameStatistics(), frameIndex,
-                                     frameIndex >= options.warmup);
+          addReports(renderer, view, scene, options, frameIndex, samples);
         }
 
         ++frameIndex;
@@ -1034,6 +1099,23 @@ namespace {
               << "view size: " << extent.width << 'x' << extent.height << '\n';
   }
 
+  // What the process holds, where the system says it
+  void printProcess()
+  {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS_EX counters {};
+
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters),
+                                sizeof(counters)))
+    {
+      constexpr size_t mebibyte = 1024 * 1024;
+
+      std::cout << "process MiB: " << counters.PrivateUsage / mebibyte << " private, "
+                << counters.WorkingSetSize / mebibyte << " working set\n";
+    }
+#endif
+  }
+
   void printReport(const vke::VulkanEngine& renderer,
                    const vke::View& view,
                    const Options& options,
@@ -1052,6 +1134,8 @@ namespace {
     samples.lods.print(scene.objects);
     std::cout << std::setprecision(1);
     samples.residency.print();
+    printProcess();
+    samples.geometry.print(scene.models, renderer.getRenderingManager()->getProfiler()->getFrameStatistics());
     printStatistics(renderer.getRenderingManager()->getProfiler()->getFrameStatistics());
     printCache(renderer.getAssetManager()->getCacheStatistics());
   }
@@ -1176,6 +1260,7 @@ namespace {
     config.assets.cache.enabled = config.assets.cache.enabled && !options.noCache;
     config.assets.residency.enabled = !options.noResidency;
     config.assets.residency.maxTextureDimension = options.maxTexture;
+    config.assets.residency.finestModelLod = options.finestModelLod;
     vke::VulkanEngine renderer(config);
 
     const auto view = renderer.getRenderingManager()->createView(
@@ -1222,7 +1307,7 @@ int main(int argc, char** argv)
                 << " [--budget-mib M] [--reload] [--lod-pixels P] [--finest-lod N] [--model PATH] [--floor] [--outline]"
                 << " [--dolly] [--fly] [--turn] [--mirror]"
                 << " [--no-residency] [--max-texture N] [--fps N] [--texture-floor] [--refine-at N] [--cycle-levels N]"
-                << " [--texture PATH] [--distinct] [--no-cache] [--cache-dir PATH]"
+                << " [--texture PATH] [--distinct] [--model-files] [--finest-model-lod N] [--cycle-models N] [--no-cache] [--cache-dir PATH]"
                 << " (models times objects per model at most " << MAX_OBJECTS << ")"
                 << std::endl;
       return EXIT_USAGE;
