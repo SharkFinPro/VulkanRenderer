@@ -14,6 +14,20 @@ namespace vke {
     std::memcpy(static_cast<std::byte*>(mapped) + offset, data, size);
   }
 
+  vk::BufferImageCopy UploadRequest::writeRows(const MipRows& rows,
+                                               const unsigned char* texels,
+                                               const vk::ImageSubresourceLayers& subresource) const
+  {
+    write(rows.offset, texels + rows.firstRow * (rows.bytes / rows.rowCount), rows.bytes);
+
+    return {
+      .bufferOffset = rows.offset,
+      .imageSubresource = subresource,
+      .imageOffset = { 0, static_cast<int32_t>(rows.firstRow), 0 },
+      .imageExtent = { rows.width, rows.rowCount, 1 }
+    };
+  }
+
   bool UploadRequest::hasWork() const
   {
     return !copies.empty() || image || blas;

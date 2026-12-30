@@ -3,6 +3,7 @@
 
 #include "components/logicalDevice/MemoryRecovery.h"
 #include "components/logicalDevice/PooledMemory.h"
+#include "utilities/UploadSchedule.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <cstdint>
 #include <memory>
@@ -63,6 +64,10 @@ namespace vke {
     vk::DeviceAddress scratchAddress = 0;
   };
 
+  // The most an upload that is waited for stages at once. A larger staging buffer would get device memory of its own
+  // (needsDedicatedMemory), which takes longer to allocate than what it holds takes to copy.
+  inline constexpr vk::DeviceSize s_waitedPartBytes = 32ull * 1024 * 1024;
+
   struct UploadRequest {
     PooledMemory stagingMemory;
     vk::raii::Buffer stagingBuffer = nullptr;
@@ -80,6 +85,12 @@ namespace vke {
     void write(vk::DeviceSize offset,
                const void* data,
                vk::DeviceSize size) const;
+
+    // Writes rows of the mip level that starts at texels, and returns the copy that takes them to subresource, that
+    // level in the image.
+    [[nodiscard]] vk::BufferImageCopy writeRows(const MipRows& rows,
+                                                const unsigned char* texels,
+                                                const vk::ImageSubresourceLayers& subresource) const;
 
     // Whether there is anything to record, and so anything the GPU reads
     [[nodiscard]] bool hasWork() const;

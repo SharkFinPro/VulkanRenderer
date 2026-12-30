@@ -1,12 +1,22 @@
 #include "MipChain.h"
+#include "utilities/ParallelFor.h"
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
+#include <limits>
+#include <stdexcept>
 #include <utility>
 
 namespace vke {
 
   namespace {
+
+    // Enough of a level to be worth handing to another thread
+    constexpr size_t s_bandBytes = 256 * 1024;
+
+    // Before everything else, since a thread waits for it
+    constexpr int s_bandPriority = std::numeric_limits<int>::max();
 
     // The source texels a destination texel covers along one axis, and how much of it each makes up
     struct Taps {
@@ -168,15 +178,17 @@ namespace vke {
                           const uint32_t height,
                           const Codec& codec,
                           const bool weighColorByAlpha,
+                          const MipRowRange& rows,
                           unsigned char* destination)
     {
       const std::vector<Taps> across = makeTaps(width);
+      const std::vector<Taps> down = makeTaps(height);
 
-      for (const Taps& down : makeTaps(height))
+      for (uint32_t row = rows.first; row < rows.first + rows.count; ++row)
       {
         for (const Taps& taps : across)
         {
-          averageTexel(source, taps, down, codec, weighColorByAlpha, destination);
+          averageTexel(source, taps, down[row], codec, weighColorByAlpha, destination);
           destination += s_mipTexelBytes;
         }
       }
@@ -231,14 +243,14 @@ namespace vke {
     template <bool WeighColorByAlpha>
     void downsamplePairs(const SourceLevel& source,
                          const uint32_t width,
-                         const uint32_t height,
+                         const MipRowRange& rows,
                          unsigned char* destination)
     {
       constexpr uint64_t alphas = 0xFF000000FF000000ull;
 
-      for (uint32_t y = 0; y < height; y += 2)
+      for (uint32_t row = rows.first; row < rows.first + rows.count; ++row)
       {
-        const unsigned char* top = source.texels + y * source.rowBytes;
+        const unsigned char* top = source.texels + static_cast<size_t>(row) * 2 * source.rowBytes;
         const unsigned char* bottom = top + source.rowBytes;
 
         for (uint32_t x = 0; x < width; x += 2)
@@ -266,18 +278,68 @@ namespace vke {
       }
     }
 
-    [[nodiscard]] bool hasOneAlpha(const unsigned char* texels,
-                                   const uint64_t byteCount)
+    // Calls work(MipRowRange) for all of the rows, in parts that the pool's threads share, if there is one
+    template <typename F>
+    void forEachBand(JobPool* pool,
+                     const uint32_t rows,
+                     const size_t rowBytes,
+                     F&& work)
     {
-      for (uint64_t i = 3; i < byteCount; i += s_mipTexelBytes)
+      const auto bandRows = static_cast<uint32_t>(std::max<size_t>(s_bandBytes / rowBytes, 1));
+      const uint32_t bands = (rows + bandRows - 1) / bandRows;
+
+      if (pool == nullptr || bands < 2)
       {
-        if (texels[i] != texels[3])
-        {
-          return false;
-        }
+        work(MipRowRange { .first = 0, .count = rows });
+        return;
       }
 
-      return true;
+      parallelFor(*pool, bands, s_bandPriority, [&](const uint32_t band) {
+        const uint32_t first = band * bandRows;
+
+        work(MipRowRange { .first = first, .count = std::min(bandRows, rows - first) });
+      });
+    }
+
+    // Whether every texel of a row has the alpha
+    [[nodiscard]] bool rowHasAlpha(const unsigned char* texels,
+                                   const size_t rowBytes,
+                                   const unsigned char alpha)
+    {
+      // Without a branch per texel, which would keep the compiler from vectorizing it
+      unsigned char difference = 0;
+
+      for (size_t i = 3; i < rowBytes; i += s_mipTexelBytes)
+      {
+        difference = static_cast<unsigned char>(difference | (texels[i] ^ alpha));
+      }
+
+      return difference == 0;
+    }
+
+    [[nodiscard]] bool hasOneAlpha(const ImageFile& image,
+                                   JobPool* pool)
+    {
+      if (!image.hasAlpha)
+      {
+        return true;
+      }
+
+      const unsigned char* texels = image.pixels.get();
+      const size_t rowBytes = static_cast<size_t>(image.width) * s_mipTexelBytes;
+      std::atomic<bool> same { true };
+
+      forEachBand(pool, image.height, rowBytes, [&](const MipRowRange rows) {
+        for (uint32_t row = rows.first; row < rows.first + rows.count && same.load(std::memory_order_relaxed); ++row)
+        {
+          if (!rowHasAlpha(texels + row * rowBytes, rowBytes, texels[3]))
+          {
+            same.store(false, std::memory_order_relaxed);
+          }
+        }
+      });
+
+      return same;
     }
 
   } // namespace
@@ -287,35 +349,38 @@ namespace vke {
                      const uint32_t height,
                      const MipEncoding encoding,
                      const bool weighColorByAlpha,
+                     const MipRowRange rows,
                      unsigned char* destination)
   {
     const SourceLevel level { source, static_cast<size_t>(width) * s_mipTexelBytes };
+    unsigned char* firstRow = destination + static_cast<size_t>(rows.first) * mipExtent(width, 1) * s_mipTexelBytes;
 
     if (encoding == MipEncoding::srgb)
     {
-      downsampleByTaps(level, width, height, SrgbCodec {}, weighColorByAlpha, destination);
+      downsampleByTaps(level, width, height, SrgbCodec {}, weighColorByAlpha, rows, firstRow);
     }
     else if (width % 2 != 0 || height % 2 != 0)
     {
-      downsampleByTaps(level, width, height, LinearCodec {}, weighColorByAlpha, destination);
+      downsampleByTaps(level, width, height, LinearCodec {}, weighColorByAlpha, rows, firstRow);
     }
     else if (weighColorByAlpha)
     {
-      downsamplePairs<true>(level, width, height, destination);
+      downsamplePairs<true>(level, width, rows, firstRow);
     }
     else
     {
-      downsamplePairs<false>(level, width, height, destination);
+      downsamplePairs<false>(level, width, rows, firstRow);
     }
   }
 
   MipChain::MipChain(ImageFile image,
-                     const MipEncoding encoding)
+                     const MipEncoding encoding,
+                     const MipWork& work)
     : m_image(std::move(image))
   {
     const uint32_t levels = getLevelCount();
     const uint64_t coarserBytes = mipTailBytes(m_image.width, m_image.height, levels) - m_image.byteCount();
-    const bool weigh = !hasOneAlpha(m_image.pixels.get(), m_image.byteCount());
+    const bool weigh = !hasOneAlpha(m_image, work.pool);
 
     // Not value initialized, as every byte is written below
     m_coarser.reset(new unsigned char[static_cast<size_t>(coarserBytes)]);
@@ -325,14 +390,34 @@ namespace vke {
 
     for (uint32_t level = 1; level < levels; ++level)
     {
-      m_offsets.push_back(offset);
+      if (work.isCancelled())
+      {
+        m_image.pixels.reset();
+        return;
+      }
 
-      downsampleMip(getLevel(level - 1), mipExtent(m_image.width, level - 1), mipExtent(m_image.height, level - 1),
-                    encoding, weigh, m_coarser.get() + offset);
+      m_offsets.push_back(offset);
+      makeLevel(level, encoding, weigh, work.pool);
 
       offset += static_cast<size_t>(mipExtent(m_image.width, level)) * mipExtent(m_image.height, level) *
                 s_mipTexelBytes;
     }
+  }
+
+  void MipChain::makeLevel(const uint32_t level,
+                           const MipEncoding encoding,
+                           const bool weighColorByAlpha,
+                           JobPool* pool)
+  {
+    const unsigned char* source = getLevel(level - 1);
+    unsigned char* destination = m_coarser.get() + m_offsets[level - 1];
+    const uint32_t width = mipExtent(m_image.width, level - 1);
+    const uint32_t height = mipExtent(m_image.height, level - 1);
+    const size_t rowBytes = static_cast<size_t>(mipExtent(m_image.width, level)) * s_mipTexelBytes;
+
+    forEachBand(pool, mipExtent(m_image.height, level), rowBytes, [&](const MipRowRange rows) {
+      downsampleMip(source, width, height, encoding, weighColorByAlpha, rows, destination);
+    });
   }
 
   bool MipChain::empty() const
@@ -362,9 +447,22 @@ namespace vke {
 
   MipChain loadMipChain(const TextureSource& source,
                         const uint32_t maxDimension,
-                        const MipEncoding encoding)
+                        const MipEncoding encoding,
+                        const MipWork& work)
   {
-    return { loadImageFile(source.path, maxDimension), encoding };
+    if (work.isCancelled())
+    {
+      return {};
+    }
+
+    ImageFile image = loadImageFile(source.path, maxDimension);
+
+    if (source.width != 0 && (image.width != source.width || image.height != source.height))
+    {
+      throw std::runtime_error("Image " + source.path + " no longer has the size it was loaded with");
+    }
+
+    return { std::move(image), encoding, work };
   }
 
 } // namespace vke

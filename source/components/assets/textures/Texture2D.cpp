@@ -17,10 +17,6 @@ namespace vke {
     // The engine shades in the space textures are stored in, so what is sampled is not decoded
     constexpr vk::Format s_format = vk::Format::eR8G8B8A8Unorm;
 
-    // The most a blocking load stages at once. A larger staging buffer would get device memory of its own
-    // (needsDedicatedMemory), which takes longer to allocate than the texture takes to copy.
-    constexpr uint64_t s_loadPartBytes = 32ull * 1024 * 1024;
-
     constexpr MipEncoding encodingOf(const vk::Format format)
     {
       return format == vk::Format::eR8G8B8A8Srgb ? MipEncoding::srgb : MipEncoding::linear;
@@ -32,11 +28,12 @@ namespace vke {
                        const vk::CommandPool commandPool,
                        const char* path,
                        const vk::SamplerAddressMode samplerAddressMode,
-                       const TextureResidency residency)
+                       const TextureResidency residency,
+                       JobPool* jobPool)
     : Texture(logicalDevice, samplerAddressMode),
       m_source{ .path = path }
   {
-    load(commandPool, residency);
+    load(commandPool, residency, jobPool);
   }
 
   Texture2D::~Texture2D()
@@ -46,35 +43,23 @@ namespace vke {
       return;
     }
 
-    m_logicalDevice->addTextureBytes(-static_cast<int64_t>(m_residentBytes),
-                                     -static_cast<int64_t>(mipTailBytes(m_width, m_height, getMipLevels())));
+    m_logicalDevice->addTextureBytes(-static_cast<int64_t>(m_residentBytes), -static_cast<int64_t>(m_fullBytes));
 
-    if (m_change)
-    {
-      dropChange();
-
-      // While the texture waited to be destroyed the queue may still have recorded a part, which read this image
-      m_logicalDevice->retireHandles(ViewedImage {
-        .memory = std::move(m_textureImageMemory),
-        .image = std::move(m_textureImage),
-        .view = std::move(m_textureImageView)
-      });
-    }
+    dropChange();
   }
 
   void Texture2D::destroyVulkanObjects()
   {
     m_change.reset();
 
-    m_logicalDevice->addTextureBytes(-static_cast<int64_t>(m_residentBytes),
-                                     -static_cast<int64_t>(mipTailBytes(m_width, m_height, getMipLevels())));
+    m_logicalDevice->addTextureBytes(-static_cast<int64_t>(m_residentBytes), -static_cast<int64_t>(m_fullBytes));
 
     Texture::destroyVulkanObjects();
   }
 
   vk::Extent2D Texture2D::getExtent() const
   {
-    return { m_width, m_height };
+    return { m_source.width, m_source.height };
   }
 
   vk::Image Texture2D::getImage() const
@@ -84,17 +69,22 @@ namespace vke {
 
   uint32_t Texture2D::getMipLevels() const
   {
-    return mipLevelCount(m_width, m_height);
+    return mipLevelCount(m_source.width, m_source.height);
   }
 
   uint32_t Texture2D::getFloorMipLevels() const
   {
-    return mipFloorCount(m_width, m_height);
+    return mipFloorCount(m_source.width, m_source.height);
   }
 
   uint32_t Texture2D::getResidentMipLevels() const
   {
     return m_mipLevels;
+  }
+
+  ResidentMipsStatus Texture2D::getResidentMipsStatus() const
+  {
+    return m_residentMipsStatus;
   }
 
   const TextureSource& Texture2D::getSource() const
@@ -113,14 +103,16 @@ namespace vke {
   }
 
   void Texture2D::load(const vk::CommandPool commandPool,
-                       const TextureResidency residency)
+                       const TextureResidency residency,
+                       JobPool* jobPool)
   {
     const vk::PhysicalDeviceProperties properties = m_logicalDevice->getPhysicalDevice()->getDeviceProperties();
 
-    const MipChain chain = loadMipChain(m_source, properties.limits.maxImageDimension2D, getEncoding());
+    const MipChain chain = loadMipChain(m_source, properties.limits.maxImageDimension2D, getEncoding(),
+                                        { .pool = jobPool });
 
-    m_width = chain.getWidth();
-    m_height = chain.getHeight();
+    m_source.width = chain.getWidth();
+    m_source.height = chain.getHeight();
     m_mipLevels = 0;
 
     createChange(residency == TextureResidency::full ? getMipLevels() : getFloorMipLevels(), MemoryRecovery::reclaim);
@@ -128,15 +120,16 @@ namespace vke {
     while (getChangeBytesLeft() > 0)
     {
       UploadRequest request = createUploadRequest(m_logicalDevice, m_change->upload,
-                                                  m_change->cursor.nextPartBytes(s_loadPartBytes),
+                                                  m_change->cursor.nextPartBytes(s_waitedPartBytes),
                                                   MemoryRecovery::reclaim);
 
-      fillRequest(request, chain, s_loadPartBytes);
+      fillRequest(request, chain, s_waitedPartBytes);
 
       UploadRecorder::submitAndWait(m_logicalDevice, commandPool, request);
     }
 
-    m_logicalDevice->addTextureBytes(0, static_cast<int64_t>(mipTailBytes(m_width, m_height, getMipLevels())));
+    m_fullBytes = mipTailBytes(m_source.width, m_source.height, getMipLevels());
+    m_logicalDevice->addTextureBytes(0, static_cast<int64_t>(m_fullBytes));
 
     finishChange();
   }
@@ -253,21 +246,8 @@ namespace vke {
     const uint32_t finestLevel = getMipLevels() - change.mipLevels;
 
     change.cursor.take(allowedBytes, [&](const MipRows& rows) {
-      const unsigned char* texels = chain.getLevel(finestLevel + rows.level);
-      const uint64_t rowBytes = rows.bytes / rows.rowCount;
-
-      request.write(rows.offset, texels + rows.firstRow * rowBytes, rows.bytes);
-
-      upload.copies.push_back({
-        .bufferOffset = rows.offset,
-        .imageSubresource = {
-          .aspectMask = vk::ImageAspectFlagBits::eColor,
-          .mipLevel = rows.level,
-          .layerCount = 1
-        },
-        .imageOffset = { 0, static_cast<int32_t>(rows.firstRow), 0 },
-        .imageExtent = { rows.width, rows.rowCount, 1 }
-      });
+      upload.copies.push_back(request.writeRows(rows, chain.getLevel(finestLevel + rows.level),
+                                                { vk::ImageAspectFlagBits::eColor, rows.level, 0, 1 }));
     });
 
     request.completes = change.cursor.remainingBytes() == 0;
@@ -279,13 +259,15 @@ namespace vke {
     return m_change && m_change->upload->ready;
   }
 
-  void Texture2D::finishChange()
+  std::weak_ptr<const void> Texture2D::finishChange()
   {
-    replaceImage(std::move(m_change->image), m_change->mipLevels);
+    std::weak_ptr<const void> replaced = replaceImage(std::move(m_change->image), m_change->mipLevels);
 
     m_change.reset();
 
     updateResidentBytes();
+
+    return replaced;
   }
 
   void Texture2D::dropChange()
@@ -304,12 +286,12 @@ namespace vke {
   {
     const uint32_t level = getMipLevels() - mipLevels;
 
-    return { mipExtent(m_width, level), mipExtent(m_height, level) };
+    return { mipExtent(m_source.width, level), mipExtent(m_source.height, level) };
   }
 
   void Texture2D::updateResidentBytes()
   {
-    const uint64_t bytes = mipTailBytes(m_width, m_height, m_mipLevels);
+    const uint64_t bytes = mipTailBytes(m_source.width, m_source.height, m_mipLevels);
 
     m_logicalDevice->addTextureBytes(static_cast<int64_t>(bytes) - static_cast<int64_t>(m_residentBytes), 0);
 

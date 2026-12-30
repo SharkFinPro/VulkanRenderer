@@ -2,6 +2,7 @@
 #define VKE_MIPCHAIN_H
 
 #include "ImageFile.h"
+#include "utilities/JobPool.h"
 #include <algorithm>
 #include <bit>
 #include <cstddef>
@@ -41,7 +42,15 @@ namespace vke {
   [[nodiscard]] constexpr uint32_t mipFloorCount(const uint32_t width,
                                                  const uint32_t height)
   {
-    return std::min(mipLevelCount(width, height), mipLevelCount(s_mipFloorExtent, s_mipFloorExtent));
+    const uint32_t levels = mipLevelCount(width, height);
+    uint32_t finest = 0;
+
+    while (mipExtent(std::max(width, height), finest) > s_mipFloorExtent)
+    {
+      ++finest;
+    }
+
+    return levels - finest;
   }
 
   // The bytes of the coarsest levelCount levels of a width x height texture's chain
@@ -60,24 +69,46 @@ namespace vke {
     return bytes;
   }
 
-  // Writes the level below a width x height RGBA8 one: every texel is the average of the area it covers, also where an odd
-  // size makes that two and a half texels. With weighColorByAlpha a texel's color counts by its alpha, so what a
-  // transparent texel hides does not show at the edges of a cutout, except where all of them are transparent.
+  // Rows of a level
+  struct MipRowRange {
+    uint32_t first = 0;
+    uint32_t count = 0;
+  };
+
+  // Writes rows of the level below a width x height RGBA8 one, which starts at destination: every texel is the average of
+  // the area it covers, also where an odd size makes that two and a half texels. With weighColorByAlpha a texel's color
+  // counts by its alpha, so what a transparent texel hides does not show at the edges of a cutout, except where all of
+  // them are transparent.
   void downsampleMip(const unsigned char* source,
                      uint32_t width,
                      uint32_t height,
                      MipEncoding encoding,
                      bool weighColorByAlpha,
+                     MipRowRange rows,
                      unsigned char* destination);
+
+  // How the levels of a chain are made
+  struct MipWork {
+    // Shares the work with the calling thread. Null: that does it alone, as on a worker, which has others beside it.
+    JobPool* pool = nullptr;
+    // Looked at before decoding and before each level. A decode that has begun runs to its end.
+    const CancellationToken* cancellation = nullptr;
+
+    [[nodiscard]] bool isCancelled() const
+    {
+      return cancellation != nullptr && cancellation->isCancelled();
+    }
+  };
 
   // An image and the levels under it down to 1x1, tightly packed RGBA8. Move-only.
   class MipChain {
   public:
     MipChain() = default;
 
-    // Colors are weighed by alpha unless the image has the same alpha everywhere
+    // Colors are weighed by alpha unless the image has the same alpha everywhere. Empty when cancelled.
     MipChain(ImageFile image,
-             MipEncoding encoding);
+             MipEncoding encoding,
+             const MipWork& work = {});
 
     [[nodiscard]] bool empty() const;
 
@@ -98,19 +129,28 @@ namespace vke {
 
     // Where each of them starts in m_coarser
     std::vector<size_t> m_offsets;
+
+    void makeLevel(uint32_t level,
+                   MipEncoding encoding,
+                   bool weighColorByAlpha,
+                   JobPool* pool);
   };
 
   // Where a texture's levels come from when the GPU needs them again after they were dropped.
   struct TextureSource {
     // The file it was loaded from, which is decoded again
     std::string path;
+    // The size it must have, or 0 before it was read for the first time
+    uint32_t width = 0;
+    uint32_t height = 0;
   };
 
   // Reads the source and makes its levels; the one place textures get them from. May run on any thread. Throws as
-  // loadImageFile does.
+  // loadImageFile does, and std::runtime_error when the size is not the source's. Empty when cancelled.
   [[nodiscard]] MipChain loadMipChain(const TextureSource& source,
                                       uint32_t maxDimension,
-                                      MipEncoding encoding);
+                                      MipEncoding encoding,
+                                      const MipWork& work = {});
 
 } // namespace vke
 

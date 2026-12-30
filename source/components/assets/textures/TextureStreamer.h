@@ -2,6 +2,9 @@
 #define VKE_TEXTURESTREAMER_H
 
 #include "MipChain.h"
+#include "MipStreaming.h"
+#include "Texture2D.h"
+#include "components/logicalDevice/MemoryRetry.h"
 #include "utilities/CompletionQueue.h"
 #include "utilities/JobPool.h"
 #include <cstddef>
@@ -11,7 +14,6 @@
 
 namespace vke {
 
-  class Texture2D;
   class UploadQueue;
 
   // Changes how many of a texture's mip levels the GPU holds, without waiting for anything: finer levels are read from
@@ -31,36 +33,40 @@ namespace vke {
     TextureStreamer& operator=(const TextureStreamer&) = delete;
 
     // Asks for the coarsest mipLevels levels, held to between the texture's floor and its whole chain. The texture shows
-    // what it did until all of them are there, frames later, and for good when the source cannot be read or there is no
-    // memory: nothing is tried again. A new request takes the place of one still under way. Returns false, and changes
-    // nothing, for fewer levels than a texture ImGui may show has.
-    bool setResidentMips(const std::shared_ptr<Texture2D>& texture,
+    // what it did until all of them are there, frames later. Texture2D::getResidentMipsStatus says how it went. A new
+    // request changes one under way, whose decoded image and finished levels it uses where they lead to it.
+    void setResidentMips(const std::shared_ptr<Texture2D>& texture,
                          uint32_t mipLevels);
-
-    // Whether a request for the texture is still under way
-    [[nodiscard]] bool isChanging(const Texture2D& texture) const;
 
     // Once per frame, after the upload queue's beginFrame and before anything is recorded. Returns whether a texture
     // has another image now, so that the descriptors of it have to be written again.
     [[nodiscard]] bool update();
 
-    // Makes the jobs return early. For the engine's teardown, which waits for them.
+    // Makes the jobs skip what they have not begun of decoding the image and making each level. For the engine's
+    // teardown, which waits for them.
     void cancel() const;
 
   private:
-    // The chain is empty when the job was cancelled or failed
-    struct Result {
-      uint64_t id = 0;
+    // Destroyed before what it takes of the total is given back
+    struct DecodedImage {
+      ByteShare share;
       MipChain chain;
     };
 
+    struct Result {
+      uint64_t id = 0;
+      DecodedImage decoded;
+      // Why the chain is empty, unless the job was cancelled
+      ResidentMipsStatus failure = ResidentMipsStatus::sourceFailed;
+    };
+
     enum class Stage : uint8_t {
-      // For a job to read the source
+      // For a job to read the source. Only for more levels.
       waiting,
       reading,
-      // Its levels, if it needs any, are in chain
+      // What the new image needs is in decoded
       uploading,
-      // The last part is enqueued, and chain is empty again
+      // The last part is enqueued
       finishing,
       done
     };
@@ -68,14 +74,22 @@ namespace vke {
     struct Change {
       uint64_t id = 0;
       std::weak_ptr<Texture2D> texture;
-      uint32_t mipLevels = 0;
+      // What was asked for last
+      uint32_t target = 0;
+      // More levels than are resident
+      bool finer = false;
+      // The levels of the image being filled, 0 without one. When it is done and target is another, the next follows.
+      uint32_t underWay = 0;
       Stage stage = Stage::waiting;
-      MipChain chain;
-      // The new image exists
-      bool begun = false;
-      // Memory of the decoded chain
-      uint64_t bytes = 0;
+      // Kept until all of target is enqueued
+      DecodedImage decoded;
       CancellationToken cancellation;
+    };
+
+    // What makes a texture smaller exists beside the image it replaces until that one is destroyed
+    struct Shrunk {
+      std::weak_ptr<const void> replaced;
+      uint64_t bytes = 0;
     };
 
     std::weak_ptr<JobPool> m_jobPool;
@@ -85,19 +99,55 @@ namespace vke {
     // Shared with the jobs, which may outlive this
     std::shared_ptr<CompletionQueue<Result>> m_results;
 
+    // Of all decoded images wherever they are: with a job that reads or frees them, in the results or in a change
+    std::shared_ptr<ByteShare::Total> m_decodedBytes;
+
     uint64_t m_nextId = 0;
 
-    // In the order they were asked for
+    // By ascending id, which is the order they were asked for
     std::vector<Change> m_changes;
+
+    std::vector<Shrunk> m_shrunk;
+
+    MemoryRetry m_shrinkRetry;
 
     // Jobs whose results have not arrived, those of changes that are gone too
     size_t m_reading = 0;
+
+    // Null when there is none under way
+    [[nodiscard]] Change* findChange(uint64_t id);
+
+    void addChange(const std::shared_ptr<Texture2D>& texture,
+                   uint32_t target);
+
+    // Points a change under way at another target. Returns false when nothing of it is of use for that.
+    [[nodiscard]] static bool retarget(Change& change,
+                                       Texture2D& texture,
+                                       uint32_t target);
 
     // Shows the images whose uploads are complete, and forgets the changes of released textures. Returns whether there
     // were any images.
     bool finishUploads();
 
+    void finishImage(Change& change,
+                     Texture2D& texture);
+
     void takeResults();
+
+    // Begins changes to fewer levels, which need no data, as far as the memory they take before they give any back
+    // allows
+    void shrink();
+
+    [[nodiscard]] static bool isWaitingToShrink(const Change& change);
+
+    // Beside the bytes that such changes have in flight. Returns false when there was no memory for one.
+    [[nodiscard]] bool beginShrinks(uint64_t inFlight);
+
+    // Returns false when there was no memory for it
+    [[nodiscard]] bool beginShrink(Change& change,
+                                   Texture2D& texture) const;
+
+    [[nodiscard]] uint64_t shrinkBytesInFlight();
 
     void upload();
 
@@ -118,8 +168,13 @@ namespace vke {
     // Ends a change, whatever its stage
     void end(Change& change) const;
 
+    // The same, telling the texture how it went
+    void end(Change& change,
+             Texture2D& texture,
+             ResidentMipsStatus status) const;
+
     // On a worker: giving back tens of megabytes takes milliseconds
-    void freeChain(MipChain& chain) const;
+    void free(DecodedImage& decoded) const;
 
     void eraseDone();
   };

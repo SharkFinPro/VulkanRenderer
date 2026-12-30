@@ -17,13 +17,22 @@ namespace vke {
 
   Texture::~Texture()
   {
-    // A texture the engine shut down has nothing left to remove
-    removeImGuiTextures();
+    // Nothing is left of a texture the engine shut down
+    if (!m_logicalDevice)
+    {
+      return;
+    }
+
+    // Also when the texture was retired itself: until now an upload may have gone on into its image, and out of it
+    Retired retired = takeImage();
+    retired.sampler = std::move(m_textureSampler);
+
+    m_logicalDevice->retireHandles(std::move(retired));
   }
 
   void Texture::destroyVulkanObjects()
   {
-    removeImGuiTextures();
+    m_imGuiTexture.reset();
 
     m_imageInfo = vk::DescriptorImageInfo{};
 
@@ -54,14 +63,14 @@ namespace vke {
 
     if (!m_imGuiTexture)
     {
-      m_imGuiTexture = ImGui_ImplVulkan_AddTexture(
+      m_imGuiTexture.reset(ImGui_ImplVulkan_AddTexture(
         *m_textureSampler,
         *m_textureImageView,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-      );
+      ));
     }
 
-    return reinterpret_cast<ImTextureID>(static_cast<VkDescriptorSet>(m_imGuiTexture));
+    return reinterpret_cast<ImTextureID>(m_imGuiTexture.get());
   }
 
   vk::DescriptorImageInfo Texture::getImageInfo() const
@@ -74,28 +83,15 @@ namespace vke {
     return m_imageVersion;
   }
 
-  bool Texture::isShownByImGui() const
+  std::weak_ptr<const void> Texture::replaceImage(ViewedImage image,
+                                                  const uint32_t mipLevels)
   {
-    return m_imGuiTexture || !m_shownImages.empty();
-  }
+    // The windows built for the coming frame may show it, and it is recorded in that frame at the latest
+    const auto replaced = std::make_shared<Retired>(takeImage());
 
-  void Texture::replaceImage(ViewedImage image,
-                             const uint32_t mipLevels)
-  {
-    ViewedImage replaced {
-      .memory = std::move(m_textureImageMemory),
-      .image = std::move(m_textureImage),
-      .view = std::move(m_textureImageView)
-    };
-
-    if (m_imGuiTexture)
+    if (*replaced->image.image)
     {
-      m_shownImages.push_back({ .image = std::move(replaced), .imGuiTexture = m_imGuiTexture });
-      m_imGuiTexture = nullptr;
-    }
-    else if (*replaced.image)
-    {
-      m_logicalDevice->retireHandles(std::move(replaced));
+      m_logicalDevice->retire(replaced);
     }
 
     m_textureImageMemory = std::move(image.memory);
@@ -105,22 +101,25 @@ namespace vke {
     m_mipLevels = mipLevels;
     m_imageInfo.imageView = *m_textureImageView;
     ++m_imageVersion;
+
+    return replaced;
   }
 
-  void Texture::removeImGuiTextures()
+  Texture::Retired Texture::takeImage()
   {
-    if (m_imGuiTexture)
-    {
-      ImGui_ImplVulkan_RemoveTexture(m_imGuiTexture);
-      m_imGuiTexture = nullptr;
-    }
+    return {
+      .image = {
+        .memory = std::move(m_textureImageMemory),
+        .image = std::move(m_textureImage),
+        .view = std::move(m_textureImageView)
+      },
+      .imGuiTexture = std::move(m_imGuiTexture)
+    };
+  }
 
-    for (const ShownImage& shown : m_shownImages)
-    {
-      ImGui_ImplVulkan_RemoveTexture(shown.imGuiTexture);
-    }
-
-    m_shownImages.clear();
+  void Texture::ImGuiTextureRemover::operator()(const VkDescriptorSet descriptorSet) const
+  {
+    ImGui_ImplVulkan_RemoveTexture(descriptorSet);
   }
 
   void Texture::createTextureSampler(const std::shared_ptr<LogicalDevice>& logicalDevice,

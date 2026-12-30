@@ -41,6 +41,7 @@ namespace vke {
       // With the dockspace, a window dragged outside the main window becomes its own OS window. Has no effect on Wayland,
       // where windows can't be positioned, or when the engine presents from a queue family other than graphics.
       bool detachableWindows = true;
+      // How many textures ImGui can show at once through Texture::getImGuiTexture. Views need none.
       uint32_t maxTextures = 5;
       std::function<void()> styleSetup;
     } imGui;

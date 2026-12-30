@@ -7,7 +7,7 @@
 #include <vulkan/vulkan_raii.hpp>
 #include <cstdint>
 #include <memory>
-#include <vector>
+#include <type_traits>
 
 namespace vke {
 
@@ -23,11 +23,10 @@ namespace vke {
     [[nodiscard]] vk::WriteDescriptorSet getDescriptorSet(uint32_t binding,
                                                           const vk::DescriptorSet& dstSet) const;
 
-    // Stays valid as long as the texture. Where a texture gains finer mips later, call it again each frame to see them.
+    // For the ImGui windows of the frame being built. Call it again each frame rather than keeping the id: when the mips
+    // of the texture change it has another one, and the last goes with the frames that drew it. Costs nothing while it
+    // stays the same. Throws std::runtime_error when ImGui shows more textures than EngineConfig::ImGui::maxTextures.
     [[nodiscard]] ImTextureID getImGuiTexture();
-
-    // Whether an id from getImGuiTexture() may be in use, which the application can keep as long as it likes
-    [[nodiscard]] bool isShownByImGui() const;
 
     [[nodiscard]] vk::DescriptorImageInfo getImageInfo() const;
 
@@ -36,7 +35,7 @@ namespace vke {
     [[nodiscard]] uint32_t getImageVersion() const;
 
   protected:
-    // Removes the ImGui descriptor set, then destroys the view, sampler, image and memory.
+    // Destroys the ImGui descriptor set, the view, sampler, image and memory.
     void destroyVulkanObjects() override;
 
     // An image, its view and its memory, which is destroyed last
@@ -46,10 +45,11 @@ namespace vke {
       vk::raii::ImageView view = nullptr;
     };
 
-    // Puts another image in the place of the texture's own, which is retired, or kept while ImGui may show it. Between
-    // frames only: nothing recorded in the coming frame may have taken a descriptor yet.
-    void replaceImage(ViewedImage image,
-                      uint32_t mipLevels);
+    // Puts another image in the place of the texture's own, which is retired with the ImGui descriptor set that shows it.
+    // Between frames only: nothing recorded in the coming frame may have taken a descriptor yet. What it returns has
+    // expired once the replaced image is destroyed.
+    std::weak_ptr<const void> replaceImage(ViewedImage image,
+                                           uint32_t mipLevels);
 
     // Declared before the image bound to it, so the image is destroyed first
     PooledMemory m_textureImageMemory;
@@ -61,25 +61,33 @@ namespace vke {
 
     uint32_t m_mipLevels = 1;
 
-    vk::DescriptorSet m_imGuiTexture{};
-
     void createTextureSampler(const std::shared_ptr<LogicalDevice>& logicalDevice,
                               vk::SamplerAddressMode addressMode);
 
     virtual void createImageView(const std::shared_ptr<LogicalDevice>& logicalDevice) = 0;
 
   private:
-    // A replaced image ImGui may still show, and the descriptor set that is its id
-    struct ShownImage {
-      ViewedImage image;
-      vk::DescriptorSet imGuiTexture;
+    struct ImGuiTextureRemover {
+      void operator()(VkDescriptorSet descriptorSet) const;
     };
 
-    std::vector<ShownImage> m_shownImages;
+    // The descriptor set that is the image's id in ImGui. The ImGui context must exist when it goes.
+    using ImGuiTexture = std::unique_ptr<std::remove_pointer_t<VkDescriptorSet>, ImGuiTextureRemover>;
+
+    // What frames in flight may use, destroyed as one. The set goes first.
+    struct Retired {
+      ViewedImage image;
+      vk::raii::Sampler sampler = nullptr;
+      ImGuiTexture imGuiTexture;
+    };
+
+    // Null until the application asks for it
+    ImGuiTexture m_imGuiTexture;
 
     uint32_t m_imageVersion = 0;
 
-    void removeImGuiTextures();
+    // Moves the image and its ImGui descriptor set out of the texture
+    [[nodiscard]] Retired takeImage();
   };
 
 } // namespace vke

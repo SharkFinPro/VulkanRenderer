@@ -72,14 +72,16 @@ public:
     return m_frames;
   }
 
-  // Whether each texture that is no longer changing holds what it was last asked for
+  // At the end of a run: whether each texture holds what it was last asked for, which one still changing does not
   [[nodiscard]] bool check(const std::vector<std::shared_ptr<vke::Texture2D>>& textures) const
   {
     size_t wrong = 0;
 
-    for (size_t i = 0; i < m_asked.size() && !m_changing; ++i)
+    for (size_t i = 0; i < m_asked.size(); ++i)
     {
-      wrong += textures[i]->getResidentMipLevels() == m_asked[i] ? 0 : 1;
+      const bool changing = textures[i]->getResidentMipsStatus() == vke::ResidentMipsStatus::changing;
+
+      wrong += changing || textures[i]->getResidentMipLevels() != m_asked[i] ? 1 : 0;
     }
 
     if (wrong > 0)
@@ -115,8 +117,10 @@ private:
     for (size_t i = 0; i < textures.size(); ++i)
     {
       m_asked[i] = levels(*textures[i], i);
-      m_requests += assets.setResidentMips(textures[i], m_asked[i]) ? 1 : 0;
+      assets.setResidentMips(textures[i], m_asked[i]);
     }
+
+    m_requests += textures.size();
   }
 };
 

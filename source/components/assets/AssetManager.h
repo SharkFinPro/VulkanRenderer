@@ -74,7 +74,9 @@ namespace vke {
     ~AssetManager() override;
 
     // Loads every mip level before it returns. Throws std::runtime_error with the path and reason if the file cannot be
-    // read or decoded, or if the image is larger than the device allows.
+    // read or decoded, or if the image is larger than the device allows. In the coarser levels of an image with varying
+    // alpha each texel's color counts by its alpha, as coverage; a file that keeps something else there, such as a
+    // roughness beside a specular color, should be split.
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
                                                          bool repeat = true);
 
@@ -85,13 +87,14 @@ namespace vke {
 
     // Has the GPU hold only the coarsest mipLevels levels of the texture's Texture2D::getMipLevels(), at least its
     // floor: fewer free the memory of the rest, and more are read from the file again on the job pool. Never waits; the
-    // texture is drawn as it was until the change is complete, some frames later, and stays so if the file cannot be
-    // read or there is no memory. The engine never calls this itself: it is for tests and tools. Returns false, and
-    // changes nothing, for fewer levels than a texture has whose getImGuiTexture() was called.
-    bool setResidentMips(const std::shared_ptr<Texture2D>& texture,
+    // texture is drawn as it was until the change is complete, some frames later, and stays so if it fails.
+    // Texture2D::getResidentMipsStatus says how it stands. More levels fail at once when the file cannot be read or there
+    // is no memory, and are not tried again; fewer wait until there is. Asking again while a change is under way is
+    // cheap and does not start it over. The engine never calls this itself: it is for tests and tools.
+    void setResidentMips(const std::shared_ptr<Texture2D>& texture,
                          uint32_t mipLevels);
 
-    // Whether a change setResidentMips asked for is still under way
+    // Whether a change setResidentMips asked for is still under way (ResidentMipsStatus::changing)
     [[nodiscard]] bool isChangingResidentMips(const std::shared_ptr<Texture2D>& texture) const;
 
     // Throws std::runtime_error with the path and reason if the file cannot be read or has nothing to draw.
@@ -156,7 +159,8 @@ namespace vke {
     // get theirs once it is on.
     void setModelLodsEnabled(bool enabled) const;
 
-    // Called by the engine before it waits for the job pool's running jobs: makes them return early.
+    // Called by the engine before it waits for the job pool's running jobs: makes them return at their next step, before
+    // decoding an image or making a level.
     void cancelJobs() const;
 
     // Called by the engine at the end of each frame and before teardown. Hands every released resource nothing

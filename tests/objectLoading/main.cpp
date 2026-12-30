@@ -34,6 +34,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #ifdef _MSC_VER
 #include <crtdbg.h>
@@ -143,6 +144,8 @@ namespace {
     std::shared_ptr<vke::SmokeSystem> smoke;
     std::shared_ptr<vke::ParticleSystem> particles;
     std::shared_ptr<vke::Mesh> mesh;
+    // Still changing when the engine goes
+    std::vector<std::shared_ptr<vke::Texture2D>> changing;
   };
 
   void holdSubsystems(vke::VulkanEngine& renderer,
@@ -554,7 +557,7 @@ namespace {
     }
   }
 
-  // Before the first render(), so the refused submissions would land in the first frame had they left anything
+  // Those of refused calls come before the first render(), so that what a refused submission leaves would land in it
   [[nodiscard]] bool runChecks(vke::VulkanEngine& renderer,
                                const Options& options,
                                const Held& held)
@@ -596,6 +599,11 @@ namespace {
     const bool checksPassed = runChecks(renderer, options, held);
 
     runScene(renderer, options, held);
+
+    if (options.checkMips)
+    {
+      held.changing = beginMipChanges(renderer);
+    }
 
     if (options.holdSubsystems)
     {

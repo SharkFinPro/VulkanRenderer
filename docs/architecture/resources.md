@@ -252,10 +252,12 @@ fewer. The engine itself never asks.
   are averaged as stored. `MipEncoding::srgb` averages in linear light, for an sRGB format, which `Texture2D` would
   derive from its format (`getEncoding`).
 - Color is weighed by alpha, so what clear texels hold does not darken a cutout's edges, unless the whole image has one
-  alpha. Alpha is averaged as it is, so coverage is what plain averaging gives. This also applies to an image with
-  varying alpha that is drawn opaque.
+  alpha. Alpha is averaged as it is, so coverage is what plain averaging gives. How a texture will be used is not known
+  when it is loaded, so this also applies to an image with varying alpha that is drawn opaque or whose alpha means
+  something else (`AssetManager::loadTexture` says so).
 - One core of a desktop CPU takes about 6 ms for 2048 x 2048 and 25 ms for 4096 x 4096, and about twice that with
-  varying alpha: a fraction of decoding the file. sRGB takes about six times as long.
+  varying alpha: a fraction of decoding the file. sRGB takes about six times as long. A blocking load shares that with
+  the `JobPool`'s free workers (`parallelFor`), which brings 4096 x 4096 to about 6 ms.
 
 ### Resident levels
 
@@ -263,23 +265,36 @@ fewer. The engine itself never asks.
   shader or draw knows of it, and what is not resident takes no memory. Changing the levels makes another image: the
   levels both have are copied on the GPU, finer ones come from staging, and once everything is in it the texture takes
   the new image and retires the old one. During a change both exist.
+- A texture that goes retires its image too, however it went: a change that has just ended or was broken off left
+  commands in flight that a frame count since its last draw does not show. One released through `AssetManager` waits for
+  the frames in flight twice that way: the texture first, then its image.
 - The alternatives do not fit: a sampler's `minLod` or a view of some levels leaves the memory bound, and sparse
   residency is optional, frees whole pages only, keeps the tail bound and needs a queue operation for each change that
   the frame would have to wait for.
-- The floor (`getFloorMipLevels`), the levels of at most 64 texels a side or all of a smaller texture, is always
-  resident.
+- The floor (`getFloorMipLevels`), the levels of at most 64 texels a side, which are all of a texture that small, is
+  always resident.
 - Loading goes through the same steps as a change (`beginChange`, parts, `finishChange`), but waits for each part of at
   most 32 MiB. `TextureResidency::floor` loads only the floor.
 - `AssetManager::setResidentMips` asks for a number of levels, counted from the coarsest, and returns at once. It is for
-  tests and tools, and for a policy to come. A new request replaces one under way. `TextureStreamer`, owned by
-  `AssetManager`, carries requests out once per frame, before anything is recorded:
-  - Fewer levels need no data, so the change is recorded in the same frame and shown in the next.
+  tests and tools, and for a policy to come. `TextureStreamer`, owned by `AssetManager`, carries requests out once per
+  frame, before anything is recorded. Its rules are in `MipStreaming.h` (headless test `mipChain`):
+  - Fewer levels need no data: the change is recorded in the same frame, unless uploads wait before it, and shown in the
+    next. The new image exists beside the old one until the GPU is done with that, so changes to fewer levels wait for
+    one another past 64 MiB of new images, or one larger image.
   - More are read again on the `JobPool`, behind the chunks of volume surfaces and before levels of detail, on half of
-    the workers and in 256 MiB of decoded images at most. Then they go through the `UploadQueue`, coarsest first, in
-    parts of whole rows no larger than its bytes per frame leave room for (`MipUploadCursor` in `UploadSchedule.h`,
-    headless test `uploadSchedule`). A worker frees the decoded image, which takes milliseconds.
-  - A file that cannot be read or has another size, or no memory for the image or a part (`MemoryRecovery::none`), ends
-    the change and leaves the texture as it was. Nothing is tried again.
+    the workers, while no more than 256 MiB of decoded images exist anywhere, or one larger image. Then they go through
+    the `UploadQueue`, coarsest first, in parts of whole rows no larger than its bytes per frame leave room for
+    (`MipUploadCursor` in `UploadSchedule.h`, headless test `uploadSchedule`). A worker frees the decoded image, which
+    takes milliseconds.
+  - A new request changes the one under way. A file being read or already decoded has every level, so it serves any
+    request for more than are resident. An image being filled is finished first when it is on the way to what is asked
+    for now (`isOnTheWay`), and else started over, so requests that change every frame still get somewhere.
+  - A request for more levels fails for good when the file cannot be read or has another size, or there is no memory for
+    the image or a part (`MemoryRecovery::none`): the texture stays as it was. One for fewer levels gives memory back, so
+    without memory for its image it waits and tries again (`MemoryRetry`).
+  - `Texture2D::getResidentMipsStatus` says how the last request stands, and why it failed. It is the texture's own
+    state, so asking it of every texture each frame costs a read each.
+  - Cancelled work ends before the next level; a decode that runs is finished first.
   - With no change under way it costs nothing.
 - `FrameStatistics::memory` has the texels resident and those of all chains.
 
@@ -292,8 +307,9 @@ holder of a descriptor writes that slot's again when its version is old, and the
   after an image was replaced, and otherwise looks at none.
 - The ray tracer's texture array is written every frame.
 - `ParticleSystem` compares when it prepares a slot, `FoliagePipeline` before the frame's first draw.
-- ImGui: the application may keep an id (`getImGuiTexture`) as long as the texture, so a replaced image it may show stays
-  until the texture goes, and such a texture refuses to lose levels. `getImGuiTexture` gives an id of the new image.
+- ImGui: an id (`getImGuiTexture`) is for the frame being built, and the application asks for it each frame. The set
+  behind it is retired with the image it shows, and the next call makes one for the new image, so nothing piles up in
+  ImGui's descriptor pool ([imgui-and-windows.md](imgui-and-windows.md#textures-in-imgui-windows)).
 - A volume palette copies its textures when it is built. For one without all of its levels it loads the file again.
 
 Font atlases, cube maps, 3D textures and texture arrays always hold all they have.

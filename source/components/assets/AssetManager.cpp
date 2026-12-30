@@ -119,17 +119,18 @@ namespace vke {
       *m_commandPool,
       path,
       repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge,
-      residency
+      residency,
+      m_jobPool.lock().get()
     );
   }
 
-  bool AssetManager::setResidentMips(const std::shared_ptr<Texture2D>& texture,
+  void AssetManager::setResidentMips(const std::shared_ptr<Texture2D>& texture,
                                      const uint32_t mipLevels)
   {
     requireActive("AssetManager::setResidentMips");
     requireArgument(texture, "AssetManager::setResidentMips", "texture");
 
-    return m_textureStreamer->setResidentMips(texture, mipLevels);
+    m_textureStreamer->setResidentMips(texture, mipLevels);
   }
 
   bool AssetManager::isChangingResidentMips(const std::shared_ptr<Texture2D>& texture) const
@@ -137,7 +138,7 @@ namespace vke {
     requireActive("AssetManager::isChangingResidentMips");
     requireArgument(texture, "AssetManager::isChangingResidentMips", "texture");
 
-    return m_textureStreamer->isChanging(*texture);
+    return texture->getResidentMipsStatus() == ResidentMipsStatus::changing;
   }
 
   std::shared_ptr<Model> AssetManager::loadModel(const char* path,

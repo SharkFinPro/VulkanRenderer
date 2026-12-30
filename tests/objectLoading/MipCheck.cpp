@@ -75,8 +75,8 @@ namespace {
     std::shared_ptr<vke::RenderObject> object;
     std::shared_ptr<vke::ParticleSystem> particles;
     std::shared_ptr<vke::VolumeSurface> surface;
-    // Drawn when set. As old as an application may keep it.
-    ImTextureID image {};
+    // Each drawn in an ImGui window
+    std::vector<std::shared_ptr<vke::Texture2D>> shown;
   };
 
   void renderFrame(vke::VulkanEngine& renderer,
@@ -86,10 +86,9 @@ namespace {
 
     ImGui::Begin("Mips");
 
-    if (scene.image)
+    for (const auto& texture : scene.shown)
     {
-      ImGui::Image(scene.image, ImVec2(128, 128));
-      ImGui::Image(scene.texture->getImGuiTexture(), ImVec2(128, 128));
+      ImGui::Image(texture->getImGuiTexture(), ImVec2(64, 64));
     }
 
     ImGui::End();
@@ -113,30 +112,41 @@ namespace {
     }
   }
 
-  // Asks and renders until the change has ended. Returns whether it was accepted and did.
-  bool change(vke::VulkanEngine& renderer,
-              const Scene& scene,
-              const std::shared_ptr<vke::Texture2D>& texture,
-              const uint32_t levels)
+  // Renders until the change has ended. The file is read on a worker, for longer than a frame without vsync may take.
+  void renderChange(vke::VulkanEngine& renderer,
+                    const Scene& scene,
+                    const std::shared_ptr<vke::Texture2D>& texture)
   {
-    const auto assets = renderer.getAssetManager();
-
-    if (!assets->setResidentMips(texture, levels))
-    {
-      return false;
-    }
-
-    for (uint32_t i = 0; i < s_maxChangeFrames && assets->isChangingResidentMips(texture); ++i)
+    for (uint32_t i = 0; i < s_maxChangeFrames && renderer.getAssetManager()->isChangingResidentMips(texture); ++i)
     {
       renderFrame(renderer, scene);
-      // The file is read on a worker, for longer than a frame without vsync may take
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+  }
+
+  // Asks and renders until the change has ended, whichever way. Returns how.
+  vke::ResidentMipsStatus change(vke::VulkanEngine& renderer,
+                                 const Scene& scene,
+                                 const std::shared_ptr<vke::Texture2D>& texture,
+                                 const uint32_t levels)
+  {
+    renderer.getAssetManager()->setResidentMips(texture, levels);
+    renderChange(renderer, scene, texture);
 
     // Until every frame slot has drawn the new image and the old one is destroyed
     renderFrames(renderer, scene, s_settleFrames);
 
-    return !assets->isChangingResidentMips(texture);
+    return texture->getResidentMipsStatus();
+  }
+
+  // Whether the change completes and leaves levels
+  bool changesTo(vke::VulkanEngine& renderer,
+                 const Scene& scene,
+                 const std::shared_ptr<vke::Texture2D>& texture,
+                 const uint32_t levels)
+  {
+    return change(renderer, scene, texture, levels) == vke::ResidentMipsStatus::complete &&
+           texture->getResidentMipLevels() == levels;
   }
 
   Scene createScene(vke::AssetManager& assets)
@@ -175,29 +185,69 @@ namespace {
 
     bool ok = require(texture->getResidentMipLevels() == floor && floor < all, "a texture starts with its floor");
     ok &= require(small.textureResidentBytes < small.textureFullBytes, "and holds less than all of it");
-    ok &= require(change(renderer, scene, texture, all) && texture->getResidentMipLevels() == all, "gains every level");
+    ok &= require(texture->getResidentMipsStatus() == vke::ResidentMipsStatus::none, "nothing was asked for yet");
+    ok &= require(changesTo(renderer, scene, texture, all), "gains every level");
 
     const auto whole = memoryOf(renderer);
 
     ok &= require(whole.textureResidentBytes == whole.textureFullBytes, "every byte is resident then");
     ok &= require(whole.engineUsedBytes > small.engineUsedBytes, "which takes memory");
-    ok &= require(change(renderer, scene, texture, 0) && texture->getResidentMipLevels() == floor,
-                  "never goes below its floor");
-    ok &= require(memoryOf(renderer).engineUsedBytes == small.engineUsedBytes, "and the memory is back");
+    ok &= require(change(renderer, scene, texture, 0) == vke::ResidentMipsStatus::complete &&
+                  texture->getResidentMipLevels() == floor, "never goes below its floor");
+    // Some buffers of the renderer's grow with the frames, by a few kilobytes
+    ok &= require(memoryOf(renderer).engineUsedBytes < small.engineUsedBytes + 64 * 1024, "and the memory is back");
 
     return ok;
   }
 
+  // As many textures as EngineConfig::ImGui::maxTextures allows by default, all of which change at once, level by level
   bool checkShownByImGui(vke::VulkanEngine& renderer,
                          Scene& scene)
   {
-    const auto& texture = scene.texture;
-    scene.image = texture->getImGuiTexture();
+    const auto assets = renderer.getAssetManager();
+    const uint32_t floor = scene.texture->getFloorMipLevels();
+    const uint32_t all = scene.texture->getMipLevels();
 
-    bool ok = require(change(renderer, scene, texture, texture->getMipLevels()), "an image ImGui shows gains levels");
-    ok &= require(texture->getImGuiTexture() != scene.image, "and has an id for them, while the old one is drawn");
-    ok &= require(!renderer.getAssetManager()->setResidentMips(texture, texture->getFloorMipLevels()) &&
-                  texture->getResidentMipLevels() == texture->getMipLevels(), "but does not lose them");
+    for (uint32_t i = 0; i < 5; ++i)
+    {
+      scene.shown.push_back(assets->loadTexture(s_path, true, vke::TextureResidency::floor));
+    }
+
+    renderFrames(renderer, scene, s_settleFrames);
+    const uint64_t before = memoryOf(renderer).engineUsedBytes;
+    const ImTextureID image = scene.shown[0]->getImGuiTexture();
+
+    const auto changeAll = [&](const uint32_t levels) {
+      for (const auto& texture : scene.shown)
+      {
+        assets->setResidentMips(texture, levels);
+      }
+
+      for (const auto& texture : scene.shown)
+      {
+        renderChange(renderer, scene, texture);
+      }
+    };
+
+    for (uint32_t levels = floor + 1; levels <= all; ++levels)
+    {
+      changeAll(levels);
+    }
+
+    bool ok = require(std::ranges::all_of(scene.shown, [all](const auto& texture) {
+      return texture->getResidentMipLevels() == all;
+    }), "textures ImGui shows gain levels");
+
+    ok &= require(scene.shown[0]->getImGuiTexture() != image, "and have other ids for them");
+
+    changeAll(floor);
+    renderFrames(renderer, scene, s_settleFrames);
+
+    ok &= require(memoryOf(renderer).engineUsedBytes < before + 64 * 1024, "and lose them again, with their memory");
+
+    // The windows of the frame being built do not show them yet
+    scene.shown.clear();
+    renderFrames(renderer, scene, s_settleFrames);
 
     return ok;
   }
@@ -214,8 +264,31 @@ namespace {
                                                                  vke::TextureResidency::floor);
     std::filesystem::remove(copy);
 
-    return require(change(renderer, scene, texture, texture->getMipLevels()) &&
-                   texture->getResidentMipLevels() == texture->getFloorMipLevels(), "stays as it is without its file");
+    return require(change(renderer, scene, texture, texture->getMipLevels()) ==
+                   vke::ResidentMipsStatus::sourceFailed &&
+                   texture->getResidentMipLevels() == texture->getFloorMipLevels(),
+                   "says that its file is gone, and stays as it is");
+  }
+
+  // Asked for something else in every frame, as a policy that follows the camera might
+  bool checkRestless(vke::VulkanEngine& renderer,
+                     const Scene& scene)
+  {
+    const auto assets = renderer.getAssetManager();
+    const auto texture = assets->loadTexture(s_path, true, vke::TextureResidency::floor);
+
+    for (uint32_t i = 0; i < s_maxChangeFrames && texture->getResidentMipLevels() == texture->getFloorMipLevels(); ++i)
+    {
+      assets->setResidentMips(texture, texture->getMipLevels() - i % 3);
+      renderFrame(renderer, scene);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    bool ok = require(texture->getResidentMipLevels() > texture->getFloorMipLevels(),
+                      "gains levels while the number asked for keeps changing");
+    ok &= require(changesTo(renderer, scene, texture, texture->getMipLevels() - 1), "and ends with the last of them");
+
+    return ok;
   }
 
   // Released at every stage of a change, and asked for something else before it is done
@@ -228,11 +301,46 @@ namespace {
     {
       auto texture = assets->loadTexture(s_path, true, vke::TextureResidency::floor);
 
-      static_cast<void>(assets->setResidentMips(texture, texture->getMipLevels()));
+      assets->setResidentMips(texture, texture->getMipLevels());
       renderFrames(renderer, scene, frames);
-      static_cast<void>(assets->setResidentMips(texture, texture->getMipLevels() - frames % 3));
+      assets->setResidentMips(texture, texture->getMipLevels() - frames % 3);
       renderFrames(renderer, scene, frames / 2);
       assets->release(std::move(texture));
+    }
+
+    renderFrames(renderer, scene, s_settleFrames);
+  }
+
+  // Dropped by the application without release(), a number of frames into a change and in the frame after it ended: the
+  // GPU may still run the commands of the frames before. Only the validation layer sees an image destroyed too early.
+  void dropChanges(vke::VulkanEngine& renderer,
+                   const Scene& scene)
+  {
+    const auto assets = renderer.getAssetManager();
+
+    for (uint32_t frames = 0; frames < 24 && renderer.isActive(); ++frames)
+    {
+      auto texture = assets->loadTexture(s_path, true, vke::TextureResidency::floor);
+
+      assets->setResidentMips(texture, texture->getMipLevels());
+      renderFrames(renderer, scene, frames);
+      texture.reset();
+      renderFrames(renderer, scene, 1);
+    }
+
+    for (uint32_t turn = 0; turn < 8 && renderer.isActive(); ++turn)
+    {
+      auto texture = assets->loadTexture(s_path, true, vke::TextureResidency::floor);
+
+      assets->setResidentMips(texture, texture->getMipLevels());
+
+      for (uint32_t i = 0; i < s_maxChangeFrames && assets->isChangingResidentMips(texture); ++i)
+      {
+        renderFrame(renderer, scene);
+      }
+
+      texture.reset();
+      renderFrames(renderer, scene, 1);
     }
 
     renderFrames(renderer, scene, s_settleFrames);
@@ -259,8 +367,27 @@ bool checkMips(vke::VulkanEngine& renderer)
   bool ok = checkChanges(renderer, scene);
   ok &= checkMissingFile(renderer, scene);
 
+  ok &= checkRestless(renderer, scene);
   ok &= checkInterrupted(renderer, scene);
+  dropChanges(renderer, scene);
   ok &= checkShownByImGui(renderer, scene);
 
   return ok;
+}
+
+std::vector<std::shared_ptr<vke::Texture2D>> beginMipChanges(vke::VulkanEngine& renderer)
+{
+  const auto assets = renderer.getAssetManager();
+  std::vector<std::shared_ptr<vke::Texture2D>> textures;
+
+  for (uint32_t i = 0; i < 12 && renderer.isActive(); ++i)
+  {
+    textures.push_back(assets->loadTexture(s_path, true, vke::TextureResidency::floor));
+    assets->setResidentMips(textures.back(), textures.back()->getMipLevels());
+
+    renderer.render();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+
+  return textures;
 }

@@ -1,9 +1,12 @@
 // Headless checks of MipChain, which makes a texture's mip levels on the CPU: sizes, both encodings, alpha weighing, odd
-// and one texel wide images. No engine, no GPU: ctest runs this. mipChain --time S times the chain of an S x S image,
+// and one texel wide images, and the rules by which TextureStreamer changes them. No engine, no GPU: ctest runs this. mipChain --time S times the chain of an S x S image,
 // and --time PATH the decoding of an image file and its chain.
 #include "source/components/assets/textures/MipChain.h"
+#include "source/components/assets/textures/MipStreaming.h"
+#include "source/utilities/JobPool.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -12,6 +15,7 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <memory>
 #include <random>
 #include <string>
 #include <string_view>
@@ -104,9 +108,11 @@ namespace {
 
     check(vke::mipFloorCount(4096, 4096) == 7, "the floor starts at 64 x 64");
     check(vke::mipFloorCount(4096, 1) == 7, "by the longer side");
-    check(vke::mipFloorCount(100, 100) == 7 && vke::mipExtent(100, vke::mipLevelCount(100, 100) - 7) == 100,
-          "sizes that are no power of two keep up to a level under 128");
-    check(vke::mipFloorCount(32, 8) == 6, "a small texture is all floor");
+    check(vke::mipFloorCount(100, 100) == 6 && vke::mipFloorCount(612, 2030) == 6 && vke::mipFloorCount(65, 1) == 6,
+          "no level of the floor has a side over 64");
+    check(vke::mipFloorCount(129, 129) == 7, "which a level of 64 has not");
+    check(vke::mipFloorCount(64, 8) == 7 && vke::mipFloorCount(32, 8) == 6 && vke::mipFloorCount(1, 1) == 1,
+          "a small texture is all floor");
 
     check(vke::mipTailBytes(4, 4, 3) == (16 + 4 + 1) * 4, "bytes of a chain");
     check(vke::mipTailBytes(4, 4, 2) == (4 + 1) * 4 && vke::mipTailBytes(4, 4, 9) == 21 * 4, "bytes of its tail");
@@ -319,7 +325,99 @@ namespace {
     }
 
     check(threw, "a source that is gone throws");
+
+    const vke::CancellationToken token;
+    token.cancel();
+    check(vke::loadMipChain({ .path = "no such image.png" }, 4096, MipEncoding::linear, { .cancellation = &token })
+            .empty(), "a cancelled source is not even read");
+    check(vke::MipChain(makeImage(4, 4, [](uint32_t, uint32_t) { return Texel {}; }), MipEncoding::linear,
+                        { .cancellation = &token }).empty(), "nor are a cancelled image's levels made");
     check(vke::MipChain {}.empty(), "a chain of nothing is empty");
+  }
+
+  bool sameTexels(const vke::MipChain& a,
+                  const vke::MipChain& b)
+  {
+    bool same = a.getLevelCount() == b.getLevelCount();
+
+    for (uint32_t level = 0; same && level < a.getLevelCount(); ++level)
+    {
+      const size_t bytes = static_cast<size_t>(vke::mipExtent(a.getWidth(), level)) *
+                           vke::mipExtent(a.getHeight(), level) * 4;
+
+      same = std::equal(a.getLevel(level), a.getLevel(level) + bytes, b.getLevel(level));
+    }
+
+    return same;
+  }
+
+  // Large enough that the first levels are split
+  void checkSharedWork()
+  {
+    vke::JobPool pool(3);
+    bool same = true;
+
+    for (const auto& [width, height] : { std::pair { 1024u, 768u }, std::pair { 1023u, 1025u } })
+    {
+      for (const bool opaque : { true, false })
+      {
+        const auto texelAt = [opaque](const uint32_t x, const uint32_t y) {
+          return Texel { static_cast<int>((x * y) & 255), static_cast<int>((x ^ y) & 255), static_cast<int>(y & 255),
+                         opaque ? 255 : static_cast<int>((x + y) & 255) };
+        };
+
+        same = same && sameTexels(vke::MipChain(makeImage(width, height, texelAt), MipEncoding::linear),
+                                  vke::MipChain(makeImage(width, height, texelAt), MipEncoding::linear,
+                                                { .pool = &pool }));
+      }
+    }
+
+    check(same, "threads that share the work make the same levels");
+  }
+
+  void checkRetargeting()
+  {
+    check(vke::isOnTheWay(5, 8, 8) && vke::isOnTheWay(5, 7, 9), "an image on the way to more levels is finished");
+    check(!vke::isOnTheWay(5, 9, 7), "one past what is asked for is not");
+    check(vke::isOnTheWay(9, 6, 5) && !vke::isOnTheWay(9, 5, 6), "the same for fewer levels");
+
+    // Asked for in every step of an image that takes ten, in an order that keeps changing
+    uint32_t underWay = 0;
+    uint32_t steps = 0;
+
+    for (uint32_t i = 0; i < 1000 && steps < 10; ++i)
+    {
+      const uint32_t target = 6 + i * 7 % 5;
+      const bool keep = underWay != 0 && vke::isOnTheWay(5, underWay, target);
+
+      underWay = keep ? underWay : target;
+      steps = keep ? steps + 1 : 0;
+    }
+
+    check(steps == 10, "requests that keep changing let an image be finished");
+  }
+
+  void checkByteShares()
+  {
+    check(vke::fitsBeside(0, 100, 10), "what is larger than the limit goes alone");
+    check(!vke::fitsBeside(1, 10, 10) && vke::fitsBeside(1, 9, 10) && !vke::fitsBeside(20, 0, 10),
+          "and else only what is left of it");
+
+    const auto total = std::make_shared<vke::ByteShare::Total>(0);
+
+    {
+      vke::ByteShare first(total, 10);
+      vke::ByteShare second(total, 5);
+      check(*total == 15, "shares add up");
+
+      vke::ByteShare moved(std::move(first));
+      check(*total == 15, "moving one changes nothing");
+
+      second = vke::ByteShare(total, 7);
+      check(*total == 17, "replacing one gives its bytes back");
+    }
+
+    check(*total == 0, "all are given back");
   }
 
   double millisecondsSince(const std::chrono::steady_clock::time_point start)
@@ -330,7 +428,8 @@ namespace {
   void timeChain(const char* name,
                  const uint32_t size,
                  const MipEncoding encoding,
-                 const int alphaMask)
+                 const int alphaMask,
+                 vke::JobPool* pool)
   {
     double best = 1e9;
 
@@ -342,7 +441,7 @@ namespace {
       });
 
       const auto start = std::chrono::steady_clock::now();
-      const vke::MipChain chain(std::move(image), encoding);
+      const vke::MipChain chain(std::move(image), encoding, { .pool = pool });
       best = std::min(best, millisecondsSince(start));
     }
 
@@ -373,9 +472,15 @@ namespace {
       return 0;
     }
 
-    timeChain("linear, opaque", size, MipEncoding::linear, 0);
-    timeChain("linear, weighed by alpha", size, MipEncoding::linear, 255);
-    timeChain("sRGB, opaque", size, MipEncoding::srgb, 0);
+    vke::JobPool pool;
+
+    for (vke::JobPool* shared : { static_cast<vke::JobPool*>(nullptr), &pool })
+    {
+      std::cout << (shared != nullptr ? "shared with a job pool" : "on one thread") << '\n';
+      timeChain("linear, opaque", size, MipEncoding::linear, 0, shared);
+      timeChain("linear, weighed by alpha", size, MipEncoding::linear, 255, shared);
+      timeChain("sRGB, opaque", size, MipEncoding::srgb, 0, shared);
+    }
 
     return 0;
   }
@@ -389,6 +494,9 @@ namespace {
     checkOddSizes();
     checkAgainstReference();
     checkSource();
+    checkSharedWork();
+    checkRetargeting();
+    checkByteShares();
 
     std::cout << g_checks << " checks, " << g_failures << " failures\n";
 
