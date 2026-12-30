@@ -310,7 +310,9 @@ holder of a descriptor writes that slot's again when its version is old, and the
 - ImGui: an id (`getImGuiTexture`) is for the frame being built, and the application asks for it each frame. The set
   behind it is retired with the image it shows, and the next call makes one for the new image, so nothing piles up in
   ImGui's descriptor pool ([imgui-and-windows.md](imgui-and-windows.md#textures-in-imgui-windows)).
-- A volume palette copies its textures when it is built. For one without all of its levels it loads the file again.
+- A volume palette copies its textures, levels included, when it is built (`Texture2DArray`). One without all of its
+  levels is read from its file again, straight into its layers and one texture at a time, so a palette needs no more
+  device memory for it than its arrays and, where the texture is smaller than those, its finest level.
 
 Font atlases, cube maps, 3D textures and texture arrays always hold all they have.
 

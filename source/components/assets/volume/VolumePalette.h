@@ -42,8 +42,8 @@ namespace vke {
   // that binds them. Immutable once built; a surface swaps in a new one to change its materials.
   class VolumePalette final : public DeviceObject {
   public:
-    // Throws what validateVolumePalette throws. A null texture becomes a white layer. An empty palette is not valid
-    // here; see createDefault.
+    // Throws what validateVolumePalette and Texture2DArray throw. A null texture becomes a white layer. An empty palette
+    // is not valid here; see createDefault.
     VolumePalette(const VolumePaletteContext& context,
                   std::span<const VolumeMaterial> materials);
 

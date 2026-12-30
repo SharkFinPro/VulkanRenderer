@@ -18,11 +18,12 @@ namespace vke {
   };
 
   // A 2D array texture with a full mip chain, built synchronously from existing textures and solid colors. Every layer
-  // has the extent of the largest source (1x1 with none), so smaller sources are scaled up. The sources are copied, so
-  // the array does not keep them alive.
+  // has the extent of the largest source (1x1 with none). A source's levels are copied to those of the same size; what is
+  // finer than a smaller source is scaled up from it. The array does not keep the sources alive. One that does not hold
+  // all of its levels is read from its file again and stays as it is; only one such is in memory at a time.
   class Texture2DArray final : public Texture {
   public:
-    // Throws std::invalid_argument on zero layers.
+    // Throws std::invalid_argument on zero layers, and std::runtime_error when a source must be read again but cannot be.
     Texture2DArray(const std::shared_ptr<LogicalDevice>& logicalDevice,
                    vk::CommandPool commandPool,
                    std::span<const Texture2DArrayLayer> layers,

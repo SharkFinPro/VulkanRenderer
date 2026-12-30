@@ -22,7 +22,7 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
 - Image files are read through `loadImageFile` (`textures/ImageFile.h`) only; it is the one translation unit with the
   stb implementation and must stay free of the engine and the GPU so the `imageFile` check can compile it.
 - Texture levels are made by `loadMipChain` (`textures/MipChain.h`) only, on any thread and free of the engine
-  (`mipChain` check). A `Texture2D`'s image has only
+  (`mipChain` check); a palette copies them, and scales only what is finer than a source. A `Texture2D`'s image has only
   its resident levels, so its size is `getResidentExtent`.
 - A texture's image can be replaced between frames. Whatever keeps a descriptor of one compares `getImageVersion` and
   writes its frame slot's set again; the list of them is in the resources note. An id for ImGui is asked for each frame.
