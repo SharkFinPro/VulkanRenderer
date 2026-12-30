@@ -344,7 +344,9 @@ the same headless test, and knowing assets by index and size only, so another ki
   come first to what a view shows, then to the texture that lacks the most. One that lacks several gets all but the last
   first, as the last is most of the bytes.
 - Against changing to and fro: a demand counts for 60 frames after it is gone, a texture keeps what it gained for 120
-  frames, and the number of withheld levels falls at most every 120.
+  frames, and the number of withheld levels falls at most every 120, then as far as fits below 80%. It never rises
+  past what leaves every texture at its floor. So after a short squeeze all is back within about 120 frames and the time
+  the uploads take.
 - Per frame it looks at 64 textures, or 256 while memory is short, and every 16th frame only while all is well. It has
   at most 48 changes under way and 128 MiB to add, half of that for what no view shows.
 - While a texture changes its old and its new image exist, and the old one goes some frames after. So the planner counts

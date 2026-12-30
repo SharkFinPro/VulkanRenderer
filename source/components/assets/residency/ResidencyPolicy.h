@@ -24,7 +24,9 @@ namespace vke {
   // How long an asset keeps levels it gained, whatever is asked of it
   inline constexpr uint64_t s_refinedDwellFrames = 120;
 
-  // How long every asset goes without a level before it is tried with it
+  // How long the levels that every asset goes without stay as they are before they become fewer. Fewer let assets grow,
+  // which they keep for as long as the dwell above, so one that was wrong could not be put right any sooner. More take
+  // effect at once.
   inline constexpr uint64_t s_withheldDwellFrames = 120;
 
   // How long what was preloaded counts as demanded before anything draws it
@@ -180,25 +182,38 @@ namespace vke {
     uint64_t m_fixed = 0;
   };
 
-  // The number of levels to withhold from all so that they fit. Withholds more at once when they do not fit in most,
-  // and fewer only when that fits in least, which is smaller, and mayLower.
-  [[nodiscard]] inline uint32_t nextWithheldLevels(const ResidencyTotals& totals,
-                                                   uint32_t withheld,
-                                                   const uint64_t most,
-                                                   const uint64_t least,
-                                                   const bool mayLower)
+  // The fewest levels to withhold from all for them to fit in room. Where nothing makes them fit, the fewest that leave
+  // each with no more than its floor: more would change nothing now and take longer to undo.
+  [[nodiscard]] inline uint32_t fewestWithheldLevels(const ResidencyTotals& totals,
+                                                     const uint64_t room)
   {
-    if (mayLower && withheld > 0 && totals.at(withheld - 1) <= least)
-    {
-      return withheld - 1;
-    }
+    const uint64_t enough = std::max(room, totals.at(s_maxWithheldLevels));
+    uint32_t withheld = 0;
 
-    while (withheld < s_maxWithheldLevels && totals.at(withheld) > most)
+    while (totals.at(withheld) > enough)
     {
       ++withheld;
     }
 
     return withheld;
+  }
+
+  // The number of levels to withhold after withheld. More at once when they do not fit in most, and fewer only when that
+  // fits in least, which is smaller, and mayLower: then as few as fit, however many less that is.
+  [[nodiscard]] inline uint32_t nextWithheldLevels(const ResidencyTotals& totals,
+                                                   const uint32_t withheld,
+                                                   const uint64_t most,
+                                                   const uint64_t least,
+                                                   const bool mayLower)
+  {
+    const uint32_t needed = fewestWithheldLevels(totals, most);
+
+    if (needed > withheld || !mayLower)
+    {
+      return std::max(needed, withheld);
+    }
+
+    return std::min(fewestWithheldLevels(totals, least), withheld);
   }
 
   // An asset that should gain or lose levels

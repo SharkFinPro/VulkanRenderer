@@ -23,6 +23,56 @@ namespace {
     return least;
   }
 
+  // Another process starts and is gone after a second
+  void checkShortSqueeze(const uint64_t squeezedBudget)
+  {
+    constexpr uint64_t uploads = 16 * mebibyte;
+
+    Device device(4000 * mebibyte, 1000 * mebibyte);
+    device.uploadBytesPerFrame = uploads;
+
+    for (int i = 0; i < 25; ++i)
+    {
+      device.load();
+    }
+
+    device.demandAll(allLevels);
+    device.run(300);
+    device.setBudget(squeezedBudget);
+    device.run(60);
+
+    const uint64_t lost = 25 * wholeBytes - (device.used() - 1000 * mebibyte);
+
+    device.setBudget(4000 * mebibyte);
+
+    // The rest of the dwell, and the uploads: 128 MiB are under way at once, for the 12 frames a texture takes to read
+    // and upload, which here is less than the uploads allow
+    const auto bound = static_cast<int>(vke::s_withheldDwellFrames + lost * 12 / (128 * mebibyte)) + 40;
+    const int frames = device.runUntilMet(4000);
+
+    check(frames <= bound, "after a second without memory all comes back in " + std::to_string(frames) + " of " +
+                           std::to_string(bound) + " frames");
+  }
+
+  // At whatever budget: the levels withheld settle, however little is between two numbers of them
+  void checkAnyBudget()
+  {
+    int restless = 0;
+
+    for (uint64_t budget = 700; budget < 4000; budget += 61)
+    {
+      Device device(budget * mebibyte, 300 * mebibyte);
+      device.loadScene(40);
+      lookFrom(device, 100.0f, 12.0f);
+      device.run(1000);
+      device.resetCounts();
+      device.run(600);
+      restless += device.changes() > 0 ? 1 : 0;
+    }
+
+    check(restless == 0, "a scene at rest rests at any budget (" + std::to_string(restless) + " do not)");
+  }
+
   // The limit on a texture's levels says nothing of what it has now, which goes only later
   void checkCapUnderPressure()
   {
@@ -182,6 +232,9 @@ namespace {
 
 void checkPressureChanges()
 {
+  checkShortSqueeze(900 * mebibyte);
+  checkShortSqueeze(2000 * mebibyte);
+  checkAnyBudget();
   checkCapUnderPressure();
   checkCapDuringChanges();
   checkGrowthBesideOld();

@@ -2,34 +2,11 @@
 #include "Device.h"
 #include "components/assets/residency/ResidencyPlanner.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace {
-
-  // The level a texture at that distance shows, for one that shows all of its texels at 10
-  uint32_t demandAt(const float distance)
-  {
-    const float level = std::max(std::log2(std::max(distance, 0.1f) / 10.0f), 0.0f);
-
-    return allLevels - std::min(static_cast<uint32_t>(level), allLevels - 1);
-  }
-
-  // Textures in a row, the camera at a place along it
-  void lookFrom(Device& device,
-                const float camera,
-                const float spacing)
-  {
-    for (size_t i = 0; i < device.textures.size(); ++i)
-    {
-      const float offset = static_cast<float>(i) * spacing - camera;
-
-      device.textures[i].demanded = demandAt(std::abs(offset));
-      device.textures[i].seen = offset > 0.0f;
-    }
-  }
 
   void checkComfortable()
   {
@@ -111,7 +88,7 @@ namespace {
     check(device.textures[0].resident == floorLevels, "without any room only the floor is left");
 
     device.setBudget(1000 * mebibyte);
-    device.run(3000);
+    device.run(static_cast<int>(vke::s_withheldDwellFrames) + 100);
     device.resetCounts();
     device.run(1000);
 

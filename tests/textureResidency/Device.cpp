@@ -1,5 +1,7 @@
 #include "Device.h"
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 
 Device::Device(const uint64_t budget,
                const uint64_t others)
@@ -305,4 +307,29 @@ void Device::finishChange(Texture& texture)
   }
 
   texture.resident = texture.target;
+}
+
+namespace {
+
+  // The level a texture at that distance shows, for one that shows all of its texels at 10
+  uint32_t demandAt(const float distance)
+  {
+    const float level = std::max(std::log2(std::max(distance, 0.1f) / 10.0f), 0.0f);
+
+    return allLevels - std::min(static_cast<uint32_t>(level), allLevels - 1);
+  }
+
+} // namespace
+
+void lookFrom(Device& device,
+              const float camera,
+              const float spacing)
+{
+  for (size_t i = 0; i < device.textures.size(); ++i)
+  {
+    const float offset = static_cast<float>(i) * spacing - camera;
+
+    device.textures[i].demanded = demandAt(std::abs(offset));
+    device.textures[i].seen = offset > 0.0f;
+  }
 }

@@ -126,4 +126,9 @@ private:
   void upload();
 };
 
+// Textures in a row, the camera at a place along it. Each shows all of its texels at a distance of 10.
+void lookFrom(Device& device,
+              float camera,
+              float spacing);
+
 #endif //VKE_TESTS_TEXTURERESIDENCY_DEVICE_H

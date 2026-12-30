@@ -125,12 +125,14 @@ namespace {
     check(vke::nextWithheldLevels(totals, 0, 200 * mebibyte, 150 * mebibyte, true) == 2, "and enough of what does not");
     check(vke::nextWithheldLevels(totals, 2, 700 * mebibyte, 630 * mebibyte, true) == 2,
           "it takes more room to give back");
-    check(vke::nextWithheldLevels(totals, 2, 700 * mebibyte, 650 * mebibyte, true) == 1, "a level at a time");
-    check(vke::nextWithheldLevels(totals, 2, 700 * mebibyte, 650 * mebibyte, false) == 2, "and not at once");
+    check(vke::nextWithheldLevels(totals, 2, 700 * mebibyte, 650 * mebibyte, true) == 0,
+          "then all that fits at once, and nothing that changes nothing");
+    check(vke::nextWithheldLevels(totals, 6, 200 * mebibyte, 170 * mebibyte, true) == 2, "or some of it");
+    check(vke::nextWithheldLevels(totals, 2, 700 * mebibyte, 650 * mebibyte, false) == 2, "and not too soon");
 
     totals.addFixed(1000 * mebibyte);
-    check(vke::nextWithheldLevels(totals, 0, 700 * mebibyte, 600 * mebibyte, true) == vke::s_maxWithheldLevels,
-          "what cannot fit ends at the most");
+    check(vke::nextWithheldLevels(totals, 0, 700 * mebibyte, 600 * mebibyte, true) == 7,
+          "what cannot fit goes down to the floor, and no further");
   }
 
   // A scene of seven times the budget
