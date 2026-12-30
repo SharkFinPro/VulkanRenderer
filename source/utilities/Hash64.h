@@ -14,6 +14,37 @@ namespace vke {
   // attacker may choose. The result does not depend on how the bytes are split into updates, nor on the machine.
   // Checked by the derivedDataCache headless test.
   class Hash64 {
+    // Before their first use: some compilers leave a constexpr member template undefined that is used above it
+
+    template <typename T>
+    [[nodiscard]] static constexpr T littleEndian(const T value)
+    {
+      if constexpr (std::endian::native == std::endian::little)
+      {
+        return value;
+      }
+      else
+      {
+        T swapped = 0;
+
+        for (size_t i = 0; i < sizeof(T); ++i)
+        {
+          swapped = static_cast<T>((swapped << 8) | ((value >> (8 * i)) & 0xFF));
+        }
+
+        return swapped;
+      }
+    }
+
+    template <typename T>
+    [[nodiscard]] static T load(const unsigned char* bytes)
+    {
+      T value;
+      std::memcpy(&value, bytes, sizeof(value));
+
+      return littleEndian(value);
+    }
+
   public:
     explicit Hash64(const uint64_t seed = 0)
       : m_seed(seed),
@@ -97,35 +128,6 @@ namespace vke {
     std::array<unsigned char, 32> m_buffer {};
     size_t m_buffered = 0;
 
-    template <typename T>
-    [[nodiscard]] static constexpr T littleEndian(const T value)
-    {
-      if constexpr (std::endian::native == std::endian::little)
-      {
-        return value;
-      }
-      else
-      {
-        T swapped = 0;
-
-        for (size_t i = 0; i < sizeof(T); ++i)
-        {
-          swapped = static_cast<T>((swapped << 8) | ((value >> (8 * i)) & 0xFF));
-        }
-
-        return swapped;
-      }
-    }
-
-    template <typename T>
-    [[nodiscard]] static T read(const unsigned char* bytes)
-    {
-      T value;
-      std::memcpy(&value, bytes, sizeof(value));
-
-      return littleEndian(value);
-    }
-
     [[nodiscard]] static uint64_t round(const uint64_t lane,
                                         const uint64_t input)
     {
@@ -140,10 +142,10 @@ namespace vke {
 
       for (size_t stripe = 0; stripe < stripes; ++stripe, bytes += 32)
       {
-        lanes[0] = round(lanes[0], read<uint64_t>(bytes));
-        lanes[1] = round(lanes[1], read<uint64_t>(bytes + 8));
-        lanes[2] = round(lanes[2], read<uint64_t>(bytes + 16));
-        lanes[3] = round(lanes[3], read<uint64_t>(bytes + 24));
+        lanes[0] = round(lanes[0], load<uint64_t>(bytes));
+        lanes[1] = round(lanes[1], load<uint64_t>(bytes + 8));
+        lanes[2] = round(lanes[2], load<uint64_t>(bytes + 16));
+        lanes[3] = round(lanes[3], load<uint64_t>(bytes + 24));
       }
 
       m_lanes = lanes;
@@ -155,12 +157,12 @@ namespace vke {
 
       for (; at + 8 <= m_buffered; at += 8)
       {
-        hash = std::rotl(hash ^ round(0, read<uint64_t>(m_buffer.data() + at)), 27) * s_primes[0] + s_primes[3];
+        hash = std::rotl(hash ^ round(0, load<uint64_t>(m_buffer.data() + at)), 27) * s_primes[0] + s_primes[3];
       }
 
       if (at + 4 <= m_buffered)
       {
-        hash = std::rotl(hash ^ (read<uint32_t>(m_buffer.data() + at) * s_primes[0]), 23) * s_primes[1] + s_primes[2];
+        hash = std::rotl(hash ^ (load<uint32_t>(m_buffer.data() + at) * s_primes[0]), 23) * s_primes[1] + s_primes[2];
         at += 4;
       }
 
