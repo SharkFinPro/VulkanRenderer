@@ -13,6 +13,8 @@
 void populateLights(const vke::VulkanEngine& renderer,
                     std::vector<std::shared_ptr<vke::Light>>& lights);
 
+std::shared_ptr<vke::RenderObject> loadSnake(const vke::VulkanEngine& renderer);
+
 // Shows the sliders, then steps the wiggle animation that overrides them, for the next frame
 void animateWiggle(const std::shared_ptr<vke::RenderingManager>& renderingManager,
                    vke::SnakeParameters& parameters);
@@ -43,12 +45,7 @@ int main(int argc,
     const auto gui = renderer.getImGuiInstance();
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
-    const auto texture = renderer.getAssetManager()->loadTexture("assets/textures/white.png");
-    const auto specularMap = renderer.getAssetManager()->loadTexture("assets/textures/blank_specular.png");
-    const auto model = renderer.getAssetManager()->loadModel("assets/models/snakeH.obj");
-
-    const auto object = renderer.getAssetManager()->loadRenderObject(texture, specularMap, model);
-    object->setPosition({ 0, 0, 0 });
+    const auto object = loadSnake(renderer);
 
     std::vector<std::shared_ptr<vke::Light>> lights;
     populateLights(renderer, lights);
@@ -86,6 +83,18 @@ int main(int argc,
   }
 
   return EXIT_SUCCESS;
+}
+
+std::shared_ptr<vke::RenderObject> loadSnake(const vke::VulkanEngine& renderer)
+{
+  const auto texture = renderer.getAssetManager()->loadTexture("assets/textures/white.png");
+  const auto specularMap = renderer.getAssetManager()->loadTexture("assets/textures/blank_specular.png");
+  const auto model = renderer.getAssetManager()->loadModel("assets/models/snakeH.obj");
+
+  auto object = renderer.getAssetManager()->loadRenderObject(texture, specularMap, model);
+  object->setPosition({ 0, 0, 0 });
+
+  return object;
 }
 
 void animateWiggle(const std::shared_ptr<vke::RenderingManager>& renderingManager,

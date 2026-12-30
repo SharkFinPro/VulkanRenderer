@@ -386,11 +386,17 @@ namespace {
     check(loader.hits(), "and found from then on");
 
     std::filesystem::last_write_time(path, time + std::chrono::seconds(2));
-    check(!loader.hits() && loader.hits(), "one that was only touched is read once more");
+    const bool touchedFoundAtOnce = loader.hits();
+    const bool touchedFoundAgain = loader.hits();
+    check(!touchedFoundAtOnce, "one that was only touched is read once more");
+    check(touchedFoundAgain, "and is stored again under its new time");
 
     writeFile(path, makeTga(200, 200, 5));
     std::filesystem::last_write_time(path, time + std::chrono::seconds(2));
-    check(!loader.hits() && loader.hits(), "one replaced with its size and time kept is noticed by its samples");
+    const bool replacedFoundAtOnce = loader.hits();
+    const bool replacedFoundAgain = loader.hits();
+    check(!replacedFoundAtOnce, "one replaced with its size and time kept is noticed by its samples");
+    check(replacedFoundAgain, "and is stored again under its new samples");
 
     writeFile(path, makeTga(200, 201, 5));
     check(throws([&] {
