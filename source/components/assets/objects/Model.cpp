@@ -1,438 +1,267 @@
 #include "Model.h"
 #include "ModelImport.h"
+#include "ModelLodCache.h"
 #include "components/commandBuffer/CommandBuffer.h"
-#include "components/commandBuffer/SingleUseCommandBuffer.h"
 #include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/logicalDevice/MemorySuballocator.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/uploadQueue/UploadQueue.h"
 #include "utilities/Buffers.h"
+#include "utilities/JobPool.h"
 #include "utilities/UvDensity.h"
-#include <array>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <stdexcept>
 #include <utility>
 
 namespace vke {
 
   namespace {
-    // Compacting waits for a submission of its own, a stall a model created during play should not pay for less
-    constexpr vk::DeviceSize s_minCompactionSaving = 64 * 1024;
 
-    // Orders an acceleration structure build or copy before what reads its result
-    void recordBlasBarrier(const CommandBuffer& commandBuffer)
+    // About what a compacted acceleration structure takes for a triangle, before one was built
+    constexpr uint64_t s_blasTriangleBytes = 48;
+
+    void requireTriangles(const std::span<const Vertex> vertices,
+                          const std::span<const uint32_t> indices)
     {
-      // The build stage is that of the TLAS builds, the compacted size query and the copy; the traces run in the ray
-      // tracing pipeline or in compute
-      constexpr vk::MemoryBarrier2 barrier {
-        .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
-        .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
-        .dstStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
-                        vk::PipelineStageFlagBits2::eRayTracingShaderKHR |
-                        vk::PipelineStageFlagBits2::eComputeShader,
-        .dstAccessMask = vk::AccessFlagBits2::eAccelerationStructureReadKHR
-      };
+      if (vertices.empty())
+      {
+        throw std::invalid_argument("Model: no vertices");
+      }
 
-      commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+      if (indices.empty())
+      {
+        throw std::invalid_argument("Model: no indices");
+      }
+
+      if (indices.size() % 3 != 0)
+      {
+        throw std::invalid_argument("Model: index count is not a multiple of three");
+      }
+
+      for (const uint32_t index : indices)
+      {
+        if (index >= vertices.size())
+        {
+          throw std::invalid_argument("Model: index out of range");
+        }
+      }
     }
 
-    // Memory first, so that the buffer is destroyed before the memory bound to it
-    struct ScratchBuffer {
-      PooledMemory memory;
-      vk::raii::Buffer buffer = nullptr;
-    };
-
-    ScratchBuffer createScratchBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                      const vk::DeviceSize size)
-    {
-      ScratchBuffer scratch;
-
-      Buffers::createBuffer(
-        logicalDevice,
-        size,
-        vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,
-        vk::MemoryPropertyFlagBits::eDeviceLocal,
-        scratch.buffer,
-        scratch.memory
-      );
-
-      return scratch;
-    }
-
-    // 0 when the query was not written
-    vk::DeviceSize readCompactedSize(const LogicalDevice& logicalDevice,
-                                     const vk::QueryPool queryPool)
-    {
-      // The size, then its availability
-      std::array<uint64_t, 2> result {};
-      const bool read = logicalDevice.getQueryPoolResults(queryPool, 0, 1, result);
-
-      return read && result[1] != 0 ? result[0] : 0;
-    }
-  }
+  } // namespace
 
   Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
                const vk::CommandPool& commandPool,
                const char* path,
-               const glm::vec3 rotation)
+               const glm::vec3 rotation,
+               const ModelLevelsNeeded& needed)
     : DeviceObject(logicalDevice, ResourceKind::model)
   {
     loadModel(path, glm::quat(glm::radians(rotation)));
 
     measureGeometry();
 
-    createBuffers(logicalDevice, commandPool);
+    createBuffers(commandPool, needed);
   }
 
   Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
                const vk::CommandPool& commandPool,
                const char* path,
-               const glm::quat orientation)
+               const glm::quat orientation,
+               const ModelLevelsNeeded& needed)
     : DeviceObject(logicalDevice, ResourceKind::model)
   {
     loadModel(path, glm::normalize(orientation));
 
     measureGeometry();
 
-    createBuffers(logicalDevice, commandPool);
+    createBuffers(commandPool, needed);
   }
 
   Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
                const vk::CommandPool& commandPool,
                const std::span<const Vertex> vertices,
-               const std::span<const uint32_t> indices)
+               const std::span<const uint32_t> indices,
+               const ModelLevelsNeeded& needed)
     : DeviceObject(logicalDevice, ResourceKind::model)
   {
-    if (vertices.empty())
-    {
-      throw std::invalid_argument("Model: no vertices");
-    }
+    requireTriangles(vertices, indices);
 
-    if (indices.empty())
-    {
-      throw std::invalid_argument("Model: no indices");
-    }
-
-    if (indices.size() % 3 != 0)
-    {
-      throw std::invalid_argument("Model: index count is not a multiple of three");
-    }
-
-    for (const uint32_t index : indices)
-    {
-      if (index >= vertices.size())
-      {
-        throw std::invalid_argument("Model: index out of range");
-      }
-    }
-
-    m_geometry = std::make_shared<const ModelGeometry>(ModelGeometry {
+    m_source.geometry = std::make_shared<const ModelGeometry>(ModelGeometry {
       .vertices = { vertices.begin(), vertices.end() },
       .indices = { indices.begin(), indices.end() }
     });
 
     measureGeometry();
 
-    createBuffers(logicalDevice, commandPool);
+    createBuffers(commandPool, needed);
   }
 
   Model::~Model()
   {
-    if (m_logicalDevice)
+    if (!m_logicalDevice)
     {
-      dropLods();
+      return;
+    }
+
+    m_logicalDevice->addGeometryBytes(-static_cast<int64_t>(m_countedResidentBytes),
+                                      -static_cast<int64_t>(m_countedFullBytes));
+
+    // The frame being recorded and those in flight may copy into what is not shown yet
+    dropChange();
+    dropLods();
+
+    if (m_streamed)
+    {
+      m_logicalDevice->retireHandles(std::exchange(m_buffers, {}));
     }
   }
 
   void Model::destroyVulkanObjects()
   {
+    m_logicalDevice->addGeometryBytes(-static_cast<int64_t>(m_countedResidentBytes),
+                                      -static_cast<int64_t>(m_countedFullBytes));
+
     m_lodUpload.reset();
-    m_lodBuffer.buffer.clear();
-    m_lodBuffer.memory.clear();
+    m_change.reset();
 
-    {
-      // Moved out, so its members are destroyed in reverse order of declaration
-      const Blas destroyed = std::move(m_blas);
-    }
-
-    // Each buffer before its memory
-    m_indexBuffer.clear();
-    m_indexBufferMemory.clear();
-    m_vertexBuffer.clear();
-    m_vertexBufferMemory.clear();
-    m_vertexAddress = 0;
-    m_indexAddress = 0;
+    // Moved out, so its members are destroyed in reverse order of declaration
+    const ModelBuffers destroyed = std::exchange(m_buffers, {});
   }
 
   void Model::loadModel(const char* path,
                         const glm::quat orientation)
   {
     ImportedModel imported = importModel(path, orientation);
-    m_geometry = std::make_shared<const ModelGeometry>(ModelGeometry {
+    m_source.geometry = std::make_shared<const ModelGeometry>(ModelGeometry {
       .vertices = std::move(imported.vertices),
       .indices = std::move(imported.indices)
     });
+    m_source.path = path;
+    m_source.orientation = orientation;
     m_doubleSided = imported.doubleSided;
     m_alphaCutoff = imported.alphaCutoff;
   }
 
   void Model::measureGeometry()
   {
+    const ModelGeometry& geometry = *m_source.geometry;
+
     m_bounds = AABB {};
 
-    for (const Vertex& vertex : m_geometry->vertices)
+    for (const Vertex& vertex : geometry.vertices)
     {
       m_bounds.expand(vertex.pos);
     }
 
-    m_uvDensitySquared = leastUvDensitySquared<Vertex>(m_geometry->vertices, m_geometry->indices);
+    m_uvDensitySquared = leastUvDensitySquared<Vertex>(geometry.vertices, geometry.indices);
   }
 
-  void Model::createBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                            const vk::CommandPool& commandPool)
+  void Model::createBuffers(const vk::CommandPool commandPool,
+                            const ModelLevelsNeeded& needed)
   {
-    const bool rayTracing = logicalDevice->getPhysicalDevice()->supportsRayTracing();
+    m_source.cache = needed.cache;
 
-    createDeviceBuffers(logicalDevice, rayTracing);
-
-    // The staging and scratch buffers are gone by the time the copy is allocated
-    if (const vk::DeviceSize compactedSize = upload(logicalDevice, commandPool, rayTracing); compactedSize > 0)
-    {
-      compactBLAS(logicalDevice, commandPool, compactedSize);
-    }
-  }
-
-  vk::DeviceSize Model::upload(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                               const vk::CommandPool& commandPool,
-                               const bool rayTracing)
-  {
-    const vk::DeviceSize vertexBytes = m_geometry->vertices.size() * sizeof(Vertex);
-    const vk::DeviceSize indexBytes = m_geometry->indices.size() * sizeof(uint32_t);
-
-    PooledMemory stagingMemory;
-    vk::raii::Buffer stagingBuffer = nullptr;
-    Buffers::createBuffer(
-      logicalDevice,
-      vertexBytes + indexBytes,
-      vk::BufferUsageFlagBits::eTransferSrc,
-      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-      stagingBuffer,
-      stagingMemory
-    );
-
-    Buffers::doMappedMemoryOperation(stagingMemory, [this, vertexBytes, indexBytes](void* mapped) {
-      std::memcpy(mapped, m_geometry->vertices.data(), vertexBytes);
-      std::memcpy(static_cast<std::byte*>(mapped) + vertexBytes, m_geometry->indices.data(), indexBytes);
-    });
-
-    if (rayTracing)
-    {
-      return uploadAndBuildBLAS(logicalDevice, commandPool, *stagingBuffer);
-    }
-
-    const auto commandBuffer = SingleUseCommandBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue());
-
-    commandBuffer.record([this, &commandBuffer, &stagingBuffer] {
-      recordUpload(commandBuffer, *stagingBuffer, false);
-    });
-
-    return 0;
-  }
-
-  void Model::createDeviceBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                  const bool rayTracing)
-  {
-    const vk::BufferUsageFlags rayTracingUsage = rayTracing
-      ? vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress |
-        vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR
-      : vk::BufferUsageFlags{};
-
-    Buffers::createBuffer(
-      logicalDevice,
-      m_geometry->vertices.size() * sizeof(Vertex),
-      vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eVertexBuffer | rayTracingUsage,
-      vk::MemoryPropertyFlagBits::eDeviceLocal,
-      m_vertexBuffer,
-      m_vertexBufferMemory
-    );
-
-    Buffers::createBuffer(
-      logicalDevice,
-      m_geometry->indices.size() * sizeof(uint32_t),
-      vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eIndexBuffer | rayTracingUsage,
-      vk::MemoryPropertyFlagBits::eDeviceLocal,
-      m_indexBuffer,
-      m_indexBufferMemory
-    );
-
-    if (rayTracing)
-    {
-      m_vertexAddress = logicalDevice->getBufferDeviceAddress(*m_vertexBuffer);
-      m_indexAddress = logicalDevice->getBufferDeviceAddress(*m_indexBuffer);
-    }
-  }
-
-  void Model::recordUpload(const CommandBuffer& commandBuffer,
-                           const vk::Buffer stagingBuffer,
-                           const bool rayTracing) const
-  {
-    const vk::DeviceSize vertexBytes = m_geometry->vertices.size() * sizeof(Vertex);
-
-    commandBuffer.copyBuffer(stagingBuffer, *m_vertexBuffer, vk::BufferCopy { .size = vertexBytes });
-    commandBuffer.copyBuffer(stagingBuffer, *m_indexBuffer, vk::BufferCopy {
-      .srcOffset = vertexBytes,
-      .size = m_geometry->indices.size() * sizeof(uint32_t)
-    });
-
-    // Everything that reads the buffers, in this submission or a later one: draws, acceleration structure builds and the
-    // hit shading, in the ray tracing pipeline or in compute
-    vk::PipelineStageFlags2 dstStages = vk::PipelineStageFlagBits2::eVertexInput;
-    vk::AccessFlags2 dstAccess = vk::AccessFlagBits2::eVertexAttributeRead | vk::AccessFlagBits2::eIndexRead;
-
-    if (rayTracing)
-    {
-      dstStages |= vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
-                   vk::PipelineStageFlagBits2::eRayTracingShaderKHR |
-                   vk::PipelineStageFlagBits2::eComputeShader;
-      dstAccess |= vk::AccessFlagBits2::eShaderRead;
-    }
-
-    const vk::MemoryBarrier2 barrier {
-      .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
-      .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
-      .dstStageMask = dstStages,
-      .dstAccessMask = dstAccess
-    };
-
-    commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
-  }
-
-  vk::AccelerationStructureGeometryTrianglesDataKHR Model::getTriangles() const
-  {
-    return {
-      .vertexFormat = vk::Format::eR32G32B32Sfloat,
-      .vertexData = m_vertexAddress,
-      .vertexStride = sizeof(Vertex),
-      .maxVertex = static_cast<uint32_t>(m_geometry->vertices.size() - 1),
-      .indexType = vk::IndexType::eUint32,
-      .indexData = m_indexAddress
-    };
-  }
-
-  Model::Blas Model::createBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                const vk::DeviceSize size,
-                                const MemoryRecovery recovery)
-  {
-    Blas blas;
-
-    Buffers::createBuffer(
-      logicalDevice,
-      size,
-      vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress,
-      vk::MemoryPropertyFlagBits::eDeviceLocal,
-      blas.buffer,
-      blas.memory,
-      recovery
-    );
-
-    blas.handle = logicalDevice->createAccelerationStructure({
-      .buffer = *blas.buffer,
-      .size = size,
-      .type = vk::AccelerationStructureTypeKHR::eBottomLevel
-    });
-
-    return blas;
-  }
-
-  vk::DeviceSize Model::uploadAndBuildBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                           const vk::CommandPool& commandPool,
-                                           const vk::Buffer stagingBuffer)
-  {
-    const vk::AccelerationStructureGeometryKHR geometry {
-      .geometryType = vk::GeometryTypeKHR::eTriangles,
-      .geometry = getTriangles(),
-      .flags = vk::GeometryFlagBitsKHR::eOpaque
-    };
-
-    vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {
-      .type = vk::AccelerationStructureTypeKHR::eBottomLevel,
-      .flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace |
-               vk::BuildAccelerationStructureFlagBitsKHR::eAllowCompaction,
-      .geometryCount = 1,
-      .pGeometries = &geometry
-    };
-
-    const vk::AccelerationStructureBuildRangeInfoKHR buildRangeInfo {
-      .primitiveCount = static_cast<uint32_t>(m_geometry->indices.size() / 3)
-    };
-
-    const auto buildSizesInfo = logicalDevice->getAccelerationStructureBuildSizes(buildGeometryInfo,
-                                                                                 buildRangeInfo.primitiveCount);
-
-    m_blas = createBLAS(logicalDevice, buildSizesInfo.accelerationStructureSize, MemoryRecovery::reclaim);
-
-    const ScratchBuffer scratch = createScratchBuffer(logicalDevice, buildSizesInfo.buildScratchSize);
-
-    buildGeometryInfo.dstAccelerationStructure = *m_blas.handle;
-    buildGeometryInfo.scratchData.deviceAddress = logicalDevice->getBufferDeviceAddress(*scratch.buffer);
-
-    const vk::raii::QueryPool compactedSizeQuery = logicalDevice->createQueryPool({
-      .queryType = vk::QueryType::eAccelerationStructureCompactedSizeKHR,
-      .queryCount = 1
-    });
-
-    const auto commandBuffer = SingleUseCommandBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue());
-
-    commandBuffer.record([&] {
-      recordUpload(commandBuffer, stagingBuffer, true);
-
-      commandBuffer.buildAccelerationStructure(buildGeometryInfo, &buildRangeInfo);
-      recordBlasBarrier(commandBuffer);
-
-      commandBuffer.writeCompactedSize(*m_blas.handle, *compactedSizeQuery, 0);
-    });
-
-    return readCompactedSize(*logicalDevice, *compactedSizeQuery);
-  }
-
-  void Model::compactBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                          const vk::CommandPool& commandPool,
-                          const vk::DeviceSize size)
-  {
-    if (size + s_minCompactionSaving > m_blas.buffer.getMemoryRequirements().size)
+    if (createCoarserBuffers(commandPool, needed))
     {
       return;
     }
 
-    try
+    const ModelGeometry& geometry = *m_source.geometry;
+    const auto indexCount = static_cast<uint32_t>(geometry.indices.size());
+
+    setLevels({ { .vertexCount = static_cast<uint32_t>(geometry.vertices.size()), .indexCount = indexCount } });
+    show(uploadModel(m_logicalDevice, commandPool,
+                     { .vertices = geometry.vertices, .indices = geometry.indices, .indexCount = indexCount },
+                     MemoryRecovery::reclaim), 0);
+  }
+
+  bool Model::createCoarserBuffers(const vk::CommandPool commandPool,
+                                   const ModelLevelsNeeded& needed)
+  {
+    const ModelGeometry& geometry = *m_source.geometry;
+    const size_t triangles = geometry.indices.size() / 3;
+    const uint64_t blasBytes = m_logicalDevice->getPhysicalDevice()->supportsRayTracing() ? s_blasTriangleBytes : 0;
+    const uint64_t bytes = geometry.vertices.size() * sizeof(Vertex) + geometry.indices.size() * sizeof(uint32_t) +
+                           triangles * blasBytes;
+
+    if (triangles < s_minModelLodTriangles || (needed.finest == 0 && bytes <= needed.maxBytes))
     {
-      // The one that was built works as well, only larger, so this is not worth a wait for the GPU
-      Blas compacted = createBLAS(logicalDevice, size, MemoryRecovery::none);
-
-      const auto commandBuffer = SingleUseCommandBuffer(logicalDevice, commandPool, logicalDevice->getGraphicsQueue());
-
-      commandBuffer.record([&] {
-        commandBuffer.copyAccelerationStructure({
-          .src = *m_blas.handle,
-          .dst = *compacted.handle,
-          .mode = vk::CopyAccelerationStructureModeKHR::eCompact
-        });
-
-        recordBlasBarrier(commandBuffer);
-      });
-
-      // The queue is idle and no frame has used the original, which goes with this scope
-      std::swap(m_blas, compacted);
+      return false;
     }
-    catch (const vk::SystemError& error)
+
+    MadeLevels made = makeLevels(m_source, {});
+    const uint32_t floor = floorLevel(made.levels);
+    uint32_t finest = std::min(needed.finest, floor);
+
+    while (finest < floor &&
+           packedBytes(made.levels, finest) + made.levels[finest].indexCount / 3 * blasBytes > needed.maxBytes)
     {
-      if (!isOutOfMemory(error))
-      {
-        throw;
-      }
+      ++finest;
     }
+
+    if (finest == 0)
+    {
+      return false;
+    }
+
+    const PackedModel packed = packModel(geometry.vertices, geometry.indices, made.lods, finest);
+
+    setLevels(made.levels);
+    show(uploadModel(m_logicalDevice, commandPool, viewOf(packed), MemoryRecovery::reclaim), finest);
+
+    m_lodUpload = std::make_shared<UploadState>(UploadState { .ready = true });
+    static_cast<void>(settleSource(made));
+
+    return true;
+  }
+
+  ModelGeometryView Model::viewOf(const PackedModel& packed) const
+  {
+    return {
+      .vertices = packed.vertices,
+      .indices = packed.indices,
+      .firstIndex = firstPackedIndex(m_levels, packed.finest),
+      .indexCount = m_levels[packed.finest].indexCount
+    };
+  }
+
+  bool Model::hasLevels() const
+  {
+    return m_lodUpload != nullptr;
+  }
+
+  void Model::setLevels(std::vector<ModelLevel> levels)
+  {
+    m_levels = std::move(levels);
+    m_lodErrorsSquared.clear();
+
+    for (const ModelLevel& level : std::span(m_levels).subspan(1))
+    {
+      m_lodErrorsSquared.push_back(level.error * level.error);
+    }
+  }
+
+  void Model::show(ModelBuffers buffers,
+                   const uint32_t finest)
+  {
+    m_buffers = std::move(buffers);
+    m_finestLevel = finest;
+    m_firstIndices.resize(m_levels.size());
+
+    for (uint32_t level = 0; level < m_levels.size(); ++level)
+    {
+      m_firstIndices[level] = m_levels.size() > 1 ? firstPackedIndex(m_levels, level) : 0;
+    }
+
+    updateResidentBytes();
+  }
+
+  vk::AccelerationStructureGeometryTrianglesDataKHR Model::getTriangles() const
+  {
+    return m_buffers.getTriangles();
   }
 
   void Model::draw(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -440,26 +269,21 @@ namespace vke {
                    const uint32_t instanceCount,
                    const uint32_t level) const
   {
+    const uint32_t drawn = drawnLevel(level, m_finestLevel);
+    const bool apart = drawn > m_finestLevel && *m_buffers.lodIndices;
+
     constexpr vk::DeviceSize offsets = 0;
-    commandBuffer->bindVertexBuffers(0, { m_vertexBuffer }, offsets);
-
-    if (level == 0)
-    {
-      commandBuffer->bindIndexBuffer(*m_indexBuffer, 0, vk::IndexType::eUint32);
-      commandBuffer->drawIndexed(static_cast<uint32_t>(m_geometry->indices.size()), instanceCount, 0, 0, firstInstance);
-
-      return;
-    }
-
-    const ModelLod& lod = m_lods[level - 1];
-
-    commandBuffer->bindIndexBuffer(*m_lodBuffer.buffer, 0, vk::IndexType::eUint32);
-    commandBuffer->drawIndexed(lod.indexCount, instanceCount, lod.firstIndex, 0, firstInstance);
+    commandBuffer->bindVertexBuffers(0, { m_buffers.vertices }, offsets);
+    commandBuffer->bindIndexBuffer(apart ? *m_buffers.lodIndices : *m_buffers.indices, 0, vk::IndexType::eUint32);
+    commandBuffer->drawIndexed(m_levels[drawn].indexCount, instanceCount, m_firstIndices[drawn], 0, firstInstance);
   }
 
   const std::shared_ptr<const ModelGeometry>& Model::getGeometry() const
   {
-    return m_geometry;
+    m_source.geometry = loadGeometry(m_source);
+    m_keepsSource = true;
+
+    return m_source.geometry;
   }
 
   uint32_t Model::getLodCount() const
@@ -474,10 +298,35 @@ namespace vke {
 
   float Model::getLodError(const uint32_t level) const
   {
-    return level == 0 ? 0.0f : m_lods[level - 1].error;
+    return m_levels[level].error;
   }
 
-  bool Model::uploadLods(const ModelLods& lods,
+  uint32_t Model::getFinestResidentLevel() const
+  {
+    return m_finestLevel;
+  }
+
+  ResidentLevelsStatus Model::getResidentLevelsStatus() const
+  {
+    return m_residentLevelsStatus;
+  }
+
+  uint32_t Model::getTriangleCount() const
+  {
+    return m_levels.front().indexCount / 3;
+  }
+
+  uint64_t Model::getResidentBytes() const
+  {
+    return m_buffers.byteCount();
+  }
+
+  GeometryDemand& Model::getDemand()
+  {
+    return m_demand;
+  }
+
+  bool Model::uploadLods(const MadeLevels& made,
                          const size_t first,
                          const size_t count,
                          UploadQueue& uploadQueue)
@@ -488,10 +337,10 @@ namespace vke {
     {
       if (first == 0)
       {
-        createLodBuffer(lods);
+        createLodBuffer(made);
       }
 
-      enqueueLodIndices(lods, first, count, uploadQueue);
+      enqueueLodIndices(made.lods, first, count, uploadQueue);
     }
     catch (const vk::SystemError& error)
     {
@@ -509,27 +358,34 @@ namespace vke {
     return true;
   }
 
-  void Model::createLodBuffer(const ModelLods& lods)
+  void Model::createLodBuffer(const MadeLevels& made)
   {
+    const vk::DeviceSize size = made.lods.indices.size() * sizeof(uint32_t);
+
     // Set first, so that dropLods clears what a failure leaves
     m_lodUpload = std::make_shared<UploadState>();
 
     Buffers::createBuffer(
       m_logicalDevice,
-      lods.indices.size() * sizeof(uint32_t),
+      size,
       vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eIndexBuffer,
       vk::MemoryPropertyFlagBits::eDeviceLocal,
-      m_lodBuffer.buffer,
-      m_lodBuffer.memory,
-      MemoryRecovery::none
+      m_buffers.lodIndices,
+      m_buffers.lodMemory,
+      MemoryRecovery::none,
+      streamedMemoryGroup(size)
     );
 
-    m_lods = lods.levels;
+    setLevels(made.levels);
 
-    for (const ModelLod& lod : m_lods)
+    m_firstIndices = { 0 };
+
+    for (const ModelLod& lod : made.lods.levels)
     {
-      m_lodErrorsSquared.push_back(lod.error * lod.error);
+      m_firstIndices.push_back(lod.firstIndex);
     }
+
+    updateResidentBytes();
   }
 
   void Model::enqueueLodIndices(const ModelLods& lods,
@@ -542,7 +398,7 @@ namespace vke {
 
     request.write(0, lods.indices.data() + first, size);
     request.copies.push_back({
-      .destination = *m_lodBuffer.buffer,
+      .destination = *m_buffers.lodIndices,
       .destinationOffset = first * sizeof(uint32_t),
       .size = size
     });
@@ -558,36 +414,282 @@ namespace vke {
       return;
     }
 
+    struct LodBuffer {
+      PooledMemory memory;
+      vk::raii::Buffer buffer = nullptr;
+    };
+
     // The queue drops the requests of an owner that is gone
     m_lodUpload.reset();
-    m_logicalDevice->retireHandles(std::move(m_lodBuffer));
-    m_lods.clear();
+    m_logicalDevice->retireHandles(LodBuffer { .memory = std::move(m_buffers.lodMemory),
+                                               .buffer = std::move(m_buffers.lodIndices) });
+    m_buffers.lodIndices = nullptr;
+    m_levels.resize(1);
     m_lodErrorsSquared.clear();
+  }
+
+  std::shared_ptr<const void> Model::settleSource(MadeLevels& made)
+  {
+    m_source.contentName = made.contentName;
+    m_levelsSettled = true;
+
+    if (made.stored && !m_keepsSource)
+    {
+      return std::exchange(m_source.geometry, nullptr);
+    }
+
+    // The cache has the levels of whatever is large enough for it
+    const bool cached = m_source.cache && m_source.geometry->indices.size() / 3 >= s_minCachedLodTriangles;
+
+    if (!cached && !made.lods.levels.empty())
+    {
+      m_source.lods = std::make_shared<const ModelLods>(std::move(made.lods));
+    }
+
+    return nullptr;
+  }
+
+  bool Model::beginChange(const PackedModel& packed)
+  {
+    try
+    {
+      Change change;
+      change.buffers = createModelBuffers(m_logicalDevice, viewOf(packed), MemoryRecovery::none);
+      change.finest = packed.finest;
+      change.upload = std::make_shared<UploadState>();
+
+      m_change = std::move(change);
+    }
+    catch (const vk::SystemError& error)
+    {
+      if (!isOutOfMemory(error))
+      {
+        throw;
+      }
+
+      return false;
+    }
+
+    return true;
+  }
+
+  uint64_t Model::getChangeBytesLeft(const PackedModel& packed) const
+  {
+    return viewOf(packed).byteCount() - (m_change ? m_change->uploadedBytes : 0);
+  }
+
+  uint64_t Model::getChangeBytes() const
+  {
+    return m_change ? m_change->buffers.byteCount() + m_change->compacted.memory.getSize() : 0;
+  }
+
+  bool Model::uploadChange(const PackedModel& packed,
+                           const uint64_t allowedBytes,
+                           UploadQueue& uploadQueue)
+  {
+    try
+    {
+      enqueueChange(packed, std::min(allowedBytes / sizeof(uint32_t) * sizeof(uint32_t), getChangeBytesLeft(packed)),
+                    uploadQueue);
+    }
+    catch (const vk::SystemError& error)
+    {
+      if (!isOutOfMemory(error))
+      {
+        throw;
+      }
+
+      dropChange();
+
+      return false;
+    }
+
+    return true;
+  }
+
+  void Model::enqueueChange(const PackedModel& packed,
+                            const uint64_t bytes,
+                            UploadQueue& uploadQueue)
+  {
+    const uint64_t vertexBytes = packed.vertices.size() * sizeof(Vertex);
+    const uint64_t begin = m_change->uploadedBytes;
+    const uint64_t end = begin + bytes;
+
+    UploadRequest request = uploadQueue.createRequest(m_change->upload, bytes, MemoryRecovery::none);
+
+    // Copies what the part has of data, which starts at first in the whole
+    const auto copy = [&](const void* data, const vk::Buffer buffer, const uint64_t first, const uint64_t size) {
+      const uint64_t from = std::max(begin, first);
+      const uint64_t to = std::min(end, first + size);
+
+      if (from < to)
+      {
+        request.write(from - begin, static_cast<const std::byte*>(data) + (from - first), to - from);
+        request.copies.push_back({
+          .destination = buffer,
+          .sourceOffset = from - begin,
+          .destinationOffset = from - first,
+          .size = to - from
+        });
+      }
+    };
+
+    copy(packed.vertices.data(), *m_change->buffers.vertices, 0, vertexBytes);
+    copy(packed.indices.data(), *m_change->buffers.indices, vertexBytes, packed.indices.size() * sizeof(uint32_t));
+
+    request.completes = bytes == getChangeBytesLeft(packed);
+
+    if (request.completes && m_change->buffers.vertexAddress != 0)
+    {
+      request.blas = createModelBlas(m_logicalDevice, m_change->buffers, MemoryRecovery::none);
+      m_change->compactedSizeQuery = createCompactedSizeQuery(*m_logicalDevice);
+      request.blas->compactedSizeQuery = *m_change->compactedSizeQuery;
+    }
+
+    uploadQueue.enqueue(std::move(request));
+    m_change->uploadedBytes = end;
+  }
+
+  bool Model::isChangeReady(UploadQueue& uploadQueue)
+  {
+    if (!m_change->upload->ready)
+    {
+      return false;
+    }
+
+    if (m_change->stage == Change::Stage::uploading && *m_change->buffers.blas.handle)
+    {
+      // The commands that begin the query are not submitted before the next frame
+      m_change->stage = Change::Stage::measuring;
+
+      return false;
+    }
+
+    return m_change->stage != Change::Stage::measuring || compactChange(uploadQueue);
+  }
+
+  bool Model::compactChange(UploadQueue& uploadQueue)
+  {
+    const vk::DeviceSize size = readCompactedSize(*m_logicalDevice, *m_change->compactedSizeQuery);
+
+    if (size == 0)
+    {
+      return false;
+    }
+
+    std::optional<ModelBlas> compacted = createCompactedBlas(m_logicalDevice, m_change->buffers.blas, size);
+
+    if (!compacted)
+    {
+      return true;
+    }
+
+    m_change->compacted = std::move(*compacted);
+    m_change->upload = std::make_shared<UploadState>();
+    m_change->stage = Change::Stage::compacting;
+
+    UploadRequest request = uploadQueue.createRequest(m_change->upload, 0);
+    request.compaction = { .source = *m_change->buffers.blas.handle, .destination = *m_change->compacted.handle };
+    uploadQueue.enqueue(std::move(request));
+
+    return false;
+  }
+
+  void Model::finishChange()
+  {
+    if (m_change->stage == Change::Stage::compacting)
+    {
+      std::swap(m_change->buffers.blas, m_change->compacted);
+    }
+
+    m_logicalDevice->retireHandles(std::exchange(m_buffers, {}));
+    show(std::move(m_change->buffers), m_change->finest);
+    m_streamed = true;
+
+    // What is left of it is what was compacted
+    dropChange();
+  }
+
+  void Model::dropChange()
+  {
+    if (m_change)
+    {
+      m_logicalDevice->retireHandles(std::move(*m_change));
+      m_change.reset();
+    }
+  }
+
+  bool Model::changeNow(const PackedModel& packed,
+                        const vk::CommandPool commandPool)
+  {
+    try
+    {
+      ModelBuffers buffers = uploadModel(m_logicalDevice, commandPool, viewOf(packed), MemoryRecovery::none);
+
+      m_logicalDevice->retireHandles(std::exchange(m_buffers, {}));
+      show(std::move(buffers), packed.finest);
+    }
+    catch (const vk::SystemError& error)
+    {
+      if (!isOutOfMemory(error))
+      {
+        throw;
+      }
+
+      return false;
+    }
+
+    return true;
+  }
+
+  uint64_t Model::estimateBytes(const uint32_t finest) const
+  {
+    const uint64_t blasBytes = m_buffers.blas.memory.getSize() * m_levels[finest].indexCount /
+                               m_levels[m_finestLevel].indexCount;
+
+    return packedBytes(m_levels, finest) + blasBytes;
+  }
+
+  void Model::updateResidentBytes()
+  {
+    const uint64_t resident = m_buffers.byteCount();
+    const uint64_t full = m_finestLevel == 0 ? resident : estimateBytes(0);
+
+    m_logicalDevice->addGeometryBytes(static_cast<int64_t>(resident) - static_cast<int64_t>(m_countedResidentBytes),
+                                      static_cast<int64_t>(full) - static_cast<int64_t>(m_countedFullBytes));
+
+    m_countedResidentBytes = resident;
+    m_countedFullBytes = full;
   }
 
   vk::AccelerationStructureKHR Model::getBLAS() const
   {
-    return *m_blas.handle;
+    return *m_buffers.blas.handle;
+  }
+
+  uint32_t Model::getTracedTriangleCount() const
+  {
+    return m_buffers.indexCount / 3;
   }
 
   vk::DeviceAddress Model::getVertexBufferAddress() const
   {
-    return m_vertexAddress;
+    return m_buffers.vertexAddress;
   }
 
   vk::DeviceAddress Model::getIndexBufferAddress() const
   {
-    return m_indexAddress;
+    return m_buffers.indexAddress;
   }
 
   const std::vector<Vertex>& Model::getVertices() const
   {
-    return m_geometry->vertices;
+    return getGeometry()->vertices;
   }
 
   const std::vector<uint32_t>& Model::getIndices() const
   {
-    return m_geometry->indices;
+    return getGeometry()->indices;
   }
 
   bool Model::isDoubleSided() const

@@ -31,16 +31,19 @@ namespace vke {
   class Mesh;
   class Model;
   class ModelLodBuilder;
+  struct ModelResidencyState;
+  class ModelStreamer;
   class RenderObject;
   struct ParticleEmitterDescription;
   class ParticleSystem;
   class Profiler;
+  class ResidencyManager;
+  struct ResidencySettings;
   struct ResidencyStatistics;
   class SmokeSystem;
   class Texture;
   class Texture2D;
   enum class TextureResidency : uint8_t;
-  class TextureResidencyManager;
   struct TextureResidencyState;
   class TextureStreamer;
   class UploadQueue;
@@ -74,14 +77,12 @@ namespace vke {
   // A null pointer argument throws std::invalid_argument, except to release().
   class AssetManager final : public DeviceObject {
   public:
-    // Without a cache everything is made from the asset files each time. residencyEnabled and maxTextureDimension:
-    // EngineConfig::Assets::Residency
+    // Without a cache everything is made from the asset files each time
     AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
                  std::shared_ptr<UploadQueue> uploadQueue,
                  const std::shared_ptr<JobPool>& jobPool,
                  std::shared_ptr<DerivedDataCache> cache,
-                 bool residencyEnabled = true,
-                 uint32_t maxTextureDimension = 0);
+                 const ResidencySettings& residency);
 
     ~AssetManager() override;
 
@@ -129,13 +130,13 @@ namespace vke {
     // Leaves the texture's levels to the engine again, after pinTexture and setResidentMips
     void unpinTexture(const std::shared_ptr<Texture2D>& texture);
 
-    // TextureResidencyState is in components/assets/residency/TextureResidencyManager.h
+    // TextureResidencyState is in components/assets/residency/ResidencyManager.h
     [[nodiscard]] TextureResidencyState getTextureResidency(const std::shared_ptr<Texture2D>& texture) const;
 
-    // Whether the engine decides how many mip levels each texture has: it takes levels nothing shows away when device
-    // memory is nearly at its budget (EngineConfig::Memory), and adds those that are drawn. Turned off, textures keep what
-    // they have and loadTexture loads all levels whatever the budget. See docs/architecture/resources.md, Texture
-    // residency.
+    // Whether the engine decides how many mip levels each texture has, and which levels of detail each model: it takes
+    // levels nothing shows away when device memory is nearly at its budget (EngineConfig::Memory), and adds those that are
+    // drawn. Turned off, both keep what they have, and loading loads all levels whatever the budget. See
+    // docs/architecture/resources.md, Texture residency and Geometry residency.
     void setTextureResidencyEnabled(bool enabled);
 
     [[nodiscard]] bool isTextureResidencyEnabled() const;
@@ -148,16 +149,43 @@ namespace vke {
 
     [[nodiscard]] uint32_t getMaxTextureDimension() const;
 
-    // Called by the renderer in each frame that draws objects: whether to note what they need of their textures
-    // (Texture::getDemand)
-    [[nodiscard]] bool beginTextureDemand();
+    // Begins to load the model's levels of detail from finest on (0, the default, is the model itself) before anything
+    // draws it, as preloadTexture does for a texture. True for a model that has all of them already or none to lose.
+    // Model::getResidentLevelsStatus says how it stands.
+    [[nodiscard]] bool preloadModel(const std::shared_ptr<Model>& model,
+                                    uint32_t finest = 0);
+
+    // Keeps the engine from taking levels away from the model, whatever else needs the memory. It still gains those it is
+    // drawn with. Without levels of detail (Renderer3D::setLevelOfDetail) no model loses any.
+    void pinModel(const std::shared_ptr<Model>& model);
+
+    void unpinModel(const std::shared_ptr<Model>& model);
+
+    // ModelResidencyState is in components/assets/residency/ResidencyManager.h
+    [[nodiscard]] ModelResidencyState getModelResidency(const std::shared_ptr<Model>& model) const;
+
+    // The finest level of detail the GPU holds of any model, 0 (the default) for the model itself and each further level
+    // about half as many triangles: less detail for less memory. A model keeps at least its coarsest level, and those too
+    // small for levels stay whole. loadModel makes the levels before it returns then, or reads them from the derived data
+    // cache. Models loaded before lose what is finer, or get it back when drawn, over the next frames once they have
+    // levels of detail. The CPU's copy of a model (Model::getVertices) is not limited.
+    void setFinestModelLod(uint32_t level);
+
+    [[nodiscard]] uint32_t getFinestModelLod() const;
+
+    // Called by the renderer in each frame that draws objects: whether to note what they need of their textures and
+    // models (Texture::getDemand, Model::getDemand)
+    [[nodiscard]] bool beginDemand();
+
+    // Called by the renderer after that: how many objects got a coarser level of detail than was chosen for them
+    void noteCoarserObjects(uint32_t count);
 
     // Of the last updateLevels
     [[nodiscard]] ResidencyStatistics getResidencyStatistics() const;
 
     // Throws std::runtime_error with the path and reason if the file cannot be read or has nothing to draw. When device
-    // memory is nearly at its budget afterwards, textures give up levels before it returns, and get back what they show
-    // once they are drawn.
+    // memory is nearly at its budget, only the levels of detail that fit are uploaded, and textures and other models may
+    // give up levels before it returns; all get back what they show once they are drawn (setTextureResidencyEnabled).
     [[nodiscard]] std::shared_ptr<Model> loadModel(const char* path,
                                                    glm::vec3 rotation = { 0, 0, 0 });
 
@@ -211,9 +239,9 @@ namespace vke {
                               double meshBudgetSeconds);
 
     // Called by the engine once per frame, after updateVolumeSurfaces and before anything is recorded: decides which
-    // textures gain and lose mip levels (TextureResidencyManager), carries that on (TextureStreamer), points the frame's
-    // material sets at the images textures have now, and gives models their levels of detail, which are made on the job
-    // pool (ModelLodBuilder).
+    // textures and models gain and lose levels (ResidencyManager), carries that on (TextureStreamer, ModelStreamer), points
+    // the frame's material sets at the images textures have now, and gives models their levels of detail, which are made on
+    // the job pool (ModelLodBuilder).
     void updateLevels(uint32_t currentFrame,
                       Profiler& profiler);
 
@@ -313,8 +341,10 @@ namespace vke {
 
     std::unique_ptr<TextureStreamer> m_textureStreamer;
 
-    // Uses the streamer
-    std::unique_ptr<TextureResidencyManager> m_textureResidency;
+    std::unique_ptr<ModelStreamer> m_modelStreamer;
+
+    // Uses the streamers
+    std::unique_ptr<ResidencyManager> m_residency;
 
     // A material of a texture that has another image, and a bit for each frame slot whose set may hold the last one
     struct StaleMaterial {
@@ -328,6 +358,8 @@ namespace vke {
     std::vector<std::shared_ptr<Texture2D>> m_replacedTextures;
 
     void updateTextures(uint32_t currentFrame);
+
+    void addModel(const std::shared_ptr<Model>& model);
 
     vk::raii::CommandPool m_commandPool { nullptr };
 
@@ -358,7 +390,7 @@ namespace vke {
     std::vector<std::shared_ptr<void>> m_releasedResources;
 
     uint64_t m_geometryReclaimerId = 0;
-    uint64_t m_textureReclaimerId = 0;
+    uint64_t m_residencyReclaimerId = 0;
 
     // Materials by texture and specular map, so render objects with the same textures share one. Weak, so a material
     // lives as long as a render object uses it; expired entries are pruned as the map grows.

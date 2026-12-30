@@ -1,6 +1,7 @@
 #include "VulkanEngine.h"
 #include "components/assets/AssetManager.h"
 #include "components/assets/cache/DerivedDataCache.h"
+#include "components/assets/residency/ResidencyManager.h"
 #include "components/assets/volume/VolumeLoading.h"
 #include "components/camera/Camera.h"
 #include "components/computingManager/ComputingManager.h"
@@ -316,10 +317,15 @@ namespace vke {
 
     m_uploadQueue = std::make_shared<UploadQueue>(m_logicalDevice, engineConfig.rendering.uploadBytesPerFrame);
 
+    const EngineConfig::Assets::Residency& residency = engineConfig.assets.residency;
+
     m_assetManager = std::make_shared<AssetManager>(m_logicalDevice, m_uploadQueue, m_jobPool,
                                                     createCache(engineConfig.assets.cache, *m_jobPool),
-                                                    engineConfig.assets.residency.enabled,
-                                                    engineConfig.assets.residency.maxTextureDimension);
+                                                    ResidencySettings {
+                                                      .enabled = residency.enabled,
+                                                      .maxTextureDimension = residency.maxTextureDimension,
+                                                      .finestModelLod = residency.finestModelLod
+                                                    });
 
     m_renderingManager = std::make_shared<RenderingManager>(
       m_logicalDevice,

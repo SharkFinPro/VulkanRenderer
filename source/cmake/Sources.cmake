@@ -28,6 +28,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/Mesh.h
     components/assets/objects/Model.cpp
     components/assets/objects/Model.h
+    components/assets/objects/ModelBuffers.cpp
+    components/assets/objects/ModelBuffers.h
     components/assets/objects/ModelImport.cpp
     components/assets/objects/ModelImport.h
     components/assets/objects/ModelLevels.cpp
@@ -40,6 +42,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/ModelLodCache.h
     components/assets/objects/ModelSource.cpp
     components/assets/objects/ModelSource.h
+    components/assets/objects/ModelStreamer.cpp
+    components/assets/objects/ModelStreamer.h
     components/assets/objects/PackedModelCache.cpp
     components/assets/objects/PackedModelCache.h
     components/assets/objects/RenderObject.cpp
@@ -68,11 +72,12 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/particleSystems/SmokeSystem.h
 
     # Residency
+    components/assets/residency/ResidencyManager.cpp
+    components/assets/residency/ResidencyManager.h
     components/assets/residency/ResidencyPlanner.cpp
     components/assets/residency/ResidencyPlanner.h
     components/assets/residency/ResidencyPolicy.h
     components/assets/residency/ResidencyStatistics.h
-    components/assets/residency/TextureResidencyManager.cpp
     components/assets/residency/TextureResidencyManager.h
 
     # Textures

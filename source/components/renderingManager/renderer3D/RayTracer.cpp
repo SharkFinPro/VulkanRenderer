@@ -594,7 +594,7 @@ namespace vke {
         .lifetime = renderObject,
         .model = renderObject->getModel().get(),
         .matrix = renderObject->getModelMatrix(),
-        .triangleCount = static_cast<uint32_t>(renderObject->getModel()->getIndices().size() / 3),
+        .triangleCount = renderObject->getModel()->getTracedTriangleCount(),
         .castsShadows = (objectInstanceMasks[i] & s_shadowCasterInstanceMask) != 0,
         .alphaCutout = m_objectAlphaCutoffs[i] > 0.0f
       });
@@ -695,7 +695,7 @@ namespace vke {
 
       const auto& model = renderObjects[i]->getModel();
       const size_t index = m_shadowGeometries.size();
-      const auto triangleCount = static_cast<uint32_t>(model->getIndices().size() / 3);
+      const uint32_t triangleCount = model->getTracedTriangleCount();
 
       static_cast<vk::TransformMatrixKHR*>(transforms.data)[index] =
         toTransformMatrix(renderObjects[i]->getModelMatrix());

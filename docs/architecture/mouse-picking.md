@@ -15,6 +15,8 @@ and update it in the same change when that behavior moves. The pick request book
 - Its lists hold only what may cover the pixel under the cursor (culled against the frustum of the 3x3 pixels around
   it), and nothing while the cursor is not over the scene. Those few objects are drawn whole, never at a coarser
   [level of detail](rendering.md#levels-of-detail), so `PickResult::triangleIndex` numbers the model's own triangles.
+  Where the GPU does not hold the model itself ([geometry residency](resources.md#geometry-residency)) it is of the
+  finest level there is, whose number is `PickResult::level`.
 - It works with ray tracing off or unsupported and matches what was rasterized, to within a level of detail's error (a
   ray query could be added later as an alternative backend).
 - The picking pass draws only the submissions whose view mask includes the picking view, so an object hidden from a view

@@ -13,10 +13,16 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
 - `RenderObject` and `VolumeSurface` carry a `TransformHistory` the renderer writes while it records (the matrices of
   the last two frames, for the velocity buffer). It is renderer state, not the application's: nothing else sets it.
   So are a `RenderObject`'s scrolled distance (`advanceTextureScroll`) and level of detail (`getLodState`).
-- `Model`'s `ModelGeometry` never changes after creation: level of detail jobs read it on worker threads and share its
-  ownership. A job never holds a `Model`, and its result reaches one only on the frame thread
+- `Model`'s `ModelGeometry` never changes after creation: jobs read it on worker threads and share its ownership. It may
+  be gone from the CPU, so internal code reads `getBounds`, `getTriangleCount` and the like, never `getGeometry`, which
+  imports the file again and keeps it. A job never holds a `Model`, and its result reaches one only on the frame
+  thread
   (`ModelLodBuilder::update`). `ModelLod.cpp` and `VertexSnap.cpp` stay free of the engine (`modelLod` check).
-- `Model` is the synchronous path (CPU arrays, BLAS built and waited for at creation), and rays read its buffers by
+- A `Model`'s buffers and BLAS can be replaced between frames by those of fewer or more levels of detail
+  (`ModelStreamer`), so keep no buffer, address or index count of one across frames. A new user of a model's triangles
+  draws them at `getFinestResidentLevel` or notes its demand (`Model::getDemand`). `ModelLevels`, `ModelSource` and
+  `PackedModelCache` stay free of the engine (`modelResidency` check).
+- `Model` is the synchronous path (BLAS built and waited for at creation), and rays read its buffers by
   address, so they must stay until the last frame that traces it; `Mesh` is the non-blocking one
   through the upload queue, and `Mesh::draw` on a mesh that is not ready is skipped, not an error.
 - Image files are read through `loadImageFile` (`textures/ImageFile.h`) only; it is the one translation unit with the
@@ -24,14 +30,15 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
 - Texture levels are made by `loadMipChain` (`textures/MipChain.h`) only, on any thread and free of the engine
   (`mipChain` check); a palette copies them, and scales only what is finer than a source. A `Texture2D`'s image has only
   its resident levels, so its size is `getResidentExtent`.
-- What `loadMipChain` or `generateModelLods` returns is kept on disk (`cache/`, `MipCache.h`, `ModelLodCache.h`). A
+- What `loadMipChain` or `generateModelLods` returns is kept on disk (`cache/`, `MipCache.h`, `ModelLodCache.h`,
+  `PackedModelCache.h`). A
   change to what either makes needs another `s_mipChainVersion` or `algorithmVersion`, or users keep the old result.
   The cache stays free of the engine (`derivedDataCache` check), and no failure of it may reach a load.
 - A texture's image can be replaced between frames. Whatever keeps a descriptor of one compares `getImageVersion` and
   writes its frame slot's set again; the list of them is in the resources note. An id for ImGui is asked for each frame.
-- Which levels a texture has is decided by `residency/`: `ResidencyPolicy.h` and `ResidencyPlanner` stay free of the
-  engine and of textures (`textureResidency` check). Whatever samples a texture outside the renderer's object table
-  notes its demand (`Texture::getDemand`), or the texture loses levels while it shows.
+- Which levels a texture or model has is decided by `residency/`: `ResidencyPolicy.h` and `ResidencyPlanner` stay free
+  of the engine and of both (`textureResidency`, `modelResidency` checks). Whatever samples a texture outside the
+  renderer's object table notes its demand (`Texture::getDemand`), or the texture loses levels while it shows.
 - `Texture`'s destructor retires its image, view, sampler and ImGui set whatever used them last; keep new ones there.
 - Loading a model file goes through `importModel` (`objects/ModelImport.h`), which must stay free of the engine and the
   GPU so the `modelImport` check can compile it; `Model` only uploads what it returns.

@@ -137,6 +137,10 @@ namespace vke {
     void addTextureBytes(int64_t residentBytes,
                          int64_t fullBytes);
 
+    // The same for the bytes of the models' levels
+    void addGeometryBytes(int64_t residentBytes,
+                          int64_t fullBytes);
+
     // Requires the hostQueryReset feature for reset (PhysicalDevice::supportsHostQueryReset).
     [[nodiscard]] vk::raii::QueryPool createQueryPool(const vk::QueryPoolCreateInfo& queryPoolCreateInfo) const;
 
@@ -268,6 +272,9 @@ namespace vke {
 
     int64_t m_textureResidentBytes = 0;
     int64_t m_textureFullBytes = 0;
+
+    int64_t m_geometryResidentBytes = 0;
+    int64_t m_geometryFullBytes = 0;
 
     bool m_warnedOverBudget = false;
 

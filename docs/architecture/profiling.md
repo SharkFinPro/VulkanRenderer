@@ -110,10 +110,13 @@ Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or Light tile deb
   [the budget](resources.md#the-budget)), which the rest of the engine reads too.
   `textureResidentBytes` and `textureFullBytes` are the texels of the 2D textures'
   [resident levels](resources.md#resident-levels) and of all their levels, counted when a texture changes, and
-  `textureSpareBytes` is what is free in the blocks only they share.
-- `residency` is what the [texture residency manager](resources.md#texture-residency) did: textures that began to gain
-  and lose levels in the frame and the bytes asked for, and, of its last look at all of them, those a view shows with
-  fewer levels than it demands, the most levels one lacks, and the levels withheld from all.
+  `geometryResidentBytes` and `geometryFullBytes` are the same for models, acceleration structures included
+  ([Geometry residency](resources.md#geometry-residency)). `textureSpareBytes` is what is free in the blocks only these
+  textures and models share.
+- `residency` is what the [residency manager](resources.md#texture-residency) did: textures and models that began to
+  gain and lose levels in the frame and the bytes asked for, and, of its last look at all of them, those a view shows
+  with fewer levels than it demands, the most levels one lacks, and the levels withheld from all. `coarserObjects` is how
+  many objects the last frame drew coarser than chosen.
 - `pendingUploadBytes` is the mesh and texture data still queued in the `UploadQueue`.
 
 All are read at the end of the frame's `render()`.

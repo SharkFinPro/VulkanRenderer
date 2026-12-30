@@ -1,18 +1,22 @@
 #ifndef VKE_MODEL_H
 #define VKE_MODEL_H
 
-#include "ModelLod.h"
-#include "components/logicalDevice/MemoryRecovery.h"
-#include "components/logicalDevice/PooledMemory.h"
-#include "utilities/Bounds.h"
+#include "ModelBuffers.h"
+#include "ModelLevels.h"
+#include "ModelSource.h"
 #include "components/logicalDevice/DeviceObject.h"
+#include "components/logicalDevice/MemoryRecovery.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
+#include "utilities/Bounds.h"
+#include "utilities/GeometryDemand.h"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -23,40 +27,67 @@ namespace vke {
   class UploadQueue;
   struct UploadState;
 
-  // The CPU side of a model. It never changes, so jobs read it without a copy, and they keep it alive.
-  struct ModelGeometry {
-    std::vector<Vertex> vertices;
-    std::vector<uint32_t> indices;
+  // Which levels to load a model with
+  struct ModelLevelsNeeded {
+    // The finest it may have
+    uint32_t finest = 0;
+    // What they may take. The model gets the finest level that fits, and the ones that never leave whatever this says.
+    uint64_t maxBytes = std::numeric_limits<uint64_t>::max();
+    std::shared_ptr<DerivedDataCache> cache;
   };
 
+  // How the last change of a model's resident levels stands, whether the application asked for it or the engine did
+  enum class ResidentLevelsStatus : uint8_t {
+    // None was asked for
+    none,
+    // Under way. Losing levels waits here for memory too, and does not fail without it.
+    changing,
+    // The model holds what was asked for
+    complete,
+    // The model stays as it is: its geometry is no longer in the cache, and its file cannot be read or is another model
+    // now. Asking again reads it again.
+    sourceFailed,
+    // The model stays as it is: there was no memory for more levels
+    outOfMemory
+  };
+
+  // A triangle mesh with its coarser levels of detail, of which the GPU holds all, or all but the finest few when device
+  // memory is short (ResidencyManager). What it lacks is drawn, traced and picked at the finest level it has. Changing
+  // them replaces the buffers (ModelStreamer).
   class Model : public DeviceObject {
   public:
     Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
           const vk::CommandPool& commandPool,
           const char* path,
-          glm::vec3 rotation);
+          glm::vec3 rotation,
+          const ModelLevelsNeeded& needed = {});
 
     Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
           const vk::CommandPool& commandPool,
           const char* path,
-          glm::quat orientation);
+          glm::quat orientation,
+          const ModelLevelsNeeded& needed = {});
 
     Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
           const vk::CommandPool& commandPool,
           std::span<const Vertex> vertices,
-          std::span<const uint32_t> indices);
+          std::span<const uint32_t> indices,
+          const ModelLevelsNeeded& needed = {});
 
     ~Model() override;
 
     // Binds the buffers and draws instanceCount instances of a level of detail (0 is the model itself, getLodCount()
-    // the coarsest). firstInstance reaches the vertex shader as gl_InstanceIndex,
-    // which the object pipelines use as the index into the frame's draw slots.
+    // the coarsest), or of the finest resident one where that is coarser. firstInstance reaches the vertex shader as
+    // gl_InstanceIndex, which the object pipelines use as the index into the frame's draw slots.
     void draw(const std::shared_ptr<CommandBuffer>& commandBuffer,
               uint32_t firstInstance = 0,
               uint32_t instanceCount = 1,
               uint32_t level = 0) const;
 
-    // The geometry shared with the jobs that read it
+    // The whole model on the CPU, as it was loaded, whatever the GPU holds. A model from a file lets go of it once its
+    // levels of detail were made and the derived data cache has it. This, getVertices and getIndices then read the file
+    // again, once, and keep it for good; without the file, or with another model in it by now, they throw
+    // std::runtime_error. Frame thread only.
     [[nodiscard]] const std::shared_ptr<const ModelGeometry>& getGeometry() const;
 
     // How many levels coarser than the model itself can be drawn; 0 until they were made and uploaded
@@ -69,22 +100,30 @@ namespace vke {
     // The error of a level in the model's units; 0 for level 0
     [[nodiscard]] float getLodError(uint32_t level) const;
 
-    // Uploads count of the levels' indices from first on through the queue. For ModelLodBuilder, once per model from the
-    // first index to the last, in as many calls as it likes; the model draws from the levels once the last ones arrived.
-    // Returns false without memory for them, and the model is then drawn whole for good.
-    [[nodiscard]] bool uploadLods(const ModelLods& lods,
-                                  size_t first,
-                                  size_t count,
-                                  UploadQueue& uploadQueue);
+    // The finest level the GPU holds, 0 for the model itself
+    [[nodiscard]] uint32_t getFinestResidentLevel() const;
+
+    [[nodiscard]] ResidentLevelsStatus getResidentLevelsStatus() const;
+
+    // Of the model itself, whatever is resident
+    [[nodiscard]] uint32_t getTriangleCount() const;
+
+    // Of the vertices, indices and acceleration structure the GPU holds
+    [[nodiscard]] uint64_t getResidentBytes() const;
+
+    // For the renderer, which notes the level it chose for every object of the model
+    [[nodiscard]] GeometryDemand& getDemand();
 
     [[nodiscard]] vk::AccelerationStructureKHR getBLAS() const;
 
-    // The model's buffers as acceleration structure triangles, for a build that places a copy of them itself. Only on a
-    // device that ray traces.
+    // How many triangles the acceleration structure has: those of the finest resident level
+    [[nodiscard]] uint32_t getTracedTriangleCount() const;
+
+    // Those triangles, for a build that places a copy of them itself. Only on a device that ray traces.
     [[nodiscard]] vk::AccelerationStructureGeometryTrianglesDataKHR getTriangles() const;
 
-    // Device addresses of the vertex and index buffers, for shaders that read them directly; 0 when ray tracing is
-    // unsupported.
+    // Device addresses of the vertex buffer and of those triangles' indices, for shaders that read them directly; 0 when
+    // ray tracing is unsupported.
     [[nodiscard]] vk::DeviceAddress getVertexBufferAddress() const;
 
     [[nodiscard]] vk::DeviceAddress getIndexBufferAddress() const;
@@ -112,43 +151,71 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
-    std::shared_ptr<const ModelGeometry> m_geometry;
+    friend class ModelLodBuilder;
+    friend class ModelStreamer;
+    friend class ResidencyManager;
+
+    // The buffers that take the place of the model's once everything is in them
+    struct Change {
+      enum class Stage : uint8_t {
+        uploading,
+        // The acceleration structure is built, and how small it can be is on its way
+        measuring,
+        compacting
+      };
+
+      ModelBuffers buffers;
+      uint32_t finest = 0;
+      // Of the vertices, then the indices
+      uint64_t uploadedBytes = 0;
+      Stage stage = Stage::uploading;
+      vk::raii::QueryPool compactedSizeQuery = nullptr;
+      ModelBlas compacted;
+      std::shared_ptr<UploadState> upload;
+    };
+
+    // Whether it is known by now which coarser levels there are, if any
+    bool m_levelsSettled = false;
+
+    // Mutable, as reading the geometry again is no change anyone sees
+    mutable ModelSource m_source;
+    // Set by whoever asked for the geometry, which may keep references to it
+    mutable bool m_keepsSource = false;
+
     AABB m_bounds;
     float m_uvDensitySquared = 0.0f;
     bool m_doubleSided = false;
     float m_alphaCutoff = 0.0f;
 
-    PooledMemory m_vertexBufferMemory;
-    vk::raii::Buffer m_vertexBuffer = nullptr;
-
-    PooledMemory m_indexBufferMemory;
-    vk::raii::Buffer m_indexBuffer = nullptr;
-
-    vk::DeviceAddress m_vertexAddress = 0;
-    vk::DeviceAddress m_indexAddress = 0;
-
-    // Members are destroyed in reverse order: the acceleration structure, then its buffer, then the memory
-    struct Blas {
-      PooledMemory memory;
-      vk::raii::Buffer buffer = nullptr;
-      vk::raii::AccelerationStructureKHR handle = nullptr;
-    };
-
-    Blas m_blas;
-
-    // The coarser levels: their indices in one buffer, into the model's vertices
-    struct LodBuffer {
-      PooledMemory memory;
-      vk::raii::Buffer buffer = nullptr;
-    };
-
-    LodBuffer m_lodBuffer;
-
-    std::vector<ModelLod> m_lods;
+    // The model itself, then the coarser levels once they are known
+    std::vector<ModelLevel> m_levels;
     std::vector<float> m_lodErrorsSquared;
 
-    // Set while the queue may write into m_lodBuffer or has; ready once all of the levels can be drawn
+    ModelBuffers m_buffers;
+    uint32_t m_finestLevel = 0;
+    // Whether a change made the buffers. Frames in flight may still write them then, also when none draws the model.
+    bool m_streamed = false;
+    // Where each level's indices are in the buffer that has them
+    std::vector<uint32_t> m_firstIndices;
+
+    // Set while the queue may write into the levels' index buffer or has; ready once all of the levels can be drawn
     std::shared_ptr<UploadState> m_lodUpload;
+
+    std::optional<Change> m_change;
+
+    // What LogicalDevice counts for this model
+    uint64_t m_countedResidentBytes = 0;
+    uint64_t m_countedFullBytes = 0;
+
+    GeometryDemand m_demand;
+
+    // ModelStreamer's, kept here so that it need not search for them. The id is that of its change while the status is
+    // changing.
+    ResidentLevelsStatus m_residentLevelsStatus = ResidentLevelsStatus::none;
+    uint64_t m_changeId = 0;
+
+    // ResidencyManager's
+    std::optional<uint32_t> m_residencyIndex;
 
     void loadModel(const char* path,
                    glm::quat orientation);
@@ -156,25 +223,31 @@ namespace vke {
     // Its bounds and its texture density
     void measureGeometry();
 
-    // Uploads the geometry and, on a device that ray traces, builds the BLAS, in one submission that is waited for; a
-    // second one compacts a BLAS worth compacting.
-    void createBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                       const vk::CommandPool& commandPool);
+    // Uploads the geometry and builds the acceleration structure, and waits for both
+    void createBuffers(vk::CommandPool commandPool,
+                       const ModelLevelsNeeded& needed);
 
-    void createDeviceBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                             bool rayTracing);
+    // Makes the levels and uploads those from the first that may be loaded on. Returns false, having done nothing, when
+    // that is the model itself.
+    [[nodiscard]] bool createCoarserBuffers(vk::CommandPool commandPool,
+                                            const ModelLevelsNeeded& needed);
 
-    // Returns the size the BLAS can be compacted to, or 0 without one
-    [[nodiscard]] vk::DeviceSize upload(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                        const vk::CommandPool& commandPool,
-                                        bool rayTracing);
+    [[nodiscard]] ModelGeometryView viewOf(const PackedModel& packed) const;
 
-    // Records the copies out of a buffer holding the vertices, then the indices
-    void recordUpload(const CommandBuffer& commandBuffer,
-                      vk::Buffer stagingBuffer,
-                      bool rayTracing) const;
+    // Whether the coarser levels were loaded with the model
+    [[nodiscard]] bool hasLevels() const;
 
-    void createLodBuffer(const ModelLods& lods);
+    // Uploads count of the levels' indices from first on through the queue. For ModelLodBuilder, once per model from the
+    // first index to the last, in as many calls as it likes; the model draws from the levels once the last ones arrived.
+    // Returns false without memory for them, and the model is then drawn whole for good.
+    [[nodiscard]] bool uploadLods(const MadeLevels& made,
+                                  size_t first,
+                                  size_t count,
+                                  UploadQueue& uploadQueue);
+
+    void createLodBuffer(const MadeLevels& made);
+
+    void setLevels(std::vector<ModelLevel> levels);
 
     void enqueueLodIndices(const ModelLods& lods,
                            size_t first,
@@ -185,19 +258,53 @@ namespace vke {
     // the buffer.
     void dropLods();
 
-    // Returns the size the BLAS can be compacted to
-    [[nodiscard]] vk::DeviceSize uploadAndBuildBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                    const vk::CommandPool& commandPool,
-                                                    vk::Buffer stagingBuffer);
+    // Keeps of the geometry what the levels are made of again, and returns what need not be kept, to be freed elsewhere
+    [[nodiscard]] std::shared_ptr<const void> settleSource(MadeLevels& made);
 
-    // Replaces the BLAS with a copy of the given size, unless that saves too little or there is no memory for it
-    void compactBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                     const vk::CommandPool& commandPool,
-                     vk::DeviceSize size);
+    // The steps of a change of the resident levels, for ModelStreamer. Until finishChange the model shows what it did.
+    // Dropping the model at any step is safe.
 
-    [[nodiscard]] static Blas createBLAS(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                         vk::DeviceSize size,
-                                         MemoryRecovery recovery);
+    // Creates buffers for the levels packed. Returns false without memory for them.
+    [[nodiscard]] bool beginChange(const PackedModel& packed);
+
+    [[nodiscard]] uint64_t getChangeBytesLeft(const PackedModel& packed) const;
+
+    // Of the change's buffers; 0 without one
+    [[nodiscard]] uint64_t getChangeBytes() const;
+
+    // Enqueues at most allowedBytes more of the geometry, and with the last of it the build. Returns false without
+    // memory for that, and the change is then dropped.
+    [[nodiscard]] bool uploadChange(const PackedModel& packed,
+                                    uint64_t allowedBytes,
+                                    UploadQueue& uploadQueue);
+
+    void enqueueChange(const PackedModel& packed,
+                       uint64_t bytes,
+                       UploadQueue& uploadQueue);
+
+    // Whether all of the change can be shown. Compacts its acceleration structure first, frames after it was built.
+    [[nodiscard]] bool isChangeReady(UploadQueue& uploadQueue);
+
+    [[nodiscard]] bool compactChange(UploadQueue& uploadQueue);
+
+    // Shows the new buffers. Between the upload queue's beginFrame and the first command of the frame.
+    void finishChange();
+
+    void dropChange();
+
+    // Shows the levels packed when it returns, having waited for the GPU. Not while a change is under way. Returns
+    // false, with the model as it was, without memory for them.
+    [[nodiscard]] bool changeNow(const PackedModel& packed,
+                                 vk::CommandPool commandPool);
+
+    void show(ModelBuffers buffers,
+              uint32_t finest);
+
+    // What the GPU holds with this level as the finest, by what it holds now
+    [[nodiscard]] uint64_t estimateBytes(uint32_t finest) const;
+
+    // Tells the device's statistics how much of the model is resident
+    void updateResidentBytes();
   };
 
 } // namespace vke
