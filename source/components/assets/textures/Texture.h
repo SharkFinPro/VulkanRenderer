@@ -3,6 +3,7 @@
 
 #include "components/logicalDevice/PooledMemory.h"
 #include "components/logicalDevice/DeviceObject.h"
+#include "utilities/TextureDemand.h"
 #include <imgui.h>
 #include <vulkan/vulkan_raii.hpp>
 #include <cstdint>
@@ -33,6 +34,13 @@ namespace vke {
     // Changes whenever getImageInfo() does. Whoever keeps a descriptor of the texture compares it, once per frame, with
     // the one its frame slot's set was written at.
     [[nodiscard]] uint32_t getImageVersion() const;
+
+    // Where everything that samples the texture notes, each frame, how finely it does. What is missing here can become
+    // blurred when device memory is short. Frame thread only.
+    [[nodiscard]] TextureDemand& getDemand()
+    {
+      return m_demand;
+    }
 
   protected:
     // Destroys the ImGui descriptor set, the view, sampler, image and memory.
@@ -85,6 +93,8 @@ namespace vke {
     ImGuiTexture m_imGuiTexture;
 
     uint32_t m_imageVersion = 0;
+
+    TextureDemand m_demand;
 
     // Moves the image and its ImGui descriptor set out of the texture
     [[nodiscard]] Retired takeImage();

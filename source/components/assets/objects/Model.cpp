@@ -7,6 +7,7 @@
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/uploadQueue/UploadQueue.h"
 #include "utilities/Buffers.h"
+#include "utilities/UvDensity.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -80,7 +81,7 @@ namespace vke {
   {
     loadModel(path, glm::quat(glm::radians(rotation)));
 
-    computeBounds();
+    measureGeometry();
 
     createBuffers(logicalDevice, commandPool);
   }
@@ -93,7 +94,7 @@ namespace vke {
   {
     loadModel(path, glm::normalize(orientation));
 
-    computeBounds();
+    measureGeometry();
 
     createBuffers(logicalDevice, commandPool);
   }
@@ -132,7 +133,7 @@ namespace vke {
       .indices = { indices.begin(), indices.end() }
     });
 
-    computeBounds();
+    measureGeometry();
 
     createBuffers(logicalDevice, commandPool);
   }
@@ -177,7 +178,7 @@ namespace vke {
     m_alphaCutoff = imported.alphaCutoff;
   }
 
-  void Model::computeBounds()
+  void Model::measureGeometry()
   {
     m_bounds = AABB {};
 
@@ -185,6 +186,8 @@ namespace vke {
     {
       m_bounds.expand(vertex.pos);
     }
+
+    m_uvDensitySquared = leastUvDensitySquared<Vertex>(m_geometry->vertices, m_geometry->indices);
   }
 
   void Model::createBuffers(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -600,5 +603,10 @@ namespace vke {
   const AABB& Model::getBounds() const
   {
     return m_bounds;
+  }
+
+  float Model::getUvDensitySquared() const
+  {
+    return m_uvDensitySquared;
   }
 } // namespace vke

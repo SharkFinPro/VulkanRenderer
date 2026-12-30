@@ -423,6 +423,16 @@ namespace vke {
     return m_memoryUsage;
   }
 
+  uint64_t LogicalDevice::getUsedMemory() const
+  {
+    return budgetedUsage(m_memoryUsage);
+  }
+
+  void LogicalDevice::trimMemory()
+  {
+    m_memoryAllocator->trim();
+  }
+
   uint64_t LogicalDevice::getMemoryRoom() const
   {
     return memoryRoom(budgetedUsage(m_memoryUsage), m_memoryUsage.effectiveBudgetBytes);

@@ -48,15 +48,16 @@
 | `source/components/` | The engine subsystems, one subdirectory each (see Architecture Overview). |
 | `source/components/pipelines/` | Pipeline infrastructure (`Pipeline`, `GraphicsPipeline`, `ComputePipeline`, `RayTracingPipeline`), descriptor sets, uniform buffers, shader modules, `PipelineManager`; concrete pipelines and `PipelineTypes.h` under `implementations/`. |
 | `source/components/assets/cache/` | `DerivedDataCache`: mip levels and levels of detail kept on disk. |
+| `source/components/assets/residency/` | Which mip levels textures hold, by budget. |
 | `source/components/assets/volume/` | Volume surfaces: source, chunk grid, extractor, scheduler, palette, `VolumeSurface`. |
 | `source/components/uploadQueue/` | `UploadQueue`: the frame upload queue behind `Mesh` and mip levels. |
 | `source/components/profiler/` | `Profiler` and `FrameStatistics`: per-frame CPU and GPU timings and statistics. |
 | `source/utilities/` | Low-level, dependency-light helpers (buffers, images, events, culling math, jobs, frame limiter). |
 | `source/shaders/` | GLSL shaders, compiled to SPIR-V at build time. |
 | `source/assets/` | Engine-bundled assets (noise, cubemap, foliage leaf textures). |
-| `source/cmake/` | Modular CMake includes (Sources, Dependencies, External, CompileShaders, Assets, Headers). |
-| `docs/architecture/` | Design notes, one topic per file; see the [documentation map](#documentation-map). |
-| `tests/` | Test/demo executables and headless checks, one subdirectory per app; `tests/common/` shared GUI helpers, `tests/assets/` runtime assets. |
+| `source/cmake/` | CMake includes (sources, dependencies, shaders, assets). |
+| `docs/architecture/` | Design notes, see the [documentation map](#documentation-map). |
+| `tests/` | Test/demo executables and headless checks, one subdirectory per app; shared `common/` and `assets/`. |
 | `.github/workflows/` | `cmake-multi-platform.yml` CI. |
 
 ## Build System

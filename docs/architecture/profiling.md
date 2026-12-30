@@ -43,7 +43,7 @@ it:
 | Input | Window events and the camera |
 | Begin frame | `FrameScheduler::beginFrame` (Wait for GPU: the frame slot's previous frame), uploads |
 | Volume surfaces | `AssetManager::updateVolumeSurfaces`: volume meshes, batch swaps and extraction jobs |
-| Model and texture levels | `AssetManager::updateLevels`: changes of [resident mip levels](resources.md#resident-levels) under way, uploads of finished levels of detail and jobs for further ones |
+| Model and texture levels | `AssetManager::updateLevels`: which [mip levels](resources.md#texture-residency) textures should have (Texture residency), changes of them under way, uploads of finished levels of detail and jobs for further ones |
 | Compute | Recording and submitting the compute pass |
 | Rendering | Acquire, Views (ImGui layout of the views), Record offscreen (Light hierarchy when ray tracing; Light tiles, only for views reading them), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
 | New frame | ImGui's next frame, clearing the frame's lights and render requests |
@@ -110,9 +110,12 @@ Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or Light tile deb
   engine reads too; only the message of an allocation that fails for good asks the driver again.
   `textureResidentBytes` and `textureFullBytes` are the texels of the 2D textures'
   [resident levels](resources.md#resident-levels) and of all their levels, counted when a texture changes.
+- `residency` is what the [texture residency manager](resources.md#texture-residency) did: textures that began to gain
+  and lose levels in the frame and the bytes asked for, and, of its last look at all of them, those a view shows with
+  fewer levels than it demands, the most levels one lacks, and the levels withheld from all.
 - `pendingUploadBytes` is the mesh and texture data still queued in the `UploadQueue`.
 
-All three are read at the end of the frame's `render()`.
+All are read at the end of the frame's `render()`.
 
 ## Debug labels and names
 

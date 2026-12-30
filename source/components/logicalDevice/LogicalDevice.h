@@ -178,12 +178,18 @@ namespace vke {
 
     void removeMemoryReclaimer(uint64_t id);
 
-    // Asks the driver for the memory usage and budget; once per frame, by the engine. Warns the first time the usage is
+    // Asks the driver for the memory usage and budget; by the engine, once per frame and for each texture it loads. Warns the first time the usage is
     // past the budget.
     void updateMemoryUsage();
 
     // As of the last updateMemoryUsage(). Frame thread only.
     [[nodiscard]] const FrameStatistics::Memory& getMemoryUsage() const;
+
+    // What is held against the effective budget, as of the last updateMemoryUsage(). Frame thread only.
+    [[nodiscard]] uint64_t getUsedMemory() const;
+
+    // Gives the driver back the blocks nothing is in, which are kept for the next allocations otherwise
+    void trimMemory();
 
     // What is left of the effective budget, as of the last updateMemoryUsage(). Frame thread only.
     [[nodiscard]] uint64_t getMemoryRoom() const;

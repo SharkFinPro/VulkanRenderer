@@ -29,6 +29,9 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
   The cache stays free of the engine (`derivedDataCache` check), and no failure of it may reach a load.
 - A texture's image can be replaced between frames. Whatever keeps a descriptor of one compares `getImageVersion` and
   writes its frame slot's set again; the list of them is in the resources note. An id for ImGui is asked for each frame.
+- Which levels a texture has is decided by `residency/`: `ResidencyPolicy.h` and `ResidencyPlanner` stay free of the
+  engine and of textures (`textureResidency` check). Whatever samples a texture outside the renderer's object table
+  notes its demand (`Texture::getDemand`), or the texture loses levels while it shows.
 - `Texture`'s destructor retires its image, view, sampler and ImGui set whatever used them last; keep new ones there.
 - Loading a model file goes through `importModel` (`objects/ModelImport.h`), which must stay free of the engine and the
   GPU so the `modelImport` check can compile it; `Model` only uploads what it returns.

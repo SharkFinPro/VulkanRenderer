@@ -143,7 +143,7 @@ namespace vke {
       }
 
       const auto [width, height, levels, format] = reader->getInfo();
-      const uint32_t count = std::clamp(needed.levels, mipFloorCount(width, height), levels);
+      const uint32_t count = neededMipLevels(width, height, needed);
       const uint32_t resident = std::min(needed.resident, count - 1);
       const uint64_t bytes = mipTailBytes(width, height, count) - mipTailBytes(width, height, resident);
 

@@ -8,6 +8,7 @@
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <span>
@@ -33,10 +34,14 @@ namespace vke {
   class RenderObject;
   struct ParticleEmitterDescription;
   class ParticleSystem;
+  class Profiler;
+  struct ResidencyStatistics;
   class SmokeSystem;
   class Texture;
   class Texture2D;
   enum class TextureResidency : uint8_t;
+  class TextureResidencyManager;
+  struct TextureResidencyState;
   class TextureStreamer;
   class UploadQueue;
   class VolumePalette;
@@ -69,37 +74,84 @@ namespace vke {
   // A null pointer argument throws std::invalid_argument, except to release().
   class AssetManager final : public DeviceObject {
   public:
-    // Without a cache everything is made from the asset files each time
+    // Without a cache everything is made from the asset files each time. residencyEnabled and maxTextureDimension:
+    // EngineConfig::Assets::Residency
     AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
                  std::shared_ptr<UploadQueue> uploadQueue,
                  const std::shared_ptr<JobPool>& jobPool,
-                 std::shared_ptr<DerivedDataCache> cache);
+                 std::shared_ptr<DerivedDataCache> cache,
+                 bool residencyEnabled = true,
+                 uint32_t maxTextureDimension = 0);
 
     ~AssetManager() override;
 
-    // Loads every mip level before it returns. Throws std::runtime_error with the path and reason if the file cannot be
+    // Loads every mip level before it returns, but for those over setMaxTextureDimension and, when device memory is
+    // nearly at its budget, those that do not fit: the engine adds what draws need later (setTextureResidencyEnabled).
+    // Throws std::runtime_error with the path and reason if the file cannot be
     // read or decoded, or if the image is larger than the device allows. In the coarser levels of an image with varying
     // alpha each texel's color counts by its alpha, as coverage; a file that keeps something else there, such as a
     // roughness beside a specular color, should be split.
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
                                                          bool repeat = true);
 
-    // The same with a choice of the levels that are there at first. setResidentMips adds the others.
+    // The same with a choice of the levels that are there at first. The engine adds the others when something drawn needs
+    // them, or setResidentMips does.
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
                                                          bool repeat,
                                                          TextureResidency residency);
 
     // Has the GPU hold only the coarsest mipLevels levels of the texture's Texture2D::getMipLevels(), at least its
-    // floor: fewer free the memory of the rest, and more are read from the file again on the job pool. Never waits; the
-    // texture is drawn as it was until the change is complete, some frames later, and stays so if it fails.
-    // Texture2D::getResidentMipsStatus says how it stands. More levels fail at once when the file cannot be read or there
-    // is no memory, and are not tried again; fewer wait until there is. Asking again while a change is under way is
-    // cheap and does not start it over. The engine never calls this itself: it is for tests and tools.
+    // floor and within setMaxTextureDimension: fewer free the memory of the rest, and more are read from the file again
+    // on the job pool. Never waits; the texture is drawn as it was until the change is complete, some frames later, and
+    // stays so if it fails. Texture2D::getResidentMipsStatus says how it stands. More levels fail at once when the file
+    // cannot be read or there is no memory, and are not tried again; fewer wait until there is. Asking again while a
+    // change is under way is cheap and does not start it over. From then on the engine leaves the texture's levels to the
+    // application, until unpinTexture, pinTexture or preloadTexture. Nothing needs to call this for a scene to look
+    // right.
     void setResidentMips(const std::shared_ptr<Texture2D>& texture,
                          uint32_t mipLevels);
 
-    // Whether a change setResidentMips asked for is still under way (ResidentMipsStatus::changing)
+    // Whether a change of the texture's levels is still under way (ResidentMipsStatus::changing)
     [[nodiscard]] bool isChangingResidentMips(const std::shared_ptr<Texture2D>& texture) const;
+
+    // Begins to load the coarsest mipLevels levels of the texture, all by default, before anything draws it, and keeps
+    // them as if it was drawn for the next 600 frames. Returns false, having changed nothing, when they do not fit in the
+    // memory budget beside all that is there. Never waits: Texture2D::getResidentMipsStatus says how it stands.
+    [[nodiscard]] bool preloadTexture(const std::shared_ptr<Texture2D>& texture,
+                                      uint32_t mipLevels = std::numeric_limits<uint32_t>::max());
+
+    // Keeps the engine from taking levels away from the texture, whatever else needs the memory. It still gains those it
+    // is drawn with. Pinned textures count in the budget, so the others have less.
+    void pinTexture(const std::shared_ptr<Texture2D>& texture);
+
+    // Leaves the texture's levels to the engine again, after pinTexture and setResidentMips
+    void unpinTexture(const std::shared_ptr<Texture2D>& texture);
+
+    // TextureResidencyState is in components/assets/residency/TextureResidencyManager.h
+    [[nodiscard]] TextureResidencyState getTextureResidency(const std::shared_ptr<Texture2D>& texture) const;
+
+    // Whether the engine decides how many mip levels each texture has: it takes levels nothing shows away when device
+    // memory is nearly at its budget (EngineConfig::Memory), and adds those that are drawn. Turned off, textures keep what
+    // they have and loadTexture loads all levels whatever the budget. See docs/architecture/resources.md, Texture
+    // residency.
+    void setTextureResidencyEnabled(bool enabled);
+
+    [[nodiscard]] bool isTextureResidencyEnabled() const;
+
+    // The largest side of a mip level any texture has, 0 (the default) for no limit. Finer ones are neither uploaded nor
+    // kept, nor read when the derived data cache has the texture. Textures loaded before lose them, or get them back when
+    // drawn, over the next frames. At least the levels of up to 64 texels stay. The palettes of volume surfaces and what
+    // is no Texture2D are not limited.
+    void setMaxTextureDimension(uint32_t maxTextureDimension);
+
+    [[nodiscard]] uint32_t getMaxTextureDimension() const;
+
+    // Called by the renderer in each frame that draws objects: whether to note what they need of their textures
+    // (Texture::getDemand)
+    [[nodiscard]] bool beginTextureDemand();
+
+    // Of the last updateLevels
+    [[nodiscard]] ResidencyStatistics getResidencyStatistics() const;
 
     // Throws std::runtime_error with the path and reason if the file cannot be read or has nothing to draw.
     [[nodiscard]] std::shared_ptr<Model> loadModel(const char* path,
@@ -154,10 +206,12 @@ namespace vke {
     void updateVolumeSurfaces(std::span<const VolumeView> views,
                               double meshBudgetSeconds);
 
-    // Called by the engine once per frame, after updateVolumeSurfaces and before anything is recorded: carries on what
-    // setResidentMips asked for (TextureStreamer), points the frame's material sets at the images textures have now, and
-    // gives models their levels of detail, which are made on the job pool (ModelLodBuilder).
-    void updateLevels(uint32_t currentFrame);
+    // Called by the engine once per frame, after updateVolumeSurfaces and before anything is recorded: decides which
+    // textures gain and lose mip levels (TextureResidencyManager), carries that on (TextureStreamer), points the frame's
+    // material sets at the images textures have now, and gives models their levels of detail, which are made on the job
+    // pool (ModelLodBuilder).
+    void updateLevels(uint32_t currentFrame,
+                      Profiler& profiler);
 
     // Whether models get levels of detail; off until Renderer3D::setLevelOfDetail says so. Models loaded while it was off
     // get theirs once it is on.
@@ -254,6 +308,9 @@ namespace vke {
     std::unique_ptr<ModelLodBuilder> m_modelLodBuilder;
 
     std::unique_ptr<TextureStreamer> m_textureStreamer;
+
+    // Uses the streamer
+    std::unique_ptr<TextureResidencyManager> m_textureResidency;
 
     // A material of a texture that has another image, and a bit for each frame slot whose set may hold the last one
     struct StaleMaterial {

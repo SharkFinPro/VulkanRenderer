@@ -60,6 +60,14 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/particleSystems/SmokeSystem.cpp
     components/assets/particleSystems/SmokeSystem.h
 
+    # Residency
+    components/assets/residency/ResidencyPlanner.cpp
+    components/assets/residency/ResidencyPlanner.h
+    components/assets/residency/ResidencyPolicy.h
+    components/assets/residency/ResidencyStatistics.h
+    components/assets/residency/TextureResidencyManager.cpp
+    components/assets/residency/TextureResidencyManager.h
+
     # Textures
     components/assets/textures/ImageFile.cpp
     components/assets/textures/ImageFile.h
@@ -416,11 +424,13 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/ParallelFor.h
   utilities/RequireArgument.h
   utilities/ShutdownRegistry.h
+  utilities/TextureDemand.h
   utilities/TextureSlots.h
   utilities/TextureScroll.h
   utilities/TimingSpans.h
   utilities/TransformHistory.h
   utilities/UploadSchedule.h
+  utilities/UvDensity.h
 )
 
 # Base Engine Files

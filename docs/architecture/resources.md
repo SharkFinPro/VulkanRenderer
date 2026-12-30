@@ -241,7 +241,7 @@ destruction.
 ## Textures and their mip levels
 
 A `Texture2D` has a full mip chain, of which the GPU holds the coarsest levels: all of them, unless something asked for
-fewer. The engine itself never asks.
+fewer. The engine itself asks for what is drawn, within the memory budget ([Texture residency](#texture-residency)).
 
 ### Making the levels
 
@@ -278,9 +278,9 @@ fewer. The engine itself never asks.
   always resident.
 - Loading goes through the same steps as a change (`beginChange`, parts, `finishChange`), but waits for each part of at
   most 32 MiB. `TextureResidency::floor` loads only the floor.
-- `AssetManager::setResidentMips` asks for a number of levels, counted from the coarsest, and returns at once. It is for
-  tests and tools, and for a policy to come. `TextureStreamer`, owned by `AssetManager`, carries requests out once per
-  frame, before anything is recorded. Its rules are in `MipStreaming.h` (headless test `mipChain`):
+- `AssetManager::setResidentMips` asks for a number of levels, counted from the coarsest, and returns at once, as
+  [Texture residency](#texture-residency) does by itself. `TextureStreamer`, owned by `AssetManager`, carries requests
+  out once per frame, before anything is recorded. Its rules are in `MipStreaming.h` (headless test `mipChain`):
   - Fewer levels need no data: the change is recorded in the same frame, unless uploads wait before it, and shown in the
     next. The new image exists beside the old one until the GPU is done with that, so changes to fewer levels wait for
     one another past 64 MiB of new images, or one larger image.
@@ -302,6 +302,74 @@ fewer. The engine itself never asks.
   - Cancelled work ends before the next level; a decode that runs is finished first.
   - With no change under way it costs nothing.
 - `FrameStatistics::memory` has the texels resident and those of all chains.
+
+### Texture residency
+
+`TextureResidencyManager` (`assets/residency/`), owned by `AssetManager`, decides how many levels each `Texture2D` has.
+Applications do nothing for it, and nothing is lost while memory is comfortable: a texture loads whole and stays whole.
+Only near the [budget](#the-budget) does it take levels away that no draw shows, and it adds them again when one does.
+
+**Demand** (`utilities/TextureDemand.h`, `UvDensity.h`) is the least distance in texture coordinates between
+neighboring pixels, over all uses of a texture in a frame:
+
+- `coords per pixel = world size of a pixel * UV density / object scale * texture scale`. The world size is
+  `allowedLodErrorSquared` of the nearest point of the object's bounds to each view it is drawn in, at the view's
+  corner, where pixels are closest together. The UV density is measured once when a `Model` is made: how far the
+  coordinates move along the direction a triangle stretches the texture most, for the most stretched triangle but for
+  0.1% of the area, which real models have as slivers. That is the axis an anisotropic sampler goes by, so grazing
+  angles need no term of their own. The level follows from it and the texture's shorter side.
+- Each assumption errs toward the sharper level, by one or two levels for a typical model: a texture one level below
+  its demand usually looks the same. The `textureResidency` headless test compares the formula with what an anisotropic
+  sampler picks for random planes.
+- `Renderer3D` notes it on `Texture::getDemand()` while it writes the object table: a comparison per texture, without a
+  lookup or an allocation, and not at all in frames where the manager has nothing to decide (`beginTextureDemand`).
+- By distance only, in whatever direction the object is, so that turning the camera and rays that leave the view find
+  what they need: a ray's way is at least as long as the straight line. `seen`, which decides who gives way first, is
+  whether the bounds are in a view, or true for all objects in a frame that traces rays.
+- Shadow maps sample only the textures of cutouts, which therefore count for every view. Outlines sample them alike.
+
+Always demanded whole: textures shown through ImGui (`getImGuiTexture`), the sprites of particle systems, objects whose
+pipeline displaces or magnifies what it draws (`showsTexturesUnscaled`) and models without texture coordinates. A new
+use of a texture outside the object table must note its demand, or `noteWhole`. The foliage's leaf texture, fonts, cube
+maps, 3D textures and texture arrays are not managed.
+
+**The policy** is `ResidencyPlanner` with the rules and numbers of `ResidencyPolicy.h`: engine-independent, simulated by
+the same headless test, and knowing assets by index and size only, so another kind of asset with levels can use it.
+
+- Above 90% of the budget it takes levels away until use is below 80%; it adds levels up to 85%.
+- The goal of a texture is one level more than demanded, or the floor for what nothing draws. Where all goals do not
+  fit, every texture goes without the same number of levels (`withheldLevels`), and what no view shows without one
+  more, so the lack is spread. Room left over gives single textures a level back.
+- Levels go first from the texture with the most to spare, and among equals from the one needed the longest ago. They
+  come first to what a view shows, then to the texture that lacks the most. One that lacks several gets all but the last
+  first, as the last is most of the bytes.
+- Against changing to and fro: a demand counts for 60 frames after it is gone, a texture keeps what it gained for 120
+  frames, and the number of withheld levels falls at most every 120.
+- Per frame it looks at 64 textures, or 256 while memory is short, and every 16th frame only while all is well. It has
+  at most 48 changes under way and 128 MiB to add, half of that for what no view shows.
+- Memory that a change gives back returns some frames later, so use is counted with what is still to come and go.
+  Above the high mark, idle blocks of device memory are given back too, at most every 60 frames.
+- A texture whose file is gone stays as it is. One that got no memory asks again after 60 frames, then after twice as
+  many each time, up to 3840.
+- A frame that draws no objects, such as a minimized window's, decides nothing: demand is unknown then, not zero.
+- A texture loaded when memory is short starts with the levels that fit up to 90%, or in a sixteenth of what is left of
+  the budget, so that a scene too large for the budget still loads.
+
+**The application** can, but never has to, say more:
+
+- `preloadTexture` loads levels before anything draws them and returns false, changing nothing, when they do not fit.
+- `pinTexture` keeps a texture's levels whatever else needs the memory. `setResidentMips` takes it over altogether: the
+  manager then leaves it alone. `unpinTexture` ends either.
+- `getTextureResidency` says what a texture has, what it is demanded with, who decides and its bytes.
+- `EngineConfig::Assets::Residency::enabled` or `setTextureResidencyEnabled` turns it off: textures keep all they have.
+- `maxTextureDimension` or `setMaxTextureDimension` limits the largest side of a level, for loads too. The derived data
+  cache still keeps the whole chain, so the limit is not part of its key, changing it needs no new entry, and a load that
+  finds one reads only the levels within the limit. Without an entry the image is decoded and stored whole. The palettes
+  of volume surfaces are not limited.
+
+The defaults are the same on every device. For one without device memory of its own, where a budget is part of the
+system's memory and bandwidth is short, `maxTextureDimension = 2048`, or 1024 on a display of 1080 lines or fewer, is
+recommended. `FrameStatistics::residency` has the changes, the textures below their demand and the levels withheld.
 
 ### Descriptors of a texture
 

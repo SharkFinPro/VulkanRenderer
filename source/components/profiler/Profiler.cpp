@@ -139,6 +139,7 @@ namespace vke {
     m_current.commands = {};
     m_current.resources = {};
     m_current.pendingUploadBytes = 0;
+    m_current.residency = {};
     m_current.memory = {};
 
     m_cpuNesting.clear();
@@ -168,7 +169,8 @@ namespace vke {
     m_gpuFrameOpen = true;
   }
 
-  void Profiler::endFrame(const uint64_t pendingUploadBytes)
+  void Profiler::endFrame(const uint64_t pendingUploadBytes,
+                          const ResidencyStatistics& residency)
   {
     if (!m_frameOpen)
     {
@@ -184,6 +186,7 @@ namespace vke {
     }
 
     m_current.pendingUploadBytes = pendingUploadBytes;
+    m_current.residency = residency;
 
     // What the application does until the next render() nests under this, closed when that render() starts
     closeOpenCpuSpans(Clock::now());
@@ -268,6 +271,7 @@ namespace vke {
     m_statistics.commands = record.commands;
     m_statistics.resources = record.resources;
     m_statistics.pendingUploadBytes = record.pendingUploadBytes;
+    m_statistics.residency = record.residency;
     m_statistics.memory = record.memory;
   }
 

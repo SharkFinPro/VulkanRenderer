@@ -18,6 +18,7 @@
 #include "foliage/Swordfern.h"
 #include "components/renderingManager/LevelOfDetail.h"
 #include "utilities/Bounds.h"
+#include "utilities/Frustum.h"
 #include "utilities/LodSelection.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
@@ -580,6 +581,21 @@ namespace vke {
     std::vector<LodSlot> m_lodSlots;
     std::vector<LodCamera> m_lodCameras; // By view
 
+    struct TextureView {
+      Frustum frustum;
+      ViewMask mask;
+    };
+
+    // By view, for noteTextureDemand
+    std::vector<LodCamera> m_textureCameras;
+    std::vector<TextureView> m_textureViews;
+
+    // Whether this frame's objects note what they need of their textures
+    bool m_notesTextureDemand = false;
+
+    // Rays hit what no view shows
+    bool m_tracesTextures = false;
+
     // By submission slot, the pipeline each was submitted with
     std::vector<PipelineType> m_slotPipelineTypes;
 
@@ -822,6 +838,20 @@ namespace vke {
                           const RenderObject& object,
                           uint32_t pickId,
                           AlphaCutout cutout);
+
+    // Once for every view of the frame
+    void updateOutlineColors(uint32_t currentFrame);
+
+    // Before writeObjectTable: asks whether to note this frame's texture demand, and takes the views for it
+    void prepareTextureDemand(std::span<const RenderInfo> views,
+                              bool rayTraced);
+
+    // Notes how finely the views show the textures of the object whose slot was written last (TextureDemand.h). By its
+    // distance alone, wherever it is: what a ray finds in a reflection or through glass is at least as far as in a
+    // straight line, and an object behind the camera may be turned to in the next frame.
+    void noteTextureDemand(const RenderObject& object,
+                           const glm::mat4& model,
+                           bool cutout) const;
 
     // Chooses the level of detail of every object that has some, one for the whole frame: the finest that a view it
     // is drawn in or can cast a shadow into needs, so that every pass and view draws the same triangles and the shadow

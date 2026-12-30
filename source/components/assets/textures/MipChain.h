@@ -109,7 +109,33 @@ namespace vke {
     uint32_t levels = s_allMips;
     // Of them, the coarsest that it has already
     uint32_t resident = 0;
+    // The largest side and the most bytes of all levels together, each beside the floor, which is always needed. 0: as
+    // large as they are.
+    uint32_t maxExtent = 0;
+    uint64_t maxBytes = std::numeric_limits<uint64_t>::max();
   };
+
+  // How many levels of a width x height texture that is, counted from the coarsest
+  [[nodiscard]] constexpr uint32_t neededMipLevels(const uint32_t width,
+                                                   const uint32_t height,
+                                                   const MipsNeeded& needed)
+  {
+    const uint32_t levels = mipLevelCount(width, height);
+    const uint32_t floor = mipFloorCount(width, height);
+    uint32_t count = std::clamp(needed.levels, floor, levels);
+
+    const auto tooLarge = [&] {
+      return (needed.maxExtent > 0 && mipExtent(std::max(width, height), levels - count) > needed.maxExtent) ||
+             mipTailBytes(width, height, count) > needed.maxBytes;
+    };
+
+    while (count > floor && tooLarge())
+    {
+      --count;
+    }
+
+    return count;
+  }
 
   // How the levels of a chain are made
   struct MipWork {

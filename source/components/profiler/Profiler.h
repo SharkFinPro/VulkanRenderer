@@ -71,6 +71,7 @@ namespace vke {
       CommandCounts commands;
       ResidentCounts resources;
       uint64_t pendingUploadBytes = 0;
+      ResidencyStatistics residency;
       FrameStatistics::Memory memory;
     };
 
@@ -112,7 +113,8 @@ namespace vke {
 
     void beginGpuFrame(uint32_t frameSlot);
 
-    void endFrame(uint64_t pendingUploadBytes);
+    void endFrame(uint64_t pendingUploadBytes,
+                  const ResidencyStatistics& residency);
 
     // GPU spans, written into the command buffer as timestamps. Through GpuProfileScope.
     ProfileSpanId beginGpuSpan(const CommandBuffer& commandBuffer,

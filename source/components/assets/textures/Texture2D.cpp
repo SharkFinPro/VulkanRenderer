@@ -28,12 +28,12 @@ namespace vke {
                        const vk::CommandPool commandPool,
                        TextureSource source,
                        const vk::SamplerAddressMode samplerAddressMode,
-                       const TextureResidency residency,
+                       const MipsNeeded& needed,
                        JobPool* jobPool)
     : Texture(logicalDevice, samplerAddressMode),
       m_source(std::move(source))
   {
-    load(commandPool, residency, jobPool);
+    load(commandPool, needed, jobPool);
   }
 
   Texture2D::~Texture2D()
@@ -120,22 +120,19 @@ namespace vke {
   }
 
   void Texture2D::load(const vk::CommandPool commandPool,
-                       const TextureResidency residency,
+                       const MipsNeeded& needed,
                        JobPool* jobPool)
   {
     const vk::PhysicalDeviceProperties properties = m_logicalDevice->getPhysicalDevice()->getDeviceProperties();
 
     const MipChain chain = loadMipChain(m_source, properties.limits.maxImageDimension2D, getEncoding(),
-                                        {
-                                          .pool = jobPool,
-                                          .needed = { .levels = residency == TextureResidency::full ? s_allMips : 0 }
-                                        });
+                                        { .pool = jobPool, .needed = needed });
 
     m_source.width = chain.getWidth();
     m_source.height = chain.getHeight();
     m_mipLevels = 0;
 
-    createChange(residency == TextureResidency::full ? getMipLevels() : getFloorMipLevels(), MemoryRecovery::reclaim);
+    createChange(neededMipLevels(m_source.width, m_source.height, needed), MemoryRecovery::reclaim);
 
     while (getChangeBytesLeft() > 0)
     {

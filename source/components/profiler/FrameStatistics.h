@@ -1,6 +1,7 @@
 #ifndef VKE_FRAMESTATISTICS_H
 #define VKE_FRAMESTATISTICS_H
 
+#include "components/assets/residency/ResidencyStatistics.h"
 #include "components/logicalDevice/MemoryBudget.h"
 #include "utilities/TimingSpans.h"
 #include <cstdint>
@@ -80,6 +81,9 @@ namespace vke {
     // Mesh and texture data waiting to be copied to the GPU (EngineConfig::Rendering::uploadBytesPerFrame), at the end
     // of render().
     uint64_t pendingUploadBytes = 0;
+
+    // Which textures gained and lost mip levels
+    ResidencyStatistics residency;
 
     // Device memory of this process, at the end of the frame's render().
     struct Memory {

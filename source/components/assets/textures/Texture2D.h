@@ -26,7 +26,7 @@ namespace vke {
     floor
   };
 
-  // How the last change of a texture's resident levels that AssetManager::setResidentMips was asked for stands
+  // How the last change of a texture's resident levels stands, whether the application asked for it or the engine did
   enum class ResidentMipsStatus : uint8_t {
     // None was asked for
     none,
@@ -41,16 +41,16 @@ namespace vke {
   };
 
   // A texture from an image file with a full mip chain, of which the GPU holds the coarsest levels: all of them, unless
-  // AssetManager::setResidentMips says otherwise. The image has exactly those levels, so a sampler can reach no other,
-  // and the memory of the rest is free. Changing them replaces the image (TextureStreamer).
+  // TextureResidencyManager or AssetManager::setResidentMips says otherwise. The image has exactly those levels, so a
+  // sampler can reach no other, and the memory of the rest is free. Changing them replaces the image (TextureStreamer).
   class Texture2D final : public Texture {
   public:
-    // Reads the source and waits for the upload. jobPool shares the work of making the levels.
+    // Reads the source and waits for the upload of the levels needed. jobPool shares the work of making them.
     explicit Texture2D(const std::shared_ptr<LogicalDevice>& logicalDevice,
                        vk::CommandPool commandPool,
                        TextureSource source,
                        vk::SamplerAddressMode samplerAddressMode,
-                       TextureResidency residency = TextureResidency::full,
+                       const MipsNeeded& needed = {},
                        JobPool* jobPool = nullptr);
 
     ~Texture2D() override;
@@ -89,6 +89,7 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
+    friend class TextureResidencyManager;
     friend class TextureStreamer;
 
     // The image that takes the texture's place once everything is in it
@@ -116,6 +117,9 @@ namespace vke {
     ResidentMipsStatus m_residentMipsStatus = ResidentMipsStatus::none;
     uint64_t m_changeId = 0;
 
+    // TextureResidencyManager's, for a texture that AssetManager loaded
+    uint32_t m_residencyIndex = 0;
+
     // The steps of a change of the resident levels, for TextureStreamer. Until finishChange the texture shows what it
     // did. Dropping the texture at any step is safe.
 
@@ -142,7 +146,7 @@ namespace vke {
 
     // Uploads what the constructor promises through the same steps, and waits for it
     void load(vk::CommandPool commandPool,
-              TextureResidency residency,
+              const MipsNeeded& needed,
               JobPool* jobPool);
 
     void createChange(uint32_t mipLevels,

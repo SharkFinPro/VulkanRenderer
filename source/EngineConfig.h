@@ -99,6 +99,17 @@ namespace vke {
         // longest are deleted: 0 empties it at startup. The levels of a 4096 x 4096 texture are 85 MiB.
         uint64_t maxBytes = 4ull * 1024 * 1024 * 1024;
       } cache;
+
+      // Which mip levels of the textures the GPU holds: docs/architecture/resources.md, Texture residency.
+      struct Residency {
+        // Takes away levels nothing shows when device memory is nearly at its budget (Memory::deviceBudgetBytes), and
+        // adds those that are drawn. Off, every texture keeps all of its levels.
+        bool enabled = true;
+        // The largest side of a mip level any texture has, 0 for no limit. Lowers the quality for less memory and
+        // shorter loading, as a device without memory of its own may need: 2048 or 1024 there. AssetManager can change
+        // it later.
+        uint32_t maxTextureDimension = 0;
+      } residency;
     } assets;
 
     struct Jobs {

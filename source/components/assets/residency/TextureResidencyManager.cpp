@@ -1,0 +1,254 @@
+#include "TextureResidencyManager.h"
+#include "components/assets/textures/Texture2D.h"
+#include "components/assets/textures/TextureStreamer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include <algorithm>
+#include <limits>
+#include <utility>
+
+namespace vke {
+
+  namespace {
+
+    // Giving memory back to the driver takes a while, so not in every frame that is short of it
+    constexpr uint32_t trimInterval = 60;
+
+    constexpr uint64_t unlimitedBytes = std::numeric_limits<uint64_t>::max();
+
+  } // namespace
+
+  TextureResidencyManager::TextureResidencyManager(LogicalDevice& logicalDevice,
+                                                   TextureStreamer& streamer,
+                                                   const bool enabled,
+                                                   const uint32_t maxDimension)
+    : m_logicalDevice(logicalDevice),
+      m_streamer(streamer),
+      m_enabled(enabled),
+      m_maxDimension(maxDimension)
+  {
+  }
+
+  MipsNeeded TextureResidencyManager::neededForLoad(const uint32_t levels) const
+  {
+    uint64_t bytes = unlimitedBytes;
+
+    if (m_enabled)
+    {
+      // What was loaded since the last frame counts too
+      m_logicalDevice.updateMemoryUsage();
+
+      const ResidencyPlanner::Memory memory = getMemory();
+
+      bytes = residencyLoadBytes(memory.usedBytes, memory.budgetBytes);
+    }
+
+    return { .levels = levels, .maxExtent = m_maxDimension, .maxBytes = bytes };
+  }
+
+  void TextureResidencyManager::add(const std::shared_ptr<Texture2D>& texture)
+  {
+    const uint32_t index = m_planner.add(sizeOf(*texture), texture->getResidentMipLevels());
+
+    if (index == m_textures.size())
+    {
+      m_textures.emplace_back();
+    }
+
+    m_textures[index] = texture;
+    texture->m_residencyIndex = index;
+  }
+
+  void TextureResidencyManager::setEnabled(const bool enabled)
+  {
+    m_enabled = enabled;
+  }
+
+  bool TextureResidencyManager::isEnabled() const
+  {
+    return m_enabled;
+  }
+
+  void TextureResidencyManager::setMaxDimension(const uint32_t maxDimension)
+  {
+    m_maxDimension = maxDimension;
+
+    for (uint32_t index = 0; index < m_textures.size(); ++index)
+    {
+      if (const std::shared_ptr<Texture2D> texture = m_textures[index].lock())
+      {
+        applyMaxDimension(index, *texture);
+      }
+    }
+  }
+
+  uint32_t TextureResidencyManager::getMaxDimension() const
+  {
+    return m_maxDimension;
+  }
+
+  void TextureResidencyManager::applyMaxDimension(const uint32_t index,
+                                                  const Texture2D& texture)
+  {
+    const ResidencyPlanner::Item& item = m_planner.getItem(index);
+    const uint32_t before = item.size.maxLevels;
+    const uint32_t target = item.targetLevels;
+
+    m_planner.setSize(index, sizeOf(texture));
+
+    const uint32_t most = item.size.maxLevels;
+
+    // Without the manager nothing else gives a texture back what the last limit took
+    const bool restores = !m_enabled && target == before && item.control != ResidencyControl::application;
+
+    if (target > most || (restores && target < most))
+    {
+      m_planner.requestLevels(index, most, *this);
+    }
+  }
+
+  void TextureResidencyManager::setResidentLevels(const Texture2D& texture,
+                                                  const uint32_t levels)
+  {
+    const uint32_t index = texture.m_residencyIndex;
+    const ResidencySize& size = m_planner.getItem(index).size;
+
+    m_planner.setControl(index, ResidencyControl::application);
+    m_planner.requestLevels(index, std::clamp<uint32_t>(levels, size.floorLevels, size.maxLevels), *this);
+  }
+
+  bool TextureResidencyManager::preload(const Texture2D& texture,
+                                        const uint32_t levels)
+  {
+    const uint32_t index = texture.m_residencyIndex;
+
+    m_logicalDevice.updateMemoryUsage();
+
+    if (!m_planner.preload(index, levels, getMemory(), *this))
+    {
+      return false;
+    }
+
+    if (m_planner.getItem(index).control == ResidencyControl::application)
+    {
+      m_planner.setControl(index, ResidencyControl::automatic);
+    }
+
+    return true;
+  }
+
+  void TextureResidencyManager::pin(const Texture2D& texture)
+  {
+    m_planner.setControl(texture.m_residencyIndex, ResidencyControl::pinned);
+  }
+
+  void TextureResidencyManager::unpin(const Texture2D& texture)
+  {
+    m_planner.setControl(texture.m_residencyIndex, ResidencyControl::automatic);
+  }
+
+  TextureResidencyState TextureResidencyManager::getState(const Texture2D& texture) const
+  {
+    const ResidencyPlanner::Item& item = m_planner.getItem(texture.m_residencyIndex);
+    const vk::Extent2D extent = texture.getExtent();
+
+    return {
+      .residentLevels = texture.getResidentMipLevels(),
+      .demandedLevels = item.demand.levels,
+      .maxLevels = item.size.maxLevels,
+      .control = item.control,
+      .residentBytes = mipTailBytes(extent.width, extent.height, texture.getResidentMipLevels())
+    };
+  }
+
+  bool TextureResidencyManager::beginDemand()
+  {
+    m_drawn = true;
+
+    return m_enabled && m_planner.wantsDemand();
+  }
+
+  void TextureResidencyManager::update()
+  {
+    const ResidencyPlanner::Memory memory = getMemory();
+
+    if (m_enabled)
+    {
+      trimMemory(memory);
+    }
+
+    m_statistics = m_planner.update(memory, m_enabled && m_drawn, *this);
+    m_drawn = false;
+  }
+
+  void TextureResidencyManager::trimMemory(const ResidencyPlanner::Memory& memory)
+  {
+    m_trimWait -= m_trimWait > 0 ? 1 : 0;
+
+    // Blocks kept for the next allocations count as used, and would cost textures their levels
+    if (m_trimWait == 0 && memory.usedBytes > residencyMarks(memory.budgetBytes).high)
+    {
+      m_logicalDevice.trimMemory();
+      m_trimWait = trimInterval;
+    }
+  }
+
+  const ResidencyStatistics& TextureResidencyManager::getStatistics() const
+  {
+    return m_statistics;
+  }
+
+  ResidencyPlanner::Memory TextureResidencyManager::getMemory() const
+  {
+    return {
+      .usedBytes = m_logicalDevice.getUsedMemory(),
+      .budgetBytes = m_logicalDevice.getMemoryUsage().effectiveBudgetBytes
+    };
+  }
+
+  ResidencySize TextureResidencyManager::sizeOf(const Texture2D& texture) const
+  {
+    const vk::Extent2D extent = texture.getExtent();
+    const uint32_t levels = neededMipLevels(extent.width, extent.height, { .maxExtent = m_maxDimension });
+
+    return {
+      .bytes = mipTailBytes(extent.width, extent.height, levels),
+      .maxLevels = static_cast<uint8_t>(levels),
+      .floorLevels = static_cast<uint8_t>(texture.getFloorMipLevels())
+    };
+  }
+
+  ResidencySample TextureResidencyManager::sample(const uint32_t index)
+  {
+    const std::shared_ptr<Texture2D> texture = m_textures[index].lock();
+
+    if (!texture)
+    {
+      return { .gone = true };
+    }
+
+    const ResidentMipsStatus status = texture->getResidentMipsStatus();
+    const vk::Extent2D extent = texture->getExtent();
+    const TextureDemand demand = std::exchange(texture->getDemand(), {});
+
+    using Failure = ResidencySample::Failure;
+
+    return {
+      .changing = status == ResidentMipsStatus::changing,
+      .failure = status == ResidentMipsStatus::outOfMemory ? Failure::memory
+               : status == ResidentMipsStatus::sourceFailed ? Failure::source : Failure::none,
+      .residentLevels = texture->getResidentMipLevels(),
+      .demandedLevels = demandedMipLevels(demand, extent.width, extent.height, texture->getMipLevels()),
+      .seen = demand.seen
+    };
+  }
+
+  void TextureResidencyManager::change(const uint32_t index,
+                                       const uint32_t levels)
+  {
+    if (const std::shared_ptr<Texture2D> texture = m_textures[index].lock())
+    {
+      m_streamer.setResidentMips(texture, levels);
+    }
+  }
+
+} // namespace vke
