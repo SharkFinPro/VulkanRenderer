@@ -119,21 +119,9 @@ namespace vke {
   bool TextureResidencyManager::preload(const Texture2D& texture,
                                         const uint32_t levels)
   {
-    const uint32_t index = texture.m_residencyIndex;
-
     m_logicalDevice.updateMemoryUsage();
 
-    if (!m_planner.preload(index, levels, getMemory(), *this))
-    {
-      return false;
-    }
-
-    if (m_planner.getItem(index).control == ResidencyControl::application)
-    {
-      m_planner.setControl(index, ResidencyControl::automatic);
-    }
-
-    return true;
+    return m_planner.preload(texture.m_residencyIndex, levels, getMemory(), *this);
   }
 
   void TextureResidencyManager::pin(const Texture2D& texture)

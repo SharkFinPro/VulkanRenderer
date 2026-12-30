@@ -95,8 +95,9 @@ namespace vke {
                        uint32_t levels,
                        Assets& assets);
 
-    // The same for more levels, but only when they fit in the budget; they then count as demanded for a while. Returns
-    // whether they do or are there.
+    // The same for an asset that should have levels before anything draws it. Returns false, having changed nothing, when
+    // they do not fit in the budget. Else they count as drawn for a while, also when they are there already or more is
+    // demanded now, and an asset the application had taken over is the planner's again.
     [[nodiscard]] bool preload(uint32_t index,
                                uint32_t levels,
                                const Memory& memory,

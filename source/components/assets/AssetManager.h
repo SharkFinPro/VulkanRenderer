@@ -114,9 +114,11 @@ namespace vke {
     // Whether a change of the texture's levels is still under way (ResidentMipsStatus::changing)
     [[nodiscard]] bool isChangingResidentMips(const std::shared_ptr<Texture2D>& texture) const;
 
-    // Begins to load the coarsest mipLevels levels of the texture, all by default, before anything draws it, and keeps
-    // them as if it was drawn for the next 600 frames. Returns false, having changed nothing, when they do not fit in the
-    // memory budget beside all that is there. Never waits: Texture2D::getResidentMipsStatus says how it stands.
+    // Begins to load the coarsest mipLevels levels of the texture, all by default, before anything draws it. For the next
+    // 600 frames they count as drawn in a view, whatever else is drawn of it: like all that is, they give way only when
+    // the scene does not fit in the memory budget. Returns false, having changed nothing, when they do not fit beside all
+    // that is there. Never waits: Texture2D::getResidentMipsStatus says how it stands. Ends setResidentMips, not
+    // pinTexture.
     [[nodiscard]] bool preloadTexture(const std::shared_ptr<Texture2D>& texture,
                                       uint32_t mipLevels = std::numeric_limits<uint32_t>::max());
 

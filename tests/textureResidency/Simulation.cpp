@@ -302,6 +302,44 @@ namespace {
     check(device.textures[texture].resident < allLevels, "unless it does not fit any more");
   }
 
+  // One that the application had taken over, then preloaded
+  void checkPreloadAfterControl()
+  {
+    Device device(1000 * mebibyte);
+    const uint32_t texture = device.load(floorLevels);
+
+    device.planner.setControl(texture, vke::ResidencyControl::application);
+    device.planner.requestLevels(texture, 9, device);
+    device.run(30);
+
+    device.setBudget(50 * mebibyte);
+    check(!device.planner.preload(texture, allLevels, device.memory(), device), "what does not fit is not preloaded");
+    check(device.planner.getItem(texture).control == vke::ResidencyControl::application,
+          "and the application still decides");
+
+    device.setBudget(1000 * mebibyte);
+    check(device.planner.preload(texture, allLevels, device.memory(), device), "it may have it preloaded later");
+    check(device.planner.getItem(texture).control == vke::ResidencyControl::automatic, "which ends that");
+    device.run(30);
+
+    // With others that are drawn, but not enough to need any of its memory
+    for (int i = 0; i < 6; ++i)
+    {
+      device.textures[device.load()].demanded = 12;
+    }
+
+    device.run(200);
+    device.setBudget(400 * mebibyte);
+    device.run(300);
+    check(device.textures[texture].resident == allLevels, "it keeps its levels as if it was drawn");
+
+    device.run(170);
+    device.setBudget(200 * mebibyte);
+    device.run(100);
+    check(device.textures[texture].resident == floorLevels, "for its time");
+    check(device.textures[texture + 1].resident == 12, "and then before those that are");
+  }
+
   void checkRelease()
   {
     Device device(2000 * mebibyte);
@@ -373,6 +411,7 @@ void checkPlanner()
   checkFailures();
   checkControl();
   checkPreload();
+  checkPreloadAfterControl();
   checkRelease();
   checkPause();
 }

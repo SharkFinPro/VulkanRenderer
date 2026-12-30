@@ -72,11 +72,37 @@ namespace {
     demand.note(0, false, 201 + vke::s_demandHoldFrames);
     check(demand.levels == 0, "nothing drawn for a while needs nothing");
 
-    demand.hold(13, 1000);
-    demand.note(9, true, 999);
-    check(demand.levels == 13, "a preloaded texture keeps its levels");
-    demand.note(9, true, 1001 + vke::s_demandHoldFrames);
-    check(demand.levels == 9, "for its time");
+  }
+
+  void checkReservedDemand()
+  {
+    constexpr uint64_t end = 1000 + vke::s_preloadHoldFrames;
+
+    vke::HeldDemand demand;
+    demand.levels = 13;
+    demand.reserve(11, 1000);
+    check(demand.levels == 11, "what is preloaded says more than what a texture came with");
+
+    demand.note(9, true, 1100);
+    demand.note(9, true, end);
+    check(demand.levels == 11, "it keeps those levels though it shows fewer");
+
+    demand.note(13, true, end);
+    demand.note(9, true, end + vke::s_demandHoldFrames + 1);
+    check(demand.levels == 9, "for their time");
+
+    demand = demandOf(12);
+    demand.levelsFrame = 2000;
+    demand.reserve(10, 2000);
+    check(demand.levels == 12, "fewer levels than it shows take nothing away");
+
+    demand.note(0, false, 2100);
+    check(demand.levels == 10, "and are kept when it shows none");
+    check(vke::residencyGoal(size, demand, 2) == 9, "as if a view showed them");
+
+    demand.reserve(8, 2200);
+    demand.note(0, false, 2000 + vke::s_preloadHoldFrames + 100);
+    check(demand.levels == 10, "a second preload does not shorten the first");
   }
 
   void checkOrder()
@@ -179,6 +205,7 @@ int main()
 {
   checkGoals();
   checkHeldDemand();
+  checkReservedDemand();
   checkOrder();
   checkWithheld();
   checkLoading();

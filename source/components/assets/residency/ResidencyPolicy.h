@@ -90,6 +90,9 @@ namespace vke {
     bool seen = false;
     // Whether nothing has asked yet, in which case levels is what the asset came with
     bool fresh = true;
+    // What was preloaded, and until when it counts as drawn in a view whatever is; 0 for none
+    uint8_t reservedLevels = 0;
+    uint64_t reservedUntil = 0;
     uint64_t levelsFrame = 0;
     uint64_t seenFrame = 0;
 
@@ -97,6 +100,8 @@ namespace vke {
               const bool inView,
               const uint64_t frame)
     {
+      reservedLevels = frame > reservedUntil ? uint8_t { 0 } : reservedLevels;
+
       if (inView)
       {
         seen = true;
@@ -112,19 +117,26 @@ namespace vke {
 
       if (finer || frame > levelsFrame + s_demandHoldFrames)
       {
-        levels = static_cast<uint8_t>(demanded);
-        levelsFrame = std::max(frame, finer ? levelsFrame : 0);
+        levels = std::max(static_cast<uint8_t>(demanded), reservedLevels);
+        levelsFrame = frame;
         fresh = false;
       }
     }
 
-    // As if levels had been asked for until frame
-    void hold(const uint32_t held,
-              const uint64_t frame)
+    // As if count levels were asked for in every frame from now on for s_preloadHoldFrames, whatever is. Of two such
+    // calls the more levels count until the end of the later one.
+    void reserve(const uint32_t count,
+                 const uint64_t frame)
     {
-      levels = static_cast<uint8_t>(held);
-      levelsFrame = frame;
-      fresh = false;
+      reservedLevels = std::max(static_cast<uint8_t>(count), reservedLevels);
+      reservedUntil = frame + s_preloadHoldFrames;
+
+      if (fresh || reservedLevels >= levels)
+      {
+        levels = reservedLevels;
+        levelsFrame = frame;
+        fresh = false;
+      }
     }
   };
 
@@ -141,7 +153,8 @@ namespace vke {
     }
 
     const uint32_t ahead = demand.levels + 1u;
-    const uint32_t without = withheld > 0 && !demand.seen ? withheld + 1 : withheld;
+    const bool shown = demand.seen || demand.reservedLevels > 0;
+    const uint32_t without = withheld > 0 && !shown ? withheld + 1 : withheld;
 
     return std::clamp<uint32_t>(ahead - std::min(ahead, without), size.floorLevels, size.maxLevels);
   }

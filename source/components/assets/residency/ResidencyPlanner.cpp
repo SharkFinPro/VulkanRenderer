@@ -101,7 +101,7 @@ namespace vke {
   {
     m_memory = memory;
 
-    Item& item = m_items[index];
+    const Item& item = m_items[index];
     const uint32_t wanted = std::clamp<uint32_t>(levels, item.size.floorLevels, item.size.maxLevels);
 
     if (wanted > item.targetLevels)
@@ -116,10 +116,13 @@ namespace vke {
       requestLevels(index, wanted, assets);
     }
 
-    if (wanted >= item.demand.levels || item.demand.fresh)
+    // First, as it forgets what the application had asked for
+    if (item.control == ResidencyControl::application)
     {
-      item.demand.hold(wanted, m_frame + s_preloadHoldFrames);
+      setControl(index, ResidencyControl::automatic);
     }
+
+    m_items[index].demand.reserve(wanted, m_frame);
 
     return true;
   }

@@ -363,6 +363,7 @@ the same headless test, and knowing assets by index and size only, so another ki
 **The application** can, but never has to, say more:
 
 - `preloadTexture` loads levels before anything draws them and returns false, changing nothing, when they do not fit.
+  They count as drawn in a view for 600 frames, also when they were there already or draws need more of them at first.
 - `pinTexture` keeps a texture's levels whatever else needs the memory. `setResidentMips` takes it over altogether: the
   manager then leaves it alone. `unpinTexture` ends either.
 - `getTextureResidency` says what a texture has, what it is demanded with, who decides and its bytes.
