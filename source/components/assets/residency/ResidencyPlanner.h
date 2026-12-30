@@ -81,6 +81,8 @@ namespace vke {
       uint64_t changeBytes = 0;
       // Its source could not be read when it last should have gained levels. It may still lose some, and tries again.
       bool unreadable = false;
+      // It could not even lose some without its source
+      bool stuck = false;
       // In a row, each of which doubles the wait until retryFrame
       uint8_t failures = 0;
       // The last time it gained levels, 0 for never
@@ -106,8 +108,18 @@ namespace vke {
     void setMaxLevels(uint32_t index,
                       uint32_t maxLevels);
 
+    // The same for the fewest
+    void setFloorLevels(uint32_t index,
+                        uint32_t floorLevels);
+
     void setControl(uint32_t index,
                     ResidencyControl control);
+
+    // The asset has other levels than it was added with, of which it holds residentLevels, and no change is under way.
+    // What it needs is not known then, so it counts as needing what it has until it is drawn. A preload counts for all.
+    void setSize(uint32_t index,
+                 const ResidencySize& size,
+                 uint32_t residentLevels);
 
     // Asks for a change on someone else's behalf, which counts in the memory expected
     void requestLevels(uint32_t index,

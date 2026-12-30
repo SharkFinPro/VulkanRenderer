@@ -85,6 +85,37 @@ namespace vke {
     m_idle = false;
   }
 
+  void ResidencyPlanner::setFloorLevels(const uint32_t index,
+                                        const uint32_t floorLevels)
+  {
+    m_items[index].size.floorLevels = static_cast<uint8_t>(floorLevels);
+    m_idle = false;
+  }
+
+  void ResidencyPlanner::setSize(const uint32_t index,
+                                 const ResidencySize& size,
+                                 const uint32_t residentLevels)
+  {
+    Item& item = m_items[index];
+    const auto levels = static_cast<uint8_t>(residentLevels);
+
+    m_residentBytes = m_residentBytes - item.size.bytesOf(item.residentLevels) + size.bytesOf(levels);
+    m_targetBytes = m_targetBytes - item.size.bytesOf(item.targetLevels) + size.bytesOf(levels);
+
+    const uint64_t reservedUntil = item.demand.reservedLevels > 0 ? item.demand.reservedUntil : 0;
+
+    item.size = size;
+    item.residentLevels = levels;
+    item.targetLevels = levels;
+    item.demand = {
+      .levels = levels,
+      .reservedLevels = reservedUntil > 0 ? size.levels : uint8_t { 0 },
+      .reservedUntil = reservedUntil,
+      .levelsFrame = m_frame
+    };
+    m_idle = false;
+  }
+
   void ResidencyPlanner::setControl(const uint32_t index,
                                     const ResidencyControl control)
   {
@@ -481,6 +512,8 @@ namespace vke {
   void ResidencyPlanner::endChange(Item& item,
                                    const ResidencySample& sample)
   {
+    item.stuck = sample.failure == ResidencySample::Failure::source && item.targetLevels < item.residentLevels;
+
     // Another than what was asked for when it failed
     m_targetBytes = m_targetBytes - item.size.bytesOf(item.targetLevels) + item.size.bytesOf(item.residentLevels);
 
@@ -508,6 +541,7 @@ namespace vke {
   void ResidencyPlanner::forgetFailures(Item& item)
   {
     item.unreadable = false;
+    item.stuck = false;
     item.failures = 0;
     item.retryFrame = 0;
   }
@@ -625,6 +659,7 @@ namespace vke {
   bool ResidencyPlanner::mayShrink(const Item& item) const
   {
     return item.control == ResidencyControl::automatic && !item.gone && !item.changing &&
+           (!item.stuck || m_frame >= item.retryFrame) &&
            (item.refinedFrame == 0 || m_frame >= item.refinedFrame + s_refinedDwellFrames);
   }
 
