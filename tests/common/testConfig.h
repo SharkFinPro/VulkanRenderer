@@ -14,25 +14,51 @@ inline std::filesystem::path& testCacheDirectory()
   return directory;
 }
 
-// Takes --cache-dir DIR out of the arguments, so that every app has the flag whatever else it reads. For the start of
-// main.
+// Whether --compression fast was given for this run
+inline vke::TextureCompression& testTextureCompression()
+{
+  static vke::TextureCompression compression = vke::TextureCompression::none;
+
+  return compression;
+}
+
+// Takes a flag and its value out of the arguments. Returns the value, or null without the flag; one that lacks its value
+// is left for the app to refuse.
+inline const char* takeFlag(const std::string_view name,
+                            int& argc,
+                            char** argv)
+{
+  char** const end = argv + argc;
+  char** const flag = std::find_if(argv, end, [name](const char* argument) { return std::string_view(argument) == name; });
+
+  if (end - flag < 2)
+  {
+    return nullptr;
+  }
+
+  const char* const value = flag[1];
+  std::copy(flag + 2, end, flag);
+  argc -= 2;
+
+  return value;
+}
+
+// Takes --cache-dir DIR and --compression none|fast out of the arguments, so that every app has the flags whatever else
+// it reads. For the start of main.
 inline void takeCacheFlag(int& argc,
                           char** argv)
 {
-  char** const end = argv + argc;
-  char** const flag = std::find_if(argv, end, [](const char* argument) {
-    return std::string_view(argument) == "--cache-dir";
-  });
-
-  // Without a directory it is left for the app to refuse
-  if (end - flag < 2)
+  if (const char* const directory = takeFlag("--cache-dir", argc, argv))
   {
-    return;
+    testCacheDirectory() = directory;
   }
 
-  testCacheDirectory() = flag[1];
-  std::copy(flag + 2, end, flag);
-  argc -= 2;
+  if (const char* const compression = takeFlag("--compression", argc, argv))
+  {
+    const std::string_view mode(compression);
+
+    testTextureCompression() = mode == "fast" ? vke::TextureCompression::fast : vke::TextureCompression::none;
+  }
 }
 
 // Every test app makes its engine from this. The derived data cache is off unless --cache-dir says where it goes: with the
@@ -41,6 +67,11 @@ inline void takeCacheFlag(int& argc,
 {
   config.assets.cache.enabled = !testCacheDirectory().empty();
   config.assets.cache.directory = testCacheDirectory();
+
+  if (testTextureCompression() != vke::TextureCompression::none)
+  {
+    config.assets.textureCompression = testTextureCompression();
+  }
 
   return config;
 }
