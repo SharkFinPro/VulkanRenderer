@@ -104,6 +104,10 @@ add_subdirectory(lodSelection)
 add_test(NAME lodSelection COMMAND lodSelection)
 add_dependencies(build_all lodSelection)
 
+add_subdirectory(textureResidency)
+add_test(NAME textureResidency COMMAND textureResidency)
+add_dependencies(build_all textureResidency)
+
 add_subdirectory(modelLod)
 add_test(NAME modelLod COMMAND modelLod)
 add_dependencies(build_all modelLod)

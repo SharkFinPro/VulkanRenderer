@@ -1,0 +1,300 @@
+#ifndef VKE_RESIDENCYPOLICY_H
+#define VKE_RESIDENCYPOLICY_H
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+// The rules of what the GPU holds of an asset that comes in levels, each a multiple of the one before: how many levels
+// it should have, and who gains and loses first. Engine independent, and knows no textures: checked by the
+// textureResidency headless test.
+
+namespace vke {
+
+  // Parts of the budget. Above the first the manager takes levels away, until use is below the last. Levels are only
+  // added up to the one between, so adding never starts taking.
+  inline constexpr uint64_t s_residencyHighPercent = 90;
+  inline constexpr uint64_t s_residencyRefinePercent = 85;
+  inline constexpr uint64_t s_residencyLowPercent = 80;
+
+  // How long the finest demand counts after it is gone, so that an object that comes and goes changes nothing
+  inline constexpr uint64_t s_demandHoldFrames = 60;
+
+  // How long an asset keeps levels it gained, whatever is asked of it
+  inline constexpr uint64_t s_refinedDwellFrames = 120;
+
+  // How long every asset goes without a level before it is tried with it
+  inline constexpr uint64_t s_withheldDwellFrames = 120;
+
+  // How long what was preloaded counts as demanded before anything draws it
+  inline constexpr uint64_t s_preloadHoldFrames = 600;
+
+  // After this many frames an asset that got no memory asks again, twice as many each time, up to the second
+  inline constexpr uint64_t s_refineRetryFrames = 60;
+  inline constexpr uint64_t s_longestRetryFrames = 3840;
+
+  // More than any asset has
+  inline constexpr uint32_t s_maxWithheldLevels = 16;
+
+  // Who decides how many levels an asset has
+  enum class ResidencyControl : uint8_t {
+    // The manager, by what is drawn and the budget
+    automatic,
+    // It never loses any, and gains them like the others
+    pinned,
+    // The application, which asked for a number of them. The manager leaves it alone.
+    application
+  };
+
+  struct ResidencyMarks {
+    uint64_t high = 0;
+    uint64_t refine = 0;
+    uint64_t low = 0;
+  };
+
+  [[nodiscard]] constexpr ResidencyMarks residencyMarks(const uint64_t budgetBytes)
+  {
+    return {
+      .high = budgetBytes / 100 * s_residencyHighPercent,
+      .refine = budgetBytes / 100 * s_residencyRefinePercent,
+      .low = budgetBytes / 100 * s_residencyLowPercent
+    };
+  }
+
+  // How much an asset takes at a number of levels, counted from the coarsest
+  struct ResidencySize {
+    // Of maxLevels levels
+    uint64_t bytes = 0;
+    // The most it may have
+    uint8_t maxLevels = 0;
+    // The fewest
+    uint8_t floorLevels = 0;
+    // Each level is 2^stepShift times as large as the one before: 2 for the mip levels of a texture
+    uint8_t stepShift = 2;
+
+    // Near enough for a budget: exact while every level is that much larger than the rest
+    [[nodiscard]] constexpr uint64_t bytesOf(const uint32_t levels) const
+    {
+      return levels >= maxLevels ? bytes : bytes >> std::min(stepShift * (maxLevels - levels), 63u);
+    }
+  };
+
+  // The finest level asked for lately. A finer demand counts at once and a coarser one only after a while.
+  struct HeldDemand {
+    // Counted from the coarsest, 0 for none
+    uint8_t levels = 0;
+    bool seen = false;
+    // Whether nothing has asked yet, in which case levels is what the asset came with
+    bool fresh = true;
+    uint64_t levelsFrame = 0;
+    uint64_t seenFrame = 0;
+
+    void note(const uint32_t demanded,
+              const bool inView,
+              const uint64_t frame)
+    {
+      if (inView)
+      {
+        seen = true;
+        seenFrame = frame;
+      }
+      else if (frame > seenFrame + s_demandHoldFrames)
+      {
+        seen = false;
+      }
+
+      // The first demand says more than the lack of one before it
+      const bool finer = demanded > 0 && (fresh || demanded >= levels);
+
+      if (finer || frame > levelsFrame + s_demandHoldFrames)
+      {
+        levels = static_cast<uint8_t>(demanded);
+        levelsFrame = std::max(frame, finer ? levelsFrame : 0);
+        fresh = false;
+      }
+    }
+
+    // As if levels had been asked for until frame
+    void hold(const uint32_t held,
+              const uint64_t frame)
+    {
+      levels = static_cast<uint8_t>(held);
+      levelsFrame = frame;
+      fresh = false;
+    }
+  };
+
+  // How many levels an asset should have: one more than demanded, so that a camera that comes nearer finds it there,
+  // and the floor for what nothing asks for. withheld levels fewer where the budget does not hold all of that, and one
+  // fewer still for what no view shows.
+  [[nodiscard]] constexpr uint32_t residencyGoal(const ResidencySize& size,
+                                                 const HeldDemand& demand,
+                                                 const uint32_t withheld)
+  {
+    if (demand.levels == 0)
+    {
+      return size.floorLevels;
+    }
+
+    const uint32_t ahead = demand.levels + 1u;
+    const uint32_t without = withheld > 0 && !demand.seen ? withheld + 1 : withheld;
+
+    return std::clamp<uint32_t>(ahead - std::min(ahead, without), size.floorLevels, size.maxLevels);
+  }
+
+  // How many levels to ask for on the way to a goal. Most of the bytes are the last level's, so an asset that lacks
+  // several gets the others first, which are there much sooner.
+  [[nodiscard]] constexpr uint32_t refineStep(const uint32_t residentLevels,
+                                              const uint32_t goal)
+  {
+    return goal > residentLevels + 2 ? goal - 1 : goal;
+  }
+
+  // What all assets together take at their goals, by the number of levels withheld
+  class ResidencyTotals {
+  public:
+    void add(const ResidencySize& size,
+             const HeldDemand& demand,
+             const uint32_t atLeast)
+    {
+      for (uint32_t withheld = 0; withheld < m_bytes.size(); ++withheld)
+      {
+        m_bytes[withheld] += size.bytesOf(std::max(residencyGoal(size, demand, withheld), atLeast));
+      }
+    }
+
+    void addFixed(const uint64_t bytes)
+    {
+      m_fixed += bytes;
+    }
+
+    [[nodiscard]] uint64_t at(const uint32_t withheld) const
+    {
+      return m_bytes[std::min(withheld, s_maxWithheldLevels)] + m_fixed;
+    }
+
+  private:
+    std::array<uint64_t, s_maxWithheldLevels + 1> m_bytes {};
+    uint64_t m_fixed = 0;
+  };
+
+  // The number of levels to withhold from all so that they fit. Withholds more at once when they do not fit in most,
+  // and fewer only when that fits in least, which is smaller, and mayLower.
+  [[nodiscard]] inline uint32_t nextWithheldLevels(const ResidencyTotals& totals,
+                                                   uint32_t withheld,
+                                                   const uint64_t most,
+                                                   const uint64_t least,
+                                                   const bool mayLower)
+  {
+    if (mayLower && withheld > 0 && totals.at(withheld - 1) <= least)
+    {
+      return withheld - 1;
+    }
+
+    while (withheld < s_maxWithheldLevels && totals.at(withheld) > most)
+    {
+      ++withheld;
+    }
+
+    return withheld;
+  }
+
+  // An asset that should gain or lose levels
+  struct ResidencyCandidate {
+    uint32_t index = 0;
+    // How far it is from its goal, or from what it is demanded with for one that is extra
+    uint32_t levels = 0;
+    // It is at its goal, but what is left of the budget may hold a level more
+    bool extra = false;
+    // It lacks a level that a view shows
+    bool visible = false;
+    bool seen = false;
+    uint64_t demandFrame = 0;
+  };
+
+  // The one that has the most to spare first, and of equals the one that was needed last the longest ago
+  struct ShrinksBefore {
+    [[nodiscard]] constexpr bool operator()(const ResidencyCandidate& a,
+                                            const ResidencyCandidate& b) const
+    {
+      return a.levels != b.levels ? a.levels > b.levels : a.demandFrame < b.demandFrame;
+    }
+  };
+
+  // Goals before what is left, what shows before the rest, then the one that lacks the most
+  struct RefinesBefore {
+    [[nodiscard]] constexpr bool operator()(const ResidencyCandidate& a,
+                                            const ResidencyCandidate& b) const
+    {
+      if (a.extra != b.extra)
+      {
+        return b.extra;
+      }
+
+      if (a.visible != b.visible)
+      {
+        return a.visible;
+      }
+
+      return a.levels != b.levels ? a.levels > b.levels : a.seen && !b.seen;
+    }
+  };
+
+  // The first few of many by an order, in that order
+  template <typename Before, size_t Capacity>
+  class FirstCandidates {
+  public:
+    void add(const ResidencyCandidate& candidate)
+    {
+      constexpr Before before;
+
+      if (m_count == Capacity && !before(candidate, m_candidates[Capacity - 1]))
+      {
+        return;
+      }
+
+      size_t place = m_count < Capacity ? m_count++ : Capacity - 1;
+
+      for (; place > 0 && before(candidate, m_candidates[place - 1]); --place)
+      {
+        m_candidates[place] = m_candidates[place - 1];
+      }
+
+      m_candidates[place] = candidate;
+    }
+
+    void clear()
+    {
+      m_count = 0;
+    }
+
+    [[nodiscard]] const ResidencyCandidate* begin() const
+    {
+      return m_candidates.data();
+    }
+
+    [[nodiscard]] const ResidencyCandidate* end() const
+    {
+      return m_candidates.data() + m_count;
+    }
+
+  private:
+    std::array<ResidencyCandidate, Capacity> m_candidates {};
+    size_t m_count = 0;
+  };
+
+  // The most bytes an asset loaded now may take: what is left up to the high mark, and past it a sixteenth of what is
+  // left of the budget. So a scene that does not fit still loads, each asset past the mark coarser than those before,
+  // without ever passing the budget.
+  [[nodiscard]] constexpr uint64_t residencyLoadBytes(const uint64_t usedBytes,
+                                                      const uint64_t budgetBytes)
+  {
+    const uint64_t high = residencyMarks(budgetBytes).high;
+
+    return std::max(high - std::min(usedBytes, high), (budgetBytes - std::min(usedBytes, budgetBytes)) / 16);
+  }
+
+} // namespace vke
+
+#endif //VKE_RESIDENCYPOLICY_H
