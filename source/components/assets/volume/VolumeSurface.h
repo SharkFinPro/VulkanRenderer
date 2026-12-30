@@ -83,11 +83,13 @@ namespace vke {
                                         float radius) const;
 
     // Sets the materials that vertex material indices select (at most s_maxVolumeMaterials, see VolumeMaterial), at the
-    // cost of building two texture arrays now. The textures are copied into the arrays, so replacing a palette texture
-    // means calling this again. An empty palette restores the default (eight flat colors). An index at or above the
-    // palette's size wraps (index % size). Nothing is extracted again, and the previous palette is retired, so frames in
-    // flight may still draw with it. Call it only while the engine (the AssetManager that created the surface) is alive. Throws std::invalid_argument on an invalid palette and then changes nothing. Frame
-    // thread only.
+    // cost of building two texture arrays now. The textures are copied whole into the arrays, so replacing a palette
+    // texture means calling this again. One that does not hold all of its mip levels is read from its file for it. An
+    // empty palette restores the default (eight flat colors). An index at or above the palette's size wraps (index %
+    // size). Nothing is extracted again, and the previous palette is retired, so frames in flight may still draw with it.
+    // Call it only while the engine (the AssetManager that created the surface) is alive. Changes nothing when it throws:
+    // std::invalid_argument on an invalid palette, std::runtime_error when a texture that has to be read again cannot be.
+    // Frame thread only.
     void setPalette(std::span<const VolumeMaterial> palette);
 
     // The following are called by the engine.

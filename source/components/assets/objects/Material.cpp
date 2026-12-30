@@ -2,7 +2,7 @@
 #include "components/assets/textures/Texture.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
-#include <array>
+#include <cstddef>
 #include <utility>
 
 namespace vke {
@@ -19,11 +19,10 @@ namespace vke {
   {
     m_descriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet, [[maybe_unused]] const size_t frame)
     {
-      return std::array {
-        m_texture->getDescriptorSet(0, descriptorSet),
-        m_specularMap->getDescriptorSet(1, descriptorSet)
-      };
+      return getWrites(descriptorSet);
     });
+
+    m_writtenVersions.assign(logicalDevice->getMaxFramesInFlight(), currentVersions());
   }
 
   Material::~Material()
@@ -36,6 +35,37 @@ namespace vke {
     // Frames in flight may still sample the textures.
     m_logicalDevice->retire(std::move(m_texture));
     m_logicalDevice->retire(std::move(m_specularMap));
+  }
+
+  void Material::refreshDescriptorSet(const uint32_t currentFrame)
+  {
+    const WrittenVersions versions = currentVersions();
+
+    if (m_writtenVersions[currentFrame] == versions)
+    {
+      return;
+    }
+
+    m_writtenVersions[currentFrame] = versions;
+
+    // Only this frame's: the others may still be in use
+    m_descriptorSet->updateDescriptorSet(currentFrame, [this](const vk::DescriptorSet descriptorSet, size_t)
+    {
+      return getWrites(descriptorSet);
+    });
+  }
+
+  Material::WrittenVersions Material::currentVersions() const
+  {
+    return { .texture = m_texture->getImageVersion(), .specularMap = m_specularMap->getImageVersion() };
+  }
+
+  std::array<vk::WriteDescriptorSet, 2> Material::getWrites(const vk::DescriptorSet descriptorSet) const
+  {
+    return {
+      m_texture->getDescriptorSet(0, descriptorSet),
+      m_specularMap->getDescriptorSet(1, descriptorSet)
+    };
   }
 
   const std::shared_ptr<Texture>& Material::getTexture() const

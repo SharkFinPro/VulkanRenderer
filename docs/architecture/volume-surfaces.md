@@ -139,9 +139,10 @@ loading screen until it reaches 0 around the player.
   specular `Texture2D` (null specular: white; null albedo: the material's `color`, white by default, each component
   in [0, 1]; a set albedo is not tinted) and a texture scale.
 - `VolumeSurface::setPalette` takes up to 16 of them (empty restores the default of 8 flat colors,
-  `s_defaultVolumeColors`). A `VolumePalette` copies them into two `Texture2DArray`s (layer = material index; sources
-  are blitted to the largest source's extent, so replacing a texture means calling `setPalette` again) with a uniform
-  buffer of scales and the descriptor set, which is set 1 of the `volumeSurface` pipeline
+  `s_defaultVolumeColors`). A `VolumePalette` copies them into two `Texture2DArray`s (layer = material index; every
+  layer has the largest source's extent, with a smaller source scaled up for the levels it lacks, so replacing a texture
+  means calling `setPalette` again) with a uniform buffer of scales and the descriptor set, which is set 1 of the
+  `volumeSurface` pipeline
   (`getVolumeMaterialDescriptorSetLayout`; `DrawItem`/`DrawRun::palette`, not a grouping key, rebinds it when a
   run's differs).
 - A material index at or above the palette size wraps. Setting a palette extracts nothing again, and the previous one

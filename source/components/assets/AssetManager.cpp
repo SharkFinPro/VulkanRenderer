@@ -12,6 +12,7 @@
 #include "volume/VolumeSource.h"
 #include "volume/VolumeSurface.h"
 #include "components/assets/textures/Texture2D.h"
+#include "components/assets/textures/TextureStreamer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorAllocator.h"
 #include "components/physicalDevice/PhysicalDevice.h"
@@ -85,7 +86,9 @@ namespace vke {
     : DeviceObject(std::move(logicalDevice)),
       m_uploadQueue(std::move(uploadQueue)),
       m_jobPool(jobPool),
-      m_modelLodBuilder(std::make_unique<ModelLodBuilder>(jobPool, m_uploadQueue))
+      m_modelLodBuilder(std::make_unique<ModelLodBuilder>(jobPool, m_uploadQueue)),
+      m_textureStreamer(std::make_unique<TextureStreamer>(
+        jobPool, m_uploadQueue, m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension2D))
   {
     createCommandPool();
 
@@ -101,6 +104,13 @@ namespace vke {
   std::shared_ptr<Texture2D> AssetManager::loadTexture(const char* path,
                                                        const bool repeat)
   {
+    return loadTexture(path, repeat, TextureResidency::full);
+  }
+
+  std::shared_ptr<Texture2D> AssetManager::loadTexture(const char* path,
+                                                       const bool repeat,
+                                                       const TextureResidency residency)
+  {
     requireActive("AssetManager::loadTexture");
     requireArgument(path, "AssetManager::loadTexture", "path");
 
@@ -108,8 +118,27 @@ namespace vke {
       m_logicalDevice,
       *m_commandPool,
       path,
-      repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge
+      repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge,
+      residency,
+      m_jobPool.lock().get()
     );
+  }
+
+  void AssetManager::setResidentMips(const std::shared_ptr<Texture2D>& texture,
+                                     const uint32_t mipLevels)
+  {
+    requireActive("AssetManager::setResidentMips");
+    requireArgument(texture, "AssetManager::setResidentMips", "texture");
+
+    m_textureStreamer->setResidentMips(texture, mipLevels);
+  }
+
+  bool AssetManager::isChangingResidentMips(const std::shared_ptr<Texture2D>& texture) const
+  {
+    requireActive("AssetManager::isChangingResidentMips");
+    requireArgument(texture, "AssetManager::isChangingResidentMips", "texture");
+
+    return texture->getResidentMipsStatus() == ResidentMipsStatus::changing;
   }
 
   std::shared_ptr<Model> AssetManager::loadModel(const char* path,
@@ -341,14 +370,6 @@ namespace vke {
     }
   }
 
-  void AssetManager::updateModelLods()
-  {
-    if (m_modelLodBuilder)
-    {
-      m_modelLodBuilder->update();
-    }
-  }
-
   void AssetManager::setModelLodsEnabled(const bool enabled) const
   {
     if (m_modelLodBuilder)
@@ -357,11 +378,57 @@ namespace vke {
     }
   }
 
-  void AssetManager::cancelModelLods() const
+  void AssetManager::updateLevels(const uint32_t currentFrame)
+  {
+    if (isShutDown())
+    {
+      return;
+    }
+
+    updateTextures(currentFrame);
+    m_modelLodBuilder->update();
+  }
+
+  void AssetManager::updateTextures(const uint32_t currentFrame)
+  {
+    m_textureStreamer->update(m_replacedTextures);
+
+    const uint32_t allSlots = (1u << m_logicalDevice->getMaxFramesInFlight()) - 1;
+
+    for (const std::shared_ptr<Texture2D>& texture : m_replacedTextures)
+    {
+      for (const std::weak_ptr<Material>& material : texture->getMaterials())
+      {
+        m_staleMaterials.push_back({ .material = material, .slots = allSlots });
+      }
+    }
+
+    m_replacedTextures.clear();
+
+    std::erase_if(m_staleMaterials, [currentFrame](StaleMaterial& stale) {
+      const std::shared_ptr<Material> material = stale.material.lock();
+
+      if (material)
+      {
+        material->refreshDescriptorSet(currentFrame);
+      }
+
+      stale.slots &= ~(1u << currentFrame);
+
+      return !material || stale.slots == 0;
+    });
+  }
+
+  void AssetManager::cancelJobs() const
   {
     if (m_modelLodBuilder)
     {
       m_modelLodBuilder->cancel();
+    }
+
+    if (m_textureStreamer)
+    {
+      m_textureStreamer->cancel();
     }
   }
 
@@ -400,9 +467,11 @@ namespace vke {
     m_logicalDevice->removeMemoryReclaimer(m_memoryReclaimerId);
 
     m_modelLodBuilder.reset();
+    m_textureStreamer.reset();
     m_volumeSurfaces.clear();
     m_updatingSurfaces.clear();
     m_materials.clear();
+    m_staleMaterials.clear();
     m_fonts.clear();
     m_releasedObjects.clear();
     m_releasedGeometry.clear();
@@ -867,6 +936,9 @@ namespace vke {
     auto material = std::make_shared<Material>(m_logicalDevice, m_descriptorAllocator, *m_materialDescriptorSetLayout,
                                                texture, specularMap);
     cached = material;
+
+    texture->addMaterial(material);
+    specularMap->addMaterial(material);
 
     if (m_materials.size() >= m_materialPruneThreshold)
     {

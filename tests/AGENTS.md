@@ -81,7 +81,7 @@ One system each:
   the call and argument (and the documented null no-ops do not throw), then runs the frames (60 without `--frames`).
   `--check-lights` does so with the values light setters and create calls must refuse, and `--check-assets` with a
   missing file, one of another kind and a font too large for any device, expecting `std::runtime_error` naming the file.
-  `--check-allocations` checks allocation counts.
+  `--check-allocations` checks allocation counts, `--check-mips` changing textures' mip levels.
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time, switch
   presets and toggle looping. `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera;
   `--raster` turns ray tracing off; `--frames N` runs a scripted check at 1/60 s steps, failing on an error or if N (at
@@ -122,9 +122,9 @@ exits.
   `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
-- `memoryStress` fills device memory with large models and textures; exits 3 when out of it. `--reload` releases the
-  scene and loads it again. It reports the models' levels of detail. Of the flags above it takes only `--frames`
-  and `--warmup`; its `main.cpp` header lists the rest.
+- `memoryStress` fills device memory with large models and textures; exits 3 when out of it. `--reload` loads the scene
+  a second time, `--cycle-levels N` streams textures' mips. Of the flags above it takes only `--frames` and `--warmup`;
+  its `main.cpp` header lists the rest.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes;
   its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles).
   `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and exits non-zero on a wrong shadow map count.

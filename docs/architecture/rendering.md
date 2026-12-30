@@ -708,8 +708,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   has at the shaded surface.
 - A cut-out caster stays out of the [static shadow BLAS](#ray-tracing), whose triangles are opaque.
 - Limits: coverage is per fragment, with no alpha to coverage, so edges alias under MSAA. A distant cut-out samples
-  smaller mips, whose averaged alpha crosses the cutoff differently, so thin parts thicken or vanish, and the color of
-  clear texels bleeds into the edges unless the image dilates its colors into them.
+  smaller mips, whose averaged alpha crosses the cutoff differently, so thin parts thicken or vanish. The color of clear
+  texels does not reach the [smaller mips](resources.md#making-the-levels), but filtering within a level still bleeds it
+  into the edges unless the image dilates its colors into them.
 
 ## Pipeline parameters
 

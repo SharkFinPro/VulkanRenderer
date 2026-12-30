@@ -60,7 +60,7 @@ namespace vke {
     [[nodiscard]] const std::shared_ptr<const ModelGeometry>& getGeometry() const;
 
     // How many levels coarser than the model itself can be drawn; 0 until they were made and uploaded
-    // (AssetManager::updateModelLods), and for good when the model is small or there was no memory for them.
+    // (AssetManager::updateLevels), and for good when the model is small or there was no memory for them.
     [[nodiscard]] uint32_t getLodCount() const;
 
     // The squared error of each of those levels in the model's units, level 1 first (LodSelection.h)

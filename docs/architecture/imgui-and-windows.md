@@ -73,6 +73,19 @@ are not rebuilt if a later swapchain has another.
 - Docking ignores ImGui size constraints, so `setDockedWindowMinimumSize` floors are enforced by clamping dock node
   sizes right after each frame's dock layout.
 
+## Textures in ImGui windows
+
+- `Texture::getImGuiTexture` gives the `ImTextureID` of a texture for the frame being built: the descriptor set the
+  backend made for its image. When the texture's [mip levels change](resources.md#resident-levels) the image is another
+  one and so is the id, so an application asks each frame instead of keeping it. Nothing is allocated while the image
+  stays the same.
+- The windows of a frame are recorded in that frame or not at all, so the replaced set is retired with its image and
+  freed once that frame has finished on the GPU.
+- The sets come from a pool of `ImGuiInstance`, sized for `EngineConfig::ImGui::maxTextures` textures: each can have a
+  set for its image and one for each frame in flight that drew another, which is what a change in every frame makes.
+  ImGui's samplers and font atlas have room of their own. Beyond that the call throws `std::runtime_error` naming the
+  setting. Views take nothing from it ([rendering.md](rendering.md#renderingmanager-and-views)).
+
 ## Detachable windows (multi-viewport)
 
 - With the dockspace and `EngineConfig::ImGui::detachableWindows` (on by default), windows dragged out of the main

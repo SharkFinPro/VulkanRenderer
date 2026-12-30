@@ -6,10 +6,14 @@
 // frame is rendered, so the models and two sets of the textures must fit, or the exit code is 3), --lod-pixels P (the
 // levels of detail's error in pixels; 0 = off), --finest-lod N, --model PATH (that file, scaled to the spheres' size, in
 // place of them), --floor (under the objects, for their shadows), --outline (around every object), --dolly (scripts the
-// camera: after the warmup it approaches in steps back and forth, which with hysteresis switch few levels). Textures
-// beyond the number of objects are loaded but never drawn.
-// Exit codes: 0 success, 1 other error, 2 bad arguments, 3 out of memory.
+// camera: after the warmup it approaches in steps back and forth, which with hysteresis switch few levels),
+// --texture-floor (loads only the coarsest mip levels), --refine-at N (the frame that asks for all of them, while frames
+// go on), --cycle-levels N (asks for other levels of every texture each N frames, and for all of them for the last third
+// of the measured frames). Textures beyond the number of objects are loaded but never drawn.
+// Exit codes: 0 success, 1 other error (a texture without the levels it was asked for is one), 2 bad arguments, 3 out of
+// memory.
 #include "LodReport.h"
+#include "TextureLevels.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
@@ -82,6 +86,8 @@ namespace {
     uint32_t budgetMebibytes = 0;
     float spread = 2.5f;
     uint32_t finestLod = 0;
+    uint32_t refineAt = 0;
+    uint32_t cycleLevels = 0;
     float lodPixels = 1.0f;
     std::string model;
     bool raster = false;
@@ -89,6 +95,7 @@ namespace {
     bool floor = false;
     bool outline = false;
     bool dolly = false;
+    bool textureFloor = false;
   };
 
   struct Geometry {
@@ -146,7 +153,7 @@ namespace {
       uint32_t* value;
     };
 
-    const std::array<Target, 9> targets {{
+    const std::array<Target, 11> targets {{
       { "--models", &options.models },
       { "--triangles", &options.triangles },
       { "--textures", &options.textures },
@@ -155,7 +162,9 @@ namespace {
       { "--frames", &options.frames },
       { "--warmup", &options.warmup },
       { "--budget-mib", &options.budgetMebibytes },
-      { "--finest-lod", &options.finestLod }
+      { "--finest-lod", &options.finestLod },
+      { "--refine-at", &options.refineAt },
+      { "--cycle-levels", &options.cycleLevels }
     }};
 
     for (const Target& target : targets)
@@ -184,12 +193,13 @@ namespace {
       bool* value;
     };
 
-    const std::array<Target, 5> targets {{
+    const std::array<Target, 6> targets {{
       { "--raster", &options.raster },
       { "--reload", &options.reload },
       { "--floor", &options.floor },
       { "--outline", &options.outline },
-      { "--dolly", &options.dolly }
+      { "--dolly", &options.dolly },
+      { "--texture-floor", &options.textureFloor }
     }};
 
     for (const Target& target : targets)
@@ -435,9 +445,11 @@ namespace {
     const std::string path = createTextureFile(options.textureSize);
     std::cout << "loading " << options.textures << " textures from " << path << std::endl;
 
+    const auto residency = options.textureFloor ? vke::TextureResidency::floor : vke::TextureResidency::full;
+
     for (uint32_t i = 0; i < options.textures; ++i)
     {
-      scene.textures.push_back(assets.loadTexture(path.c_str()));
+      scene.textures.push_back(assets.loadTexture(path.c_str(), true, residency));
     }
   }
 
@@ -568,6 +580,8 @@ namespace {
                 vke::memoryPressureName(memory.pressure));
     ImGui::Text("Engine used: %.1f MiB", toMebibytes(memory.engineUsedBytes));
     ImGui::Text("Engine reserved: %.1f MiB", toMebibytes(memory.engineReservedBytes));
+    ImGui::Text("Texture levels: %.1f of %.1f MiB", toMebibytes(memory.textureResidentBytes),
+                toMebibytes(memory.textureFullBytes));
     ImGui::Text("Frame: %.3f ms", statistics.cpu.frameMilliseconds);
     ImGui::End();
   }
@@ -677,16 +691,34 @@ namespace {
            (samples.lastProfiledFrame >= end || frameIndex >= end + MAX_DRAIN_FRAMES);
   }
 
+  // The last run of a cycle ends with every level
+  TextureLevels textureLevels(const Options& options,
+                              const bool last)
+  {
+    TextureLevels::Script script {
+      .warmup = options.warmup,
+      .refineAt = options.refineAt,
+      .cycle = options.cycleLevels
+    };
+
+    if (last && options.frames > 0)
+    {
+      script.settleAt = measuredEnd(options) - options.frames / 3;
+    }
+
+    return TextureLevels(script);
+  }
+
   // Returns EXIT_SUCCESS, or the exit code after reporting the frame that failed
   int runLoop(vke::VulkanEngine& renderer,
               vke::View& view,
               const Scene& scene,
               const Options& options,
+              TextureLevels& levels,
               Samples& samples)
   {
     uint64_t frameIndex = 0;
     samples.lods = {};
-
     try
     {
       while (renderer.isActive() && !isComplete(options, samples, frameIndex))
@@ -698,12 +730,14 @@ namespace {
           moveCamera(view, options, frameIndex);
         }
 
+        levels.update(*renderer.getAssetManager(), scene.textures, frameIndex);
         runFrame(renderer, scene, options, frameIndex);
 
         if (options.frames > 0)
         {
           const double milliseconds = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
           recordFrame(renderer, options, frameIndex, milliseconds, samples);
+          levels.addFrame(milliseconds, frameIndex);
           samples.lods.addFrame(scene.objects, scene.models, lodCamera(view, options), frameIndex);
         }
 
@@ -787,6 +821,8 @@ namespace {
               << "memory pressure: " << vke::memoryPressureName(memory.pressure) << '\n'
               << "engineUsed MiB: " << toMebibytes(memory.engineUsedBytes) << '\n'
               << "engineReserved MiB: " << toMebibytes(memory.engineReservedBytes) << '\n'
+              << "texture levels resident MiB: " << toMebibytes(memory.textureResidentBytes) << '\n'
+              << "texture levels in all MiB: " << toMebibytes(memory.textureFullBytes) << '\n'
               << "draw calls: " << statistics.commands.drawCalls << '\n'
               << "drawn triangles: " << statistics.commands.triangles << std::endl;
   }
@@ -881,6 +917,30 @@ namespace {
   }
 
   // Returns EXIT_SUCCESS, or the exit code of the part that failed
+  int runLevels(vke::VulkanEngine& renderer,
+                vke::View& view,
+                const Scene& scene,
+                const Options& options,
+                const bool last,
+                Samples& samples)
+  {
+    TextureLevels levels = textureLevels(options, last);
+    const int result = runLoop(renderer, view, scene, options, levels, samples);
+
+    if (result != EXIT_SUCCESS)
+    {
+      return result;
+    }
+
+    if (options.frames > 0 && (options.refineAt > 0 || options.cycleLevels > 0))
+    {
+      levels.print();
+      printTimes("changing frame", levels.getFrames());
+    }
+
+    return levels.check(scene.textures) ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+
   int loadAndRun(vke::VulkanEngine& renderer,
                  vke::View& view,
                  const Options& options,
@@ -892,7 +952,7 @@ namespace {
 
     if (result == EXIT_SUCCESS)
     {
-      result = runLoop(renderer, view, scene, options, samples);
+      result = runLevels(renderer, view, scene, options, !options.reload, samples);
     }
 
     if (result == EXIT_SUCCESS && options.reload)
@@ -903,7 +963,7 @@ namespace {
 
       if (result == EXIT_SUCCESS)
       {
-        result = runLoop(renderer, view, scene, options, samples);
+        result = runLevels(renderer, view, scene, options, true, samples);
       }
     }
 
@@ -956,7 +1016,8 @@ int main(int argc, char** argv)
                 << " [--textures N (>= 1)] [--texture-size S (power of two, 4 to " << MAX_TEXTURE_SIZE << ")]"
                 << " [--objects-per-model K (>= 1)] [--spread F (> 0)] [--frames N] [--warmup N] [--raster]"
                 << " [--budget-mib M] [--reload] [--lod-pixels P] [--finest-lod N] [--model PATH] [--floor] [--outline]"
-                << " [--dolly] (models times objects per model at most " << MAX_OBJECTS << ")"
+                << " [--dolly] [--texture-floor] [--refine-at N] [--cycle-levels N]"
+                << " (models times objects per model at most " << MAX_OBJECTS << ")"
                 << std::endl;
       return EXIT_USAGE;
     }

@@ -2,18 +2,10 @@
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
-#include "utilities/Buffers.h"
-#include <cstring>
+#include <algorithm>
 #include <utility>
 
 namespace vke {
-
-  void UploadRequest::write(const vk::DeviceSize offset,
-                            const void* data,
-                            const vk::DeviceSize size) const
-  {
-    std::memcpy(static_cast<std::byte*>(mapped) + offset, data, size);
-  }
 
   UploadQueue::UploadQueue(std::shared_ptr<LogicalDevice> logicalDevice,
                            const vk::DeviceSize bytesPerFrame)
@@ -28,23 +20,7 @@ namespace vke {
   {
     requireActive("UploadQueue::createRequest");
 
-    UploadRequest request;
-    request.stagingSize = stagingSize;
-    request.owner = std::move(owner);
-
-    Buffers::createBuffer(
-      m_logicalDevice,
-      stagingSize,
-      vk::BufferUsageFlagBits::eTransferSrc,
-      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-      request.stagingBuffer,
-      request.stagingMemory,
-      recovery
-    );
-
-    request.mapped = request.stagingMemory.map();
-
-    return request;
+    return createUploadRequest(m_logicalDevice, std::move(owner), stagingSize, recovery);
   }
 
   void UploadQueue::enqueue(UploadRequest request)
@@ -82,41 +58,34 @@ namespace vke {
       m_recording.push_back(std::move(request));
     });
 
-    bool copied = false;
-    bool anyBlas = false;
+    dropOrphans();
 
-    for (UploadRequest& request : m_recording)
-    {
-      if (request.owner.expired())
-      {
-        // Never seen by the GPU, so it is destroyed with the request below instead of being retired.
-        request.copies.clear();
-        request.blas.reset();
-        continue;
-      }
+    const bool rayTracing = m_logicalDevice->getPhysicalDevice()->supportsRayTracing();
 
-      recordCopies(commandBuffer, request);
+    m_recorder.record(commandBuffer, m_recording, rayTracing);
 
-      copied = copied || !request.copies.empty();
-      anyBlas = anyBlas || request.blas.has_value();
-
-      if (request.completes)
-      {
-        m_recordedThisFrame.push_back(request.owner);
-      }
-    }
-
-    if (copied)
-    {
-      recordCopyBarrier(commandBuffer);
-    }
-
-    if (anyBlas)
+    if (std::ranges::any_of(m_recording, [](const UploadRequest& request) { return request.blas.has_value(); }))
     {
       recordBlasBuilds(commandBuffer);
     }
 
     retireRecorded();
+  }
+
+  void UploadQueue::dropOrphans()
+  {
+    for (UploadRequest& request : m_recording)
+    {
+      if (request.owner.expired())
+      {
+        // Never seen by the GPU, so it is destroyed with the request instead of being retired
+        request.drop();
+      }
+      else if (request.completes)
+      {
+        m_recordedThisFrame.push_back(request.owner);
+      }
+    }
   }
 
   void UploadQueue::destroyVulkanObjects()
@@ -150,51 +119,6 @@ namespace vke {
   vk::DeviceSize UploadQueue::getPendingBytes() const
   {
     return m_schedule.pendingBytes();
-  }
-
-  void UploadQueue::recordCopies(const CommandBuffer& commandBuffer,
-                                 const UploadRequest& request)
-  {
-    for (const UploadCopy& copy : request.copies)
-    {
-      const vk::BufferCopy region {
-        .srcOffset = copy.sourceOffset,
-        .dstOffset = copy.destinationOffset,
-        .size = copy.size
-      };
-
-      commandBuffer.copyBuffer(*request.stagingBuffer, copy.destination, region);
-    }
-  }
-
-  void UploadQueue::recordCopyBarrier(const CommandBuffer& commandBuffer) const
-  {
-    // Every graphics stage, since a pipeline may read a mesh's buffers as storage in any of them (geometry shaders do)
-    vk::PipelineStageFlags2 dstStages = vk::PipelineStageFlagBits2::eAllGraphics |
-                                        vk::PipelineStageFlagBits2::eComputeShader;
-
-    if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
-    {
-      dstStages |= vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
-                   vk::PipelineStageFlagBits2::eRayTracingShaderKHR;
-    }
-
-    const vk::MemoryBarrier2 barrier {
-      .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
-      .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
-      .dstStageMask = dstStages,
-      .dstAccessMask = vk::AccessFlagBits2::eVertexAttributeRead |
-                       vk::AccessFlagBits2::eIndexRead |
-                       vk::AccessFlagBits2::eShaderStorageRead |
-                       vk::AccessFlagBits2::eShaderRead
-    };
-
-    const vk::DependencyInfo dependencyInfo {
-      .memoryBarrierCount = 1,
-      .pMemoryBarriers = &barrier
-    };
-
-    commandBuffer.pipelineBarrier(dependencyInfo);
   }
 
   void UploadQueue::recordBlasBuilds(const CommandBuffer& commandBuffer) const
@@ -260,7 +184,7 @@ namespace vke {
   {
     for (UploadRequest& request : m_recording)
     {
-      if (request.copies.empty() && !request.blas)
+      if (!request.hasWork())
       {
         continue;
       }

@@ -16,6 +16,8 @@ namespace vke {
     std::unique_ptr<unsigned char, ImagePixelsDeleter> pixels;
     uint32_t width = 0;
     uint32_t height = 0;
+    // False when the file stores no alpha, so that every texel's is 255
+    bool hasAlpha = true;
 
     [[nodiscard]] uint64_t byteCount() const;
   };

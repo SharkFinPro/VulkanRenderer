@@ -41,6 +41,7 @@ namespace vke {
       // With the dockspace, a window dragged outside the main window becomes its own OS window. Has no effect on Wayland,
       // where windows can't be positioned, or when the engine presents from a queue family other than graphics.
       bool detachableWindows = true;
+      // How many textures ImGui can show at once through Texture::getImGuiTexture. Views need none.
       uint32_t maxTextures = 5;
       std::function<void()> styleSetup;
     } imGui;
@@ -58,8 +59,9 @@ namespace vke {
       PresentMode presentMode = PresentMode::fifo;
       // Frames per second; 0 = unlimited. RenderingManager::setFrameRateLimit changes it at runtime.
       double frameRateLimit = 0.0;
-      // Bytes of mesh data copied to the GPU per frame; the rest waits for the next frame, oldest first. An upload larger
-      // than this goes alone in a frame of its own. RenderingManager::setUploadBytesPerFrame changes it at runtime.
+      // Bytes of mesh and texture data copied to the GPU per frame; the rest waits for the next frame, oldest first. An
+      // upload larger than this goes alone in a frame of its own. RenderingManager::setUploadBytesPerFrame changes it at
+      // runtime.
       uint64_t uploadBytesPerFrame = 8ull * 1024 * 1024;
       // Milliseconds of the frame's CPU time spent creating volume surface meshes, for all surfaces together; the rest
       // wait for the next frame. 16 meshes of edits and one of a surface's first build are created whatever it is, so 0

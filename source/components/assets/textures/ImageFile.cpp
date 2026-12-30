@@ -111,6 +111,7 @@ namespace vke {
 
     image.width = static_cast<uint32_t>(width);
     image.height = static_cast<uint32_t>(height);
+    image.hasAlpha = channels == STBI_grey_alpha || channels == STBI_rgb_alpha;
 
     requireSupportedSize(path, image.width, image.height, maxDimension);
 

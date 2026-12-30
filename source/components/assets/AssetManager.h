@@ -7,6 +7,7 @@
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <span>
@@ -33,6 +34,8 @@ namespace vke {
   class SmokeSystem;
   class Texture;
   class Texture2D;
+  enum class TextureResidency : uint8_t;
+  class TextureStreamer;
   class UploadQueue;
   class VolumePalette;
   class VolumeSource;
@@ -70,10 +73,29 @@ namespace vke {
 
     ~AssetManager() override;
 
-    // Throws std::runtime_error with the path and reason if the file cannot be read or decoded, or if the image is
-    // larger than the device allows.
+    // Loads every mip level before it returns. Throws std::runtime_error with the path and reason if the file cannot be
+    // read or decoded, or if the image is larger than the device allows. In the coarser levels of an image with varying
+    // alpha each texel's color counts by its alpha, as coverage; a file that keeps something else there, such as a
+    // roughness beside a specular color, should be split.
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
                                                          bool repeat = true);
+
+    // The same with a choice of the levels that are there at first. setResidentMips adds the others.
+    [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
+                                                         bool repeat,
+                                                         TextureResidency residency);
+
+    // Has the GPU hold only the coarsest mipLevels levels of the texture's Texture2D::getMipLevels(), at least its
+    // floor: fewer free the memory of the rest, and more are read from the file again on the job pool. Never waits; the
+    // texture is drawn as it was until the change is complete, some frames later, and stays so if it fails.
+    // Texture2D::getResidentMipsStatus says how it stands. More levels fail at once when the file cannot be read or there
+    // is no memory, and are not tried again; fewer wait until there is. Asking again while a change is under way is
+    // cheap and does not start it over. The engine never calls this itself: it is for tests and tools.
+    void setResidentMips(const std::shared_ptr<Texture2D>& texture,
+                         uint32_t mipLevels);
+
+    // Whether a change setResidentMips asked for is still under way (ResidentMipsStatus::changing)
+    [[nodiscard]] bool isChangingResidentMips(const std::shared_ptr<Texture2D>& texture) const;
 
     // Throws std::runtime_error with the path and reason if the file cannot be read or has nothing to draw.
     [[nodiscard]] std::shared_ptr<Model> loadModel(const char* path,
@@ -128,16 +150,18 @@ namespace vke {
     void updateVolumeSurfaces(std::span<const VolumeView> views,
                               double meshBudgetSeconds);
 
-    // Called by the engine once per frame, beside updateVolumeSurfaces: gives models their levels of detail, which are
-    // made on the job pool (ModelLodBuilder).
-    void updateModelLods();
+    // Called by the engine once per frame, after updateVolumeSurfaces and before anything is recorded: carries on what
+    // setResidentMips asked for (TextureStreamer), points the frame's material sets at the images textures have now, and
+    // gives models their levels of detail, which are made on the job pool (ModelLodBuilder).
+    void updateLevels(uint32_t currentFrame);
 
     // Whether models get levels of detail; off until Renderer3D::setLevelOfDetail says so. Models loaded while it was off
     // get theirs once it is on.
     void setModelLodsEnabled(bool enabled) const;
 
-    // Called by the engine before it waits for the job pool's running jobs: makes those that generate levels return early.
-    void cancelModelLods() const;
+    // Called by the engine before it waits for the job pool's running jobs: makes them return at their next step, before
+    // decoding an image or making a level.
+    void cancelJobs() const;
 
     // Called by the engine at the end of each frame and before teardown. Hands every released resource nothing
     // else holds to the logical device's deferred destruction; returns whether it handed over any.
@@ -212,6 +236,21 @@ namespace vke {
     void buildVolumeLoadMeshes();
 
     std::unique_ptr<ModelLodBuilder> m_modelLodBuilder;
+
+    std::unique_ptr<TextureStreamer> m_textureStreamer;
+
+    // A material of a texture that has another image, and a bit for each frame slot whose set may hold the last one
+    struct StaleMaterial {
+      std::weak_ptr<Material> material;
+      uint32_t slots = 0;
+    };
+
+    std::vector<StaleMaterial> m_staleMaterials;
+
+    // Of the frame being updated; scratch reused every frame
+    std::vector<std::shared_ptr<Texture2D>> m_replacedTextures;
+
+    void updateTextures(uint32_t currentFrame);
 
     vk::raii::CommandPool m_commandPool { nullptr };
 

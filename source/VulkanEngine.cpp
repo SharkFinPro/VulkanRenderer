@@ -42,7 +42,7 @@ namespace vke {
     // Jobs may reference subsystems, so the workers must be gone before anything else, the device included.
     if (m_assetManager)
     {
-      m_assetManager->cancelModelLods();
+      m_assetManager->cancelJobs();
     }
 
     m_jobPool.reset();
@@ -153,14 +153,14 @@ namespace vke {
       m_assetManager->updateVolumeSurfaces(m_volumeViews, m_renderingManager->getVolumeMeshTimeBudget() / 1000.0);
     }
 
+    const uint32_t currentFrame = frameScheduler->getCurrentFrame();
+
     {
-      const CpuProfileScope levelsScope(*profiler, "Model levels");
+      const CpuProfileScope levelsScope(*profiler, "Model and texture levels");
 
       // After the volume surfaces, whose missing chunks show, for what they left of the frame's uploads
-      m_assetManager->updateModelLods();
+      m_assetManager->updateLevels(currentFrame);
     }
-
-    const uint32_t currentFrame = frameScheduler->getCurrentFrame();
 
     {
       const CpuProfileScope computeScope(*profiler, "Compute");

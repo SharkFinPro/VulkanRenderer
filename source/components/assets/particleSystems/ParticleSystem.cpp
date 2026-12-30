@@ -460,12 +460,15 @@ namespace vke {
   {
     const std::shared_ptr<Texture2D>& texture = m_clock.getDescription().texture;
 
-    if (texture == m_boundTextures[currentFrame])
+    const uint32_t version = texture ? texture->getImageVersion() : 0;
+
+    if (texture == m_boundTextures[currentFrame] && version == m_boundTextureVersions[currentFrame])
     {
       return;
     }
 
     m_boundTextures[currentFrame] = texture;
+    m_boundTextureVersions[currentFrame] = version;
 
     // Without a texture the stale descriptor stays: the shader reads it only when the description has one
     if (texture)
@@ -788,6 +791,7 @@ namespace vke {
     // The replaced set's textures: frames in flight may still sample them
     m_logicalDevice->retireHandles(std::move(m_boundTextures));
     m_boundTextures.assign(m_framesInFlight, nullptr);
+    m_boundTextureVersions.assign(m_framesInFlight, 0);
 
     // Until a step says otherwise a slot reads the buffer of the slot before it
     m_descriptorSet->updateDescriptorSets([this](const vk::DescriptorSet set, const size_t frame)

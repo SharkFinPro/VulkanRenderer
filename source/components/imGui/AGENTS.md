@@ -18,6 +18,8 @@ The full notes are in [docs/architecture/imgui-and-windows.md](../../../docs/arc
   The default font is loaded explicitly as the vector font, and the main scale goes into `style.FontScaleMain`, never
   `io.FontGlobalScale`; ImGui asserts if a scale change flips its implicit bitmap/vector choice.
   `getViewportDpiScale` applies hysteresis so a window straddling two monitors doesn't flip DPI every frame.
+- The descriptor pool is sized for `maxTextures` shown textures whose image changes every frame, plus ImGui's own sets;
+  a set is freed through the deferred destruction queue (`Texture`), never in place.
 - `ImGuiInstance::shutdown()` (also the destructor) destroys the context and the backends, and the engine calls it after
   every texture has removed its ImGui descriptor set and before the device goes; later calls throw
   `std::logic_error`.

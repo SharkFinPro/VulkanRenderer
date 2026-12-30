@@ -51,6 +51,9 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     # Textures
     components/assets/textures/ImageFile.cpp
     components/assets/textures/ImageFile.h
+    components/assets/textures/MipChain.cpp
+    components/assets/textures/MipChain.h
+    components/assets/textures/MipStreaming.h
     components/assets/textures/Texture.cpp
     components/assets/textures/Texture.h
     components/assets/textures/Texture2D.cpp
@@ -64,6 +67,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/textures/TextureCubemap.h
     components/assets/textures/TextureGlyph.cpp
     components/assets/textures/TextureGlyph.h
+    components/assets/textures/TextureStreamer.cpp
+    components/assets/textures/TextureStreamer.h
 
     # Volume surfaces
     components/assets/volume/MarchingCubesExtractor.cpp
@@ -257,6 +262,10 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   # Upload Queue
   components/uploadQueue/UploadQueue.cpp
   components/uploadQueue/UploadQueue.h
+  components/uploadQueue/UploadRecorder.cpp
+  components/uploadQueue/UploadRecorder.h
+  components/uploadQueue/UploadRequest.cpp
+  components/uploadQueue/UploadRequest.h
 
   # Windows
   components/window/PresentMode.cpp
@@ -389,6 +398,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/JobPool.cpp
   utilities/JobPool.h
   utilities/LodSelection.h
+  utilities/ParallelFor.h
   utilities/RequireArgument.h
   utilities/ShutdownRegistry.h
   utilities/TextureSlots.h

@@ -77,7 +77,8 @@ namespace vke {
     // At the end of the frame's render().
     ResidentCounts resources;
 
-    // Mesh data waiting to be copied to the GPU (EngineConfig::Rendering::uploadBytesPerFrame), at the end of render().
+    // Mesh and texture data waiting to be copied to the GPU (EngineConfig::Rendering::uploadBytesPerFrame), at the end
+    // of render().
     uint64_t pendingUploadBytes = 0;
 
     // Device memory of this process, at the end of the frame's render().
@@ -98,6 +99,11 @@ namespace vke {
       uint64_t engineDeviceLocalBytes = 0;
       uint32_t allocationCount = 0;
       uint32_t maxAllocationCount = 0;
+      // The texels of the mip levels the 2D textures hold, and what they would be with every level resident. The
+      // images a change is still filling, those it replaced until the GPU is done with them, and what the driver adds to
+      // an image are not in it.
+      uint64_t textureResidentBytes = 0;
+      uint64_t textureFullBytes = 0;
       // The device-local memory the engine keeps to (EngineConfig::Memory), and how close deviceLocalUsageBytes, or
       // engineDeviceLocalBytes without VK_EXT_memory_budget, is to it.
       uint64_t effectiveBudgetBytes = 0;

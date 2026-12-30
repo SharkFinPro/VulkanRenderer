@@ -15,6 +15,23 @@
 
 namespace vke {
 
+  namespace {
+
+    void checkBackendResult(const VkResult result)
+    {
+      if (result == VK_ERROR_OUT_OF_POOL_MEMORY || result == VK_ERROR_FRAGMENTED_POOL)
+      {
+        throw std::runtime_error("ImGui shows more textures than EngineConfig::ImGui::maxTextures allows");
+      }
+
+      if (result < 0)
+      {
+        throw std::runtime_error("ImGui Vulkan backend call failed with VkResult " + std::to_string(result));
+      }
+    }
+
+  } // namespace
+
   Window* ImGuiInstance::s_inputWindow = nullptr;
   void (*ImGuiInstance::s_platformCreateWindow)(ImGuiViewport*) = nullptr;
   void (*ImGuiInstance::s_platformDestroyWindow)(ImGuiViewport*) = nullptr;
@@ -123,12 +140,7 @@ namespace vke {
 
     // The backend passes every result here, including successes. Detached windows make it submit and present on its
     // own, so its failures are raised like the engine's instead of being dropped.
-    initInfo.CheckVkResultFn = [](const VkResult result) {
-      if (result < 0)
-      {
-        throw std::runtime_error("ImGui Vulkan backend call failed with VkResult " + std::to_string(result));
-      }
-    };
+    initInfo.CheckVkResultFn = checkBackendResult;
 
     ImGui_ImplVulkan_Init(&initInfo);
 
@@ -383,14 +395,18 @@ namespace vke {
   void ImGuiInstance::createDescriptorPool(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                            const uint32_t maxImGuiTextures)
   {
+    // A texture whose image changes each frame has a set for the new one and one for each frame that still draws another.
+    // The rest are ImGui's own: its samplers and the pages of its font atlas.
+    const uint32_t textureSets = maxImGuiTextures * (logicalDevice->getMaxFramesInFlight() + 1);
+
     const std::array<vk::DescriptorPoolSize, 2> poolSizes {{
-      {vk::DescriptorType::eSampler, logicalDevice->getMaxFramesInFlight() * maxImGuiTextures},
-      {vk::DescriptorType::eSampledImage, logicalDevice->getMaxFramesInFlight() * maxImGuiTextures}
+      {vk::DescriptorType::eSampler, IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE},
+      {vk::DescriptorType::eSampledImage, textureSets + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE}
     }};
 
     const vk::DescriptorPoolCreateInfo poolCreateInfo {
       .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
-      .maxSets = logicalDevice->getMaxFramesInFlight() * maxImGuiTextures,
+      .maxSets = poolSizes[0].descriptorCount + poolSizes[1].descriptorCount,
       .poolSizeCount = static_cast<uint32_t>(poolSizes.size()),
       .pPoolSizes = poolSizes.data()
     };
