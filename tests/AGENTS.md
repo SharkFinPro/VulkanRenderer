@@ -50,7 +50,9 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
   `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, and the shared parser reads them too.
   `--fog-detail low|full`, `--render-scale F`, `--render-height N` and `--msaa auto|off|2|4|8` (in `manyLights` too) set
-  quality. Hidden: `--X-toggle N` switches X every N frames (`bloom`, `taa`, `fog`, `fog-detail`, `resolution`, `msaa`).
+  quality, as do `--shadow-size N`, `--max-cascades N`, `--shadow-samples 1|4|16`, `--min-caster-texels F` and
+  `--no-specular` (in both); `--second-view-unshadowed` is the second view's. Hidden: `--X-toggle N` switches X every N
+  frames (`bloom`, `taa`, `fog`, `fog-detail`, `resolution`, `msaa`, `shadow-quality`).
   `--frames N` prints GPU times and exits.
   `--debug-view velocity` shows the views' velocity buffer (`gbufferColor`...:
   the G-buffer), `--forward` shades its views forward (as in `manyLights` and others), and the
@@ -129,8 +131,8 @@ first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, a
   twice, `--cycle-levels N` streams mips, `--cycle-models N` models' levels, `--budget-mib M --fly` tests residency.
   Of the flags above it takes only `--frames` and `--warmup`; its `main.cpp` header lists the rest.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes;
-  its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles).
-  `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and fails on a wrong shadow map count.
+  its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles,
+  quality). `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and fails on a wrong shadow map count.
   Of the flags above it takes only `--frames`.
 - `meshStream` streams small meshes through `createMesh` (`createModel` with `--blocking`) while a small scene renders
   (`--per-frame N`, `--lifetime N` frames), reports times and frames until ready, and fails if a mesh never

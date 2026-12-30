@@ -185,9 +185,11 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/lighting/lights/ShadowFilter.h
     components/lighting/lights/ShadowImpact.h
     components/lighting/lights/ShadowMapLimits.h
+    components/lighting/lights/ShadowQuality.h
     components/lighting/lights/SpotLight.cpp
     components/lighting/lights/SpotLight.h
 
+  components/lighting/LightingDetail.h
   components/lighting/LightTileBuffers.cpp
   components/lighting/LightTileBuffers.h
   components/lighting/LightingManager.cpp

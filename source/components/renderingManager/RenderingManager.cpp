@@ -986,7 +986,8 @@ namespace vke {
         .nearPlane = view->m_nearPlane,
         .farPlane = view->m_farPlane,
         .viewMask = view->getViewMask(),
-        .sky = &view->m_sky
+        .sky = &view->m_sky,
+        .directionalShadows = view->m_directionalShadows
       });
 
       setTargetInfo(m_viewInfos.back(), *view->m_renderTarget);
@@ -1868,7 +1869,7 @@ namespace vke {
       });
     }
 
-    lightingManager.update(currentFrame, m_cameraViews, drawsShadowMaps());
+    lightingManager.update(currentFrame, m_cameraViews, drawsShadowMaps(), drawsDirectionalShadowMaps());
 
     if (m_rayTracingEnabled)
     {
@@ -1971,6 +1972,13 @@ namespace vke {
   {
     // Ray tracing shadows its surfaces itself, but fog samples the maps
     return !m_rayTracingEnabled || std::ranges::any_of(m_viewInfos, &RenderingManager::hasFog);
+  }
+
+  bool RenderingManager::drawsDirectionalShadowMaps() const
+  {
+    return std::ranges::any_of(m_viewInfos, [this](const RenderInfo& info) {
+      return info.directionalShadows && (!m_rayTracingEnabled || hasFog(info));
+    });
   }
 
   void RenderingManager::recordSwapchainCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,

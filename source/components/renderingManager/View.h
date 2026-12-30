@@ -47,6 +47,8 @@ namespace vke {
     float farPlane = 1000.0f;
     // Whether Renderer2D's submissions are drawn over this view
     bool draws2D = true;
+    // Whether the view draws the directional lights' shadow cascades (View::setDirectionalShadows)
+    bool directionalShadows = true;
     // Deferred or forward shading (View::setShading). createView throws std::invalid_argument for an unknown value.
     ViewShading shading = ViewShading::deferred;
     // The tonemapping operator and exposure (View::setPostProcessSettings); the defaults show the scene unscaled and
@@ -153,6 +155,12 @@ namespace vke {
 
     [[nodiscard]] bool getDraws2D() const;
 
+    // Without them the view draws no cascades: its rasterized directional lights and its fog are unshadowed. Ray traced
+    // surfaces trace their shadows as ever. When no view wants them, their maps are freed. From the next frame.
+    void setDirectionalShadows(bool directionalShadows);
+
+    [[nodiscard]] bool getDirectionalShadows() const;
+
     // Whether the view is the focused window (or the main window view while no ImGui window wants the mouse). As of the
     // last frame's layout.
     [[nodiscard]] bool isFocused() const;
@@ -234,6 +242,8 @@ namespace vke {
     float m_farPlane;
 
     bool m_draws2D;
+
+    bool m_directionalShadows = true;
 
     ViewShading m_shading = ViewShading::deferred;
 

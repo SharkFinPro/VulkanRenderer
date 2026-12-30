@@ -10,9 +10,11 @@
 namespace vke {
 
   Light::Light(std::shared_ptr<LogicalDevice> logicalDevice,
+               std::shared_ptr<const ShadowQuality> shadowQuality,
                const CommonLightData& commonLightData,
                const char* function)
-    : DeviceObject(std::move(logicalDevice), ResourceKind::light), m_position(commonLightData.position),
+    : DeviceObject(std::move(logicalDevice), ResourceKind::light), m_shadowQuality(std::move(shadowQuality)),
+      m_position(commonLightData.position),
       m_color(commonLightData.color), m_ambient(commonLightData.ambient), m_diffuse(commonLightData.diffuse), m_specular(commonLightData.specular)
   {
     requireFinite(m_position, function, "position");
@@ -99,7 +101,11 @@ namespace vke {
 
   vk::Extent2D Light::getShadowMapExtent() const
   {
-    return m_shadowMapExtent;
+    const uint32_t size = getLightType() == LightType::pointLight ? m_shadowQuality->pointMapSize
+                          : getLightType() == LightType::spotLight ? m_shadowQuality->spotMapSize
+                                                                   : m_shadowQuality->directionalMapSize;
+
+    return { size, size };
   }
 
   float Light::getRange() const
@@ -157,6 +163,11 @@ namespace vke {
   float Light::getShadowFilterRadius() const
   {
     return m_shadowFilterRadius;
+  }
+
+  float Light::getSampledFilterRadius() const
+  {
+    return sampledShadowFilterRadius(m_shadowFilterRadius, m_shadowQuality->filterSamples);
   }
 
   void Light::setShadowFilterRadius(const float texels)

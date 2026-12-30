@@ -28,6 +28,9 @@ namespace vke {
       uint32_t size = 0; // Side in texels
       bool isCubeMap = false;
       uint32_t layerCount = 1;
+      bool isArray = false;
+
+      [[nodiscard]] bool operator==(const MapShape&) const = default;
     };
 
     // type names the light type in messages, and must outlive the pool
@@ -47,6 +50,14 @@ namespace vke {
     // and the end of the frame's recording.
     void limit(LogicalDevice& logicalDevice,
                size_t most);
+
+    // Frees every map and tries again to make maps if memory had run out; the next lend makes what it needs. Like
+    // limit, not between lend and the end of the frame's recording.
+    void clear(LogicalDevice& logicalDevice);
+
+    // The maps made from now on have this shape; those of another are freed, as by clear
+    void reshape(LogicalDevice& logicalDevice,
+                 const MapShape& shape);
 
     [[nodiscard]] const ImageResource& getMap(size_t map) const;
 

@@ -12,10 +12,8 @@ namespace vke {
   // camera, once per view; fragments beyond the shadow distance are lit.
   class DirectionalLight final : public Light {
   public:
-    // Side of the shadow map in texels
-    static constexpr uint32_t s_shadowMapSize = 2048;
-
     DirectionalLight(std::shared_ptr<LogicalDevice> logicalDevice,
+                     std::shared_ptr<const ShadowQuality> shadowQuality,
                      const CommonLightData& commonLightData,
                      glm::vec3 direction);
 
@@ -25,7 +23,8 @@ namespace vke {
     // Throws std::invalid_argument for a zero-length or non-finite direction
     void setDirection(const glm::vec3& direction);
 
-    // The number of cascades to fit, 1 to s_maxShadowCascades (default 4). Throws std::invalid_argument outside that.
+    // The number of cascades to fit, 1 to s_maxShadowCascades (default 4); no more than ShadowQuality::maxCascades are
+    // fitted. Throws std::invalid_argument outside that.
     [[nodiscard]] uint32_t getCascadeCount() const;
     void setCascadeCount(uint32_t count);
 

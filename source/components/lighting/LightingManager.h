@@ -4,6 +4,7 @@
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/uniformBuffers/MappedStorageBuffer.h"
 #include "components/renderingManager/renderer3D/DrawRun.h"
+#include "LightingDetail.h"
 #include "lights/DirectionalShadow.h"
 #include "lights/LightHierarchy.h"
 #include "lights/LightSelection.h"
@@ -12,6 +13,7 @@
 #include "lights/ShadowFade.h"
 #include "lights/ShadowImpact.h"
 #include "lights/ShadowMapLimits.h"
+#include "lights/ShadowQuality.h"
 #include "ShadowMapPool.h"
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
@@ -51,9 +53,12 @@ namespace vke {
   // std::invalid_argument.
   class LightingManager final : public DeviceObject {
   public:
-    // Throws std::invalid_argument for limits past what the device can bind (GpuCapabilities::maxShadowMaps)
+    // Throws std::invalid_argument for limits past what the device can bind (GpuCapabilities::maxShadowMaps) and as
+    // setShadowQuality and setLightingDetail do
     explicit LightingManager(std::shared_ptr<LogicalDevice> logicalDevice,
-                             const ShadowMapLimits& shadowMapLimits = {});
+                             const ShadowMapLimits& shadowMapLimits = {},
+                             const ShadowQuality& shadowQuality = {},
+                             LightingDetail lightingDetail = LightingDetail::full);
 
     [[nodiscard]] ShadowMapLimits getShadowMapLimits() const;
 
@@ -61,6 +66,18 @@ namespace vke {
     // waiting for it. When there was no memory for a map, a call, also with the same limits, tries again. Throws
     // std::invalid_argument like the constructor. Call between frames, not while one is rendered.
     void setShadowMapLimits(const ShadowMapLimits& limits);
+
+    [[nodiscard]] ShadowQuality getShadowQuality() const;
+
+    // Takes effect in the next frame. A new size or cascade limit frees every map it changes at once, without waiting
+    // for the GPU, and maps of the new shape are made as lights need them; the pool tries again if there was no memory.
+    // Throws std::invalid_argument unless isValidShadowQuality for the device's image limits. Call between frames.
+    void setShadowQuality(const ShadowQuality& quality);
+
+    [[nodiscard]] LightingDetail getLightingDetail() const;
+
+    // Takes effect in the next frame. Throws std::invalid_argument for an unknown value.
+    void setLightingDetail(LightingDetail detail);
 
     // Every light submitted in a frame is lit. A directional light, and a point or spot light without a range
     // (Light::setRange), reaches everything, so every pixel pays for it; a light with a range costs by what it reaches
@@ -96,10 +113,12 @@ namespace vke {
     // recorded. The maps go to the casters whose shadows matter most to views, the rendered views (ShadowImpact.h),
     // fading as they come to the limit (LightSelection.h). drawsShadowMaps says whether the frame draws the shadow
     // maps: only then are they lent to lights, since a lent map holds another light's depth until it is drawn. A map
-    // moves from one light to another over a fraction of a second, by the time between calls (ShadowFade.h).
+    // moves from one light to another over a fraction of a second, by the time between calls (ShadowFade.h). Without
+    // drawsDirectionalShadowMaps, no view wanting them, no directional light has a map and the pool's are freed.
     void update(uint32_t currentFrame,
                 std::span<const CameraView> views,
-                bool drawsShadowMaps);
+                bool drawsShadowMaps,
+                bool drawsDirectionalShadowMaps);
 
     // For a ray traced frame: builds the trees over the point and spot lights (lights/LightHierarchy.h) into the
     // frame's buffer and names it in the light metadata, which update() leaves saying there is none. Call after update
@@ -240,6 +259,9 @@ namespace vke {
     // What the device can bind, which the descriptor set and the shadow arrays are sized for
     ShadowMapLimits m_maxShadowMaps;
     ShadowMapLimits m_shadowMapLimits;
+    // Shared with every light, which sizes its map by it
+    std::shared_ptr<ShadowQuality> m_shadowQuality = std::make_shared<ShadowQuality>();
+    LightingDetail m_lightingDetail = LightingDetail::full;
     ShadowMapPool m_pointShadowMaps;
     ShadowMapPool m_spotShadowMaps;
     ShadowMapPool m_directionalShadowMaps;

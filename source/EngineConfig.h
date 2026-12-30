@@ -2,7 +2,9 @@
 #define VKE_ENGINECONFIG_H
 
 #include "components/assets/textures/TextureCompression.h"
+#include "components/lighting/LightingDetail.h"
 #include "components/lighting/lights/ShadowMapLimits.h"
+#include "components/lighting/lights/ShadowQuality.h"
 #include "components/renderingManager/LevelOfDetail.h"
 #include "components/renderingManager/Multisampling.h"
 #include "components/window/PresentMode.h"
@@ -73,6 +75,12 @@ namespace vke {
       // Bounds the memory of the shadow maps, up to GpuCapabilities::maxShadowMaps; more than that is refused
       // (std::invalid_argument). LightingManager::setShadowMapLimits changes it at runtime.
       ShadowMapLimits shadowMapLimits;
+      // Shadow map sizes, cascades, filter samples and small caster culling, checked against the device's image limits.
+      // LightingManager::setShadowQuality changes it at runtime.
+      ShadowQuality shadowQuality;
+      // noSpecular leaves the specular highlights out of the rasterized surfaces, for a weak GPU.
+      // LightingManager::setLightingDetail changes it at runtime.
+      LightingDetail lightingDetail = LightingDetail::full;
       // How finely models are drawn from afar: full quality by default, or coarser for a weak GPU.
       // RenderingManager::setLevelOfDetail changes it at runtime.
       LevelOfDetail levelOfDetail;

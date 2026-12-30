@@ -20,6 +20,7 @@
 #include "components/lighting/LightingManager.h"
 #include "components/lighting/lights/Light.h"
 #include "components/lighting/lights/PointLight.h"
+#include "components/lighting/lights/ShadowQuality.h"
 #include "components/lighting/lights/DirectionalLight.h"
 #include "components/lighting/lights/SpotLight.h"
 #include "components/logicalDevice/LogicalDevice.h"
@@ -122,14 +123,14 @@ namespace {
   }
 
   // How many lists one view's directional light shadow maps need: one per configured cascade of each directional light
-  // that has a map (at least the fitted ones)
+  // that has a map, within the shadow quality's (at least the fitted ones)
   [[nodiscard]] size_t countDirectionalShadowLists(const vke::LightingManager& lightingManager)
   {
     size_t cascades = 0;
 
     for (const std::shared_ptr<vke::DirectionalLight>& light : lightingManager.getShadowedDirectionalLights())
     {
-      cascades += light->getCascadeCount();
+      cascades += std::min(light->getCascadeCount(), lightingManager.getShadowQuality().maxCascades);
     }
 
     return cascades;
@@ -191,11 +192,12 @@ namespace vke {
     // Draw candidates a worker tests against a frustum at a time
     constexpr uint32_t s_cullGrain = 2048;
 
-    // Whether the view samples directional shadow maps: every raster view does, a traced one only for its fog
+    // Whether the view samples directional shadow maps: every raster view that wants them does, a traced one only for
+    // its fog
     [[nodiscard]] bool samplesShadowMaps(const RenderInfo& view,
                                          const bool rayTraced)
     {
-      return !rayTraced || view.fogSet;
+      return view.directionalShadows && (!rayTraced || view.fogSet);
     }
 
     [[nodiscard]] bool anySamplesShadowMaps(const std::span<const RenderInfo> views,
@@ -1208,6 +1210,9 @@ namespace vke {
   {
     m_pointShadowListCount = 0;
 
+    const ShadowQuality quality = lightingManager.getShadowQuality();
+    const float texelPerDepth = pointShadowTexelPerDepth(static_cast<float>(quality.pointMapSize));
+
     // The order LightingManager draws the lists in
     for (const std::shared_ptr<PointLight>& pointLight : lightingManager.getShadowedPointLights())
     {
@@ -1219,7 +1224,8 @@ namespace vke {
 
       for (const uint32_t slot : m_slotsByModel)
       {
-        if (intersectsSphere(m_slotBounds[slot], position, range))
+        if (intersectsSphere(m_slotBounds[slot], position, range) &&
+            !isSmallShadowCaster(m_slotBounds[slot], position, texelPerDepth, quality.minCasterTexels))
         {
           m_shadowCandidates.push_back(slot);
         }
@@ -1266,6 +1272,8 @@ namespace vke {
   {
     m_spotShadowCount = 0;
 
+    const ShadowQuality quality = lightingManager.getShadowQuality();
+
     // The order LightingManager draws the lists in
     for (const std::shared_ptr<SpotLight>& spotLight : lightingManager.getShadowedSpotLights())
     {
@@ -1284,9 +1292,16 @@ namespace vke {
 
       m_drawItems.clear();
 
+      const glm::vec3 position = spotLight->getPosition();
+      const float texelPerDepth = spotShadowTexelPerDepth(spotLight->getConeAngle() * 2.0f,
+                                                          static_cast<float>(quality.spotMapSize));
+
       for (const uint32_t slot : m_slotsByModel)
       {
-        addVisibleDrawItem(lightFrustum, slot, false, 0);
+        if (!isSmallShadowCaster(m_slotBounds[slot], position, texelPerDepth, quality.minCasterTexels))
+        {
+          addVisibleDrawItem(lightFrustum, slot, false, 0);
+        }
       }
 
       offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
@@ -1348,6 +1363,7 @@ namespace vke {
     lists.directionalShadowCount = 0;
 
     const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
+    const float minCasterTexels = lightingManager.getShadowQuality().minCasterTexels;
 
     // The cascades slice the view's frustum, with what its scene projection uses
     const CascadeCamera cascadeCamera {
@@ -1384,6 +1400,7 @@ namespace vke {
 
         // The matrix the shadow vertex shader multiplies by
         const Frustum cascadeFrustum = Frustum::fromViewProjection(fitted.cascades[cascade].viewProjection);
+        const float texelSize = fitted.cascades[cascade].texelSize;
 
         m_drawItems.clear();
 
@@ -1395,7 +1412,9 @@ namespace vke {
         parallelRanges(pool.get(), candidates, s_cullGrain, [&](const uint32_t begin, const uint32_t end) {
           for (uint32_t i = begin; i < end; ++i)
           {
-            m_candidateVisible[i] = cascadeFrustum.intersects(m_slotBounds[m_slotsByModel[i]]) ? 1 : 0;
+            const AABB& bounds = m_slotBounds[m_slotsByModel[i]];
+            m_candidateVisible[i] = cascadeFrustum.intersects(bounds) &&
+                                    !isSmallShadowCaster(bounds, texelSize, minCasterTexels) ? 1 : 0;
           }
         });
 

@@ -8,6 +8,7 @@ namespace vke {
   class SpotLight final : public Light {
   public:
     SpotLight(std::shared_ptr<LogicalDevice> logicalDevice,
+              std::shared_ptr<const ShadowQuality> shadowQuality,
               const CommonLightData& commonLightData);
 
     // The way the light points, normalized

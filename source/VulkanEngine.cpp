@@ -346,7 +346,9 @@ namespace vke {
     m_renderingManager->setMultisampling(engineConfig.rendering.multisampling);
     m_renderingManager->setParticleSorting(engineConfig.rendering.sortParticles);
 
-    m_lightingManager = std::make_shared<LightingManager>(m_logicalDevice, engineConfig.rendering.shadowMapLimits);
+    m_lightingManager = std::make_shared<LightingManager>(m_logicalDevice, engineConfig.rendering.shadowMapLimits,
+                                                          engineConfig.rendering.shadowQuality,
+                                                          engineConfig.rendering.lightingDetail);
 
     m_pipelineManager = std::make_shared<PipelineManager>(
       m_logicalDevice,

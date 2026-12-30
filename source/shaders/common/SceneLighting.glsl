@@ -4,11 +4,21 @@
 // GL_EXT_nonuniform_qualifier, GL_EXT_texture_shadow_lod (textureLod on the directional maps' array shadow sampler),
 // GL_EXT_control_flow_attributes ([[unroll]] on the filter's tap loops) and GL_GOOGLE_include_directive. A fragment
 // shader walks its point and spot lights with LightWalk.glsl.
-#include "Lighting.glsl"
-
 #ifndef VKE_LIGHTING_SET
 #define VKE_LIGHTING_SET 2
 #endif
+
+// CameraUniform (lights/LightUniforms.h), recorded for each view. Before Lighting.glsl, which reads it.
+layout(set = VKE_LIGHTING_SET, binding = 3) uniform Camera {
+  vec3 position;
+  uint lightTileBase; // The view's first word of light tile data
+  uint shadowFilterSamples; // 1, 4 or 16
+  uint specularHighlights; // 0 leaves them out
+  uvec2 padding;
+} camera;
+
+#define VKE_SPECULAR_HIGHLIGHTS (camera.specularHighlights != 0u)
+#include "Lighting.glsl"
 
 #ifndef VKE_SHADOW_NOISE_COORD
 #define VKE_SHADOW_NOISE_COORD gl_FragCoord.xy
@@ -35,12 +45,6 @@ layout(set = VKE_LIGHTING_SET, binding = 2) readonly buffer SpotLights {
   SpotLight spotLights[];
 };
 
-// CameraUniform (lights/LightUniforms.h), recorded for each view
-layout(set = VKE_LIGHTING_SET, binding = 3) uniform Camera {
-  vec3 position;
-  uint lightTileBase; // The view's first word of light tile data
-} camera;
-
 layout(set = VKE_LIGHTING_SET, binding = 4) uniform sampler2DShadow[] spotLightShadowMaps;
 
 layout(set = VKE_LIGHTING_SET, binding = 5) uniform samplerCubeShadow[] pointLightShadowMaps;
@@ -66,7 +70,8 @@ layout(set = VKE_LIGHTING_SET, binding = 10) readonly buffer DirectionalLightSha
 // The shadow lookups below move the fragment off its surface with shadowLookupPosition (the light's ShadowBias, in texels
 // of the map at the fragment), so no depth bias is needed. normal is the unit shading normal. They return the lit
 // fraction, filtered: the light's filter radius (filterRadius, in texels) spreads shadowFilterTaps samples over a disc
-// in the plane facing the light (ShadowFilter.h mirrors the offsets on the CPU); a radius of 0 takes one sample.
+// in the plane facing the light (ShadowFilter.h mirrors the offsets on the CPU); a radius of 0 takes one sample. With
+// 4 filter samples the rim taps alone are the result; with 1 the CPU passes every radius as 0.
 
 const int shadowFilterTaps = 16;
 
@@ -224,7 +229,7 @@ float pointLightMapShadow(int i, int shadowMap, vec3 fragPos, vec3 normal)
     sum += pointShadowSample(i, shadowMap, lookup + shadowFilterOffset(tap, frame));
   }
 
-  if (sum == 0.0 || sum == 4.0)
+  if (camera.shadowFilterSamples == 4u || sum == 0.0 || sum == 4.0)
   {
     return sum * 0.25;
   }
@@ -286,7 +291,7 @@ float spotLightMapShadow(int i, int shadowMap, vec3 fragPos, vec3 normal)
     sum += spotShadowSample(shadowMap, lookup + shadowFilterOffset(tap, frame));
   }
 
-  if (sum == 0.0 || sum == 4.0)
+  if (camera.shadowFilterSamples == 4u || sum == 0.0 || sum == 4.0)
   {
     return sum * 0.25;
   }
@@ -441,7 +446,7 @@ float directionalCascadeShadow(int shadowMap, int c, vec3 coords, DirectionalSha
     sum += directionalShadowSample(shadowMap, c, coords + shadowFilterOffset(tap, frame));
   }
 
-  if (sum == 0.0 || sum == 4.0)
+  if (camera.shadowFilterSamples == 4u || sum == 0.0 || sum == 4.0)
   {
     return sum * 0.25;
   }

@@ -45,6 +45,9 @@ namespace vke {
   struct CameraUniform {
     glm::vec3 position;
     uint32_t lightTileBase; // The view's first word of light tile data, when it reads light tiles (lights/LightTiles.h)
+    uint32_t shadowFilterSamples; // ShadowQuality::filterSamples
+    uint32_t specularHighlights; // 0 with LightingDetail::noSpecular
+    glm::uvec2 padding {};
   };
 
   struct alignas(16) PointLightUniform {
@@ -115,7 +118,7 @@ namespace vke {
 
   static_assert(offsetof(LightMetadataUniform, lightHierarchyAddress) == 16 &&
                 offsetof(LightMetadataUniform, pointLightCull) == 48);
-  static_assert(sizeof(CameraUniform) == 16 && offsetof(CameraUniform, lightTileBase) == 12);
+  static_assert(sizeof(CameraUniform) == 32 && offsetof(CameraUniform, lightTileBase) == 12);
   static_assert(sizeof(PointLightUniform) == 64 && sizeof(SpotLightUniform) == 64 &&
                 sizeof(DirectionalLightUniform) == 64);
   static_assert(sizeof(PointLightShadowUniform) == 32 && sizeof(SpotLightShadowUniform) == 96 &&

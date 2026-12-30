@@ -2,11 +2,13 @@
 #include "../common/gui.h"
 #include "../common/multisampling.h"
 #include "../common/pipelineGui.h"
+#include "../common/shadowQuality.h"
 #include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/renderingManager/PostProcess.h>
 #include <source/components/renderingManager/View.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
+#include <source/components/profiler/Profiler.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/camera/Camera.h>
 #include <source/components/renderingManager/renderer3D/foliage/Swordfern.h>
@@ -531,6 +533,16 @@ namespace {
     view.setPostProcessSettings(settings);
   }
 
+  void printMemory(const char* when,
+                   const vke::FrameStatistics& statistics)
+  {
+    constexpr double mebibyte = 1024.0 * 1024.0;
+
+    std::cout << "Memory " << when << " (frame " << statistics.frameNumber << "): device local "
+              << static_cast<double>(statistics.memory.deviceLocalUsageBytes) / mebibyte << " MiB, engine "
+              << static_cast<double>(statistics.memory.engineUsedBytes) / mebibyte << " MiB" << std::endl;
+  }
+
   // What every flag sets
   struct Options {
     PostFlags post;
@@ -546,6 +558,10 @@ namespace {
     float shadowFilterRadius = vke::s_defaultShadowFilterRadius;
     glm::vec3 sunDirection { 0.4f, -1.0f, 0.3f };
     MultisamplingFlags multisampling;
+    vke::ShadowQuality shadowQuality;
+    vke::LightingDetail lightingDetail = vke::LightingDetail::full;
+    bool secondViewUnshadowed = false;
+    int qualityToggleFrames = 0;
   };
 
   int parseCascadeCount(const std::string& text)
@@ -588,6 +604,11 @@ namespace {
     {
       options.secondView = true;
     }
+    else if (flag == "--second-view-unshadowed")
+    {
+      options.secondView = true;
+      options.secondViewUnshadowed = true;
+    }
     else
     {
       return false;
@@ -607,10 +628,6 @@ namespace {
     if (flag == "--light-range")
     {
       options.lightRange = std::stof(flagValue(argc, argv, i));
-    }
-    else if (flag == "--frames")
-    {
-      options.frames = parseFrameCount(flagValue(argc, argv, i), "--frames");
     }
     else if (flag == "--cascades")
     {
@@ -632,6 +649,14 @@ namespace {
     {
       options.sunDirection = parseSunDirection(flagValue(argc, argv, i));
     }
+    else if (flag == "--frames")
+    {
+      options.frames = parseFrameCount(flagValue(argc, argv, i), "--frames");
+    }
+    else if (flag == "--shadow-quality-toggle")
+    {
+      options.qualityToggleFrames = parseFrameCount(flagValue(argc, argv, i), "--shadow-quality-toggle");
+    }
   }
 
   // --light-range R gives every light that range (0 = none); --sun adds a directional light, whose cascade count and
@@ -642,9 +667,13 @@ namespace {
   // looks at a pillar whose sun shadow only that view's cascades reach; --tonemap clamp|reinhard|aces|neutral picks
   // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
   // --auto-exposure measures the scene to set it; --render-scale F and --render-height N lower the resolution the
-  // views are rendered at, and --fog-detail low|full picks the fog's froxel grid; --bloom turns the views' bloom on, --bloom-intensity F and
-  // --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view NAME (velocity,
-  // gbufferNormal...) shows a buffer; --forward shades the views forward
+  // views are rendered at, and --fog-detail low|full picks the fog's froxel grid; --bloom turns the views' bloom on, --bloom-intensity F
+  // and --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view NAME (velocity,
+  // gbufferNormal...) shows a buffer; --forward shades the views forward; --shadow-size N, --max-cascades N,
+  // --shadow-samples 1|4|16 and --min-caster-texels F set the shadow quality, --no-specular leaves the highlights out,
+  // --second-view-unshadowed turns the second view's directional shadows off, --frames N runs N frames, prints GPU
+  // times and memory and exits, and the hidden --shadow-quality-toggle N switches between the quality asked for and the
+  // lowest every N frames, printing the memory around each switch
   Options parseOptions(const int argc,
                        char** argv)
   {
@@ -652,8 +681,9 @@ namespace {
 
     for (int i = 1; i < argc; i++)
     {
-      if (!parseMultisamplingFlag(argc, argv, i, options.multisampling) && !parsePostFlags(argc, argv, i, options.post) &&
-          !parseSwitchFlag(argv[i], options))
+      if (!parseMultisamplingFlag(argc, argv, i, options.multisampling) &&
+          !parsePostFlags(argc, argv, i, options.post) && !parseSwitchFlag(argv[i], options) &&
+          !parseShadowQualityFlag(argc, argv, i, options.shadowQuality, options.lightingDetail))
       {
         parseLightFlag(argc, argv, i, options);
       }
@@ -676,7 +706,9 @@ namespace {
       },
       .rendering {
         .rayTracingEnabled = !options.raster,
-        .multisampling = options.multisampling.choice
+        .multisampling = options.multisampling.choice,
+        .shadowQuality = options.shadowQuality,
+        .lightingDetail = options.lightingDetail
       }
     };
 
@@ -708,8 +740,9 @@ namespace {
       const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{ .position = { 153.0f, -6.0f, 108.0f } });
 
       views.second = renderer.getRenderingManager()->createView(
-        { .name = "Second View", .camera = camera, .shading = options.post.shading,
-          .postProcess = options.post.settings, .resolution = options.post.resolution });
+        { .name = "Second View", .camera = camera, .directionalShadows = !options.secondViewUnshadowed,
+          .shading = options.post.shading, .postProcess = options.post.settings,
+          .resolution = options.post.resolution });
 
       // Half the window, so the view is wide enough to show the pillar and its shadow
       renderer.getImGuiInstance()->setRightDockPercent(0.5f);
@@ -718,7 +751,39 @@ namespace {
     return views;
   }
 
-  // Until the window is closed, or for --frames
+  // Every qualityToggleFrames frames switches between the shadows and highlights asked for and the lowest, with no
+  // directional shadows in the last view, and prints the memory just
+  // before, just after and ten frames on
+  void toggleShadowQualityEvery(const vke::VulkanEngine& renderer,
+                                const Options& options,
+                                const int frame)
+  {
+    const int every = options.qualityToggleFrames;
+
+    if (every == 0 || frame == 0)
+    {
+      return;
+    }
+
+    const auto& statistics = renderer.getRenderingManager()->getProfiler()->getFrameStatistics();
+
+    if (frame % every == 0)
+    {
+      const vke::ShadowQuality lowest { 256, 256, 256, 1, 1, 0.0f };
+      const bool lower = (frame / every) % 2 == 1;
+
+      printMemory(lower ? "before lowering" : "before raising", statistics);
+      renderer.getLightingManager()->setShadowQuality(lower ? lowest : options.shadowQuality);
+      renderer.getLightingManager()->setLightingDetail(lower ? vke::LightingDetail::noSpecular : options.lightingDetail);
+      renderer.getRenderingManager()->getViews().back()->setDirectionalShadows(!lower && !options.secondViewUnshadowed);
+    }
+    else if (frame > every && (frame % every == 1 || frame % every == 10))
+    {
+      printMemory(frame % every == 1 ? "1 frame after" : "10 frames after", statistics);
+    }
+  }
+
+  // Until the window is closed, or for the frames asked for
   void runFrames(vke::VulkanEngine& renderer,
                  vke::View& sceneView,
                  const Options& options,
@@ -745,6 +810,7 @@ namespace {
 
       toggleQualityEvery(sceneView, options.post, frame);
 
+      toggleShadowQualityEvery(renderer, options, frame);
       toggleEffectsEvery(sceneView, options.post, frame++);
 
       renderScene(renderer, gui, objects, lights);

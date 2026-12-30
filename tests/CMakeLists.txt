@@ -258,6 +258,10 @@ add_subdirectory(shadowFade)
 add_test(NAME shadowFade COMMAND shadowFade)
 add_dependencies(build_all shadowFade)
 
+add_subdirectory(shadowQuality)
+add_test(NAME shadowQuality COMMAND shadowQuality)
+add_dependencies(build_all shadowQuality)
+
 add_subdirectory(shadowImpact)
 add_test(NAME shadowImpact COMMAND shadowImpact)
 add_dependencies(build_all shadowImpact)

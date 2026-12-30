@@ -7,8 +7,9 @@
 namespace vke {
 
   PointLight::PointLight(std::shared_ptr<LogicalDevice> logicalDevice,
+                         std::shared_ptr<const ShadowQuality> shadowQuality,
                          const CommonLightData& commonLightData)
-    : Light(std::move(logicalDevice), commonLightData, "LightingManager::createPointLight")
+    : Light(std::move(logicalDevice), std::move(shadowQuality), commonLightData, "LightingManager::createPointLight")
   {}
 
   LightType PointLight::getLightType() const
@@ -33,10 +34,10 @@ namespace vke {
   {
     return {
       .bias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset,
-                        pointShadowTexelPerDepth(static_cast<float>(m_shadowMapExtent.width))),
+                        pointShadowTexelPerDepth(static_cast<float>(getShadowMapExtent().width))),
       .nearPlane = s_shadowNearPlane,
       .range = getEffectiveShadowRange(),
-      .filterRadius = m_shadowFilterRadius,
+      .filterRadius = getSampledFilterRadius(),
       .strength = strength
     };
   }
