@@ -23,6 +23,7 @@ namespace vke {
 
   // Reads a model file with Assimp. Only triangles are kept; a missing texture coordinate is zero and a missing normal
   // is up. Throws std::runtime_error if the file fails to import, has no meshes or has no triangles.
+  // The path is UTF-8. The references of a glTF file may be percent-encoded (ModelIOSystem.h).
   [[nodiscard]] ImportedModel importModel(const std::string& path,
                                           glm::quat orientation);
 

@@ -18,7 +18,10 @@ destruction.
 - A `Model` comes from a file via Assimp (`importModel` in `ModelImport.h`, engine-independent and covered by the
   `modelImport` check), which merges every mesh of the file into one vertex and index array, so a model stays one draw
   and one BLAS. Only triangle faces are kept, a missing texture coordinate is zero, a missing normal is up, and a
-  file with no meshes or no triangles throws `std::runtime_error`. A model also comes from
+  file with no meshes or no triangles throws `std::runtime_error`. A glTF file may percent-encode the name of a buffer
+  file (`crate%20data.bin`): `ModelIOSystem` opens the name as written and, only when there is no such file, decoded
+  once, if that is a file inside the model's folder, links followed (`modelReferences` check). The path the
+  application gives is never decoded. A model also comes from
   `AssetManager::createModel` with vertices and triangle indices held in memory (validated, `std::invalid_argument`
   otherwise), with the same buffers and BLAS as a loaded one.
   `Model::getBounds` gives a model's local-space bounds, and `Model::isDoubleSided` whether the file marks a material

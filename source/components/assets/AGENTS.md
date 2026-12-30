@@ -35,6 +35,8 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
 - `Texture`'s destructor retires its image, view, sampler and ImGui set whatever used them last; keep new ones there.
 - Loading a model file goes through `importModel` (`objects/ModelImport.h`), which must stay free of the engine and the
   GPU so the `modelImport` check can compile it; `Model` only uploads what it returns.
+- A glTF file's references are read through `ModelIOSystem` (`objects/`): the written name first, then percent-decoded
+  only inside the model's folder. Keep that limit (`modelReferences` check); a model file is not trusted with paths.
 - `AssetManager::createModel` validates in-memory vertices and indices and throws `std::invalid_argument`; keep
   input validation at that boundary.
 - A class here that owns Vulkan objects derives from `DeviceObject` and destroys them in `destroyVulkanObjects()`, so

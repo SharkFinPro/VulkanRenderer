@@ -1,17 +1,35 @@
 #include "ModelImport.h"
+#include "ModelIOSystem.h"
 #include <assimp/Importer.hpp>
 #include <assimp/GltfMaterial.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <glm/mat4x4.hpp>
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
 namespace {
+
+  // The extensions Assimp's glTF importers take
+  [[nodiscard]] bool isGltf(const std::string_view path)
+  {
+    std::string extension(path.substr(std::min(path.rfind('.'), path.size())));
+    std::ranges::transform(extension, extension.begin(), [](const unsigned char c) {
+      return static_cast<char>(std::tolower(c));
+    });
+
+    constexpr std::array<std::string_view, 3> extensions { ".gltf", ".glb", ".vrm" };
+
+    return std::ranges::find(extensions, extension) != extensions.end();
+  }
 
   void appendVertices(const aiMesh* mesh,
                       const glm::mat4& orientationMatrix,
@@ -104,6 +122,13 @@ namespace vke {
                             const glm::quat orientation)
   {
     Assimp::Importer importer;
+
+    if (isGltf(path))
+    {
+      // The importer deletes its handler
+      importer.SetIOHandler(std::make_unique<ModelIOSystem>(path).release());
+    }
+
     constexpr auto sceneFlags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs |
                                 aiProcess_CalcTangentSpace | aiProcess_PreTransformVertices | aiProcess_SortByPType;
     const aiScene* scene = importer.ReadFile(path.c_str(), sceneFlags);

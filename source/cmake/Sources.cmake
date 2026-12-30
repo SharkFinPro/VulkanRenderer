@@ -29,12 +29,16 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/Model.h
     components/assets/objects/ModelImport.cpp
     components/assets/objects/ModelImport.h
+    components/assets/objects/ModelIOSystem.cpp
+    components/assets/objects/ModelIOSystem.h
     components/assets/objects/ModelLod.cpp
     components/assets/objects/ModelLod.h
     components/assets/objects/ModelLodBuilder.cpp
     components/assets/objects/ModelLodBuilder.h
     components/assets/objects/ModelLodCache.cpp
     components/assets/objects/ModelLodCache.h
+    components/assets/objects/ModelReference.cpp
+    components/assets/objects/ModelReference.h
     components/assets/objects/RenderObject.cpp
     components/assets/objects/RenderObject.h
     components/assets/objects/VertexSnap.cpp
