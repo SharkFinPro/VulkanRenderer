@@ -350,7 +350,8 @@ covered by the headless test `derivedDataCache` (`--time` prints what its steps 
     and equal ones once. Its stamp is `modelLodVersion`: the simplifier's version, every constant and option that
     decides what is made, the snapping's included, and a version of the steps.
   - **Change `s_mipChainVersion` (`MipChain.h`) or `algorithmVersion` (`ModelLod.cpp`) with anything that changes what is
-    made**, stb_image included.
+    made**, stb_image included. The `mipChain` check fails when the levels of an image are others than before; those of
+    models are made in floating point, which compilers do differently, so nothing checks them.
 - **What is not stored.** Images of less than 64 KiB with their levels, and models of fewer than 2048 triangles: finding
   a file takes about as long as making those. Also not cube maps, 3D textures, fonts and volume chunks.
 - **Format** (`CacheFile.h`). A header with a magic number, version, the key, four numbers for the kind and a table of

@@ -1,8 +1,10 @@
 // Headless checks of MipChain, which makes a texture's mip levels on the CPU: sizes, both encodings, alpha weighing, odd
-// and one texel wide images, and the rules by which TextureStreamer changes them. No engine, no GPU: ctest runs this. mipChain --time S times the chain of an S x S image,
-// and --time PATH the decoding of an image file and its chain.
+// and one texel wide images, the rules by which TextureStreamer changes them, and that s_mipChainVersion changes with what
+// is made. No engine, no GPU: ctest runs this. mipChain --time S times the chain of an S x S image, and --time PATH the
+// decoding of an image file and its chain.
 #include "source/components/assets/textures/MipChain.h"
 #include "source/components/assets/textures/MipStreaming.h"
+#include "source/utilities/Hash64.h"
 #include "source/utilities/JobPool.h"
 #include <algorithm>
 #include <array>
@@ -425,6 +427,41 @@ namespace {
     check(*total == 0, "all are given back");
   }
 
+  // Of all levels, the finest first
+  uint64_t hashOf(const vke::MipChain& chain)
+  {
+    vke::Hash64 hash;
+
+    for (uint32_t level = 0; level < chain.getLevelCount(); ++level)
+    {
+      hash.update(chain.getLevel(level),
+                  static_cast<size_t>(vke::mipLevelBytes(chain.getWidth(), chain.getHeight(), level)));
+    }
+
+    return hash.digest();
+  }
+
+  // What the levels were when s_mipChainVersion was last changed. Only what is made of integers alone, which every
+  // compiler does alike: square powers of two, no alpha, no sRGB.
+  void checkVersion()
+  {
+    constexpr const char* advice =
+      "the levels of an image are other ones than before. If that is meant, increase s_mipChainVersion (MipChain.h) and "
+      "update the hash here: else the derived data cache on users' disks goes on giving them the old levels";
+
+    static_assert(vke::s_mipChainVersion == 1, "A new version: check that the hashes here are of what it makes");
+
+    const vke::MipChain made(makeImage(128, 128, [](const uint32_t x, const uint32_t y) {
+      const uint32_t mixed = (x * 2654435761u) ^ (y * 2246822519u);
+
+      return Texel { static_cast<int>(mixed >> 24), static_cast<int>((mixed >> 16) & 255), static_cast<int>(x), 255 };
+    }), MipEncoding::linear);
+    check(hashOf(made) == 0xd8597fc72628abfb, advice);
+
+    const vke::MipChain decoded(vke::loadImageFile(VKE_CHECKER_IMAGE, 4096), MipEncoding::linear);
+    check(hashOf(decoded) == 0x1d62842df4f13aa3, advice);
+  }
+
   double millisecondsSince(const std::chrono::steady_clock::time_point start)
   {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -502,6 +539,7 @@ namespace {
     checkSharedWork();
     checkRetargeting();
     checkByteShares();
+    checkVersion();
 
     std::cout << g_checks << " checks, " << g_failures << " failures\n";
 
