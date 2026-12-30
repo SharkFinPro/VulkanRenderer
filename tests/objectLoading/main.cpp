@@ -226,6 +226,7 @@ namespace {
 
     // Plain numbers, which stay readable
     static_cast<void>(held.assets->getCacheStatistics());
+    held.assets->clearCache();
 
     ok &= throwsLogicError("LightingManager::createPointLight", [&held] {
       static_cast<void>(held.lighting->createPointLight({ 0, 0, 0 }, { 1, 1, 1 }, 0.1f, 0.5f));

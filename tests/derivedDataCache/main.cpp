@@ -886,6 +886,130 @@ namespace {
     smaller->cancel();
   }
 
+  void checkReserve(const std::filesystem::path& directory)
+  {
+    constexpr uint64_t gibibyte = 1ull << 30;
+
+    check(vke::reservedDiskBytes(0) == gibibyte && vke::reservedDiskBytes(100 * gibibyte) == 5 * gibibyte &&
+          vke::reservedDiskBytes(4000 * gibibyte) == 16 * gibibyte, "a share of the disk stays free, within limits");
+
+    static_cast<void>(vke::writeCacheFile(directory / "0123456789abcdef.vkecache", makeEntry(s_key, { counting(9) }),
+                                          {}));
+
+    vke::JobPool pool(1);
+    // More than any disk has
+    const auto cache = vke::DerivedDataCache::create(directory, gibibyte, pool, 1ull << 62);
+    cache->write(makeEntry(numberedKey(1), { counting(10) }));
+    cache->write(makeEntry(numberedKey(2), { counting(10) }));
+    check(waitForCache(*cache) && cache->getStatistics().entriesDropped == 2 && fileCount(directory) == 1,
+          "nothing is written to a disk that is nearly full");
+    check(cache->find(s_key).has_value(), "but what is there is read");
+    cache->cancel();
+  }
+
+  void checkClear(const std::filesystem::path& directory)
+  {
+    writeFile(directory / "notes.txt", Bytes(10));
+
+    vke::JobPool pool(1);
+    const auto cache = openCache(directory, pool);
+    cache->write(makeEntry(numberedKey(1), { counting(10) }));
+    cache->write(makeEntry(numberedKey(2), { counting(10) }));
+    check(waitForCache(*cache) && fileCount(directory) == 3, "there is something to clear");
+
+    {
+      const BusyWorker busy(pool);
+      cache->write(makeEntry(numberedKey(3), { counting(10) }));
+      cache->clear();
+      check(!cache->find(numberedKey(1)) && cache->getStatistics().busy && fileCount(directory) == 3,
+            "nothing is found once it is cleared, though that is done later");
+      cache->write(makeEntry(numberedKey(2), { counting(20) }));
+    }
+
+    check(waitForCache(*cache) && fileCount(directory) == 2 && std::filesystem::exists(directory / "notes.txt") &&
+          readEntry(cache->pathOf(numberedKey(2)), numberedKey(2)) == counting(20) && cache->find(numberedKey(2)),
+          "only what was written since and others' files are left");
+    check(cache->getStatistics().entriesDropped == 1 && cache->getStatistics().entriesEvicted == 0,
+          "what waited to be written was dropped");
+    cache->cancel();
+    cache->clear();
+    check(!cache->getStatistics().busy && fileCount(directory) == 2, "a cancelled cache clears nothing");
+  }
+
+  // Clearing while entries are written and read: whatever is read is whole, and in the end nothing old is left
+  void checkClearInUse(const std::filesystem::path& directory)
+  {
+    vke::JobPool pool(2);
+    const auto cache = openCache(directory, pool);
+    std::atomic<bool> stop = false;
+    std::atomic<bool> whole = true;
+    std::vector<std::thread> threads;
+
+    for (int reader = 0; reader < 2; ++reader)
+    {
+      threads.emplace_back([&] {
+        for (uint64_t i = 0; !stop; ++i)
+        {
+          Bytes bytes(50'000);
+
+          if (std::optional<CacheFileReader> entry = cache->find(numberedKey(i % 20)))
+          {
+            whole = whole && entry->readSections(0, 1, bytes.data()) && bytes == Bytes(50'000, 7);
+          }
+
+          std::this_thread::yield();
+        }
+      });
+    }
+
+    for (uint64_t i = 0; i < 400; ++i)
+    {
+      cache->write(makeEntry(numberedKey(i % 20), { Bytes(50'000, 7) }));
+
+      if (i % 50 == 49)
+      {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        cache->clear();
+      }
+    }
+
+    const bool done = waitForCache(*cache);
+    stop = true;
+
+    for (std::thread& thread : threads)
+    {
+      thread.join();
+    }
+
+    cache->clear();
+    check(done && whole && waitForCache(*cache) && std::filesystem::is_empty(directory),
+          "a cache can be cleared while it is used");
+    cache->cancel();
+  }
+
+  // What the listing at startup costs, which a pool of one worker cannot do other jobs during
+  void timeListing()
+  {
+    const TestDirectory directory("timeListing");
+
+    for (uint64_t i = 0; i < 5000; ++i)
+    {
+      writeFile(directory.cachePath() / (vke::toHexadecimal(i) + ".vkecache"), Bytes(100));
+    }
+
+    std::cout << "5000 entries: listed in " << bestOf(5, [&] {
+      vke::JobPool pool(1);
+      const auto cache = openCache(directory.cachePath(), pool);
+
+      while (cache->getStatistics().busy)
+      {
+        std::this_thread::yield();
+      }
+
+      cache->cancel();
+    }) << " ms\n";
+  }
+
   void time()
   {
     const TestDirectory directory("time");
@@ -902,6 +1026,7 @@ namespace {
       static_cast<void>(readEntry(path, s_key));
     }) << " ms (" << (hashes != 0 ? "whole" : "empty") << ")\n";
 
+    timeListing();
     timeMipCache();
     timeLodCache();
   }
@@ -936,6 +1061,9 @@ namespace {
     inDirectory("teardown", checkTeardown);
     inDirectory("eviction", checkEviction);
     inDirectory("limit", checkLimit);
+    inDirectory("reserve", checkReserve);
+    inDirectory("clear", checkClear);
+    inDirectory("clearInUse", checkClearInUse);
     checkMipCache();
     checkLodCache();
   }
@@ -1019,7 +1147,8 @@ std::shared_ptr<vke::DerivedDataCache> openCache(const std::filesystem::path& di
                                                  vke::JobPool& pool,
                                                  const uint64_t maxBytes)
 {
-  auto cache = vke::DerivedDataCache::create(directory, maxBytes, pool);
+  // However full the disk is that the tests run on
+  auto cache = vke::DerivedDataCache::create(directory, maxBytes, pool, 0);
 
   if (!cache)
   {

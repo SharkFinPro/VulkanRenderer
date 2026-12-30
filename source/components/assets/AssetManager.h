@@ -168,8 +168,13 @@ namespace vke {
     void cancelJobs() const;
 
     // What the derived data cache (EngineConfig::Assets::Cache) did so far; all zero without one. At any time, after
-    // shutdown() too.
+    // shutdown() too. CacheStatistics is in components/assets/cache/DerivedDataCache.h.
     [[nodiscard]] CacheStatistics getCacheStatistics() const;
+
+    // Deletes all that the derived data cache keeps on disk, on a worker: CacheStatistics::busy says when that is done.
+    // Nothing stored before is used from now on, and what is loaded after this is stored again. Textures and models that
+    // are loaded stay as they are. Does nothing without a cache and after shutdown().
+    void clearCache() const;
 
     // Called by the engine at the end of each frame and before teardown. Hands every released resource nothing
     // else holds to the logical device's deferred destruction; returns whether it handed over any.

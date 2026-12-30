@@ -6,6 +6,7 @@
 #include <exception>
 #include <iostream>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -31,9 +32,17 @@ namespace vke {
     // For the log. Not string(), which throws for what the narrow encoding lacks.
     std::string printable(const std::filesystem::path& path)
     {
-      const std::u8string text = path.u8string();
+      try
+      {
+        const std::u8string text = path.u8string();
 
-      return { text.begin(), text.end() };
+        return { text.begin(), text.end() };
+      }
+      catch (const std::exception&)
+      {
+        // Windows allows names that are no text
+        return "its directory";
+      }
     }
 
     // Whether the name is one the cache gives, followed by what the rest says. The directory may hold others' files.
@@ -99,39 +108,52 @@ namespace vke {
 
   std::shared_ptr<DerivedDataCache> DerivedDataCache::create(std::filesystem::path directory,
                                                              const uint64_t maxBytes,
-                                                             JobPool& jobPool)
+                                                             JobPool& jobPool,
+                                                             const std::optional<uint64_t> reservedBytes)
   {
-    if (directory.empty())
+    try
     {
-      directory = defaultCacheDirectory();
+      if (directory.empty())
+      {
+        directory = defaultCacheDirectory();
+      }
+
+      if (directory.empty())
+      {
+        throw std::runtime_error("the user has no cache directory");
+      }
+
+      // Absolute, so that a change of the working directory does not move it
+      directory = std::filesystem::absolute(directory);
+
+      if (!createCacheDirectory(directory))
+      {
+        throw std::runtime_error(printable(directory) + " cannot be created");
+      }
+
+      // Not make_shared, which cannot reach the constructor
+      std::shared_ptr<DerivedDataCache> cache(
+        new DerivedDataCache(std::move(directory), maxBytes, jobPool, reservedBytes));
+
+      cache->schedule();
+
+      return cache;
     }
-
-    // Absolute, so that a change of the working directory does not move it
-    std::error_code error;
-    directory = directory.empty() ? directory : std::filesystem::absolute(directory, error);
-
-    if (directory.empty() || error || !createCacheDirectory(directory))
+    catch (const std::exception& e)
     {
-      std::cerr << "No derived data cache: " << (directory.empty() ? "the user has no cache directory"
-                                                                   : printable(directory) + " cannot be created")
-                << std::endl;
+      std::cerr << "No derived data cache: " << e.what() << std::endl;
 
       return nullptr;
     }
-
-    // Not make_shared, which cannot reach the constructor
-    std::shared_ptr<DerivedDataCache> cache(new DerivedDataCache(std::move(directory), maxBytes, jobPool));
-
-    cache->schedule();
-
-    return cache;
   }
 
   DerivedDataCache::DerivedDataCache(std::filesystem::path directory,
                                      const uint64_t maxBytes,
-                                     JobPool& jobPool)
+                                     JobPool& jobPool,
+                                     const std::optional<uint64_t> reservedBytes)
     : m_directory(std::move(directory)),
       m_maxBytes(maxBytes),
+      m_reservedBytes(reservedBytes),
       m_jobPool(jobPool),
       m_trimAt(maxBytes)
   {
@@ -144,6 +166,15 @@ namespace vke {
 
   std::optional<CacheFileReader> DerivedDataCache::find(const CacheKey& key) const
   {
+    {
+      const std::lock_guard lock(m_mutex);
+
+      if (m_clearDue)
+      {
+        return std::nullopt;
+      }
+    }
+
     return CacheFileReader::find(pathOf(key), key);
   }
 
@@ -255,6 +286,35 @@ namespace vke {
     return taken;
   }
 
+  void DerivedDataCache::clear()
+  {
+    {
+      // Freed without the lock
+      std::deque<CacheEntry> dropped;
+
+      const std::lock_guard lock(m_mutex);
+
+      if (m_cancellation.isCancelled())
+      {
+        return;
+      }
+
+      dropped.swap(m_writes);
+
+      for (const CacheEntry& entry : dropped)
+      {
+        m_waitingBytes -= entry.byteCount();
+        m_writing.erase(entry.key.name);
+      }
+
+      m_statistics.entriesDropped += dropped.size();
+      m_used.clear();
+      m_clearDue = true;
+    }
+
+    schedule();
+  }
+
   void DerivedDataCache::cancel()
   {
     m_cancellation.cancel();
@@ -267,6 +327,7 @@ namespace vke {
     dropped.swap(m_writes);
     m_used.clear();
     m_trimDue = false;
+    m_clearDue = false;
   }
 
   CacheStatistics DerivedDataCache::getStatistics() const
@@ -282,7 +343,7 @@ namespace vke {
 
   bool DerivedDataCache::hasWork() const
   {
-    return !m_cancellation.isCancelled() && (m_trimDue || !m_used.empty() || !m_writes.empty());
+    return !m_cancellation.isCancelled() && (m_clearDue || m_trimDue || !m_used.empty() || !m_writes.empty());
   }
 
   void DerivedDataCache::schedule()
@@ -301,11 +362,12 @@ namespace vke {
     submit();
   }
 
-  void DerivedDataCache::scheduleNext()
+  void DerivedDataCache::scheduleNext(const Task::Kind finished)
   {
     {
       const std::lock_guard lock(m_mutex);
 
+      m_clearDue = m_clearDue && finished != Task::Kind::clear;
       m_running = false;
       m_scheduled = hasWork();
 
@@ -336,8 +398,11 @@ namespace vke {
   // One task per job, so that a pool of one worker gets to other jobs in between
   void DerivedDataCache::runNext()
   {
+    Task::Kind finished = Task::Kind::none;
+
     {
       const Task task = takeTask();
+      finished = task.kind;
 
       try
       {
@@ -350,7 +415,7 @@ namespace vke {
       }
     }
 
-    scheduleNext();
+    scheduleNext(finished);
   }
 
   DerivedDataCache::Task DerivedDataCache::takeTask()
@@ -365,7 +430,11 @@ namespace vke {
       return task;
     }
 
-    if (m_trimDue)
+    if (m_clearDue)
+    {
+      task.kind = Task::Kind::clear;
+    }
+    else if (m_trimDue)
     {
       task.kind = Task::Kind::trim;
       m_trimDue = false;
@@ -389,6 +458,9 @@ namespace vke {
   {
     switch (task.kind)
     {
+      case Task::Kind::clear:
+        deleteAll();
+        break;
       case Task::Kind::trim:
         trim();
         break;
@@ -408,8 +480,13 @@ namespace vke {
     try
     {
       // It may have been deleted since
-      return createCacheDirectory(m_directory) ? writeCacheFile(pathOf(entry.key), entry, m_cancellation)
-                                               : CacheWriteResult::failed;
+      if (!createCacheDirectory(m_directory))
+      {
+        return CacheWriteResult::failed;
+      }
+
+      return hasRoom(entry.byteCount()) ? writeCacheFile(pathOf(entry.key), entry, m_cancellation)
+                                        : CacheWriteResult::dropped;
     }
     catch (const std::exception&)
     {
@@ -509,21 +586,54 @@ namespace vke {
     return entries;
   }
 
+  bool DerivedDataCache::hasRoom(const uint64_t bytes) const
+  {
+    std::error_code error;
+    const std::filesystem::space_info space = std::filesystem::space(m_directory, error);
+
+    // Unknown: the write shows it
+    if (error)
+    {
+      return true;
+    }
+
+    const uint64_t reserved = m_reservedBytes.value_or(reservedDiskBytes(space.capacity));
+
+    return space.available >= reserved && space.available - reserved >= bytes;
+  }
+
   void DerivedDataCache::trim()
   {
     std::vector<StoredEntry> entries = listEntries();
     const size_t evictions = chooseEvictions(entries, m_maxBytes);
+    const uint64_t evicted = deleteEntries(entries, evictions);
+
+    const std::lock_guard lock(m_mutex);
+
+    m_statistics.entriesEvicted += evicted;
+  }
+
+  void DerivedDataCache::deleteAll()
+  {
+    const std::vector<StoredEntry> entries = listEntries();
+
+    deleteEntries(entries, entries.size());
+  }
+
+  uint64_t DerivedDataCache::deleteEntries(const std::vector<StoredEntry>& entries,
+                                           const size_t count)
+  {
     uint64_t bytes = 0;
-    uint64_t evicted = 0;
+    uint64_t deleted = 0;
 
     for (size_t i = 0; i < entries.size(); ++i)
     {
       std::error_code error;
 
-      // One that another process reads stays on Windows
-      if (i < evictions && !m_cancellation.isCancelled() && std::filesystem::remove(entries[i].path, error))
+      // One that is being read stays on Windows
+      if (i < count && !m_cancellation.isCancelled() && std::filesystem::remove(entries[i].path, error))
       {
-        ++evicted;
+        ++deleted;
       }
       else
       {
@@ -533,10 +643,11 @@ namespace vke {
 
     const std::lock_guard lock(m_mutex);
 
-    m_statistics.entriesEvicted += evicted;
     m_storedBytes = bytes;
     // Not at once again when some could not be deleted
     m_trimAt = std::max(m_maxBytes, bytes + m_maxBytes / 10);
+
+    return deleted;
   }
 
 } // namespace vke

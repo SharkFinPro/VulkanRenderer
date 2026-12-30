@@ -377,6 +377,11 @@ covered by the headless test `derivedDataCache` (`--time` prints what its steps 
   last change, which a job sets after a hit. The directory is listed once at startup and again when what was written
   since makes it too large, never for a load. Several engines that write at once each count only their own, so together
   they can pass the limit until the next listing.
+- **Room on the disk.** An entry is dropped when writing it would leave less than a twentieth of the disk free, held to
+  between 1 and 16 GiB (`reservedDiskBytes`): files that can be made again must not be what fills a user's disk.
+- **Clearing.** `AssetManager::clearCache` deletes the cache's files, and no others in the directory, in one of its jobs.
+  Nothing stored before is found from the call on, and what waits to be written is dropped. An entry that another
+  process, or on Windows a load of this one, reads at that moment may stay.
 - `AssetManager::getCacheStatistics` has hits, misses and bytes.
 - Measured on a desktop with the files in the system's cache: 44 textures of 4096 x 4096 load in 1.6 s instead of 3.0 s
   from uncompressed files, 64 PNGs of 1024 x 1024 in 0.17 s instead of 1.1 s, and the levels of 64 models of 500,000

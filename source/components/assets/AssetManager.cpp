@@ -445,6 +445,14 @@ namespace vke {
     return m_cache ? m_cache->getStatistics() : CacheStatistics {};
   }
 
+  void AssetManager::clearCache() const
+  {
+    if (m_cache)
+    {
+      m_cache->clear();
+    }
+  }
+
   bool AssetManager::destroyReleasedResources()
   {
     if (isShutDown())

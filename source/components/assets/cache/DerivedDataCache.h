@@ -3,6 +3,7 @@
 
 #include "CacheFile.h"
 #include "utilities/JobPool.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -45,6 +46,14 @@ namespace vke {
   [[nodiscard]] size_t chooseEvictions(std::span<StoredEntry> entries,
                                        uint64_t maxBytes);
 
+  // What stays free on a disk of so many bytes when the cache writes to it: a twentieth, so that the user's other programs
+  // do not run into a full disk because of files that can be made again, but not less than what an update of the system
+  // may need nor more than makes sense on a large disk.
+  [[nodiscard]] constexpr uint64_t reservedDiskBytes(const uint64_t capacity)
+  {
+    return std::clamp<uint64_t>(capacity / 20, 1ull << 30, 16ull << 30);
+  }
+
   // Keeps what was made from assets as files, for the next time they are loaded (docs/architecture/resources.md, Derived
   // data cache). Any thread. Reading happens on the calling thread, everything else on the job pool, one thing at a time.
   // Nothing here throws or fails for the caller: what cannot be read was never stored, and what cannot be written is
@@ -52,10 +61,11 @@ namespace vke {
   class DerivedDataCache : public std::enable_shared_from_this<DerivedDataCache> {
   public:
     // An empty directory is the default one (CacheDirectory.h). Returns null, after a line in the log, when it cannot be created. The pool
-    // may go once cancel was called.
+    // may go once cancel was called. What no write takes of the disk is reservedDiskBytes unless given.
     [[nodiscard]] static std::shared_ptr<DerivedDataCache> create(std::filesystem::path directory,
                                                                   uint64_t maxBytes,
-                                                                  JobPool& jobPool);
+                                                                  JobPool& jobPool,
+                                                                  std::optional<uint64_t> reservedBytes = {});
 
     DerivedDataCache(const DerivedDataCache&) = delete;
     DerivedDataCache& operator=(const DerivedDataCache&) = delete;
@@ -75,6 +85,11 @@ namespace vke {
     // The same, but it cannot be stored
     void countNotStored();
 
+    // Deletes every entry, some time later, but none is found from now on. What waits to be written is dropped, and what is
+    // made after this is stored again. Leaves files alone that are not the cache's own and those that other processes
+    // are writing; on Windows also an entry that is being read.
+    void clear();
+
     // Drops what waits and stops what runs at its next step. For the engine's teardown, which waits for the running job.
     // Reading goes on.
     void cancel();
@@ -86,7 +101,7 @@ namespace vke {
   private:
     // One of these at a time. None is urgent, and more would only compete for the disk.
     struct Task {
-      enum class Kind : uint8_t { none, trim, touch, write };
+      enum class Kind : uint8_t { none, clear, trim, touch, write };
 
       Kind kind = Kind::none;
       std::vector<CacheKey> touched;
@@ -95,6 +110,7 @@ namespace vke {
 
     std::filesystem::path m_directory;
     uint64_t m_maxBytes;
+    std::optional<uint64_t> m_reservedBytes;
 
     // Not a weak pointer: a job that locked one could end up destroying the pool it runs on
     JobPool& m_jobPool;
@@ -123,6 +139,9 @@ namespace vke {
     uint64_t m_trimAt = 0;
     bool m_trimDue = true;
 
+    // Until all of them are gone
+    bool m_clearDue = false;
+
     // Off for good once a write failed
     bool m_writable = true;
 
@@ -132,7 +151,8 @@ namespace vke {
 
     DerivedDataCache(std::filesystem::path directory,
                      uint64_t maxBytes,
-                     JobPool& jobPool);
+                     JobPool& jobPool,
+                     std::optional<uint64_t> reservedBytes);
 
     void enqueue(CacheEntry entry);
 
@@ -142,8 +162,8 @@ namespace vke {
     // Submits a job unless there is one or nothing to do
     void schedule();
 
-    // The same for a job that ends
-    void scheduleNext();
+    // The same for a job that ends, which did the task
+    void scheduleNext(Task::Kind finished);
 
     void submit();
 
@@ -164,9 +184,19 @@ namespace vke {
     // Marks them as used last. The file's time is all that says so, as other processes use the same files.
     void touch(const std::vector<CacheKey>& keys) const;
 
-    // Deletes what is too much, and what writes that were never finished left behind
+    // Whether the disk has room for bytes more beside what stays free
+    [[nodiscard]] bool hasRoom(uint64_t bytes) const;
+
+    // Deletes what is too much
     void trim();
 
+    void deleteAll();
+
+    // Deletes the first count entries, as far as that is possible, and notes what is left. Returns how many went.
+    uint64_t deleteEntries(const std::vector<StoredEntry>& entries,
+                           size_t count);
+
+    // Deletes what writes that were never finished left behind
     [[nodiscard]] std::vector<StoredEntry> listEntries() const;
   };
 
