@@ -385,7 +385,7 @@ covered by the headless test `derivedDataCache` (`--time` prints what its steps 
   process, or on Windows a load of this one, reads at that moment may stay.
 - `AssetManager::getCacheStatistics` has hits, misses and bytes.
 - Measured on a desktop with the files in the system's cache: 44 textures of 4096 x 4096 load in 1.6 s instead of 3.0 s
-  from uncompressed files, 64 PNGs of 1024 x 1024 in 0.17 s instead of 1.1 s, and the levels of 64 models of 500,000
+  from uncompressed files, 64 PNGs of 1024 x 1024 in 0.19 s instead of 1.1 s, and the levels of 64 models of 500,000
   triangles are ready after 0.3 s instead of 8 to 10 s. Reading 85 MiB takes about 31 ms, of which 6 ms are the hash.
 
 ## Mesh and the upload queue
