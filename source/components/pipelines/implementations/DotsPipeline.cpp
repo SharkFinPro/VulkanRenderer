@@ -38,6 +38,30 @@ namespace vke {
     }
   }};
 
+  namespace {
+
+    GraphicsPipelineOptions createDrawOptions(const std::shared_ptr<LogicalDevice>& logicalDevice)
+    {
+      return {
+        .shaders {
+          .vertexShader = "assets/shaders/dots.vert.spv",
+          .fragmentShader = "assets/shaders/dots.frag.spv"
+        },
+        .states {
+          .colorBlendState = gps::colorBlendStateTransparent,
+          .depthStencilState = gps::depthStencilStateNone,
+          .dynamicState = gps::dynamicState,
+          .inputAssemblyState = gps::inputAssemblyStatePointList,
+          .multisampleState = gps::getMultsampleState(logicalDevice),
+          .rasterizationState = gps::rasterizationStateNoCull,
+          .vertexInputState = gps::vertexInputStateParticle,
+          .viewportState = gps::viewportState
+        }
+      };
+    }
+
+  } // namespace
+
   DotsPipeline::DotsPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                              const vk::raii::CommandPool& commandPool,
                              const vk::DescriptorPool descriptorPool)
@@ -60,24 +84,12 @@ namespace vke {
 
     ComputePipeline::createPipeline(logicalDevice, computePipelineOptions);
 
-    const GraphicsPipelineOptions graphicsPipelineOptions {
-      .shaders {
-        .vertexShader = "assets/shaders/dots.vert.spv",
-        .fragmentShader = "assets/shaders/dots.frag.spv"
-      },
-      .states {
-        .colorBlendState = gps::colorBlendStateTransparent,
-        .depthStencilState = gps::depthStencilStateNone,
-        .dynamicState = gps::dynamicState,
-        .inputAssemblyState = gps::inputAssemblyStatePointList,
-        .multisampleState = gps::getMultsampleState(logicalDevice),
-        .rasterizationState = gps::rasterizationStateNoCull,
-        .vertexInputState = gps::vertexInputStateParticle,
-        .viewportState = gps::viewportState
-      }
-    };
+    GraphicsPipeline::createPipeline(logicalDevice, createDrawOptions(logicalDevice));
+  }
 
-    GraphicsPipeline::createPipeline(logicalDevice, graphicsPipelineOptions);
+  void DotsPipeline::recreateScenePipelines(const std::shared_ptr<LogicalDevice>& logicalDevice)
+  {
+    GraphicsPipeline::recreate(logicalDevice, createDrawOptions(logicalDevice));
   }
 
   void DotsPipeline::compute(const std::shared_ptr<CommandBuffer>& commandBuffer,

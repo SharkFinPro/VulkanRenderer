@@ -121,7 +121,20 @@ namespace vke {
 
     m_sortPipeline = std::make_unique<ParticleSortPipeline>(logicalDevice, particleSystemDescriptorSetLayout);
 
+    m_particleSystemDescriptorSetLayout = particleSystemDescriptorSetLayout;
+    m_fogDescriptorSetLayout = fogDescriptorSetLayout;
+
     createGraphicsPipelines(logicalDevice, particleSystemDescriptorSetLayout, fogDescriptorSetLayout);
+  }
+
+  void ParticlePipeline::recreateScenePipelines(const std::shared_ptr<LogicalDevice>& logicalDevice)
+  {
+    for (auto* pipeline : { &m_alphaPipeline, &m_additivePipeline, &m_foggedAlphaPipeline, &m_foggedAdditivePipeline })
+    {
+      logicalDevice->retire(std::move(*pipeline));
+    }
+
+    createGraphicsPipelines(logicalDevice, m_particleSystemDescriptorSetLayout, m_fogDescriptorSetLayout);
   }
 
   void ParticlePipeline::createGraphicsPipelines(const std::shared_ptr<LogicalDevice>& logicalDevice,

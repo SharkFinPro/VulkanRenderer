@@ -45,6 +45,9 @@ namespace vke {
     // the barriers Renderer3D::recordViewUniforms issues around it, and before the frame's first draw.
     void recordViewUniforms(const RenderInfo& renderInfo) const;
 
+    // Makes the raster pipeline again for the scene's sample count, retiring the old one
+    void recreateScenePipelines(const std::shared_ptr<LogicalDevice>& logicalDevice);
+
   protected:
     FoliagePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                     const vk::raii::CommandPool& commandPool,
@@ -67,6 +70,8 @@ namespace vke {
     [[nodiscard]] const FoliageGeneratorPipeline& getGenerator() const;
 
   private:
+    FoliagePipelineOptions m_options;
+
     std::shared_ptr<UniformBuffer> m_transformUniform;
 
     std::shared_ptr<DescriptorSet> m_foliageDescriptorSet;

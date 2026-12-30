@@ -136,6 +136,14 @@ namespace vke {
     // target in use is replaced instead (View::resizeRenderTarget). The bloom, velocity, G-buffer, temporal and fog
     // images are dropped, to be built again at the new size by their set...Wanted functions. A throw leaves no images
     // and an extent of 0 x 0.
+    // Whether the scene pass's images have another sample count than LogicalDevice::getSceneSampleCount
+    [[nodiscard]] bool needsNewSceneAttachments() const;
+
+    // Retires the scene pass's color and depth images and makes them again with that count. The scene image, which the
+    // descriptor sets name, stays. A throw leaves the target without them: it must not be drawn again. Only before the
+    // frame being recorded has used them.
+    void recreateSceneAttachments();
+
     void recreateImageResources(vk::Extent2D extent,
                                 MemoryRecovery recovery);
 
@@ -253,6 +261,9 @@ namespace vke {
     // Depth, plus stencil when the depth format has it
     vk::ImageAspectFlags m_depthAspectMask;
 
+    // The samples of the two vectors below. With one, the scene pass draws into the resolve image and the color vector
+    // is empty.
+    vk::SampleCountFlagBits m_sceneSampleCount = vk::SampleCountFlagBits::e1;
     std::vector<ImageResource> m_offscreenColorImageResources;
     std::vector<ImageResource> m_offscreenDepthImageResources;
     std::vector<ImageResource> m_offscreenResolveImageResources;
@@ -274,6 +285,14 @@ namespace vke {
       vk::AttachmentStoreOp depthStoreOp;
       bool resolves;
     };
+
+    [[nodiscard]] bool isMultisampled() const;
+
+    // What the scene pass draws into
+    [[nodiscard]] const ImageResource& sceneColorImage(uint32_t currentFrame) const;
+
+    void createSceneAttachments(vk::Extent2D extent,
+                                MemoryRecovery recovery);
 
     [[nodiscard]] vk::ImageMemoryBarrier2 resolveDiscardBarrier(uint32_t currentFrame) const;
 

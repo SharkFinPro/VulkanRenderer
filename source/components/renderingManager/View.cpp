@@ -317,6 +317,34 @@ namespace vke {
                                                                              : MemoryRecovery::reclaim);
   }
 
+  bool View::applySampleCount()
+  {
+    if (!m_renderTarget->needsNewSceneAttachments())
+    {
+      return true;
+    }
+
+    try
+    {
+      m_renderTarget->recreateSceneAttachments();
+
+      return true;
+    }
+    catch (const vk::SystemError& error)
+    {
+      if (!isOutOfMemory(error))
+      {
+        throw;
+      }
+    }
+
+    auto imageless = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
+
+    m_logicalDevice->retireFromPreviousFrame(std::exchange(m_renderTarget, std::move(imageless)));
+
+    return false;
+  }
+
   void View::replaceRenderTarget(const vk::Extent2D extent)
   {
     // Built whole before the old one is retired, so a throw leaves the view its old target

@@ -102,6 +102,36 @@ painted in call order. The 2D pipelines neither test nor write depth and use no 
 applies an alpha. `shaders/2D/Ellipse.frag` computes its edge coverage from the position inside the ellipse, before
 the transform.
 
+## Multisampling
+
+`RenderingManager::setMultisampling` (`EngineConfig::Rendering::multisampling`, `Multisampling.h`, headless test
+`multisampling`) chooses the samples of the views' scene passes. `automatic`, the default, is 1 while every live view
+shades deferred and 4 once one shades forward. It goes by the view's `getShading`, so ray tracing does not change it.
+A count the device lacks falls to the next lower one (`chooseSampleCount`); `GpuCapabilities::msaaSamples` is the
+highest it has. `getSampleCount` is the count in effect, kept on the `LogicalDevice`.
+
+`doRendering` applies a change before it lays out the views, whether a setter, a new view or a view's shading made it:
+
+- Pipelines drawn in the scene pass are made again (`PipelineManager::recreateScenePipelines`): the 2D, render object,
+  sky, deferred lighting, trace composite, outline, grid, fog apply, foliage, line, dots, smoke and particle draws.
+  The swapchain pass's, and the G-buffer, velocity, shadow, picking, outline mask, post, compute and ray tracing ones,
+  are always one sample and stay. The engine has no pipeline cache, so this compiles them again and the frame stalls
+  for as long as the driver takes (16 ms for the longest frame of a `manyLights` run toggling the count, on an RTX 3070 Ti, whose driver caches).
+- Each view's scene color and depth images are made again (`RenderTarget::recreateSceneAttachments`). The scene image
+  stays, so its sets, the histories and the exposure carry over. Without the memory the view gets a new target, as
+  after a resize.
+
+The old pipelines and images are retired through the deferred destruction queue. With one sample there is no
+multisampled color image and no resolve: the pass draws into the scene image. Foliage then has no alpha to coverage,
+which with one sample would dither it; its discard and blending remain.
+
+The swapchain pass, which draws the main window view's image and ImGui, is always one sample, straight into the
+swapchain image, with no depth.
+
+At 1580 x 858 on an RTX 3070 Ti, `manyLights --raster` (100 point lights) holds 1004 MiB of device local memory with 8
+samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.29 ms; at 2560 x 1440, 1.21, 0.89 and
+0.70 ms.
+
 ## Scene color and the post chain
 
 - The scene pass color, its resolve image and the traced color are `sceneColorFormat` (RGBA16F, `RenderTargetFormats.h`)
@@ -309,7 +339,7 @@ the transform.
   "Fragment tests" is both the early and the late stage.
 - The G-buffer's vertex shaders place `gl_Position` as the forward ones do, and its fragment shaders take albedo,
   specular color and normal through the includes the forward shaders use (`ObjectMaterial.glsl`,
-  `VolumeSurfaceMaterial.glsl`). The velocity and depth are single sample, so at a silhouette they need not match the
+  `VolumeSurfaceMaterial.glsl`). The velocity and depth are single sample, so at a silhouette they need not match a
   multisampled scene pass sample for sample.
 - The debug views (`post/GBufferDebug.frag`, `PostPass::gbufferDebug`, `--debug-view gbufferColor`,
   `gbufferSpecular`, `gbufferNormal` or `gbufferDepth`) show the color, the specular color, the normal as
@@ -354,9 +384,9 @@ the transform.
   it keeps complex scenes fast: where many lights reach the same pixels, where surfaces are drawn over one another, or
   where objects are small on screen. It costs a fixed time per pixel, the G-buffer's memory and the multisampling of the
   silhouettes, so forward shading suits a simple view that must keep those edges without temporal anti-aliasing, or
-  that is short of memory.
+  that is short of memory. A forward view also turns multisampling on for every view ([above](#multisampling)).
 
-  GPU ms a frame, forward / deferred, with `manyLights --raster --no-shadows` (and `--forward`) in Release on an
+  GPU ms a frame, forward / deferred, at 8 samples, with `manyLights --raster --no-shadows` (and `--forward`) in Release on an
   RTX 3070 Ti (half point, half spot lights, no temporal anti-aliasing). `--overdraw` N hides N layers under the ground
   and draws them first, the worst order for forward shading:
 
@@ -431,8 +461,8 @@ the transform.
   exposure, temporal, bloom, tonemap. The automatic exposure measures
   the scene image before the resolve, which is as good as after it (the resolve keeps the energy of a frame). The
   velocity debug view has no temporal pass.
-- MSAA: the resolve works on the MSAA-resolved scene image, so the device-wide sample count is as it was; with 1 sample
-  the jitter alone gives the anti-aliasing, and with more it smooths what the samples left.
+- MSAA: the resolve works on the scene image, after any multisample resolve. With one sample the jitter alone gives
+  the anti-aliasing, and with more it smooths what the samples left.
 - Cost: one fullscreen pass over a 3 x 3 neighborhood of the scene image and of depth, five history taps and one
   velocity fetch, plus the velocity prepass, which is an extra pass over the opaque geometry, and two RGBA16F images (16
   bytes a pixel, 133 MB at 4K) on top of the velocity images (8 bytes a pixel).
@@ -461,7 +491,7 @@ bloom images.
 takes the fog at its own depth. In a view with fog the scene pass is therefore two passes:
 
 1. "Scene" span: the sky, the deferred lighting or the trace composite, the opaque objects, volume surfaces, foliage
-   and view-only objects. The multisampled color and depth are stored and nothing resolves
+   and view-only objects. Color and depth are stored and nothing resolves
    (`RenderTarget::beginOpaqueRendering`).
 2. The velocity pass of a view with a G-buffer, which completes the depth the fog reads.
 3. "Fog" span: the two compute passes (`FogPipeline`), outside a render pass.
@@ -763,7 +793,7 @@ both paths show the same background, and a ray traced frame with nothing to trac
 - With ray tracing on, the ray generation shader also writes the primary hit's depth (the value raster would write,
   `RenderInfo::getJitteredProjectionMatrix()`, whose depth is the unjittered projection's; a translucent cloud reports
   what is behind it), and a composite pass
-  (`PipelineType::rayTracingComposite`) writes the traced color and depth into the same multisampled scene pass.
+  (`PipelineType::rayTracingComposite`) writes the traced color and depth into the same scene pass.
 - A cloud is a box in the acceleration structure (AABB geometry, the only one). `cloud.rint` only finds it;
   `cloud.rchit` first traces the same ray with AABBs skipped (`rayTraversalPrimitiveCulling`), then marches from the
   entry to the nearer of the exit and the surface found, and blends over what that ray saw (over the sky at the
@@ -1001,8 +1031,7 @@ frame rate cap (`EngineConfig::Rendering::frameRateLimit`, `RenderingManager::se
 - A resize reaches the engine while events are polled, at the start of `render()`. The swapchain is rebuilt then, before
   an image is acquired, because an image of the old size can no longer be presented: during a drag every frame would be
   lost. ImGui laid the frame out for the old size, so `ImGuiInstance::render` fits its draw data to the new image and the
-  layout follows one frame later. The swapchain pass's multisampled attachments are sized up to a multiple of 256 pixels
-  and handed from swapchain to swapchain while they fit, since allocating them costs far more than the swapchain.
+  layout follows one frame later.
 - While the main window is minimized, frames skip the swapchain pass and end with
   `submitFrameEndWithoutSwapchain`: detached windows (possibly a view) keep rendering, and with none on
   screen the loop waits for window events instead.

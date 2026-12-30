@@ -18,6 +18,9 @@ namespace vke {
     void setDebugName(const LogicalDevice& logicalDevice,
                       std::string_view name) const;
 
+    // Hands the pipeline and its layout to the deferred destruction queue, leaving this without them
+    void retire(LogicalDevice& logicalDevice);
+
     template<typename T>
     void pushConstants(const std::shared_ptr<CommandBuffer>& commandBuffer,
                        vk::ShaderStageFlags stageFlags,

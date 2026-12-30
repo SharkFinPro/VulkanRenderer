@@ -26,7 +26,31 @@ namespace vke {
 
     createDescriptorPool();
 
+    // No view exists yet, so only the pipelines follow the count
+    static_cast<void>(renderingManager->updateSampleCount());
+
     createPipelines(assetManager, renderingManager, lightingManager);
+  }
+
+  void PipelineManager::recreateScenePipelines()
+  {
+    for (auto& [pipelineType, options] : m_scenePipelineOptions)
+    {
+      options.states.multisampleState = gps::getMultsampleState(m_logicalDevice);
+
+      createGraphicsPipeline(pipelineType, options);
+
+      if (hasAlphaCutoutVariant(pipelineType))
+      {
+        createAlphaCutoutPipelines(pipelineType, options);
+      }
+    }
+
+    m_linePipeline->recreateScenePipelines(m_logicalDevice);
+    m_dotsPipeline->recreateScenePipelines(m_logicalDevice);
+    m_smokePipeline->recreateScenePipelines(m_logicalDevice);
+    m_particlePipeline->recreateScenePipelines(m_logicalDevice);
+    m_swordfernPipeline->recreateScenePipelines(m_logicalDevice);
   }
 
   void PipelineManager::bindGraphicsPipeline(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -205,13 +229,32 @@ namespace vke {
   void PipelineManager::createGraphicsPipeline(const PipelineType pipelineType,
                                                const GraphicsPipelineOptions& graphicsPipelineOptions)
   {
-    m_graphicsPipelines[pipelineType] = std::make_unique<GraphicsPipeline>(m_logicalDevice, graphicsPipelineOptions);
+    auto replacement = std::make_unique<GraphicsPipeline>(m_logicalDevice, graphicsPipelineOptions);
+    replacement->setDebugName(*m_logicalDevice, pipelineTypeName(pipelineType));
 
-    m_graphicsPipelines[pipelineType]->setDebugName(*m_logicalDevice, pipelineTypeName(pipelineType));
+    auto& pipeline = m_graphicsPipelines[pipelineType];
+    retirePipeline(pipeline);
+    pipeline = std::move(replacement);
 
     if (hasTwoSidedVariant(pipelineType))
     {
       createVariantPipeline(pipelineType, { .twoSided = true }, graphicsPipelineOptions);
+    }
+  }
+
+  void PipelineManager::createScenePipeline(const PipelineType pipelineType,
+                                            const GraphicsPipelineOptions& graphicsPipelineOptions)
+  {
+    createGraphicsPipeline(pipelineType, graphicsPipelineOptions);
+
+    m_scenePipelineOptions.insert_or_assign(pipelineType, graphicsPipelineOptions);
+  }
+
+  void PipelineManager::retirePipeline(std::unique_ptr<GraphicsPipeline>& pipeline) const
+  {
+    if (pipeline)
+    {
+      m_logicalDevice->retire(std::move(pipeline));
     }
   }
 
@@ -245,10 +288,13 @@ namespace vke {
     }
 
     auto& pipeline = m_variantPipelines[pipelineType][variantIndex(variant)];
-    pipeline = std::make_unique<GraphicsPipeline>(m_logicalDevice, graphicsPipelineOptions);
-    pipeline->setDebugName(*m_logicalDevice, std::string(pipelineTypeName(pipelineType)) +
-                                             (variant.alphaCutout ? " alpha cutout" : "") +
-                                             (variant.twoSided ? " two-sided" : ""));
+    auto replacement = std::make_unique<GraphicsPipeline>(m_logicalDevice, graphicsPipelineOptions);
+    replacement->setDebugName(*m_logicalDevice, std::string(pipelineTypeName(pipelineType)) +
+                                                (variant.alphaCutout ? " alpha cutout" : "") +
+                                                (variant.twoSided ? " two-sided" : ""));
+
+    retirePipeline(pipeline);
+    pipeline = std::move(replacement);
   }
 
   void PipelineManager::createPipelines(const std::shared_ptr<AssetManager>& assetManager,
@@ -270,13 +316,13 @@ namespace vke {
 
   void PipelineManager::create2DPipelines(const std::shared_ptr<AssetManager>& assetManager)
   {
-    createGraphicsPipeline(PipelineType::rect, PipelineConfig::createRectPipelineOptions(m_logicalDevice));
+    createScenePipeline(PipelineType::rect, PipelineConfig::createRectPipelineOptions(m_logicalDevice));
 
-    createGraphicsPipeline(PipelineType::triangle, PipelineConfig::createTrianglePipelineOptions(m_logicalDevice));
+    createScenePipeline(PipelineType::triangle, PipelineConfig::createTrianglePipelineOptions(m_logicalDevice));
 
-    createGraphicsPipeline(PipelineType::ellipse, PipelineConfig::createEllipsePipelineOptions(m_logicalDevice));
+    createScenePipeline(PipelineType::ellipse, PipelineConfig::createEllipsePipelineOptions(m_logicalDevice));
 
-    createGraphicsPipeline(PipelineType::font,
+    createScenePipeline(PipelineType::font,
       PipelineConfig::createFontPipelineOptions(m_logicalDevice, assetManager->getFontDescriptorSetLayout()));
   }
 
@@ -288,7 +334,7 @@ namespace vke {
     const auto materialDescriptorSetLayout = assetManager->getMaterialDescriptorSetLayout();
     const auto lightingDescriptorSetLayout = lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout();
 
-    createGraphicsPipeline(PipelineType::object,
+    createScenePipeline(PipelineType::object,
       PipelineConfig::createObjectsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
@@ -296,41 +342,41 @@ namespace vke {
       PipelineConfig::createObjectsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout,
       materialDescriptorSetLayout, lightingDescriptorSetLayout));
 
-    createGraphicsPipeline(PipelineType::ellipticalDots,
+    createScenePipeline(PipelineType::ellipticalDots,
       PipelineConfig::createEllipticalDotsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
-    createGraphicsPipeline(PipelineType::noisyEllipticalDots,
+    createScenePipeline(PipelineType::noisyEllipticalDots,
       PipelineConfig::createNoisyEllipticalDotsPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout, renderingManager->getRenderer3D()->getNoiseDescriptorSetLayout()));
 
-    createGraphicsPipeline(PipelineType::bumpyCurtain,
+    createScenePipeline(PipelineType::bumpyCurtain,
       PipelineConfig::createBumpyCurtainPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout, renderingManager->getRenderer3D()->getNoiseDescriptorSetLayout()));
 
-    createGraphicsPipeline(PipelineType::curtain,
+    createScenePipeline(PipelineType::curtain,
       PipelineConfig::createCurtainPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
-    createGraphicsPipeline(PipelineType::cubeMap,
+    createScenePipeline(PipelineType::cubeMap,
       PipelineConfig::createCubeMapPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       renderingManager->getRenderer3D()->getCubeMapDescriptorSetLayout()));
 
-    createGraphicsPipeline(PipelineType::texturedPlane,
+    createScenePipeline(PipelineType::texturedPlane,
       PipelineConfig::createTexturedPlanePipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout));
 
-    createGraphicsPipeline(PipelineType::magnifyWhirlMosaic,
+    createScenePipeline(PipelineType::magnifyWhirlMosaic,
       PipelineConfig::createMagnifyWhirlMosaicPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout));
 
-    createGraphicsPipeline(PipelineType::snake,
+    createScenePipeline(PipelineType::snake,
       PipelineConfig::createSnakePipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
-    createGraphicsPipeline(PipelineType::crosses,
+    createScenePipeline(PipelineType::crosses,
       PipelineConfig::createCrossesPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout, materialDescriptorSetLayout,
       lightingDescriptorSetLayout));
 
-    createGraphicsPipeline(PipelineType::volumeSurface,
+    createScenePipeline(PipelineType::volumeSurface,
       PipelineConfig::createVolumeSurfacePipelineOptions(m_logicalDevice, sceneDescriptorSetLayout,
       assetManager->getVolumeMaterialDescriptorSetLayout(),
       lightingDescriptorSetLayout));
@@ -375,19 +421,19 @@ namespace vke {
     const auto outlineMaskDescriptorSetLayout = renderingManager->getOutlineMaskDescriptorSetLayout();
     const auto outlineColorsDescriptorSetLayout = renderingManager->getRenderer3D()->getOutlineColorsDescriptorSetLayout();
 
-    createGraphicsPipeline(PipelineType::outline,
+    createScenePipeline(PipelineType::outline,
       PipelineConfig::createOutlinePipelineOptions(m_logicalDevice,
       outlineMaskDescriptorSetLayout, outlineColorsDescriptorSetLayout));
 
-    createGraphicsPipeline(PipelineType::rayTracingComposite,
+    createScenePipeline(PipelineType::rayTracingComposite,
       PipelineConfig::createRayTracingCompositePipelineOptions(m_logicalDevice,
       renderingManager->getRayTracingImagesDescriptorSetLayout()));
 
-    createGraphicsPipeline(PipelineType::rayTracingCompositeColor,
+    createScenePipeline(PipelineType::rayTracingCompositeColor,
       PipelineConfig::createRayTracingCompositeColorPipelineOptions(m_logicalDevice,
       renderingManager->getRayTracingImagesDescriptorSetLayout()));
 
-    createGraphicsPipeline(PipelineType::sky,
+    createScenePipeline(PipelineType::sky,
       PipelineConfig::createSkyPipelineOptions(m_logicalDevice, sceneDescriptorSetLayout));
   }
 
@@ -457,7 +503,7 @@ namespace vke {
     createGraphicsPipeline(PipelineType::gbufferDebug,
       PipelineConfig::createGBufferDebugPipelineOptions(renderingManager->getGBufferDescriptorSetLayout()));
 
-    createGraphicsPipeline(PipelineType::deferredLighting,
+    createScenePipeline(PipelineType::deferredLighting,
       PipelineConfig::createDeferredLightingPipelineOptions(m_logicalDevice,
         renderingManager->getGBufferDescriptorSetLayout(),
         lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout()));
@@ -475,11 +521,11 @@ namespace vke {
       m_logicalDevice, m_commandPool, m_descriptorPool, lightingManager->getLightingDescriptorSet(),
       renderingManager->getRenderer3D()->getVelocityDescriptorSetLayout());
 
-    createGraphicsPipeline(PipelineType::grid,
+    createScenePipeline(PipelineType::grid,
       PipelineConfig::createGridPipelineOptions(m_logicalDevice));
 
     createGraphicsPipeline(PipelineType::offscreenToSwapchain,
-      PipelineConfig::createOffscreenToSwapchainPipelineOptions(m_logicalDevice,
+      PipelineConfig::createOffscreenToSwapchainPipelineOptions(
       renderingManager->getOffscreenImageDescriptorSetLayout(),
       renderingManager->getSwapChainImageFormat()));
 
@@ -545,10 +591,10 @@ namespace vke {
     m_fogPipeline = std::make_unique<FogPipeline>(
       m_logicalDevice, fogLayout, lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout());
 
-    createGraphicsPipeline(PipelineType::fogApply,
+    createScenePipeline(PipelineType::fogApply,
       PipelineConfig::createFogApplyPipelineOptions(m_logicalDevice, fogLayout));
 
-    createGraphicsPipeline(PipelineType::gridFog,
+    createScenePipeline(PipelineType::gridFog,
       PipelineConfig::createGridPipelineOptions(m_logicalDevice, "assets/shaders/GridFogged.frag.spv", { fogLayout }));
   }
 

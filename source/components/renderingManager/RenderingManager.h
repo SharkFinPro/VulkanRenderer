@@ -2,6 +2,7 @@
 #define VKE_RENDERINGMANAGER_H
 
 #include "LevelOfDetail.h"
+#include "Multisampling.h"
 #include "View.h"
 #include "ViewRules.h"
 #include "renderer3D/RayQueryShading.h"
@@ -135,6 +136,16 @@ namespace vke {
 
     [[nodiscard]] const LevelOfDetail& getLevelOfDetail() const;
 
+    // The samples of the views' scene passes (EngineConfig::Rendering::multisampling). Safe between frames; takes
+    // effect from the next frame, which makes the affected pipelines and images again. A count the device lacks falls
+    // to the next lower one. Throws std::invalid_argument for an unknown value.
+    void setMultisampling(Multisampling multisampling);
+
+    [[nodiscard]] Multisampling getMultisampling() const;
+
+    // The count in effect
+    [[nodiscard]] vk::SampleCountFlagBits getSampleCount() const;
+
     // Sets the preferred present mode and returns the one expected to be used (see choosePresentMode), judged from the
     // surface support read at the last swapchain rebuild. Safe to call between frames; takes effect when the swapchain
     // is next rebuilt, normally at the start of the next frame. See docs/architecture/frame-pacing.md.
@@ -180,6 +191,11 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
+    // Makes pipelines, so asks for the sample count they are made with first
+    friend class PipelineManager;
+
+    Multisampling m_multisampling = Multisampling::automatic;
+
     std::shared_ptr<Profiler> m_profiler;
 
     std::shared_ptr<FrameScheduler> m_frameScheduler;
@@ -254,6 +270,10 @@ namespace vke {
     std::vector<PresentMode> m_supportedPresentModes;
 
     [[nodiscard]] bool isMinimized() const;
+
+    // Puts the sample count the choice means now on the device and the views' images, before the frame records
+    // anything. Returns whether it changed, which the pipelines then have to follow.
+    [[nodiscard]] bool updateSampleCount();
 
     void renderWithoutSwapchain(const std::shared_ptr<PipelineManager>& pipelineManager,
                                 const std::shared_ptr<LightingManager>& lightingManager,

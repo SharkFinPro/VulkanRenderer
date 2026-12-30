@@ -16,6 +16,8 @@
 // lightTiles|lightTilesWalked shows the view's light tiles (PostDebugView) and adds their pass's CPU time. --forward
 // shades the view forward instead of deferred, whose G-buffer and lighting passes are in the GPU times. --view-size WxH
 // renders the view at that many pixels, however large the window is, and --taa turns temporal anti-aliasing on.
+// --msaa auto|off|2|4|8 sets the scene pass's samples.
+#include "../common/multisampling.h"
 #include "../common/shading.h"
 #include "../common/testConfig.h"
 #include <source/components/assets/AssetManager.h>
@@ -91,6 +93,7 @@ namespace {
     // 0 for the size of the dockspace
     uint32_t viewWidth = 0;
     uint32_t viewHeight = 0;
+    MultisamplingFlags multisampling;
   };
 
   struct FrameSample {
@@ -346,7 +349,8 @@ namespace {
 
       if (!parseSceneCount(argc, argv, i, options) && !parseRunCount(argc, argv, i, options) &&
           !parseMeasure(argc, argv, i, options) && !parseSwitch(flag, options) &&
-          !parseShadingFlag(flag, options.shading) && !parseViewSize(argc, argv, i, options))
+          !parseShadingFlag(flag, options.shading) && !parseViewSize(argc, argv, i, options) &&
+          !parseMultisamplingFlag(argc, argv, i, options.multisampling))
       {
         throw std::invalid_argument("unknown argument " + std::string(flag));
       }
@@ -769,7 +773,8 @@ namespace {
       .rendering {
         .rayTracingEnabled = !options.raster,
         .presentMode = vke::PresentMode::mailbox,
-        .shadowMapLimits = limitsOf(options.shadowMaps)
+        .shadowMapLimits = limitsOf(options.shadowMaps),
+        .multisampling = options.multisampling.choice
       }
     };
   }
@@ -824,6 +829,7 @@ namespace {
       }
 
       updateScene(renderer, options, frame, scene);
+      toggleMultisampling(*renderer.getRenderingManager(), options.multisampling, frame);
 
       const auto start = std::chrono::steady_clock::now();
       renderFrame(renderer, scene, submittedLights(options, scene.lights.size(), frame));
@@ -837,7 +843,8 @@ namespace {
              options.pointLights + options.spotLights + options.directionalLights, samples);
     }
 
-    std::cout << "View: " << view->getExtent().width << 'x' << view->getExtent().height << '\n';
+    std::cout << "View: " << view->getExtent().width << 'x' << view->getExtent().height << ", samples "
+              << vk::to_string(renderer.getRenderingManager()->getSampleCount()) << '\n';
     reportFrameTimes(std::move(frameTimes));
 
     return options.frames == 0 ||

@@ -40,7 +40,11 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   G-buffer pass takes) use the velocity pipelines' sets, the volume surface's with its palette at set 1, and add color
   formats through `additionalColorFormats`, in the order of the shader's outputs. `gbufferObjectTraced` takes the place
   of `gbufferObject` in a ray query shaded view, to write the reflectivity too.
-- `deferredLighting` is a fullscreen pass in the multisampled scene pass: the G-buffer at set 0, the lighting set at 1,
+- A pipeline drawn in the views' scene pass is made with `createScenePipeline`, or, in a class of its own, again by
+  that class's `recreateScenePipelines`, which `PipelineManager::recreateScenePipelines` calls; it takes its sample
+  state from `getMultsampleState`. Any other pipeline is `multisampleStateNone`
+  ([rendering.md](../../../docs/architecture/rendering.md#multisampling)).
+- `deferredLighting` is a fullscreen pass in the scene pass: the G-buffer at set 0, the lighting set at 1,
   and `DeferredLightingPush` (`renderingManager/Deferred.h`).
 - `temporalResolve` (`createTemporalResolvePipelineOptions`) is a fullscreen post pass into `sceneColorFormat` with its
   own set use: the chain's image at set 0, the history image at set 1 (both the offscreen image layout), the view's

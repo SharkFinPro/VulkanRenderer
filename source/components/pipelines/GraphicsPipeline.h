@@ -194,6 +194,10 @@ namespace vke {
     GraphicsPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                      const GraphicsPipelineOptions& graphicsPipelineOptions);
 
+    // Replaces the pipeline with one of the options, retiring the old one. A throw leaves the old one.
+    void recreate(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                  const GraphicsPipelineOptions& graphicsPipelineOptions);
+
     void bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
 
     void bindDescriptorSet(const std::shared_ptr<CommandBuffer>& commandBuffer,

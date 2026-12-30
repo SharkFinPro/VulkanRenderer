@@ -137,7 +137,8 @@ namespace vke {
     // default, draws them into a G-buffer, which the view then holds (20 bytes a pixel with the velocity and depth it
     // records too), and lights each pixel once in a full screen pass, so many lights and overdraw stay cheap. Their
     // opaque silhouettes get no multisampling; temporal anti-aliasing (TaaSettings) smooths them. forward lights them
-    // as they are drawn: multisampled, without that memory, and a little faster in a simple scene. Everything else is
+    // as they are drawn: multisampled where RenderingManager::setMultisampling says, without that memory, and a little
+    // faster in a simple scene. Everything else is
     // drawn forward, on top, in both. While ray tracing is on the view ignores this: a traced view records no lighting
     // pass and holds no G-buffer for it. Throws std::invalid_argument for an unknown value.
     void setShading(ViewShading shading);
@@ -180,6 +181,11 @@ namespace vke {
     // The view's images, sets and picking images, which the engine records into; the display image of each frame in
     // flight is getDisplayImageResource. Null once shut down.
     [[nodiscard]] const std::shared_ptr<RenderTarget>& getRenderTarget() const;
+
+    // Gives the target's scene pass images the scene's sample count, as resizeRenderTarget gives it an extent: only
+    // before the frame being recorded has used them. Returns false when there is no memory, which leaves the view a
+    // target with no images for resizeRenderTarget to size again.
+    [[nodiscard]] bool applySampleCount();
 
     // Hands the target to the device's deferred destruction queue
     void retireRenderTarget();

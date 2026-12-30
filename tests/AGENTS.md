@@ -44,16 +44,17 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,
   `--second-view` docks a "Second View" with a camera of its own beside the scene view, 190 units away at a pillar
   whose sun shadow only that view's cascades reach (with `--sun --raster`). `--tonemap clamp|reinhard|aces|neutral`,
-  `--exposure EV` and `--auto-exposure` set the views' post processing (per view in Scene Options); `--bloom`,
+  `--exposure EV` and `--auto-exposure` set the views' post processing; `--bloom`,
   `--bloom-intensity F` and `--bloom-threshold F` set bloom, and `--bloom-toggle N` flips it on the first view every N
   frames. `--taa` turns temporal anti-aliasing on, `--taa-weight F` (0.02 to 0.5) sets its current weight, and the
   hidden `--taa-toggle N` flips it; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for `cubeMap`,
   `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
   `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, the shared parser reads them too, and the
   hidden `--fog-toggle N` flips it. `--debug-view velocity` shows the views' velocity buffer (`gbufferColor`...:
-  the G-buffer), `--forward` shades its views forward (as in `manyLights`, `manyObjects`, `volumeSurface`), and the
-  hidden `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a curtain, a
-  textured plane and a fern, so each velocity pipeline draws motion.
+  the G-buffer), `--forward` shades its views forward (as `manyLights` does), and the
+  hidden `--orbit-camera` moves the first view's camera, spins an object and adds a curtain, a
+  textured plane and a fern, so each velocity pipeline draws motion. `--msaa auto|off|2|4|8` (and `manyLights`; hidden
+  `--msaa-toggle N`), and `--frames N` prints GPU times.
 - `volumeSurface`: the left mouse button adds material to an edited distance field, with Shift it carves; or tick
   Paint. It starts with four textured materials; two lights, a cube and a tunnel show the shadows, Pick
   mode and Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame

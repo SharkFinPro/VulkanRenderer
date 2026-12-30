@@ -86,8 +86,7 @@ namespace vke {
     m_offscreenCommandBuffer->setProfiler(m_profiler.get());
     m_swapchainCommandBuffer->setProfiler(m_profiler.get());
 
-    m_swapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_commandPool,
-                                             m_presentModePreference);
+    m_swapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_presentModePreference);
     m_supportedPresentModes = supportedPresentModes(m_logicalDevice->getPhysicalDevice()->getSwapChainSupport().presentModes);
     m_frameScheduler->updateRenderFinishedSemaphores(static_cast<uint32_t>(m_swapChain->getImages().size()));
 
@@ -145,6 +144,12 @@ namespace vke {
     requireActive("RenderingManager::doRendering");
 
     measureFrameSeconds();
+
+    // Before the views are laid out, which creates images with the count
+    if (updateSampleCount())
+    {
+      pipelineManager->recreateScenePipelines();
+    }
 
     m_renderer3D->getMousePicker()->beginFrame();
 
@@ -387,8 +392,8 @@ namespace vke {
     m_logicalDevice->getPhysicalDevice()->updateSwapChainSupportDetails();
     m_supportedPresentModes = supportedPresentModes(m_logicalDevice->getPhysicalDevice()->getSwapChainSupport().presentModes);
 
-    auto newSwapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_commandPool,
-                                                    m_presentModePreference, m_swapChain.get());
+    auto newSwapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_presentModePreference,
+                                                    m_swapChain.get());
     m_swapChain = std::move(newSwapChain);
 
     m_frameScheduler->updateRenderFinishedSemaphores(static_cast<uint32_t>(m_swapChain->getImages().size()));
@@ -724,6 +729,58 @@ namespace vke {
     }
 
     return false;
+  }
+
+  void RenderingManager::setMultisampling(const Multisampling multisampling)
+  {
+    requireActive("RenderingManager::setMultisampling");
+
+    if (!isValidMultisampling(multisampling))
+    {
+      throw std::invalid_argument("RenderingManager::setMultisampling: unknown multisampling");
+    }
+
+    m_multisampling = multisampling;
+  }
+
+  Multisampling RenderingManager::getMultisampling() const
+  {
+    return m_multisampling;
+  }
+
+  vk::SampleCountFlagBits RenderingManager::getSampleCount() const
+  {
+    requireActive("RenderingManager::getSampleCount");
+
+    return m_logicalDevice->getSceneSampleCount();
+  }
+
+  bool RenderingManager::updateSampleCount()
+  {
+    const bool anyViewForward = std::ranges::any_of(m_views, [](const std::shared_ptr<View>& view) {
+      return view->getShading() == ViewShading::forward;
+    });
+
+    const vk::SampleCountFlagBits sampleCount = chooseSampleCount(
+      m_multisampling, m_logicalDevice->getPhysicalDevice()->getSupportedSampleCounts(), anyViewForward);
+
+    if (sampleCount == m_logicalDevice->getSceneSampleCount())
+    {
+      return false;
+    }
+
+    m_logicalDevice->setSceneSampleCount(sampleCount);
+
+    for (const auto& view : m_views)
+    {
+      // Without the memory the view is not drawn until resizeView has made it a new target
+      if (!view->applySampleCount())
+      {
+        view->m_extent = vk::Extent2D {};
+      }
+    }
+
+    return true;
   }
 
   PresentMode RenderingManager::setPresentMode(const PresentMode mode)

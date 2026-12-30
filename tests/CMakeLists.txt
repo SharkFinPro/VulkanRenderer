@@ -96,6 +96,10 @@ add_subdirectory(drawRuns)
 add_test(NAME drawRuns COMMAND drawRuns)
 add_dependencies(build_all drawRuns)
 
+add_subdirectory(multisampling)
+add_test(NAME multisampling COMMAND multisampling)
+add_dependencies(build_all multisampling)
+
 add_subdirectory(objectFlags)
 add_test(NAME objectFlags COMMAND objectFlags)
 add_dependencies(build_all objectFlags)

@@ -4,6 +4,7 @@
 #include "components/assets/textures/TextureCompression.h"
 #include "components/lighting/lights/ShadowMapLimits.h"
 #include "components/renderingManager/LevelOfDetail.h"
+#include "components/renderingManager/Multisampling.h"
 #include "components/window/PresentMode.h"
 #include "components/window/TitleBar.h"
 #include <glm/vec3.hpp>
@@ -75,6 +76,9 @@ namespace vke {
       // How finely models are drawn from afar: full quality by default, or coarser for a weak GPU.
       // RenderingManager::setLevelOfDetail changes it at runtime.
       LevelOfDetail levelOfDetail;
+      // Samples of the views' scene passes: automatic takes 4 only while a view shades forward.
+      // RenderingManager::setMultisampling changes it at runtime.
+      Multisampling multisampling = Multisampling::automatic;
     } rendering;
 
     struct Memory {

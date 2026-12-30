@@ -98,6 +98,12 @@ namespace vke {
       retire(std::make_shared<std::decay_t<T>>(std::forward<T>(handles)));
     }
 
+    // The samples of the views' scene passes, which the pipelines drawn in them and their images are made with.
+    // RenderingManager's to set.
+    [[nodiscard]] vk::SampleCountFlagBits getSceneSampleCount() const { return m_sceneSampleCount; }
+
+    void setSceneSampleCount(const vk::SampleCountFlagBits sampleCount) { m_sceneSampleCount = sampleCount; }
+
     // Called once per frame by the frame scheduler.
     void beginFrameDestruction(uint64_t frameNumber,
                                uint64_t lastCompletedFrame);
@@ -303,6 +309,8 @@ namespace vke {
     vk::raii::Queue m_computeQueue = nullptr;
 
     uint8_t m_maxFramesInFlight = 2;
+
+    vk::SampleCountFlagBits m_sceneSampleCount = vk::SampleCountFlagBits::e1;
 
     // eSuccess with the memory, or how the driver ran out of it
     [[nodiscard]] vk::Result tryAllocateMemory(const MemoryRequest& request,

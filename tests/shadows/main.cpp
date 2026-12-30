@@ -1,8 +1,10 @@
 #include "../common/gui.h"
+#include "../common/multisampling.h"
 #include "../common/pipelineGui.h"
 #include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/renderingManager/PostProcess.h>
+#include <source/components/profiler/Profiler.h>
 #include <source/components/renderingManager/View.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -16,8 +18,11 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/trigonometric.hpp>
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
+#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -472,7 +477,79 @@ namespace {
     vke::ShadowBias shadowBias;
     float shadowFilterRadius = vke::s_defaultShadowFilterRadius;
     glm::vec3 sunDirection { 0.4f, -1.0f, 0.3f };
+    MultisamplingFlags multisampling;
+    // Ends after this many frames and prints the GPU times; 0 = until the window is closed
+    uint32_t frames = 0;
   };
+
+  // --msaa, --msaa-toggle or --frames; false when argv[i] is another flag
+  bool parseRunFlag(const int argc,
+                    char** argv,
+                    int& i,
+                    Options& options)
+  {
+    if (parseMultisamplingFlag(argc, argv, i, options.multisampling))
+    {
+      return true;
+    }
+
+    if (std::string(argv[i]) != "--frames" || i + 1 >= argc)
+    {
+      return false;
+    }
+
+    options.frames = static_cast<uint32_t>(std::stoul(argv[++i]));
+
+    return true;
+  }
+
+  // Every GPU span's time of each frame reported, by name; empty without GPU timing
+  struct GpuTimes {
+    std::map<std::string, std::vector<double>> spans;
+    uint64_t lastFrame = 0;
+  };
+
+  void recordGpuTimes(const vke::FrameStatistics& statistics,
+                      GpuTimes& times)
+  {
+    if (!statistics.gpu.available || statistics.frameNumber == times.lastFrame)
+    {
+      return;
+    }
+
+    times.lastFrame = statistics.frameNumber;
+    times.spans["frame"].push_back(statistics.gpu.frameMilliseconds);
+
+    std::map<std::string, double> sums;
+
+    for (const vke::TimingSpan& span : statistics.gpu.spans)
+    {
+      sums[std::string(span.name)] += span.durationMilliseconds;
+    }
+
+    for (const auto& [name, milliseconds] : sums)
+    {
+      times.spans[name].push_back(milliseconds);
+    }
+  }
+
+  void reportRun(const vke::VulkanEngine& renderer,
+                 GpuTimes& times)
+  {
+    const auto renderingManager = renderer.getRenderingManager();
+    const auto memory = renderingManager->getProfiler()->getFrameStatistics().memory.deviceLocalUsageBytes;
+
+    std::cout << "Samples: " << vk::to_string(renderingManager->getSampleCount()) << ", device local memory: "
+              << static_cast<double>(memory) / (1024.0 * 1024.0) << " MiB\nGPU time (median):";
+
+    for (auto& [name, milliseconds] : times.spans)
+    {
+      std::ranges::sort(milliseconds);
+      std::cout << ' ' << name << ' ' << milliseconds[milliseconds.size() / 2] << " ms;";
+    }
+
+    std::cout << std::endl;
+  }
 
   int parseCascadeCount(const std::string& text)
   {
@@ -573,7 +650,8 @@ namespace {
 
     for (int i = 1; i < argc; i++)
     {
-      if (!parsePostFlags(argc, argv, i, options.post) && !parseSwitchFlag(argv[i], options))
+      if (!parseRunFlag(argc, argv, i, options) && !parsePostFlags(argc, argv, i, options.post) &&
+          !parseSwitchFlag(argv[i], options))
       {
         parseLightFlag(argc, argv, i, options);
       }
@@ -582,7 +660,7 @@ namespace {
     return options;
   }
 
-  vke::EngineConfig createEngineConfig(const bool raster)
+  vke::EngineConfig createEngineConfig(const Options& options)
   {
     const vke::EngineConfig engineConfig {
       .window {
@@ -595,7 +673,8 @@ namespace {
         .position = { 0.0f, 0.0f, -5.0f }
       },
       .rendering {
-        .rayTracingEnabled = !raster
+        .rayTracingEnabled = !options.raster,
+        .multisampling = options.multisampling.choice
       }
     };
 
@@ -636,7 +715,7 @@ namespace {
     return views;
   }
 
-  // Until the window is closed
+  // Until the window is closed, or for --frames
   void runFrames(vke::VulkanEngine& renderer,
                  vke::View& sceneView,
                  const Options& options,
@@ -645,10 +724,14 @@ namespace {
                  MotionProps& motionProps)
   {
     const auto gui = renderer.getImGuiInstance();
+    const auto renderingManager = renderer.getRenderingManager();
+    GpuTimes gpuTimes;
     int frame = 0;
 
-    while (renderer.isActive())
+    while (renderer.isActive() && (options.frames == 0 || frame < static_cast<int>(options.frames)))
     {
+      toggleMultisampling(*renderingManager, options.multisampling, static_cast<uint32_t>(frame));
+
       // A window docks once the dockspace has its first layout
       if (options.secondView && frame == 2)
       {
@@ -660,6 +743,13 @@ namespace {
       toggleEffectsEvery(sceneView, options.post, frame++);
 
       renderScene(renderer, gui, objects, lights);
+
+      recordGpuTimes(renderingManager->getProfiler()->getFrameStatistics(), gpuTimes);
+    }
+
+    if (options.frames != 0)
+    {
+      reportRun(renderer, gpuTimes);
     }
   }
 
@@ -674,7 +764,7 @@ int main(int argc,
   {
     const Options options = parseOptions(argc, argv);
 
-    vke::VulkanEngine renderer(createEngineConfig(options.raster));
+    vke::VulkanEngine renderer(createEngineConfig(options));
 
     const Views views = createViews(renderer, options);
 

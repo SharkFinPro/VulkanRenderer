@@ -34,7 +34,7 @@ namespace vke {
 
   namespace {
 
-    // The scene pass: alpha blended with alpha to coverage, drawn with Foliage.frag
+    // The scene pass: alpha blended, with alpha to coverage when multisampled, drawn with Foliage.frag
     GraphicsPipelineOptions createRasterOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                                 const FoliagePipelineOptions& options,
                                                 const vk::DescriptorSetLayout foliageLayout,
@@ -107,7 +107,8 @@ namespace vke {
                                    const std::shared_ptr<DescriptorSet>& lightingDescriptorSet,
                                    const vk::DescriptorSetLayout velocityDescriptorSetLayout,
                                    const FoliagePipelineOptions& options)
-    : m_transformUniform(std::make_shared<UniformBuffer>(logicalDevice, sizeof(ViewProjectionUniform))),
+    : m_options(options),
+      m_transformUniform(std::make_shared<UniformBuffer>(logicalDevice, sizeof(ViewProjectionUniform))),
       m_lightingDescriptorSet(lightingDescriptorSet),
       m_texture(std::make_shared<Texture2D>(logicalDevice, *commandPool, TextureSource { .path = options.texturePath },
                                             vk::SamplerAddressMode::eClampToEdge))
@@ -127,6 +128,13 @@ namespace vke {
       m_generator = std::make_unique<FoliageGeneratorPipeline>(logicalDevice, options.generatorShader,
                                                                options.generatorPushConstantSize);
     }
+  }
+
+  void FoliagePipeline::recreateScenePipelines(const std::shared_ptr<LogicalDevice>& logicalDevice)
+  {
+    recreate(logicalDevice, createRasterOptions(logicalDevice, m_options,
+                                                m_foliageDescriptorSet->getDescriptorSetLayout(),
+                                                m_lightingDescriptorSet->getDescriptorSetLayout()));
   }
 
   const std::shared_ptr<Texture2D>& FoliagePipeline::getTexture() const

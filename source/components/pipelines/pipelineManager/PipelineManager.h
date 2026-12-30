@@ -61,6 +61,10 @@ namespace vke {
                                            uint32_t location,
                                            PipelineVariant variant = {}) const;
 
+    // Makes every pipeline drawn in the views' scene passes again for LogicalDevice::getSceneSampleCount, retiring the
+    // old ones. The rest are one sample always. Call before anything of the frame binds one.
+    void recreateScenePipelines();
+
     // Once per frame, before any view is recorded.
     void updateDotsPipeline(uint32_t currentFrame) const;
 
@@ -180,6 +184,9 @@ namespace vke {
     // Two-sided, alpha cutout and both (variantIndex)
     std::unordered_map<PipelineType, std::array<std::unique_ptr<GraphicsPipeline>, 3>> m_variantPipelines;
 
+    // What createScenePipeline made each pipeline of, for recreateScenePipelines
+    std::unordered_map<PipelineType, GraphicsPipelineOptions> m_scenePipelineOptions;
+
     std::unique_ptr<RayTracingPipeline> m_rayTracingPipeline;
 
     // By feature bits, the variants that read a G-buffer after those that do not
@@ -191,6 +198,12 @@ namespace vke {
 
     void createGraphicsPipeline(PipelineType pipelineType,
                                 const GraphicsPipelineOptions& graphicsPipelineOptions);
+
+    // createGraphicsPipeline for one drawn in the views' scene passes, which has their sample count
+    void createScenePipeline(PipelineType pipelineType,
+                             const GraphicsPipelineOptions& graphicsPipelineOptions);
+
+    void retirePipeline(std::unique_ptr<GraphicsPipeline>& pipeline) const;
 
     // The alpha cutout variants of a pipeline in alphaCutoutPipelineTypes, from the options of their one-sided one
     void createAlphaCutoutPipelines(PipelineType pipelineType,

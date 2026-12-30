@@ -29,6 +29,9 @@ namespace vke {
     LinePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                  vk::DescriptorSetLayout fogDescriptorSetLayout);
 
+    // Makes the pipelines again for the scene's sample count, retiring the old ones
+    void recreateScenePipelines(const std::shared_ptr<LogicalDevice>& logicalDevice);
+
     // Uploads every mode's lines for the frame, once per frame however many views draw them.
     void upload(uint32_t currentFrame,
                 const LineBatches& lines);
@@ -40,6 +43,8 @@ namespace vke {
     void renderOnTop(const RenderInfo* renderInfo) const;
 
   private:
+    vk::DescriptorSetLayout m_fogDescriptorSetLayout;
+
     GraphicsPipeline m_testedPipeline;
     GraphicsPipeline m_onTopPipeline;
     GraphicsPipeline m_hiddenPipeline;

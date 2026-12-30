@@ -244,7 +244,7 @@ namespace vke::gps {
   inline vk::PipelineMultisampleStateCreateInfo getMultsampleState(const std::shared_ptr<LogicalDevice>& logicalDevice)
   {
     return {
-      .rasterizationSamples = logicalDevice->getPhysicalDevice()->getMsaaSamples(),
+      .rasterizationSamples = logicalDevice->getSceneSampleCount(),
       .sampleShadingEnable = vk::False,
       .minSampleShading = 1.0f,
       .pSampleMask = nullptr,
@@ -256,11 +256,11 @@ namespace vke::gps {
   inline vk::PipelineMultisampleStateCreateInfo getMultsampleStateAlpha(const std::shared_ptr<LogicalDevice>& logicalDevice)
   {
     return {
-      .rasterizationSamples = logicalDevice->getPhysicalDevice()->getMsaaSamples(),
+      .rasterizationSamples = logicalDevice->getSceneSampleCount(),
       .sampleShadingEnable = vk::False,
       .minSampleShading = 1.0f,
       .pSampleMask = nullptr,
-      .alphaToCoverageEnable = vk::True,
+      .alphaToCoverageEnable = logicalDevice->getSceneSampleCount() == vk::SampleCountFlagBits::e1 ? vk::False : vk::True,
       .alphaToOneEnable = vk::False
     };
   }

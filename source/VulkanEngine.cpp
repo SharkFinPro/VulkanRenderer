@@ -343,6 +343,7 @@ namespace vke {
     );
 
     m_renderingManager->setLevelOfDetail(engineConfig.rendering.levelOfDetail);
+    m_renderingManager->setMultisampling(engineConfig.rendering.multisampling);
 
     m_lightingManager = std::make_shared<LightingManager>(m_logicalDevice, engineConfig.rendering.shadowMapLimits);
 
