@@ -422,6 +422,47 @@ namespace {
     }
   }
 
+  // What a caller learns of its write, whichever way the entry goes
+  void checkReceipts(const std::filesystem::path& directory)
+  {
+    using State = vke::CacheReceipt::State;
+
+    vke::JobPool pool(1);
+    const auto cache = openCache(directory, pool);
+    CacheKey newer = s_key;
+    newer.stamp = 43;
+
+    std::array<std::shared_ptr<vke::CacheReceipt>, 6> receipts;
+    std::ranges::generate(receipts, [] { return std::make_shared<vke::CacheReceipt>(); });
+
+    {
+      const BusyWorker busy(pool);
+      cache->write(makeEntry(s_key, { counting(10) }), receipts[0]);
+      check(receipts[0]->getState() == State::waiting, "an entry that waits is not stored yet");
+      cache->write(makeEntry(newer, { counting(20) }), receipts[1]);
+      check(receipts[0]->getState() == State::dropped, "one that another takes the place of never is");
+      cache->write(makeEntry(newer, { counting(20) }), receipts[2]);
+      check(receipts[2]->getState() == State::waiting, "the same again waits with the first");
+    }
+
+    check(waitForCache(*cache), "the cache comes to rest");
+    check(receipts[1]->getState() == State::stored, "an entry that is written is stored");
+    check(receipts[2]->getState() == State::stored, "for everyone who asked");
+
+    {
+      const BusyWorker busy(pool);
+      cache->write(makeEntry(s_key, { counting(10) }), receipts[3]);
+      cache->clear();
+      check(receipts[3]->getState() == State::dropped, "what a clear drops is not");
+      cache->write(makeEntry(s_key, { counting(10) }), receipts[4]);
+      cache->cancel();
+      check(receipts[4]->getState() == State::dropped, "nor what waits when the cache is cancelled");
+    }
+
+    cache->write(makeEntry(s_key, { counting(10) }), receipts[5]);
+    check(receipts[5]->getState() == State::dropped, "nor what comes later");
+  }
+
   // Whoever waits until the cache is not busy must find everything done, not only one of its jobs
   void checkBusy(const std::filesystem::path& directory)
   {
@@ -877,10 +918,12 @@ namespace {
     vke::JobPool pool(1);
     // More than any disk has
     const auto cache = vke::DerivedDataCache::create(directory, gibibyte, pool, 1ull << 62);
-    cache->write(makeEntry(numberedKey(1), { counting(10) }));
+    const auto receipt = std::make_shared<vke::CacheReceipt>();
+    cache->write(makeEntry(numberedKey(1), { counting(10) }), receipt);
     cache->write(makeEntry(numberedKey(2), { counting(10) }));
     check(waitForCache(*cache) && cache->getStatistics().entriesDropped == 2 && fileCount(directory) == 1,
           "nothing is written to a disk that is nearly full");
+    check(receipt->getState() == vke::CacheReceipt::State::dropped, "and its caller learns of it");
     check(cache->find(s_key).has_value(), "but what is there is read");
     cache->cancel();
   }
@@ -1039,6 +1082,7 @@ namespace {
     inDirectory("temporaryFile", checkTemporaryFile);
     inDirectory("store", checkStore);
     inDirectory("waitingWrites", checkWaitingWrites);
+    inDirectory("receipts", checkReceipts);
     inDirectory("busy", checkBusy);
     inDirectory("lostDirectory", checkLostDirectory);
 #ifndef _WIN32

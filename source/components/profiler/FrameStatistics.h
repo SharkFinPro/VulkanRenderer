@@ -82,7 +82,7 @@ namespace vke {
     // of render().
     uint64_t pendingUploadBytes = 0;
 
-    // Which textures gained and lost mip levels
+    // Which textures and models gained and lost levels
     ResidencyStatistics residency;
 
     // Device memory of this process, at the end of the frame's render().
@@ -108,7 +108,11 @@ namespace vke {
       // an image are not in it.
       uint64_t textureResidentBytes = 0;
       uint64_t textureFullBytes = 0;
-      // The part of engineReservedBytes that is free, but only for the images of 2D textures.
+      // The same of the models: the vertices, indices and acceleration structures of the levels of detail they hold, and
+      // about what they would be with every level. The difference is what the memory budget withholds.
+      uint64_t geometryResidentBytes = 0;
+      uint64_t geometryFullBytes = 0;
+      // The part of engineReservedBytes that is free, but only for the images of 2D textures and the geometry of models.
       uint64_t textureSpareBytes = 0;
       // The device-local memory the engine keeps to (EngineConfig::Memory), and how close deviceLocalUsageBytes, or
       // engineDeviceLocalBytes without VK_EXT_memory_budget, is to it.

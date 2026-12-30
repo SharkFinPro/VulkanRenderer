@@ -668,6 +668,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   not finite: level 0 whatever `finestLevel` is. The [picking pass](mouse-picking.md#how-a-pick-is-made) always draws
   level 0 too. Rays meet level 0: BLASes, hit shaders and the static shadow BLAS know no levels
   ([ray query shading](#ray-query-shading) says how the two meet).
+- "Level 0" is the finest level the GPU holds where memory is short, for all of these alike, and an object given a finer
+  one is drawn at that ([geometry residency](resources.md#geometry-residency)).
 
 ## Two-sided objects
 
@@ -778,7 +780,9 @@ both paths show the same background, and a ray traced frame with nothing to trac
   instead, every caster gets its shadow bit back that frame, and the still ones merge again after that gap. An
   application should submit off-screen casters every frame, since a member that is missed once never merges again.
   Volume surfaces, foliage, the cloud and [cut-out](#alpha-cutout) objects are not merged; one that becomes cut out
-  leaves as a moved one does, but may join again once it is not.
+  leaves as a moved one does, but may join again once it is not. When a caster's model gains or loses levels in device
+  memory, others usually follow, so the BLAS is released and nothing merged until 600 frames passed without one
+  (`s_streamedSettleFrames`).
   `EngineConfig::Rendering::mergeStaticShadowCasters` (`RenderingManager::setStaticShadowCasterMerging`) turns it off.
   When there is no memory for the BLAS and its scratch, which a rebuild may first wait for the GPU to get back, the
   casters keep their own instances, whose shadows are the same. They merge again (after settling for 60 frames) once 240
@@ -903,7 +907,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   a point of a coarser level can lie inside the traced surface, which would shadow it in patches and, on a two-sided
   object, whose back faces rays do not skip, reflect it in itself once the way out of it is longer than the 0.1 units
   a reflected ray skips. The shadow rays and the reflected ray of such a pixel therefore start the level's error
-  further along the normal, which is about the pixel error seen from the camera. The error travels as the color
+  further along the normal, which is about the pixel error seen from the camera. Where the rays meet a coarser level
+  too, for lack of memory, both errors count (`tracedLodError`). The error travels as the color
   image's alpha, in steps of a factor of the square root of 2 rounded up (`common/LodError.glsl`, headless test
   `lodSelection`). No other ray starts from the G-buffer, as a view with glass has none. Primary ray queries and the
   ray tracing pipeline start from the model itself.

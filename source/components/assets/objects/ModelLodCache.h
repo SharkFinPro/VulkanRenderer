@@ -5,11 +5,13 @@
 #include "components/assets/cache/CacheFile.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 
 namespace vke {
 
+  class CacheReceipt;
   class CancellationToken;
   class DerivedDataCache;
 
@@ -32,17 +34,21 @@ namespace vke {
                                                         size_t vertexCount,
                                                         size_t indexCount);
 
+  // The receipt may be null
   void cacheLods(DerivedDataCache& cache,
                  const CacheKey& key,
                  size_t vertexCount,
                  size_t indexCount,
-                 const ModelLods& lods);
+                 const ModelLods& lods,
+                 std::shared_ptr<CacheReceipt> receipt = nullptr);
 
   // The levels as generateModelLods makes them, from the cache if it has them and else for it. The cache may be null.
+  // The receipt, if there is one, says when the cache has them; a cancelled call may leave it waiting.
   [[nodiscard]] ModelLods loadModelLods(std::span<const Vertex> vertices,
                                         std::span<const uint32_t> indices,
                                         DerivedDataCache* cache,
-                                        const CancellationToken& cancellation);
+                                        const CancellationToken& cancellation,
+                                        const std::shared_ptr<CacheReceipt>& receipt = nullptr);
 
 } // namespace vke
 

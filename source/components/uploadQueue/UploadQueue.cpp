@@ -64,9 +64,9 @@ namespace vke {
 
     m_recorder.record(commandBuffer, m_recording, rayTracing);
 
-    if (std::ranges::any_of(m_recording, [](const UploadRequest& request) { return request.blas.has_value(); }))
+    if (std::ranges::any_of(m_recording, [](const UploadRequest& request) { return request.blas || request.compaction; }))
     {
-      recordBlasBuilds(commandBuffer);
+      recordBlasWork(commandBuffer);
     }
 
     retireRecorded();
@@ -121,46 +121,23 @@ namespace vke {
     return m_schedule.pendingBytes();
   }
 
-  void UploadQueue::recordBlasBuilds(const CommandBuffer& commandBuffer) const
+  void UploadQueue::recordBlasWork(const CommandBuffer& commandBuffer) const
   {
     for (const UploadRequest& request : m_recording)
     {
-      if (!request.blas)
+      if (request.compaction)
       {
-        continue;
+        commandBuffer.copyAccelerationStructure({
+          .src = request.compaction->source,
+          .dst = request.compaction->destination,
+          .mode = vk::CopyAccelerationStructureModeKHR::eCompact
+        });
       }
 
-      const UploadBlasBuild& build = *request.blas;
-
-      vk::AccelerationStructureGeometryTrianglesDataKHR trianglesData {};
-      trianglesData.vertexFormat = vk::Format::eR32G32B32Sfloat;
-      trianglesData.vertexData.deviceAddress = build.vertexAddress;
-      trianglesData.vertexStride = build.vertexStride;
-      trianglesData.maxVertex = build.maxVertex;
-      trianglesData.indexType = vk::IndexType::eUint32;
-      trianglesData.indexData.deviceAddress = build.indexAddress;
-
-      vk::AccelerationStructureGeometryKHR geometry {};
-      geometry.geometryType = vk::GeometryTypeKHR::eTriangles;
-      geometry.geometry.triangles = trianglesData;
-      geometry.flags = vk::GeometryFlagBitsKHR::eOpaque;
-
-      vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {};
-      buildGeometryInfo.type = vk::AccelerationStructureTypeKHR::eBottomLevel;
-      buildGeometryInfo.flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace;
-      buildGeometryInfo.geometryCount = 1;
-      buildGeometryInfo.pGeometries = &geometry;
-      buildGeometryInfo.dstAccelerationStructure = build.destination;
-      buildGeometryInfo.scratchData.deviceAddress = build.scratchAddress;
-
-      const vk::AccelerationStructureBuildRangeInfoKHR buildRangeInfo {
-        .primitiveCount = build.primitiveCount,
-        .primitiveOffset = 0,
-        .firstVertex = 0,
-        .transformOffset = 0
-      };
-
-      commandBuffer.buildAccelerationStructure(buildGeometryInfo, &buildRangeInfo);
+      if (request.blas)
+      {
+        recordBlasBuild(commandBuffer, *request.blas);
+      }
     }
 
     const vk::MemoryBarrier2 barrier {
@@ -178,6 +155,55 @@ namespace vke {
     };
 
     commandBuffer.pipelineBarrier(dependencyInfo);
+
+    // Read after the builds, so behind the barrier
+    for (const UploadRequest& request : m_recording)
+    {
+      if (request.blas && request.blas->compactedSizeQuery)
+      {
+        commandBuffer.writeCompactedSize(request.blas->destination, request.blas->compactedSizeQuery, 0);
+      }
+    }
+  }
+
+  void UploadQueue::recordBlasBuild(const CommandBuffer& commandBuffer,
+                                    const UploadBlasBuild& build)
+  {
+    vk::AccelerationStructureGeometryTrianglesDataKHR trianglesData {};
+    trianglesData.vertexFormat = vk::Format::eR32G32B32Sfloat;
+    trianglesData.vertexData.deviceAddress = build.vertexAddress;
+    trianglesData.vertexStride = build.vertexStride;
+    trianglesData.maxVertex = build.maxVertex;
+    trianglesData.indexType = vk::IndexType::eUint32;
+    trianglesData.indexData.deviceAddress = build.indexAddress;
+
+    vk::AccelerationStructureGeometryKHR geometry {};
+    geometry.geometryType = vk::GeometryTypeKHR::eTriangles;
+    geometry.geometry.triangles = trianglesData;
+    geometry.flags = vk::GeometryFlagBitsKHR::eOpaque;
+
+    vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {};
+    buildGeometryInfo.type = vk::AccelerationStructureTypeKHR::eBottomLevel;
+    buildGeometryInfo.flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace;
+
+    if (build.compactedSizeQuery)
+    {
+      buildGeometryInfo.flags |= vk::BuildAccelerationStructureFlagBitsKHR::eAllowCompaction;
+    }
+
+    buildGeometryInfo.geometryCount = 1;
+    buildGeometryInfo.pGeometries = &geometry;
+    buildGeometryInfo.dstAccelerationStructure = build.destination;
+    buildGeometryInfo.scratchData.deviceAddress = build.scratchAddress;
+
+    const vk::AccelerationStructureBuildRangeInfoKHR buildRangeInfo {
+      .primitiveCount = build.primitiveCount,
+      .primitiveOffset = 0,
+      .firstVertex = 0,
+      .transformOffset = 0
+    };
+
+    commandBuffer.buildAccelerationStructure(buildGeometryInfo, &buildRangeInfo);
   }
 
   void UploadQueue::retireRecorded()

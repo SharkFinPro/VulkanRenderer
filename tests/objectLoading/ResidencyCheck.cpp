@@ -1,7 +1,7 @@
 #include "ResidencyCheck.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
-#include <source/components/assets/residency/TextureResidencyManager.h>
+#include <source/components/assets/residency/ResidencyManager.h>
 #include <source/components/assets/textures/Texture2D.h>
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/components/profiler/Profiler.h>

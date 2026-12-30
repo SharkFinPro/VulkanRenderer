@@ -356,9 +356,8 @@ namespace {
   {
     checkStatements(VKE_SHADERS, { { "rayTracing/IndexRef.glsl", "uint indices[];" } });
     checkStatements(std::filesystem::path(VKE_RENDERER_3D) / "../../assets/objects", {
-      { "Model.cpp", "bindIndexBuffer(*m_indexBuffer, 0, vk::IndexType::eUint32);" },
-      { "Model.cpp", "bindIndexBuffer(*m_lodBuffer.buffer, 0, vk::IndexType::eUint32);" },
-      { "Model.cpp", ".indexType = vk::IndexType::eUint32," }
+      { "Model.cpp", "bindIndexBuffer(apart ? *m_buffers.lodIndices : *m_buffers.indices, 0, vk::IndexType::eUint32);" },
+      { "ModelBuffers.cpp", ".indexType = vk::IndexType::eUint32," }
     });
   }
 

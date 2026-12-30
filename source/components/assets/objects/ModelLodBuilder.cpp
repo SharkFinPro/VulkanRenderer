@@ -1,6 +1,6 @@
 #include "ModelLodBuilder.h"
 #include "Model.h"
-#include "ModelLodCache.h"
+#include "components/assets/cache/DerivedDataCache.h"
 #include "components/uploadQueue/UploadQueue.h"
 #include "utilities/UploadSchedule.h"
 #include <algorithm>
@@ -21,11 +21,6 @@ namespace vke {
     // are there the surface has holes, while a model without levels only costs more to draw
     constexpr int jobPriority = std::numeric_limits<int>::min();
 
-    [[nodiscard]] size_t triangleCount(const Model& model)
-    {
-      return model.getIndices().size() / 3;
-    }
-
     // Half of the workers at most, so that the engine's other jobs find a free one while models take seconds each. With
     // a single worker they do wait for the model it is on.
     [[nodiscard]] size_t maxBuilds(const JobPool& pool)
@@ -33,13 +28,12 @@ namespace vke {
       return std::max<size_t>(pool.workerCount() / 2, 1);
     }
 
-    [[nodiscard]] ModelLods tryLoad(const ModelGeometry& geometry,
-                                    DerivedDataCache* cache,
-                                    const CancellationToken& cancellation)
+    [[nodiscard]] MadeLevels tryMake(const ModelSource& source,
+                                     const CancellationToken& cancellation)
     {
       try
       {
-        return loadModelLods(geometry.vertices, geometry.indices, cache, cancellation);
+        return makeLevels(source, cancellation);
       }
       catch (const std::exception& e)
       {
@@ -53,11 +47,9 @@ namespace vke {
   } // namespace
 
   ModelLodBuilder::ModelLodBuilder(std::weak_ptr<JobPool> jobPool,
-                                   std::shared_ptr<UploadQueue> uploadQueue,
-                                   std::shared_ptr<DerivedDataCache> cache)
+                                   std::shared_ptr<UploadQueue> uploadQueue)
     : m_jobPool(std::move(jobPool)),
       m_uploadQueue(std::move(uploadQueue)),
-      m_cache(std::move(cache)),
       m_results(std::make_shared<CompletionQueue<Result>>())
   {
   }
@@ -69,7 +61,13 @@ namespace vke {
 
   void ModelLodBuilder::add(const std::shared_ptr<Model>& model)
   {
-    if (triangleCount(*model) < s_minModelLodTriangles)
+    if (model->hasLevels())
+    {
+      awaitCache(model);
+      return;
+    }
+
+    if (model->getTriangleCount() < s_minModelLodTriangles)
     {
       return;
     }
@@ -99,7 +97,46 @@ namespace vke {
       uploadFinished();
     }
 
+    if (!m_storing.empty())
+    {
+      releaseStored();
+    }
+
     startBuilds();
+  }
+
+  void ModelLodBuilder::awaitCache(const std::shared_ptr<Model>& model)
+  {
+    if (model->m_sourceHold.receipt)
+    {
+      m_storing.push_back({ .model = model, .receipt = model->m_sourceHold.receipt });
+    }
+  }
+
+  void ModelLodBuilder::releaseStored()
+  {
+    std::erase_if(m_storing, [this](const Storing& storing) {
+      if (storing.receipt->getState() == CacheReceipt::State::waiting)
+      {
+        return false;
+      }
+
+      if (const std::shared_ptr<Model> model = storing.model.lock())
+      {
+        freeLater(model->releaseSource());
+      }
+
+      return true;
+    });
+  }
+
+  template <typename T>
+  void ModelLodBuilder::freeLater(T freed) const
+  {
+    if (const std::shared_ptr<JobPool> pool = m_jobPool.lock())
+    {
+      pool->submit(Job([freed = std::move(freed)] {}), jobPriority);
+    }
   }
 
   void ModelLodBuilder::cancel() const
@@ -130,7 +167,7 @@ namespace vke {
 
       if (model)
       {
-        if (!m_builds.empty() && m_trianglesInFlight + triangleCount(*model) > maxTrianglesInFlight)
+        if (!m_builds.empty() && m_trianglesInFlight + model->getTriangleCount() > maxTrianglesInFlight)
         {
           return;
         }
@@ -145,13 +182,13 @@ namespace vke {
   void ModelLodBuilder::startBuild(JobPool& pool,
                                    const std::shared_ptr<Model>& model)
   {
-    Build build { .id = ++m_nextId, .model = model, .triangles = triangleCount(*model) };
+    Build build { .id = ++m_nextId, .model = model, .triangles = model->getTriangleCount() };
 
     // The pool drops a job it was told is cancelled without running it, so the job checks the token itself: every one
     // that runs reports a result, which is what ends the build
-    pool.submit(Job([id = build.id, geometry = model->getGeometry(), cancellation = build.cancellation,
-                     results = m_results, cache = m_cache] {
-      results->push({ .id = id, .lods = tryLoad(*geometry, cache.get(), cancellation) });
+    pool.submit(Job([id = build.id, source = model->getSource(), cancellation = build.cancellation,
+                     results = m_results] {
+      results->push({ .id = id, .made = tryMake(source, cancellation) });
     }), jobPriority);
 
     m_trianglesInFlight += build.triangles;
@@ -183,7 +220,8 @@ namespace vke {
 
   bool ModelLodBuilder::uploadFirst()
   {
-    const auto& [id, lods] = m_finished.front();
+    const auto& [id, made] = m_finished.front();
+    const ModelLods& lods = made.lods;
     const std::shared_ptr<Model> model = std::ranges::find(m_builds, id, &Build::id)->model.lock();
 
     if (!model || lods.levels.empty())
@@ -203,7 +241,7 @@ namespace vke {
     }
 
     // Without memory for them the model draws whole
-    if (!model->uploadLods(lods, m_uploadedIndices, count, *m_uploadQueue))
+    if (!model->uploadLods(made, m_uploadedIndices, count, *m_uploadQueue))
     {
       return true;
     }
@@ -217,14 +255,19 @@ namespace vke {
   {
     const auto build = std::ranges::find(m_builds, m_finished.front().id, &Build::id);
 
+    MadeLevels& made = m_finished.front().made;
+
+    if (const std::shared_ptr<Model> model = build->model.lock())
+    {
+      // Nothing was made without memory for it, and it is not tried again
+      model->settleSource(made);
+      awaitCache(model);
+    }
+
     m_trianglesInFlight -= build->triangles;
     m_builds.erase(build);
 
-    // Giving back tens of megabytes takes milliseconds, so a worker does it
-    if (const std::shared_ptr<JobPool> pool = m_jobPool.lock())
-    {
-      pool->submit(Job([lods = std::move(m_finished.front().lods)] {}), jobPriority);
-    }
+    freeLater(std::move(made));
 
     m_finished.pop_front();
     m_uploadedIndices = 0;

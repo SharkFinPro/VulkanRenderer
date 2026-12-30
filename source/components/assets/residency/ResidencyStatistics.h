@@ -5,18 +5,20 @@
 
 namespace vke {
 
-  // What the residency manager did in a frame, and how the textures stood when it last went over all of them, which
-  // takes a few frames with many
+  // What the residency manager did in a frame, and how the textures and models stood when it last went over all of them,
+  // which takes a few frames with many
   struct ResidencyStatistics {
-    // Textures asked to gain and to lose mip levels in this frame, and the bytes of the levels to gain
+    // Asked to gain and to lose levels in this frame, and the bytes of the levels to gain
     uint32_t refined = 0;
     uint32_t shrunk = 0;
     uint64_t refineBytes = 0;
-    // Textures in view that hold fewer levels than they were drawn with lately, and the most levels one lacks
+    // Those in view that hold fewer levels than they were drawn with lately, and the most levels one lacks
     uint32_t belowDemand = 0;
     uint32_t worstShortfall = 0;
-    // How many levels every texture goes without, as what the draws ask for does not fit in the budget. The first is
-    // only the one held ahead of demand.
+    // Objects drawn at a coarser level of detail in the frame before than was chosen for them, as their model lacks that
+    uint32_t coarserObjects = 0;
+    // How many levels each goes without, as what the draws ask for does not fit in the budget. The first is only the one
+    // held ahead of demand. From the second on models go without one fewer than textures.
     uint32_t withheldLevels = 0;
   };
 

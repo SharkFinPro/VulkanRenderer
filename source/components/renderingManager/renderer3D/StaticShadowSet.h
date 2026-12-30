@@ -34,6 +34,10 @@ namespace vke {
     // Frames a caster holds still before it can be merged, and the fewest between rebuilds that only add casters
     static constexpr uint64_t s_settleFrames = 60;
 
+    // Frames after a model gained or lost levels of detail in which nothing is merged. While some do, others follow, and
+    // each would have the BLAS built again.
+    static constexpr uint64_t s_streamedSettleFrames = 600;
+
     // Merging copies each caster's triangles, which instancing shares, so this bounds the memory and the rebuild time.
     // Casters that don't fit keep their own instances. It also stays under every device's per-BLAS limits.
     static constexpr uint64_t s_maxMergedTriangles = 1u << 21;
@@ -54,6 +58,11 @@ namespace vke {
       }
 
       removed |= forgetUnseen();
+
+      if (isStreaming())
+      {
+        return stopMerging(removed);
+      }
 
       // A burst: none turns restless for this, and they merge again once the usual gap has passed
       if (removed && !gapHasPassed())
@@ -110,6 +119,11 @@ namespace vke {
         inserted = true;
       }
 
+      if (!inserted && entry.model == caster.model && entry.triangleCount != caster.triangleCount)
+      {
+        m_streamedFrame = m_frame;
+      }
+
       // Not a move: a caster that turns cut out leaves, and may merge again once it is opaque and has settled
       if (!inserted && entry.alphaCutout != caster.alphaCutout)
       {
@@ -119,6 +133,7 @@ namespace vke {
       }
 
       entry.alphaCutout = caster.alphaCutout;
+      entry.triangleCount = caster.triangleCount;
 
       if (inserted || differs(entry, caster))
       {
@@ -126,7 +141,6 @@ namespace vke {
         entry.lifetime = caster.lifetime;
         entry.model = caster.model;
         entry.matrix = caster.matrix;
-        entry.triangleCount = caster.triangleCount;
         entry.castsShadows = caster.castsShadows;
         entry.stillSince = m_frame;
       }
@@ -167,6 +181,25 @@ namespace vke {
     [[nodiscard]] bool gapHasPassed() const
     {
       return m_frame - m_lastRebuild >= s_settleFrames;
+    }
+
+    [[nodiscard]] bool isStreaming() const
+    {
+      return m_streamedFrame > 0 && m_frame - m_streamedFrame < s_streamedSettleFrames;
+    }
+
+    // Returns whether any were merged
+    [[nodiscard]] bool stopMerging(const bool removed)
+    {
+      if (!removed && countMergedTriangles() == 0)
+      {
+        return false;
+      }
+
+      unmergeAll();
+      m_lastRebuild = m_frame;
+
+      return true;
     }
 
     [[nodiscard]] uint64_t countMergedTriangles() const
@@ -258,6 +291,8 @@ namespace vke {
 
     uint64_t m_frame = 0;
     uint64_t m_lastRebuild = 0;
+    // The last in which a model had other levels than before, 0 for none
+    uint64_t m_streamedFrame = 0;
   };
 
 } // namespace vke

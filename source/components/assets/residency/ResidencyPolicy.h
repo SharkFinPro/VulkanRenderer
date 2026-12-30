@@ -7,8 +7,8 @@
 #include <cstdint>
 
 // The rules of what the GPU holds of an asset that comes in levels, each a multiple of the one before: how many levels
-// it should have, and who gains and loses first. Engine independent, and knows no textures: checked by the
-// textureResidency headless test.
+// it should have, and who gains and loses first. Engine independent, and knows neither textures nor models: checked by
+// the textureResidency headless test.
 
 namespace vke {
 
@@ -41,7 +41,7 @@ namespace vke {
   inline constexpr uint8_t s_sourceRetryDoublings = 4;
 
   // More than any asset has
-  inline constexpr uint32_t s_maxWithheldLevels = 16;
+  inline constexpr uint32_t s_maxWithheldLevels = 18;
 
   // Who decides how many levels an asset has
   enum class ResidencyControl : uint8_t {
@@ -89,10 +89,20 @@ namespace vke {
     uint8_t floorLevels = 0;
     // Each level is 2^stepShift times as large as the one before: 2 for the mip levels of a texture
     uint8_t stepShift = 2;
+    // How many of the levels withheld from others it keeps, once all go without the one ahead of demand
+    uint8_t spared = 0;
+    // What it takes at each number of levels from 0 to levels, for one whose levels have no fixed step; null for the
+    // others. The owner of the asset keeps it for as long as the asset is planned for.
+    const uint64_t* bytesByLevels = nullptr;
 
     // Near enough for a budget: exact while every level is that much larger than the rest
     [[nodiscard]] constexpr uint64_t bytesOf(const uint32_t count) const
     {
+      if (bytesByLevels != nullptr)
+      {
+        return bytesByLevels[std::min<uint32_t>(count, levels)];
+      }
+
       return count >= levels ? bytes : bytes >> std::min(stepShift * (levels - count), 63u);
     }
   };
@@ -168,7 +178,9 @@ namespace vke {
 
     const uint32_t ahead = demand.levels + 1u;
     const bool shown = demand.seen || demand.reservedLevels > 0;
-    const uint32_t without = withheld > 0 && !shown ? withheld + 1 : withheld;
+    // The first level withheld is the one ahead, which nobody sees go
+    const uint32_t shared = withheld > 1 ? std::max(withheld - std::min<uint32_t>(size.spared, withheld), 1u) : withheld;
+    const uint32_t without = shared > 0 && !shown ? shared + 1 : shared;
 
     return std::clamp<uint32_t>(ahead - std::min(ahead, without), size.floorLevels, size.maxLevels);
   }

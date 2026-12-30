@@ -8,6 +8,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/cache/CacheFile.h
     components/assets/cache/DerivedDataCache.cpp
     components/assets/cache/DerivedDataCache.h
+    components/assets/cache/LittleEndian.h
     components/assets/cache/RegularFile.cpp
     components/assets/cache/RegularFile.h
 
@@ -27,10 +28,14 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/Mesh.h
     components/assets/objects/Model.cpp
     components/assets/objects/Model.h
+    components/assets/objects/ModelBuffers.cpp
+    components/assets/objects/ModelBuffers.h
     components/assets/objects/ModelImport.cpp
     components/assets/objects/ModelImport.h
     components/assets/objects/ModelIOSystem.cpp
     components/assets/objects/ModelIOSystem.h
+    components/assets/objects/ModelLevels.cpp
+    components/assets/objects/ModelLevels.h
     components/assets/objects/ModelLod.cpp
     components/assets/objects/ModelLod.h
     components/assets/objects/ModelLodBuilder.cpp
@@ -39,6 +44,13 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/ModelLodCache.h
     components/assets/objects/ModelReference.cpp
     components/assets/objects/ModelReference.h
+    components/assets/objects/ModelSource.cpp
+    components/assets/objects/ModelSource.h
+    components/assets/objects/ModelStreamer.cpp
+    components/assets/objects/ModelStreamer.h
+    components/assets/objects/ModelStreaming.h
+    components/assets/objects/PackedModelCache.cpp
+    components/assets/objects/PackedModelCache.h
     components/assets/objects/RenderObject.cpp
     components/assets/objects/RenderObject.h
     components/assets/objects/VertexSnap.cpp
@@ -65,11 +77,13 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/particleSystems/SmokeSystem.h
 
     # Residency
+    components/assets/residency/PendingAssets.h
+    components/assets/residency/ResidencyManager.cpp
+    components/assets/residency/ResidencyManager.h
     components/assets/residency/ResidencyPlanner.cpp
     components/assets/residency/ResidencyPlanner.h
     components/assets/residency/ResidencyPolicy.h
     components/assets/residency/ResidencyStatistics.h
-    components/assets/residency/TextureResidencyManager.cpp
     components/assets/residency/TextureResidencyManager.h
 
     # Textures
@@ -419,6 +433,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/FrameLimiter.h
   utilities/Frustum.cpp
   utilities/Frustum.h
+  utilities/GeometryDemand.h
   utilities/Hash64.h
   utilities/Images.cpp
   utilities/Images.h

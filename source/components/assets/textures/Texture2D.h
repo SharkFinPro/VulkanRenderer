@@ -41,7 +41,7 @@ namespace vke {
   };
 
   // A texture from an image file with a full mip chain, of which the GPU holds the coarsest levels: all of them, unless
-  // TextureResidencyManager or AssetManager::setResidentMips says otherwise. The image has exactly those levels, so a
+  // ResidencyManager or AssetManager::setResidentMips says otherwise. The image has exactly those levels, so a
   // sampler can reach no other, and the memory of the rest is free. Changing them replaces the image (TextureStreamer).
   class Texture2D final : public Texture {
   public:
@@ -89,7 +89,7 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
-    friend class TextureResidencyManager;
+    friend class ResidencyManager;
     friend class TextureStreamer;
 
     // The image that takes the texture's place once everything is in it
@@ -117,7 +117,7 @@ namespace vke {
     ResidentMipsStatus m_residentMipsStatus = ResidentMipsStatus::none;
     uint64_t m_changeId = 0;
 
-    // TextureResidencyManager's, for a texture that AssetManager loaded
+    // ResidencyManager's, for a texture that AssetManager loaded
     uint32_t m_residencyIndex = 0;
 
     // The steps of a change of the resident levels, for TextureStreamer. Until finishChange the texture shows what it

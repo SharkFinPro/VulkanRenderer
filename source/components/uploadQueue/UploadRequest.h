@@ -14,7 +14,7 @@ namespace vke {
 
   class LogicalDevice;
 
-  // Shared by an upload's owner (a Mesh, a Texture2D, or a Model for its levels of detail) and the queue, which holds it
+  // Shared by an upload's owner (a Mesh, a Texture2D, or a Model for its levels) and the queue, which holds it
   // weakly: an owner that is gone by the time its request would be recorded has its request dropped, so the queue never
   // writes into destroyed resources.
   struct UploadState {
@@ -62,6 +62,15 @@ namespace vke {
     PooledMemory scratchMemory;
     vk::raii::Buffer scratchBuffer = nullptr;
     vk::DeviceAddress scratchAddress = 0;
+    // Has the build allow compaction, and its compacted size written to the pool's only query after it. Null for one
+    // that stays as it is built.
+    vk::QueryPool compactedSizeQuery;
+  };
+
+  // Copies a bottom-level acceleration structure that allows compaction, built in an earlier frame, to a smaller one
+  struct UploadBlasCompaction {
+    vk::AccelerationStructureKHR source;
+    vk::AccelerationStructureKHR destination;
   };
 
   // The most an upload that is waited for stages at once. A larger staging buffer would get device memory of its own
@@ -77,6 +86,7 @@ namespace vke {
     std::vector<UploadCopy> copies;
     std::optional<UploadImage> image;
     std::optional<UploadBlasBuild> blas;
+    std::optional<UploadBlasCompaction> compaction;
     std::weak_ptr<UploadState> owner;
     // Whether the owner is ready once this was recorded: not for a part of an upload with more to come. Requests are
     // recorded in the order they were enqueued, so the last part's copies are never ahead of the others.
