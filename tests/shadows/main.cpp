@@ -460,26 +460,9 @@ namespace {
     view.setPostProcessSettings(settings);
   }
 
-} // namespace
-
-int main(int argc,
-         char** argv)
-{
-  takeCacheFlag(argc, argv);
-
-  try
-  {
-    // --light-range R gives every light that range (0 = none); --sun adds a directional light, whose cascade count and
-    // shadow distance --cascades N (1 to 4) and --shadow-distance D set (0 keeps the light's default) and whose angle
-    // above the horizon --sun-elevation DEG (up to 90) sets; --shadow-bias C,S,N sets every light's shadow bias;
-    // --shadow-filter R sets the radius, in shadow map texels, of every light's shadow filter (0 = one sample);
-    // --raster turns ray tracing off; --second-view adds a view far from the first, with a camera of its own, that
-    // looks at a pillar whose sun shadow only that view's cascades reach; --tonemap clamp|reinhard|aces|neutral picks
-    // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
-    // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
-    // --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view NAME (velocity,
-    // gbufferNormal...) shows a buffer; --forward shades the views forward
-    PostFlags postFlags;
+  // What every flag sets
+  struct Options {
+    PostFlags post;
     bool raster = false;
     bool secondView = false;
     float lightRange = 0.0f;
@@ -488,92 +471,119 @@ int main(int argc,
     float shadowDistance = 0.0f;
     vke::ShadowBias shadowBias;
     float shadowFilterRadius = vke::s_defaultShadowFilterRadius;
-    glm::vec3 sunDirection(0.4f, -1.0f, 0.3f);
+    glm::vec3 sunDirection { 0.4f, -1.0f, 0.3f };
+  };
+
+  int parseCascadeCount(const std::string& text)
+  {
+    const int cascades = std::stoi(text);
+
+    if (cascades < 1 || cascades > 4)
+    {
+      throw std::invalid_argument("--cascades must be from 1 to 4");
+    }
+
+    return cascades;
+  }
+
+  float parseShadowDistance(const std::string& text)
+  {
+    const float distance = std::stof(text);
+
+    if (!(distance > 0.0f))
+    {
+      throw std::invalid_argument("--shadow-distance must be greater than 0");
+    }
+
+    return distance;
+  }
+
+  // Reads --sun, --raster or --second-view; false when flag is another one
+  bool parseSwitchFlag(const std::string& flag,
+                       Options& options)
+  {
+    if (flag == "--sun")
+    {
+      options.sun = true;
+    }
+    else if (flag == "--raster")
+    {
+      options.raster = true;
+    }
+    else if (flag == "--second-view")
+    {
+      options.secondView = true;
+    }
+    else
+    {
+      return false;
+    }
+
+    return true;
+  }
+
+  // Reads the light and shadow flags that take a value; anything else is ignored
+  void parseLightFlag(const int argc,
+                      char** argv,
+                      int& i,
+                      Options& options)
+  {
+    const std::string flag = argv[i];
+
+    if (flag == "--light-range")
+    {
+      options.lightRange = std::stof(flagValue(argc, argv, i));
+    }
+    else if (flag == "--cascades")
+    {
+      options.cascades = parseCascadeCount(flagValue(argc, argv, i));
+    }
+    else if (flag == "--shadow-distance")
+    {
+      options.shadowDistance = parseShadowDistance(flagValue(argc, argv, i));
+    }
+    else if (flag == "--shadow-bias")
+    {
+      options.shadowBias = parseShadowBias(flagValue(argc, argv, i));
+    }
+    else if (flag == "--shadow-filter")
+    {
+      options.shadowFilterRadius = parseShadowFilterRadius(flagValue(argc, argv, i));
+    }
+    else if (flag == "--sun-elevation")
+    {
+      options.sunDirection = parseSunDirection(flagValue(argc, argv, i));
+    }
+  }
+
+  // --light-range R gives every light that range (0 = none); --sun adds a directional light, whose cascade count and
+  // shadow distance --cascades N (1 to 4) and --shadow-distance D set (0 keeps the light's default) and whose angle
+  // above the horizon --sun-elevation DEG (up to 90) sets; --shadow-bias C,S,N sets every light's shadow bias;
+  // --shadow-filter R sets the radius, in shadow map texels, of every light's shadow filter (0 = one sample);
+  // --raster turns ray tracing off; --second-view adds a view far from the first, with a camera of its own, that
+  // looks at a pillar whose sun shadow only that view's cascades reach; --tonemap clamp|reinhard|aces|neutral picks
+  // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
+  // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
+  // --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view NAME (velocity,
+  // gbufferNormal...) shows a buffer; --forward shades the views forward
+  Options parseOptions(const int argc,
+                       char** argv)
+  {
+    Options options;
+
     for (int i = 1; i < argc; i++)
     {
-      if (parsePostFlags(argc, argv, i, postFlags))
+      if (!parsePostFlags(argc, argv, i, options.post) && !parseSwitchFlag(argv[i], options))
       {
-        continue;
-      }
-
-      if (std::string(argv[i]) == "--sun")
-      {
-        sun = true;
-      }
-      else if (std::string(argv[i]) == "--raster")
-      {
-        raster = true;
-      }
-      else if (std::string(argv[i]) == "--second-view")
-      {
-        secondView = true;
-      }
-      else if (std::string(argv[i]) == "--light-range")
-      {
-        if (i + 1 >= argc)
-        {
-          throw std::invalid_argument("--light-range needs a value");
-        }
-
-        lightRange = std::stof(argv[++i]);
-      }
-      else if (std::string(argv[i]) == "--cascades")
-      {
-        if (i + 1 >= argc)
-        {
-          throw std::invalid_argument("--cascades needs a value");
-        }
-
-        cascades = std::stoi(argv[++i]);
-
-        if (cascades < 1 || cascades > 4)
-        {
-          throw std::invalid_argument("--cascades must be from 1 to 4");
-        }
-      }
-      else if (std::string(argv[i]) == "--shadow-distance")
-      {
-        if (i + 1 >= argc)
-        {
-          throw std::invalid_argument("--shadow-distance needs a value");
-        }
-
-        shadowDistance = std::stof(argv[++i]);
-
-        if (!(shadowDistance > 0.0f))
-        {
-          throw std::invalid_argument("--shadow-distance must be greater than 0");
-        }
-      }
-      else if (std::string(argv[i]) == "--shadow-bias")
-      {
-        if (i + 1 >= argc)
-        {
-          throw std::invalid_argument("--shadow-bias needs a value");
-        }
-
-        shadowBias = parseShadowBias(argv[++i]);
-      }
-      else if (std::string(argv[i]) == "--shadow-filter")
-      {
-        if (i + 1 >= argc)
-        {
-          throw std::invalid_argument("--shadow-filter needs a value");
-        }
-
-        shadowFilterRadius = parseShadowFilterRadius(argv[++i]);
-      }
-      else if (std::string(argv[i]) == "--sun-elevation")
-      {
-        if (i + 1 >= argc)
-        {
-          throw std::invalid_argument("--sun-elevation needs a value");
-        }
-
-        sunDirection = parseSunDirection(argv[++i]);
+        parseLightFlag(argc, argv, i, options);
       }
     }
 
+    return options;
+  }
+
+  vke::EngineConfig createEngineConfig(const bool raster)
+  {
     const vke::EngineConfig engineConfig {
       .window {
         .width = 800,
@@ -589,56 +599,95 @@ int main(int argc,
       }
     };
 
-    vke::VulkanEngine renderer(testConfig(engineConfig));
+    return testConfig(engineConfig);
+  }
 
-    const auto sceneView = renderer.getRenderingManager()->createView({
+  struct Views {
+    std::shared_ptr<vke::View> scene;
+    // None without --second-view
+    std::shared_ptr<vke::View> second;
+  };
+
+  Views createViews(const vke::VulkanEngine& renderer,
+                    const Options& options)
+  {
+    Views views;
+
+    views.scene = renderer.getRenderingManager()->createView({
       .name = "Scene View",
-      .camera = viewCamera(postFlags, renderer),
-      .shading = postFlags.shading,
-      .postProcess = postFlags.settings
+      .camera = viewCamera(options.post, renderer),
+      .shading = options.post.shading,
+      .postProcess = options.post.settings
     });
 
     // A camera of its own, 190 units from the first view's, looking along +z at the pillar of setupScene
-    std::shared_ptr<vke::View> secondViewHandle;
-
-    if (secondView)
+    if (options.secondView)
     {
       const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{ .position = { 153.0f, -6.0f, 108.0f } });
 
-      secondViewHandle = renderer.getRenderingManager()->createView(
-        { .name = "Second View", .camera = camera, .shading = postFlags.shading, .postProcess = postFlags.settings });
+      views.second = renderer.getRenderingManager()->createView(
+        { .name = "Second View", .camera = camera, .shading = options.post.shading,
+          .postProcess = options.post.settings });
 
       // Half the window, so the view is wide enough to show the pillar and its shadow
       renderer.getImGuiInstance()->setRightDockPercent(0.5f);
     }
 
+    return views;
+  }
+
+  // Until the window is closed
+  void runFrames(vke::VulkanEngine& renderer,
+                 vke::View& sceneView,
+                 const Options& options,
+                 const std::vector<std::shared_ptr<vke::RenderObject>>& objects,
+                 const std::vector<std::shared_ptr<vke::Light>>& lights,
+                 MotionProps& motionProps)
+  {
     const auto gui = renderer.getImGuiInstance();
-
-    ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
-
-    std::vector<std::shared_ptr<vke::RenderObject>> objects;
-    std::vector<std::shared_ptr<vke::Light>> lights;
-    setupScene(renderer, objects, lights, lightRange, sun, cascades, shadowDistance, shadowBias, shadowFilterRadius, sunDirection,
-               secondView);
-
-    MotionProps motionProps = createMotionProps(renderer, postFlags);
-
     int frame = 0;
 
     while (renderer.isActive())
     {
       // A window docks once the dockspace has its first layout
-      if (secondView && frame == 2)
+      if (options.secondView && frame == 2)
       {
         gui->dockRight("Second View");
       }
 
-      animateScene(postFlags, *sceneView, objects, motionProps, renderer, frame);
+      animateScene(options.post, sceneView, objects, motionProps, renderer, frame);
 
-      toggleEffectsEvery(*sceneView, postFlags, frame++);
+      toggleEffectsEvery(sceneView, options.post, frame++);
 
       renderScene(renderer, gui, objects, lights);
     }
+  }
+
+} // namespace
+
+int main(int argc,
+         char** argv)
+{
+  takeCacheFlag(argc, argv);
+
+  try
+  {
+    const Options options = parseOptions(argc, argv);
+
+    vke::VulkanEngine renderer(createEngineConfig(options.raster));
+
+    const Views views = createViews(renderer, options);
+
+    ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
+
+    std::vector<std::shared_ptr<vke::RenderObject>> objects;
+    std::vector<std::shared_ptr<vke::Light>> lights;
+    setupScene(renderer, objects, lights, options.lightRange, options.sun, options.cascades, options.shadowDistance,
+               options.shadowBias, options.shadowFilterRadius, options.sunDirection, options.secondView);
+
+    MotionProps motionProps = createMotionProps(renderer, options.post);
+
+    runFrames(renderer, *views.scene, options, objects, lights, motionProps);
   }
   catch (const std::exception& e)
   {
