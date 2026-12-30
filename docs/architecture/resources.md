@@ -329,8 +329,8 @@ neighboring pixels, over all uses of a texture in a frame:
   lookup or an allocation, and not at all in frames where the manager has nothing to decide (`beginTextureDemand`).
 - What the application does not draw demands nothing. One that culls objects itself has their textures fall to the floor
   when memory is short, and should pin or preload those that come into view at once.
-- The nearest point of an object is as good as the camera for a model it is inside of, such as a landscape in one piece,
-  whose textures are therefore demanded whole.
+- A model whose bounds contain the camera, such as a landscape in one piece, counts as at no distance from it, so its
+  textures are demanded whole.
 - By distance only, in whatever direction the object is, so that turning the camera and rays that leave the view find
   what they need: a ray's way is at least as long as the straight line. `seen`, which decides who gives way first, is
   whether the bounds are in a view, or true for all objects in a frame that traces rays.
