@@ -40,7 +40,8 @@ namespace vke {
     void beginFrame();
 
     // Records, oldest first, as many pending requests as the per-frame budget allows, then one barrier making the
-    // copied data visible to vertex input, shaders and BLAS builds, then the BLAS builds and a barrier after them.
+    // copied data visible to vertex input, shaders and BLAS builds, then the BLAS compactions and builds
+    // and a barrier after them.
     // Images have one more barrier for all of them, before the copies. Records nothing when nothing is pending. A frame
     // that skips the offscreen pass records nothing either, so uploads wait for the next one. Each recorded request's
     // staging and scratch buffers are retired through the deferred destruction queue.
@@ -83,7 +84,11 @@ namespace vke {
     // Leaves the requests whose owner is gone nothing to record
     void dropOrphans();
 
-    void recordBlasBuilds(const CommandBuffer& commandBuffer) const;
+    // The compactions and builds of the requests, and a barrier after them
+    void recordBlasWork(const CommandBuffer& commandBuffer) const;
+
+    static void recordBlasBuild(const CommandBuffer& commandBuffer,
+                                const UploadBlasBuild& build);
 
     void retireRecorded();
   };

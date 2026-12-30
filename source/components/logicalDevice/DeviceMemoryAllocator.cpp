@@ -61,7 +61,7 @@ namespace vke {
       .memoryType = aligned.memoryType,
       .deviceAddress = aligned.deviceAddress,
       .linear = aligned.linear,
-      .imageGroup = aligned.imageGroup
+      .group = aligned.group
     };
 
     if (PooledMemory memory = allocateFromBlocks(kind, aligned); memory.getSize() > 0)
@@ -255,7 +255,7 @@ namespace vke {
 
     const uint64_t most = maxBlockSize(kind.memoryType);
 
-    auto block = createBlock(kind, isStreamedMemoryGroup(kind.imageGroup)
+    auto block = createBlock(kind, isStreamedMemoryGroup(kind.group)
                                      ? newStreamedBlockSize(blockCount, request.size, most)
                                      : newMemoryBlockSize(blockCount, request.size, most), request.size);
 
@@ -399,7 +399,7 @@ namespace vke {
                                          const int64_t bytes) noexcept
   {
     // Of a dedicated block the kind does not say, and nothing of it is spare
-    if (!block.dedicated && isStreamedMemoryGroup(block.kind.imageGroup))
+    if (!block.dedicated && isStreamedMemoryGroup(block.kind.group))
     {
       m_statistics.streamedSpareBytes += static_cast<uint64_t>(bytes);
     }

@@ -36,7 +36,7 @@ namespace vke::Images {
         .memoryType = logicalDevice.getPhysicalDevice()->findMemoryType(requirements.memoryTypeBits,
                                                                         imageConfig.properties),
         .linear = linear,
-        .imageGroup = linear ? uint8_t { 0 } : imageMemoryGroup(requirements.size, lifetime),
+        .group = linear ? uint8_t { 0 } : imageMemoryGroup(requirements.size, lifetime),
         .dedicatedImage = alone ? image : nullptr,
         .recovery = imageConfig.recovery
       });

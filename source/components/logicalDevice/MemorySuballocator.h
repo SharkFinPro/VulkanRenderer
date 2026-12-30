@@ -53,7 +53,7 @@ namespace vke {
   inline constexpr uint64_t s_initialMemoryBlockBytes = 8ull * 1024 * 1024;
   inline constexpr uint64_t s_maxMemoryBlockBytes = 64ull * 1024 * 1024;
 
-  // Those of streamed images are about this large at most, unless four of them are larger
+  // Those of streamed images and buffers are about this large at most, unless four of them are larger
   inline constexpr uint64_t s_maxStreamedBlockBytes = 16ull * 1024 * 1024;
 
   // Images below this share blocks even when the driver prefers otherwise, so that many textures do not reach the
@@ -78,7 +78,10 @@ namespace vke {
   [[nodiscard]] uint8_t imageMemoryGroup(uint64_t size,
                                          ImageLifetime lifetime);
 
-  // Whether the group is one of streamed images
+  // The group of a streamed resource of so many bytes. Buffers have groups of the same numbers, whose blocks are others.
+  [[nodiscard]] uint8_t streamedMemoryGroup(uint64_t size);
+
+  // Whether the group is one of streamed images or buffers
   [[nodiscard]] bool isStreamedMemoryGroup(uint8_t group);
 
   // The largest shared block in a heap: at most an eighth of it, so that one block does not use up a small heap
@@ -100,7 +103,7 @@ namespace vke {
                                             uint64_t size,
                                             uint64_t maxBlockSize);
 
-  // The same for streamed images: a whole number of the request's size, as most textures are of few sizes, and small, so
+  // The same for streamed resources: a whole number of the request's size, as most textures are of few sizes, and small, so
   // that few have to go for a block to be given back
   [[nodiscard]] uint64_t newStreamedBlockSize(size_t blockCount,
                                               uint64_t size,
