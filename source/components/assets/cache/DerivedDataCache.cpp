@@ -214,7 +214,8 @@ namespace vke {
   {
     try
     {
-      enqueue(std::move(entry));
+      // What it takes the place of comes back to be freed here, without the lock
+      static_cast<void>(enqueue(std::move(entry)));
     }
     catch (const std::exception&)
     {
@@ -235,11 +236,11 @@ namespace vke {
     ++m_statistics.entriesDropped;
   }
 
-  void DerivedDataCache::enqueue(CacheEntry entry)
+  CacheEntry DerivedDataCache::enqueue(CacheEntry entry)
   {
     const uint64_t bytes = entry.byteCount();
 
-    // Freed without the lock
+    // Before the lock, so that a throw does not free it under it
     CacheEntry replaced;
 
     const std::lock_guard lock(m_mutex);
@@ -250,7 +251,7 @@ namespace vke {
 
     if (!m_writable || m_cancellation.isCancelled() || (writing != m_writing.end() && writing->second == entry.key))
     {
-      return;
+      return replaced;
     }
 
     if (writing != m_writing.end())
@@ -263,7 +264,7 @@ namespace vke {
     if (!fits || bytes > m_maxBytes || entry.sections.size() > s_maxCacheSections)
     {
       ++m_statistics.entriesDropped;
-      return;
+      return replaced;
     }
 
     const CacheKey key = entry.key;
@@ -272,6 +273,8 @@ namespace vke {
     m_waitingBytes += bytes;
     // Last, as without it the entry is only written twice
     m_writing.insert_or_assign(key.name, key);
+
+    return replaced;
   }
 
   CacheEntry DerivedDataCache::takeWaiting(const uint64_t name)
@@ -476,7 +479,8 @@ namespace vke {
         touch(task.touched);
         break;
       case Task::Kind::write:
-        finishWrite(task.entry, writeEntry(task.entry));
+        // What a failure gives up comes back to be freed here, without the lock
+        static_cast<void>(finishWrite(task.entry, writeEntry(task.entry)));
         break;
       case Task::Kind::none:
         break;
@@ -503,12 +507,12 @@ namespace vke {
     }
   }
 
-  void DerivedDataCache::finishWrite(const CacheEntry& entry,
-                                     const CacheWriteResult result)
+  std::deque<CacheEntry> DerivedDataCache::finishWrite(const CacheEntry& entry,
+                                                       const CacheWriteResult result)
   {
     const uint64_t bytes = entry.byteCount();
 
-    // Freed without the lock
+    // Before the lock, so that a throw does not free them under it
     std::deque<CacheEntry> dropped;
 
     const std::lock_guard lock(m_mutex);
@@ -527,7 +531,7 @@ namespace vke {
       m_statistics.bytesWritten += bytes;
       m_storedBytes += bytes;
       m_trimDue = m_storedBytes > m_trimAt;
-      return;
+      return dropped;
     }
 
     ++m_statistics.entriesDropped;
@@ -540,6 +544,8 @@ namespace vke {
       m_statistics.entriesDropped += m_writes.size();
       dropped.swap(m_writes);
     }
+
+    return dropped;
   }
 
   void DerivedDataCache::touch(const std::vector<CacheKey>& keys) const

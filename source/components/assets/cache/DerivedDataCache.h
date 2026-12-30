@@ -155,7 +155,8 @@ namespace vke {
                      JobPool& jobPool,
                      std::optional<uint64_t> reservedBytes);
 
-    void enqueue(CacheEntry entry);
+    // Returns the waiting entry that this one replaces, or an empty one, to be freed without the lock
+    [[nodiscard]] CacheEntry enqueue(CacheEntry entry);
 
     // With the mutex held: takes the entry of the name out of those that wait, if there is one
     [[nodiscard]] CacheEntry takeWaiting(uint64_t name);
@@ -179,8 +180,9 @@ namespace vke {
 
     [[nodiscard]] CacheWriteResult writeEntry(const CacheEntry& entry) const;
 
-    void finishWrite(const CacheEntry& entry,
-                     CacheWriteResult result);
+    // Returns what is dropped with a write that failed, to be freed without the lock
+    [[nodiscard]] std::deque<CacheEntry> finishWrite(const CacheEntry& entry,
+                                                     CacheWriteResult result);
 
     // Marks them as used last. The file's time is all that says so, as other processes use the same files.
     void touch(const std::vector<CacheKey>& keys) const;
