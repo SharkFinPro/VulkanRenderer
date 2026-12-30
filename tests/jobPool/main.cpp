@@ -564,6 +564,30 @@ namespace {
     gate.release();
   }
 
+  // A job that is submitted while all workers take part in long work of a lower priority
+  void checkParallelForLetsOthersIn()
+  {
+    constexpr uint32_t count = 300;
+    std::atomic<uint32_t> done { 0 };
+    std::atomic<uint32_t> doneBefore { count };
+
+    // Destroyed first, so that no job outlives what it uses
+    JobPool pool(2);
+
+    vke::parallelFor(pool, count, -1, [&](const uint32_t i) {
+      if (i == 30)
+      {
+        pool.submit(Job([&] { doneBefore = done.load(); }), 0);
+      }
+
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      ++done;
+    });
+
+    check(done == count, "parallelFor runs every index though its helpers take turns");
+    check(doneBefore < count / 2, "which lets a job of a higher priority start soon");
+  }
+
   void checkThrowingDrain()
   {
     CompletionQueue<int> queue;
@@ -600,6 +624,7 @@ int main()
   checkThrowingDrain();
   checkParallelFor();
   checkParallelForWithoutWorkers();
+  checkParallelForLetsOthersIn();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
   return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
