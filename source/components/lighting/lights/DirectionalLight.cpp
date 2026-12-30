@@ -10,14 +10,13 @@
 namespace vke {
 
   DirectionalLight::DirectionalLight(std::shared_ptr<LogicalDevice> logicalDevice,
+                                     std::shared_ptr<const ShadowQuality> shadowQuality,
                                      const CommonLightData& commonLightData,
                                      const glm::vec3 direction)
-    : Light(std::move(logicalDevice), commonLightData, "LightingManager::createDirectionalLight"),
+    : Light(std::move(logicalDevice), std::move(shadowQuality), commonLightData,
+            "LightingManager::createDirectionalLight"),
       m_direction(normalizedLightDirection(direction, "LightingManager::createDirectionalLight"))
-  {
-    m_shadowMapExtent.width = s_shadowMapSize;
-    m_shadowMapExtent.height = s_shadowMapSize;
-  }
+  {}
 
   glm::vec3 DirectionalLight::getDirection() const
   {
@@ -87,15 +86,16 @@ namespace vke {
       return fitted;
     }
 
-    const auto splits = cascadeSplitDistances(camera.nearPlane, fitted.shadowDistance, m_cascadeCount, m_cascadeSplitLambda);
+    const uint32_t count = std::min(m_cascadeCount, m_shadowQuality->maxCascades);
+    const auto splits = cascadeSplitDistances(camera.nearPlane, fitted.shadowDistance, count, m_cascadeSplitLambda);
 
-    for (uint32_t cascade = 0; cascade < m_cascadeCount; ++cascade)
+    for (uint32_t cascade = 0; cascade < count; ++cascade)
     {
       fitted.cascades[cascade] = fitShadowCascade(m_direction, camera, splits[cascade], splits[cascade + 1],
-                                                  s_shadowMapSize, casterBounds);
+                                                  getShadowMapExtent().width, casterBounds);
     }
 
-    fitted.count = m_cascadeCount;
+    fitted.count = count;
 
     return fitted;
   }
@@ -136,7 +136,7 @@ namespace vke {
     uniform.bias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset, 0.0f);
     uniform.cascadeCount = static_cast<int32_t>(cascades.count);
     uniform.shadowDistance = cascades.shadowDistance;
-    uniform.filterRadius = m_shadowFilterRadius;
+    uniform.filterRadius = getSampledFilterRadius();
     uniform.strength = strength;
 
     return uniform;

@@ -1,10 +1,12 @@
 #include "../common/gui.h"
 #include "../common/pipelineGui.h"
+#include "../common/shadowQuality.h"
 #include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/renderingManager/PostProcess.h>
 #include <source/components/renderingManager/View.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
+#include <source/components/profiler/Profiler.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/camera/Camera.h>
 #include <source/components/renderingManager/renderer3D/foliage/Swordfern.h>
@@ -16,8 +18,11 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/trigonometric.hpp>
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
+#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -460,6 +465,56 @@ namespace {
     view.setPostProcessSettings(settings);
   }
 
+  // What --frames prints: the median GPU time of each pass over the last frames, and the device memory
+  struct FrameReport {
+    uint64_t lastFrame = 0;
+    std::map<std::string, std::vector<double>> passMilliseconds;
+
+    void record(const vke::FrameStatistics& statistics)
+    {
+      if (statistics.frameNumber == lastFrame)
+      {
+        return;
+      }
+
+      lastFrame = statistics.frameNumber;
+      std::map<std::string, double> frame;
+
+      for (const vke::TimingSpan& span : statistics.gpu.spans)
+      {
+        frame[std::string(span.name)] += span.durationMilliseconds;
+      }
+
+      for (const auto& [name, milliseconds] : frame)
+      {
+        passMilliseconds[name].push_back(milliseconds);
+      }
+    }
+
+    void print()
+    {
+      std::cout << "GPU pass medians (ms):";
+
+      for (auto& [name, times] : passMilliseconds)
+      {
+        std::ranges::sort(times);
+        std::cout << ' ' << name << '=' << times[times.size() / 2];
+      }
+
+      std::cout << std::endl;
+    }
+  };
+
+  void printMemory(const char* when,
+                   const vke::FrameStatistics& statistics)
+  {
+    constexpr double mebibyte = 1024.0 * 1024.0;
+
+    std::cout << "Memory " << when << " (frame " << statistics.frameNumber << "): device local "
+              << static_cast<double>(statistics.memory.deviceLocalUsageBytes) / mebibyte << " MiB, engine "
+              << static_cast<double>(statistics.memory.engineUsedBytes) / mebibyte << " MiB" << std::endl;
+  }
+
   // What every flag sets
   struct Options {
     PostFlags post;
@@ -472,6 +527,12 @@ namespace {
     vke::ShadowBias shadowBias;
     float shadowFilterRadius = vke::s_defaultShadowFilterRadius;
     glm::vec3 sunDirection { 0.4f, -1.0f, 0.3f };
+    vke::ShadowQuality shadowQuality;
+    vke::LightingDetail lightingDetail = vke::LightingDetail::full;
+    bool secondViewUnshadowed = false;
+    int qualityToggleFrames = 0;
+    // 0 runs until the window is closed
+    int frames = 0;
   };
 
   int parseCascadeCount(const std::string& text)
@@ -514,6 +575,11 @@ namespace {
     {
       options.secondView = true;
     }
+    else if (flag == "--second-view-unshadowed")
+    {
+      options.secondView = true;
+      options.secondViewUnshadowed = true;
+    }
     else
     {
       return false;
@@ -554,6 +620,14 @@ namespace {
     {
       options.sunDirection = parseSunDirection(flagValue(argc, argv, i));
     }
+    else if (flag == "--shadow-quality-toggle")
+    {
+      options.qualityToggleFrames = parseFrameCount(flagValue(argc, argv, i), "--shadow-quality-toggle");
+    }
+    else if (flag == "--frames")
+    {
+      options.frames = parseFrameCount(flagValue(argc, argv, i), "--frames");
+    }
   }
 
   // --light-range R gives every light that range (0 = none); --sun adds a directional light, whose cascade count and
@@ -565,7 +639,11 @@ namespace {
   // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
   // --auto-exposure measures the scene to set it; --bloom turns the views' bloom on, --bloom-intensity F and
   // --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view NAME (velocity,
-  // gbufferNormal...) shows a buffer; --forward shades the views forward
+  // gbufferNormal...) shows a buffer; --forward shades the views forward; --shadow-size N, --max-cascades N,
+  // --shadow-samples 1|4|16 and --min-caster-texels F set the shadow quality, --no-specular leaves the highlights out,
+  // --second-view-unshadowed turns the second view's directional shadows off, --frames N runs N frames, prints GPU
+  // times and memory and exits, and the hidden --shadow-quality-toggle N switches between the quality asked for and the
+  // lowest every N frames, printing the memory around each switch
   Options parseOptions(const int argc,
                        char** argv)
   {
@@ -573,7 +651,8 @@ namespace {
 
     for (int i = 1; i < argc; i++)
     {
-      if (!parsePostFlags(argc, argv, i, options.post) && !parseSwitchFlag(argv[i], options))
+      if (!parsePostFlags(argc, argv, i, options.post) && !parseSwitchFlag(argv[i], options) &&
+          !parseShadowQualityFlag(argc, argv, i, options.shadowQuality, options.lightingDetail))
       {
         parseLightFlag(argc, argv, i, options);
       }
@@ -582,7 +661,7 @@ namespace {
     return options;
   }
 
-  vke::EngineConfig createEngineConfig(const bool raster)
+  vke::EngineConfig createEngineConfig(const Options& options)
   {
     const vke::EngineConfig engineConfig {
       .window {
@@ -595,7 +674,9 @@ namespace {
         .position = { 0.0f, 0.0f, -5.0f }
       },
       .rendering {
-        .rayTracingEnabled = !raster
+        .rayTracingEnabled = !options.raster,
+        .shadowQuality = options.shadowQuality,
+        .lightingDetail = options.lightingDetail
       }
     };
 
@@ -626,8 +707,8 @@ namespace {
       const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{ .position = { 153.0f, -6.0f, 108.0f } });
 
       views.second = renderer.getRenderingManager()->createView(
-        { .name = "Second View", .camera = camera, .shading = options.post.shading,
-          .postProcess = options.post.settings });
+        { .name = "Second View", .camera = camera, .directionalShadows = !options.secondViewUnshadowed,
+          .shading = options.post.shading, .postProcess = options.post.settings });
 
       // Half the window, so the view is wide enough to show the pillar and its shadow
       renderer.getImGuiInstance()->setRightDockPercent(0.5f);
@@ -636,7 +717,36 @@ namespace {
     return views;
   }
 
-  // Until the window is closed
+  // Every qualityToggleFrames frames switches between the quality asked for and the lowest, and prints the memory just
+  // before, just after and ten frames on
+  void toggleQualityEvery(const vke::VulkanEngine& renderer,
+                          const Options& options,
+                          const int frame)
+  {
+    const int every = options.qualityToggleFrames;
+
+    if (every == 0 || frame == 0)
+    {
+      return;
+    }
+
+    const auto& statistics = renderer.getRenderingManager()->getProfiler()->getFrameStatistics();
+
+    if (frame % every == 0)
+    {
+      const vke::ShadowQuality lowest { 256, 256, 256, 1, 1, 0.0f };
+      const bool lower = (frame / every) % 2 == 1;
+
+      printMemory(lower ? "before lowering" : "before raising", statistics);
+      renderer.getLightingManager()->setShadowQuality(lower ? lowest : options.shadowQuality);
+    }
+    else if (frame > every && (frame % every == 1 || frame % every == 10))
+    {
+      printMemory(frame % every == 1 ? "1 frame after" : "10 frames after", statistics);
+    }
+  }
+
+  // Until the window is closed, or for the frames asked for
   void runFrames(vke::VulkanEngine& renderer,
                  vke::View& sceneView,
                  const Options& options,
@@ -645,9 +755,11 @@ namespace {
                  MotionProps& motionProps)
   {
     const auto gui = renderer.getImGuiInstance();
+    const auto profiler = renderer.getRenderingManager()->getProfiler();
+    FrameReport report;
     int frame = 0;
 
-    while (renderer.isActive())
+    while (renderer.isActive() && (options.frames == 0 || frame < options.frames))
     {
       // A window docks once the dockspace has its first layout
       if (options.secondView && frame == 2)
@@ -657,9 +769,22 @@ namespace {
 
       animateScene(options.post, sceneView, objects, motionProps, renderer, frame);
 
+      toggleQualityEvery(renderer, options, frame);
       toggleEffectsEvery(sceneView, options.post, frame++);
 
       renderScene(renderer, gui, objects, lights);
+
+      // The first frames make pipelines and maps
+      if (frame > 60)
+      {
+        report.record(profiler->getFrameStatistics());
+      }
+    }
+
+    if (options.frames > 0)
+    {
+      report.print();
+      printMemory("at the end", profiler->getFrameStatistics());
     }
   }
 
@@ -674,7 +799,7 @@ int main(int argc,
   {
     const Options options = parseOptions(argc, argv);
 
-    vke::VulkanEngine renderer(createEngineConfig(options.raster));
+    vke::VulkanEngine renderer(createEngineConfig(options));
 
     const Views views = createViews(renderer, options);
 

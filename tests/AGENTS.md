@@ -44,7 +44,7 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,
   `--second-view` docks a "Second View" with a camera of its own beside the scene view, 190 units away at a pillar
   whose sun shadow only that view's cascades reach (with `--sun --raster`). `--tonemap clamp|reinhard|aces|neutral`,
-  `--exposure EV` and `--auto-exposure` set the views' post processing (per view in Scene Options); `--bloom`,
+  `--exposure EV` and `--auto-exposure` set the views' post processing; `--bloom`,
   `--bloom-intensity F` and `--bloom-threshold F` set bloom, and `--bloom-toggle N` flips it on the first view every N
   frames. `--taa` turns temporal anti-aliasing on, `--taa-weight F` (0.02 to 0.5) sets its current weight, and the
   hidden `--taa-toggle N` flips it; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for `cubeMap`,
@@ -53,7 +53,8 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   hidden `--fog-toggle N` flips it. `--debug-view velocity` shows the views' velocity buffer (`gbufferColor`...:
   the G-buffer), `--forward` shades its views forward (as in `manyLights`, `manyObjects`, `volumeSurface`), and the
   hidden `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a curtain, a
-  textured plane and a fern, so each velocity pipeline draws motion.
+  textured plane and a fern, so each velocity pipeline draws motion. `main.cpp`
+  lists its quality and `--frames` flags.
 - `volumeSurface`: the left mouse button adds material to an edited distance field, with Shift it carves; or tick
   Paint. It starts with four textured materials; two lights, a cube and a tunnel show the shadows, Pick
   mode and Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame
@@ -128,8 +129,8 @@ first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, a
   twice, `--cycle-levels N` streams mips, `--cycle-models N` models' levels, `--budget-mib M --fly` tests residency.
   Of the flags above it takes only `--frames` and `--warmup`; its `main.cpp` header lists the rest.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes;
-  its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles).
-  `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and fails on a wrong shadow map count.
+  its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles,
+  quality). `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and fails on a wrong shadow map count.
   Of the flags above it takes only `--frames`.
 - `meshStream` streams small meshes through `createMesh` (`createModel` with `--blocking`) while a small scene renders
   (`--per-frame N`, `--lifetime N` frames), reports times and frames until ready, and fails if a mesh never

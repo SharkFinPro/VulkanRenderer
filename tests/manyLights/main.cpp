@@ -16,7 +16,10 @@
 // lightTiles|lightTilesWalked shows the view's light tiles (PostDebugView) and adds their pass's CPU time. --forward
 // shades the view forward instead of deferred, whose G-buffer and lighting passes are in the GPU times. --view-size WxH
 // renders the view at that many pixels, however large the window is, and --taa turns temporal anti-aliasing on.
+// --shadow-size N, --max-cascades N, --shadow-samples 1|4|16 and --min-caster-texels F set the shadow quality, and
+// --no-specular leaves the highlights out.
 #include "../common/shading.h"
+#include "../common/shadowQuality.h"
 #include "../common/testConfig.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -88,6 +91,8 @@ namespace {
     vke::ViewShading shading = vke::ViewShading::deferred;
     vke::PostDebugView debugView = vke::PostDebugView::none;
     bool taa = false;
+    vke::ShadowQuality shadowQuality;
+    vke::LightingDetail lightingDetail = vke::LightingDetail::full;
     // 0 for the size of the dockspace
     uint32_t viewWidth = 0;
     uint32_t viewHeight = 0;
@@ -346,7 +351,8 @@ namespace {
 
       if (!parseSceneCount(argc, argv, i, options) && !parseRunCount(argc, argv, i, options) &&
           !parseMeasure(argc, argv, i, options) && !parseSwitch(flag, options) &&
-          !parseShadingFlag(flag, options.shading) && !parseViewSize(argc, argv, i, options))
+          !parseShadingFlag(flag, options.shading) && !parseViewSize(argc, argv, i, options) &&
+          !parseShadowQualityFlag(argc, argv, i, options.shadowQuality, options.lightingDetail))
       {
         throw std::invalid_argument("unknown argument " + std::string(flag));
       }
@@ -769,7 +775,9 @@ namespace {
       .rendering {
         .rayTracingEnabled = !options.raster,
         .presentMode = vke::PresentMode::mailbox,
-        .shadowMapLimits = limitsOf(options.shadowMaps)
+        .shadowMapLimits = limitsOf(options.shadowMaps),
+        .shadowQuality = options.shadowQuality,
+        .lightingDetail = options.lightingDetail
       }
     };
   }

@@ -50,6 +50,8 @@ namespace vke {
     // (unjittered, as viewMatrix and getProjectionMatrix() are, so the velocity of a jittered projection stays that of
     // the camera)
     bool velocity = false;
+    // Whether the view draws directional shadow cascades (View::setDirectionalShadows)
+    bool directionalShadows = true;
     // Whether the view records a G-buffer pass this frame (renderingManager/GBuffer.h); velocity holds then too
     bool gbuffer = false;
     // Whether the view lights that G-buffer in a deferred lighting pass, which draws its objects and volume surfaces

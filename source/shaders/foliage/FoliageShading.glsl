@@ -79,6 +79,9 @@ vec3 positionalFoliageLighting(vec3 albedo, vec3 position)
 layout(set = 1, binding = 3) uniform Camera {
   vec3 position;
   uint lightTileBase; // The view's first word of light tile data
+  uint shadowFilterSamples;
+  uint specularHighlights;
+  uvec2 padding;
 } camera;
 
 #define VKE_LIGHTING_SET 1

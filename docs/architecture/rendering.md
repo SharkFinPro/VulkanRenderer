@@ -13,10 +13,11 @@ and update it in the same change when that behavior moves. Mouse picking has its
 - A `View` (`View.h`) is one image of the scene from one camera. The application creates views with
   `RenderingManager::createView` and destroys them with `destroyView`, between frames; the engine creates none. An
   editor creates one per panel, a game one that fills the window. `ViewConfig` holds the name (unique among live views;
-  the ImGui window title), the presentation, an optional `Camera` the engine drives, the projection and whether
-  `Renderer2D` draws over it. `ViewRules.h` holds the checks that need no Vulkan (headless test `viewRules`). At most 32
-  views are live at once. Each holds a slot, and `View::getViewMask()` is the `ViewMask` naming it alone, which limits a
-  submission to chosen views ([View masks](#view-masks)).
+  the ImGui window title), the presentation, an optional `Camera` the engine drives, the projection, whether it draws
+  [directional shadows](lighting-and-shadows.md#shadow-quality) and whether `Renderer2D` draws over it. `ViewRules.h`
+  holds the checks that need no Vulkan (headless test `viewRules`). At most 32 views are live at once. Each holds a
+  slot, and `View::getViewMask()` is the `ViewMask` naming it alone, which limits a submission to chosen views ([View
+  masks](#view-masks)).
 - `ViewPresentation::imGuiWindow` is an ImGui window titled by the view's name, dockable
   (`ImGuiInstance::dockCenter(name)`) and detachable; with the dockspace off it floats. `mainWindow` fills the main
   window: the swapchain pass blits its display image before ImGui, its input comes from `!WantCaptureMouse` and its

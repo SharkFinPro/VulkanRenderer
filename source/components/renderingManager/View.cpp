@@ -26,6 +26,7 @@ namespace vke {
       m_nearPlane(config.nearPlane),
       m_farPlane(config.farPlane),
       m_draws2D(config.draws2D),
+      m_directionalShadows(config.directionalShadows),
       m_commandPool(commandPool),
       m_layouts(std::move(layouts))
   {
@@ -144,6 +145,16 @@ namespace vke {
   ViewShading View::getShading() const
   {
     return m_shading;
+  }
+
+  void View::setDirectionalShadows(const bool directionalShadows)
+  {
+    m_directionalShadows = directionalShadows;
+  }
+
+  bool View::getDirectionalShadows() const
+  {
+    return m_directionalShadows;
   }
 
   void View::resetMotionHistory()

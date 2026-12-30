@@ -287,16 +287,38 @@ namespace {
 
 namespace vke {
 
+  namespace {
+
+    ShadowMapPool::MapShape pointMapShape(const ShadowQuality& quality)
+    {
+      return { .size = quality.pointMapSize, .isCubeMap = true };
+    }
+
+    ShadowMapPool::MapShape spotMapShape(const ShadowQuality& quality)
+    {
+      return { .size = quality.spotMapSize };
+    }
+
+    ShadowMapPool::MapShape directionalMapShape(const ShadowQuality& quality)
+    {
+      return { .size = quality.directionalMapSize, .layerCount = quality.maxCascades, .isArray = true };
+    }
+
+  } // namespace
+
   LightingManager::LightingManager(std::shared_ptr<LogicalDevice> logicalDevice,
-                                   const ShadowMapLimits& shadowMapLimits)
+                                   const ShadowMapLimits& shadowMapLimits,
+                                   const ShadowQuality& shadowQuality,
+                                   const LightingDetail lightingDetail)
     : DeviceObject(std::move(logicalDevice)),
       m_maxShadowMaps(m_logicalDevice->getPhysicalDevice()->getMaxShadowMaps()),
-      m_pointShadowMaps({ .size = Light::s_shadowMapSize, .isCubeMap = true }, "point"),
-      m_spotShadowMaps({ .size = Light::s_shadowMapSize }, "spot"),
-      m_directionalShadowMaps({ .size = DirectionalLight::s_shadowMapSize, .layerCount = s_maxShadowCascades },
-                              "directional")
+      m_pointShadowMaps(pointMapShape({}), "point"),
+      m_spotShadowMaps(spotMapShape({}), "spot"),
+      m_directionalShadowMaps(directionalMapShape({}), "directional")
   {
     setShadowMapLimits(shadowMapLimits);
+    setShadowQuality(shadowQuality);
+    setLightingDetail(lightingDetail);
 
     createDescriptorPool();
 
@@ -373,6 +395,49 @@ namespace vke {
     m_directionalShadowMaps.limit(*m_logicalDevice, limits.directionalLights);
   }
 
+  ShadowQuality LightingManager::getShadowQuality() const
+  {
+    return *m_shadowQuality;
+  }
+
+  void LightingManager::setShadowQuality(const ShadowQuality& quality)
+  {
+    requireActive("LightingManager::setShadowQuality");
+
+    const auto& limits = m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits;
+
+    if (!isValidShadowQuality(quality, limits.maxImageDimension2D, limits.maxImageDimensionCube))
+    {
+      throw std::invalid_argument("LightingManager::setShadowQuality: map sizes must be powers of two from " +
+                                  std::to_string(s_minShadowMapSize) + " to " + std::to_string(s_maxShadowMapSize) +
+                                  " that the device's images allow, maxCascades 1 to 4, filterSamples 1, 4 or 16 and "
+                                  "minCasterTexels 0 to 64");
+    }
+
+    *m_shadowQuality = quality;
+
+    m_pointShadowMaps.reshape(*m_logicalDevice, pointMapShape(quality));
+    m_spotShadowMaps.reshape(*m_logicalDevice, spotMapShape(quality));
+    m_directionalShadowMaps.reshape(*m_logicalDevice, directionalMapShape(quality));
+  }
+
+  LightingDetail LightingManager::getLightingDetail() const
+  {
+    return m_lightingDetail;
+  }
+
+  void LightingManager::setLightingDetail(const LightingDetail detail)
+  {
+    requireActive("LightingManager::setLightingDetail");
+
+    if (!isValidLightingDetail(detail))
+    {
+      throw std::invalid_argument("LightingManager::setLightingDetail: unknown value");
+    }
+
+    m_lightingDetail = detail;
+  }
+
   std::shared_ptr<Light> LightingManager::createPointLight(const glm::vec3 position,
                                                            const glm::vec3 color,
                                                            const float ambient,
@@ -391,6 +456,7 @@ namespace vke {
 
     auto light = std::make_shared<PointLight>(
       m_logicalDevice,
+      m_shadowQuality,
       commonLightData
     );
 
@@ -415,6 +481,7 @@ namespace vke {
 
     auto light = std::make_shared<SpotLight>(
       m_logicalDevice,
+      m_shadowQuality,
       commonLightData
     );
 
@@ -439,6 +506,7 @@ namespace vke {
 
     auto light = std::make_shared<DirectionalLight>(
       m_logicalDevice,
+      m_shadowQuality,
       commonLightData,
       direction
     );
@@ -491,11 +559,20 @@ namespace vke {
 
   void LightingManager::update(const uint32_t currentFrame,
                                const std::span<const CameraView> views,
-                               const bool drawsShadowMaps)
+                               const bool drawsShadowMaps,
+                               const bool drawsDirectionalShadowMaps)
   {
     requireActive("LightingManager::update");
 
-    const ShadowMapLimits limits = drawsShadowMaps ? m_shadowMapLimits : ShadowMapLimits{ 0, 0, 0 };
+    ShadowMapLimits limits = drawsShadowMaps ? m_shadowMapLimits : ShadowMapLimits{ 0, 0, 0 };
+
+    // Turned off by every view, so freed now rather than once idle
+    if (drawsShadowMaps && !drawsDirectionalShadowMaps)
+    {
+      limits.directionalLights = 0;
+      m_directionalShadowMaps.clear(*m_logicalDevice);
+    }
+
     const float seconds = secondsSinceUpdate();
 
     chooseShadows(m_pointLightsToRender, views, limits.pointLights, seconds, m_pointLights, m_shadowedPointLights,
@@ -727,7 +804,12 @@ namespace vke {
   {
     requireActive("LightingManager::recordViewUniforms");
 
-    const CameraUniform cameraUBO { viewPosition, lightTileBase };
+    const CameraUniform cameraUBO {
+      .position = viewPosition,
+      .lightTileBase = lightTileBase,
+      .shadowFilterSamples = m_shadowQuality->filterSamples,
+      .specularHighlights = m_lightingDetail == LightingDetail::full ? 1u : 0u
+    };
 
     m_cameraUniform->recordUpdate(commandBuffer, currentFrame, &cameraUBO);
   }

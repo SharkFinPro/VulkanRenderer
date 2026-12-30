@@ -51,6 +51,23 @@ namespace vke {
     shrink(logicalDevice, m_usage.limit(most, logicalDevice.getMaxFramesInFlight() + 2));
   }
 
+  void ShadowMapPool::clear(LogicalDevice& logicalDevice)
+  {
+    limit(logicalDevice, 0);
+  }
+
+  void ShadowMapPool::reshape(LogicalDevice& logicalDevice,
+                              const MapShape& shape)
+  {
+    if (shape == m_shape)
+    {
+      return;
+    }
+
+    clear(logicalDevice);
+    m_shape = shape;
+  }
+
   const ImageResource& ShadowMapPool::getMap(const size_t map) const
   {
     return *m_maps.at(map);
@@ -71,6 +88,7 @@ namespace vke {
       .numSamples = vk::SampleCountFlagBits::e1,
       .isCubeMap = m_shape.isCubeMap,
       .layerCount = m_shape.layerCount,
+      .isArray = m_shape.isArray,
       .transitionOnCreate = false
     });
   }

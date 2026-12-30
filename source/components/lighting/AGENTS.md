@@ -52,6 +52,9 @@ keep. The full notes are in
 - Lights own no shadow map: `ShadowMapPool` lends one per frame, still holding another light's depth. Lend only in a
   frame that draws the maps (`drawsShadowMaps`), and clear every lent map before it is sampled. Making and freeing maps
   must never submit or wait. A map there is no memory for stops the pool until the limits are set again.
+- Map sizes and layers come from `ShadowQuality` (`lights/ShadowQuality.h`, test `shadowQuality`), never a constant;
+  `s_maxShadowCascades` is only array capacity. A new shape frees the pool's maps at once, so a light keeps no view of
+  one. Settings the shaders take each pixel are cheaper to apply on the CPU where possible (the 1 sample radius).
 - The lighting set and its lookups are also read by the fog's compute pass (`post/FogInject.comp`): a binding it reads
   is visible to compute (the light arrays to vertex too, for `Smoke.vert`), and `SceneLighting.glsl` must not need a fragment-only builtin outside its `VKE_SHADOW_*` macros.
 - Shadow bias is world-space in shadow-map texels, with no depth bias, one scheme for all three light types. Defaults

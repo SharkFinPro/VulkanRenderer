@@ -6,6 +6,7 @@
 #include "LightUniforms.h"
 #include "ShadowBias.h"
 #include "ShadowFilter.h"
+#include "ShadowQuality.h"
 
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
@@ -50,11 +51,9 @@ namespace vke {
 
     static constexpr float s_defaultShadowRange = 1000.0f;
 
-    // Side of a point light's cube faces and of a spot light's shadow map, in texels
-    static constexpr uint32_t s_shadowMapSize = 1024;
-
     // Throws std::invalid_argument, naming function, for a non-finite value in commonLightData
     Light(std::shared_ptr<LogicalDevice> logicalDevice,
+          std::shared_ptr<const ShadowQuality> shadowQuality,
           const CommonLightData& commonLightData,
           const char* function);
 
@@ -74,6 +73,7 @@ namespace vke {
     void setDiffuse(float diffuse);
     void setSpecular(float specular);
 
+    // Of a map of the light's type at the manager's shadow quality (LightingManager::setShadowQuality)
     [[nodiscard]] vk::Extent2D getShadowMapExtent() const;
 
     // Distance the light reaches; 0 means unbounded and unattenuated. With a range the light falls off with inverse
@@ -129,10 +129,11 @@ namespace vke {
     float m_range = 0.0f;
     ShadowBias m_shadowBias;
     float m_shadowFilterRadius = s_defaultShadowFilterRadius;
-    vk::Extent2D m_shadowMapExtent = {
-      s_shadowMapSize,
-      s_shadowMapSize
-    };
+
+    // The filter radius the shaders take: 0, a single lookup, with 1 filter sample
+    [[nodiscard]] float getSampledFilterRadius() const;
+    // The manager's, which it changes in place
+    std::shared_ptr<const ShadowQuality> m_shadowQuality;
 
     glm::vec3 m_position;
     glm::vec3 m_color;
