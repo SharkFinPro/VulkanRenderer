@@ -6,18 +6,22 @@
 // frame is rendered, so the models and two sets of the textures must fit, or the exit code is 3), --lod-pixels P (the
 // levels of detail's error in pixels; 0 = off), --finest-lod N, --model PATH (that file, scaled to the spheres' size,
 // in place of them), --floor (under the objects, for their shadows), --outline (around every object), --dolly (scripts
-// the camera: after the warmup it approaches in steps back and forth, which with hysteresis switch few levels),
-// --texture-floor (loads only the coarsest mip levels), --refine-at N (the frame that asks for all of them, while
-// frames go on), --cycle-levels N (asks for other levels of every texture each N frames, and for all of them for the
-// last third of the measured frames), --texture PATH (that file in place of the generated one), --distinct (another
-// file for each texture and another sphere for each model, as in a real scene; without it the first one that the
-// derived data cache stores serves all others of the run), --cache-dir PATH (the cache's directory, as in every test
-// app; off without it. It is kept, so the second of two runs finds what the first one stored: delete it, or name
-// another one, to measure a run that stores), --no-cache (off all the same). Textures beyond the number of objects are
-// loaded but never drawn. Exit codes: 0 success, 1 other error (a texture without the levels it was asked for is one),
-// 2 bad arguments, 3 out of memory.
+// the camera: after the warmup it approaches in steps back and forth, which with hysteresis switch few levels), --fly
+// (instead, it flies low over all rows and back once in the measured frames), --turn (it turns around once, over the
+// middle of the rows), --mirror (it looks away from all objects, into a mirror), --no-residency (textures keep every
+// level, whatever the budget), --max-texture N (no texture holds a mip level with a larger side), --fps N (caps the
+// frame rate, so that the camera moves as in play), --texture-floor (loads only the coarsest mip levels), --refine-at N
+// (the frame that asks for all of them, while frames go on), --cycle-levels N (asks for other levels of every texture
+// each N frames, and for all of them for the last third of the measured frames), --texture PATH (that file in place of
+// the generated one), --distinct (another file for each texture and another sphere for each model, as in a real scene;
+// without it the first one that the derived data cache stores serves all others of the run), --cache-dir PATH (the
+// cache's directory, as in every test app; off without it. It is kept, so the second of two runs finds what the first
+// one stored: delete it, or name another one, to measure a run that stores), --no-cache (off all the same). Textures
+// beyond the number of objects are loaded but never drawn. Exit codes: 0 success, 1 other error (a texture without the
+// levels it was asked for is one), 2 bad arguments, 3 out of memory.
 #include "../common/testConfig.h"
 #include "LodReport.h"
+#include "ResidencyReport.h"
 #include "TextureLevels.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/cache/DerivedDataCache.h>
@@ -94,6 +98,8 @@ namespace {
     uint32_t finestLod = 0;
     uint32_t refineAt = 0;
     uint32_t cycleLevels = 0;
+    uint32_t maxTexture = 0;
+    uint32_t fps = 0;
     float lodPixels = 1.0f;
     std::string model;
     std::string texture;
@@ -102,6 +108,10 @@ namespace {
     bool floor = false;
     bool outline = false;
     bool dolly = false;
+    bool fly = false;
+    bool mirror = false;
+    bool turn = false;
+    bool noResidency = false;
     bool textureFloor = false;
     bool distinct = false;
     bool noCache = false;
@@ -130,6 +140,7 @@ namespace {
     uint64_t framesRendered = 0;
     uint64_t lastProfiledFrame = 0;
     LodReport lods;
+    ResidencyReport residency;
   };
 
   using Clock = std::chrono::steady_clock;
@@ -177,7 +188,7 @@ namespace {
       uint32_t* value;
     };
 
-    const std::array<Target, 11> targets {{
+    const std::array<Target, 13> targets {{
       { "--models", &options.models },
       { "--triangles", &options.triangles },
       { "--textures", &options.textures },
@@ -188,7 +199,9 @@ namespace {
       { "--budget-mib", &options.budgetMebibytes },
       { "--finest-lod", &options.finestLod },
       { "--refine-at", &options.refineAt },
-      { "--cycle-levels", &options.cycleLevels }
+      { "--cycle-levels", &options.cycleLevels },
+      { "--max-texture", &options.maxTexture },
+      { "--fps", &options.fps }
     }};
 
     for (const Target& target : targets)
@@ -212,12 +225,16 @@ namespace {
       bool* value;
     };
 
-    const std::array<Target, 8> targets {{
+    const std::array<Target, 12> targets {{
       { "--raster", &options.raster },
       { "--reload", &options.reload },
       { "--floor", &options.floor },
       { "--outline", &options.outline },
       { "--dolly", &options.dolly },
+      { "--fly", &options.fly },
+      { "--turn", &options.turn },
+      { "--mirror", &options.mirror },
+      { "--no-residency", &options.noResidency },
       { "--texture-floor", &options.textureFloor },
       { "--distinct", &options.distinct },
       { "--no-cache", &options.noCache }
@@ -600,6 +617,29 @@ namespace {
                                           assets.loadTexture("assets/textures/blank_specular.png"), scene.floorModel);
   }
 
+  // Before the first row, as wide as all of them. In place of the floor.
+  void loadMirror(vke::AssetManager& assets,
+                  const Options& options,
+                  Scene& scene)
+  {
+    const float width = static_cast<float>(gridColumns(options)) * options.spread;
+    const float z = -options.spread * 3.0f;
+    constexpr glm::vec3 normal { 0.0f, 0.0f, 1.0f };
+
+    const std::array<vke::Vertex, 4> vertices {{
+      { .pos = { -width, -width, z }, .normal = normal, .texCoord = { 0.0f, 0.0f } },
+      { .pos = { width, -width, z }, .normal = normal, .texCoord = { 1.0f, 0.0f } },
+      { .pos = { -width, width, z }, .normal = normal, .texCoord = { 0.0f, 1.0f } },
+      { .pos = { width, width, z }, .normal = normal, .texCoord = { 1.0f, 1.0f } }
+    }};
+    constexpr std::array<uint32_t, 6> indices { 0, 1, 2, 1, 3, 2 };
+
+    scene.floorModel = assets.createModel(vertices, indices);
+    scene.floor = assets.loadRenderObject(assets.loadTexture("assets/textures/white.png"),
+                                          assets.loadTexture("assets/textures/blank_specular.png"), scene.floorModel);
+    scene.floor->setReflectivity(1.0f);
+  }
+
   // By type: the error category behind code() differs between the engine's DLL and this executable
   bool isOutOfMemory(const std::exception& error)
   {
@@ -637,6 +677,10 @@ namespace {
       if (options.floor)
       {
         loadFloor(*assets, options, scene);
+      }
+      else if (options.mirror)
+      {
+        loadMirror(*assets, options, scene);
       }
 
       scene.light = renderer.getLightingManager()->createPointLight({ 0.0f, 12.0f, 0.0f }, { 1.0f, 1.0f, 1.0f },
@@ -726,6 +770,37 @@ namespace {
                                                    glm::vec3(0.0f, 1.0f, 0.0f)));
   }
 
+  float sceneDepth(const Options& options)
+  {
+    return rowDepth(options, (objectCount(options) - 1) / gridColumns(options));
+  }
+
+  // Over the rows and back, looking ahead, or all around from above their middle
+  void moveCameraFar(vke::View& view,
+                     const Options& options,
+                     const uint64_t frameIndex)
+  {
+    const uint64_t moved = frameIndex > options.warmup ? frameIndex - options.warmup : 0;
+    const float progress = std::min(static_cast<float>(moved) / static_cast<float>(std::max(options.frames, 1u)), 1.0f);
+
+    if (options.mirror)
+    {
+      const glm::vec3 position { 0.0f, options.spread * 0.25f, -options.spread * 1.5f };
+      view.setCameraParameters(position, glm::lookAt(position, position - glm::vec3(0.0f, 0.0f, 1.0f),
+                                                     glm::vec3(0.0f, 1.0f, 0.0f)));
+      return;
+    }
+
+    const float start = -options.spread * 3.0f;
+    const float way = options.fly ? 1.0f - std::abs(1.0f - 2.0f * progress) : 0.5f;
+    const float angle = options.turn ? progress * 2.0f * std::numbers::pi_v<float> : 0.0f;
+
+    const glm::vec3 position { 0.0f, options.spread * 0.75f, start + way * (sceneDepth(options) - start) };
+    const glm::vec3 direction { std::sin(angle), 0.0f, std::cos(angle) };
+
+    view.setCameraParameters(position, glm::lookAt(position, position + direction, glm::vec3(0.0f, 1.0f, 0.0f)));
+  }
+
   vke::LodCamera lodCamera(const vke::View& view,
                            const Options& options)
   {
@@ -800,6 +875,26 @@ namespace {
   }
 
   // Returns EXIT_SUCCESS, or the exit code after reporting the frame that failed
+  // Whether the frame index decides where the camera is
+  bool isScripted(const Options& options)
+  {
+    return options.dolly || options.fly || options.turn || options.mirror;
+  }
+
+  void scriptCamera(vke::View& view,
+                    const Options& options,
+                    const uint64_t frameIndex)
+  {
+    if (options.dolly)
+    {
+      moveCamera(view, options, frameIndex);
+    }
+    else if (isScripted(options))
+    {
+      moveCameraFar(view, options, frameIndex);
+    }
+  }
+
   int runLoop(vke::VulkanEngine& renderer,
               vke::View& view,
               const Scene& scene,
@@ -809,17 +904,14 @@ namespace {
   {
     uint64_t frameIndex = 0;
     samples.lods = {};
+    samples.residency = {};
     try
     {
       while (renderer.isActive() && !isComplete(options, samples, frameIndex))
       {
         const auto start = Clock::now();
 
-        if (options.dolly)
-        {
-          moveCamera(view, options, frameIndex);
-        }
-
+        scriptCamera(view, options, frameIndex);
         levels.update(*renderer.getAssetManager(), scene.textures, frameIndex);
         runFrame(renderer, scene, options, frameIndex);
 
@@ -829,6 +921,9 @@ namespace {
           recordFrame(renderer, options, frameIndex, milliseconds, samples);
           levels.addFrame(milliseconds, frameIndex);
           samples.lods.addFrame(scene.objects, scene.models, lodCamera(view, options), frameIndex);
+          samples.residency.addFrame(*renderer.getAssetManager(), scene.textures,
+                                     renderer.getRenderingManager()->getProfiler()->getFrameStatistics(), frameIndex,
+                                     frameIndex >= options.warmup);
         }
 
         ++frameIndex;
@@ -955,6 +1050,7 @@ namespace {
     printTimes("gpu", samples.gpu);
     samples.lods.print(scene.objects);
     std::cout << std::setprecision(1);
+    samples.residency.print();
     printStatistics(renderer.getRenderingManager()->getProfiler()->getFrameStatistics());
     printCache(renderer.getAssetManager()->getCacheStatistics());
   }
@@ -979,6 +1075,7 @@ namespace {
       .rendering {
         .rayTracingEnabled = !options.raster,
         .presentMode = vke::PresentMode::mailbox,
+        .frameRateLimit = static_cast<float>(options.fps),
         .levelOfDetail {
           .pixelError = options.lodPixels,
           .finestLevel = options.finestLod
@@ -1076,12 +1173,13 @@ namespace {
     const Geometry sphere = createSphere(options.triangles);
     vke::EngineConfig config = testConfig(createConfig(options));
     config.assets.cache.enabled = config.assets.cache.enabled && !options.noCache;
+    config.assets.residency.enabled = !options.noResidency;
+    config.assets.residency.maxTextureDimension = options.maxTexture;
     vke::VulkanEngine renderer(config);
 
-    const float depth = rowDepth(options, (objectCount(options) - 1) / gridColumns(options));
     const auto view = renderer.getRenderingManager()->createView(
-      { .name = "Scene View", .camera = options.dolly ? nullptr : renderer.getCamera(),
-        .farPlane = std::max(1000.0f, depth * 1.5f) });
+      { .name = "Scene View", .camera = isScripted(options) ? nullptr : renderer.getCamera(),
+        .farPlane = std::max(1000.0f, sceneDepth(options) * 1.5f) });
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
@@ -1121,7 +1219,8 @@ int main(int argc, char** argv)
                 << " [--textures N (>= 1)] [--texture-size S (power of two, 4 to " << MAX_TEXTURE_SIZE << ")]"
                 << " [--objects-per-model K (>= 1)] [--spread F (> 0)] [--frames N] [--warmup N] [--raster]"
                 << " [--budget-mib M] [--reload] [--lod-pixels P] [--finest-lod N] [--model PATH] [--floor] [--outline]"
-                << " [--dolly] [--texture-floor] [--refine-at N] [--cycle-levels N]"
+                << " [--dolly] [--fly] [--turn] [--mirror]"
+                << " [--no-residency] [--max-texture N] [--fps N] [--texture-floor] [--refine-at N] [--cycle-levels N]"
                 << " [--texture PATH] [--distinct] [--no-cache] [--cache-dir PATH]"
                 << " (models times objects per model at most " << MAX_OBJECTS << ")"
                 << std::endl;

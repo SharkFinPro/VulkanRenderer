@@ -677,6 +677,10 @@ inline void displayFrameCounts(const vke::FrameStatistics& statistics)
               vke::memoryPressureName(memory.pressure));
 
   ImGui::Text("Pending uploads %.2f MiB", statistics.pendingUploadBytes / mebibyte);
+
+  const auto& residency = statistics.residency;
+  ImGui::Text("Texture levels %.1f / %.1f MiB, %u textures blurred", memory.textureResidentBytes / mebibyte,
+              memory.textureFullBytes / mebibyte, residency.belowDemand);
 }
 
 // A combo over the names of an enum's values; returns whether the choice changed
