@@ -149,6 +149,26 @@ namespace {
     return true;
   }
 
+  // Checks that say nothing with the other compression, and fail for it
+  [[nodiscard]] bool allowsCompression(const Options& options)
+  {
+    const auto compression = testTextureCompression();
+
+    if (options.checkMips && compression == vke::TextureCompression::fast)
+    {
+      std::cerr << "--check-mips counts what is uncompressed, so it takes no --compression fast" << std::endl;
+      return false;
+    }
+
+    if (options.checkCompression && compression == vke::TextureCompression::none)
+    {
+      std::cerr << "--check-compression takes no --compression none" << std::endl;
+      return false;
+    }
+
+    return true;
+  }
+
   // Everything the application can keep from the engine: each getter's subsystem, the objects those hand out and what
   // they created
   struct Held {
@@ -713,16 +733,21 @@ namespace {
 int main(int argc,
          char** argv)
 {
-  takeCacheFlag(argc, argv);
+  takeSharedFlags(argc, argv);
 
   Options options;
 
   if (!parseOptions(argc, argv, options))
   {
     std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null] [--check-lights]"
-              << " [--check-assets] [--check-allocations] [--check-mips]"
+              << " [--check-assets] [--check-allocations] [--check-mips | --check-compression]"
               << " [--check-residency | --check-short-residency] [--check-geometry | --check-short-geometry]"
               << std::endl;
+    return EXIT_FAILURE;
+  }
+
+  if (!allowsCompression(options))
+  {
     return EXIT_FAILURE;
   }
 

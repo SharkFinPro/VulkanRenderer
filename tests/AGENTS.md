@@ -7,21 +7,21 @@ What a change in `tests/` must keep, and the test app catalog.
 - Each subdirectory is one executable: a `CMakeLists.txt` (`project` + `add_executable` linking
   `VulkanEngine`) and a `main.cpp`. Register a new app in the `TESTS` list in `tests/CMakeLists.txt`
   (subdirectory, precompiled header reuse, `build_all`).
-- Tests consume the public engine API only, never engine internals, and never change engine behavior to work. They
+- Tests consume the public engine API only, never engine internals, nor change engine behavior to work. They
   include engine headers as `<source/...>` (the root `include_directories`).
-- Pattern (`main.cpp`): `takeCacheFlag` first, build `vke::VulkanEngine` from `testConfig(config)`
+- Pattern (`main.cpp`): `takeSharedFlags` first, build `vke::VulkanEngine` from `testConfig(config)`
   (`tests/common/testConfig.h`), set the ImGui context, load assets, then loop `while (renderer.isActive()) { GUI,
   submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - `testConfig` turns the derived data cache off unless `--cache-dir DIR` is given, so no run depends on an earlier one
-  or fills the user's cache. `--compression fast` compresses textures in every app.
+  or fills the user's cache. `--compression none|fast` sets texture compression in every app.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
-- **Headless checks** need no GPU and are registered with CTest (the `add_test` entries of `tests/CMakeLists.txt`), so
-  CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine (its shared
-  library needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to
+- **Headless checks** need no GPU and are registered with CTest (`add_test` in `tests/CMakeLists.txt`), so
+  CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine (which
+  needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to
   `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
-  engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, since engine files include
-  each other by paths rooted there. `agentDocs` holds the agent docs to their budgets and checks their links.
+  engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, where engine includes
+  are rooted. `agentDocs` holds the agent docs to their budgets and checks their links.
 - The pipeline parameter sliders are `tests/common/pipelineGui.h`; an app shows them only while the raster pipeline
   draws.
 
@@ -81,9 +81,10 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   throw), then runs the frames (60 without `--frames`).
   `--check-lights` does so with the values light setters and create calls must refuse, and `--check-assets` with a
   missing file, one of another kind and too large a font, expecting `std::runtime_error` naming the file.
-  `--check-allocations` checks allocation counts, `--check-mips` changing textures' mip levels, `--check-residency` and
-  `--check-short-residency` texture residency, `--check-compression` texture compression, `--check-geometry` and
-  `--check-short-geometry` the residency of models (run them with and without `--cache-dir`).
+  `--check-allocations` checks allocation counts, `--check-mips` changing textures' mip levels (not with
+  `--compression fast`), `--check-compression` texture compression (nor this with `none`), `--check-residency` and
+  `--check-short-residency` texture residency, `--check-geometry` and `--check-short-geometry` that of models (run
+  them with and without `--cache-dir`).
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window of playback controls, presets and looping.
   `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera; `--frames N` runs a scripted
   check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.

@@ -176,7 +176,7 @@ void printSummary(const Options& options,
 
 int main(int argc, char** argv)
 {
-  takeCacheFlag(argc, argv);
+  takeSharedFlags(argc, argv);
 
 #ifdef _MSC_VER
   // A failed assert or abort must not leave a modal dialog behind in a scripted run.

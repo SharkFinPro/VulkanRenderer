@@ -165,7 +165,7 @@ struct RollingTimes {
 
 int main(int argc, char** argv)
 {
-  takeCacheFlag(argc, argv);
+  takeSharedFlags(argc, argv);
 
   try
   {
