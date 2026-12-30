@@ -1,5 +1,6 @@
 #include "Check.h"
 #include "Device.h"
+#include "components/assets/residency/ResidencyPolicy.h"
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -98,6 +99,24 @@ namespace {
     check(device.allMeetDemand(), "with what they show");
   }
 
+  // Were what it took not counted, more of it would seem to be free each time
+  void checkCountAfterwards()
+  {
+    Device device(3000 * mebibyte, 500 * mebibyte);
+    device.loadScene(60);
+    device.demandAll(allLevels);
+    device.run(1500);
+
+    for (int round = 0; round < 10; ++round)
+    {
+      device.planner.reclaim(300 * mebibyte, device);
+      device.run(600);
+    }
+
+    check(device.used() <= vke::residencyMarks(3000 * mebibyte).high,
+          "after memory was taken many times textures still keep to the mark");
+  }
+
   // What is drawn counts, not only what is there
   void checkNeeded()
   {
@@ -123,5 +142,6 @@ void checkReclaim()
   checkBeforeFirstFrame();
   checkToTheFloor();
   checkDuringChanges();
+  checkCountAfterwards();
   checkNeeded();
 }

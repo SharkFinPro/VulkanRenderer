@@ -264,7 +264,6 @@ namespace {
     CHECK(vke::isStreamedMemoryGroup(2));
     CHECK(vke::isStreamedMemoryGroup(4));
     CHECK(!vke::isStreamedMemoryGroup(1));
-
   }
 
   void testNewBlockSizes()
