@@ -51,6 +51,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     # Textures
     components/assets/textures/ImageFile.cpp
     components/assets/textures/ImageFile.h
+    components/assets/textures/MipChain.cpp
+    components/assets/textures/MipChain.h
     components/assets/textures/Texture.cpp
     components/assets/textures/Texture.h
     components/assets/textures/Texture2D.cpp
