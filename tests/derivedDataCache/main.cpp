@@ -250,17 +250,6 @@ namespace {
     check(!readEntry(path, s_key), "nor one of zeros");
   }
 
-  void setNumber(Bytes& bytes,
-                 const size_t at,
-                 const uint64_t value,
-                 const size_t size)
-  {
-    for (size_t i = 0; i < size; ++i)
-    {
-      bytes[at + i] = static_cast<unsigned char>(value >> (8 * i));
-    }
-  }
-
   // Headers that lie, with a hash that says they are right: sizes must be held to the file's even so
   void checkHostileHeaders(const std::filesystem::path& directory)
   {
@@ -853,6 +842,17 @@ void writeFile(const std::filesystem::path& path,
 {
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
   file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+void setNumber(Bytes& bytes,
+               const size_t at,
+               const uint64_t value,
+               const size_t size)
+{
+  for (size_t i = 0; i < size; ++i)
+  {
+    bytes[at + i] = static_cast<unsigned char>(value >> (8 * i));
+  }
 }
 
 bool waitForCache(const vke::DerivedDataCache& cache)

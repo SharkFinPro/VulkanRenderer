@@ -7,6 +7,7 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <exception>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -35,16 +36,17 @@ namespace vke {
       return { reinterpret_cast<const unsigned char*>(values.data()), values.size() * sizeof(uint32_t) };
     }
 
-    // Whether the levels are ones generateModelLods could have made of the indices: each a range of whole triangles
-    // right after the one before, fewer than there, with no smaller an error
-    [[nodiscard]] bool areLevels(const ModelLods& lods,
+    // Whether the levels are ones generateModelLods could have made of a mesh and have so many indices together: each a
+    // range of whole triangles right after the one before, fewer than there, with no smaller an error
+    [[nodiscard]] bool areLevels(const std::vector<ModelLod>& levels,
+                                 const uint64_t indexCount,
                                  const size_t meshIndexCount)
     {
-      size_t first = 0;
+      uint64_t first = 0;
       size_t previousCount = meshIndexCount;
       float previousError = 0.0f;
 
-      for (const ModelLod& level : lods.levels)
+      for (const ModelLod& level : levels)
       {
         if (level.firstIndex != first || level.indexCount == 0 || level.indexCount % 3 != 0 ||
             level.indexCount >= previousCount || !std::isfinite(level.error) || level.error < previousError)
@@ -57,7 +59,7 @@ namespace vke {
         previousError = level.error;
       }
 
-      return first == lods.indices.size();
+      return first == indexCount;
     }
 
     // Without a branch per index, which would keep the compiler from vectorizing it
@@ -107,6 +109,45 @@ namespace vke {
              reader.getSectionBytes(1) % sizeof(uint32_t) == 0;
     }
 
+    // The levels of a model of so many vertices and indices. Nothing is allocated for indices before the levels say that
+    // they have that many, which a model's size bounds: each has fewer than the one before.
+    [[nodiscard]] std::optional<ModelLods> readLods(CacheFileReader& reader,
+                                                    const size_t vertexCount,
+                                                    const size_t indexCount)
+    {
+      const auto [storedVertices, storedIndices, levelCount, unused] = reader.getInfo();
+
+      if (storedVertices != vertexCount || storedIndices != indexCount || !hasLodSections(reader, levelCount))
+      {
+        return std::nullopt;
+      }
+
+      const uint64_t levelIndices = reader.getSectionBytes(1) / sizeof(uint32_t);
+      ModelLods lods;
+      lods.levels = readLevels(reader, levelCount);
+
+      if (lods.levels.size() != levelCount || !areLevels(lods.levels, levelIndices, indexCount))
+      {
+        return std::nullopt;
+      }
+
+      lods.indices.resize(static_cast<size_t>(levelIndices));
+
+      if (!reader.readSections(1, 1, lods.indices.data()))
+      {
+        return std::nullopt;
+      }
+
+      swapToLittleEndian(lods.indices);
+
+      if (!lods.indices.empty() && largestIndex(lods.indices) >= vertexCount)
+      {
+        return std::nullopt;
+      }
+
+      return lods;
+    }
+
   } // namespace
 
   CacheKey modelLodCacheKey(const std::span<const Vertex> vertices,
@@ -147,39 +188,23 @@ namespace vke {
                                           const size_t vertexCount,
                                           const size_t indexCount)
   {
-    std::optional<CacheFileReader> reader = cache.find(key);
-
-    if (!reader)
+    try
     {
+      std::optional<CacheFileReader> reader = cache.find(key);
+      std::optional<ModelLods> lods = reader ? readLods(*reader, vertexCount, indexCount) : std::nullopt;
+
+      if (lods)
+      {
+        cache.countHit(key, reader->getBytesRead());
+      }
+
+      return lods;
+    }
+    catch (const std::exception&)
+    {
+      // No memory for them, which making them may find or say it lacks
       return std::nullopt;
     }
-
-    const auto [storedVertices, storedIndices, levelCount, unused] = reader->getInfo();
-
-    if (storedVertices != vertexCount || storedIndices != indexCount || !hasLodSections(*reader, levelCount))
-    {
-      return std::nullopt;
-    }
-
-    ModelLods lods;
-    lods.levels = readLevels(*reader, levelCount);
-    lods.indices.resize(static_cast<size_t>(reader->getSectionBytes(1) / sizeof(uint32_t)));
-
-    if (lods.levels.size() != levelCount || !reader->readSections(1, 1, lods.indices.data()))
-    {
-      return std::nullopt;
-    }
-
-    swapToLittleEndian(lods.indices);
-
-    if (!areLevels(lods, indexCount) || (!lods.indices.empty() && largestIndex(lods.indices) >= vertexCount))
-    {
-      return std::nullopt;
-    }
-
-    cache.countHit(key, reader->getBytesRead());
-
-    return lods;
   }
 
   void cacheLods(DerivedDataCache& cache,
@@ -193,25 +218,33 @@ namespace vke {
       std::vector<uint32_t> indices;
     };
 
-    const auto stored = std::make_shared<Stored>();
-    stored->indices = lods.indices;
-
-    for (const ModelLod& level : lods.levels)
+    try
     {
-      stored->levels.insert(stored->levels.end(),
-                            { level.firstIndex, level.indexCount, std::bit_cast<uint32_t>(level.error) });
+      const auto stored = std::make_shared<Stored>();
+      stored->indices = lods.indices;
+
+      for (const ModelLod& level : lods.levels)
+      {
+        stored->levels.insert(stored->levels.end(),
+                              { level.firstIndex, level.indexCount, std::bit_cast<uint32_t>(level.error) });
+      }
+
+      swapToLittleEndian(stored->levels);
+      swapToLittleEndian(stored->indices);
+
+      cache.write({
+        .key = key,
+        .info = { static_cast<uint32_t>(vertexCount), static_cast<uint32_t>(indexCount),
+                  static_cast<uint32_t>(lods.levels.size()), 0 },
+        .sections = { bytesOf(stored->levels), bytesOf(stored->indices) },
+        .owner = stored
+      });
     }
-
-    swapToLittleEndian(stored->levels);
-    swapToLittleEndian(stored->indices);
-
-    cache.write({
-      .key = key,
-      .info = { static_cast<uint32_t>(vertexCount), static_cast<uint32_t>(indexCount),
-                static_cast<uint32_t>(lods.levels.size()), 0 },
-      .sections = { bytesOf(stored->levels), bytesOf(stored->indices) },
-      .owner = stored
-    });
+    catch (const std::exception&)
+    {
+      // No memory for a copy of them
+      cache.countNotStored();
+    }
   }
 
   ModelLods loadModelLods(const std::span<const Vertex> vertices,

@@ -4,6 +4,7 @@
 #include "source/components/assets/cache/DerivedDataCache.h"
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -39,6 +40,12 @@ private:
 
 void writeFile(const std::filesystem::path& path,
                const Bytes& bytes);
+
+// Writes a number of size bytes as entries store it
+void setNumber(Bytes& bytes,
+               size_t at,
+               uint64_t value,
+               size_t size);
 
 // Waits until the cache has nothing to do. Returns false after some seconds.
 [[nodiscard]] bool waitForCache(const vke::DerivedDataCache& cache);

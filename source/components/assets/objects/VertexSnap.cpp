@@ -60,7 +60,7 @@ namespace vke {
 
       [[nodiscard]] double cellSize() const
       {
-        return m_distance * 16.0;
+        return m_distance * s_snapCellReaches;
       }
 
       [[nodiscard]] size_t bucket(const glm::dvec3 cell) const

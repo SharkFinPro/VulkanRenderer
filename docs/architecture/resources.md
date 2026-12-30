@@ -347,8 +347,8 @@ covered by the headless test `derivedDataCache` (`--time` prints what its steps 
     is stored when it changed.
   - A model's name is a hash of the positions, normals, texture coordinates and indices, which are in memory anyway: 1.5
     ms for 500,000 triangles, whose levels take 0.7 s to make. So models from files and `createModel` are stored alike,
-    and equal ones once. Its stamp is `modelLodVersion`: the simplifier's version, every constant, and a version of the
-    steps.
+    and equal ones once. Its stamp is `modelLodVersion`: the simplifier's version, every constant and option that
+    decides what is made, the snapping's included, and a version of the steps.
   - **Change `s_mipChainVersion` (`MipChain.h`) or `algorithmVersion` (`ModelLod.cpp`) with anything that changes what is
     made**, stb_image included.
 - **What is not stored.** Images of less than 64 KiB with their levels, and models of fewer than 2048 triangles: finding
@@ -356,7 +356,8 @@ covered by the headless test `derivedDataCache` (`--time` prints what its steps 
 - **Format** (`CacheFile.h`). A header with a magic number, version, the key, four numbers for the kind and a table of
   sections with a hash (XXH64, `utilities/Hash64.h`) each, itself hashed; then the sections. Integers are little endian.
   Every size is held to the file's before anything is allocated, and the readers above it check that the sections are
-  levels of this texture or model, down to the range of each index. A mip chain's sections are its levels, coarsest
+  levels of this texture or model, down to the range of each index. A model's indices get memory only once its levels
+  add up to them, which bounds them by the model's own. A mip chain's sections are its levels, coarsest
   first, so the levels a texture lacks are one read, and only they are read and hashed. Its format number is there for
   block compressed texels.
 - **Writing** goes to a temporary file beside the entry, which takes its place in one step. So several engines share a

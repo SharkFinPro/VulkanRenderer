@@ -3,6 +3,7 @@
 #include "Checks.h"
 #include "source/components/assets/objects/ModelLodCache.h"
 #include "source/components/pipelines/implementations/vertexInputs/Vertex.h"
+#include "source/utilities/Hash64.h"
 #include "source/utilities/JobPool.h"
 #include <algorithm>
 #include <bit>
@@ -10,10 +11,12 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -144,20 +147,76 @@ namespace {
     check(acceptsChange([](auto&) {}), "good ones take their place again");
   }
 
-  // Cancelled while its levels are made, which takes far longer than the wait here
+  // An entry that says it has far more indices than a model could, in a file that is as large but takes no room. They
+  // must not even get memory: without it the model would go without levels.
+  void checkHugeLods(const LodLoader& loader,
+                     const Geometry& grid)
+  {
+#ifndef _WIN32
+    constexpr size_t fileBytesAt = 48;
+    constexpr size_t indexBytesAt = 64 + 24 + 8;
+    constexpr size_t hashAt = 64 + 2 * 24;
+    constexpr uint64_t indexBytes = 1ull << 40;
+
+    const CacheKey key = vke::modelLodCacheKey(grid.vertices, grid.indices);
+    const auto path = loader.cache->pathOf(key);
+    const vke::ModelLods made = loader.load(grid);
+
+    Bytes stored = readFile(path);
+    const uint64_t fileBytes = stored.size() - made.indices.size() * sizeof(uint32_t) + indexBytes;
+    setNumber(stored, fileBytesAt, fileBytes, 8);
+    setNumber(stored, indexBytesAt, indexBytes, 8);
+    setNumber(stored, hashAt, vke::Hash64().update(stored.data(), hashAt).digest(), 8);
+    writeFile(path, stored);
+
+    std::error_code error;
+    std::filesystem::resize_file(path, fileBytes, error);
+
+    // Not every file system has files with holes
+    if (error)
+    {
+      return;
+    }
+
+    check(loader.cache->find(key).has_value(), "the header of a huge entry is as it should be");
+    check(sameLods(loader.load(grid), made), "a model whose entry is far too large gets its levels");
+    check(loader.hits(grid), "and a new entry");
+#else
+    static_cast<void>(loader);
+    static_cast<void>(grid);
+#endif
+  }
+
+  // What a cancelled job made may lack levels, and then must not be stored. When the other thread gets to cancel is up to
+  // the system, so it tries sooner each time until one lacks some, which shows that it was cancelled in between.
   void checkCancelledLods(const LodLoader& loader)
   {
-    const Geometry grid = makeGrid(250);
-    const vke::CancellationToken cancellation;
-    std::thread canceller([&cancellation] {
-      std::this_thread::sleep_for(std::chrono::milliseconds(20));
-      cancellation.cancel();
-    });
+    const size_t levels = vke::generateModelLods(makeGrid(150).vertices, makeGrid(150).indices, {}).levels.size();
+    bool cut = false;
 
-    static_cast<void>(loader.load(grid, cancellation));
-    canceller.join();
-    check(!loader.cache->find(vke::modelLodCacheKey(grid.vertices, grid.indices)),
-          "what a cancelled job made is not stored");
+    for (uint32_t delay = 16; !cut && delay > 0; delay /= 2)
+    {
+      Geometry grid = makeGrid(150);
+      grid.vertices[5].texCoord.x += 1.0e-4f * static_cast<float>(delay);
+
+      const vke::CancellationToken cancellation;
+      std::thread canceller([&cancellation, delay] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+        cancellation.cancel();
+      });
+
+      cut = loader.load(grid, cancellation).levels.size() < levels;
+      canceller.join();
+      check(!cut || !loader.cache->find(vke::modelLodCacheKey(grid.vertices, grid.indices)),
+            "what a cancelled job made is not stored");
+    }
+
+    const Geometry other = makeGrid(100);
+    const vke::CancellationToken cancelled;
+    cancelled.cancel();
+    check(loader.load(other, cancelled).levels.empty() &&
+          !loader.cache->find(vke::modelLodCacheKey(other.vertices, other.indices)),
+          "nor is anything for one cancelled before it begins");
   }
 
 } // namespace
@@ -175,6 +234,7 @@ void checkLodCache()
 
   checkLodKeys(loader, grid);
   checkHostileLods(loader, grid);
+  checkHugeLods(loader, grid);
 
   Geometry flat = makeGrid(64);
   flat.vertices[9].pos.y = std::numeric_limits<float>::quiet_NaN();

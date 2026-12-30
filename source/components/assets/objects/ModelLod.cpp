@@ -14,8 +14,8 @@ namespace vke {
 
   namespace {
 
-    // Of the steps from a mesh to its levels: another for every change that gives other ones. The simplifier's version and
-    // the values below count by themselves (modelLodVersion).
+    // Of the steps from a mesh to its levels: another for every change that gives other ones. The simplifier's version, the
+    // values below and those of VertexSnap.h count by themselves (modelLodVersion).
     constexpr uint64_t algorithmVersion = 1;
 
     // A normal's three components, then the texture coordinate's two
@@ -33,6 +33,12 @@ namespace vke {
 
     // Vertices this close, as a share of the mesh's size, are at one point: a seam, whose sides must stay together
     constexpr float snapShare = 1.0e-6f;
+
+    // A level has a share of one in this of the triangles of the one before, where that is possible
+    constexpr size_t reduction = 2;
+
+    // Sparse, as the later levels use few of the vertices, which makes errors relative to those unless absolute
+    constexpr unsigned int simplifyOptions = meshopt_SimplifySparse | meshopt_SimplifyErrorAbsolute;
 
     [[nodiscard]] bool hasFinitePositions(const std::span<const Vertex> vertices)
     {
@@ -88,16 +94,15 @@ namespace vke {
     [[nodiscard]] float simplify(const Mesh& mesh,
                                  std::vector<uint32_t>& indices)
     {
-      const size_t target = std::max(indices.size() / 6, s_minModelLodTriangles / 2) * 3;
+      const size_t target = std::max(indices.size() / 3, s_minModelLodTriangles) / reduction * 3;
 
       std::vector<uint32_t> simplified(indices.size());
       float error = 0.0f;
 
-      // Sparse, as the later levels use few of the vertices, which makes errors relative to those unless absolute
       const size_t count = meshopt_simplifyWithAttributes(
         simplified.data(), indices.data(), indices.size(), &mesh.positions.front().x, mesh.positions.size(),
         sizeof(glm::vec3), mesh.attributes.front().data(), sizeof(Attributes), attributeWeights.data(), attributeCount,
-        nullptr, target, maxRelativeError * mesh.size, meshopt_SimplifySparse | meshopt_SimplifyErrorAbsolute, &error);
+        nullptr, target, maxRelativeError * mesh.size, simplifyOptions, &error);
 
       simplified.resize(count);
       indices = std::move(simplified);
@@ -193,6 +198,9 @@ namespace vke {
     return hash.update(std::bit_cast<uint64_t>(maxKeptShare))
       .update(std::bit_cast<uint32_t>(maxRelativeError))
       .update(std::bit_cast<uint32_t>(snapShare))
+      .update(std::bit_cast<uint64_t>(s_snapCellReaches))
+      .update(reduction)
+      .update(simplifyOptions)
       .digest();
   }
 
