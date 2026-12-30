@@ -289,7 +289,7 @@ namespace {
     }
 #endif
 
-    return !error;
+    return std::filesystem::is_directory(link, error);
   }
 
   void checkLinks(const std::filesystem::path& root)
