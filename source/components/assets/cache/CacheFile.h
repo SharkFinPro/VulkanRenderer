@@ -1,6 +1,7 @@
 #ifndef VKE_CACHEFILE_H
 #define VKE_CACHEFILE_H
 
+#include "RegularFile.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -60,20 +61,11 @@ namespace vke {
     [[nodiscard]] uint64_t byteCount() const;
   };
 
-  struct FileCloser {
-    void operator()(std::FILE* file) const
-    {
-      std::fclose(file);
-    }
-  };
-
-  using FileHandle = std::unique_ptr<std::FILE, FileCloser>;
-
   // An entry's file, open for as long as this lives: one that replaces it meanwhile is not seen.
   class CacheFileReader {
   public:
     // Nothing unless the file is a whole entry of the key as far as its header tells
-    [[nodiscard]] static std::optional<CacheFileReader> open(const std::filesystem::path& path,
+    [[nodiscard]] static std::optional<CacheFileReader> find(const std::filesystem::path& path,
                                                              const CacheKey& key);
 
     [[nodiscard]] const CacheInfo& getInfo() const;
@@ -85,9 +77,9 @@ namespace vke {
 
     // Reads count sections from first on into destination, one after another, in one go and nothing else of the file.
     // Returns false when they cannot be read or are not what was written; destination holds anything then.
-    [[nodiscard]] bool read(size_t first,
-                            size_t count,
-                            void* destination);
+    [[nodiscard]] bool readSections(size_t first,
+                                    size_t count,
+                                    void* destination);
 
     // So far, the header included
     [[nodiscard]] uint64_t getBytesRead() const;
@@ -99,12 +91,12 @@ namespace vke {
       uint64_t hash = 0;
     };
 
-    FileHandle m_file;
+    RegularFile m_file;
     CacheInfo m_info {};
     std::vector<Section> m_sections;
     uint64_t m_bytesRead = 0;
 
-    CacheFileReader() = default;
+    explicit CacheFileReader(RegularFile file);
 
     [[nodiscard]] bool readHeader(const CacheKey& key);
 

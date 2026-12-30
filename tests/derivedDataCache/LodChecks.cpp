@@ -156,7 +156,7 @@ namespace {
 
     static_cast<void>(loader.load(grid, cancellation));
     canceller.join();
-    check(!loader.cache->open(vke::modelLodCacheKey(grid.vertices, grid.indices)),
+    check(!loader.cache->find(vke::modelLodCacheKey(grid.vertices, grid.indices)),
           "what a cancelled job made is not stored");
   }
 

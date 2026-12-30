@@ -4,6 +4,7 @@
 // deleted at the end. derivedDataCache --time prints what its steps cost.
 #include "Checks.h"
 #include "source/components/assets/cache/CacheFile.h"
+#include "source/components/assets/cache/RegularFile.h"
 #include "source/utilities/Hash64.h"
 #include "source/utilities/JobPool.h"
 #include <algorithm>
@@ -23,6 +24,7 @@
 #include <optional>
 #include <random>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -32,6 +34,7 @@
 #ifndef _WIN32
 #include <csignal>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -84,7 +87,7 @@ namespace {
   std::optional<Bytes> readEntry(const std::filesystem::path& path,
                                  const CacheKey& key)
   {
-    std::optional<CacheFileReader> reader = CacheFileReader::open(path, key);
+    std::optional<CacheFileReader> reader = CacheFileReader::find(path, key);
 
     if (!reader)
     {
@@ -107,7 +110,7 @@ namespace {
 
     Bytes bytes(static_cast<size_t>(size));
 
-    return reader->read(0, reader->getSectionCount(), bytes.data()) ? std::optional(std::move(bytes)) : std::nullopt;
+    return reader->readSections(0, reader->getSectionCount(), bytes.data()) ? std::optional(std::move(bytes)) : std::nullopt;
   }
 
   size_t fileCount(const std::filesystem::path& directory)
@@ -155,13 +158,13 @@ namespace {
     const uint64_t headerBytes = reader.getBytesRead();
     Bytes read(300);
 
-    check(reader.read(0, 1, read.data()) && read == first, "reads one section");
+    check(reader.readSections(0, 1, read.data()) && read == first, "reads one section");
     check(headerBytes < 1024 && reader.getBytesRead() == headerBytes + 300, "and nothing but that");
-    check(reader.read(1, 1, nullptr) && reader.read(3, 0, nullptr), "an empty one");
+    check(reader.readSections(1, 1, nullptr) && reader.readSections(3, 0, nullptr), "an empty one");
 
     read.assign(5000, 0);
-    check(reader.read(1, 2, read.data()) && read == last, "and several");
-    check(!reader.read(3, 1, read.data()) && !reader.read(2, 2, read.data()), "but none that is not there");
+    check(reader.readSections(1, 2, read.data()) && read == last, "and several");
+    check(!reader.readSections(3, 1, read.data()) && !reader.readSections(2, 2, read.data()), "but none that is not there");
   }
 
   void checkRoundTrip(const std::filesystem::path& directory)
@@ -173,7 +176,7 @@ namespace {
     check(vke::writeCacheFile(path, makeEntry(s_key, { first, {}, last }), {}) == CacheWriteResult::written, "writes");
     check(fileCount(directory) == 1, "one file");
 
-    std::optional<CacheFileReader> reader = CacheFileReader::open(path, s_key);
+    std::optional<CacheFileReader> reader = CacheFileReader::find(path, s_key);
     check(reader && reader->getInfo() == vke::CacheInfo { 1, 2, 3, 4 } && reader->getSectionCount() == 3 &&
           reader->getSectionBytes(0) == 300 && reader->getSectionBytes(1) == 0 && reader->getSectionBytes(2) == 5000,
           "reads what the entry says of itself");
@@ -193,15 +196,15 @@ namespace {
 
     CacheKey other = s_key;
     other.stamp = 43;
-    check(!CacheFileReader::open(path, other), "a stamp out of date is no entry");
+    check(!CacheFileReader::find(path, other), "a stamp out of date is no entry");
     other = s_key;
     other.name = 1;
-    check(!CacheFileReader::open(path, other), "nor is another name");
+    check(!CacheFileReader::find(path, other), "nor is another name");
     other = s_key;
     other.kind = CacheKind::mipChain;
-    check(!CacheFileReader::open(path, other), "nor another kind");
-    check(!CacheFileReader::open(directory / "nothing", s_key), "nor a file that is not there");
-    check(!CacheFileReader::open(directory, s_key), "nor a directory");
+    check(!CacheFileReader::find(path, other), "nor another kind");
+    check(!CacheFileReader::find(directory / "nothing", s_key), "nor a file that is not there");
+    check(!CacheFileReader::find(directory, s_key), "nor a directory");
   }
 
   void checkDamage(const std::filesystem::path& directory)
@@ -325,6 +328,12 @@ namespace {
           "a directory in the place of an entry stays");
     check(fileCount(directory) == 1 && std::filesystem::is_directory(path), "and nothing is left beside it");
 
+    writeFile(directory / "taken", { 5 });
+    check(!vke::createNewFile(directory / "taken") && readFile(directory / "taken") == Bytes { 5 },
+          "a new file never takes the place of one");
+    std::filesystem::remove(directory / "taken");
+    check(!vke::RegularFile::find(directory), "a directory is no file to read");
+
     const vke::CancellationToken cancelled;
     cancelled.cancel();
     check(vke::writeCacheFile(directory / "other", makeEntry(s_key, { counting(10) }), cancelled) ==
@@ -338,7 +347,7 @@ namespace {
     vke::JobPool pool(2);
     const auto cache = openCache(directory / "a" / "b", pool);
 
-    check(cache && !cache->open(s_key), "a new cache is empty, its directory created");
+    check(cache && !cache->find(s_key), "a new cache is empty, its directory created");
     cache->write(makeEntry(s_key, { counting(1000) }));
     check(waitForCache(*cache) && readEntry(cache->pathOf(s_key), s_key) == counting(1000), "it stores an entry");
 
@@ -351,7 +360,7 @@ namespace {
     CacheKey newer = s_key;
     newer.stamp = 43;
     cache->write(makeEntry(newer, { counting(10) }));
-    check(waitForCache(*cache) && !cache->open(s_key) && cache->open(newer) && fileCount(directory / "a" / "b") == 1,
+    check(waitForCache(*cache) && !cache->find(s_key) && cache->find(newer) && fileCount(directory / "a" / "b") == 1,
           "one of a changed source takes the place of the old one");
 
     const vke::CacheStatistics statistics = cache->getStatistics();
@@ -370,11 +379,11 @@ namespace {
     other.name = 5;
 
     cache->write(makeEntry(s_key, { counting(10) }));
-    check(waitForCache(*cache) && cache->open(s_key), "an entry is stored");
+    check(waitForCache(*cache) && cache->find(s_key), "an entry is stored");
     std::filesystem::remove_all(directory / "a");
-    check(!cache->open(s_key), "a deleted directory has no entries");
+    check(!cache->find(s_key), "a deleted directory has no entries");
     cache->write(makeEntry(s_key, { counting(10) }));
-    check(waitForCache(*cache) && cache->open(s_key), "and is created again");
+    check(waitForCache(*cache) && cache->find(s_key), "and is created again");
 
     // What cannot be a directory
     std::filesystem::remove_all(directory / "a");
@@ -389,6 +398,28 @@ namespace {
   }
 
 #ifndef _WIN32
+  // A pipe nobody writes to in the place of an entry: whoever opened or read it as a file would wait for ever
+  void checkPipe(const std::filesystem::path& directory)
+  {
+    vke::JobPool pool(1);
+    const auto cache = openCache(directory, pool);
+    const auto path = cache->pathOf(s_key);
+
+    if (mkfifo(path.c_str(), 0600) != 0)
+    {
+      return;
+    }
+
+    // Ends the process instead of hanging the suite
+    alarm(20);
+    check(!cache->find(s_key), "a pipe in the place of an entry is none, and is not waited for");
+    alarm(0);
+
+    cache->write(makeEntry(s_key, { counting(10) }));
+    check(waitForCache(*cache) && cache->find(s_key), "and an entry takes its place");
+    cache->cancel();
+  }
+
   // Writes that stop halfway, as on a full disk
   void checkFullDisk(const std::filesystem::path& directory)
   {
@@ -429,9 +460,9 @@ namespace {
     other.name = 5;
     cache->write(makeEntry(other, { counting(10) }));
 
-    check(waitForCache(*cache) && !cache->open(other) && cache->getStatistics().entriesDropped == 1,
+    check(waitForCache(*cache) && !cache->find(other) && cache->getStatistics().entriesDropped == 1,
           "a directory that is read only takes nothing");
-    check(cache->open(s_key).has_value(), "but what is in it is read");
+    check(cache->find(s_key).has_value(), "but what is in it is read");
     cache->cancel();
 
     std::filesystem::permissions(directory, std::filesystem::perms::owner_all);
@@ -621,17 +652,17 @@ namespace {
     }
 
     check(bounded, "the entries never take more than they may");
-    check(cache->open(numberedKey(29)) && cache->open(numberedKey(28)) && !cache->open(numberedKey(1)), "the newest are kept");
-    check(cache->open(numberedKey(0)).has_value(), "and one that is used");
+    check(cache->find(numberedKey(29)) && cache->find(numberedKey(28)) && !cache->find(numberedKey(1)), "the newest are kept");
+    check(cache->find(numberedKey(0)).has_value(), "and one that is used");
     check(cache->getStatistics().entriesEvicted >= 20, "evictions are counted");
     cache->write(makeEntry(numberedKey(99), { Bytes(200'000) }));
-    check(waitForCache(*cache) && !cache->open(numberedKey(99)) && cache->open(numberedKey(29)),
+    check(waitForCache(*cache) && !cache->find(numberedKey(99)) && cache->find(numberedKey(29)),
           "an entry larger than the cache does not empty it");
     cache->cancel();
 
     // A smaller limit holds from the start
     const auto smaller = openCache(directory, pool, 25'000);
-    check(waitForCache(*smaller) && smaller->open(numberedKey(29)) && !smaller->open(numberedKey(27)),
+    check(waitForCache(*smaller) && smaller->find(numberedKey(29)) && !smaller->find(numberedKey(27)),
           "a new cache trims what is there");
     smaller->cancel();
   }
@@ -672,6 +703,7 @@ namespace {
     inDirectory("store", checkStore);
     inDirectory("lostDirectory", checkLostDirectory);
 #ifndef _WIN32
+    inDirectory("pipe", checkPipe);
     inDirectory("fullDisk", checkFullDisk);
     inDirectory("readOnly", checkReadOnlyDirectory);
 #endif

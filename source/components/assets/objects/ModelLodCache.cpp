@@ -79,7 +79,7 @@ namespace vke {
       std::vector<uint32_t> numbers(count * s_levelNumbers);
       std::vector<ModelLod> levels;
 
-      if (!reader.read(0, 1, numbers.data()))
+      if (!reader.readSections(0, 1, numbers.data()))
       {
         return levels;
       }
@@ -147,7 +147,7 @@ namespace vke {
                                           const size_t vertexCount,
                                           const size_t indexCount)
   {
-    std::optional<CacheFileReader> reader = cache.open(key);
+    std::optional<CacheFileReader> reader = cache.find(key);
 
     if (!reader)
     {
@@ -165,7 +165,7 @@ namespace vke {
     lods.levels = readLevels(*reader, levelCount);
     lods.indices.resize(static_cast<size_t>(reader->getSectionBytes(1) / sizeof(uint32_t)));
 
-    if (lods.levels.size() != levelCount || !reader->read(1, 1, lods.indices.data()))
+    if (lods.levels.size() != levelCount || !reader->readSections(1, 1, lods.indices.data()))
     {
       return std::nullopt;
     }

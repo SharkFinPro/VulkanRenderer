@@ -209,9 +209,9 @@ namespace vke {
     return m_directory / (nameOf(key) + s_entryExtension);
   }
 
-  std::optional<CacheFileReader> DerivedDataCache::open(const CacheKey& key) const
+  std::optional<CacheFileReader> DerivedDataCache::find(const CacheKey& key) const
   {
-    return CacheFileReader::open(pathOf(key), key);
+    return CacheFileReader::find(pathOf(key), key);
   }
 
   void DerivedDataCache::countHit(const CacheKey& key,

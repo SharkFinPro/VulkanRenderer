@@ -65,7 +65,7 @@ namespace vke {
 
     // The entry of the key, unless there is none or it is damaged or out of date. The caller checks that what it holds
     // makes sense and says how that went, as one of the two below.
-    [[nodiscard]] std::optional<CacheFileReader> open(const CacheKey& key) const;
+    [[nodiscard]] std::optional<CacheFileReader> find(const CacheKey& key) const;
 
     // The entry was of use, and so is worth keeping
     void countHit(const CacheKey& key,

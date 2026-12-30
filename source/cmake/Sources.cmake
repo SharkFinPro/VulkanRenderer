@@ -6,6 +6,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/cache/CacheFile.h
     components/assets/cache/DerivedDataCache.cpp
     components/assets/cache/DerivedDataCache.h
+    components/assets/cache/RegularFile.cpp
+    components/assets/cache/RegularFile.h
 
     # Fonts
     components/assets/fonts/Font.cpp

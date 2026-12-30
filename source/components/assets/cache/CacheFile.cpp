@@ -2,16 +2,11 @@
 #include "utilities/Hash64.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
-#include <cstring>
 #include <limits>
 #include <random>
 #include <string>
 #include <system_error>
 #include <utility>
-
-#ifdef _WIN32
-#include <share.h>
-#endif
 
 namespace vke {
 
@@ -33,8 +28,8 @@ namespace vke {
     constexpr size_t s_fileBytesAt = 48;
     constexpr size_t s_sectionCountAt = 56;
 
-    // Between looks at the cancellation
-    constexpr size_t s_writeBytes = 4 * 1024 * 1024;
+    // Hashed or written between looks at the cancellation
+    constexpr size_t s_stepBytes = 4 * 1024 * 1024;
 
     constexpr size_t headerBytes(const size_t sectionCount)
     {
@@ -91,54 +86,55 @@ namespace vke {
       return readNumber<uint64_t>(&start[hashedBytes]) == hashOf(start.data(), hashedBytes);
     }
 
-    // By the native path, as a narrow one cannot name every file on Windows
-    FileHandle openFile(const std::filesystem::path& path,
-                        const bool write)
+    // Calls step(span) for the bytes part by part. Returns false when one of them does or the token was cancelled.
+    template <typename F>
+    bool forEachStep(const std::span<const unsigned char> bytes,
+                     const CancellationToken& cancellation,
+                     F&& step)
     {
-#ifdef _WIN32
-      FileHandle file(_wfsopen(path.c_str(), write ? L"wb" : L"rb", _SH_DENYNO));
-#else
-      FileHandle file(std::fopen(path.c_str(), write ? "wb" : "rb"));
-#endif
-
-      if (file)
+      for (size_t at = 0; at < bytes.size(); at += s_stepBytes)
       {
-        // What is read and written is in large pieces already, which a buffer would only split
-        std::setvbuf(file.get(), nullptr, _IONBF, 0);
+        if (cancellation.isCancelled() || !step(bytes.subspan(at, std::min(bytes.size() - at, s_stepBytes))))
+        {
+          return false;
+        }
       }
 
-      return file;
+      return true;
     }
 
-    bool seek(std::FILE* file,
-              const uint64_t offset,
-              const int origin = SEEK_SET)
+    // Appends where each section is and its hash. Returns false when cancelled.
+    bool appendSectionTable(std::vector<unsigned char>& header,
+                            const CacheEntry& entry,
+                            const CancellationToken& cancellation)
     {
-#ifdef _WIN32
-      return _fseeki64(file, static_cast<int64_t>(offset), origin) == 0;
-#else
-      return fseeko(file, static_cast<off_t>(offset), origin) == 0;
-#endif
-    }
+      uint64_t offset = headerBytes(entry.sections.size());
 
-    // 0 when it cannot be told
-    uint64_t sizeOf(std::FILE* file)
-    {
-      if (!seek(file, 0, SEEK_END))
+      for (const std::span<const unsigned char> section : entry.sections)
       {
-        return 0;
+        Hash64 hash;
+
+        if (!forEachStep(section, cancellation, [&hash](const std::span<const unsigned char> part) {
+              hash.update(part.data(), part.size());
+              return true;
+            }))
+        {
+          return false;
+        }
+
+        appendNumber(header, offset);
+        appendNumber(header, static_cast<uint64_t>(section.size()));
+        appendNumber(header, hash.digest());
+
+        offset += section.size();
       }
 
-#ifdef _WIN32
-      const int64_t size = _ftelli64(file);
-#else
-      const off_t size = ftello(file);
-#endif
-
-      return size > 0 ? static_cast<uint64_t>(size) : 0;
+      return true;
     }
 
-    std::vector<unsigned char> makeHeader(const CacheEntry& entry)
+    // Empty when cancelled
+    std::vector<unsigned char> makeHeader(const CacheEntry& entry,
+                                          const CancellationToken& cancellation)
     {
       std::vector<unsigned char> header(s_magic.begin(), s_magic.end());
 
@@ -156,15 +152,9 @@ namespace vke {
       appendNumber(header, static_cast<uint32_t>(entry.sections.size()));
       appendNumber(header, uint32_t { 0 });
 
-      uint64_t offset = headerBytes(entry.sections.size());
-
-      for (const std::span<const unsigned char> section : entry.sections)
+      if (!appendSectionTable(header, entry, cancellation))
       {
-        appendNumber(header, offset);
-        appendNumber(header, static_cast<uint64_t>(section.size()));
-        appendNumber(header, hashOf(section.data(), section.size()));
-
-        offset += section.size();
+        return {};
       }
 
       appendNumber(header, hashOf(header.data(), header.size()));
@@ -176,24 +166,18 @@ namespace vke {
                   const std::span<const unsigned char> bytes,
                   const CancellationToken& cancellation)
     {
-      for (size_t at = 0; at < bytes.size(); at += s_writeBytes)
-      {
-        const size_t count = std::min(bytes.size() - at, s_writeBytes);
-
-        if (cancellation.isCancelled() || std::fwrite(bytes.data() + at, 1, count, file) != count)
-        {
-          return false;
-        }
-      }
-
-      return true;
+      return forEachStep(bytes, cancellation, [file](const std::span<const unsigned char> part) {
+        return std::fwrite(part.data(), 1, part.size(), file) == part.size();
+      });
     }
 
     bool writeEntry(std::FILE* file,
                     const CacheEntry& entry,
                     const CancellationToken& cancellation)
     {
-      return writeAll(file, makeHeader(entry), cancellation) &&
+      const std::vector<unsigned char> header = makeHeader(entry, cancellation);
+
+      return !header.empty() && writeAll(file, header, cancellation) &&
              std::ranges::all_of(entry.sections, [&](const std::span<const unsigned char> section) {
                return writeAll(file, section, cancellation);
              });
@@ -202,9 +186,9 @@ namespace vke {
     // Another for each file, in this process and in others
     std::string uniqueSuffix()
     {
-      std::random_device random;
+      std::random_device number;
 
-      return "." + std::to_string(random()) + "-" + std::to_string(random()) + TemporaryFile::s_extension;
+      return "." + std::to_string(number()) + "-" + std::to_string(number()) + TemporaryFile::s_extension;
     }
 
   } // namespace
@@ -221,13 +205,24 @@ namespace vke {
     return bytes;
   }
 
-  std::optional<CacheFileReader> CacheFileReader::open(const std::filesystem::path& path,
+  CacheFileReader::CacheFileReader(RegularFile file)
+    : m_file(std::move(file))
+  {
+  }
+
+  std::optional<CacheFileReader> CacheFileReader::find(const std::filesystem::path& path,
                                                        const CacheKey& key)
   {
-    std::optional<CacheFileReader> reader { CacheFileReader() };
-    reader->m_file = openFile(path, false);
+    std::optional<RegularFile> file = RegularFile::find(path);
 
-    if (!reader->m_file || !reader->readHeader(key))
+    if (!file)
+    {
+      return std::nullopt;
+    }
+
+    std::optional reader { CacheFileReader(std::move(*file)) };
+
+    if (!reader->readHeader(key))
     {
       reader.reset();
     }
@@ -238,11 +233,11 @@ namespace vke {
   bool CacheFileReader::readHeader(const CacheKey& key)
   {
     std::array<unsigned char, headerBytes(s_maxCacheSections)> header {};
-    const uint64_t fileBytes = sizeOf(m_file.get());
+    const uint64_t fileBytes = m_file.getSize();
     const auto available = static_cast<size_t>(std::min<uint64_t>(fileBytes, header.size()));
+    const std::span<unsigned char> start = std::span(header).first(available);
 
-    if (!seek(m_file.get(), 0) || std::fread(header.data(), 1, available, m_file.get()) != available ||
-        !isHeader(std::span(header).first(available)))
+    if (!m_file.readAt(0, start) || !isHeader(start))
     {
       return false;
     }
@@ -311,9 +306,9 @@ namespace vke {
     return m_bytesRead;
   }
 
-  bool CacheFileReader::read(const size_t first,
-                             const size_t count,
-                             void* destination)
+  bool CacheFileReader::readSections(const size_t first,
+                                     const size_t count,
+                                     void* destination)
   {
     if (count == 0)
     {
@@ -328,18 +323,18 @@ namespace vke {
     const std::span<const Section> sections = std::span(m_sections).subspan(first, count);
     const uint64_t bytes = sections.back().offset + sections.back().bytes - sections.front().offset;
 
-    if (bytes > std::numeric_limits<size_t>::max() || !seek(m_file.get(), sections.front().offset) ||
-        std::fread(destination, 1, static_cast<size_t>(bytes), m_file.get()) != bytes)
+    auto* const start = static_cast<unsigned char*>(destination);
+
+    if (bytes > std::numeric_limits<size_t>::max() ||
+        !m_file.readAt(sections.front().offset, { start, static_cast<size_t>(bytes) }))
     {
       return false;
     }
 
     m_bytesRead += bytes;
 
-    const auto* read = static_cast<const unsigned char*>(destination);
-
     return std::ranges::all_of(sections, [&](const Section& section) {
-      return hashOf(read + (section.offset - sections.front().offset), static_cast<size_t>(section.bytes)) ==
+      return hashOf(start + (section.offset - sections.front().offset), static_cast<size_t>(section.bytes)) ==
              section.hash;
     });
   }
@@ -349,7 +344,7 @@ namespace vke {
       m_path(target)
   {
     m_path += uniqueSuffix();
-    m_file = openFile(m_path, true);
+    m_file = createNewFile(m_path);
     m_exists = m_file != nullptr;
   }
 

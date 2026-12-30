@@ -12,6 +12,7 @@ add_executable(${PROJECT_NAME}
   MipChecks.cpp
   ${ASSETS_SOURCES}/cache/CacheFile.cpp
   ${ASSETS_SOURCES}/cache/DerivedDataCache.cpp
+  ${ASSETS_SOURCES}/cache/RegularFile.cpp
   ${ASSETS_SOURCES}/objects/ModelLod.cpp
   ${ASSETS_SOURCES}/objects/ModelLodCache.cpp
   ${ASSETS_SOURCES}/objects/VertexSnap.cpp

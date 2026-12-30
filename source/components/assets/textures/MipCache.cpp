@@ -76,7 +76,7 @@ namespace vke {
                           const uint32_t maxDimension,
                           const MipsNeeded& needed)
   {
-    std::optional<CacheFileReader> reader = cache.open(key);
+    std::optional<CacheFileReader> reader = cache.find(key);
 
     if (!reader || !isMipChain(*reader, maxDimension))
     {
@@ -97,7 +97,7 @@ namespace vke {
       .texels = std::unique_ptr<unsigned char[]>(new unsigned char[static_cast<size_t>(bytes)])
     };
 
-    if (!reader->read(resident, stored.levelCount, stored.texels.get()))
+    if (!reader->readSections(resident, stored.levelCount, stored.texels.get()))
     {
       return {};
     }
