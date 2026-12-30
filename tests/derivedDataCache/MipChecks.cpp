@@ -231,6 +231,30 @@ namespace {
     }
   };
 
+  // Whether a texture of 256 x 200 texels takes a forged entry
+  struct ForgedReader {
+    vke::TextureSource source;
+    CacheKey key;
+
+    [[nodiscard]] bool accepts(const ForgedMips& forged,
+                               const uint32_t maxDimension = 4096) const
+    {
+      check(forged.store(*source.cache, key), "the entry is written");
+
+      return !vke::readCachedMips(source, key, maxDimension, {}).empty();
+    }
+
+    // One that is right but for the change
+    template <typename F>
+    [[nodiscard]] bool acceptsChange(F&& change) const
+    {
+      ForgedMips forged(256, 200);
+      change(forged);
+
+      return accepts(forged);
+    }
+  };
+
   // Whole entries of the file's key that are no chain a texture could have. Each differs in one thing from one that is,
   // so that no other check refuses it.
   void checkHostileMips(const TestDirectory& directory,
@@ -239,45 +263,40 @@ namespace {
     const auto path = directory.path() / "hostile.tga";
     writeFile(path, makeTga(256, 200, 2));
 
-    const vke::TextureSource source { .path = path.string(),
-                                      .cache = openCache(directory.cachePath() / "hostileCache", pool) };
-    const std::optional<CacheKey> key = vke::mipCacheKey(source.path, MipEncoding::linear);
-
-    const auto accepts = [&](const ForgedMips& forged, const uint32_t maxDimension = 4096) {
-      check(forged.store(*source.cache, *key), "the entry is written");
-
-      return !vke::readCachedMips(source, *key, maxDimension, {}).empty();
+    const ForgedReader reader {
+      .source = { .path = path.string(), .cache = openCache(directory.cachePath() / "hostileCache", pool) },
+      .key = *vke::mipCacheKey(path.string(), MipEncoding::linear)
     };
 
-    const auto acceptsChange = [&](auto&& change) {
-      ForgedMips forged(256, 200);
-      change(forged);
-
-      return accepts(forged);
-    };
-
-    check(acceptsChange([](auto&) {}), "the entry is fine before it is changed");
-    check(accepts({ 256, 200 }, 256) && !accepts({ 256, 200 }, 255) && !accepts({ 200, 256 }, 255),
+    check(reader.acceptsChange([](auto&) {}), "the entry is fine before it is changed");
+    check(reader.accepts({ 256, 200 }, 256) && !reader.accepts({ 256, 200 }, 255) && !reader.accepts({ 200, 256 }, 255),
           "one larger than the device allows is not used");
-    check(!acceptsChange([](auto& forged) { forged.info[3] = 1; }), "nor one of another pixel format");
-    check(!acceptsChange([](auto& forged) { forged.info[2] = 8; }) &&
-          !acceptsChange([](auto& forged) { forged.info[2] = 0xFFFFFFFF; }), "nor another number of levels");
-    check(!acceptsChange([](auto& forged) { forged.sections.pop_back(); }) &&
-          !acceptsChange([](auto& forged) { forged.sections.emplace_back(4); }), "nor another number of sections");
-    check(!acceptsChange([](auto& forged) { forged.info[0] = 255; }) &&
-          !acceptsChange([](auto& forged) { forged.info[1] = 201; }), "nor another size than its levels have");
-    check(!accepts({ 0, 200 }) && !accepts({ 256, 0 }), "nor one without texels");
+    check(!reader.acceptsChange([](auto& forged) { forged.info[3] = 1; }), "nor one of another pixel format");
+    check(!reader.acceptsChange([](auto& forged) { forged.info[2] = 0xFFFFFFFF; }) &&
+          !reader.acceptsChange([](auto& forged) {
+            --forged.info[2];
+            forged.sections.erase(forged.sections.begin());
+          }) &&
+          !reader.acceptsChange([](auto& forged) {
+            ++forged.info[2];
+            forged.sections.insert(forged.sections.begin(), Bytes(4));
+          }), "nor another number of levels, even with a section for each");
+    check(!reader.acceptsChange([](auto& forged) { forged.sections.pop_back(); }) &&
+          !reader.acceptsChange([](auto& forged) { forged.sections.emplace_back(4); }), "nor another number of sections");
+    check(!reader.acceptsChange([](auto& forged) { forged.info[0] = 255; }) &&
+          !reader.acceptsChange([](auto& forged) { forged.info[1] = 201; }), "nor another size than its levels have");
+    check(!reader.accepts({ 0, 200 }) && !reader.accepts({ 256, 0 }), "nor one without texels");
 
-    bool refused = true;
+    int accepted = 0;
 
     for (size_t section = 0; section < ForgedMips(256, 200).sections.size(); ++section)
     {
-      refused = refused && !acceptsChange([section](auto& forged) { forged.sections[section].push_back(0); }) &&
-                !acceptsChange([section](auto& forged) { forged.sections[section].pop_back(); });
+      accepted += reader.acceptsChange([section](auto& forged) { forged.sections[section].push_back(0); });
+      accepted += reader.acceptsChange([section](auto& forged) { forged.sections[section].pop_back(); });
     }
 
-    check(refused, "nor one with a level that is longer or shorter");
-    source.cache->cancel();
+    check(accepted == 0, "nor one with a level that is longer or shorter");
+    reader.source.cache->cancel();
   }
 
   // A chain that is one, but not of the size the texture has: it must be made again, not fail a file that is fine
@@ -362,7 +381,8 @@ namespace {
     writeFile(path, makeTga(200, 200, 4));
     std::filesystem::last_write_time(path, time + std::chrono::seconds(1));
     const MipChain changed = vke::loadMipChain({ .path = loader.path }, 4096, MipEncoding::linear);
-    check(matches(loader.load(), changed, 0, changed.getLevelCount()), "one written again is not taken for the old one");
+    check(matches(loader.load(), changed, 0, changed.getLevelCount()),
+          "one written again is not taken for the old one");
     check(loader.hits(), "and found from then on");
 
     std::filesystem::last_write_time(path, time + std::chrono::seconds(2));
@@ -419,29 +439,40 @@ namespace {
     // The documented limit of not reading all of the file
     check(!notices(4 * half) && !notices(end - 4 * half), "but not one in between");
 
+    writeFile(path, {});
+    check(vke::mipCacheKey(path.string(), MipEncoding::linear).has_value(), "an empty file has a key too");
+    check(!vke::mipCacheKey(directory.path().string(), MipEncoding::linear), "but not a directory");
+  }
+
+  // One whose samples are next to each other or overlap
+  void checkSmallSamples(const TestDirectory& directory)
+  {
+    const auto path = directory.path() / "smallSamples.tga";
+    writeFile(path, {});
+    const auto time = std::filesystem::last_write_time(path);
     bool all = true;
 
-    for (const size_t size : { size_t { 1 }, 2 * half, 6 * half })
-    {
-      const Bytes small(size);
-      writeFile(path, small);
+    const auto keyOf = [&](const Bytes& bytes) {
+      writeFile(path, bytes);
       std::filesystem::last_write_time(path, time);
-      const std::optional<CacheKey> before = vke::mipCacheKey(path.string(), MipEncoding::linear);
+
+      return vke::mipCacheKey(path.string(), MipEncoding::linear);
+    };
+
+    for (const size_t size : { size_t { 1 }, vke::s_mipSampleBytes, 3 * vke::s_mipSampleBytes })
+    {
+      Bytes bytes(size);
+      const std::optional<CacheKey> before = keyOf(bytes);
 
       for (size_t at = 0; at < size; at += 511)
       {
-        Bytes changed = small;
-        changed[at] = 1;
-        writeFile(path, changed);
-        std::filesystem::last_write_time(path, time);
-        all = all && before && vke::mipCacheKey(path.string(), MipEncoding::linear) != before;
+        bytes[at] = 1;
+        all = all && before && keyOf(bytes) != before;
+        bytes[at] = 0;
       }
     }
 
     check(all, "a small file is covered whole");
-    writeFile(path, {});
-    check(vke::mipCacheKey(path.string(), MipEncoding::linear).has_value(), "and an empty one has a key too");
-    check(!vke::mipCacheKey(directory.path().string(), MipEncoding::linear), "but not a directory");
   }
 
   // The file is another one by the time its levels are made
@@ -491,6 +522,7 @@ void checkMipCache()
   checkPaths(directory, pool);
   checkChangedSource(directory, pool);
   checkSamples(directory);
+  checkSmallSamples(directory);
   checkChangeWhileDecoding(directory, pool);
   checkSmallImage(directory, pool);
 }

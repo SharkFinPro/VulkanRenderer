@@ -26,8 +26,8 @@ namespace vke {
     uint64_t bytesRead = 0;
     uint64_t bytesWritten = 0;
     uint64_t entriesWritten = 0;
-    // Not stored: too much waited to be written already, a newer state of the same took its place there, the write did not
-    // succeed, there was no memory for it, or the source changed while it was read
+    // Not stored: too much waited to be written already, a newer state of the same took its place there, the write did
+    // not succeed, there was no memory for it, or the source changed while it was read
     uint64_t entriesDropped = 0;
     uint64_t entriesEvicted = 0;
     // Whether something still waits to be written or tidied up, or is being. Never false in between.
@@ -46,22 +46,23 @@ namespace vke {
   [[nodiscard]] size_t chooseEvictions(std::span<StoredEntry> entries,
                                        uint64_t maxBytes);
 
-  // What stays free on a disk of so many bytes when the cache writes to it: a twentieth, so that the user's other programs
-  // do not run into a full disk because of files that can be made again, but not less than what an update of the system
-  // may need nor more than makes sense on a large disk.
+  // What stays free on a disk of so many bytes when the cache writes to it: a twentieth, so that the user's other
+  // programs do not run into a full disk because of files that can be made again, but not less than what an update of
+  // the system may need nor more than makes sense on a large disk.
   [[nodiscard]] constexpr uint64_t reservedDiskBytes(const uint64_t capacity)
   {
     return std::clamp<uint64_t>(capacity / 20, 1ull << 30, 16ull << 30);
   }
 
-  // Keeps what was made from assets as files, for the next time they are loaded (docs/architecture/resources.md, Derived
-  // data cache). Any thread. Reading happens on the calling thread, everything else on the job pool, one thing at a time.
-  // Nothing here throws or fails for the caller: what cannot be read was never stored, and what cannot be written is
-  // not. Engine independent: checked by the derivedDataCache headless test.
+  // Keeps what was made from assets as files, for the next time they are loaded (docs/architecture/resources.md,
+  // Derived data cache). Any thread. Reading happens on the calling thread, everything else on the job pool, one thing
+  // at a time. Nothing here throws or fails for the caller: what cannot be read was never stored, and what cannot be
+  // written is not. Engine independent: checked by the derivedDataCache headless test.
   class DerivedDataCache : public std::enable_shared_from_this<DerivedDataCache> {
   public:
-    // An empty directory is the default one (CacheDirectory.h). Returns null, after a line in the log, when it cannot be created. The pool
-    // may go once cancel was called. What no write takes of the disk is reservedDiskBytes unless given.
+    // An empty directory is the default one (CacheDirectory.h). Returns null, after a line in the log, when it cannot
+    // be created. The pool may go once cancel was called. What no write takes of the disk is reservedDiskBytes unless
+    // given.
     [[nodiscard]] static std::shared_ptr<DerivedDataCache> create(std::filesystem::path directory,
                                                                   uint64_t maxBytes,
                                                                   JobPool& jobPool,
@@ -85,13 +86,13 @@ namespace vke {
     // The same, but it cannot be stored
     void countNotStored();
 
-    // Deletes every entry, some time later, but none is found from now on. What waits to be written is dropped, and what is
-    // made after this is stored again. Leaves files alone that are not the cache's own and those that other processes
-    // are writing; on Windows also an entry that is being read.
+    // Deletes every entry, some time later, but none is found from now on. What waits to be written is dropped, and
+    // what is made after this is stored again. Leaves files alone that are not the cache's own and those that other
+    // processes are writing; on Windows also an entry that is being read.
     void clear();
 
-    // Drops what waits and stops what runs at its next step. For the engine's teardown, which waits for the running job.
-    // Reading goes on.
+    // Drops what waits and stops what runs at its next step. For the engine's teardown, which waits for the running
+    // job. Reading goes on.
     void cancel();
 
     [[nodiscard]] CacheStatistics getStatistics() const;

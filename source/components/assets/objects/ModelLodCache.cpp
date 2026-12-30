@@ -109,8 +109,8 @@ namespace vke {
              reader.getSectionBytes(1) % sizeof(uint32_t) == 0;
     }
 
-    // The levels of a model of so many vertices and indices. Nothing is allocated for indices before the levels say that
-    // they have that many, which a model's size bounds: each has fewer than the one before.
+    // The levels of a model of so many vertices and indices. Nothing is allocated for indices before the levels say
+    // that they have that many, which a model's size bounds: each has fewer than the one before.
     [[nodiscard]] std::optional<ModelLods> readLods(CacheFileReader& reader,
                                                     const size_t vertexCount,
                                                     const size_t indexCount)

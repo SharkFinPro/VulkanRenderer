@@ -1,5 +1,5 @@
-// The levels of detail of models in the cache (ModelLodCache.h): what is read is what would be made, and nothing else is
-// ever used
+// The levels of detail of models in the cache (ModelLodCache.h): what is read is what would be made, and nothing else
+// is ever used
 #include "Checks.h"
 #include "source/components/assets/objects/ModelLodCache.h"
 #include "source/components/pipelines/implementations/vertexInputs/Vertex.h"
@@ -187,8 +187,8 @@ namespace {
 #endif
   }
 
-  // What a cancelled job made may lack levels, and then must not be stored. When the other thread gets to cancel is up to
-  // the system, so it tries sooner each time until one lacks some, which shows that it was cancelled in between.
+  // What a cancelled job made may lack levels, and then must not be stored. When the other thread gets to cancel is up
+  // to the system, so it tries sooner each time until one lacks some, which shows that it was cancelled in between.
   void checkCancelledLods(const LodLoader& loader)
   {
     const size_t levels = vke::generateModelLods(makeGrid(150).vertices, makeGrid(150).indices, {}).levels.size();

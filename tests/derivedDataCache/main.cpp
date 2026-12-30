@@ -112,7 +112,9 @@ namespace {
 
     Bytes bytes(static_cast<size_t>(size));
 
-    return reader->readSections(0, reader->getSectionCount(), bytes.data()) ? std::optional(std::move(bytes)) : std::nullopt;
+    const bool whole = reader->readSections(0, reader->getSectionCount(), bytes.data());
+
+    return whole ? std::optional(std::move(bytes)) : std::nullopt;
   }
 
   size_t fileCount(const std::filesystem::path& directory)
@@ -166,7 +168,8 @@ namespace {
 
     read.assign(5000, 0);
     check(reader.readSections(1, 2, read.data()) && read == last, "and several");
-    check(!reader.readSections(3, 1, read.data()) && !reader.readSections(2, 2, read.data()), "but none that is not there");
+    check(!reader.readSections(3, 1, read.data()) && !reader.readSections(2, 2, read.data()),
+          "but none that is not there");
   }
 
   void checkRoundTrip(const std::filesystem::path& directory)
@@ -871,7 +874,8 @@ namespace {
     }
 
     check(bounded, "the entries never take more than they may");
-    check(cache->find(numberedKey(29)) && cache->find(numberedKey(28)) && !cache->find(numberedKey(1)), "the newest are kept");
+    check(cache->find(numberedKey(29)) && cache->find(numberedKey(28)) && !cache->find(numberedKey(1)),
+          "the newest are kept");
     check(cache->find(numberedKey(0)).has_value(), "and one that is used");
     check(cache->getStatistics().entriesEvicted >= 20, "evictions are counted");
     cache->write(makeEntry(numberedKey(99), { Bytes(200'000) }));
@@ -936,35 +940,47 @@ namespace {
     check(!cache->getStatistics().busy && fileCount(directory) == 2, "a cancelled cache clears nothing");
   }
 
+  // Reads the twenty entries over and over. Returns whether every one that was there was whole.
+  bool readUntil(const vke::DerivedDataCache& cache,
+                 const Bytes& expected,
+                 const std::atomic<bool>& stop)
+  {
+    bool whole = true;
+    Bytes bytes(expected.size());
+
+    for (uint64_t i = 0; !stop; ++i)
+    {
+      if (std::optional<CacheFileReader> entry = cache.find(numberedKey(i % 20)))
+      {
+        whole = whole && entry->readSections(0, 1, bytes.data()) && bytes == expected;
+      }
+
+      std::this_thread::yield();
+    }
+
+    return whole;
+  }
+
   // Clearing while entries are written and read: whatever is read is whole, and in the end nothing old is left
   void checkClearInUse(const std::filesystem::path& directory)
   {
     vke::JobPool pool(2);
     const auto cache = openCache(directory, pool);
+    const Bytes content(50'000, 7);
     std::atomic<bool> stop = false;
-    std::atomic<bool> whole = true;
+    std::atomic<int> damaged = 0;
     std::vector<std::thread> threads;
 
     for (int reader = 0; reader < 2; ++reader)
     {
       threads.emplace_back([&] {
-        for (uint64_t i = 0; !stop; ++i)
-        {
-          Bytes bytes(50'000);
-
-          if (std::optional<CacheFileReader> entry = cache->find(numberedKey(i % 20)))
-          {
-            whole = whole && entry->readSections(0, 1, bytes.data()) && bytes == Bytes(50'000, 7);
-          }
-
-          std::this_thread::yield();
-        }
+        damaged += readUntil(*cache, content, stop) ? 0 : 1;
       });
     }
 
     for (uint64_t i = 0; i < 400; ++i)
     {
-      cache->write(makeEntry(numberedKey(i % 20), { Bytes(50'000, 7) }));
+      cache->write(makeEntry(numberedKey(i % 20), { content }));
 
       if (i % 50 == 49)
       {
@@ -982,7 +998,7 @@ namespace {
     }
 
     cache->clear();
-    check(done && whole && waitForCache(*cache) && std::filesystem::is_empty(directory),
+    check(done && damaged == 0 && waitForCache(*cache) && std::filesystem::is_empty(directory),
           "a cache can be cleared while it is used");
     cache->cancel();
   }

@@ -175,7 +175,15 @@ namespace vke {
       }
     }
 
-    return CacheFileReader::find(pathOf(key), key);
+    try
+    {
+      return CacheFileReader::find(pathOf(key), key);
+    }
+    catch (const std::exception&)
+    {
+      // Out of memory
+      return std::nullopt;
+    }
   }
 
   void DerivedDataCache::countHit(const CacheKey& key,

@@ -1,7 +1,7 @@
-// Headless checks of MipChain, which makes a texture's mip levels on the CPU: sizes, both encodings, alpha weighing, odd
-// and one texel wide images, the rules by which TextureStreamer changes them, and that s_mipChainVersion changes with what
-// is made. No engine, no GPU: ctest runs this. mipChain --time S times the chain of an S x S image, and --time PATH the
-// decoding of an image file and its chain.
+// Headless checks of MipChain, which makes a texture's mip levels on the CPU: sizes, both encodings, alpha weighing,
+// odd and one texel wide images, the rules by which TextureStreamer changes them, and that s_mipChainVersion changes
+// with what is made. No engine, no GPU: ctest runs this. mipChain --time S times the chain of an S x S image, and
+// --time PATH the decoding of an image file and its chain.
 #include "source/components/assets/textures/MipChain.h"
 #include "source/components/assets/textures/MipStreaming.h"
 #include "source/utilities/Hash64.h"

@@ -290,9 +290,10 @@ fewer. The engine itself never asks.
     (`MipUploadCursor` in `UploadSchedule.h`, headless test `uploadSchedule`). A worker frees the decoded image, which
     takes milliseconds.
   - A new request changes the one under way. A file that was decoded has every level, so it serves any request for more
-    than are resident. Read from the cache, it has the levels that were asked for when the job started: what it has goes
-    up first, and another job reads the rest. An image being filled is finished first when it is on the way to what is asked
-    for now (`isOnTheWay`), and else started over, so requests that change every frame still get somewhere.
+    than are resident. Read from the cache, it has the levels that were asked for when the job started: what it has
+    goes up first, and another job reads the rest. An image being filled is finished first when it is on the way to
+    what is asked for now (`isOnTheWay`), and else started over, so requests that change every frame still get
+    somewhere.
   - A request for more levels fails for good when the file cannot be read or has another size, or there is no memory for
     the image or a part (`MemoryRecovery::none`): the texture stays as it was. One for fewer levels gives memory back, so
     without memory for its image it waits and tries again (`MemoryRetry`).

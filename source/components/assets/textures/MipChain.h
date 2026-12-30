@@ -89,10 +89,10 @@ namespace vke {
     uint32_t count = 0;
   };
 
-  // Writes rows of the level below a width x height RGBA8 one, which starts at destination: every texel is the average of
-  // the area it covers, also where an odd size makes that two and a half texels. With weighColorByAlpha a texel's color
-  // counts by its alpha, so what a transparent texel hides does not show at the edges of a cutout, except where all of
-  // them are transparent.
+  // Writes rows of the level below a width x height RGBA8 one, which starts at destination: every texel is the average
+  // of the area it covers, also where an odd size makes that two and a half texels. With weighColorByAlpha a texel's
+  // color counts by its alpha, so what a transparent texel hides does not show at the edges of a cutout, except where
+  // all of them are transparent.
   void downsampleMip(const unsigned char* source,
                      uint32_t width,
                      uint32_t height,
@@ -136,8 +136,8 @@ namespace vke {
     std::unique_ptr<unsigned char[]> texels;
   };
 
-  // An image and the levels under it down to 1x1, or some of these levels, tightly packed RGBA8. The texels never change,
-  // and copies share them.
+  // An image and the levels under it down to 1x1, or some of these levels, tightly packed RGBA8. The texels never
+  // change, and copies share them.
   class MipChain {
   public:
     MipChain() = default;

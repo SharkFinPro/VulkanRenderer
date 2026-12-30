@@ -20,13 +20,13 @@ namespace vke {
   // Levels of smaller models are not stored: making them takes about as long as finding them
   inline constexpr size_t s_minCachedLodTriangles = 2048;
 
-  // Names the geometry by its content, so models made in memory have levels in the cache too, and equal ones share them.
-  // Reads all of it, which takes about a hundredth of the time that making the levels does.
+  // Names the geometry by its content, so models made in memory have levels in the cache too, and equal ones share
+  // them. Reads all of it, which takes about a hundredth of the time that making the levels does.
   [[nodiscard]] CacheKey modelLodCacheKey(std::span<const Vertex> vertices,
                                           std::span<const uint32_t> indices);
 
-  // Nothing when the cache does not have them, or they do not fit a model of so many vertices and indices. They may have
-  // no level: those of a mesh that does not simplify.
+  // Nothing when the cache does not have them, or they do not fit a model of so many vertices and indices. They may
+  // have no level: those of a mesh that does not simplify.
   [[nodiscard]] std::optional<ModelLods> readCachedLods(DerivedDataCache& cache,
                                                         const CacheKey& key,
                                                         size_t vertexCount,

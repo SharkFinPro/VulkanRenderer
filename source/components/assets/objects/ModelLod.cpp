@@ -14,8 +14,8 @@ namespace vke {
 
   namespace {
 
-    // Of the steps from a mesh to its levels: another for every change that gives other ones. The simplifier's version, the
-    // values below and those of VertexSnap.h count by themselves (modelLodVersion).
+    // Of the steps from a mesh to its levels: another for every change that gives other ones. The simplifier's version,
+    // the values below and those of VertexSnap.h count by themselves (modelLodVersion).
     constexpr uint64_t algorithmVersion = 1;
 
     // A normal's three components, then the texture coordinate's two

@@ -16,9 +16,9 @@ namespace vke {
   class Model;
   class UploadQueue;
 
-  // Gives models their coarser levels of detail while they are drawn without: generated on the job pool, or read from the
-  // derived data cache there, and uploaded through the upload queue. Frame thread only. A job holds the model's geometry and the results queue, never the model, which
-  // the application may release at any time.
+  // Gives models their coarser levels of detail while they are drawn without: generated on the job pool, or read from
+  // the derived data cache there, and uploaded through the upload queue. Frame thread only. A job holds the model's
+  // geometry and the results queue, never the model, which the application may release at any time.
   class ModelLodBuilder {
   public:
     // Without a cache every level is generated
@@ -39,8 +39,8 @@ namespace vke {
     // Off by default. While off no model is started on, but the ones added are remembered for when it is turned on.
     void setEnabled(bool enabled);
 
-    // Once per frame: uploads finished levels, as much of them as the upload queue's budget for a frame has room for, and
-    // starts further models
+    // Once per frame: uploads finished levels, as much of them as the upload queue's budget for a frame has room for,
+    // and starts further models
     void update();
 
     // Makes the jobs return early. For the engine's teardown, which waits for them.
