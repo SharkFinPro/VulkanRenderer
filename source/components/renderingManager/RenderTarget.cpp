@@ -14,6 +14,7 @@
 #include "utilities/Buffers.h"
 #include "utilities/Images.h"
 #include <stdexcept>
+#include <utility>
 
 namespace vke {
 
@@ -406,24 +407,20 @@ namespace vke {
     return m_temporalTarget.get();
   }
 
-  void RenderTarget::setFogWanted(const bool wanted)
+  void RenderTarget::setFogWanted(const bool wanted,
+                                  const FogDetail detail)
   {
-    if (!wanted)
+    if (m_fogTarget && (!wanted || m_fogTarget->getGrid() != fogGrid(m_extent.width, m_extent.height, detail)))
     {
-      if (m_fogTarget)
-      {
-        // Copied rather than moved, so the target still holds it if retire throws
-        m_logicalDevice->retire(m_fogTarget);
-        m_fogTarget.reset();
-      }
-
-      return;
+      // Copied rather than moved, so the target still holds it if retire throws
+      m_logicalDevice->retire(m_fogTarget);
+      m_fogTarget.reset();
     }
 
-    if (!m_fogTarget)
+    if (wanted && !m_fogTarget)
     {
       m_fogTarget = std::make_shared<FogTarget>(m_logicalDevice, *m_layouts, m_extent,
-                                                m_velocityTarget->getDepthImageView());
+                                                m_velocityTarget->getDepthImageView(), detail);
     }
   }
 
@@ -624,7 +621,9 @@ namespace vke {
   void RenderTarget::beginOffscreenRendering(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                              const uint32_t currentFrame) const
   {
-    clearSceneAttachments(commandBuffer, currentFrame, resolveDiscardBarrier(currentFrame));
+    // Without multisampling the pass draws into the resolve image, which the color barrier already covers
+    clearSceneAttachments(commandBuffer, currentFrame,
+                          isMultisampled() ? std::optional(resolveDiscardBarrier(currentFrame)) : std::nullopt);
 
     beginScenePass(commandBuffer, currentFrame, { .loadOp = vk::AttachmentLoadOp::eClear,
                                                   .depthStoreOp = vk::AttachmentStoreOp::eDontCare,
@@ -649,7 +648,7 @@ namespace vke {
 
     // What beginOpaqueRendering's pass stored is loaded again, in the layouts it left
     vk::ImageMemoryBarrier2 colorImageBarrier = colorAttachmentBarrier(
-      m_offscreenColorImageResources.at(currentFrame).getImage(), vk::PipelineStageFlagBits2::eColorAttachmentOutput);
+      sceneColorImage(currentFrame).getImage(), vk::PipelineStageFlagBits2::eColorAttachmentOutput);
     colorImageBarrier.dstAccessMask |= vk::AccessFlagBits2::eColorAttachmentRead;
     colorImageBarrier.oldLayout = vk::ImageLayout::eColorAttachmentOptimal;
 
@@ -658,10 +657,14 @@ namespace vke {
     depthImageBarrier.srcStageMask = depthStages;
     depthImageBarrier.oldLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
 
-    const std::array imageMemoryBarriers { resolveDiscardBarrier(currentFrame), colorImageBarrier, depthImageBarrier };
+    const std::array imageMemoryBarriers {
+      colorImageBarrier,
+      depthImageBarrier,
+      isMultisampled() ? resolveDiscardBarrier(currentFrame) : vk::ImageMemoryBarrier2 {}
+    };
 
     commandBuffer->pipelineBarrier({
-      .imageMemoryBarrierCount = static_cast<uint32_t>(imageMemoryBarriers.size()),
+      .imageMemoryBarrierCount = isMultisampled() ? 3u : 2u,
       .pImageMemoryBarriers = imageMemoryBarriers.data()
     });
 
@@ -699,11 +702,12 @@ namespace vke {
                                            const uint32_t currentFrame,
                                            const std::optional<vk::ImageMemoryBarrier2>& resolveImageBarrier) const
   {
-    // The multisampled color and depth images are cleared and never read by a later frame; they are created in
-    // UNDEFINED, so the frame brings them to their layouts.
+    // The color and depth attachments are cleared, so their contents are discarded. A multisampled color image is never
+    // read by a later frame; without multisampling it is the scene image, which the last frame sampled.
     const std::array imageMemoryBarriers {
-      colorAttachmentBarrier(m_offscreenColorImageResources.at(currentFrame).getImage(),
-                             vk::PipelineStageFlagBits2::eColorAttachmentOutput),
+      isMultisampled() ? colorAttachmentBarrier(sceneColorImage(currentFrame).getImage(),
+                                                vk::PipelineStageFlagBits2::eColorAttachmentOutput)
+                       : resolveDiscardBarrier(currentFrame),
       depthAttachmentBarrier(m_offscreenDepthImageResources.at(currentFrame).getImage(), m_depthAspectMask),
       resolveImageBarrier.value_or(vk::ImageMemoryBarrier2 {})
     };
@@ -719,14 +723,14 @@ namespace vke {
                                     const ScenePass& pass) const
   {
     vk::RenderingAttachmentInfo colorRenderingAttachmentInfo {
-      .imageView = m_offscreenColorImageResources.at(currentFrame).getImageView(),
+      .imageView = sceneColorImage(currentFrame).getImageView(),
       .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
       .loadOp = pass.loadOp,
       .storeOp = vk::AttachmentStoreOp::eStore,
       .clearValue = s_clearColor
     };
 
-    if (pass.resolves)
+    if (pass.resolves && isMultisampled())
     {
       colorRenderingAttachmentInfo.resolveMode = vk::ResolveModeFlagBits::eAverage;
       colorRenderingAttachmentInfo.resolveImageView = m_offscreenResolveImageResources.at(currentFrame).getImageView();
@@ -1192,23 +1196,50 @@ namespace vke {
     }
   }
 
-  void RenderTarget::createOffscreenImageResources(const vk::Extent2D extent,
-                                                   const MemoryRecovery recovery)
+  bool RenderTarget::isMultisampled() const
   {
+    return m_sceneSampleCount != vk::SampleCountFlagBits::e1;
+  }
+
+  const ImageResource& RenderTarget::sceneColorImage(const uint32_t currentFrame) const
+  {
+    return isMultisampled() ? m_offscreenColorImageResources.at(currentFrame)
+                            : m_offscreenResolveImageResources.at(currentFrame);
+  }
+
+  bool RenderTarget::needsNewSceneAttachments() const
+  {
+    // Without depth images, a rebuild threw before it made them
+    return m_extent.width != 0 && (m_sceneSampleCount != m_logicalDevice->getSceneSampleCount() ||
+                                   m_offscreenDepthImageResources.empty());
+  }
+
+  void RenderTarget::recreateSceneAttachments()
+  {
+    m_logicalDevice->retireFromPreviousFrame(std::make_shared<std::vector<ImageResource>>(
+      std::exchange(m_offscreenColorImageResources, {})));
+    m_logicalDevice->retireFromPreviousFrame(std::make_shared<std::vector<ImageResource>>(
+      std::exchange(m_offscreenDepthImageResources, {})));
+
+    createSceneAttachments(m_extent, MemoryRecovery::reclaim);
+  }
+
+  void RenderTarget::createSceneAttachments(const vk::Extent2D extent,
+                                            const MemoryRecovery recovery)
+  {
+    const vk::SampleCountFlagBits sampleCount = m_logicalDevice->getSceneSampleCount();
+
     ImageResourceConfig imageResourceConfig {
       .logicalDevice = m_logicalDevice,
       .extent = extent,
       .commandPool = m_commandPool,
       .colorFormat = sceneColorFormat,
       .depthFormat = m_logicalDevice->getPhysicalDevice()->findDepthFormat(),
-      .resolveFormat = sceneColorFormat,
-      .numSamples = m_logicalDevice->getPhysicalDevice()->getMsaaSamples(),
+      .numSamples = sampleCount,
       .sampler = m_layouts->getSampler(),
       .transitionOnCreate = false,
       .memoryRecovery = recovery
     };
-
-    const auto numImages = m_logicalDevice->getMaxFramesInFlight();
 
     auto colorImageResourceConfig = imageResourceConfig;
     colorImageResourceConfig.imageResourceType = ImageResourceType::Color;
@@ -1216,18 +1247,50 @@ namespace vke {
     auto depthImageResourceConfig = imageResourceConfig;
     depthImageResourceConfig.imageResourceType = ImageResourceType::Depth;
 
-    auto resolveImageResourceConfig = imageResourceConfig;
-    resolveImageResourceConfig.imageResourceType = ImageResourceType::Resolve;
-    resolveImageResourceConfig.numSamples = vk::SampleCountFlagBits::e1;
+    const auto numImages = m_logicalDevice->getMaxFramesInFlight();
+    // Kept aside until all exist, so a throw never leaves images of two counts or a count without its images
+    std::vector<ImageResource> colorImages;
+    std::vector<ImageResource> depthImages;
+    colorImages.reserve(numImages);
+    depthImages.reserve(numImages);
 
-    m_offscreenColorImageResources.reserve(numImages);
-    m_offscreenDepthImageResources.reserve(numImages);
+    for (size_t i = 0; i < numImages; ++i)
+    {
+      if (sampleCount != vk::SampleCountFlagBits::e1)
+      {
+        colorImages.emplace_back(colorImageResourceConfig);
+      }
+
+      depthImages.emplace_back(depthImageResourceConfig);
+    }
+
+    m_sceneSampleCount = sampleCount;
+    m_offscreenColorImageResources = std::move(colorImages);
+    m_offscreenDepthImageResources = std::move(depthImages);
+  }
+
+  void RenderTarget::createOffscreenImageResources(const vk::Extent2D extent,
+                                                   const MemoryRecovery recovery)
+  {
+    createSceneAttachments(extent, recovery);
+
+    const ImageResourceConfig resolveImageResourceConfig {
+      .imageResourceType = ImageResourceType::Resolve,
+      .logicalDevice = m_logicalDevice,
+      .extent = extent,
+      .commandPool = m_commandPool,
+      .resolveFormat = sceneColorFormat,
+      .numSamples = vk::SampleCountFlagBits::e1,
+      .sampler = m_layouts->getSampler(),
+      .transitionOnCreate = false,
+      .memoryRecovery = recovery
+    };
+
+    const auto numImages = m_logicalDevice->getMaxFramesInFlight();
     m_offscreenResolveImageResources.reserve(numImages);
 
     for (size_t i = 0; i < numImages; ++i)
     {
-      m_offscreenColorImageResources.emplace_back(colorImageResourceConfig);
-      m_offscreenDepthImageResources.emplace_back(depthImageResourceConfig);
       m_offscreenResolveImageResources.emplace_back(resolveImageResourceConfig);
     }
   }

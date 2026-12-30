@@ -96,6 +96,10 @@ add_subdirectory(drawRuns)
 add_test(NAME drawRuns COMMAND drawRuns)
 add_dependencies(build_all drawRuns)
 
+add_subdirectory(multisampling)
+add_test(NAME multisampling COMMAND multisampling)
+add_dependencies(build_all multisampling)
+
 add_subdirectory(objectFlags)
 add_test(NAME objectFlags COMMAND objectFlags)
 add_dependencies(build_all objectFlags)
@@ -254,6 +258,10 @@ add_subdirectory(shadowFade)
 add_test(NAME shadowFade COMMAND shadowFade)
 add_dependencies(build_all shadowFade)
 
+add_subdirectory(shadowQuality)
+add_test(NAME shadowQuality COMMAND shadowQuality)
+add_dependencies(build_all shadowQuality)
+
 add_subdirectory(shadowImpact)
 add_test(NAME shadowImpact COMMAND shadowImpact)
 add_dependencies(build_all shadowImpact)
@@ -386,6 +394,10 @@ add_dependencies(build_all utf8)
 add_subdirectory(fontSelection)
 add_test(NAME fontSelection COMMAND fontSelection)
 add_dependencies(build_all fontSelection)
+
+add_subdirectory(renderResolution)
+add_test(NAME renderResolution COMMAND renderResolution)
+add_dependencies(build_all renderResolution)
 
 add_subdirectory(viewRules)
 add_test(NAME viewRules COMMAND viewRules)

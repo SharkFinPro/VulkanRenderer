@@ -40,6 +40,9 @@ namespace vke {
     void recordSort(const RenderInfo& renderInfo,
                     const std::vector<ParticleSystemSubmission>& submissions) const;
 
+    // Makes the draw pipelines again for the scene's sample count, retiring the old ones
+    void recreateScenePipelines(const std::shared_ptr<LogicalDevice>& logicalDevice);
+
     // Two dispatches per spawning system, one per other system. Every system's ParticleSystem::prepareSimulation has
     // run for the frame.
     void compute(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -88,6 +91,9 @@ namespace vke {
 
     void createCameraDescriptorSet(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                    vk::DescriptorPool descriptorPool);
+
+    vk::DescriptorSetLayout m_particleSystemDescriptorSetLayout;
+    vk::DescriptorSetLayout m_fogDescriptorSetLayout;
 
     // The four draw pipelines, each blend with and without fog
     void createGraphicsPipelines(const std::shared_ptr<LogicalDevice>& logicalDevice,

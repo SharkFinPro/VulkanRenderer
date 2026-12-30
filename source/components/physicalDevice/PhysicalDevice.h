@@ -79,7 +79,8 @@ namespace vke {
 
     [[nodiscard]] SwapChainSupportDetails getSwapChainSupport() const;
 
-    [[nodiscard]] vk::SampleCountFlagBits getMsaaSamples() const;
+    // The sample counts both color and depth framebuffers can have
+    [[nodiscard]] vk::SampleCountFlags getSupportedSampleCounts() const;
 
     [[nodiscard]] uint32_t findMemoryType(uint32_t typeFilter,
                                           const vk::MemoryPropertyFlags& properties) const;

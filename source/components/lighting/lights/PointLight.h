@@ -9,6 +9,7 @@ namespace vke {
   class PointLight final : public Light {
   public:
     PointLight(std::shared_ptr<LogicalDevice> logicalDevice,
+               std::shared_ptr<const ShadowQuality> shadowQuality,
                const CommonLightData& commonLightData);
 
     [[nodiscard]] LightType getLightType() const override;

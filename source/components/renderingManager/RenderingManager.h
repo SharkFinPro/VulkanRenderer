@@ -2,6 +2,7 @@
 #define VKE_RENDERINGMANAGER_H
 
 #include "LevelOfDetail.h"
+#include "Multisampling.h"
 #include "View.h"
 #include "ViewRules.h"
 #include "renderer3D/RayQueryShading.h"
@@ -14,6 +15,7 @@
 #include <vulkan/vulkan_raii.hpp>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -129,11 +131,28 @@ namespace vke {
 
     [[nodiscard]] bool isStaticShadowCasterMergingEnabled() const;
 
+    // Whether the particles of alpha blended systems are sorted per view (EngineConfig::Rendering::sortParticles). Off,
+    // they are drawn in the simulation's order, no sort is recorded and the sort lists are given up. Safe between
+    // frames; takes effect from the next frame.
+    void setParticleSorting(bool sorts);
+
+    [[nodiscard]] bool isParticleSortingEnabled() const;
+
     // How finely models are drawn (EngineConfig::Rendering::levelOfDetail). Safe between frames; takes effect from the
     // next frame. Turned on at runtime, the models loaded before get their levels over the following frames.
     void setLevelOfDetail(const LevelOfDetail& levelOfDetail);
 
     [[nodiscard]] const LevelOfDetail& getLevelOfDetail() const;
+
+    // The samples of the views' scene passes (EngineConfig::Rendering::multisampling). Safe between frames; takes
+    // effect from the next frame, which makes the affected pipelines and images again. A count the device lacks falls
+    // to the next lower one. Throws std::invalid_argument for an unknown value.
+    void setMultisampling(Multisampling multisampling);
+
+    [[nodiscard]] Multisampling getMultisampling() const;
+
+    // The count in effect
+    [[nodiscard]] vk::SampleCountFlagBits getSampleCount() const;
 
     // Sets the preferred present mode and returns the one expected to be used (see choosePresentMode), judged from the
     // surface support read at the last swapchain rebuild. Safe to call between frames; takes effect when the swapchain
@@ -180,6 +199,14 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
+    // Makes pipelines, so asks for the sample count they are made with first
+    friend class PipelineManager;
+
+    Multisampling m_multisampling = Multisampling::automatic;
+
+    // The count the pipelines and every view's images were last all made with; none while a switch is incomplete
+    std::optional<vk::SampleCountFlagBits> m_completedSampleCount;
+
     std::shared_ptr<Profiler> m_profiler;
 
     std::shared_ptr<FrameScheduler> m_frameScheduler;
@@ -255,6 +282,14 @@ namespace vke {
 
     [[nodiscard]] bool isMinimized() const;
 
+    // Puts the sample count the choice means now on the device, the scene pipelines (null before there are any) and the
+    // views' images, before the frame records anything. After a throw the next call does all of it again.
+    void updateSampleCount(PipelineManager* pipelineManager);
+
+    // updateSampleCount in a frame: a throw ends the frame before it reaches the caller
+    void updateSampleCountForFrame(PipelineManager& pipelineManager,
+                                   LightingManager& lightingManager);
+
     void renderWithoutSwapchain(const std::shared_ptr<PipelineManager>& pipelineManager,
                                 const std::shared_ptr<LightingManager>& lightingManager,
                                 uint32_t currentFrame);
@@ -267,6 +302,9 @@ namespace vke {
     // Lays out every view: the ImGui window of each imGuiWindow view and the main window view's input and overlay.
     void renderGuiViews(uint32_t currentFrame);
 
+    // Releases the images of views not laid out this frame whose resolution has changed
+    void releaseHiddenViewImages() const;
+
     void renderGuiMainWindowView(View& view);
 
     void renderGuiWindowView(View& view,
@@ -275,10 +313,10 @@ namespace vke {
     // Draws the button over the view's image that takes its mouse presses, and updates the view's hover, focus and drag
     void updateGuiWindowViewInput(View& view);
 
-    // Gives the view's target images of the extent, which is not zero, without idling the device
+    // Gives the view's target images of the size rendered for the shown one, which is not zero, without idling the device
     // (View::resizeRenderTarget). Returns whether the view can be rendered, which it can't without memory for them.
     [[nodiscard]] bool resizeView(View& view,
-                                  vk::Extent2D extent) const;
+                                  vk::Extent2D shown) const;
 
     void recordOffscreenCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
                                       const std::shared_ptr<LightingManager>& lightingManager,
@@ -344,6 +382,9 @@ namespace vke {
 
     // Whether this frame draws shadow maps, for the views in m_viewInfos. Lights are lent maps only then.
     [[nodiscard]] bool drawsShadowMaps() const;
+
+    // Whether a view of m_viewInfos samples the directional lights' maps
+    [[nodiscard]] bool keepsDirectionalShadowMaps() const;
 
     // The shadow maps every view shares, which a traced frame renders only when a view has fog
     void recordSharedShadowMaps(const std::shared_ptr<PipelineManager>& pipelineManager,

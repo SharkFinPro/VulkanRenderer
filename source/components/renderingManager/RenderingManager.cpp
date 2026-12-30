@@ -86,8 +86,7 @@ namespace vke {
     m_offscreenCommandBuffer->setProfiler(m_profiler.get());
     m_swapchainCommandBuffer->setProfiler(m_profiler.get());
 
-    m_swapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_commandPool,
-                                             m_presentModePreference);
+    m_swapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_presentModePreference);
     m_supportedPresentModes = supportedPresentModes(m_logicalDevice->getPhysicalDevice()->getSwapChainSupport().presentModes);
     m_frameScheduler->updateRenderFinishedSemaphores(static_cast<uint32_t>(m_swapChain->getImages().size()));
 
@@ -145,6 +144,9 @@ namespace vke {
     requireActive("RenderingManager::doRendering");
 
     measureFrameSeconds();
+
+    // Before the views are laid out, which creates images with the count
+    updateSampleCountForFrame(*pipelineManager, *lightingManager);
 
     m_renderer3D->getMousePicker()->beginFrame();
 
@@ -297,6 +299,7 @@ namespace vke {
     destroyedView->m_isHovered = false;
     destroyedView->m_ownsRightDrag = false;
     destroyedView->m_extent = vk::Extent2D{};
+    destroyedView->m_shownExtent = vk::Extent2D{};
     destroyedView->m_rect = {};
 
     destroyedView->shutdown();
@@ -387,8 +390,8 @@ namespace vke {
     m_logicalDevice->getPhysicalDevice()->updateSwapChainSupportDetails();
     m_supportedPresentModes = supportedPresentModes(m_logicalDevice->getPhysicalDevice()->getSwapChainSupport().presentModes);
 
-    auto newSwapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_commandPool,
-                                                    m_presentModePreference, m_swapChain.get());
+    auto newSwapChain = std::make_shared<SwapChain>(m_logicalDevice, m_window, m_surface, m_presentModePreference,
+                                                    m_swapChain.get());
     m_swapChain = std::move(newSwapChain);
 
     m_frameScheduler->updateRenderFinishedSemaphores(static_cast<uint32_t>(m_swapChain->getImages().size()));
@@ -411,6 +414,12 @@ namespace vke {
     // With nothing on screen, wait for the window system rather than render frames nobody sees.
     if (!ImGuiInstance::hasVisibleDetachedWindows())
     {
+      // No view is laid out, and the wait below may be long
+      for (const auto& view : m_views)
+      {
+        view->releaseStaleImages();
+      }
+
       m_frameScheduler->submitFrameEndWithoutSwapchain();
 
       const CpuProfileScope minimizedScope(*m_profiler, "Minimized", true);
@@ -519,6 +528,16 @@ namespace vke {
     return m_mergesStaticShadowCasters;
   }
 
+  void RenderingManager::setParticleSorting(const bool sorts)
+  {
+    m_renderer3D->setParticleSorting(sorts);
+  }
+
+  bool RenderingManager::isParticleSortingEnabled() const
+  {
+    return m_renderer3D->isParticleSortingEnabled();
+  }
+
   void RenderingManager::setLevelOfDetail(const LevelOfDetail& levelOfDetail)
   {
     requireActive("RenderingManager::setLevelOfDetail");
@@ -547,14 +566,34 @@ namespace vke {
         renderGuiWindowView(*view, currentFrame);
       }
     }
+
+    releaseHiddenViewImages();
+  }
+
+  void RenderingManager::releaseHiddenViewImages() const
+  {
+    for (const auto& view : m_views)
+    {
+      if (view->m_extent.width == 0 || view->m_extent.height == 0)
+      {
+        view->releaseStaleImages();
+      }
+    }
   }
 
   bool RenderingManager::resizeView(View& view,
-                                    const vk::Extent2D extent) const
+                                    const vk::Extent2D shown) const
   {
+    const vk::Extent2D extent = renderExtent(shown, view.m_resolution);
     const bool sized = view.resizeRenderTarget(extent);
 
+    if (sized)
+    {
+      view.m_sizedShownExtent = shown;
+    }
+
     view.m_extent = sized ? extent : vk::Extent2D {};
+    view.m_shownExtent = sized ? shown : vk::Extent2D {};
 
     return sized;
   }
@@ -566,6 +605,7 @@ namespace vke {
     if (extent.width == 0 || extent.height == 0 || !resizeView(view, extent))
     {
       view.m_extent = vk::Extent2D{};
+      view.m_shownExtent = vk::Extent2D{};
       view.m_rect = ViewRect{};
       view.m_isFocused = false;
       view.m_isHovered = false;
@@ -615,6 +655,7 @@ namespace vke {
       view.m_isHovered = false;
       view.m_ownsRightDrag = false;
       view.m_extent = vk::Extent2D{};
+      view.m_shownExtent = vk::Extent2D{};
       view.m_rect = ViewRect{};
       ImGui::End();
       return;
@@ -643,6 +684,7 @@ namespace vke {
     if (currentExtent.width == 0 || currentExtent.height == 0 || !resizeView(view, currentExtent))
     {
       view.m_extent = vk::Extent2D{};
+      view.m_shownExtent = vk::Extent2D{};
       view.m_rect = ViewRect{};
       view.m_ownsRightDrag = false;
       ImGui::End();
@@ -724,6 +766,82 @@ namespace vke {
     }
 
     return false;
+  }
+
+  void RenderingManager::setMultisampling(const Multisampling multisampling)
+  {
+    requireActive("RenderingManager::setMultisampling");
+
+    if (!isValidMultisampling(multisampling))
+    {
+      throw std::invalid_argument("RenderingManager::setMultisampling: unknown multisampling");
+    }
+
+    m_multisampling = multisampling;
+  }
+
+  Multisampling RenderingManager::getMultisampling() const
+  {
+    return m_multisampling;
+  }
+
+  vk::SampleCountFlagBits RenderingManager::getSampleCount() const
+  {
+    requireActive("RenderingManager::getSampleCount");
+
+    return m_logicalDevice->getSceneSampleCount();
+  }
+
+  void RenderingManager::updateSampleCountForFrame(PipelineManager& pipelineManager,
+                                                   LightingManager& lightingManager)
+  {
+    try
+    {
+      updateSampleCount(&pipelineManager);
+    }
+    catch (...)
+    {
+      // Nothing was recorded. The frame still ends, or later frames would wait for it forever, and what was submitted
+      // for it goes, since the application submits it again
+      lightingManager.clearLightsToRender();
+      createNewFrame();
+      m_frameScheduler->submitFrameEndWithoutSwapchain();
+      throw;
+    }
+  }
+
+  void RenderingManager::updateSampleCount(PipelineManager* pipelineManager)
+  {
+    const bool anyViewForward = std::ranges::any_of(m_views, [](const std::shared_ptr<View>& view) {
+      return view->getShading() == ViewShading::forward;
+    });
+
+    const vk::SampleCountFlagBits sampleCount = chooseSampleCount(
+      m_multisampling, m_logicalDevice->getPhysicalDevice()->getSupportedSampleCounts(), anyViewForward);
+
+    if (sampleCount == m_completedSampleCount)
+    {
+      return;
+    }
+
+    m_completedSampleCount.reset();
+    m_logicalDevice->setSceneSampleCount(sampleCount);
+
+    if (pipelineManager)
+    {
+      pipelineManager->recreateScenePipelines();
+    }
+
+    for (const auto& view : m_views)
+    {
+      // Without the memory the view is not drawn until resizeView has made it a new target
+      if (!view->applySampleCount())
+      {
+        view->m_extent = vk::Extent2D {};
+      }
+    }
+
+    m_completedSampleCount = sampleCount;
   }
 
   PresentMode RenderingManager::setPresentMode(const PresentMode mode)
@@ -913,10 +1031,14 @@ namespace vke {
         .nearPlane = view->m_nearPlane,
         .farPlane = view->m_farPlane,
         .viewMask = view->getViewMask(),
-        .sky = &view->m_sky
+        .sky = &view->m_sky,
+        .directionalShadows = view->m_directionalShadows
       });
 
       setTargetInfo(m_viewInfos.back(), *view->m_renderTarget);
+      m_viewInfos.back().pixelScale =
+        static_cast<float>(view->m_extent.height) / static_cast<float>(view->m_shownExtent.height);
+      m_viewInfos.back().sortParticles = m_renderer3D->sortsParticlesThisFrame();
       m_viewInfos.back().rayPath = rayChoice.path;
       m_viewInfos.back().rayFeatures = rayChoice.features;
 
@@ -952,7 +1074,7 @@ namespace vke {
     // Nor does the debug view show the resolve, so its history would only age
     target.setTemporalWanted(effects && taaActive(settings.taa));
     // After the velocity images, whose depth it reads
-    target.setFogWanted(effects && fogActive(settings.fog));
+    target.setFogWanted(effects && fogActive(settings.fog), settings.fog.detail);
     target.setDebugView(debug ? settings.debugView : PostDebugView::none);
 
     if (view.m_motionHistoryReset)
@@ -1456,7 +1578,8 @@ namespace vke {
     const FogSettings& fog = view.getPostProcessSettings().fog;
     const uint32_t currentFrame = renderInfo.currentFrame;
     // The dither moves only where a temporal resolve averages it; elsewhere it would shimmer
-    const uint32_t ditherFrame = target.getTemporalTarget() ? fogTarget.advanceFrame() % s_fogSliceCount : 0;
+    const uint32_t slices = fogTarget.getGrid().slices;
+    const uint32_t ditherFrame = target.getTemporalTarget() ? fogTarget.advanceFrame() % slices : 0;
 
     const GpuProfileScope fogScope(*renderInfo.commandBuffer, "Fog");
 
@@ -1467,7 +1590,7 @@ namespace vke {
       .inverseView = glm::inverse(renderInfo.viewMatrix),
       .albedoAnisotropy = { fog.albedo[0], fog.albedo[1], fog.albedo[2], fog.anisotropy },
       .medium = { fog.density, fog.heightFalloff, fog.baseHeight, 0.0f },
-      .range = { range.start, range.end, static_cast<float>(ditherFrame), 0.0f },
+      .range = { range.start, range.end, static_cast<float>(ditherFrame), static_cast<float>(slices) },
       .ambient = glm::vec4(fogSkyAmbient(view.getSkySettings()) * fog.ambientIntensity, 0.0f)
     });
 
@@ -1724,7 +1847,8 @@ namespace vke {
 
     if (view.m_draws2D)
     {
-      const auto [width, height] = viewSize2D(view.m_extent.width, view.m_extent.height, view.m_pixelsPer2DUnit);
+      const auto [width, height] = viewSize2D(view.m_shownExtent.width, view.m_shownExtent.height,
+                                             view.m_pixelsPer2DUnit);
 
       m_renderer2D->render(&renderInfo, { width, height }, pipelineManager);
     }
@@ -1790,7 +1914,7 @@ namespace vke {
       });
     }
 
-    lightingManager.update(currentFrame, m_cameraViews, drawsShadowMaps());
+    lightingManager.update(currentFrame, m_cameraViews, drawsShadowMaps(), keepsDirectionalShadowMaps());
 
     if (m_rayTracingEnabled)
     {
@@ -1893,6 +2017,16 @@ namespace vke {
   {
     // Ray tracing shadows its surfaces itself, but fog samples the maps
     return !m_rayTracingEnabled || std::ranges::any_of(m_viewInfos, &RenderingManager::hasFog);
+  }
+
+  bool RenderingManager::keepsDirectionalShadowMaps() const
+  {
+    // In a frame that draws no maps, those a view still wants idle out as any others do
+    const bool draws = drawsShadowMaps();
+
+    return std::ranges::any_of(m_viewInfos, [this, draws](const RenderInfo& info) {
+      return info.directionalShadows && (!draws || !m_rayTracingEnabled || hasFog(info));
+    });
   }
 
   void RenderingManager::recordSwapchainCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,

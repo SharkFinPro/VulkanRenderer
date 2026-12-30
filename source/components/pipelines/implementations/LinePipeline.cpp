@@ -15,6 +15,7 @@ namespace {
     glm::vec2 viewportSize;
     float alphaScale;
     uint32_t viewMask;
+    float widthScale;
   };
 
   vke::GraphicsPipelineOptions createLinePipelineOptions(const std::shared_ptr<vke::LogicalDevice>& logicalDevice,
@@ -62,7 +63,8 @@ namespace vke {
 
   LinePipeline::LinePipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                              const vk::DescriptorSetLayout fogDescriptorSetLayout)
-    : m_testedPipeline(logicalDevice, createLinePipelineOptions(logicalDevice, gps::depthStencilState)),
+    : m_fogDescriptorSetLayout(fogDescriptorSetLayout),
+      m_testedPipeline(logicalDevice, createLinePipelineOptions(logicalDevice, gps::depthStencilState)),
       m_onTopPipeline(logicalDevice, createLinePipelineOptions(logicalDevice, gps::depthStencilStateNone)),
       m_hiddenPipeline(logicalDevice, createLinePipelineOptions(logicalDevice, gps::depthStencilStateBehind)),
       m_foggedTestedPipeline(
@@ -71,6 +73,21 @@ namespace vke {
         logicalDevice, createLinePipelineOptions(logicalDevice, gps::depthStencilStateBehind, fogDescriptorSetLayout))
   {
     createVertexBuffers(logicalDevice);
+  }
+
+  void LinePipeline::recreateScenePipelines(const std::shared_ptr<LogicalDevice>& logicalDevice)
+  {
+    const auto recreate = [&](GraphicsPipeline& pipeline,
+                              const vk::PipelineDepthStencilStateCreateInfo& depthStencilState,
+                              const vk::DescriptorSetLayout fogLayout) {
+      pipeline.recreate(logicalDevice, createLinePipelineOptions(logicalDevice, depthStencilState, fogLayout));
+    };
+
+    recreate(m_testedPipeline, gps::depthStencilState, {});
+    recreate(m_onTopPipeline, gps::depthStencilStateNone, {});
+    recreate(m_hiddenPipeline, gps::depthStencilStateBehind, {});
+    recreate(m_foggedTestedPipeline, gps::depthStencilState, m_fogDescriptorSetLayout);
+    recreate(m_foggedHiddenPipeline, gps::depthStencilStateBehind, m_fogDescriptorSetLayout);
   }
 
   void LinePipeline::upload(const uint32_t currentFrame,
@@ -159,7 +176,8 @@ namespace vke {
       .viewProjection = renderInfo->getJitteredProjectionMatrix() * renderInfo->viewMatrix,
       .viewportSize = { static_cast<float>(renderInfo->extent.width), static_cast<float>(renderInfo->extent.height) },
       .alphaScale = alphaScale,
-      .viewMask = renderInfo->viewMask.getBits()
+      .viewMask = renderInfo->viewMask.getBits(),
+      .widthScale = renderInfo->pixelScale
     };
 
     pipeline.pushConstants<LinePC>(renderInfo->commandBuffer, vk::ShaderStageFlagBits::eVertex, 0, pushConstants);

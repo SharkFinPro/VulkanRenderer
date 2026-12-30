@@ -8,8 +8,9 @@
 namespace vke {
 
   SpotLight::SpotLight(std::shared_ptr<LogicalDevice> logicalDevice,
+                       std::shared_ptr<const ShadowQuality> shadowQuality,
                        const CommonLightData& commonLightData)
-    : Light(std::move(logicalDevice), commonLightData, "LightingManager::createSpotLight")
+    : Light(std::move(logicalDevice), std::move(shadowQuality), commonLightData, "LightingManager::createSpotLight")
   {}
 
   glm::vec3 SpotLight::getDirection() const
@@ -59,8 +60,8 @@ namespace vke {
     return {
       .lightViewProjection = getLightViewProjectionMatrix(),
       .bias = glm::vec4(m_shadowBias.constant, m_shadowBias.slope, m_shadowBias.normalOffset,
-                        spotShadowTexelPerDepth(m_coneAngle * 2.0f, static_cast<float>(m_shadowMapExtent.width))),
-      .filterRadius = m_shadowFilterRadius,
+                        spotShadowTexelPerDepth(m_coneAngle * 2.0f, static_cast<float>(getShadowMapExtent().width))),
+      .filterRadius = getSampledFilterRadius(),
       .strength = strength
     };
   }

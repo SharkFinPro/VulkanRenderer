@@ -72,6 +72,18 @@ namespace vke {
     createPipeline(logicalDevice, graphicsPipelineOptions);
   }
 
+  void GraphicsPipeline::recreate(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                  const GraphicsPipelineOptions& graphicsPipelineOptions)
+  {
+    GraphicsPipeline replacement(logicalDevice, graphicsPipelineOptions);
+
+    retire(*logicalDevice);
+
+    m_pipelineLayout = std::move(replacement.m_pipelineLayout);
+    m_pipeline = std::move(replacement.m_pipeline);
+    m_topology = replacement.m_topology;
+  }
+
   void GraphicsPipeline::bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const
   {
     commandBuffer->bindPipeline(vk::PipelineBindPoint::eGraphics, m_pipeline);

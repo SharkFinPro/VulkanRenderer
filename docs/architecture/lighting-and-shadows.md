@@ -159,15 +159,49 @@ A frame has no limit on lights but memory and what the device binds in one stora
   and faces a surface is shadowed, at full strength), so raster and traced shadows agree only within the
   range, on the lights with a map.
 
+## Shadow quality
+
+`ShadowQuality` (`lights/ShadowQuality.h`; `EngineConfig::Rendering::shadowQuality`,
+`LightingManager::setShadowQuality` between frames) trades shadow detail for time and memory, for all lights. A value
+out of range throws `std::invalid_argument` and changes nothing (headless test `shadowQuality`). The defaults are the
+finest the engine drew before there was a setting.
+
+| Field | Default | Takes | Effect |
+|---|---|---|---|
+| `pointMapSize`, `spotMapSize`, `directionalMapSize` | 1024, 1024, 2048 | powers of two, 128 to 8192, within the device's image limits | Side of each map |
+| `maxCascades` | 4 | 1 to 4 | Layers of a directional map, and the most cascades a light is fitted (the light keeps its own `setCascadeCount`) |
+| `filterSamples` | 16 | 1, 4, 16 | Lookups of a filtered shadow ([filtering](#shadow-filtering)) |
+| `minCasterTexels` | 0 | 0 to 64 | Smallest caster drawn into a face or cascade |
+
+- A change of size, or of the cascades, frees every map of the kinds it changes in that call (`ShadowMapPool::reshape`);
+  new ones are made at the new shape by the frames that need them. A light holds no view of a map, only the extent the
+  quality gives (`Light::getShadowMapExtent`), and the freed images wait in the deferred destruction queue for the
+  frames in flight. Setting a quality also lets every pool that ran out of memory try again.
+- The texel sizes the biases, the cascade snapping and the filter radius use follow the size in use. The radius stays a
+  count of texels, so a coarser map is softer as well as coarser.
+- `minCasterTexels` leaves out a render object whose bounds' diagonal is under that many texels: a cascade's texel, or a
+  spot's or point face's texel at the box's nearest point to the light (`isSmallShadowCaster`). Objects of unknown
+  bounds are always drawn, and so are volume surface chunks, which are pieces of one surface.
+
+A view can do without the sun's shadows (`ViewConfig::directionalShadows`, `View::setDirectionalShadows`): it fits no
+cascades and builds no lists for them, and its directional lights read as lit, on surfaces and in its fog. The directional
+maps are freed once no view that draws the maps wants them, or, when no view draws any, no view wants them at all.
+
+## Lighting detail
+
+`LightingDetail` (`EngineConfig::Rendering::lightingDetail`, `LightingManager::setLightingDetail`) `noSpecular` leaves
+the highlights out of every rasterized light loop, by a flag in the view's camera block
+(`CameraUniform::specularHighlights`). Ray traced shading keeps them.
+
 ## Shadow map pool
 
 Lights own no shadow map. `LightingManager` holds a `ShadowMapPool` per light type and lends its maps for one frame to
 the lights chosen for it ([below](#which-lights-get-a-shadow-map)), the light of map m drawing into map m of its pool.
 
 - `ShadowMapLimits` (`EngineConfig::Rendering::shadowMapLimits`, `LightingManager::setShadowMapLimits` at runtime) is
-  the most maps of each type, and so the most memory: 24 MiB per point light, 4 MiB per spot light and 64 MiB per
-  directional light. The default is 16, 16 and 4 (704 MiB). Lights beyond a limit have no shadow in raster; ray traced
-  shadows need no map.
+  the most maps of each type, and so the most memory: at the default [quality](#shadow-quality) 24 MiB per point light,
+  4 MiB per spot light and 64 MiB per directional light. The default is 16, 16 and 4 (704 MiB). Lights beyond a limit
+  have no shadow in raster; ray traced shadows need no map.
 - The limits go up to `GpuCapabilities::maxShadowMaps`, past which they are refused (`std::invalid_argument`, which
   names the maximum). It is 256, 256 and 64 on a device that can bind that many, and otherwise what
   `maxShadowMapLimits` (`lights/ShadowMapLimits.h`) gives from its sampler, sampled image and per stage resource
@@ -275,14 +309,15 @@ Lights are told apart by `Light::getId`, which is never reused.
   orthographic box around the slice's bounding sphere, so its size ignores camera rotation, centered on a texel grid
   in a fixed light basis, so the map doesn't shimmer. The depth range reaches back to the nearest shadow caster, so
   casters outside the slice still shadow it.
-- The map is one 2048 depth 2D array of 4 layers (64 MiB per light with a map, whatever the count), at binding 7 of the
-  lighting set. Views share the frame's buffers, so each view records the directional shadow array with its own cascades
+- The map is one depth 2D array of `maxCascades` layers ([shadow quality](#shadow-quality): 2048 and 4 by default,
+  64 MiB per light with a map, whatever the light's count), at binding 7 of the lighting set. Views share the frame's
+  buffers, so each view records the directional shadow array with its own cascades
   (`LightingManager::recordDirectionalShadows`, in `Renderer3D::recordViewUniforms`); the light entries and the
   descriptor writes stay in `update`. Every raster view then renders its cascades into the one map array
   (`LightingManager::renderDirectionalShadowMaps`, a "Directional shadow maps" span in the view) before its passes
   sample it, so the maps are rewritten for each view. A ray traced view traces its shadows, so without fog, which
-  samples the maps, no cascade is fitted for it and no cascade list is built: its array carries no cascades.
-  The cost is the directional passes per raster view; the point and spot maps are rendered once per frame.
+  samples the maps, no cascade is fitted for it and no cascade list is built: its array carries no cascades. The cost is
+  the directional passes per raster view; the point and spot maps are rendered once per frame.
 - Each cascade of each view draws its own culled list (`s_maxShadowCascades` lists per light and view), and the lookup
   takes the first cascade containing the fragment, blends into the next over 5% of the cascade edge, and fades to lit
   over the last 10% of the shadow distance, measured from the camera position rather than as view depth like the
@@ -338,7 +373,8 @@ normal turned toward the viewer. Its unlit face looks away from the light, so it
 ## Shadow filtering
 
 - Lookups are filtered (PCF) and the callers blend the lit and shadowed results by the returned fraction rather than
-  thresholding it. Each lookup averages 16 taps (`s_shadowFilterTaps`) of a Poisson disc, rotated per pixel by
+  thresholding it. Each lookup averages up to 16 taps (`s_shadowFilterTaps`; `ShadowQuality::filterSamples` picks 16,
+  4 or a single lookup without the disc) of a Poisson disc, rotated per pixel by
   interleaved gradient noise, laid in world space on the plane facing the light and slid along the light onto the
   receiver's plane (so a surface the light grazes doesn't shadow itself; the slide is clamped like the slope bias,
   `receiverPlaneTapOffset` in `ShadowFilter.h`).
@@ -346,6 +382,9 @@ normal turned toward the viewer. Its unlit face looks away from the light, so it
   `ShadowFilter.h`, which mirrors the offsets; carried in each shadow entry's `filterRadius`); radius 0 is one
   hardware 2x2 comparison sample. The headless test `shadowFilter` also reads the shader's own copies of the disc and
   constants out of `SceneLighting.glsl`.
+- [`filterSamples`](#shadow-quality) 4 stops at the four rim taps taken first. With 1 the CPU writes every
+  `filterRadius` as 0 (`sampledShadowFilterRadius`): a shader test of the count made the deferred lighting about a fifth
+  slower at all counts.
 - Directional lights filter within the chosen cascade with its own texel.
 
 ## Light tiles

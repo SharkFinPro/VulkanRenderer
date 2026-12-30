@@ -2,6 +2,7 @@
 #define VKE_VIEW_H
 
 #include "PostProcess.h"
+#include "RenderResolution.h"
 #include "Sky.h"
 #include "ViewMask.h"
 #include "ViewRules.h"
@@ -46,6 +47,8 @@ namespace vke {
     float farPlane = 1000.0f;
     // Whether Renderer2D's submissions are drawn over this view
     bool draws2D = true;
+    // Whether the view draws the directional lights' shadow cascades (View::setDirectionalShadows)
+    bool directionalShadows = true;
     // Deferred or forward shading (View::setShading). createView throws std::invalid_argument for an unknown value.
     ViewShading shading = ViewShading::deferred;
     // The tonemapping operator and exposure (View::setPostProcessSettings); the defaults show the scene unscaled and
@@ -54,6 +57,9 @@ namespace vke {
     // The background behind the scene (View::setSkySettings); the defaults are a clear day. createView throws
     // std::invalid_argument unless isValidSkySettings.
     SkySettings sky;
+    // How large the image is rendered (View::setRenderResolution); the default is the shown size. createView throws
+    // std::invalid_argument unless isValidRenderResolution.
+    RenderResolution resolution;
   };
 
   // One image of the 3D scene from one camera, rendered every frame and shown in an ImGui window or over the main window.
@@ -137,7 +143,8 @@ namespace vke {
     // default, draws them into a G-buffer, which the view then holds (20 bytes a pixel with the velocity and depth it
     // records too), and lights each pixel once in a full screen pass, so many lights and overdraw stay cheap. Their
     // opaque silhouettes get no multisampling; temporal anti-aliasing (TaaSettings) smooths them. forward lights them
-    // as they are drawn: multisampled, without that memory, and a little faster in a simple scene. Everything else is
+    // as they are drawn: multisampled where RenderingManager::setMultisampling says, without that memory, and a little
+    // faster in a simple scene. Everything else is
     // drawn forward, on top, in both. While ray tracing is on the view ignores this: a traced view records no lighting
     // pass and holds no G-buffer for it. Throws std::invalid_argument for an unknown value.
     void setShading(ViewShading shading);
@@ -147,6 +154,12 @@ namespace vke {
     void setDraws2D(bool draws2D);
 
     [[nodiscard]] bool getDraws2D() const;
+
+    // Without them the view draws no cascades: its rasterized directional lights and its fog are unshadowed. Ray traced
+    // surfaces trace their shadows as ever. When no view wants them, their maps are freed. From the next frame.
+    void setDirectionalShadows(bool directionalShadows);
+
+    [[nodiscard]] bool getDirectionalShadows() const;
 
     // Whether the view is the focused window (or the main window view while no ImGui window wants the mouse). As of the
     // last frame's layout.
@@ -161,9 +174,20 @@ namespace vke {
 
     [[nodiscard]] ViewRect getRect() const;
 
-    // Framebuffer pixels of the image rendered this frame; 0 x 0 when the view is not rendered: it has no area, or there
-    // is no memory for its images, which is said on std::cerr and tried again until there is.
+    // How large the image is rendered, from the next frame. It is stretched with bilinear filtering to the shown size,
+    // 2D shapes and text included, which keep their size and place. A new rendered size builds new images and retires
+    // the old, so temporal history, motion and automatic exposure start over; a view that is not laid out gives its
+    // images up at once. Throws std::invalid_argument unless isValidRenderResolution.
+    void setRenderResolution(const RenderResolution& resolution);
+
+    [[nodiscard]] const RenderResolution& getRenderResolution() const;
+
+    // Pixels of the image rendered this frame; 0 x 0 when the view is not rendered: it has no area, or there is no
+    // memory for its images, which is said on std::cerr and tried again until there is.
     [[nodiscard]] vk::Extent2D getExtent() const;
+
+    // Framebuffer pixels the image is shown at this frame; 0 x 0 when the view is not rendered.
+    [[nodiscard]] vk::Extent2D getShownExtent() const;
 
     // Called once per frame right after the view's image is drawn; pass nullptr / an empty function to clear. The callback
     // can't create or destroy views (RenderingManager throws); record what to change and do it before the next render().
@@ -181,8 +205,18 @@ namespace vke {
     // flight is getDisplayImageResource. Null once shut down.
     [[nodiscard]] const std::shared_ptr<RenderTarget>& getRenderTarget() const;
 
+    // Gives the target's scene pass images the scene's sample count, as resizeRenderTarget gives it an extent: only
+    // before the frame being recorded has used them. Returns false when there is no memory, which leaves the view a
+    // target with no images for resizeRenderTarget to size again.
+    [[nodiscard]] bool applySampleCount();
+
     // Hands the target to the device's deferred destruction queue
     void retireRenderTarget();
+
+    // For a view not laid out this frame: retires images of a size its resolution no longer asks for, leaving a target
+    // with none for resizeRenderTarget to size when the view is shown. Only before the frame being recorded has used
+    // them.
+    void releaseStaleImages();
 
     // Gives the target the extent, which is not zero, without idling the device (chooseViewTargetResize): a target with
     // no images is sized in place, one with images is replaced by a new target and retired. Only while a frame is
@@ -214,6 +248,8 @@ namespace vke {
 
     bool m_draws2D;
 
+    bool m_directionalShadows = true;
+
     ViewShading m_shading = ViewShading::deferred;
 
     PostProcessSettings m_postProcess;
@@ -230,11 +266,16 @@ namespace vke {
     bool m_isHovered = false;
     bool m_ownsRightDrag = false;
 
+    RenderResolution m_resolution;
+
     vk::Extent2D m_extent{ 0, 0 };
+    vk::Extent2D m_shownExtent{ 0, 0 };
+    // The shown size the target's images were last made for, kept while the view is hidden
+    vk::Extent2D m_sizedShownExtent{ 0, 0 };
 
     ViewRect m_rect;
 
-    // Offscreen pixels per unit of the 2D pass's coordinate space, for the window the view is shown in.
+    // Shown pixels per unit of the 2D pass's coordinate space, for the window the view is shown in.
     float m_pixelsPer2DUnit = 1.0f;
 
     ViewOverlayCallback m_overlay;

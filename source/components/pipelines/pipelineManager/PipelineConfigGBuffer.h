@@ -81,7 +81,7 @@ namespace vke::PipelineConfig {
     return options;
   }
 
-  // The deferred lighting pass (lighting/DeferredLighting.frag): a fullscreen pass in the multisampled scene pass that
+  // The deferred lighting pass (lighting/DeferredLighting.frag): a fullscreen pass in the scene pass that
   // writes color and depth, reading the G-buffer at set 0 and the lighting set at set 1
   inline GraphicsPipelineOptions createDeferredLightingPipelineOptions(
     const std::shared_ptr<LogicalDevice>& logicalDevice,

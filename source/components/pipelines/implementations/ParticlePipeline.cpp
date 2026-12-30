@@ -21,6 +21,7 @@ namespace {
   struct CameraUniform {
     glm::mat4 view;
     glm::mat4 proj;
+    uint32_t sorted;
   };
 
   const std::vector<vk::DescriptorSetLayoutBinding> cameraLayoutBindings {
@@ -121,35 +122,57 @@ namespace vke {
 
     m_sortPipeline = std::make_unique<ParticleSortPipeline>(logicalDevice, particleSystemDescriptorSetLayout);
 
+    m_particleSystemDescriptorSetLayout = particleSystemDescriptorSetLayout;
+    m_fogDescriptorSetLayout = fogDescriptorSetLayout;
+
     createGraphicsPipelines(logicalDevice, particleSystemDescriptorSetLayout, fogDescriptorSetLayout);
+  }
+
+  void ParticlePipeline::recreateScenePipelines(const std::shared_ptr<LogicalDevice>& logicalDevice)
+  {
+    createGraphicsPipelines(logicalDevice, m_particleSystemDescriptorSetLayout, m_fogDescriptorSetLayout);
   }
 
   void ParticlePipeline::createGraphicsPipelines(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                                  const vk::DescriptorSetLayout particleSystemDescriptorSetLayout,
                                                  const vk::DescriptorSetLayout fogDescriptorSetLayout)
   {
+    const auto build = [&](const vk::PipelineColorBlendStateCreateInfo& blend,
+                           const char* fragmentShader,
+                           const char* name,
+                           const vk::DescriptorSetLayout fogLayout = {}) {
+      auto pipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout, blend, fragmentShader,
+                                             fogLayout);
+      pipeline->setDebugName(*logicalDevice, name);
+
+      return pipeline;
+    };
+
     // All leave the target's alpha alone: the scene image is itself drawn alpha blended into the UI
-    m_alphaPipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
-                                             gps::colorBlendStateOverlay,
-                                             "assets/shaders/particles/Particle.frag.spv");
-    m_alphaPipeline->setDebugName(*logicalDevice, "particlesAlpha");
+    auto alpha = build(gps::colorBlendStateOverlay, "assets/shaders/particles/Particle.frag.spv", "particlesAlpha");
+    auto additive = build(gps::colorBlendStateParticleAdditive, "assets/shaders/particles/Particle.frag.spv",
+                          "particlesAdditive");
+    auto foggedAlpha = build(gps::colorBlendStateOverlay, "assets/shaders/particles/ParticleFogged.frag.spv",
+                             "particlesAlphaFogged", fogDescriptorSetLayout);
+    auto foggedAdditive = build(gps::colorBlendStateParticleAdditive,
+                                "assets/shaders/particles/ParticleFoggedAdditive.frag.spv", "particlesAdditiveFogged",
+                                fogDescriptorSetLayout);
 
-    m_additivePipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
-                                                gps::colorBlendStateParticleAdditive,
-                                                "assets/shaders/particles/Particle.frag.spv");
-    m_additivePipeline->setDebugName(*logicalDevice, "particlesAdditive");
+    // All four exist, so the old ones can go; a throw above leaves them as they were
+    const auto replace = [&logicalDevice](std::unique_ptr<GraphicsPipeline>& pipeline,
+                                          std::unique_ptr<GraphicsPipeline>& replacement) {
+      if (pipeline)
+      {
+        logicalDevice->retire(std::move(pipeline));
+      }
 
-    m_foggedAlphaPipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
-                                                   gps::colorBlendStateOverlay,
-                                                   "assets/shaders/particles/ParticleFogged.frag.spv",
-                                                   fogDescriptorSetLayout);
-    m_foggedAlphaPipeline->setDebugName(*logicalDevice, "particlesAlphaFogged");
+      pipeline = std::move(replacement);
+    };
 
-    m_foggedAdditivePipeline = createGraphicsPipeline(logicalDevice, particleSystemDescriptorSetLayout,
-                                                      gps::colorBlendStateParticleAdditive,
-                                                      "assets/shaders/particles/ParticleFoggedAdditive.frag.spv",
-                                                      fogDescriptorSetLayout);
-    m_foggedAdditivePipeline->setDebugName(*logicalDevice, "particlesAdditiveFogged");
+    replace(m_alphaPipeline, alpha);
+    replace(m_additivePipeline, additive);
+    replace(m_foggedAlphaPipeline, foggedAlpha);
+    replace(m_foggedAdditivePipeline, foggedAdditive);
   }
 
   const GraphicsPipeline& ParticlePipeline::drawPipeline(const bool additive,
@@ -167,7 +190,8 @@ namespace vke {
   {
     const CameraUniform camera {
       .view = renderInfo.viewMatrix,
-      .proj = renderInfo.getJitteredProjectionMatrix()
+      .proj = renderInfo.getJitteredProjectionMatrix(),
+      .sorted = renderInfo.sortParticles ? 1u : 0u
     };
 
     m_cameraUniform->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &camera);
@@ -281,7 +305,7 @@ namespace vke {
       return !submission.system->isAdditive() && isDrawnIn(submission, renderInfo, frustum);
     };
 
-    if (!std::ranges::any_of(submissions, sorts))
+    if (!renderInfo.sortParticles || !std::ranges::any_of(submissions, sorts))
     {
       return;
     }

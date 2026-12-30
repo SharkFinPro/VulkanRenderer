@@ -168,9 +168,11 @@ namespace vke {
     return m_swapChainSupportDetails;
   }
 
-  vk::SampleCountFlagBits PhysicalDevice::getMsaaSamples() const
+  vk::SampleCountFlags PhysicalDevice::getSupportedSampleCounts() const
   {
-    return m_msaaSamples;
+    const auto limits = m_physicalDevice.getProperties().limits;
+
+    return limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts;
   }
 
   uint32_t PhysicalDevice::findMemoryType(const uint32_t typeFilter,
@@ -698,10 +700,7 @@ namespace vke {
 
   vk::SampleCountFlagBits PhysicalDevice::getMaxUsableSampleCount() const
   {
-    const auto physicalDeviceProperties = m_physicalDevice.getProperties();
-
-    const vk::SampleCountFlags counts = physicalDeviceProperties.limits.framebufferColorSampleCounts &
-                                        physicalDeviceProperties.limits.framebufferDepthSampleCounts;
+    const vk::SampleCountFlags counts = getSupportedSampleCounts();
 
     constexpr std::array sampleCounts {
       vk::SampleCountFlagBits::e64,

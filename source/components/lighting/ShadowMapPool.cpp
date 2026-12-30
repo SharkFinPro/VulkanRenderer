@@ -51,6 +51,23 @@ namespace vke {
     shrink(logicalDevice, m_usage.limit(most, logicalDevice.getMaxFramesInFlight() + 2));
   }
 
+  void ShadowMapPool::clear(LogicalDevice& logicalDevice)
+  {
+    limit(logicalDevice, 0);
+  }
+
+  void ShadowMapPool::reshape(LogicalDevice& logicalDevice,
+                              const MapShape& shape)
+  {
+    if (shape == m_shape)
+    {
+      return;
+    }
+
+    clear(logicalDevice);
+    m_shape = shape;
+  }
+
   const ImageResource& ShadowMapPool::getMap(const size_t map) const
   {
     return *m_maps.at(map);
@@ -71,6 +88,7 @@ namespace vke {
       .numSamples = vk::SampleCountFlagBits::e1,
       .isCubeMap = m_shape.isCubeMap,
       .layerCount = m_shape.layerCount,
+      .isArray = m_shape.isArray,
       .transitionOnCreate = false
     });
   }
@@ -83,7 +101,7 @@ namespace vke {
     {
       m_reportedOutOfMemory = true;
       std::cerr << "No memory for another " << m_type << " light shadow map (" << error << "); " << m_maps.size()
-                << " are used until the shadow map limits are set again" << std::endl;
+                << " are used until the shadow map limits or quality are set again" << std::endl;
     }
   }
 

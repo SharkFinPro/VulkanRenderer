@@ -2,8 +2,11 @@
 #define VKE_ENGINECONFIG_H
 
 #include "components/assets/textures/TextureCompression.h"
+#include "components/lighting/LightingDetail.h"
 #include "components/lighting/lights/ShadowMapLimits.h"
+#include "components/lighting/lights/ShadowQuality.h"
 #include "components/renderingManager/LevelOfDetail.h"
+#include "components/renderingManager/Multisampling.h"
 #include "components/window/PresentMode.h"
 #include "components/window/TitleBar.h"
 #include <glm/vec3.hpp>
@@ -72,9 +75,22 @@ namespace vke {
       // Bounds the memory of the shadow maps, up to GpuCapabilities::maxShadowMaps; more than that is refused
       // (std::invalid_argument). LightingManager::setShadowMapLimits changes it at runtime.
       ShadowMapLimits shadowMapLimits;
+      // Shadow map sizes, cascades, filter samples and small caster culling, checked against the device's image limits.
+      // LightingManager::setShadowQuality changes it at runtime.
+      ShadowQuality shadowQuality;
+      // noSpecular leaves the specular highlights out of the rasterized surfaces, for a weak GPU.
+      // LightingManager::setLightingDetail changes it at runtime.
+      LightingDetail lightingDetail = LightingDetail::full;
       // How finely models are drawn from afar: full quality by default, or coarser for a weak GPU.
       // RenderingManager::setLevelOfDetail changes it at runtime.
       LevelOfDetail levelOfDetail;
+      // Samples of the views' scene passes: automatic takes 4 only while a view shades forward.
+      // RenderingManager::setMultisampling changes it at runtime.
+      Multisampling multisampling = Multisampling::automatic;
+      // Whether alpha blended particles are sorted back to front for each view; off saves the sort passes and memory,
+      // and overlapping particles may blend in the wrong order. RenderingManager::setParticleSorting changes it at
+      // runtime.
+      bool sortParticles = true;
     } rendering;
 
     struct Memory {

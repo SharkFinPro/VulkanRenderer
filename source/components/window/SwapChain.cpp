@@ -16,14 +16,6 @@ namespace vke {
 
   namespace {
 
-    // Attachment sizes are rounded up to a multiple of this, so most steps of a window resize can keep them
-    constexpr uint32_t ATTACHMENT_SIZE_STEP = 256;
-
-    uint32_t roundAttachmentSize(const uint32_t size)
-    {
-      return (size + ATTACHMENT_SIZE_STEP - 1) / ATTACHMENT_SIZE_STEP * ATTACHMENT_SIZE_STEP;
-    }
-
     // Every resize makes a new swapchain, so only the first format and a changed one are reported
     void reportSurfaceFormat(const vk::SurfaceFormatKHR& chosen,
                              const vk::SurfaceFormatKHR* previous)
@@ -48,15 +40,12 @@ namespace vke {
   SwapChain::SwapChain(const std::shared_ptr<LogicalDevice>& logicalDevice,
                        const std::shared_ptr<Window>& window,
                        const std::shared_ptr<Surface>& surface,
-                       const vk::CommandPool commandPool,
                        const PresentMode preference,
                        SwapChain* previous)
   {
     createSwapChain(logicalDevice, window, surface, preference, previous);
 
     createImageViews(logicalDevice);
-
-    createImageResources(logicalDevice, commandPool, previous);
   }
 
   vk::Extent2D SwapChain::chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities,
@@ -161,61 +150,6 @@ namespace vke {
     }
   }
 
-  void SwapChain::createImageResources(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                       const vk::CommandPool commandPool,
-                                       SwapChain* previous)
-  {
-    m_attachmentExtent = vk::Extent2D {
-      .width = roundAttachmentSize(m_swapChainExtent.width),
-      .height = roundAttachmentSize(m_swapChainExtent.height)
-    };
-
-    if (previous && reuseImageResources(*previous))
-    {
-      return;
-    }
-
-    const ImageResourceConfig imageResourceConfig {
-      .logicalDevice = logicalDevice,
-      .extent = m_attachmentExtent,
-      .commandPool = commandPool,
-      .colorFormat = m_surfaceFormat.format,
-      .depthFormat = logicalDevice->getPhysicalDevice()->findDepthFormat(),
-      .numSamples = logicalDevice->getPhysicalDevice()->getMsaaSamples()
-    };
-
-    auto colorImageResourceConfig = imageResourceConfig;
-    colorImageResourceConfig.imageResourceType = ImageResourceType::Color;
-
-    auto depthImageResourceConfig = imageResourceConfig;
-    depthImageResourceConfig.imageResourceType = ImageResourceType::Depth;
-
-    const auto numImages = m_swapChainImages.size();
-    m_colorImageResources.reserve(numImages);
-    m_depthImageResources.reserve(numImages);
-
-    for (size_t i = 0; i < numImages; ++i)
-    {
-      m_colorImageResources.emplace_back(colorImageResourceConfig);
-      m_depthImageResources.emplace_back(depthImageResourceConfig);
-    }
-  }
-
-  bool SwapChain::reuseImageResources(SwapChain& previous)
-  {
-    if (previous.m_attachmentExtent != m_attachmentExtent ||
-        previous.m_surfaceFormat.format != m_surfaceFormat.format ||
-        previous.m_colorImageResources.size() < m_swapChainImages.size())
-    {
-      return false;
-    }
-
-    m_colorImageResources = std::move(previous.m_colorImageResources);
-    m_depthImageResources = std::move(previous.m_depthImageResources);
-
-    return true;
-  }
-
   void SwapChain::transitionImagePreRender(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                            const vk::Image image)
   {
@@ -313,30 +247,15 @@ namespace vke {
                                  const std::shared_ptr<CommandBuffer>& commandBuffer) const
   {
     static constexpr vk::ClearValue s_clearColor = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);
-    static constexpr vk::ClearValue s_clearDepth = vk::ClearDepthStencilValue{
-      .depth = 1.0f,
-      .stencil = 0
-    };
 
     transitionImagePreRender(commandBuffer, m_swapChainImages.at(imageIndex));
 
     vk::RenderingAttachmentInfo colorRenderingAttachmentInfo {
-      .imageView = m_colorImageResources.at(imageIndex).getImageView(),
+      .imageView = m_swapChainImageViews.at(imageIndex),
       .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-      .resolveMode = vk::ResolveModeFlagBits::eAverage,
-      .resolveImageView = m_swapChainImageViews.at(imageIndex),
-      .resolveImageLayout = vk::ImageLayout::eColorAttachmentOptimal,
       .loadOp = vk::AttachmentLoadOp::eClear,
       .storeOp = vk::AttachmentStoreOp::eStore,
       .clearValue = s_clearColor
-    };
-
-    vk::RenderingAttachmentInfo depthRenderingAttachmentInfo {
-      .imageView = m_depthImageResources.at(imageIndex).getImageView(),
-      .imageLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal,
-      .loadOp = vk::AttachmentLoadOp::eClear,
-      .storeOp = vk::AttachmentStoreOp::eDontCare,
-      .clearValue = s_clearDepth
     };
 
     const vk::RenderingInfo renderingInfo {
@@ -346,8 +265,7 @@ namespace vke {
       },
       .layerCount = 1,
       .colorAttachmentCount = 1,
-      .pColorAttachments = &colorRenderingAttachmentInfo,
-      .pDepthAttachment = &depthRenderingAttachmentInfo,
+      .pColorAttachments = &colorRenderingAttachmentInfo
     };
 
     commandBuffer->beginRendering(renderingInfo);

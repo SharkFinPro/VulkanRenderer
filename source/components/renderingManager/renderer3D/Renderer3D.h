@@ -319,10 +319,19 @@ namespace vke {
                        glm::vec4 color,
                        ViewMask viewMask = {});
 
-    // Outline width in pixels of the scene image, clamped to 1..8.
+    // RenderingManager::setParticleSorting
+    void setParticleSorting(const bool sorts) { m_sortsParticles = sorts; }
+    [[nodiscard]] bool isParticleSortingEnabled() const { return m_sortsParticles; }
+
+    // The frame's choice, held from before compute, which sizes the sort lists, to the draws: an overlay callback may
+    // change the setting in between
+    void latchParticleSorting() { m_frameSortsParticles = m_sortsParticles; }
+    [[nodiscard]] bool sortsParticlesThisFrame() const { return m_frameSortsParticles; }
+
+    // Outline width in pixels of the view as shown, clamped to 1..8.
     void setOutlineWidth(float pixels);
 
-    // Color is RGBA (alpha blended) and width is in pixels of the scene image. A lifetime above zero keeps the line
+    // Color is RGBA (alpha blended) and width is in pixels of the view as shown. A lifetime above zero keeps the line
     // drawn each frame until that much wall time has passed, whether or not the scene was drawn meanwhile, so submit
     // such a line once rather than every frame; otherwise it is drawn this frame only. Lines are drawn over the ray
     // traced image too, tested against the depth of its first hit. depth chooses how the line meets the scene's depth:
@@ -629,6 +638,9 @@ namespace vke {
     std::vector<glm::vec4> m_outlineColors;
     bool m_warnedAboutOutlineColors = false;
     float m_outlineWidth = 3.0f;
+
+    bool m_sortsParticles = true;
+    bool m_frameSortsParticles = true;
 
     struct TimedLine {
       LineInstance line;

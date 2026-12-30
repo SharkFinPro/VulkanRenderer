@@ -2,7 +2,6 @@
 #define VKE_SWAPCHAIN_H
 
 #include "PresentMode.h"
-#include "components/renderingManager/ImageResource.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <memory>
 #include <vector>
@@ -16,12 +15,10 @@ namespace vke {
 
   class SwapChain {
   public:
-    // previous is the swapchain this one replaces, on an idle device. Its attachments may move into this one, so all
-    // that is left to do with it is destroy it.
+    // previous is the swapchain this one replaces, on an idle device; all that is left to do with it is destroy it
     SwapChain(const std::shared_ptr<LogicalDevice>& logicalDevice,
               const std::shared_ptr<Window>& window,
               const std::shared_ptr<Surface>& surface,
-              vk::CommandPool commandPool,
               PresentMode preference,
               SwapChain* previous = nullptr);
 
@@ -52,11 +49,6 @@ namespace vke {
     vk::PresentModeKHR m_presentMode = vk::PresentModeKHR::eFifo;
     std::vector<vk::raii::ImageView> m_swapChainImageViews;
 
-    // The multisampled images the pass draws into, one per swapchain image. They may be larger than the swapchain.
-    vk::Extent2D m_attachmentExtent{};
-    std::vector<ImageResource> m_colorImageResources;
-    std::vector<ImageResource> m_depthImageResources;
-
     [[nodiscard]] static vk::Extent2D chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities,
                                                        const std::shared_ptr<Window>& window);
 
@@ -69,13 +61,6 @@ namespace vke {
                          const SwapChain* previous);
 
     void createImageViews(const std::shared_ptr<LogicalDevice>& logicalDevice);
-
-    void createImageResources(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                              vk::CommandPool commandPool,
-                              SwapChain* previous);
-
-    // Takes the previous swapchain's attachments if they fit this one.
-    [[nodiscard]] bool reuseImageResources(SwapChain& previous);
 
     static void transitionImagePreRender(const std::shared_ptr<CommandBuffer>& commandBuffer,
                                          vk::Image image);

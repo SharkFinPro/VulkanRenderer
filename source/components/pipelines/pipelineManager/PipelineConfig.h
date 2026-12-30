@@ -44,9 +44,9 @@ namespace vke::PipelineConfig {
     };
   }
 
-  inline GraphicsPipelineOptions createOffscreenToSwapchainPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
-                                                                           const vk::DescriptorSetLayout offscreenImageDescriptorSetLayout,
-                                                                           const vk::Format swapchainImageFormat)
+  inline GraphicsPipelineOptions createOffscreenToSwapchainPipelineOptions(
+    const vk::DescriptorSetLayout offscreenImageDescriptorSetLayout,
+    const vk::Format swapchainImageFormat)
   {
     return {
       .shaders {
@@ -58,7 +58,7 @@ namespace vke::PipelineConfig {
         .depthStencilState = gps::depthStencilStateNone,
         .dynamicState = gps::dynamicState,
         .inputAssemblyState = gps::inputAssemblyStateTriangleStrip,
-        .multisampleState = gps::getMultsampleState(logicalDevice),
+        .multisampleState = gps::multisampleStateNone,
         .rasterizationState = gps::rasterizationStateNoCull,
         .vertexInputState = gps::vertexInputStateRaw,
         .viewportState = gps::viewportState
@@ -66,7 +66,8 @@ namespace vke::PipelineConfig {
       .descriptorSetLayouts {
         offscreenImageDescriptorSetLayout
       },
-      .colorFormat = swapchainImageFormat
+      .colorFormat = swapchainImageFormat,
+      .hasDepthAttachment = false
     };
   }
 
@@ -144,7 +145,7 @@ namespace vke::PipelineConfig {
                                                sizeof(TemporalResolvePush), sceneColorFormat);
   }
 
-  // The fog's apply draw, blended over the opaque scene in the multisampled scene pass, its depth left alone. Set 0 is
+  // The fog's apply draw, blended over the opaque scene in the scene pass, its depth left alone. Set 0 is
   // the view's fog set.
   inline GraphicsPipelineOptions createFogApplyPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                                                const vk::DescriptorSetLayout fogDescriptorSetLayout)
@@ -242,7 +243,7 @@ namespace vke::PipelineConfig {
     return options;
   }
 
-  // Fills the multisampled scene pass with the sky, without touching depth.
+  // Fills the scene pass with the sky, without touching depth.
   inline GraphicsPipelineOptions createSkyPipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                                           const vk::DescriptorSetLayout sceneDescriptorSetLayout)
   {
@@ -274,7 +275,7 @@ namespace vke::PipelineConfig {
     };
   }
 
-  // The outline composite is drawn into the multisampled scene pass.
+  // The outline composite is drawn into the scene pass.
   inline GraphicsPipelineOptions createOutlinePipelineOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                                               const vk::DescriptorSetLayout maskDescriptorSetLayout,
                                                               const vk::DescriptorSetLayout colorsDescriptorSetLayout)

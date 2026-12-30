@@ -12,7 +12,7 @@ namespace vke {
   class LogicalDevice;
   class RenderTargetLayouts;
 
-  // What a view's fog holds: two RGBA16F froxel volumes (fogGrid by s_fogSliceCount), one of scattering and extinction
+  // What a view's fog holds: two RGBA16F froxel volumes (fogGrid), one of scattering and extinction
   // written by the inject pass and one of integrated in-scatter and transmittance written by the integrate pass, and
   // per frame in flight a uniform buffer and a set (RenderTargetLayouts::getFogDescriptorSetLayout) that also binds the
   // view's prepass depth. A view has one pair of volumes, not one per frame in flight: they are written and read inside
@@ -25,7 +25,8 @@ namespace vke {
     FogTarget(const std::shared_ptr<LogicalDevice>& logicalDevice,
               const RenderTargetLayouts& layouts,
               vk::Extent2D viewExtent,
-              vk::ImageView depthView);
+              vk::ImageView depthView,
+              FogDetail detail);
 
     [[nodiscard]] FogGrid getGrid() const;
 

@@ -244,7 +244,8 @@ namespace {
   {
     using C = vke::CameraUniform;
 
-    const Layout camera { { VKE_FIELD(C, position), VKE_FIELD(C, lightTileBase) }, sizeof(C) };
+    const Layout camera { { VKE_FIELD(C, position), VKE_FIELD(C, lightTileBase), VKE_FIELD(C, shadowFilterSamples),
+                            VKE_FIELD(C, specularHighlights), VKE_FIELD(C, padding) }, sizeof(C) };
     int failures = 0;
 
     for (const char* path : { VKE_SCENE_LIGHTING_GLSL, VKE_FOLIAGE_SHADING_GLSL })

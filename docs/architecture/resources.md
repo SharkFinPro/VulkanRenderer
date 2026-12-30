@@ -100,11 +100,12 @@ destruction.
   and `prewarm`, while playing, at creation, `restart` and reallocation) spawns at once what the emitter would have
   emitted in the `lifetime.max` before its place in the cycle had it always run (`prewarmSpawns`), spread over that
   time and trimmed the same way.
-- A system's buffers for every frame slot share two ranges of device memory, one device local (particles, index lists
-  and the sort list, an 8-byte entry for each of `particleSortCount` slots, the capacity rounded up to a power of
-  two; binding 6 of the system's set, which the sort writes per view and the vertex shader reads) and one host
-  visible (parameters and counters, in device-local memory when the device can map it, since every spawn's atomics
-  touch the counters).
+- A system's buffers for every frame slot share two ranges of device memory, one device local (particles and index
+  lists) and one host visible (parameters and counters, in device-local memory when the device can map it, since every
+  spawn's atomics touch the counters). The sort list is a range of its own per slot (binding 6 of the system's set,
+  which the sort writes per view and the vertex shader reads): an 8-byte entry for each of `particleSortCount` slots,
+  the capacity rounded up to a power of two, or one entry while
+  [sorting is off](rendering.md#ray-tracing), resized when the slot is next prepared.
 - `setDescription` keeps the clock's time and the live particles. A different `space` converts them at the next
   step by that step's model (to world) or its inverse (to local, clearing them when it has none), so they stay where
   they were. A different `maxParticles` reallocates the buffers (retired, not waited on) and clears the particles.
@@ -155,8 +156,8 @@ destruction.
 - A system submitted after compute was recorded (later in `render()`) is neither simulated nor drawn that frame.
 - `maxParticles` stays within 65535 workgroups (`MAX_PARTICLE_CAPACITY`), and `createParticleSystem` and
   `setDescription` also refuse a capacity past the device's `maxStorageBufferRange`, workgroup count or
-  `maxMemoryAllocationSize` (`findParticleCapacityProblem`, `std::invalid_argument`), the allocation counting the sort
-  list.
+  `maxMemoryAllocationSize` (`findParticleCapacityProblem`, `std::invalid_argument`), the limit counting the sort
+  list as part of it.
 - `createSmokeSystem` refuses 0 particles, or more than those limits allow, the same way (`findSmokeCapacityProblem`,
   `SmokeCapacity.h`); its default count fits the smallest limits Vulkan guarantees.
 

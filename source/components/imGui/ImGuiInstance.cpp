@@ -117,7 +117,7 @@ namespace vke {
       .ImageCount = imageCount,
       .PipelineInfoMain {
         .RenderPass = nullptr,
-        .MSAASamples = static_cast<VkSampleCountFlagBits>(logicalDevice->getPhysicalDevice()->getMsaaSamples())
+        .MSAASamples = VK_SAMPLE_COUNT_1_BIT
       }
     };
 
@@ -126,8 +126,7 @@ namespace vke {
     initInfo.PipelineInfoMain.PipelineRenderingCreateInfo = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
       .colorAttachmentCount = 1,
-      .pColorAttachmentFormats = &m_swapchainColorFormat,
-      .depthAttachmentFormat = static_cast<VkFormat>(logicalDevice->getPhysicalDevice()->findDepthFormat())
+      .pColorAttachmentFormats = &m_swapchainColorFormat
     };
 
     // Detached windows get their own swapchains from the backend. Asking for the main swapchain's format keeps their

@@ -116,7 +116,8 @@ namespace vke {
     // first time it does and hands them to the device's deferred destruction queue when it stops. After
     // setVelocityWanted, since fog reads the prepass depth. Before the frame is recorded. The target must be sized to
     // build them.
-    void setFogWanted(bool wanted);
+    void setFogWanted(bool wanted,
+                      FogDetail detail);
 
     // Null while no fog is wanted
     [[nodiscard]] FogTarget* getFogTarget() const;
@@ -131,6 +132,14 @@ namespace vke {
     void setDeferred(bool deferred);
 
     [[nodiscard]] bool isDeferred() const;
+
+    // Whether the scene pass's images have another sample count than LogicalDevice::getSceneSampleCount, or are missing
+    [[nodiscard]] bool needsNewSceneAttachments() const;
+
+    // Retires the scene pass's color and depth images and makes them again with that count. The scene image, which the
+    // descriptor sets name, stays. A throw leaves the target without them: it must not be drawn until a call succeeds.
+    // Only before the frame being recorded has used them.
+    void recreateSceneAttachments();
 
     // Rebuilds the images and rewrites the sets of every frame in flight, so no command buffer may be using them: a
     // target in use is replaced instead (View::resizeRenderTarget). The bloom, velocity, G-buffer, temporal and fog
@@ -253,6 +262,9 @@ namespace vke {
     // Depth, plus stencil when the depth format has it
     vk::ImageAspectFlags m_depthAspectMask;
 
+    // The samples of the two vectors below. With one, the scene pass draws into the resolve image and the color vector
+    // is empty.
+    vk::SampleCountFlagBits m_sceneSampleCount = vk::SampleCountFlagBits::e1;
     std::vector<ImageResource> m_offscreenColorImageResources;
     std::vector<ImageResource> m_offscreenDepthImageResources;
     std::vector<ImageResource> m_offscreenResolveImageResources;
@@ -274,6 +286,14 @@ namespace vke {
       vk::AttachmentStoreOp depthStoreOp;
       bool resolves;
     };
+
+    [[nodiscard]] bool isMultisampled() const;
+
+    // What the scene pass draws into
+    [[nodiscard]] const ImageResource& sceneColorImage(uint32_t currentFrame) const;
+
+    void createSceneAttachments(vk::Extent2D extent,
+                                MemoryRecovery recovery);
 
     [[nodiscard]] vk::ImageMemoryBarrier2 resolveDiscardBarrier(uint32_t currentFrame) const;
 

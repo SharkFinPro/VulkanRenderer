@@ -3,6 +3,12 @@
 
 #include "LightShading.glsl"
 
+// Whether the highlights are worked out; the rasterized surface shaders take it from the lighting set
+// (SceneLighting.glsl), and every other includer works them out
+#ifndef VKE_SPECULAR_HIGHLIGHTS
+#define VKE_SPECULAR_HIGHLIGHTS true
+#endif
+
 // The shadowMapIndex of a light that casts no shadows (s_castsNoShadows in lights/Light.h), for which no shadow ray is
 // traced and no cloud is marched either. Any other index below 0 is a light that casts shadows
 // but has no map: lit in raster, traced as usual.
@@ -152,8 +158,24 @@ vec3 getStandardDiffuse(vec3 lightPosition, float lightDiffuse, vec3 fragPos, ve
   return getDiffuseFromDirection(normalize(lightPosition - fragPos), lightDiffuse, normal, color);
 }
 
+vec3 getStandardDirectionalSpecular(vec3 lightDir, float lightSpecular, vec3 cameraPosition, vec3 fragPos, vec3 normal,
+                                    float shininess)
+{
+  if (!VKE_SPECULAR_HIGHLIGHTS)
+  {
+    return vec3(0);
+  }
+
+  return getSpecularFromDirection(lightDir, lightSpecular, cameraPosition, fragPos, normal, shininess);
+}
+
 vec3 getStandardSpecular(vec3 lightPosition, float lightSpecular, vec3 cameraPosition, vec3 fragPos, vec3 normal, float shininess)
 {
+  if (!VKE_SPECULAR_HIGHLIGHTS)
+  {
+    return vec3(0);
+  }
+
   return getSpecularFromDirection(normalize(lightPosition - fragPos), lightSpecular, cameraPosition, fragPos, normal, shininess);
 }
 
@@ -309,7 +331,8 @@ vec3 StandardDirectionalLightAffect(DirectionalLight light,
 
   vec3 ambient = getStandardAmbient(light.ambient, color);
   vec3 diffuse = getDiffuseFromDirection(lightDir, light.diffuse, normalizedNormal, color);
-  vec3 specular = getSpecularFromDirection(lightDir, light.specular, cameraPosition, fragPos, normalizedNormal, shininess);
+  vec3 specular = getStandardDirectionalSpecular(lightDir, light.specular, cameraPosition, fragPos, normalizedNormal,
+                                                 shininess);
 
   return combineLight(ambient, diffuse, specular, 1.0, light.color, 1.0);
 }
@@ -328,7 +351,8 @@ vec3 SpecularMapDirectionalLightAffect(DirectionalLight light,
 
   vec3 ambient = getStandardAmbient(light.ambient, color);
   vec3 diffuse = getDiffuseFromDirection(lightDir, light.diffuse, normalizedNormal, color);
-  vec3 specular = getSpecularFromDirection(lightDir, light.specular, cameraPosition, fragPos, normalizedNormal, shininess) * specColor;
+  vec3 specular = getStandardDirectionalSpecular(lightDir, light.specular, cameraPosition, fragPos, normalizedNormal,
+                                                 shininess) * specColor;
 
   return combineLight(ambient, diffuse, specular, litFraction, light.color, 1.0);
 }

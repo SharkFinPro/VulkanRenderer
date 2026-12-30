@@ -5,6 +5,7 @@ layout(push_constant) uniform PushConstants {
     vec2 viewportSize;
     float alphaScale;
     uint viewMask;
+    float widthScale;
 };
 
 layout(location = 0) in vec3 inStart;
@@ -61,7 +62,9 @@ void main() {
 
     // Square caps: extend each end by half the width so joined lines leave no notch
     float endSign = corner.x < 0.5 ? -1.0 : 1.0;
-    vec2 offsetPixels = (direction * endSign + normal * corner.y) * (inWidth * 0.5);
+    // Widths are in shown pixels; no thinner than a rendered one, which would break up
+    float width = max(inWidth * widthScale, min(inWidth, 1.0));
+    vec2 offsetPixels = (direction * endSign + normal * corner.y) * (width * 0.5);
 
     ndc += offsetPixels * 2.0 / viewportSize;
 

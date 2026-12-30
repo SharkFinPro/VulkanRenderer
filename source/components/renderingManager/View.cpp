@@ -26,6 +26,7 @@ namespace vke {
       m_nearPlane(config.nearPlane),
       m_farPlane(config.farPlane),
       m_draws2D(config.draws2D),
+      m_directionalShadows(config.directionalShadows),
       m_commandPool(commandPool),
       m_layouts(std::move(layouts))
   {
@@ -37,6 +38,8 @@ namespace vke {
     setSkySettings(config.sky);
 
     setShading(config.shading);
+
+    setRenderResolution(config.resolution);
 
     m_renderTarget = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
   }
@@ -146,6 +149,16 @@ namespace vke {
     return m_shading;
   }
 
+  void View::setDirectionalShadows(const bool directionalShadows)
+  {
+    m_directionalShadows = directionalShadows;
+  }
+
+  bool View::getDirectionalShadows() const
+  {
+    return m_directionalShadows;
+  }
+
   void View::resetMotionHistory()
   {
     m_motionHistoryReset = true;
@@ -216,9 +229,30 @@ namespace vke {
     return m_rect;
   }
 
+  void View::setRenderResolution(const RenderResolution& resolution)
+  {
+    if (!isValidRenderResolution(resolution))
+    {
+      throw std::invalid_argument(
+        "a render resolution needs a scale in [0.25, 1] and a target height of 0 or in [64, 16384]");
+    }
+
+    m_resolution = resolution;
+  }
+
+  const RenderResolution& View::getRenderResolution() const
+  {
+    return m_resolution;
+  }
+
   vk::Extent2D View::getExtent() const
   {
     return m_extent;
+  }
+
+  vk::Extent2D View::getShownExtent() const
+  {
+    return m_shownExtent;
   }
 
   void View::setOverlay(ViewOverlayCallback callback)
@@ -240,6 +274,18 @@ namespace vke {
     }
 
     m_renderTarget.reset();
+  }
+
+  void View::releaseStaleImages()
+  {
+    if (!renderImagesStale(m_sizedShownExtent, m_renderTarget->getExtent(), m_resolution))
+    {
+      return;
+    }
+
+    auto imageless = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
+
+    m_logicalDevice->retireFromPreviousFrame(std::exchange(m_renderTarget, std::move(imageless)));
   }
 
   bool View::resizeRenderTarget(const vk::Extent2D extent)
@@ -315,6 +361,34 @@ namespace vke {
     // Only the first failure is worth waiting for the GPU: by the next attempt, all that was retired has been freed
     m_renderTarget->recreateImageResources(extent, m_sizingRetry.hasFailed() ? MemoryRecovery::none
                                                                              : MemoryRecovery::reclaim);
+  }
+
+  bool View::applySampleCount()
+  {
+    if (!m_renderTarget->needsNewSceneAttachments())
+    {
+      return true;
+    }
+
+    try
+    {
+      m_renderTarget->recreateSceneAttachments();
+
+      return true;
+    }
+    catch (const vk::SystemError& error)
+    {
+      if (!isOutOfMemory(error))
+      {
+        throw;
+      }
+    }
+
+    auto imageless = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
+
+    m_logicalDevice->retireFromPreviousFrame(std::exchange(m_renderTarget, std::move(imageless)));
+
+    return false;
   }
 
   void View::replaceRenderTarget(const vk::Extent2D extent)

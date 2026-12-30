@@ -185,9 +185,11 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/lighting/lights/ShadowFilter.h
     components/lighting/lights/ShadowImpact.h
     components/lighting/lights/ShadowMapLimits.h
+    components/lighting/lights/ShadowQuality.h
     components/lighting/lights/SpotLight.cpp
     components/lighting/lights/SpotLight.h
 
+  components/lighting/LightingDetail.h
   components/lighting/LightTileBuffers.cpp
   components/lighting/LightTileBuffers.h
   components/lighting/LightingManager.cpp
@@ -280,6 +282,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/ImageResource.cpp
   components/renderingManager/ImageResource.h
   components/renderingManager/LevelOfDetail.h
+  components/renderingManager/Multisampling.h
   components/renderingManager/PostChain.h
   components/renderingManager/PostProcess.h
   components/renderingManager/RenderingManager.cpp
@@ -306,6 +309,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/View.h
   components/renderingManager/ViewMask.h
   components/renderingManager/ViewRules.h
+  components/renderingManager/RenderResolution.h
 
   # Upload Queue
   components/uploadQueue/UploadQueue.cpp

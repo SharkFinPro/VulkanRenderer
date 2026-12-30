@@ -50,6 +50,8 @@ namespace vke {
     // (unjittered, as viewMatrix and getProjectionMatrix() are, so the velocity of a jittered projection stays that of
     // the camera)
     bool velocity = false;
+    // Whether the view draws directional shadow cascades (View::setDirectionalShadows)
+    bool directionalShadows = true;
     // Whether the view records a G-buffer pass this frame (renderingManager/GBuffer.h); velocity holds then too
     bool gbuffer = false;
     // Whether the view lights that G-buffer in a deferred lighting pass, which draws its objects and volume surfaces
@@ -62,6 +64,10 @@ namespace vke {
     vk::DescriptorSet fogSet;
     // The view's first word of light tile data, when it reads light tiles (lighting/lights/LightTiles.h)
     uint32_t lightTileBase = 0;
+    // Rendered pixels per shown pixel, for sizes given in pixels (lines, outlines, points)
+    float pixelScale = 1.0f;
+    // Whether the view sorts its alpha blended particles this frame
+    bool sortParticles = true;
     glm::mat4 previousViewProjection { 1.0f };
 
     // The sub-pixel offset of this view's projection this frame, in pixels (Temporal.h); zero unless the view records
@@ -193,6 +199,10 @@ namespace vke {
 
     GraphicsPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                      const GraphicsPipelineOptions& graphicsPipelineOptions);
+
+    // Replaces the pipeline with one of the options, retiring the old one. A throw leaves the old one.
+    void recreate(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                  const GraphicsPipelineOptions& graphicsPipelineOptions);
 
     void bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const;
 

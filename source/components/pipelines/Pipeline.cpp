@@ -1,6 +1,7 @@
 #include "Pipeline.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include <string>
+#include <utility>
 
 namespace vke {
 
@@ -21,6 +22,12 @@ namespace vke {
     {
       logicalDevice.setObjectName(*m_pipelineLayout, std::string(name) + " layout");
     }
+  }
+
+  void Pipeline::retire(LogicalDevice& logicalDevice)
+  {
+    // A pair's second member goes first: the pipeline before its layout
+    logicalDevice.retireHandles(std::pair(std::move(m_pipelineLayout), std::move(m_pipeline)));
   }
 
 } // namespace vke

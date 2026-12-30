@@ -153,6 +153,8 @@ namespace vke {
 
       const uint32_t layerCount = getLayerCount(config);
 
+      const bool isArray = !config.isCubeMap && (config.isArray || layerCount > 1);
+
       m_imageView = Images::createImageView(
         config.logicalDevice,
         m_image,
@@ -160,11 +162,11 @@ namespace vke {
         imageAspectFlags,
         1,
         config.isCubeMap ? vk::ImageViewType::eCube
-                         : layerCount > 1 ? vk::ImageViewType::e2DArray : vk::ImageViewType::e2D,
+                         : isArray ? vk::ImageViewType::e2DArray : vk::ImageViewType::e2D,
         layerCount
       );
 
-      if (layerCount > 1)
+      if (isArray || layerCount > 1)
       {
         m_layerImageViews.reserve(layerCount);
 

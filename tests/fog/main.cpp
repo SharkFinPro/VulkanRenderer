@@ -52,6 +52,11 @@ namespace {
     check(exact.width == 120 && exact.height == 68, "a multiple of the tile size");
     check(rounded.width == 240 && rounded.height == 135, "4K");
     check(tiny.width == 1 && tiny.height == 1, "a partial tile is a tile");
+    check(exact.slices == s_fogSliceCount, "full detail slices");
+
+    const FogGrid low = fogGrid(3840, 2160, FogDetail::low);
+
+    check(low.width == 120 && low.height == 68 && low.slices == 32, "low detail: tiles twice as wide, half the slices");
   }
 
   void testRange()
@@ -318,12 +323,42 @@ namespace {
     return std::regex_search(glsl, match, pattern) && std::fabs(std::stof(match[1].str()) - value) <= value * 1e-6f;
   }
 
+  // Low detail's slices are twice as thick in slice coordinates but cover the same range, so the same medium gives the
+  // same fog at both
+  void testDetail()
+  {
+    const FogRange range = fogRange(0.1f, 1000.0f, 100.0f);
+    const auto path = [&range](const uint32_t slices) {
+      FogPath result;
+
+      for (uint32_t slice = 0; slice < slices; ++slice)
+      {
+        const float length = fogSliceDistance(static_cast<float>(slice + 1), range, slices)
+          - fogSliceDistance(static_cast<float>(slice), range, slices);
+
+        result = integrateFogStep(result, glm::vec3(0.05f), 0.05f, length);
+      }
+
+      return result;
+    };
+
+    const FogPath full = path(s_fogSliceCount);
+    const FogPath low = path(s_fogLowSliceCount);
+
+    check(nearly(full.transmittance, low.transmittance, 1e-4f) && nearly(full.inScatter.x, low.inScatter.x, 1e-4f),
+          "a uniform medium looks the same at low detail");
+    check(nearly(fogSliceDistance(16.0f, range, s_fogLowSliceCount), fogSliceDistance(32.0f, range), 1e-4f),
+          "half way is half way");
+    check(nearly(fogDistanceSlice(1000.0f, range, s_fogLowSliceCount), 32.0f), "the last low slice");
+    check(isValidFogSettings({ .detail = FogDetail::low }), "low detail is valid");
+    check(!isValidFogSettings({ .detail = static_cast<FogDetail>(2) }), "an unknown detail is not");
+  }
+
   void testShaderConstants()
   {
     const std::string glsl = readFile(VKE_FOG_GLSL);
 
     check(!glsl.empty(), "Fog.glsl is readable");
-    check(constantEquals(glsl, "FOG_SLICES", static_cast<float>(s_fogSliceCount)), "FOG_SLICES");
     check(constantEquals(glsl, "FOG_THIN_STEP", s_fogThinStep), "FOG_THIN_STEP");
     check(contains(glsl, "#include \"../common/LightUnits.glsl\""), "the light units' shader side is included");
     check(constantEquals(glsl, "FOG_DITHER_SLICES", s_fogDitherSlices), "FOG_DITHER_SLICES");
@@ -333,10 +368,10 @@ namespace {
   {
     const std::string glsl = readFile(VKE_FOG_GLSL);
 
-    check(contains(glsl, "fog.range.x * pow(fog.range.y / fog.range.x, slice / FOG_SLICES)"), "slice to distance");
-    check(contains(glsl, "FOG_SLICES * log(max(dist, fog.range.x) / fog.range.x) / log(fog.range.y / fog.range.x)")
-          && contains(glsl, "return min(slice, FOG_SLICES);"), "distance to slice");
-    check(contains(glsl, "(max(slice, 1.0) - 0.5) / FOG_SLICES"), "the sample coordinate");
+    check(contains(glsl, "fog.range.x * pow(fog.range.y / fog.range.x, slice / fog.range.w)"), "slice to distance");
+    check(contains(glsl, "fog.range.w * log(max(dist, fog.range.x) / fog.range.x) / log(fog.range.y / fog.range.x)")
+          && contains(glsl, "return min(slice, fog.range.w);"), "distance to slice");
+    check(contains(glsl, "(max(slice, 1.0) - 0.5) / fog.range.w"), "the sample coordinate");
     check(contains(glsl, "fog.medium.x * exp(-fog.medium.y * max(y - fog.medium.z, 0.0))"), "the height density");
     check(contains(glsl, "1.0 + g * g - 2.0 * g * cosTheta")
           && contains(glsl, "(1.0 - g * g) / (4.0 * FOG_PI * base * sqrt(base))"), "the phase function");
@@ -496,6 +531,7 @@ int main()
   testFogActive();
   testSettingsFields();
   testAlbedo();
+  testDetail();
   testShaderConstants();
   testShaderFunctions();
   testShaderIntegration();

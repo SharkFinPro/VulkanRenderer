@@ -13,7 +13,9 @@ namespace vke {
                                const std::shared_ptr<DescriptorSet>& lightingDescriptorSet,
                                vk::DescriptorSetLayout smokeSystemDescriptorSetLayout,
                                const vk::DescriptorSetLayout fogDescriptorSetLayout)
-  : m_lightingDescriptorSet(lightingDescriptorSet)
+  : m_lightingDescriptorSet(lightingDescriptorSet),
+    m_smokeSystemDescriptorSetLayout(smokeSystemDescriptorSetLayout),
+    m_fogDescriptorSetLayout(fogDescriptorSetLayout)
   {
     const ComputePipelineOptions computePipelineOptions {
       .shaders {
@@ -26,6 +28,21 @@ namespace vke {
 
     ComputePipeline::createPipeline(logicalDevice, computePipelineOptions);
 
+    GraphicsPipeline::createPipeline(logicalDevice, createDrawOptions(logicalDevice, false));
+
+    m_foggedPipeline = std::make_unique<GraphicsPipeline>(logicalDevice, createDrawOptions(logicalDevice, true));
+  }
+
+  void SmokePipeline::recreateScenePipelines(const std::shared_ptr<LogicalDevice>& logicalDevice)
+  {
+    GraphicsPipeline::recreate(logicalDevice, createDrawOptions(logicalDevice, false));
+
+    m_foggedPipeline->recreate(logicalDevice, createDrawOptions(logicalDevice, true));
+  }
+
+  GraphicsPipelineOptions SmokePipeline::createDrawOptions(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                                           const bool fogged) const
+  {
     GraphicsPipelineOptions graphicsPipelineOptions {
       .shaders {
         .vertexShader = "assets/shaders/Smoke.vert.spv",
@@ -41,18 +58,26 @@ namespace vke {
         .vertexInputState = gps::vertexInputStateSmokeParticle,
         .viewportState = gps::viewportState
       },
+      .pushConstantRanges {
+        {
+          .stageFlags = vk::ShaderStageFlagBits::eVertex,
+          .offset = 0,
+          .size = sizeof(float)
+        }
+      },
       .descriptorSetLayouts {
-        smokeSystemDescriptorSetLayout,
+        m_smokeSystemDescriptorSetLayout,
         m_lightingDescriptorSet->getDescriptorSetLayout()
       }
     };
 
-    GraphicsPipeline::createPipeline(logicalDevice, graphicsPipelineOptions);
+    if (fogged)
+    {
+      graphicsPipelineOptions.shaders.fragmentShader = "assets/shaders/SmokeFogged.frag.spv";
+      graphicsPipelineOptions.descriptorSetLayouts.push_back(m_fogDescriptorSetLayout);
+    }
 
-    graphicsPipelineOptions.shaders.fragmentShader = "assets/shaders/SmokeFogged.frag.spv";
-    graphicsPipelineOptions.descriptorSetLayouts.push_back(fogDescriptorSetLayout);
-
-    m_foggedPipeline = std::make_unique<GraphicsPipeline>(logicalDevice, graphicsPipelineOptions);
+    return graphicsPipelineOptions;
   }
 
   void SmokePipeline::compute(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -81,6 +106,9 @@ namespace vke {
     const GraphicsPipeline& pipeline = renderInfo->fogSet ? *m_foggedPipeline : unfogged;
 
     pipeline.bind(renderInfo->commandBuffer);
+
+    pipeline.pushConstants<float>(renderInfo->commandBuffer, vk::ShaderStageFlagBits::eVertex, 0,
+                                  renderInfo->pixelScale);
 
     pipeline.bindDescriptorSet(
       renderInfo->commandBuffer,

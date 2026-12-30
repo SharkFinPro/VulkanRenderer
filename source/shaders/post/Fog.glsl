@@ -3,7 +3,6 @@
 
 #include "../common/LightUnits.glsl"
 
-const float FOG_SLICES = 64.0;
 const float FOG_THIN_STEP = 1e-4;
 const float FOG_DITHER_SLICES = 0.5;
 const float FOG_PI = 3.14159265;
@@ -17,25 +16,25 @@ layout(set = FOG_SET, binding = 0) uniform Fog {
   mat4 inverseView;
   vec4 albedoAnisotropy;  // Albedo, Henyey-Greenstein g
   vec4 medium;            // Density, height falloff, base height, 0
-  vec4 range;             // Near and far end of the volume, dither frame, 0
+  vec4 range;             // Near and far end of the volume, dither frame, slice count
   vec4 ambient;           // The sky's mean color times the ambient intensity, 0
 } fog;
 
 float fogSliceDistance(float slice)
 {
-  return fog.range.x * pow(fog.range.y / fog.range.x, slice / FOG_SLICES);
+  return fog.range.x * pow(fog.range.y / fog.range.x, slice / fog.range.w);
 }
 
 float fogDistanceSlice(float dist)
 {
-  float slice = FOG_SLICES * log(max(dist, fog.range.x) / fog.range.x) / log(fog.range.y / fog.range.x);
+  float slice = fog.range.w * log(max(dist, fog.range.x) / fog.range.x) / log(fog.range.y / fog.range.x);
 
-  return min(slice, FOG_SLICES);
+  return min(slice, fog.range.w);
 }
 
 float fogSampleCoordinate(float slice)
 {
-  return (max(slice, 1.0) - 0.5) / FOG_SLICES;
+  return (max(slice, 1.0) - 0.5) / fog.range.w;
 }
 
 float fogHeightDensity(float y)

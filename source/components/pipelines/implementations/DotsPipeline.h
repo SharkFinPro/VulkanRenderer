@@ -23,6 +23,9 @@ namespace vke {
                  const vk::raii::CommandPool& commandPool,
                  vk::DescriptorPool descriptorPool);
 
+    // Makes the draw pipeline again for the scene's sample count, retiring the old one
+    void recreateScenePipelines(const std::shared_ptr<LogicalDevice>& logicalDevice);
+
     void compute(const std::shared_ptr<CommandBuffer>& commandBuffer,
                  uint32_t currentFrame) const;
 

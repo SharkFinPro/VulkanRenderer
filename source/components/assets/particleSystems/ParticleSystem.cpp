@@ -355,7 +355,8 @@ namespace vke {
   }
 
   void ParticleSystem::prepareSimulation(const uint32_t currentFrame,
-                                         const glm::mat4& modelMatrix)
+                                         const glm::mat4& modelMatrix,
+                                         const bool sorts)
   {
     requireActive("ParticleSystem::prepareSimulation");
 
@@ -376,6 +377,8 @@ namespace vke {
     }
 
     bindTexture(currentFrame);
+
+    resizeSortBuffer(currentFrame, sorts);
 
     bool clear = m_pendingClear || !input;
     const std::optional<glm::mat4> convert = takeSpaceConversion(modelMatrix, clear);
@@ -522,7 +525,7 @@ namespace vke {
 
   vk::Buffer ParticleSystem::getSortBuffer(const uint32_t currentFrame) const
   {
-    return *m_buffers.sortBuffers[currentFrame];
+    return *m_buffers.sortBuffers[currentFrame].buffer;
   }
 
   vk::Buffer ParticleSystem::claimSortReadbackBuffer(const ViewMask view)
@@ -692,9 +695,6 @@ namespace vke {
                                                             vk::BufferUsageFlagBits::eTransferSrc)); // readbacks
       buffers.indexBuffers.push_back(createUnboundBuffer(*m_logicalDevice, indexBufferBytes(capacity),
                                                          vk::BufferUsageFlagBits::eStorageBuffer));
-      buffers.sortBuffers.push_back(createUnboundBuffer(*m_logicalDevice, sortBufferBytes(capacity),
-                                                        vk::BufferUsageFlagBits::eStorageBuffer |
-                                                        vk::BufferUsageFlagBits::eTransferSrc)); // sort readbacks
       buffers.paramsBuffers.push_back(createUnboundBuffer(*m_logicalDevice, sizeof(ParticleParams),
                                                           vk::BufferUsageFlagBits::eUniformBuffer));
       buffers.counterBuffers.push_back(createUnboundBuffer(*m_logicalDevice, sizeof(ParticleCounters),
@@ -716,7 +716,6 @@ namespace vke {
     {
       deviceBuffers.push_back(&buffers.particleBuffers[i]);
       deviceBuffers.push_back(&buffers.indexBuffers[i]);
-      deviceBuffers.push_back(&buffers.sortBuffers[i]);
       hostBuffers.push_back(&buffers.paramsBuffers[i]);
       hostBuffers.push_back(&buffers.counterBuffers[i]);
     }
@@ -740,7 +739,49 @@ namespace vke {
       std::memcpy(buffers.counterMapped.back(), &PARTICLE_COUNTERS_RESET, sizeof(ParticleCounters));
     }
 
+    for (uint32_t i = 0; i < m_framesInFlight; ++i)
+    {
+      buffers.sortBuffers.push_back(createSortBuffer(sortBufferBytes(capacity)));
+    }
+
     return buffers;
+  }
+
+  ParticleSystem::SortBuffer ParticleSystem::createSortBuffer(const vk::DeviceSize bytes) const
+  {
+    SortBuffer sort;
+    sort.buffer = createUnboundBuffer(*m_logicalDevice, bytes, vk::BufferUsageFlagBits::eStorageBuffer |
+                                                              vk::BufferUsageFlagBits::eTransferSrc); // sort readbacks
+    sort.bytes = bytes;
+
+    bindToOneAllocation(*m_logicalDevice, { &sort.buffer }, vk::MemoryPropertyFlagBits::eDeviceLocal, {}, sort.memory);
+
+    return sort;
+  }
+
+  void ParticleSystem::resizeSortBuffer(const uint32_t currentFrame,
+                                        const bool sorts)
+  {
+    // One entry of key and slot keeps the set's binding valid; the draw does not read it
+    constexpr vk::DeviceSize unsortedBytes = 2 * sizeof(uint32_t);
+    const vk::DeviceSize bytes = sorts ? sortBufferBytes(m_capacity) : unsortedBytes;
+    SortBuffer& current = m_buffers.sortBuffers[currentFrame];
+
+    if (current.bytes == bytes)
+    {
+      return;
+    }
+
+    SortBuffer next = createSortBuffer(bytes);
+
+    m_logicalDevice->retireHandles(std::move(current));
+    current = std::move(next);
+    m_sortBufferInfos[currentFrame] = vk::DescriptorBufferInfo{ .buffer = *current.buffer, .offset = 0, .range = bytes };
+
+    m_descriptorSet->updateDescriptorSet(currentFrame, [this, currentFrame](const vk::DescriptorSet set, size_t)
+    {
+      return storageBufferWrite(set, 6, m_sortBufferInfos[currentFrame]);
+    });
   }
 
   void ParticleSystem::adoptBuffers(FrameBuffers&& buffers,
@@ -776,7 +817,7 @@ namespace vke {
       });
 
       m_sortBufferInfos.push_back({
-        .buffer = *m_buffers.sortBuffers[i],
+        .buffer = *m_buffers.sortBuffers[i].buffer,
         .offset = 0,
         .range = sortBufferBytes(capacity)
       });
