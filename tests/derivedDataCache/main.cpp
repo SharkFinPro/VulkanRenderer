@@ -160,15 +160,15 @@ namespace {
                     const Bytes& last)
   {
     const uint64_t headerBytes = reader.getBytesRead();
-    Bytes read(300);
+    Bytes bytes(300);
 
-    check(reader.readSections(0, 1, read.data()) && read == first, "reads one section");
+    check(reader.readSections(0, 1, bytes.data()) && bytes == first, "reads one section");
     check(headerBytes < 1024 && reader.getBytesRead() == headerBytes + 300, "and nothing but that");
     check(reader.readSections(1, 1, nullptr) && reader.readSections(3, 0, nullptr), "an empty one");
 
-    read.assign(5000, 0);
-    check(reader.readSections(1, 2, read.data()) && read == last, "and several");
-    check(!reader.readSections(3, 1, read.data()) && !reader.readSections(2, 2, read.data()),
+    bytes.assign(5000, 0);
+    check(reader.readSections(1, 2, bytes.data()) && bytes == last, "and several");
+    check(!reader.readSections(3, 1, bytes.data()) && !reader.readSections(2, 2, bytes.data()),
           "but none that is not there");
   }
 
@@ -645,55 +645,17 @@ namespace {
     check(std::ranges::adjacent_find(names) == names.end(), "and each another");
   }
 
-  // Sets a variable of this process, or removes it, until this goes
-  class Variable {
-  public:
-    Variable(const char* name,
-             const char* value)
-      : m_name(name)
-    {
+  // Of this process only, or removes it for null. Not put back: nothing else here asks for these.
+  void setVariable(const char* name,
+                   const char* value)
+  {
 #ifdef _WIN32
-      char* before = nullptr;
-      size_t length = 0;
-
-      if (_dupenv_s(&before, &length, name) == 0 && before != nullptr)
-      {
-        m_before = before;
-      }
-
-      std::free(before);
+    // An empty value removes it
+    static_cast<void>(_putenv_s(name, value != nullptr ? value : ""));
 #else
-      if (const char* before = std::getenv(name))
-      {
-        m_before = before;
-      }
+    static_cast<void>(value != nullptr ? setenv(name, value, 1) : unsetenv(name));
 #endif
-
-      set(value);
-    }
-
-    ~Variable()
-    {
-      set(m_before ? m_before->c_str() : nullptr);
-    }
-
-    Variable(const Variable&) = delete;
-    Variable& operator=(const Variable&) = delete;
-
-  private:
-    std::string m_name;
-    std::optional<std::string> m_before;
-
-    void set(const char* value) const
-    {
-#ifdef _WIN32
-      // An empty value removes it
-      static_cast<void>(_putenv_s(m_name.c_str(), value != nullptr ? value : ""));
-#else
-      static_cast<void>(value != nullptr ? setenv(m_name.c_str(), value, 1) : unsetenv(m_name.c_str()));
-#endif
-    }
-  };
+  }
 
   // Only this process's variables change, and nothing is created. The executable is called derivedDataCache.
   void checkDefaultDirectory()
@@ -702,7 +664,7 @@ namespace {
     const std::filesystem::path end = std::filesystem::path("VulkanEngine") / "DerivedData" / "derivedDataCache";
 
     const auto with = [](const char* value) {
-      const Variable variable("LOCALAPPDATA", value);
+      setVariable("LOCALAPPDATA", value);
 
       return vke::defaultCacheDirectory();
     };
@@ -715,8 +677,8 @@ namespace {
                                       vke::cacheFolderName(std::filesystem::read_symlink("/proc/self/exe").filename());
 
     const auto with = [](const char* caches, const char* home) {
-      const Variable first("XDG_CACHE_HOME", caches);
-      const Variable second("HOME", home);
+      setVariable("XDG_CACHE_HOME", caches);
+      setVariable("HOME", home);
 
       return vke::defaultCacheDirectory();
     };
@@ -728,7 +690,7 @@ namespace {
     check(with(nullptr, nullptr).empty() && with("caches", "home").empty(), "there is no cache without either");
 #else
     const auto with = [](const char* home) {
-      const Variable variable("HOME", home);
+      setVariable("HOME", home);
 
       return vke::defaultCacheDirectory();
     };

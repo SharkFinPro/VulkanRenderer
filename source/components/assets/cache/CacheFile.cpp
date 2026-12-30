@@ -2,6 +2,7 @@
 #include "utilities/Hash64.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
+#include <cstring>
 #include <limits>
 #include <random>
 #include <string>
@@ -68,7 +69,7 @@ namespace vke {
     // Whether the start of a file is a whole header of this version. Then its numbers are what was written.
     bool isHeader(const std::span<const unsigned char> start)
     {
-      if (start.size() < headerBytes(0) || !std::equal(s_magic.begin(), s_magic.end(), start.begin()) ||
+      if (start.size() < headerBytes(0) || std::memcmp(start.data(), s_magic.data(), s_magic.size()) != 0 ||
           readNumber<uint32_t>(&start[s_versionAt]) != s_cacheFormatVersion)
       {
         return false;
