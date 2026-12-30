@@ -519,6 +519,18 @@ namespace vke {
     return m_mergesStaticShadowCasters;
   }
 
+  void RenderingManager::setLevelOfDetail(const LevelOfDetail& levelOfDetail)
+  {
+    requireActive("RenderingManager::setLevelOfDetail");
+
+    m_renderer3D->setLevelOfDetail(levelOfDetail);
+  }
+
+  const LevelOfDetail& RenderingManager::getLevelOfDetail() const
+  {
+    return m_renderer3D->getLevelOfDetail();
+  }
+
   void RenderingManager::renderGuiViews(const uint32_t currentFrame)
   {
     // Overlays run in this loop; createView and destroyView refuse to change the list under it
@@ -1020,6 +1032,17 @@ namespace vke {
   {
     const size_t pickingIndex = choosePickingView(m_viewFlags).value_or(0);
 
+    {
+      const View& pickingView = *m_renderedViews[pickingIndex];
+      const auto mousePicker = m_renderer3D->getMousePicker();
+
+      // Before updateSceneData, which picks from what is under the cursor alone
+      mousePicker->setViewportExtent(pickingView.m_extent);
+      mousePicker->setViewportPos(ImVec2(pickingView.m_rect.x, pickingView.m_rect.y));
+      mousePicker->setViewportDisplaySize(ImVec2(pickingView.m_rect.width, pickingView.m_rect.height));
+      mousePicker->setSceneHovered(pickingView.m_isHovered);
+    }
+
     // Before any pass that draws render objects, shadows included, and for ray tracing too, which rasterizes view-only
     // objects
     m_renderer3D->updateSceneData(m_viewInfos, pickingIndex, lightingManager, pipelineManager, m_rayTracingEnabled);
@@ -1027,16 +1050,6 @@ namespace vke {
     if (std::ranges::any_of(m_renderedViews, [](const View* view) { return view->m_draws2D; }))
     {
       m_renderer2D->upload(currentFrame);
-    }
-
-    {
-      const View& pickingView = *m_renderedViews[pickingIndex];
-      const auto mousePicker = m_renderer3D->getMousePicker();
-
-      mousePicker->setViewportExtent(pickingView.m_extent);
-      mousePicker->setViewportPos(ImVec2(pickingView.m_rect.x, pickingView.m_rect.y));
-      mousePicker->setViewportDisplaySize(ImVec2(pickingView.m_rect.width, pickingView.m_rect.height));
-      mousePicker->setSceneHovered(pickingView.m_isHovered);
     }
 
     // Needs the views' draw lists, and writes the lighting set, so before anything binds it

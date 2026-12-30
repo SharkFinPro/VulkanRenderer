@@ -31,6 +31,7 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
   less than 64 KiB (`s_minCompactionSaving` in `Model.cpp`), and when there is no memory for the copy the original
   stays. So creating a model waits for the queue at most twice: once without ray tracing or for a BLAS not worth
   compacting. A `Mesh`'s BLAS, the static shadow BLAS and foliage's are not compacted.
+- A `Model` of enough triangles gains [levels of detail](#levels-of-detail) some frames after it was created.
 - A `RenderObject` is a model, a transform and a shared `Material`; it has no uniform buffer or descriptor set of its
   own.
 - A `Material` holds a texture and specular map with the descriptor set that binds them. `AssetManager` keeps one per
@@ -203,6 +204,37 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
   still bind them, and a render object dropped without `release` is safe too.
 - Pools of engine-lifetime owners (renderer, lighting, pipelines) are plain pools.
 
+## Levels of detail
+
+- How they are chosen and drawn is in [rendering.md](rendering.md#levels-of-detail). `generateModelLods`
+  (`objects/ModelLod.h`, engine independent, headless test `modelLod`) makes them with meshoptimizer: one index list
+  for all of them over the model's own vertices, with each level's range and error, as plain data that could be stored.
+  Each level is simplified from the one before to half its triangles, and the last is the one after which too few
+  triangles go (`maxKeptShare`), which a limit on a step's error of a tenth of the model's size also causes, or the
+  first below `s_minModelLodTriangles`.
+- The simplifier weighs the normals and texture coordinates with the positions, so shading and textures keep their
+  place. It never moves a vertex, and an open border may shrink within the error. It joins vertices only where their
+  positions are bit-identical, so positions that differ by rounding, such as the two sides of a texture seam, are made
+  equal first (`snapPositions`, `objects/VertexSnap.h`), or each side would be simplified on its own and leave cracks.
+- `ModelLodBuilder`, owned by `AssetManager`, makes them on the `JobPool` at the lowest priority, behind the chunks of
+  a [volume surface](volume-surfaces.md#order) still filling in, and on half of the workers at most, since a job that
+  runs does not make way for others. A job shares ownership of the model's immutable `ModelGeometry` and knows neither
+  the model nor the engine; the builder holds models weakly, so releasing one drops its levels wherever they are. Jobs
+  in flight are bounded in number and in triangles, and further models wait as weak pointers. They start with the frame
+  after a model was created, not during a load, which they would slow down.
+- Results come back through a `CompletionQueue` once a frame (`AssetManager::updateModelLods`). The indices go into
+  one buffer of the model (`Model::uploadLods`) through the `UploadQueue`, in parts no larger than its bytes per frame
+  leave room for after what the frame's volume meshes took (`nextUploadPart`, `UploadSchedule.h`): the levels of 4
+  million triangles are 48 MB, whose staging buffer and copy would stall one frame. Only the last part completes the
+  upload (`UploadRequest::completes`), and all levels are drawn from the frame after it was recorded. A model released
+  between parts takes the rest with it. Memory is asked for with `MemoryRecovery::none`: without it for the buffer or a
+  part's staging, what was made is retired and the model stays at level 0.
+- `VulkanEngine` cancels the builder before it destroys the `JobPool`, whose destructor waits for the running jobs. The
+  token is read before each level, as the simplifier cannot be interrupted, so closing during the first level of a
+  model of millions of triangles waits a few seconds.
+- Measured on one core of a desktop CPU: about 0.6 s for 500,000 triangles and 20 ms for 20,000. The levels' indices
+  take about as much memory as the model's own.
+
 ## Mesh and the upload queue
 
 - `Mesh` (`AssetManager::createMesh`, `release(std::shared_ptr<Mesh>)`) is the non-blocking alternative to `Model`:
@@ -210,7 +242,8 @@ allocation, `Mesh` and the upload queue, device memory and deferred destruction.
   CPU copy kept. `Model` keeps the synchronous path (CPU arrays, BLAS built and waited for at creation).
 - Creation allocates device-local buffers and enqueues one request on the
   `UploadQueue` (owned by `VulkanEngine`, created before `AssetManager`, frame thread only): a host-visible staging
-  buffer filled at creation, the copies, and an optional BLAS build with its scratch buffer.
+  buffer filled at creation, the copies, and an optional BLAS build with its scratch buffer. A large upload can be
+  several requests of one `UploadState`, of which the last one `completes` it.
 - `RenderingManager` records the queue at the very start of the offscreen command buffer, oldest requests first up to
   `EngineConfig::Rendering::uploadBytesPerFrame` (an upload over the budget goes alone in a frame of its own; ordering
   and budget rules are the header-only `UploadSchedule`, headless test `uploadSchedule`), with one barrier after the

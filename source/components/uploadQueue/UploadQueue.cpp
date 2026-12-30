@@ -23,7 +23,8 @@ namespace vke {
   }
 
   UploadRequest UploadQueue::createRequest(std::weak_ptr<UploadState> owner,
-                                           const vk::DeviceSize stagingSize) const
+                                           const vk::DeviceSize stagingSize,
+                                           const MemoryRecovery recovery) const
   {
     requireActive("UploadQueue::createRequest");
 
@@ -37,7 +38,8 @@ namespace vke {
       vk::BufferUsageFlagBits::eTransferSrc,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
       request.stagingBuffer,
-      request.stagingMemory
+      request.stagingMemory,
+      recovery
     );
 
     request.mapped = request.stagingMemory.map();
@@ -93,22 +95,15 @@ namespace vke {
         continue;
       }
 
-      for (const UploadCopy& copy : request.copies)
-      {
-        const vk::BufferCopy region {
-          .srcOffset = copy.sourceOffset,
-          .dstOffset = copy.destinationOffset,
-          .size = copy.size
-        };
+      recordCopies(commandBuffer, request);
 
-        commandBuffer.copyBuffer(*request.stagingBuffer, copy.destination, region);
-
-        copied = true;
-      }
-
+      copied = copied || !request.copies.empty();
       anyBlas = anyBlas || request.blas.has_value();
 
-      m_recordedThisFrame.push_back(request.owner);
+      if (request.completes)
+      {
+        m_recordedThisFrame.push_back(request.owner);
+      }
     }
 
     if (copied)
@@ -155,6 +150,21 @@ namespace vke {
   vk::DeviceSize UploadQueue::getPendingBytes() const
   {
     return m_schedule.pendingBytes();
+  }
+
+  void UploadQueue::recordCopies(const CommandBuffer& commandBuffer,
+                                 const UploadRequest& request)
+  {
+    for (const UploadCopy& copy : request.copies)
+    {
+      const vk::BufferCopy region {
+        .srcOffset = copy.sourceOffset,
+        .dstOffset = copy.destinationOffset,
+        .size = copy.size
+      };
+
+      commandBuffer.copyBuffer(*request.stagingBuffer, copy.destination, region);
+    }
   }
 
   void UploadQueue::recordCopyBarrier(const CommandBuffer& commandBuffer) const

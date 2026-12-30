@@ -24,6 +24,7 @@
 #ifndef VKE_PRIMARY_RAY_QUERY
 #include "../common/GBufferNormal.glsl"
 #include "../common/DeferredPosition.glsl"
+#include "../common/LodError.glsl"
 #endif
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -137,6 +138,8 @@ void main()
 
   Surface surface;
   surface.viewer = eye;
+  // How far along the normal the rays from the G-buffer's surface start: 0 but for a coarser level of detail
+  float lift = 0.0;
 
   // The ray being followed, at recursion level level: what it adds is weighted by throughput, and coneWidth is its
   // cone's width at the origin, then at the hit
@@ -196,6 +199,12 @@ void main()
     {
       onVolume = true;
       surface.shadowOrigin += surface.normal * 0.01;
+    }
+    else
+    {
+      // The rays meet the model itself, which a coarser level drawn here may lie inside of by its error
+      lift = decodeLodError(albedo.a) * viewDepth / abs(camera.projection[1][1]);
+      surface.shadowOrigin += surface.normal * lift;
     }
 
     reflectivity = specular.a;
@@ -407,7 +416,7 @@ void main()
       {
         throughput = solid * reflectivity;
         rayDirection = reflect(rayDirection, surface.normal);
-        rayOrigin = surface.position;
+        rayOrigin = surface.position + surface.normal * lift;
         tMin = 0.1;
         tMax = 10000.0;
         insideGlass = false;
@@ -465,6 +474,8 @@ void main()
       insideGlass = next.insideGlass;
     }
 
+    // Every further surface is the model itself
+    lift = 0.0;
     traceNext = true;
   }
 

@@ -1,5 +1,6 @@
 #include "Frustum.h"
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 // The near plane below is the [0, 1] depth form; with OpenGL's [-1, 1] range it would cull visible objects.
 static_assert(GLM_CONFIG_CLIP_CONTROL & GLM_CLIP_CONTROL_ZO_BIT,
@@ -79,6 +80,13 @@ namespace vke {
   const std::array<glm::vec4, 6>& Frustum::getPlanes() const
   {
     return m_planes;
+  }
+
+  glm::mat4 pixelZoom(const glm::ivec2 pixel,
+                      const glm::vec2 extent)
+  {
+    // Around the pixel's center, which its neighbors' far edges are 1.5 from
+    return glm::pickMatrix(glm::vec2(pixel) + 0.5f, glm::vec2(3.0f), glm::vec4(0.0f, 0.0f, extent));
   }
 
 } // namespace vke

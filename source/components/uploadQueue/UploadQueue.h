@@ -3,6 +3,7 @@
 
 #include "utilities/UploadSchedule.h"
 #include "components/logicalDevice/DeviceObject.h"
+#include "components/logicalDevice/MemoryRecovery.h"
 #include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
@@ -16,8 +17,9 @@ namespace vke {
   class CommandBuffer;
   class LogicalDevice;
 
-  // Shared by an upload's owner (a Mesh) and the queue, which holds it weakly: an owner that is gone by the time its
-  // request would be recorded has its request dropped, so the queue never writes into destroyed buffers.
+  // Shared by an upload's owner (a Mesh, or a Model for its levels of detail) and the queue, which holds it weakly: an
+  // owner that is gone by the time its request would be recorded has its request dropped, so the queue never writes into
+  // destroyed buffers.
   struct UploadState {
     bool ready = false;
   };
@@ -51,6 +53,9 @@ namespace vke {
     std::vector<UploadCopy> copies;
     std::optional<UploadBlasBuild> blas;
     std::weak_ptr<UploadState> owner;
+    // Whether the owner is ready once this was recorded: not for a part of an upload with more to come. Requests are
+    // recorded in the order they were enqueued, so the last part's copies are never ahead of the others.
+    bool completes = true;
 
     void write(vk::DeviceSize offset,
                const void* data,
@@ -66,9 +71,10 @@ namespace vke {
                 vk::DeviceSize bytesPerFrame);
 
     // Allocates the host-visible staging buffer for a request owned by owner. Fill it with UploadRequest::write, add
-    // the copies, then enqueue().
+    // the copies, then enqueue(). recovery is MemoryRecovery::none for an upload the caller can do without.
     [[nodiscard]] UploadRequest createRequest(std::weak_ptr<UploadState> owner,
-                                              vk::DeviceSize stagingSize) const;
+                                              vk::DeviceSize stagingSize,
+                                              MemoryRecovery recovery = MemoryRecovery::reclaim) const;
 
     void enqueue(UploadRequest request);
 
@@ -116,6 +122,9 @@ namespace vke {
     std::vector<UploadRequest> m_recording;
     std::vector<std::weak_ptr<UploadState>> m_recordedThisFrame;
     std::vector<std::weak_ptr<UploadState>> m_recordedLastFrame;
+
+    static void recordCopies(const CommandBuffer& commandBuffer,
+                             const UploadRequest& request);
 
     void recordCopyBarrier(const CommandBuffer& commandBuffer) const;
 

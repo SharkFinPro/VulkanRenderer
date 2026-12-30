@@ -7,6 +7,7 @@
 #include "components/assets/AssetManager.h"
 #include "components/assets/objects/Material.h"
 #include "components/assets/objects/Model.h"
+#include "components/assets/objects/ModelLod.h"
 #include "components/assets/objects/RenderObject.h"
 #include "components/assets/objects/Mesh.h"
 #include "components/assets/particleSystems/ParticleSystem.h"
@@ -44,6 +45,7 @@
 #include <cmath>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -52,6 +54,10 @@
 #include <utility>
 
 namespace {
+
+  // Every level a model can have fits in where it is kept
+  static_assert(vke::s_maxModelLods < (1u << vke::s_drawLevelBits));
+  static_assert(vke::s_maxModelLods <= std::numeric_limits<decltype(vke::LodState::level)>::max());
 
   // The pipelines whose fragment shaders light the object, which take the lighting set at set 2
   [[nodiscard]] bool usesLightingSet(const vke::PipelineType pipelineType)
@@ -322,6 +328,8 @@ namespace vke {
 
     writeObjectTable(views, currentFrame);
 
+    selectLevels(views, m_objectTable->getEntries(currentFrame));
+
     if (rayTraced && m_rayTracer)
     {
       assignRayViewClasses(views);
@@ -516,6 +524,7 @@ namespace vke {
 
     m_slotKeys.clear();
     m_slotBounds.clear();
+    m_lodSlots.clear();
     m_alphaCutoutObjects.clear();
 
     for (size_t slot = 0; slot < m_renderObjectsToRenderFlattened.size(); ++slot)
@@ -544,7 +553,6 @@ namespace vke {
     for (size_t i = 0; i < m_volumeDrawChunks.size(); ++i)
     {
       const VolumeSurfaceDraw& draw = getVolumeDraw(i);
-
       entries[i] = makeObjectData(draw.modelMatrix, draw.pickId);
 
       if (previous)
@@ -617,10 +625,83 @@ namespace vke {
       *previousEntry = object.getTransformHistory().advance(model, m_sceneFrame);
     }
 
-    m_slotKeys.push_back({ object.getModel().get(), object.getMaterial().get(),
+    const Model* mesh = object.getModel().get();
+
+    if (m_levelOfDetail.isEnabled() && mesh->getLodCount() > 0)
+    {
+      m_lodSlots.push_back({ &object, static_cast<uint32_t>(m_slotKeys.size()), entry.flags, largestScaleSquared(model) });
+    }
+
+    m_slotKeys.push_back({ mesh, object.getMaterial().get(),
                            variantBits({ .twoSided = object.isTwoSided(), .alphaCutout = cutout.cutoff > 0.0f }) });
 
-    m_slotBounds.push_back(transformAABB(object.getModel()->getBounds(), model));
+    m_slotBounds.push_back(transformAABB(mesh->getBounds(), model));
+  }
+
+  void Renderer3D::selectLevels(const std::span<const RenderInfo> views,
+                                ObjectData* entries)
+  {
+    if (m_lodSlots.empty())
+    {
+      return;
+    }
+
+    m_lodCameras.clear();
+
+    for (const RenderInfo& view : views)
+    {
+      m_lodCameras.push_back(makeLodCamera(glm::vec3(glm::inverse(view.viewMatrix)[3]), view.getProjectionMatrix(),
+                                           static_cast<float>(view.extent.height), m_levelOfDetail.pixelError));
+    }
+
+    // All of an object's submissions and outlines before the first choice, as they share its level
+    for (const LodSlot& lodSlot : m_lodSlots)
+    {
+      LodState& state = lodSlot.object->getLodState();
+
+      // What a shader displaces or builds from the vertices can differ from the model by more than the level does
+      if (lodSlot.slot < m_slotPipelineTypes.size() && !cullsByBounds(m_slotPipelineTypes[lodSlot.slot]))
+      {
+        state.requireWhole(m_sceneFrame);
+      }
+      else
+      {
+        state.allow(allowedErrorSquared(lodSlot.slot, views), m_sceneFrame);
+      }
+    }
+
+    for (const LodSlot& lodSlot : m_lodSlots)
+    {
+      SlotKey& key = m_slotKeys[lodSlot.slot];
+
+      key.level = lodSlot.object->getLodState().select(key.model->getLodErrorsSquared(), lodSlot.scaleSquared,
+                                                       m_levelOfDetail.finestLevel);
+
+      if (key.level > 0)
+      {
+        const float worldError = key.model->getLodError(key.level) * std::sqrt(lodSlot.scaleSquared);
+
+        entries[lodSlot.slot].flags = lodSlot.flags | objectLodErrorBits(worldError);
+      }
+    }
+  }
+
+  float Renderer3D::allowedErrorSquared(const uint32_t slot,
+                                        const std::span<const RenderInfo> views) const
+  {
+    const ViewMask viewMask = slotViewMask(slot);
+
+    // The shadow lists take every submission; the slots after those are the outlines
+    const bool castsShadows = slot < m_slotPipelineTypes.size();
+
+    return allowedLodErrorSquared(m_lodCameras, m_slotBounds[slot], castsShadows, [&](const size_t view) {
+      return viewMask.includes(views[view].viewMask);
+    });
+  }
+
+  ViewMask Renderer3D::slotViewMask(const uint32_t slot) const
+  {
+    return slot < m_slotViewMasks.size() ? m_slotViewMasks[slot] : m_outlineObjects[slot - m_slotViewMasks.size()].viewMask;
   }
 
   uint32_t Renderer3D::buildDrawLists(std::span<uint32_t> drawSlots,
@@ -680,7 +761,20 @@ namespace vke {
                                       uint32_t offset,
                                       const RenderInfo& pickView)
   {
-    const Frustum pickFrustum = Frustum::fromViewProjection(pickView.getProjectionMatrix() * pickView.viewMatrix);
+    const std::optional<glm::ivec2> pixel = m_mousePicker->findCursorPixel();
+
+    // Only the pixel under the cursor is read back, so nothing is drawn without one, and only what may cover it with one
+    if (!pixel)
+    {
+      m_pickRuns.clear();
+      m_pickAlphaTestedRuns.clear();
+      m_volumePickRuns.clear();
+
+      return offset;
+    }
+
+    const Frustum pickFrustum = Frustum::fromViewProjection(m_mousePicker->getPixelZoom(*pixel) *
+                                                            pickView.getProjectionMatrix() * pickView.viewMatrix);
 
     offset = buildPickRuns(drawSlots, offset, pickFrustum, pickView.viewMask);
 
@@ -755,8 +849,8 @@ namespace vke {
         distance = glm::dot(toBounds, toBounds);
       }
 
-      m_drawItems.push_back({ nullptr, nullptr, draw.maskValue, m_volumeDrawChunks[drawIndex].slot, chunk.mesh, distance, 0,
-                              0, draw.surface->getPalette() });
+      m_drawItems.push_back({ .maskValue = draw.maskValue, .slot = m_volumeDrawChunks[drawIndex].slot,
+                              .mesh = chunk.mesh, .distance = distance, .palette = draw.surface->getPalette() });
     };
 
     if (firstDraw == 0 && drawCount == m_volumeSurfacesToRender.size())
@@ -853,7 +947,7 @@ namespace vke {
     const Material* material = byMaterial || (key.variant & s_alphaCutoutVariantBit) != 0 ? key.material : nullptr;
 
     return { .model = key.model, .material = material, .maskValue = maskValue, .slot = slot,
-             .variant = key.variant };
+             .level = key.level, .variant = key.variant };
   }
 
   void Renderer3D::addVisibleDrawItem(const Frustum& frustum,
@@ -1138,6 +1232,12 @@ namespace vke {
         }
       }
 
+      // Always the model itself, whose triangles PickResult numbers. The pass has a depth buffer of its own.
+      for (DrawItem& item : m_drawItems)
+      {
+        item.level = 0;
+      }
+
       offset = buildDrawRuns(m_drawItems, drawSlots, offset, alphaTested ? m_pickAlphaTestedRuns : m_pickRuns);
     }
 
@@ -1289,7 +1389,7 @@ namespace vke {
           );
         }
 
-        run.model->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount);
+        run.model->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount, run.level);
       }
     };
 
@@ -1571,7 +1671,7 @@ namespace vke {
           commandBuffer, velocityType, boundMaterial->getDescriptorSet(renderInfo->currentFrame), 1);
       }
 
-      run.model->draw(commandBuffer, run.firstInstance, run.instanceCount);
+      run.model->draw(commandBuffer, run.firstInstance, run.instanceCount, run.level);
     }
   }
 
@@ -1665,6 +1765,18 @@ namespace vke {
                                     const std::shared_ptr<PipelineManager>& pipelineManager) const
   {
     pipelineManager->renderOnTopLinePipeline(renderInfo);
+  }
+
+  void Renderer3D::setLevelOfDetail(const LevelOfDetail& levelOfDetail)
+  {
+    m_levelOfDetail = levelOfDetail;
+
+    m_assetManager->setModelLodsEnabled(levelOfDetail.isEnabled());
+  }
+
+  const LevelOfDetail& Renderer3D::getLevelOfDetail() const
+  {
+    return m_levelOfDetail;
   }
 
   void Renderer3D::setStaticShadowCasterMerging(const bool merges) const
@@ -2549,7 +2661,7 @@ namespace vke {
         );
       }
 
-      run.model->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount);
+      run.model->draw(renderInfo->commandBuffer, run.firstInstance, run.instanceCount, run.level);
     }
   }
 

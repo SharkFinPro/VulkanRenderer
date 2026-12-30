@@ -40,6 +40,11 @@ namespace vke {
   VulkanEngine::~VulkanEngine()
   {
     // Jobs may reference subsystems, so the workers must be gone before anything else, the device included.
+    if (m_assetManager)
+    {
+      m_assetManager->cancelModelLods();
+    }
+
     m_jobPool.reset();
 
     if (m_logicalDevice)
@@ -146,6 +151,13 @@ namespace vke {
       m_renderingManager->appendVolumeViews(m_volumeViews);
 
       m_assetManager->updateVolumeSurfaces(m_volumeViews, m_renderingManager->getVolumeMeshTimeBudget() / 1000.0);
+    }
+
+    {
+      const CpuProfileScope levelsScope(*profiler, "Model levels");
+
+      // After the volume surfaces, whose missing chunks show, for what they left of the frame's uploads
+      m_assetManager->updateModelLods();
     }
 
     const uint32_t currentFrame = frameScheduler->getCurrentFrame();
@@ -306,6 +318,8 @@ namespace vke {
       m_assetManager,
       m_uploadQueue
     );
+
+    m_renderingManager->setLevelOfDetail(engineConfig.rendering.levelOfDetail);
 
     m_lightingManager = std::make_shared<LightingManager>(m_logicalDevice, engineConfig.rendering.shadowMapLimits);
 

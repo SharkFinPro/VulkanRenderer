@@ -3,9 +3,13 @@
 // --spread F, --frames N (0 = interactive), --warmup N, --raster (ray tracing off), --budget-mib M (0 = automatic),
 // --reload (after the frames, releases the scene, loads it again before another frame and runs the frames once more, so
 // a scene that fits once but not twice needs its models' memory back at once. Released textures keep theirs until a
-// frame is rendered, so the models and two sets of the textures must fit, or the exit code is 3). Textures
+// frame is rendered, so the models and two sets of the textures must fit, or the exit code is 3), --lod-pixels P (the
+// levels of detail's error in pixels; 0 = off), --finest-lod N, --model PATH (that file, scaled to the spheres' size, in
+// place of them), --floor (under the objects, for their shadows), --outline (around every object), --dolly (scripts the
+// camera: after the warmup it approaches in steps back and forth, which with hysteresis switch few levels). Textures
 // beyond the number of objects are loaded but never drawn.
 // Exit codes: 0 success, 1 other error, 2 bad arguments, 3 out of memory.
+#include "LodReport.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
@@ -20,6 +24,7 @@
 #include <source/VulkanEngine.h>
 #include <vulkan/vulkan_raii.hpp>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <array>
@@ -76,8 +81,14 @@ namespace {
     uint32_t warmup = 60;
     uint32_t budgetMebibytes = 0;
     float spread = 2.5f;
+    uint32_t finestLod = 0;
+    float lodPixels = 1.0f;
+    std::string model;
     bool raster = false;
     bool reload = false;
+    bool floor = false;
+    bool outline = false;
+    bool dolly = false;
   };
 
   struct Geometry {
@@ -89,6 +100,8 @@ namespace {
     std::vector<std::shared_ptr<vke::Texture2D>> textures;
     std::vector<std::shared_ptr<vke::Model>> models;
     std::vector<std::shared_ptr<vke::RenderObject>> objects;
+    std::shared_ptr<vke::Model> floorModel;
+    std::shared_ptr<vke::RenderObject> floor;
     std::shared_ptr<vke::Light> light;
   };
 
@@ -100,6 +113,7 @@ namespace {
     uint64_t framesBefore = 0;
     uint64_t framesRendered = 0;
     uint64_t lastProfiledFrame = 0;
+    LodReport lods;
   };
 
   using Clock = std::chrono::steady_clock;
@@ -132,7 +146,7 @@ namespace {
       uint32_t* value;
     };
 
-    const std::array<Target, 8> targets {{
+    const std::array<Target, 9> targets {{
       { "--models", &options.models },
       { "--triangles", &options.triangles },
       { "--textures", &options.textures },
@@ -140,7 +154,8 @@ namespace {
       { "--objects-per-model", &options.objectsPerModel },
       { "--frames", &options.frames },
       { "--warmup", &options.warmup },
-      { "--budget-mib", &options.budgetMebibytes }
+      { "--budget-mib", &options.budgetMebibytes },
+      { "--finest-lod", &options.finestLod }
     }};
 
     for (const Target& target : targets)
@@ -151,7 +166,42 @@ namespace {
       }
     }
 
-    return flag == "--spread" && parseFloat(text, options.spread);
+    if (flag == "--model")
+    {
+      options.model = text;
+      return !text.empty();
+    }
+
+    return (flag == "--spread" && parseFloat(text, options.spread)) ||
+           (flag == "--lod-pixels" && parseFloat(text, options.lodPixels));
+  }
+
+  bool parseSwitch(const std::string_view flag,
+                   Options& options)
+  {
+    struct Target {
+      std::string_view name;
+      bool* value;
+    };
+
+    const std::array<Target, 5> targets {{
+      { "--raster", &options.raster },
+      { "--reload", &options.reload },
+      { "--floor", &options.floor },
+      { "--outline", &options.outline },
+      { "--dolly", &options.dolly }
+    }};
+
+    for (const Target& target : targets)
+    {
+      if (flag == target.name)
+      {
+        *target.value = true;
+        return true;
+      }
+    }
+
+    return false;
   }
 
   bool validOptions(const Options& options)
@@ -173,15 +223,7 @@ namespace {
     {
       const std::string_view flag = argv[i];
 
-      if (flag == "--raster")
-      {
-        options.raster = true;
-      }
-      else if (flag == "--reload")
-      {
-        options.reload = true;
-      }
-      else if (i + 1 >= argc || !parseFlag(flag, argv[++i], options))
+      if (!parseSwitch(flag, options) && (i + 1 >= argc || !parseFlag(flag, argv[++i], options)))
       {
         return false;
       }
@@ -365,6 +407,21 @@ namespace {
     return options.spread * (r + 0.25f * r * r);
   }
 
+  // A model file's objects are as large as the spheres, and stand where they would
+  float objectScale(const Options& options,
+                    const vke::Model& model)
+  {
+    const glm::vec3 size = model.getBounds().max - model.getBounds().min;
+
+    return options.model.empty() ? 1.0f : 2.0f / std::max({ size.x, size.y, size.z });
+  }
+
+  glm::vec3 objectCenter(const Options& options,
+                         const vke::Model& model)
+  {
+    return options.model.empty() ? glm::vec3(0.0f) : (model.getBounds().min + model.getBounds().max) * 0.5f;
+  }
+
   void loadTextures(vke::AssetManager& assets,
                     const Options& options,
                     Scene& scene)
@@ -394,7 +451,8 @@ namespace {
 
     for (uint32_t i = 0; i < options.models; ++i)
     {
-      scene.models.push_back(assets.createModel(sphere.vertices, sphere.indices));
+      scene.models.push_back(options.model.empty() ? assets.createModel(sphere.vertices, sphere.indices)
+                                                   : assets.loadModel(options.model.c_str()));
     }
   }
 
@@ -412,9 +470,33 @@ namespace {
       const auto object = assets.loadRenderObject(scene.textures[i % scene.textures.size()], specularMap,
                                                   scene.models[i % scene.models.size()]);
       const float x = (static_cast<float>(i % columns) - static_cast<float>(columns - 1) * 0.5f) * options.spread;
-      object->setPosition({ x, 0.0f, rowDepth(options, i / columns) });
+      const float scale = objectScale(options, *object->getModel());
+      object->setScale(scale);
+      object->setPosition(glm::vec3(x, 0.0f, rowDepth(options, i / columns)) -
+                          objectCenter(options, *object->getModel()) * scale);
       scene.objects.push_back(object);
     }
+  }
+
+  void loadFloor(vke::AssetManager& assets,
+                 const Options& options,
+                 Scene& scene)
+  {
+    const float width = static_cast<float>(gridColumns(options)) * options.spread;
+    const float depth = rowDepth(options, (objectCount(options) - 1) / gridColumns(options)) + options.spread * 2.0f;
+    constexpr glm::vec3 up { 0.0f, 1.0f, 0.0f };
+
+    const std::array<vke::Vertex, 4> vertices {{
+      { .pos = { -width, -1.0f, -options.spread }, .normal = up, .texCoord = { 0.0f, 0.0f } },
+      { .pos = { width, -1.0f, -options.spread }, .normal = up, .texCoord = { 1.0f, 0.0f } },
+      { .pos = { -width, -1.0f, depth }, .normal = up, .texCoord = { 0.0f, 1.0f } },
+      { .pos = { width, -1.0f, depth }, .normal = up, .texCoord = { 1.0f, 1.0f } }
+    }};
+    constexpr std::array<uint32_t, 6> indices { 0, 2, 1, 1, 2, 3 };
+
+    scene.floorModel = assets.createModel(vertices, indices);
+    scene.floor = assets.loadRenderObject(assets.loadTexture("assets/textures/white.png"),
+                                          assets.loadTexture("assets/textures/blank_specular.png"), scene.floorModel);
   }
 
   // By type: the error category behind code() differs between the engine's DLL and this executable
@@ -449,6 +531,11 @@ namespace {
       loadTextures(*assets, options, scene);
       loadModels(*assets, options, sphere, scene);
       loadObjects(*assets, options, scene);
+
+      if (options.floor)
+      {
+        loadFloor(*assets, options, scene);
+      }
 
       scene.light = renderer.getLightingManager()->createPointLight({ 0.0f, 12.0f, 0.0f }, { 1.0f, 1.0f, 1.0f },
                                                                     0.2f, 0.7f, 1.0f);
@@ -487,6 +574,7 @@ namespace {
 
   void runFrame(vke::VulkanEngine& renderer,
                 const Scene& scene,
+                const Options& options,
                 const uint64_t frameIndex)
   {
     // The first frame has built the dock tree
@@ -502,10 +590,47 @@ namespace {
     for (const auto& object : scene.objects)
     {
       r3d->renderObject(object, vke::PipelineType::object);
+
+      if (options.outline)
+      {
+        r3d->renderOutline(object, { 1.0f, 0.5f, 0.0f, 1.0f });
+      }
+    }
+
+    if (scene.floor)
+    {
+      r3d->renderObject(scene.floor, vke::PipelineType::object);
     }
 
     renderer.getLightingManager()->renderLight(scene.light);
     renderer.render();
+  }
+
+  // Approaches the objects after the warmup, stepping back and forth on the way
+  void moveCamera(vke::View& view,
+                  const Options& options,
+                  const uint64_t frameIndex)
+  {
+    const uint64_t moved = frameIndex > options.warmup ? frameIndex - options.warmup : 0;
+    const float progress = static_cast<float>(moved) / static_cast<float>(std::max(options.frames, 1u));
+    const float approach = std::min(progress, 1.0f) * options.spread * 2.0f;
+    // Far more than a frame's approach, so an object crosses each level's distance many times
+    const float step = frameIndex % 2 == 0 ? options.spread * 0.03f : 0.0f;
+    const glm::vec3 position { 0.0f, options.spread * 1.5f, -options.spread * 3.0f + approach + step };
+
+    view.setCameraParameters(position, glm::lookAt(position, position + glm::vec3(0.0f, 0.0f, 1.0f),
+                                                   glm::vec3(0.0f, 1.0f, 0.0f)));
+  }
+
+  vke::LodCamera lodCamera(const vke::View& view,
+                           const Options& options)
+  {
+    const auto extent = view.getExtent();
+    // Its aspect ratio and planes don't matter to the levels
+    const glm::mat4 projection = glm::perspective(glm::radians(view.getFieldOfView()), 1.0f, 0.1f, 1000.0f);
+
+    return vke::makeLodCamera(view.getCameraPosition(), projection, static_cast<float>(extent.height),
+                              options.lodPixels);
   }
 
   // The number of frames of a run up to its last measured one
@@ -554,23 +679,32 @@ namespace {
 
   // Returns EXIT_SUCCESS, or the exit code after reporting the frame that failed
   int runLoop(vke::VulkanEngine& renderer,
+              vke::View& view,
               const Scene& scene,
               const Options& options,
               Samples& samples)
   {
     uint64_t frameIndex = 0;
+    samples.lods = {};
 
     try
     {
       while (renderer.isActive() && !isComplete(options, samples, frameIndex))
       {
         const auto start = Clock::now();
-        runFrame(renderer, scene, frameIndex);
+
+        if (options.dolly)
+        {
+          moveCamera(view, options, frameIndex);
+        }
+
+        runFrame(renderer, scene, options, frameIndex);
 
         if (options.frames > 0)
         {
           const double milliseconds = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
           recordFrame(renderer, options, frameIndex, milliseconds, samples);
+          samples.lods.addFrame(scene.objects, scene.models, lodCamera(view, options), frameIndex);
         }
 
         ++frameIndex;
@@ -628,6 +762,8 @@ namespace {
               << "models: " << options.models << '\n'
               << "triangles per model: " << sphere.indices.size() / 3 << '\n'
               << "objects: " << objectCount(options) << '\n'
+              << "level of detail error in pixels: " << options.lodPixels << '\n'
+              << "finest level of detail: " << options.finestLod << '\n'
               << "textures: " << options.textures << '\n'
               << "texture size: " << options.textureSize << '\n'
               << "estimated texture bytes: " << textureBytes << '\n'
@@ -670,6 +806,7 @@ namespace {
                    const vke::View& view,
                    const Options& options,
                    const Geometry& sphere,
+                   const Scene& scene,
                    Samples& samples)
   {
     std::cout << std::fixed << std::setprecision(1);
@@ -680,6 +817,7 @@ namespace {
               << std::setprecision(3);
     printTimes("frame", samples.frame);
     printTimes("gpu", samples.gpu);
+    samples.lods.print(scene.objects);
     std::cout << std::setprecision(1);
     printStatistics(renderer.getRenderingManager()->getProfiler()->getFrameStatistics());
   }
@@ -703,7 +841,11 @@ namespace {
       // Vsync would hold the timings to the display rate
       .rendering {
         .rayTracingEnabled = !options.raster,
-        .presentMode = vke::PresentMode::mailbox
+        .presentMode = vke::PresentMode::mailbox,
+        .levelOfDetail {
+          .pixelError = options.lodPixels,
+          .finestLevel = options.finestLod
+        }
       },
       .memory {
         .deviceBudgetBytes = static_cast<uint64_t>(options.budgetMebibytes) * 1024 * 1024
@@ -732,21 +874,25 @@ namespace {
       assets.release(std::move(texture));
     }
 
+    assets.release(std::move(scene.floor));
+    assets.release(std::move(scene.floorModel));
+
     scene = {};
   }
 
   // Returns EXIT_SUCCESS, or the exit code of the part that failed
   int loadAndRun(vke::VulkanEngine& renderer,
+                 vke::View& view,
                  const Options& options,
                  const Geometry& sphere,
+                 Scene& scene,
                  Samples& samples)
   {
-    Scene scene;
     int result = loadScene(renderer, options, sphere, scene);
 
     if (result == EXIT_SUCCESS)
     {
-      result = runLoop(renderer, scene, options, samples);
+      result = runLoop(renderer, view, scene, options, samples);
     }
 
     if (result == EXIT_SUCCESS && options.reload)
@@ -757,7 +903,7 @@ namespace {
 
       if (result == EXIT_SUCCESS)
       {
-        result = runLoop(renderer, scene, options, samples);
+        result = runLoop(renderer, view, scene, options, samples);
       }
     }
 
@@ -771,12 +917,14 @@ namespace {
 
     const float depth = rowDepth(options, (objectCount(options) - 1) / gridColumns(options));
     const auto view = renderer.getRenderingManager()->createView(
-      { .name = "Scene View", .camera = renderer.getCamera(), .farPlane = std::max(1000.0f, depth * 1.5f) });
+      { .name = "Scene View", .camera = options.dolly ? nullptr : renderer.getCamera(),
+        .farPlane = std::max(1000.0f, depth * 1.5f) });
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
+    Scene scene;
     Samples samples;
-    const int result = loadAndRun(renderer, options, sphere, samples);
+    const int result = loadAndRun(renderer, *view, options, sphere, scene, samples);
 
     // The engine goes on without a view it has no memory for, whose frames measure nothing
     if (result == EXIT_SUCCESS && options.frames > 0 && view->getExtent() == vk::Extent2D {})
@@ -787,7 +935,7 @@ namespace {
 
     if (result == EXIT_SUCCESS && options.frames > 0)
     {
-      printReport(renderer, *view, options, sphere, samples);
+      printReport(renderer, *view, options, sphere, scene, samples);
     }
 
     return result;
@@ -807,7 +955,8 @@ int main(int argc, char** argv)
       std::cerr << "Usage: memoryStress [--models N (>= 1)] [--triangles T (8 to " << MAX_TRIANGLES << ")]"
                 << " [--textures N (>= 1)] [--texture-size S (power of two, 4 to " << MAX_TEXTURE_SIZE << ")]"
                 << " [--objects-per-model K (>= 1)] [--spread F (> 0)] [--frames N] [--warmup N] [--raster]"
-                << " [--budget-mib M] [--reload] (models times objects per model at most " << MAX_OBJECTS << ")"
+                << " [--budget-mib M] [--reload] [--lod-pixels P] [--finest-lod N] [--model PATH] [--floor] [--outline]"
+                << " [--dolly] (models times objects per model at most " << MAX_OBJECTS << ")"
                 << std::endl;
       return EXIT_USAGE;
     }

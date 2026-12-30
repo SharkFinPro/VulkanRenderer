@@ -1,12 +1,10 @@
 # AGENTS.md - Rendering
 
-Loaded with files in `source/components/renderingManager/` (and below). It holds what a change here must keep. The
-full notes are in [docs/architecture/rendering.md](../../../docs/architecture/rendering.md) and
-[docs/architecture/mouse-picking.md](../../../docs/architecture/mouse-picking.md); the present mode and frame rate
-cap are in [docs/architecture/frame-pacing.md](../../../docs/architecture/frame-pacing.md), which must stay in step
-with changes to either.
+What a change in this folder must keep. The full notes are in [rendering.md](../../../docs/architecture/rendering.md)
+and [mouse-picking.md](../../../docs/architecture/mouse-picking.md); the present mode and frame rate cap are in
+[frame-pacing.md](../../../docs/architecture/frame-pacing.md).
 
-Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.md),
+Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.md),
 [volume-surfaces.md](../../../docs/architecture/volume-surfaces.md),
 [imgui-and-windows.md](../../../docs/architecture/imgui-and-windows.md).
 
@@ -21,8 +19,7 @@ Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.
   (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording, and any other
   host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
   command buffer being recorded has bound; per-view sets belong to the view's `RenderTarget`. The particle sort
-  (`ParticlePipeline::recordSort`) is per view the same way: one sorted list per system and frame slot, rewritten by
-  command behind barriers after each view's uniforms.
+  (`ParticlePipeline::recordSort`) is per view the same way.
 - Per-frame GPU buffers are per frame in flight, grow-only and retired through the deferred destruction queue when
   replaced. A descriptor set is rewritten only for the current frame (`DescriptorSet::updateDescriptorSet`), since
   other frames' sets may still be in use.
@@ -33,6 +30,9 @@ Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.
 - Per-view lists (pipelines, volume surfaces, outlines, particles, lines) and the picking lists filter by the
   submissions' view masks; the shared lists (shadow maps, the TLAS's shadow bit) take every submission, so shadows
   match between raster and ray tracing.
+- An object has one level of detail per frame, chosen in `selectLevels` for every view, pass and shadow map: a pass that
+  drew another would z-fight or shadow itself. Picking and displacing pipelines draw level 0, and rays meet it
+  ([rendering.md](../../../docs/architecture/rendering.md#levels-of-detail)).
 - Draws within a pass are not in submission order. The sorted pipelines don't blend; a new one that blends cannot
   rely on submission order.
 - Under ray tracing, anything drawn after the composite that tests depth must be covered by
@@ -58,7 +58,7 @@ Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.
   ([rendering.md](../../../docs/architecture/rendering.md#pipeline-parameters)).
 - A view's bloom images exist only while `bloomActive` (enabled, intensity above 0), set by
   `RenderTarget::setBloomWanted` in `collectRenderedViews`; the post chain is built from whether the target holds them,
-  never from the live settings, so a settings change after collection cannot leave a bloom pass without images.
+  never from the live settings, which may have changed since.
 - A view's fog (`FogTarget`) follows `fogActive` as collected (`setFogWanted`, after the velocity images whose depth
   it reads; `RenderInfo::fogSet`), and makes a traced frame render the shadow maps.
   ([rendering.md](../../../docs/architecture/rendering.md#volumetric-fog)).
@@ -71,16 +71,14 @@ Also: [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.
 - A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (debug view, TAA, fog, G-buffer), set by
   `RenderTarget::setVelocityWanted` in `collectRenderedViews`; recording follows the collected decision
   (`RenderInfo::velocity`, `RenderTarget::getDebugView`), never the live settings. A new opaque pipeline drawn in the
-  scene pass gets a velocity variant (`velocityPipelineFor`), or the pixels it covers show the background velocity. For
-  previous transforms and what a variant must declare see
-  [rendering.md](../../../docs/architecture/rendering.md#velocity-buffer); never grow `ObjectData` for them.
+  scene pass gets a velocity variant (`velocityPipelineFor`). For previous transforms and what a variant must declare
+  see [rendering.md](../../../docs/architecture/rendering.md#velocity-buffer); never grow `ObjectData` for them.
 - A view's temporal anti-aliasing (`TemporalTarget`, `Temporal.h`) exists only while `taaActive`, set by
   `RenderTarget::setTemporalWanted` in `collectRenderedViews`, and the chain and the jitter follow that collected
   decision. Everything that rasterizes or traces into the scene color uses `RenderInfo::getJitteredProjectionMatrix()`;
   culling, picking, the cascades' fit and the velocity view-projections use the unjittered `getProjectionMatrix()`, or
   the velocity gets the jitter and the picking and culling drift. A new user of the projection picks one on purpose
-  ([rendering.md](../../../docs/architecture/rendering.md#temporal-anti-aliasing)). A view without TAA has a zero jitter
-  and gets the same matrices as before.
+  ([rendering.md](../../../docs/architecture/rendering.md#temporal-anti-aliasing)).
 - A view's post processing (`PostProcessSettings`) costs nothing it does not use: a manual exposure records no pass,
   barrier or buffer write. The histogram samples every second texel, and the average pass gets the sampled count
   (`histogramSampleCount`). A view-extent change builds a new target, so the exposure snaps; a swapchain rebuild keeps

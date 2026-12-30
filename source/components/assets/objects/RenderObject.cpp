@@ -89,6 +89,11 @@ namespace vke {
     return m_transformHistory;
   }
 
+  LodState& RenderObject::getLodState() const
+  {
+    return m_lodState;
+  }
+
   glm::mat4 RenderObject::getModelMatrix() const
   {
     const glm::mat4 model = glm::translate(glm::mat4(1.0f), m_position)

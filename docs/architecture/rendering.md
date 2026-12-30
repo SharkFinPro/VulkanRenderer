@@ -273,7 +273,7 @@ the transform.
 
   | Image | Format | Holds |
   |-------|--------|-------|
-  | color | RGBA8 UNORM | the albedo; alpha above 0.5 marks a pixel whose lighting is deferred (a volume surface writes 0.75), 0 the others |
+  | color | RGBA8 UNORM | the albedo; alpha above 0.5 marks a pixel whose lighting is deferred (a volume surface writes 0.75, an object above 0.9: the error of its [level of detail](#levels-of-detail) in a ray query shaded view, else 1), 0 the others |
   | specular | RGBA8 UNORM | the specular color; alpha is the reflectivity in a ray query shaded view, else unused |
   | normal | RG16F | the unit world normal, octahedral (`shaders/common/GBufferNormal.glsl`) |
   | velocity | RG16F | as in the [velocity buffer](#velocity-buffer) |
@@ -583,12 +583,13 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   material and model (so where outlines of different colors overlap, an alpha-tested one is drawn over an opaque one).
 - A view's pipeline, volume surface and outline lists, and the picking lists, leave out the submissions whose view mask
   does not include that view ([View masks](#view-masks)); the shadow lists take every submission.
-- The lists are culled against the view they are drawn from, using each submission's world bounds
-  (`Model::getBounds` under the model matrix, computed with the object table): scene, picking and outline lists
-  against the camera; the list of each spot light with a shadow map and each directional light with one against
-  its own view-projection; the six face lists of each point light with a shadow map (`buildPointShadowRuns`) against its
-  shadow range (`intersectsSphere`) and then the face's frustum. Pipelines that displace or emit geometry (curtains, snake, crosses; `cullsByBounds` in
-  `Renderer3D.cpp`, default off) aren't culled in the scene pass.
+- The lists are culled against the view they are drawn from, using each submission's world bounds (`Model::getBounds`
+  under the model matrix, computed with the object table): scene and outline lists against the camera, picking lists
+  against the pixels around the cursor alone; the list of each spot light with a shadow map and each directional light
+  with one against its own view-projection; the six face lists of each point light with a shadow map
+  (`buildPointShadowRuns`) against its shadow range (`intersectsSphere`) and then the face's frustum. Pipelines that
+  displace or emit geometry (curtains, snake, crosses; `cullsByBounds` in `Renderer3D.cpp`, default off) aren't culled
+  in the scene pass.
 - Each view's particle systems are culled in `ParticlePipeline::render` and `recordSort` against that view's frustum,
   by the system's `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
 - The shadow lists' render submissions and every list's volume chunks are cut from candidate orders sorted once per
@@ -635,6 +636,38 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   fragment stage that needs the object takes the slot as a `flat` varying).
 - So no pass rewrites a per-object buffer or rebinds a per-object set, and draws within a pass are no longer in
   submission order (the pipelines don't blend, so only exact depth ties can change).
+
+## Levels of detail
+
+- A model of `s_minModelLodTriangles` or more triangles is drawn with fewer the further away it is. Its levels are
+  index lists over its own vertices, each about half the one before, with an error in the model's units; making them is
+  described in [resources.md](resources.md#levels-of-detail). Level 0 is the model as imported, drawn until the others
+  are ready.
+- `EngineConfig::Rendering::levelOfDetail` and `RenderingManager::setLevelOfDetail` (`LevelOfDetail.h`) set how many
+  pixels the error may cover (`pixelError`, default 1; more is coarser sooner) and the finest level drawn
+  (`finestLevel`, for weak hardware). A pixel error of 0 turns levels off: none are made, every model is drawn whole,
+  and an object costs nothing for it.
+- `Renderer3D::selectLevels` chooses one level per object and frame, before the draw lists are built: the coarsest
+  whose error, scaled by the longest axis of the model matrix, covers less than `pixelError` at the point of the
+  object's world bounds nearest the camera, in every view. That includes the views whose mask leaves the object out, as
+  the shadow maps hold every submission and its shadow can fall into them. An outline counts only in the views that
+  draw it. The math is `utilities/LodSelection.h` (engine independent, headless test `lodSelection`): squared errors
+  against a squared allowance, so no square root or division per level. A camera inside the bounds allows no error, which gives level 0 or `finestLevel`.
+- The measure takes the object at the middle of the view: an error seen at an angle to the view direction covers up to
+  1 / cos^2(angle) times as many pixels, twice as many at 45 degrees. It is the simplifier's estimate, not a bound.
+- All views, passes and shadow maps of a frame draw an object at that one level. The passes of a view would z-fight
+  otherwise, and the shadow maps, which the views share, would cast one level's shadow on another's surface: the
+  [shadow bias](lighting-and-shadows.md#shadow-bias) is sized for a map's texels, not for the distance between two
+  levels. An object near one view is therefore drawn in detail in all of them.
+- An object goes to a finer level at once and to a coarser one only when its error is `s_lodHysteresis` times smaller
+  than it has to be, so one at a boundary does not switch back and forth. The level it had is kept on the object
+  (`RenderObject::getLodState`), and counts only if the object was drawn in the frame before.
+- The level is part of a draw's sort key and of `DrawRun`, so instances are drawn together per model and level.
+- Pipelines whose draws displace or emit geometry (those not in `cullsByBounds`) require the model itself
+  (`LodState::requireWhole`), and so do a view without area, a model matrix that scales to nothing and values that are
+  not finite: level 0 whatever `finestLevel` is. The [picking pass](mouse-picking.md#how-a-pick-is-made) always draws
+  level 0 too. Rays meet level 0: BLASes, hit shaders and the static shadow BLAS know no levels
+  ([ray query shading](#ray-query-shading) says how the two meet).
 
 ## Two-sided objects
 
@@ -865,6 +898,14 @@ both paths show the same background, and a ray traced frame with nothing to trac
   view ray and four times that along the normal (at most a pixel's height there), and on a volume surface also as far
   along the normal as `volume.rchit`'s do. Those rays aim at their light from where they start. A shadow caster closer
   to a surface than the offset casts no shadow on it; the offset grows with d^2 / near.
+- The G-buffer holds an object at its [level of detail](#levels-of-detail) while the rays meet the model itself, so
+  a point of a coarser level can lie inside the traced surface, which would shadow it in patches and, on a two-sided
+  object, whose back faces rays do not skip, reflect it in itself once the way out of it is longer than the 0.1 units
+  a reflected ray skips. The shadow rays and the reflected ray of such a pixel therefore start the level's error
+  further along the normal, which is about the pixel error seen from the camera. The error travels as the color
+  image's alpha, in steps of a factor of the square root of 2 rounded up (`common/LodError.glsl`, headless test
+  `lodSelection`). No other ray starts from the G-buffer, as a view with glass has none. Primary ray queries and the
+  ray tracing pipeline start from the model itself.
 - What differs from the pipeline with the G-buffer: the first surfaces' textures are filtered by raster's derivatives
   rather than by ray cones, colors and the reflectivity are 8 bit and the normal octahedral, and single pixels on
   silhouettes can fall to the other side. With primary ray queries the image is the pipeline's but for rounding, and

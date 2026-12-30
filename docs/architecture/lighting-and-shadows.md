@@ -327,6 +327,9 @@ where the noise reaches them.
 - `Light::setShadowBias` (`ShadowBias`, in texels; the defaults live in `ShadowBias.h`) sets the three terms per
   light, and they travel in each shadow entry's `bias`; the lookups take the unit shading normal.
 
+A shadow map holds each caster at the [level of detail](rendering.md#levels-of-detail) every view draws it at, so a
+surface is compared with its own depth and the bias needs no room for the distance between levels.
+
 A [cut-out object](rendering.md#alpha-cutout) casts the shadow of its cut-out shape, raster and traced.
 
 A [two-sided object](rendering.md#two-sided-objects) casts from both faces, and as a receiver its offsets follow the

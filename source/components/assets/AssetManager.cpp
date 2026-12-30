@@ -4,6 +4,7 @@
 #include "objects/Material.h"
 #include "objects/Mesh.h"
 #include "objects/Model.h"
+#include "objects/ModelLodBuilder.h"
 #include "objects/RenderObject.h"
 #include "particleSystems/ParticleSystem.h"
 #include "particleSystems/SmokeSystem.h"
@@ -83,7 +84,8 @@ namespace vke {
                              const std::shared_ptr<JobPool>& jobPool)
     : DeviceObject(std::move(logicalDevice)),
       m_uploadQueue(std::move(uploadQueue)),
-      m_jobPool(jobPool)
+      m_jobPool(jobPool),
+      m_modelLodBuilder(std::make_unique<ModelLodBuilder>(jobPool, m_uploadQueue))
   {
     createCommandPool();
 
@@ -93,6 +95,8 @@ namespace vke {
 
     m_memoryReclaimerId = m_logicalDevice->addMemoryReclaimer([this] { retireReleasedGeometry(); });
   }
+
+  AssetManager::~AssetManager() = default;
 
   std::shared_ptr<Texture2D> AssetManager::loadTexture(const char* path,
                                                        const bool repeat)
@@ -114,12 +118,16 @@ namespace vke {
     requireActive("AssetManager::loadModel");
     requireArgument(path, "AssetManager::loadModel", "path");
 
-    return std::make_shared<Model>(
+    auto model = std::make_shared<Model>(
       m_logicalDevice,
       *m_commandPool,
       path,
       rotation
     );
+
+    m_modelLodBuilder->add(model);
+
+    return model;
   }
 
   std::shared_ptr<Model> AssetManager::createModel(const std::span<const Vertex> vertices,
@@ -127,12 +135,16 @@ namespace vke {
   {
     requireActive("AssetManager::createModel");
 
-    return std::make_shared<Model>(
+    auto model = std::make_shared<Model>(
       m_logicalDevice,
       *m_commandPool,
       vertices,
       indices
     );
+
+    m_modelLodBuilder->add(model);
+
+    return model;
   }
 
   std::shared_ptr<Mesh> AssetManager::createMesh(const MeshCreateInfo& createInfo)
@@ -329,6 +341,30 @@ namespace vke {
     }
   }
 
+  void AssetManager::updateModelLods()
+  {
+    if (m_modelLodBuilder)
+    {
+      m_modelLodBuilder->update();
+    }
+  }
+
+  void AssetManager::setModelLodsEnabled(const bool enabled) const
+  {
+    if (m_modelLodBuilder)
+    {
+      m_modelLodBuilder->setEnabled(enabled);
+    }
+  }
+
+  void AssetManager::cancelModelLods() const
+  {
+    if (m_modelLodBuilder)
+    {
+      m_modelLodBuilder->cancel();
+    }
+  }
+
   bool AssetManager::destroyReleasedResources()
   {
     if (isShutDown())
@@ -363,6 +399,7 @@ namespace vke {
   {
     m_logicalDevice->removeMemoryReclaimer(m_memoryReclaimerId);
 
+    m_modelLodBuilder.reset();
     m_volumeSurfaces.clear();
     m_updatingSurfaces.clear();
     m_materials.clear();

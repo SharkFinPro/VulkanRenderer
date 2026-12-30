@@ -2,6 +2,7 @@
 #define VKE_RENDEROBJECT_H
 
 #include "components/logicalDevice/DeviceObject.h"
+#include "utilities/LodSelection.h"
 #include "utilities/TextureScroll.h"
 #include "utilities/TransformHistory.h"
 #include <glm/gtc/quaternion.hpp>
@@ -123,6 +124,10 @@ namespace vke {
     // setters is all it takes for the velocity to follow.
     [[nodiscard]] TransformHistory& getTransformHistory() const;
 
+    // The level of detail the renderer draws the object at, kept between frames (Renderer3D::updateSceneData); the
+    // application never sets it.
+    [[nodiscard]] LodState& getLodState() const;
+
   protected:
     // Owns no Vulkan object itself: the material and the model are shut down on their own.
     void destroyVulkanObjects() override {}
@@ -148,6 +153,7 @@ namespace vke {
     // Written by the renderer while it records, through the const object it is handed
     mutable TransformHistory m_transformHistory;
     mutable TextureScroll m_textureScroll;
+    mutable LodState m_lodState;
   };
 
 } // namespace vke

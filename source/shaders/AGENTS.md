@@ -12,7 +12,7 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
   - `Lighting.glsl` light and shadow structs <-> `lighting/lights/LightUniforms.h` (`lightLayout`);
     `lightAttenuation` and `softLightAttenuation` <-> `LightRange.h` (`lightRange`);
     `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`)
-  - `LightShading.glsl` is GLSL that also compiles as C++ (`lightShading` includes it): `vec3` and `float` functions
+  - `LightShading.glsl` is GLSL that also compiles as C++ (`lightShading`): `vec3` and `float` functions
     only, with no swizzles, `inout`, `layout` or resources. Phong surface shading applies a light's color and attenuation
     only in its `combineLight`
   - `LightUnits.glsl` <-> `LightUnits.h` (`lightUnits`)
@@ -35,8 +35,8 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
   - `common/LightTiles.glsl` and `lighting/LightTiles.comp` <-> `lighting/lights/LightTiles.h`, and the
     `post/LightTileDebug.frag` push block <-> `LightTileDebugPush` there (`lightTiles` compiles the include as C++)
   - `common/LightHierarchy.glsl` <-> `lighting/lights/LightHierarchy.h` (`lightHierarchy` compiles the include as C++)
-  - `SmokeMotion.glsl` (`Smoke.comp`) is compiled as C++ (`smokeMotion`)
-  - `common/CurtainWave.glsl` is compiled as C++ (`curtainNormals`)
+  - Compiled as C++: `SmokeMotion.glsl` (`smokeMotion`), `common/CurtainWave.glsl` (`curtainNormals`) and
+    `common/LodError.glsl` (`lodSelection`)
   - `common/GBufferNormal.glsl` is compiled as C++ (`gbuffer`); `post/GBufferDebug.frag`'s push block <->
     `GBufferDebugPush` (`renderingManager/GBuffer.h`), and its channel constants follow `PostDebugView`
   - `common/DeferredPosition.glsl` is compiled as C++ (`deferred`);

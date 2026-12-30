@@ -44,6 +44,15 @@ target_precompile_headers(${PROJECT_NAME} PRIVATE
 # Link dependencies
 target_link_libraries(${PROJECT_NAME} PUBLIC ${VULKAN_ENGINE_LINK_LIBRARIES})
 
+# Only one source uses meshoptimizer. What compiling against it takes stays off the engine's precompiled header, which the
+# tests share and the compiler accepts only with equal definitions.
+target_link_libraries(${PROJECT_NAME} PRIVATE $<LINK_ONLY:meshoptimizer::meshoptimizer>)
+set_source_files_properties(components/assets/objects/ModelLod.cpp PROPERTIES
+  SKIP_PRECOMPILE_HEADERS ON
+  INCLUDE_DIRECTORIES $<TARGET_PROPERTY:meshoptimizer::meshoptimizer,INTERFACE_INCLUDE_DIRECTORIES>
+  COMPILE_DEFINITIONS $<TARGET_PROPERTY:meshoptimizer::meshoptimizer,INTERFACE_COMPILE_DEFINITIONS>
+)
+
 # The custom decoration backends call the window system directly (components/window/chrome/)
 if (WIN32)
   target_link_libraries(${PROJECT_NAME} PRIVATE comctl32 dwmapi)

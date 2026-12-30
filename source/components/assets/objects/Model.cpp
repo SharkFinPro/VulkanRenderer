@@ -5,6 +5,7 @@
 #include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
+#include "components/uploadQueue/UploadQueue.h"
 #include "utilities/Buffers.h"
 #include <array>
 #include <cstddef>
@@ -126,16 +127,30 @@ namespace vke {
       }
     }
 
-    m_vertices.assign(vertices.begin(), vertices.end());
-    m_indices.assign(indices.begin(), indices.end());
+    m_geometry = std::make_shared<const ModelGeometry>(ModelGeometry {
+      .vertices = { vertices.begin(), vertices.end() },
+      .indices = { indices.begin(), indices.end() }
+    });
 
     computeBounds();
 
     createBuffers(logicalDevice, commandPool);
   }
 
+  Model::~Model()
+  {
+    if (m_logicalDevice)
+    {
+      dropLods();
+    }
+  }
+
   void Model::destroyVulkanObjects()
   {
+    m_lodUpload.reset();
+    m_lodBuffer.buffer.clear();
+    m_lodBuffer.memory.clear();
+
     {
       // Moved out, so its members are destroyed in reverse order of declaration
       const Blas destroyed = std::move(m_blas);
@@ -154,8 +169,10 @@ namespace vke {
                         const glm::quat orientation)
   {
     ImportedModel imported = importModel(path, orientation);
-    m_vertices = std::move(imported.vertices);
-    m_indices = std::move(imported.indices);
+    m_geometry = std::make_shared<const ModelGeometry>(ModelGeometry {
+      .vertices = std::move(imported.vertices),
+      .indices = std::move(imported.indices)
+    });
     m_doubleSided = imported.doubleSided;
     m_alphaCutoff = imported.alphaCutoff;
   }
@@ -164,7 +181,7 @@ namespace vke {
   {
     m_bounds = AABB {};
 
-    for (const Vertex& vertex : m_vertices)
+    for (const Vertex& vertex : m_geometry->vertices)
     {
       m_bounds.expand(vertex.pos);
     }
@@ -188,8 +205,8 @@ namespace vke {
                                const vk::CommandPool& commandPool,
                                const bool rayTracing)
   {
-    const vk::DeviceSize vertexBytes = m_vertices.size() * sizeof(Vertex);
-    const vk::DeviceSize indexBytes = m_indices.size() * sizeof(uint32_t);
+    const vk::DeviceSize vertexBytes = m_geometry->vertices.size() * sizeof(Vertex);
+    const vk::DeviceSize indexBytes = m_geometry->indices.size() * sizeof(uint32_t);
 
     PooledMemory stagingMemory;
     vk::raii::Buffer stagingBuffer = nullptr;
@@ -203,8 +220,8 @@ namespace vke {
     );
 
     Buffers::doMappedMemoryOperation(stagingMemory, [this, vertexBytes, indexBytes](void* mapped) {
-      std::memcpy(mapped, m_vertices.data(), vertexBytes);
-      std::memcpy(static_cast<std::byte*>(mapped) + vertexBytes, m_indices.data(), indexBytes);
+      std::memcpy(mapped, m_geometry->vertices.data(), vertexBytes);
+      std::memcpy(static_cast<std::byte*>(mapped) + vertexBytes, m_geometry->indices.data(), indexBytes);
     });
 
     if (rayTracing)
@@ -231,7 +248,7 @@ namespace vke {
 
     Buffers::createBuffer(
       logicalDevice,
-      m_vertices.size() * sizeof(Vertex),
+      m_geometry->vertices.size() * sizeof(Vertex),
       vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eVertexBuffer | rayTracingUsage,
       vk::MemoryPropertyFlagBits::eDeviceLocal,
       m_vertexBuffer,
@@ -240,7 +257,7 @@ namespace vke {
 
     Buffers::createBuffer(
       logicalDevice,
-      m_indices.size() * sizeof(uint32_t),
+      m_geometry->indices.size() * sizeof(uint32_t),
       vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eIndexBuffer | rayTracingUsage,
       vk::MemoryPropertyFlagBits::eDeviceLocal,
       m_indexBuffer,
@@ -258,12 +275,12 @@ namespace vke {
                            const vk::Buffer stagingBuffer,
                            const bool rayTracing) const
   {
-    const vk::DeviceSize vertexBytes = m_vertices.size() * sizeof(Vertex);
+    const vk::DeviceSize vertexBytes = m_geometry->vertices.size() * sizeof(Vertex);
 
     commandBuffer.copyBuffer(stagingBuffer, *m_vertexBuffer, vk::BufferCopy { .size = vertexBytes });
     commandBuffer.copyBuffer(stagingBuffer, *m_indexBuffer, vk::BufferCopy {
       .srcOffset = vertexBytes,
-      .size = m_indices.size() * sizeof(uint32_t)
+      .size = m_geometry->indices.size() * sizeof(uint32_t)
     });
 
     // Everything that reads the buffers, in this submission or a later one: draws, acceleration structure builds and the
@@ -289,21 +306,13 @@ namespace vke {
     commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
   }
 
-  void Model::bind(const std::shared_ptr<CommandBuffer>& commandBuffer) const
-  {
-    constexpr vk::DeviceSize offsets = 0;
-    commandBuffer->bindVertexBuffers(0, { m_vertexBuffer }, offsets);
-
-    commandBuffer->bindIndexBuffer(*m_indexBuffer, 0, vk::IndexType::eUint32);
-  }
-
   vk::AccelerationStructureGeometryTrianglesDataKHR Model::getTriangles() const
   {
     return {
       .vertexFormat = vk::Format::eR32G32B32Sfloat,
       .vertexData = m_vertexAddress,
       .vertexStride = sizeof(Vertex),
-      .maxVertex = static_cast<uint32_t>(m_vertices.size() - 1),
+      .maxVertex = static_cast<uint32_t>(m_geometry->vertices.size() - 1),
       .indexType = vk::IndexType::eUint32,
       .indexData = m_indexAddress
     };
@@ -353,7 +362,7 @@ namespace vke {
     };
 
     const vk::AccelerationStructureBuildRangeInfoKHR buildRangeInfo {
-      .primitiveCount = static_cast<uint32_t>(m_indices.size() / 3)
+      .primitiveCount = static_cast<uint32_t>(m_geometry->indices.size() / 3)
     };
 
     const auto buildSizesInfo = logicalDevice->getAccelerationStructureBuildSizes(buildGeometryInfo,
@@ -425,11 +434,132 @@ namespace vke {
 
   void Model::draw(const std::shared_ptr<CommandBuffer>& commandBuffer,
                    const uint32_t firstInstance,
-                   const uint32_t instanceCount) const
+                   const uint32_t instanceCount,
+                   const uint32_t level) const
   {
-    bind(commandBuffer);
+    constexpr vk::DeviceSize offsets = 0;
+    commandBuffer->bindVertexBuffers(0, { m_vertexBuffer }, offsets);
 
-    commandBuffer->drawIndexed(static_cast<uint32_t>(m_indices.size()), instanceCount, 0, 0, firstInstance);
+    if (level == 0)
+    {
+      commandBuffer->bindIndexBuffer(*m_indexBuffer, 0, vk::IndexType::eUint32);
+      commandBuffer->drawIndexed(static_cast<uint32_t>(m_geometry->indices.size()), instanceCount, 0, 0, firstInstance);
+
+      return;
+    }
+
+    const ModelLod& lod = m_lods[level - 1];
+
+    commandBuffer->bindIndexBuffer(*m_lodBuffer.buffer, 0, vk::IndexType::eUint32);
+    commandBuffer->drawIndexed(lod.indexCount, instanceCount, lod.firstIndex, 0, firstInstance);
+  }
+
+  const std::shared_ptr<const ModelGeometry>& Model::getGeometry() const
+  {
+    return m_geometry;
+  }
+
+  uint32_t Model::getLodCount() const
+  {
+    return static_cast<uint32_t>(getLodErrorsSquared().size());
+  }
+
+  std::span<const float> Model::getLodErrorsSquared() const
+  {
+    return m_lodUpload && m_lodUpload->ready ? std::span<const float>(m_lodErrorsSquared) : std::span<const float>();
+  }
+
+  float Model::getLodError(const uint32_t level) const
+  {
+    return level == 0 ? 0.0f : m_lods[level - 1].error;
+  }
+
+  bool Model::uploadLods(const ModelLods& lods,
+                         const size_t first,
+                         const size_t count,
+                         UploadQueue& uploadQueue)
+  {
+    requireActive("Model::uploadLods");
+
+    try
+    {
+      if (first == 0)
+      {
+        createLodBuffer(lods);
+      }
+
+      enqueueLodIndices(lods, first, count, uploadQueue);
+    }
+    catch (const vk::SystemError& error)
+    {
+      if (!isOutOfMemory(error))
+      {
+        throw;
+      }
+
+      // The model draws whole, as it did
+      dropLods();
+
+      return false;
+    }
+
+    return true;
+  }
+
+  void Model::createLodBuffer(const ModelLods& lods)
+  {
+    // Set first, so that dropLods clears what a failure leaves
+    m_lodUpload = std::make_shared<UploadState>();
+
+    Buffers::createBuffer(
+      m_logicalDevice,
+      lods.indices.size() * sizeof(uint32_t),
+      vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eIndexBuffer,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      m_lodBuffer.buffer,
+      m_lodBuffer.memory,
+      MemoryRecovery::none
+    );
+
+    m_lods = lods.levels;
+
+    for (const ModelLod& lod : m_lods)
+    {
+      m_lodErrorsSquared.push_back(lod.error * lod.error);
+    }
+  }
+
+  void Model::enqueueLodIndices(const ModelLods& lods,
+                                const size_t first,
+                                const size_t count,
+                                UploadQueue& uploadQueue) const
+  {
+    const vk::DeviceSize size = count * sizeof(uint32_t);
+    UploadRequest request = uploadQueue.createRequest(m_lodUpload, size, MemoryRecovery::none);
+
+    request.write(0, lods.indices.data() + first, size);
+    request.copies.push_back({
+      .destination = *m_lodBuffer.buffer,
+      .destinationOffset = first * sizeof(uint32_t),
+      .size = size
+    });
+    request.completes = first + count == lods.indices.size();
+
+    uploadQueue.enqueue(std::move(request));
+  }
+
+  void Model::dropLods()
+  {
+    if (!m_lodUpload)
+    {
+      return;
+    }
+
+    // The queue drops the requests of an owner that is gone
+    m_lodUpload.reset();
+    m_logicalDevice->retireHandles(std::move(m_lodBuffer));
+    m_lods.clear();
+    m_lodErrorsSquared.clear();
   }
 
   vk::AccelerationStructureKHR Model::getBLAS() const
@@ -449,12 +579,12 @@ namespace vke {
 
   const std::vector<Vertex>& Model::getVertices() const
   {
-    return m_vertices;
+    return m_geometry->vertices;
   }
 
   const std::vector<uint32_t>& Model::getIndices() const
   {
-    return m_indices;
+    return m_geometry->indices;
   }
 
   bool Model::isDoubleSided() const

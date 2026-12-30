@@ -1,6 +1,7 @@
 #ifndef VKE_RENDERINGMANAGER_H
 #define VKE_RENDERINGMANAGER_H
 
+#include "LevelOfDetail.h"
 #include "View.h"
 #include "ViewRules.h"
 #include "renderer3D/RayQueryShading.h"
@@ -127,6 +128,12 @@ namespace vke {
     void setStaticShadowCasterMerging(bool merges);
 
     [[nodiscard]] bool isStaticShadowCasterMergingEnabled() const;
+
+    // How finely models are drawn (EngineConfig::Rendering::levelOfDetail). Safe between frames; takes effect from the
+    // next frame. Turned on at runtime, the models loaded before get their levels over the following frames.
+    void setLevelOfDetail(const LevelOfDetail& levelOfDetail);
+
+    [[nodiscard]] const LevelOfDetail& getLevelOfDetail() const;
 
     // Sets the preferred present mode and returns the one expected to be used (see choosePresentMode), judged from the
     // surface support read at the last swapchain rebuild. Safe to call between frames; takes effect when the swapchain

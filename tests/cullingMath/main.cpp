@@ -167,6 +167,47 @@ namespace {
     expect(frustum.intersects(vke::AABB {}), false, "empty box");
   }
 
+  // As the picking lists are culled: the frustum of the pixels around the one under the cursor alone
+  void checkPixelFrustum()
+  {
+    constexpr glm::vec2 extent(800.0f, 600.0f);
+    constexpr glm::ivec2 pixel(560, 210);
+    const glm::mat4 view = glm::lookAt(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 viewProjection = cameraProjection(true) * view;
+
+    // The world position seen at a place in the framebuffer, whose rows follow NDC y
+    const auto unproject = [&](const glm::vec2 place) {
+      const glm::vec4 world = glm::inverse(viewProjection) * glm::vec4(place / extent * 2.0f - 1.0f, 0.99f, 1.0f);
+      return glm::vec3(world) / world.w;
+    };
+    const auto frustumAt = [&](const glm::ivec2 center) {
+      return vke::Frustum::fromViewProjection(vke::pixelZoom(center, extent) * viewProjection);
+    };
+
+    bool columns = true;
+    bool rows = true;
+
+    // Near either edge of the pixel, so that a center or an extent half a pixel off shows
+    for (const float inside : { 0.1f, 0.9f })
+    {
+      const glm::vec3 point = unproject(glm::vec2(pixel) + inside);
+      const float pixelSize = glm::length(unproject(glm::vec2(pixel) + glm::vec2(inside + 1.0f, inside)) - point);
+      const vke::AABB small = boxAt(point, pixelSize * 0.02f);
+
+      for (int offset = -3; offset <= 3; ++offset)
+      {
+        const bool covered = std::abs(offset) <= 1;
+        columns = columns && frustumAt(pixel + glm::ivec2(offset, 0)).intersects(small) == covered;
+        rows = rows && frustumAt(pixel + glm::ivec2(0, offset)).intersects(small) == covered;
+      }
+
+      check(frustumAt({ 400, 300 }).intersects(boxAt(point, 100.0f)), "a large object is wherever it covers");
+    }
+
+    check(columns, "the pixel's frustum holds an object in it or one column away, and none further");
+    check(rows, "or one row away");
+  }
+
   void checkFrustumSpheres()
   {
     const vke::Frustum frustum = cameraFrustum(true);
@@ -242,6 +283,7 @@ int main()
   checkPlanes();
   checkFrustumBoxes(true);
   checkFrustumBoxes(false);
+  checkPixelFrustum();
   checkFrustumSpheres();
   checkSpotLight();
   checkBoxSphere();
