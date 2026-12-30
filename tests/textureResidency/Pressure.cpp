@@ -1,9 +1,11 @@
 #include "Check.h"
 #include "Device.h"
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <random>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -71,6 +73,73 @@ namespace {
     }
 
     check(restless == 0, "a scene at rest rests at any budget (" + std::to_string(restless) + " do not)");
+  }
+
+  // How often what is asked of the textures begins to grow or to fall
+  class DemandTurns {
+  public:
+    explicit DemandTurns(const Device& device)
+      : m_last(device.textures.size()), m_rising(device.textures.size())
+    {
+      follow(device);
+      count = 0;
+    }
+
+    int count = 0;
+
+    void follow(const Device& device)
+    {
+      for (size_t i = 0; i < m_last.size(); ++i)
+      {
+        const uint32_t demanded = device.textures[i].demanded;
+
+        if (demanded != m_last[i])
+        {
+          const char rising = demanded > m_last[i] ? 1 : 0;
+
+          count += rising != m_rising[i] ? 1 : 0;
+          m_rising[i] = rising;
+          m_last[i] = demanded;
+        }
+      }
+    }
+
+  private:
+    std::vector<uint32_t> m_last;
+    std::vector<char> m_rising;
+  };
+
+  // A camera that passes the textures: how often they turn from gaining to losing levels, or back, for each time what
+  // is asked of them does
+  void checkTurns(const uint64_t budget,
+                  const int mostPercent)
+  {
+    constexpr int period = 4000;
+
+    Device device(budget, 1000 * mebibyte);
+    device.loadScene(100);
+    lookFrom(device, 0.0f, 12.0f);
+    device.run(600);
+    device.resetCounts();
+
+    DemandTurns demand(device);
+    int turns = 0;
+
+    device.run(2 * period, [&](const int frame) {
+      const int phase = frame % period;
+
+      lookFrom(device, 0.6f * static_cast<float>(std::min(phase, period - phase)), 12.0f);
+      demand.follow(device);
+    });
+
+    for (const Device::Texture& texture : device.textures)
+    {
+      turns += texture.turns;
+    }
+
+    check(turns * 100 <= demand.count * mostPercent,
+          "textures passed at " + std::to_string(budget / mebibyte) + " MiB turn " + std::to_string(turns) +
+          " times, what is asked of them " + std::to_string(demand.count));
   }
 
   // The limit on a texture's levels says nothing of what it has now, which goes only later
@@ -235,6 +304,11 @@ void checkPressureChanges()
   checkShortSqueeze(900 * mebibyte);
   checkShortSqueeze(2000 * mebibyte);
   checkAnyBudget();
+  checkTurns(4000 * mebibyte, 100);
+  checkTurns(3000 * mebibyte, 100);
+  checkTurns(2200 * mebibyte, 100);
+  // Where a texture has two levels fewer than it shows, single ones get what is left over, by turns
+  checkTurns(1700 * mebibyte, 175);
   checkCapUnderPressure();
   checkCapDuringChanges();
   checkGrowthBesideOld();
