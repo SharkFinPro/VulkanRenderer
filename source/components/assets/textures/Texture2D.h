@@ -45,10 +45,10 @@ namespace vke {
   // and the memory of the rest is free. Changing them replaces the image (TextureStreamer).
   class Texture2D final : public Texture {
   public:
-    // Waits for the upload. jobPool shares the work of making the levels.
+    // Reads the source and waits for the upload. jobPool shares the work of making the levels.
     explicit Texture2D(const std::shared_ptr<LogicalDevice>& logicalDevice,
                        vk::CommandPool commandPool,
-                       const char* path,
+                       TextureSource source,
                        vk::SamplerAddressMode samplerAddressMode,
                        TextureResidency residency = TextureResidency::full,
                        JobPool* jobPool = nullptr);

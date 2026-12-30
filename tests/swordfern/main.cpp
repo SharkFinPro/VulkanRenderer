@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/AssetManager.h>
@@ -180,9 +181,11 @@ namespace {
 
 }
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     Options options;
@@ -206,7 +209,7 @@ int main(const int argc,
       }
     };
 
-    vke::VulkanEngine renderer(engineConfig);
+    vke::VulkanEngine renderer(testConfig(engineConfig));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
 

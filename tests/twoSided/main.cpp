@@ -16,6 +16,7 @@
 // --outline          outlines the sheet
 // --pick             puts the cursor, for the engine only, on the sheet and prints how often it was picked
 // --frames N         runs N frames and exits
+#include "../common/testConfig.h"
 #include <source/VulkanEngine.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Model.h>
@@ -358,7 +359,7 @@ namespace {
 
   void run(const Options& options)
   {
-    vke::VulkanEngine renderer(createConfig(options));
+    vke::VulkanEngine renderer(testConfig(createConfig(options)));
 
     const auto view = renderer.getRenderingManager()->createView({
       .name = "Scene View",
@@ -407,9 +408,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     run(parseOptions(argc, argv));

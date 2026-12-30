@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/testConfig.h"
 #include "AllocationCheck.h"
 #include "MipCheck.h"
 #include <source/components/lighting/LightingManager.h>
@@ -6,6 +7,7 @@
 #include <source/components/lighting/lights/SpotLight.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/AssetManager.h>
+#include <source/components/assets/cache/DerivedDataCache.h>
 #include <source/components/assets/objects/Mesh.h>
 #include <source/components/assets/objects/Model.h>
 #include <source/components/assets/particleSystems/ParticleSystem.h>
@@ -222,6 +224,11 @@ namespace {
     ok &= throwsLogicError("AssetManager::setResidentMips", [&held] {
       held.assets->setResidentMips(held.texture, 1);
     });
+
+    // Plain numbers, which stay readable
+    static_cast<void>(held.assets->getCacheStatistics());
+    held.assets->clearCache();
+
     ok &= throwsLogicError("LightingManager::createPointLight", [&held] {
       static_cast<void>(held.lighting->createPointLight({ 0, 0, 0 }, { 1, 1, 1 }, 0.1f, 0.5f));
     });
@@ -588,7 +595,7 @@ namespace {
       }
     };
 
-    vke::VulkanEngine renderer(engineConfig);
+    vke::VulkanEngine renderer(testConfig(engineConfig));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
 
@@ -634,9 +641,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   Options options;
 
   if (!parseOptions(argc, argv, options))

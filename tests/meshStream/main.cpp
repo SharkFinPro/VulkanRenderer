@@ -1,6 +1,7 @@
 // Streams small procedural meshes while an ordinary scene renders: each frame creates a few meshes and releases the ones
 // that reached their lifetime. Compares AssetManager::createMesh (queued, never waits on the GPU) with --blocking, which
 // uses the synchronous createModel path.
+#include "../common/testConfig.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Mesh.h>
 #include <source/components/assets/objects/Model.h>
@@ -175,6 +176,8 @@ void printSummary(const Options& options,
 
 int main(int argc, char** argv)
 {
+  takeCacheFlag(argc, argv);
+
 #ifdef _MSC_VER
   // A failed assert or abort must not leave a modal dialog behind in a scripted run.
   _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
@@ -196,7 +199,7 @@ int main(int argc, char** argv)
       return EXIT_FAILURE;
     }
 
-    vke::VulkanEngine renderer(createConfig());
+    vke::VulkanEngine renderer(testConfig(createConfig()));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
 

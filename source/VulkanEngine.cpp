@@ -1,5 +1,6 @@
 #include "VulkanEngine.h"
 #include "components/assets/AssetManager.h"
+#include "components/assets/cache/DerivedDataCache.h"
 #include "components/assets/volume/VolumeLoading.h"
 #include "components/camera/Camera.h"
 #include "components/computingManager/ComputingManager.h"
@@ -22,6 +23,17 @@
 #include <stdexcept>
 
 namespace vke {
+
+  namespace {
+
+    // Null when it is off or has no directory
+    std::shared_ptr<DerivedDataCache> createCache(const EngineConfig::Assets::Cache& config,
+                                                  JobPool& jobPool)
+    {
+      return config.enabled ? DerivedDataCache::create(config.directory, config.maxBytes, jobPool) : nullptr;
+    }
+
+  } // namespace
 
   VulkanEngine::VulkanEngine(const EngineConfig& engineConfig)
   {
@@ -304,7 +316,8 @@ namespace vke {
 
     m_uploadQueue = std::make_shared<UploadQueue>(m_logicalDevice, engineConfig.rendering.uploadBytesPerFrame);
 
-    m_assetManager = std::make_shared<AssetManager>(m_logicalDevice, m_uploadQueue, m_jobPool);
+    m_assetManager = std::make_shared<AssetManager>(m_logicalDevice, m_uploadQueue, m_jobPool,
+                                                    createCache(engineConfig.assets.cache, *m_jobPool));
 
     m_renderingManager = std::make_shared<RenderingManager>(
       m_logicalDevice,

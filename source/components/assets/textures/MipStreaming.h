@@ -61,6 +61,16 @@ namespace vke {
       return *this;
     }
 
+    // Gives back what is over bytes
+    void shrink(const uint64_t bytes)
+    {
+      if (m_total && bytes < m_bytes)
+      {
+        *m_total -= m_bytes - bytes;
+        m_bytes = bytes;
+      }
+    }
+
   private:
     // Null once moved from
     std::shared_ptr<Total> m_total;

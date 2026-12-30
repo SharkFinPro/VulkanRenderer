@@ -9,8 +9,11 @@ What a change in `tests/` must keep, and the test app catalog.
   (subdirectory, precompiled header reuse, `build_all`).
 - Tests consume the public engine API only, never engine internals, and never change engine behavior to work. They
   include engine headers as `<source/...>` (the root `include_directories`).
-- Pattern (`main.cpp`): build `vke::VulkanEngine` from an `EngineConfig`, set the ImGui context, load assets, then
-  loop `while (renderer.isActive()) { GUI, submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
+- Pattern (`main.cpp`): `takeCacheFlag` first, build `vke::VulkanEngine` from `testConfig(config)`
+  (`tests/common/testConfig.h`), set the ImGui context, load assets, then loop `while (renderer.isActive()) { GUI,
+  submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
+- `testConfig` turns the derived data cache off unless `--cache-dir DIR` is given, so no run depends on an earlier one
+  or fills the user's cache.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** need no GPU and are registered with CTest (the `add_test` entries of `tests/CMakeLists.txt` are
@@ -24,35 +27,33 @@ What a change in `tests/` must keep, and the test app catalog.
 
 ## Focused feature tests
 
-One system each:
+One system each. `--raster` turns ray tracing off wherever an app has it.
 
-- `mousePicking`: a "Pick on click" checkbox switches to on-request picking; `--raster` turns ray tracing off,
-  `--icon-shadow` shows an icon in front of a wall under a point light (the icon casts no shadow), `--twice` also
-  submits every object with the `object` pipeline, and `--outline-icon` outlines the ring icon every frame.
-- `multiView`: the reference for runtime views. A "Scene View" with the engine camera, and a "Views" panel whose
-  "Add view" button creates "View N" with a camera of its own and "Remove" destroys it; hovering an object in any view
-  outlines it. `--raster` turns ray tracing off, `--main-window` drops the dockspace and fills the main window with one
-  view, `--script` adds five views, removes one and adds another by itself,
-  resizes an undocked one every frame for 60 frames and prints the count, mean and max CPU time of the profiler's
-  "Views" span over those frames, destroys the last and then the first view through `getViews()`'s own entries (exiting
-  non-zero if another view changed), then closes the window after about 320 frames. `--preview` docks a "Preview" view
-  that alone draws one cube and draws none of the scene (view masks); `--no-masks` is the control.
-- `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades, `--light-range
-  R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias, `--shadow-filter R` its
-  filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon, `--raster` turns ray tracing off,
-  `--second-view` docks a "Second View" with a camera of its own beside the scene view, 190 units away at a pillar whose
-  sun shadow only that view's cascades reach (with `--sun --raster`). `--tonemap clamp|reinhard|aces|neutral`,
-  `--exposure EV` and `--auto-exposure` set the views' post processing (per view in Scene Options);
-  `--bloom`, `--bloom-intensity F` and `--bloom-threshold F` set bloom, and
-  `--bloom-toggle N` flips it on the first view every N frames. `--taa`
-  turns temporal anti-aliasing on, `--taa-weight F` (0.02 to 0.5) sets its current weight, and the hidden `--taa-toggle
-  N` flips it; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for
-  `cubeMap`, `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
+- `mousePicking`: a "Pick on click" checkbox switches to on-request picking; `--icon-shadow` shows an icon in front of
+  a wall under a point light (the icon casts no shadow), `--twice` also submits every object with the `object`
+  pipeline, and `--outline-icon` outlines the ring icon every frame.
+- `multiView`: the reference for runtime views. A "Scene View" with the engine camera, and a "Views" panel whose "Add
+  view" button creates "View N" with a camera of its own and "Remove" destroys it; hovering an object in any view
+  outlines it. `--main-window` drops the dockspace and fills the main window with one view, `--script` adds five views,
+  removes one and adds another by itself, resizes an undocked one every frame for 60 frames and prints count, mean and
+  max of the profiler's "Views" span over them, destroys the last and then the first view through `getViews()`'s own
+  entries (exiting non-zero if another view changed), then exits after about 320 frames. `--preview` docks a "Preview"
+  view that alone draws one cube and draws none of the scene (view masks); `--no-masks` is the control.
+- `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
+  `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
+  `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,
+  `--second-view` docks a "Second View" with a camera of its own beside the scene view, 190 units away at a pillar
+  whose sun shadow only that view's cascades reach (with `--sun --raster`). `--tonemap clamp|reinhard|aces|neutral`,
+  `--exposure EV` and `--auto-exposure` set the views' post processing (per view in Scene Options); `--bloom`,
+  `--bloom-intensity F` and `--bloom-threshold F` set bloom, and `--bloom-toggle N` flips it on the first view every N
+  frames. `--taa` turns temporal anti-aliasing on, `--taa-weight F` (0.02 to 0.5) sets its current weight, and the
+  hidden `--taa-toggle N` flips it; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for `cubeMap`,
+  `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
   `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, the shared parser reads them too, and the
-  hidden `--fog-toggle N` flips it. `--debug-view velocity` shows the views' velocity
-  buffer (`gbufferColor`... a G-buffer channel), `--forward` shades its views forward (as in `manyLights`,
-  `manyObjects`, `volumeSurface`), and the hidden `--orbit-camera` moves the first view's camera around
-  the scene, spins an object and adds a curtain, a textured plane and a fern, so each velocity pipeline draws motion.
+  hidden `--fog-toggle N` flips it. `--debug-view velocity` shows the views' velocity buffer (`gbufferColor`... a
+  G-buffer channel), `--forward` shades its views forward (as in `manyLights`, `manyObjects`, `volumeSurface`), and the
+  hidden `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a curtain, a
+  textured plane and a fern, so each velocity pipeline draws motion.
 - `volumeSurface`: hold the left mouse button to add material to an edited distance field, Shift to carve, or tick
   Paint. It starts with a textured palette of four materials; two lights, a cube and a tunnel show the shadows, Pick
   mode and Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame
@@ -62,9 +63,9 @@ One system each:
 - `volumeSeams`: surfaces tiling one curved field, `--tiles N` of them, shade their shared borders identically, or
   with `--no-apron` as one-sided differences; `--frames N` prints the seams' screen positions and exits.
 - `conveyor`: scrolling textures on belts and a cut out plane; flags in its `main.cpp` header comment.
-- `swordfern`: two sword ferns with a GUI per fern; `--raster` starts with ray tracing off, `--mirror` stands a
-  mirror behind them so the traced image shows them reflected, `--mirrors` stands two facing mirrors around them, so
-  rays bounce between them up to the recursion limit. `--light-range R` gives the lights a range.
+- `swordfern`: two sword ferns with a GUI per fern; `--mirror` stands a mirror behind them so the traced image shows
+  them reflected, `--mirrors` stands two facing mirrors around them, so rays bounce between them up to the recursion
+  limit. `--light-range R` gives the lights a range.
 - `rayTracing`: a checkered floor and a mirror on it, for traced texture filtering; `--raster`, `--main-window`,
   `--camera X,Y,Z`, `--slide` (moves the camera, to see shimmer) and `--frames N` as in `glass`.
 - `twoSided`: a two-sided sheet seen and lit from either side; flags in its `main.cpp` header comment.
@@ -82,12 +83,11 @@ One system each:
   `--check-lights` does so with the values light setters and create calls must refuse, and `--check-assets` with a
   missing file, one of another kind and a font too large for any device, expecting `std::runtime_error` naming the file.
   `--check-allocations` checks allocation counts, `--check-mips` changing textures' mip levels.
-- `particleEmitters`: a Fountain, Sparks and Fire, each with a window to play, stop, restart, pause, scale time, switch
-  presets and toggle looping. `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera;
-  `--raster` turns ray tracing off; `--frames N` runs a scripted check at 1/60 s steps, failing on an error or if N (at
-  least 230) frames do not reach its end.
-- `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--raster` as above,
-  `--profile N` times 100k, `--fog-check` shows `FogScene.h`.
+- `particleEmitters`: a Fountain, Sparks and Fire, each with a window of playback controls, presets and looping.
+  `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera; `--frames N` runs a scripted
+  check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.
+- `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--profile N` times 100k,
+  `--fog-check` shows `FogScene.h`.
 - `customTitleBar`: an application-drawn title bar; flags in its `main.cpp` header comment.
 - `2D`: 2D shapes and text over the sky. `--scene NAME` fills the main window with one small scene and no ImGui, so a
   capture shows the scene's colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape
@@ -117,18 +117,18 @@ the present mode (`mailbox` if not given, since vsync would hold the timings); `
 per-frame timings, excluding the first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, and
 exits.
 
-- `manyObjects` submits many objects sharing a few low-poly meshes (12 triangles or fewer, so the run stays
-  CPU-bound) and materials, with point-light shadows and picking (`--objects N`). Its
-  `render` time includes GPU and present waits, so compare runs that stay CPU-bound.
+- `manyObjects` submits many objects sharing a few meshes (12 triangles or fewer, so the run stays CPU-bound) and
+  materials, with point-light shadows and picking (`--objects N`). Its `render` time includes GPU and present waits,
+  so compare only CPU-bound runs.
   `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
   specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
 - `memoryStress` fills device memory with large models and textures; exits 3 when out of it. `--reload` loads the scene
-  a second time, `--cycle-levels N` streams textures' mips. Of the flags above it takes only `--frames` and `--warmup`;
-  its `main.cpp` header lists the rest.
+  twice, `--cycle-levels N` streams mips, `--distinct` with `--cache-dir` times the derived data cache. Of the flags
+  above it takes only `--frames` and `--warmup`; its `main.cpp` header lists the rest.
 - `manyLights` hovers `--point-lights N` (default 100) and `--spot-lights N` shadow casting lights over a grid of cubes;
   its `main.cpp` header lists the other flags (suns, light range and height, moving lights, shadow limits, light tiles).
   `--frames N` prints memory, shadow maps drawn and CPU and GPU times, and exits non-zero on a wrong shadow map count.
   Of the flags above it takes only `--frames`.
-- `meshStream` streams small procedural meshes through `createMesh` (`createModel` with `--blocking`) while a
-  small scene renders (`--per-frame N`, `--lifetime N` frames), reporting times and frames until
-  ready, and exits non-zero if a mesh never became ready or stays alive after release.
+- `meshStream` streams small meshes through `createMesh` (`createModel` with `--blocking`) while a small scene renders
+  (`--per-frame N`, `--lifetime N` frames), reports times and frames until ready, and exits non-zero if a mesh never
+  became ready or outlives its release.

@@ -47,6 +47,7 @@
 | `source/EngineConfig.h` | `EngineConfig` - window/camera/ImGui/rendering/jobs/memory startup configuration. |
 | `source/components/` | The engine subsystems, one subdirectory each (see Architecture Overview). |
 | `source/components/pipelines/` | Pipeline infrastructure (`Pipeline`, `GraphicsPipeline`, `ComputePipeline`, `RayTracingPipeline`), descriptor sets, uniform buffers, shader modules, `PipelineManager`; concrete pipelines and `PipelineTypes.h` under `implementations/`. |
+| `source/components/assets/cache/` | `DerivedDataCache`: mip levels and levels of detail kept on disk. |
 | `source/components/assets/volume/` | Volume surfaces: source, chunk grid, extractor, scheduler, palette, `VolumeSurface`. |
 | `source/components/uploadQueue/` | `UploadQueue`: the frame upload queue behind `Mesh` and mip levels. |
 | `source/components/profiler/` | `Profiler` and `FrameStatistics`: per-frame CPU and GPU timings and statistics. |
@@ -130,7 +131,7 @@ Each design note is the single home for its topic. A folder's `AGENTS.md` loads 
 | Lighting and shadows | lights, ranges, light tiles, shadow maps, cascades, bias, filtering | [lighting-and-shadows.md](docs/architecture/lighting-and-shadows.md) |
 | Volume surfaces | sources, chunking, extraction, scheduling, palettes, traced chunks | [volume-surfaces.md](docs/architecture/volume-surfaces.md) |
 | Foliage | foliage kinds, their pipelines and generators, the foliage BLAS and hit shaders, adding a kind | [foliage.md](docs/architecture/foliage.md) |
-| Resources | assets, materials, mip levels, making levels of detail, release, descriptor allocation, `Mesh`, uploads, device memory | [resources.md](docs/architecture/resources.md) |
+| Resources | assets, materials, mip levels, making levels of detail, release, the disk cache, descriptor allocation, `Mesh`, uploads, device memory | [resources.md](docs/architecture/resources.md) |
 | ImGui and windows | the dockspace, detached windows, DPI, window input, fullscreen, close requests, the swapchain format | [imgui-and-windows.md](docs/architecture/imgui-and-windows.md) |
 | Custom title bars | the custom decoration, title bar layouts, the native backends per window system | [custom-title-bars.md](docs/architecture/custom-title-bars.md) |
 | Build | presets, dependencies, the CI compiler cache, shader compilation, assets, header copies, the precompiled header | [build.md](docs/architecture/build.md) |

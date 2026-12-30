@@ -11,6 +11,7 @@
 #include "volume/VolumePalette.h"
 #include "volume/VolumeSource.h"
 #include "volume/VolumeSurface.h"
+#include "components/assets/cache/DerivedDataCache.h"
 #include "components/assets/textures/Texture2D.h"
 #include "components/assets/textures/TextureStreamer.h"
 #include "components/logicalDevice/LogicalDevice.h"
@@ -82,11 +83,13 @@ namespace vke {
 
   AssetManager::AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
                              std::shared_ptr<UploadQueue> uploadQueue,
-                             const std::shared_ptr<JobPool>& jobPool)
+                             const std::shared_ptr<JobPool>& jobPool,
+                             std::shared_ptr<DerivedDataCache> cache)
     : DeviceObject(std::move(logicalDevice)),
       m_uploadQueue(std::move(uploadQueue)),
       m_jobPool(jobPool),
-      m_modelLodBuilder(std::make_unique<ModelLodBuilder>(jobPool, m_uploadQueue)),
+      m_cache(std::move(cache)),
+      m_modelLodBuilder(std::make_unique<ModelLodBuilder>(jobPool, m_uploadQueue, m_cache)),
       m_textureStreamer(std::make_unique<TextureStreamer>(
         jobPool, m_uploadQueue, m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension2D))
   {
@@ -117,7 +120,7 @@ namespace vke {
     return std::make_shared<Texture2D>(
       m_logicalDevice,
       *m_commandPool,
-      path,
+      TextureSource { .path = path, .cache = m_cache },
       repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge,
       residency,
       m_jobPool.lock().get()
@@ -429,6 +432,24 @@ namespace vke {
     if (m_textureStreamer)
     {
       m_textureStreamer->cancel();
+    }
+
+    if (m_cache)
+    {
+      m_cache->cancel();
+    }
+  }
+
+  CacheStatistics AssetManager::getCacheStatistics() const
+  {
+    return m_cache ? m_cache->getStatistics() : CacheStatistics {};
+  }
+
+  void AssetManager::clearCache() const
+  {
+    if (m_cache)
+    {
+      m_cache->clear();
     }
   }
 

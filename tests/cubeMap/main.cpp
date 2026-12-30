@@ -1,5 +1,6 @@
 #include "../common/gui.h"
 #include "../common/pipelineGui.h"
+#include "../common/testConfig.h"
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/lighting/LightingManager.h>
@@ -19,8 +20,10 @@ void setupScene(const vke::VulkanEngine& renderer,
                 std::shared_ptr<vke::RenderObject>& object,
                 std::vector<std::shared_ptr<vke::RenderObject>>& walls);
 
-int main(const int argc, char** argv)
+int main(int argc, char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     const vke::EngineConfig engineConfig {
@@ -35,7 +38,7 @@ int main(const int argc, char** argv)
       }
     };
 
-    vke::VulkanEngine renderer(engineConfig);
+    vke::VulkanEngine renderer(testConfig(engineConfig));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera(), .postProcess = parsePostProcessArgs(argc, argv) });
 

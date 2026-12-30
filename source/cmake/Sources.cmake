@@ -1,6 +1,16 @@
 # Components - UI and rendering components
 set(VULKAN_ENGINE_SOURCES_COMPONENTS
   # Asset Manager
+    # Derived data cache
+    components/assets/cache/CacheDirectory.cpp
+    components/assets/cache/CacheDirectory.h
+    components/assets/cache/CacheFile.cpp
+    components/assets/cache/CacheFile.h
+    components/assets/cache/DerivedDataCache.cpp
+    components/assets/cache/DerivedDataCache.h
+    components/assets/cache/RegularFile.cpp
+    components/assets/cache/RegularFile.h
+
     # Fonts
     components/assets/fonts/Font.cpp
     components/assets/fonts/Font.h
@@ -23,6 +33,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/ModelLod.h
     components/assets/objects/ModelLodBuilder.cpp
     components/assets/objects/ModelLodBuilder.h
+    components/assets/objects/ModelLodCache.cpp
+    components/assets/objects/ModelLodCache.h
     components/assets/objects/RenderObject.cpp
     components/assets/objects/RenderObject.h
     components/assets/objects/VertexSnap.cpp
@@ -51,6 +63,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     # Textures
     components/assets/textures/ImageFile.cpp
     components/assets/textures/ImageFile.h
+    components/assets/textures/MipCache.cpp
+    components/assets/textures/MipCache.h
     components/assets/textures/MipChain.cpp
     components/assets/textures/MipChain.h
     components/assets/textures/MipStreaming.h
@@ -393,6 +407,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/FrameLimiter.h
   utilities/Frustum.cpp
   utilities/Frustum.h
+  utilities/Hash64.h
   utilities/Images.cpp
   utilities/Images.h
   utilities/JobPool.cpp

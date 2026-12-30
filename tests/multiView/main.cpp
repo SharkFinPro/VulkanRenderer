@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/testConfig.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Model.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -543,7 +544,7 @@ namespace {
 
   void runApp(const Options& options)
   {
-    vke::VulkanEngine renderer(createConfig(options));
+    vke::VulkanEngine renderer(testConfig(createConfig(options)));
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
@@ -592,9 +593,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     runApp(parseOptions(argc, argv));

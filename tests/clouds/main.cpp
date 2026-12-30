@@ -1,4 +1,5 @@
 #include "../common/gui.h"
+#include "../common/testConfig.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Cloud.h>
@@ -118,8 +119,10 @@ void printTraceTimes(std::vector<double>& values);
 
 void run(const Options& options);
 
-int main(const int argc, char** argv)
+int main(int argc, char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     run(parseArguments(argc, argv));
@@ -144,7 +147,7 @@ void run(const Options& options)
     config.rendering.presentMode = vke::PresentMode::mailbox;
   }
 
-  vke::VulkanEngine renderer(config);
+  vke::VulkanEngine renderer(testConfig(config));
 
   const auto view = createView(renderer, options.shadows);
 

@@ -6,6 +6,7 @@
 // --x11 asks GLFW for X11 (XWayland under a Wayland session). --frames N maximizes and restores the window through the
 // API, enters and leaves fullscreen, prints the decoration, its capabilities and the title bar's rectangles in content
 // coordinates, checks the state events and exits after N frames (at least 200), non-zero on a failure.
+#include "../common/testConfig.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
@@ -395,7 +396,7 @@ namespace {
       glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
     }
 
-    vke::VulkanEngine renderer(createConfig(options));
+    vke::VulkanEngine renderer(testConfig(createConfig(options)));
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
     const auto window = renderer.getWindow();
@@ -438,9 +439,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     return runApp(parseOptions(argc, argv));

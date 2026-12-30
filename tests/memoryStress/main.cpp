@@ -4,17 +4,23 @@
 // --reload (after the frames, releases the scene, loads it again before another frame and runs the frames once more, so
 // a scene that fits once but not twice needs its models' memory back at once. Released textures keep theirs until a
 // frame is rendered, so the models and two sets of the textures must fit, or the exit code is 3), --lod-pixels P (the
-// levels of detail's error in pixels; 0 = off), --finest-lod N, --model PATH (that file, scaled to the spheres' size, in
-// place of them), --floor (under the objects, for their shadows), --outline (around every object), --dolly (scripts the
-// camera: after the warmup it approaches in steps back and forth, which with hysteresis switch few levels),
-// --texture-floor (loads only the coarsest mip levels), --refine-at N (the frame that asks for all of them, while frames
-// go on), --cycle-levels N (asks for other levels of every texture each N frames, and for all of them for the last third
-// of the measured frames). Textures beyond the number of objects are loaded but never drawn.
-// Exit codes: 0 success, 1 other error (a texture without the levels it was asked for is one), 2 bad arguments, 3 out of
-// memory.
+// levels of detail's error in pixels; 0 = off), --finest-lod N, --model PATH (that file, scaled to the spheres' size,
+// in place of them), --floor (under the objects, for their shadows), --outline (around every object), --dolly (scripts
+// the camera: after the warmup it approaches in steps back and forth, which with hysteresis switch few levels),
+// --texture-floor (loads only the coarsest mip levels), --refine-at N (the frame that asks for all of them, while
+// frames go on), --cycle-levels N (asks for other levels of every texture each N frames, and for all of them for the
+// last third of the measured frames), --texture PATH (that file in place of the generated one), --distinct (another
+// file for each texture and another sphere for each model, as in a real scene; without it the first one that the
+// derived data cache stores serves all others of the run), --cache-dir PATH (the cache's directory, as in every test
+// app; off without it. It is kept, so the second of two runs finds what the first one stored: delete it, or name
+// another one, to measure a run that stores), --no-cache (off all the same). Textures beyond the number of objects are
+// loaded but never drawn. Exit codes: 0 success, 1 other error (a texture without the levels it was asked for is one),
+// 2 bad arguments, 3 out of memory.
+#include "../common/testConfig.h"
 #include "LodReport.h"
 #include "TextureLevels.h"
 #include <source/components/assets/AssetManager.h>
+#include <source/components/assets/cache/DerivedDataCache.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/imGui/ImGuiInstance.h>
 #include <source/components/lighting/LightingManager.h>
@@ -90,12 +96,15 @@ namespace {
     uint32_t cycleLevels = 0;
     float lodPixels = 1.0f;
     std::string model;
+    std::string texture;
     bool raster = false;
     bool reload = false;
     bool floor = false;
     bool outline = false;
     bool dolly = false;
     bool textureFloor = false;
+    bool distinct = false;
+    bool noCache = false;
   };
 
   struct Geometry {
@@ -144,6 +153,21 @@ namespace {
     return !terminated.empty() && end == terminated.c_str() + terminated.size();
   }
 
+  bool parsePath(const std::string_view flag,
+                 const std::string_view text,
+                 Options& options)
+  {
+    std::string* const path = flag == "--model" ? &options.model
+                              : flag == "--texture" ? &options.texture : nullptr;
+
+    if (path != nullptr)
+    {
+      *path = text;
+    }
+
+    return path != nullptr && !text.empty();
+  }
+
   bool parseFlag(const std::string_view flag,
                  const std::string_view text,
                  Options& options)
@@ -175,13 +199,8 @@ namespace {
       }
     }
 
-    if (flag == "--model")
-    {
-      options.model = text;
-      return !text.empty();
-    }
-
-    return (flag == "--spread" && parseFloat(text, options.spread)) ||
+    return parsePath(flag, text, options) ||
+           (flag == "--spread" && parseFloat(text, options.spread)) ||
            (flag == "--lod-pixels" && parseFloat(text, options.lodPixels));
   }
 
@@ -193,13 +212,15 @@ namespace {
       bool* value;
     };
 
-    const std::array<Target, 6> targets {{
+    const std::array<Target, 8> targets {{
       { "--raster", &options.raster },
       { "--reload", &options.reload },
       { "--floor", &options.floor },
       { "--outline", &options.outline },
       { "--dolly", &options.dolly },
-      { "--texture-floor", &options.textureFloor }
+      { "--texture-floor", &options.textureFloor },
+      { "--distinct", &options.distinct },
+      { "--no-cache", &options.noCache }
     }};
 
     for (const Target& target : targets)
@@ -304,10 +325,15 @@ namespace {
     }
   }
 
+  std::filesystem::path generatedDirectory()
+  {
+    return std::filesystem::temp_directory_path() / "vke-memoryStress";
+  }
+
   // An uncompressed 32-bit TGA in the temp directory, reused by later runs
   std::string createTextureFile(const uint32_t size)
   {
-    const auto directory = std::filesystem::temp_directory_path() / "vke-memoryStress";
+    const auto directory = generatedDirectory();
     std::filesystem::create_directories(directory);
     const auto path = directory / ("texture_v" + std::to_string(TEXTURE_FILE_VERSION) + "_" +
                                    std::to_string(size) + ".tga");
@@ -326,6 +352,24 @@ namespace {
     std::filesystem::rename(temporary, path);
 
     return path.string();
+  }
+
+  // A copy of the file for this texture, reused by later runs. The same texels, but another file to the engine.
+  std::string createTextureCopy(const std::string& path,
+                                const uint32_t index)
+  {
+    const std::filesystem::path source(path);
+    const auto directory = generatedDirectory() / "copies";
+    std::filesystem::create_directories(directory);
+    const auto copy = directory / (source.stem().string() + "_" + std::to_string(index) + source.extension().string());
+
+    std::error_code error;
+    if (std::filesystem::file_size(copy, error) != std::filesystem::file_size(source) || error)
+    {
+      std::filesystem::copy_file(source, copy, std::filesystem::copy_options::overwrite_existing);
+    }
+
+    return copy.string();
   }
 
   // Segments are twice the rings, and the pole rows have one triangle per segment
@@ -399,6 +443,20 @@ namespace {
     };
   }
 
+  // A little larger with each index, so that no two are the same model
+  Geometry createDistinctSphere(const Geometry& sphere,
+                                const uint32_t index)
+  {
+    Geometry distinct = sphere;
+
+    for (vke::Vertex& vertex : distinct.vertices)
+    {
+      vertex.pos *= 1.0f + static_cast<float>(index) * 1.0e-4f;
+    }
+
+    return distinct;
+  }
+
   uint32_t objectCount(const Options& options)
   {
     return options.models * options.objectsPerModel;
@@ -432,8 +490,23 @@ namespace {
     return options.model.empty() ? glm::vec3(0.0f) : (model.getBounds().min + model.getBounds().max) * 0.5f;
   }
 
+  // One for each texture with --distinct, or one for all
+  std::vector<std::string> texturePaths(const Options& options)
+  {
+    std::vector<std::string> paths { options.texture.empty() ? createTextureFile(options.textureSize)
+                                                             : options.texture };
+
+    for (uint32_t i = 1; options.distinct && i < options.textures; ++i)
+    {
+      paths.push_back(createTextureCopy(paths.front(), i));
+    }
+
+    return paths;
+  }
+
   void loadTextures(vke::AssetManager& assets,
                     const Options& options,
+                    const std::vector<std::string>& paths,
                     Scene& scene)
   {
     if (options.textures > objectCount(options))
@@ -442,15 +515,20 @@ namespace {
                 << " textures are loaded but never drawn, as there are fewer objects than textures" << std::endl;
     }
 
-    const std::string path = createTextureFile(options.textureSize);
-    std::cout << "loading " << options.textures << " textures from " << path << std::endl;
+    std::cout << "loading " << options.textures << " textures from " << paths.front()
+              << (options.distinct ? " and copies of it" : "") << std::endl;
+
+    const auto start = Clock::now();
 
     const auto residency = options.textureFloor ? vke::TextureResidency::floor : vke::TextureResidency::full;
 
     for (uint32_t i = 0; i < options.textures; ++i)
     {
-      scene.textures.push_back(assets.loadTexture(path.c_str(), true, residency));
+      scene.textures.push_back(assets.loadTexture(paths[i % paths.size()].c_str(), true, residency));
     }
+
+    std::cout << "textures loaded in " << std::chrono::duration<double>(Clock::now() - start).count() << " s"
+              << std::endl;
   }
 
   void loadModels(vke::AssetManager& assets,
@@ -463,8 +541,19 @@ namespace {
 
     for (uint32_t i = 0; i < options.models; ++i)
     {
-      scene.models.push_back(options.model.empty() ? assets.createModel(sphere.vertices, sphere.indices)
-                                                   : assets.loadModel(options.model.c_str()));
+      if (!options.model.empty())
+      {
+        scene.models.push_back(assets.loadModel(options.model.c_str()));
+      }
+      else if (options.distinct)
+      {
+        const Geometry distinct = createDistinctSphere(sphere, i);
+        scene.models.push_back(assets.createModel(distinct.vertices, distinct.indices));
+      }
+      else
+      {
+        scene.models.push_back(assets.createModel(sphere.vertices, sphere.indices));
+      }
     }
   }
 
@@ -538,9 +627,10 @@ namespace {
     try
     {
       const auto assets = renderer.getAssetManager();
+      const std::vector<std::string> paths = texturePaths(options);
       const auto start = Clock::now();
 
-      loadTextures(*assets, options, scene);
+      loadTextures(*assets, options, paths, scene);
       loadModels(*assets, options, sphere, scene);
       loadObjects(*assets, options, scene);
 
@@ -827,6 +917,16 @@ namespace {
               << "drawn triangles: " << statistics.commands.triangles << std::endl;
   }
 
+  void printCache(const vke::CacheStatistics& cache)
+  {
+    std::cout << "cache hits: " << cache.hits << '\n'
+              << "cache misses: " << cache.misses << '\n'
+              << "cache read MiB: " << toMebibytes(cache.bytesRead) << '\n'
+              << "cache written MiB: " << toMebibytes(cache.bytesWritten) << " in " << cache.entriesWritten
+              << " entries, " << cache.entriesDropped << " dropped" << (cache.busy ? " (not done)" : "") << '\n'
+              << "cache entries evicted: " << cache.entriesEvicted << '\n';
+  }
+
   void printPresentation(const vke::VulkanEngine& renderer,
                          const vke::View& view)
   {
@@ -856,6 +956,7 @@ namespace {
     samples.lods.print(scene.objects);
     std::cout << std::setprecision(1);
     printStatistics(renderer.getRenderingManager()->getProfiler()->getFrameStatistics());
+    printCache(renderer.getAssetManager()->getCacheStatistics());
   }
 
   vke::EngineConfig createConfig(const Options& options)
@@ -973,7 +1074,9 @@ namespace {
   int run(const Options& options)
   {
     const Geometry sphere = createSphere(options.triangles);
-    vke::VulkanEngine renderer(createConfig(options));
+    vke::EngineConfig config = testConfig(createConfig(options));
+    config.assets.cache.enabled = config.assets.cache.enabled && !options.noCache;
+    vke::VulkanEngine renderer(config);
 
     const float depth = rowDepth(options, (objectCount(options) - 1) / gridColumns(options));
     const auto view = renderer.getRenderingManager()->createView(
@@ -1005,6 +1108,8 @@ namespace {
 
 int main(int argc, char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   suppressCrashDialogs();
 
   try
@@ -1017,6 +1122,7 @@ int main(int argc, char** argv)
                 << " [--objects-per-model K (>= 1)] [--spread F (> 0)] [--frames N] [--warmup N] [--raster]"
                 << " [--budget-mib M] [--reload] [--lod-pixels P] [--finest-lod N] [--model PATH] [--floor] [--outline]"
                 << " [--dolly] [--texture-floor] [--refine-at N] [--cycle-levels N]"
+                << " [--texture PATH] [--distinct] [--no-cache] [--cache-dir PATH]"
                 << " (models times objects per model at most " << MAX_OBJECTS << ")"
                 << std::endl;
       return EXIT_USAGE;

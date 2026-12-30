@@ -1,3 +1,4 @@
+#include "../common/testConfig.h"
 #include "Profile.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/particleSystems/ParticleSystem.h>
@@ -141,7 +142,7 @@ void runParticleProfile(const bool raster,
   // A GPU held to the display rate may lower its clocks, which would skew the timings
   config.rendering.presentMode = vke::PresentMode::mailbox;
 
-  vke::VulkanEngine renderer(config);
+  vke::VulkanEngine renderer(testConfig(config));
 
   const auto sceneView = renderer.getRenderingManager()->createView({
     .name = "Scene View",

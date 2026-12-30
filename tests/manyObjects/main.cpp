@@ -5,6 +5,7 @@
 #include <source/components/imGui/ImGuiInstance.h>
 #include <source/components/lighting/LightingManager.h>
 #include "../common/shading.h"
+#include "../common/testConfig.h"
 #include <source/components/pipelines/implementations/common/PipelineTypes.h>
 #include <source/components/pipelines/implementations/vertexInputs/Vertex.h>
 #include <source/components/profiler/Profiler.h>
@@ -164,6 +165,8 @@ struct RollingTimes {
 
 int main(int argc, char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     Options options;
@@ -175,7 +178,7 @@ int main(int argc, char** argv)
       return EXIT_FAILURE;
     }
 
-    vke::VulkanEngine renderer(createConfig(options));
+    vke::VulkanEngine renderer(testConfig(createConfig(options)));
 
     const auto sceneView = renderer.getRenderingManager()->createView(
       { .name = "Scene View", .camera = renderer.getCamera(), .shading = options.shading });

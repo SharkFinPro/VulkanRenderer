@@ -1,10 +1,12 @@
 #include "MipChain.h"
+#include "MipCache.h"
 #include "utilities/ParallelFor.h"
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -342,6 +344,16 @@ namespace vke {
       return same;
     }
 
+    void requireSize(const TextureSource& source,
+                     const uint32_t width,
+                     const uint32_t height)
+    {
+      if (source.width != 0 && (width != source.width || height != source.height))
+      {
+        throw std::runtime_error("Image " + source.path + " no longer has the size it was loaded with");
+      }
+    }
+
   } // namespace
 
   void downsampleMip(const unsigned char* source,
@@ -373,76 +385,122 @@ namespace vke {
     }
   }
 
+  MipChain::MipChain(StoredMips stored)
+    : m_width(stored.width),
+      m_height(stored.height),
+      m_finestLevel(stored.finestLevel),
+      m_levels(stored.levelCount)
+  {
+    const unsigned char* texels = stored.texels.get();
+
+    for (uint32_t i = stored.levelCount; i-- > 0;)
+    {
+      m_levels[i] = texels;
+      texels += mipLevelBytes(m_width, m_height, m_finestLevel + i);
+    }
+
+    m_texels = std::shared_ptr<const unsigned char[]>(std::move(stored.texels));
+  }
+
   MipChain::MipChain(ImageFile image,
                      const MipEncoding encoding,
                      const MipWork& work)
-    : m_image(std::move(image))
+    : m_width(image.width),
+      m_height(image.height)
   {
     const uint32_t levels = getLevelCount();
-    const uint64_t coarserBytes = mipTailBytes(m_image.width, m_image.height, levels) - m_image.byteCount();
-    const bool weigh = !hasOneAlpha(m_image, work.pool);
+    const uint64_t coarserBytes = mipTailBytes(m_width, m_height, levels) - image.byteCount();
+    const bool weigh = !hasOneAlpha(image, work.pool);
 
+    const auto texels = std::make_shared<Texels>();
+    texels->image = std::move(image);
     // Not value initialized, as every byte is written below
-    m_coarser.reset(new unsigned char[static_cast<size_t>(coarserBytes)]);
-    m_offsets.reserve(levels);
+    texels->coarser.reset(new unsigned char[static_cast<size_t>(coarserBytes)]);
 
-    size_t offset = 0;
+    m_texels = texels;
+    m_levels.reserve(levels);
+    m_levels.push_back(texels->image.pixels.get());
+
+    unsigned char* destination = texels->coarser.get();
 
     for (uint32_t level = 1; level < levels; ++level)
     {
       if (work.isCancelled())
       {
-        m_image.pixels.reset();
+        clear();
         return;
       }
 
-      m_offsets.push_back(offset);
-      makeLevel(level, encoding, weigh, work.pool);
+      makeLevel(level, encoding, weigh, work.pool, destination);
+      m_levels.push_back(destination);
 
-      offset += static_cast<size_t>(mipExtent(m_image.width, level)) * mipExtent(m_image.height, level) *
-                s_mipTexelBytes;
+      destination += mipLevelBytes(m_width, m_height, level);
     }
+  }
+
+  void MipChain::clear()
+  {
+    m_texels.reset();
+    m_levels.clear();
   }
 
   void MipChain::makeLevel(const uint32_t level,
                            const MipEncoding encoding,
                            const bool weighColorByAlpha,
-                           JobPool* pool)
+                           JobPool* pool,
+                           unsigned char* destination) const
   {
     const unsigned char* source = getLevel(level - 1);
-    unsigned char* destination = m_coarser.get() + m_offsets[level - 1];
-    const uint32_t width = mipExtent(m_image.width, level - 1);
-    const uint32_t height = mipExtent(m_image.height, level - 1);
-    const size_t rowBytes = static_cast<size_t>(mipExtent(m_image.width, level)) * s_mipTexelBytes;
+    const uint32_t width = mipExtent(m_width, level - 1);
+    const uint32_t height = mipExtent(m_height, level - 1);
+    const size_t rowBytes = static_cast<size_t>(mipExtent(m_width, level)) * s_mipTexelBytes;
 
-    forEachBand(pool, mipExtent(m_image.height, level), rowBytes, [&](const MipRowRange rows) {
+    forEachBand(pool, mipExtent(m_height, level), rowBytes, [&](const MipRowRange rows) {
       downsampleMip(source, width, height, encoding, weighColorByAlpha, rows, destination);
     });
   }
 
   bool MipChain::empty() const
   {
-    return !m_image.pixels;
+    return m_levels.empty();
   }
 
   uint32_t MipChain::getWidth() const
   {
-    return m_image.width;
+    return m_width;
   }
 
   uint32_t MipChain::getHeight() const
   {
-    return m_image.height;
+    return m_height;
   }
 
   uint32_t MipChain::getLevelCount() const
   {
-    return mipLevelCount(m_image.width, m_image.height);
+    return mipLevelCount(m_width, m_height);
+  }
+
+  uint32_t MipChain::getFinestLevel() const
+  {
+    return m_finestLevel;
   }
 
   const unsigned char* MipChain::getLevel(const uint32_t level) const
   {
-    return level == 0 ? m_image.pixels.get() : m_coarser.get() + m_offsets[level - 1];
+    return m_levels[level - m_finestLevel];
+  }
+
+  uint64_t MipChain::byteCount() const
+  {
+    const auto count = static_cast<uint32_t>(m_levels.size());
+    const uint32_t coarser = getLevelCount() - m_finestLevel - count;
+
+    return mipTailBytes(m_width, m_height, coarser + count) - mipTailBytes(m_width, m_height, coarser);
+  }
+
+  std::shared_ptr<const void> MipChain::getOwner() const
+  {
+    return m_texels;
   }
 
   MipChain loadMipChain(const TextureSource& source,
@@ -455,14 +513,25 @@ namespace vke {
       return {};
     }
 
-    ImageFile image = loadImageFile(source.path, maxDimension);
+    // Of the file before it is read
+    const std::optional<CacheKey> key = source.cache ? mipCacheKey(source.path, encoding) : std::nullopt;
 
-    if (source.width != 0 && (image.width != source.width || image.height != source.height))
+    if (MipChain cached = key ? readCachedMips(source, *key, maxDimension, work.needed) : MipChain {}; !cached.empty())
     {
-      throw std::runtime_error("Image " + source.path + " no longer has the size it was loaded with");
+      return cached;
     }
 
-    return { std::move(image), encoding, work };
+    ImageFile image = loadImageFile(source.path, maxDimension);
+    requireSize(source, image.width, image.height);
+
+    MipChain chain(std::move(image), encoding, work);
+
+    if (key && !chain.empty())
+    {
+      cacheMips(source, *key, encoding, chain);
+    }
+
+    return chain;
   }
 
 } // namespace vke

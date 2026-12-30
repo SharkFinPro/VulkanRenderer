@@ -7,6 +7,7 @@
 // --camera X,Y,Z     the camera's starting position
 // --slide            moves the camera by a small fixed step each frame, to see shimmer
 // --frames N         runs N frames, prints the GPU time of the "Trace" span after a warm-up, and exits
+#include "../common/testConfig.h"
 #include <source/VulkanEngine.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Model.h>
@@ -255,7 +256,7 @@ namespace {
 
   void run(const Options& options)
   {
-    vke::VulkanEngine renderer(createConfig(options));
+    vke::VulkanEngine renderer(testConfig(createConfig(options)));
 
     const auto view = renderer.getRenderingManager()->createView({
       .name = "Scene View",
@@ -293,9 +294,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     run(parseOptions(argc, argv));

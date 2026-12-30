@@ -12,16 +12,19 @@
 
 namespace vke {
 
+  class DerivedDataCache;
   class Model;
   class UploadQueue;
 
-  // Gives models their coarser levels of detail while they are drawn without: generated on the job pool, uploaded through
-  // the upload queue. Frame thread only. A job holds the model's geometry and the results queue, never the model, which
-  // the application may release at any time.
+  // Gives models their coarser levels of detail while they are drawn without: generated on the job pool, or read from
+  // the derived data cache there, and uploaded through the upload queue. Frame thread only. A job holds the model's
+  // geometry and the results queue, never the model, which the application may release at any time.
   class ModelLodBuilder {
   public:
+    // Without a cache every level is generated
     ModelLodBuilder(std::weak_ptr<JobPool> jobPool,
-                    std::shared_ptr<UploadQueue> uploadQueue);
+                    std::shared_ptr<UploadQueue> uploadQueue,
+                    std::shared_ptr<DerivedDataCache> cache);
 
     // Cancels the jobs that still run
     ~ModelLodBuilder();
@@ -36,8 +39,8 @@ namespace vke {
     // Off by default. While off no model is started on, but the ones added are remembered for when it is turned on.
     void setEnabled(bool enabled);
 
-    // Once per frame: uploads finished levels, as much of them as the upload queue's budget for a frame has room for, and
-    // starts further models
+    // Once per frame: uploads finished levels, as much of them as the upload queue's budget for a frame has room for,
+    // and starts further models
     void update();
 
     // Makes the jobs return early. For the engine's teardown, which waits for them.
@@ -60,6 +63,7 @@ namespace vke {
 
     std::weak_ptr<JobPool> m_jobPool;
     std::shared_ptr<UploadQueue> m_uploadQueue;
+    std::shared_ptr<DerivedDataCache> m_cache;
 
     // Shared with the jobs, which may outlive this
     std::shared_ptr<CompletionQueue<Result>> m_results;

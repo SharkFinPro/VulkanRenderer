@@ -12,6 +12,7 @@
 // --fog, --fog-density F, --fog-anisotropy F, --fog-ambient F, --taa, --taa-weight F as in the other apps
 #include "SkyPresets.h"
 #include "../common/gui.h"
+#include "../common/testConfig.h"
 #include <source/VulkanEngine.h>
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -369,7 +370,7 @@ namespace {
 
   void run(const Options& options)
   {
-    vke::VulkanEngine renderer(createConfig(options));
+    vke::VulkanEngine renderer(testConfig(createConfig(options)));
 
     const auto view = createSceneView(renderer, options);
     const auto secondView = options.secondView ? createSecondView(renderer, options) : nullptr;
@@ -403,9 +404,11 @@ namespace {
 
 } // namespace
 
-int main(const int argc,
+int main(int argc,
          char** argv)
 {
+  takeCacheFlag(argc, argv);
+
   try
   {
     run(parseOptions(argc, argv));

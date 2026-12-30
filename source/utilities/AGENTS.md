@@ -22,5 +22,6 @@ the home of the utility semantics below.
   finishes running jobs and discards queued ones; an idle pool blocks, so it costs nothing per frame. Submit many jobs a frame as one batch (`PrioritizedJob`).
 - `parallelFor` (`ParallelFor.h`, same test) splits work a thread waits for. The caller takes part, so it never depends on
   a free worker; it allocates, so it is not for per-frame paths.
+- `Hash64.h` is XXH64, for data on disk (`derivedDataCache` check): its results must never change.
 - `CompletionQueue` is the only route from a job to the GPU: jobs push results from any thread, the frame thread
   drains them at one known point per frame, and nothing a job produces is handed to Vulkan anywhere else.
