@@ -1,5 +1,6 @@
 #include "ModelLodCache.h"
 #include "components/assets/cache/DerivedDataCache.h"
+#include "components/assets/cache/LittleEndian.h"
 #include "utilities/Hash64.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
@@ -18,18 +19,6 @@ namespace vke {
 
     // The numbers of a level in the entry
     constexpr size_t s_levelNumbers = 3;
-
-    // Between their order in the entry, little endian, and the machine's
-    void swapToLittleEndian(const std::span<uint32_t> values)
-    {
-      if constexpr (std::endian::native != std::endian::little)
-      {
-        for (uint32_t& value : values)
-        {
-          value = (value >> 24) | ((value >> 8) & 0xFF00u) | ((value << 8) & 0xFF0000u) | (value << 24);
-        }
-      }
-    }
 
     [[nodiscard]] std::span<const unsigned char> bytesOf(const std::vector<uint32_t>& values)
     {

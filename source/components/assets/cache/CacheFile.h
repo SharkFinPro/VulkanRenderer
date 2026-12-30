@@ -30,12 +30,13 @@ namespace vke {
 
   inline constexpr uint32_t s_cacheFormatVersion = 1;
 
-  inline constexpr size_t s_maxCacheSections = 32;
+  inline constexpr size_t s_maxCacheSections = 33;
 
   // What an entry holds, and so what its info and sections mean
   enum class CacheKind : uint32_t {
     mipChain = 1,
-    modelLods = 2
+    modelLods = 2,
+    packedModel = 3
   };
 
   struct CacheKey {
