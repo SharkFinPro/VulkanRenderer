@@ -10,6 +10,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <exception>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -117,6 +119,20 @@ namespace {
 } // namespace
 
 namespace vke {
+
+  std::string absoluteModelPath(const std::string& path)
+  {
+    try
+    {
+      const std::u8string absolute = std::filesystem::absolute(std::u8string(path.begin(), path.end())).u8string();
+
+      return { absolute.begin(), absolute.end() };
+    }
+    catch (const std::exception&)
+    {
+      return path;
+    }
+  }
 
   ImportedModel importModel(const std::string& path,
                             const glm::quat orientation)

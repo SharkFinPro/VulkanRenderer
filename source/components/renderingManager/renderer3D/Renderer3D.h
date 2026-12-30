@@ -6,6 +6,7 @@
 #include "PickResult.h"
 #include "RayViewClasses.h"
 #include "SceneMembership.h"
+#include "SubmissionList.h"
 #include "PipelineParameters.h"
 #include "RayQueryShading.h"
 #include "components/assets/particleSystems/ParticleSystemSubmission.h"
@@ -32,6 +33,7 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace vke {
@@ -567,6 +569,17 @@ namespace vke {
 
     std::vector<SlotKey> m_slotKeys;
 
+    // Scratch of writeObjectTable, by submission: what the workers found for the part this thread does after them
+    std::vector<uint32_t> m_slotFlags;
+    std::vector<AlphaCutout> m_slotCutouts;
+    std::vector<float> m_slotLodScales;
+
+    // Scratch of the shadow lists: whether each candidate is in the cascade being built
+    std::vector<uint8_t> m_candidateVisible;
+
+    // Of m_renderObjectsToRenderFlattened. The slots of an object it holds twice share what they advance.
+    SubmissionList m_submissionList;
+
     LevelOfDetail m_levelOfDetail;
 
     // Scratch: the object table slots whose model has levels of detail to choose from, with what the choice needs.
@@ -674,6 +687,11 @@ namespace vke {
 
     std::vector<uint32_t> m_slotsByModel;
     std::vector<VolumeChunkRef> m_volumeChunkOrder;
+
+    // Scratch of sortDrawCandidates: the last frame's order, the slots it placed, and the chunks beside their keys
+    std::vector<uint32_t> m_previousSlotsByModel;
+    std::vector<uint8_t> m_slotPlaced;
+    std::vector<std::pair<DrawItem, VolumeChunkRef>> m_volumeChunkItems;
 
     // The displayed chunks of the submitted surfaces, unculled, for the ray tracer's TLAS; empty without ray tracing
     std::vector<TracedVolumeChunk> m_tracedVolumeChunks;
@@ -840,6 +858,27 @@ namespace vke {
                           uint32_t pickId,
                           AlphaCutout cutout);
 
+    // The part of writeObjectEntry that touches the object and its own slot alone, so slots of different objects are
+    // filled at once. Returns the entry's flags.
+    [[nodiscard]] uint32_t fillObjectEntry(ObjectData& entry,
+                                           glm::mat4* previousEntry,
+                                           const RenderObject& object,
+                                           uint32_t pickId,
+                                           AlphaCutout cutout,
+                                           SlotKey& key,
+                                           AABB& bounds) const;
+
+    // The rest of it, in slot order: the demand the slot's object makes and its place among the slots with levels.
+    // lodScaleSquared is lodScaleSquaredOf the object.
+    void noteSlot(uint32_t slot,
+                  const RenderObject& object,
+                  uint32_t flags,
+                  bool cutout,
+                  float lodScaleSquared);
+
+    // What selectLevels scales the object's levels by, or a negative value where it has none to choose from
+    [[nodiscard]] float lodScaleSquaredOf(const RenderObject& object) const;
+
     // Once for every view of the frame
     void updateOutlineColors(uint32_t currentFrame);
 
@@ -847,10 +886,11 @@ namespace vke {
     void prepareDemand(std::span<const RenderInfo> views,
                        bool rayTraced);
 
-    // Notes how finely the views show the textures of the object whose slot was written last (TextureDemand.h). By its
-    // distance alone, wherever it is: what a ray finds in a reflection or through glass is at least as far as in a
-    // straight line, and an object behind the camera may be turned to in the next frame.
-    void noteTextureDemand(const RenderObject& object,
+    // Notes how finely the views show the textures of the slot's object (TextureDemand.h). By its distance alone,
+    // wherever it is: what a ray finds in a reflection or through glass is at least as far as in a straight line, and an
+    // object behind the camera may be turned to in the next frame.
+    void noteTextureDemand(uint32_t slot,
+                           const RenderObject& object,
                            const glm::mat4& model,
                            bool cutout,
                            bool seen) const;
@@ -937,9 +977,6 @@ namespace vke {
                                          uint32_t offset,
                                          const Frustum& camera,
                                          ViewMask view);
-
-    // How a render submission is cut out, noting a cut-out object in m_alphaCutoutObjects, which the views' outline lists cut out by
-    [[nodiscard]] AlphaCutout collectAlphaCutout(uint32_t slot);
 
     // How an outlined object is cut out, with a cutoff of 0 for none
     [[nodiscard]] AlphaCutout outlineAlphaCutout(const RenderObject* object) const;

@@ -30,6 +30,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/Model.h
     components/assets/objects/ModelBuffers.cpp
     components/assets/objects/ModelBuffers.h
+    components/assets/objects/ModelFile.cpp
+    components/assets/objects/ModelFile.h
     components/assets/objects/ModelImport.cpp
     components/assets/objects/ModelImport.h
     components/assets/objects/ModelIOSystem.cpp
@@ -254,6 +256,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/Renderer3D.cpp
     components/renderingManager/renderer3D/Renderer3D.h
     components/renderingManager/renderer3D/SceneMembership.h
+    components/renderingManager/renderer3D/SubmissionList.h
     components/renderingManager/renderer3D/StaticShadowSet.h
 
       # Foliage
@@ -446,6 +449,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/JobPool.h
   utilities/LodSelection.h
   utilities/ParallelFor.h
+  utilities/ParallelRanges.h
   utilities/RequireArgument.h
   utilities/ShutdownRegistry.h
   utilities/TexelBlock.h

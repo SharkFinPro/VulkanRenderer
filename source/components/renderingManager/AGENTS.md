@@ -14,6 +14,7 @@ Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.m
 - `Renderer3D::updateSceneData` writes the object table and draw slots once per frame, for all views, before the
   first pass. A buffer cannot be replaced once commands using the set are recorded, so nothing may grow or swap one
   after that point.
+- `parallelRanges` loops (`fillObjectEntry`) write only their own slot and its object; shared or ordered work follows.
 - The engine creates no `View`; the application does (`RenderingManager::createView`). Views share the frame's
   per-frame buffers, so a uniform that depends on the camera is written per view by command
   (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording, and any other

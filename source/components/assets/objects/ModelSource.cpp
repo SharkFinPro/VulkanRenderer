@@ -5,27 +5,11 @@
 #include "components/assets/cache/DerivedDataCache.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
-#include <exception>
-#include <filesystem>
 #include <optional>
 #include <stdexcept>
 #include <utility>
 
 namespace vke {
-
-  std::string absoluteModelPath(const std::string& path)
-  {
-    try
-    {
-      const std::u8string absolute = std::filesystem::absolute(std::u8string(path.begin(), path.end())).u8string();
-
-      return { absolute.begin(), absolute.end() };
-    }
-    catch (const std::exception&)
-    {
-      return path;
-    }
-  }
 
   std::shared_ptr<const ModelGeometry> loadGeometry(const ModelSource& source)
   {

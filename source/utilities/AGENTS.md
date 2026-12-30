@@ -21,8 +21,14 @@ the home of the utility semantics below.
   `CancellationToken` is checked before a job starts; a throwing job is caught, counted and reported; the destructor
   finishes running jobs and discards queued ones; an idle pool blocks, so it costs nothing per frame. Submit many jobs a frame as one batch (`PrioritizedJob`).
 - `parallelFor` (`ParallelFor.h`, same test) splits work a thread waits for. The caller takes part, so it never depends on
-  a free worker; helpers go back to the queue every 2 ms, so jobs of a higher priority are not held up. It allocates,
-  so it is not for per-frame paths.
+  a free worker; helpers go back to the queue every 2 ms, so jobs of a higher priority are not held up. `work` must
+  not throw. Every call allocates (shared state and a job per helper), so it is not for per-draw paths, nor for
+  per-frame ones with little work.
+- `parallelRanges` (`ParallelRanges.h`, same test) is `parallelFor` over pieces of at most `grain` indices, at the
+  highest priority, for loops a frame waits for. Without a pool, or for a single piece, it calls `work` once on the
+  caller and allocates nothing, so a per-frame caller picks a grain above which the split pays for `parallelFor`'s
+  allocations. It catches what a piece throws and throws the first again after all have run. Pieces must not write the
+  same data.
 - `Hash64.h` is XXH64, for data on disk (`derivedDataCache` check): its results must never change.
 - `CompletionQueue` is the only route from a job to the GPU: jobs push results from any thread, the frame thread
   drains them at one known point per frame, and nothing a job produces is handed to Vulkan anywhere else.

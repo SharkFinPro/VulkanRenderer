@@ -546,6 +546,13 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - `Renderer3D::updateSceneData` writes all of them once per frame before the first pass, since a buffer can't be
   replaced once commands using the set are recorded. The camera and [sky](#sky) uniforms are the exception: they
   hold the current view's, recorded by command per view.
+- The table is write-combined memory, so nothing reads an entry back.
+- The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
+  frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
+  history. What depends on order (the cut-out list, texture demand, the level of detail slots) follows on the frame
+  thread in slot order. A list that holds one object more than once is filled by the frame thread alone, as its
+  slots share that state (`SubmissionList`, `sceneMembership` check). Each frame that splits this or the cascade
+  culling allocates the parallel loop's state and jobs (above the grains in `Renderer3D.cpp`).
 
 ## Texture transform
 
@@ -594,7 +601,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   by the system's `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
 - The shadow lists' render submissions and every list's volume chunks are cut from candidate orders sorted once per
   frame with the lists' own comparator (`sortDrawCandidates`, `drawsBefore`), so `buildDrawRuns` finds them in order
-  and only checks (it sorts anything else).
+  and only checks (it sorts anything else). The object candidates start in the last frame's order, which is found
+  sorted while no key changed; the order is total, so where they start never changes the result. Which of them a
+  directional cascade holds is tested on the workers too, and its list is then cut in order.
 
 ## View masks
 
@@ -853,9 +862,12 @@ both paths show the same background, and a ray traced frame with nothing to trac
   anisotropically. No hit shader calls `texture()`, which would read mip 0. Known limit: curved mirrors and glass do
   not widen or narrow the cone.
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
-  them, grow-only) and records the TLAS build into the frame's command buffer, so a steady scene allocates nothing and
+  them, grow-only) and records the TLAS build into the frame's command buffer, so a steady scene grows no buffer and
   never waits on the queue. It rewrites only the current frame's descriptor set
-  (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may still be in use.
+  (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may still be in use. The objects' instances are
+  filled on the `JobPool`'s free workers and the frame thread (above 1024 of them, which allocates the parallel loop's
+  state and jobs each frame), from BLAS device addresses that `Model` and `Mesh` ask for
+  once, when the structure is made.
 - A hit on an object reads its triangle from the model's own vertex and index buffers, the ones raster draws, so ray
   tracing keeps no copy of the geometry. Each object's `MeshInfo` (binding 5 of the ray tracing set, in the order of the
   TLAS instances) carries the two buffers' device addresses, read through `ModelVertexRef` and `IndexRef`

@@ -32,6 +32,8 @@ namespace vke {
     PooledMemory memory;
     vk::raii::Buffer buffer = nullptr;
     vk::raii::AccelerationStructureKHR handle = nullptr;
+    // Of the handle, asked of the device once when it is made: the TLAS names it for every instance, every frame
+    vk::DeviceAddress address = 0;
   };
 
   // What the GPU has of a model: all that draws and rays read. Another number of levels is another one of these, so

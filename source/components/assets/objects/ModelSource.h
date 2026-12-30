@@ -34,10 +34,6 @@ namespace vke {
     uint64_t contentName = 0;
   };
 
-  // The path with the working directory in it, so that it still names the file when that changes; UTF-8 both, as the
-  // importer takes it. As it was given where that is no path.
-  [[nodiscard]] std::string absoluteModelPath(const std::string& path);
-
   // The geometry as it was imported: from the cache if the source no longer has it, else from the file. Throws
   // std::runtime_error when the file cannot be read or holds another model by now. Any thread.
   [[nodiscard]] std::shared_ptr<const ModelGeometry> loadGeometry(const ModelSource& source);

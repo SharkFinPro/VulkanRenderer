@@ -1,5 +1,4 @@
 #include "Model.h"
-#include "ModelImport.h"
 #include "ModelLodCache.h"
 #include "components/assets/cache/DerivedDataCache.h"
 #include "components/commandBuffer/CommandBuffer.h"
@@ -10,7 +9,6 @@
 #include "components/uploadQueue/UploadQueue.h"
 #include "utilities/Buffers.h"
 #include "utilities/JobPool.h"
-#include "utilities/UvDensity.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -24,33 +22,6 @@ namespace vke {
     // About what a compacted acceleration structure takes for a triangle, before one was built
     constexpr uint64_t s_blasTriangleBytes = 48;
 
-    void requireTriangles(const std::span<const Vertex> vertices,
-                          const std::span<const uint32_t> indices)
-    {
-      if (vertices.empty())
-      {
-        throw std::invalid_argument("Model: no vertices");
-      }
-
-      if (indices.empty())
-      {
-        throw std::invalid_argument("Model: no indices");
-      }
-
-      if (indices.size() % 3 != 0)
-      {
-        throw std::invalid_argument("Model: index count is not a multiple of three");
-      }
-
-      for (const uint32_t index : indices)
-      {
-        if (index >= vertices.size())
-        {
-          throw std::invalid_argument("Model: index out of range");
-        }
-      }
-    }
-
   } // namespace
 
   Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -58,25 +29,30 @@ namespace vke {
                const char* path,
                const glm::vec3 rotation,
                const ModelLevelsNeeded& needed)
-    : DeviceObject(logicalDevice, ResourceKind::model)
-  {
-    loadModel(path, glm::quat(glm::radians(rotation)));
-
-    measureGeometry();
-
-    createBuffers(commandPool, needed);
-  }
+    : Model(logicalDevice, commandPool, readModelFile(path, glm::quat(glm::radians(rotation))), needed)
+  {}
 
   Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
                const vk::CommandPool& commandPool,
                const char* path,
                const glm::quat orientation,
                const ModelLevelsNeeded& needed)
+    : Model(logicalDevice, commandPool, readModelFile(path, glm::normalize(orientation)), needed)
+  {}
+
+  Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
+               const vk::CommandPool& commandPool,
+               ModelFile file,
+               const ModelLevelsNeeded& needed)
     : DeviceObject(logicalDevice, ResourceKind::model)
   {
-    loadModel(path, glm::normalize(orientation));
-
-    measureGeometry();
+    m_source.geometry = std::move(file.geometry);
+    m_source.path = std::move(file.path);
+    m_source.orientation = file.orientation;
+    m_doubleSided = file.doubleSided;
+    m_alphaCutoff = file.alphaCutoff;
+    m_bounds = file.bounds;
+    m_uvDensitySquared = file.uvDensitySquared;
 
     createBuffers(commandPool, needed);
   }
@@ -88,7 +64,7 @@ namespace vke {
                const ModelLevelsNeeded& needed)
     : DeviceObject(logicalDevice, ResourceKind::model)
   {
-    requireTriangles(vertices, indices);
+    requireTriangles(vertices, indices, "Model");
 
     m_source.geometry = std::make_shared<const ModelGeometry>(ModelGeometry {
       .vertices = { vertices.begin(), vertices.end() },
@@ -132,32 +108,12 @@ namespace vke {
     const ModelBuffers destroyed = std::exchange(m_buffers, {});
   }
 
-  void Model::loadModel(const char* path,
-                        const glm::quat orientation)
-  {
-    ImportedModel imported = importModel(path, orientation);
-    m_source.geometry = std::make_shared<const ModelGeometry>(ModelGeometry {
-      .vertices = std::move(imported.vertices),
-      .indices = std::move(imported.indices)
-    });
-    m_source.path = absoluteModelPath(path);
-    m_source.orientation = orientation;
-    m_doubleSided = imported.doubleSided;
-    m_alphaCutoff = imported.alphaCutoff;
-  }
-
   void Model::measureGeometry()
   {
-    const ModelGeometry& geometry = *m_source.geometry;
+    const ModelMeasures measures = measureModelGeometry(*m_source.geometry);
 
-    m_bounds = AABB {};
-
-    for (const Vertex& vertex : geometry.vertices)
-    {
-      m_bounds.expand(vertex.pos);
-    }
-
-    m_uvDensitySquared = leastUvDensitySquared<Vertex>(geometry.vertices, geometry.indices);
+    m_bounds = measures.bounds;
+    m_uvDensitySquared = measures.uvDensitySquared;
   }
 
   void Model::createBuffers(const vk::CommandPool commandPool,
@@ -719,6 +675,11 @@ namespace vke {
   vk::AccelerationStructureKHR Model::getBLAS() const
   {
     return *m_buffers.blas.handle;
+  }
+
+  vk::DeviceAddress Model::getBLASAddress() const
+  {
+    return m_buffers.blas.address;
   }
 
   uint32_t Model::getTracedTriangleCount() const

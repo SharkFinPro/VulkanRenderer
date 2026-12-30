@@ -15,6 +15,7 @@ namespace vke {
       m_material(std::move(material)),
       m_model(std::move(model))
   {
+    updateModelMatrix();
   }
 
   RenderObject::~RenderObject()
@@ -32,26 +33,31 @@ namespace vke {
   void RenderObject::setPosition(const glm::vec3 position)
   {
     m_position = position;
+    updateModelMatrix();
   }
 
   void RenderObject::setScale(const glm::vec3 scale)
   {
     m_scale = scale;
+    updateModelMatrix();
   }
 
   void RenderObject::setScale(const float scale)
   {
     m_scale = glm::vec3(scale);
+    updateModelMatrix();
   }
 
   void RenderObject::setOrientationEuler(const glm::vec3 orientation)
   {
     m_orientation = glm::quat(glm::radians(orientation));
+    updateModelMatrix();
   }
 
   void RenderObject::setOrientationQuat(const glm::quat orientation)
   {
     m_orientation = glm::normalize(orientation);
+    updateModelMatrix();
   }
 
   glm::vec3 RenderObject::getPosition() const
@@ -96,11 +102,14 @@ namespace vke {
 
   glm::mat4 RenderObject::getModelMatrix() const
   {
-    const glm::mat4 model = glm::translate(glm::mat4(1.0f), m_position)
-                            * glm::mat4(m_orientation)
-                            * glm::scale(glm::mat4(1.0f), m_scale);
+    return m_modelMatrix;
+  }
 
-    return model;
+  void RenderObject::updateModelMatrix()
+  {
+    m_modelMatrix = glm::translate(glm::mat4(1.0f), m_position)
+                    * glm::mat4(m_orientation)
+                    * glm::scale(glm::mat4(1.0f), m_scale);
   }
 
   const std::shared_ptr<Texture>& RenderObject::getTexture() const

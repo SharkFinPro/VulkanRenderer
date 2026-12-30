@@ -11,6 +11,7 @@
 #include <memory>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 // Which traced objects are still enough to share one shadow BLAS in world space, so that shadow rays do not walk many
@@ -48,7 +49,12 @@ namespace vke {
     [[nodiscard]] bool update(const std::span<const Caster> casters)
     {
       ++m_frame;
+
+      // The last update's casters, which track asks before the map
+      std::swap(m_current, m_previous);
+      std::swap(m_currentObjects, m_previousObjects);
       m_current.clear();
+      m_currentObjects.clear();
 
       bool removed = false;
 
@@ -107,8 +113,21 @@ namespace vke {
     // Brings the caster's entry up to date; true when that took it out of the merged set
     [[nodiscard]] bool track(const Caster& caster)
     {
-      auto [found, inserted] = m_entries.try_emplace(caster.object);
-      Entry& entry = found->second;
+      // A frame's casters mostly come in the last one's order, which saves looking each up. Every entry of the last
+      // update was seen in it, so forgetUnseen erased none of them.
+      const size_t index = m_current.size();
+      const bool sameAsBefore = index < m_previous.size() && m_previousObjects[index] == caster.object;
+      Entry* known = sameAsBefore ? m_previous[index] : nullptr;
+      bool inserted = false;
+
+      if (!known)
+      {
+        const auto [found, emplaced] = m_entries.try_emplace(caster.object);
+        known = &found->second;
+        inserted = emplaced;
+      }
+
+      Entry& entry = *known;
       bool removed = false;
 
       // A new object at a released one's address is not the old one
@@ -147,6 +166,7 @@ namespace vke {
 
       entry.seenFrame = m_frame;
       m_current.push_back(&entry);
+      m_currentObjects.push_back(caster.object);
 
       return removed;
     }
@@ -288,6 +308,10 @@ namespace vke {
     // Node based, so the pointers in m_current survive insertions and the erasing of other entries
     std::unordered_map<const void*, Entry> m_entries;
     std::vector<Entry*> m_current;
+    // The object of each of m_current, and both lists as the update before left them
+    std::vector<const void*> m_currentObjects;
+    std::vector<Entry*> m_previous;
+    std::vector<const void*> m_previousObjects;
 
     uint64_t m_frame = 0;
     uint64_t m_lastRebuild = 0;

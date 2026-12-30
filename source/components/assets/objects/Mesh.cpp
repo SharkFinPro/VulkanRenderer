@@ -232,6 +232,9 @@ namespace vke {
 
     m_resources.blas = logicalDevice->createAccelerationStructure(accelerationStructureCreateInfo);
 
+    const vk::AccelerationStructureDeviceAddressInfoKHR addressInfo { .accelerationStructure = *m_resources.blas };
+    m_resources.blasAddress = logicalDevice->getAccelerationStructureDeviceAddress(&addressInfo);
+
     UploadBlasBuild build;
     build.vertexAddress = vertexAddress;
     build.vertexStride = createInfo.vertexStride;
@@ -321,6 +324,11 @@ namespace vke {
   vk::AccelerationStructureKHR Mesh::getBLAS() const
   {
     return *m_resources.blas;
+  }
+
+  vk::DeviceAddress Mesh::getBLASAddress() const
+  {
+    return m_resources.blasAddress;
   }
 
   vk::Buffer Mesh::getVertexBuffer() const

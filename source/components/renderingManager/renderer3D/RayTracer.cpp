@@ -19,6 +19,7 @@
 #include "components/profiler/Profiler.h"
 #include "components/renderingManager/Deferred.h"
 #include "utilities/Buffers.h"
+#include "utilities/ParallelRanges.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/matrix.hpp>
 #include <algorithm>
@@ -51,6 +52,9 @@ namespace vke {
     // reallocate every frame at first.
     constexpr uint32_t s_minimumCapacity = 16;
 
+    // TLAS instances a worker fills at a time
+    constexpr uint32_t s_instanceGrain = 1024;
+
     uint32_t growCapacity(const size_t count)
     {
       return std::bit_ceil(std::max(static_cast<uint32_t>(count), s_minimumCapacity));
@@ -75,6 +79,7 @@ namespace vke {
                        const vk::DescriptorPool descriptorPool,
                        std::shared_ptr<UniformBuffer> skyUniform)
     : m_logicalDevice(std::move(logicalDevice)),
+      m_jobPool(assetManager->getJobPool()),
       m_skyUniform(std::move(skyUniform))
   {
     const uint32_t textureCapacity = m_logicalDevice->getPhysicalDevice()->getRayTracingTextureCapacity();
@@ -470,7 +475,7 @@ namespace vke {
 
     for (const TracedVolumeChunk& chunk : volumeChunks)
     {
-      instances[instanceIndex] = makeInstance(chunk.modelMatrix, chunk.mesh->getBLAS(), chunkIndex, 2,
+      instances[instanceIndex] = makeInstance(chunk.modelMatrix, chunk.mesh->getBLASAddress(), chunkIndex, 2,
                                               chunk.instanceMask,
                                               vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable | opaque);
 
@@ -511,27 +516,35 @@ namespace vke {
                                           const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
                                           const std::span<const uint32_t> objectInstanceMasks) const
   {
-    for (uint32_t i = 0; i < renderObjects.size(); ++i)
-    {
-      const auto& renderObject = renderObjects[i];
+    // Each instance is written from its own object alone, into memory nothing reads back
+    const std::shared_ptr<JobPool> pool = m_jobPool.lock();
 
-      // A merged caster casts its shadows from the static shadow BLAS instead
-      const uint32_t mask = isStaticShadowCaster(i)
-        ? objectInstanceMasks[i] & ~s_shadowCasterInstanceMask
-        : objectInstanceMasks[i];
+    const auto count = static_cast<uint32_t>(renderObjects.size());
 
-      // Only a cut-out object's hits are candidates, which the any hit shader and the ray queries test against its
-      // alpha. Both faces of a two-sided object are hit by the rays that cull back faces.
-      vk::GeometryInstanceFlagsKHR flags = m_objectAlphaCutoffs[i] > 0.0f
-        ? vk::GeometryInstanceFlagBitsKHR::eForceNoOpaque
-        : vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
-      if (renderObject->isTwoSided())
+    parallelRanges(pool.get(), count, s_instanceGrain, [&](const uint32_t begin, const uint32_t end) {
+      for (uint32_t i = begin; i < end; ++i)
       {
-        flags |= vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable;
-      }
+        const auto& renderObject = renderObjects[i];
 
-      instances[i] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLAS(), i, 0, mask, flags);
-    }
+        // A merged caster casts its shadows from the static shadow BLAS instead
+        const uint32_t mask = isStaticShadowCaster(i)
+          ? objectInstanceMasks[i] & ~s_shadowCasterInstanceMask
+          : objectInstanceMasks[i];
+
+        // Only a cut-out object's hits are candidates, which the any hit shader and the ray queries test against its
+        // alpha. Both faces of a two-sided object are hit by the rays that cull back faces.
+        vk::GeometryInstanceFlagsKHR flags = m_objectAlphaCutoffs[i] > 0.0f
+          ? vk::GeometryInstanceFlagBitsKHR::eForceNoOpaque
+          : vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
+        if (renderObject->isTwoSided())
+        {
+          flags |= vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable;
+        }
+
+        instances[i] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLASAddress(), i, 0,
+                                    mask, flags);
+      }
+    });
   }
 
   void RayTracer::setStaticShadowCasterMerging(const bool merges)
@@ -798,6 +811,18 @@ namespace vke {
       .accelerationStructure = blas
     };
 
+    return makeInstance(modelMatrix,
+                        m_logicalDevice->getAccelerationStructureDeviceAddress(&accelerationStructureDeviceAddressInfo),
+                        customIndex, hitGroupOffset, mask, flags);
+  }
+
+  vk::AccelerationStructureInstanceKHR RayTracer::makeInstance(const glm::mat4& modelMatrix,
+                                                               const vk::DeviceAddress blasAddress,
+                                                               const uint32_t customIndex,
+                                                               const uint32_t hitGroupOffset,
+                                                               const uint32_t mask,
+                                                               const vk::GeometryInstanceFlagsKHR flags)
+  {
     // Returned by value: assigning a braced list into the mapped element is ambiguous on GCC.
     return {
       .transform = toTransformMatrix(modelMatrix),
@@ -805,7 +830,7 @@ namespace vke {
       .mask = mask,
       .instanceShaderBindingTableRecordOffset = hitGroupOffset,
       .flags = static_cast<VkGeometryInstanceFlagsKHR>(flags),
-      .accelerationStructureReference = m_logicalDevice->getAccelerationStructureDeviceAddress(&accelerationStructureDeviceAddressInfo)
+      .accelerationStructureReference = blasAddress
     };
   }
 

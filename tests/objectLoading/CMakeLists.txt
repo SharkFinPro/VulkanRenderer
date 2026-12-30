@@ -9,6 +9,8 @@ add_executable(${PROJECT_NAME} main.cpp
   GeometryCheck.h
   MipCheck.cpp
   MipCheck.h
+  ModelFileCheck.cpp
+  ModelFileCheck.h
   ResidencyCheck.cpp
   ResidencyCheck.h
   TexelCheck.cpp

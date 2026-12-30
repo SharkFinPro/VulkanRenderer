@@ -204,6 +204,50 @@ namespace {
     check(set.isMerged(3), "the still caster stays merged");
   }
 
+  // Casters are found again wherever a frame puts them, though the order of the frame before is tried first
+  void checkReordered()
+  {
+    StaticShadowSet set;
+    const Object a;
+    Object uncast;
+    uncast.casts = false;
+    Object c;
+    c.matrix[3][0] = 5.0f;
+
+    settle(set, { &a, &uncast, &c });
+    check(set.isMerged(0) && !set.isMerged(1) && set.isMerged(2), "merged before reordering");
+
+    check(!update(set, { &uncast, &c, &a }), "reordering the casters rebuilds nothing");
+    check(!set.isMerged(0) && set.isMerged(1) && set.isMerged(2), "each caster keeps its state when reordered");
+
+    check(!update(set, { &c, &a, &uncast }), "reordering again rebuilds nothing");
+    check(set.isMerged(0) && set.isMerged(1) && !set.isMerged(2), "the states follow the objects");
+
+    c.matrix[3][0] = 6.0f;
+    check(update(set, { &a, &c, &uncast }), "a caster that moves as it changes place rebuilds at once");
+    check(set.isMerged(0) && !set.isMerged(1) && !set.isMerged(2), "only the moved one left");
+  }
+
+  void checkReturningInAnotherOrder()
+  {
+    StaticShadowSet set;
+    const Object a;
+    const Object b;
+    Object uncast;
+    uncast.casts = false;
+
+    settle(set, { &a, &b, &uncast });
+    check(update(set, { &a, &uncast }), "a merged caster that leaves the list rebuilds at once");
+    check(set.isMerged(0) && !set.isMerged(1), "the casters that stay keep their state");
+
+    check(!update(set, { &uncast, &b, &a }), "its return in another order rebuilds nothing");
+    check(!set.isMerged(0) && !set.isMerged(1) && set.isMerged(2),
+          "the returned caster is restless, the others are not");
+
+    run(set, { &b, &a, &uncast }, 3 * s_settle);
+    check(!set.isMerged(0) && set.isMerged(1) && !set.isMerged(2), "and stays so");
+  }
+
   void checkHidden()
   {
     StaticShadowSet set;
@@ -367,6 +411,8 @@ int main()
   checkDebounce();
   checkBurst();
   checkLeaving();
+  checkReordered();
+  checkReturningInAnotherOrder();
   checkHidden();
   checkReusedAddress();
   checkDestroyed();
