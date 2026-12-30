@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <optional>
 
 namespace vke {
 
@@ -26,8 +27,8 @@ namespace vke {
       { 0xF4, 0xF4, 0x80, 0x8F, 4 }
     }};
 
-    // Decodes the character starting at index, which it moves past the bytes it used.
-    uint32_t decodeCharacter(const std::string_view bytes, size_t& index)
+    // Decodes the character starting at index, which it moves past the bytes it used. Nothing if they are ill-formed.
+    std::optional<uint32_t> decodeCharacter(const std::string_view bytes, size_t& index)
     {
       const auto lead = static_cast<uint8_t>(bytes[index++]);
 
@@ -42,7 +43,7 @@ namespace vke {
 
       if (sequence == utf8Sequences.end())
       {
-        return replacementCharacter;
+        return std::nullopt;
       }
 
       uint32_t codepoint = lead & (0x7Fu >> sequence->length);
@@ -53,14 +54,14 @@ namespace vke {
       {
         if (index >= bytes.size())
         {
-          return replacementCharacter;
+          return std::nullopt;
         }
 
         const auto byte = static_cast<uint8_t>(bytes[index]);
 
         if (byte < minimum || byte > maximum)
         {
-          return replacementCharacter;
+          return std::nullopt;
         }
 
         codepoint = (codepoint << 6) | (byte & 0x3Fu);
@@ -83,10 +84,23 @@ namespace vke {
 
     while (index < utf8String.size())
     {
-      codepoints.push_back(decodeCharacter(utf8String, index));
+      codepoints.push_back(decodeCharacter(utf8String, index).value_or(replacementCharacter));
     }
 
     return codepoints;
+  }
+
+  bool isValidUTF8(const std::string_view bytes)
+  {
+    for (size_t index = 0; index < bytes.size();)
+    {
+      if (!decodeCharacter(bytes, index))
+      {
+        return false;
+      }
+    }
+
+    return true;
   }
 
 } // vke

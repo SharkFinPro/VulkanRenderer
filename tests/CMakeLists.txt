@@ -128,6 +128,10 @@ add_subdirectory(modelImport)
 add_test(NAME modelImport COMMAND modelImport)
 add_dependencies(build_all modelImport)
 
+add_subdirectory(modelReferences)
+add_test(NAME modelReferences COMMAND modelReferences)
+add_dependencies(build_all modelReferences)
+
 add_subdirectory(particleBounds)
 add_test(NAME particleBounds COMMAND particleBounds)
 add_dependencies(build_all particleBounds)

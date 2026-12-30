@@ -32,6 +32,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/ModelBuffers.h
     components/assets/objects/ModelImport.cpp
     components/assets/objects/ModelImport.h
+    components/assets/objects/ModelIOSystem.cpp
+    components/assets/objects/ModelIOSystem.h
     components/assets/objects/ModelLevels.cpp
     components/assets/objects/ModelLevels.h
     components/assets/objects/ModelLod.cpp
@@ -40,6 +42,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/ModelLodBuilder.h
     components/assets/objects/ModelLodCache.cpp
     components/assets/objects/ModelLodCache.h
+    components/assets/objects/ModelReference.cpp
+    components/assets/objects/ModelReference.h
     components/assets/objects/ModelSource.cpp
     components/assets/objects/ModelSource.h
     components/assets/objects/ModelStreamer.cpp
