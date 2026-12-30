@@ -25,6 +25,7 @@ uint32_t Device::load(const uint32_t resident,
   textures.resize(std::max<size_t>(textures.size(), index + 1));
   textures[index] = { .levels = levels, .resident = resident, .target = resident, .times = times };
   textures[index].alertAbove = planner.knownLevels(index);
+  m_converts = m_converts || times > 1;
   m_measured = used();
 
   return index;
@@ -48,8 +49,6 @@ void Device::loadScene(const uint32_t count)
 void Device::loadUnconverted(const uint32_t count,
                              const uint8_t times)
 {
-  m_converts = true;
-
   for (uint32_t i = 0; i < count; ++i)
   {
     uint32_t levels = allLevels;
@@ -61,6 +60,13 @@ void Device::loadUnconverted(const uint32_t count,
 
     load(levels, allLevels, times);
   }
+}
+
+int Device::unconverted() const
+{
+  return static_cast<int>(std::ranges::count_if(textures, [](const Texture& texture) {
+    return !texture.gone && texture.times > 1;
+  }));
 }
 
 void Device::convertAll()
@@ -373,7 +379,8 @@ void Device::makeImages()
 void Device::finishChange(Texture& texture)
 {
   const bool shrinks = texture.target < texture.resident;
-  const bool refused = !shrinks && texture.refuses != Failure::none;
+  const bool tooLarge = texture.imageBytes > largestImage;
+  const bool refused = !shrinks && (tooLarge || texture.refuses != Failure::none);
 
   m_freed.push_back({
     .bytes = refused ? texture.imageBytes : bytesOf(texture),
@@ -384,7 +391,7 @@ void Device::finishChange(Texture& texture)
 
   if (refused)
   {
-    texture.failure = texture.refuses;
+    texture.failure = tooLarge ? Failure::memory : texture.refuses;
     return;
   }
 

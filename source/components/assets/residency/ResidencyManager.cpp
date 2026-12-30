@@ -440,9 +440,7 @@ namespace vke {
 
     // After those that lack levels, which get theirs compressed
     m_pendingTextures.look([this](const Texture2D& texture) {
-      m_planner.convert(texture.m_residencyIndex, *this);
-
-      return texture.awaitsCompression();
+      return m_planner.convert(texture.m_residencyIndex, *this);
     });
 
     m_statistics.awaitingCompression = static_cast<uint32_t>(m_pendingTextures.size());

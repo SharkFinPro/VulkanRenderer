@@ -188,22 +188,50 @@ namespace vke {
     return true;
   }
 
-  void ResidencyPlanner::convert(const uint32_t index,
+  bool ResidencyPlanner::convert(const uint32_t index,
                                  Assets& assets)
   {
     const Item& item = m_items[index];
 
-    if (item.gone || item.changing || item.residentTimes == 1 || m_frame < item.retryFrame)
+    if (item.changing)
     {
-      return;
+      return true;
+    }
+
+    if (item.gone || !isWorthConverting(item))
+    {
+      return false;
     }
 
     const uint64_t bytes = item.size.bytesOf(item.residentLevels);
+    const bool fits = fitsUnderWay(bytes, false) && fitsConversion(bytes) && m_underWay.size() < s_maxUnderWay;
 
-    if (fitsUnderWay(bytes, false) && fitsBeside(bytes) && m_underWay.size() < s_maxUnderWay)
+    if (fits && m_updates >= item.retryUpdate)
     {
       startChange(index, item.residentLevels, assets);
     }
+
+    return true;
+  }
+
+  bool ResidencyPlanner::isWorthConverting(const Item& item)
+  {
+    return item.residentBytes() - item.size.bytesOf(item.residentLevels) >= s_leastConversionBytes;
+  }
+
+  uint64_t ResidencyPlanner::bytesToConvert(const Item& item)
+  {
+    const bool expected = item.failures == 0 && isWorthConverting(item);
+
+    return expected ? item.targetBytes() - item.size.bytesOf(item.targetLevels) : 0;
+  }
+
+  UnconvertedLevels ResidencyPlanner::unconvertedLevels(const Item& item)
+  {
+    const bool stays = item.failures > 0 || !isWorthConverting(item);
+
+    return stays ? UnconvertedLevels { .count = item.residentLevels, .times = item.residentTimes }
+                 : UnconvertedLevels {};
   }
 
   uint64_t ResidencyPlanner::reclaim(const uint64_t bytes,
@@ -296,7 +324,7 @@ namespace vke {
 
   bool ResidencyPlanner::isStuck(const Item& item) const
   {
-    return item.stuck && m_frame < item.retryFrame;
+    return item.stuck && m_updates < item.retryUpdate;
   }
 
   uint32_t ResidencyPlanner::levelsKept(const Item& item,
@@ -427,11 +455,9 @@ namespace vke {
     m_statistics.shrunk = 0;
     m_statistics.refineBytes = 0;
 
-    if (decide)
-    {
-      ++m_frame;
-      m_settlingBytes[m_frame % s_settleFrames] = 0;
-    }
+    ++m_updates;
+    m_settlingBytes[m_updates % s_settleFrames] = 0;
+    m_frame += decide ? 1 : 0;
 
     followChanges(assets);
 
@@ -454,7 +480,7 @@ namespace vke {
 
     if (!m_idle || m_frame % s_idleInterval == 0)
     {
-      sweep(crowded || m_shedding || m_starvedBytes > 0 || m_lagging || m_sweep.lagging, assets);
+      sweep(crowded, assets);
     }
 
     if (!isShort())
@@ -463,15 +489,21 @@ namespace vke {
     }
   }
 
-  void ResidencyPlanner::sweep(const bool urgent,
+  bool ResidencyPlanner::isUrgent(const bool crowded) const
+  {
+    return crowded || m_shedding || m_starvedBytes > 0 || m_lagging || m_sweep.lagging;
+  }
+
+  void ResidencyPlanner::sweep(const bool crowded,
                                Assets& assets)
   {
     const auto count = static_cast<uint32_t>(m_items.size());
 
     m_sweep.next = std::min(m_sweep.next, count);
-    m_sweep.counted = m_sweep.next == 0 ? m_withheld > 0 || !fitsWhole() : m_sweep.counted;
+    // What is not converted may be too much though all would fit converted
+    m_sweep.counted = m_sweep.next == 0 ? m_withheld > 0 || crowded || !fitsWhole() : m_sweep.counted;
 
-    const uint32_t end = std::min(m_sweep.next + (urgent ? s_urgentSlice : s_slice), count);
+    const uint32_t end = std::min(m_sweep.next + (isUrgent(crowded) ? s_urgentSlice : s_slice), count);
 
     while (m_sweep.next < end)
     {
@@ -572,9 +604,13 @@ namespace vke {
       m_residentBytes = m_residentBytes - before + after;
     }
 
-    if (sample.residentLevels > item.residentLevels)
+    const bool gains = sample.residentLevels > item.residentLevels;
+
+    item.refinedFrame = gains ? m_frame : item.refinedFrame;
+
+    // Either took the source
+    if (gains || sample.residentTimes < item.residentTimes)
     {
-      item.refinedFrame = m_frame;
       forgetFailures(item);
     }
 
@@ -599,6 +635,11 @@ namespace vke {
     {
       waitToRetry(item, sample.failure);
     }
+    else if (item.residentTimes > 1 && !item.unreadable)
+    {
+      // It has fewer levels, for which there may be the memory that was missing
+      item.retryUpdate = 0;
+    }
   }
 
   void ResidencyPlanner::waitToRetry(Item& item,
@@ -609,7 +650,7 @@ namespace vke {
 
     const uint64_t delay = s_refineRetryFrames << std::min<uint32_t>(item.failures, 8);
 
-    item.retryFrame = m_frame + std::min(delay, s_longestRetryFrames);
+    item.retryUpdate = m_updates + std::min(delay, s_longestRetryFrames);
     item.failures = static_cast<uint8_t>(std::min(item.failures + 1, 8));
   }
 
@@ -618,14 +659,15 @@ namespace vke {
     item.unreadable = false;
     item.stuck = false;
     item.failures = 0;
-    item.retryFrame = 0;
+    item.retryUpdate = 0;
   }
 
   ResidencySize ResidencyPlanner::reachableSize(const Item& item)
   {
     ResidencySize size = item.size;
 
-    if (item.unreadable)
+    // More levels would come converted, which failed lately
+    if (item.unreadable || (item.residentTimes > 1 && item.failures > 0))
     {
       size.maxLevels = std::max(std::min(size.maxLevels, item.targetLevels), size.floorLevels);
     }
@@ -645,7 +687,7 @@ namespace vke {
 
   void ResidencyPlanner::settle(const uint64_t bytes)
   {
-    m_settlingBytes[m_frame % s_settleFrames] += bytes;
+    m_settlingBytes[m_updates % s_settleFrames] += bytes;
   }
 
   void ResidencyPlanner::visit(const uint32_t index,
@@ -673,15 +715,11 @@ namespace vke {
 
     item.demand.note(sample.demandedLevels, sample.seen, m_frame);
 
+    addToTotals(item);
+
     if (!isManaged(item))
     {
-      m_sweep.totals.addFixed(item.targetBytes());
       return;
-    }
-
-    if (m_sweep.counted)
-    {
-      m_sweep.totals.add(reachableSize(item), item.demand, leastLevels(item));
     }
 
     m_sweep.reduced += item.targetLevels < item.size.maxLevels ? 1 : 0;
@@ -693,6 +731,22 @@ namespace vke {
 
     addShrink(index);
     addRefine(index);
+  }
+
+  void ResidencyPlanner::addToTotals(const Item& item)
+  {
+    const uint64_t toConvert = bytesToConvert(item);
+
+    m_sweep.toConvert += toConvert;
+
+    if (!isManaged(item))
+    {
+      m_sweep.totals.addFixed(item.targetBytes() - toConvert);
+    }
+    else if (m_sweep.counted)
+    {
+      m_sweep.totals.add(reachableSize(item), item.demand, leastLevels(item), unconvertedLevels(item));
+    }
   }
 
   void ResidencyPlanner::addShrink(const uint32_t index)
@@ -761,7 +815,7 @@ namespace vke {
   bool ResidencyPlanner::mayRefine(const Item& item) const
   {
     // What nothing has drawn yet has what it came with
-    return isManaged(item) && !item.gone && !item.changing && !item.demand.fresh && m_frame >= item.retryFrame;
+    return isManaged(item) && !item.gone && !item.changing && !item.demand.fresh && m_updates >= item.retryUpdate;
   }
 
   void ResidencyPlanner::finishSweep(Assets& assets)
@@ -816,12 +870,14 @@ namespace vke {
   void ResidencyPlanner::shrink(const ResidencyMarks& marks,
                                 Assets& assets)
   {
-    const uint64_t expected = settledBytes();
+    // Conversions come first, as they take nothing that shows. What shows with levels missing does not wait for them.
+    const uint64_t settled = settledBytes();
+    const uint64_t expected = excess(settled, m_sweep.toConvert);
 
     m_shedding = expected > marks.high || (m_shedding && expected > marks.low);
 
     const bool any = shrinkBy(std::max({ m_shedding ? excess(expected, marks.low) : 0,
-                                         missing(m_starvedBytes, expected, marks.refine),
+                                         missing(m_starvedBytes, settled, marks.refine),
                                          missing(m_starvedPeakBytes, peakBytes(), m_memory.budgetBytes) }), 0, assets);
 
     // Nobody has anything to spare. Whoever has some later keeps it until use is above the high mark again.
@@ -830,7 +886,7 @@ namespace vke {
     // Those with two levels more than others that lack one share them
     if (!any)
     {
-      shrinkBy(missing(m_starvedExtraBytes, expected, marks.refine), 1, assets);
+      shrinkBy(missing(m_starvedExtraBytes, settled, marks.refine), 1, assets);
     }
   }
 
@@ -963,6 +1019,18 @@ namespace vke {
   bool ResidencyPlanner::fitsBeside(const uint64_t bytes) const
   {
     return peakBytes() + bytes <= m_memory.budgetBytes;
+  }
+
+  bool ResidencyPlanner::fitsConversion(const uint64_t bytes) const
+  {
+    // For a moment it takes what the asset takes converted, no more than losing a single level would
+    const uint64_t beside = m_changes.allocated + m_changes.coming;
+    const bool pastBudget = m_memory.usedBytes > m_memory.budgetBytes;
+    // Several would hold up what shows with levels missing
+    const bool several = pastBudget && m_statistics.belowDemand == 0;
+
+    return fitsBeside(bytes) || beside + (pastBudget ? 0 : settlingBytes()) == 0 ||
+           (several && beside + bytes <= s_maxBytesPastBudget);
   }
 
   void ResidencyPlanner::forget(const uint32_t index)

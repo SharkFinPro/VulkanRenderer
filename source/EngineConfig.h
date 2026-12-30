@@ -124,7 +124,9 @@ namespace vke {
       // Whether AssetManager::loadTexture's textures are compressed, which takes an eighth of the memory, or a quarter
       // with alpha, at the cost of slight errors in their colors. fast is worth it on a device without memory of its own
       // and for scenes that do not fit in the budget. A texture is drawn uncompressed until that is done in the
-      // background, or compressed from the start once the derived data cache has it. Without device support
+      // background, or compressed from the start once the derived data cache has it. It takes all of them, those that
+      // hold data (normals, masks, packed channels) and those shown through ImGui too, and the endpoints of its blocks
+      // have 5, 6 and 5 bits, which can tint a gray map slightly. Without device support
       // (GpuCapabilities::textureCompression) nothing is compressed: docs/architecture/resources.md, Texture compression.
       TextureCompression textureCompression = TextureCompression::none;
     } assets;

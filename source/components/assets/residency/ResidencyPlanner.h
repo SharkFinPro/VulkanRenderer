@@ -98,11 +98,12 @@ namespace vke {
       bool unreadable = false;
       // It could not even lose some without its source, so it counts with all it has
       bool stuck = false;
-      // In a row, each of which doubles the wait until retryFrame
+      // In a row, each of which doubles the wait until retryUpdate. Until one succeeds it counts as it is, unconverted.
       uint8_t failures = 0;
       // The last time it gained levels, 0 for never
       uint64_t refinedFrame = 0;
-      uint64_t retryFrame = 0;
+      // By the count of updates, as time passes for a failure whether demand is known or not
+      uint64_t retryUpdate = 0;
 
       [[nodiscard]] uint64_t residentBytes() const
       {
@@ -162,9 +163,11 @@ namespace vke {
                                Assets& assets);
 
     // Has an asset that takes more than its size says be converted, with the levels it has, if there is room for that
-    // beside what is under way: that of others which lack levels goes before it. The caller asks again until a sample
-    // says it takes no more, since a change may fail or lead elsewhere.
-    void convert(uint32_t index,
+    // beside what is under way: that of others which lack levels goes before it. Past the budget too, a few at a time,
+    // as it gives back more than it takes. Returns whether the caller is to ask again, since a change may fail or lead
+    // elsewhere: not for one that is converted, or holds so little that it is left to its next levels, which come
+    // converted.
+    bool convert(uint32_t index,
                  Assets& assets);
 
     // Takes levels away at once, between two updates, until there are bytes less or every asset it may take some from is
@@ -175,7 +178,7 @@ namespace vke {
                      Assets& assets);
 
     // Once per frame. Without decide, for a frame that says nothing about demand, it only follows the changes asked for
-    // and no time passes.
+    // and no time passes for demand.
     ResidencyStatistics update(const Memory& memory,
                                bool decide,
                                Assets& assets);
@@ -203,6 +206,12 @@ namespace vke {
     static constexpr uint64_t s_maxRefineBytes = 128ull * 1024 * 1024;
     static constexpr uint64_t s_smallRefineBytes = 4ull * 1024 * 1024;
 
+    // New images of all changes at once with which a conversion may begin past the budget, unless it is the only one
+    static constexpr uint64_t s_maxBytesPastBudget = 64ull * 1024 * 1024;
+
+    // A conversion that saves less is not worth reading the source for: the floor of a texture that nothing draws
+    static constexpr uint64_t s_leastConversionBytes = 32ull * 1024;
+
     // Frames from when an asset lost levels until their memory is certain to be back
     static constexpr size_t s_settleFrames = 8;
 
@@ -214,7 +223,9 @@ namespace vke {
 
     DemandAlerts m_alerts;
 
+    // Those that said something of demand, and all
     uint64_t m_frame = 0;
+    uint64_t m_updates = 0;
     Memory m_memory;
 
     // Of all assets: what they hold, and what they will once their changes are done
@@ -235,7 +246,7 @@ namespace vke {
 
     UnderWay m_changes;
 
-    // What changes that ended replaced, by frame
+    // What changes that ended replaced, by update
     std::array<uint64_t, s_settleFrames> m_settlingBytes {};
 
     bool m_idle = false;
@@ -256,6 +267,8 @@ namespace vke {
       // Whether the totals are of use: not while all levels of all assets fit
       bool counted = false;
       ResidencyTotals totals;
+      // What conversions that did not begin yet will give back
+      uint64_t toConvert = 0;
       uint32_t reduced = 0;
       uint32_t belowDemand = 0;
       uint32_t worstShortfall = 0;
@@ -337,14 +350,26 @@ namespace vke {
     // What an asset can have for now, which for one that cannot be read is what it has
     [[nodiscard]] static ResidencySize reachableSize(const Item& item);
 
+    // Whether it is to be converted with the levels it has
+    [[nodiscard]] static bool isWorthConverting(const Item& item);
+
+    // What it will give back by that, unless it is under way: nothing while there is no telling whether it succeeds
+    [[nodiscard]] static uint64_t bytesToConvert(const Item& item);
+
+    // What it holds that counts as it is
+    [[nodiscard]] static UnconvertedLevels unconvertedLevels(const Item& item);
+
     // The fewest levels it can have for now
     [[nodiscard]] static uint32_t leastLevels(const Item& item);
 
     // What the device frees within the next frames
     void settle(uint64_t bytes);
 
+    // Whether more is looked at in a frame than while all is well
+    [[nodiscard]] bool isUrgent(bool crowded) const;
+
     // Looks at the next few assets, and decides after the last
-    void sweep(bool urgent,
+    void sweep(bool crowded,
                Assets& assets);
 
     void visit(uint32_t index,
@@ -356,6 +381,9 @@ namespace vke {
 
     // Looks at those that were asked for more since they were looked at
     void visitAlerted(Assets& assets);
+
+    // Adds it to what all take
+    void addToTotals(const Item& item);
 
     void addShrink(uint32_t index);
     void addRefine(uint32_t index);
@@ -410,6 +438,9 @@ namespace vke {
 
     // Whether something of so many bytes can be made beside all that is there, within the budget
     [[nodiscard]] bool fitsBeside(uint64_t bytes) const;
+
+    // The same for what takes the place of something larger
+    [[nodiscard]] bool fitsConversion(uint64_t bytes) const;
 
     // Of what changes that ended replaced
     [[nodiscard]] uint64_t settlingBytes() const;

@@ -64,6 +64,8 @@ public:
   uint64_t spare = 0;
   // With 0 a texture gains levels in a fixed number of frames, however many others do
   uint64_t uploadBytesPerFrame = 0;
+  // Changes that need a larger image find no memory for it
+  uint64_t largestImage = UINT64_MAX;
 
   uint32_t load(uint32_t resident = allLevels,
                 uint32_t levels = allLevels,
@@ -75,6 +77,9 @@ public:
   // The same for textures that take so many times as much until they are converted
   void loadUnconverted(uint32_t count,
                        uint8_t times);
+
+  // How many are still to be converted
+  [[nodiscard]] int unconverted() const;
 
   // What ResidencyManager does for them after each update
   void convertAll();

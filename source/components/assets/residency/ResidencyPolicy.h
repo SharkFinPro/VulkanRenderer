@@ -185,6 +185,14 @@ namespace vke {
     return std::clamp<uint32_t>(ahead - std::min(ahead, without), size.floorLevels, size.maxLevels);
   }
 
+  // What an asset holds that is not converted, and stays so for now. Its other levels would come converted.
+  struct UnconvertedLevels {
+    // From the coarsest, 0 for none
+    uint32_t count = 0;
+    // As ResidencySample::residentTimes
+    uint32_t times = 1;
+  };
+
   // How many levels to ask for on the way to a goal. Most of the bytes are the last level's, so an asset that lacks
   // several gets the others first, which are there much sooner.
   [[nodiscard]] constexpr uint32_t refineStep(const uint32_t residentLevels,
@@ -198,11 +206,16 @@ namespace vke {
   public:
     void add(const ResidencySize& size,
              const HeldDemand& demand,
-             const uint32_t atLeast)
+             const uint32_t atLeast,
+             const UnconvertedLevels& unconverted = {})
     {
       for (uint32_t withheld = 0; withheld < m_bytes.size(); ++withheld)
       {
-        m_bytes[withheld] += size.bytesOf(std::max(residencyGoal(size, demand, withheld), atLeast));
+        const uint32_t levels = std::max(residencyGoal(size, demand, withheld), atLeast);
+        // Counted for more levels too, though they replace it, or withholding those would seem to free nothing
+        const uint64_t extra = size.bytesOf(std::min(levels, unconverted.count)) * (unconverted.times - 1);
+
+        m_bytes[withheld] += size.bytesOf(levels) + extra;
       }
     }
 

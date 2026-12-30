@@ -317,11 +317,13 @@ with it, on the GPU and in the derived data cache.
   texels. The file decides, not the use, which is unknown when it is loaded. Formats are UNORM, as the shaders decode
   nothing; `vulkanFormat` (`MipVulkanFormat.h`) has the sRGB ones for `MipEncoding::srgb`.
 - **What is not compressed.** Images of less than 64 KiB with their levels, which gain nothing in blocks of device
-  memory; volume palettes, whose arrays scale and mix textures of any size (a compressed one is read again
-  uncompressed); the leaves of the foliage, fonts, ImGui's own textures, cube maps, 3D textures and whatever the engine
-  writes or reads back. There are no normal maps in the engine: a texture that holds directions or data instead of
-  color would show the errors of BC1 more, and needs BC5 with shaders that make up its third coordinate. A role for it
-  belongs in `loadTexture`; until there is one, `fast` compresses all of them.
+  memory; levels that compression would make less than 32 KiB smaller, such as the floor of a texture nothing draws,
+  which is compressed with the levels it gains later; volume palettes, whose arrays scale and mix textures of any size
+  ([their own way](volume-surfaces.md#materials) of reading a compressed one); the leaves of the foliage, fonts, ImGui's
+  own textures, cube maps, 3D textures and whatever the engine writes or reads back. There are no normal maps in the
+  engine: a texture that holds directions or data instead of color, or a gray map, which endpoints of 5, 6 and 5 bits
+  can tint slightly, would show the errors of BC1 more. Normals need BC5 with shaders that make up its third coordinate.
+  A role for it belongs in `loadTexture`; until there is one, `fast` compresses all of them.
 - **Encoder.** `compressMips` (`BlockCompression.h`, the one translation unit with stb_dxt) compresses each level from
   its own RGBA texels. A block over the edge of a level, as in one of an odd size or of less than 4 texels, repeats the
   last row and column. It uses stb_dxt's normal mode: the high quality one gains 0.15 to 0.25 dB on the repository's
@@ -334,21 +336,28 @@ with it, on the GPU and in the derived data cache.
   follow. The levels are decoded a second time for that, since keeping them would take several times the memory of the
   result until the last texture is done. Conversions are read after everything that lacks levels, and about 64 MiB of
   them are under way at once.
-- **Loading within the budget.** Uncompressed levels are temporary, so they get no more than half of the memory budget
-  (`residencyInterimBytes`). Past that a texture starts with few levels, and its finer ones arrive compressed. So a
-  scene that fits only compressed loads without passing the budget, and looks coarse for the first seconds of the first
-  run. Its later runs find it in the cache.
+- **Loading within the budget.** Uncompressed levels are temporary, so while residency is on they get no more than half
+  of the memory budget (`residencyInterimBytes`); without it textures load whole. Past that half, a texture starts with
+  few levels, and its finer ones arrive compressed. So a scene that fits only compressed loads without passing the
+  budget, and looks coarse for the first seconds of the first run. Its later runs find it in the cache.
 - **Levels.** One that gains levels before it was converted gets all of them compressed. One that loses levels is copied
   as it is, since memory is wanted back at once, and converted later. The planner counts each texture with what it has
   now and with what it takes once converted (`ResidencySample::residentTimes`), so goals are set by the final size.
+- **Past the budget** converting comes before taking levels away, as it takes nothing that shows. The planner takes what
+  conversions will give back off what is in use, and only sheds the rest. A conversion needs room for the compressed
+  levels beside the uncompressed ones, no more than losing one level does. So it may start where nothing else fits:
+  alone, or past the budget for up to 64 MiB at a time while nothing shows with levels missing. If the device refuses
+  even that, levels go first and it asks again at once.
 - **When it fails**, because the file is gone or there is no memory, the texture stays uncompressed and complete, and
-  asks again as one that lacks levels does. A file that lost its opaqueness since it was loaded counts as failed.
+  asks again as one that lacks levels does, also while residency is off. Until it succeeds it counts with what it takes
+  uncompressed, so it loses levels if memory is short. A file that lost its opaqueness since it was loaded counts as
+  failed.
 - **Without device support** (`GpuCapabilities::textureCompression`: the feature `textureCompressionBC` and sampling,
   linear filtering and copies of the formats) everything stays RGBA8 and `AssetManager::getTextureCompression` returns
   `none`. Desktop devices have it, mobile ones often do not.
 - `FrameStatistics::memory.textureCompressedBytes` has what is compressed, `residency.awaitingCompression` how many are
   still to be, and `getTextureResidency` whether a texture is. `objectLoading --check-compression` checks all of this on
-  a device.
+  a device, and that each level there has the bytes the CPU makes of the file (`AssetManager::readTexture`).
 
 ### Texture residency
 
@@ -461,8 +470,8 @@ What still depends on the order:
 The defaults are the same on every device. For one without device memory of its own, where a budget is part of the
 system's memory and bandwidth is short, `maxTextureDimension = 2048`, or 1024 on a display of 1080 lines or fewer, is
 recommended, and [`textureCompression = fast`](#texture-compression), which also saves bandwidth: with both a texture of
-4096 x 4096 takes 0.7 MiB instead of 85. `FrameStatistics::residency` has the changes, the textures below their demand
-and the levels withheld.
+4096 x 4096 takes 2.7 MiB at 2048, or 0.7 at 1024, instead of 85. `FrameStatistics::residency` has the changes, the
+textures below their demand and the levels withheld.
 
 ### Descriptors of a texture
 
