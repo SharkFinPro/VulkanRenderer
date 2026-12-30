@@ -1,6 +1,12 @@
 # Components - UI and rendering components
 set(VULKAN_ENGINE_SOURCES_COMPONENTS
   # Asset Manager
+    # Derived data cache
+    components/assets/cache/CacheFile.cpp
+    components/assets/cache/CacheFile.h
+    components/assets/cache/DerivedDataCache.cpp
+    components/assets/cache/DerivedDataCache.h
+
     # Fonts
     components/assets/fonts/Font.cpp
     components/assets/fonts/Font.h
@@ -393,6 +399,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/FrameLimiter.h
   utilities/Frustum.cpp
   utilities/Frustum.h
+  utilities/Hash64.h
   utilities/Images.cpp
   utilities/Images.h
   utilities/JobPool.cpp
