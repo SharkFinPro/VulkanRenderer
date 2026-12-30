@@ -24,6 +24,9 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
 - Texture levels are made by `loadMipChain` (`textures/MipChain.h`) only, on any thread and free of the engine
   (`mipChain` check); a palette copies them, and scales only what is finer than a source. A `Texture2D`'s image has only
   its resident levels, so its size is `getResidentExtent`.
+- What `loadMipChain` or `generateModelLods` returns is kept on disk (`cache/`, `MipCache.h`, `ModelLodCache.h`). A
+  change to what either makes needs another `s_mipChainVersion` or `algorithmVersion`, or users keep the old result.
+  The cache stays free of the engine (`derivedDataCache` check), and no failure of it may reach a load.
 - A texture's image can be replaced between frames. Whatever keeps a descriptor of one compares `getImageVersion` and
   writes its frame slot's set again; the list of them is in the resources note. An id for ImGui is asked for each frame.
 - `Texture`'s destructor retires its image, view, sampler and ImGui set whatever used them last; keep new ones there.

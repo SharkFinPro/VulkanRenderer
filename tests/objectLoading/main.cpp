@@ -6,6 +6,7 @@
 #include <source/components/lighting/lights/SpotLight.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/AssetManager.h>
+#include <source/components/assets/cache/DerivedDataCache.h>
 #include <source/components/assets/objects/Mesh.h>
 #include <source/components/assets/objects/Model.h>
 #include <source/components/assets/particleSystems/ParticleSystem.h>
@@ -222,6 +223,10 @@ namespace {
     ok &= throwsLogicError("AssetManager::setResidentMips", [&held] {
       held.assets->setResidentMips(held.texture, 1);
     });
+
+    // Plain numbers, which stay readable
+    static_cast<void>(held.assets->getCacheStatistics());
+
     ok &= throwsLogicError("LightingManager::createPointLight", [&held] {
       static_cast<void>(held.lighting->createPointLight({ 0, 0, 0 }, { 1, 1, 1 }, 0.1f, 0.5f));
     });

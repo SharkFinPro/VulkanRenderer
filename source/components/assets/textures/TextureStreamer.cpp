@@ -35,9 +35,16 @@ namespace vke {
       return mipTailBytes(extent.width, extent.height, mipLevels);
     }
 
+    // How many levels a texture can have with those of the chain, which may lack the finest when the cache had it
+    [[nodiscard]] uint32_t reachableLevels(const MipChain& chain)
+    {
+      return chain.getLevelCount() - chain.getFinestLevel();
+    }
+
     // Leaves chain empty when the job was cancelled, or returns why there is none. The texture stays as it is then.
     [[nodiscard]] ResidentMipsStatus tryLoad(const TextureSource& source,
                                              const uint32_t maxDimension,
+                                             const MipsNeeded& needed,
                                              const CancellationToken& cancellation,
                                              MipChain& chain)
     {
@@ -45,7 +52,8 @@ namespace vke {
 
       try
       {
-        chain = loadMipChain(source, maxDimension, Texture2D::getEncoding(), { .cancellation = &cancellation });
+        chain = loadMipChain(source, maxDimension, Texture2D::getEncoding(),
+                             { .cancellation = &cancellation, .needed = needed });
 
         return ResidentMipsStatus::complete;
       }
@@ -377,15 +385,21 @@ namespace vke {
       return false;
     }
 
+    // More than was asked for when the cache was read may be asked for by now. What there is of it comes first, or
+    // requests that keep growing would get nowhere.
+    const uint32_t reachable = reachableLevels(change.decoded.chain);
+
     if (change.underWay == 0)
     {
-      if (!texture.beginChange(change.target))
+      const uint32_t levels = std::min(change.target, reachable);
+
+      if (!texture.beginChange(levels))
       {
         end(change, texture, ResidentMipsStatus::outOfMemory);
         return true;
       }
 
-      change.underWay = change.target;
+      change.underWay = levels;
     }
 
     // What the queue already holds goes first. The staging buffers are made and written here, so this bounds the
@@ -401,7 +415,7 @@ namespace vke {
     {
       change.stage = Stage::finishing;
 
-      if (change.underWay == change.target)
+      if (change.underWay == change.target || change.underWay == reachable)
       {
         free(change.decoded);
       }
@@ -452,11 +466,17 @@ namespace vke {
     // The pool drops a job it was told is cancelled without running it, so the job checks the token itself: every one
     // that runs reports a result, which is what makes room for the next
     pool.submit(Job([id = change.id, source = texture.getSource(), maxDimension = m_maxDimension,
+                     needed = MipsNeeded { .levels = change.target, .resident = texture.getResidentMipLevels() },
                      cancellation = change.cancellation, results = m_results, share = std::move(share)]() mutable {
       Result result;
       result.id = id;
       result.decoded.share = std::move(share);
-      result.failure = tryLoad(source, maxDimension, cancellation, result.decoded.chain);
+      result.failure = tryLoad(source, maxDimension, needed, cancellation, result.decoded.chain);
+
+      if (!result.decoded.chain.empty())
+      {
+        result.decoded.share.shrink(result.decoded.chain.byteCount());
+      }
 
       results->push(std::move(result));
     }), jobPriority);

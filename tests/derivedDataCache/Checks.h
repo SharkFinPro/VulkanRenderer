@@ -65,4 +65,12 @@ template <typename F>
   return best;
 }
 
+// The mip levels of textures in the cache, and what finding them costs beside making them
+void checkMipCache();
+void timeMipCache();
+
+// The same for the levels of detail of models
+void checkLodCache();
+void timeLodCache();
+
 #endif //VKE_DERIVEDDATACACHE_CHECKS_H

@@ -109,7 +109,7 @@ namespace vke {
                                    const FoliagePipelineOptions& options)
     : m_transformUniform(std::make_shared<UniformBuffer>(logicalDevice, sizeof(ViewProjectionUniform))),
       m_lightingDescriptorSet(lightingDescriptorSet),
-      m_texture(std::make_shared<Texture2D>(logicalDevice, *commandPool, options.texturePath.c_str(),
+      m_texture(std::make_shared<Texture2D>(logicalDevice, *commandPool, TextureSource { .path = options.texturePath },
                                             vk::SamplerAddressMode::eClampToEdge))
   {
     createDescriptorSet(logicalDevice, descriptorPool);

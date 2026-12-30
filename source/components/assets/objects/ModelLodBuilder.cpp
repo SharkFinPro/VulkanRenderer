@@ -1,5 +1,6 @@
 #include "ModelLodBuilder.h"
 #include "Model.h"
+#include "ModelLodCache.h"
 #include "components/uploadQueue/UploadQueue.h"
 #include "utilities/UploadSchedule.h"
 #include <algorithm>
@@ -32,12 +33,13 @@ namespace vke {
       return std::max<size_t>(pool.workerCount() / 2, 1);
     }
 
-    [[nodiscard]] ModelLods tryGenerate(const ModelGeometry& geometry,
-                                        const CancellationToken& cancellation)
+    [[nodiscard]] ModelLods tryLoad(const ModelGeometry& geometry,
+                                    DerivedDataCache* cache,
+                                    const CancellationToken& cancellation)
     {
       try
       {
-        return generateModelLods(geometry.vertices, geometry.indices, cancellation);
+        return loadModelLods(geometry.vertices, geometry.indices, cache, cancellation);
       }
       catch (const std::exception& e)
       {
@@ -51,9 +53,11 @@ namespace vke {
   } // namespace
 
   ModelLodBuilder::ModelLodBuilder(std::weak_ptr<JobPool> jobPool,
-                                   std::shared_ptr<UploadQueue> uploadQueue)
+                                   std::shared_ptr<UploadQueue> uploadQueue,
+                                   std::shared_ptr<DerivedDataCache> cache)
     : m_jobPool(std::move(jobPool)),
       m_uploadQueue(std::move(uploadQueue)),
+      m_cache(std::move(cache)),
       m_results(std::make_shared<CompletionQueue<Result>>())
   {
   }
@@ -146,8 +150,8 @@ namespace vke {
     // The pool drops a job it was told is cancelled without running it, so the job checks the token itself: every one
     // that runs reports a result, which is what ends the build
     pool.submit(Job([id = build.id, geometry = model->getGeometry(), cancellation = build.cancellation,
-                     results = m_results] {
-      results->push({ .id = id, .lods = tryGenerate(*geometry, cancellation) });
+                     results = m_results, cache = m_cache] {
+      results->push({ .id = id, .lods = tryLoad(*geometry, cache.get(), cancellation) });
     }), jobPriority);
 
     m_trianglesInFlight += build.triangles;

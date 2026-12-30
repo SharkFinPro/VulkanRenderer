@@ -29,6 +29,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/ModelLod.h
     components/assets/objects/ModelLodBuilder.cpp
     components/assets/objects/ModelLodBuilder.h
+    components/assets/objects/ModelLodCache.cpp
+    components/assets/objects/ModelLodCache.h
     components/assets/objects/RenderObject.cpp
     components/assets/objects/RenderObject.h
     components/assets/objects/VertexSnap.cpp
@@ -57,6 +59,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     # Textures
     components/assets/textures/ImageFile.cpp
     components/assets/textures/ImageFile.h
+    components/assets/textures/MipCache.cpp
+    components/assets/textures/MipCache.h
     components/assets/textures/MipChain.cpp
     components/assets/textures/MipChain.h
     components/assets/textures/MipStreaming.h

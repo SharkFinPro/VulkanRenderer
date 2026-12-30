@@ -2,7 +2,8 @@
 
 The root `AGENTS.md` summarizes this topic and links here. Read this file before changing the code it describes,
 and update it in the same change when that behavior moves. It covers `AssetManager`, materials, fonts, descriptor
-allocation, textures' mip levels, `Mesh` and the upload queue, device memory and deferred destruction.
+allocation, textures' mip levels, the derived data cache, `Mesh` and the upload queue, device memory and deferred
+destruction.
 
 ## AssetManager
 
@@ -208,7 +209,8 @@ allocation, textures' mip levels, `Mesh` and the upload queue, device memory and
 
 - How they are chosen and drawn is in [rendering.md](rendering.md#levels-of-detail). `generateModelLods`
   (`objects/ModelLod.h`, engine independent, headless test `modelLod`) makes them with meshoptimizer: one index list
-  for all of them over the model's own vertices, with each level's range and error, as plain data that could be stored.
+  for all of them over the model's own vertices, with each level's range and error, as plain data that the
+  [derived data cache](#derived-data-cache) stores.
   Each level is simplified from the one before to half its triangles, and the last is the one after which too few
   triangles go (`maxKeptShare`), which a limit on a step's error of a tenth of the model's size also causes, or the
   first below `s_minModelLodTriangles`.
@@ -229,6 +231,7 @@ allocation, textures' mip levels, `Mesh` and the upload queue, device memory and
   upload (`UploadRequest::completes`), and all levels are drawn from the frame after it was recorded. A model released
   between parts takes the rest with it. Memory is asked for with `MemoryRecovery::none`: without it for the buffer or a
   part's staging, what was made is retired and the model stays at level 0.
+- A job first looks for the levels in the cache (`loadModelLods`, `objects/ModelLodCache.h`), and stores what it made.
 - `VulkanEngine` cancels the builder before it destroys the `JobPool`, whose destructor waits for the running jobs. The
   token is read before each level, as the simplifier cannot be interrupted, so closing during the first level of a
   model of millions of triangles waits a few seconds.
@@ -244,8 +247,8 @@ fewer. The engine itself never asks.
 
 - `loadMipChain` (`textures/MipChain.h`, engine-independent, headless test `mipChain`) decodes the image and makes every
   level on the CPU, each from the one before. It is the one place a texture's texels come from, for the first load and
-  later ones, given a `TextureSource`: the file's path. So nothing is kept in memory once it is on the GPU, and a store
-  of finished levels would go in there.
+  later ones, given a `TextureSource`: the file's path, and the [derived data cache](#derived-data-cache) if there is
+  one. So nothing is kept in memory once it is on the GPU.
 - Level sizes are Vulkan's, halved and rounded down. A level is an area average, so an odd size weighs three texels
   instead of dropping one, and an image of one row or column is halved along the other.
 - The engine shades in the space textures are stored in (`eR8G8B8A8Unorm`, no decoding in any shader), so its textures
@@ -286,8 +289,9 @@ fewer. The engine itself never asks.
     the `UploadQueue`, coarsest first, in parts of whole rows no larger than its bytes per frame leave room for
     (`MipUploadCursor` in `UploadSchedule.h`, headless test `uploadSchedule`). A worker frees the decoded image, which
     takes milliseconds.
-  - A new request changes the one under way. A file being read or already decoded has every level, so it serves any
-    request for more than are resident. An image being filled is finished first when it is on the way to what is asked
+  - A new request changes the one under way. A file that was decoded has every level, so it serves any request for more
+    than are resident. Read from the cache, it has the levels that were asked for when the job started: what it has goes
+    up first, and another job reads the rest. An image being filled is finished first when it is on the way to what is asked
     for now (`isOnTheWay`), and else started over, so requests that change every frame still get somewhere.
   - A request for more levels fails for good when the file cannot be read or has another size, or there is no memory for
     the image or a part (`MemoryRecovery::none`): the texture stays as it was. One for fewer levels gives memory back, so
@@ -315,6 +319,57 @@ holder of a descriptor writes that slot's again when its version is old, and the
   device memory for it than its arrays and, where the texture is smaller than those, its finest level.
 
 Font atlases, cube maps, 3D textures and texture arrays always hold all they have.
+
+## Derived data cache
+
+`DerivedDataCache` (`assets/cache/`) keeps what is made from assets as files: the mip levels of 2D textures
+(`textures/MipCache.h`) and the levels of detail of models (`objects/ModelLodCache.h`). It changes how long things take,
+never what they are: the levels read are the bytes that would be made. Everything about it is engine independent and
+covered by the headless test `derivedDataCache` (`--time` prints what its steps cost).
+
+- **Where.** `EngineConfig::assets.cache` turns it off or names the directory. By default it is
+  `VulkanEngine/DerivedData` in `%LOCALAPPDATA%`, in `$XDG_CACHE_HOME` or `~/.cache`, or in `~/Library/Caches`, shared by
+  the user's applications. File names are hashes, so they tell nothing of the assets. Any of the files can be deleted at
+  any time.
+- **It never makes anything fail.** A directory that cannot be created means no cache. After the first write that fails
+  (a full disk, a directory that is read only) nothing more is stored in that run, and reading goes on. Either says so
+  in one line of the log. A damaged or foreign file counts as none, and is replaced.
+- **Keys.** An entry's name says what it is of and its stamp which state of that, so a changed asset replaces its own
+  entry instead of leaving one behind.
+  - A texture's name is its absolute path and `MipEncoding`, and its stamp the file's size and time of last change, read
+    before the file is, and `s_mipChainVersion`. So a file replaced by one of the same size *and* time is not noticed.
+    Reading the file to hash it would be, but takes as long as reading the levels does. After such a change, delete the
+    directory or touch the file.
+  - A model's name is a hash of the positions, normals, texture coordinates and indices, which are in memory anyway: 1.5
+    ms for 500,000 triangles, whose levels take 0.7 s to make. So models from files and `createModel` are stored alike,
+    and equal ones once. Its stamp is `modelLodVersion`: the simplifier's version, every constant, and a version of the
+    steps.
+  - **Change `s_mipChainVersion` (`MipChain.h`) or `algorithmVersion` (`ModelLod.cpp`) with anything that changes what is
+    made**, stb_image included.
+- **What is not stored.** Images of less than 64 KiB with their levels, and models of fewer than 2048 triangles: finding
+  a file takes about as long as making those. Also not cube maps, 3D textures, fonts and volume chunks.
+- **Format** (`CacheFile.h`). A header with a magic number, version, the key, four numbers for the kind and a table of
+  sections with a hash (XXH64, `utilities/Hash64.h`) each, itself hashed; then the sections. Integers are little endian.
+  Every size is held to the file's before anything is allocated, and the readers above it check that the sections are
+  levels of this texture or model, down to the range of each index. A mip chain's sections are its levels, coarsest
+  first, so the levels a texture lacks are one read, and only they are read and hashed. Its format number is there for
+  block compressed texels.
+- **Writing** goes to a temporary file beside the entry, which takes its place in one step. So several engines share a
+  directory: a reader finds the old entry or the new one, and of two writers the last one stays. Data is not forced to
+  the disk, since the hashes find what a power failure left out.
+- **Threads.** Entries are read where they are needed: a worker, or the frame thread in a blocking load. Everything else
+  is one job at a time at the lowest priority. Entries wait in memory to be written, sharing the texels with the upload,
+  up to 512 MiB or one larger entry; past that they are dropped (`CacheStatistics::entriesDropped`) and stored when they
+  are loaded another time. `AssetManager::cancelJobs` cancels it before the `JobPool` goes: what waits is dropped, and a
+  write that runs ends within 4 MiB.
+- **Size.** Past `maxBytes` the entries unused for longest are deleted until a tenth is free. A use is the file's time of
+  last change, which a job sets after a hit. The directory is listed once at startup and again when what was written
+  since makes it too large, never for a load. Several engines that write at once each count only their own, so together
+  they can pass the limit until the next listing.
+- `AssetManager::getCacheStatistics` has hits, misses and bytes.
+- Measured on a desktop with the files in the system's cache: 44 textures of 4096 x 4096 load in 1.6 s instead of 3.0 s
+  from uncompressed files, 64 PNGs of 1024 x 1024 in 0.17 s instead of 1.1 s, and the levels of 64 models of 500,000
+  triangles are ready after 0.3 s instead of 8 to 10 s. Reading 85 MiB takes about 31 ms, of which 6 ms are the hash.
 
 ## Mesh and the upload queue
 

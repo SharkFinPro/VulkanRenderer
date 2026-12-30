@@ -26,12 +26,12 @@ namespace vke {
 
   Texture2D::Texture2D(const std::shared_ptr<LogicalDevice>& logicalDevice,
                        const vk::CommandPool commandPool,
-                       const char* path,
+                       TextureSource source,
                        const vk::SamplerAddressMode samplerAddressMode,
                        const TextureResidency residency,
                        JobPool* jobPool)
     : Texture(logicalDevice, samplerAddressMode),
-      m_source{ .path = path }
+      m_source(std::move(source))
   {
     load(commandPool, residency, jobPool);
   }
@@ -126,7 +126,10 @@ namespace vke {
     const vk::PhysicalDeviceProperties properties = m_logicalDevice->getPhysicalDevice()->getDeviceProperties();
 
     const MipChain chain = loadMipChain(m_source, properties.limits.maxImageDimension2D, getEncoding(),
-                                        { .pool = jobPool });
+                                        {
+                                          .pool = jobPool,
+                                          .needed = { .levels = residency == TextureResidency::full ? s_allMips : 0 }
+                                        });
 
     m_source.width = chain.getWidth();
     m_source.height = chain.getHeight();

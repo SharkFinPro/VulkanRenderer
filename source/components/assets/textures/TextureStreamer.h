@@ -81,7 +81,7 @@ namespace vke {
       // The levels of the image being filled, 0 without one. When it is done and target is another, the next follows.
       uint32_t underWay = 0;
       Stage stage = Stage::waiting;
-      // Kept until all of target is enqueued
+      // Kept until all of target is enqueued, or all of it that it has. What it lacks of target is read after that.
       DecodedImage decoded;
       CancellationToken cancellation;
     };

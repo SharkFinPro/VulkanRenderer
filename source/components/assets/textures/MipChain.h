@@ -7,16 +7,23 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace vke {
 
+  class DerivedDataCache;
+
   // The mip levels of a 2D texture and which of them the GPU keeps, on the CPU. Engine independent: checked by the
   // mipChain headless test.
 
   inline constexpr uint32_t s_mipTexelBytes = 4;
+
+  // Of how files are decoded and levels are made: another for every change that gives other texels, a new stb_image
+  // included, since the levels made before are kept in the derived data cache (MipCache.h)
+  inline constexpr uint32_t s_mipChainVersion = 1;
 
   // The largest side of the finest level a texture never goes without
   inline constexpr uint32_t s_mipFloorExtent = 64;
@@ -53,6 +60,13 @@ namespace vke {
     return levels - finest;
   }
 
+  [[nodiscard]] constexpr uint64_t mipLevelBytes(const uint32_t width,
+                                                 const uint32_t height,
+                                                 const uint32_t level)
+  {
+    return static_cast<uint64_t>(mipExtent(width, level)) * mipExtent(height, level) * s_mipTexelBytes;
+  }
+
   // The bytes of the coarsest levelCount levels of a width x height texture's chain
   [[nodiscard]] constexpr uint64_t mipTailBytes(const uint32_t width,
                                                 const uint32_t height,
@@ -63,7 +77,7 @@ namespace vke {
 
     for (uint32_t level = levels - std::min(levelCount, levels); level < levels; ++level)
     {
-      bytes += static_cast<uint64_t>(mipExtent(width, level)) * mipExtent(height, level) * s_mipTexelBytes;
+      bytes += mipLevelBytes(width, height, level);
     }
 
     return bytes;
@@ -87,12 +101,24 @@ namespace vke {
                      MipRowRange rows,
                      unsigned char* destination);
 
+  inline constexpr uint32_t s_allMips = std::numeric_limits<uint32_t>::max();
+
+  // Which levels of a chain something needs, counted from the coarsest
+  struct MipsNeeded {
+    // At least those of the floor count, and at most all
+    uint32_t levels = s_allMips;
+    // Of them, the coarsest that it has already
+    uint32_t resident = 0;
+  };
+
   // How the levels of a chain are made
   struct MipWork {
     // Shares the work with the calling thread. Null: that does it alone, as on a worker, which has others beside it.
     JobPool* pool = nullptr;
     // Looked at before decoding and before each level. A decode that has begun runs to its end.
     const CancellationToken* cancellation = nullptr;
+    // A chain that was read from the cache has only these; one made from the image has every level
+    MipsNeeded needed;
 
     [[nodiscard]] bool isCancelled() const
     {
@@ -100,10 +126,23 @@ namespace vke {
     }
   };
 
-  // An image and the levels under it down to 1x1, tightly packed RGBA8. Move-only.
+  // Levels that follow each other, stored without gaps from the coarsest to the finest
+  struct StoredMips {
+    // Of level 0, which need not be there
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t finestLevel = 0;
+    uint32_t levelCount = 0;
+    std::unique_ptr<unsigned char[]> texels;
+  };
+
+  // An image and the levels under it down to 1x1, or some of these levels, tightly packed RGBA8. The texels never change,
+  // and copies share them.
   class MipChain {
   public:
     MipChain() = default;
+
+    explicit MipChain(StoredMips stored);
 
     // Colors are weighed by alpha unless the image has the same alpha everywhere. Empty when cancelled.
     MipChain(ImageFile image,
@@ -116,37 +155,62 @@ namespace vke {
 
     [[nodiscard]] uint32_t getHeight() const;
 
+    // Of the whole chain
     [[nodiscard]] uint32_t getLevelCount() const;
 
+    // The finest level that is there, 0 in a chain made from an image
+    [[nodiscard]] uint32_t getFinestLevel() const;
+
+    // Only for a level that is there
     [[nodiscard]] const unsigned char* getLevel(uint32_t level) const;
 
+    // Of the levels that are there
+    [[nodiscard]] uint64_t byteCount() const;
+
+    // Keeps the texels alive
+    [[nodiscard]] std::shared_ptr<const void> getOwner() const;
+
   private:
-    // Level 0, as decoded
-    ImageFile m_image;
+    struct Texels {
+      // Level 0, as decoded
+      ImageFile image;
 
-    // The others, one after another from level 1 on
-    std::unique_ptr<unsigned char[]> m_coarser;
+      // The others, one after another from level 1 on
+      std::unique_ptr<unsigned char[]> coarser;
+    };
 
-    // Where each of them starts in m_coarser
-    std::vector<size_t> m_offsets;
+    uint32_t m_width = 0;
+    uint32_t m_height = 0;
+    uint32_t m_finestLevel = 0;
+
+    std::shared_ptr<const void> m_texels;
+
+    // Of the levels that are there, from the finest on
+    std::vector<const unsigned char*> m_levels;
 
     void makeLevel(uint32_t level,
                    MipEncoding encoding,
                    bool weighColorByAlpha,
-                   JobPool* pool);
+                   JobPool* pool,
+                   unsigned char* destination) const;
+
+    void clear();
   };
 
   // Where a texture's levels come from when the GPU needs them again after they were dropped.
   struct TextureSource {
-    // The file it was loaded from, which is decoded again
+    // The file it was loaded from, which is decoded again unless the cache has its levels
     std::string path;
     // The size it must have, or 0 before it was read for the first time
     uint32_t width = 0;
     uint32_t height = 0;
+    // Null: the file is decoded every time
+    std::shared_ptr<DerivedDataCache> cache;
   };
 
-  // Reads the source and makes its levels; the one place textures get them from. May run on any thread. Throws as
-  // loadImageFile does, and std::runtime_error when the size is not the source's. Empty when cancelled.
+  // Reads the levels that are needed from the source's cache, or else its file and makes all of them, which it hands to
+  // the cache; the one place textures get them from. May run on any thread. Throws as loadImageFile does, and
+  // std::runtime_error when the size is not the source's. Empty when cancelled.
   [[nodiscard]] MipChain loadMipChain(const TextureSource& source,
                                       uint32_t maxDimension,
                                       MipEncoding encoding,

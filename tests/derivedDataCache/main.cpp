@@ -1,6 +1,6 @@
 // Headless checks of the derived data cache: its hash, the format of its files against every kind of damage, and the
-// store (concurrent use, failing writes, eviction).
-// No engine, no GPU: ctest runs this. All files are in a directory of its own under the system's temporary one,
+// store (concurrent use, failing writes, eviction). MipChecks.cpp and LodChecks.cpp check the textures' and models' use
+// of it. No engine, no GPU: ctest runs this. All files are in a directory of its own under the system's temporary one,
 // deleted at the end. derivedDataCache --time prints what its steps cost.
 #include "Checks.h"
 #include "source/components/assets/cache/CacheFile.h"
@@ -651,6 +651,9 @@ namespace {
     }) << " ms, read " << bestOf(7, [&] {
       static_cast<void>(readEntry(path, s_key));
     }) << " ms (" << (hashes != 0 ? "whole" : "empty") << ")\n";
+
+    timeMipCache();
+    timeLodCache();
   }
 
   void runChecks()
@@ -677,6 +680,8 @@ namespace {
     inDirectory("teardown", checkTeardown);
     inDirectory("eviction", checkEviction);
     inDirectory("limit", checkLimit);
+    checkMipCache();
+    checkLodCache();
   }
 
 } // namespace

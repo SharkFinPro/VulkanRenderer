@@ -1,16 +1,22 @@
 #include "ModelLod.h"
 #include "VertexSnap.h"
+#include "utilities/Hash64.h"
 #include "utilities/JobPool.h"
 #include <glm/vec3.hpp>
 #include <meshoptimizer.h>
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <utility>
 
 namespace vke {
 
   namespace {
+
+    // Of the steps from a mesh to its levels: another for every change that gives other ones. The simplifier's version and
+    // the values below count by themselves (modelLodVersion).
+    constexpr uint64_t algorithmVersion = 1;
 
     // A normal's three components, then the texture coordinate's two
     constexpr size_t attributeCount = 5;
@@ -172,6 +178,22 @@ namespace vke {
     appendLevels(mesh, weldIndices(mesh, indices), cancellation, lods);
 
     return lods;
+  }
+
+  uint64_t modelLodVersion()
+  {
+    Hash64 hash;
+    hash.update(algorithmVersion).update(MESHOPTIMIZER_VERSION).update(s_maxModelLods).update(s_minModelLodTriangles);
+
+    for (const float weight : attributeWeights)
+    {
+      hash.update(std::bit_cast<uint32_t>(weight));
+    }
+
+    return hash.update(std::bit_cast<uint64_t>(maxKeptShare))
+      .update(std::bit_cast<uint32_t>(maxRelativeError))
+      .update(std::bit_cast<uint32_t>(snapShare))
+      .digest();
   }
 
 } // namespace vke

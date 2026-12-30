@@ -415,6 +415,11 @@ namespace {
 
       second = vke::ByteShare(total, 7);
       check(*total == 17, "replacing one gives its bytes back");
+
+      second.shrink(8);
+      check(*total == 17, "a share does not grow");
+      second.shrink(3);
+      check(*total == 13, "but gives back what it does not need");
     }
 
     check(*total == 0, "all are given back");

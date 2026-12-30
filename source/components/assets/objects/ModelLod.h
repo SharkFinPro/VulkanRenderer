@@ -47,6 +47,10 @@ namespace vke {
                                             std::span<const uint32_t> indices,
                                             const CancellationToken& cancellation);
 
+  // Another number whenever the same mesh may get other levels: of the simplifier's version, the settings above and in
+  // ModelLod.cpp, and the steps in between. Levels made before are kept in the derived data cache (ModelLodCache.h).
+  [[nodiscard]] uint64_t modelLodVersion();
+
 } // namespace vke
 
 #endif //VKE_MODELLOD_H

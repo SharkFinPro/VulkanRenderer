@@ -18,7 +18,9 @@
 
 namespace vke {
 
+  struct CacheStatistics;
   class Cloud;
+  class DerivedDataCache;
   class DescriptorAllocator;
   class Font;
   class JobPool;
@@ -67,9 +69,11 @@ namespace vke {
   // A null pointer argument throws std::invalid_argument, except to release().
   class AssetManager final : public DeviceObject {
   public:
+    // Without a cache everything is made from the asset files each time
     AssetManager(std::shared_ptr<LogicalDevice> logicalDevice,
                  std::shared_ptr<UploadQueue> uploadQueue,
-                 const std::shared_ptr<JobPool>& jobPool);
+                 const std::shared_ptr<JobPool>& jobPool,
+                 std::shared_ptr<DerivedDataCache> cache);
 
     ~AssetManager() override;
 
@@ -163,6 +167,10 @@ namespace vke {
     // decoding an image or making a level.
     void cancelJobs() const;
 
+    // What the derived data cache (EngineConfig::Assets::Cache) did so far; all zero without one. At any time, after
+    // shutdown() too.
+    [[nodiscard]] CacheStatistics getCacheStatistics() const;
+
     // Called by the engine at the end of each frame and before teardown. Hands every released resource nothing
     // else holds to the logical device's deferred destruction; returns whether it handed over any.
     bool destroyReleasedResources();
@@ -218,6 +226,9 @@ namespace vke {
 
     // Weak, so surfaces never keep the pool alive past the engine
     std::weak_ptr<JobPool> m_jobPool;
+
+    // Null when it is off
+    std::shared_ptr<DerivedDataCache> m_cache;
 
     std::vector<std::weak_ptr<VolumeSurface>> m_volumeSurfaces;
 

@@ -7,6 +7,7 @@
 #include "components/window/TitleBar.h"
 #include <glm/vec3.hpp>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <string>
 
@@ -82,6 +83,20 @@ namespace vke {
       // Reported, with how close the use is, in FrameStatistics::memory; passing it is not an error.
       uint64_t deviceBudgetBytes = 0;
     } memory;
+
+    struct Assets {
+      // Keeps the mip levels of textures and the levels of detail of models as files, so that the next run reads them
+      // instead of making them again: docs/architecture/resources.md, Derived data cache.
+      struct Cache {
+        bool enabled = true;
+        // Empty: VulkanEngine/DerivedData in the user's directory for caches (%LOCALAPPDATA%, $XDG_CACHE_HOME or
+        // ~/.cache, ~/Library/Caches), which applications share. Created when it is not there.
+        std::filesystem::path directory;
+        // What the files take at most, but for the time until the ones unused for longest are deleted. The levels of a
+        // 4096 x 4096 texture are 85 MiB.
+        uint64_t maxBytes = 4ull * 1024 * 1024 * 1024;
+      } cache;
+    } assets;
 
     struct Jobs {
       // Worker threads for engine CPU work; 0 = hardware threads minus two, at least one.
