@@ -75,6 +75,10 @@ namespace vke {
       // How finely models are drawn from afar: full quality by default, or coarser for a weak GPU.
       // RenderingManager::setLevelOfDetail changes it at runtime.
       LevelOfDetail levelOfDetail;
+      // Whether alpha blended particles are sorted back to front for each view; off saves the sort passes and memory,
+      // and overlapping particles may blend in the wrong order. RenderingManager::setParticleSorting changes it at
+      // runtime.
+      bool sortParticles = true;
     } rendering;
 
     struct Memory {

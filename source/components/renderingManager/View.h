@@ -2,6 +2,7 @@
 #define VKE_VIEW_H
 
 #include "PostProcess.h"
+#include "RenderResolution.h"
 #include "Sky.h"
 #include "ViewMask.h"
 #include "ViewRules.h"
@@ -54,6 +55,9 @@ namespace vke {
     // The background behind the scene (View::setSkySettings); the defaults are a clear day. createView throws
     // std::invalid_argument unless isValidSkySettings.
     SkySettings sky;
+    // How large the image is rendered (View::setRenderResolution); the default is the shown size. createView throws
+    // std::invalid_argument unless isValidRenderResolution.
+    RenderResolution resolution;
   };
 
   // One image of the 3D scene from one camera, rendered every frame and shown in an ImGui window or over the main window.
@@ -161,9 +165,20 @@ namespace vke {
 
     [[nodiscard]] ViewRect getRect() const;
 
-    // Framebuffer pixels of the image rendered this frame; 0 x 0 when the view is not rendered: it has no area, or there
-    // is no memory for its images, which is said on std::cerr and tried again until there is.
+    // How large the image is rendered, from the next frame. It is stretched with bilinear filtering to the shown size,
+    // 2D shapes and text included, which keep their size and place. A new rendered size builds new images and retires
+    // the old, so temporal history, motion and automatic exposure start over. Throws std::invalid_argument unless
+    // isValidRenderResolution.
+    void setRenderResolution(const RenderResolution& resolution);
+
+    [[nodiscard]] const RenderResolution& getRenderResolution() const;
+
+    // Pixels of the image rendered this frame; 0 x 0 when the view is not rendered: it has no area, or there is no
+    // memory for its images, which is said on std::cerr and tried again until there is.
     [[nodiscard]] vk::Extent2D getExtent() const;
+
+    // Framebuffer pixels the image is shown at this frame; 0 x 0 when the view is not rendered.
+    [[nodiscard]] vk::Extent2D getShownExtent() const;
 
     // Called once per frame right after the view's image is drawn; pass nullptr / an empty function to clear. The callback
     // can't create or destroy views (RenderingManager throws); record what to change and do it before the next render().
@@ -230,11 +245,14 @@ namespace vke {
     bool m_isHovered = false;
     bool m_ownsRightDrag = false;
 
+    RenderResolution m_resolution;
+
     vk::Extent2D m_extent{ 0, 0 };
+    vk::Extent2D m_shownExtent{ 0, 0 };
 
     ViewRect m_rect;
 
-    // Offscreen pixels per unit of the 2D pass's coordinate space, for the window the view is shown in.
+    // Shown pixels per unit of the 2D pass's coordinate space, for the window the view is shown in.
     float m_pixelsPer2DUnit = 1.0f;
 
     ViewOverlayCallback m_overlay;

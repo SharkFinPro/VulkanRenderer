@@ -62,6 +62,10 @@ namespace vke {
     vk::DescriptorSet fogSet;
     // The view's first word of light tile data, when it reads light tiles (lighting/lights/LightTiles.h)
     uint32_t lightTileBase = 0;
+    // Rendered pixels per shown pixel, for sizes given in pixels (lines, outlines, points)
+    float pixelScale = 1.0f;
+    // Whether the view sorts its alpha blended particles this frame
+    bool sortParticles = true;
     glm::mat4 previousViewProjection { 1.0f };
 
     // The sub-pixel offset of this view's projection this frame, in pixels (Temporal.h); zero unless the view records

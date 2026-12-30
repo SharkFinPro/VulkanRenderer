@@ -116,7 +116,8 @@ namespace vke {
     // first time it does and hands them to the device's deferred destruction queue when it stops. After
     // setVelocityWanted, since fog reads the prepass depth. Before the frame is recorded. The target must be sized to
     // build them.
-    void setFogWanted(bool wanted);
+    void setFogWanted(bool wanted,
+                      FogDetail detail);
 
     // Null while no fog is wanted
     [[nodiscard]] FogTarget* getFogTarget() const;

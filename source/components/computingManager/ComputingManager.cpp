@@ -50,7 +50,8 @@ namespace vke {
 
     for (const ParticleSystemSubmission& submission : particleSystems)
     {
-      submission.system->prepareSimulation(currentFrame, submission.modelMatrix);
+      submission.system->prepareSimulation(currentFrame, submission.modelMatrix,
+                                           renderer3D->isParticleSortingEnabled());
     }
 
     // FrameScheduler::beginFrame() has already waited for the previous use of this

@@ -15,6 +15,7 @@ namespace {
     glm::vec2 viewportSize;
     float alphaScale;
     uint32_t viewMask;
+    float widthScale;
   };
 
   vke::GraphicsPipelineOptions createLinePipelineOptions(const std::shared_ptr<vke::LogicalDevice>& logicalDevice,
@@ -159,7 +160,8 @@ namespace vke {
       .viewProjection = renderInfo->getJitteredProjectionMatrix() * renderInfo->viewMatrix,
       .viewportSize = { static_cast<float>(renderInfo->extent.width), static_cast<float>(renderInfo->extent.height) },
       .alphaScale = alphaScale,
-      .viewMask = renderInfo->viewMask.getBits()
+      .viewMask = renderInfo->viewMask.getBits(),
+      .widthScale = renderInfo->pixelScale
     };
 
     pipeline.pushConstants<LinePC>(renderInfo->commandBuffer, vk::ShaderStageFlagBits::eVertex, 0, pushConstants);

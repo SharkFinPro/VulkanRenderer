@@ -31,32 +31,34 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
 
 - `mousePicking`: a "Pick on click" checkbox switches to on-request picking; `--icon-shadow` shows an icon, which casts
   no shadow, before a wall under a point light, `--twice` also submits every object with the `object` pipeline, and
-  `--outline-icon` outlines the ring icon every frame.
+  `--outline-icon` outlines the ring icon every frame. `--render-scale F` renders below the shown size; `--pick-check`
+  checks that picks hit the pixel under a cursor it sets itself, then exits.
 - `multiView`: the reference for runtime views. A "Scene View" with the engine camera, and a "Views" panel whose "Add
   view" button creates "View N" with a camera of its own and "Remove" destroys it; hovering an object in any view
-  outlines it. `--main-window` drops the dockspace and fills the main window with one view, `--script` adds five views,
-  removes one and adds another by itself, resizes an undocked one every frame for 60 frames and prints count, mean and
-  max of the profiler's "Views" span over them, destroys the last and then the first view through `getViews()`'s own
-  entries (failing if another view changed), then exits after ~320 frames. `--preview` docks a "Preview"
+  outlines it. `--main-window` fills the main window with one view, `--script` adds, removes and resizes views by
+  itself, prints the profiler's "Views" span, destroys views through `getViews()`'s own entries and exits after ~320
+  frames. `--preview` docks a "Preview"
   view that alone draws one cube and draws none of the scene (view masks); `--no-masks` is the control.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,
-  `--second-view` docks a "Second View" with a camera of its own beside the scene view, 190 units away at a pillar
-  whose sun shadow only that view's cascades reach (with `--sun --raster`). `--tonemap clamp|reinhard|aces|neutral`,
-  `--exposure EV` and `--auto-exposure` set the views' post processing (per view in Scene Options); `--bloom`,
+  `--second-view` docks a second view 190 units away at a pillar whose sun shadow only its cascades reach (with
+  `--sun --raster`). `--tonemap clamp|reinhard|aces|neutral`,
+  `--exposure EV` and `--auto-exposure` set the views' post processing; `--bloom`,
   `--bloom-intensity F` and `--bloom-threshold F` set bloom, and `--bloom-toggle N` flips it on the first view every N
   frames. `--taa` turns temporal anti-aliasing on, `--taa-weight F` (0.02 to 0.5) sets its current weight, and the
   hidden `--taa-toggle N` flips it; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for `cubeMap`,
   `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
   `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, the shared parser reads them too, and the
-  hidden `--fog-toggle N` flips it. `--debug-view velocity` shows the views' velocity buffer (`gbufferColor`...:
-  the G-buffer), `--forward` shades its views forward (as in `manyLights`, `manyObjects`, `volumeSurface`), and the
+  hidden `--fog-toggle N` flips it. `--fog-detail low|full`, `--render-scale F` and `--render-height N` set quality, the
+  hidden `--fog-detail-toggle N` and `--resolution-toggle N` switch it; `--frames N` prints GPU times and exits.
+  `--debug-view velocity` shows the views' velocity buffer (`gbufferColor`...:
+  the G-buffer), `--forward` shades its views forward (as in `manyLights` and others), and the
   hidden `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a curtain, a
   textured plane and a fern, so each velocity pipeline draws motion.
 - `volumeSurface`: the left mouse button adds material to an edited distance field, with Shift it carves; or tick
-  Paint. It starts with four textured materials; two lights, a cube and a tunnel show the shadows, Pick
-  mode and Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame
+  Paint. Two lights, a cube and a tunnel show the shadows, Pick mode and
+  Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame
   times, edit-to-shown latency and the chunk counts, then swaps palettes and fails if that re-extracted
   anything or a 17-material palette was not refused.
   `--large` times a 4732-chunk surface filling in (flags in `LargeScene.h`).
@@ -76,9 +78,8 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   resource of each kind past the engine's scope, then drops them, which must leave no validation error and exit code
   0; `--check-inert` (implies it) also calls the held subsystems after the engine is gone and fails unless the calls
   that need the GPU throw `std::logic_error`. Validate it in a debug build, which asserts that nothing else holds
-  the device. `--check-null` makes every checked public call with a null before the first frame and fails
-  unless each throws `std::invalid_argument` naming the call and argument (and the documented null no-ops do not
-  throw), then runs the frames (60 without `--frames`).
+  the device. `--check-null` passes a null to every checked public call and fails unless each throws
+  `std::invalid_argument` naming the call and argument (documented no-ops aside), then runs the frames (default 60).
   `--check-lights` does so with the values light setters and create calls must refuse, and `--check-assets` with a
   missing file, one of another kind and too large a font, expecting `std::runtime_error` naming the file.
   `--check-model-files` compares `ModelFile` and path loads and checks render object matrices.
@@ -87,7 +88,7 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   `--check-short-residency` texture residency, `--check-geometry` and `--check-short-geometry` that of models (run
   them with and without `--cache-dir`).
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window of playback controls, presets and looping.
-  `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera; `--frames N` runs a scripted
+  `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera, `--no-sort` and `--sort-toggle N` control particle sorting; `--frames N` runs a scripted
   check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.
 - `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--profile N` times 100k,
   `--fog-check` shows `FogScene.h`.

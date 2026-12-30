@@ -125,7 +125,7 @@ namespace vke {
 
     m_inject.bind(commandBuffer, fogSet, info.lightingSet);
 
-    commandBuffer.dispatch(columnsX, columnsY, s_fogSliceCount);
+    commandBuffer.dispatch(columnsX, columnsY, grid.slices);
 
     barrier(commandBuffer, imageBarrier(target.getScatteringImage(), { computeStage, storageWrite, general },
                                         { computeStage, storageRead, general }));

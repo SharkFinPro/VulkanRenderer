@@ -31,7 +31,7 @@ void main()
   ivec2 pixel = ivec2(gl_FragCoord.xy);
   vec2 uv = gl_FragCoord.xy / vec2(textureSize(depthImage, 0));
   float slice = fogDistanceSlice(viewDistance(pixel, uv)) + (ditherNoise(pixel) - 0.5) * FOG_DITHER_SLICES;
-  vec4 path = fogPathTo(uv, clamp(slice, 0.0, FOG_SLICES));
+  vec4 path = fogPathTo(uv, clamp(slice, 0.0, fog.range.w));
 
   outColor = vec4(path.rgb, path.a);
 }

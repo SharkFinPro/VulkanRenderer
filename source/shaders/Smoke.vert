@@ -20,6 +20,10 @@ layout(set = 1, binding = 6) readonly buffer DirectionalLights {
   DirectionalLight directionalLights[];
 };
 
+layout(push_constant) uniform PushConstants {
+  float pixelScale;
+};
+
 layout(set = 0, binding = 3) uniform Transform {
   mat4 view;
   mat4 proj;
@@ -74,7 +78,7 @@ void main()
   float basePointSize = 7.0;
   float distanceScale = 1.0 / -viewPos.z;
 
-  gl_PointSize = clamp(basePointSize * distanceScale, 1.0, 20.0);
+  gl_PointSize = max(clamp(basePointSize * distanceScale, 1.0, 20.0) * pixelScale, 1.0);
   gl_Position = transform.proj * viewPos;
 
   if (isOutOfSight(gl_Position))

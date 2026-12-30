@@ -156,7 +156,22 @@ inline float vke::FogSettings::* fogFlagField(const std::string_view flag)
   return flag == "--fog-ambient" ? &vke::FogSettings::ambientIntensity : nullptr;
 }
 
-// Reads --fog, --fog-density F, --fog-anisotropy F and --fog-ambient F at argv[i] into fog, leaving i on the last
+inline vke::FogDetail parseFogDetail(const std::string_view value)
+{
+  if (value == "full")
+  {
+    return vke::FogDetail::full;
+  }
+
+  if (value == "low")
+  {
+    return vke::FogDetail::low;
+  }
+
+  throw std::invalid_argument("--fog-detail takes full or low");
+}
+
+// Reads --fog, --fog-detail full|low, --fog-density F, --fog-anisotropy F and --fog-ambient F at argv[i] into fog, leaving i on the last
 // argument it used; false when argv[i] is another flag
 inline bool parseFogFlag(const int argc,
                          char** argv,
@@ -168,6 +183,13 @@ inline bool parseFogFlag(const int argc,
   if (flag == "--fog")
   {
     fog.enabled = true;
+
+    return true;
+  }
+
+  if (flag == "--fog-detail")
+  {
+    fog.detail = parseFogDetail(i + 1 < argc ? argv[++i] : "");
 
     return true;
   }
@@ -780,6 +802,14 @@ inline bool displayFogOptions(vke::FogSettings& fog)
 
   if (fog.enabled)
   {
+    bool low = fog.detail == vke::FogDetail::low;
+
+    if (ImGui::Checkbox("Fog low detail", &low))
+    {
+      fog.detail = low ? vke::FogDetail::low : vke::FogDetail::full;
+      changed = true;
+    }
+
     changed |= ImGui::SliderFloat("Fog density", &fog.density, 0.0f, 0.2f, "%.4f", flags);
     changed |= ImGui::SliderFloat("Fog height falloff", &fog.heightFalloff, 0.0f, 1.0f, "%.3f", flags);
     changed |= ImGui::SliderFloat("Fog base height", &fog.baseHeight, -50.0f, 50.0f, "%.2f", flags);

@@ -31,6 +31,9 @@ namespace {
 
   struct Options {
     bool raster = false;
+    bool sort = true;
+    // Hidden: flip particle sorting every so many frames (0 = never)
+    uint32_t sortToggleFrames = 0;
     // A second view, docked at the bottom, whose camera sees the systems from another place
     bool secondView = false;
     // 0 runs until the window closes; N runs the scripted check for at most N frames
@@ -40,7 +43,7 @@ namespace {
   };
 
   constexpr const char* USAGE =
-    "Usage: particleEmitters [--raster] [--second-view] [--frames N] [--preset EMITTER PRESET]...\n";
+    "Usage: particleEmitters [--raster] [--no-sort] [--second-view] [--frames N] [--preset EMITTER PRESET]...\n";
 
   // A whole non-negative number
   bool parseNumber(const char* text,
@@ -65,6 +68,18 @@ namespace {
       options.raster = true;
 
       return true;
+    }
+
+    if (std::strcmp(argv[i], "--no-sort") == 0)
+    {
+      options.sort = false;
+
+      return true;
+    }
+
+    if (std::strcmp(argv[i], "--sort-toggle") == 0 && i + 1 < argc)
+    {
+      return parseNumber(argv[++i], options.sortToggleFrames);
     }
 
     if (std::strcmp(argv[i], "--second-view") == 0)
@@ -627,7 +642,8 @@ namespace {
         .position = { 0.0f, 1.8f, -8.0f }
       },
       .rendering {
-        .rayTracingEnabled = !options.raster
+        .rayTracingEnabled = !options.raster,
+        .sortParticles = options.sort
       }
     };
   }
@@ -694,6 +710,12 @@ namespace {
       if (scripted)
       {
         runScript(script, scene.emitters, frame);
+      }
+
+      if (options.sortToggleFrames != 0 && frame != 0 && frame % options.sortToggleFrames == 0)
+      {
+        const auto rendering = renderer.getRenderingManager();
+        rendering->setParticleSorting(!rendering->isParticleSortingEnabled());
       }
 
       advanceEmitters(scene.emitters, dt);

@@ -21,6 +21,7 @@ namespace {
   struct CameraUniform {
     glm::mat4 view;
     glm::mat4 proj;
+    uint32_t sorted;
   };
 
   const std::vector<vk::DescriptorSetLayoutBinding> cameraLayoutBindings {
@@ -167,7 +168,8 @@ namespace vke {
   {
     const CameraUniform camera {
       .view = renderInfo.viewMatrix,
-      .proj = renderInfo.getJitteredProjectionMatrix()
+      .proj = renderInfo.getJitteredProjectionMatrix(),
+      .sorted = renderInfo.sortParticles ? 1u : 0u
     };
 
     m_cameraUniform->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &camera);
@@ -281,7 +283,7 @@ namespace vke {
       return !submission.system->isAdditive() && isDrawnIn(submission, renderInfo, frustum);
     };
 
-    if (!std::ranges::any_of(submissions, sorts))
+    if (!renderInfo.sortParticles || !std::ranges::any_of(submissions, sorts))
     {
       return;
     }

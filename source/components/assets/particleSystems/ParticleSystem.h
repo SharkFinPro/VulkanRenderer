@@ -109,9 +109,11 @@ namespace vke {
     [[nodiscard]] std::optional<std::vector<uint32_t>> takeSortReadback();
 
     // Engine side: once per frame for a submitted system, before compute is recorded. Takes the frame slot's alive
-    // readback, resets its counters, writes this step's parameters for the frame and picks the input buffer.
+    // readback, resets its counters, writes this step's parameters for the frame and picks the input buffer. sorts:
+    // RenderingManager::isParticleSortingEnabled, which the slot's sort list is sized for.
     void prepareSimulation(uint32_t currentFrame,
-                           const glm::mat4& modelMatrix);
+                           const glm::mat4& modelMatrix,
+                           bool sorts = true);
 
     // Whether prepareSimulation ran this frame, so the frame's buffer holds this frame's particles; only such systems
     // are drawn. Renderer3D ends the frame with endFrame.
@@ -158,14 +160,21 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
+    // A frame slot's sort list, in memory of its own so that it can be given up while nothing sorts
+    struct SortBuffer {
+      PooledMemory memory;
+      vk::raii::Buffer buffer = nullptr;
+      vk::DeviceSize bytes = 0;
+    };
+
     // Per frame slot, in two ranges of device memory for the whole system. Destroyed member by member in reverse order,
     // buffers before the memory they are bound to.
     struct FrameBuffers {
-      PooledMemory deviceMemory; // particles, index lists and sort lists
+      PooledMemory deviceMemory; // particles and index lists
       PooledMemory hostMemory;   // parameters and counters, mapped while it lives
       std::vector<vk::raii::Buffer> particleBuffers;
       std::vector<vk::raii::Buffer> indexBuffers;
-      std::vector<vk::raii::Buffer> sortBuffers;
+      std::vector<SortBuffer> sortBuffers;
       std::vector<vk::raii::Buffer> paramsBuffers;
       std::vector<vk::raii::Buffer> counterBuffers;
       std::vector<void*> paramsMapped;
@@ -247,6 +256,12 @@ namespace vke {
                       uint32_t capacity);
 
     void createDescriptorSet();
+
+    [[nodiscard]] SortBuffer createSortBuffer(vk::DeviceSize bytes) const;
+
+    // Gives the slot, which the GPU is done with, a sort list of the capacity or, while nothing sorts, of one entry
+    void resizeSortBuffer(uint32_t currentFrame,
+                          bool sorts);
 
     // Takes the slot's alive readback when it is current, then resets the slot's counters for the step
     void resetCounters(uint32_t currentFrame);

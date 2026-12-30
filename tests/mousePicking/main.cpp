@@ -1,5 +1,6 @@
 #include "../common/gui.h"
 #include "../common/testConfig.h"
+#include "PickCheck.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/renderingManager/renderer3D/MousePicker.h>
 #include <source/components/assets/objects/Model.h>
@@ -39,12 +40,16 @@ namespace {
 
   // --raster turns ray tracing off, --icon-shadow shows only a wall, the icon in front of it and a light in front of the icon,
   // so the icon's shadow shows on the wall, --twice also submits every object with the object pipeline, and
-  // --outline-icon outlines the ring icon every frame, so its outline can be checked without the mouse.
+  // --outline-icon outlines the ring icon every frame, so its outline can be checked without the mouse. --render-scale F
+  // renders the view at that scale of the shown size. --pick-check fills the main window with the view, picks at a grid of
+  // cursor positions it sets itself, and exits, failing unless every hit is the pixel under the cursor.
   struct Options {
     bool raster = false;
     bool iconShadow = false;
     bool twice = false;
     bool outlineIcon = false;
+    bool pickCheck = false;
+    float renderScale = 1.0f;
   };
 
   Options g_options;
@@ -60,6 +65,12 @@ namespace {
       g_options.iconShadow = g_options.iconShadow || arg == "--icon-shadow";
       g_options.twice = g_options.twice || arg == "--twice";
       g_options.outlineIcon = g_options.outlineIcon || arg == "--outline-icon";
+      g_options.pickCheck = g_options.pickCheck || arg == "--pick-check";
+
+      if (arg == "--render-scale" && i + 1 < argc)
+      {
+        g_options.renderScale = std::stof(argv[++i]);
+      }
     }
   }
 
@@ -69,8 +80,10 @@ namespace {
   {
     return renderer.getRenderingManager()->createView({
       .name = "Scene View",
+      .presentation = g_options.pickCheck ? vke::ViewPresentation::mainWindow : vke::ViewPresentation::imGuiWindow,
       .camera = renderer.getCamera(),
-      .postProcess = parsePostProcessArgs(argc, argv)
+      .postProcess = parsePostProcessArgs(argc, argv),
+      .resolution = { .scale = g_options.renderScale }
     });
   }
 
@@ -190,6 +203,9 @@ int main(int argc,
       .camera {
         .position = g_options.iconShadow ? glm::vec3{ 0.0f, 0.0f, -14.0f } : glm::vec3{ 0.0f, 0.0f, -5.0f }
       },
+      .imGui {
+        .useDockspace = !g_options.pickCheck
+      },
       .rendering {
         .rayTracingEnabled = !g_options.raster
       }
@@ -213,7 +229,9 @@ int main(int argc,
     bool pickOnClick = false;
     int lastPick = -2;
 
-    while (renderer.isActive())
+    PickCheck pickCheck(sceneView, objects);
+
+    while (renderer.isActive() && !(g_options.pickCheck && pickCheck.isFinished()))
     {
       displayGui(renderer.getImGuiInstance(), lights, objects, renderer.getRenderingManager(), renderer.getGpuCapabilities());
 
@@ -221,7 +239,17 @@ int main(int argc,
 
       outlineIconIfRequested(mousePickingObjects);
 
+      if (g_options.pickCheck)
+      {
+        pickCheck.step(renderer);
+      }
+
       renderScene(renderer, mousePickingObjects, lights);
+    }
+
+    if (g_options.pickCheck)
+    {
+      return pickCheck.report() ? EXIT_SUCCESS : EXIT_FAILURE;
     }
   }
   catch (const std::exception& e)

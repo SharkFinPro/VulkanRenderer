@@ -1690,7 +1690,7 @@ namespace vke {
       PipelineType::outline,
       vk::ShaderStageFlagBits::eFragment,
       0,
-      static_cast<int32_t>(std::lround(m_outlineWidth))
+      std::max(1, static_cast<int32_t>(std::lround(m_outlineWidth * renderInfo->pixelScale)))
     );
 
     renderInfo->commandBuffer->draw(3, 1, 0, 0);

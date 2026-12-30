@@ -1,6 +1,7 @@
 #ifndef VKE_FOG_H
 #define VKE_FOG_H
 
+#include "PostProcess.h"
 #include "Sky.h"
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -13,12 +14,14 @@
 #include <cstdint>
 
 // The math of the volumetric fog (shaders/post/Fog.glsl mirrors it), free of Vulkan so the fog headless test compiles
-// it alone. The froxel volume is a grid of s_fogTileSize pixel columns and s_fogSliceCount slices, spaced exponentially
-// in distance from the eye between the near plane and the fog's far end.
+// it alone. The froxel volume is a grid of pixel tile columns and depth slices, sized by FogDetail (fogGrid), with the
+// slices spaced exponentially in distance from the eye between the near plane and the fog's far end.
 namespace vke {
 
   inline constexpr uint32_t s_fogTileSize = 16;
   inline constexpr uint32_t s_fogSliceCount = 64;
+  inline constexpr uint32_t s_fogLowTileSize = 2 * s_fogTileSize;
+  inline constexpr uint32_t s_fogLowSliceCount = s_fogSliceCount / 2;
   inline constexpr uint32_t s_fogGroupSize = 8;
 
   // Below this optical depth a step takes its first order form
@@ -36,7 +39,7 @@ namespace vke {
     glm::mat4 inverseView;
     glm::vec4 albedoAnisotropy;  // Albedo, Henyey-Greenstein g
     glm::vec4 medium;            // Density, height falloff, base height, 0
-    glm::vec4 range;             // Near and far end of the volume, dither frame, 0
+    glm::vec4 range;             // Near and far end of the volume, dither frame, slice count
     glm::vec4 ambient;           // The mean of the sky's gradient times the ambient intensity, 0
   };
 
@@ -47,6 +50,9 @@ namespace vke {
   struct FogGrid {
     uint32_t width = 0;
     uint32_t height = 0;
+    uint32_t slices = s_fogSliceCount;
+
+    [[nodiscard]] bool operator==(const FogGrid&) const = default;
   };
 
   struct FogRange {
@@ -80,9 +86,13 @@ namespace vke {
   }
 
   [[nodiscard]] constexpr FogGrid fogGrid(const uint32_t width,
-                                          const uint32_t height)
+                                          const uint32_t height,
+                                          const FogDetail detail = FogDetail::full)
   {
-    return { (width + s_fogTileSize - 1) / s_fogTileSize, (height + s_fogTileSize - 1) / s_fogTileSize };
+    const bool low = detail == FogDetail::low;
+    const uint32_t tile = low ? s_fogLowTileSize : s_fogTileSize;
+
+    return { (width + tile - 1) / tile, (height + tile - 1) / tile, low ? s_fogLowSliceCount : s_fogSliceCount };
   }
 
   // From the near plane to maxDistance, cut at the far plane, and never empty
@@ -93,28 +103,31 @@ namespace vke {
     return { nearPlane, std::max(std::min(maxDistance, farPlane), nearPlane * 2.0f) };
   }
 
-  // The distance at a slice coordinate, 0 (the start) to s_fogSliceCount (the end)
+  // The distance at a slice coordinate, 0 (the start) to the grid's slice count (the end)
   [[nodiscard]] inline float fogSliceDistance(const float slice,
-                                              const FogRange& range)
+                                              const FogRange& range,
+                                              const uint32_t slices = s_fogSliceCount)
   {
-    return range.start * std::pow(range.end / range.start, slice / static_cast<float>(s_fogSliceCount));
+    return range.start * std::pow(range.end / range.start, slice / static_cast<float>(slices));
   }
 
   // The inverse, clamped to the volume
   [[nodiscard]] inline float fogDistanceSlice(const float distance,
-                                              const FogRange& range)
+                                              const FogRange& range,
+                                              const uint32_t slices = s_fogSliceCount)
   {
-    const float slice = static_cast<float>(s_fogSliceCount) * std::log(std::max(distance, range.start) / range.start)
+    const float slice = static_cast<float>(slices) * std::log(std::max(distance, range.start) / range.start)
       / std::log(range.end / range.start);
 
-    return std::min(slice, static_cast<float>(s_fogSliceCount));
+    return std::min(slice, static_cast<float>(slices));
   }
 
   // Texel k of the integrated volume holds the path to the far side of slice k, at slice coordinate k + 1. The depth
   // texture coordinate of a slice coordinate, which before the first texel is the first texel's
-  [[nodiscard]] inline float fogSampleCoordinate(const float slice)
+  [[nodiscard]] inline float fogSampleCoordinate(const float slice,
+                                                 const uint32_t slices = s_fogSliceCount)
   {
-    return (std::max(slice, 1.0f) - 0.5f) / static_cast<float>(s_fogSliceCount);
+    return (std::max(slice, 1.0f) - 0.5f) / static_cast<float>(slices);
   }
 
   [[nodiscard]] inline float fogHeightDensity(const float density,

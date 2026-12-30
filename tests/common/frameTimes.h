@@ -1,0 +1,58 @@
+#ifndef VKE_TESTS_FRAMETIMES_H
+#define VKE_TESTS_FRAMETIMES_H
+
+#include <source/components/profiler/Profiler.h>
+#include <source/components/renderingManager/RenderingManager.h>
+#include <source/VulkanEngine.h>
+#include <algorithm>
+#include <cstdint>
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+// The median GPU time of every span over the frames after a warm-up, and the device memory, for --frames N
+class FrameTimes {
+public:
+  // After each render()
+  void record(const vke::VulkanEngine& renderer)
+  {
+    const auto& statistics = renderer.getRenderingManager()->getProfiler()->getFrameStatistics();
+
+    if (statistics.frameNumber <= std::max(m_lastFrame, s_warmupFrames))
+    {
+      return;
+    }
+
+    m_lastFrame = statistics.frameNumber;
+    m_bytes = statistics.memory.deviceLocalUsageBytes;
+    m_spans["Frame"].push_back(statistics.gpu.frameMilliseconds);
+
+    for (const auto& span : statistics.gpu.spans)
+    {
+      m_spans[std::string(span.name)].push_back(span.durationMilliseconds);
+    }
+  }
+
+  void print()
+  {
+    std::cout << "Device memory " << m_bytes / (1024 * 1024) << " MiB, median GPU ms:";
+
+    for (auto& [name, values] : m_spans)
+    {
+      std::ranges::sort(values);
+      std::cout << "  " << name << ' ' << values[values.size() / 2];
+    }
+
+    std::cout << std::endl;
+  }
+
+private:
+  static constexpr uint64_t s_warmupFrames = 60;
+
+  uint64_t m_lastFrame = 0;
+  uint64_t m_bytes = 0;
+  std::map<std::string, std::vector<double>> m_spans;
+};
+
+#endif //VKE_TESTS_FRAMETIMES_H

@@ -41,6 +41,13 @@ namespace vke {
         .vertexInputState = gps::vertexInputStateSmokeParticle,
         .viewportState = gps::viewportState
       },
+      .pushConstantRanges {
+        {
+          .stageFlags = vk::ShaderStageFlagBits::eVertex,
+          .offset = 0,
+          .size = sizeof(float)
+        }
+      },
       .descriptorSetLayouts {
         smokeSystemDescriptorSetLayout,
         m_lightingDescriptorSet->getDescriptorSetLayout()
@@ -81,6 +88,9 @@ namespace vke {
     const GraphicsPipeline& pipeline = renderInfo->fogSet ? *m_foggedPipeline : unfogged;
 
     pipeline.bind(renderInfo->commandBuffer);
+
+    pipeline.pushConstants<float>(renderInfo->commandBuffer, vk::ShaderStageFlagBits::eVertex, 0,
+                                  renderInfo->pixelScale);
 
     pipeline.bindDescriptorSet(
       renderInfo->commandBuffer,

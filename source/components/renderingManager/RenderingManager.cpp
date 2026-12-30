@@ -297,6 +297,7 @@ namespace vke {
     destroyedView->m_isHovered = false;
     destroyedView->m_ownsRightDrag = false;
     destroyedView->m_extent = vk::Extent2D{};
+    destroyedView->m_shownExtent = vk::Extent2D{};
     destroyedView->m_rect = {};
 
     destroyedView->shutdown();
@@ -519,6 +520,16 @@ namespace vke {
     return m_mergesStaticShadowCasters;
   }
 
+  void RenderingManager::setParticleSorting(const bool sorts)
+  {
+    m_renderer3D->setParticleSorting(sorts);
+  }
+
+  bool RenderingManager::isParticleSortingEnabled() const
+  {
+    return m_renderer3D->isParticleSortingEnabled();
+  }
+
   void RenderingManager::setLevelOfDetail(const LevelOfDetail& levelOfDetail)
   {
     requireActive("RenderingManager::setLevelOfDetail");
@@ -550,11 +561,13 @@ namespace vke {
   }
 
   bool RenderingManager::resizeView(View& view,
-                                    const vk::Extent2D extent) const
+                                    const vk::Extent2D shown) const
   {
+    const vk::Extent2D extent = renderExtent(shown, view.m_resolution);
     const bool sized = view.resizeRenderTarget(extent);
 
     view.m_extent = sized ? extent : vk::Extent2D {};
+    view.m_shownExtent = sized ? shown : vk::Extent2D {};
 
     return sized;
   }
@@ -566,6 +579,7 @@ namespace vke {
     if (extent.width == 0 || extent.height == 0 || !resizeView(view, extent))
     {
       view.m_extent = vk::Extent2D{};
+      view.m_shownExtent = vk::Extent2D{};
       view.m_rect = ViewRect{};
       view.m_isFocused = false;
       view.m_isHovered = false;
@@ -615,6 +629,7 @@ namespace vke {
       view.m_isHovered = false;
       view.m_ownsRightDrag = false;
       view.m_extent = vk::Extent2D{};
+      view.m_shownExtent = vk::Extent2D{};
       view.m_rect = ViewRect{};
       ImGui::End();
       return;
@@ -643,6 +658,7 @@ namespace vke {
     if (currentExtent.width == 0 || currentExtent.height == 0 || !resizeView(view, currentExtent))
     {
       view.m_extent = vk::Extent2D{};
+      view.m_shownExtent = vk::Extent2D{};
       view.m_rect = ViewRect{};
       view.m_ownsRightDrag = false;
       ImGui::End();
@@ -917,6 +933,9 @@ namespace vke {
       });
 
       setTargetInfo(m_viewInfos.back(), *view->m_renderTarget);
+      m_viewInfos.back().pixelScale =
+        static_cast<float>(view->m_extent.height) / static_cast<float>(view->m_shownExtent.height);
+      m_viewInfos.back().sortParticles = m_renderer3D->isParticleSortingEnabled();
       m_viewInfos.back().rayPath = rayChoice.path;
       m_viewInfos.back().rayFeatures = rayChoice.features;
 
@@ -952,7 +971,7 @@ namespace vke {
     // Nor does the debug view show the resolve, so its history would only age
     target.setTemporalWanted(effects && taaActive(settings.taa));
     // After the velocity images, whose depth it reads
-    target.setFogWanted(effects && fogActive(settings.fog));
+    target.setFogWanted(effects && fogActive(settings.fog), settings.fog.detail);
     target.setDebugView(debug ? settings.debugView : PostDebugView::none);
 
     if (view.m_motionHistoryReset)
@@ -1456,7 +1475,8 @@ namespace vke {
     const FogSettings& fog = view.getPostProcessSettings().fog;
     const uint32_t currentFrame = renderInfo.currentFrame;
     // The dither moves only where a temporal resolve averages it; elsewhere it would shimmer
-    const uint32_t ditherFrame = target.getTemporalTarget() ? fogTarget.advanceFrame() % s_fogSliceCount : 0;
+    const uint32_t slices = fogTarget.getGrid().slices;
+    const uint32_t ditherFrame = target.getTemporalTarget() ? fogTarget.advanceFrame() % slices : 0;
 
     const GpuProfileScope fogScope(*renderInfo.commandBuffer, "Fog");
 
@@ -1467,7 +1487,7 @@ namespace vke {
       .inverseView = glm::inverse(renderInfo.viewMatrix),
       .albedoAnisotropy = { fog.albedo[0], fog.albedo[1], fog.albedo[2], fog.anisotropy },
       .medium = { fog.density, fog.heightFalloff, fog.baseHeight, 0.0f },
-      .range = { range.start, range.end, static_cast<float>(ditherFrame), 0.0f },
+      .range = { range.start, range.end, static_cast<float>(ditherFrame), static_cast<float>(slices) },
       .ambient = glm::vec4(fogSkyAmbient(view.getSkySettings()) * fog.ambientIntensity, 0.0f)
     });
 
@@ -1724,7 +1744,8 @@ namespace vke {
 
     if (view.m_draws2D)
     {
-      const auto [width, height] = viewSize2D(view.m_extent.width, view.m_extent.height, view.m_pixelsPer2DUnit);
+      const auto [width, height] = viewSize2D(view.m_shownExtent.width, view.m_shownExtent.height,
+                                             view.m_pixelsPer2DUnit);
 
       m_renderer2D->render(&renderInfo, { width, height }, pipelineManager);
     }
