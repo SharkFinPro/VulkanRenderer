@@ -43,21 +43,18 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,
   `--second-view` docks a second view 190 units away at a pillar whose sun shadow only its cascades reach (with
-  `--sun --raster`). `--tonemap clamp|reinhard|aces|neutral`,
-  `--exposure EV` and `--auto-exposure` set the views' post processing; `--bloom`,
-  `--bloom-intensity F` and `--bloom-threshold F` set bloom, `--taa` turns temporal anti-aliasing on and
-  `--taa-weight F` (0.02 to 0.5) sets its current weight; the shared `parsePostProcessArgs` reads `--taa` and `--taa-weight` for `cubeMap`,
-  `magicLens`, `mousePicking` and `renderObject` too. `--fog` turns volumetric fog on, `--fog-density F`,
-  `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` set it, and the shared parser reads them too.
-  `--fog-detail low|full`, `--render-scale F`, `--render-height N` and `--msaa auto|off|2|4|8` (in `manyLights` too) set
-  quality, as do `--shadow-size N`, `--max-cascades N`, `--shadow-samples 1|4|16`, `--min-caster-texels F` and
-  `--no-specular` (in both); `--second-view-unshadowed` is the second view's. Hidden: `--X-toggle N` switches X every N
-  frames (`bloom`, `taa`, `fog`, `fog-detail`, `resolution`, `msaa`, `shadow-quality`).
-  `--frames N` prints GPU times and exits.
-  `--debug-view velocity` shows the views' velocity buffer (`gbufferColor`...:
-  the G-buffer), `--forward` shades its views forward (as in `manyLights` and others), and the
-  hidden `--orbit-camera` moves the first view's camera around the scene, spins an object and adds a curtain, a
-  textured plane and a fern, so each velocity pipeline draws motion.
+  `--sun --raster`), and `--second-view-unshadowed` turns that view's sun shadows off.
+  `--tonemap clamp|reinhard|aces|neutral`, `--exposure EV` and `--auto-exposure` set the views' post processing;
+  `--bloom`, `--bloom-intensity F` and `--bloom-threshold F` set bloom, `--taa` and `--taa-weight F` (0.02 to 0.5)
+  temporal anti-aliasing (in `cubeMap`, `magicLens`, `mousePicking` and `renderObject` too), and `--fog`,
+  `--fog-density F`, `--fog-anisotropy F` (within (-0.95, 0.95)) and `--fog-ambient F` volumetric fog.
+  Quality: `--fog-detail low|full`, `--render-scale F`, `--render-height N`, and in `manyLights` too
+  `--msaa auto|off|2|4|8`, `--shadow-size N`, `--max-cascades N`, `--shadow-samples 1|4|16`, `--min-caster-texels F`
+  and `--no-specular`. Hidden: `--X-toggle N` switches X every N frames (`bloom`, `taa`, `fog`, `fog-detail`,
+  `resolution`, `msaa`, `shadow-quality`). `--frames N` prints GPU times and exits.
+  `--debug-view velocity` shows the views' velocity buffer (`gbufferColor`...: the G-buffer), `--forward` shades its
+  views forward (as in `manyLights` and others), and the hidden `--orbit-camera` moves the first view's camera around
+  the scene, spins an object and adds a curtain, a textured plane and a fern, so each velocity pipeline draws motion.
 - `volumeSurface`: the left mouse button adds material to an edited distance field, with Shift it carves; or tick
   Paint. Two lights, a cube and a tunnel show the shadows, Pick mode and
   Outline check picking and outlines. `--frames N` runs scripted edits and paint strokes, reports frame

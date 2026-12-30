@@ -667,8 +667,8 @@ namespace {
   // looks at a pillar whose sun shadow only that view's cascades reach; --tonemap clamp|reinhard|aces|neutral picks
   // the views' tonemapping operator, --exposure EV their exposure (the compensation with --auto-exposure) and
   // --auto-exposure measures the scene to set it; --render-scale F and --render-height N lower the resolution the
-  // views are rendered at, and --fog-detail low|full picks the fog's froxel grid; --bloom turns the views' bloom on, --bloom-intensity F
-  // and --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view NAME (velocity,
+  // views are rendered at, and --fog-detail low|full picks the fog's froxel grid; --bloom turns the views' bloom
+  // on, --bloom-intensity F and --bloom-threshold F set it; --taa*, --fog* set TAA and fog; --debug-view NAME (velocity,
   // gbufferNormal...) shows a buffer; --forward shades the views forward; --shadow-size N, --max-cascades N,
   // --shadow-samples 1|4|16 and --min-caster-texels F set the shadow quality, --no-specular leaves the highlights out,
   // --second-view-unshadowed turns the second view's directional shadows off, --frames N runs N frames, prints GPU
