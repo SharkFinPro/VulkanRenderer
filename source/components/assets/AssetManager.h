@@ -87,10 +87,10 @@ namespace vke {
 
     // Loads every mip level before it returns, but for those over setMaxTextureDimension and, when device memory is
     // nearly at its budget, those that do not fit: the engine adds what draws need later (setTextureResidencyEnabled).
-    // Throws std::runtime_error with the path and reason if the file cannot be
-    // read or decoded, or if the image is larger than the device allows. In the coarser levels of an image with varying
-    // alpha each texel's color counts by its alpha, as coverage; a file that keeps something else there, such as a
-    // roughness beside a specular color, should be split.
+    // Throws std::runtime_error with the path and reason if the file cannot be read or decoded, or if the image is
+    // larger than the device allows. In the coarser levels of an image with varying alpha each texel's color counts by
+    // its alpha, as coverage; a file that keeps something else there, such as a roughness beside a specular color,
+    // should be split.
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
                                                          bool repeat = true);
 
@@ -140,10 +140,10 @@ namespace vke {
 
     [[nodiscard]] bool isTextureResidencyEnabled() const;
 
-    // The largest side of a mip level any texture has, 0 (the default) for no limit. Finer ones are neither uploaded nor
-    // kept, nor read when the derived data cache has the texture. Textures loaded before lose them, or get them back when
-    // drawn, over the next frames. At least the levels of up to 64 texels stay. The palettes of volume surfaces and what
-    // is no Texture2D are not limited.
+    // The largest side of a mip level that loadTexture's textures have, 0 (the default) for no limit. Finer ones are
+    // neither uploaded nor kept, nor read when the derived data cache has the texture. Textures loaded before lose them,
+    // or get them back when drawn, over the next frames. At least the levels of up to 64 texels stay. What the engine
+    // loads itself is not limited: the palettes of volume surfaces, the leaves of the foliage, cube maps and fonts.
     void setMaxTextureDimension(uint32_t maxTextureDimension);
 
     [[nodiscard]] uint32_t getMaxTextureDimension() const;
@@ -155,7 +155,9 @@ namespace vke {
     // Of the last updateLevels
     [[nodiscard]] ResidencyStatistics getResidencyStatistics() const;
 
-    // Throws std::runtime_error with the path and reason if the file cannot be read or has nothing to draw.
+    // Throws std::runtime_error with the path and reason if the file cannot be read or has nothing to draw. When device
+    // memory is nearly at its budget afterwards, textures give up levels before it returns, and get back what they show
+    // once they are drawn.
     [[nodiscard]] std::shared_ptr<Model> loadModel(const char* path,
                                                    glm::vec3 rotation = { 0, 0, 0 });
 
@@ -355,7 +357,8 @@ namespace vke {
     std::vector<std::shared_ptr<void>> m_releasedGeometry;
     std::vector<std::shared_ptr<void>> m_releasedResources;
 
-    uint64_t m_memoryReclaimerId = 0;
+    uint64_t m_geometryReclaimerId = 0;
+    uint64_t m_textureReclaimerId = 0;
 
     // Materials by texture and specular map, so render objects with the same textures share one. Weak, so a material
     // lives as long as a render object uses it; expired entries are pruned as the map grows.

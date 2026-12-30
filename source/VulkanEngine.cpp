@@ -200,7 +200,7 @@ namespace vke {
       m_assetManager->destroyReleasedResources();
     }
 
-    // The frame's one query of the driver, which the profiler reports
+    // Once the frame has given back what it can, for the profiler and for what the next frame decides
     m_logicalDevice->updateMemoryUsage();
 
     profiler->endFrame(m_uploadQueue->getPendingBytes(), m_assetManager->getResidencyStatistics());

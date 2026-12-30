@@ -106,8 +106,8 @@ Bloom when enabled, Tonemap, or Velocity debug, G-buffer debug or Light tile deb
   and `allocationCount` are the engine's own [device memory](resources.md#device-memory) (ImGui's and the driver's is
   not counted), and `maxAllocationCount` is the device's limit. `engineDeviceLocalBytes` is the device-local part of
   the reserved bytes. `effectiveBudgetBytes` and `pressure` are the [budget](resources.md#the-budget) the engine works
-  to and how close use is to it. `LogicalDevice::updateMemoryUsage` makes the frame's one query, which the rest of the
-  engine reads too; only the message of an allocation that fails for good asks the driver again.
+  to and how close use is to it. All are of the query at the end of the frame (`LogicalDevice::updateMemoryUsage`,
+  [the budget](resources.md#the-budget)), which the rest of the engine reads too.
   `textureResidentBytes` and `textureFullBytes` are the texels of the 2D textures'
   [resident levels](resources.md#resident-levels) and of all their levels, counted when a texture changes.
 - `residency` is what the [texture residency manager](resources.md#texture-residency) did: textures that began to gain

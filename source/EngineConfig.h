@@ -105,9 +105,9 @@ namespace vke {
         // Takes away levels nothing shows when device memory is nearly at its budget (Memory::deviceBudgetBytes), and
         // adds those that are drawn. Off, every texture keeps all of its levels.
         bool enabled = true;
-        // The largest side of a mip level any texture has, 0 for no limit. Lowers the quality for less memory and
-        // shorter loading, as a device without memory of its own may need: 2048 or 1024 there. AssetManager can change
-        // it later.
+        // The largest side of a mip level that AssetManager::loadTexture's textures have, 0 for no limit. Lowers the
+        // quality for less memory and shorter loading, as a device without memory of its own may need: 2048 or 1024
+        // there. AssetManager::setMaxTextureDimension changes it later and says what it leaves out.
         uint32_t maxTextureDimension = 0;
       } residency;
     } assets;

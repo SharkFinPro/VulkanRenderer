@@ -172,14 +172,23 @@ namespace vke {
     // vk::TooManyObjectsError (isOutOfMemory), naming the request and the budget unless recovery is none.
     [[nodiscard]] PooledMemory allocateMemory(const MemoryRequest& request);
 
-    // Has reclaim called, between frames, when an allocation fails: it retires memory its owner can do without. See
-    // MemoryReclaimer. Frame thread only; returns the id to remove it with.
+    // Has reclaim called, between frames, when an allocation fails: it retires memory its owner can do without. Those
+    // added later are called when that of the first was not enough. See MemoryReclaimer. Frame thread only; returns the
+    // id to remove it with.
     uint64_t addMemoryReclaimer(MemoryReclaimer::Reclaim reclaim);
 
     void removeMemoryReclaimer(uint64_t id);
 
-    // Asks the driver for the memory usage and budget; by the engine, once per frame and for each texture it loads. Warns the first time the usage is
-    // past the budget.
+    // Whether there are frames and none is being recorded. Frame thread only.
+    [[nodiscard]] bool isBetweenFrames() const;
+
+    // Waits for the frames submitted so far and destroys what was retired, for work between frames that replaces much
+    // and waits anyway
+    void destroyRetiredBetweenFrames();
+
+    // Asks the driver for the memory usage and budget, which takes some microseconds: at the end of each frame, and
+    // where a load or preload has to know what the ones before it took. Warns the first time the usage is past the
+    // budget. Frame thread only.
     void updateMemoryUsage();
 
     // As of the last updateMemoryUsage(). Frame thread only.

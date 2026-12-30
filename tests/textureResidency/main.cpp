@@ -183,7 +183,7 @@ namespace {
     }
 
     check(whole == 12, "textures load whole up to the high mark");
-    check(used < budget, "and coarser from there, without passing the budget");
+    check(used < budget, "and coarser from there, so that what is left lasts");
     check(vke::residencyLoadBytes(2 * budget, budget) == 0, "past it there is nothing to take");
   }
 
@@ -213,6 +213,7 @@ int main()
   checkPlanner();
   checkPressureChanges();
   checkManyTextures();
+  checkReclaim();
 
   if (g_failures > 0)
   {

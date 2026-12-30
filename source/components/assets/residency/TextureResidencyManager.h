@@ -4,6 +4,7 @@
 #include "ResidencyPlanner.h"
 #include "ResidencyStatistics.h"
 #include "components/assets/textures/MipChain.h"
+#include <vulkan/vulkan.hpp>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -35,6 +36,7 @@ namespace vke {
     // Everything given outlives this
     TextureResidencyManager(LogicalDevice& logicalDevice,
                             TextureStreamer& streamer,
+                            vk::CommandPool commandPool,
                             bool enabled,
                             uint32_t maxDimension);
 
@@ -71,6 +73,14 @@ namespace vke {
 
     [[nodiscard]] TextureResidencyState getState(const Texture2D& texture) const;
 
+    // For a memory reclaimer of the device: takes levels away for an allocation of so many bytes and waits for them to be
+    // free. Returns whether any are.
+    [[nodiscard]] bool reclaim(uint64_t bytes);
+
+    // After something else was loaded, which can be before any frame: has the textures give way at once when use is above
+    // the high mark of the budget. Nothing while a frame is recorded.
+    void relieve();
+
     // For the renderer, once per frame that draws objects: whether to note what they need
     [[nodiscard]] bool beginDemand();
 
@@ -83,6 +93,7 @@ namespace vke {
   private:
     LogicalDevice& m_logicalDevice;
     TextureStreamer& m_streamer;
+    vk::CommandPool m_commandPool;
 
     bool m_enabled;
     // 0 for no limit
@@ -119,6 +130,9 @@ namespace vke {
 
     void change(uint32_t index,
                 uint32_t levels) override;
+
+    uint32_t changeNow(uint32_t index,
+                       uint32_t levels) override;
   };
 
 } // namespace vke

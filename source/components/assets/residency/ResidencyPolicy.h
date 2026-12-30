@@ -330,8 +330,8 @@ namespace vke {
   };
 
   // The most bytes an asset loaded now may take: what is left up to the high mark, and past it a sixteenth of what is
-  // left of the budget. So a scene that does not fit still loads, each asset past the mark coarser than those before,
-  // without ever passing the budget.
+  // left of the budget. So a scene that does not fit still loads, each asset past the mark coarser than those before.
+  // Only what is loaded whatever this says, the floors, can pass the budget.
   [[nodiscard]] constexpr uint64_t residencyLoadBytes(const uint64_t usedBytes,
                                                       const uint64_t budgetBytes)
   {

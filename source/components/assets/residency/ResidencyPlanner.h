@@ -37,9 +37,9 @@ namespace vke {
   // Decides, once per frame, which assets gain and lose levels, so that what is drawn has the levels it shows and all
   // of them stay within the memory budget. It goes over a slice of them each frame, and at once to those whose draws ask
   // for more than it knew. While there is memory, what lacks levels gains them in the frame that finds it. While there is
-  // not, it acts when it has seen all, so that they share. Knows
-  // the assets only by index; whoever owns them samples them and carries the changes out. Engine independent: checked
-  // by the textureResidency headless test. The rules are in ResidencyPolicy.h.
+  // not, it acts when it has seen all, so that they share. Knows the assets only by index; whoever owns them samples them
+  // and carries the changes out. Engine independent: checked by the textureResidency headless test. The rules are in
+  // ResidencyPolicy.h.
   class ResidencyPlanner {
   public:
     class Assets {
@@ -53,6 +53,12 @@ namespace vke {
       // Has the asset hold the coarsest levels levels some frames from now, whatever it was asked for before
       virtual void change(uint32_t index,
                           uint32_t levels) = 0;
+
+      // The same before it returns, for no more levels than it has: what it held is free by then. Ends a change under
+      // way, also for as many. Returns the levels it has then: fewer where there was no memory for the new ones, as many
+      // as before where it cannot be done.
+      virtual uint32_t changeNow(uint32_t index,
+                                 uint32_t levels) = 0;
     };
 
     struct Memory {
@@ -113,6 +119,13 @@ namespace vke {
                                uint32_t levels,
                                const Memory& memory,
                                Assets& assets);
+
+    // Takes levels away at once, between two updates, until there are bytes less or every asset it may take some from is
+    // at its floor. All give way evenly, as if so many levels were withheld from them, whatever they gained lately;
+    // what was never drawn counts as needed as it came. The next updates give back what turns out to be needed. Returns
+    // the bytes it freed.
+    uint64_t reclaim(uint64_t bytes,
+                     Assets& assets);
 
     // Once per frame. Without decide, for a frame that says nothing about demand, it only follows the changes asked for
     // and no time passes.
@@ -232,6 +245,22 @@ namespace vke {
 
     void endChange(Item& item,
                    const ResidencySample& sample);
+
+    // Leaves those under way with what they hold, or with less where that is what they were asked for. Returns the bytes
+    // freed.
+    uint64_t endChangesNow(Assets& assets);
+
+    // Returns the bytes freed
+    uint64_t changeNow(uint32_t index,
+                       uint32_t levels,
+                       Assets& assets);
+
+    // The levels an asset keeps when so many are withheld from all to free memory at once
+    [[nodiscard]] static uint32_t levelsKept(const Item& item,
+                                             uint32_t withheld);
+
+    // The fewest levels to withhold for that to free bytes, or the most
+    [[nodiscard]] uint32_t withheldToFree(uint64_t bytes) const;
 
     // Sets when an asset asks again after a failure
     void waitToRetry(Item& item,

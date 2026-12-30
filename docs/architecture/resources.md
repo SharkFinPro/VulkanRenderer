@@ -327,6 +327,10 @@ neighboring pixels, over all uses of a texture in a frame:
   sampler picks for random planes.
 - `Renderer3D` notes it on `Texture::getDemand()` while it writes the object table: a comparison per texture, without a
   lookup or an allocation, and not at all in frames where the manager has nothing to decide (`beginTextureDemand`).
+- What the application does not draw demands nothing. One that culls objects itself has their textures fall to the floor
+  when memory is short, and should pin or preload those that come into view at once.
+- The nearest point of an object is as good as the camera for a model it is inside of, such as a landscape in one piece,
+  whose textures are therefore demanded whole.
 - By distance only, in whatever direction the object is, so that turning the camera and rays that leave the view find
   what they need: a ray's way is at least as long as the straight line. `seen`, which decides who gives way first, is
   whether the bounds are in a view, or true for all objects in a frame that traces rays.
@@ -367,7 +371,23 @@ the same headless test, and knowing assets by index and size only, so another ki
   still gives levels up, which takes no file. `unpinTexture`, `pinTexture` and `setResidentMips` let either try at once.
 - A frame that draws no objects, such as a minimized window's, decides nothing: demand is unknown then, not zero.
 - A texture loaded when memory is short starts with the levels that fit up to 90%, or in a sixteenth of what is left of
-  the budget, so that a scene too large for the budget still loads.
+  the budget, so that a scene too large for the budget still loads. Only the floors, which are always loaded, can pass
+  the budget then.
+
+**Loading order.** Textures loaded first take what is there, so what comes after them makes them give way before any
+frame does. `loadModel` and `createModel` end with `relieve`: above 90% of the budget textures lose levels until use is
+below 80%. An allocation that the driver refuses between frames takes them too, as far as it needs. Both withhold the
+same number of levels from all (`ResidencyPlanner::reclaim`), and what nothing has drawn yet counts as needed as it was
+loaded. Each texture is copied to its smaller image on the GPU, waited for, and its old image destroyed before the next
+is done, so this takes little memory besides. The following frames give back what draws need. What still depends on the
+order:
+
+- Meshes, volume surfaces, fonts and render targets do not relieve: textures give way for them in the next frames, or
+  when an allocation is refused. While a frame is recorded nothing gives way for one.
+- One load passes the budget while it lasts if it is larger than the tenth that is left.
+- Textures that are pinned, the application's (`setResidentMips`) or given to ImGui give nothing, nor does any when
+  residency is off.
+- Until they are drawn, textures loaded late have fewer levels than those loaded before.
 
 **The application** can, but never has to, say more:
 
@@ -379,8 +399,8 @@ the same headless test, and knowing assets by index and size only, so another ki
 - `EngineConfig::Assets::Residency::enabled` or `setTextureResidencyEnabled` turns it off: textures keep all they have.
 - `maxTextureDimension` or `setMaxTextureDimension` limits the largest side of a level, for loads too. The derived data
   cache still keeps the whole chain, so the limit is not part of its key, changing it needs no new entry, and a load that
-  finds one reads only the levels within the limit. Without an entry the image is decoded and stored whole. The palettes
-  of volume surfaces are not limited.
+  finds one reads only the levels within the limit. Without an entry the image is decoded and stored whole. Only textures
+  of `loadTexture` are limited, not the palettes of volume surfaces or the leaves of the foliage.
 
 The defaults are the same on every device. For one without device memory of its own, where a budget is part of the
 system's memory and bandwidth is short, `maxTextureDimension = 2048`, or 1024 on a display of 1080 lines or fewer, is
@@ -543,9 +563,10 @@ Every buffer and image the engine creates is bound to a range of a few large all
   driver's figure, or what the engine allocated on a device that reports none.
 - The budget is a target, not a limit: an allocation past it is made as long as the driver allows it, and the first
   frame that ends past it prints one warning.
-- `LogicalDevice::updateMemoryUsage` asks the driver once, at the end of `render()`; `getMemoryUsage` returns that
-  answer and `getMemoryRoom` what it leaves of the budget, so reading them costs nothing. The message of an allocation
-  that fails for good asks again.
+- `LogicalDevice::updateMemoryUsage` asks the driver, which takes about 3 microseconds: at the end of each `render()`,
+  before a texture is loaded or preloaded, since how much of it fits depends on what was loaded before, and after a
+  model is. `getMemoryUsage` returns the last answer and `getMemoryRoom` what it leaves of the budget, so reading them
+  costs nothing. The message of an allocation that fails for good asks too.
 
 ### Running out of memory
 
@@ -553,11 +574,12 @@ When the driver still refuses, `LogicalDevice::allocateMemory` gets memory back 
 (`MemoryReclaimer`, checked with a fake device by the `memoryBudget` headless test):
 
 1. It destroys the retired resources whose frames have finished, without waiting.
-2. Between frames only, it calls the memory reclaimers (`LogicalDevice::addMemoryReclaimer`), which retire what their
-   owner can do without. `AssetManager` registers one for the render objects, models and meshes released since the last
-   frame, so an application can release a scene and load the next without a frame in between.
-3. It waits for the frames already submitted, destroys what is retired up to there and tries again, back to step 2
-   until nothing is left to destroy.
+2. It waits for the frames already submitted, destroys what is retired up to there and tries again.
+3. Between frames only, it calls the memory reclaimers (`LogicalDevice::addMemoryReclaimer`) one by one, which retire or
+   free what their owner can do without, and does step 2 after each. `AssetManager` registers one for the render objects,
+   models and meshes released since the last frame, so an application can release a scene and load the next without a
+   frame in between, and then one that takes [levels from textures](#texture-residency).
+4. Back to step 2 until nothing is left to free.
 
 - The wait is safe while a frame is recorded: it covers only frames submitted in full, which wait for nothing the
   frame being recorded signals. What that frame retired itself stays, since its commands may use it.

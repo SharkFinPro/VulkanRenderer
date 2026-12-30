@@ -38,6 +38,13 @@ namespace vke {
     void setResidentMips(const std::shared_ptr<Texture2D>& texture,
                          uint32_t mipLevels);
 
+    // The same for no more levels than the texture has, before it returns: waits for the GPU, and is for between frames
+    // only. Ends a change under way. Takes fewer levels, down to the floor, where there is no memory for so many. Returns
+    // false, with the texture as it was, when there is none at all or the interface shows it.
+    bool shrinkNow(const std::shared_ptr<Texture2D>& texture,
+                   uint32_t mipLevels,
+                   vk::CommandPool commandPool);
+
     // Once per frame, after the upload queue's beginFrame and before anything is recorded. Adds the textures that have
     // another image now to replaced, since the descriptors of them have to be written again.
     void update(std::vector<std::shared_ptr<Texture2D>>& replaced);
@@ -110,6 +117,9 @@ namespace vke {
     std::vector<Shrunk> m_shrunk;
 
     MemoryRetry m_shrinkRetry;
+
+    // By shrinkNow since the last update
+    std::vector<std::shared_ptr<Texture2D>> m_shrunkNow;
 
     // Jobs whose results have not arrived, those of changes that are gone too
     size_t m_reading = 0;

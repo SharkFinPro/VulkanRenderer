@@ -874,7 +874,6 @@ namespace {
     return TextureLevels(script);
   }
 
-  // Returns EXIT_SUCCESS, or the exit code after reporting the frame that failed
   // Whether the frame index decides where the camera is
   bool isScripted(const Options& options)
   {
@@ -895,6 +894,7 @@ namespace {
     }
   }
 
+  // Returns EXIT_SUCCESS, or the exit code after reporting the frame that failed
   int runLoop(vke::VulkanEngine& renderer,
               vke::View& view,
               const Scene& scene,

@@ -143,6 +143,94 @@ namespace vke {
     return true;
   }
 
+  uint64_t ResidencyPlanner::reclaim(const uint64_t bytes,
+                                     Assets& assets)
+  {
+    uint64_t freed = endChangesNow(assets);
+    const uint32_t withheld = withheldToFree(excess(bytes, freed));
+
+    for (uint32_t index = 0; index < m_items.size() && freed < bytes; ++index)
+    {
+      const uint32_t kept = levelsKept(m_items[index], withheld);
+
+      if (kept < m_items[index].residentLevels)
+      {
+        freed += changeNow(index, kept, assets);
+      }
+    }
+
+    return freed;
+  }
+
+  uint64_t ResidencyPlanner::endChangesNow(Assets& assets)
+  {
+    uint64_t freed = 0;
+
+    for (const uint32_t index : m_underWay)
+    {
+      Item& item = m_items[index];
+      const uint32_t levels = std::min(item.residentLevels, item.targetLevels);
+
+      uncountChange(item);
+      freed += item.changeBytes;
+      freed += changeNow(index, levels, assets);
+
+      item.changing = false;
+      item.changeBytes = 0;
+    }
+
+    m_underWay.clear();
+
+    return freed;
+  }
+
+  uint64_t ResidencyPlanner::changeNow(const uint32_t index,
+                                       const uint32_t levels,
+                                       Assets& assets)
+  {
+    Item& item = m_items[index];
+    const uint64_t before = item.size.bytesOf(item.residentLevels);
+    const auto after = static_cast<uint8_t>(assets.changeNow(index, levels));
+
+    m_residentBytes = m_residentBytes - before + item.size.bytesOf(after);
+    m_targetBytes = m_targetBytes - item.size.bytesOf(item.targetLevels) + item.size.bytesOf(after);
+
+    item.residentLevels = after;
+    item.targetLevels = after;
+    m_idle = false;
+
+    return before - item.size.bytesOf(after);
+  }
+
+  uint32_t ResidencyPlanner::levelsKept(const Item& item,
+                                        const uint32_t withheld)
+  {
+    const bool may = item.control == ResidencyControl::automatic && !item.gone;
+
+    return may ? std::min<uint32_t>(item.residentLevels, residencyGoal(item.size, item.demand, withheld))
+               : item.residentLevels;
+  }
+
+  uint32_t ResidencyPlanner::withheldToFree(const uint64_t bytes) const
+  {
+    for (uint32_t withheld = 0; withheld < s_maxWithheldLevels; ++withheld)
+    {
+      uint64_t freed = 0;
+
+      for (const Item& item : m_items)
+      {
+        freed += item.size.bytesOf(item.residentLevels) - item.size.bytesOf(levelsKept(item, withheld));
+      }
+
+      if (freed >= bytes)
+      {
+        return withheld;
+      }
+    }
+
+    return s_maxWithheldLevels;
+  }
+
   uint64_t ResidencyPlanner::otherBytes() const
   {
     return excess(m_memory.usedBytes, m_residentBytes + m_changes.allocated + settlingBytes());

@@ -304,6 +304,26 @@ namespace vke {
     m_change.reset();
   }
 
+  bool Texture2D::shrinkNow(const uint32_t mipLevels,
+                            const vk::CommandPool commandPool)
+  {
+    if (!beginChange(mipLevels))
+    {
+      return false;
+    }
+
+    // All it needs is in the image it has
+    UploadRequest request = createUploadRequest(m_logicalDevice, m_change->upload, 0, MemoryRecovery::none);
+
+    fillRequest(request, {}, 0);
+
+    UploadRecorder::submitAndWait(m_logicalDevice, commandPool, request);
+
+    finishChange();
+
+    return true;
+  }
+
   vk::Extent2D Texture2D::extentFor(const uint32_t mipLevels) const
   {
     const uint32_t level = getMipLevels() - mipLevels;

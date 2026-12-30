@@ -190,7 +190,7 @@ namespace {
     bool allocate(const uint64_t bytes,
                   const vke::MemoryRecovery recovery = vke::MemoryRecovery::reclaim)
     {
-      return tryAllocate(bytes) || reclaimer.retry(recovery,
+      return tryAllocate(bytes) || reclaimer.retry(recovery, bytes,
                                                    [this, bytes] { return tryAllocate(bytes); },
                                                    [this](const bool wait) { return drain(wait); },
                                                    [this] { return currentFrame == submittedFrame; });
@@ -252,7 +252,7 @@ namespace {
   {
     FakeDevice device;
     int reclaims = 0;
-    device.reclaimer.add([&reclaims] { ++reclaims; });
+    device.reclaimer.add([&reclaims](uint64_t) { ++reclaims; return false; });
 
     device.beginFrame();
     device.retired.push(makeResource(device, 40));
@@ -289,7 +289,7 @@ namespace {
   {
     FakeDevice device;
     int reclaims = 0;
-    device.reclaimer.add([&reclaims] { ++reclaims; });
+    device.reclaimer.add([&reclaims](uint64_t) { ++reclaims; return false; });
 
     device.beginFrame();
     device.retired.push(makeResource(device, 60));
@@ -333,7 +333,7 @@ namespace {
     std::vector<std::shared_ptr<void>> released { makeResource(device, 90) };
     released.push_back(std::make_shared<Object>(Object { released.front() }));
 
-    const auto id = device.reclaimer.add([&device, &released] {
+    const auto id = device.reclaimer.add([&device, &released](uint64_t) {
       std::vector<std::shared_ptr<void>> kept;
 
       for (auto& resource : released)
@@ -349,6 +349,8 @@ namespace {
       }
 
       released = std::move(kept);
+
+      return false;
     });
 
     CHECK(device.allocate(50));
@@ -362,6 +364,57 @@ namespace {
     CHECK(released.size() == 1);
   }
 
+  // The second gives up something in use, so it is asked only when the first had too little, and again until it is enough
+  void testReclaimersInOrder()
+  {
+    FakeDevice device;
+    device.beginFrame();
+    device.submitFrame();
+
+    std::shared_ptr<void> released = makeResource(device, 30);
+    device.usedBytes += 70;
+
+    uint64_t wanted = 0;
+    int calls = 0;
+    int left = 2;
+
+    device.reclaimer.add([&device, &released](uint64_t) {
+      if (released)
+      {
+        device.retired.push(std::move(released));
+      }
+
+      return false;
+    });
+
+    // Frees it itself, a part at a time
+    device.reclaimer.add([&](const uint64_t bytes) {
+      ++calls;
+      wanted = bytes;
+
+      if (left == 0)
+      {
+        return false;
+      }
+
+      --left;
+      device.usedBytes -= 20;
+
+      return true;
+    });
+
+    CHECK(device.allocate(20));
+    CHECK(calls == 0);
+
+    CHECK(device.allocate(45));
+    CHECK(calls == 2);
+    CHECK(wanted == 45);
+
+    // Nothing is left, so it ends
+    CHECK(!device.allocate(50));
+    CHECK(calls == 3);
+  }
+
   void testReentry()
   {
     FakeDevice device;
@@ -372,21 +425,25 @@ namespace {
     int calls = 0;
     bool nested = true;
 
-    device.reclaimer.add([&device, &calls, &nested] {
+    device.reclaimer.add([&device, &calls, &nested](uint64_t) {
       ++calls;
-      nested = device.allocate(50);
+      nested = device.allocate(200);
+
+      return false;
     });
 
-    CHECK(device.allocate(95));
-    CHECK(calls == 1);
+    CHECK(!device.allocate(105));
+    CHECK(calls == 2);
     CHECK(!nested);
+    CHECK(device.allocate(95));
+    CHECK(calls == 2);
   }
 
   void testThrowingReclaimer()
   {
     FakeDevice device;
     device.usedBytes = 100;
-    const auto id = device.reclaimer.add([] { throw std::runtime_error("reclaim"); });
+    const auto id = device.reclaimer.add([](uint64_t) -> bool { throw std::runtime_error("reclaim"); });
 
     bool thrown = false;
 
@@ -437,13 +494,13 @@ namespace {
         std::this_thread::yield();
       }
 
-      refused = !reclaimer.retry(vke::MemoryRecovery::reclaim,
+      refused = !reclaimer.retry(vke::MemoryRecovery::reclaim, 1,
                                  [&calls] { ++calls; return true; },
                                  [&calls](bool) { ++calls; return size_t { 1 }; },
                                  [&calls] { ++calls; return true; });
     });
 
-    const bool allocated = reclaimer.retry(vke::MemoryRecovery::reclaim,
+    const bool allocated = reclaimer.retry(vke::MemoryRecovery::reclaim, 1,
                                            [] { return true; },
                                            [&retrying, &other](bool) {
                                              retrying.store(true, std::memory_order_relaxed);
@@ -475,6 +532,7 @@ int main()
   testWithoutRecovery();
   testNothingToFree();
   testReclaimersGoAgain();
+  testReclaimersInOrder();
   testReentry();
   testThrowingReclaimer();
   testOtherThread();

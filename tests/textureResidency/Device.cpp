@@ -272,6 +272,22 @@ void Device::advanceChanges()
   }
 }
 
+uint32_t Device::changeNow(const uint32_t index,
+                           const uint32_t levels)
+{
+  Texture& texture = textures[index];
+
+  texture.framesLeft = 0;
+  texture.imageBytes = 0;
+  texture.uploadLeft = 0;
+  texture.resident = texture.fixed ? texture.resident : std::min(levels, texture.resident);
+  texture.target = texture.resident;
+  m_freed.clear();
+  m_measured = used();
+
+  return texture.resident;
+}
+
 uint64_t Device::shrinkingBytes() const
 {
   uint64_t bytes = 0;

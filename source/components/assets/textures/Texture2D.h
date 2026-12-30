@@ -147,6 +147,11 @@ namespace vke {
 
     void dropChange();
 
+    // Shows fewer levels when it returns, having waited for the copy. Not while a change is under way. Returns false,
+    // with the texture as it was, without memory for them.
+    [[nodiscard]] bool shrinkNow(uint32_t mipLevels,
+                                 vk::CommandPool commandPool);
+
     // Uploads what the constructor promises through the same steps, and waits for it
     void load(vk::CommandPool commandPool,
               const MipsNeeded& needed,

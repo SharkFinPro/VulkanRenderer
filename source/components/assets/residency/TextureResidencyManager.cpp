@@ -18,10 +18,12 @@ namespace vke {
 
   TextureResidencyManager::TextureResidencyManager(LogicalDevice& logicalDevice,
                                                    TextureStreamer& streamer,
+                                                   const vk::CommandPool commandPool,
                                                    const bool enabled,
                                                    const uint32_t maxDimension)
     : m_logicalDevice(logicalDevice),
       m_streamer(streamer),
+      m_commandPool(commandPool),
       m_enabled(enabled),
       m_maxDimension(maxDimension)
   {
@@ -170,6 +172,30 @@ namespace vke {
     };
   }
 
+  bool TextureResidencyManager::reclaim(const uint64_t bytes)
+  {
+    return m_enabled && m_planner.reclaim(bytes, *this) > 0;
+  }
+
+  void TextureResidencyManager::relieve()
+  {
+    if (!m_enabled || !m_logicalDevice.isBetweenFrames())
+    {
+      return;
+    }
+
+    m_logicalDevice.updateMemoryUsage();
+
+    const ResidencyPlanner::Memory memory = getMemory();
+    const ResidencyMarks marks = residencyMarks(memory.budgetBytes);
+
+    if (memory.usedBytes > marks.high && reclaim(memory.usedBytes - marks.low))
+    {
+      m_logicalDevice.trimMemory();
+      m_logicalDevice.updateMemoryUsage();
+    }
+  }
+
   bool TextureResidencyManager::beginDemand()
   {
     m_drawn = true;
@@ -264,6 +290,25 @@ namespace vke {
     {
       m_streamer.setResidentMips(texture, levels);
     }
+  }
+
+  uint32_t TextureResidencyManager::changeNow(const uint32_t index,
+                                              const uint32_t levels)
+  {
+    const std::shared_ptr<Texture2D> texture = m_textures[index].lock();
+
+    // What it held was retired with it
+    if (!texture)
+    {
+      return levels;
+    }
+
+    m_streamer.shrinkNow(texture, levels, m_commandPool);
+
+    // Each before the next, which may need its memory
+    m_logicalDevice.destroyRetiredBetweenFrames();
+
+    return texture->getResidentMipLevels();
   }
 
 } // namespace vke

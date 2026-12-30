@@ -43,6 +43,9 @@ namespace vke {
     }
 
   protected:
+    // Whether ImGui was given the image, so that the windows built for the coming frame may show it
+    [[nodiscard]] bool isInImGui() const;
+
     // Destroys the ImGui descriptor set, the view, sampler, image and memory.
     void destroyVulkanObjects() override;
 

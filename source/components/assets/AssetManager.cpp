@@ -95,17 +95,26 @@ namespace vke {
       m_cache(std::move(cache)),
       m_modelLodBuilder(std::make_unique<ModelLodBuilder>(jobPool, m_uploadQueue, m_cache)),
       m_textureStreamer(std::make_unique<TextureStreamer>(
-        jobPool, m_uploadQueue, m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension2D)),
-      m_textureResidency(std::make_unique<TextureResidencyManager>(*m_logicalDevice, *m_textureStreamer, residencyEnabled,
-                                                                   maxTextureDimension))
+        jobPool, m_uploadQueue, m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension2D))
   {
     createCommandPool();
+
+    m_textureResidency = std::make_unique<TextureResidencyManager>(*m_logicalDevice, *m_textureStreamer, *m_commandPool,
+                                                                   residencyEnabled, maxTextureDimension);
 
     m_descriptorAllocator = std::make_shared<DescriptorAllocator>(*m_logicalDevice);
 
     createDescriptorSetLayouts();
 
-    m_memoryReclaimerId = m_logicalDevice->addMemoryReclaimer([this] { retireReleasedGeometry(); });
+    // What nobody needs before what somebody does
+    m_geometryReclaimerId = m_logicalDevice->addMemoryReclaimer([this](uint64_t) {
+      retireReleasedGeometry();
+      return false;
+    });
+
+    m_textureReclaimerId = m_logicalDevice->addMemoryReclaimer([this](const uint64_t bytes) {
+      return m_textureResidency->reclaim(bytes);
+    });
   }
 
   AssetManager::~AssetManager() = default;
@@ -235,6 +244,7 @@ namespace vke {
     );
 
     m_modelLodBuilder->add(model);
+    m_textureResidency->relieve();
 
     return model;
   }
@@ -252,6 +262,7 @@ namespace vke {
     );
 
     m_modelLodBuilder->add(model);
+    m_textureResidency->relieve();
 
     return model;
   }
@@ -569,7 +580,8 @@ namespace vke {
 
   void AssetManager::destroyVulkanObjects()
   {
-    m_logicalDevice->removeMemoryReclaimer(m_memoryReclaimerId);
+    m_logicalDevice->removeMemoryReclaimer(m_textureReclaimerId);
+    m_logicalDevice->removeMemoryReclaimer(m_geometryReclaimerId);
 
     m_modelLodBuilder.reset();
     m_textureResidency.reset();

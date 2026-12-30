@@ -36,6 +36,8 @@ public:
     // Of the image for the change under way, once there is one
     uint64_t imageBytes = 0;
     Failure failure = Failure::none;
+    // It cannot lose levels at once
+    bool fixed = false;
     // How the next changes to more levels end
     Failure refuses = Failure::none;
 
@@ -97,6 +99,9 @@ public:
 
   void change(uint32_t index,
               uint32_t levels) override;
+
+  uint32_t changeNow(uint32_t index,
+                     uint32_t levels) override;
 
 private:
   struct Freed {
