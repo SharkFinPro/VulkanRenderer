@@ -638,6 +638,12 @@ namespace {
       engineConfig.memory.deviceBudgetBytes = s_hopelessBudgetBytes;
     }
 
+    if (options.checkGeometry || options.checkShortGeometry)
+    {
+      // Thousands of frames, which a window that does not show may be given a few of a second with vsync
+      engineConfig.rendering.presentMode = vke::PresentMode::mailbox;
+    }
+
     vke::VulkanEngine renderer(testConfig(engineConfig));
 
     const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });

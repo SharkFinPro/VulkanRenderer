@@ -1,7 +1,7 @@
 #include "GeometryCheck.h"
 #include "../common/ModelFile.h"
-#include "../common/testConfig.h"
 #include <source/components/assets/AssetManager.h>
+#include <source/components/assets/cache/DerivedDataCache.h>
 #include <source/components/assets/objects/Model.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/residency/ResidencyManager.h>
@@ -11,15 +11,20 @@
 #include <source/components/profiler/Profiler.h>
 #include <source/components/renderingManager/LevelOfDetail.h>
 #include <source/components/renderingManager/RenderingManager.h>
+#include <source/components/renderingManager/View.h>
+#include <source/components/renderingManager/renderer3D/PickResult.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
 #include <source/VulkanEngine.h>
+#include <imgui.h>
+#include <imgui_internal.h>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <future>
 #include <iostream>
 #include <memory>
-#include <stdexcept>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -29,7 +34,8 @@ namespace {
 
   // Longer than the manager holds a demand, a level it gained or one it withholds
   constexpr uint32_t s_manyFrames = 300;
-  constexpr uint32_t s_maxChangeFrames = 3000;
+  // Making levels takes a debug build on a busy machine many seconds
+  constexpr std::chrono::minutes s_longestWait { 3 };
 
   bool require(const bool condition,
                const char* what)
@@ -74,6 +80,38 @@ namespace {
 
     return bumps;
   }
+
+  // Holds ImGui's cursor in the middle of a view. Queued after the window's own mouse events, so it wins; the real
+  // cursor is not touched.
+  class MiddleCursor {
+  public:
+    explicit MiddleCursor(const vke::View& view)
+      : m_view(view)
+    {
+      ImGuiContextHook hook;
+      hook.Type = ImGuiContextHookType_NewFramePre;
+      hook.UserData = this;
+      hook.Callback = [](ImGuiContext* context, ImGuiContextHook* self) {
+        const auto rect = static_cast<const MiddleCursor*>(self->UserData)->m_view.getRect();
+        context->IO.AddMouseViewportEvent(ImGui::GetMainViewport()->ID);
+        context->IO.AddMousePosEvent(rect.x + rect.width / 2.0f, rect.y + rect.height / 2.0f);
+      };
+
+      m_id = ImGui::AddContextHook(ImGui::GetCurrentContext(), &hook);
+    }
+
+    ~MiddleCursor()
+    {
+      ImGui::RemoveContextHook(ImGui::GetCurrentContext(), m_id);
+    }
+
+    MiddleCursor(const MiddleCursor&) = delete;
+    MiddleCursor& operator=(const MiddleCursor&) = delete;
+
+  private:
+    const vke::View& m_view;
+    ImGuiID m_id = 0;
+  };
 
   class GeometryScene {
   public:
@@ -139,22 +177,42 @@ namespace {
     [[nodiscard]] bool reaches(const std::shared_ptr<vke::Model>& model,
                                const uint32_t finest)
     {
-      for (uint32_t i = 0; i < s_maxChangeFrames && model->getFinestResidentLevel() != finest; ++i)
-      {
-        waitingFrame();
-      }
-
-      return model->getFinestResidentLevel() == finest;
+      return waitFor([&] { return model->getFinestResidentLevel() == finest; });
     }
 
     [[nodiscard]] bool getsLevels(const std::shared_ptr<vke::Model>& model)
     {
-      for (uint32_t i = 0; i < s_maxChangeFrames && m_assets.getModelResidency(model).levelCount < 4; ++i)
+      return waitFor([&] { return m_assets.getModelResidency(model).levelCount >= 4; });
+    }
+
+    // Draws frames until the condition holds. Returns false when it does not for too long.
+    template <typename Condition>
+    [[nodiscard]] bool waitFor(const Condition& holds)
+    {
+      const auto end = std::chrono::steady_clock::now() + s_longestWait;
+
+      while (!holds())
       {
+        if (std::chrono::steady_clock::now() > end || !m_renderer.isActive())
+        {
+          return false;
+        }
+
         waitingFrame();
       }
 
-      return m_assets.getModelResidency(model).levelCount >= 4;
+      return true;
+    }
+
+    // The object under the middle of the view
+    [[nodiscard]] std::optional<vke::PickResult> pick()
+    {
+      const MiddleCursor cursor(*m_renderer.getRenderingManager()->getViews().front());
+
+      // Longer than a pick takes to arrive
+      frames(20);
+
+      return m_renderer.getRenderingManager()->getRenderer3D()->getPickResult();
     }
 
     // Whether the model has the geometry it was loaded with
@@ -190,7 +248,7 @@ namespace {
     {
       for (const auto& object : m_objects)
       {
-        m_renderer.getRenderingManager()->getRenderer3D()->renderObject(object, vke::PipelineType::object);
+        m_renderer.getRenderingManager()->getRenderer3D()->renderPickableObject(object, vke::PipelineType::object);
       }
 
       m_renderer.render();
@@ -204,7 +262,7 @@ namespace {
   };
 
   bool checkDrawn(vke::AssetManager& assets,
-                      GeometryScene& scene)
+                  GeometryScene& scene)
   {
     const auto drawn = scene.load();
     const auto idle = scene.load();
@@ -254,35 +312,110 @@ namespace {
     return ok;
   }
 
+  // Other levels asked for, and models released, while levels are read and uploaded
+  bool checkInterrupted(vke::AssetManager& assets,
+                        GeometryScene& scene)
+  {
+    const auto model = scene.load();
+    auto released = scene.load();
+    bool ok = require(scene.getsLevels(model) && scene.getsLevels(released), "models get levels to change");
+
+    for (uint32_t frames = 0; frames < 12; ++frames)
+    {
+      assets.setFinestModelLod(1 + frames % 3);
+      scene.frames(frames);
+      assets.setFinestModelLod(0);
+      static_cast<void>(assets.preloadModel(model));
+      scene.frames(frames / 2);
+    }
+
+    assets.setFinestModelLod(3);
+    scene.frames(2);
+    released.reset();
+    ok &= require(scene.reaches(model, 3), "changes that others interrupt still get where the last one leads");
+
+    assets.setFinestModelLod(0);
+    ok &= require(assets.preloadModel(model) && scene.reaches(model, 0), "and back");
+
+    return ok;
+  }
+
+  // Whose triangles a pick numbers
+  bool checkPicks(vke::AssetManager& assets,
+                  GeometryScene& scene)
+  {
+    const auto model = scene.load();
+    scene.draw(model);
+    bool ok = require(scene.getsLevels(model), "a model to pick gets levels");
+
+    scene.frames(s_manyFrames);
+    const auto whole = scene.pick();
+    ok &= require(whole && whole->renderObject, "the object in the middle is picked");
+    ok &= require(whole && whole->level == 0, "at the model itself while that is there");
+    ok &= require(whole && whole->triangleIndex < model->getIndices().size() / 3, "one of whose triangles it is");
+
+    assets.setFinestModelLod(2);
+    ok &= require(scene.waitFor([&] { return model->getFinestResidentLevel() == 2; }), "a limit takes that away");
+    scene.frames(s_manyFrames);
+    const auto coarse = scene.pick();
+    ok &= require(coarse && coarse->level == 2, "then the pick says of which level it is");
+    ok &= require(coarse && coarse->triangleIndex < model->getTracedTriangleCount(), "and numbers that one's");
+
+    assets.setFinestModelLod(0);
+    ok &= require(scene.reaches(model, 0), "and the model comes back");
+
+    return ok;
+  }
+
+  // Threads that ask for the geometry while frames change which levels there are
+  bool checkThreads(vke::AssetManager& assets,
+                    GeometryScene& scene)
+  {
+    const auto model = scene.load();
+    bool ok = require(scene.getsLevels(model), "a model to read gets levels");
+
+    std::vector<std::future<const vke::Vertex*>> readers;
+
+    for (int i = 0; i < 4; ++i)
+    {
+      readers.push_back(std::async(std::launch::async, [model] { return model->getVertices().data(); }));
+    }
+
+    assets.setFinestModelLod(2);
+    ok &= require(scene.reaches(model, 2), "its levels change while threads read it");
+    assets.setFinestModelLod(0);
+
+    const vke::Vertex* const vertices = model->getVertices().data();
+    bool same = true;
+
+    for (auto& reader : readers)
+    {
+      same = reader.get() == vertices && same;
+    }
+
+    ok &= require(same, "all of them get the same geometry, which stays");
+    ok &= require(scene.isImported(*model), "whole");
+
+    return ok;
+  }
+
   // What the CPU keeps of a model whose levels are known
-  bool checkCopies(GeometryScene& scene)
+  bool checkCopies(vke::AssetManager& assets,
+                   GeometryScene& scene)
   {
     const auto read = scene.load();
     const auto created = scene.create();
     const auto lost = scene.load();
     bool ok = require(scene.getsLevels(read) && scene.getsLevels(created) && scene.getsLevels(lost),
                       "models of files and of memory get levels");
+    ok &= require(scene.waitFor([&] { return !assets.getCacheStatistics().busy; }), "which the cache stores");
     scene.frames(20);
 
     ok &= require(scene.isImported(*read), "the geometry of a file can be had later");
     scene.removeFile();
     ok &= require(scene.isImported(*read), "and stays then");
     ok &= require(scene.isCreated(*created), "that made in memory does not go");
-
-    bool thrown = false;
-
-    try
-    {
-      static_cast<void>(lost->getVertices());
-    }
-    catch (const std::runtime_error&)
-    {
-      thrown = true;
-    }
-
-    // Without a cache there would be nothing to make levels of quickly, so all of it is kept
-    ok &= require(thrown != testCacheDirectory().empty(),
-                  "geometry that is not kept needs its file, and is kept without a cache");
+    ok &= require(scene.isImported(*lost), "nor does that of a file that is gone, which the cache has or the model kept");
 
     return ok;
   }
@@ -295,7 +428,10 @@ bool checkGeometry(vke::VulkanEngine& renderer)
 
   bool ok = checkDrawn(*renderer.getAssetManager(), scene);
   ok &= checkLimit(*renderer.getAssetManager(), scene);
-  ok &= checkCopies(scene);
+  ok &= checkInterrupted(*renderer.getAssetManager(), scene);
+  ok &= checkPicks(*renderer.getAssetManager(), scene);
+  ok &= checkThreads(*renderer.getAssetManager(), scene);
+  ok &= checkCopies(*renderer.getAssetManager(), scene);
 
   return ok;
 }
