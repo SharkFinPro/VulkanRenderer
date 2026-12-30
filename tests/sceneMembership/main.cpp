@@ -1,6 +1,8 @@
 // Headless checks of SceneMembership, which decides whether a submission enters the shadow maps and the ray traced TLAS.
 // No engine, no GPU: ctest runs this.
 #include "source/components/renderingManager/renderer3D/SceneMembership.h"
+#include "source/components/renderingManager/renderer3D/SubmissionList.h"
+#include <cstdint>
 #include <iostream>
 #include <vector>
 
@@ -129,6 +131,47 @@ namespace {
     }
   }
 
+  struct Submitted {
+    mutable vke::SubmissionStamp stamp;
+
+    [[nodiscard]] bool noteSubmission(const uint64_t list) const { return stamp.note(list); }
+  };
+
+  void checkDuplicateSubmissions()
+  {
+    vke::SubmissionList list;
+    const Submitted a;
+    const Submitted b;
+
+    list.add(a);
+    list.add(b);
+    check(!list.hasDuplicates(), "objects submitted once are no duplicates");
+
+    list.add(a);
+    list.add(b);
+    check(list.hasDuplicates(), "an object submitted again is");
+
+    const Submitted later;
+    list.add(later);
+    check(list.hasDuplicates(), "which an object submitted after it does not undo");
+
+    list.clear();
+    check(!list.hasDuplicates(), "an emptied list holds none");
+
+    list.add(a);
+    check(!list.hasDuplicates(), "an object of the list before is new to this one");
+
+    // As after a render() that threw: whatever was rendered of the list, it was not emptied
+    list.add(b);
+    list.add(a);
+    check(list.hasDuplicates(), "an object is a duplicate for as long as the list holds it");
+
+    list.clear();
+    list.clear();
+    list.add(a);
+    check(!list.hasDuplicates(), "emptying twice, as frames without submissions do, marks nothing");
+  }
+
 } // namespace
 
 int main()
@@ -140,6 +183,7 @@ int main()
   checkEntryIndex();
   checkEntryIndexAcrossGrowth();
   checkManyObjectsAcrossGrowth();
+  checkDuplicateSubmissions();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
 

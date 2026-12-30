@@ -81,6 +81,7 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   throw), then runs the frames (60 without `--frames`).
   `--check-lights` does so with the values light setters and create calls must refuse, and `--check-assets` with a
   missing file, one of another kind and too large a font, expecting `std::runtime_error` naming the file.
+  `--check-model-files` compares `ModelFile` and path loads and checks render object matrices.
   `--check-allocations` checks allocation counts, `--check-mips` changing textures' mip levels (not with
   `--compression fast`), `--check-compression` texture compression (nor this with `none`), `--check-residency` and
   `--check-short-residency` texture residency, `--check-geometry` and `--check-short-geometry` that of models (run

@@ -162,7 +162,7 @@ Folder rules:
 - **No heap allocation on per-draw/per-frame paths:** take `vk::ArrayProxy<const T>` (not `const std::vector<T>&`) for
   Vulkan arrays, so `{ x }` and single values don't build a vector; use `constexpr`/`std::array`/reused member scratch
   rather than local vectors; take templates (as `DescriptorSet::updateDescriptorSets` does) rather than
-  `std::function` for callbacks run each frame.
+  `std::function` for callbacks run each frame. `parallelRanges` above its grain is the exception.
 - **Null arguments:** a pointer the application passes to the public API is checked on entry with `requireArgument`
   (`utilities/RequireArgument.h`), which throws `std::invalid_argument`, unless the header says what null means.
 - **`[[nodiscard]]`** on getters/queries is standard. Prefer `const` accessors.

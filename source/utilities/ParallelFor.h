@@ -84,7 +84,8 @@ namespace vke {
   // Calls work(i) for each i below count and returns once all of them have run. The calling thread takes part, and does
   // alone whatever no worker of the pool is free for, so a busy pool never holds it up. Nor does it hold up jobs of a
   // higher priority: each worker looks for them again every few milliseconds, or after a longer call of work. work must
-  // not throw. Allocates, so it is not for per-frame paths.
+  // not throw. Every call allocates (shared state and a job per helper), so it is not for per-draw paths, nor for
+  // per-frame ones with little work.
   template <typename F>
   void parallelFor(JobPool& pool,
                    const uint32_t count,

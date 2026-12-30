@@ -2,6 +2,7 @@
 #define VKE_RENDEROBJECT_H
 
 #include "components/logicalDevice/DeviceObject.h"
+#include "components/renderingManager/renderer3D/SubmissionList.h"
 #include "utilities/LodSelection.h"
 #include "utilities/TextureScroll.h"
 #include "utilities/TransformHistory.h"
@@ -40,15 +41,8 @@ namespace vke {
 
     [[nodiscard]] const std::shared_ptr<Model>& getModel() const;
 
-    // Engine side: notes a submission in the frame and says whether the frame had one of the object already
-    [[nodiscard]] bool noteSubmission(uint64_t frame) const
-    {
-      const bool again = m_submittedFrame == frame;
-
-      m_submittedFrame = frame;
-
-      return again;
-    }
+    // Engine side: notes that the renderer's list of this number holds the object, and says whether it did already
+    [[nodiscard]] bool noteSubmission(uint64_t list) const { return m_submission.note(list); }
 
     [[nodiscard]] const std::shared_ptr<Material>& getMaterial() const;
 
@@ -160,7 +154,7 @@ namespace vke {
     // Of the three above, composed when one is set: the renderer reads it several times a frame for every object
     glm::mat4 m_modelMatrix { 1.0f };
 
-    mutable uint64_t m_submittedFrame = 0;
+    mutable SubmissionStamp m_submission;
 
     float m_reflectivity = 0.0f;
     float m_refractivity = 0.0f;

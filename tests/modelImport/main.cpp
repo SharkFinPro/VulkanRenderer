@@ -351,6 +351,34 @@ namespace {
     check(threw, "file: a missing file throws std::runtime_error");
   }
 
+  // Whether the geometry is refused with a message naming the call and saying why
+  bool refuses(const std::vector<vke::Vertex>& vertices,
+               const std::vector<uint32_t>& indices,
+               const std::string& reason)
+  {
+    try
+    {
+      vke::requireTriangles(vertices, indices, "call");
+    }
+    catch (const std::invalid_argument& e)
+    {
+      return e.what() == "call: " + reason;
+    }
+
+    return false;
+  }
+
+  void checkRequiredTriangles()
+  {
+    const std::vector<vke::Vertex> vertices(3);
+
+    check(!refuses(vertices, { 0, 1, 2 }, ""), "triangles: a whole one is taken");
+    check(refuses({}, { 0, 1, 2 }, "no vertices"), "triangles: no vertices");
+    check(refuses(vertices, {}, "no indices"), "triangles: no indices");
+    check(refuses(vertices, { 0, 1 }, "index count is not a multiple of three"), "triangles: part of one");
+    check(refuses(vertices, { 0, 1, 3 }, "index out of range"), "triangles: an index out of range");
+  }
+
   // A grid of squares, so that reads last long enough to overlap
   std::filesystem::path writeGrid(const std::filesystem::path& directory,
                                   const int side)
@@ -464,6 +492,7 @@ int main()
     checkTextureCoordinates(directory);
     checkFailureMessages(directory);
     checkModelFile(directory);
+    checkRequiredTriangles();
     checkModelFilesAtOnce(directory);
   }
   catch (const std::exception& e)

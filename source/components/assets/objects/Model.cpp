@@ -22,33 +22,6 @@ namespace vke {
     // About what a compacted acceleration structure takes for a triangle, before one was built
     constexpr uint64_t s_blasTriangleBytes = 48;
 
-    void requireTriangles(const std::span<const Vertex> vertices,
-                          const std::span<const uint32_t> indices)
-    {
-      if (vertices.empty())
-      {
-        throw std::invalid_argument("Model: no vertices");
-      }
-
-      if (indices.empty())
-      {
-        throw std::invalid_argument("Model: no indices");
-      }
-
-      if (indices.size() % 3 != 0)
-      {
-        throw std::invalid_argument("Model: index count is not a multiple of three");
-      }
-
-      for (const uint32_t index : indices)
-      {
-        if (index >= vertices.size())
-        {
-          throw std::invalid_argument("Model: index out of range");
-        }
-      }
-    }
-
   } // namespace
 
   Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -91,7 +64,7 @@ namespace vke {
                const ModelLevelsNeeded& needed)
     : DeviceObject(logicalDevice, ResourceKind::model)
   {
-    requireTriangles(vertices, indices);
+    requireTriangles(vertices, indices, "Model");
 
     m_source.geometry = std::make_shared<const ModelGeometry>(ModelGeometry {
       .vertices = { vertices.begin(), vertices.end() },

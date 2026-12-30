@@ -550,8 +550,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
   history. What depends on order (the cut-out list, texture demand, the level of detail slots) follows on the frame
-  thread in slot order. A frame that submits one object more than once is filled by the frame thread alone, as its
-  slots share that state (`RenderObject::noteSubmission`).
+  thread in slot order. A list that holds one object more than once is filled by the frame thread alone, as its
+  slots share that state (`SubmissionList`, `sceneMembership` check). Each frame that splits this or the cascade
+  culling allocates the parallel loop's state and jobs (above the grains in `Renderer3D.cpp`).
 
 ## Texture transform
 
@@ -861,10 +862,11 @@ both paths show the same background, and a ray traced frame with nothing to trac
   anisotropically. No hit shader calls `texture()`, which would read mip 0. Known limit: curved mirrors and glass do
   not widen or narrow the cone.
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
-  them, grow-only) and records the TLAS build into the frame's command buffer, so a steady scene allocates nothing and
+  them, grow-only) and records the TLAS build into the frame's command buffer, so a steady scene grows no buffer and
   never waits on the queue. It rewrites only the current frame's descriptor set
   (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may still be in use. The objects' instances are
-  filled on the `JobPool`'s free workers and the frame thread, from BLAS device addresses that `Model` and `Mesh` ask for
+  filled on the `JobPool`'s free workers and the frame thread (above 1024 of them, which allocates the parallel loop's
+  state and jobs each frame), from BLAS device addresses that `Model` and `Mesh` ask for
   once, when the structure is made.
 - A hit on an object reads its triangle from the model's own vertex and index buffers, the ones raster draws, so ray
   tracing keeps no copy of the geometry. Each object's `MeshInfo` (binding 5 of the ray tracing set, in the order of the

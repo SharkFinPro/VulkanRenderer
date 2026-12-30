@@ -4,6 +4,7 @@
 #include "CompressionCheck.h"
 #include "GeometryCheck.h"
 #include "MipCheck.h"
+#include "ModelFileCheck.h"
 #include "ResidencyCheck.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
@@ -59,6 +60,8 @@ namespace {
     bool checkAssets = false;
     // Passes every light setter and create call a value it must refuse and expects std::invalid_argument
     bool checkLights = false;
+    // Fails unless a model loads from a read file as from its path, and a render object answers as its setters say
+    bool checkModelFiles = false;
     // Creates thousands of resources and fails unless they share few device allocations
     bool checkAllocations = false;
     // Changes how many mip levels textures hold and fails unless each request does what it says
@@ -78,7 +81,8 @@ namespace {
     // Whether an option asks for a run that must end by itself
     [[nodiscard]] bool unattended() const
     {
-      return holdSubsystems || checkNull || checkLights || checkAssets || checkAllocations || checksMemory();
+      return holdSubsystems || checkNull || checkLights || checkAssets || checkModelFiles || checkAllocations ||
+             checksMemory();
     }
 
     [[nodiscard]] bool checksMemory() const
@@ -96,12 +100,13 @@ namespace {
       bool* value;
     };
 
-    const std::array<Target, 12> targets {{
+    const std::array<Target, 13> targets {{
       { "--hold-subsystems", &options.holdSubsystems },
       { "--check-inert", &options.checkInert },
       { "--check-null", &options.checkNull },
       { "--check-assets", &options.checkAssets },
       { "--check-allocations", &options.checkAllocations },
+      { "--check-model-files", &options.checkModelFiles },
       { "--check-lights", &options.checkLights },
       { "--check-mips", &options.checkMips },
       { "--check-residency", &options.checkResidency },
@@ -644,9 +649,10 @@ namespace {
     const bool nullsRefused = !options.checkNull || checkNull(renderer, held);
     const bool assetsRefused = !options.checkAssets || checkAssets(*renderer.getAssetManager());
     const bool lightsRefused = !options.checkLights || checkLights(renderer);
+    const bool filesMatch = !options.checkModelFiles || checkModelFiles(renderer);
     const bool allocationsShared = !options.checkAllocations || checkAllocations(renderer);
 
-    return nullsRefused && lightsRefused && assetsRefused && allocationsShared &&
+    return nullsRefused && lightsRefused && assetsRefused && filesMatch && allocationsShared &&
            runTextureChecks(renderer, options) && runGeometryChecks(renderer, options);
   }
 
@@ -744,7 +750,7 @@ int main(int argc,
   if (!parseOptions(argc, argv, options))
   {
     std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null] [--check-lights]"
-              << " [--check-assets] [--check-allocations] [--check-mips | --check-compression]"
+              << " [--check-assets] [--check-model-files] [--check-allocations] [--check-mips | --check-compression]"
               << " [--check-residency | --check-short-residency] [--check-geometry | --check-short-geometry]"
               << std::endl;
     return EXIT_FAILURE;

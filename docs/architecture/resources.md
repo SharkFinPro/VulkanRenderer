@@ -24,15 +24,16 @@ destruction.
   application gives is never decoded. A model also comes from
   `AssetManager::createModel` with vertices and triangle indices held in memory (validated, `std::invalid_argument`
   otherwise), with the same buffers and BLAS as a loaded one.
-- Loading splits where the device is first needed. `readModelFile` (`objects/ModelFile.h`, engine-independent, same
-  check) imports the file and measures its bounds and texture coordinate density into a `ModelFile`, and `Model`'s
-  constructor uploads that. `AssetManager::readModelFile` uses nothing of the engine, so an application may read many
-  files at once on threads of its own (each read has its own Assimp importer), then pass each to
-  `AssetManager::loadModel(ModelFile)` on the frame thread. `loadModel(path)` does both.
   `Model::getBounds` gives a model's local-space bounds, and `Model::isDoubleSided` whether the file marks a material
   double-sided (`AI_MATKEY_TWOSIDED`; any mesh counts, since they draw as one). The application decides what to do
   with it ([two-sided objects](rendering.md#two-sided-objects)). `Model::getAlphaCutoff` likewise reports a glTF
   `MASK` material's cutoff (the largest of them; 0 without one), for [alpha cutout](rendering.md#alpha-cutout).
+- Loading splits where the device is first needed. `readModelFile` (`objects/ModelFile.h`, engine-independent, same
+  check) imports the file and measures its bounds and texture coordinate density into a `ModelFile`, and `Model`'s
+  constructor uploads that. `AssetManager::readModelFile` uses nothing of the engine, so an application may read many
+  files at once on threads of its own (each read has its own Assimp importer), then pass each to
+  `AssetManager::loadModel(ModelFile)` on the frame thread. `loadModel(path)` does both. A `ModelFile` built by
+  hand is validated as `createModel`'s input is.
 - A `Model`'s vertices and indices are copied from one staging buffer in one submission, which also builds the BLAS on a
   device that ray traces, and whose barrier covers every later reader: draws, builds and the hit shaders, which read
   the buffers through `getVertexBufferAddress` and `getIndexBufferAddress`. A second submission copies the BLAS into one

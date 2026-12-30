@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <numeric>
@@ -622,6 +623,39 @@ namespace {
     check(runsSerially(&pool, 0, 10), "parallelRanges of nothing runs nothing");
   }
 
+  // The piece math where counting up to the limit would take too long to run
+  constexpr uint32_t s_most = std::numeric_limits<uint32_t>::max();
+  using vke::ParallelRangesDetail::pieceCount;
+  using vke::ParallelRangesDetail::pieceEnd;
+
+  static_assert(pieceCount(0, 8) == 0 && pieceCount(1, 8) == 1 && pieceCount(8, 8) == 1 && pieceCount(9, 8) == 2);
+  static_assert(pieceCount(s_most, 1) == s_most && pieceCount(s_most, 2) == s_most / 2 + 1);
+  static_assert(pieceCount(s_most, 1024) == s_most / 1024 + 1 && pieceCount(s_most, s_most) == 1);
+  static_assert(pieceEnd((pieceCount(s_most, 1024) - 1) * 1024, s_most, 1024) == s_most);
+  static_assert(pieceEnd(0, s_most, s_most) == s_most && pieceEnd(s_most - 1, s_most, 8) == s_most);
+  static_assert(pieceEnd(8, 100, 8) == 16);
+
+  void checkParallelRangesGrain()
+  {
+    JobPool pool(2);
+
+    for (JobPool* const either : { static_cast<JobPool*>(nullptr), &pool })
+    {
+      bool refused = false;
+
+      try
+      {
+        vke::parallelRanges(either, 10, 0, [](uint32_t, uint32_t) {});
+      }
+      catch (const std::invalid_argument&)
+      {
+        refused = true;
+      }
+
+      check(refused, "parallelRanges refuses a grain of 0");
+    }
+  }
+
   // Whether every index below count was visited once, in pieces of at most grain
   bool coversOnce(JobPool& pool,
                   const uint32_t count,
@@ -740,6 +774,7 @@ int main()
   checkParallelForWithoutWorkers();
   checkParallelForLetsOthersIn();
   checkParallelRangesSerial();
+  checkParallelRangesGrain();
   checkParallelRangesCoverage();
   checkThrowingParallelRanges();
 

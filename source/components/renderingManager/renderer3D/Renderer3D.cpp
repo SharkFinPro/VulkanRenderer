@@ -550,7 +550,7 @@ namespace vke {
 
     // What a slot reads and advances of its own object, on the pool's free workers too. An object submitted twice has
     // its scroll and history advanced by each of its slots in turn, so such a frame is written by this thread alone.
-    const std::shared_ptr<JobPool> pool = m_duplicateSubmissions ? nullptr : m_assetManager->getJobPool();
+    const std::shared_ptr<JobPool> pool = m_submissionList.hasDuplicates() ? nullptr : m_assetManager->getJobPool();
 
     parallelRanges(pool.get(), submissions, s_objectEntryGrain, [&](const uint32_t begin, const uint32_t end) {
       for (uint32_t slot = begin; slot < end; ++slot)
@@ -2261,7 +2261,7 @@ namespace vke {
     m_volumePickRuns.clear();
 
     m_renderObjectsToRenderFlattened.clear();
-    m_duplicateSubmissions = false;
+    m_submissionList.clear();
     m_pickIds.clear();
     m_slotInScene.clear();
     m_slotViewMasks.clear();
@@ -2361,8 +2361,7 @@ namespace vke {
 
     m_renderObjectsToRenderFlattened.push_back(renderObject);
 
-    // m_sceneFrame moves once per rendered frame, after the frame's submissions
-    m_duplicateSubmissions = renderObject->noteSubmission(m_sceneFrame + 1) || m_duplicateSubmissions;
+    m_submissionList.add(*renderObject);
 
     m_pickIds.push_back(0);
 

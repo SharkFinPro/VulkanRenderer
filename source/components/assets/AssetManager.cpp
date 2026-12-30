@@ -336,6 +336,7 @@ namespace vke {
   {
     requireActive("AssetManager::loadModel");
     requireArgument(file.geometry, "AssetManager::loadModel", "file");
+    requireTriangles(file.geometry->vertices, file.geometry->indices, "AssetManager::loadModel");
 
     auto model = std::make_shared<Model>(
       m_logicalDevice,

@@ -212,7 +212,8 @@ namespace vke {
     [[nodiscard]] static ModelFile readModelFile(const char* path,
                                                  glm::vec3 rotation = { 0, 0, 0 });
 
-    // The rest of loadModel, for a file readModelFile read. Throws std::invalid_argument for one without geometry.
+    // The rest of loadModel, for a file readModelFile read. Throws std::invalid_argument for one without
+    // geometry, or with geometry createModel would refuse.
     [[nodiscard]] std::shared_ptr<Model> loadModel(ModelFile file);
 
     // Builds the same buffers and BLAS as loadModel from triangle data in memory. The data is copied, so the spans

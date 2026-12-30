@@ -6,6 +6,7 @@
 #include "PickResult.h"
 #include "RayViewClasses.h"
 #include "SceneMembership.h"
+#include "SubmissionList.h"
 #include "PipelineParameters.h"
 #include "RayQueryShading.h"
 #include "components/assets/particleSystems/ParticleSystemSubmission.h"
@@ -576,8 +577,8 @@ namespace vke {
     // Scratch of the shadow lists: whether each candidate is in the cascade being built
     std::vector<uint8_t> m_candidateVisible;
 
-    // Whether a render object was submitted more than once this frame: its slots then share what they advance
-    bool m_duplicateSubmissions = false;
+    // Of m_renderObjectsToRenderFlattened. The slots of an object it holds twice share what they advance.
+    SubmissionList m_submissionList;
 
     LevelOfDetail m_levelOfDetail;
 
