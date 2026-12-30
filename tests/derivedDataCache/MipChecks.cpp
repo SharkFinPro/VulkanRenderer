@@ -388,14 +388,15 @@ namespace {
     std::filesystem::last_write_time(path, time + std::chrono::seconds(2));
     const bool touchedFoundAtOnce = loader.hits();
     const bool touchedFoundAgain = loader.hits();
-    check(!touchedFoundAtOnce && touchedFoundAgain, "one that was only touched is read once more");
+    check(!touchedFoundAtOnce, "one that was only touched is read once more");
+    check(touchedFoundAgain, "and is stored again under its new time");
 
     writeFile(path, makeTga(200, 200, 5));
     std::filesystem::last_write_time(path, time + std::chrono::seconds(2));
     const bool replacedFoundAtOnce = loader.hits();
     const bool replacedFoundAgain = loader.hits();
-    check(!replacedFoundAtOnce && replacedFoundAgain,
-          "one replaced with its size and time kept is noticed by its samples");
+    check(!replacedFoundAtOnce, "one replaced with its size and time kept is noticed by its samples");
+    check(replacedFoundAgain, "and is stored again under its new samples");
 
     writeFile(path, makeTga(200, 201, 5));
     check(throws([&] {

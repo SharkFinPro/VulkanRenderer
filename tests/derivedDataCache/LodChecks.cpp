@@ -99,7 +99,8 @@ namespace {
     changed.vertices[5].texCoord.x += 0.001f;
     const bool foundAtOnce = loader.hits(changed);
     const bool foundAgain = loader.hits(changed);
-    check(!foundAtOnce && foundAgain, "a changed vertex is another model");
+    check(!foundAtOnce, "a changed vertex is another model");
+    check(foundAgain, "the changed model is stored in its turn");
 
     changed = grid;
     std::swap(changed.indices[0], changed.indices[1]);
@@ -242,13 +243,15 @@ void checkLodCache()
   flat.vertices[9].pos.y = std::numeric_limits<float>::quiet_NaN();
   const bool flatFoundAtOnce = loader.hits(flat);
   const bool flatFoundAgain = loader.hits(flat);
-  check(!flatFoundAtOnce && flatFoundAgain && loader.load(flat).levels.empty(),
-        "that a model gets no levels is remembered");
+  check(!flatFoundAtOnce, "a model without levels is looked for first");
+  check(flatFoundAgain, "that a model gets no levels is remembered");
+  check(loader.load(flat).levels.empty(), "what is remembered is that it has none");
 
   const Geometry small = makeGrid(20);
   const bool smallFoundAtOnce = loader.hits(small);
   const bool smallFoundAgain = loader.hits(small);
-  check(!smallFoundAtOnce && !smallFoundAgain, "a small model's are not stored");
+  check(!smallFoundAtOnce, "a small model's are not found");
+  check(!smallFoundAgain, "a small model's are not stored");
 
   checkCancelledLods(loader);
   loader.cache->cancel();
