@@ -424,12 +424,16 @@ Every buffer and image the engine creates is bound to a range of a few large all
   the `memorySuballocator` headless test. A range comes from the smallest free range found that holds it, and
   neighboring free ranges are joined.
 - Blocks are shared by requests of one memory type, device-address flag and kind of resource (buffers and linear
-  images, or optimal images, which makes `bufferImageGranularity` irrelevant).
+  images, or optimal images, which makes `bufferImageGranularity` irrelevant). Optimal images share only within
+  their group (`imageMemoryGroup`): what the GPU writes, and textures below 1 MB, below 4 MB and larger. When memory is
+  short, textures are replaced by smaller ones; a render target or a small texture among the large ones would settle in
+  a hole and keep the whole block.
 - The blocks of a kind start at 8 MB and double up to 64 MB, or an eighth of a smaller heap, and never exceed
   `maxMemoryAllocationSize`.
 - A request over half the largest block gets an allocation of its own, freed as soon as it is released. So does an
-  image the driver requires alone (`VkMemoryDedicatedRequirements`), or prefers alone from 8 MB up: smaller ones share,
-  so that many textures stay below the allocation limit on a driver that prefers it for all.
+  image over 16 MB, of which only a few would fit in a block, and one the driver requires alone
+  (`VkMemoryDedicatedRequirements`), or prefers alone from 8 MB up: smaller ones share, so that many textures stay below
+  the allocation limit on a driver that prefers it for all.
 - A block that empties is kept for reuse, one per kind (the largest) and 256 MB in all; others are freed.
 - When the driver is out of memory or allocations, every empty block is freed and the allocation tried again, then
   smaller blocks down to the request's own size, and then what

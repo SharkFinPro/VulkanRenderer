@@ -22,12 +22,20 @@ namespace vke::Images {
       const bool alone = needsDedicatedImageMemory(requirements.size, dedicated.prefersDedicatedAllocation,
                                                    dedicated.requiresDedicatedAllocation);
 
+      const bool linear = imageConfig.tiling == vk::ImageTiling::eLinear;
+
+      constexpr vk::ImageUsageFlags writes = vk::ImageUsageFlagBits::eColorAttachment |
+                                             vk::ImageUsageFlagBits::eDepthStencilAttachment |
+                                             vk::ImageUsageFlagBits::eStorage;
+      const bool written = static_cast<bool>(imageConfig.usage & writes);
+
       return logicalDevice.allocateMemory({
         .size = requirements.size,
         .alignment = requirements.alignment,
         .memoryType = logicalDevice.getPhysicalDevice()->findMemoryType(requirements.memoryTypeBits,
                                                                         imageConfig.properties),
-        .linear = imageConfig.tiling == vk::ImageTiling::eLinear,
+        .linear = linear,
+        .imageGroup = linear ? uint8_t { 0 } : imageMemoryGroup(requirements.size, written),
         .dedicatedImage = alone ? image : nullptr,
         .recovery = imageConfig.recovery
       });

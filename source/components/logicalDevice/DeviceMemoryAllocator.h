@@ -22,6 +22,8 @@ namespace vke {
     bool deviceAddress = false;
     // A buffer or a linearly tiled image
     bool linear = true;
+    // imageMemoryGroup of an optimally tiled image
+    uint8_t imageGroup = 0;
     // Set when the image gets an allocation of its own (needsDedicatedImageMemory)
     vk::Image dedicatedImage = nullptr;
     // Used by LogicalDevice::allocateMemory
@@ -47,6 +49,8 @@ namespace vke {
     uint32_t memoryType = 0;
     bool deviceAddress = false;
     bool linear = true;
+    // MemoryRequest::imageGroup
+    uint8_t imageGroup = 0;
 
     auto operator<=>(const MemoryBlockKind&) const = default;
   };

@@ -175,7 +175,21 @@ namespace vke {
                                  const bool driverPrefers,
                                  const bool driverRequires)
   {
-    return driverRequires || (driverPrefers && size >= s_minPreferredDedicatedBytes);
+    return driverRequires || size > s_maxSharedImageBytes || (driverPrefers && size >= s_minPreferredDedicatedBytes);
+  }
+
+  uint8_t imageMemoryGroup(const uint64_t size,
+                           const bool written)
+  {
+    constexpr uint64_t mebibyte = 1024 * 1024;
+
+    if (written)
+    {
+      return 0;
+    }
+
+    // With a full mip chain at four bytes a texel: up to 256 texels a side, 512, and 1024
+    return size < mebibyte ? 1 : size < 4 * mebibyte ? 2 : 3;
   }
 
   uint64_t newMemoryBlockSize(const size_t blockCount,

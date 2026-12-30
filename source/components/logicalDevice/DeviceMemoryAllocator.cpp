@@ -57,7 +57,12 @@ namespace vke {
       return allocateDedicated(aligned);
     }
 
-    const MemoryBlockKind kind { aligned.memoryType, aligned.deviceAddress, aligned.linear };
+    const MemoryBlockKind kind {
+      .memoryType = aligned.memoryType,
+      .deviceAddress = aligned.deviceAddress,
+      .linear = aligned.linear,
+      .imageGroup = aligned.imageGroup
+    };
 
     if (PooledMemory memory = allocateFromBlocks(kind, aligned); memory.getSize() > 0)
     {
@@ -186,7 +191,11 @@ namespace vke {
         .memoryTypeIndex = request.memoryType
       }),
       .ranges = MemorySuballocator(request.size),
-      .kind = { request.memoryType, request.deviceAddress, request.linear },
+      .kind = {
+        .memoryType = request.memoryType,
+        .deviceAddress = request.deviceAddress,
+        .linear = request.linear
+      },
       .dedicated = true
     });
 

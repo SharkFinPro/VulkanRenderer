@@ -249,6 +249,15 @@ namespace {
     CHECK(vke::needsDedicatedImageMemory(8 * MiB, true, false));
     CHECK(vke::needsDedicatedImageMemory(1, false, true));
     CHECK(!vke::needsDedicatedImageMemory(8 * MiB, false, false));
+    CHECK(!vke::needsDedicatedImageMemory(16 * MiB, false, false));
+    CHECK(vke::needsDedicatedImageMemory(16 * MiB + 1, false, false));
+
+    // Textures of 256, 512 and 1024 texels a side
+    CHECK(vke::imageMemoryGroup(350'000, false) == 1);
+    CHECK(vke::imageMemoryGroup(1'400'000, false) == 2);
+    CHECK(vke::imageMemoryGroup(5'600'000, false) == 3);
+    CHECK(vke::imageMemoryGroup(350'000, true) == 0);
+    CHECK(vke::imageMemoryGroup(5'600'000, true) == 0);
 
     CHECK(vke::newMemoryBlockSize(0, 100, 64 * MiB) == 8 * MiB);
     CHECK(vke::newMemoryBlockSize(1, 100, 64 * MiB) == 16 * MiB);
