@@ -2056,14 +2056,10 @@ namespace vke {
     }
 
     m_rayTracedAlphaCutoffs.clear();
-    m_hasTracedAlphaCutouts = false;
 
     for (size_t i = 0; i < m_rayTracedRenderObjects.size(); ++i)
     {
-      const float cutoff = tracedAlphaCutoff(i);
-
-      m_rayTracedAlphaCutoffs.push_back(cutoff);
-      m_hasTracedAlphaCutouts = m_hasTracedAlphaCutouts || cutoff > 0.0f;
+      m_rayTracedAlphaCutoffs.push_back(tracedAlphaCutoff(i));
     }
 
     return m_rayTracer->prepare(
@@ -2084,11 +2080,6 @@ namespace vke {
   vk::DescriptorSet Renderer3D::getRayTracingDescriptorSet(const uint32_t currentFrame) const
   {
     return m_rayTracer->getDescriptorSet(currentFrame);
-  }
-
-  bool Renderer3D::hasTracedAlphaCutouts() const
-  {
-    return m_hasTracedAlphaCutouts;
   }
 
   float Renderer3D::tracedAlphaCutoff(const size_t object) const

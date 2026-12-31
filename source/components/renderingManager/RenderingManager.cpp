@@ -1604,7 +1604,7 @@ namespace vke {
       .lightingSet = lightingManager->getLightingDescriptorSet()->getDescriptorSet(currentFrame),
       .currentFrame = currentFrame,
       .rayTracingSet = traced ? m_renderer3D->getRayTracingDescriptorSet(currentFrame) : vk::DescriptorSet {},
-      .alphaCutouts = traced && m_renderer3D->hasTracedAlphaCutouts()
+      .alphaCutouts = traced && m_renderer3D->tracesAlphaCutouts()
     });
   }
 

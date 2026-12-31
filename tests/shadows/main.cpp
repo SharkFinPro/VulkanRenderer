@@ -704,7 +704,8 @@ namespace {
   // --second-view-unshadowed turns the second view's directional shadows off, --frames N runs N frames, prints GPU
   // times and memory and exits, and the hidden --shadow-quality-toggle N switches between the quality asked for and the
   // lowest every N frames, printing the memory around each switch; --check-traced-fog turns the fog on, runs 120 frames
-  // (or --frames N) and fails unless the fog was timed and no shadow map was drawn, or with --raster unless one was
+  // (or --frames N) and fails unless the fog was timed and no shadow map was drawn, or with --raster unless one was;
+  // without --raster it needs a GPU with ray tracing
   Options parseOptions(const int argc,
                        char** argv)
   {
@@ -822,11 +823,11 @@ namespace {
 
   // Until the window is closed, or for the frames asked for; returns the exit code
   int runFrames(vke::VulkanEngine& renderer,
-                 vke::View& sceneView,
-                 const Options& options,
-                 const std::vector<std::shared_ptr<vke::RenderObject>>& objects,
-                 const std::vector<std::shared_ptr<vke::Light>>& lights,
-                 MotionProps& motionProps)
+                vke::View& sceneView,
+                const Options& options,
+                const std::vector<std::shared_ptr<vke::RenderObject>>& objects,
+                const std::vector<std::shared_ptr<vke::Light>>& lights,
+                MotionProps& motionProps)
   {
     const auto gui = renderer.getImGuiInstance();
     const auto renderingManager = renderer.getRenderingManager();
@@ -875,6 +876,12 @@ int main(int argc,
     const Options options = parseOptions(argc, argv);
 
     vke::VulkanEngine renderer(createEngineConfig(options));
+
+    if (options.checkTracedFog && !options.raster && !renderer.getGpuCapabilities().rayTracing)
+    {
+      std::cerr << "--check-traced-fog: this GPU has no ray tracing; only --raster can be checked" << std::endl;
+      return EXIT_FAILURE;
+    }
 
     const Views views = createViews(renderer, options);
 

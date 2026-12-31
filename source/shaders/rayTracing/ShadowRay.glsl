@@ -45,10 +45,11 @@ bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 toLight)
   return isOccludedRay(depth, fragPos, toLight, 1.0e30);
 }
 
-// A positional light: L is the unit vector from the fragment toward the light, lightDist the distance to it
+// A positional light: L is the unit vector from the fragment toward the light, lightDist the distance to it. The ray
+// starts and ends 0.001 short of both, so a light closer than that leaves no valid interval to query and is unoccluded.
 bool isOccluded(int depth, vec3 fragPos, vec3 L, float lightDist)
 {
-  return isOccludedRay(depth, fragPos, L, lightDist - 0.001);
+  return lightDist > 0.002 && isOccludedRay(depth, fragPos, L, lightDist - 0.001);
 }
 
 #endif

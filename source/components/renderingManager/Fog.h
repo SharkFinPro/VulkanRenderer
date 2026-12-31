@@ -40,8 +40,8 @@ namespace vke {
     glm::vec4 albedoAnisotropy;  // Albedo, Henyey-Greenstein g
     glm::vec4 medium;            // Density, height falloff, base height, 0
     glm::vec4 range;             // Near and far end of the volume, dither frame, slice count
-    // xyz the mean of the sky's gradient times the ambient intensity; w 1 when the view's directional lights cast
-    // shadows in a traced view's fog, else 0
+    // xyz the mean of the sky's gradient times the ambient intensity; w 1 when the view's directional shadows are
+    // on, else 0, which only the traced inject pass reads
     glm::vec4 ambient;
   };
 

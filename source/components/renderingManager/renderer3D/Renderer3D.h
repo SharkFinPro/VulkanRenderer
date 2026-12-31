@@ -243,12 +243,10 @@ namespace vke {
     // The frame's ray tracing set, after prepareRayTracing returned true
     [[nodiscard]] vk::DescriptorSet getRayTracingDescriptorSet(uint32_t currentFrame) const;
 
-    // Whether the last prepareRayTracing traced an object that is cut out
-    [[nodiscard]] bool hasTracedAlphaCutouts() const;
-
     // The cutoff the traced views cut the traced object at this index with, 0 for none
     [[nodiscard]] float tracedAlphaCutoff(size_t object) const;
 
+    // Whether any of the frame's traced objects is cut out
     [[nodiscard]] bool tracesAlphaCutouts() const;
 
     // Traces the view into the images of rayTracingOutputDescriptorSet, after prepareRayTracing returned true and
@@ -491,7 +489,6 @@ namespace vke {
     // The pipeline of each traced object's entry submission, and the cutoff it applies this frame
     std::vector<PipelineType> m_rayTracedPipelineTypes;
     std::vector<float> m_rayTracedAlphaCutoffs;
-    bool m_hasTracedAlphaCutouts = false;
 
     // The views that draw a traced object with a pipeline the G-buffer does not hold
     ViewMask m_forwardSceneViews = ViewMask::none();
