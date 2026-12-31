@@ -171,19 +171,22 @@ namespace {
   {
     vke::JobPool pool(2);
 
-    uint32_t executed = 0;
+    Recording primary;
+    std::vector<Recording> views(VIEW_COUNT);
     bool thrown = false;
 
     try
     {
       vke::recordViewsApart(pool, VIEW_COUNT,
-        [](const uint32_t view) {
+        [&](const uint32_t view) {
+          views[view].draws.push_back({ .view = view });
+
           if (view == 1)
           {
             throw std::runtime_error("view 1");
           }
         },
-        [&](const uint32_t) { ++executed; });
+        [&](const uint32_t view) { primary.execute(views[view]); });
     }
     catch (const std::runtime_error&)
     {
@@ -191,7 +194,7 @@ namespace {
     }
 
     check(thrown, "a view that fails to record throws on the caller");
-    check(executed == 0, "no view is executed after a failure");
+    check(primary.draws.empty(), "no view is executed after a failure");
   }
 
   void checkChoice()
