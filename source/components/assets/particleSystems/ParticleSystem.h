@@ -192,7 +192,7 @@ namespace vke {
       std::vector<void*> counterMapped;
       PooledMemory countMemory; // the live counts copied out of the counters, one per frame slot
       vk::raii::Buffer countBuffer = nullptr;
-      const uint32_t* countMapped = nullptr;
+      uint32_t* countMapped = nullptr;
     };
 
     // Host-visible copy of one frame's particles; destroyed in reverse order, the buffer before its memory

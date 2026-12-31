@@ -422,6 +422,9 @@ namespace vke {
       m_aliveCount = m_buffers.countMapped[currentFrame];
     }
 
+    // A step that never reaches the GPU leaves no older step's count behind
+    m_buffers.countMapped[currentFrame] = 0;
+
     std::memcpy(m_buffers.counterMapped[currentFrame], &PARTICLE_COUNTERS_RESET, sizeof(ParticleCounters));
   }
 
@@ -746,10 +749,8 @@ namespace vke {
 
     Buffers::createReadbackBuffer(m_logicalDevice, bytes, buffers.countBuffer, buffers.countMemory);
 
-    void* const mapped = buffers.countMemory.map();
-    std::memset(mapped, 0, bytes);
-
-    buffers.countMapped = static_cast<const uint32_t*>(mapped);
+    buffers.countMapped = static_cast<uint32_t*>(buffers.countMemory.map());
+    std::fill_n(buffers.countMapped, m_framesInFlight, 0u);
   }
 
   ParticleSystem::SortBuffer ParticleSystem::createSortBuffer(const vk::DeviceSize bytes) const
