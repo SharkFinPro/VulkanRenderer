@@ -19,12 +19,12 @@ namespace vke {
 
   class TracedSummary {
   public:
-    // Summarizes the lists, which SubmittedObjects::finish has made; call it again after they change. read(object)
+    // Summarizes the lists, which SubmittedObjects::finish has made; call it again after they change. featuresOf(object)
     // returns the object's feature bits, and featureChanges is TraceFeatures::getChanges.
-    template <typename Read>
+    template <typename FeaturesOf>
     void update(const SubmittedObjects& submitted,
                 const uint64_t featureChanges,
-                Read&& read)
+                FeaturesOf&& featuresOf)
     {
       const size_t count = submitted.getTracedObjects().size();
       const uint32_t kept = submitted.getKeptTracedCount();
@@ -35,13 +35,13 @@ namespace vke {
       if (m_usesKept && (m_keptRebuilds != submitted.getRebuildCount() || m_keptChanges != featureChanges ||
                          m_keptCount != kept))
       {
-        summarize(m_kept, submitted, 0, kept, read);
+        summarize(m_kept, submitted, 0, kept, featuresOf);
         m_keptRebuilds = submitted.getRebuildCount();
         m_keptChanges = featureChanges;
         m_keptCount = kept;
       }
 
-      summarize(m_others, submitted, m_usesKept ? kept : 0, count, read);
+      summarize(m_others, submitted, m_usesKept ? kept : 0, count, featuresOf);
     }
 
     // The scene's fields that ask the traced objects, for the view of viewMask
@@ -105,12 +105,12 @@ namespace vke {
     }
 
     // The groups of the traced entries [begin, end), one for each distinct mask
-    template <typename Read>
+    template <typename FeaturesOf>
     static void summarize(std::vector<Group>& groups,
                           const SubmittedObjects& submitted,
                           const size_t begin,
                           const size_t end,
-                          Read& read)
+                          FeaturesOf& featuresOf)
     {
       groups.clear();
 
@@ -118,7 +118,7 @@ namespace vke {
       {
         const ViewMask views = submitted.getTracedViewMasks()[i];
         const uint32_t features = entryFeatures(submitted.getTracedPipelineTypes()[i],
-                                                read(*submitted.getTracedObjects()[i]));
+                                                featuresOf(*submitted.getTracedObjects()[i]));
 
         // Mostly the mask of the one before
         if (!groups.empty() && groups.back().views == views)
