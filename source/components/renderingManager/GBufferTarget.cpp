@@ -12,7 +12,6 @@ namespace vke {
 
   namespace {
 
-    constexpr std::array formats { gbufferColorFormat, gbufferSpecularFormat, gbufferNormalFormat };
     constexpr std::array names { "gbufferColor", "gbufferSpecular", "gbufferNormal" };
 
     constexpr vk::PipelineStageFlags2 sampled =
@@ -35,6 +34,9 @@ namespace vke {
 
   void GBufferTarget::createImages(const std::shared_ptr<LogicalDevice>& logicalDevice)
   {
+    const LightingSpace space = logicalDevice->getLightingSpace();
+    const std::array formats { gbufferColorFormat(space), gbufferSpecularFormat(space), gbufferNormalFormat };
+
     for (size_t i = 0; i < m_attachments.size(); ++i)
     {
       auto& [memory, image, view] = m_attachments[i];

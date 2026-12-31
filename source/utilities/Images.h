@@ -26,6 +26,8 @@ namespace vke {
       MemoryRecovery recovery = MemoryRecovery::reclaim;
       // Replaced by a smaller or larger image as memory allows
       bool streamed = false;
+      // Another format views of the image may have, compatible with its own; eUndefined: none
+      vk::Format secondViewFormat = vk::Format::eUndefined;
     };
 
     // An image and the memory it is bound to, declared first so that the image is destroyed first

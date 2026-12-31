@@ -32,13 +32,14 @@ namespace vke {
     }
 
     void packColors(const std::vector<ParticleColorKey>& keys,
+                    const LightingSpace space,
                     ParticleParams& params)
     {
       const uint32_t count = clampKeyCount(keys.size());
 
       for (uint32_t i = 0; i < count; ++i)
       {
-        params.colorKeys[i] = keys[i].color;
+        params.colorKeys[i] = sceneColor(keys[i].color, space);
         params.colorTimes[i / 4][static_cast<int>(i % 4)] = keys[i].time;
       }
     }
@@ -98,13 +99,14 @@ namespace vke {
   ParticleParams packParticleParams(const ParticleEmitterDescription& description,
                                     const ParticleStep& step,
                                     const glm::mat4& model,
-                                    const uint32_t seed)
+                                    const uint32_t seed,
+                                    const LightingSpace space)
   {
     ParticleParams params {};
 
     params.model = model;
 
-    packColors(description.colorOverLife, params);
+    packColors(description.colorOverLife, space, params);
     packCurve(description.sizeOverLife, params.sizeValues, params.sizeTimes);
     packCurve(description.speedOverLife, params.speedValues, params.speedTimes);
     packRanges(description, params);

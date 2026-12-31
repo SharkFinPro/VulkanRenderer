@@ -2,6 +2,7 @@
 // mirror. No engine, no GPU: ctest runs this.
 #include "components/renderingManager/Exposure.h"
 #include "components/renderingManager/PostProcess.h"
+#include "utilities/LightingSpace.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -54,6 +55,19 @@ namespace glsl {
     const vke::Rgb mapped = vke::tonemap(static_cast<vke::TonemapOperator>(op), { color.r, color.g, color.b });
 
     return { mapped[0], mapped[1], mapped[2] };
+  }
+
+  // shaders/common/SceneColor.glsl's, with its specialization constant as a variable
+  bool lightsInLinearSpace = false;
+
+  vec3 displayColor(const vec3 color)
+  {
+    if (!lightsInLinearSpace)
+    {
+      return color;
+    }
+
+    return { vke::srgbFromLinear(color.r), vke::srgbFromLinear(color.g), vke::srgbFromLinear(color.b) };
   }
 
 #include "TonemapToDisplay.inl"
@@ -427,6 +441,26 @@ namespace {
           "the display mapping stores NaN as 0 and clamps the color");
   }
 
+  // In the linear lighting space, clamp of a decoded color encodes back to itself
+  void testDisplayEncodes()
+  {
+    glsl::lightsInLinearSpace = true;
+    bool exact = true;
+
+    for (int i = 0; i < 256; ++i)
+    {
+      const float decoded = vke::linearFromSrgb(static_cast<float>(i) / 255.0f);
+      const glsl::vec4 scene({ decoded, decoded, decoded }, 1.0);
+      const glsl::vec4 display = glsl::tonemapToDisplay(static_cast<uint32_t>(TonemapOperator::clamp), scene);
+
+      exact = exact && std::lround(display.rgb.r * 255.0f) == i;
+    }
+
+    glsl::lightsInLinearSpace = false;
+
+    check(exact, "clamp of a decoded color encodes back to itself");
+  }
+
   std::string readFile(const char* path)
   {
     std::ifstream file(path);
@@ -652,6 +686,7 @@ int main()
   testSettings();
   testEvLimits();
   testDisplayIsOpaque();
+  testDisplayEncodes();
 
   const std::string exposureGlsl = readFile(VKE_EXPOSURE_GLSL);
   const std::string tonemapGlsl = readFile(VKE_TONEMAP_GLSL);

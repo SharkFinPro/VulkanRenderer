@@ -56,6 +56,7 @@ namespace vke {
     // Leaves chain empty when the job was cancelled, or returns why there is none. The texture stays as it is then.
     [[nodiscard]] ResidentMipsStatus tryLoad(const TextureSource& source,
                                              const uint32_t maxDimension,
+                                             const MipEncoding encoding,
                                              const MipWork& work,
                                              MipChain& chain)
     {
@@ -63,7 +64,7 @@ namespace vke {
 
       try
       {
-        chain = loadMipChain(source, maxDimension, Texture2D::getEncoding(), work);
+        chain = loadMipChain(source, maxDimension, encoding, work);
 
         return ResidentMipsStatus::complete;
       }
@@ -537,14 +538,15 @@ namespace vke {
     // The pool drops a job it was told is cancelled without running it, so the job checks the token itself: every one
     // that runs reports a result, which is what makes room for the next
     pool.submit(Job([id = change.id, source = texture.getSource(), maxDimension = m_maxDimension,
-                     helpers,
+                     encoding = texture.getEncoding(), helpers,
                      needed = MipsNeeded { .levels = change.target, .resident = kept },
                      cancellation = change.cancellation, results = m_results, share = std::move(share)]() mutable {
       Result result;
       result.id = id;
       result.decoded.share = std::move(share);
-      result.failure = tryLoad(source, maxDimension, { .pool = helpers, .priority = jobPriority,
-                                                       .cancellation = &cancellation, .needed = needed },
+      result.failure = tryLoad(source, maxDimension, encoding,
+                               { .pool = helpers, .priority = jobPriority, .cancellation = &cancellation,
+                                 .needed = needed },
                                result.decoded.chain);
 
       if (!result.decoded.chain.empty())

@@ -1,6 +1,6 @@
 # AGENTS.md - Shaders
 
-What a change here must keep; build rules are in [docs/architecture/build.md](../../docs/architecture/build.md).
+What a change here must keep; build rules are in [build.md](../../docs/architecture/build.md).
 
 - Shaders are globbed and compiled to `bin/assets/shaders/<path under source/shaders>.spv`. A new one needs a CMake
   reconfigure (else: "failed to open file!").
@@ -12,18 +12,19 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
   - `Lighting.glsl` light and shadow structs <-> `lighting/lights/LightUniforms.h` (`lightLayout`);
     `lightAttenuation` and `softLightAttenuation` <-> `LightRange.h` (`lightRange`);
     `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`).
-    `foliage/FoliageShading.glsl`, `Smoke.vert` and `rayTracing/HitLights.glsl` repeat
-    `SceneLighting.glsl`'s camera block
+    `foliage/FoliageShading.glsl`, `Smoke.vert` and `rayTracing/HitLights.glsl` repeat `SceneLighting.glsl`'s camera
+    block
   - `LightShading.glsl` is GLSL that also compiles as C++ (`lightShading`): `vec3` and `float` functions
     only, with no swizzles, `inout`, `layout` or resources. Phong surface shading applies a light's color and attenuation
     only in its `combineLight`
   - `LightUnits.glsl` <-> `LightUnits.h` (`lightUnits`)
+  - `SrgbTransfer.glsl` <-> `utilities/LightingSpace.h` (`lightingSpace`); colors written go through `SceneColor.glsl`
   - `SceneLighting.glsl` filter disc and constants <-> `ShadowFilter.h` (`shadowFilter` reads this file)
   - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials` reads this file)
   - `particles/ParticleParams.glsl` <-> `assets/particleSystems/ParticleParams.h` (`particleParams` reads this file);
     `particles/Particle.comp` step, noise and catch-up <-> `ParticleMotion.h`, its box test <-> `ParticleExclusion.h`
-    (`particleParams`, `particleSimulation`);
-    `particles/ParticleSort.comp` compare-exchange and passes <-> `ParticleSort.h` (`particleSort`, `particleSimulation`)
+    (`particleParams`, `particleSimulation`); `particles/ParticleSort.comp` compare-exchange and
+    passes <-> `ParticleSort.h` (`particleSort`, `particleSimulation`)
   - `post/Exposure.glsl` and `post/Tonemap.glsl` <-> `renderingManager/Exposure.h` (`exposure` reads both files);
     `post/Tonemap.frag` and `post/ExposureAverage.comp` push blocks <-> `TonemapPush`, `ExposureAveragePush` there.
     `post/Dither.glsl` is compiled as C++ (`blueNoise`)
@@ -43,8 +44,8 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
     `common/LodError.glsl` (`lodSelection`)
   - `common/GBufferNormal.glsl` is compiled as C++ (`gbuffer`); `post/GBufferDebug.frag`'s push block <->
     `GBufferDebugPush` (`renderingManager/GBuffer.h`), and its channel constants follow `PostDebugView`
-  - `common/DeferredPosition.glsl` is compiled as C++ (`deferred`);
-    `lighting/DeferredLighting.frag`'s push block <-> `DeferredLightingPush` (`renderingManager/Deferred.h`)
+  - `common/DeferredPosition.glsl` is compiled as C++ (`deferred`); `lighting/DeferredLighting.frag`'s push block
+    <-> `DeferredLightingPush` (`renderingManager/Deferred.h`)
   - `common/Velocity.glsl` <-> `renderingManager/Velocity.h` (`velocity` reads the shader); `post/VelocityDebug.frag`
     and `foliage/VelocitySwordfern.vert` push blocks <-> `VelocityDebugPush` there and
     `swordfern::VelocityPushConstant`; `common/CurtainDisplacement.glsl` is shared by `Curtain.vert` and

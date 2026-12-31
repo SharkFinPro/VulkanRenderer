@@ -671,9 +671,12 @@ namespace vke {
 
     // The feature promises all of this, so the check is defensive
     return std::ranges::all_of(std::array { MipFormat::bc1, MipFormat::bc3 }, [&device](const MipFormat format) {
-      const vk::Format imageFormat = vulkanFormat(format, MipEncoding::linear);
+      return std::ranges::all_of(std::array { MipEncoding::linear, MipEncoding::srgb },
+                                 [&device, format](const MipEncoding encoding) {
+        const vk::Format imageFormat = vulkanFormat(format, encoding);
 
-      return (device.getFormatProperties(imageFormat).optimalTilingFeatures & needed) == needed;
+        return (device.getFormatProperties(imageFormat).optimalTilingFeatures & needed) == needed;
+      });
     });
   }
 

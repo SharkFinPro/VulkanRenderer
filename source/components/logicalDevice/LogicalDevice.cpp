@@ -32,10 +32,12 @@ namespace vke {
 
   LogicalDevice::LogicalDevice(const std::shared_ptr<PhysicalDevice>& physicalDevice,
                                const bool debugUtilsEnabled,
-                               const uint64_t requestedMemoryBudget)
+                               const uint64_t requestedMemoryBudget,
+                               const LightingSpace lightingSpace)
     : m_physicalDevice(physicalDevice),
       m_requestedMemoryBudget(requestedMemoryBudget),
-      m_debugUtilsEnabled(debugUtilsEnabled)
+      m_debugUtilsEnabled(debugUtilsEnabled),
+      m_lightingSpace(lightingSpace)
   {
     createDevice();
 

@@ -507,26 +507,27 @@ namespace vke {
     const auto renderer3D = renderingManager->getRenderer3D();
     const auto sceneLayout = renderer3D->getSceneDescriptorSetLayout();
     const auto velocityLayout = renderer3D->getVelocityDescriptorSetLayout();
+    const LightingSpace space = m_logicalDevice->getLightingSpace();
 
     createGraphicsPipeline(PipelineType::gbufferObject,
       PipelineConfig::createGBufferObjectPipelineOptions(sceneLayout, assetManager->getMaterialDescriptorSetLayout(),
-                                                         velocityLayout));
+                                                         velocityLayout, space));
 
     createGraphicsPipeline(PipelineType::gbufferObjectTraced,
       PipelineConfig::createGBufferObjectTracedPipelineOptions(sceneLayout,
-        assetManager->getMaterialDescriptorSetLayout(), velocityLayout));
+        assetManager->getMaterialDescriptorSetLayout(), velocityLayout, space));
 
     createAlphaCutoutPipelines(PipelineType::gbufferObject,
       PipelineConfig::createGBufferObjectPipelineOptions(sceneLayout, assetManager->getMaterialDescriptorSetLayout(),
-                                                         velocityLayout));
+                                                         velocityLayout, space));
 
     createAlphaCutoutPipelines(PipelineType::gbufferObjectTraced,
       PipelineConfig::createGBufferObjectTracedPipelineOptions(sceneLayout,
-        assetManager->getMaterialDescriptorSetLayout(), velocityLayout));
+        assetManager->getMaterialDescriptorSetLayout(), velocityLayout, space));
 
     createGraphicsPipeline(PipelineType::gbufferVolumeSurface,
       PipelineConfig::createGBufferVolumeSurfacePipelineOptions(sceneLayout,
-        assetManager->getVolumeMaterialDescriptorSetLayout(), velocityLayout));
+        assetManager->getVolumeMaterialDescriptorSetLayout(), velocityLayout, space));
 
     createGraphicsPipeline(PipelineType::gbufferDebug,
       PipelineConfig::createGBufferDebugPipelineOptions(renderingManager->getGBufferDescriptorSetLayout()));

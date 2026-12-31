@@ -20,7 +20,7 @@ bool holdsItsTexels(const vke::AssetManager& assets,
     .path = texture->getSource().path,
     .compression = texture->isCompressed() ? vke::TextureCompression::fast : vke::TextureCompression::none
   };
-  const vke::MipChain made = vke::loadMipChain(source, anySize, vke::Texture2D::getEncoding());
+  const vke::MipChain made = vke::loadMipChain(source, anySize, texture->getEncoding());
 
   if (held.getFormat() != made.getFormat() || held.getFinestLevel() < made.getFinestLevel())
   {

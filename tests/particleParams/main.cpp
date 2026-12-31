@@ -62,6 +62,15 @@ namespace {
   using vke::ParticleCurveKey;
   using Description = vke::ParticleEmitterDescription;
 
+  // The colors as given; one check packs them for the linear space
+  vke::ParticleParams packForDisplay(const Description& description,
+                                     const vke::ParticleStep& step,
+                                     const glm::mat4& model,
+                                     const uint32_t seed)
+  {
+    return vke::packParticleParams(description, step, model, seed, vke::LightingSpace::display);
+  }
+
   Description makeDescription()
   {
     Description d;
@@ -93,7 +102,7 @@ namespace {
 
     const vke::ParticleStep step { .seconds = 0.5f, .spawnWindow = 0.25f, .spawnCount = 9, .generation = 11,
                                    .clear = false };
-    const vke::ParticleParams p = vke::packParticleParams(d, step, model, 1234);
+    const vke::ParticleParams p = packForDisplay(d, step, model, 1234);
 
     check(p.model == model, "the model matrix is copied");
     check(nearly(p.lifetimeSpeed, { 1.0f, 3.0f, 2.0f, 4.0f }), "lifetime and speed ranges");
@@ -107,7 +116,7 @@ namespace {
           "constant force, and gravity as a downward y acceleration scaled by the multiplier");
 
     d.gravityMultiplier = -1.0f;
-    check(nearly(vke::packParticleParams(d, step, model, 0).forceGravity.w, vke::PARTICLE_GRAVITY),
+    check(nearly(packForDisplay(d, step, model, 0).forceGravity.w, vke::PARTICLE_GRAVITY),
           "a negative multiplier accelerates upward");
   }
 
@@ -123,7 +132,7 @@ namespace {
     d.sizeOverLife = { { 0.0f, 1.0f }, { 0.4f, 2.0f }, { 1.0f, 3.0f } };
     d.speedOverLife = { { 0.5f, 7.0f } };
 
-    const vke::ParticleParams p = vke::packParticleParams(d, {}, glm::mat4 { 1.0f }, 0);
+    const vke::ParticleParams p = packForDisplay(d, {}, glm::mat4 { 1.0f }, 0);
 
     check(p.options.w == (5u | (3u << 8) | (1u << 16)), "key counts are packed 8 bits each");
     check(nearly(p.colorKeys[4], glm::vec4 { 4.0f }), "color keys are copied in order");
@@ -131,8 +140,14 @@ namespace {
     check(nearly(p.sizeValues[0].y, 2.0f) && nearly(p.sizeTimes[0].y, 0.4f), "size curve values and times");
     check(nearly(p.speedValues[0].x, 7.0f) && nearly(p.speedTimes[0].x, 0.5f), "speed curve values and times");
 
+    d.colorOverLife = { { 0.0f, glm::vec4 { 0.5f, 1.0f, 0.0f, 0.5f } } };
+    const vke::ParticleParams linear =
+      vke::packParticleParams(d, {}, glm::mat4 { 1.0f }, 0, vke::LightingSpace::linear);
+    check(nearly(linear.colorKeys[0], glm::vec4 { 0.21404f, 1.0f, 0.0f, 0.5f }),
+          "color keys are decoded in linear, their alpha is not");
+
     d.colorOverLife.assign(12, ParticleColorKey {});
-    check((vke::packParticleParams(d, {}, glm::mat4 { 1.0f }, 0).options.w & 0xFFu) == 8, "counts clamp to 8");
+    check((packForDisplay(d, {}, glm::mat4 { 1.0f }, 0).options.w & 0xFFu) == 8, "counts clamp to 8");
   }
 
   void testPackedFlags()
@@ -157,7 +172,7 @@ namespace {
 
     {
       const vke::ParticleStep convert { .convert = glm::mat4 { 2.0f } };
-      const vke::ParticleParams params = vke::packParticleParams(makeDescription(), convert, glm::mat4 { 1.0f }, 0);
+      const vke::ParticleParams params = packForDisplay(makeDescription(), convert, glm::mat4 { 1.0f }, 0);
 
       check(params.options.y == (vke::PARTICLE_FLAG_CONVERT_SPACE | vke::PARTICLE_FLAG_SORTED),
             "a conversion sets its flag");
@@ -165,9 +180,9 @@ namespace {
 
       const vke::ParticleStep cleared { .clear = true, .convert = glm::mat4 { 2.0f } };
 
-      check(vke::packParticleParams(makeDescription(), cleared, glm::mat4 { 1.0f }, 0).options.y ==
+      check(packForDisplay(makeDescription(), cleared, glm::mat4 { 1.0f }, 0).options.y ==
             (vke::PARTICLE_FLAG_CLEAR | vke::PARTICLE_FLAG_SORTED), "a cleared step converts nothing");
-      check(vke::packParticleParams(makeDescription(), {}, glm::mat4 { 1.0f }, 0).convert == glm::mat4 { 1.0f },
+      check(packForDisplay(makeDescription(), {}, glm::mat4 { 1.0f }, 0).convert == glm::mat4 { 1.0f },
             "no conversion packs identity");
     }
 
@@ -180,7 +195,7 @@ namespace {
 
       const vke::ParticleStep step { .clear = c.clear };
 
-      check(vke::packParticleParams(d, step, glm::mat4 { 1.0f }, 0).options.y == (c.expected | vke::PARTICLE_FLAG_SORTED),
+      check(packForDisplay(d, step, glm::mat4 { 1.0f }, 0).options.y == (c.expected | vke::PARTICLE_FLAG_SORTED),
             c.name);
     }
   }
@@ -190,12 +205,12 @@ namespace {
     Description d = makeDescription();
     const glm::mat4 model { 1.0f };
 
-    check((vke::packParticleParams(d, {}, model, 0).options.y & vke::PARTICLE_FLAG_SORTED) != 0,
+    check((packForDisplay(d, {}, model, 0).options.y & vke::PARTICLE_FLAG_SORTED) != 0,
           "an alpha blended system sets the sorted flag");
 
     d.blend = vke::ParticleBlend::additive;
 
-    check((vke::packParticleParams(d, {}, model, 0).options.y & vke::PARTICLE_FLAG_SORTED) == 0,
+    check((packForDisplay(d, {}, model, 0).options.y & vke::PARTICLE_FLAG_SORTED) == 0,
           "an additive system leaves it off");
   }
 
@@ -206,16 +221,16 @@ namespace {
 
     const glm::mat4 model { 1.0f };
 
-    check(nearly(vke::packParticleParams(d, {}, model, 0).sprite, { 5.0f, 3.0f, 12.0f, 0.0f }),
+    check(nearly(packForDisplay(d, {}, model, 0).sprite, { 5.0f, 3.0f, 12.0f, 0.0f }),
           "the flipbook packs columns, rows and frame rate");
-    check((vke::packParticleParams(d, {}, model, 0).options.y & vke::PARTICLE_FLAG_TEXTURED) == 0,
+    check((packForDisplay(d, {}, model, 0).options.y & vke::PARTICLE_FLAG_TEXTURED) == 0,
           "no texture leaves the textured flag off");
 
     // Only the pointer's nullness is read, so a pointer that is never dereferenced stands in for a texture
     d.texture = std::shared_ptr<vke::Texture2D>(reinterpret_cast<vke::Texture2D*>(alignof(std::max_align_t)),
                                                 [](vke::Texture2D*) {});
 
-    check(vke::packParticleParams(d, {}, model, 0).options.y ==
+    check(packForDisplay(d, {}, model, 0).options.y ==
           (vke::PARTICLE_FLAG_TEXTURED | vke::PARTICLE_FLAG_SORTED),
           "a texture sets the textured flag");
   }
@@ -941,7 +956,7 @@ namespace {
       d.facing = c.facing;
       d.velocityStretch = 0.25f;
 
-      check(nearly(vke::packParticleParams(d, {}, glm::mat4 { 1.0f }, 0).facing, { static_cast<float>(c.mode), 0.25f, 0.0f, 0.0f }),
+      check(nearly(packForDisplay(d, {}, glm::mat4 { 1.0f }, 0).facing, { static_cast<float>(c.mode), 0.25f, 0.0f, 0.0f }),
             c.name);
     }
 
@@ -1111,7 +1126,7 @@ namespace {
     for (const Case& c : cases)
     {
       const vke::ParticleStep step { .exclusions = std::span(matrices).first(c.given) };
-      const vke::ParticleParams p = vke::packParticleParams(d, step, model, 0);
+      const vke::ParticleParams p = packForDisplay(d, step, model, 0);
 
       check(p.spawn.w == c.packed && vke::particleParamsBytes(p) == c.bytes, c.name);
       check(std::equal(p.exclusions, p.exclusions + c.packed, matrices.begin()), "their matrices are copied in order");

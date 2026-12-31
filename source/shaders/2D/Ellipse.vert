@@ -12,6 +12,6 @@ void main()
   vec2 local = stripCorner() * 2.0 - 1.0;
 
   gl_Position = toClip(inBounds.xy + local * inBounds.zw * 0.5);
-  fragColor = inColor;
+  fragColor = instanceColor();
   fragLocal = local;
 }

@@ -1,3 +1,5 @@
+#include "../common/SceneColor.glsl"
+
 // Mirrored in C++ by renderingManager/Exposure.h and PostProcess.h (the headless check "exposure" reads the defines)
 #define TONEMAP_CLAMP 0u
 #define TONEMAP_REINHARD 1u
@@ -72,10 +74,10 @@ vec3 tonemap(uint op, vec3 color)
 }
 
 // Maps the color as an 8-bit target stores it: NaN as 0, the rest clamped to [0,1]. The result is the image the UI
-// draws alpha blended, so it is opaque whatever alpha the scene holds.
+// draws alpha blended, so it is opaque whatever alpha the scene holds. Linear light is encoded here, once.
 vec4 tonemapToDisplay(uint op, vec4 color)
 {
   vec3 rgb = mix(color.rgb, vec3(0.0), isnan(color.rgb));
 
-  return vec4(tonemap(op, rgb), 1.0);
+  return vec4(displayColor(tonemap(op, rgb)), 1.0);
 }

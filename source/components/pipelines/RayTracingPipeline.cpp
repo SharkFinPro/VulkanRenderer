@@ -1,4 +1,5 @@
 #include "RayTracingPipeline.h"
+#include "LightingSpecialization.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
@@ -62,7 +63,10 @@ namespace vke {
     createPipelineLayout(logicalDevice, config);
 
     const auto shaderModules = config.shaders.getShaderModules(logicalDevice);
-    const auto shaderStages = config.shaders.getShaderStages(shaderModules);
+    auto shaderStages = config.shaders.getShaderStages(shaderModules);
+
+    const LightingSpecialization specialization(nullptr, logicalDevice->getLightingSpace());
+    specialization.applyTo(shaderStages);
 
     std::vector<vk::RayTracingShaderGroupCreateInfoKHR> groups;
 

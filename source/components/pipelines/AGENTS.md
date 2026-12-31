@@ -23,6 +23,8 @@ keep, and is the home of the pipeline conventions. Draw-side use of pipelines is
   (`renderingManager/renderer3D/PipelineParameters.h`): a new one needs its case in `defaultPipelineParameters`, its
   block in `Renderer3DPushConstants.h` matching the shader's and the range here, its stages in `pushConstantStages`
   (`PushConstantStages.h`) and a layout check in `tests/pipelineParameters`.
+- Specialization constant 16 is taken: every stage of every pipeline gets `lightsInLinearSpace`
+  (`shaders/common/SceneColor.glsl`), merged with the pipeline's own constants by `LightingSpecialization.h`.
 - A pipeline that draws objects and culls back faces, or lights them, is listed in `hasTwoSidedVariant`
   (`PipelineTypes.h`): `PipelineManager` builds it a second time without culling, with specialization constant 0
   (`shaders/common/TwoSided.glsl`) set on every stage, and every loop that binds it rebinds per run

@@ -4,6 +4,9 @@ project("exposure")
 add_executable(${PROJECT_NAME} main.cpp)
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../source)
 
+# Header-only: glm::glm is a shared library here (BUILD_SHARED_LIBS), which the engine does not use either
+target_link_libraries(${PROJECT_NAME} PRIVATE glm::glm-header-only)
+
 # The shader files whose constants the C++ side must match, read at run time
 target_compile_definitions(${PROJECT_NAME} PRIVATE
   VKE_EXPOSURE_GLSL="${CMAKE_CURRENT_SOURCE_DIR}/../../source/shaders/post/Exposure.glsl"

@@ -27,6 +27,14 @@ inline std::optional<vke::TextureCompression>& testTextureCompression()
   return compression;
 }
 
+// What --lighting-space says for this run, empty without it
+inline std::optional<vke::LightingSpace>& testLightingSpace()
+{
+  static std::optional<vke::LightingSpace> space;
+
+  return space;
+}
+
 // False once --no-dither was given
 inline bool& testDithers()
 {
@@ -75,11 +83,34 @@ inline const char* takeFlag(const std::string_view name,
   std::exit(EXIT_FAILURE);
 }
 
-// Takes --cache-dir DIR, --compression none|fast and --no-dither out of the arguments, so that every app has the flags
-// whatever else it reads. Ends the program on another compression. For the start of main.
+// Takes --lighting-space display|linear out of the arguments, ending the program on another space
+inline void takeLightingSpaceFlag(int& argc,
+                                  char** argv)
+{
+  if (const char* const space = takeFlag("--lighting-space", argc, argv))
+  {
+    const std::string_view name(space);
+
+    if (name != "display" && name != "linear")
+    {
+      refuseArguments("--lighting-space takes display or linear");
+    }
+
+    testLightingSpace() = name == "linear" ? vke::LightingSpace::linear : vke::LightingSpace::display;
+  }
+  else if (std::string_view(argv[argc - 1]) == "--lighting-space")
+  {
+    refuseArguments("--lighting-space needs a value: display or linear");
+  }
+}
+
+// Takes --cache-dir DIR, --compression none|fast, --lighting-space display|linear and --no-dither out of the arguments,
+// so that every app has the flags whatever else it reads. Ends the program on another value. For the start of main.
 inline void takeSharedFlags(int& argc,
                             char** argv)
 {
+  takeLightingSpaceFlag(argc, argv);
+
   if (takeSwitch("--no-dither", argc, argv))
   {
     testDithers() = false;
@@ -116,6 +147,8 @@ inline void takeSharedFlags(int& argc,
   config.assets.cache.directory = testCacheDirectory();
 
   config.assets.textureCompression = testTextureCompression().value_or(config.assets.textureCompression);
+
+  config.rendering.lightingSpace = testLightingSpace().value_or(config.rendering.lightingSpace);
 
   return config;
 }

@@ -18,7 +18,8 @@ namespace vke {
 
   class Texture2D;
 
-  // One entry of a volume surface's palette, chosen per vertex by material index (see VolumeSurface::setPalette).
+  // One entry of a volume surface's palette, chosen per vertex by material index (see VolumeSurface::setPalette). Its
+  // textures hold colors: one loaded as TextureContent::data is refused (std::invalid_argument).
   struct VolumeMaterial {
     // Null: a flat color (see color)
     std::shared_ptr<Texture2D> albedo;

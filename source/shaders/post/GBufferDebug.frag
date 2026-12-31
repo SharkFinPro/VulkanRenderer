@@ -6,6 +6,7 @@
 // plane, so near geometry is dark. A pixel the G-buffer does not mark shows magenta: bright where opaque geometry was
 // drawn there by the velocity pass, dark on the background. In the depth view it keeps its shade, tinted magenta.
 #include "../common/GBufferNormal.glsl"
+#include "../common/SceneColor.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D colorImage;
 layout(set = 0, binding = 1) uniform sampler2D specularImage;
@@ -43,7 +44,7 @@ vec3 markedValue(ivec2 texel, vec3 color)
 {
   if (pc.channel == channelSpecular)
   {
-    return texelFetch(specularImage, texel, 0).rgb;
+    return displayColor(texelFetch(specularImage, texel, 0).rgb);
   }
 
   if (pc.channel == channelNormal)
@@ -51,7 +52,7 @@ vec3 markedValue(ivec2 texel, vec3 color)
     return 0.5 + 0.5 * decodeNormal(texelFetch(normalImage, texel, 0).xy);
   }
 
-  return color;
+  return displayColor(color);
 }
 
 void main()

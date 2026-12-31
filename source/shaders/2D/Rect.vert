@@ -7,5 +7,5 @@ layout(location = 0) flat out vec4 fragColor;
 void main()
 {
   gl_Position = toClip(inBounds.xy + stripCorner() * inBounds.zw);
-  fragColor = inColor;
+  fragColor = instanceColor();
 }

@@ -70,8 +70,10 @@ namespace vke {
 
   // The mean of the sky's gradient over the sphere, which an isotropic phase function scatters into every direction.
   // Without the disc and the stars: the disc stands for a light, which the fog scatters by itself.
-  [[nodiscard]] inline glm::vec3 fogSkyAmbient(const SkySettings& sky)
+  [[nodiscard]] inline glm::vec3 fogSkyAmbient(const SkySettings& sky,
+                                               const LightingSpace space)
   {
+    const SkySettings scene = sceneSky(sky, space);
     constexpr float goldenAngle = 2.39996323f;
     glm::vec3 sum { 0.0f };
 
@@ -81,7 +83,7 @@ namespace vke {
       const float radius = std::sqrt(1.0f - y * y);
       const float angle = goldenAngle * static_cast<float>(i);
 
-      sum += skyGradient(sky, { std::cos(angle) * radius, y, std::sin(angle) * radius });
+      sum += skyGradient(scene, { std::cos(angle) * radius, y, std::sin(angle) * radius }, LightingSpace::display);
     }
 
     return sum / static_cast<float>(s_fogSkySamples);

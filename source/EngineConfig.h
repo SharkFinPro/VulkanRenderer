@@ -9,6 +9,7 @@
 #include "components/renderingManager/Multisampling.h"
 #include "components/window/PresentMode.h"
 #include "components/window/TitleBar.h"
+#include "utilities/LightingSpace.h"
 #include <glm/vec3.hpp>
 #include <cstdint>
 #include <filesystem>
@@ -91,6 +92,10 @@ namespace vke {
       // and overlapping particles may blend in the wrong order. RenderingManager::setParticleSorting changes it at
       // runtime.
       bool sortParticles = true;
+      // linear: sRGB color textures and application colors are decoded on the way in, the scene is lit and blended in
+      // linear light and the final pass encodes it once. display: nothing is converted, the older look, kept for one
+      // release. Startup only: docs/architecture/rendering.md, Lighting space.
+      LightingSpace lightingSpace = LightingSpace::display;
     } rendering;
 
     struct Memory {

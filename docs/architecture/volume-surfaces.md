@@ -150,6 +150,8 @@ loading screen until it reaches 0 around the player.
   derived data cache or its file, with the `JobPool`'s free workers. What is made uncompressed for a compressed texture
   is not stored in the cache, so its file must still be there, and each new palette decodes it again. When it cannot be
   read `setPalette` throws `std::runtime_error` and the surface keeps its palette.
+- The colors and textures of a palette are colors in the [lighting space](rendering.md#lighting-space): the arrays have
+  an sRGB format in `linear`, and a texture loaded as `TextureContent::data` is refused (`std::invalid_argument`).
 - A material index at or above the palette size wraps. Setting a palette extracts nothing again, and the previous one
   is retired.
 - `VolumeSurface.frag` blends the up to four materials of a fragment by the interpolated vertex weights, each sampled

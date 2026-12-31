@@ -133,6 +133,14 @@ namespace vke {
                                                        const bool repeat,
                                                        const TextureResidency residency)
   {
+    return loadTexture(path, repeat, residency, TextureContent::color);
+  }
+
+  std::shared_ptr<Texture2D> AssetManager::loadTexture(const char* path,
+                                                       const bool repeat,
+                                                       const TextureResidency residency,
+                                                       const TextureContent content)
+  {
     requireActive("AssetManager::loadTexture");
     requireArgument(path, "AssetManager::loadTexture", "path");
 
@@ -142,7 +150,8 @@ namespace vke {
       TextureSource { .path = path, .cache = m_cache, .compression = m_textureCompression },
       repeat ? vk::SamplerAddressMode::eRepeat : vk::SamplerAddressMode::eClampToEdge,
       m_residency->neededForLoad(residency == TextureResidency::full ? s_allMips : 0),
-      m_jobPool.lock().get()
+      m_jobPool.lock().get(),
+      content
     );
 
     m_residency->add(texture);

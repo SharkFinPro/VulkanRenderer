@@ -42,6 +42,9 @@ namespace {
   using namespace vke;
   using glm::vec3;
 
+  // The colors as the settings give them
+  constexpr LightingSpace unchanged = LightingSpace::display;
+
   int g_checks = 0;
   int g_failures = 0;
 
@@ -68,7 +71,7 @@ namespace {
   vec3 shown(const SkySettings& settings,
              const vec3& direction)
   {
-    const SkyUniform uniform = skyUniform(settings);
+    const SkyUniform uniform = skyUniform(settings, unchanged);
     shader::SkyParams params;
     std::memcpy(&params, &uniform, sizeof(params));
 
@@ -132,7 +135,7 @@ namespace {
     {
       const vec3 direction = randomDirection(generator);
 
-      mirrored = mirrored && near(shown(settings, direction), skyGradient(settings, direction));
+      mirrored = mirrored && near(shown(settings, direction), skyGradient(settings, direction, unchanged));
     }
 
     check(mirrored, "the C++ gradient is the shader's");
@@ -144,12 +147,29 @@ namespace {
     SkySettings settings;
     settings.horizonFalloff = 2.5f; // A whole power of a negative number is no NaN
     const float past = std::nextafter(1.0f, 2.0f);
-    const SkyUniform uniform = skyUniform(settings);
+    const SkyUniform uniform = skyUniform(settings, unchanged);
     shader::SkyParams params;
     std::memcpy(&params, &uniform, sizeof(params));
 
     check(near(shader::skyGradient(params, { 0.0f, past, 0.0f }), settings.zenithColor)
-          && near(skyGradient(settings, { 0.0f, past, 0.0f }), settings.zenithColor), "no NaN straight up");
+          && near(skyGradient(settings, { 0.0f, past, 0.0f }, unchanged), settings.zenithColor), "no NaN straight up");
+  }
+
+  void testLinearColors()
+  {
+    SkySettings settings;
+    settings.disc.color = { 4.0f, 2.0f, 0.0f };
+    const SkyUniform uniform = skyUniform(settings, LightingSpace::linear);
+    const vec3 direction = glm::normalize(vec3(1.0f, 0.4f, 0.0f));
+    const SkySettings scene = sceneSky(settings, LightingSpace::linear);
+
+    check(vec3(uniform.zenith) == linearFromSrgb(settings.zenithColor)
+          && vec3(uniform.horizon) == linearFromSrgb(settings.horizonColor)
+          && vec3(uniform.ground) == linearFromSrgb(settings.groundColor)
+          && vec3(uniform.discColor) == linearFromSrgb(settings.disc.color), "the colors are decoded in linear");
+    check(near(skyGradient(settings, direction, LightingSpace::linear), skyGradient(scene, direction, unchanged)),
+          "the linear gradient mixes the decoded colors");
+    check(uniform.zenith.w == settings.horizonFalloff, "the falloff is not a color");
   }
 
   void testDisc()
@@ -166,7 +186,8 @@ namespace {
 
       check(near(shown(settings, besideDisc(settings, 0.0f)), settings.disc.color)
             && near(shown(settings, besideDisc(settings, radius * 0.85f)), settings.disc.color), "the disc's color");
-      check(near(shown(settings, outside), skyGradient(settings, outside)), "the sky just past the disc's edge");
+      check(near(shown(settings, outside), skyGradient(settings, outside, unchanged)),
+            "the sky just past the disc's edge");
       // 0.15 degrees is a chord of 0.0026, more than the edge of a large disc
       check(radius < 1.0f || near(shown(settings, besideDisc(settings, radius - 0.15f)), settings.disc.color),
             "a large disc is as sharp as a small one");
@@ -183,12 +204,13 @@ namespace {
     const vec3 behind = besideDisc(settings, 120.0f);
     const vec3 glow = settings.disc.color * 2.0f * std::pow(std::cos(glm::radians(30.0f)), 8.0f);
 
-    check(near(shown(settings, beside), skyGradient(settings, beside) + glow, 1e-4f), "the glow around the disc");
-    check(near(shown(settings, behind), skyGradient(settings, behind)), "no glow on the other side of the sky");
+    check(near(shown(settings, beside), skyGradient(settings, beside, unchanged) + glow, 1e-4f),
+          "the glow around the disc");
+    check(near(shown(settings, behind), skyGradient(settings, behind, unchanged)), "no glow on the other side of the sky");
     check(near(shown(settings, besideDisc(settings, 0.0f)), settings.disc.color), "no glow over the disc");
 
     settings.disc.enabled = false;
-    check(near(shown(settings, beside), skyGradient(settings, beside)), "a disc that is off has no glow");
+    check(near(shown(settings, beside), skyGradient(settings, beside, unchanged)), "a disc that is off has no glow");
   }
 
   // The share of the sphere that shows a star
@@ -264,7 +286,7 @@ namespace {
     for (int i = 0; i < 20000; ++i)
     {
       const vec3 direction = randomDirection(generator);
-      const vec3 gradient = skyGradient(settings, direction);
+      const vec3 gradient = skyGradient(settings, direction, unchanged);
 
       settings.stars.enabled = true;
       settings.disc.enabled = false;
@@ -288,16 +310,17 @@ namespace {
   {
     SkySettings settings;
     settings.disc.direction = { 0.0f, 1e-30f, 0.0f };
-    check(near(vec3(skyUniform(settings).disc), { 0.0f, 1.0f, 0.0f }), "a tiny direction is normalized");
+    check(near(vec3(skyUniform(settings, unchanged).disc), { 0.0f, 1.0f, 0.0f }), "a tiny direction is normalized");
 
     settings.disc.direction = { 0.0f, 0.0f, std::numeric_limits<float>::max() };
-    check(near(vec3(skyUniform(settings).disc), { 0.0f, 0.0f, 1.0f }), "and a huge one");
+    check(near(vec3(skyUniform(settings, unchanged).disc), { 0.0f, 0.0f, 1.0f }), "and a huge one");
 
-    check(skyUniform(settings).disc.w == 0.0f && skyUniform(settings).horizon.w == 0.0f, "off by default");
+    const SkyUniform off = skyUniform(settings, unchanged);
+    check(off.disc.w == 0.0f && off.horizon.w == 0.0f, "off by default");
 
     settings.disc.enabled = true;
     settings.disc.angularRadiusDegrees = std::numeric_limits<float>::min();
-    check(isValidSkySettings(settings) && skyUniform(settings).disc.w > 0.0f, "a disc that is on has a radius");
+    check(isValidSkySettings(settings) && skyUniform(settings, unchanged).disc.w > 0.0f, "a disc that is on has a radius");
   }
 
   // Each value at its lowest and highest allowed, and refused just outside them, infinite and NaN
@@ -379,6 +402,7 @@ int main()
   testDefaults();
   testGradient();
   testVertical();
+  testLinearColors();
   testDisc();
   testGlow();
   testStarDensity();
