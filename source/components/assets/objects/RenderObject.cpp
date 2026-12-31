@@ -32,32 +32,39 @@ namespace vke {
 
   void RenderObject::setPosition(const glm::vec3 position)
   {
-    m_position = position;
-    updateModelMatrix();
+    if (m_revision.assign(m_position, position))
+    {
+      updateModelMatrix();
+    }
   }
 
   void RenderObject::setScale(const glm::vec3 scale)
   {
-    m_scale = scale;
-    updateModelMatrix();
+    if (m_revision.assign(m_scale, scale))
+    {
+      updateModelMatrix();
+    }
   }
 
   void RenderObject::setScale(const float scale)
   {
-    m_scale = glm::vec3(scale);
-    updateModelMatrix();
+    setScale(glm::vec3(scale));
   }
 
   void RenderObject::setOrientationEuler(const glm::vec3 orientation)
   {
-    m_orientation = glm::quat(glm::radians(orientation));
-    updateModelMatrix();
+    if (m_revision.assign(m_orientation, glm::quat(glm::radians(orientation))))
+    {
+      updateModelMatrix();
+    }
   }
 
   void RenderObject::setOrientationQuat(const glm::quat orientation)
   {
-    m_orientation = glm::normalize(orientation);
-    updateModelMatrix();
+    if (m_revision.assign(m_orientation, glm::normalize(orientation)))
+    {
+      updateModelMatrix();
+    }
   }
 
   glm::vec3 RenderObject::getPosition() const
@@ -100,6 +107,11 @@ namespace vke {
     return m_lodState;
   }
 
+  uint64_t RenderObject::getRevision() const
+  {
+    return m_revision.get();
+  }
+
   glm::mat4 RenderObject::getModelMatrix() const
   {
     return m_modelMatrix;
@@ -126,14 +138,14 @@ namespace vke {
   {
     requireFiniteTextureValue(offset, "RenderObject::setTextureOffset");
 
-    m_textureOffset = offset;
+    m_revision.assign(m_textureOffset, offset);
   }
 
   void RenderObject::setTextureScale(const glm::vec2 scale)
   {
     requireFiniteTextureValue(scale, "RenderObject::setTextureScale");
 
-    m_textureScale = scale;
+    m_revision.assign(m_textureScale, scale);
   }
 
   void RenderObject::setTextureScale(const float scale)
@@ -145,7 +157,7 @@ namespace vke {
   {
     requireFiniteTextureValue(speed, "RenderObject::setTextureScroll");
 
-    m_textureScrollSpeed = speed;
+    m_revision.assign(m_textureScrollSpeed, speed);
   }
 
   glm::vec2 RenderObject::getTextureOffset() const
@@ -180,7 +192,7 @@ namespace vke {
 
   void RenderObject::setReflectivity(const float reflectivity)
   {
-    m_reflectivity = reflectivity;
+    m_revision.assign(m_reflectivity, reflectivity);
   }
 
   float RenderObject::getReflectivity() const
@@ -190,7 +202,7 @@ namespace vke {
 
   void RenderObject::setRefractivity(const float refractivity)
   {
-    m_refractivity = refractivity;
+    m_revision.assign(m_refractivity, refractivity);
   }
 
   float RenderObject::getRefractivity() const
@@ -200,7 +212,7 @@ namespace vke {
 
   void RenderObject::setIndexOfRefraction(const float indexOfRefraction)
   {
-    m_indexOfRefraction = indexOfRefraction;
+    m_revision.assign(m_indexOfRefraction, indexOfRefraction);
   }
 
   float RenderObject::getIndexOfRefraction() const
@@ -210,7 +222,7 @@ namespace vke {
 
   void RenderObject::setTwoSided(const bool twoSided)
   {
-    m_twoSided = twoSided;
+    m_revision.assign(m_twoSided, twoSided);
   }
 
   bool RenderObject::isTwoSided() const
@@ -225,7 +237,7 @@ namespace vke {
       throw std::invalid_argument("RenderObject::setAlphaCutoff: alphaCutoff must be finite and not below 0");
     }
 
-    m_alphaCutoff = alphaCutoff;
+    m_revision.assign(m_alphaCutoff, alphaCutoff);
   }
 
   float RenderObject::getAlphaCutoff() const

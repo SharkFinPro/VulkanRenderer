@@ -262,6 +262,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/Renderer3D.cpp
     components/renderingManager/renderer3D/Renderer3D.h
     components/renderingManager/renderer3D/SceneMembership.h
+    components/renderingManager/renderer3D/SlotChanges.h
     components/renderingManager/renderer3D/SubmittedObjects.cpp
     components/renderingManager/renderer3D/SubmittedObjects.h
     components/renderingManager/renderer3D/StaticShadowSet.h
@@ -461,6 +462,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/ParallelFor.h
   utilities/ParallelRanges.h
   utilities/RequireArgument.h
+  utilities/Revision.h
   utilities/ShutdownRegistry.h
   utilities/TexelBlock.h
   utilities/TextureDemand.h

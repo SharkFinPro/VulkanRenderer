@@ -129,6 +129,50 @@ namespace {
     return ok;
   }
 
+  // Each setter raises the revision for a value the object does not have, and leaves it for one it has
+  bool checkRevisions(vke::AssetManager& assets)
+  {
+    const auto texture = assets.loadTexture("assets/textures/blank_specular.png");
+    const auto object = assets.loadRenderObject(texture, texture, assets.loadModel("assets/models/cube.obj"));
+
+    struct Setter {
+      const char* name;
+      void (*set)(vke::RenderObject&);
+    };
+
+    const std::array setters {
+      Setter { "setPosition", [](vke::RenderObject& o) { o.setPosition({ 1.0f, 2.0f, 3.0f }); } },
+      Setter { "setScale with a vector", [](vke::RenderObject& o) { o.setScale({ 2.0f, 3.0f, 4.0f }); } },
+      Setter { "setScale with a number", [](vke::RenderObject& o) { o.setScale(5.0f); } },
+      Setter { "setOrientationEuler", [](vke::RenderObject& o) { o.setOrientationEuler({ 30.0f, 0.0f, 0.0f }); } },
+      Setter { "setOrientationQuat", [](vke::RenderObject& o) { o.setOrientationQuat({ 1.0f, 1.0f, 0.0f, 1.0f }); } },
+      Setter { "setTextureOffset", [](vke::RenderObject& o) { o.setTextureOffset({ 0.5f, 0.0f }); } },
+      Setter { "setTextureScale with a vector", [](vke::RenderObject& o) { o.setTextureScale({ 2.0f, 3.0f }); } },
+      Setter { "setTextureScale with a number", [](vke::RenderObject& o) { o.setTextureScale(4.0f); } },
+      Setter { "setTextureScroll", [](vke::RenderObject& o) { o.setTextureScroll({ 1.0f, 0.0f }); } },
+      Setter { "setReflectivity", [](vke::RenderObject& o) { o.setReflectivity(0.5f); } },
+      Setter { "setRefractivity", [](vke::RenderObject& o) { o.setRefractivity(0.5f); } },
+      Setter { "setIndexOfRefraction", [](vke::RenderObject& o) { o.setIndexOfRefraction(1.5f); } },
+      Setter { "setTwoSided", [](vke::RenderObject& o) { o.setTwoSided(true); } },
+      Setter { "setAlphaCutoff", [](vke::RenderObject& o) { o.setAlphaCutoff(0.5f); } }
+    };
+
+    bool ok = require(object->getRevision() != 0, "a new render object has a revision");
+
+    for (const Setter& setter : setters)
+    {
+      const uint64_t before = object->getRevision();
+      setter.set(*object);
+      const uint64_t changed = object->getRevision();
+      setter.set(*object);
+
+      ok &= require(changed != before, std::string(setter.name) + " raises the revision for a new value");
+      ok &= require(object->getRevision() == changed, std::string(setter.name) + " leaves it for an equal one");
+    }
+
+    return ok;
+  }
+
 } // namespace
 
 bool checkModelFiles(vke::VulkanEngine& renderer)
@@ -141,6 +185,7 @@ bool checkModelFiles(vke::VulkanEngine& renderer)
   std::filesystem::remove(masked);
   ok &= refusesBadGeometry(*assets);
   ok &= checkRenderObject(*assets);
+  ok &= checkRevisions(*assets);
 
   return ok;
 }

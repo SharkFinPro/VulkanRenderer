@@ -16,6 +16,8 @@ namespace vke {
     glm::mat4 previous { 1.0f };
     uint64_t frame = 0;
     bool seen = false;
+    // Whether previous was current as of the first submission of frame
+    bool still = false;
 
     // The matrix to treat as the previous one for a submission of model in frame (frames are counted by the caller and
     // only ever grow). An object seen for the first time, or not submitted in the frame before, has no previous and
@@ -34,8 +36,23 @@ namespace vke {
       current = model;
       frame = submittedFrame;
       seen = true;
+      still = previous == current;
 
       return previous;
+    }
+
+    // In place of advance, for an object whose matrix is still current: returns true when its previous matrix is that one
+    // too, having counted the submission. Otherwise it does nothing, and advance is to be called.
+    [[nodiscard]] bool rest(const uint64_t submittedFrame)
+    {
+      if (!seen || !still || (submittedFrame != frame && submittedFrame != frame + 1))
+      {
+        return false;
+      }
+
+      frame = submittedFrame;
+
+      return true;
     }
   };
 
