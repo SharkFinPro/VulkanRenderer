@@ -1060,6 +1060,12 @@ namespace vke {
     m_viewInfos.clear();
     m_viewFlags.clear();
 
+    // After the views' overlays, the last to submit, and before the paths are chosen
+    if (m_rayTracingEnabled)
+    {
+      m_renderer3D->summarizeTracedObjects();
+    }
+
     for (const auto& view : m_views)
     {
       const bool shown = view->m_extent.width != 0 && view->m_extent.height != 0;

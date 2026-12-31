@@ -60,6 +60,13 @@ namespace vke {
     // How many of the leading slots the batches' entries are, which stay as they are until a rebuild
     [[nodiscard]] uint32_t getKeptCount() const { return m_prefix.size; }
 
+    // How many of the leading traced entries are the batches', which stay as they are until a rebuild, but for the views
+    // that hasWidenedKeptViews tells of
+    [[nodiscard]] uint32_t getKeptTracedCount() const { return m_prefix.traced; }
+
+    // Whether a later submission of an object of theirs added views to its traced entry, until clear
+    [[nodiscard]] bool hasWidenedKeptViews() const { return !m_joinedViews.empty(); }
+
     // A submission's slot is its index in these, and its entry in the object table
     [[nodiscard]] std::span<RenderObject* const> getObjects() const { return m_objects; }
     [[nodiscard]] std::span<const PipelineType> getPipelineTypes() const { return m_pipelineTypes; }
