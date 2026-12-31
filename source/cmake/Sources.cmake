@@ -272,6 +272,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/SubmittedObjects.h
     components/renderingManager/renderer3D/StaticShadowSet.h
     components/renderingManager/renderer3D/TracedChanges.h
+    components/renderingManager/renderer3D/TracedSummary.h
 
       # Foliage
       components/renderingManager/renderer3D/foliage/FoliageLayout.h
@@ -478,6 +479,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/TextureDemand.h
   utilities/DemandAlerts.h
   utilities/TextureSlots.h
+  utilities/TraceFeatures.h
   utilities/TextureScroll.h
   utilities/TimingSpans.h
   utilities/TransformHistory.h

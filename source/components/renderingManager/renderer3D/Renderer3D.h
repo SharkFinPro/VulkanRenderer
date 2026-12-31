@@ -5,6 +5,7 @@
 #include "RayTracer.h"
 #include "PickResult.h"
 #include "RayViewClasses.h"
+#include "TracedSummary.h"
 #include "ObjectBatch.h"
 #include "ObjectSubmission.h"
 #include "PipelineParameters.h"
@@ -248,6 +249,10 @@ namespace vke {
 
     // The cutoff the traced views cut the traced object at this index with, 0 for none
     [[nodiscard]] float tracedAlphaCutoff(size_t object) const;
+
+    // Summarizes what the frame's traced objects are, which tracesAlphaCutouts, chooseViewRayTracedPath,
+    // prepareTraceView and updateSceneData ask. Once the frame's submissions are in, before any of those.
+    void summarizeTracedObjects();
 
     // Whether any of the frame's traced objects is cut out
     [[nodiscard]] bool tracesAlphaCutouts() const;
@@ -508,6 +513,8 @@ namespace vke {
     };
 
     TracedInputs m_tracedInputs;
+
+    TracedSummary m_tracedSummary;
 
     // Scratch: the masks RayViewClasses tells the views apart by
     std::vector<ViewMask> m_viewMaskScratch;

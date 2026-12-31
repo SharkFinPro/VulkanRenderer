@@ -2,7 +2,7 @@
 
 Full notes: [rendering.md](../../../docs/architecture/rendering.md),
 [mouse-picking.md](../../../docs/architecture/mouse-picking.md),
-[frame-pacing.md](../../../docs/architecture/frame-pacing.md) (present mode, frame rate cap),
+[frame-pacing.md](../../../docs/architecture/frame-pacing.md),
 [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.md),
 [volume-surfaces.md](../../../docs/architecture/volume-surfaces.md),
 [imgui-and-windows.md](../../../docs/architecture/imgui-and-windows.md).
@@ -46,11 +46,12 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   pick request bookkeeping in `PickRequests.h` (headless test `pickRequests`), draw-run building in `DrawRun.cpp`
   (`drawRuns`) and the static shadow BLAS's casters in `StaticShadowSet.h` (`staticShadowSet`), all free of Vulkan.
 - Read the submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids.
+- What traced views ask of objects is a bit in `TraceFeatures.h` and `TracedSummary`, not a loop.
 - `RenderingManager`, `Renderer2D`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class
   that owns Vulkan objects and that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D`
   member that owns Vulkan objects goes in its `destroyVulkanObjects()` in reverse order of creation.
 - A view's rect, overlay and cursor are in ImGui units; offscreen images are in framebuffer pixels.
-- A new pass gets a `GpuProfileScope` in its command buffer (which also labels it in captures) and a new CPU
+- A new pass gets a `GpuProfileScope` in its command buffer and a new CPU
   stage of the frame a `CpuProfileScope` (`wait` when it blocks); span names are string literals. The span lists in
   [profiling.md](../../../docs/architecture/profiling.md) change with them.
 - Scene-pass pipelines draw into `sceneColorFormat` (the `GraphicsPipelineOptions` default) and post passes into the
