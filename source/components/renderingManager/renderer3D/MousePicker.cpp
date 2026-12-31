@@ -12,6 +12,7 @@
 #include "utilities/RequireArgument.h"
 #include <glm/matrix.hpp>
 #include <glm/vec4.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -49,8 +50,8 @@ namespace vke {
   void MousePicker::destroyVulkanObjects()
   {
     m_pickRequests = {};
-    m_renderObjectsToMousePick.clear();
-    m_mousePickingFlags.clear();
+    m_picks.clear();
+    m_candidates.clear();
     m_pick.reset();
 
     // Each buffer before the memory it is bound to
@@ -58,7 +59,7 @@ namespace vke {
     {
       slot.mapped = nullptr;
       slot.callbacks.clear();
-      slot.entries.clear();
+      slot.candidates.clear();
       slot.buffer.clear();
       slot.memory.clear();
     }
@@ -133,13 +134,12 @@ namespace vke {
 
   void MousePicker::clearObjectsToMousePick()
   {
-    m_renderObjectsToMousePick.clear();
+    m_candidates.clear();
 
     m_pickRequests.promote();
 
-    // Ids restart at 1 each frame, and the pointers belong to the application, which may free them once it stops
-    // submitting an object.
-    m_mousePickingFlags.clear();
+    // Ids restart at 1 each frame
+    m_picks.clear();
   }
 
   void MousePicker::setViewportExtent(const vk::Extent2D viewportExtent)
@@ -162,30 +162,9 @@ namespace vke {
     m_sceneHovered = sceneHovered;
   }
 
-  uint32_t MousePicker::renderObject(const std::shared_ptr<RenderObject>& renderObject,
-                                     bool* mousePicked,
-                                     const uint32_t slot)
+  PickList* MousePicker::getPickList()
   {
-    if (!isPicking())
-    {
-      if (mousePicked)
-      {
-        *mousePicked = false;
-      }
-
-      return 0;
-    }
-
-    const auto objectID = static_cast<uint32_t>(m_renderObjectsToMousePick.size()) + 1;
-    m_renderObjectsToMousePick.push_back({ renderObject, slot });
-    m_mousePickingFlags.push_back(mousePicked);
-
-    if (mousePicked)
-    {
-      *mousePicked = false;
-    }
-
-    return objectID;
+    return isPicking() ? &m_picks : nullptr;
   }
 
   uint32_t MousePicker::renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
@@ -201,14 +180,8 @@ namespace vke {
       return 0;
     }
 
-    const auto objectID = static_cast<uint32_t>(m_renderObjectsToMousePick.size()) + 1;
-    m_renderObjectsToMousePick.push_back({ nullptr, 0, surface });
-    m_mousePickingFlags.push_back(mousePicked);
-
-    if (mousePicked)
-    {
-      *mousePicked = false;
-    }
+    const uint32_t objectID = m_picks.add(PickList::s_noSlot, mousePicked, surface.get());
+    m_candidates.push_back({ objectID, nullptr, surface });
 
     return objectID;
   }
@@ -302,7 +275,7 @@ namespace vke {
       storePick(slot, pixel);
     }
 
-    // Before the entries are dropped, so a picked object the application has already released is still reported.
+    // Before the candidates are dropped, so a picked object the application has already released is still reported.
     // m_pick was reset for this frame, so a slot that could not pick reports nothing.
     if (!slot.callbacks.empty())
     {
@@ -310,7 +283,7 @@ namespace vke {
     }
 
     // Drops the objects; the vector keeps its capacity for the next swap.
-    slot.entries.clear();
+    slot.candidates.clear();
   }
 
   void MousePicker::storePick(const ReadbackSlot& slot,
@@ -318,7 +291,10 @@ namespace vke {
   {
     const auto [objectID, triangleIndex, depthBits, _] = pixel;
 
-    if (objectID == 0 || objectID > slot.entries.size())
+    const auto found = std::ranges::find(slot.candidates, objectID, &PickCandidate::id);
+
+    // Id 0 is empty space, which no candidate has
+    if (found == slot.candidates.end())
     {
       return;
     }
@@ -326,33 +302,17 @@ namespace vke {
     float depth;
     std::memcpy(&depth, &depthBits, sizeof(depth));
 
-    const PickEntry& entry = slot.entries[objectID - 1];
-
     m_pick = Pick {
-      .renderObject = entry.object,
-      .volumeSurface = entry.surface,
+      .renderObject = found->object,
+      .volumeSurface = found->surface,
       .triangleIndex = triangleIndex,
       .worldPosition = getWorldPosition(slot, depth),
       .depth = depth,
-      .level = entry.level
+      .level = found->level
     };
 
-    flagCurrentSubmissions(entry.object.get(), entry.surface.get());
-  }
-
-  void MousePicker::flagCurrentSubmissions(const RenderObject* pickedObject,
-                                           const VolumeSurface* pickedSurface)
-  {
-    // The ids belong to an earlier frame, so match this frame's submissions by object or surface.
-    for (size_t i = 0; i < m_renderObjectsToMousePick.size(); i++)
-    {
-      const PickEntry& entry = m_renderObjectsToMousePick[i];
-
-      if (entry.object.get() == pickedObject && entry.surface.get() == pickedSurface && m_mousePickingFlags[i])
-      {
-        *m_mousePickingFlags[i] = true;
-      }
-    }
+    // The ids belong to an earlier frame, so this frame's submissions are matched by object or surface
+    m_picks.flag(found->object ? static_cast<const void*>(found->object.get()) : found->surface.get());
   }
 
   void MousePicker::recordReadback(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -369,7 +329,7 @@ namespace vke {
     // The frame's requests resolve with it, with nothing when it could not pick.
     m_pickRequests.take(slot.callbacks);
 
-    if (!pixel || m_renderObjectsToMousePick.empty())
+    if (!pixel || m_picks.empty())
     {
       return;
     }
@@ -381,8 +341,8 @@ namespace vke {
     slot.viewMatrix = m_viewMatrix;
     slot.projectionMatrix = m_projectionMatrix;
 
-    // The slot's previous entries were resolved and cleared, so this hands back an empty vector with capacity.
-    slot.entries.swap(m_renderObjectsToMousePick);
+    // The slot's previous candidates were resolved and cleared, so this hands back an empty vector with capacity.
+    slot.candidates.swap(m_candidates);
 
     // An identifier buffer rather than a ray query: it works without ray tracing and matches exactly what was
     // rasterized.

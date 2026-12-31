@@ -326,6 +326,10 @@ add_subdirectory(pipelineParameters)
 add_test(NAME pipelineParameters COMMAND pipelineParameters)
 add_dependencies(build_all pipelineParameters)
 
+add_subdirectory(objectSubmission)
+add_test(NAME objectSubmission COMMAND objectSubmission)
+add_dependencies(build_all objectSubmission)
+
 add_subdirectory(pipelineTypeNames)
 add_test(NAME pipelineTypeNames COMMAND pipelineTypeNames)
 add_dependencies(build_all pipelineTypeNames)

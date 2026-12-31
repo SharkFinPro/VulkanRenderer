@@ -123,12 +123,8 @@ namespace {
     object->setOrientationQuat(glm::quat(2.0f * turned.w, 2.0f * turned.x, 2.0f * turned.y, 2.0f * turned.z));
     ok &= hasMatrix(*object, position, turned, glm::vec3(5.0f), "after setOrientationQuat");
 
-    // Numbers no list of the renderer reaches in this run
-    constexpr uint64_t list = 1u << 30;
-
-    ok &= require(!object->noteSubmission(list), "a list's first submission of the object");
-    ok &= require(object->noteSubmission(list), "its second");
-    ok &= require(!object->noteSubmission(list + 1), "the next list's first");
+    // What the renderer takes its share of an object it did not by
+    ok &= require(object->weak_from_this().lock() == object, "a loaded render object knows its shared_ptr");
 
     return ok;
   }

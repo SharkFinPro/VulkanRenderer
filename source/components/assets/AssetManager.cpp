@@ -682,15 +682,19 @@ namespace vke {
 
   void AssetManager::retireReleasedGeometry()
   {
-    for (const std::shared_ptr<RenderObject>& object : m_releasedObjects)
+    if (!m_holdsReleasedObjects)
     {
-      if (object.use_count() == 1)
+      for (const std::shared_ptr<RenderObject>& object : m_releasedObjects)
       {
-        queueRelease<void>(m_releasedResources, object->getMaterial());
+        if (object.use_count() == 1)
+        {
+          queueRelease<void>(m_releasedResources, object->getMaterial());
+        }
       }
+
+      retireSoleOwned(m_releasedObjects);
     }
 
-    retireSoleOwned(m_releasedObjects);
     retireSoleOwned(m_releasedGeometry);
   }
 

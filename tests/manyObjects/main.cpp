@@ -52,17 +52,22 @@ struct Options {
   uint32_t frameRateLimit = 0;
   uint32_t uniqueTextures = 0;
   bool rayTracing = false;
+  // Submits through renderObjects, from submissions kept between frames
+  bool batch = false;
   vke::ViewShading shading = vke::ViewShading::deferred;
   std::optional<vke::PresentMode> presentMode;
 };
 
 struct FrameTimes {
+  // The submission of the objects alone, a part of submitMs
+  double objectsMs = 0.0;
   double submitMs = 0.0;
   double renderMs = 0.0;
   double frameMs = 0.0;
 };
 
 struct Samples {
+  std::vector<double> objects;
   std::vector<double> submit;
   std::vector<double> render;
   std::vector<double> frame;
@@ -113,9 +118,14 @@ using Clock = std::chrono::steady_clock;
 void updateObjects(const std::vector<std::shared_ptr<vke::RenderObject>>& objects,
                    float seconds);
 
-void submitScene(vke::VulkanEngine& renderer,
-                 const std::vector<std::shared_ptr<vke::RenderObject>>& objects,
-                 const std::vector<std::shared_ptr<vke::Light>>& lights);
+struct Scene;
+
+[[nodiscard]] std::vector<vke::ObjectSubmission> createSubmissions(
+  const std::vector<std::shared_ptr<vke::RenderObject>>& objects);
+
+// Submits the objects through submissions, if it has any. Returns how long the objects took, in milliseconds
+double submitScene(vke::VulkanEngine& renderer,
+                   const Scene& scene);
 
 void dockWindow(const std::shared_ptr<vke::ImGuiInstance>& gui,
                 uint64_t frameIndex);
@@ -146,6 +156,8 @@ void recordSpans(const std::vector<vke::TimingSpan>& spans,
 struct Scene {
   std::vector<std::shared_ptr<vke::RenderObject>> objects;
   std::vector<std::shared_ptr<vke::Light>> lights;
+  // Of the objects with --batch, else empty
+  std::vector<vke::ObjectSubmission> submissions;
 };
 
 struct RollingTimes {
@@ -173,7 +185,7 @@ int main(int argc, char** argv)
     if (!parseOptions(argc, argv, options))
     {
       std::cerr << "Usage: manyObjects [--objects N (>= 1)] [--frames N] [--warmup N] [--frame-rate-limit N (0 = unlimited)]"
-                << " [--unique-textures N] [--ray-tracing] [--forward]"
+                << " [--unique-textures N] [--ray-tracing] [--forward] [--batch]"
                 << " [--present-mode fifo|fifoRelaxed|mailbox|immediate]" << std::endl;
       return EXIT_FAILURE;
     }
@@ -192,10 +204,15 @@ int main(int argc, char** argv)
       rendering->setPresentMode(*options.presentMode);
     }
 
-    const Scene scene {
+    Scene scene {
       .objects = createObjects(renderer, options),
       .lights = createLights(renderer, options.objects)
     };
+
+    if (options.batch)
+    {
+      scene.submissions = createSubmissions(scene.objects);
+    }
 
     Samples samples = runBenchmark(renderer, scene, options);
 
@@ -224,7 +241,7 @@ FrameTimes runFrame(vke::VulkanEngine& renderer,
   dockWindow(renderer.getImGuiInstance(), frameIndex);
   displayStats(scene.objects.size(), rolling.times, rolling.count);
   updateObjects(scene.objects, std::chrono::duration<float>(frameStart - startTime).count());
-  submitScene(renderer, scene.objects, scene.lights);
+  const double objectsMs = submitScene(renderer, scene);
 
   const auto submitEnd = Clock::now();
 
@@ -234,6 +251,7 @@ FrameTimes runFrame(vke::VulkanEngine& renderer,
   const auto frameEnd = Clock::now();
 
   return {
+    .objectsMs = objectsMs,
     .submitMs = milliseconds(frameStart, submitEnd),
     .renderMs = milliseconds(submitEnd, frameEnd),
     .frameMs = milliseconds(frameStart, frameEnd)
@@ -245,6 +263,7 @@ Samples runBenchmark(vke::VulkanEngine& renderer,
                      const Options& options)
 {
   Samples samples;
+  samples.objects.reserve(options.frames);
   samples.submit.reserve(options.frames);
   samples.render.reserve(options.frames);
   samples.frame.reserve(options.frames);
@@ -262,6 +281,7 @@ Samples runBenchmark(vke::VulkanEngine& renderer,
 
     if (frameIndex >= options.warmup && options.frames > 0)
     {
+      samples.objects.push_back(times.objectsMs);
       samples.submit.push_back(times.submitMs);
       samples.render.push_back(times.renderMs);
       samples.frame.push_back(times.frameMs);
@@ -342,6 +362,11 @@ bool parseOptions(const int argc,
     else if (std::strcmp(argv[i], "--unique-textures") == 0)
     {
       target = &options.uniqueTextures;
+    }
+    else if (std::strcmp(argv[i], "--batch") == 0)
+    {
+      options.batch = true;
+      continue;
     }
     else if (std::strcmp(argv[i], "--ray-tracing") == 0)
     {
@@ -494,6 +519,19 @@ std::array<std::shared_ptr<vke::Model>, MODEL_COUNT> createModels(const vke::Vul
   };
 }
 
+std::vector<vke::ObjectSubmission> createSubmissions(const std::vector<std::shared_ptr<vke::RenderObject>>& objects)
+{
+  std::vector<vke::ObjectSubmission> submissions;
+  submissions.reserve(objects.size());
+
+  for (const auto& object : objects)
+  {
+    submissions.push_back({ .object = object.get(), .pickable = true });
+  }
+
+  return submissions;
+}
+
 std::vector<std::shared_ptr<vke::Light>> createLights(const vke::VulkanEngine& renderer,
                                                       const uint32_t objects)
 {
@@ -517,21 +555,32 @@ void updateObjects(const std::vector<std::shared_ptr<vke::RenderObject>>& object
   }
 }
 
-void submitScene(vke::VulkanEngine& renderer,
-                 const std::vector<std::shared_ptr<vke::RenderObject>>& objects,
-                 const std::vector<std::shared_ptr<vke::Light>>& lights)
+double submitScene(vke::VulkanEngine& renderer,
+                   const Scene& scene)
 {
   const auto r3d = renderer.getRenderingManager()->getRenderer3D();
+  const auto start = Clock::now();
 
-  for (const auto& object : objects)
+  if (scene.submissions.empty())
   {
-    r3d->renderPickableObject(object, vke::PipelineType::object);
+    for (const auto& object : scene.objects)
+    {
+      r3d->renderPickableObject(object, vke::PipelineType::object);
+    }
+  }
+  else
+  {
+    r3d->renderObjects(scene.submissions);
   }
 
-  for (const auto& light : lights)
+  const double objectsMs = milliseconds(start, Clock::now());
+
+  for (const auto& light : scene.lights)
   {
     renderer.getLightingManager()->renderLight(light);
   }
+
+  return objectsMs;
 }
 
 // Placed once the first frame has built the dock tree; the default dock percents are kept
@@ -629,6 +678,7 @@ void printSummary(const Options& options,
             << presentModeName(rendering.getPresentMode()) << ")\n";
   // render() also waits on the GPU and on presentation, so a GPU-bound or vsync-limited run hides CPU changes.
   std::cout << "render includes GPU and present waits; keep the window visible and untouched while measuring\n";
+  printMetric("submit objects", samples.objects);
   printMetric("submit", samples.submit);
   printMetric("render", samples.render);
   printMetric("frame", samples.frame);

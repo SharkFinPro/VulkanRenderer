@@ -290,13 +290,18 @@ namespace vke {
     void clearCache() const;
 
     // Called by the engine at the end of each frame and before teardown. Hands every released resource nothing
-    // else holds to the logical device's deferred destruction; returns whether it handed over any.
+    // else holds to the logical device's deferred destruction; returns whether it handed over any. Not for the
+    // application: between Renderer3D::renderObjects and render() it would hand over objects the frame draws.
     bool destroyReleasedResources();
 
     // Called when device memory runs out between frames, when a scene released since the last one still waits for the
     // end of the next: hands over the render objects, models and meshes now. Textures wait, as ImGui may draw them in
     // the coming frame, those of the render objects included.
     void retireReleasedGeometry();
+
+    // Called by the renderer: true while its draw list names objects it does not own (Renderer3D::renderObjects), when
+    // retireReleasedGeometry leaves the released render objects alone
+    void holdReleasedObjects(const bool holds) { m_holdsReleasedObjects = holds; }
 
     void registerFont(std::string fontName,
                       std::string fontPath);
@@ -415,6 +420,7 @@ namespace vke {
     // Released resources that something else may still hold, the render objects and geometry (models and meshes) apart
     // for retireReleasedGeometry
     std::vector<std::shared_ptr<RenderObject>> m_releasedObjects;
+    bool m_holdsReleasedObjects = false;
     std::vector<std::shared_ptr<void>> m_releasedGeometry;
     std::vector<std::shared_ptr<void>> m_releasedResources;
 

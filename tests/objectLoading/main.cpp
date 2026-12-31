@@ -5,6 +5,7 @@
 #include "GeometryCheck.h"
 #include "MipCheck.h"
 #include "ModelFileCheck.h"
+#include "ReleaseCheck.h"
 #include "ResidencyCheck.h"
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/lighting/lights/DirectionalLight.h>
@@ -64,6 +65,8 @@ namespace {
     bool checkModelFiles = false;
     // Creates thousands of resources and fails unless they share few device allocations
     bool checkAllocations = false;
+    // Releases an object a frame's batch names and fails unless it outlives memory running out before that frame
+    bool checkRelease = false;
     // Changes how many mip levels textures hold and fails unless each request does what it says
     bool checkMips = false;
     // Lets the engine decide it and overrides that, and fails unless both do what AssetManager says; with or without
@@ -82,7 +85,7 @@ namespace {
     [[nodiscard]] bool unattended() const
     {
       return holdSubsystems || checkNull || checkLights || checkAssets || checkModelFiles || checkAllocations ||
-             checksMemory();
+             checkRelease || checksMemory();
     }
 
     [[nodiscard]] bool checksMemory() const
@@ -100,12 +103,13 @@ namespace {
       bool* value;
     };
 
-    const std::array<Target, 13> targets {{
+    const std::array<Target, 14> targets {{
       { "--hold-subsystems", &options.holdSubsystems },
       { "--check-inert", &options.checkInert },
       { "--check-null", &options.checkNull },
       { "--check-assets", &options.checkAssets },
       { "--check-allocations", &options.checkAllocations },
+      { "--check-release", &options.checkRelease },
       { "--check-model-files", &options.checkModelFiles },
       { "--check-lights", &options.checkLights },
       { "--check-mips", &options.checkMips },
@@ -293,6 +297,9 @@ namespace {
     ok &= throwsLogicError("Renderer3D::renderObject", [&held] {
       held.renderer3D->renderObject(held.object, vke::PipelineType::object);
     });
+    ok &= throwsLogicError("Renderer3D::renderObjects", [&held] {
+      held.renderer3D->renderObjects(std::array { vke::ObjectSubmission { .object = held.object.get() } });
+    });
     ok &= throwsLogicError("FrameScheduler::beginFrame", [&held] {
       held.frameScheduler->beginFrame();
     });
@@ -306,6 +313,7 @@ namespace {
       static_cast<void>(held.texture->getImGuiTexture());
     });
 
+    held.renderer3D->createNewFrame();
     held.assets->release(held.object);
     held.assets->release(held.texture);
 
@@ -398,6 +406,8 @@ namespace {
     return throwsOnNull({
       { "Renderer3D::renderObject", "renderObject", [&] { r3d->renderObject(noObject, pipeline); } },
       { "Renderer3D::renderPickableObject", "renderObject", [&] { r3d->renderPickableObject(noObject, pipeline); } },
+      { "Renderer3D::renderObjects", "object",
+        [&] { r3d->renderObjects(std::array { vke::ObjectSubmission {} }); } },
       { "Renderer3D::renderOutline", "renderObject", [&] { r3d->renderOutline(noObject, glm::vec4(1.0f)); } },
       { "Renderer3D::renderOutline", "surface",
         [&] { r3d->renderOutline(noSurface, glm::mat4(1.0f), glm::vec4(1.0f)); } },
@@ -651,9 +661,10 @@ namespace {
     const bool lightsRefused = !options.checkLights || checkLights(renderer);
     const bool filesMatch = !options.checkModelFiles || checkModelFiles(renderer);
     const bool allocationsShared = !options.checkAllocations || checkAllocations(renderer);
+    const bool releasedKept = !options.checkRelease || checkRelease(renderer);
 
     return nullsRefused && lightsRefused && assetsRefused && filesMatch && allocationsShared &&
-           runTextureChecks(renderer, options) && runGeometryChecks(renderer, options);
+           releasedKept && runTextureChecks(renderer, options) && runGeometryChecks(renderer, options);
   }
 
   [[nodiscard]] vke::EngineConfig makeConfig(const Options& options)
@@ -750,7 +761,8 @@ int main(int argc,
   if (!parseOptions(argc, argv, options))
   {
     std::cerr << "Usage: objectLoading [--frames N] [--hold-subsystems | --check-inert] [--check-null] [--check-lights]"
-              << " [--check-assets] [--check-model-files] [--check-allocations] [--check-mips | --check-compression]"
+              << " [--check-assets] [--check-model-files] [--check-allocations] [--check-release]"
+              << " [--check-mips | --check-compression]"
               << " [--check-residency | --check-short-residency] [--check-geometry | --check-short-geometry]"
               << std::endl;
     return EXIT_FAILURE;

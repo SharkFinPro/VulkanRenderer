@@ -11,6 +11,8 @@ add_executable(${PROJECT_NAME} main.cpp
   MipCheck.h
   ModelFileCheck.cpp
   ModelFileCheck.h
+  ReleaseCheck.cpp
+  ReleaseCheck.h
   ResidencyCheck.cpp
   ResidencyCheck.h
   TexelCheck.cpp

@@ -4,6 +4,7 @@
 #include "components/logicalDevice/PooledMemory.h"
 #include "DrawRun.h"
 #include "components/logicalDevice/DeviceObject.h"
+#include "PickList.h"
 #include "PickRequests.h"
 #include "PickResult.h"
 #include <glm/mat4x4.hpp>
@@ -99,7 +100,7 @@ namespace vke {
     void setSceneHovered(bool sceneHovered);
 
     // sceneDescriptorSet is the frame's scene set (set 0), which holds the object table and draw slots the runs index.
-    // Renderer3D builds the runs from the pick entries: plainRuns for the objects drawn as opaque, alphaTestedRuns
+    // Renderer3D builds the runs from the pick list: plainRuns for the objects drawn as opaque, alphaTestedRuns
     // (grouped by material too) for those whose texture cuts them out, volumeRuns for the volume surfaces' chunks.
     void render(const RenderInfo* renderInfo,
                 const std::shared_ptr<PipelineManager>& pipelineManager,
@@ -119,8 +120,8 @@ namespace vke {
     void destroyVulkanObjects() override;
 
   private:
-    // Only Renderer3D submits pick entries, since each needs the object table slot it gave the render submission, and
-    // it reads them to build the picking draws.
+    // Only Renderer3D submits to the pick list, since each render submission needs the object table slot it gave it,
+    // and it reads the list to build the picking draws.
     friend class Renderer3D;
 
     // Whether this frame's submissions are picked: always in continuous mode, otherwise only with a request active.
@@ -137,16 +138,13 @@ namespace vke {
     // Refreshes canMousePick for a frame that skips picking.
     void updateCanMousePick();
 
-    // mousePicked may be null; otherwise it is set to whether the object was under the cursor in the frame the readback
-    // describes (see getPickResult), on every submission of that object this frame. slot is the object table slot of
-    // the render submission this is for (Renderer3D submits the object for rendering first). Returns the picking id the
-    // table entry of that slot must carry, which the picking shaders write. Returns 0 (nothing recorded) when the frame
-    // is not picking.
-    [[nodiscard]] uint32_t renderObject(const std::shared_ptr<RenderObject>& renderObject,
-                                        bool* mousePicked,
-                                        uint32_t slot);
+    // The list the frame's pickable submissions enter, or null when the frame is not picking. A submission's
+    // mousePicked flag, which may be null, is set to whether the object was under the cursor in the frame the readback
+    // describes (see getPickResult), on every submission of that object this frame. The id the list gives is what the
+    // table entry of the submission's slot must carry, which the picking shaders write.
+    [[nodiscard]] PickList* getPickList();
 
-    // The same for a volume surface submission; the picking id comes from the surface's table entry, shared by its chunks.
+    // Enters a volume surface submission; the picking id comes from the surface's table entry, shared by its chunks.
     // Returns 0 when the frame is not picking.
     [[nodiscard]] uint32_t renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
                                                bool* mousePicked);
@@ -163,18 +161,18 @@ namespace vke {
 
     PickRequests<PickResult> m_pickRequests;
 
-    struct PickEntry {
+    // What a pick id can be reported as: the volume surfaces submitted, and the render objects the picking pass draws,
+    // which alone are shared, so that one released after its frame is still reported
+    struct PickCandidate {
+      uint32_t id;
       std::shared_ptr<RenderObject> object;
-      uint32_t slot;
-      // Set for a volume surface, which has no render object or slot of its own
-      std::shared_ptr<VolumeSurface> surface = nullptr;
+      std::shared_ptr<VolumeSurface> surface;
       // PickResult::level
       uint32_t level = 0;
     };
 
-    std::vector<PickEntry> m_renderObjectsToMousePick;
-    // Indexed by object id - 1; entries may be null.
-    std::vector<bool*> m_mousePickingFlags;
+    PickList m_picks;
+    std::vector<PickCandidate> m_candidates;
 
     // The matrices the latest picking pass used, for turning a depth back into a world position.
     mutable glm::mat4 m_viewMatrix { 1.0f };
@@ -193,9 +191,9 @@ namespace vke {
     bool m_canMousePick = false;
 
     // One per frame in flight: the readback buffer (persistently mapped) and what is needed to interpret it. The
-    // entries are the frame's pick entries, swapped in so nothing is copied; they keep the objects alive for at most
-    // the frames in flight after the application stops submitting them. The application's flags are not kept. The
-    // callbacks are the requests the frame carries, fired when it resolves, also when the frame could not pick.
+    // candidates are the frame's, swapped in so nothing is copied; they keep the objects alive for at most the frames
+    // in flight after the application stops submitting them. The application's flags are not kept. The callbacks are
+    // the requests the frame carries, fired when it resolves, also when the frame could not pick.
     struct ReadbackSlot {
       PooledMemory memory;
       vk::raii::Buffer buffer = nullptr;
@@ -206,7 +204,7 @@ namespace vke {
       vk::Extent2D extent { 1, 1 };
       glm::mat4 viewMatrix { 1.0f };
       glm::mat4 projectionMatrix { 1.0f };
-      std::vector<PickEntry> entries;
+      std::vector<PickCandidate> candidates;
       std::vector<PickCallback> callbacks;
     };
     std::vector<ReadbackSlot> m_readbackSlots;
@@ -221,9 +219,6 @@ namespace vke {
 
     void storePick(const ReadbackSlot& slot,
                    const std::array<uint32_t, 4>& pixel);
-
-    void flagCurrentSubmissions(const RenderObject* pickedObject,
-                                const VolumeSurface* pickedSurface);
 
     [[nodiscard]] static glm::vec3 getWorldPosition(const ReadbackSlot& slot,
                                                     float depth);

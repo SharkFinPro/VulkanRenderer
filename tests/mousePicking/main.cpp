@@ -40,15 +40,17 @@ namespace {
 
   // --raster turns ray tracing off, --icon-shadow shows only a wall, the icon in front of it and a light in front of the icon,
   // so the icon's shadow shows on the wall, --twice also submits every object with the object pipeline, and
-  // --outline-icon outlines the ring icon every frame, so its outline can be checked without the mouse. --render-scale F
-  // renders the view at that scale of the shown size. --pick-check fills the main window with the view, picks at a grid of
-  // cursor positions it sets itself, and exits, failing unless every hit is the pixel under the cursor.
+  // --outline-icon outlines the ring icon every frame, so its outline can be checked without the mouse. --batch submits
+  // the objects with their flags through Renderer3D::renderObjects. --render-scale F renders the view at that scale of
+  // the shown size. --pick-check fills the main window with the view, picks at a grid of cursor positions it sets
+  // itself, and exits, failing unless every hit is the pixel under the cursor.
   struct Options {
     bool raster = false;
     bool iconShadow = false;
     bool twice = false;
     bool outlineIcon = false;
     bool pickCheck = false;
+    bool batch = false;
     float renderScale = 1.0f;
   };
 
@@ -66,6 +68,7 @@ namespace {
       g_options.twice = g_options.twice || arg == "--twice";
       g_options.outlineIcon = g_options.outlineIcon || arg == "--outline-icon";
       g_options.pickCheck = g_options.pickCheck || arg == "--pick-check";
+      g_options.batch = g_options.batch || arg == "--batch";
 
       if (arg == "--render-scale" && i + 1 < argc)
       {
@@ -426,6 +429,8 @@ void renderScene(vke::VulkanEngine& renderer,
   ImGui::End();
 
   // Render Objects
+  std::vector<vke::ObjectSubmission> submissions;
+
   for (auto& [object, hovering, selected, pipelineType] : objects)
   {
     // The outline would cover the icon and its shadow
@@ -444,6 +449,18 @@ void renderScene(vke::VulkanEngine& renderer,
       r3d->renderOutline(object, { 1.0f, 1.0f, 0.0f, 1.0f });
     }
 
+    if (g_options.batch)
+    {
+      submissions.push_back({ .object = object.get(), .pipelineType = pipelineType, .mousePicked = &hovering });
+
+      if (g_options.twice)
+      {
+        submissions.push_back({ .object = object.get() });
+      }
+
+      continue;
+    }
+
     r3d->renderObject(object, pipelineType, &hovering);
 
     if (g_options.twice)
@@ -451,6 +468,8 @@ void renderScene(vke::VulkanEngine& renderer,
       r3d->renderObject(object, vke::PipelineType::object);
     }
   }
+
+  r3d->renderObjects(submissions);
 
   for (const auto& light : lights)
   {

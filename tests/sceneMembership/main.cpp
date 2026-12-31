@@ -1,7 +1,6 @@
 // Headless checks of SceneMembership, which decides whether a submission enters the shadow maps and the ray traced TLAS.
 // No engine, no GPU: ctest runs this.
 #include "source/components/renderingManager/renderer3D/SceneMembership.h"
-#include "source/components/renderingManager/renderer3D/SubmissionList.h"
 #include <cstdint>
 #include <iostream>
 #include <vector>
@@ -131,45 +130,31 @@ namespace {
     }
   }
 
-  struct Submitted {
-    mutable vke::SubmissionStamp stamp;
-
-    [[nodiscard]] bool noteSubmission(const uint64_t list) const { return stamp.note(list); }
-  };
-
   void checkDuplicateSubmissions()
   {
-    vke::SubmissionList list;
-    const Submitted a;
-    const Submitted b;
+    vke::SceneMembership membership;
+    const int* a = &g_objects[0];
+    const int* b = &g_objects[1];
 
-    list.add(a);
-    list.add(b);
-    check(!list.hasDuplicates(), "objects submitted once are no duplicates");
+    check(!membership.admit(a, false).again, "an object submitted once is no duplicate");
+    check(!membership.admit(b, true).again, "nor is one submitted view-only");
+    check(membership.admit(a, false).again, "an object submitted again is");
+    check(membership.admit(a, true).again, "view-only after its entry too");
 
-    list.add(a);
-    list.add(b);
-    check(list.hasDuplicates(), "an object submitted again is");
+    const vke::SceneAdmission entry = membership.admit(b, false);
 
-    const Submitted later;
-    list.add(later);
-    check(list.hasDuplicates(), "which an object submitted after it does not undo");
+    check(entry.again && entry.isEntry && entry.entry == 1,
+          "a scene submission after a view-only one is again, and the entry");
 
-    list.clear();
-    check(!list.hasDuplicates(), "an emptied list holds none");
+    membership.clear();
 
-    list.add(a);
-    check(!list.hasDuplicates(), "an object of the list before is new to this one");
+    check(!membership.admit(a, true).again, "an emptied set holds none");
+    check(membership.admit(a, true).again, "a view-only submission is noted");
 
-    // As after a render() that threw: whatever was rendered of the list, it was not emptied
-    list.add(b);
-    list.add(a);
-    check(list.hasDuplicates(), "an object is a duplicate for as long as the list holds it");
+    membership.clear();
+    membership.clear();
 
-    list.clear();
-    list.clear();
-    list.add(a);
-    check(!list.hasDuplicates(), "emptying twice, as frames without submissions do, marks nothing");
+    check(!membership.admit(a, false).again, "emptying twice, as frames without submissions do, marks nothing");
   }
 
 } // namespace
