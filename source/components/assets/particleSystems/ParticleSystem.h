@@ -130,6 +130,14 @@ namespace vke {
     // The frame's counters, whose head is the indirect draw of its live particles (ParticleCounters)
     [[nodiscard]] vk::Buffer getCounterBuffer(uint32_t currentFrame) const;
 
+    // Where the frame's live count is copied to after its step, a uint32_t the next prepareSimulation of the slot reads
+    struct CountReadback {
+      vk::Buffer buffer;
+      vk::DeviceSize offset = 0;
+    };
+
+    [[nodiscard]] CountReadback getCountReadback(uint32_t currentFrame) const;
+
     // The spawns of the step prepareSimulation last wrote, for the spawn pass's dispatch
     [[nodiscard]] uint32_t getStepSpawnCount() const;
 
@@ -170,8 +178,8 @@ namespace vke {
       vk::DeviceSize bytes = 0;
     };
 
-    // Per frame slot, in two ranges of device memory for the whole system. Destroyed member by member in reverse order,
-    // buffers before the memory they are bound to.
+    // Per frame slot, in two ranges of device memory for the whole system, the sort lists and the count readback apart.
+    // Destroyed member by member in reverse order, buffers before the memory they are bound to.
     struct FrameBuffers {
       PooledMemory deviceMemory; // particles and index lists
       PooledMemory hostMemory;   // parameters and counters, mapped while it lives
@@ -182,6 +190,9 @@ namespace vke {
       std::vector<vk::raii::Buffer> counterBuffers;
       std::vector<void*> paramsMapped;
       std::vector<void*> counterMapped;
+      PooledMemory countMemory; // the live counts copied out of the counters, one per frame slot
+      vk::raii::Buffer countBuffer = nullptr;
+      const uint32_t* countMapped = nullptr;
     };
 
     // Host-visible copy of one frame's particles; destroyed in reverse order, the buffer before its memory
@@ -261,6 +272,9 @@ namespace vke {
     void createDescriptorSet();
 
     [[nodiscard]] SortBuffer createSortBuffer(vk::DeviceSize bytes) const;
+
+    // Zeroed, and mapped while the buffers live
+    void createCountReadback(FrameBuffers& buffers) const;
 
     // Gives the slot, which the GPU is done with, a sort list of the capacity or, while nothing sorts, of one entry
     void resizeSortBuffer(uint32_t currentFrame,

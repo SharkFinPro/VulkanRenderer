@@ -79,11 +79,11 @@ destruction.
   simulated only on frames it is submitted: steps add up and run as one, and `ParticleFrameHistory` finds which of the
   frames-in-flight buffers holds the latest particles.
 - A step is two compute passes over a system's `maxParticles` slots (`ParticlePipeline::compute`, one dispatch path
-  for every system, three barriers a frame however many systems). The update pass advances the live particles and
+  for every system, four barriers a frame however many systems). The update pass advances the live particles and
   lists every slot as dead or alive in the step's index buffer; the spawn pass gives each spawn a dead slot, so dead
   particles are reused and a full system drops new spawns rather than replacing live ones. The counters
-  (`ParticleCounters`, host visible, reset by the host before the step) begin with the step's indirect draw, whose
-  instance count is the live particles. Nothing is done per particle on the CPU.
+  (`ParticleCounters`, host visible, reset by the host before the step and never read by it) begin with the step's
+  indirect draw, whose instance count is the live particles. Nothing is done per particle on the CPU.
 - A step moves a particle by one integrator: velocity gains gravity, the constant force and the noise force (seeded
   value noise sampled at the position times `noiseFrequency`, in simulation space), drag divides it by
   `1 + drag * dt`, and the position moves by it times the speed curve at the new age. A spawn catches up over its
@@ -138,8 +138,9 @@ destruction.
   description stays for its `lifetime.max` after the change, since it holds any mix of the two. A space conversion and
   a non-finite box also withhold the box. Both boxes carry a margin of 1e-4 of their farthest coordinate
   for the shader's float rounding.
-- `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
-  frames in flight late while the system is submitted every frame, and 0 right after a restart or reallocation; a
+- `getAliveCount` is read back when the frame slot comes around again, from a copy of the instance count made after
+  the spawn pass into the system's [readback buffer](#device-memory), so it is up to the frames in flight late while
+  the system is submitted every frame, and 0 right after a restart or reallocation; a
   readback older than one already taken is dropped, so the count never steps back. `isFinished` also waits for spawns
   not yet simulated and for the count to settle (a readback taken from a step after which nothing spawned, since only
   spawning raises the count), so a system not simulated since its last restart never finishes.
@@ -702,6 +703,9 @@ Every buffer and image the engine creates is bound to a range of a few large all
   instances 16), and only a resource alone at the start of an allocation gets that for free.
 - A block is mapped whole, once, when a range of it is first mapped, and stays mapped; `map()` returns the range's
   part of it. So nothing else maps or unmaps engine memory.
+- Mapped memory is written, not read: host-visible memory is usually write-combined, which the CPU reads very slowly.
+  What the CPU reads back comes from `Buffers::createReadbackBuffer`, which prefers host-cached memory
+  (`MemoryTypes.h`, `memoryTypes` check).
 - A range that is given back goes to the next request. So a `PooledMemory` is declared before the buffer or image
   bound to it, and both are retired as one item, so the resource is destroyed first and its bytes are reused only
   after the last frame that could use it. Move assignment releases members in declaration order, memory first, so a

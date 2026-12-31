@@ -13,6 +13,7 @@ the home of the utility semantics below.
   remove listeners during emission: removals take effect immediately, additions from the next emission.
 - `Buffers` and `Images` are the low-level VkBuffer/VkImage helpers. Both bind to a
   `PooledMemory` range (rules in [resources.md](../../docs/architecture/resources.md)).
+- Mapped memory from `Buffers::createBuffer` is never read; what the CPU reads back uses `createReadbackBuffer`.
 - `Bounds` (`AABB`, `transformAABB`) and `Frustum` (planes from a [0, 1]-depth view-projection) are the culling math.
   The box and sphere tests are conservative: they may keep an invisible object, never drop a visible one.
 - `FrameLimiter` keeps its deadline math separate from the clock, so it is tested with a fake clock. Sleep then

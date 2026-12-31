@@ -458,6 +458,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/JobPool.cpp
   utilities/JobPool.h
   utilities/LodSelection.h
+  utilities/MemoryTypes.h
   utilities/ParallelFor.h
   utilities/ParallelRanges.h
   utilities/RequireArgument.h

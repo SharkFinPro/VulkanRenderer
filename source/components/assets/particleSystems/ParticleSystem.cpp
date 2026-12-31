@@ -111,22 +111,6 @@ namespace vke {
       });
     }
 
-    // A type with the preferred properties as well when there is one, else one with the required properties
-    uint32_t findPreferredMemoryType(const PhysicalDevice& physicalDevice,
-                                     const uint32_t memoryTypeBits,
-                                     const vk::MemoryPropertyFlags required,
-                                     const vk::MemoryPropertyFlags preferred)
-    {
-      try
-      {
-        return physicalDevice.findMemoryType(memoryTypeBits, required | preferred);
-      }
-      catch (const std::runtime_error&)
-      {
-        return physicalDevice.findMemoryType(memoryTypeBits, required);
-      }
-    }
-
     // Binds every buffer to one new range of a memory type they all accept; returns each buffer's offset in it
     std::vector<vk::DeviceSize> bindToOneAllocation(LogicalDevice& logicalDevice,
                                                     const std::vector<vk::raii::Buffer*>& buffers,
@@ -153,7 +137,7 @@ namespace vke {
       memory = logicalDevice.allocateMemory({
         .size = size,
         .alignment = alignment,
-        .memoryType = findPreferredMemoryType(*logicalDevice.getPhysicalDevice(), memoryTypeBits, required, preferred)
+        .memoryType = logicalDevice.getPhysicalDevice()->findMemoryType(memoryTypeBits, required, preferred)
       });
 
       for (size_t i = 0; i < buffers.size(); ++i)
@@ -431,16 +415,14 @@ namespace vke {
 
   void ParticleSystem::resetCounters(const uint32_t currentFrame)
   {
-    // This slot's previous frame has finished, so its counters are final and the GPU is done with them
-    void* const counters = m_buffers.counterMapped[currentFrame];
-
+    // This slot's previous frame has finished, so its count is final and the GPU is done with its counters. The count
+    // comes from the copy of it: the counters are only written here, since reading them is very slow
     if (m_history.takeReadback(currentFrame))
     {
-      std::memcpy(&m_aliveCount, static_cast<const char*>(counters) + offsetof(ParticleCounters, instanceCount),
-                  sizeof(uint32_t));
+      m_aliveCount = m_buffers.countMapped[currentFrame];
     }
 
-    std::memcpy(counters, &PARTICLE_COUNTERS_RESET, sizeof(ParticleCounters));
+    std::memcpy(m_buffers.counterMapped[currentFrame], &PARTICLE_COUNTERS_RESET, sizeof(ParticleCounters));
   }
 
   void ParticleSystem::bindInput(const uint32_t currentFrame,
@@ -591,9 +573,8 @@ namespace vke {
     {
       retireReadback();
 
-      Buffers::createBuffer(m_logicalDevice, particleBufferBytes(m_capacity), vk::BufferUsageFlagBits::eTransferDst,
-                            vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-                            m_readback.buffer, m_readback.memory);
+      Buffers::createReadbackBuffer(m_logicalDevice, particleBufferBytes(m_capacity), m_readback.buffer,
+                                    m_readback.memory);
 
       m_readback.mapped = m_readback.memory.map();
       m_readback.capacity = m_capacity;
@@ -628,9 +609,8 @@ namespace vke {
     m_sortReadback.buffer.clear();
     m_sortReadback = ReadbackBuffer {};
 
-    Buffers::createBuffer(m_logicalDevice, sortBufferBytes(m_capacity), vk::BufferUsageFlagBits::eTransferDst,
-                          vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-                          m_sortReadback.buffer, m_sortReadback.memory);
+    Buffers::createReadbackBuffer(m_logicalDevice, sortBufferBytes(m_capacity), m_sortReadback.buffer,
+                                  m_sortReadback.memory);
 
     m_sortReadback.mapped = m_sortReadback.memory.map();
     m_sortReadback.capacity = m_capacity;
@@ -675,6 +655,11 @@ namespace vke {
     return *m_buffers.counterBuffers[currentFrame];
   }
 
+  ParticleSystem::CountReadback ParticleSystem::getCountReadback(const uint32_t currentFrame) const
+  {
+    return { *m_buffers.countBuffer, currentFrame * sizeof(uint32_t) };
+  }
+
   uint32_t ParticleSystem::getStepSpawnCount() const
   {
     return m_stepSpawnCount;
@@ -704,7 +689,8 @@ namespace vke {
                                                           vk::BufferUsageFlagBits::eUniformBuffer));
       buffers.counterBuffers.push_back(createUnboundBuffer(*m_logicalDevice, sizeof(ParticleCounters),
                                                            vk::BufferUsageFlagBits::eStorageBuffer |
-                                                           vk::BufferUsageFlagBits::eIndirectBuffer));
+                                                           vk::BufferUsageFlagBits::eIndirectBuffer |
+                                                           vk::BufferUsageFlagBits::eTransferSrc)); // count readbacks
     }
   }
 
@@ -749,7 +735,21 @@ namespace vke {
       buffers.sortBuffers.push_back(createSortBuffer(sortBufferBytes(capacity)));
     }
 
+    createCountReadback(buffers);
+
     return buffers;
+  }
+
+  void ParticleSystem::createCountReadback(FrameBuffers& buffers) const
+  {
+    const vk::DeviceSize bytes = m_framesInFlight * sizeof(uint32_t);
+
+    Buffers::createReadbackBuffer(m_logicalDevice, bytes, buffers.countBuffer, buffers.countMemory);
+
+    void* const mapped = buffers.countMemory.map();
+    std::memset(mapped, 0, bytes);
+
+    buffers.countMapped = static_cast<const uint32_t*>(mapped);
   }
 
   ParticleSystem::SortBuffer ParticleSystem::createSortBuffer(const vk::DeviceSize bytes) const
