@@ -144,10 +144,10 @@ void runParticleProfile(const bool raster,
 
   vke::VulkanEngine renderer(testConfig(config));
 
-  const auto sceneView = renderer.getRenderingManager()->createView({
+  const auto sceneView = renderer.getRenderingManager()->createView(testView({
     .name = "Scene View",
     .camera = renderer.getCamera()
-  });
+  }));
 
   ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 

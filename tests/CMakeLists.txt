@@ -50,6 +50,10 @@ add_subdirectory(agentDocs)
 add_test(NAME agentDocs COMMAND agentDocs)
 add_dependencies(build_all agentDocs)
 
+add_subdirectory(blueNoise)
+add_test(NAME blueNoise COMMAND blueNoise)
+add_dependencies(build_all blueNoise)
+
 add_subdirectory(blendStates)
 add_test(NAME blendStates COMMAND blendStates)
 add_dependencies(build_all blendStates)
@@ -374,6 +378,10 @@ add_dependencies(build_all memoryBudget)
 add_subdirectory(memorySuballocator)
 add_test(NAME memorySuballocator COMMAND memorySuballocator)
 add_dependencies(build_all memorySuballocator)
+
+add_subdirectory(memoryTypes)
+add_test(NAME memoryTypes COMMAND memoryTypes)
+add_dependencies(build_all memoryTypes)
 
 add_subdirectory(skyModel)
 add_test(NAME skyModel COMMAND skyModel)

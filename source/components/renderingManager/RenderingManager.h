@@ -23,6 +23,7 @@ namespace vke {
 
   class AssetManager;
   class CommandBuffer;
+  class DescriptorSet;
   class FrameScheduler;
   class JobPool;
   struct FramebufferResizeEvent;
@@ -41,6 +42,7 @@ namespace vke {
   class Surface;
   class SwapChain;
   class TemporalTarget;
+  class Texture3D;
   class UploadQueue;
   class VelocityTarget;
   class Window;
@@ -221,7 +223,13 @@ namespace vke {
 
     std::shared_ptr<RenderTargetLayouts> m_renderTargetLayouts;
 
-    // Live views in creation order
+    // The tonemap dithers with it, and later fragment passes can share it: 64 x 64 x 1 texels of four independent blue
+    // noise channels, in a set of one combined image sampler at binding 0. The set has the offscreen image layout, which
+    // only the fragment stage may read. Never rewritten.
+    vk::raii::DescriptorPool m_blueNoiseDescriptorPool = nullptr;
+    std::shared_ptr<Texture3D> m_blueNoiseTexture;
+    std::shared_ptr<DescriptorSet> m_blueNoiseDescriptorSet;
+
     // True while renderGuiViews iterates m_views
     bool m_layingOutViews = false;
 
@@ -233,6 +241,7 @@ namespace vke {
       bool& m_flag;
     };
 
+    // Live views in creation order
     std::vector<std::shared_ptr<View>> m_views;
 
     // Scratch reused every frame: the views drawn this frame (those with area) with their cameras, and the flags the
@@ -523,7 +532,7 @@ namespace vke {
                          const PostStep& step,
                          const std::shared_ptr<PipelineManager>& pipelineManager);
 
-    // The exposure set, bloom set and push constants of the tonemap pass the pipeline is bound for
+    // The exposure, blue noise and bloom sets and the push constants of the tonemap pass the pipeline is bound for
     void recordTonemapState(size_t viewIndex,
                             bool bloomed,
                             const std::shared_ptr<PipelineManager>& pipelineManager);
@@ -540,6 +549,8 @@ namespace vke {
                                       uint32_t imageIndex) const;
 
     void createCommandPool();
+
+    void createBlueNoise();
   };
 
 } // namespace vke

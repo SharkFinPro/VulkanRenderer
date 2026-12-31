@@ -15,7 +15,8 @@ namespace vke {
     // The memory is a range of the device's memory (LogicalDevice::allocateMemory). Declare it before the buffer in
     // whatever struct holds them. recovery is MemoryRecovery::none for a caller that can do without this buffer.
     // memoryGroup is streamedMemoryGroup's for one that a smaller or a larger one replaces as memory allows, 0 for any
-    // other.
+    // other. A buffer mapped from host-visible memory of this is for writing only: it is usually write-combined, which
+    // the CPU reads very slowly (createReadbackBuffer).
     void createBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
                       vk::DeviceSize size,
                       vk::BufferUsageFlags usage,
@@ -24,6 +25,13 @@ namespace vke {
                       PooledMemory& bufferMemory,
                       MemoryRecovery recovery = MemoryRecovery::reclaim,
                       uint8_t memoryGroup = 0);
+
+    // The explicit "the CPU reads this back" buffer: the GPU copies into it (TransferDst) and the CPU reads it, from
+    // host-visible coherent memory that is host cached when the device has such a type. Memory as for createBuffer.
+    void createReadbackBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                              vk::DeviceSize size,
+                              vk::raii::Buffer& buffer,
+                              PooledMemory& bufferMemory);
 
     void copyBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
                     const vk::CommandPool& commandPool,

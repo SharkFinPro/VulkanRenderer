@@ -1,9 +1,37 @@
 #include "Buffers.h"
+#include "MemoryTypes.h"
 #include "components/commandBuffer/SingleUseCommandBuffer.h"
+#include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 
 namespace vke::Buffers {
+
+  namespace {
+    // request holds what the buffer's requirements and usage do not say
+    void createBoundBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                           const vk::BufferCreateInfo& bufferInfo,
+                           const vk::MemoryPropertyFlags required,
+                           const vk::MemoryPropertyFlags preferred,
+                           MemoryRequest request,
+                           vk::raii::Buffer& buffer,
+                           PooledMemory& bufferMemory)
+    {
+      buffer = logicalDevice->createBuffer(bufferInfo);
+
+      const vk::MemoryRequirements memoryRequirements = buffer.getMemoryRequirements();
+
+      request.size = memoryRequirements.size;
+      request.alignment = memoryRequirements.alignment;
+      request.memoryType = logicalDevice->getPhysicalDevice()->findMemoryType(memoryRequirements.memoryTypeBits,
+                                                                              required, preferred);
+      request.deviceAddress = static_cast<bool>(bufferInfo.usage & vk::BufferUsageFlagBits::eShaderDeviceAddress);
+
+      bufferMemory = logicalDevice->allocateMemory(request);
+
+      buffer.bindMemory(*bufferMemory.get(), bufferMemory.getOffset());
+    }
+  }
 
   void createBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
                     const vk::DeviceSize size,
@@ -20,20 +48,23 @@ namespace vke::Buffers {
       .sharingMode = vk::SharingMode::eExclusive
     };
 
-    buffer = logicalDevice->createBuffer(bufferInfo);
+    createBoundBuffer(logicalDevice, bufferInfo, properties, {}, { .group = memoryGroup, .recovery = recovery },
+                      buffer, bufferMemory);
+  }
 
-    const vk::MemoryRequirements memoryRequirements = buffer.getMemoryRequirements();
+  void createReadbackBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                            const vk::DeviceSize size,
+                            vk::raii::Buffer& buffer,
+                            PooledMemory& bufferMemory)
+  {
+    const vk::BufferCreateInfo bufferInfo {
+      .size = size,
+      .usage = vk::BufferUsageFlagBits::eTransferDst,
+      .sharingMode = vk::SharingMode::eExclusive
+    };
 
-    bufferMemory = logicalDevice->allocateMemory({
-      .size = memoryRequirements.size,
-      .alignment = memoryRequirements.alignment,
-      .memoryType = logicalDevice->getPhysicalDevice()->findMemoryType(memoryRequirements.memoryTypeBits, properties),
-      .deviceAddress = static_cast<bool>(usage & vk::BufferUsageFlagBits::eShaderDeviceAddress),
-      .group = memoryGroup,
-      .recovery = recovery
-    });
-
-    buffer.bindMemory(*bufferMemory.get(), bufferMemory.getOffset());
+    createBoundBuffer(logicalDevice, bufferInfo, s_readbackRequiredMemory, s_readbackPreferredMemory, {}, buffer,
+                      bufferMemory);
   }
 
   void copyBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,

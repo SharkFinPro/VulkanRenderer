@@ -70,10 +70,10 @@ namespace {
 
   std::shared_ptr<vke::View> createFogView(vke::RenderingManager& renderingManager)
   {
-    const auto view = renderingManager.createView({
+    const auto view = renderingManager.createView(testView({
       .name = "Fog",
       .presentation = vke::ViewPresentation::mainWindow
-    });
+    }));
 
     const glm::vec3 eye(0.0f);
     view->setCameraParameters(eye, glm::lookAt(eye, { 0.0f, 0.0f, -1.0f }, { 0.0f, 1.0f, 0.0f }));
@@ -83,6 +83,7 @@ namespace {
     settings.fog.density = 0.1f;
     settings.fog.heightFalloff = 0.0f;
     settings.fog.ambientIntensity = 1.0f;
+    settings.dither = testDithers();
     view->setPostProcessSettings(settings);
 
     return view;

@@ -659,7 +659,7 @@ namespace {
 
     const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera { .position = { -3.0f, 2.5f, -6.0f } });
 
-    return renderer.getRenderingManager()->createView({ .name = "Second View", .camera = camera });
+    return renderer.getRenderingManager()->createView(testView({ .name = "Second View", .camera = camera }));
   }
 
   // A window docks once the dockspace has its first layout
@@ -678,7 +678,7 @@ namespace {
   {
     vke::VulkanEngine renderer(testConfig(createEngineConfig(options)));
 
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+    const auto sceneView = renderer.getRenderingManager()->createView(testView({ .name = "Scene View", .camera = renderer.getCamera() }));
     const auto secondView = createSecondView(renderer, options);
     const auto gui = renderer.getImGuiInstance();
 

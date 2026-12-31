@@ -504,12 +504,13 @@ namespace {
                                              const Options& options)
   {
     // No camera drives it, so input cannot move it and two runs are comparable
-    auto view = renderer.getRenderingManager()->createView({ .name = "Scene View" });
+    auto view = renderer.getRenderingManager()->createView(testView({ .name = "Scene View" }));
     // -y is down; head height is just under the lights
     const glm::vec3 position(options.cameraX, options.inside ? 3.0f : 55.0f, options.inside ? 0.0f : -75.0f);
     const glm::vec3 target(options.cameraX, options.inside ? 3.0f : 0.0f, options.inside ? 10.0f : 0.0f);
     view->setCameraParameters(position, glm::lookAt(position, target, glm::vec3(0.0f, 1.0f, 0.0f)));
-    view->setPostProcessSettings({ .taa = { .enabled = options.taa }, .debugView = options.debugView });
+    view->setPostProcessSettings({ .taa = { .enabled = options.taa }, .debugView = options.debugView,
+                                  .dither = testDithers() });
     view->setShading(options.shading);
 
     return view;

@@ -764,23 +764,23 @@ namespace {
   {
     Views views;
 
-    views.scene = renderer.getRenderingManager()->createView({
+    views.scene = renderer.getRenderingManager()->createView(testView({
       .name = "Scene View",
       .camera = viewCamera(options.post, renderer),
       .shading = options.post.shading,
       .postProcess = options.post.settings,
       .resolution = options.post.resolution
-    });
+    }));
 
     // A camera of its own, 190 units from the first view's, looking along +z at the pillar of setupScene
     if (options.secondView)
     {
       const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{ .position = { 153.0f, -6.0f, 108.0f } });
 
-      views.second = renderer.getRenderingManager()->createView(
+      views.second = renderer.getRenderingManager()->createView(testView(
         { .name = "Second View", .camera = camera, .directionalShadows = !options.secondViewUnshadowed,
           .shading = options.post.shading, .postProcess = options.post.settings,
-          .resolution = options.post.resolution });
+          .resolution = options.post.resolution }));
 
       // Half the window, so the view is wide enough to show the pillar and its shadow
       renderer.getImGuiInstance()->setRightDockPercent(0.5f);

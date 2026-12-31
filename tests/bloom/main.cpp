@@ -536,12 +536,14 @@ namespace {
                    { { "tonemapOperator", offsetof(TonemapBloomPush, tonemapOperator) },
                      { "automaticExposure", offsetof(TonemapBloomPush, automaticExposure) },
                      { "exposureScale", offsetof(TonemapBloomPush, exposureScale) },
+                     { "dither", offsetof(TonemapBloomPush, dither) },
                      { "bloomIntensity", offsetof(TonemapBloomPush, bloomIntensity) } },
                    sizeof(TonemapBloomPush), "TonemapBloom.frag's push block matches TonemapBloomPush");
 
     check(offsetof(TonemapBloomPush, tonemapOperator) == offsetof(TonemapPush, tonemapOperator)
           && offsetof(TonemapBloomPush, automaticExposure) == offsetof(TonemapPush, automaticExposure)
-          && offsetof(TonemapBloomPush, exposureScale) == offsetof(TonemapPush, exposureScale),
+          && offsetof(TonemapBloomPush, exposureScale) == offsetof(TonemapPush, exposureScale)
+          && offsetof(TonemapBloomPush, dither) == offsetof(TonemapPush, dither),
           "TonemapBloomPush starts as TonemapPush does");
   }
 

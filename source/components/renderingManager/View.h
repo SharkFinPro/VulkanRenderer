@@ -55,8 +55,8 @@ namespace vke {
     bool drawsGrid = true;
     // Deferred or forward shading (View::setShading). createView throws std::invalid_argument for an unknown value.
     ViewShading shading = ViewShading::deferred;
-    // The tonemapping operator and exposure (View::setPostProcessSettings); the defaults show the scene unscaled and
-    // clamped. createView throws std::invalid_argument unless isValidPostProcessSettings.
+    // The tonemapping operator and exposure (View::setPostProcessSettings); the defaults show the scene unscaled,
+    // clamped and dithered. createView throws std::invalid_argument unless isValidPostProcessSettings.
     PostProcessSettings postProcess;
     // The background behind the scene (View::setSkySettings); the defaults are a clear day. createView throws
     // std::invalid_argument unless isValidSkySettings.
