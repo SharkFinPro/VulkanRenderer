@@ -146,6 +146,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/commandBuffer/CommandBuffer.cpp
   components/commandBuffer/CommandBuffer.h
   components/commandBuffer/DrawTriangles.h
+  components/commandBuffer/SecondaryCommandBuffer.cpp
+  components/commandBuffer/SecondaryCommandBuffer.h
   components/commandBuffer/SingleUseCommandBuffer.cpp
   components/commandBuffer/SingleUseCommandBuffer.h
 
@@ -311,6 +313,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/View.cpp
   components/renderingManager/View.h
   components/renderingManager/ViewMask.h
+  components/renderingManager/ViewRecording.h
   components/renderingManager/ViewRules.h
   components/renderingManager/RenderResolution.h
 

@@ -1055,7 +1055,7 @@ namespace vke {
 
   void LightingManager::recordDirectionalShadows(const CommandBuffer& commandBuffer,
                                                  const uint32_t currentFrame,
-                                                 const std::span<const DirectionalCascades> cascades)
+                                                 const std::span<const DirectionalCascades> cascades) const
   {
     requireActive("LightingManager::recordDirectionalShadows");
 
@@ -1064,9 +1064,8 @@ namespace vke {
       return;
     }
 
-    // The command copies the entries before this returns
-    std::vector<DirectionalLightShadowUniform>& entries = m_directionalShadowEntries;
-    entries.resize(m_shadowedDirectionalLights.size());
+    // On the stack, since other views may be recorded meanwhile; the command copies the entries before this returns
+    std::array<DirectionalLightShadowUniform, s_shadowMapCeiling.directionalLights> entries;
     const ShadowMapAssignment& shadows = m_directionalLights.maps;
 
     for (size_t map = 0; map < m_shadowedDirectionalLights.size(); ++map)

@@ -206,7 +206,7 @@ namespace vke {
                 const std::shared_ptr<PipelineManager>& pipelineManager,
                 const std::shared_ptr<LightingManager>& lightingManager,
                 size_t viewIndex,
-                vk::DescriptorSet gbufferSet);
+                vk::DescriptorSet gbufferSet) const;
 
     // Draws what blends over the opaque scene: smoke, particle systems, tested and x-ray lines, the grid. Call after
     // render or renderViewOnly, in the same pass or, in a view with fog, after the fog's apply draw, whose volume these
@@ -224,7 +224,7 @@ namespace vke {
     void renderViewOnly(const RenderInfo* renderInfo,
                         const std::shared_ptr<PipelineManager>& pipelineManager,
                         const std::shared_ptr<LightingManager>& lightingManager,
-                        size_t viewIndex);
+                        size_t viewIndex) const;
 
     // RenderingManager::setStaticShadowCasterMerging; nothing without ray tracing support
     void setStaticShadowCasterMerging(bool merges) const;
@@ -249,6 +249,11 @@ namespace vke {
     // Whether any of the frame's traced objects is cut out
     [[nodiscard]] bool tracesAlphaCutouts() const;
 
+    // Creates the pipeline traceView needs for the view if there is none yet. After prepareRayTracing returned true and
+    // before the views are recorded, which several threads may do.
+    void prepareTraceView(const RenderInfo& renderInfo,
+                          PipelineManager& pipelineManager) const;
+
     // Traces the view into the images of rayTracingOutputDescriptorSet, after prepareRayTracing returned true and
     // recordViewUniforms recorded the view's camera with rayTracing set, as RenderInfo::rayPath says. gbufferSet is the
     // view's G-buffer set, recorded for this frame, for RayTracedPath::rayQueryGBuffer, else null.
@@ -256,7 +261,7 @@ namespace vke {
                    const std::shared_ptr<PipelineManager>& pipelineManager,
                    const std::shared_ptr<LightingManager>& lightingManager,
                    vk::DescriptorSet rayTracingOutputDescriptorSet,
-                   vk::DescriptorSet gbufferSet);
+                   vk::DescriptorSet gbufferSet) const;
 
     // How the view of viewMask can be ray traced this frame, given what has been submitted: requested, unless something
     // only the ray tracing pipeline draws is in it
@@ -338,6 +343,13 @@ namespace vke {
     // change the setting in between
     void latchParticleSorting() { m_frameSortsParticles = m_sortsParticles; }
     [[nodiscard]] bool sortsParticlesThisFrame() const { return m_frameSortsParticles; }
+
+    // Whether one of the frame's views may claim a particle sort readback, which the first to ask gets, so that the views
+    // must be recorded in order
+    [[nodiscard]] bool wantsViewsInOrder() const;
+
+    // The draws in the view's own lists, once each however many of its passes record them. After updateSceneData.
+    [[nodiscard]] size_t countViewDraws(size_t viewIndex) const;
 
     // Outline width in pixels of the view as shown, clamped to 1..8.
     void setOutlineWidth(float pixels);
@@ -521,6 +533,9 @@ namespace vke {
       std::vector<DrawRun> outlineAlphaTestedRuns;
       std::vector<DrawRun> volumeOutlineRuns;
     };
+
+    // What the view's ray query shader has to hold, given everything its rays may hit
+    [[nodiscard]] RayQueryFeatures reachableFeatures(const RenderInfo& renderInfo) const;
 
     std::vector<ViewDrawLists> m_viewLists;
 

@@ -18,9 +18,12 @@
 #include "Velocity.h"
 #include "VelocityTarget.h"
 #include "View.h"
+#include "ViewRecording.h"
 #include "renderer2D/Renderer2D.h"
 #include "renderer3D/Renderer3D.h"
+#include "components/assets/AssetManager.h"
 #include "components/commandBuffer/CommandBuffer.h"
+#include "components/commandBuffer/SecondaryCommandBuffer.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "components/imGui/ImGuiInstance.h"
 #include "components/logicalDevice/LogicalDevice.h"
@@ -44,6 +47,7 @@
 #include <iostream>
 #include <span>
 #include <stdexcept>
+#include <string>
 
 namespace vke {
 
@@ -61,6 +65,7 @@ namespace vke {
       m_uploadQueue(std::move(uploadQueue)),
       m_surface(std::move(surface)),
       m_window(std::move(window)),
+      m_jobPool(assetManager->getJobPool()),
       m_renderer2D(std::make_shared<Renderer2D>(m_logicalDevice, assetManager)),
       m_rayTracingEnabled(rayTracingEnabled && m_logicalDevice->getPhysicalDevice()->supportsRayTracing()),
       m_mergesStaticShadowCasters(mergeStaticShadowCasters),
@@ -125,6 +130,7 @@ namespace vke {
 
     m_swapChain.reset();
     m_swapchainCommandBuffer.reset();
+    m_viewCommandBuffers.clear();
     m_offscreenCommandBuffer.reset();
     m_commandPool.clear();
     m_renderTargetLayouts.reset();
@@ -1197,9 +1203,92 @@ namespace vke {
       traced = m_renderer3D->prepareRayTracing(&m_viewInfos.front(), pipelineManager);
     }
 
+    prepareViewRecording(traced, *pipelineManager, currentFrame);
+
+    recordEachView(pickingIndex, traced, pipelineManager, lightingManager, currentFrame);
+  }
+
+  void RenderingManager::recordEachView(const size_t pickingIndex,
+                                        const bool traced,
+                                        const std::shared_ptr<PipelineManager>& pipelineManager,
+                                        const std::shared_ptr<LightingManager>& lightingManager,
+                                        const uint32_t currentFrame)
+  {
+    const CpuProfileScope viewsScope(*m_profiler, "Record views");
+
+    const auto record = [&](const size_t i) {
+      recordView(i, i == pickingIndex, traced, pipelineManager, lightingManager);
+    };
+
+    if (const std::shared_ptr<JobPool> pool = chooseViewRecordingPool())
+    {
+      assignViewCommandBuffers(currentFrame);
+
+      recordViewsApart(*pool, static_cast<uint32_t>(m_renderedViews.size()),
+        [&](const uint32_t i) { m_viewCommandBuffers[i]->record([&] { record(i); }); },
+        [&](const uint32_t i) { m_offscreenCommandBuffer->executeCommands(*m_viewCommandBuffers[i]); });
+
+      return;
+    }
+
     for (size_t i = 0; i < m_renderedViews.size(); ++i)
     {
-      recordView(i, i == pickingIndex, traced, pipelineManager, lightingManager);
+      record(i);
+    }
+  }
+
+  void RenderingManager::prepareViewRecording(const bool traced,
+                                              PipelineManager& pipelineManager,
+                                              const uint32_t currentFrame) const
+  {
+    pipelineManager.prepareViews(currentFrame);
+
+    if (!traced)
+    {
+      return;
+    }
+
+    for (const RenderInfo& info : m_viewInfos)
+    {
+      m_renderer3D->prepareTraceView(info, pipelineManager);
+    }
+
+    if (std::ranges::any_of(m_viewInfos, &RenderingManager::hasFog))
+    {
+      pipelineManager.prepareTracedFog(m_renderer3D->tracesAlphaCutouts());
+    }
+  }
+
+  std::shared_ptr<JobPool> RenderingManager::chooseViewRecordingPool() const
+  {
+    size_t draws = 0;
+
+    for (size_t i = 0; i < m_renderedViews.size(); ++i)
+    {
+      draws += m_renderer3D->countViewDraws(i);
+    }
+
+    return recordsViewsApart(m_renderedViews.size(), draws) && !m_renderer3D->wantsViewsInOrder() ? m_jobPool.lock()
+                                                                                                : nullptr;
+  }
+
+  void RenderingManager::assignViewCommandBuffers(const uint32_t currentFrame)
+  {
+    while (m_viewCommandBuffers.size() < m_viewInfos.size())
+    {
+      const std::string name = "View " + std::to_string(m_viewCommandBuffers.size());
+
+      auto commandBuffer = std::make_shared<SecondaryCommandBuffer>(m_logicalDevice, name);
+      commandBuffer->setProfiler(m_profiler.get());
+
+      m_viewCommandBuffers.push_back(std::move(commandBuffer));
+    }
+
+    for (size_t i = 0; i < m_viewInfos.size(); ++i)
+    {
+      m_viewCommandBuffers[i]->setCurrentFrame(currentFrame);
+
+      m_viewInfos[i].commandBuffer = m_viewCommandBuffers[i];
     }
   }
 

@@ -7,9 +7,9 @@ and update it in the same change when that behavior moves. Mouse picking has its
 ## RenderingManager and views
 
 - `RenderingManager` orchestrates per-frame work: one offscreen command buffer that renders every view into its own
-  `RenderTarget`, plus the swapchain pass. It delegates to `Renderer3D` (render objects grouped by `PipelineType`,
-  shadow maps, mouse picking, grid, lines, smoke, foliage, clouds, optional ray tracing) and `Renderer2D`.
-  `SwapChain` and `CommandBuffer`/`SingleUseCommandBuffer` support it.
+  `RenderTarget` ([on several threads](#recording-views-on-several-threads) when that is faster), plus the swapchain
+  pass. It delegates to `Renderer3D` (render objects grouped by `PipelineType`, shadow maps, mouse picking, grid, lines, smoke, foliage, clouds, optional ray tracing) and `Renderer2D`.
+  `SwapChain` and `CommandBuffer`, `SecondaryCommandBuffer` and `SingleUseCommandBuffer` support it.
 - A `View` (`View.h`) is one image of the scene from one camera. The application creates views with
   `RenderingManager::createView` and destroys them with `destroyView`, between frames; the engine creates none. An
   editor creates one per panel, a game one that fills the window. `ViewConfig` holds the name (unique among live views;
@@ -116,6 +116,28 @@ pass, between a barrier that waits for the earlier views' reads and one that mak
 is written once per frame, before the first view. The traced color and depth images are set 2 of the ray tracing
 pipeline, allocated per frame by each view's target. A descriptor set that has been bound in the command buffer being
 recorded is never rewritten.
+
+### Recording views on several threads
+
+Step 4 is split by view when the frame has at least two and their lists together hold `s_parallelViewDraws` draws
+(`recordsViewsApart` in `ViewRecording.h`, counted by `Renderer3D::countViewDraws`). Each view then records into a
+`SecondaryCommandBuffer` of its own, on the `JobPool`'s free workers and the frame thread, and the offscreen buffer
+executes them in the views' order. The commands and their order are the serial path's, so the barriers between views
+hold as they are. One view, or few draws, is recorded straight into the offscreen buffer, since waking workers costs as
+much as about 200 draws. A view is not split further: a frame with one view records on the frame thread.
+
+- A command pool belongs to one thread at a time, so each secondary buffer has a pool per frame in flight. A view's
+  passes begin and end inside its buffer, which therefore inherits nothing, and nothing bound before it carries over.
+- `recordView` may change only what is its view's: its `RenderTarget`, its `RenderInfo`, its command buffer, the scratch
+  of its view slot (`ParticlePipeline`), and in the picking view the mouse picker. What the views share is made first, in
+  `RenderingManager::prepareViewRecording`: the ray query pipelines and traced fog pass that are created on first use,
+  and the foliage texture's descriptor. `Renderer3D`'s recording functions are `const` for the same reason.
+- GPU spans and command counts gather in the secondary buffer and join the frame's when it is executed
+  ([profiling.md](profiling.md#gpu-spans)).
+- The first view to sort a particle system claims its sort readback (`ParticleSystem::requestSortReadback`), so a frame
+  that wants one records its views in turn (`Renderer3D::wantsViewsInOrder`).
+
+The headless test `viewRecording` checks that three views come out as on the serial path.
 
 ## 2D shapes
 

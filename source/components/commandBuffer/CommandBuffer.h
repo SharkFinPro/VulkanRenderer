@@ -11,6 +11,7 @@ namespace vke {
 
   class LogicalDevice;
   class Profiler;
+  class SpanList;
 
   class CommandBuffer {
   public:
@@ -49,7 +50,11 @@ namespace vke {
 
     [[nodiscard]] Profiler* getProfiler() const;
 
-    // Draws, dispatches and traces recorded since the last record() began.
+    // The list this buffer's GPU spans are recorded into until another buffer executes it; null when they go into the
+    // frame's own.
+    [[nodiscard]] virtual SpanList* getSpanList() const;
+
+    // Draws, dispatches and traces recorded since the last record() began, those of executed buffers included.
     [[nodiscard]] const CommandCounts& getCommandCounts() const;
 
     // The topology of the bound graphics pipeline, which decides how many triangles later draws count;
@@ -64,6 +69,10 @@ namespace vke {
     void writeTimestamp(vk::PipelineStageFlags2 stage,
                         vk::QueryPool queryPool,
                         uint32_t query) const;
+
+    // Runs the commands recorded into a secondary buffer, whose current frame is this one's, and takes over its command
+    // counts and GPU spans. Outside a render pass; what was bound and set here before is lost.
+    void executeCommands(const CommandBuffer& secondary) const;
 
     void resetCommandBuffer() const;
 
@@ -197,7 +206,11 @@ namespace vke {
 
     mutable vk::PrimitiveTopology m_drawTopology = vk::PrimitiveTopology::eTriangleList;
 
-    void reportCommandCounts() const;
+    // Names every frame's buffer in captures; nothing for an empty name
+    void setDebugNames(const LogicalDevice& logicalDevice,
+                       std::string_view debugName);
+
+    virtual void reportCommandCounts() const;
 
     virtual void beginRecording() const;
 

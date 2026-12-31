@@ -2,8 +2,10 @@
 #define VKE_TIMINGSPANS_H
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -80,6 +82,82 @@ namespace vke {
 
   private:
     std::vector<uint32_t> m_open;
+  };
+
+  // The spans of one thread's recording, in the order they began, each naming the queries its times are written to.
+  // Engine-independent, like SpanNesting.
+  class SpanList {
+  public:
+    struct Span {
+      // As TimingSpan's
+      std::string_view name;
+      uint32_t depth = 0;
+      uint32_t parent = TimingSpan::noParent;
+      // The span's queries are this pair of the frame's pool
+      uint32_t queryPair = 0;
+    };
+
+    void reserve(const size_t count)
+    {
+      m_spans.reserve(count);
+    }
+
+    // Opens a span nested in the innermost open one and returns its index.
+    uint32_t open(const std::string_view name,
+                  const uint32_t queryPair)
+    {
+      const auto index = static_cast<uint32_t>(m_spans.size());
+      const auto position = m_nesting.open(index);
+
+      m_spans.push_back({ .name = name, .depth = position.depth, .parent = position.parent, .queryPair = queryPair });
+
+      return index;
+    }
+
+    // Closes the span at index and returns its query pair; nullopt, closing nothing, unless it is the innermost open one.
+    std::optional<uint32_t> close(const uint32_t index)
+    {
+      if (!m_nesting.close(index))
+      {
+        return std::nullopt;
+      }
+
+      return m_spans[index].queryPair;
+    }
+
+    // Adds another list's spans, nested in this one's innermost open span, as if they had been opened here.
+    void append(const SpanList& other)
+    {
+      const auto first = static_cast<uint32_t>(m_spans.size());
+      const std::span<const uint32_t> open = m_nesting.openSpans();
+      const auto depth = static_cast<uint32_t>(open.size());
+      const uint32_t parent = open.empty() ? TimingSpan::noParent : open.back();
+
+      for (const Span& span : other.m_spans)
+      {
+        m_spans.push_back({
+          .name = span.name,
+          .depth = span.depth + depth,
+          .parent = span.parent == TimingSpan::noParent ? parent : span.parent + first,
+          .queryPair = span.queryPair
+        });
+      }
+    }
+
+    [[nodiscard]] std::span<const Span> spans() const
+    {
+      return m_spans;
+    }
+
+    void clear()
+    {
+      m_spans.clear();
+      m_nesting.clear();
+    }
+
+  private:
+    std::vector<Span> m_spans;
+    SpanNesting m_nesting;
   };
 
   // Time covered by at least one top-level span, so spans that overlap (passes on different queues, or a pass the GPU

@@ -48,6 +48,14 @@ namespace vke {
       return m_bits;
     }
 
+    // The slot of a view's own mask, or the lowest of several; the mask is not none()
+    [[nodiscard]] constexpr uint32_t getSlot() const
+    {
+      assert(m_bits != 0);
+
+      return static_cast<uint32_t>(std::countr_zero(m_bits));
+    }
+
     // Whether the two masks share a view: a submission with this mask is drawn in a view whose own mask it includes
     [[nodiscard]] constexpr bool includes(const ViewMask other) const
     {

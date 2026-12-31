@@ -4,6 +4,8 @@
 #include "components/renderingManager/Fog.h"
 #include "components/renderingManager/FogTarget.h"
 #include "utilities/ComputeDispatch.h"
+#include <memory>
+#include <stdexcept>
 #include <utility>
 
 namespace vke {
@@ -112,7 +114,7 @@ namespace vke {
   {
   }
 
-  const FogPipeline::Pass& FogPipeline::tracedInject(const bool alphaCutouts)
+  void FogPipeline::prepareTraced(const bool alphaCutouts)
   {
     auto& pass = m_tracedInject[alphaCutouts ? 1 : 0];
 
@@ -134,11 +136,9 @@ namespace vke {
         "assets/shaders/post/FogInjectTraced.comp.spv", alphaCutouts ? "fogInjectTracedCutouts" : "fogInjectTraced",
         &specialization);
     }
-
-    return *pass;
   }
 
-  void FogPipeline::record(const FogRecordInfo& info)
+  void FogPipeline::record(const FogRecordInfo& info) const
   {
     const CommandBuffer& commandBuffer = *info.commandBuffer;
     const FogTarget& target = info.target;
@@ -151,7 +151,14 @@ namespace vke {
 
     if (info.rayTracingSet)
     {
-      tracedInject(info.alphaCutouts).bind(commandBuffer, { info.rayTracingSet, info.lightingSet, fogSet });
+      const std::unique_ptr<Pass>& tracedInject = m_tracedInject[info.alphaCutouts ? 1 : 0];
+
+      if (!tracedInject)
+      {
+        throw std::logic_error("FogPipeline::record: the traced inject pass was not prepared");
+      }
+
+      tracedInject->bind(commandBuffer, { info.rayTracingSet, info.lightingSet, fogSet });
     }
     else
     {

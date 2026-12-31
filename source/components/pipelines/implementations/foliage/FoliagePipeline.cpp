@@ -144,14 +144,12 @@ namespace vke {
 
   void FoliagePipeline::recordViewUniforms(const RenderInfo& renderInfo) const
   {
-    refreshTextureDescriptor(renderInfo.currentFrame);
-
     const ViewProjectionUniform viewProjection = renderInfo.getJitteredProjectionMatrix() * renderInfo.viewMatrix;
 
     m_transformUniform->recordUpdate(*renderInfo.commandBuffer, renderInfo.currentFrame, &viewProjection);
   }
 
-  void FoliagePipeline::refreshTextureDescriptor(const uint32_t currentFrame) const
+  void FoliagePipeline::refreshTextureDescriptor(const uint32_t currentFrame)
   {
     const uint32_t version = m_texture->getImageVersion();
 

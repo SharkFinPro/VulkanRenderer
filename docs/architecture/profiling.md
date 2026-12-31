@@ -45,7 +45,7 @@ it:
 | Volume surfaces | `AssetManager::updateVolumeSurfaces`: volume meshes, batch swaps and extraction jobs |
 | Model and texture levels | `AssetManager::updateLevels`: which [mip levels](resources.md#texture-residency) textures and [levels of detail](resources.md#geometry-residency) models should have (Asset residency), changes of them under way, uploads of finished levels of detail and jobs for further ones |
 | Compute | Recording and submitting the compute pass |
-| Rendering | Acquire, Views (ImGui layout of the views), Record offscreen (Light hierarchy when ray tracing; Light tiles, only for views reading them), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
+| Rendering | Acquire, Views (ImGui layout of the views), Record offscreen (Light hierarchy when ray tracing; Light tiles, only for views reading them; Record views), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
 | New frame | ImGui's next frame, clearing the frame's lights and render requests |
 | Release resources | Resources the application released |
 | Application | Everything until the next `render()`, with the application's own spans nested in it |
@@ -75,6 +75,10 @@ Velocity (a view with a G-buffer), Fog and Fogged scene (only for a view with fo
 Particles and Overlays), Post (Exposure when automatic, Temporal when TAA is on, Bloom when enabled, Tonemap, or
 Velocity debug, G-buffer debug or Light tile debug in its place)) and ImGui.
 
+- Spans go into the frame's list (`SpanList` in `TimingSpans.h`), or into their command buffer's own when it is a
+  `SecondaryCommandBuffer`, which [other threads](rendering.md#recording-views-on-several-threads) may be recording.
+  `CommandBuffer::executeCommands` adds those to the frame's under the open span, so the list is the same either way.
+  All threads take query pairs from one counter, so a span's pair does not follow from its place in the list.
 - The begin timestamp is written at the top of the pipe and the end one once all earlier commands complete, so a span
   can include time the GPU was still finishing earlier work, and pipelined passes can overlap.
 - `gpu.frameMilliseconds` is the time covered by at least one top-level span (`coveredMilliseconds`), so compute on
@@ -93,8 +97,8 @@ Velocity debug, G-buffer debug or Light tile debug in its place)) and ImGui.
 ## Commands, resources and memory
 
 - `commands` counts what the engine recorded into its own command buffers: draws, instances, dispatches and ray
-  traces, counted by `CommandBuffer` as they are recorded and added to the frame when a recording ends. Triangles
-  follow the bound graphics pipeline's topology (`trianglesPerInstance` in `DrawTriangles.h`; `GraphicsPipeline::bind`
+  traces, counted by `CommandBuffer` as they are recorded and added to the frame when a recording ends (a secondary
+  buffer's when it is executed). Triangles follow the bound graphics pipeline's topology (`trianglesPerInstance` in `DrawTriangles.h`; `GraphicsPipeline::bind`
   sets it), so point and line draws add none. An indirect draw (`drawIndirect`, the particle systems') counts as a
   draw with no instances or triangles, since its counts are on the GPU. ImGui records into the swapchain buffer
   directly and is not counted.
@@ -131,13 +135,13 @@ A capture in RenderDoc or Nsight reads in the engine's vocabulary.
   everything below does nothing.
 - Every `GpuProfileScope` also opens a debug region (`CommandBuffer::beginDebugLabel`) with its span name, so a capture
   shows the same pass tree as `FrameStatistics`.
-- Named: the graphics, compute and present queues, the frame command buffers ("Offscreen 0", "Swapchain 1", ...), and
-  each `PipelineType` pipeline and its layout (`pipelineTypeName`, the enumerator's spelling).
+- Named: the graphics, compute and present queues, the frame command buffers ("Offscreen 0", "Swapchain 1", "View 0 1", ...),
+  and each `PipelineType` pipeline and its layout (`pipelineTypeName`, the enumerator's spelling).
 - `LogicalDevice::setObjectName` names any other handle. Call it once at creation, never per frame.
 
 ## Cost
 
 A frame times about twenty CPU spans and fifteen GPU spans (plus one per point or spot shadow map), reads one memory
 budget query and copies the record when it is published; after the first frames nothing allocates. The pure arithmetic
-(span nesting, the covered and wait totals, timestamp deltas, triangles per draw) is header-only and checked by the
-`frameStatistics` headless test.
+(span nesting and lists, the covered and wait totals, timestamp deltas, triangles per draw) is header-only and checked
+by the `frameStatistics` and `viewRecording` headless tests.

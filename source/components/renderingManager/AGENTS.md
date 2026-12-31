@@ -21,6 +21,9 @@ Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.m
   host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
   command buffer being recorded has bound; per-view sets belong to the view's `RenderTarget`. The particle sort
   (`ParticlePipeline::recordSort`) is per view the same way.
+- Threads may run `recordView` at once, a view each, so it changes only its view's state; what views share, pipelines
+  made on first use too, is made in `prepareViewRecording`
+  ([rendering.md](../../../docs/architecture/rendering.md#recording-views-on-several-threads)).
 - Per-frame GPU buffers are per frame in flight, grow-only and retired through the deferred destruction queue when
   replaced. A descriptor set is rewritten only for the current frame (`DescriptorSet::updateDescriptorSet`), since
   other frames' sets may still be in use.
@@ -34,8 +37,7 @@ Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.m
 - An object has one level of detail per frame, chosen in `selectLevels` for every view, pass and shadow map: a pass that
   drew another would z-fight or shadow itself. Picking and displacing pipelines draw level 0, and rays meet it
   ([rendering.md](../../../docs/architecture/rendering.md#levels-of-detail)).
-- Draws within a pass are not in submission order. The sorted pipelines don't blend; a new one that blends cannot
-  rely on submission order.
+- Draws within a pass are not in submission order, which a new sorted pipeline that blends cannot rely on.
 - Under ray tracing, anything drawn after the composite that tests depth must be covered by
   `Renderer3D::viewOnlyDrawsTestDepth`, or the color-only composite runs and it tests against no depth.
 - All frame synchronization goes through `FrameScheduler`: one timeline semaphore; binary semaphores only for WSI
@@ -81,6 +83,4 @@ Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.m
   the velocity gets the jitter and the picking and culling drift. A new user of the projection picks one on purpose
   ([rendering.md](../../../docs/architecture/rendering.md#temporal-anti-aliasing)).
 - A view's post processing (`PostProcessSettings`) costs nothing it does not use: a manual exposure records no pass,
-  barrier or buffer write. The histogram samples every second texel, and the average pass gets the sampled count
-  (`histogramSampleCount`). A view-extent change builds a new target, so the exposure snaps; a swapchain rebuild keeps
-  it.
+  barrier or buffer write.
