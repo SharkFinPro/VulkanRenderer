@@ -165,7 +165,7 @@ namespace {
       objectPointers.push_back(object);
     }
 
-    lights.push_back(renderer.getLightingManager()->createPointLight({ 0.0f, -6.0f, -6.0f }, { 1.0f, 1.0f, 1.0f }, 0.15f, 0.8f));
+    lights.push_back(renderer.getLightingManager()->createPointLight({ 0.0f, -6.0f, -6.0f }, { 1.0f, 1.0f, 1.0f }, 0.02f, 0.87f));
   }
 
   // A camera of its own at a different place for each view; the engine drives it from that view's input
@@ -431,7 +431,7 @@ namespace {
     });
 
     const auto light = renderer.getLightingManager()->createPointLight({ 4.0f, -5.0f, -6.0f }, { 1.0f, 0.7f, 0.4f },
-                                                                       0.15f, 0.8f);
+                                                                       0.02f, 0.87f);
 
     return { renderer.getRenderingManager()->createView(testView({ .name = "Preview", .camera = camera, .drawsGrid = drawsGrid })),
              object, light };
@@ -623,7 +623,7 @@ namespace {
       litScene = createLitScene(renderer);
       lights.front()->setPosition({ 0.0f, 6.0f, -6.0f });
       preview->light = renderer.getLightingManager()->createPointLight({ 1.5f, 4.0f, -4.0f }, { 1.0f, 0.7f, 0.4f },
-                                                                       0.15f, 0.8f);
+                                                                       0.02f, 0.87f);
     }
 
     const SubmissionMasks masks = chooseMasks(options, preview);

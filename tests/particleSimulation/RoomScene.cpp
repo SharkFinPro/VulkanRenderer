@@ -104,7 +104,7 @@ void runRoomScene(const bool raster,
   const auto walls = createRoom(*renderer.getAssetManager());
   const auto snow = createSnow(*renderer.getAssetManager(), volumes);
   const auto light = renderer.getLightingManager()->createDirectionalLight({ -0.3f, -0.8f, -0.5f }, glm::vec3(1.0f),
-                                                                           0.35f, 0.6f, 0.0f);
+                                                                           0.1f, 0.79f, 0.0f);
   const auto renderer3D = renderer.getRenderingManager()->getRenderer3D();
   renderer3D->disableGrid();
 

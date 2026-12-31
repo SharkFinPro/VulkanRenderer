@@ -95,7 +95,7 @@ namespace vke {
       // linear: sRGB color textures and application colors are decoded on the way in, the scene is lit and blended in
       // linear light and the final pass encodes it once. display: nothing is converted, the older look, kept for one
       // release. Startup only: docs/architecture/rendering.md, Lighting space.
-      LightingSpace lightingSpace = LightingSpace::display;
+      LightingSpace lightingSpace = LightingSpace::linear;
     } rendering;
 
     struct Memory {

@@ -823,9 +823,9 @@ namespace {
     const auto lighting = renderer.getLightingManager();
 
     // The shadow depth of a point light is normalized by 100 units, so both lights stay near the terrain
-    session.lights.push_back(lighting->createPointLight({ 10.0f, 10.0f, 9.0f }, { 1.0f, 0.85f, 0.7f }, 0.05f, 0.5f, 0.5f));
+    session.lights.push_back(lighting->createPointLight({ 10.0f, 10.0f, 9.0f }, { 1.0f, 0.85f, 0.7f }, 0.004f, 0.26f, 0.21f));
 
-    const auto spot = lighting->createSpotLight({ 17.5f, 12.0f, 2.0f }, { 1.0f, 1.0f, 1.0f }, 0.1f, 0.8f, 0.5f);
+    const auto spot = lighting->createSpotLight({ 17.5f, 12.0f, 2.0f }, { 1.0f, 1.0f, 1.0f }, 0.01f, 0.78f, 0.21f);
     session.spotLight = std::dynamic_pointer_cast<vke::SpotLight>(spot);
     session.spotLight->setDirection(glm::normalize(glm::vec3(0.0f, -0.5f, 1.0f)));
     session.spotLight->setConeAngle(35.0f);

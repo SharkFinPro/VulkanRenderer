@@ -620,9 +620,9 @@ std::vector<std::shared_ptr<vke::Light>> createLights(const vke::VulkanEngine& r
 
   // Point lights cast shadows by default
   return {
-    lighting->createPointLight({ 0.0f, 8.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, 0.1f, 0.5f, 1.0f),
-    lighting->createPointLight({ spread, 8.0f, spread }, { 1.0f, 0.4f, 0.2f }, 0.0f, 0.5f, 1.0f),
-    lighting->createPointLight({ -spread, 8.0f, -spread }, { 0.3f, 0.5f, 1.0f }, 0.0f, 0.5f, 1.0f)
+    lighting->createPointLight({ 0.0f, 8.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, 0.01f, 0.4f, 1.0f),
+    lighting->createPointLight({ spread, 8.0f, spread }, { 1.0f, 0.4f, 0.2f }, 0.0f, 0.35f, 1.0f),
+    lighting->createPointLight({ -spread, 8.0f, -spread }, { 0.3f, 0.5f, 1.0f }, 0.0f, 0.35f, 1.0f)
   };
 }
 

@@ -434,10 +434,10 @@ namespace {
     for (uint32_t i = 0; i < options.directionalLights; ++i)
     {
       const float angle = static_cast<float>(i) * 2.4f;
-      const glm::vec3 direction(std::cos(angle), 1.0f, std::sin(angle));
+      const glm::vec3 direction(std::cos(angle), -1.0f, std::sin(angle));
 
       lights.push_back(lighting.createDirectionalLight(direction, lightColor(i), 0.0f,
-                                                       (0.05f + 0.02f * static_cast<float>(i)) * options.intensity,
+                                                       (0.004f + 0.0025f * static_cast<float>(i)) * options.intensity,
                                                        0.0f));
     }
   }
@@ -458,10 +458,10 @@ namespace {
                                (static_cast<float>(i / side) + 0.5f) * spacing - areaSize * 0.5f);
 
       const auto light = i < options.pointLights
-        ? lighting->createPointLight(position, lightColor(i), 0.0f, 24.0f * options.intensity,
-                                     6.0f * options.intensity)
-        : lighting->createSpotLight(position, lightColor(i), 0.0f, 36.0f * options.intensity,
-                                    6.0f * options.intensity);
+        ? lighting->createPointLight(position, lightColor(i), 0.0f, 18.0f * options.intensity,
+                                     4.5f * options.intensity)
+        : lighting->createSpotLight(position, lightColor(i), 0.0f, 27.0f * options.intensity,
+                                    4.5f * options.intensity);
 
       light->setRange(options.lightRange);
 

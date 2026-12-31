@@ -363,8 +363,11 @@ inline void displayLightGui(const std::shared_ptr<vke::Light>& light,
     ImGui::Text("Type: %s", isSpotLight ? "Spot" : isDirectionalLight ? "Directional" : "Point");
 
     ImGui::ColorEdit3("Color", value_ptr(color));
-    ImGui::SliderFloat("Ambient", &ambient, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SliderFloat("Diffuse", &diffuse, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+
+    // Linear light: the dim end is where small steps show
+    constexpr ImGuiSliderFlags lightFlags = ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic;
+    ImGui::SliderFloat("Ambient", &ambient, 0.0f, 1.0f, "%.3f", lightFlags);
+    ImGui::SliderFloat("Diffuse", &diffuse, 0.0f, 1.0f, "%.3f", lightFlags);
     ImGui::SliderFloat("Specular", &specular, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SliderFloat("Bias Constant", &shadowBias.constant, 0.0f, 8.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SliderFloat("Bias Slope", &shadowBias.slope, 0.0f, 8.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
