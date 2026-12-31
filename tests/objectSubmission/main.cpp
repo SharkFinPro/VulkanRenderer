@@ -1226,9 +1226,11 @@ namespace {
                                        std::pair { "default", vke::ObjectBatch::Entry {} } })
     {
       const uint64_t before = batch.getRevision();
+      // Clang before 16 lets no lambda capture a structured binding
+      const vke::ObjectBatch::Entry refused = entry;
 
-      check(rejects([&] { batch.remove(entry); }), std::string("remove refuses a handle that is ") + name);
-      check(rejects([&] { batch.update(entry, batched({ .object = 3 }, nullptr)); }),
+      check(rejects([&] { batch.remove(refused); }), std::string("remove refuses a handle that is ") + name);
+      check(rejects([&] { batch.update(refused, batched({ .object = 3 }, nullptr)); }),
             std::string("update refuses a handle that is ") + name);
       check(!changesRevision(batch, before) && batch.size() == 1, std::string("unchanged by a handle that is ") + name);
     }
