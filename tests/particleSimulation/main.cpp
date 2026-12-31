@@ -19,6 +19,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -663,6 +664,14 @@ namespace {
     return false;
   }
 
+  // One mode at a time, and only the room has volumes to leave out
+  bool areCompatible(const Options& options)
+  {
+    const std::array modes { options.profileFrames > 0, options.fogCheck, options.room, options.roomInside };
+
+    return std::ranges::count(modes, true) <= 1 && (!options.noVolumes || options.room || options.roomInside);
+  }
+
   bool parseArguments(const int argc,
                       char** argv,
                       Options& options)
@@ -684,7 +693,7 @@ namespace {
       }
     }
 
-    return true;
+    return areCompatible(options);
   }
 }
 
@@ -700,8 +709,8 @@ int main(int argc,
 
   if (!parseArguments(argc, argv, options))
   {
-    std::cerr << "Usage: particleSimulation [--raster] [--profile N | --fog-check | --room | --room-inside]"
-                 " [--no-volumes]\n";
+    std::cerr << "Usage: particleSimulation [--raster] [--profile N | --fog-check |"
+                 " (--room | --room-inside) [--no-volumes]]\n";
     return EXIT_FAILURE;
   }
 

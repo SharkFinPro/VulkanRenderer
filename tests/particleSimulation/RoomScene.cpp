@@ -20,17 +20,18 @@ namespace {
 
   const glm::vec3 ROOM { 0.0f, 0.0f, -8.0f };
 
-  // Position and size of each wall, about the room's center: a 4 x 3 x 4 room with a window in the +z wall
+  // Position and size of each wall, about the room's center: a 4 x 3 x 4 room with a window in the +z wall.
+  // They meet without overlapping, so no two faces fight
   const std::array<std::pair<glm::vec3, glm::vec3>, 9> WALLS {{
     { { 0.0f, -1.5f, 0.0f }, { 4.1f, 0.1f, 4.1f } },
     { { 0.0f, 1.5f, 0.0f }, { 4.1f, 0.1f, 4.1f } },
-    { { 0.0f, 0.0f, -2.0f }, { 4.1f, 3.0f, 0.1f } },
-    { { -2.0f, 0.0f, 0.0f }, { 0.1f, 3.0f, 4.0f } },
-    { { 2.0f, 0.0f, 0.0f }, { 0.1f, 3.0f, 4.0f } },
-    { { -1.4f, 0.0f, 2.0f }, { 1.2f, 3.0f, 0.1f } },
-    { { 1.4f, 0.0f, 2.0f }, { 1.2f, 3.0f, 0.1f } },
-    { { 0.0f, 1.15f, 2.0f }, { 1.6f, 0.7f, 0.1f } },
-    { { 0.0f, -1.05f, 2.0f }, { 1.6f, 0.9f, 0.1f } }
+    { { 0.0f, 0.0f, -2.0f }, { 4.1f, 2.9f, 0.1f } },
+    { { -2.0f, 0.0f, 0.0f }, { 0.1f, 2.9f, 3.9f } },
+    { { 2.0f, 0.0f, 0.0f }, { 0.1f, 2.9f, 3.9f } },
+    { { -1.425f, 0.0f, 2.0f }, { 1.25f, 2.9f, 0.1f } },
+    { { 1.425f, 0.0f, 2.0f }, { 1.25f, 2.9f, 0.1f } },
+    { { 0.0f, 1.125f, 2.0f }, { 1.6f, 0.65f, 0.1f } },
+    { { 0.0f, -1.025f, 2.0f }, { 1.6f, 0.85f, 0.1f } }
   }};
 
   std::vector<std::shared_ptr<vke::RenderObject>> createRoom(vke::AssetManager& assets)
