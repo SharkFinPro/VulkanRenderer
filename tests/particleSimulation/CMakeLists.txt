@@ -14,6 +14,8 @@ add_executable(${PROJECT_NAME} main.cpp
   Motion.h
   Profile.cpp
   Profile.h
+  RoomScene.cpp
+  RoomScene.h
   Sort.cpp
   Sort.h)
 
