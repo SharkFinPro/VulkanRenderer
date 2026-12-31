@@ -44,6 +44,16 @@ namespace vke {
       return previous;
     }
 
+    // For an object that was submitted with the same matrix in every frame up to submittedFrame without any of them
+    // being counted: counts them. A history that was not at rest is left as it is.
+    void restUntil(const uint64_t submittedFrame)
+    {
+      if (seen && still && submittedFrame > frame)
+      {
+        frame = submittedFrame;
+      }
+    }
+
     // In place of advance, for an object whose matrix is still current: returns true when its previous matrix is that one
     // too, having counted the submission. Otherwise it does nothing, and advance is to be called.
     [[nodiscard]] bool rest(const uint64_t submittedFrame)

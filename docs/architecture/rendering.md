@@ -413,7 +413,9 @@ ambient intensity `a` and a full light `a + d` that showed those values on white
   matrix has no history (its previous is its own matrix). The previous models are a second storage buffer per frame in
   flight, by the same table slot, written only in a frame some rendered view records velocity
   (`ObjectTable::reservePrevious`) and retired when a frame has no such view (`ObjectTable::releasePrevious`), so a
-  scene that wants no velocity holds none; they are made again at the next want and kept while it lasts. An unchanged
+  scene that wants no velocity holds none; they are made again at the next want and kept while it lasts. A slot the
+  write does not visit ([below](#submitting-objects)) was at rest in every frame it was passed over, which its history
+  is told before it is next used (`SlotVisits::keepHistory`, `TransformHistory::restUntil`). An unchanged
   slot whose history is at rest (`TransformHistory::rest`: submitted the frame before too, with no motion) is only
   counted, and its previous model is written only into a copy that is behind its last motion
   (`SlotChanges::writePreviousModel`). The velocity set (set 2 of the velocity pipelines) binds them with the
@@ -731,7 +733,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - The table is write-combined memory, so nothing reads an entry back.
 - A render submission's entry, bounds and sort key are computed again only when its slot changed (`SlotChanges.h`,
   headless test `slotChanges`): its object's `Revision` (raised by the setters that change what is drawn), pick id,
-  pipeline, scene entry or having levels of detail differs, or its texture scrolls. An unchanged slot costs a compare.
+  pipeline, scene entry or having levels of detail differs, or its texture scrolls. A visited slot that is unchanged
+  costs a compare; which slots are visited is `SlotVisits` ([Submitting objects](#submitting-objects)).
   Each frame in flight's copy of the table is written where it is behind the slot's last change, by the frame it was
   last written in (`ObjectTable`, forgotten when its buffer is replaced). The cut-out list and the sorted object
   candidates are rebuilt only after some slot, the number of slots or a submission's level of detail changed. Outline
@@ -769,7 +772,20 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - The kept part holds a share of each of its objects until it is built without it, so an entry removed or a batch
   dropped leaves no list naming a destroyed object. Its membership is kept apart from the other submissions', so those
   changing visits no batched entry; an object in both has one scene entry, the batches', whose traced view mask the
-  others widen until `clear`. The table loop still visits every slot.
+  others widen until `clear`.
+- The table write visits, of a batch's slots, only those that may differ (`SlotVisits.h`, headless test
+  `slotChanges`), and every slot after them. An object the batches hold is told its slot when the kept part is built
+  and marks it at each change of its revision (`MarkedRevision`, `utilities/ChangeMarks.h`: a bit per slot, set from
+  any thread). A visit also asks for the slot again: in the other copies of the table after a change, and in every
+  copy's next write while its texture scrolls or its previous model is still changing. So still batched objects cost
+  nothing here, whatever their number.
+- Every slot is visited when something no object marks may differ: the kept part was built again, an object is behind
+  more than one slot, level of detail was turned on or off or a model gained or lost levels
+  (`Model::getLevelCountChanges`), the copy's buffer is new (the previous models' too, so also when velocity comes
+  back), or the last write did not finish (which every copy then makes up for). A new input of a slot's entry, key or
+  bounds that the revision does not tell must join these, or be part of the revision.
+- The level of detail choice and texture demand still walk the slots when a slot has levels (`LevelScales`) or the
+  frame notes demand.
 
 ## Texture transform
 

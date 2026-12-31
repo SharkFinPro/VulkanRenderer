@@ -586,14 +586,14 @@ namespace vke {
 
     const auto submissions = static_cast<uint32_t>(m_submitted.getObjects().size());
 
-    if (m_notesDemand || m_levelOfDetail.isEnabled())
+    if (m_notesDemand || m_levelScales.getCount() > 0)
     {
       for (uint32_t slot = 0; slot < submissions; ++slot)
       {
-        if (m_notesDemand || m_slotLodScales[slot] >= 0.0f)
+        if (m_notesDemand || m_levelScales.get(slot) >= 0.0f)
         {
           noteSlot(slot, *m_submitted.getObjects()[slot], m_slotFlags[slot],
-                   m_slotCutouts[slot].cutoff > 0.0f, m_slotLodScales[slot]);
+                   m_slotCutouts[slot].cutoff > 0.0f, m_levelScales.get(slot));
         }
       }
     }
@@ -638,7 +638,7 @@ namespace vke {
     m_slotBounds.resize(submissions);
     m_slotFlags.resize(submissions);
     m_slotCutouts.resize(submissions);
-    m_slotLodScales.resize(submissions);
+    m_levelScales.resize(submissions);
 
     const TableCopy copy {
       .entries = entries,
@@ -647,16 +647,19 @@ namespace vke {
       .previousWrittenAt = m_objectTable->getPreviousWrittenAt(currentFrame)
     };
 
+    beginSlotVisits(currentFrame, copy);
+
     // What a slot reads and advances of its own object, on the pool's free workers too. An object submitted twice has
     // its scroll and history advanced by each of its slots in turn, so such a frame is written by this thread alone.
     const std::shared_ptr<JobPool> pool = m_submitted.hasDuplicates() ? nullptr : m_assetManager->getJobPool();
 
-    parallelRanges(pool.get(), submissions, s_objectEntryGrain, [&](const uint32_t begin, const uint32_t end) {
+    parallelRanges(pool.get(), m_slotVisits.getCount(), s_objectEntryGrain,
+                   [&](const uint32_t begin, const uint32_t end) {
       bool changed = false;
 
-      for (uint32_t slot = begin; slot < end; ++slot)
+      for (uint32_t i = begin; i < end; ++i)
       {
-        changed = writeSubmissionSlot(slot, copy) || changed;
+        changed = writeSubmissionSlot(m_slotVisits.getSlot(i), copy) || changed;
       }
 
       if (changed)
@@ -666,12 +669,29 @@ namespace vke {
     });
 
     // Only once all are written, so that a frame that threw is caught up by the next
+    m_slotVisits.commit();
     m_objectTable->setEntriesWrittenAt(currentFrame, m_slotChanges.getFrame());
 
     if (previous)
     {
       m_objectTable->setPreviousWrittenAt(currentFrame, m_slotChanges.getFrame());
     }
+  }
+
+  void Renderer3D::beginSlotVisits(const uint32_t currentFrame,
+                                   const TableCopy& copy)
+  {
+    m_slotVisits.begin({
+      .slots = static_cast<uint32_t>(m_submitted.getObjects().size()),
+      .kept = m_submitted.getKeptCount(),
+      .rebuilds = m_submitted.getRebuildCount(),
+      .levels = m_levelOfDetail.isEnabled() ? Model::getLevelCountChanges() + 1 : 0,
+      .sceneFrame = m_sceneFrame,
+      .copy = currentFrame,
+      .newCopy = copy.entriesWrittenAt == 0 || (copy.previous && copy.previousWrittenAt == 0),
+      .duplicates = m_submitted.hasDuplicates(),
+      .velocity = copy.previous != nullptr
+    });
   }
 
   bool Renderer3D::writeSubmissionSlot(const uint32_t slot,
@@ -688,13 +708,14 @@ namespace vke {
     };
 
     // A scrolling texture moves every frame
-    const bool changed = m_slotChanges.update(slot, state, object.getTextureScroll() != glm::vec2(0.0f));
+    const bool scrolls = object.getTextureScroll() != glm::vec2(0.0f);
+    const bool changed = m_slotChanges.update(slot, state, scrolls);
 
     if (changed)
     {
       m_slotCutouts[slot] = alphaCutoutOf(state.pipelineType, object.getAlphaCutoff(), object.isTwoSided());
       m_slotFlags[slot] = computeSlot(object, m_slotCutouts[slot], m_slotKeys[slot], m_slotBounds[slot]);
-      m_slotLodScales[slot] = lodScaleSquaredOf(object);
+      m_levelScales.set(slot, lodScaleSquaredOf(object));
     }
 
     // A copy of another frame in flight can be behind a slot that did not change in this one
@@ -703,11 +724,16 @@ namespace vke {
       writeEntry(copy.entries[slot], object, state.pickId, m_slotFlags[slot], m_slotCutouts[slot].cutoff);
     }
 
+    bool moved = false;
+
     if (copy.previous)
     {
-      m_slotChanges.writePreviousModel(slot, changed, object.getTransformHistory(), object.getModelMatrix(),
-                                       m_sceneFrame, copy.previousWrittenAt, copy.previous[slot]);
+      m_slotVisits.keepHistory(object.getMarkedRevision(), object.getTransformHistory());
+      moved = m_slotChanges.writePreviousModel(slot, changed, object.getTransformHistory(), object.getModelMatrix(),
+                                               m_sceneFrame, copy.previousWrittenAt, copy.previous[slot]);
     }
+
+    m_slotVisits.finishSlot(slot, object.getMarkedRevision(), changed, scrolls || moved);
 
     return changed;
   }
@@ -795,6 +821,8 @@ namespace vke {
 
     if (previousEntry)
     {
+      // The object may be one of a kept slot that was not visited
+      m_slotVisits.keepHistory(object.getMarkedRevision(), object.getTransformHistory());
       *previousEntry = object.getTransformHistory().advance(object.getModelMatrix(), m_sceneFrame);
     }
 

@@ -5,6 +5,7 @@
 #include "components/logicalDevice/PooledMemory.h"
 #include "utilities/UploadSchedule.h"
 #include <vulkan/vulkan_raii.hpp>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -19,6 +20,8 @@ namespace vke {
   // writes into destroyed resources.
   struct UploadState {
     bool ready = false;
+    // Counted up as it becomes ready, for what has to hear of that without looking at every owner
+    std::atomic<uint64_t>* readyCounter = nullptr;
   };
 
   struct UploadCopy {

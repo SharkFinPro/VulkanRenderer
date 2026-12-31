@@ -140,6 +140,9 @@ namespace vke {
     // render object's revision tells
     [[nodiscard]] static uint64_t getBufferReplacements();
 
+    // Goes up whenever any model's getLodCount may have changed, which no render object's revision tells
+    [[nodiscard]] static uint64_t getLevelCountChanges();
+
     // How many triangles the acceleration structure has: those of the finest resident level
     [[nodiscard]] uint32_t getTracedTriangleCount() const;
 

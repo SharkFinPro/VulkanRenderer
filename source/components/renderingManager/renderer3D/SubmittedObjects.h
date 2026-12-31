@@ -57,6 +57,9 @@ namespace vke {
     // How many times finish has had to visit the batches' entries
     [[nodiscard]] uint64_t getRebuildCount() const { return m_rebuildCount; }
 
+    // How many of the leading slots the batches' entries are, which stay as they are until a rebuild
+    [[nodiscard]] uint32_t getKeptCount() const { return m_prefix.size; }
+
     // A submission's slot is its index in these, and its entry in the object table
     [[nodiscard]] std::span<RenderObject* const> getObjects() const { return m_objects; }
     [[nodiscard]] std::span<const PipelineType> getPipelineTypes() const { return m_pipelineTypes; }

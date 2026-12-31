@@ -41,6 +41,11 @@ namespace vke {
       if (const auto state = weakState.lock())
       {
         state->ready = true;
+
+        if (state->readyCounter)
+        {
+          state->readyCounter->fetch_add(1, std::memory_order_relaxed);
+        }
       }
     }
 

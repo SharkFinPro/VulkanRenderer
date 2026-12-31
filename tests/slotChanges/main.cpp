@@ -1,13 +1,19 @@
-// Headless checks of what lets the renderer skip unchanged objects: utilities/Revision.h and renderer3D/SlotChanges.h,
-// the latter also against a table that computes everything every frame, and that every setter of RenderObject raises its
-// revision. No engine, no GPU: ctest runs this.
+// Headless checks of what lets the renderer skip unchanged objects: utilities/Revision.h and ChangeMarks.h,
+// renderer3D/SlotChanges.h and SlotVisits.h, the last two against a table that computes every slot every frame, and that
+// every setter of RenderObject raises its revision. No engine, no GPU: ctest runs this.
 #include "components/renderingManager/renderer3D/SlotChanges.h"
+#include "components/renderingManager/renderer3D/SlotVisits.h"
+#include "utilities/ChangeMarks.h"
 #include "utilities/Revision.h"
+#include "utilities/TextureScroll.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <array>
+#include <barrier>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -15,6 +21,8 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -103,64 +111,237 @@ namespace {
     check(changes.update(0, states.back(), true), "a slot can be computed again whatever its state");
   }
 
+  // Neighbours of one word marked by different threads at once, many times over
+  template <typename Taken>
+  void checkMarksFromThreads(vke::ChangeMarks& marks,
+                             const Taken& taken)
+  {
+    constexpr size_t threadCount = 4;
+    constexpr int rounds = 2000;
+    std::barrier sync(static_cast<std::ptrdiff_t>(threadCount + 1));
+    std::vector<std::thread> threads;
+
+    for (size_t thread = 0; thread < threadCount; ++thread)
+    {
+      threads.emplace_back([&marks, &sync, thread] {
+        for (int round = 0; round < rounds; ++round)
+        {
+          sync.arrive_and_wait();
+
+          // Some past the end
+          for (size_t index = thread; index < 1100; index += threadCount)
+          {
+            marks.mark(index);
+          }
+
+          sync.arrive_and_wait();
+        }
+      });
+    }
+
+    bool complete = true;
+
+    for (int round = 0; round < rounds; ++round)
+    {
+      sync.arrive_and_wait();
+      sync.arrive_and_wait();
+
+      const std::vector<size_t> all = taken();
+      complete = complete && all.size() == 1000 && all.front() == 0 && all.back() == 999;
+    }
+
+    for (std::thread& thread : threads)
+    {
+      thread.join();
+    }
+
+    check(complete, "marks from several threads are all there");
+  }
+
+  void checkMarks()
+  {
+    vke::ChangeMarks marks;
+    const auto taken = [&marks] {
+      std::vector<size_t> indices;
+
+      for (size_t word = 0; word < vke::ChangeMarks::wordsFor(marks.size()) + 1; ++word)
+      {
+        for (uint64_t bits = marks.takeWord(word); bits != 0; bits &= bits - 1)
+        {
+          indices.push_back(word * vke::ChangeMarks::s_wordBits + static_cast<size_t>(std::countr_zero(bits)));
+        }
+      }
+
+      return indices;
+    };
+
+    marks.mark(0);
+    check(taken().empty(), "nothing is marked before there is room");
+
+    marks.resize(130);
+
+    for (const size_t index : { 129u, 0u, 64u, 63u, 0u, 130u, 100000u })
+    {
+      marks.mark(index);
+    }
+
+    check(taken() == std::vector<size_t> { 0, 63, 64, 129 }, "marks are taken ascending, none past the end");
+    check(taken().empty(), "taking clears");
+
+    marks.mark(3);
+    marks.mark(70);
+    marks.mark(129);
+    marks.resize(70);
+    marks.mark(70);
+    marks.resize(1000);
+    check(taken() == std::vector<size_t> { 3 }, "a smaller size forgets the marks past it, and growing keeps the rest");
+
+    marks.mark(5);
+    marks.mark(999);
+    marks.resize(64);
+    marks.resize(1000);
+    check(taken() == std::vector<size_t> { 5 }, "also from a word boundary");
+
+    checkMarksFromThreads(marks, taken);
+  }
+
+  void checkMarkedRevision()
+  {
+    const auto marks = std::make_shared<vke::ChangeMarks>();
+    marks->resize(8);
+
+    vke::MarkedRevision revision;
+    float value = 1.0f;
+    const uint64_t created = revision.get();
+
+    check(revision.assign(value, 2.0f) && revision.get() != created && value == 2.0f, "a change without a tracker");
+    check(!revision.isTracked(marks.get(), 1), "tracked by none until told");
+
+    revision.track(marks, 3, 1);
+    check(revision.isTracked(marks.get(), 1) && !revision.isTracked(marks.get(), 2) &&
+          !revision.isTracked(nullptr, 1), "tracked by the marks and epoch it was told");
+    check(!revision.assign(value, 2.0f) && marks->takeWord(0) == 0, "an equal value marks nothing");
+    check(revision.assign(value, 3.0f) && marks->takeWord(0) == 8, "a change marks the told index");
+
+    revision.track(marks, 20, 2);
+    check(revision.assign(value, 4.0f) && marks->takeWord(0) == 0, "a stale index past the end is ignored");
+  }
+
+  void checkRestUntil()
+  {
+    const glm::mat4 model(2.0f);
+    vke::TransformHistory history;
+
+    history.restUntil(4);
+    check(!history.rest(5), "a history never advanced does not rest");
+
+    static_cast<void>(history.advance(model, 1));
+    history.restUntil(8);
+    check(history.rest(9), "a history at rest counts the frames it was not told of");
+
+    static_cast<void>(history.advance(glm::mat4(1.0f), 10));
+    history.restUntil(20);
+    check(history.advance(glm::mat4(3.0f), 21) == glm::mat4(3.0f), "a moving one does not, and the gap stays one");
+  }
+
+  void checkLevelScales()
+  {
+    vke::LevelScales scales;
+
+    scales.resize(4);
+    check(scales.getCount() == 0 && scales.get(3) < 0.0f, "a new slot has no levels");
+
+    scales.set(1, 1.0f);
+    scales.set(1, 2.0f);
+    scales.set(3, 0.0f);
+    check(scales.getCount() == 2, "each slot with levels counts once");
+
+    scales.set(1, -1.0f);
+    scales.set(1, -1.0f);
+    check(scales.getCount() == 1, "and no longer once it has none");
+
+    scales.resize(2);
+    scales.resize(4);
+    check(scales.getCount() == 0 && scales.get(3) < 0.0f, "nor when the slot goes");
+  }
+
   struct Object {
-    vke::Revision revision;
+    vke::MarkedRevision revision;
     glm::mat4 model { 1.0f };
     float value = 0.0f;
+    glm::vec2 scrollSpeed { 0.0f };
+    size_t mesh = 0; // Which of the meshes it has, for good
+    vke::TextureScroll scroll;
     vke::TransformHistory history;
-    vke::TransformHistory control; // Advanced at every submission, as if nothing were skipped
+    // Advanced as by a renderer that looks at every submission
+    vke::TextureScroll controlScroll;
+    vke::TransformHistory control;
   };
 
+  // What the object table holds of a slot, without padding so that it can be compared bit for bit
   struct Entry {
     glm::mat4 model { -1.0f };
+    glm::vec4 transform { -1.0f };
     float value = -1.0f;
     uint32_t pickId = 0;
-
-    bool operator==(const Entry&) const = default;
+    uint32_t pipelineType = 0;
+    uint32_t hasLevels = 0;
   };
+
+  static_assert(sizeof(Entry) == 96);
+
+  template <typename T>
+  [[nodiscard]] bool sameBits(const T& a,
+                              const T& b)
+  {
+    return std::memcmp(&a, &b, sizeof(T)) == 0;
+  }
 
   struct Submission {
     std::shared_ptr<Object> object;
-    uint32_t pickId = 0;
+    vke::PipelineType pipelineType = vke::PipelineType::object;
+    bool pickable = false;
   };
 
+  constexpr size_t s_capacity = 200;
+
   struct Copy {
-    std::vector<Entry> entries;
-    std::vector<glm::mat4> previous;
+    std::vector<Entry> entries = std::vector<Entry>(s_capacity);
+    std::vector<glm::mat4> previous = std::vector<glm::mat4>(s_capacity, glm::mat4(-1.0f));
     uint64_t entriesWrittenAt = 0;
     uint64_t previousWrittenAt = 0;
   };
 
-  constexpr size_t s_capacity = 24;
-
-  // What Renderer3D does with its slots, on toy objects, beside a control that recomputes everything
+  // A retained batch and the submissions after it, written as Renderer3D writes them, beside a reference that computes
+  // every slot every time
   class Simulation {
   public:
-    Simulation()
+    Simulation(const size_t batched,
+               const size_t copies)
+      : m_copies(copies)
     {
-      for (Copy& copy : m_copies)
+      for (size_t i = 0; i < batched; ++i)
       {
-        replace(copy);
-      }
-
-      for (int i = 0; i < 8; ++i)
-      {
-        m_list.push_back({ std::make_shared<Object>(), 0 });
+        m_batch.push_back({ makeObject() });
       }
     }
 
-    // Returns the number of slots computed again. A retry is the same frame once more, as after a render that threw.
-    uint32_t frame(const bool velocity,
-                   const bool retry = false)
+    // A frame that renders no view: submissions are finished, nothing is written
+    void skipFrame()
     {
-      if (!retry)
-      {
-        ++m_sceneFrame;
-        m_current = (m_current + 1) % m_copies.size();
-      }
+      finish();
+      ++m_sceneFrame;
+    }
 
+    // Returns how many slots it visited. A frame that throws does so after visiting throwAfter of them.
+    uint32_t frame(const bool velocity,
+                   const uint32_t throwAfter = std::numeric_limits<uint32_t>::max())
+    {
+      finish();
+      ++m_sceneFrame;
+      m_current = (m_current + 1) % m_copies.size();
       Copy& copy = m_copies[m_current];
-      const auto count = static_cast<uint32_t>(m_list.size());
+      const auto count = static_cast<uint32_t>(m_slots.size());
 
       if (!velocity)
       {
@@ -169,18 +350,36 @@ namespace {
 
       m_changes.beginFrame(count);
       m_cache.resize(count);
-      uint32_t computed = 0;
+      m_scales.resize(count);
+      m_visits.begin({
+        .slots = count,
+        .kept = m_kept,
+        .rebuilds = m_rebuilds,
+        .levels = m_levelsEnabled ? m_levelChanges + 1 : 0,
+        .sceneFrame = m_sceneFrame,
+        .copy = static_cast<uint32_t>(m_current),
+        .newCopy = copy.entriesWrittenAt == 0 || (velocity && copy.previousWrittenAt == 0),
+        .duplicates = hasDuplicates(),
+        .velocity = velocity
+      });
 
-      for (uint32_t slot = 0; slot < count; ++slot)
+      const uint32_t visits = m_visits.getCount();
+      uint32_t ascending = 0;
+
+      for (uint32_t i = 0; i < std::min(visits, throwAfter); ++i)
       {
-        computed += write(slot, copy, velocity) ? 1 : 0;
+        const uint32_t slot = m_visits.getSlot(i);
+        check(slot < count && slot >= ascending, "slots are visited once, ascending" + at());
+        ascending = slot + 1;
+        write(slot, copy, velocity);
       }
 
-      if (computed > 0)
+      if (throwAfter <= visits)
       {
-        m_changes.noteChange();
+        return throwAfter;
       }
 
+      m_visits.commit();
       copy.entriesWrittenAt = m_changes.getFrame();
       copy.previousWrittenAt = velocity ? m_changes.getFrame() : 0;
 
@@ -191,67 +390,219 @@ namespace {
       list();
       compare(copy, velocity);
 
-      return computed;
+      return visits;
     }
 
-    void skipFrame() { ++m_sceneFrame; }
+    // What a thrown write did to the reference's scrolls, so that it goes on as the written objects do
+    void frameThatThrows(const uint32_t throwAfter)
+    {
+      // Without velocity, as which histories a thrown frame got to is a matter of chance
+      const uint32_t visited = frame(false, throwAfter);
 
-    void mutate(std::mt19937& random)
+      for (uint32_t i = 0; i < visited; ++i)
+      {
+        Object& object = *m_slots[m_visits.getSlot(i)].object;
+        object.controlScroll = object.scroll;
+      }
+    }
+
+    // As an outline's entry, written after the submissions'
+    void outline(const size_t index)
+    {
+      Object& object = *m_batch[index % m_batch.size()].object;
+
+      m_visits.keepHistory(object.revision, object.history);
+      check(sameBits(object.history.advance(object.model, m_sceneFrame),
+                     object.control.advance(object.model, m_sceneFrame)), "an outline's previous model" + at());
+    }
+
+    void move(Object& object,
+              const float x)
+    {
+      object.revision.assign(object.model, glm::translate(glm::mat4(1.0f), glm::vec3(x, 0.0f, 0.0f)));
+    }
+
+    void scroll(Object& object,
+                const float speed)
+    {
+      object.revision.assign(object.scrollSpeed, glm::vec2(speed, 0.0f));
+    }
+
+    [[nodiscard]] Object& batched(const size_t index) { return *m_batch[index % m_batch.size()].object; }
+
+    void showBatch(const bool shown) { m_shown = shown; }
+
+    void setPicking(const bool picking) { m_picking = picking; }
+
+    void enableLevels(const bool enabled) { m_levelsEnabled = enabled; }
+
+    void setMeshLevels(const size_t mesh,
+                       const bool levels)
+    {
+      if (m_meshes[mesh % m_meshes.size()] != levels)
+      {
+        m_meshes[mesh % m_meshes.size()] = levels;
+        ++m_levelChanges;
+      }
+    }
+
+    // From the batch to a submission of its own, or back again
+    void moveBetweenLists(const size_t index)
+    {
+      if (m_others.empty() || (index % 2 == 0 && m_batch.size() > 1 && m_others.size() < 8))
+      {
+        const size_t from = index % m_batch.size();
+        m_others.push_back(m_batch[from]);
+        m_batch.erase(m_batch.begin() + static_cast<std::ptrdiff_t>(from));
+      }
+      else
+      {
+        m_batch.push_back(m_others.back());
+        m_others.pop_back();
+      }
+
+      ++m_edits;
+    }
+
+    void editBatch(std::mt19937& random)
     {
       const auto pick = [&random](const size_t bound) { return static_cast<size_t>(random() % bound); };
-      const size_t slot = pick(m_list.size());
+      const size_t index = pick(m_batch.size());
+      const auto where = m_batch.begin() + static_cast<std::ptrdiff_t>(index);
+      ++m_edits;
 
-      switch (pick(10))
+      switch (pick(6))
       {
         case 0:
+          if (m_batch.size() < s_capacity - 16)
+          {
+            m_batch.insert(where, { makeObject() });
+          }
+          break;
         case 1:
-          // From a small set, so that objects also move back, and are set to where they are
-          move(slot, static_cast<float>(pick(3)));
+          // Down to sizes of less than a word of marks, and up again
+          m_batch.resize(pick(8) == 0 ? 1 + pick(m_batch.size()) : m_batch.size());
+
+          if (m_batch.size() > 1)
+          {
+            m_batch.erase(m_batch.begin() + static_cast<std::ptrdiff_t>(index % m_batch.size()));
+          }
           break;
         case 2:
-          m_list[slot].object->revision.assign(m_list[slot].object->value, static_cast<float>(pick(3)));
+          std::swap(m_batch[index], m_batch[pick(m_batch.size())]);
           break;
         case 3:
-          m_list[slot].pickId = static_cast<uint32_t>(pick(3));
+          // Deleted, and another in its place, maybe at its address
+          m_batch[index].object.reset();
+          m_batch[index].object = makeObject();
           break;
         case 4:
-          add(slot);
-          break;
-        case 5:
-          remove(slot);
-          break;
-        case 6:
-          std::swap(m_list[slot], m_list[pick(m_list.size())]);
-          break;
-        case 7:
-          // A duplicate
-          m_list[slot].object = m_list[pick(m_list.size())].object;
-          break;
-        case 8:
-          // Deleted, and another in its place, maybe at its address
-          m_list[slot].object.reset();
-          m_list[slot].object = std::make_shared<Object>();
+          m_batch[index].pickable = !m_batch[index].pickable;
           break;
         default:
-          replace(m_copies[pick(m_copies.size())]);
+          m_batch[index].pipelineType = pick(2) == 0 ? vke::PipelineType::object : vke::PipelineType::cubeMap;
           break;
       }
     }
 
-    void move(const size_t slot,
-              const float x)
+    void editOthers(std::mt19937& random)
     {
-      Object& object = *m_list[slot].object;
-      object.revision.assign(object.model, glm::translate(glm::mat4(1.0f), glm::vec3(x, 0.0f, 0.0f)));
+      const auto pick = [&random](const size_t bound) { return static_cast<size_t>(random() % bound); };
+
+      if (m_others.size() < 8 && pick(2) == 0)
+      {
+        // Sometimes an object the batch has, which is then behind two slots
+        m_others.push_back({ pick(4) == 0 ? m_batch[pick(m_batch.size())].object : makeObject() });
+      }
+      else if (!m_others.empty())
+      {
+        m_others.erase(m_others.begin() + static_cast<std::ptrdiff_t>(pick(m_others.size())));
+      }
+    }
+
+    // So that the frames do not stay ones that visit every slot
+    void removeDuplicates()
+    {
+      std::erase_if(m_others, [this](const Submission& other) {
+        return std::ranges::any_of(m_batch, [&other](const Submission& submission) {
+          return submission.object == other.object;
+        });
+      });
+    }
+
+    // A buffer made again, of the entries or of the previous models alone
+    void replace(std::mt19937& random)
+    {
+      Copy& copy = m_copies[random() % m_copies.size()];
+
+      if (random() % 2 == 0)
+      {
+        copy = Copy {};
+      }
+      else
+      {
+        std::ranges::fill(copy.previous, glm::mat4(-1.0f));
+        copy.previousWrittenAt = 0;
+      }
     }
 
   private:
-    static void replace(Copy& copy)
+    [[nodiscard]] std::shared_ptr<Object> makeObject()
     {
-      copy.entries.assign(s_capacity, Entry {});
-      copy.previous.assign(s_capacity, glm::mat4(-1.0f));
-      copy.entriesWrittenAt = 0;
-      copy.previousWrittenAt = 0;
+      auto object = std::make_shared<Object>();
+      object->mesh = m_made++ % m_meshes.size();
+
+      return object;
+    }
+
+    [[nodiscard]] std::string at() const { return " in frame " + std::to_string(m_sceneFrame); }
+
+    // As SubmittedObjects::finish: the batch leads, and is built again when it or picking changed
+    void finish()
+    {
+      const std::array<uint64_t, 3> built { m_shown ? m_edits : 0, m_shown ? 1u : 0u, m_shown && m_picking ? 1u : 0u };
+
+      if (built != m_built)
+      {
+        m_built = built;
+        ++m_rebuilds;
+      }
+
+      m_slots.clear();
+
+      if (m_shown)
+      {
+        m_slots = m_batch;
+      }
+
+      m_kept = static_cast<uint32_t>(m_slots.size());
+      m_slots.insert(m_slots.end(), m_others.begin(), m_others.end());
+    }
+
+    [[nodiscard]] bool hasDuplicates() const
+    {
+      std::unordered_set<const Object*> seen;
+
+      return std::ranges::any_of(m_slots, [&seen](const Submission& submission) {
+        return !seen.insert(submission.object.get()).second;
+      });
+    }
+
+    [[nodiscard]] uint32_t pickIdOf(const uint32_t slot) const
+    {
+      return m_picking && m_slots[slot].pickable ? slot + 1 : 0;
+    }
+
+    [[nodiscard]] bool hasLevels(const Object& object) const { return m_levelsEnabled && m_meshes[object.mesh]; }
+
+    [[nodiscard]] Entry entryOf(const uint32_t slot,
+                                const vke::TextureScroll& scroll) const
+    {
+      const Submission& submission = m_slots[slot];
+      const Object& object = *submission.object;
+
+      return { object.model, vke::packTextureTransform({ 1.0f, 1.0f }, { 0.0f, 0.0f }, scroll.offset), object.value,
+               pickIdOf(slot), static_cast<uint32_t>(submission.pipelineType), hasLevels(object) ? 1u : 0u };
     }
 
     void releasePrevious()
@@ -263,32 +614,26 @@ namespace {
       }
     }
 
-    void add(const size_t slot)
-    {
-      if (m_list.size() < s_capacity)
-      {
-        m_list.insert(m_list.begin() + static_cast<std::ptrdiff_t>(slot), { std::make_shared<Object>(), 0 });
-      }
-    }
+    [[nodiscard]] double time() const { return static_cast<double>(m_sceneFrame) * 0.125; }
 
-    void remove(const size_t slot)
-    {
-      if (m_list.size() > 1)
-      {
-        m_list.erase(m_list.begin() + static_cast<std::ptrdiff_t>(slot));
-      }
-    }
-
-    bool write(const uint32_t slot,
+    // Renderer3D::writeSubmissionSlot
+    void write(const uint32_t slot,
                Copy& copy,
                const bool velocity)
     {
-      const auto& [object, pickId] = m_list[slot];
-      const bool changed = m_changes.update(slot, { .revision = object->revision.get(), .pickId = pickId }, false);
+      Object& object = *m_slots[slot].object;
+
+      const vke::SlotState state { .revision = object.revision.get(), .pickId = pickIdOf(slot),
+                                   .pipelineType = m_slots[slot].pipelineType, .hasLevels = hasLevels(object) };
+      const bool scrolls = object.scrollSpeed != glm::vec2(0.0f);
+      const bool changed = m_changes.update(slot, state, scrolls);
 
       if (changed)
       {
-        m_cache[slot] = { object->model, object->value, pickId };
+        object.scroll.advance(object.scrollSpeed, time());
+        m_cache[slot] = entryOf(slot, object.scroll);
+        m_scales.set(slot, state.hasLevels ? 1.0f : -1.0f);
+        m_changes.noteChange();
       }
 
       if (m_changes.isBehind(slot, copy.entriesWrittenAt))
@@ -296,13 +641,16 @@ namespace {
         copy.entries[slot] = m_cache[slot];
       }
 
+      bool moved = false;
+
       if (velocity)
       {
-        m_changes.writePreviousModel(slot, changed, object->history, object->model, m_sceneFrame,
-                                     copy.previousWrittenAt, copy.previous[slot]);
+        m_visits.keepHistory(object.revision, object.history);
+        moved = m_changes.writePreviousModel(slot, changed, object.history, object.model, m_sceneFrame,
+                                             copy.previousWrittenAt, copy.previous[slot]);
       }
 
-      return changed;
+      m_visits.finishSlot(slot, object.revision, changed, scrolls || moved);
     }
 
     // A list kept until something changes, as the renderer keeps its sorted candidates
@@ -315,7 +663,7 @@ namespace {
 
       m_listed.clear();
 
-      for (const Submission& submission : m_list)
+      for (const Submission& submission : m_slots)
       {
         m_listed.push_back(submission.object->revision.get());
       }
@@ -326,69 +674,296 @@ namespace {
     void compare(const Copy& copy,
                  const bool velocity)
     {
-      const std::string at = " in frame " + std::to_string(m_sceneFrame);
+      uint32_t withLevels = 0;
+      check(m_listed.size() == m_slots.size(), "the kept list's length" + at());
 
-      check(m_listed.size() == m_list.size(), "the kept list's length" + at);
-
-      for (size_t slot = 0; slot < m_list.size(); ++slot)
+      for (uint32_t slot = 0; slot < m_slots.size(); ++slot)
       {
-        const auto& [object, pickId] = m_list[slot];
+        Object& object = *m_slots[slot].object;
+        object.controlScroll.advance(object.scrollSpeed, time());
 
-        check(copy.entries[slot] == Entry { object->model, object->value, pickId }, "an entry" + at);
-        check(slot >= m_listed.size() || m_listed[slot] == object->revision.get(), "the kept list" + at);
+        const Entry expected = entryOf(slot, object.controlScroll);
+        check(sameBits(copy.entries[slot], expected), "an entry, slot " + std::to_string(slot) + at());
+        check(sameBits(m_cache[slot], expected), "a kept value" + at());
+        check(slot >= m_listed.size() || m_listed[slot] == object.revision.get(), "the kept list" + at());
+        check((m_scales.get(slot) >= 0.0f) == hasLevels(object), "a kept level scale" + at());
+        withLevels += hasLevels(object) ? 1 : 0;
 
         if (velocity)
         {
-          check(copy.previous[slot] == object->control.advance(object->model, m_sceneFrame), "a previous model" + at);
+          const glm::mat4 previous = object.control.advance(object.model, m_sceneFrame);
+          check(sameBits(copy.previous[slot], previous), "a previous model, slot " + std::to_string(slot) + at());
         }
       }
+
+      check(m_scales.getCount() == withLevels, "the number of slots with levels" + at());
     }
 
     vke::SlotChanges m_changes;
-    std::vector<Submission> m_list;
+    vke::SlotVisits m_visits;
+    vke::LevelScales m_scales;
+    std::vector<Submission> m_batch;
+    std::vector<Submission> m_others;
+    std::vector<Submission> m_slots; // The frame's
     std::vector<Entry> m_cache;
     std::vector<uint64_t> m_listed;
-    std::array<Copy, 2> m_copies;
+    std::vector<Copy> m_copies;
+    std::array<bool, 3> m_meshes { false, true, false };
+    std::array<uint64_t, 3> m_built {};
     size_t m_current = 0;
+    size_t m_made = 0;
+    uint32_t m_kept = 0;
     uint64_t m_listedAt = 0;
     uint64_t m_sceneFrame = 0;
+    uint64_t m_edits = 1;
+    uint64_t m_rebuilds = 0;
+    uint64_t m_levelChanges = 0;
+    bool m_shown = true;
+    bool m_picking = false;
+    bool m_levelsEnabled = false;
   };
 
-  void checkSimulation()
+  // Frames until nothing is visited, which is soon
+  void settle(Simulation& simulation,
+              const bool velocity,
+              const std::string& name)
   {
-    Simulation simulation;
-    std::mt19937 random(1234u);
+    uint32_t visits = 1;
 
-    static_cast<void>(simulation.frame(true));
-
-    for (int i = 0; i < 20000; ++i)
+    for (int i = 0; i < 12 && visits != 0; ++i)
     {
-      // Often none, so that objects come to rest
-      for (uint32_t mutations = random() % 6; mutations > 3; --mutations)
+      visits = simulation.frame(velocity);
+    }
+
+    check(visits == 0, name + ": a still frame visits no kept slot");
+  }
+
+  void checkVisitCounts(const size_t copies,
+                        const bool velocity)
+  {
+    const std::string name = std::to_string(copies) + " copies" + (velocity ? " with velocity" : "");
+    Simulation simulation(180, copies);
+
+    check(simulation.frame(velocity) == 180, name + ": the first frame visits every slot");
+    settle(simulation, velocity, name);
+
+    simulation.move(simulation.batched(100), 1.0f);
+
+    for (size_t i = 0; i < copies; ++i)
+    {
+      check(simulation.frame(velocity) == 1, name + ": one moving object is one visit");
+    }
+
+    settle(simulation, velocity, name);
+
+    for (int i = 0; i < 20; ++i)
+    {
+      simulation.move(simulation.batched(7), static_cast<float>(i + 1));
+      check(simulation.frame(velocity) == 1, name + ": and stays one while it moves");
+    }
+
+    settle(simulation, velocity, name);
+    simulation.scroll(simulation.batched(63), 0.25f);
+
+    for (int i = 0; i < 20; ++i)
+    {
+      check(simulation.frame(velocity) == 1, name + ": a scrolling one is visited every frame");
+    }
+
+    simulation.scroll(simulation.batched(63), 0.0f);
+    settle(simulation, velocity, name);
+
+    // Frames that render no view between those that do, as with views rendered on request
+    for (int i = 0; i < 6; ++i)
+    {
+      simulation.skipFrame();
+      check(simulation.frame(velocity) == 0, name + ": frames without a view cost no visit");
+    }
+
+    // Setting what an object has already is no change
+    simulation.move(simulation.batched(100), 1.0f);
+    check(simulation.frame(velocity) == 0, name + ": an equal value visits nothing");
+  }
+
+  // The cases that an object not visited, and so not counted by its history, could get wrong
+  void checkVelocityCases(const size_t copies)
+  {
+    Simulation simulation(20, copies);
+    const auto still = [&simulation](const int frames) {
+      for (int i = 0; i < frames; ++i)
       {
-        simulation.mutate(random);
+        static_cast<void>(simulation.frame(true));
+      }
+    };
+    const auto step = [&simulation](const float x) {
+      simulation.move(simulation.batched(3), x);
+      static_cast<void>(simulation.frame(true));
+    };
+
+    still(8);
+    step(1.0f); // Starts to move after still frames
+    step(2.0f);
+    still(8); // Stops
+
+    for (int i = 0; i < 12; ++i)
+    {
+      step(static_cast<float>(i));
+      still(i % 3);
+    }
+
+    still(8);
+    static_cast<void>(simulation.frame(false));
+    still(1);
+    step(20.0f);
+    still(4);
+    static_cast<void>(simulation.frame(false));
+    simulation.move(simulation.batched(3), 21.0f);
+    still(4);
+
+    // Frames that render no view
+    simulation.skipFrame();
+    step(22.0f);
+    still(8);
+    simulation.skipFrame();
+    still(1);
+    step(23.0f);
+
+    // The batch is not submitted for a frame, and then again
+    still(8);
+    simulation.showBatch(false);
+    still(1);
+    simulation.showBatch(true);
+    step(24.0f);
+    still(8);
+    simulation.showBatch(false);
+    simulation.move(simulation.batched(3), 25.0f);
+    still(2);
+    simulation.showBatch(true);
+    still(3);
+
+    // The batch is edited in the frame another of its objects starts to move
+    still(8);
+    simulation.setPicking(true);
+    step(26.0f);
+    still(8);
+
+    // An object leaves the batch for a submission of its own and comes back, moving as it does
+    for (const size_t index : { 4u, 1u, 6u, 3u })
+    {
+      still(8);
+      simulation.moveBetweenLists(index);
+      simulation.move(simulation.batched(3), static_cast<float>(30 + index));
+      still(1);
+      step(static_cast<float>(40 + index));
+    }
+
+    // Visiting all for another reason, after frames that visited none
+    still(8);
+    simulation.enableLevels(true);
+    step(50.0f);
+    still(8);
+
+    // Outlined while it is not visited, while it moves and when it has just left the batch
+    simulation.outline(3);
+    step(51.0f);
+    simulation.outline(3);
+    still(8);
+    simulation.moveBetweenLists(0);
+    simulation.move(simulation.batched(0), 52.0f);
+    static_cast<void>(simulation.frame(true));
+    simulation.outline(0);
+    still(4);
+
+    // A write that throws before a slot was visited must not lose what it took
+    simulation.move(simulation.batched(5), 60.0f);
+    simulation.frameThatThrows(0);
+    still(4);
+    simulation.scroll(simulation.batched(5), 0.5f);
+    simulation.move(simulation.batched(6), 61.0f);
+    simulation.frameThatThrows(1);
+    static_cast<void>(simulation.frame(false));
+    still(4);
+  }
+
+  void checkRandomFrames(const size_t copies,
+                         const uint32_t seed)
+  {
+    Simulation simulation(150, copies);
+    std::mt19937 random(seed);
+    const auto pick = [&random](const uint32_t bound) { return static_cast<uint32_t>(random() % bound); };
+    bool velocity = true;
+    int partial = 0;
+
+    for (int i = 0; i < 6000; ++i)
+    {
+      // Changes to objects alone, which leave most frames with a few slots to visit
+      for (uint32_t changes = pick(5); changes > 2; --changes)
+      {
+        Object& object = simulation.batched(pick(8) == 0 ? pick(200) : pick(12));
+
+        switch (pick(8))
+        {
+          case 0:
+            object.revision.assign(object.value, static_cast<float>(pick(3)));
+            break;
+          case 1:
+            simulation.scroll(object, 0.25f * static_cast<float>(pick(3)));
+            break;
+          default:
+            // From a small set, so that objects also move back, and are set to where they are
+            simulation.move(object, static_cast<float>(pick(3)));
+            break;
+        }
       }
 
-      if (random() % 16 == 0)
+      // Runs of objects stop scrolling, or the scrolls would pile up
+      if (pick(20) == 0)
       {
-        simulation.skipFrame();
+        for (size_t index = 0; index < 12; ++index)
+        {
+          simulation.scroll(simulation.batched(index), 0.0f);
+        }
       }
 
-      // In runs, so that there are frames with and without velocity in a row
-      const bool velocity = (i / 37) % 4 != 3;
-      static_cast<void>(simulation.frame(velocity));
-
-      if (random() % 16 == 0)
+      switch (pick(160))
       {
-        simulation.mutate(random);
-        static_cast<void>(simulation.frame(velocity, true));
+        case 0: simulation.editBatch(random); break;
+        case 1: simulation.editOthers(random); break;
+        case 2: simulation.moveBetweenLists(pick(1000)); break;
+        case 3: simulation.showBatch(pick(3) != 0); break;
+        case 4: simulation.setPicking(pick(2) == 0); break;
+        case 5: simulation.enableLevels(pick(2) == 0); break;
+        case 6: simulation.setMeshLevels(pick(3), pick(2) == 0); break;
+        case 7: simulation.replace(random); break;
+        case 8: velocity = !velocity; break;
+        case 9: simulation.frameThatThrows(pick(3)); break;
+        case 10:
+        case 11: simulation.skipFrame(); break;
+        case 12:
+        case 13: simulation.showBatch(true); break;
+        default: break;
+      }
+
+      if (pick(20) == 0)
+      {
+        simulation.removeDuplicates();
+      }
+
+      const int failed = g_failures;
+      partial += simulation.frame(velocity) < 40 ? 1 : 0;
+
+      if (failed == 0 && g_failures != 0)
+      {
+        std::cout << "first failure: copies " << copies << ", seed " << seed << ", step " << i << '\n';
+      }
+
+      if (pick(16) == 0)
+      {
+        simulation.outline(pick(2) == 0 ? pick(12) : pick(200));
       }
     }
 
-    static_cast<void>(simulation.frame(true));
-    check(simulation.frame(true) == 0, "a still frame computes nothing");
-    simulation.move(0, 100.0f);
-    check(simulation.frame(true) != 0, "a move is computed");
+    check(partial > 2000, "most random frames visit few slots, not " + std::to_string(partial));
   }
 
   // The renderer goes on drawing the old state after a setter that does not
@@ -413,6 +988,10 @@ namespace {
     }
 
     check(setters == 14, "every setter was found");
+
+    std::ifstream declarations(VKE_RENDER_OBJECT_HEADER);
+    const std::string header { std::istreambuf_iterator<char>(declarations), std::istreambuf_iterator<char>() };
+    check(header.find(" MarkedRevision m_revision;") != std::string::npos, "the revision the setters raise marks");
   }
 
 } // namespace
@@ -422,7 +1001,22 @@ int main()
   checkSettersRaiseTheRevision();
   checkRevision();
   checkWatermarks();
-  checkSimulation();
+  checkMarks();
+  checkMarkedRevision();
+  checkRestUntil();
+  checkLevelScales();
+
+  for (const size_t copies : { 1u, 2u, 3u })
+  {
+    checkVisitCounts(copies, false);
+    checkVisitCounts(copies, true);
+    checkVelocityCases(copies);
+
+    for (const uint32_t seed : { 1234u, 99u })
+    {
+      checkRandomFrames(copies, seed);
+    }
+  }
 
   if (g_failures == 0)
   {
