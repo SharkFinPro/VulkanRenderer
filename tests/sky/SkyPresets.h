@@ -10,8 +10,8 @@ struct PresetLight {
   // The way the light travels; a preset with a disc uses the opposite of the disc's direction instead
   glm::vec3 direction { 0.3f, -1.0f, 0.4f };
   glm::vec3 color { 1.0f, 1.0f, 1.0f };
-  float ambient = 0.3f;
-  float diffuse = 0.7f;
+  float ambient = 0.073f;
+  float diffuse = 0.93f;
 };
 
 struct SkyPreset {
@@ -41,11 +41,11 @@ inline SkyPreset sunsetPreset()
         .direction = { -0.25f, 0.12f, 1.0f },
         .color = { 1.0f, 0.88f, 0.62f },
         .angularRadiusDegrees = 2.0f,
-        .glowIntensity = 0.45f,
+        .glowIntensity = 0.3f,
         .glowFalloff = 24.0f
       }
     },
-    .light { .color = { 1.0f, 0.62f, 0.38f }, .ambient = 0.3f, .diffuse = 0.7f }
+    .light { .color = { 1.0f, 0.62f, 0.38f }, .ambient = 0.073f, .diffuse = 0.93f }
   };
 }
 
@@ -63,12 +63,12 @@ inline SkyPreset nightPreset()
         .direction = { -0.35f, 0.40f, 1.0f },
         .color = { 0.90f, 0.92f, 1.0f },
         .angularRadiusDegrees = 1.5f,
-        .glowIntensity = 0.12f,
+        .glowIntensity = 0.014f,
         .glowFalloff = 80.0f
       },
       .stars { .enabled = true }
     },
-    .light { .color = { 0.50f, 0.60f, 0.90f }, .ambient = 0.12f, .diffuse = 0.3f }
+    .light { .color = { 0.50f, 0.60f, 0.90f }, .ambient = 0.014f, .diffuse = 0.13f }
   };
 }
 
@@ -82,7 +82,7 @@ inline SkyPreset overcastPreset()
       .groundColor = { 0.42f, 0.43f, 0.44f },
       .horizonFalloff = 2.0f
     },
-    .light { .direction = { 0.1f, -1.0f, 0.1f }, .ambient = 0.6f, .diffuse = 0.2f }
+    .light { .direction = { 0.1f, -1.0f, 0.1f }, .ambient = 0.32f, .diffuse = 0.28f }
   };
 }
 
@@ -98,12 +98,12 @@ inline SkyPreset spacePreset()
         .enabled = true,
         .direction = { 0.30f, 0.35f, 1.0f },
         .angularRadiusDegrees = 0.7f,
-        .glowIntensity = 0.6f,
+        .glowIntensity = 0.2f,
         .glowFalloff = 600.0f
       },
       .stars { .enabled = true, .intensity = 1.5f, .density = 0.12f }
     },
-    .light { .ambient = 0.03f, .diffuse = 0.95f }
+    .light { .ambient = 0.002f, .diffuse = 0.96f }
   };
 }
 
@@ -121,12 +121,12 @@ inline SkyPreset alienPreset()
         .direction = { -0.30f, 0.35f, 1.0f },
         .color = { 0.35f, 0.75f, 0.70f },
         .angularRadiusDegrees = 8.0f,
-        .glowIntensity = 0.3f,
+        .glowIntensity = 0.12f,
         .glowFalloff = 20.0f
       },
       .stars { .enabled = true, .intensity = 0.7f }
     },
-    .light { .color = { 0.70f, 0.95f, 0.90f }, .ambient = 0.3f, .diffuse = 0.6f }
+    .light { .color = { 0.70f, 0.95f, 0.90f }, .ambient = 0.073f, .diffuse = 0.71f }
   };
 }
 

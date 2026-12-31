@@ -330,9 +330,13 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
 ## Lighting space
 
 `EngineConfig::Rendering::lightingSpace` (`utilities/LightingSpace.h`), chosen at startup, says what the scene's values
-are. `display`, the default, converts nothing: lights add up in the values the display takes. It is the older look, kept
-for one release. `linear` decodes sRGB inputs on the way in, lights and blends in linear light, and encodes once, at
-the end of the final pass (`tonemapToDisplay`, `post/Tonemap.glsl`).
+are. `linear`, the default, decodes sRGB inputs on the way in, lights and blends in linear light, and encodes once, at
+the end of the final pass (`tonemapToDisplay`, `post/Tonemap.glsl`). `display` converts nothing: lights add up in the
+values the display takes. It is the older look, kept for one release.
+
+A scene tuned for `display` looks washed out in `linear`, since its light intensities are linear factors there. An
+ambient intensity `a` and a full light `a + d` that showed those values on white show them again as
+`linearFromSrgb(a)` and `linearFromSrgb(a + d)`: 0.1 becomes 0.01, 0.2 becomes 0.033 and 0.5 becomes 0.21.
 
 | Input | In the `linear` space |
 |-------|-----------------------|

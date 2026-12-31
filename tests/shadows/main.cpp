@@ -946,15 +946,15 @@ void setupScene(const vke::VulkanEngine& renderer,
     objects.push_back(pillar);
   }
 
-  lights.push_back(renderer.getLightingManager()->createSpotLight({0, -3.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.1f, 0.5f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createSpotLight({0, -3.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.01f, 0.4f, 1.0f));
 
-  lights.push_back(renderer.getLightingManager()->createSpotLight({5.0f, 3.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.5f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createSpotLight({5.0f, 3.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.35f, 1.0f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, -5.0f}, {0.5f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, -5.0f}, {0.5f, 0.5f, 1.0f}, 0, 0.35f, 1.0f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.5f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.35f, 1.0f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.35f, 1.0f));
 
   if (lightRange != 0.0f)
   {
@@ -969,7 +969,7 @@ void setupScene(const vke::VulkanEngine& renderer,
     // Travels down (-y is toward the floor here) and slants toward +x and +z. It has no range, so it is added after the
     // range above. Its cascades follow the camera out to the shadow distance.
     const auto sunLight = renderer.getLightingManager()->createDirectionalLight(
-      sunDirection, { 1.0f, 1.0f, 0.95f }, 0.0f, 0.6f, 0.5f);
+      sunDirection, { 1.0f, 1.0f, 0.95f }, 0.0f, 0.32f, 0.21f);
     const auto directionalLight = std::dynamic_pointer_cast<vke::DirectionalLight>(sunLight);
 
     if (cascades != 0)

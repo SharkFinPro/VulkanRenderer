@@ -372,7 +372,7 @@ namespace large {
       }
 
       m_light = m_renderer.getLightingManager()->createPointLight({ 52.0f, 45.0f, 52.0f }, { 1.0f, 0.95f, 0.9f },
-                                                                  0.25f, 0.8f, 0.2f);
+                                                                  0.051f, 1.07f, 0.2f);
     }
 
     void run()

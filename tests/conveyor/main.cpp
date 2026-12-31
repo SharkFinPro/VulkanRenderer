@@ -250,7 +250,7 @@ namespace {
     scene.mirror->setReflectivity(1.0f);
 
     scene.light = renderer.getLightingManager()->createDirectionalLight({ 0.2f, -1.0f, 0.5f }, { 1, 1, 1 },
-                                                                        0.6f, 0.4f, 0.0f);
+                                                                        0.32f, 0.68f, 0.0f);
 
     return scene;
   }
