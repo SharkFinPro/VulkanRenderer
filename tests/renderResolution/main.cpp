@@ -67,6 +67,22 @@ namespace {
     check(!renderImagesStale({ 1280, 720 }, { 0, 0 }, { .scale = 0.5f }), "no images");
   }
 
+  void testMaxDimension()
+  {
+    check(isExtent(limitExtent({ 16384, 100 }, 16384), 16384, 100), "the largest side fits");
+    check(isExtent(limitExtent({ 20000, 100 }, 16384), 16384, 82), "too wide keeps the aspect ratio");
+    check(isExtent(limitExtent({ 100, 20000 }, 16384), 82, 16384), "too tall keeps the aspect ratio");
+    check(isExtent(limitExtent({ 4000000000u, 1 }, 16384), 16384, 1), "at least one pixel");
+    check(isExtent(renderExtent({ 40000, 40000 }, { .scale = 0.5f }, 16384), 16384, 16384), "after the scale");
+    check(isExtent(renderExtent({ 20000, 100 }, { .scale = 0.5f }, 16384), 10000, 50), "the scaled size fits");
+    check(!renderImagesStale({ 20000, 100 }, { 16384, 82 }, {}, 16384), "limited images are kept");
+
+    check(framebufferPixels(200.5f, 2.0f) == 401, "rounded down");
+    check(framebufferPixels(-1.0f, 1.0f) == 0, "no size below none");
+    check(framebufferPixels(std::numeric_limits<float>::max(), 2.0f) == std::numeric_limits<uint32_t>::max(),
+          "saturated");
+  }
+
   void testRules()
   {
     check(isValidRenderResolution({}), "the default");
@@ -87,6 +103,7 @@ int main()
   testScale();
   testTargetHeight();
   testStaleImages();
+  testMaxDimension();
   testRules();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " checks passed\n";

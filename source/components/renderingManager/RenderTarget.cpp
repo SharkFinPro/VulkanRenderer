@@ -307,6 +307,23 @@ namespace vke {
     return m_extent;
   }
 
+  void RenderTarget::keepImage(const uint32_t slot,
+                               const vk::Extent2D shownExtent)
+  {
+    m_keptImage = slot;
+    m_keptShownExtent = shownExtent;
+  }
+
+  std::optional<uint32_t> RenderTarget::getKeptImage(const vk::Extent2D shownExtent) const
+  {
+    return m_keptShownExtent == shownExtent ? m_keptImage : std::nullopt;
+  }
+
+  void RenderTarget::restartExposure()
+  {
+    m_exposureBuffersZeroed = false;
+  }
+
   void RenderTarget::setBloomWanted(const bool wanted)
   {
     if (!wanted)
@@ -496,6 +513,7 @@ namespace vke {
 
     m_outlineMaskImageResources.clear();
 
+    m_keptImage.reset();
     m_extent = vk::Extent2D {};
   }
 
@@ -1216,6 +1234,9 @@ namespace vke {
 
   void RenderTarget::recreateSceneAttachments()
   {
+    // Drawn with the old sample count
+    m_keptImage.reset();
+
     m_logicalDevice->retireFromPreviousFrame(std::make_shared<std::vector<ImageResource>>(
       std::exchange(m_offscreenColorImageResources, {})));
     m_logicalDevice->retireFromPreviousFrame(std::make_shared<std::vector<ImageResource>>(

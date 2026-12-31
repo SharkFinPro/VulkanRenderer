@@ -736,6 +736,7 @@ namespace vke {
 
     // Counts updateSceneData calls, the frames the objects' transform histories are stamped with
     uint64_t m_sceneFrame = 0;
+    uint64_t m_renderedSceneFrame = 0;
 
     // Whether some rendered view of this frame records a velocity prepass, as its RenderInfo::velocity said: only then
     // are the previous models written, in the object table's second buffer

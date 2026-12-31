@@ -79,6 +79,17 @@ namespace vke {
     // 0 x 0 while it has no images. It must not be rendered or shown then, since its sets name none.
     [[nodiscard]] vk::Extent2D getExtent() const;
 
+    // Records that a submitted frame left its finished image, shown at shownExtent, in the slot's display image
+    void keepImage(uint32_t slot,
+                   vk::Extent2D shownExtent);
+
+    // The slot whose display image can still be shown at shownExtent. None before keepImage, once the images or the
+    // scene pass's sample count have changed, or for another shown size.
+    [[nodiscard]] std::optional<uint32_t> getKeptImage(vk::Extent2D shownExtent) const;
+
+    // The next exposure pass starts from its own measurement, as a new target's first does
+    void restartExposure();
+
     // Has the bloom images exactly while the view wants them (bloomActive): builds them the first time it does, and
     // hands them to the device's deferred destruction queue when it stops. Before the frame is recorded, since
     // recording binds their sets. The target must be sized to build them.
@@ -258,6 +269,9 @@ namespace vke {
     bool m_deferred = false;
 
     vk::Extent2D m_extent{0, 0};
+
+    std::optional<uint32_t> m_keptImage;
+    vk::Extent2D m_keptShownExtent{0, 0};
 
     // Depth, plus stencil when the depth format has it
     vk::ImageAspectFlags m_depthAspectMask;

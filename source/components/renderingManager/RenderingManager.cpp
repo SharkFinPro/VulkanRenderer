@@ -38,6 +38,8 @@
 #include "renderer3D/MousePicker.h"
 #include "utilities/Frustum.h"
 #include <glm/matrix.hpp>
+#include <imgui.h>
+#include <imgui_internal.h>
 #include <vulkan/vulkan_raii.hpp>
 #include <algorithm>
 #include <array>
@@ -150,6 +152,7 @@ namespace vke {
     requireActive("RenderingManager::doRendering");
 
     measureFrameSeconds();
+    ++m_frameIndex;
 
     // Before the views are laid out, which creates images with the count
     updateSampleCountForFrame(*pipelineManager, *lightingManager);
@@ -242,7 +245,7 @@ namespace vke {
   {
     requireActive("RenderingManager::createView");
 
-    if (m_layingOutViews)
+    if (isViewListLocked())
     {
       throw std::logic_error("RenderingManager::createView: called while views are laid out (from an overlay)");
     }
@@ -272,13 +275,14 @@ namespace vke {
     auto view = std::make_shared<View>(m_logicalDevice, std::move(config), slot, *m_commandPool, m_renderTargetLayouts);
 
     m_views.push_back(view);
+    m_hasApplicationViews = m_hasApplicationViews || view->getPresentation() == ViewPresentation::application;
 
     return view;
   }
 
   void RenderingManager::destroyView(const std::shared_ptr<View>& view)
   {
-    if (m_layingOutViews)
+    if (isViewListLocked())
     {
       throw std::logic_error("RenderingManager::destroyView: called while views are laid out (from an overlay)");
     }
@@ -301,12 +305,7 @@ namespace vke {
     // Frames in flight may still use the view's images, so they are retired rather than destroyed
     destroyedView->retireRenderTarget();
 
-    destroyedView->m_isFocused = false;
-    destroyedView->m_isHovered = false;
-    destroyedView->m_ownsRightDrag = false;
-    destroyedView->m_extent = vk::Extent2D{};
-    destroyedView->m_shownExtent = vk::Extent2D{};
-    destroyedView->m_rect = {};
+    destroyedView->clearLayout();
 
     destroyedView->shutdown();
   }
@@ -565,15 +564,36 @@ namespace vke {
     {
       if (view->getPresentation() == ViewPresentation::mainWindow)
       {
-        renderGuiMainWindowView(*view);
+        renderGuiMainWindowView(*view, currentFrame);
       }
-      else
+      else if (view->getPresentation() == ViewPresentation::imGuiWindow)
       {
         renderGuiWindowView(*view, currentFrame);
       }
     }
 
+    if (m_hasApplicationViews)
+    {
+      // After the others, whose overlays may place one
+      for (const auto& view : m_views)
+      {
+        if (view->getPresentation() == ViewPresentation::application)
+        {
+          layOutApplicationView(*view, currentFrame);
+        }
+      }
+
+      resolveViewImagePlaceholders();
+    }
+
     releaseHiddenViewImages();
+  }
+
+  bool RenderingManager::isViewListLocked() const
+  {
+    return m_layingOutViews || std::ranges::any_of(m_views, [](const std::shared_ptr<View>& view) {
+      return view->m_runningOverlay;
+    });
   }
 
   void RenderingManager::releaseHiddenViewImages() const
@@ -588,9 +608,10 @@ namespace vke {
   }
 
   bool RenderingManager::resizeView(View& view,
-                                    const vk::Extent2D shown) const
+                                    const vk::Extent2D shown,
+                                    const uint32_t currentFrame) const
   {
-    const vk::Extent2D extent = renderExtent(shown, view.m_resolution);
+    const vk::Extent2D extent = renderExtent(shown, view.m_resolution, view.getMaxImageDimension());
     const bool sized = view.resizeRenderTarget(extent);
 
     if (sized)
@@ -601,30 +622,48 @@ namespace vke {
     view.m_extent = sized ? extent : vk::Extent2D {};
     view.m_shownExtent = sized ? shown : vk::Extent2D {};
 
+    const std::optional<uint32_t> kept = sized ? view.m_renderTarget->getKeptImage(shown) : std::nullopt;
+
+    const bool picks = viewTakesPick(view.m_isHovered, m_renderer3D->getMousePicker()->hasActiveRequest());
+
+    view.m_renderNow = sized && viewNeedsRender(view.m_rendering, view.m_requestedFrames, kept.has_value(), picks);
+    view.m_shownSlot = view.m_renderNow ? currentFrame : kept.value_or(currentFrame);
+
+    // Here rather than once rendered, so a request made later in the frame, from an overlay, is kept for the next
+    if (view.m_renderNow && view.m_requestedFrames > 0)
+    {
+      --view.m_requestedFrames;
+    }
+
     return sized;
   }
 
-  void RenderingManager::renderGuiMainWindowView(View& view)
+  float RenderingManager::pixelsPer2DUnit(const float framebufferScale) const
+  {
+    // The 2D pass works in the main window's logical units (its pixels over its content scale). The main window's
+    // framebuffer scale converts ImGui units there to pixels, so a view detached to a display with another
+    // density still gets 2D content at the same size.
+    return framebufferScale * m_window->getContentScale() / ImGui::GetMainViewport()->FramebufferScale.x;
+  }
+
+  void RenderingManager::renderGuiMainWindowView(View& view,
+                                                 const uint32_t currentFrame)
   {
     const vk::Extent2D extent = m_swapChain->getExtent();
 
-    if (extent.width == 0 || extent.height == 0 || !resizeView(view, extent))
+    view.m_isHovered = !ImGui::GetIO().WantCaptureMouse;
+
+    if (extent.width == 0 || extent.height == 0 || !resizeView(view, extent, currentFrame))
     {
-      view.m_extent = vk::Extent2D{};
-      view.m_shownExtent = vk::Extent2D{};
-      view.m_rect = ViewRect{};
-      view.m_isFocused = false;
-      view.m_isHovered = false;
-      view.m_ownsRightDrag = false;
+      view.clearLayout();
       return;
     }
 
     view.m_pixelsPer2DUnit = m_window->getContentScale();
 
-    view.m_isFocused = !ImGui::GetIO().WantCaptureMouse;
-    view.m_isHovered = view.m_isFocused;
+    view.m_isFocused = view.m_isHovered;
 
-    updateViewRightDrag(view, view.m_isHovered);
+    view.updateRightDrag(view.m_isHovered);
 
     // A drag that leaves the view for a window keeps the keyboard moving the camera, as with a window view.
     view.m_isFocused = view.m_isFocused || view.m_ownsRightDrag;
@@ -657,12 +696,7 @@ namespace vke {
     // Collapsed, or a dock tab that isn't in front: no items are submitted, so the view has no image and isn't rendered
     if (!ImGui::Begin(view.getName().c_str()))
     {
-      view.m_isFocused = false;
-      view.m_isHovered = false;
-      view.m_ownsRightDrag = false;
-      view.m_extent = vk::Extent2D{};
-      view.m_shownExtent = vk::Extent2D{};
-      view.m_rect = ViewRect{};
+      view.clearLayout();
       ImGui::End();
       return;
     }
@@ -682,12 +716,9 @@ namespace vke {
       .height = static_cast<uint32_t>(std::max(0.0f, contentRegionAvailable.y * framebufferScale.y))
     };
 
-    // The 2D pass works in the main window's logical units (its pixels over its content scale). The main window's
-    // framebuffer scale converts ImGui units there to pixels, so a view detached to a display with another
-    // density still gets 2D content at the same size.
-    view.m_pixelsPer2DUnit = framebufferScale.x * m_window->getContentScale() / ImGui::GetMainViewport()->FramebufferScale.x;
+    view.m_pixelsPer2DUnit = pixelsPer2DUnit(framebufferScale.x);
 
-    if (currentExtent.width == 0 || currentExtent.height == 0 || !resizeView(view, currentExtent))
+    if (currentExtent.width == 0 || currentExtent.height == 0 || !resizeView(view, currentExtent, currentFrame))
     {
       view.m_extent = vk::Extent2D{};
       view.m_shownExtent = vk::Extent2D{};
@@ -710,11 +741,11 @@ namespace vke {
     };
 
     // A set the view owns, so views don't use up ImGui's fixed descriptor pool
-    const auto offscreenImageDescriptorSet = view.m_renderTarget->getImGuiImageDescriptorSet(currentFrame);
+    const auto offscreenImageDescriptorSet = view.m_renderTarget->getImGuiImageDescriptorSet(view.m_shownSlot);
 
     ImGui::Image(static_cast<ImTextureRef>(offscreenImageDescriptorSet), contentRegionAvailable);
 
-    updateGuiWindowViewInput(view);
+    view.updateImageInput();
 
     if (view.m_overlay)
     {
@@ -724,54 +755,66 @@ namespace vke {
     ImGui::End();
   }
 
-  void RenderingManager::updateGuiWindowViewInput(View& view)
+  void RenderingManager::layOutApplicationView(View& view,
+                                               const uint32_t currentFrame)
   {
-    const ImVec2 imagePos(view.m_rect.x, view.m_rect.y);
-    const ImVec2 imageSize(view.m_rect.width, view.m_rect.height);
-
-    // An image isn't an interactive item, so a left press on it counts as a press on the window's body, which moves
-    // the window once it is undocked. A button over the image takes the press instead. Overlap is allowed so items an
-    // application submits from the overlay, over the view, still receive the mouse.
-    ImGui::SetCursorScreenPos(imagePos);
-    ImGui::SetNextItemAllowOverlap();
-    ImGui::InvisibleButton("##viewImage", imageSize);
-
-    // The image rather than the window: a press on a floating view's title bar or border, or on an item an
-    // application drew over the view (which takes hover from this overlapping button), is not a camera drag.
-    const bool imageHovered = ImGui::IsItemHovered();
-
-    // While the button holds the mouse it is the active item, which would otherwise stop the window counting as
-    // hovered for the rest of a drag over the view, including the frame it is released on (the check at the top of
-    // this function still saw it active).
-    if (ImGui::IsItemActive() || ImGui::IsItemDeactivated())
+    if (view.m_placedFrame != ImGui::GetFrameCount())
     {
-      view.m_isHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+      view.clearLayout();
+      return;
     }
 
-    // ImGui focuses a window on a left press only, so a right press has to focus the view itself for the keyboard to
-    // move the camera along with the drag.
-    if (updateViewRightDrag(view, imageHovered))
+    const vk::Extent2D shown {
+      .width = framebufferPixels(view.m_rect.width, view.m_placedScaleX),
+      .height = framebufferPixels(view.m_rect.height, view.m_placedScaleY)
+    };
+
+    if (shown.width == 0 || shown.height == 0 || !resizeView(view, shown, currentFrame))
     {
-      ImGui::SetWindowFocus();
-      view.m_isFocused = true;
+      view.clearLayout();
+      return;
     }
+
+    view.m_pixelsPer2DUnit = pixelsPer2DUnit(view.m_placedScaleX);
   }
 
-  bool RenderingManager::updateViewRightDrag(View& view,
-                                             const bool pressStartsDrag)
+  void RenderingManager::resolveViewImagePlaceholders() const
   {
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+    std::array<ImTextureID, ViewMask::s_maxViews> images {};
+
+    for (const auto& view : m_views)
     {
-      view.m_ownsRightDrag = pressStartsDrag;
-      return view.m_ownsRightDrag;
+      if (view->getPresentation() == ViewPresentation::application && view->m_extent.width != 0)
+      {
+        const vk::DescriptorSet set = view->m_renderTarget->getImGuiImageDescriptorSet(view->m_shownSlot);
+
+        images[view->m_slot] = static_cast<ImTextureRef>(set).GetTexID();
+      }
     }
 
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Right))
+    // Every window's list, rather than pointers kept from drawImage, which would not cover a destroyed view
+    for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
     {
-      view.m_ownsRightDrag = false;
-    }
+      for (ImDrawCmd& command : window->DrawList->CmdBuffer)
+      {
+        const auto slot = command.TexRef._TexData ? std::nullopt : viewImagePlaceholderSlot(command.TexRef._TexID);
 
-    return false;
+        if (!slot)
+        {
+          continue;
+        }
+
+        if (images[*slot])
+        {
+          command.TexRef._TexID = images[*slot];
+          continue;
+        }
+
+        // The backend binds a command's texture even when it draws nothing, so it gets one that exists
+        command.TexRef = ImGui::GetIO().Fonts->TexRef;
+        command.ElemCount = 0;
+      }
+    }
   }
 
   void RenderingManager::setMultisampling(const Multisampling multisampling)
@@ -1008,15 +1051,23 @@ namespace vke {
 
     for (const auto& view : m_views)
     {
-      const bool rendered = view->m_extent.width != 0 && view->m_extent.height != 0;
+      const bool shown = view->m_extent.width != 0 && view->m_extent.height != 0;
+      const bool rendered = shown && view->m_renderNow;
 
       const RayTracedChoice rayChoice = rendered && m_rayTracingEnabled
         ? chooseViewRayTracedPath(*view, lightingManager)
         : RayTracedChoice {};
 
-      // Before anything is recorded, since recording binds the sets of the bloom, the velocity and the G-buffer
-      if (view->m_renderTarget)
+      // Before anything is recorded, since recording binds the sets of the bloom, the velocity and the G-buffer. A view
+      // that keeps its image keeps the rest too, for the frame it is next asked for.
+      if (view->m_renderTarget && (rendered || !shown))
       {
+        if (rendered && viewRenderedAfterGap(view->m_rendering, view->m_lastRenderedFrame, m_frameIndex))
+        {
+          view->resetMotionHistory();
+          view->m_renderTarget->restartExposure();
+        }
+
         prepareViewTarget(*view, rendered, rayChoice.path);
       }
 
@@ -1994,6 +2045,13 @@ namespace vke {
     });
 
     m_frameScheduler->submitOffscreenCommandBuffer(m_offscreenCommandBuffer->getCommandBuffer());
+
+    for (View* view : m_renderedViews)
+    {
+      view->m_renderTarget->keepImage(currentFrame, view->m_shownExtent);
+      view->m_lastRenderedFrame = m_frameIndex;
+      ++view->m_renderedFrameCount;
+    }
   }
 
   void RenderingManager::updateLighting(LightingManager& lightingManager,
@@ -2193,7 +2251,7 @@ namespace vke {
         pipelineManager->bindGraphicsPipelineDescriptorSet(
           renderInfo.commandBuffer,
           PipelineType::offscreenToSwapchain,
-          (*mainWindowView)->m_renderTarget->getOffscreenImageDescriptorSet(currentFrame),
+          (*mainWindowView)->m_renderTarget->getOffscreenImageDescriptorSet((*mainWindowView)->m_shownSlot),
           0
         );
 

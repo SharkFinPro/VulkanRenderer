@@ -64,6 +64,9 @@ namespace vke {
     // result in the callback. Throws std::invalid_argument for an empty callback.
     void requestPick(PickCallback callback);
 
+    // Whether the frame being rendered has a request to take
+    [[nodiscard]] bool hasActiveRequest() const;
+
     // Whether the cursor was over the picking view's image in the most recently rendered frame, whether or not anything pickable
     // was submitted. False after a frame that never reached the picking pass (zero-sized scene, abandoned frame). It
     // describes a newer frame than getPickResult, so a pick can still be reported for a moment after this turns false.

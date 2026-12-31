@@ -95,7 +95,7 @@
   reports it as `GpuCapabilities`. `LogicalDevice` owns the deferred destruction queue (resources the GPU may still use are retired,
   never destroyed in place, so destroying one never idles the device) and pooled device memory.
 - **Rendering.** `RenderingManager` renders the application's `View`s (created and destroyed at runtime; the engine
-  creates none) offscreen, each in an ImGui window or filling the main window, plus the swapchain pass, and delegates to
+  creates none) offscreen, in ImGui windows, the app's or the main one, plus the swapchain pass, and delegates to
   `Renderer3D` and `Renderer2D`. Every pass reads objects from one per-frame scene set and draws sorted, culled,
   instanced runs; a view lights its objects and volume surfaces deferred unless set to forward, and optional ray
   tracing composites into the same pass. `FrameScheduler` owns all frame synchronization (one timeline semaphore).

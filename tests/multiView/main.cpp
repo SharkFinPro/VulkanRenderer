@@ -1,5 +1,7 @@
 #include "../common/gui.h"
 #include "../common/testConfig.h"
+#include "applicationInput.h"
+#include "applicationView.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Model.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -41,6 +43,11 @@
 // preview and the preview's to the preview alone (view masks). The cube stands between the scene's light and a scene
 // cube, so --no-masks, which submits everything to every view as the control to compare with, shows it casting a
 // shadow there and lit by both lights.
+//
+// --application-view adds an on request view the app places in a panel of its own (applicationView.h) in place of the
+// views panel. With --script it checks how many frames render it through requests, hiding, resizing and sample count
+// changes, then how two such views in one window answer a mouse it plays into ImGui (applicationInput.h), and exits
+// non-zero on a wrong answer.
 
 namespace {
 
@@ -50,6 +57,7 @@ namespace {
     bool script = false;
     bool preview = false;
     bool noMasks = false;
+    bool applicationView = false;
   };
 
   Options parseOptions(const int argc,
@@ -66,6 +74,7 @@ namespace {
       options.script = options.script || arg == "--script";
       options.preview = options.preview || arg == "--preview";
       options.noMasks = options.noMasks || arg == "--no-masks";
+      options.applicationView = options.applicationView || arg == "--application-view";
     }
 
     return options;
@@ -520,7 +529,7 @@ namespace {
                    std::optional<Preview>& preview,
                    const int frame)
   {
-    if (options.mainWindow)
+    if (options.mainWindow || options.applicationView)
     {
       return;
     }
@@ -537,6 +546,26 @@ namespace {
     {
       runResizePhase(renderer, state.extraViews, state.nextNumber, state.resizeStatistics, state.resizeName, frame);
       runDestroyPhase(renderer, state.nextNumber, frame);
+    }
+  }
+
+  // The application view's checks, then those of its input
+  void updateApplicationViews(vke::VulkanEngine& renderer,
+                              const std::shared_ptr<vke::View>& mainView,
+                              const std::shared_ptr<vke::RenderObject>& object,
+                              std::optional<ApplicationView>& view,
+                              std::optional<ApplicationInput>& input)
+  {
+    if (view && !view->update())
+    {
+      view->finish();
+      view.reset();
+      input.emplace(renderer, mainView, object);
+    }
+
+    if (input && !input->update())
+    {
+      renderer.getWindow()->close();
     }
   }
 
@@ -575,6 +604,14 @@ namespace {
       preview = createPreview(renderer, options.noMasks);
     }
 
+    std::optional<ApplicationView> applicationView;
+    std::optional<ApplicationInput> applicationInput;
+
+    if (options.applicationView)
+    {
+      applicationView.emplace(renderer, mainView, objects.front().object, options.script);
+    }
+
     const SubmissionMasks masks = chooseMasks(options, preview);
     ViewsState state;
     int frame = 0;
@@ -585,7 +622,9 @@ namespace {
 
       updateViews(renderer, options, state, preview, frame);
 
-      if (options.script && frame == scriptEndFrame)
+      updateApplicationViews(renderer, mainView, objects.front().object, applicationView, applicationInput);
+
+      if (options.script && !options.applicationView && frame == scriptEndFrame)
       {
         endScript(renderer, state.resizeStatistics);
       }

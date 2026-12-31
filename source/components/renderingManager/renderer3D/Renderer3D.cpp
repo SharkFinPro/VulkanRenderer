@@ -648,8 +648,13 @@ namespace vke {
                                    const uint32_t currentFrame,
                                    const size_t objectCount)
   {
-    // Counted whether or not a view records velocity, so a gap in the frames is one the histories see
-    ++m_sceneFrame;
+    // Foliage, like the objects and volume surfaces, shows no motion over frames that rendered no view
+    if (m_sceneFrame != m_renderedSceneFrame + 1)
+    {
+      m_previousFoliageTime = m_foliageTime;
+    }
+
+    m_renderedSceneFrame = m_sceneFrame;
 
     m_velocityActive = std::ranges::any_of(views, [](const RenderInfo& view) { return view.velocity; });
 
@@ -2439,6 +2444,9 @@ namespace vke {
     m_swordfernsToRender.clear();
 
     advanceFoliageTime(now);
+
+    // Counted whether or not a view rendered, so a gap in the frames is one the histories see
+    ++m_sceneFrame;
 
     m_volumeSurfacesToRender.clear();
     m_volumeOutlines.clear();

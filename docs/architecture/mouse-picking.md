@@ -61,6 +61,9 @@ other is picked only where its front faces draw.
   carries over frames that never reach the readback) and calls the callback once from `resolveReadback`, inside
   `render()`, with the `PickResult` or `nullopt` (empty space, cursor off the scene, nothing pickable, a frame that
   could not pick).
+- An idle [on request view](rendering.md#rendering-on-request) under the cursor renders to take an active request; with
+  the cursor over none, the request waits for a frame that renders one. Continuous flags and `getPickResult()` update
+  only in frames a view renders.
 - Requests work in both modes, and only pickable submissions count (`renderPickableObject` or a non-null flag for
   render objects, a non-null flag for volume surfaces).
 - In `onRequest` mode flags and `getPickResult()` only update for frames that picked, so the callback is the way to

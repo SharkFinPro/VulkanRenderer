@@ -282,6 +282,11 @@ namespace vke {
 
     double m_volumeMeshMilliseconds = 0.0;
 
+    // Counts doRendering calls
+    uint64_t m_frameIndex = 0;
+    // Set by the first application view, whose placeholders may outlive it in a draw list
+    bool m_hasApplicationViews = false;
+
     // The seconds since the previous doRendering, at most a quarter of a second, 0 for the first
     std::chrono::steady_clock::time_point m_lastFrameStart;
     bool m_hasLastFrame = false;
@@ -303,29 +308,39 @@ namespace vke {
                                 const std::shared_ptr<LightingManager>& lightingManager,
                                 uint32_t currentFrame);
 
-    // Starts the view's right-button drag on a press when pressStartsDrag, and ends it on release. Returns whether a drag
-    // started this frame.
-    static bool updateViewRightDrag(View& view,
-                                    bool pressStartsDrag);
-
-    // Lays out every view: the ImGui window of each imGuiWindow view and the main window view's input and overlay.
+    // Lays out every view: the ImGui window of each imGuiWindow view, the main window view's input and overlay, and
+    // then the images the application placed.
     void renderGuiViews(uint32_t currentFrame);
 
     // Releases the images of views not laid out this frame whose resolution has changed
     void releaseHiddenViewImages() const;
 
-    void renderGuiMainWindowView(View& view);
+    void renderGuiMainWindowView(View& view,
+                                 uint32_t currentFrame);
 
     void renderGuiWindowView(View& view,
                              uint32_t currentFrame);
 
-    // Draws the button over the view's image that takes its mouse presses, and updates the view's hover, focus and drag
-    void updateGuiWindowViewInput(View& view);
+    // Sizes a view the application placed in this ImGui frame, and hides one it did not
+    void layOutApplicationView(View& view,
+                               uint32_t currentFrame);
+
+    // Puts the views' descriptor sets in place of the placeholders in ImGui's draw lists, and draws nothing where there
+    // is no image (a hidden or destroyed view). Every frame whose ImGui draws are recorded passes here first.
+    void resolveViewImagePlaceholders() const;
+
+    // Shown pixels per unit of the 2D pass's coordinate space, in a window of this framebuffer scale
+    [[nodiscard]] float pixelsPer2DUnit(float framebufferScale) const;
+
+    // Whether a view is running its overlay, or the views are being laid out, when the list must not change
+    [[nodiscard]] bool isViewListLocked() const;
 
     // Gives the view's target images of the size rendered for the shown one, which is not zero, without idling the device
-    // (View::resizeRenderTarget). Returns whether the view can be rendered, which it can't without memory for them.
+    // (View::resizeRenderTarget), and decides whether this frame renders it or shows the image it has. Returns whether
+    // the view can be shown, which it can't without memory for its images.
     [[nodiscard]] bool resizeView(View& view,
-                                  vk::Extent2D shown) const;
+                                  vk::Extent2D shown,
+                                  uint32_t currentFrame) const;
 
     void recordOffscreenCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
                                       const std::shared_ptr<LightingManager>& lightingManager,
@@ -359,7 +374,7 @@ namespace vke {
     void updateLighting(LightingManager& lightingManager,
                         uint32_t currentFrame);
 
-    // Fills m_renderedViews and m_viewInfos with the views that have area this frame; returns whether there are any.
+    // Fills m_renderedViews and m_viewInfos with the views this frame renders; returns whether there are any.
     [[nodiscard]] bool collectRenderedViews(uint32_t currentFrame,
                                             const LightingManager& lightingManager);
 
