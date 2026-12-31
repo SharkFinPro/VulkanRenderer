@@ -137,14 +137,22 @@ namespace vke {
     m_pick.reset();
   }
 
-  void MousePicker::clearObjectsToMousePick()
+  void MousePicker::clearObjectsToMousePick(const uint32_t keptPicks)
   {
     m_candidates.clear();
 
     m_pickRequests.promote();
 
-    // Ids restart at 1 each frame
-    m_picks.clear();
+    // Ids restart after the batches' each frame
+    m_picks.truncate(keptPicks);
+  }
+
+  void MousePicker::shiftCandidateIds(const uint32_t shift)
+  {
+    for (PickCandidate& candidate : m_candidates)
+    {
+      candidate.id += shift;
+    }
   }
 
   void MousePicker::setViewportExtent(const vk::Extent2D viewportExtent)

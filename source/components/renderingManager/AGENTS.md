@@ -1,10 +1,9 @@
 # AGENTS.md - Rendering
 
-What a change in this folder must keep. The full notes are in [rendering.md](../../../docs/architecture/rendering.md)
-and [mouse-picking.md](../../../docs/architecture/mouse-picking.md); the present mode and frame rate cap are in
-[frame-pacing.md](../../../docs/architecture/frame-pacing.md).
-
-Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.md),
+Full notes: [rendering.md](../../../docs/architecture/rendering.md),
+[mouse-picking.md](../../../docs/architecture/mouse-picking.md),
+[frame-pacing.md](../../../docs/architecture/frame-pacing.md) (present mode, frame rate cap),
+[lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.md),
 [volume-surfaces.md](../../../docs/architecture/volume-surfaces.md),
 [imgui-and-windows.md](../../../docs/architecture/imgui-and-windows.md).
 
@@ -44,14 +43,15 @@ Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.m
 - All frame synchronization goes through `FrameScheduler`: one timeline semaphore; binary semaphores only for WSI
   acquire/present. Barriers are Synchronization2 through `CommandBuffer::pipelineBarrier`.
 - Mouse picking never waits on the GPU: the readback is read when its frame-in-flight slot comes around again. Keep
-  pick request bookkeeping in the header-only `PickRequests.h` (headless test `pickRequests`), and draw-run building
-  in `DrawRun.cpp` (headless test `drawRuns`), free of Vulkan. So is which casters the ray tracer's static shadow BLAS
-  holds (`StaticShadowSet.h`, headless test `staticShadowSet`).
+  pick request bookkeeping in `PickRequests.h` (headless test `pickRequests`), draw-run building in `DrawRun.cpp`
+  (`drawRuns`) and the static shadow BLAS's caster choice in `StaticShadowSet.h` (`staticShadowSet`) free of Vulkan.
+- Read the submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids for retained
+  batches ([rendering.md](../../../docs/architecture/rendering.md#submitting-objects)).
 - `RenderingManager`, `Renderer2D`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class
   that owns Vulkan objects and that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D`
   member that owns Vulkan objects goes in its `destroyVulkanObjects()` in reverse order of creation.
-- A view's rect, overlay and cursor are in ImGui units; offscreen images are in framebuffer pixels. Don't mix them.
-- A new pass gets a `GpuProfileScope` in its command buffer (which also labels the pass in captures) and a new CPU
+- A view's rect, overlay and cursor are in ImGui units; offscreen images are in framebuffer pixels.
+- A new pass gets a `GpuProfileScope` in its command buffer (which also labels it in captures) and a new CPU
   stage of the frame a `CpuProfileScope` (`wait` when it blocks); span names are string literals. The span lists in
   [profiling.md](../../../docs/architecture/profiling.md) change with them.
 - Scene-pass pipelines draw into `sceneColorFormat` (the `GraphicsPipelineOptions` default) and post passes into the

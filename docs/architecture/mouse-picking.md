@@ -13,7 +13,8 @@ and update it in the same change when that behavior moves. The pick request book
   so it never waits on the GPU and results arrive up to the frames in flight late (`canMousePick` describes the
   latest frame).
 - A submission records its id, object table slot and flag (`PickList.h`, headless test `objectSubmission`), and takes
-  no share of the object. What a pick can be reported as is the volume surfaces and the render objects the pick lists
+  no share of the object (retained batches, whose ids come first, do:
+  [submitting objects](rendering.md#submitting-objects)). What a pick can be reported as is the volume surfaces and the render objects the pick lists
   draw, those that may cover the pixel under the cursor (`Renderer3D::addPickCandidates`); the picker owns these, with
   the frame's readback, so one released after its frame is still reported.
 - Its lists hold only what may cover the pixel under the cursor (culled against the frustum of the 3x3 pixels around

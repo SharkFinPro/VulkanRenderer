@@ -29,7 +29,7 @@ namespace vke {
       if (flag)
       {
         *flag = false;
-        m_flags.push_back({ flag, target });
+        m_flags.push_back({ flag, target, static_cast<uint32_t>(m_slots.size()) });
       }
 
       return static_cast<uint32_t>(m_slots.size());
@@ -66,6 +66,42 @@ namespace vke {
       reserveFor(m_flags, additional);
     }
 
+    // Forgets the calls after the first count
+    void truncate(const size_t count)
+    {
+      m_slots.resize(count);
+
+      // In the order of their calls
+      while (!m_flags.empty() && m_flags.back().id > count)
+      {
+        m_flags.pop_back();
+      }
+    }
+
+    // Puts front's calls where the first count were, which moves the later ids by the difference in number and, but
+    // for s_noSlot, their slots by slotShift (modulo 2^32, so it may be a move down)
+    void replaceFront(const size_t count,
+                      const PickList& front,
+                      const uint32_t slotShift)
+    {
+      for (size_t i = count; i < m_slots.size(); ++i)
+      {
+        m_slots[i] += m_slots[i] == s_noSlot ? 0 : slotShift;
+      }
+
+      m_slots.erase(m_slots.begin(), m_slots.begin() + static_cast<std::ptrdiff_t>(count));
+      m_slots.insert(m_slots.begin(), front.m_slots.begin(), front.m_slots.end());
+
+      std::erase_if(m_flags, [count](const Flag& flag) { return flag.id <= count; });
+
+      for (Flag& flag : m_flags)
+      {
+        flag.id += static_cast<uint32_t>(front.size() - count);
+      }
+
+      m_flags.insert(m_flags.begin(), front.m_flags.begin(), front.m_flags.end());
+    }
+
     // By picking id - 1
     [[nodiscard]] std::span<const uint32_t> getSlots() const { return m_slots; }
 
@@ -84,6 +120,7 @@ namespace vke {
     struct Flag {
       bool* flag;
       const void* target;
+      uint32_t id;
     };
 
     template <typename T>

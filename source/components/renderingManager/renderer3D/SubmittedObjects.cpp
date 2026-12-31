@@ -1,7 +1,9 @@
 #include "SubmittedObjects.h"
+#include "ObjectBatch.h"
 #include "utilities/RequireArgument.h"
 #include <algorithm>
 #include <numeric>
+#include <optional>
 
 namespace vke {
 
@@ -84,28 +86,181 @@ namespace vke {
     }
   }
 
+  void SubmittedObjects::addBatch(const std::shared_ptr<ObjectBatch>& batch)
+  {
+    batch->resetFlags();
+
+    if (std::ranges::find(m_batches, batch) == m_batches.end())
+    {
+      m_batches.push_back(batch);
+    }
+  }
+
+  uint32_t SubmittedObjects::finish(PickList& picks,
+                                    const bool picking)
+  {
+    if (matchesPrefix(picking))
+    {
+      return 0;
+    }
+
+    const uint32_t oldSize = m_prefix.size;
+    const uint32_t oldPicks = m_prefix.picks;
+
+    saveOthers();
+    buildPrefix(picking);
+
+    // The calls add made after the prefix's stay, behind the new prefix's
+    picks.replaceFront(oldPicks, m_batchPicks, m_prefix.size - oldSize);
+
+    const uint32_t pickShift = m_prefix.picks - oldPicks;
+    appendOthers(pickShift);
+    ++m_rebuildCount;
+
+    return pickShift;
+  }
+
   void SubmittedObjects::clear()
   {
-    m_previousDistinct = m_hasDuplicates ? m_distinct : static_cast<uint32_t>(m_objects.size());
-    m_previousObjects.swap(m_objects);
+    const size_t others = m_objects.size() - m_prefix.size;
+    m_previousDistinct = m_hasDuplicates ? m_distinct : static_cast<uint32_t>(others);
 
-    m_objects.clear();
-    m_pipelineTypes.clear();
-    m_viewMasks.clear();
-    m_parameterIndices.clear();
-    m_inScene.clear();
-    m_pickIds.clear();
-    m_parameters.clear();
+    // Without a prefix the arrays trade places, which copies nothing
+    if (m_prefix.size == 0)
+    {
+      m_previousObjects.swap(m_objects);
+    }
+    else
+    {
+      m_previousObjects.assign(m_objects.begin() + m_prefix.size, m_objects.end());
+    }
+
+    cutToPrefix();
+    m_batches.clear();
+  }
+
+  bool SubmittedObjects::matchesPrefix(const bool picking) const
+  {
+    if (m_batches.size() != m_prefix.revisions.size())
+    {
+      return false;
+    }
+
+    // Without batches there is no prefix, whatever picking does
+    return m_batches.empty() ||
+           (picking == m_prefix.picking &&
+            std::ranges::equal(m_batches, m_prefix.revisions, {},
+                               [](const std::shared_ptr<ObjectBatch>& batch) { return batch->getRevision(); }));
+  }
+
+  void SubmittedObjects::saveOthers()
+  {
+    m_others.clear();
+    m_otherParameters.clear();
+    m_otherPickIds.assign(m_pickIds.begin() + m_prefix.size, m_pickIds.end());
+
+    for (size_t slot = m_prefix.size; slot < m_objects.size(); ++slot)
+    {
+      m_others.push_back({ .object = m_objects[slot], .pipelineType = m_pipelineTypes[slot],
+                           .viewMask = m_viewMasks[slot] });
+      m_otherParameters.push_back(m_parameters[m_parameterIndices[slot]]);
+    }
+
+    // Only once the parameters stay where they are
+    for (size_t i = 0; i < m_others.size(); ++i)
+    {
+      m_others[i].parameters = &m_otherParameters[i];
+    }
+  }
+
+  void SubmittedObjects::buildPrefix(const bool picking)
+  {
+    // Empty first, so that running out of memory half way leaves no prefix behind to trust
+    m_prefix.revisions.clear();
+    m_prefix.membership.clear();
+    m_prefix.size = 0;
+    m_prefix.traced = 0;
+    m_prefix.parameters = 1;
+    m_prefix.picks = 0;
+    m_prefix.forwardViews = ViewMask::none();
+    m_prefix.duplicates = false;
+    m_joinedViews.clear();
+    cutToPrefix();
+    m_previousDistinct = 0;
+    m_batchPicks.clear();
+
+    for (const std::shared_ptr<ObjectBatch>& batch : m_batches)
+    {
+      add(batch->getSubmissions(), picking ? &m_batchPicks : nullptr);
+    }
+
+    commitPrefix(picking);
+  }
+
+  void SubmittedObjects::commitPrefix(const bool picking)
+  {
+    // The new shares are taken before the old ones go
+    std::vector<std::shared_ptr<RenderObject>> shares;
+    shares.reserve(m_objects.size());
+
+    for (const std::shared_ptr<ObjectBatch>& batch : m_batches)
+    {
+      batch->appendShares(shares);
+      m_prefix.revisions.push_back(batch->getRevision());
+    }
+
+    m_prefix.shares.swap(shares);
+    m_prefix.picking = picking;
+    m_prefix.size = static_cast<uint32_t>(m_objects.size());
+    m_prefix.traced = static_cast<uint32_t>(m_tracedObjects.size());
+    m_prefix.parameters = static_cast<uint32_t>(m_parameters.size());
+    m_prefix.picks = static_cast<uint32_t>(m_batchPicks.size());
+    m_prefix.forwardViews = m_forwardSceneViews;
+    m_prefix.duplicates = m_hasDuplicates;
+
+    // The membership of the batches' objects is the one just built
+    std::swap(m_prefix.membership, m_membership);
+    m_membership.clear();
+    m_usesMembership = false;
+    m_hasDuplicates = false;
+  }
+
+  void SubmittedObjects::appendOthers(const uint32_t pickShift)
+  {
+    add(m_others, nullptr);
+
+    for (size_t i = 0; i < m_otherPickIds.size(); ++i)
+    {
+      m_pickIds[m_prefix.size + i] = m_otherPickIds[i] == 0 ? 0 : m_otherPickIds[i] + pickShift;
+    }
+  }
+
+  void SubmittedObjects::cutToPrefix()
+  {
+    m_objects.resize(m_prefix.size);
+    m_pipelineTypes.resize(m_prefix.size);
+    m_viewMasks.resize(m_prefix.size);
+    m_parameterIndices.resize(m_prefix.size);
+    m_inScene.resize(m_prefix.size);
+    m_pickIds.resize(m_prefix.size);
+    m_parameters.truncate(m_prefix.parameters);
 
     for (auto& [_, slots] : m_pipelineSlots)
     {
-      slots.clear();
+      // Ascending, so the prefix's lead
+      slots.erase(std::ranges::lower_bound(slots, m_prefix.size), slots.end());
     }
 
-    m_tracedObjects.clear();
-    m_tracedViewMasks.clear();
-    m_tracedPipelineTypes.clear();
-    m_forwardSceneViews = ViewMask::none();
+    for (auto joined = m_joinedViews.rbegin(); joined != m_joinedViews.rend(); ++joined)
+    {
+      m_tracedViewMasks[joined->first] = joined->second;
+    }
+
+    m_joinedViews.clear();
+    m_tracedObjects.resize(m_prefix.traced);
+    m_tracedViewMasks.resize(m_prefix.traced);
+    m_tracedPipelineTypes.resize(m_prefix.traced);
+    m_forwardSceneViews = m_prefix.forwardViews;
 
     m_membership.clear();
     m_usesMembership = false;
@@ -140,16 +295,17 @@ namespace vke {
 
   size_t SubmittedObjects::countRepeated(const std::span<const ObjectSubmission> rest) const
   {
-    const size_t slot = m_objects.size();
+    // Among the submissions after the prefix
+    const size_t index = m_objects.size() - m_prefix.size;
 
-    if (m_usesMembership || slot >= m_previousDistinct)
+    if (m_usesMembership || index >= m_previousDistinct)
     {
       return 0;
     }
 
     const ObjectSubmission& first = rest.front();
-    const RenderObject* const* previous = m_previousObjects.data() + slot;
-    const size_t limit = std::min(rest.size(), m_previousDistinct - slot);
+    const RenderObject* const* previous = m_previousObjects.data() + index;
+    const size_t limit = std::min(rest.size(), m_previousDistinct - index);
     size_t count = 0;
 
     while (count < limit && rest[count].object == previous[count] && rest[count].pipelineType == first.pipelineType &&
@@ -173,7 +329,7 @@ namespace vke {
     enterRun(run, first.pipelineType, submissions.size());
     const uint32_t parameters = addParameters(first, run);
 
-    const auto objects = std::span(m_previousObjects).subspan(begin, submissions.size());
+    const auto objects = std::span(m_previousObjects).subspan(begin - m_prefix.size, submissions.size());
     m_objects.insert(m_objects.end(), objects.begin(), objects.end());
     m_pipelineTypes.resize(end, first.pipelineType);
     m_parameterIndices.resize(end, parameters);
@@ -289,14 +445,16 @@ namespace vke {
   {
     if (!m_usesMembership)
     {
-      if (slot < m_previousDistinct && m_previousObjects[slot] == object)
+      const uint32_t index = slot - m_prefix.size;
+
+      if (index < m_previousDistinct && m_previousObjects[index] == object)
       {
         const auto entry = static_cast<uint32_t>(m_tracedObjects.size());
 
         return { .isEntry = !viewOnly, .entry = viewOnly ? SceneMembership::s_noEntry : entry, .again = false };
       }
 
-      for (uint32_t i = 0; i < slot; ++i)
+      for (uint32_t i = m_prefix.size; i < slot; ++i)
       {
         static_cast<void>(m_membership.admit(m_objects[i], isViewOnlyPipeline(m_pipelineTypes[i])));
       }
@@ -304,15 +462,57 @@ namespace vke {
       m_usesMembership = true;
     }
 
-    const SceneAdmission admission = m_membership.admit(object, viewOnly);
+    const SceneAdmission admission = admitAfterPrefix(object, viewOnly);
 
     if (admission.again && !m_hasDuplicates)
     {
       m_hasDuplicates = true;
-      m_distinct = slot;
+      m_distinct = slot - m_prefix.size;
     }
 
     return admission;
+  }
+
+  SceneAdmission SubmittedObjects::admitAfterPrefix(const RenderObject* object,
+                                                    const bool viewOnly)
+  {
+    const std::optional<uint32_t> batched = m_prefix.membership.find(object);
+
+    // The object's scene entry is the batches'
+    if (batched && *batched != SceneMembership::s_noEntry)
+    {
+      return { .isEntry = false, .entry = viewOnly ? SceneMembership::s_noEntry : *batched, .again = true };
+    }
+
+    SceneAdmission admission = m_membership.admit(object, viewOnly);
+    admission.again = admission.again || batched.has_value();
+
+    // The membership counts from the first entry after the prefix's
+    if (admission.entry != SceneMembership::s_noEntry)
+    {
+      admission.entry += m_prefix.traced;
+    }
+
+    return admission;
+  }
+
+  void SubmittedObjects::joinViews(const uint32_t entry,
+                                   const ViewMask views)
+  {
+    ViewMask joined = m_tracedViewMasks[entry];
+    joined |= views;
+
+    if (joined == m_tracedViewMasks[entry])
+    {
+      return;
+    }
+
+    if (entry < m_prefix.traced)
+    {
+      m_joinedViews.emplace_back(entry, m_tracedViewMasks[entry]);
+    }
+
+    m_tracedViewMasks[entry] = joined;
   }
 
   void SubmittedObjects::addToScene(const SceneAdmission& admission,
@@ -340,7 +540,7 @@ namespace vke {
     }
     else
     {
-      m_tracedViewMasks[admission.entry] |= submission.viewMask;
+      joinViews(admission.entry, submission.viewMask);
     }
   }
 

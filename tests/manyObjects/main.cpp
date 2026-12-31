@@ -57,8 +57,10 @@ struct Options {
   // Of the engine's job pool, 0 for its default
   uint32_t workers = 0;
   bool rayTracing = false;
-  // Submits through renderObjects, from submissions kept between frames
+  // Submits one retained batch, filled once
   bool batch = false;
+  // Submits through renderObjects, from submissions kept between frames
+  bool batchEachFrame = false;
   // The objects hold still, turned as in the first frame
   bool still = false;
   // The camera starts past the objects and looks away from them, so no view shows one
@@ -142,7 +144,11 @@ struct Scene;
 [[nodiscard]] std::vector<vke::ObjectSubmission> createSubmissions(
   const std::vector<std::shared_ptr<vke::RenderObject>>& objects);
 
-// Submits the objects through submissions, if it has any. Returns how long the objects took, in milliseconds
+[[nodiscard]] std::shared_ptr<vke::ObjectBatch> createBatch(
+  const std::vector<std::shared_ptr<vke::RenderObject>>& objects);
+
+// Submits the objects through the batch or submissions, if it has either. Returns how long the objects took, in
+// milliseconds
 double submitScene(vke::VulkanEngine& renderer,
                    const Scene& scene);
 
@@ -179,8 +185,10 @@ void recordSpans(const std::vector<vke::TimingSpan>& spans,
 struct Scene {
   std::vector<std::shared_ptr<vke::RenderObject>> objects;
   std::vector<std::shared_ptr<vke::Light>> lights;
-  // Of the objects with --batch, else empty
+  // Of the objects with --batch-each-frame, else empty
   std::vector<vke::ObjectSubmission> submissions;
+  // Of the objects with --batch, else null
+  std::shared_ptr<vke::ObjectBatch> batch;
 };
 
 struct RollingTimes {
@@ -210,7 +218,7 @@ int main(int argc, char** argv)
     {
       std::cerr << "Usage: manyObjects [--objects N (>= 1)] [--frames N] [--warmup N] [--frame-rate-limit N (0 = unlimited)]"
                 << " [--unique-textures N] [--unique-models N] [--views N (1 to 16)] [--workers N (0 = default)] [--ray-tracing] [--forward]"
-                << " [--batch] [--static] [--face-away]"
+                << " [--batch] [--batch-each-frame] [--static] [--face-away]"
                 << " [--present-mode fifo|fifoRelaxed|mailbox|immediate]" << std::endl;
       return EXIT_FAILURE;
     }
@@ -237,6 +245,10 @@ int main(int argc, char** argv)
     updateObjects(scene.objects, 0.0f);
 
     if (options.batch)
+    {
+      scene.batch = createBatch(scene.objects);
+    }
+    else if (options.batchEachFrame)
     {
       scene.submissions = createSubmissions(scene.objects);
     }
@@ -372,8 +384,9 @@ const char* presentModeName(const vke::PresentMode mode)
 bool* switchOption(const std::string_view flag,
                    Options& options)
 {
-  const std::array<std::pair<std::string_view, bool*>, 4> switches {{
+  const std::array<std::pair<std::string_view, bool*>, 5> switches {{
     { "--batch", &options.batch },
+    { "--batch-each-frame", &options.batchEachFrame },
     { "--ray-tracing", &options.rayTracing },
     { "--static", &options.still },
     { "--face-away", &options.faceAway }
@@ -583,6 +596,22 @@ std::vector<vke::ObjectSubmission> createSubmissions(const std::vector<std::shar
   return submissions;
 }
 
+std::shared_ptr<vke::ObjectBatch> createBatch(const std::vector<std::shared_ptr<vke::RenderObject>>& objects)
+{
+  std::vector<vke::BatchedSubmission> submissions;
+  submissions.reserve(objects.size());
+
+  for (const auto& object : objects)
+  {
+    submissions.push_back({ .object = object, .pickable = true });
+  }
+
+  const auto batch = std::make_shared<vke::ObjectBatch>();
+  static_cast<void>(batch->add(submissions));
+
+  return batch;
+}
+
 std::vector<std::shared_ptr<vke::Light>> createLights(const vke::VulkanEngine& renderer,
                                                       const uint32_t objects)
 {
@@ -612,7 +641,11 @@ double submitScene(vke::VulkanEngine& renderer,
   const auto r3d = renderer.getRenderingManager()->getRenderer3D();
   const auto start = Clock::now();
 
-  if (scene.submissions.empty())
+  if (scene.batch)
+  {
+    r3d->renderBatch(scene.batch);
+  }
+  else if (scene.submissions.empty())
   {
     for (const auto& object : scene.objects)
     {

@@ -7,14 +7,18 @@
 #include "SceneMembership.h"
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 // The render objects submitted for a frame, in arrays by slot, and what follows from the submissions alone. No Vulkan,
 // and no object is read through, so it can be checked headless.
 
 namespace vke {
+
+  class ObjectBatch;
 
   // Throws std::invalid_argument, naming function, for a null object, a pipeline that draws no render object or
   // parameters of another pipeline
@@ -29,8 +33,27 @@ namespace vke {
     void add(std::span<const ObjectSubmission> submissions,
              PickList* picks);
 
-    // Empties the lists and keeps their storage
+    // Notes that the frame draws the batch's entries, ahead of what add is given, and sets their mousePicked flags to
+    // false; once more in a frame draws them no more often
+    void addBatch(const std::shared_ptr<ObjectBatch>& batch);
+
+    // Makes the lists those of the frame's batches, in the order addBatch got them, followed by what add got: the same
+    // as adding the batches' entries first to an empty list. The lists keep what the last frame's batches gave, so
+    // this visits no entry while the same batches come unchanged and picking stays on or off, and needs calling
+    // before the lists of a frame are read. picks is the list add was given, or what it would have been given when
+    // picking. Returns how far the ids in picks that are not the batches' moved (modulo 2^32).
+    uint32_t finish(PickList& picks,
+                    bool picking);
+
+    // Empties the lists but for what the batches gave, and keeps their storage. The pick list is to be cut back to
+    // getBatchPickCount.
     void clear();
+
+    // How many of the leading pick ids are the batches'
+    [[nodiscard]] uint32_t getBatchPickCount() const { return m_prefix.picks; }
+
+    // How many times finish has had to visit the batches' entries
+    [[nodiscard]] uint64_t getRebuildCount() const { return m_rebuildCount; }
 
     // A submission's slot is its index in these, and its entry in the object table
     [[nodiscard]] std::span<RenderObject* const> getObjects() const { return m_objects; }
@@ -64,7 +87,7 @@ namespace vke {
     [[nodiscard]] ViewMask getForwardSceneViews() const { return m_forwardSceneViews; }
 
     // Whether an object was submitted more than once
-    [[nodiscard]] bool hasDuplicates() const { return m_hasDuplicates; }
+    [[nodiscard]] bool hasDuplicates() const { return m_hasDuplicates || m_prefix.duplicates; }
 
   private:
     // What the consecutive submissions of one pipeline share
@@ -78,10 +101,49 @@ namespace vke {
       bool hasDefaultIndex = false;
     };
 
+    // What the batches gave: the leading part of every list, kept from frame to frame
+    struct Prefix {
+      // Of the batches it was built from, which name their contents
+      std::vector<uint64_t> revisions;
+      // A share of each entry's object, so that the lists never name one that is gone
+      std::vector<std::shared_ptr<RenderObject>> shares;
+      SceneMembership membership;
+      bool picking = false;
+      uint32_t size = 0;
+      uint32_t traced = 0;
+      uint32_t parameters = 1;
+      uint32_t picks = 0;
+      ViewMask forwardViews = ViewMask::none();
+      bool duplicates = false;
+    };
+
     // The fewest repeated submissions appended together rather than one by one
     static constexpr size_t s_minRepeated = 8;
 
     void reserve(size_t additional);
+
+    [[nodiscard]] bool matchesPrefix(bool picking) const;
+
+    // Copies out what add gave this frame, which follows the prefix
+    void saveOthers();
+
+    void appendOthers(uint32_t pickShift);
+
+    // Builds the prefix from the frame's batches, in empty lists
+    void buildPrefix(bool picking);
+
+    // Takes what the lists hold as the prefix
+    void commitPrefix(bool picking);
+
+    void cutToPrefix();
+
+    // SceneMembership::admit among the submissions after the prefix, knowing what the prefix holds
+    [[nodiscard]] SceneAdmission admitAfterPrefix(const RenderObject* object,
+                                                  bool viewOnly);
+
+    // Adds the views to the object's scene entry, noting what clear has to undo
+    void joinViews(uint32_t entry,
+                   ViewMask views);
 
     // Makes run the pipeline's, with room for count more slots
     void enterRun(PipelineRun& run,
@@ -138,16 +200,29 @@ namespace vke {
     std::vector<PipelineType> m_tracedPipelineTypes;
     ViewMask m_forwardSceneViews = ViewMask::none();
 
-    // While this list repeats the last one's leading objects, which are all different, its own are too, and the
-    // membership is not needed; from the first that does not, m_membership holds every object submitted. The last
-    // list's pointers may dangle and are only compared.
+    // While the submissions after the prefix repeat the last frame's leading ones, which are all different and not in
+    // the prefix, theirs are too, and the membership is not needed; from the first that does not, m_membership holds
+    // every object submitted after the prefix. The last list's pointers may dangle and are only compared.
     std::vector<RenderObject*> m_previousObjects;
     uint32_t m_previousDistinct = 0;
     SceneMembership m_membership;
     bool m_usesMembership = false;
     bool m_hasDuplicates = false;
-    // The number of leading objects that are all different, once m_hasDuplicates
+    // The number of leading objects after the prefix that are all different, once m_hasDuplicates
     uint32_t m_distinct = 0;
+
+    // The frame's batches, in the order they were submitted
+    std::vector<std::shared_ptr<ObjectBatch>> m_batches;
+    Prefix m_prefix;
+    uint64_t m_rebuildCount = 0;
+    // The prefix's scene entries whose views later submissions widened, and what they were
+    std::vector<std::pair<uint32_t, ViewMask>> m_joinedViews;
+
+    // Scratch of a rebuild
+    std::vector<ObjectSubmission> m_others;
+    std::vector<PipelineParameters> m_otherParameters;
+    std::vector<uint32_t> m_otherPickIds;
+    PickList m_batchPicks;
   };
 
 } // namespace vke

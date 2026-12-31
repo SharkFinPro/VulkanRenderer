@@ -4,6 +4,7 @@ project("objectSubmission")
 add_executable(${PROJECT_NAME}
   main.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/renderingManager/renderer3D/SubmittedObjects.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/renderingManager/renderer3D/ObjectBatch.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/renderingManager/renderer3D/DrawRun.cpp
 )
 # Engine headers include each other by paths rooted at source/
