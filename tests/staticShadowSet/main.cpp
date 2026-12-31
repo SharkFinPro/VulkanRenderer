@@ -404,6 +404,14 @@ namespace {
     check(set.isMerged(0), "the freed room is used");
   }
 
+  void shadowEveryLight(const std::vector<Object*>& objects, const bool everyLight)
+  {
+    for (Object* const object : objects)
+    {
+      object->everyLight = everyLight;
+    }
+  }
+
   // A caster that some light is not shadowed by cannot be in the one instance every shadow ray meets
   void checkShadowsEveryLight()
   {
@@ -416,11 +424,10 @@ namespace {
     run(set, objects, StaticShadowSet::s_settleFrames + 1);
     check(set.isMerged(0) && !set.isMerged(1), "only a caster that shadows every light merges");
 
-    first.everyLight = false;
+    shadowEveryLight({ &first }, false);
     check(update(set, objects) && !set.isMerged(0), "a merged caster that stops shadowing every light leaves at once");
 
-    first.everyLight = true;
-    second.everyLight = true;
+    shadowEveryLight({ &first, &second }, true);
     run(set, objects, 2 * StaticShadowSet::s_settleFrames + 1);
     check(set.isMerged(0) && set.isMerged(1), "both merge again once they shadow every light and have settled");
   }
