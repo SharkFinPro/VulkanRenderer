@@ -88,6 +88,11 @@ namespace vke {
       return m_pipelineSlots;
     }
 
+    // By slot, the submission's index in getTracedObjects, or s_untraced
+    [[nodiscard]] std::span<const uint32_t> getTracedIndices() const { return m_tracedIndices; }
+
+    static constexpr uint32_t s_untraced = ~0u;
+
     // The objects of the scene entries, in submission order; what the ray tracer builds the TLAS from
     [[nodiscard]] std::span<RenderObject* const> getTracedObjects() const { return m_tracedObjects; }
     // Parallel to getTracedObjects: the views that see the object, the union of the masks of all its scene submissions
@@ -209,6 +214,7 @@ namespace vke {
     std::vector<uint32_t> m_parameterIndices;
     PipelineParameterList m_parameters;
     std::vector<uint32_t> m_inScene;
+    std::vector<uint32_t> m_tracedIndices;
     std::vector<uint32_t> m_pickIds;
 
     // The map's iteration order is the order the pipelines draw in

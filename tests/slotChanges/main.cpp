@@ -110,6 +110,38 @@ namespace {
 
     changes.beginFrame(3);
     check(changes.update(0, states.back(), true), "a slot can be computed again whatever its state");
+    check(!changes.differs(0, states.back()) && changes.differs(0, states.front()), "a state that only scrolls is equal");
+    check(changes.isInScene(0), "the slot's scene membership");
+  }
+
+  void checkContent()
+  {
+    vke::SlotChanges changes;
+    const std::array<int, 2> things {};
+    vke::SlotContent content { .object = &things[0], .model = &things[0], .material = &things[0] };
+
+    changes.beginFrame(1);
+    check(changes.replaceContent(0, content) && !changes.replaceContent(0, content), "equal content is kept");
+
+    const std::array<void (*)(vke::SlotContent&, const int*), 7> edits { {
+      [](vke::SlotContent& edited, const int* other) { edited.object = other; },
+      [](vke::SlotContent& edited, const int* other) { edited.model = other; },
+      [](vke::SlotContent& edited, const int* other) { edited.material = other; },
+      [](vke::SlotContent& edited, const int*) { edited.variant = 1; },
+      [](vke::SlotContent& edited, const int*) { edited.alphaCutoff = 0.5f; },
+      [](vke::SlotContent& edited, const int*) { edited.cullsBack = true; },
+      [](vke::SlotContent& edited, const int*) { edited.inScene = true; }
+    } };
+
+    for (const auto edit : edits)
+    {
+      edit(content, &things[1]);
+      check(changes.replaceContent(0, content), "each part of the content counts");
+    }
+
+    changes.beginFrame(0);
+    changes.beginFrame(1);
+    check(changes.replaceContent(0, content), "a slot that returns holds nothing");
   }
 
   // Neighbours of one word marked by different threads at once, many times over
@@ -439,35 +471,29 @@ namespace {
         releasePrevious();
       }
 
-      m_changes.beginFrame(count);
-      m_cache.resize(count);
-      m_scales.resize(count);
-      m_visits.begin({
-        .slots = count,
-        .kept = m_kept,
-        .rebuilds = m_rebuilds,
-        .levels = m_levelsEnabled ? m_levelChanges + 1 : 0,
-        .sceneFrame = m_sceneFrame,
-        .copy = static_cast<uint32_t>(m_current),
-        .newCopy = copy.entriesWrittenAt == 0 || (velocity && copy.previousWrittenAt == 0),
-        .duplicates = hasDuplicates(),
-        .velocity = velocity
-      });
+      beginWrite(copy, velocity);
 
       const uint32_t visits = m_visits.getCount();
       uint32_t ascending = 0;
+      bool replaced = false;
 
       for (uint32_t i = 0; i < std::min(visits, throwAfter); ++i)
       {
         const uint32_t slot = m_visits.getSlot(i);
         check(slot < count && slot >= ascending, "slots are visited once, ascending" + at());
         ascending = slot + 1;
-        write(slot, copy, velocity);
+        replaced = write(slot, copy, velocity) || replaced;
       }
 
       if (throwAfter <= visits)
       {
         return throwAfter;
+      }
+
+      // Once for what was written, as a range does, so that a write that throws does not say it
+      if (replaced)
+      {
+        m_changes.noteChange();
       }
 
       m_visits.commit();
@@ -482,6 +508,35 @@ namespace {
       compare(copy, velocity);
 
       return visits;
+    }
+
+    // The part of Renderer3D::writeSubmissionSlots before the slots are written
+    void beginWrite(const Copy& copy,
+                    const bool velocity)
+    {
+      const auto count = static_cast<uint32_t>(m_slots.size());
+
+      m_changes.beginFrame(count);
+      m_cache.resize(count);
+      m_scales.resize(count);
+
+      // Renderer3D::writeSubmissionSlots
+      if (m_visits.isUnfinished())
+      {
+        m_changes.noteChange();
+      }
+
+      m_visits.begin({
+        .slots = count,
+        .kept = m_kept,
+        .rebuilds = m_rebuilds,
+        .levels = m_levelsEnabled ? m_levelChanges + 1 : 0,
+        .sceneFrame = m_sceneFrame,
+        .copy = static_cast<uint32_t>(m_current),
+        .newCopy = copy.entriesWrittenAt == 0 || (velocity && copy.previousWrittenAt == 0),
+        .duplicates = hasDuplicates(),
+        .velocity = velocity
+      });
     }
 
     // What a thrown write did to the reference's scrolls, so that it goes on as the written objects do
@@ -520,6 +575,8 @@ namespace {
 
     [[nodiscard]] Object& batched(const size_t index) { return *m_batch[index % m_batch.size()].object; }
 
+    [[nodiscard]] uint64_t getListings() const { return m_listings; }
+
     void showBatch(const bool shown) { m_shown = shown; }
 
     void setPicking(const bool picking) { m_picking = picking; }
@@ -551,6 +608,15 @@ namespace {
         m_others.pop_back();
       }
 
+      ++m_edits;
+    }
+
+    // Another pipeline for one of the batch, so that its slot holds something else
+    void changePipeline(const size_t index)
+    {
+      vke::PipelineType& pipelineType = m_batch[index % m_batch.size()].pipelineType;
+      pipelineType = pipelineType == vke::PipelineType::object ? vke::PipelineType::texturedPlane
+                                                              : vke::PipelineType::object;
       ++m_edits;
     }
 
@@ -707,10 +773,11 @@ namespace {
     [[nodiscard]] double time() const { return static_cast<double>(m_sceneFrame) * 0.125; }
 
     // Renderer3D::writeSubmissionSlot
-    void write(const uint32_t slot,
+    [[nodiscard]] bool write(const uint32_t slot,
                Copy& copy,
                const bool velocity)
     {
+      bool replaced = false;
       Object& object = *m_slots[slot].object;
 
       const vke::SlotState state { .revision = object.revision.get(), .pickId = pickIdOf(slot),
@@ -723,7 +790,9 @@ namespace {
         object.scroll.advance(object.scrollSpeed, time());
         m_cache[slot] = entryOf(slot, object.scroll);
         m_scales.set(slot, state.hasLevels ? 1.0f : -1.0f);
-        m_changes.noteChange();
+
+        // Renderer3D::recomputeSlot
+        replaced = m_changes.replaceContent(slot, contentOf(slot));
       }
 
       if (m_changes.isBehind(slot, copy.entriesWrittenAt))
@@ -741,9 +810,19 @@ namespace {
       }
 
       m_visits.finishSlot(slot, object.revision, changed, scrolls || moved);
+
+      return replaced;
     }
 
-    // A list kept until something changes, as the renderer keeps its sorted candidates
+    [[nodiscard]] vke::SlotContent contentOf(const uint32_t slot) const
+    {
+      const Object& object = *m_slots[slot].object;
+
+      return { .object = &object, .model = &m_meshes[object.mesh],
+               .variant = static_cast<uint32_t>(m_slots[slot].pipelineType) };
+    }
+
+    // A list kept until something it holds changes, as the renderer keeps its sorted candidates
     void list()
     {
       if (!m_changes.changedSince(m_listedAt))
@@ -753,11 +832,12 @@ namespace {
 
       m_listed.clear();
 
-      for (const Submission& submission : m_slots)
+      for (uint32_t slot = 0; slot < m_slots.size(); ++slot)
       {
-        m_listed.push_back(submission.object->revision.get());
+        m_listed.push_back(contentOf(slot));
       }
 
+      ++m_listings;
       m_listedAt = m_changes.getFrame();
     }
 
@@ -775,7 +855,7 @@ namespace {
         const Entry expected = entryOf(slot, object.controlScroll);
         check(sameBits(copy.entries[slot], expected), "an entry, slot " + std::to_string(slot) + at());
         check(sameBits(m_cache[slot], expected), "a kept value" + at());
-        check(slot >= m_listed.size() || m_listed[slot] == object.revision.get(), "the kept list" + at());
+        check(slot >= m_listed.size() || m_listed[slot] == contentOf(slot), "the kept list" + at());
         check((m_scales.get(slot) >= 0.0f) == hasLevels(object), "a kept level scale" + at());
         withLevels += hasLevels(object) ? 1 : 0;
 
@@ -796,7 +876,7 @@ namespace {
     std::vector<Submission> m_others;
     std::vector<Submission> m_slots; // The frame's
     std::vector<Entry> m_cache;
-    std::vector<uint64_t> m_listed;
+    std::vector<vke::SlotContent> m_listed;
     std::vector<Copy> m_copies;
     std::array<bool, 3> m_meshes { false, true, false };
     std::array<uint64_t, 3> m_built {};
@@ -804,6 +884,7 @@ namespace {
     size_t m_made = 0;
     uint32_t m_kept = 0;
     uint64_t m_listedAt = 0;
+    uint64_t m_listings = 0;
     uint64_t m_sceneFrame = 0;
     uint64_t m_edits = 1;
     uint64_t m_rebuilds = 0;
@@ -846,6 +927,8 @@ namespace {
 
     settle(simulation, velocity, name);
 
+    const uint64_t listings = simulation.getListings();
+
     for (int i = 0; i < 20; ++i)
     {
       simulation.move(simulation.batched(7), static_cast<float>(i + 1));
@@ -853,6 +936,7 @@ namespace {
     }
 
     settle(simulation, velocity, name);
+    check(simulation.getListings() == listings, name + ": a moving one rebuilds no list");
     simulation.scroll(simulation.batched(63), 0.25f);
 
     for (int i = 0; i < 20; ++i)
@@ -860,6 +944,7 @@ namespace {
       check(simulation.frame(velocity) == 1, name + ": a scrolling one is visited every frame");
     }
 
+    check(simulation.getListings() == listings, name + ": nor does a scrolling one");
     simulation.scroll(simulation.batched(63), 0.0f);
     settle(simulation, velocity, name);
 
@@ -1019,6 +1104,10 @@ namespace {
       m_simulation.move(m_simulation.batched(6), 61.0f);
       m_simulation.frameThatThrows(1);
       static_cast<void>(m_simulation.frame(false));
+      still(4);
+      // Nor what a slot holds now, which the write that threw took without saying so
+      m_simulation.changePipeline(5);
+      m_simulation.frameThatThrows(6);
       still(4);
     }
 
@@ -1189,6 +1278,7 @@ int main()
   checkSettersRaiseTheRevision();
   checkRevision();
   checkWatermarks();
+  checkContent();
   checkMarks();
   checkMarkedRevision();
   checkGrowingBesideADroppedObject();

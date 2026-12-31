@@ -211,7 +211,13 @@ namespace vke {
 
     // A model's new buffers leave its objects as they were, so every object counts as changed
     const bool moved = m_traced.hasGeometryMoved(geometry);
-    const TracedChanges::Changes changes { .version = objects.version, .geometry = geometry };
+    const TracedChanges::Changes changes {
+      .version = objects.version,
+      .geometry = geometry,
+      .whole = objects.whole,
+      .changed = objects.changed,
+      .scrolled = objects.scrolled
+    };
 
     m_traced.compare(changes, parallelInstances(), [&](const uint32_t i) {
       const RenderObject& object = *objects.objects[i];

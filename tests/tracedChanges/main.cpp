@@ -1,7 +1,10 @@
-// Headless checks of which traced objects the ray tracer writes again: every copy of a frame's per object data, written
-// only where TracedChanges says, must equal one written whole, and one changed object among many must be the only one
-// written. No engine, no GPU: ctest runs this.
-#include "source/components/renderingManager/renderer3D/TracedChanges.h"
+// Headless checks of which traced objects the ray tracer is told of and writes again (TracedInputs, TracedChanges):
+// every copy of a frame's per object data, written only where TracedChanges says, must equal one written from nothing,
+// and one changed object among many must be the only one read and written. No engine, no GPU: ctest runs this.
+#include "components/renderingManager/renderer3D/RayViewClasses.h"
+#include "components/renderingManager/renderer3D/SlotChanges.h"
+#include "components/renderingManager/renderer3D/TracedChanges.h"
+#include "components/renderingManager/renderer3D/TracedInputs.h"
 #include "../objectSubmission/Allocations.h"
 #include <algorithm>
 #include <array>
@@ -9,6 +12,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <new>
 #include <random>
 #include <span>
 #include <string>
@@ -19,6 +23,7 @@ namespace {
 
   using vke::TextureSlots;
   using vke::TracedChanges;
+  using vke::ViewMask;
 
   int g_checks = 0;
   int g_failures = 0;
@@ -40,12 +45,17 @@ namespace {
 
   struct Object {
     uint64_t revision = 0;
-    uint32_t mask = 1;
+    ViewMask views {};
     float cutoff = 0.0f;
     int texture = 0;
     int specularMap = 0;
     bool scrolls = false;
     uint32_t scrolled = 0;
+  };
+
+  struct Submission {
+    int id = 0;
+    bool inScene = true;
   };
 
   // What the ray tracer writes for an index, in a mesh info and in an instance
@@ -67,6 +77,7 @@ namespace {
     uint32_t mask = 0;
     float cutoff = 0.0f;
     uint64_t merged = 0;
+    uint32_t lights = 0;
 
     bool operator==(const InstanceData&) const = default;
   };
@@ -77,7 +88,7 @@ namespace {
     uint64_t geometry = 0;
     uint32_t mask = 0;
     float cutoff = 0.0f;
-    uint64_t lights = 0;
+    uint32_t lights = 0;
 
     bool operator==(const CasterData&) const = default;
   };
@@ -90,8 +101,11 @@ namespace {
     uint64_t instancesWrittenAt = 0;
   };
 
-  // What one frame wrote
+  // What one frame did
   struct Work {
+    uint64_t reads = 0;
+    uint64_t maskCalls = 0;
+    uint64_t cutoffCalls = 0;
     uint64_t meshWrites = 0;
     uint64_t instanceWrites = 0;
     uint64_t casters = 0;
@@ -101,11 +115,35 @@ namespace {
     bool operator==(const Work&) const = default;
   };
 
+  Work operator+(const Work& a,
+                 const Work& b)
+  {
+    return { a.reads + b.reads, a.maskCalls + b.maskCalls, a.cutoffCalls + b.cutoffCalls,
+             a.meshWrites + b.meshWrites, a.instanceWrites + b.instanceWrites, a.casters + b.casters,
+             a.walked + b.walked };
+  }
+
+  struct Totals {
+    uint64_t mismatches = 0;
+    uint64_t inputMismatches = 0;
+    uint64_t casterMismatches = 0;
+    uint64_t busyStillFrames = 0;
+    uint64_t changedCasters = 0;
+    uint64_t skipped = 0;
+    uint64_t thrown = 0;
+    uint64_t longBehind = 0;
+    uint64_t listed = 0;
+    uint64_t overflows = 0;
+  };
+
   // Where a frame stops with an exception
   enum class Fault {
     none,
+    inputsCutoff,
+    inputsMask,
     beforeCompare,
-    betweenRanges,
+    wholeCompare,
+    listedCompare,
     beforeMeshes,
     beforeCasters,
     beforeInstances
@@ -113,20 +151,7 @@ namespace {
 
   struct Thrown {};
 
-  struct Totals {
-    uint64_t thrown = 0;
-    uint64_t longBehind = 0;
-    uint64_t mismatches = 0;
-    uint64_t casterMismatches = 0;
-    uint64_t reads = 0;
-    uint64_t stillFrames = 0;
-    uint64_t stillReads = 0;
-    uint64_t changedCasters = 0;
-    uint64_t skipped = 0;
-    uint64_t overflows = 0;
-  };
-
-  // A renderer and a ray tracer around TracedChanges, with random changes between frames
+  // Renderer3D and RayTracer around TracedInputs and TracedChanges
   class Scene {
   public:
     Scene(const uint32_t seed,
@@ -136,26 +161,28 @@ namespace {
         m_totals(totals)
     {
       m_slots.reserve(3 + static_cast<uint32_t>(below(20)));
-      addObjects(24);
     }
 
-    // Objects to submit, the first listed of them in the list
     void addObjects(const size_t count,
-                    const size_t listed = 0)
+                    const size_t submitted,
+                    const size_t kept)
     {
-      m_objects.resize(count);
-
-      for (Object& object : m_objects)
+      for (size_t i = 0; i < count; ++i)
       {
+        Object object;
         object.revision = ++m_revision;
         object.texture = static_cast<int>(below(g_textures.size()));
         object.specularMap = static_cast<int>(below(g_textures.size()));
+        object.views = randomViews();
+        m_objects.push_back(object);
       }
 
-      for (size_t i = 0; i < listed; ++i)
+      for (size_t i = 0; i < submitted; ++i)
       {
-        m_list.push_back(static_cast<int>(i));
+        m_submissions.push_back({ static_cast<int>(i) });
       }
+
+      m_kept = kept;
     }
 
     void run(const int frames)
@@ -164,26 +191,25 @@ namespace {
 
       for (int frame = 0; frame < frames; ++frame)
       {
-        const bool still = chance(0.5);
+        m_widens = chance(0.05);
 
-        if (!still)
+        if (chance(0.5))
         {
           change();
         }
 
-        scroll();
-        gate();
+        submit();
 
+        // A frame that traces nothing still writes the table
         if (chance(0.1))
         {
           ++m_totals.skipped;
           continue;
         }
 
-        // Frames that use one copy leave the others behind
         m_stuck = chance(0.02) ? 20 : std::max(m_stuck - 1, 0);
-        const Fault fault = chance(0.2) ? static_cast<Fault>(below(6)) : Fault::none;
-        static_cast<void>(trace(m_stuck > 0 ? 0 : below(m_copies.size()), fault));
+        trace(m_stuck > 0 ? 0 : below(m_copies.size()), chance(0.2) ? static_cast<Fault>(below(9)) : Fault::none,
+              chance(0.05));
       }
 
       settle();
@@ -192,13 +218,14 @@ namespace {
     // One frame with no chance in it
     Work step(const size_t copy)
     {
-      scroll();
-      gate();
+      submit();
 
-      return trace(copy % m_copies.size(), Fault::none);
+      return trace(copy % m_copies.size(), Fault::none, false);
     }
 
     [[nodiscard]] size_t getCopyCount() const { return m_copies.size(); }
+
+    void setSteady(const bool steady) { m_steady = steady; }
 
     void move(const int id) { m_objects[static_cast<size_t>(id)].revision = ++m_revision; }
 
@@ -210,30 +237,45 @@ namespace {
 
   private:
     std::mt19937 m_random;
-    std::vector<Object> m_objects = std::vector<Object>(24);
-    std::vector<int> m_list;
+    std::vector<Object> m_objects;
+    std::vector<Submission> m_submissions;
     std::vector<Copy> m_copies;
     Totals& m_totals;
     Work m_work;
     Fault m_fault = Fault::none;
+    bool m_comparesAll = false;
+    // Set for frames like the ones before, in which neither TracedInputs nor TracedChanges may allocate
+    bool m_steady = false;
     // No buffer is replaced and no shadow set is lost by chance
     bool m_quiet = true;
-    int m_stuck = 0;
 
     uint64_t m_revision = 0;
     uint64_t m_geometry = 0;
     uint64_t m_merged = 0;
-    uint64_t m_lights = 0;
+    uint64_t m_rebuilds = 0;
+    size_t m_kept = 0;
+    bool m_widens = false;
+    int m_stuck = 0;
+    std::vector<ViewMask> m_views { ViewMask::fromBits(1) };
+    std::vector<ViewMask> m_lights { ViewMask::all() };
 
-    // Renderer3D's version and what it was made from
-    uint64_t m_version = 0;
-    std::vector<std::pair<int, Object>> m_seen;
+    // The frame's traced list, as SubmittedObjects makes it
+    std::vector<uint32_t> m_tracedIndices;
+    std::vector<int> m_list;
+    std::vector<ViewMask> m_viewMasks;
+    uint32_t m_keptTraced = 0;
+
+    vke::SlotChanges m_slotChanges;
+    vke::TracedInputs m_inputs;
+    vke::RayViewClasses m_classes;
+    vke::RayInstanceBits m_bits;
+    bool m_bitsMoved = false;
 
     TracedChanges m_traced;
     TextureSlots m_slots;
     std::vector<const void*> m_textures;
     uint64_t m_tracedMerged = 0;
-    uint64_t m_tracedLights = 0;
+    uint64_t m_comparedVersion = 0;
 
     // The static shadow set's side
     std::vector<CasterData> m_casters;
@@ -249,18 +291,18 @@ namespace {
       return std::uniform_int_distribution<size_t>(0, count - 1)(m_random);
     }
 
+    ViewMask randomViews()
+    {
+      return chance(0.6) ? ViewMask::all() : ViewMask::fromBits(1u + static_cast<uint32_t>(below(7)));
+    }
+
     void change()
     {
-      const size_t kind = below(12);
+      const size_t kind = below(15);
 
       if (kind <= 1)
       {
-        const int id = static_cast<int>(below(m_objects.size()));
-
-        if (std::ranges::find(m_list, id) == m_list.end())
-        {
-          m_list.insert(m_list.begin() + static_cast<ptrdiff_t>(below(m_list.size() + 1)), id);
-        }
+        insert();
       }
       else if (kind == 2)
       {
@@ -272,69 +314,142 @@ namespace {
       }
       else if (kind == 4)
       {
-        ++m_lights;
+        m_views = { randomViews(), randomViews() };
+        m_lights = { chance(0.5) ? ViewMask::all() : randomViews(), randomViews() };
       }
-      else if (!m_list.empty())
+      else if (kind == 5)
       {
-        changeObject(kind, below(m_list.size()));
+        m_kept = below(m_submissions.size() + 1);
+        ++m_rebuilds;
+      }
+      else if (kind == 14)
+      {
+        exchangeInScene();
+      }
+      else if (!m_submissions.empty())
+      {
+        changeObject(kind, below(m_submissions.size()));
+      }
+    }
+
+    // One leaves the traced list as another joins it, which leaves its length
+    void exchangeInScene()
+    {
+      const auto joins = std::ranges::find(m_submissions, false, &Submission::inScene);
+      const auto leaves = std::ranges::find(m_submissions, true, &Submission::inScene);
+
+      if (joins != m_submissions.end() && leaves != m_submissions.end())
+      {
+        joins->inScene = true;
+        leaves->inScene = false;
+        noteEdit(static_cast<size_t>(joins - m_submissions.begin()), 0);
+        noteEdit(static_cast<size_t>(leaves - m_submissions.begin()), 0);
+      }
+    }
+
+    void insert()
+    {
+      const int id = static_cast<int>(below(m_objects.size()));
+
+      if (std::ranges::find(m_submissions, id, &Submission::id) != m_submissions.end())
+      {
+        return;
+      }
+
+      const size_t at = below(m_submissions.size() + 1);
+      m_submissions.insert(m_submissions.begin() + static_cast<ptrdiff_t>(at), { id, chance(0.85) });
+      noteEdit(at, 1);
+    }
+
+    // A change of the batches' entries, which builds the kept part again
+    void noteEdit(const size_t slot,
+                  const int added)
+    {
+      if (slot < m_kept)
+      {
+        m_kept += static_cast<size_t>(added);
+        ++m_rebuilds;
       }
     }
 
     void changeObject(const size_t kind,
-                      const size_t index)
+                      const size_t slot)
     {
-      Object& object = m_objects[static_cast<size_t>(m_list[index])];
+      Object& object = m_objects[static_cast<size_t>(m_submissions[slot].id)];
 
       switch (kind)
       {
-        case 5: m_list.erase(m_list.begin() + static_cast<ptrdiff_t>(index)); break;
-        case 6: object.mask ^= 1u << below(4); break;
-        case 7: object.cutoff = chance(0.5) ? 0.5f : 0.0f; break;
-        case 8:
-          object.texture = static_cast<int>(below(g_textures.size()));
-          object.revision = ++m_revision;
-          break;
-        case 9:
-          object.specularMap = static_cast<int>(below(g_textures.size()));
-          object.revision = ++m_revision;
-          break;
-        case 10:
-          object.scrolls = !object.scrolls;
-          object.revision = ++m_revision;
-          break;
-        default: object.revision = ++m_revision; break;
+        case 6:
+          noteEdit(slot, -1);
+          m_submissions.erase(m_submissions.begin() + static_cast<ptrdiff_t>(slot));
+          return;
+        case 7:
+          object.views = randomViews();
+          noteEdit(slot, 0);
+          return;
+        case 8: object.cutoff = chance(0.5) ? 0.5f : 0.0f; break;
+        case 9: object.texture = static_cast<int>(below(g_textures.size())); break;
+        case 10: object.specularMap = static_cast<int>(below(g_textures.size())); break;
+        case 11: object.scrolls = !object.scrolls; break;
+        default: break;
+      }
+
+      object.revision = ++m_revision;
+    }
+
+    // As Renderer3D::writeSubmissionSlots, after the lists are made
+    void submit()
+    {
+      const auto count = static_cast<uint32_t>(m_submissions.size());
+
+      m_tracedIndices.clear();
+      m_list.clear();
+      m_viewMasks.clear();
+      m_keptTraced = 0;
+
+      m_slotChanges.beginFrame(count);
+      m_inputs.beginWrite(count);
+
+      for (uint32_t slot = 0; slot < count; ++slot)
+      {
+        writeSlot(slot);
+      }
+
+      // A later submission of a batched object widens its mask for one frame
+      if (m_widens && m_keptTraced > 0)
+      {
+        m_viewMasks[below(m_keptTraced)] |= ViewMask::fromBits(7);
       }
     }
 
-    void scroll()
+    void writeSlot(const uint32_t slot)
     {
-      for (const int id : m_list)
-      {
-        Object& object = m_objects[static_cast<size_t>(id)];
-        object.scrolled += object.scrolls ? 1 : 0;
-      }
-    }
+      const auto [id, inScene] = m_submissions[slot];
+      Object& object = m_objects[static_cast<size_t>(id)];
+      object.scrolled += object.scrolls ? 1 : 0;
 
-    // As Renderer3D::updateTracedInputs: a new version when the list, an object, a mask or a cutoff differs
-    void gate()
-    {
-      std::vector<std::pair<int, Object>> now;
-      bool changed = false;
+      m_tracedIndices.push_back(inScene ? static_cast<uint32_t>(m_list.size()) : ~0u);
 
-      for (const int id : m_list)
+      if (inScene)
       {
-        const Object& object = m_objects[static_cast<size_t>(id)];
-        changed = changed || object.scrolls;
-        now.emplace_back(id, object);
+        m_list.push_back(id);
+        m_viewMasks.push_back(object.views);
+        m_keptTraced += slot < m_kept ? 1 : 0;
       }
 
-      changed = changed || !std::ranges::equal(now, m_seen, [](const auto& a, const auto& b) {
-        return a.first == b.first && a.second.revision == b.second.revision && a.second.mask == b.second.mask &&
-               a.second.cutoff == b.second.cutoff;
-      });
+      // As Renderer3D::noteTracedSlot
+      const vke::SlotState state { .revision = object.revision, .inScene = inScene };
 
-      m_version += changed ? 1 : 0;
-      m_seen = std::move(now);
+      if (m_slotChanges.differs(slot, state))
+      {
+        m_inputs.noteChanged(slot, m_slotChanges.isInScene(slot) != inScene);
+      }
+      else if (object.scrolls)
+      {
+        m_inputs.noteScrolled(slot);
+      }
+
+      static_cast<void>(m_slotChanges.update(slot, state, object.scrolls));
     }
 
     void failAt(const Fault fault)
@@ -346,15 +461,69 @@ namespace {
       }
     }
 
+    [[nodiscard]] const Object& objectAt(const uint32_t index) const
+    {
+      return m_objects[static_cast<size_t>(m_list[index])];
+    }
+
+    [[nodiscard]] uint32_t maskOf(const ViewMask views) const
+    {
+      return m_classes.getVisibility(views) | m_classes.getCasterBits(views);
+    }
+
+    // As Renderer3D::assignRayViewClasses and updateTracedInputs
+    void updateInputs()
+    {
+      static_cast<void>(m_classes.assign(m_views, m_viewMasks, m_lights));
+
+      if (const vke::RayInstanceBits bits = m_classes.getInstanceBits(); bits != m_bits)
+      {
+        m_bits = bits;
+        m_bitsMoved = true;
+      }
+
+      const bool widened = m_widens && m_keptTraced > 0;
+
+      forbidAllocations();
+      m_inputs.update(
+        { .tracedIndices = m_tracedIndices, .viewMasks = m_viewMasks, .keptTraced = m_keptTraced,
+          .rebuilds = m_rebuilds, .classes = m_classes.getAnswerRevision(), .widened = widened },
+        [this](const ViewMask views) {
+          ++m_work.maskCalls;
+          failAt(Fault::inputsMask);
+
+          return maskOf(views);
+        },
+        [this](const size_t index) {
+          ++m_work.cutoffCalls;
+          failAt(Fault::inputsCutoff);
+
+          return objectAt(static_cast<uint32_t>(index)).cutoff;
+        });
+      failAllocation(-1);
+
+      bool matches = m_inputs.getInstanceMasks().size() == m_list.size();
+
+      for (uint32_t i = 0; matches && i < m_list.size(); ++i)
+      {
+        matches = m_inputs.getInstanceMasks()[i] == maskOf(m_viewMasks[i]) &&
+                  m_inputs.getAlphaCutoffs()[i] == objectAt(i).cutoff;
+      }
+
+      m_totals.inputMismatches += matches ? 0 : 1;
+    }
+
     // Three at a time, as the pool's threads would take them
     auto parallel(const bool comparing)
     {
       return [this, comparing](const uint32_t count, auto&& body) {
+        m_comparesAll = m_comparesAll || comparing;
+
         for (uint32_t begin = 0; begin < count; begin += 3)
         {
           if (comparing && begin > 0)
           {
-            failAt(Fault::betweenRanges);
+            failAt(Fault::wholeCompare);
           }
 
           body(begin, std::min(begin + 3, count));
@@ -364,11 +533,6 @@ namespace {
       };
     }
 
-    [[nodiscard]] const Object& objectAt(const uint32_t index) const
-    {
-      return m_objects[static_cast<size_t>(m_list[index])];
-    }
-
     // As RayTracer::compareTracedObjects
     void compare()
     {
@@ -376,21 +540,33 @@ namespace {
 
       m_traced.beginFrame(count);
 
-      if (std::exchange(m_tracedLights, m_lights) != m_lights)
+      if (std::exchange(m_bitsMoved, false))
       {
         m_traced.changeCasters();
         m_traced.changeInstances();
       }
 
       const bool moved = m_traced.hasGeometryMoved(m_geometry);
+      const uint64_t reads = m_work.reads;
+      m_comparesAll = false;
+      const bool compares = m_traced.needsCompare(m_inputs.getVersion(), m_geometry);
 
-      m_traced.compare({ .version = m_version, .geometry = m_geometry }, parallel(true), [&](const uint32_t i) {
-        ++m_totals.reads;
+      forbidAllocations();
+      m_traced.compare({ .version = m_inputs.getVersion(), .geometry = m_geometry, .whole = m_inputs.isWhole(),
+                         .changed = m_inputs.getChanged(), .scrolled = m_inputs.getScrolled() },
+                       parallel(true), [&](const uint32_t i) {
+        // Part way through a listed comparison; a range of a whole one does not throw, only what runs them
+        if (!m_comparesAll && m_work.reads > reads)
+        {
+          failAt(Fault::listedCompare);
+        }
+
+        ++m_work.reads;
         const Object& object = objectAt(i);
 
         return TracedChanges::Input {
           .object = &object,
-          .state = { object.revision, object.mask, object.cutoff },
+          .state = { object.revision, m_inputs.getInstanceMasks()[i], m_inputs.getAlphaCutoffs()[i] },
           .texture = &g_textures[static_cast<size_t>(object.texture)],
           .specularMap = &g_textures[static_cast<size_t>(object.specularMap)],
           .scrolls = object.scrolls,
@@ -398,6 +574,23 @@ namespace {
         };
       });
 
+      failAllocation(-1);
+
+      m_totals.listed += compares && !m_comparesAll ? 1 : 0;
+      m_comparedVersion = m_inputs.getVersion();
+      assignTextures();
+    }
+
+    void forbidAllocations() const
+    {
+      if (m_steady)
+      {
+        failAllocation(0);
+      }
+    }
+
+    void assignTextures()
+    {
       m_totals.overflows += m_traced.assignTextureSlots(m_slots, m_textures) ? 1 : 0;
 
       // The slots foliage took last frame are given up
@@ -420,7 +613,7 @@ namespace {
         return;
       }
 
-      const uint64_t at = std::exchange(m_castersAt, m_traced.getFrame());
+      const uint64_t at = m_castersAt;
       const bool whole = m_traced.isListChangedSince(at);
 
       if (whole)
@@ -447,6 +640,8 @@ namespace {
         ++m_totals.changedCasters;
       }
 
+      m_castersAt = m_traced.getFrame();
+
       bool matches = m_casters.size() == m_list.size();
 
       for (uint32_t i = 0; matches && i < m_casters.size(); ++i)
@@ -461,7 +656,7 @@ namespace {
     {
       const Object& object = objectAt(index);
 
-      return { m_list[index], object.revision, m_geometry, object.mask, object.cutoff, m_lights };
+      return { m_list[index], object.revision, m_geometry, maskOf(m_viewMasks[index]), object.cutoff, m_bits.lights };
     }
 
     [[nodiscard]] MeshData meshOf(const uint32_t index,
@@ -476,8 +671,8 @@ namespace {
     {
       const Object& object = objectAt(index);
 
-      // A change of the light classes' bits changes every instance's mask
-      return { m_list[index], object.revision, m_geometry, object.mask, object.cutoff, m_merged * 1000 + m_lights };
+      return { m_list[index], object.revision, m_geometry, maskOf(m_viewMasks[index]), object.cutoff, m_merged,
+               m_bits.lights };
     }
 
     // As updateMeshInfos
@@ -487,7 +682,7 @@ namespace {
 
       if (std::max(count, 1u) > copy.meshes.size())
       {
-        copy.meshes.assign(std::max(count, 1u) + below(4), {});
+        copy.meshes.assign(std::max(count, 1u) + 4, {});
         copy.meshesWrittenAt = 0;
       }
 
@@ -526,14 +721,17 @@ namespace {
       });
 
       copy.instancesWrittenAt = m_traced.getFrame();
-
-      // The volume chunks', cloud's and foliage's instances follow the objects'
-      std::fill(copy.instances.begin() + count, copy.instances.end(), InstanceData{});
     }
 
     // As RayTracer::prepare
-    void prepare(Copy& copy)
+    void prepare(Copy& copy,
+                 const bool returnsEarly)
     {
+      if (returnsEarly)
+      {
+        return;
+      }
+
       failAt(Fault::beforeCompare);
       compare();
       failAt(Fault::beforeMeshes);
@@ -547,10 +745,12 @@ namespace {
     }
 
     Work trace(const size_t copyIndex,
-               const Fault fault)
+               const Fault fault,
+               const bool returnsEarly)
     {
       m_work = {};
       m_fault = fault;
+
       Copy& copy = m_copies[copyIndex];
 
       // A buffer replaced for another reason
@@ -564,7 +764,8 @@ namespace {
 
       try
       {
-        prepare(copy);
+        updateInputs();
+        prepare(copy, returnsEarly);
       }
       catch (const Thrown&)
       {
@@ -617,6 +818,8 @@ namespace {
         object.scrolls = false;
       }
 
+      m_widens = false;
+
       for (size_t i = 0; i < 4 * m_copies.size(); ++i)
       {
         static_cast<void>(step(i));
@@ -624,11 +827,10 @@ namespace {
 
       for (size_t i = 0; i < 2 * m_copies.size(); ++i)
       {
-        const uint64_t reads = m_totals.reads;
-        const Work work = step(i);
-
-        m_totals.stillFrames += 1;
-        m_totals.stillReads += m_totals.reads - reads + (work == Work {} ? 0 : 1);
+        Work work = step(i);
+        // Masks of what is not batched are asked for every frame
+        work.maskCalls = 0;
+        m_totals.busyStillFrames += work != Work {} ? 1 : 0;
       }
     }
   };
@@ -637,7 +839,6 @@ namespace {
   void checkCount()
   {
     TracedChanges traced;
-
     const auto parallel = [](const uint32_t count, auto&& body) { body(0, count); };
     const auto inputOf = [](uint32_t) { return TracedChanges::Input {}; };
 
@@ -651,8 +852,8 @@ namespace {
     check(traced.isListChangedSince(traced.getFrame() - 1), "another count is another list");
   }
 
-  // Some indices change in every frame, their textures too. Once the frame has begun nothing allocates, or an index could
-  // have its new state and not be listed.
+  // Some indices change in every frame, their textures too, and every other frame compares only those, each listed
+  // twice. Once the frame has begun nothing allocates, or an index could have its new state and not be listed.
   void checkListing()
   {
     constexpr uint32_t count = 100;
@@ -663,14 +864,33 @@ namespace {
     textures.reserve(8);
 
     const auto parallel = [](const uint32_t size, auto&& body) { body(0, size); };
+    std::vector<uint32_t> listed;
+    std::vector<uint32_t> scrolled;
 
     for (uint64_t frame = 1; frame <= 3 * TracedChanges::s_listedFrames; ++frame)
     {
-      const auto changed = static_cast<uint32_t>(frame % (count / 4));
+      const auto changed = static_cast<uint32_t>(frame % (count / 10));
+      const bool whole = frame % 2 == 0;
+      uint64_t reads = 0;
+      listed.clear();
+      scrolled.clear();
+
+      for (uint32_t i = 0; !whole && i < changed; ++i)
+      {
+        listed.insert(listed.end(), { i, i });
+      }
+
+      if (!whole)
+      {
+        scrolled = { count - 1, count - 1 };
+      }
 
       traced.beginFrame(count);
       failAllocation(0);
-      traced.compare({ .version = frame }, parallel, [&](const uint32_t i) {
+      traced.compare({ .version = frame, .whole = whole, .changed = listed, .scrolled = scrolled }, parallel,
+                     [&](const uint32_t i) {
+        ++reads;
+
         return TracedChanges::Input { .state = { .revision = i < changed ? frame : 0 },
                                       .texture = &g_textures[i < changed ? 1 + frame % 2 : 0],
                                       .specularMap = &g_textures[0] };
@@ -678,99 +898,183 @@ namespace {
       static_cast<void>(traced.assignTextureSlots(slots, textures));
       failAllocation(-1);
 
+      check(whole || frame == 1 || reads == listed.size(), "only the listed indices are read");
+
       std::vector<int> writes(count);
       traced.forEachMeshBehind(frame - 1, [&writes](const uint32_t i) { ++writes[i]; });
       check(std::ranges::all_of(writes, [](const int written) { return written <= 1; }), "an index is written once");
       check(std::all_of(writes.begin(), writes.begin() + changed, [](const int written) { return written == 1; }),
             "every changed index is written");
+      check(whole || writes[count - 1] == 1, "a listed scroll is written");
+      // The scrolled index is no caster, unless its texture's slot moved too
+      const size_t scrolledOnly = !whole && !traced.isBehind(count - 1, frame - 1) ? 1 : 0;
       check(frame == 1 || traced.collectCastersChangedSince(frame - 1).size() ==
-              static_cast<size_t>(std::ranges::count(writes, 1)), "and given as a caster once");
+              static_cast<size_t>(std::ranges::count(writes, 1)) - scrolledOnly, "and given as a caster once");
     }
   }
 
-  // The work of one frame for each copy
-  Work settleAndSum(Scene& scene)
+  [[nodiscard]] bool answersAs(const vke::RayViewClasses& classes,
+                               const uint64_t revision)
   {
-    Work sum;
-
-    for (size_t i = 0; i < scene.getCopyCount(); ++i)
-    {
-      const Work work = scene.step(i);
-
-      sum.meshWrites += work.meshWrites;
-      sum.instanceWrites += work.instanceWrites;
-      sum.casters += work.casters;
-    }
-
-    return sum;
+    return classes.getAnswerRevision() == revision;
   }
 
-  // Each copy is behind by as many frames as there are copies, and writes the mover once
-  void checkMover(Scene& scene)
+  void checkAnswerRevision()
+  {
+    vke::RayViewClasses classes;
+    const std::array views { ViewMask::fromBits(1), ViewMask::fromBits(2) };
+    const std::array submissions { ViewMask::fromBits(2), ViewMask::all() };
+    const std::array lights { ViewMask::fromBits(1) };
+
+    static_cast<void>(classes.assign(views, submissions, lights));
+    const uint64_t first = classes.getAnswerRevision();
+    static_cast<void>(classes.assign(views, submissions, lights));
+    check(answersAs(classes, first), "the same classes answer the same");
+
+    static_cast<void>(classes.assign(views, submissions));
+    const uint64_t noLights = classes.getAnswerRevision();
+    check(noLights != first, "other light classes answer differently");
+
+    static_cast<void>(classes.assign(std::span(views).first(1), submissions));
+    check(!answersAs(classes, noLights), "other views answer differently");
+  }
+
+  // Whichever allocation of an assignment fails, the same one made again counts as another answer
+  void checkThrownAssignment()
+  {
+    const std::array views { ViewMask::fromBits(1), ViewMask::fromBits(2) };
+    const std::array submissions { ViewMask::fromBits(2), ViewMask::all() };
+    const std::array lights { ViewMask::fromBits(1) };
+    int thrown = 0;
+
+    for (int after = 0; after < 20; ++after)
+    {
+      vke::RayViewClasses classes;
+      static_cast<void>(classes.assign(std::span(views).first(1), submissions));
+      const uint64_t before = classes.getAnswerRevision();
+
+      try
+      {
+        failAllocation(after);
+        static_cast<void>(classes.assign(views, submissions, lights));
+      }
+      catch (const std::bad_alloc&)
+      {
+        ++thrown;
+      }
+
+      failAllocation(-1);
+      static_cast<void>(classes.assign(views, submissions, lights));
+      check(!answersAs(classes, before), "an assignment that threw is not taken for the last answer");
+    }
+
+    check(thrown > 3, "assignments threw");
+  }
+
+  constexpr int s_mover = 999;
+  constexpr int s_scroller = 998;
+
+  void checkMover(Scene& scene,
+                  const uint64_t masks,
+                  const std::string& name)
   {
     const size_t copies = scene.getCopyCount();
 
-    scene.move(999);
-    check(settleAndSum(scene) == Work { .meshWrites = copies, .instanceWrites = copies, .casters = 1 },
-          "one moved object is written once per copy");
+    scene.move(s_mover);
+    Work moved;
+
+    for (size_t i = 0; i < copies; ++i)
+    {
+      moved = moved + scene.step(i);
+    }
+
+    moved.walked = 0;
+    check(moved == Work { .reads = 1, .maskCalls = copies * masks, .cutoffCalls = 1, .meshWrites = copies,
+                          .instanceWrites = copies, .casters = 1 },
+          name + "one moved object is read once and written once per copy");
 
     for (size_t i = 0; i < 4 * copies; ++i)
     {
-      scene.move(999);
-      Work work = scene.step(i);
-      check(work.walked <= copies, "a mover's frame walks the lists alone");
+      // Both lists of changed indices have grown by now
+      scene.setSteady(i >= 2);
 
-      work.walked = 0;
-      check(work == Work { .meshWrites = 1, .instanceWrites = 1, .casters = 1 }, "a mover is one write of each");
+      scene.move(s_mover);
+      const Work work = scene.step(i);
+
+      // Its index is in the list of every frame the copy is behind, and written once
+      check(work.walked <= copies + 1, name + "a mover's frame walks the lists alone");
+
+      Work counted = work;
+      counted.walked = 0;
+      check(counted == Work { .reads = 1, .maskCalls = masks, .cutoffCalls = 1, .meshWrites = 1, .instanceWrites = 1,
+                              .casters = 1 },
+            name + "a mover is one read and one write");
     }
-
-    static_cast<void>(settleAndSum(scene));
   }
 
-  void checkScroller(Scene& scene)
+  void checkScroller(Scene& scene,
+                     const uint64_t masks,
+                     const std::string& name)
   {
-    scene.scroll(998);
-    static_cast<void>(settleAndSum(scene));
-    static_cast<void>(settleAndSum(scene));
+    const size_t copies = scene.getCopyCount();
 
-    for (size_t i = 0; i < 4 * scene.getCopyCount(); ++i)
+    scene.setSteady(false);
+    scene.scroll(s_scroller);
+
+    for (size_t i = 0; i < 2 * copies; ++i)
     {
-      check(scene.step(i) == Work { .meshWrites = 1 }, "a scroller is one mesh info, no instance and no caster");
+      static_cast<void>(scene.step(i));
     }
 
-    for (size_t i = 0; i < 4 * scene.getCopyCount(); ++i)
+    for (size_t i = 0; i < 4 * copies; ++i)
     {
-      scene.move(999);
-      Work work = scene.step(i);
-      work.walked = 0;
-      check(work == Work { .meshWrites = 2, .instanceWrites = 1, .casters = 1 }, "a scroller beside a mover is no caster");
+      // And both of scrolled ones
+      scene.setSteady(i >= 2);
+      check(scene.step(i) == Work { .maskCalls = masks, .meshWrites = 1 },
+            name + "a scroller is one mesh info, no instance and no caster");
+
+      scene.move(s_mover);
+      Work both = scene.step(i + 1);
+      both.walked = 0;
+      // The scroll of the frame before and the move reach this copy
+      check(both == Work { .reads = 1, .maskCalls = masks, .cutoffCalls = 1, .meshWrites = 2, .instanceWrites = 1,
+                           .casters = 1 },
+            name + "a mover and a scroller cost their own");
+
+      static_cast<void>(scene.step(i + 2));
+      static_cast<void>(scene.step(i));
     }
   }
 
-  // What the frames after changes write among many objects
-  void checkCounts()
+  // What the frames after changes cost among many objects, all but the last few of them batched
+  void checkCounts(const size_t batched)
   {
     constexpr size_t count = 1000;
+    const std::string name = std::to_string(batched) + " batched: ";
+    const uint64_t masks = count - batched;
     Totals totals;
     Scene scene(2, totals);
-    scene.addObjects(count, count);
+    scene.addObjects(count, count, batched);
 
     for (size_t i = 0; i < 2 * scene.getCopyCount(); ++i)
     {
       static_cast<void>(scene.step(i));
     }
 
-    check(scene.step(0) == Work {}, "a still frame writes nothing");
-    checkMover(scene);
-    checkScroller(scene);
+    check(scene.step(0) == Work { .maskCalls = masks }, name + "a still frame reads and writes nothing");
+
+    checkMover(scene, masks, name);
+    checkScroller(scene, masks, name);
+    scene.setSteady(false);
 
     for (int i = 0; i < 500; ++i)
     {
       scene.move(i);
     }
 
-    check(scene.step(0).walked == count, "many changes are walked whole");
-    check(totals.mismatches == 0 && totals.casterMismatches == 0, "every copy equals one written from nothing");
+    check(scene.step(0).reads == count, name + "many changes compare them all");
+    check(totals.mismatches == 0 && totals.casterMismatches == 0 && totals.inputMismatches == 0,
+          name + "every copy equals one written from nothing");
   }
 
   // A copy written as far back as the lists go, or just past them, gets the change made right after it was written
@@ -780,7 +1084,7 @@ namespace {
     {
       Totals totals;
       Scene scene(2, totals);
-      scene.addObjects(40, 40);
+      scene.addObjects(40, 40, 0);
 
       for (size_t i = 0; i < 2 * scene.getCopyCount(); ++i)
       {
@@ -806,18 +1110,22 @@ namespace {
 
     for (uint32_t seed = 1; seed <= 400; ++seed)
     {
-      Scene(seed, totals).run(400);
+      Scene scene(seed, totals);
+      scene.addObjects(seed % 4 == 0 ? 80 : 24, seed % 4 == 0 ? 60 : 8, seed % 4 == 0 ? 40 : 4);
+      scene.run(400);
     }
 
-    std::cout << totals.reads << " reads, " << totals.skipped << " frames skipped, " << totals.thrown << " thrown, "
-              << totals.longBehind << " copies past the lists, " << totals.overflows << " overflowing, "
-              << totals.mismatches << " mismatches\n";
+    std::cout << totals.listed << " listed comparisons, " << totals.skipped << " frames not traced, " << totals.thrown
+              << " thrown, " << totals.longBehind << " copies past the lists, " << totals.overflows
+              << " overflowing, " << totals.mismatches << " mismatches\n";
 
-    check(totals.mismatches == 0, "every copy equals one written whole, texture slots included");
+    check(totals.mismatches == 0, "every copy equals one written from nothing, texture slots included");
+    check(totals.inputMismatches == 0, "the masks and cutoffs equal ones made from nothing");
     check(totals.casterMismatches == 0, "the casters given keep the shadow set's side whole");
-    check(totals.stillFrames > 0 && totals.stillReads == 0, "a still frame reads no object and writes nothing");
-    check(totals.changedCasters > 1000 && totals.skipped > 1000 && totals.thrown > 1000 && totals.longBehind > 100 &&
-          totals.overflows > 100, "the scenes change in part, skip frames, throw, fall behind and fill the texture array");
+    check(totals.busyStillFrames == 0, "a still frame reads no object and writes nothing");
+    check(totals.listed > 3000 && totals.changedCasters > 1000 && totals.skipped > 1000 && totals.thrown > 1000 &&
+          totals.longBehind > 100 && totals.overflows > 100,
+          "the scenes change in part, skip frames, throw, fall behind and fill the texture array");
   }
 
 } // namespace
@@ -826,7 +1134,10 @@ int main()
 {
   checkCount();
   checkListing();
-  checkCounts();
+  checkAnswerRevision();
+  checkThrownAssignment();
+  checkCounts(0);
+  checkCounts(990);
   checkBehind();
   checkRandomScenes();
 

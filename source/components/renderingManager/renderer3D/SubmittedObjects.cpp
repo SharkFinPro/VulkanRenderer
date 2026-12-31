@@ -263,6 +263,7 @@ namespace vke {
     m_viewMasks.resize(m_prefix.size);
     m_parameterIndices.resize(m_prefix.size);
     m_inScene.resize(m_prefix.size);
+    m_tracedIndices.resize(m_prefix.size);
     m_pickIds.resize(m_prefix.size);
     m_parameters.truncate(m_prefix.parameters);
 
@@ -295,6 +296,7 @@ namespace vke {
     reserveFor(m_viewMasks, additional);
     reserveFor(m_parameterIndices, additional);
     reserveFor(m_inScene, additional);
+    reserveFor(m_tracedIndices, additional);
     reserveFor(m_pickIds, additional);
     reserveFor(m_tracedObjects, additional);
     reserveFor(m_tracedViewMasks, additional);
@@ -387,6 +389,10 @@ namespace vke {
       m_forwardSceneViews |= run.forward ? views : ViewMask::none();
       addEntriesFrom(begin, first.pipelineType);
     }
+    else
+    {
+      m_tracedIndices.resize(end, s_untraced);
+    }
   }
 
   void SubmittedObjects::addEntriesFrom(const size_t slot,
@@ -394,6 +400,7 @@ namespace vke {
   {
     const auto offset = static_cast<std::ptrdiff_t>(slot);
 
+    appendSequence(m_tracedIndices, static_cast<uint32_t>(m_tracedObjects.size()), m_objects.size() - slot);
     m_tracedObjects.insert(m_tracedObjects.end(), m_objects.begin() + offset, m_objects.end());
     m_tracedViewMasks.insert(m_tracedViewMasks.end(), m_viewMasks.begin() + offset, m_viewMasks.end());
     m_tracedPipelineTypes.resize(m_tracedObjects.size(), type);
@@ -417,6 +424,7 @@ namespace vke {
     m_viewMasks.push_back(submission.viewMask);
     m_parameterIndices.push_back(parameters);
     m_inScene.push_back(admission.isEntry ? 1 : 0);
+    m_tracedIndices.push_back(admission.isEntry ? static_cast<uint32_t>(m_tracedObjects.size()) : s_untraced);
     m_pickIds.push_back(addPick(slot, submission, picks));
 
     addToScene(admission, submission, run);

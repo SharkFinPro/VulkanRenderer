@@ -10,6 +10,7 @@
 #include "ObjectSubmission.h"
 #include "PipelineParameters.h"
 #include "SubmittedObjects.h"
+#include "TracedInputs.h"
 #include "RayQueryShading.h"
 #include "SlotChanges.h"
 #include "SlotVisits.h"
@@ -501,17 +502,7 @@ namespace vke {
     // renderObjects takes no share
     std::vector<std::shared_ptr<RenderObject>> m_keptObjects;
 
-    // What the ray tracer is told of the traced objects, kept between frames
-    struct TracedInputs {
-      // The TLAS instance mask of each, and the cutoff its entry pipeline applies
-      std::vector<uint32_t> instanceMasks;
-      std::vector<float> alphaCutoffs;
-      // The m_slotChanges frame the above were last brought up to date in
-      uint64_t slotsSeenAt = 0;
-      // Goes up when a submission slot or a mask changed (TracedObjects::version)
-      uint64_t version = 0;
-    };
-
+    // What the ray tracer is told of the traced objects, kept between frames; noted only when there is one
     TracedInputs m_tracedInputs;
 
     TracedSummary m_tracedSummary;
@@ -876,7 +867,7 @@ namespace vke {
 
     [[nodiscard]] bool testedLinesDrawIn(ViewMask view) const;
 
-    // Brings m_tracedInputs up to date with the submissions and the view classes, reading no object when neither changed
+    // Brings m_tracedInputs up to date with what was noted and the view classes, reading no object that did not change
     void updateTracedInputs();
 
     // Tells the views apart for the TLAS by what this frame submitted, and warns once when there are too many classes
@@ -931,9 +922,19 @@ namespace vke {
                          const TableCopy& copy);
 
     // One of them, which touches its object and its own slot alone, so slots of different objects are written at once.
-    // Returns whether the slot changed.
+    // Returns whether the lists kept between frames hold something else of it (SlotChanges::noteChange).
     [[nodiscard]] bool writeSubmissionSlot(uint32_t slot,
                                            const TableCopy& copy);
+
+    // Computes a slot's cutout, key, bounds, flags and level scale again; returns what writeSubmissionSlot does
+    [[nodiscard]] bool recomputeSlot(uint32_t slot,
+                                     const RenderObject& object,
+                                     const SlotState& state);
+
+    // Tells m_tracedInputs of a slot whose traced data may differ, before SlotChanges forgets what it was
+    void noteTracedSlot(uint32_t slot,
+                        const SlotState& state,
+                        bool scrolls);
 
     // Appends an outline's slot, writing its entry. A previousEntry gets the matrix the object had in the frame before.
     void writeObjectEntry(ObjectData& entry,
@@ -948,7 +949,7 @@ namespace vke {
                                        SlotKey& key,
                                        AABB& bounds) const;
 
-    // Fills m_alphaCutoutObjects, when a slot changed since it was filled
+    // Fills m_alphaCutoutObjects, when what it holds of a slot changed since it was filled
     void listAlphaCutouts();
 
     // What of a slot depends on order: the demand its object makes and its place among the slots with levels.

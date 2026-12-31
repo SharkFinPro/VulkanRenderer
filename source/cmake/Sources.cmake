@@ -272,6 +272,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/SubmittedObjects.h
     components/renderingManager/renderer3D/StaticShadowSet.h
     components/renderingManager/renderer3D/TracedChanges.h
+    components/renderingManager/renderer3D/TracedInputs.h
     components/renderingManager/renderer3D/TracedSummary.h
 
       # Foliage

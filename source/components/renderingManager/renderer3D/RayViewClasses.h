@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 // How the ray traced scene tells views and lights apart, with no Vulkan so a headless check can run it
@@ -45,12 +46,31 @@ namespace vke {
                 const std::span<const ViewMask> submissionMasks,
                 const std::span<const ViewMask> lightMasks = {})
     {
+      // An assignment that threw may have changed the answers without counting it
+      const bool unfinished = std::exchange(m_unfinished, true);
+
+      // What getVisibility and getCasterBits answer from
+      m_previousViewMasks.swap(m_viewMasks);
+      m_previousClassOfView.swap(m_classOfView);
+      m_previousLightClasses.swap(m_lightClasses);
+
       const bool viewsExact = assignViews(views, submissionMasks);
 
       assignLights(submissionMasks, lightMasks);
 
+      if (unfinished || m_viewMasks != m_previousViewMasks || m_classOfView != m_previousClassOfView ||
+          m_lightClasses != m_previousLightClasses)
+      {
+        ++m_answerRevision;
+      }
+
+      m_unfinished = false;
+
       return viewsExact;
     }
+
+    // Goes up when getVisibility or getCasterBits may answer differently
+    [[nodiscard]] uint64_t getAnswerRevision() const { return m_answerRevision; }
 
     [[nodiscard]] bool areLightClassesExact() const
     {
@@ -236,7 +256,14 @@ namespace vke {
     std::vector<ViewMask> m_lightClasses { ViewMask::all() };
     std::vector<ViewMask> m_lightMasks;
     std::vector<uint32_t> m_lightCullMasks;
+    // What the assignment before answered from
+    std::vector<ViewMask> m_previousViewMasks;
+    std::vector<uint32_t> m_previousClassOfView;
+    std::vector<ViewMask> m_previousLightClasses;
+    uint64_t m_answerRevision = 0;
     bool m_lightClassesExact = true;
+    // From the start of an assignment until it returns
+    bool m_unfinished = false;
   };
 
 } // namespace vke

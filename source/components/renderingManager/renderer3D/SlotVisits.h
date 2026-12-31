@@ -69,6 +69,9 @@ namespace vke {
       collect(all);
     }
 
+    // Before begin, whether the last write did not reach commit
+    [[nodiscard]] bool isUnfinished() const { return m_unfinished; }
+
     [[nodiscard]] uint32_t getCount() const
     {
       return static_cast<uint32_t>(m_list.size()) + m_frame.slots - m_first;

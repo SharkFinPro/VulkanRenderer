@@ -737,8 +737,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   costs a compare; which slots are visited is `SlotVisits` ([Submitting objects](#submitting-objects)).
   Each frame in flight's copy of the table is written where it is behind the slot's last change, by the frame it was
   last written in (`ObjectTable`, forgotten when its buffer is replaced). The cut-out list and the sorted object
-  candidates are rebuilt only after some slot, the number of slots or a submission's level of detail changed. Outline
-  and volume surface entries are written every frame.
+  candidates are rebuilt only after the number of slots, a submission's level of detail, or what they hold of some
+  slot (`SlotContent`: its object, sort key, cutout or scene membership) changed, so a moving or scrolling object
+  rebuilds neither; a write that threw counts as a change. Outline and volume surface entries are written every frame.
 - The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
   history. What depends on order (the cut-out list, texture demand, the level of detail slots) follows on the frame
@@ -837,7 +838,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   by the system's `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
 - The shadow lists' render submissions and every list's volume chunks are cut from candidate orders sorted once per
   frame with the lists' own comparator (`sortDrawCandidates`, `drawsBefore`), so `buildDrawRuns` finds them in order
-  and only checks (it sorts anything else). The object candidates are kept while no slot changed
+  and only checks (it sorts anything else). The object candidates are kept while nothing they hold changed
   ([the scene set](#the-scene-set)) and otherwise start in the last frame's order, which is found sorted while no key
   changed; the order is total, so where they start never changes the result. Which of them a
   directional cascade holds is tested on the workers too, and its list is then cut in order.
@@ -1126,17 +1127,24 @@ both paths show the same background, and a ray traced frame with nothing to trac
   and their instances filled on the `JobPool`'s free workers and the frame thread (above 1024 of them, which allocates
   the parallel loop's state and jobs), from BLAS device addresses that `Model` and `Mesh` ask for once, when the
   structure is made.
-- An object's instance, mesh info and static shadow caster are computed again only when it changed. `Renderer3D` gives
-  the ray tracer a version of the traced list, its masks and cutoffs (`TracedObjects::version`), which goes up when a
-  submission slot or a mask changed, as every frame with a scrolling texture does. While that and
-  `Model::getBufferReplacements` (geometry residency replaces a model's buffers without touching its objects) are as
-  last seen, no traced object is compared, and none is read once each frame in flight's buffers hold it. Otherwise
-  `TracedChanges` compares them all. A scroll changes the mesh info alone: no instance or caster. The indices found in
-  the last `TracedChanges::s_listedFrames` frames are kept, so a buffer written that recently is brought up to date from
-  those lists; an older one, or one behind a frame that changed more than a quarter of them or had another count, is
-  walked whole, as a new buffer is. Instances also follow the merged casters and the light classes' bits. The static
-  shadow set is given every caster only when the list differs from the one of its last update, else the changed ones.
-  Headless tests: `tracedChanges`, `staticShadowSet`.
+- An object's instance, mesh info and static shadow caster are computed again only when it changed, and one that changed
+  is the only one looked at. With a ray tracer, the table write notes each slot whose `SlotState` differs, and apart
+  from those the slots whose texture only scrolled (`TracedInputs.h`; the notes pile up over frames that are not
+  traced). `TracedInputs` turns them into traced indices (`SubmittedObjects::getTracedIndices`), updates those cutoffs,
+  and walks the instance masks of the objects that are not a batch's, or all of them when the view classes answer
+  otherwise (`RayViewClasses::getAnswerRevision`), the batches were rebuilt or a later submission widened a batched
+  entry's views. It gives the ray tracer a version of the traced list (`TracedObjects::version`) with the indices
+  changed and only scrolled since the version before, or says that any may have: another slot count, a slot that joined
+  or left the scene, or an update that threw.
+- While the version and `Model::getBufferReplacements` (geometry residency replaces a model's buffers without touching
+  its objects) are as last seen, `TracedChanges` compares no object, and none is read once each frame in flight's
+  buffers hold it. It compares the listed ones when its last finished comparison was of the version just before and they
+  are at most a quarter of the list, else all of them. A scroll changes the mesh info alone: no instance or caster. The
+  indices found in the last `TracedChanges::s_listedFrames` frames are kept, so a buffer written that recently is
+  brought up to date from those lists; an older one, or one behind a frame that changed more than a quarter of them or
+  had another count, is walked whole, as a new buffer is. Instances also follow the merged casters and the light
+  classes' bits. The static shadow set is given every caster only when the list differs from the one of its last update,
+  else the changed ones. Headless tests: `tracedChanges`, `staticShadowSet`.
 - What the path choice and the view classes ask of the traced objects comes from `TracedSummary` (headless test
   `tracedSummary`), made once a frame before the paths are chosen, and only with ray tracing on: each distinct traced
   view mask with the feature bits of its objects (refractive, two-sided, mirrored, reflectivity outside [0, 1], alpha
