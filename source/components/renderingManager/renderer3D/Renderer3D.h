@@ -249,12 +249,12 @@ namespace vke {
     // Whether any of the frame's traced objects is cut out
     [[nodiscard]] bool tracesAlphaCutouts() const;
 
-    // Creates the pipeline traceView needs for the view if there is none yet. After prepareRayTracing returned true and
-    // before the views are recorded, which several threads may do.
-    void prepareTraceView(const RenderInfo& renderInfo,
+    // Widens the view's rayFeatures to all its rays may hit, and creates the pipeline traceView needs for them if there
+    // is none yet. After prepareRayTracing returned true and before the views are recorded, which several threads may do.
+    void prepareTraceView(RenderInfo& renderInfo,
                           PipelineManager& pipelineManager) const;
 
-    // Traces the view into the images of rayTracingOutputDescriptorSet, after prepareRayTracing returned true and
+    // Traces the view into the images of rayTracingOutputDescriptorSet, after prepareTraceView prepared it and
     // recordViewUniforms recorded the view's camera with rayTracing set, as RenderInfo::rayPath says. gbufferSet is the
     // view's G-buffer set, recorded for this frame, for RayTracedPath::rayQueryGBuffer, else null.
     void traceView(const RenderInfo* renderInfo,

@@ -1239,7 +1239,7 @@ namespace vke {
 
   void RenderingManager::prepareViewRecording(const bool traced,
                                               PipelineManager& pipelineManager,
-                                              const uint32_t currentFrame) const
+                                              const uint32_t currentFrame)
   {
     pipelineManager.prepareViews(currentFrame);
 
@@ -1248,7 +1248,7 @@ namespace vke {
       return;
     }
 
-    for (const RenderInfo& info : m_viewInfos)
+    for (RenderInfo& info : m_viewInfos)
     {
       m_renderer3D->prepareTraceView(info, pipelineManager);
     }

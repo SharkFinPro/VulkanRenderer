@@ -415,7 +415,7 @@ namespace vke {
     // Makes what recording the views would otherwise create or change, and everything they share, before any is recorded
     void prepareViewRecording(bool traced,
                               PipelineManager& pipelineManager,
-                              uint32_t currentFrame) const;
+                              uint32_t currentFrame);
 
     // The pool to record the views on, null when one thread is as fast or their order matters
     [[nodiscard]] std::shared_ptr<JobPool> chooseViewRecordingPool() const;

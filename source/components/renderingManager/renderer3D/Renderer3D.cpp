@@ -2168,18 +2168,17 @@ namespace vke {
       return;
     }
 
-    RenderInfo reachable = *renderInfo;
-    reachable.rayFeatures = reachableFeatures(*renderInfo);
-
-    m_rayTracer->shadeView(&reachable, pipelineManager, lightingManager, rayTracingOutputDescriptorSet, gbufferSet);
+    m_rayTracer->shadeView(renderInfo, pipelineManager, lightingManager, rayTracingOutputDescriptorSet, gbufferSet);
   }
 
-  void Renderer3D::prepareTraceView(const RenderInfo& renderInfo,
+  void Renderer3D::prepareTraceView(RenderInfo& renderInfo,
                                     PipelineManager& pipelineManager) const
   {
     if (renderInfo.rayPath != RayTracedPath::pipeline)
     {
-      pipelineManager.prepareRayQueryShading(reachableFeatures(renderInfo),
+      renderInfo.rayFeatures = reachableFeatures(renderInfo);
+
+      pipelineManager.prepareRayQueryShading(renderInfo.rayFeatures,
                                              renderInfo.rayPath == RayTracedPath::rayQueryGBuffer);
     }
   }

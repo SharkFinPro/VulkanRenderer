@@ -102,7 +102,8 @@ namespace vke {
   };
 
   // Fixed worker threads draining a priority queue. Workers block while idle. A job that throws is counted and
-  // reported, never propagated. Anything a job produces for the GPU must go through a CompletionQueue.
+  // reported, never propagated. Anything a job produces for the GPU must go through a CompletionQueue,
+  // except the recording of a frame's views (ViewRecording.h).
   class JobPool {
   public:
     // 0 = defaultWorkerCount().

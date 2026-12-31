@@ -8,8 +8,9 @@ and update it in the same change when that behavior moves. Mouse picking has its
 
 - `RenderingManager` orchestrates per-frame work: one offscreen command buffer that renders every view into its own
   `RenderTarget` ([on several threads](#recording-views-on-several-threads) when that is faster), plus the swapchain
-  pass. It delegates to `Renderer3D` (render objects grouped by `PipelineType`, shadow maps, mouse picking, grid, lines, smoke, foliage, clouds, optional ray tracing) and `Renderer2D`.
-  `SwapChain` and `CommandBuffer`, `SecondaryCommandBuffer` and `SingleUseCommandBuffer` support it.
+  pass. It delegates to `Renderer3D` (render objects grouped by `PipelineType`, shadow maps, mouse picking, grid,
+  lines, smoke, foliage, clouds, optional ray tracing) and `Renderer2D`. `SwapChain` and `CommandBuffer`,
+  `SecondaryCommandBuffer` and `SingleUseCommandBuffer` support it.
 - A `View` (`View.h`) is one image of the scene from one camera. The application creates views with
   `RenderingManager::createView` and destroys them with `destroyView`, between frames; the engine creates none. An
   editor creates one per panel, a game one that fills the window. `ViewConfig` holds the name (unique among live views;
@@ -137,7 +138,9 @@ much as about 200 draws. A view is not split further: a frame with one view reco
 - The first view to sort a particle system claims its sort readback (`ParticleSystem::requestSortReadback`), so a frame
   that wants one records its views in turn (`Renderer3D::wantsViewsInOrder`).
 
-The headless test `viewRecording` checks that three views come out as on the serial path.
+The headless test `viewRecording` checks the split itself with stand-in recordings: the serial path's order of draws and
+spans, the choice of path and what a failure does. It cannot see state that `recordView` shares by mistake; compare
+captures and run the validation layers for that.
 
 ## 2D shapes
 

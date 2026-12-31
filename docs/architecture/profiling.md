@@ -98,10 +98,10 @@ Velocity debug, G-buffer debug or Light tile debug in its place)) and ImGui.
 
 - `commands` counts what the engine recorded into its own command buffers: draws, instances, dispatches and ray
   traces, counted by `CommandBuffer` as they are recorded and added to the frame when a recording ends (a secondary
-  buffer's when it is executed). Triangles follow the bound graphics pipeline's topology (`trianglesPerInstance` in `DrawTriangles.h`; `GraphicsPipeline::bind`
-  sets it), so point and line draws add none. An indirect draw (`drawIndirect`, the particle systems') counts as a
-  draw with no instances or triangles, since its counts are on the GPU. ImGui records into the swapchain buffer
-  directly and is not counted.
+  buffer's when it is executed). Triangles follow the bound graphics pipeline's topology (`trianglesPerInstance` in
+  `DrawTriangles.h`; `GraphicsPipeline::bind` sets it), so point and line draws add none. An indirect draw
+  (`drawIndirect`, the particle systems') counts as a draw with no instances or triangles, since its counts are on the
+  GPU. ImGui records into the swapchain buffer directly and is not counted.
 - `resources` counts the live `DeviceObject`s of each `ResourceKind` (textures, models, meshes, render objects,
   materials, lights, volume surfaces; the engine's own included). A kind is passed to the `DeviceObject` constructor;
   `LogicalDevice` counts objects as they register and unregister, so a shut-down object no longer counts.
@@ -135,8 +135,8 @@ A capture in RenderDoc or Nsight reads in the engine's vocabulary.
   everything below does nothing.
 - Every `GpuProfileScope` also opens a debug region (`CommandBuffer::beginDebugLabel`) with its span name, so a capture
   shows the same pass tree as `FrameStatistics`.
-- Named: the graphics, compute and present queues, the frame command buffers ("Offscreen 0", "Swapchain 1", "View 0 1", ...),
-  and each `PipelineType` pipeline and its layout (`pipelineTypeName`, the enumerator's spelling).
+- Named: the graphics, compute and present queues, the frame command buffers ("Offscreen 0", "Swapchain 1", "View 0
+  1", ...), and each `PipelineType` pipeline and its layout (`pipelineTypeName`, the enumerator's spelling).
 - `LogicalDevice::setObjectName` names any other handle. Call it once at creation, never per frame.
 
 ## Cost
