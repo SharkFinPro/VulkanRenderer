@@ -103,7 +103,7 @@ namespace vke {
     // objectAlphaCutoffs the alpha it is cut out below (0 for none), in the same order.
     [[nodiscard]] bool prepare(const RenderInfo* renderInfo,
                                const std::shared_ptr<PipelineManager>& pipelineManager,
-                               const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                               std::span<RenderObject* const> renderObjects,
                                std::span<const uint32_t> objectInstanceMasks,
                                std::span<const float> objectAlphaCutoffs,
                                const std::shared_ptr<Cloud>& cloud,
@@ -240,7 +240,7 @@ namespace vke {
 
     // Rebuilds the static shadow BLAS in the frames where its casters change
     void updateStaticShadows(const RenderInfo* renderInfo,
-                             const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                             std::span<RenderObject* const> renderObjects,
                              std::span<const uint32_t> objectInstanceMasks);
 
     // Whether to merge this frame: false when merging is off, or waits for memory
@@ -248,18 +248,18 @@ namespace vke {
 
     // Builds the BLAS of the casters that merge now, or leaves every caster its own instance when there is no memory
     void rebuildStaticShadows(const RenderInfo* renderInfo,
-                              const std::vector<std::shared_ptr<RenderObject>>& renderObjects);
+                              std::span<RenderObject* const> renderObjects);
 
     // Leaves every caster its own instance until m_staticShadowRetry says to try again
     void stopMergingForMemory(const char* error);
 
     // Records the build, ahead of the frame's TLAS build
     void buildStaticShadowBLAS(const RenderInfo* renderInfo,
-                               const std::vector<std::shared_ptr<RenderObject>>& renderObjects);
+                               std::span<RenderObject* const> renderObjects);
 
     // Fills the build's inputs from the merged casters
     void collectStaticShadowGeometries(uint32_t currentFrame,
-                                       const std::vector<std::shared_ptr<RenderObject>>& renderObjects);
+                                       std::span<RenderObject* const> renderObjects);
 
     void recordStaticShadowBuild(const RenderInfo* renderInfo);
 
@@ -284,7 +284,7 @@ namespace vke {
 
     // Records the builds this frame needs, the TLAS last.
     void buildAccelerationStructures(const RenderInfo* renderInfo,
-                                     const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                     std::span<RenderObject* const> renderObjects,
                                      std::span<const uint32_t> objectInstanceMasks,
                                      const std::shared_ptr<Cloud>& cloud,
                                      std::span<const TracedVolumeChunk> volumeChunks,
@@ -292,7 +292,7 @@ namespace vke {
 
     // Records a build of this frame's TLAS into the frame's command buffer.
     void buildTLAS(const RenderInfo* renderInfo,
-                   const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                   std::span<RenderObject* const> renderObjects,
                    std::span<const uint32_t> objectInstanceMasks,
                    const std::shared_ptr<Cloud>& cloud,
                    std::span<const TracedVolumeChunk> volumeChunks,
@@ -310,7 +310,7 @@ namespace vke {
                         vk::DeviceSize size) const;
 
     void populateInstances(vk::AccelerationStructureInstanceKHR* instances,
-                           const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                           std::span<RenderObject* const> renderObjects,
                            std::span<const uint32_t> objectInstanceMasks,
                            const std::shared_ptr<Cloud>& cloud,
                            std::span<const TracedVolumeChunk> volumeChunks,
@@ -319,7 +319,7 @@ namespace vke {
 
     // The render objects' instances, the first in the TLAS
     void populateObjectInstances(vk::AccelerationStructureInstanceKHR* instances,
-                                 const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                 std::span<RenderObject* const> renderObjects,
                                  std::span<const uint32_t> objectInstanceMasks) const;
 
     // The mask's bits 0..6 are the view classes that see the instance and bit 7 (s_shadowCasterInstanceMask) marks a
@@ -340,7 +340,7 @@ namespace vke {
                                                                            vk::GeometryInstanceFlagsKHR flags = {});
 
     void updateMeshInfos(FrameResources& frame,
-                         const std::vector<std::shared_ptr<RenderObject>>& renderObjects);
+                         std::span<RenderObject* const> renderObjects);
 
     // The index of the palette among this frame's, adding it when there is room
     [[nodiscard]] uint32_t getVolumePaletteIndex(const VolumePalette* palette);

@@ -622,8 +622,21 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
   history. What depends on order (the cut-out list, texture demand, the level of detail slots) follows on the frame
   thread in slot order. A list that holds one object more than once is filled by the frame thread alone, as its
-  slots share that state (`SubmissionList`, `sceneMembership` check). Each frame that splits this or the cascade
-  culling allocates the parallel loop's state and jobs (above the grains in `Renderer3D.cpp`).
+  slots share that state (`SubmittedObjects::hasDuplicates`). Each frame that splits this or the cascade culling
+  allocates the parallel loop's state and jobs (above the grains in `Renderer3D.cpp`).
+
+## Submitting objects
+
+- The frame's render object submissions are arrays by slot in `SubmittedObjects` (no Vulkan, no object read through;
+  headless test `objectSubmission`): the objects, their pipelines, view masks and parameters, the scene entries and
+  what the traced lists take of them, each pipeline's slots and the pick ids (`PickList.h`). They keep their storage,
+  so a steady frame allocates nothing.
+- `renderObject` and `renderPickableObject` add one submission and take a share of the object, held until the frame's
+  lists are cleared. `Renderer3D::renderObjects` adds a span of `ObjectSubmission` through the same
+  `SubmittedObjects::add`, so both give the same lists, and takes no share: a steady frame touches no reference count,
+  object or hash table per submission. It validates every one before adding any (`validateSubmissions`).
+- While it names borrowed objects the renderer holds `AssetManager`'s released render objects
+  ([Running out of memory](resources.md#running-out-of-memory)).
 
 ## Texture transform
 
@@ -646,7 +659,10 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - Scene membership is decided per submission by its pipeline. A submission with a view-only pipeline
   (`isViewOnlyPipeline`) is drawn by its pipeline, picked and outlined, but is never in the shadow maps or the TLAS. A
   scene submission is its object's scene entry the first time the object is submitted in a frame
-  (`SceneMembership`, an open addressing pointer set reused every frame, so no allocation in a steady frame). Only
+  (`SceneMembership`, an open addressing pointer set reused every frame, so no allocation in a steady frame; it notes
+  view-only submissions too, which tells a repeated object). While a frame's list repeats the leading objects of the
+  last one, which were all different, `SubmittedObjects` knows the answer without it, and it enters the set only from
+  the first submission that differs. Only
   scene entries are cut into the shadow lists, set the cascades' depth range and become TLAS instances, so an object
   submitted with several pipelines casts one shadow and has one instance, and one submitted with `object` and a
   view-only pipeline is one scene entry. A TLAS instance carries only the object's model, matrix and material, never
@@ -695,7 +711,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   systems and lines only.
 - Shadows are part of the world, so a mask never affects them: every shadow-casting submission shadows every view,
   whichever views draw it. The point and spot light lists, the directional cascade lists, the caster bounds and
-  `m_slotInScene` ignore masks, which keeps raster and ray traced lighting matching.
+  `SubmittedObjects::getInScene` ignore masks, which keeps raster and ray traced lighting matching.
 - Smoke systems, sword ferns, the cloud, the grid and 2D take no mask and are drawn in every view.
 - Ray tracing shares one TLAS between views, so a view's rays tell what they may see by the instance mask's 8 bits: bit 7
   (`s_shadowCasterInstanceMask`, `InstanceMasks.glsl`) marks a shadow caster and is the cull mask of every shadow ray,

@@ -246,8 +246,10 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/MousePicker.cpp
     components/renderingManager/renderer3D/MousePicker.h
     components/renderingManager/renderer3D/ObjectFlags.h
+    components/renderingManager/renderer3D/ObjectSubmission.h
     components/renderingManager/renderer3D/ObjectTable.cpp
     components/renderingManager/renderer3D/ObjectTable.h
+    components/renderingManager/renderer3D/PickList.h
     components/renderingManager/renderer3D/PickRequests.h
     components/renderingManager/renderer3D/PickResult.h
     components/renderingManager/renderer3D/PipelineParameters.h
@@ -258,7 +260,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/Renderer3D.cpp
     components/renderingManager/renderer3D/Renderer3D.h
     components/renderingManager/renderer3D/SceneMembership.h
-    components/renderingManager/renderer3D/SubmissionList.h
+    components/renderingManager/renderer3D/SubmittedObjects.cpp
+    components/renderingManager/renderer3D/SubmittedObjects.h
     components/renderingManager/renderer3D/StaticShadowSet.h
 
       # Foliage

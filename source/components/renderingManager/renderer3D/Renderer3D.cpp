@@ -322,14 +322,14 @@ namespace vke {
       (i < m_volumeSurfacesToRender.size() ? volumeSubmissionChunks : volumeOutlineChunks) += m_volumeDrawChunks[i].chunkCount;
     }
 
-    const size_t objectCount = m_renderObjectsToRenderFlattened.size() + m_outlineObjects.size() + m_volumeDrawChunks.size();
+    const size_t objectCount = m_submitted.getObjects().size() + m_outlineObjects.size() + m_volumeDrawChunks.size();
 
     const size_t slotCount = drawSlotCapacity({
       .shadowLists = countShadowLists(*lightingManager),
       .directionalShadowLists =
         anySamplesShadowMaps(views, rayTraced) ? countDirectionalShadowLists(*lightingManager) : 0,
-      .submissions = m_renderObjectsToRenderFlattened.size(),
-      .pickable = m_mousePicker->m_renderObjectsToMousePick.size(),
+      .submissions = m_submitted.getObjects().size(),
+      .pickable = m_mousePicker->m_picks.size(),
       .outlines = m_outlineObjects.size(),
       .volumeSubmissionChunks = volumeSubmissionChunks,
       .volumeOutlineChunks = volumeOutlineChunks
@@ -470,7 +470,7 @@ namespace vke {
     m_volumeDrawChunks.clear();
 
     // The volume entries follow the render submissions' and the outlines'
-    auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size() + m_outlineObjects.size());
+    auto slot = static_cast<uint32_t>(m_submitted.getObjects().size() + m_outlineObjects.size());
 
     uint32_t drawnTotal = 0;
 
@@ -529,7 +529,7 @@ namespace vke {
                                     const uint32_t currentFrame)
   {
     prepareVelocity(views, currentFrame,
-                    m_renderObjectsToRenderFlattened.size() + m_outlineObjects.size() + m_volumeDrawChunks.size());
+                    m_submitted.getObjects().size() + m_outlineObjects.size() + m_volumeDrawChunks.size());
 
     ObjectData* entries = m_objectTable->getEntries(currentFrame);
 
@@ -541,7 +541,7 @@ namespace vke {
     m_lodSlots.clear();
     m_alphaCutoutObjects.clear();
 
-    const auto submissions = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size());
+    const auto submissions = static_cast<uint32_t>(m_submitted.getObjects().size());
 
     m_slotKeys.resize(submissions);
     m_slotBounds.resize(submissions);
@@ -551,18 +551,19 @@ namespace vke {
 
     // What a slot reads and advances of its own object, on the pool's free workers too. An object submitted twice has
     // its scroll and history advanced by each of its slots in turn, so such a frame is written by this thread alone.
-    const std::shared_ptr<JobPool> pool = m_submissionList.hasDuplicates() ? nullptr : m_assetManager->getJobPool();
+    const std::shared_ptr<JobPool> pool = m_submitted.hasDuplicates() ? nullptr : m_assetManager->getJobPool();
 
     parallelRanges(pool.get(), submissions, s_objectEntryGrain, [&](const uint32_t begin, const uint32_t end) {
       for (uint32_t slot = begin; slot < end; ++slot)
       {
-        const RenderObject& object = *m_renderObjectsToRenderFlattened[slot];
-        const AlphaCutout cutout = alphaCutoutOf(m_slotPipelineTypes[slot], object.getAlphaCutoff(),
+        const RenderObject& object = *m_submitted.getObjects()[slot];
+        const AlphaCutout cutout = alphaCutoutOf(m_submitted.getPipelineTypes()[slot], object.getAlphaCutoff(),
                                                  object.isTwoSided());
 
         m_slotCutouts[slot] = cutout;
-        m_slotFlags[slot] = fillObjectEntry(entries[slot], previous ? previous + slot : nullptr, object, m_pickIds[slot],
-                                            cutout, m_slotKeys[slot], m_slotBounds[slot]);
+        m_slotFlags[slot] = fillObjectEntry(entries[slot], previous ? previous + slot : nullptr, object,
+                                            m_submitted.getPickIds()[slot], cutout, m_slotKeys[slot],
+                                            m_slotBounds[slot]);
         m_slotLodScales[slot] = lodScaleSquaredOf(object);
       }
     });
@@ -571,7 +572,7 @@ namespace vke {
     {
       if (m_slotCutouts[slot].cutoff > 0.0f)
       {
-        m_alphaCutoutObjects.emplace_back(m_renderObjectsToRenderFlattened[slot].get(), m_slotCutouts[slot]);
+        m_alphaCutoutObjects.emplace_back(m_submitted.getObjects()[slot], m_slotCutouts[slot]);
       }
     }
 
@@ -581,7 +582,7 @@ namespace vke {
       {
         if (m_notesDemand || m_slotLodScales[slot] >= 0.0f)
         {
-          noteSlot(slot, *m_renderObjectsToRenderFlattened[slot], m_slotFlags[slot],
+          noteSlot(slot, *m_submitted.getObjects()[slot], m_slotFlags[slot],
                    m_slotCutouts[slot].cutoff > 0.0f, m_slotLodScales[slot]);
         }
       }
@@ -590,8 +591,8 @@ namespace vke {
     std::ranges::sort(m_alphaCutoutObjects);
 
     // The outlines' entries follow the render submissions'
-    entries += m_renderObjectsToRenderFlattened.size();
-    previous = previous ? previous + m_renderObjectsToRenderFlattened.size() : nullptr;
+    entries += m_submitted.getObjects().size();
+    previous = previous ? previous + m_submitted.getObjects().size() : nullptr;
 
     for (size_t i = 0; i < m_outlineObjects.size(); ++i)
     {
@@ -778,7 +779,7 @@ namespace vke {
                                      const bool cutout,
                                      const bool seen) const
   {
-    const bool submission = slot < m_slotPipelineTypes.size();
+    const bool submission = slot < m_submitted.getPipelineTypes().size();
 
     // An outline samples the texture only to cut the object out
     if (!submission && !cutout)
@@ -799,7 +800,7 @@ namespace vke {
       return;
     }
 
-    const float coords = submission && !showsTexturesUnscaled(m_slotPipelineTypes[slot])
+    const float coords = submission && !showsTexturesUnscaled(m_submitted.getPipelineTypes()[slot])
       ? 0.0f
       : coordsPerPixelSquared(pixel, object.getModel()->getUvDensitySquared(), largestScaleSquared(model),
                               object.getTextureScale());
@@ -854,7 +855,7 @@ namespace vke {
         entries[lodSlot.slot].flags = lodSlot.flags | objectLodErrorBits(error * std::sqrt(lodSlot.scaleSquared));
       }
 
-      coarserObjects += key.level > selected && lodSlot.slot < m_slotPipelineTypes.size() ? 1 : 0;
+      coarserObjects += key.level > selected && lodSlot.slot < m_submitted.getPipelineTypes().size() ? 1 : 0;
     }
 
     m_assetManager->noteCoarserObjects(coarserObjects);
@@ -876,7 +877,8 @@ namespace vke {
       LodState& state = lodSlot.object->getLodState();
 
       // What a shader displaces or builds from the vertices can differ from the model by more than the level does
-      if (lodSlot.slot < m_slotPipelineTypes.size() && !cullsByBounds(m_slotPipelineTypes[lodSlot.slot]))
+      if (lodSlot.slot < m_submitted.getPipelineTypes().size() &&
+          !cullsByBounds(m_submitted.getPipelineTypes()[lodSlot.slot]))
       {
         state.requireWhole(m_sceneFrame);
       }
@@ -893,7 +895,7 @@ namespace vke {
     const ViewMask viewMask = slotViewMask(slot);
 
     // The shadow lists take every submission; the slots after those are the outlines
-    const bool castsShadows = slot < m_slotPipelineTypes.size();
+    const bool castsShadows = slot < m_submitted.getPipelineTypes().size();
 
     return allowedLodErrorSquared(m_lodCameras, m_slotBounds[slot], castsShadows, [&](const size_t view) {
       return viewMask.includes(views[view].viewMask);
@@ -902,7 +904,9 @@ namespace vke {
 
   ViewMask Renderer3D::slotViewMask(const uint32_t slot) const
   {
-    return slot < m_slotViewMasks.size() ? m_slotViewMasks[slot] : m_outlineObjects[slot - m_slotViewMasks.size()].viewMask;
+    const std::span<const ViewMask> viewMasks = m_submitted.getViewMasks();
+
+    return slot < viewMasks.size() ? viewMasks[slot] : m_outlineObjects[slot - viewMasks.size()].viewMask;
   }
 
   uint32_t Renderer3D::buildDrawLists(std::span<uint32_t> drawSlots,
@@ -962,6 +966,9 @@ namespace vke {
                                       uint32_t offset,
                                       const RenderInfo& pickView)
   {
+    // Left by a frame whose render() threw: the lists are built again from the same pick list
+    std::erase_if(m_mousePicker->m_candidates, [](const auto& candidate) { return !candidate.surface; });
+
     const std::optional<glm::ivec2> pixel = m_mousePicker->findCursorPixel();
 
     // Only the pixel under the cursor is read back, so nothing is drawn without one, and only what may cover it with one
@@ -1105,20 +1112,23 @@ namespace vke {
     m_previousSlotsByModel.swap(m_slotsByModel);
     m_slotsByModel.clear();
     m_drawItems.clear();
-    m_slotPlaced.assign(m_slotInScene.size(), 0);
+
+    const std::span<const uint32_t> inScene = m_submitted.getInScene();
+
+    m_slotPlaced.assign(inScene.size(), 0);
 
     for (const uint32_t slot : m_previousSlotsByModel)
     {
-      if (slot < m_slotInScene.size() && m_slotInScene[slot] && !m_slotPlaced[slot])
+      if (slot < inScene.size() && inScene[slot] && !m_slotPlaced[slot])
       {
         m_slotPlaced[slot] = 1;
         m_drawItems.push_back(makeDrawItem(slot, false, 0));
       }
     }
 
-    for (uint32_t slot = 0; slot < m_slotInScene.size(); ++slot)
+    for (uint32_t slot = 0; slot < inScene.size(); ++slot)
     {
-      if (m_slotInScene[slot] && !m_slotPlaced[slot])
+      if (inScene[slot] && !m_slotPlaced[slot])
       {
         m_drawItems.push_back(makeDrawItem(slot, false, 0));
       }
@@ -1440,7 +1450,7 @@ namespace vke {
                                          const Frustum& camera,
                                          ViewDrawLists& lists)
   {
-    for (auto& [pipelineType, draws] : m_renderObjectsToRender)
+    for (const auto& [pipelineType, slots] : m_submitted.getPipelineSlots())
     {
       m_drawItems.clear();
 
@@ -1449,9 +1459,9 @@ namespace vke {
 
       const bool culled = cullsByBounds(pipelineType);
 
-      for (const uint32_t slot : draws.slots)
+      for (const uint32_t slot : slots)
       {
-        if (!m_slotViewMasks[slot].includes(lists.viewMask))
+        if (!m_submitted.getViewMasks()[slot].includes(lists.viewMask))
         {
           continue;
         }
@@ -1468,7 +1478,7 @@ namespace vke {
 
       for (DrawItem& item : m_drawItems)
       {
-        item.parameters = m_slotParameters[item.slot];
+        item.parameters = m_submitted.getParameterIndices()[item.slot];
       }
 
       offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
@@ -1489,16 +1499,7 @@ namespace vke {
     {
       m_drawItems.clear();
 
-      for (auto& entry : m_mousePicker->m_renderObjectsToMousePick)
-      {
-        // Volume surfaces have no table slot of a render object; their pick runs are built from the submissions
-        if (!entry.surface && m_slotViewMasks[entry.slot].includes(view) &&
-            ((m_slotKeys[entry.slot].variant & s_alphaCutoutVariantBit) != 0) == alphaTested)
-        {
-          addVisibleDrawItem(camera, entry.slot, alphaTested, 0);
-          entry.level = pickedLevel(entry.object->getModel()->getFinestResidentLevel());
-        }
-      }
+      addPickCandidates(camera, view, alphaTested);
 
       // The model itself, whose triangles PickResult numbers, or the finest level there is of it. The pass has a depth
       // buffer of its own.
@@ -1511,6 +1512,33 @@ namespace vke {
     }
 
     return offset;
+  }
+
+  void Renderer3D::addPickCandidates(const Frustum& camera,
+                                     const ViewMask view,
+                                     const bool alphaTested)
+  {
+    const std::span<const uint32_t> slots = m_mousePicker->m_picks.getSlots();
+
+    for (uint32_t i = 0; i < slots.size(); ++i)
+    {
+      const uint32_t slot = slots[i];
+
+      // Volume surfaces have no table slot of a render object; their pick runs are built from the submissions
+      if (slot == PickList::s_noSlot || !m_submitted.getViewMasks()[slot].includes(view) ||
+          ((m_slotKeys[slot].variant & s_alphaCutoutVariantBit) != 0) != alphaTested ||
+          !camera.intersects(m_slotBounds[slot]))
+      {
+        continue;
+      }
+
+      m_drawItems.push_back(makeDrawItem(slot, alphaTested, 0));
+
+      RenderObject* object = m_submitted.getObjects()[slot];
+      const uint32_t level = pickedLevel(object->getModel()->getFinestResidentLevel());
+
+      m_mousePicker->m_candidates.push_back({ i + 1, object->weak_from_this().lock(), nullptr, level });
+    }
   }
 
   AlphaCutout Renderer3D::outlineAlphaCutout(const RenderObject* object) const
@@ -1530,7 +1558,7 @@ namespace vke {
     lists.outlineAlphaTestedRuns.clear();
 
     // The outlines' table entries follow the render submissions'
-    const auto firstSlot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size());
+    const auto firstSlot = static_cast<uint32_t>(m_submitted.getObjects().size());
 
     for (const bool alphaTested : { false, true })
     {
@@ -2050,14 +2078,14 @@ namespace vke {
 
     m_rayTracedInstanceMasks.clear();
 
-    for (const ViewMask viewMask : m_rayTracedViewMasks)
+    for (const ViewMask viewMask : m_submitted.getTracedViewMasks())
     {
       m_rayTracedInstanceMasks.push_back(m_rayViewClasses.getVisibility(viewMask) | s_shadowCasterInstanceMask);
     }
 
     m_rayTracedAlphaCutoffs.clear();
 
-    for (size_t i = 0; i < m_rayTracedRenderObjects.size(); ++i)
+    for (size_t i = 0; i < m_submitted.getTracedObjects().size(); ++i)
     {
       m_rayTracedAlphaCutoffs.push_back(tracedAlphaCutoff(i));
     }
@@ -2065,7 +2093,7 @@ namespace vke {
     return m_rayTracer->prepare(
       renderInfo,
       pipelineManager,
-      m_rayTracedRenderObjects,
+      m_submitted.getTracedObjects(),
       m_rayTracedInstanceMasks,
       m_rayTracedAlphaCutoffs,
       m_cloudToRender,
@@ -2084,12 +2112,13 @@ namespace vke {
 
   float Renderer3D::tracedAlphaCutoff(const size_t object) const
   {
-    return appliedAlphaCutoff(m_rayTracedPipelineTypes[object], m_rayTracedRenderObjects[object]->getAlphaCutoff());
+    return appliedAlphaCutoff(m_submitted.getTracedPipelineTypes()[object],
+                              m_submitted.getTracedObjects()[object]->getAlphaCutoff());
   }
 
   bool Renderer3D::tracesAlphaCutouts() const
   {
-    for (size_t i = 0; i < m_rayTracedRenderObjects.size(); ++i)
+    for (size_t i = 0; i < m_submitted.getTracedObjects().size(); ++i)
     {
       if (tracedAlphaCutoff(i) > 0.0f)
       {
@@ -2112,11 +2141,11 @@ namespace vke {
       return;
     }
 
-    const bool tracedGlass = std::ranges::any_of(m_rayTracedRenderObjects, [](const auto& object) {
+    const bool tracedGlass = std::ranges::any_of(m_submitted.getTracedObjects(), [](const auto& object) {
       return object->getRefractivity() > 0.0f;
     });
 
-    const bool tracedTwoSided = std::ranges::any_of(m_rayTracedRenderObjects, [](const auto& object) {
+    const bool tracedTwoSided = std::ranges::any_of(m_submitted.getTracedObjects(), [](const auto& object) {
       return object->isTwoSided();
     });
 
@@ -2138,19 +2167,19 @@ namespace vke {
         return draw.viewMask.includes(viewMask);
       }),
       .manyLights = !lightingManager.lightsFitCullEntries(),
-      .forwardObjects = m_forwardSceneViews.includes(viewMask),
+      .forwardObjects = m_submitted.getForwardSceneViews().includes(viewMask),
       // Of every object, whatever the view: the shadow rays of each view meet every caster
       .alphaCutouts = tracesAlphaCutouts()
     };
 
-    for (size_t i = 0; i < m_rayTracedRenderObjects.size(); ++i)
+    for (size_t i = 0; i < m_submitted.getTracedObjects().size(); ++i)
     {
-      if (!m_rayTracedViewMasks[i].includes(viewMask))
+      if (!m_submitted.getTracedViewMasks()[i].includes(viewMask))
       {
         continue;
       }
 
-      const RenderObject& object = *m_rayTracedRenderObjects[i];
+      const RenderObject& object = *m_submitted.getTracedObjects()[i];
       const float reflectivity = object.getReflectivity();
 
       scene.refraction = scene.refraction || object.getRefractivity() > 0.0f;
@@ -2232,7 +2261,8 @@ namespace vke {
     }
 
     // What the TLAS holds that a view mask can hide: the scene entries and the volume surfaces
-    m_submissionMaskScratch.assign(m_rayTracedViewMasks.begin(), m_rayTracedViewMasks.end());
+    const std::span<const ViewMask> tracedViewMasks = m_submitted.getTracedViewMasks();
+    m_submissionMaskScratch.assign(tracedViewMasks.begin(), tracedViewMasks.end());
 
     for (const VolumeSurfaceDraw& draw : m_volumeSurfacesToRender)
     {
@@ -2270,11 +2300,6 @@ namespace vke {
 
   void Renderer3D::createNewFrame()
   {
-    for (auto& [_, draws] : m_renderObjectsToRender)
-    {
-      draws.slots.clear();
-    }
-
     clearViewLists();
 
     m_pointShadowListCount = 0;
@@ -2283,19 +2308,8 @@ namespace vke {
     m_pickAlphaTestedRuns.clear();
     m_volumePickRuns.clear();
 
-    m_renderObjectsToRenderFlattened.clear();
-    m_submissionList.clear();
-    m_pickIds.clear();
-    m_slotInScene.clear();
-    m_slotViewMasks.clear();
-    m_slotParameters.clear();
-    m_slotPipelineTypes.clear();
-    m_parameterList.clear();
-    m_sceneMembership.clear();
-    m_rayTracedRenderObjects.clear();
-    m_rayTracedViewMasks.clear();
-    m_rayTracedPipelineTypes.clear();
-    m_forwardSceneViews = ViewMask::none();
+    m_submitted.clear();
+    m_keptObjects.clear();
 
     m_outlineObjects.clear();
     m_outlineColors.clear();
@@ -2318,6 +2332,9 @@ namespace vke {
     m_volumeOutlines.clear();
 
     m_mousePicker->clearObjectsToMousePick();
+
+    // No list names an object the renderer does not own anymore
+    m_assetManager->holdReleasedObjects(false);
 
     m_smokeSystemsToRender.clear();
     for (const ParticleSystemSubmission& submission : m_particleSystemsToRender)
@@ -2368,55 +2385,9 @@ namespace vke {
                                 const ViewMask viewMask,
                                 const PipelineParameters& parameters)
   {
-    requireActive("Renderer3D::renderObject");
-    requireArgument(renderObject, "Renderer3D::renderObject", "renderObject");
-    requireObjectPipeline(pipelineType, "Renderer3D::renderObject");
-
-    // Throws for another pipeline's parameters, before anything is recorded of the submission
-    const PipelineParameters resolved = resolvePipelineParameters(pipelineType, parameters);
-
-    const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size());
-
-    m_slotParameters.push_back(m_parameterList.add(resolved));
-
-    m_renderObjectsToRender[pipelineType].slots.push_back(slot);
-    m_slotPipelineTypes.push_back(pipelineType);
-
-    m_renderObjectsToRenderFlattened.push_back(renderObject);
-
-    m_submissionList.add(*renderObject);
-
-    m_pickIds.push_back(0);
-
-    m_slotViewMasks.push_back(viewMask);
-
-    // Membership is per submission: the first scene submission of an object is its entry for shadows and the TLAS,
-    // whatever pipelines follow, and the TLAS instance comes from the object alone, never from the pipeline. The
-    // instance is seen by the views any of the object's scene submissions are drawn in.
-    const SceneAdmission admission = m_sceneMembership.admit(renderObject.get(), isViewOnlyPipeline(pipelineType));
-
-    if (admission.entry != SceneMembership::s_noEntry && !gbufferPipelineFor(pipelineType))
-    {
-      m_forwardSceneViews |= viewMask;
-    }
-
-    m_slotInScene.push_back(admission.isEntry);
-
-    if (admission.isEntry)
-    {
-      m_rayTracedRenderObjects.push_back(renderObject);
-      m_rayTracedViewMasks.push_back(viewMask);
-      m_rayTracedPipelineTypes.push_back(pipelineType);
-    }
-    else if (admission.entry != SceneMembership::s_noEntry)
-    {
-      m_rayTracedViewMasks[admission.entry] |= viewMask;
-    }
-
-    if (mousePicked)
-    {
-      m_pickIds[slot] = m_mousePicker->renderObject(renderObject, mousePicked, slot);
-    }
+    submit(renderObject, { .object = renderObject.get(), .pipelineType = pipelineType, .viewMask = viewMask,
+                           .mousePicked = mousePicked, .parameters = &parameters },
+           "Renderer3D::renderObject");
   }
 
   void Renderer3D::renderPickableObject(const std::shared_ptr<RenderObject>& renderObject,
@@ -2424,15 +2395,39 @@ namespace vke {
                                         const ViewMask viewMask,
                                         const PipelineParameters& parameters)
   {
-    requireActive("Renderer3D::renderPickableObject");
-    requireArgument(renderObject, "Renderer3D::renderPickableObject", "renderObject");
-    requireObjectPipeline(pipelineType, "Renderer3D::renderPickableObject");
+    submit(renderObject, { .object = renderObject.get(), .pipelineType = pipelineType, .viewMask = viewMask,
+                           .pickable = true, .parameters = &parameters },
+           "Renderer3D::renderPickableObject");
+  }
 
-    this->renderObject(renderObject, pipelineType, nullptr, viewMask, parameters);
+  void Renderer3D::submit(const std::shared_ptr<RenderObject>& renderObject,
+                          const ObjectSubmission& submission,
+                          const char* function)
+  {
+    requireActive(function);
+    requireArgument(renderObject, function, "renderObject");
 
-    const auto slot = static_cast<uint32_t>(m_renderObjectsToRenderFlattened.size() - 1);
+    // Before anything is recorded of the submission
+    validateSubmissions({ &submission, 1 }, function);
 
-    m_pickIds[slot] = m_mousePicker->renderObject(renderObject, nullptr, slot);
+    m_keptObjects.push_back(renderObject);
+    m_submitted.add({ &submission, 1 }, m_mousePicker->getPickList());
+  }
+
+  void Renderer3D::renderObjects(const std::span<const ObjectSubmission> submissions)
+  {
+    requireActive("Renderer3D::renderObjects");
+    validateSubmissions(submissions, "Renderer3D::renderObjects");
+
+    if (submissions.empty())
+    {
+      return;
+    }
+
+    // Until createNewFrame clears the list, so that memory running out between frames destroys none of them
+    m_assetManager->holdReleasedObjects(true);
+
+    m_submitted.add(submissions, m_mousePicker->getPickList());
   }
 
   std::optional<PickResult> Renderer3D::getPickResult() const
@@ -2947,7 +2942,7 @@ namespace vke {
         pipelineManager->pushGraphicsPipelineConstants<std::remove_cv_t<decltype(block)>>(
           renderInfo->commandBuffer, layoutType, stages, 0, block);
       }
-    }, m_parameterList[parameters]);
+    }, m_submitted.getParameters()[parameters]);
   }
 
   void Renderer3D::bindDescriptorSets(const std::shared_ptr<PipelineManager>& pipelineManager,

@@ -293,6 +293,9 @@ namespace {
     ok &= throwsLogicError("Renderer3D::renderObject", [&held] {
       held.renderer3D->renderObject(held.object, vke::PipelineType::object);
     });
+    ok &= throwsLogicError("Renderer3D::renderObjects", [&held] {
+      held.renderer3D->renderObjects(std::array { vke::ObjectSubmission { .object = held.object.get() } });
+    });
     ok &= throwsLogicError("FrameScheduler::beginFrame", [&held] {
       held.frameScheduler->beginFrame();
     });
@@ -398,6 +401,8 @@ namespace {
     return throwsOnNull({
       { "Renderer3D::renderObject", "renderObject", [&] { r3d->renderObject(noObject, pipeline); } },
       { "Renderer3D::renderPickableObject", "renderObject", [&] { r3d->renderPickableObject(noObject, pipeline); } },
+      { "Renderer3D::renderObjects", "object",
+        [&] { r3d->renderObjects(std::array { vke::ObjectSubmission {} }); } },
       { "Renderer3D::renderOutline", "renderObject", [&] { r3d->renderOutline(noObject, glm::vec4(1.0f)); } },
       { "Renderer3D::renderOutline", "surface",
         [&] { r3d->renderOutline(noSurface, glm::mat4(1.0f), glm::vec4(1.0f)); } },

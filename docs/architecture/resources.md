@@ -172,7 +172,8 @@ destruction.
   ([Running out of memory](#running-out-of-memory)).
 - `AssetManager::release()` takes a render object, model or texture and retires it at the end of a frame once nothing
   else holds it; its descriptor sets go back to their pool. Render objects, models and meshes go sooner when memory
-  runs out between frames; textures never do, as ImGui may draw them in the coming frame.
+  runs out between frames (render objects not while `renderObjects` has borrowed any); textures never do, as ImGui may
+  draw them in the coming frame.
 
 ## Shutdown and application-held resources
 
@@ -733,7 +734,9 @@ When the driver still refuses, `LogicalDevice::allocateMemory` gets memory back 
 3. Between frames only, it calls the memory reclaimers (`LogicalDevice::addMemoryReclaimer`) one by one, which retire or
    free what their owner can do without, and does step 2 after each. `AssetManager` registers one for the render objects,
    models and meshes released since the last frame, so an application can release a scene and load the next without a
-   frame in between, and then one that takes [levels from textures and models](#texture-residency).
+   frame in between, and then one that takes [levels from textures and models](#texture-residency). The released render
+   objects stay while the renderer's list names objects it has borrowed
+   ([submitting objects](rendering.md#submitting-objects), `AssetManager::holdReleasedObjects`).
 4. Back to step 2 until nothing is left to free.
 
 - The wait is safe while a frame is recorded: it covers only frames submitted in full, which wait for nothing the

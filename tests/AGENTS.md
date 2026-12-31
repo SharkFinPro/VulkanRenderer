@@ -31,8 +31,8 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
 
 - `mousePicking`: a "Pick on click" checkbox switches to on-request picking; `--icon-shadow` shows an icon, which casts
   no shadow, before a wall under a point light, `--twice` also submits every object with the `object` pipeline, and
-  `--outline-icon` outlines the ring icon every frame. `--render-scale F` renders below the shown size; `--pick-check`
-  checks that picks hit the pixel under a cursor it sets itself, then exits.
+  `--outline-icon` outlines the ring icon every frame. `--render-scale F` renders below the shown size, `--batch`
+  submits through `renderObjects`; `--pick-check` checks picks at cursors it sets, then exits.
 - `multiView`: the reference for runtime views. A "Scene View" with the engine camera, and a "Views" panel whose "Add
   view" button creates "View N" with a camera of its own and "Remove" destroys it; hovering an object in any view
   outlines it. `--main-window` fills the main window with one view, `--script` adds, removes and resizes views by
@@ -123,8 +123,8 @@ first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, a
 - `manyObjects` submits many objects sharing a few meshes (12 triangles or fewer, so the run stays CPU-bound) and
   materials, with point-light shadows and picking (`--objects N`). Its `render` time includes GPU and present waits,
   so compare only CPU-bound runs.
-  `--ray-tracing` turns ray tracing on, and `--unique-textures N` gives the first N objects their own texture and
-  specular map (2N distinct textures), to exercise the ray tracing texture array past its capacity.
+  `--batch` submits through `renderObjects`, `--ray-tracing` traces, and `--unique-textures N` gives the first N
+  objects textures of their own, to fill the ray tracing texture array past its capacity.
 - `memoryStress` fills device memory with large models and textures; exits 3 when out of it. `--reload` loads the scene
   twice, `--cycle-levels N` streams mips, `--cycle-models N` models' levels, `--budget-mib M --fly` tests residency.
   Of the flags above it takes only `--frames` and `--warmup`; its `main.cpp` header lists the rest.

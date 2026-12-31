@@ -117,7 +117,7 @@ namespace vke {
 
   bool RayTracer::prepare(const RenderInfo* renderInfo,
                           const std::shared_ptr<PipelineManager>& pipelineManager,
-                          const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                          std::span<RenderObject* const> renderObjects,
                           const std::span<const uint32_t> objectInstanceMasks,
                           const std::span<const float> objectAlphaCutoffs,
                           const std::shared_ptr<Cloud>& cloud,
@@ -161,7 +161,7 @@ namespace vke {
   }
 
   void RayTracer::buildAccelerationStructures(const RenderInfo* renderInfo,
-                                              const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                              std::span<RenderObject* const> renderObjects,
                                               const std::span<const uint32_t> objectInstanceMasks,
                                               const std::shared_ptr<Cloud>& cloud,
                                               const std::span<const TracedVolumeChunk> volumeChunks,
@@ -288,7 +288,7 @@ namespace vke {
   }
 
   void RayTracer::buildTLAS(const RenderInfo* renderInfo,
-                            const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                            std::span<RenderObject* const> renderObjects,
                             const std::span<const uint32_t> objectInstanceMasks,
                             const std::shared_ptr<Cloud>& cloud,
                             const std::span<const TracedVolumeChunk> volumeChunks,
@@ -460,7 +460,7 @@ namespace vke {
   }
 
   void RayTracer::populateInstances(vk::AccelerationStructureInstanceKHR* instances,
-                                    const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                    std::span<RenderObject* const> renderObjects,
                                     const std::span<const uint32_t> objectInstanceMasks,
                                     const std::shared_ptr<Cloud>& cloud,
                                     const std::span<const TracedVolumeChunk> volumeChunks,
@@ -518,7 +518,7 @@ namespace vke {
   }
 
   void RayTracer::populateObjectInstances(vk::AccelerationStructureInstanceKHR* instances,
-                                          const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                          std::span<RenderObject* const> renderObjects,
                                           const std::span<const uint32_t> objectInstanceMasks) const
   {
     // Each instance is written from its own object alone, into memory nothing reads back
@@ -593,7 +593,7 @@ namespace vke {
   }
 
   void RayTracer::updateStaticShadows(const RenderInfo* renderInfo,
-                                      const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
+                                      std::span<RenderObject* const> renderObjects,
                                       const std::span<const uint32_t> objectInstanceMasks)
   {
     if (!mergesStaticShadowsNow())
@@ -608,8 +608,8 @@ namespace vke {
       const auto& renderObject = renderObjects[i];
 
       m_shadowCasters.push_back({
-        .object = renderObject.get(),
-        .lifetime = renderObject,
+        .object = renderObject,
+        .lifetime = renderObject->weak_from_this(),
         .model = renderObject->getModel().get(),
         .matrix = renderObject->getModelMatrix(),
         .triangleCount = renderObject->getModel()->getTracedTriangleCount(),
@@ -625,7 +625,7 @@ namespace vke {
   }
 
   void RayTracer::rebuildStaticShadows(const RenderInfo* renderInfo,
-                                       const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
+                                       std::span<RenderObject* const> renderObjects)
   {
     const GpuProfileScope scope(*renderInfo->commandBuffer, "Static shadow BLAS");
 
@@ -673,7 +673,7 @@ namespace vke {
   }
 
   void RayTracer::buildStaticShadowBLAS(const RenderInfo* renderInfo,
-                                        const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
+                                        std::span<RenderObject* const> renderObjects)
   {
     // This frame has not used it: its TLAS, the only thing that names it, is built after this. So its memory can go to
     // the new one.
@@ -688,7 +688,7 @@ namespace vke {
   }
 
   void RayTracer::collectStaticShadowGeometries(const uint32_t currentFrame,
-                                                const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
+                                                std::span<RenderObject* const> renderObjects)
   {
     m_shadowGeometries.clear();
     m_shadowBuildRanges.clear();
@@ -840,7 +840,7 @@ namespace vke {
   }
 
   void RayTracer::updateMeshInfos(FrameResources& frame,
-                                  const std::vector<std::shared_ptr<RenderObject>>& renderObjects)
+                                  std::span<RenderObject* const> renderObjects)
   {
     m_textureImageInfos.clear();
     m_textureSlots.clear();

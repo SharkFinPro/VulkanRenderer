@@ -5,9 +5,9 @@
 #include "RayTracer.h"
 #include "PickResult.h"
 #include "RayViewClasses.h"
-#include "SceneMembership.h"
-#include "SubmissionList.h"
+#include "ObjectSubmission.h"
 #include "PipelineParameters.h"
+#include "SubmittedObjects.h"
 #include "RayQueryShading.h"
 #include "components/assets/particleSystems/ParticleSystemSubmission.h"
 #include "components/lighting/lights/DirectionalShadow.h"
@@ -304,6 +304,14 @@ namespace vke {
                               ViewMask viewMask = {},
                               const PipelineParameters& parameters = {});
 
+    // The same result as submitting each in order with renderObject or renderPickableObject, at a small cost per
+    // object, so an application whose objects do not change can keep its array between frames. The renderer does not
+    // take ownership: each object must stay alive until the render() that draws it returns (if that render() throws,
+    // until a later one returns). Handing it to AssetManager::release meanwhile is fine; dropping the last reference is
+    // not. Everything is checked before anything is submitted, so a throw (a null object, or a pipeline or parameters
+    // that renderObject would refuse, both std::invalid_argument; std::logic_error after shutdown) submits nothing.
+    void renderObjects(std::span<const ObjectSubmission> submissions);
+
     // What the cursor was over a few frames ago: the readback is read once its frame has completed, so it never waits
     // on the GPU but arrives up to the number of frames in flight late.
     [[nodiscard]] std::optional<PickResult> getPickResult() const;
@@ -455,43 +463,15 @@ namespace vke {
 
     bool m_shouldRenderGrid = true;
 
-    // A render submission's slot is its index in the flattened list, and its entry in the object table. A pipeline's
-    // list holds its slots in submission order; its runs are the same draws sorted by material then model.
-    struct PipelineDraws {
-      std::vector<uint32_t> slots;
-    };
+    // The frame's render object submissions. A submission's slot is its index there, and its entry in the object table.
+    SubmittedObjects m_submitted;
 
-    std::unordered_map<PipelineType, PipelineDraws> m_renderObjectsToRender;
-    std::vector<std::shared_ptr<RenderObject>> m_renderObjectsToRenderFlattened;
+    // The objects renderObject and renderPickableObject submitted, which are kept alive until the lists are cleared;
+    // renderObjects takes no share
+    std::vector<std::shared_ptr<RenderObject>> m_keptObjects;
 
-    // By slot: the submission's picking id, or 0 when it is not pickable
-    std::vector<uint32_t> m_pickIds;
-
-    // By slot: whether the submission is its object's scene entry, which the shadow maps and the TLAS draw. View-only
-    // submissions are not, and an object submitted with several scene pipelines has one, its first.
-    std::vector<uint8_t> m_slotInScene;
-    SceneMembership m_sceneMembership;
-
-    // By slot: the views the submission is drawn, picked and outlined in. Shadows ignore it (m_slotInScene decides them).
-    std::vector<ViewMask> m_slotViewMasks;
-
-    // By slot: the index of the submission's resolved pipeline parameters in m_parameterList
-    std::vector<uint32_t> m_slotParameters;
-    PipelineParameterList m_parameterList;
-
-    // The objects of the scene entries, in submission order; what the ray tracer builds the TLAS from
-    std::vector<std::shared_ptr<RenderObject>> m_rayTracedRenderObjects;
-
-    // Parallel to m_rayTracedRenderObjects: the views that see the object, the union of the masks of all its scene
-    // submissions
-    std::vector<ViewMask> m_rayTracedViewMasks;
-
-    // The pipeline of each traced object's entry submission, and the cutoff it applies this frame
-    std::vector<PipelineType> m_rayTracedPipelineTypes;
+    // The cutoff each traced object's entry pipeline applies this frame
     std::vector<float> m_rayTracedAlphaCutoffs;
-
-    // The views that draw a traced object with a pipeline the G-buffer does not hold
-    ViewMask m_forwardSceneViews = ViewMask::none();
 
     // Scratch: the TLAS instance masks of the traced objects, and the masks RayViewClasses tells the views apart by
     std::vector<uint32_t> m_rayTracedInstanceMasks;
@@ -589,9 +569,6 @@ namespace vke {
     // Scratch of the shadow lists: whether each candidate is in the cascade being built
     std::vector<uint8_t> m_candidateVisible;
 
-    // Of m_renderObjectsToRenderFlattened. The slots of an object it holds twice share what they advance.
-    SubmissionList m_submissionList;
-
     LevelOfDetail m_levelOfDetail;
 
     // Scratch: the object table slots whose model has levels of detail to choose from, with what the choice needs.
@@ -621,9 +598,6 @@ namespace vke {
 
     // Rays hit what no view shows
     bool m_tracesObjects = false;
-
-    // By submission slot, the pipeline each was submitted with
-    std::vector<PipelineType> m_slotPipelineTypes;
 
     // Scratch: this frame's submitted objects drawn with an alpha cutout pipeline, sorted, which the outline mask
     // cuts out the same way
@@ -782,6 +756,11 @@ namespace vke {
     std::shared_ptr<Cloud> m_cloudToRender;
 
     void createCommandPool();
+
+    // One renderObject or renderPickableObject call: validated, kept alive and submitted
+    void submit(const std::shared_ptr<RenderObject>& renderObject,
+                const ObjectSubmission& submission,
+                const char* function);
 
     void createDescriptorPool();
 
@@ -993,6 +972,12 @@ namespace vke {
                                          const Frustum& camera,
                                          ViewMask view);
 
+    // Adds to m_drawItems the pickable objects of one pick list that the view draws and camera may see, and to the
+    // picker the candidates for them
+    void addPickCandidates(const Frustum& camera,
+                           ViewMask view,
+                           bool alphaTested);
+
     // How an outlined object is cut out, with a cutoff of 0 for none
     [[nodiscard]] AlphaCutout outlineAlphaCutout(const RenderObject* object) const;
 
@@ -1047,8 +1032,8 @@ namespace vke {
                             bool byMaterial,
                             uint32_t maskValue);
 
-    // Pushes the parameters at that index of m_parameterList as pipelineType's constants, through layoutType's layout,
-    // which is pipelineType's own except for the velocity variants that declare the same range
+    // Pushes the parameters at that index of the submissions' list as pipelineType's constants, through layoutType's
+    // layout, which is pipelineType's own except for the velocity variants that declare the same range
     // (VelocityVariant::pushesConstants)
     void pushParameters(const std::shared_ptr<PipelineManager>& pipelineManager,
                         const RenderInfo* renderInfo,
