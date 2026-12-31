@@ -289,6 +289,11 @@ namespace {
     static_cast<void>(writeKept(visits, objects, kept, ++sceneFrame));
     check(writeKept(visits, objects, kept, ++sceneFrame) == 0, "nothing is left to visit");
 
+    // The thread rarely meets the moment the marks grow, but only marks that were resized get to hear of this
+    uint32_t last = 0;
+    static_cast<void>(dropped.assign(last, 1u));
+    check(writeKept(visits, objects, kept, ++sceneFrame) == 0, "a dropped object keeps the marks it was told of");
+
     float value = 0.0f;
     objects[kept - 1].assign(value, 1.0f);
     check(writeKept(visits, objects, kept, ++sceneFrame) == 1, "an object marks the marks the batches grew to");
