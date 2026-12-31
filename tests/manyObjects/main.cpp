@@ -59,6 +59,10 @@ struct Options {
   bool rayTracing = false;
   // Submits through renderObjects, from submissions kept between frames
   bool batch = false;
+  // The objects hold still, turned as in the first frame
+  bool still = false;
+  // The camera starts past the objects and looks away from them, so no view shows one
+  bool faceAway = false;
   vke::ViewShading shading = vke::ViewShading::deferred;
   std::optional<vke::PresentMode> presentMode;
 };
@@ -102,6 +106,10 @@ using Clock = std::chrono::steady_clock;
 // Where the value of a flag that takes a number goes, null for any other flag
 [[nodiscard]] uint32_t* numericOption(std::string_view flag,
                                       Options& options);
+
+// What a flag without a value turns on, null for any other flag
+[[nodiscard]] bool* switchOption(std::string_view flag,
+                                 Options& options);
 
 [[nodiscard]] bool parseOptions(int argc,
                                 char** argv,
@@ -183,7 +191,7 @@ struct RollingTimes {
 [[nodiscard]] FrameTimes runFrame(vke::VulkanEngine& renderer,
                                   const Scene& scene,
                                   const RollingTimes& rolling,
-                                  uint32_t views,
+                                  const Options& options,
                                   uint64_t frameIndex,
                                   Clock::time_point startTime);
 
@@ -202,7 +210,7 @@ int main(int argc, char** argv)
     {
       std::cerr << "Usage: manyObjects [--objects N (>= 1)] [--frames N] [--warmup N] [--frame-rate-limit N (0 = unlimited)]"
                 << " [--unique-textures N] [--unique-models N] [--views N (1 to 16)] [--workers N (0 = default)] [--ray-tracing] [--forward]"
-                << " [--batch]"
+                << " [--batch] [--static] [--face-away]"
                 << " [--present-mode fifo|fifoRelaxed|mailbox|immediate]" << std::endl;
       return EXIT_FAILURE;
     }
@@ -224,6 +232,9 @@ int main(int argc, char** argv)
       .objects = createObjects(renderer, options),
       .lights = createLights(renderer, options.objects)
     };
+
+    // Each object at its own angle, which --static keeps
+    updateObjects(scene.objects, 0.0f);
 
     if (options.batch)
     {
@@ -249,15 +260,20 @@ int main(int argc, char** argv)
 FrameTimes runFrame(vke::VulkanEngine& renderer,
                     const Scene& scene,
                     const RollingTimes& rolling,
-                    const uint32_t views,
+                    const Options& options,
                     const uint64_t frameIndex,
                     const Clock::time_point startTime)
 {
   const auto frameStart = Clock::now();
 
-  placeWindows(renderer.getImGuiInstance(), views, frameIndex);
+  placeWindows(renderer.getImGuiInstance(), options.views, frameIndex);
   displayStats(scene.objects.size(), rolling.times, rolling.count);
-  updateObjects(scene.objects, std::chrono::duration<float>(frameStart - startTime).count());
+
+  if (!options.still)
+  {
+    updateObjects(scene.objects, std::chrono::duration<float>(frameStart - startTime).count());
+  }
+
   const double objectsMs = submitScene(renderer, scene);
 
   const auto submitEnd = Clock::now();
@@ -291,7 +307,7 @@ Samples runBenchmark(vke::VulkanEngine& renderer,
 
   while (renderer.isActive() && (options.frames == 0 || samples.frame.size() < options.frames))
   {
-    const FrameTimes times = runFrame(renderer, scene, rolling, options.views, frameIndex, startTime);
+    const FrameTimes times = runFrame(renderer, scene, rolling, options, frameIndex, startTime);
 
     rolling.times[frameIndex % ROLLING_FRAMES] = times;
     rolling.count = std::min(rolling.count + 1, ROLLING_FRAMES);
@@ -353,6 +369,21 @@ const char* presentModeName(const vke::PresentMode mode)
   return "unknown";
 }
 
+bool* switchOption(const std::string_view flag,
+                   Options& options)
+{
+  const std::array<std::pair<std::string_view, bool*>, 4> switches {{
+    { "--batch", &options.batch },
+    { "--ray-tracing", &options.rayTracing },
+    { "--static", &options.still },
+    { "--face-away", &options.faceAway }
+  }};
+
+  const auto found = std::ranges::find(switches, flag, &std::pair<std::string_view, bool*>::first);
+
+  return found == switches.end() ? nullptr : found->second;
+}
+
 uint32_t* numericOption(const std::string_view flag,
                         Options& options)
 {
@@ -387,13 +418,9 @@ bool parseOptions(const int argc,
         return false;
       }
     }
-    else if (std::strcmp(argv[i], "--batch") == 0)
+    else if (bool* const enabled = switchOption(argv[i], options))
     {
-      options.batch = true;
-    }
-    else if (std::strcmp(argv[i], "--ray-tracing") == 0)
-    {
-      options.rayTracing = true;
+      *enabled = true;
     }
     else if (std::strcmp(argv[i], "--present-mode") == 0)
     {
@@ -422,6 +449,8 @@ uint32_t gridSide(const uint32_t objects)
 vke::EngineConfig createConfig(const Options& options)
 {
   const float halfExtent = static_cast<float>(gridSide(options.objects)) * OBJECT_SPACING * 0.5f;
+  // It looks along +z
+  const float cameraZ = halfExtent + 20.0f;
 
   return {
     .window {
@@ -431,7 +460,7 @@ vke::EngineConfig createConfig(const Options& options)
       .closeOnEscape = true
     },
     .camera {
-      .position = { 0.0f, 30.0f, -(halfExtent + 20.0f) }
+      .position = { 0.0f, 30.0f, options.faceAway ? cameraZ : -cameraZ }
     },
     // A detached window would change what is rendered and presented between runs
     .imGui {
