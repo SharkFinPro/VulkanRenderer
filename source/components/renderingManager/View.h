@@ -39,6 +39,8 @@ namespace vke {
     // Unique among live views; the ImGui window title.
     std::string name = "Scene View";
     ViewPresentation presentation = ViewPresentation::imGuiWindow;
+    // When the view renders (View::setRendering). createView throws std::invalid_argument for an unknown value.
+    ViewRendering rendering = ViewRendering::everyFrame;
     // A built-in free-fly camera the engine drives from this view's input each frame and copies into the view's pose.
     // Null: the application sets the pose with View::setCameraParameters. One camera may drive several views.
     std::shared_ptr<Camera> camera;
@@ -62,7 +64,8 @@ namespace vke {
     RenderResolution resolution;
   };
 
-  // One image of the 3D scene from one camera, rendered every frame and shown in an ImGui window or over the main window.
+  // One image of the 3D scene from one camera, shown in an ImGui window, where the application places it or over the
+  // main window, and rendered every frame or on request.
   // The application creates views with RenderingManager::createView and destroys them with destroyView, between frames.
   // After shutdown, or destroyView, it is inert: the getters of its state still work and what needs the GPU throws
   // std::logic_error.
@@ -80,6 +83,32 @@ namespace vke {
     [[nodiscard]] const std::string& getName() const;
 
     [[nodiscard]] ViewPresentation getPresentation() const;
+
+    // For an application presentation: submits the image and its input to the current ImGui window, between the
+    // application's Begin and End, while it builds its GUI (between render() calls). The size is in ImGui units; a side
+    // of 0 or less takes the content region left, and one that is not finite throws std::invalid_argument. The image's
+    // button is the last item afterwards, for ImGui::IsItemHovered and IsItemActive, and the overlay has run, with the
+    // window's draw list. A view not placed in a frame, or placed with no room or in a collapsed window, is hidden in
+    // it. Throws std::logic_error for another presentation, after shutdown, and for a second call in one ImGui frame.
+    void drawImage(float width = 0.0f,
+                   float height = 0.0f);
+
+    // An on request view that is shown renders only in requested frames, or when its image is missing or no longer
+    // matches (another size or sample count), or a MousePicker::requestPick waits with the cursor over it; otherwise it
+    // records nothing and keeps showing its last image. Changes to its camera, settings or the scene, ray tracing on or
+    // off included, render nothing by themselves. Its picking image and hover results are drawn only in frames it
+    // renders. After a frame it skipped, motion, temporal history and automatic exposure start over. Takes effect from
+    // the next render().
+    void setRendering(ViewRendering rendering);
+
+    [[nodiscard]] ViewRendering getRendering() const;
+
+    // The next frames the view is shown in render it: at least this many, not added to what is already requested. A
+    // hidden view keeps the request. Ignored while rendering every frame.
+    void requestRender(uint32_t frames = 1);
+
+    // How many frames have rendered this view
+    [[nodiscard]] uint64_t getRenderedFrameCount() const;
 
     // The mask naming this view alone, for the render submissions' viewMask. A slot is reused by a view created after
     // this one is destroyed, so don't keep a destroyed view's mask.
@@ -162,11 +191,13 @@ namespace vke {
 
     [[nodiscard]] bool getDirectionalShadows() const;
 
-    // Whether the view is the focused window (or the main window view while no ImGui window wants the mouse). As of the
-    // last frame's layout.
+    // For an application presentation: whether its window is focused and the image was what was last pressed, with no
+    // text input active. Otherwise whether the view is the focused window (or the main window view while no ImGui window
+    // wants the mouse). As of the last frame's layout.
     [[nodiscard]] bool isFocused() const;
 
-    // Whether the cursor is over the view, rather than covered by another window.
+    // Whether the cursor is over the view (for an application presentation its image, or the image is held), rather
+    // than covered by another window.
     [[nodiscard]] bool isHovered() const;
 
     // True while the right button is held after being pressed over the view. The drag keeps it even once the cursor leaves
@@ -183,11 +214,11 @@ namespace vke {
 
     [[nodiscard]] const RenderResolution& getRenderResolution() const;
 
-    // Pixels of the image rendered this frame; 0 x 0 when the view is not rendered: it has no area, or there is no
-    // memory for its images, which is said on std::cerr and tried again until there is.
+    // Pixels of the image shown this frame; 0 x 0 when the view is hidden: it has no area, or there is no memory for
+    // its images, which is said on std::cerr and tried again until there is.
     [[nodiscard]] vk::Extent2D getExtent() const;
 
-    // Framebuffer pixels the image is shown at this frame; 0 x 0 when the view is not rendered.
+    // Framebuffer pixels the image is shown at this frame; 0 x 0 when the view is hidden.
     [[nodiscard]] vk::Extent2D getShownExtent() const;
 
     // Called once per frame right after the view's image is drawn; pass nullptr / an empty function to clear. The callback
@@ -205,6 +236,24 @@ namespace vke {
     // The view's images, sets and picking images, which the engine records into; the display image of each frame in
     // flight is getDisplayImageResource. Null once shut down.
     [[nodiscard]] const std::shared_ptr<RenderTarget>& getRenderTarget() const;
+
+    // No image this frame, and no input
+    void clearLayout();
+
+    // Draws the button over the view's image that takes its mouse presses, and updates the view's hover, focus and drag
+    void updateImageInput();
+
+    // For an application presentation, after its button: hover and focus are the image's, not its window's
+    void updatePlacedInput(bool imageHovered);
+
+    [[nodiscard]] uint32_t getMaxImageDimension() const;
+
+    // Starts the right-button drag on a press when pressStartsDrag, and ends it on release. Returns whether a drag
+    // started this frame.
+    bool updateRightDrag(bool pressStartsDrag);
+
+    // Runs the overlay in drawImage, leaving the window's last item and layout as they were
+    void runPlacedOverlay();
 
     // Gives the target's scene pass images the scene's sample count, as resizeRenderTarget gives it an extent: only
     // before the frame being recorded has used them. Returns false when there is no memory, which leaves the view a
@@ -249,6 +298,22 @@ namespace vke {
 
     bool m_draws2D;
 
+    ViewRendering m_rendering = ViewRendering::everyFrame;
+    uint32_t m_requestedFrames = 0;
+    uint64_t m_renderedFrameCount = 0;
+    // RenderingManager's number of the last frame that rendered the view
+    uint64_t m_lastRenderedFrame = 0;
+    // Whether this frame renders the view, and the frame-in-flight slot whose image it shows
+    bool m_renderNow = false;
+    uint32_t m_shownSlot = 0;
+
+    // The ImGui frame drawImage was last called in, and the framebuffer scale of the window it was in
+    int m_placedFrame = -1;
+    float m_placedScaleX = 1.0f;
+    float m_placedScaleY = 1.0f;
+    // While drawImage runs the overlay, which can't create or destroy views
+    bool m_runningOverlay = false;
+
     bool m_directionalShadows = true;
 
     ViewShading m_shading = ViewShading::deferred;
@@ -266,6 +331,8 @@ namespace vke {
     bool m_isFocused = false;
     bool m_isHovered = false;
     bool m_ownsRightDrag = false;
+    // Whether an application placed image was what its window was last pressed on
+    bool m_ownsFocus = false;
 
     RenderResolution m_resolution;
 

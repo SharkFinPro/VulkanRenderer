@@ -85,6 +85,8 @@ are not rebuilt if a later swapchain has another.
   set for its image and one for each frame in flight that drew another, which is what a change in every frame makes.
   ImGui's samplers and font atlas have room of their own. Beyond that the call throws `std::runtime_error` naming the
   setting. Views take nothing from it ([rendering.md](rendering.md#renderingmanager-and-views)).
+- A view the application places itself is submitted with a placeholder `ImTextureID` that the engine replaces before
+  `ImGui::Render` ([rendering.md](rendering.md#application-placed-views)).
 
 ## Detachable windows (multi-viewport)
 
