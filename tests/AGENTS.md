@@ -36,9 +36,8 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
 - `multiView`: the reference for runtime views. A "Scene View" with the engine camera, and a "Views" panel whose "Add
   view" button creates "View N" with a camera of its own and "Remove" destroys it; hovering an object in any view
   outlines it. `--main-window` fills the main window with one view, `--script` adds, removes and resizes views by
-  itself, prints the profiler's "Views" span, destroys views through `getViews()`'s own entries and exits after ~320
-  frames. `--preview` docks a "Preview"
-  view that alone draws one cube and draws none of the scene (view masks); `--no-masks` is the control.
+  itself, prints the "Views" span and exits after ~320 frames. `--preview` docks a "Preview" view that alone draws one
+  cube and draws none of the scene (view masks); `--no-masks` is the control.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,
@@ -120,10 +119,10 @@ Combine systems into an interactive app (e.g. `snake`).
 first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, and exits.
 
 - `manyObjects` submits many objects sharing a few meshes (12 triangles or fewer, so the run stays CPU-bound) and
-  materials, with point-light shadows and picking (`--objects N`). Its `render` time includes GPU and present waits,
-  so compare only CPU-bound runs.
-  `--batch` submits through `renderObjects`, `--ray-tracing` traces, and `--unique-textures N` gives the first N
-  objects textures of their own, to fill the ray tracing texture array past its capacity.
+  materials, with point-light shadows and picking (`--objects N`). `render` includes GPU and present waits, so compare
+  CPU-bound runs. `--batch` submits through `renderObjects`, `--ray-tracing` traces, `--unique-textures N` and
+  `--unique-models N` give the first N objects their own (past the traced texture array's capacity; one draw each), and
+  `--views N` with `--workers N` measures recording views on workers.
 - `memoryStress` fills device memory with large models and textures; exits 3 when out of it. `--reload` loads the scene
   twice, `--cycle-levels N` streams mips, `--cycle-models N` models' levels, `--budget-mib M --fly` tests residency.
   Of the flags above it takes only `--frames` and `--warmup`; its `main.cpp` header lists the rest.

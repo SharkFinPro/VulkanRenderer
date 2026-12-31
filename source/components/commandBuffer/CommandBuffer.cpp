@@ -11,13 +11,19 @@ namespace vke {
   {
     CommandBuffer::allocateCommandBuffers(logicalDevice, commandPool);
 
-    m_debugLabels = logicalDevice->debugUtilsEnabled();
+    setDebugNames(*logicalDevice, debugName);
+  }
+
+  void CommandBuffer::setDebugNames(const LogicalDevice& logicalDevice,
+                                    const std::string_view debugName)
+  {
+    m_debugLabels = logicalDevice.debugUtilsEnabled();
 
     if (m_debugLabels && !debugName.empty())
     {
       for (size_t i = 0; i < m_commandBuffers.size(); ++i)
       {
-        logicalDevice->setObjectName(*m_commandBuffers[i], std::string(debugName) + " " + std::to_string(i));
+        logicalDevice.setObjectName(*m_commandBuffers[i], std::string(debugName) + " " + std::to_string(i));
       }
     }
   }
@@ -57,6 +63,11 @@ namespace vke {
     return m_profiler;
   }
 
+  SpanList* CommandBuffer::getSpanList() const
+  {
+    return nullptr;
+  }
+
   const CommandCounts& CommandBuffer::getCommandCounts() const
   {
     return m_commandCounts;
@@ -92,6 +103,18 @@ namespace vke {
   void CommandBuffer::endRecording() const
   {
     m_commandBuffers[m_currentFrame].end();
+  }
+
+  void CommandBuffer::executeCommands(const CommandBuffer& secondary) const
+  {
+    m_commandBuffers[m_currentFrame].executeCommands(secondary.getCommandBuffer());
+
+    m_commandCounts += secondary.getCommandCounts();
+
+    if (const SpanList* const spans = secondary.getSpanList(); m_profiler && spans)
+    {
+      m_profiler->addGpuSpans(*spans);
+    }
   }
 
   void CommandBuffer::resetCommandBuffer() const

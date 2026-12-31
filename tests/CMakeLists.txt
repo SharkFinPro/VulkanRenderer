@@ -214,6 +214,11 @@ add_test(NAME jobPool COMMAND jobPool)
 set_tests_properties(jobPool PROPERTIES TIMEOUT 120)
 add_dependencies(build_all jobPool)
 
+add_subdirectory(viewRecording)
+add_test(NAME viewRecording COMMAND viewRecording)
+set_tests_properties(viewRecording PROPERTIES TIMEOUT 120)
+add_dependencies(build_all viewRecording)
+
 add_subdirectory(titleBarHitTest)
 add_test(NAME titleBarHitTest COMMAND titleBarHitTest)
 add_dependencies(build_all titleBarHitTest)

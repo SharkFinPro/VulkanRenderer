@@ -10,6 +10,7 @@
 #include <source/components/pipelines/implementations/vertexInputs/Vertex.h>
 #include <source/components/profiler/Profiler.h>
 #include <source/components/renderingManager/RenderingManager.h>
+#include <source/components/renderingManager/View.h>
 #include <source/components/renderingManager/renderer3D/Renderer3D.h>
 #include <source/components/window/PresentMode.h>
 #include <source/VulkanEngine.h>
@@ -51,6 +52,10 @@ struct Options {
   uint32_t warmup = 120;
   uint32_t frameRateLimit = 0;
   uint32_t uniqueTextures = 0;
+  uint32_t uniqueModels = 0;
+  uint32_t views = 1;
+  // Of the engine's job pool, 0 for its default
+  uint32_t workers = 0;
   bool rayTracing = false;
   // Submits through renderObjects, from submissions kept between frames
   bool batch = false;
@@ -94,6 +99,10 @@ using Clock = std::chrono::steady_clock;
 
 [[nodiscard]] const char* presentModeName(vke::PresentMode mode);
 
+// Where the value of a flag that takes a number goes, null for any other flag
+[[nodiscard]] uint32_t* numericOption(std::string_view flag,
+                                      Options& options);
+
 [[nodiscard]] bool parseOptions(int argc,
                                 char** argv,
                                 Options& options);
@@ -101,6 +110,8 @@ using Clock = std::chrono::steady_clock;
 [[nodiscard]] vke::EngineConfig createConfig(const Options& options);
 
 [[nodiscard]] uint32_t gridSide(uint32_t objects);
+
+[[nodiscard]] std::string viewName(uint32_t index);
 
 // Flat shaded: each of the 8 faces has its own 3 vertices and its face normal.
 [[nodiscard]] std::shared_ptr<vke::Model> createOctahedron(const vke::VulkanEngine& renderer);
@@ -127,8 +138,12 @@ struct Scene;
 double submitScene(vke::VulkanEngine& renderer,
                    const Scene& scene);
 
-void dockWindow(const std::shared_ptr<vke::ImGuiInstance>& gui,
-                uint64_t frameIndex);
+[[nodiscard]] std::vector<std::shared_ptr<vke::View>> createViews(const vke::VulkanEngine& renderer,
+                                                                  const Options& options);
+
+void placeWindows(const std::shared_ptr<vke::ImGuiInstance>& gui,
+                  uint32_t views,
+                  uint64_t frameIndex);
 
 void displayStats(size_t objectCount,
                   const std::array<FrameTimes, ROLLING_FRAMES>& rolling,
@@ -168,6 +183,7 @@ struct RollingTimes {
 [[nodiscard]] FrameTimes runFrame(vke::VulkanEngine& renderer,
                                   const Scene& scene,
                                   const RollingTimes& rolling,
+                                  uint32_t views,
                                   uint64_t frameIndex,
                                   Clock::time_point startTime);
 
@@ -185,15 +201,15 @@ int main(int argc, char** argv)
     if (!parseOptions(argc, argv, options))
     {
       std::cerr << "Usage: manyObjects [--objects N (>= 1)] [--frames N] [--warmup N] [--frame-rate-limit N (0 = unlimited)]"
-                << " [--unique-textures N] [--ray-tracing] [--forward] [--batch]"
+                << " [--unique-textures N] [--unique-models N] [--views N (1 to 16)] [--workers N (0 = default)] [--ray-tracing] [--forward]"
+                << " [--batch]"
                 << " [--present-mode fifo|fifoRelaxed|mailbox|immediate]" << std::endl;
       return EXIT_FAILURE;
     }
 
     vke::VulkanEngine renderer(testConfig(createConfig(options)));
 
-    const auto sceneView = renderer.getRenderingManager()->createView(
-      { .name = "Scene View", .camera = renderer.getCamera(), .shading = options.shading });
+    const auto views = createViews(renderer, options);
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
@@ -233,12 +249,13 @@ int main(int argc, char** argv)
 FrameTimes runFrame(vke::VulkanEngine& renderer,
                     const Scene& scene,
                     const RollingTimes& rolling,
+                    const uint32_t views,
                     const uint64_t frameIndex,
                     const Clock::time_point startTime)
 {
   const auto frameStart = Clock::now();
 
-  dockWindow(renderer.getImGuiInstance(), frameIndex);
+  placeWindows(renderer.getImGuiInstance(), views, frameIndex);
   displayStats(scene.objects.size(), rolling.times, rolling.count);
   updateObjects(scene.objects, std::chrono::duration<float>(frameStart - startTime).count());
   const double objectsMs = submitScene(renderer, scene);
@@ -274,7 +291,7 @@ Samples runBenchmark(vke::VulkanEngine& renderer,
 
   while (renderer.isActive() && (options.frames == 0 || samples.frame.size() < options.frames))
   {
-    const FrameTimes times = runFrame(renderer, scene, rolling, frameIndex, startTime);
+    const FrameTimes times = runFrame(renderer, scene, rolling, options.views, frameIndex, startTime);
 
     rolling.times[frameIndex % ROLLING_FRAMES] = times;
     rolling.count = std::min(rolling.count + 1, ROLLING_FRAMES);
@@ -336,46 +353,47 @@ const char* presentModeName(const vke::PresentMode mode)
   return "unknown";
 }
 
+uint32_t* numericOption(const std::string_view flag,
+                        Options& options)
+{
+  const std::array<std::pair<std::string_view, uint32_t*>, 8> numbers {{
+    { "--objects", &options.objects },
+    { "--frames", &options.frames },
+    { "--warmup", &options.warmup },
+    { "--frame-rate-limit", &options.frameRateLimit },
+    { "--unique-textures", &options.uniqueTextures },
+    { "--unique-models", &options.uniqueModels },
+    { "--views", &options.views },
+    { "--workers", &options.workers }
+  }};
+
+  const auto found = std::ranges::find(numbers, flag, &std::pair<std::string_view, uint32_t*>::first);
+
+  return found == numbers.end() ? nullptr : found->second;
+}
+
 bool parseOptions(const int argc,
                   char** argv,
                   Options& options)
 {
   for (int i = 1; i < argc; ++i)
   {
-    uint32_t* target = nullptr;
-    if (std::strcmp(argv[i], "--objects") == 0)
+    uint32_t* const target = numericOption(argv[i], options);
+
+    if (target != nullptr)
     {
-      target = &options.objects;
-    }
-    else if (std::strcmp(argv[i], "--frames") == 0)
-    {
-      target = &options.frames;
-    }
-    else if (std::strcmp(argv[i], "--warmup") == 0)
-    {
-      target = &options.warmup;
-    }
-    else if (std::strcmp(argv[i], "--frame-rate-limit") == 0)
-    {
-      target = &options.frameRateLimit;
-    }
-    else if (std::strcmp(argv[i], "--unique-textures") == 0)
-    {
-      target = &options.uniqueTextures;
+      if (i + 1 >= argc || !parseValue(argv[++i], *target))
+      {
+        return false;
+      }
     }
     else if (std::strcmp(argv[i], "--batch") == 0)
     {
       options.batch = true;
-      continue;
     }
     else if (std::strcmp(argv[i], "--ray-tracing") == 0)
     {
       options.rayTracing = true;
-      continue;
-    }
-    else if (parseShadingFlag(argv[i], options.shading))
-    {
-      continue;
     }
     else if (std::strcmp(argv[i], "--present-mode") == 0)
     {
@@ -386,16 +404,14 @@ bool parseOptions(const int argc,
       }
 
       options.presentMode = mode;
-      continue;
     }
-
-    if (target == nullptr || i + 1 >= argc || !parseValue(argv[++i], *target))
+    else if (!parseShadingFlag(argv[i], options.shading))
     {
       return false;
     }
   }
 
-  return options.objects >= 1;
+  return options.objects >= 1 && options.views >= 1 && options.views <= 16;
 }
 
 uint32_t gridSide(const uint32_t objects)
@@ -425,6 +441,9 @@ vke::EngineConfig createConfig(const Options& options)
     .rendering {
       .rayTracingEnabled = options.rayTracing,
       .presentMode = vke::PresentMode::mailbox
+    },
+    .jobs {
+      .workerCount = options.workers
     }
   };
 }
@@ -464,7 +483,10 @@ std::vector<std::shared_ptr<vke::RenderObject>> createObjects(const vke::VulkanE
       specularMap = assets->loadTexture(MATERIAL_PATHS[0][1]);
     }
 
-    const auto object = assets->loadRenderObject(texture, specularMap, models[i % models.size()]);
+    // A mesh of its own is a draw of its own in every pass
+    const auto model = i < options.uniqueModels ? createOctahedron(renderer) : models[i % models.size()];
+
+    const auto object = assets->loadRenderObject(texture, specularMap, model);
     object->setPosition({ static_cast<float>(i % side) * OBJECT_SPACING - origin, 0.0f, static_cast<float>(i / side) * OBJECT_SPACING - origin });
     result.push_back(object);
   }
@@ -583,14 +605,56 @@ double submitScene(vke::VulkanEngine& renderer,
   return objectsMs;
 }
 
-// Placed once the first frame has built the dock tree; the default dock percents are kept
-void dockWindow(const std::shared_ptr<vke::ImGuiInstance>& gui,
-                const uint64_t frameIndex)
+std::string viewName(const uint32_t index)
 {
-  if (frameIndex == 1)
+  return index == 0 ? "Scene View" : "View " + std::to_string(index + 1);
+}
+
+std::vector<std::shared_ptr<vke::View>> createViews(const vke::VulkanEngine& renderer,
+                                                    const Options& options)
+{
+  std::vector<std::shared_ptr<vke::View>> views;
+  views.reserve(options.views);
+
+  for (uint32_t i = 0; i < options.views; ++i)
+  {
+    views.push_back(renderer.getRenderingManager()->createView(
+      { .name = viewName(i), .camera = renderer.getCamera(), .shading = options.shading }));
+  }
+
+  return views;
+}
+
+// Placed once the first frame has built the dock tree; the default dock percents are kept. Several views float in a
+// grid instead, since docked together all but one would be hidden tabs.
+void placeWindows(const std::shared_ptr<vke::ImGuiInstance>& gui,
+                  const uint32_t views,
+                  const uint64_t frameIndex)
+{
+  if (frameIndex != 1)
+  {
+    return;
+  }
+
+  gui->dockBottom("Benchmark");
+
+  if (views == 1)
   {
     gui->dockCenter("Scene View");
-    gui->dockBottom("Benchmark");
+    return;
+  }
+
+  const uint32_t side = gridSide(views);
+  const ImGuiViewport* viewport = ImGui::GetMainViewport();
+  const ImVec2 size(viewport->WorkSize.x / static_cast<float>(side), viewport->WorkSize.y / static_cast<float>(side));
+
+  for (uint32_t i = 0; i < views; ++i)
+  {
+    const std::string name = viewName(i);
+
+    ImGui::SetWindowPos(name.c_str(), ImVec2(viewport->WorkPos.x + size.x * static_cast<float>(i % side),
+                                             viewport->WorkPos.y + size.y * static_cast<float>(i / side)));
+    ImGui::SetWindowSize(name.c_str(), size);
   }
 }
 
@@ -662,7 +726,7 @@ void printSummary(const Options& options,
   const vke::ViewRect sceneView = rendering.getViews().front()->getRect();
 
   std::cout << std::fixed << std::setprecision(3);
-  std::cout << "objects " << options.objects << " frames " << samples.frame.size() << " warmup " << options.warmup
+  std::cout << "objects " << options.objects << " views " << options.views << " frames " << samples.frame.size() << " warmup " << options.warmup
             << " scene " << static_cast<int>(sceneView.width) << "x" << static_cast<int>(sceneView.height)
             << " (times in ms)\n";
   std::cout << "frame rate limit ";

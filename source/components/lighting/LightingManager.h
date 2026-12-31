@@ -156,7 +156,7 @@ namespace vke {
     // with the barriers Renderer3D::recordViewUniforms issues around it; update() does not write it.
     void recordDirectionalShadows(const CommandBuffer& commandBuffer,
                                   uint32_t currentFrame,
-                                  std::span<const DirectionalCascades> cascades);
+                                  std::span<const DirectionalCascades> cascades) const;
 
     // The directional lights submitted since the lights were last cleared, in order: the ones lit by
     [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getDirectionalLightsToRender() const;
@@ -225,7 +225,6 @@ namespace vke {
     // Reused every frame to stage a shadow array before it is copied into its buffer
     std::vector<PointLightShadowUniform> m_pointShadowEntries;
     std::vector<SpotLightShadowUniform> m_spotShadowEntries;
-    std::vector<DirectionalLightShadowUniform> m_directionalShadowEntries;
 
     std::shared_ptr<LightTileBuffers> m_lightTileBuffers;
     LightHierarchy m_lightHierarchy;

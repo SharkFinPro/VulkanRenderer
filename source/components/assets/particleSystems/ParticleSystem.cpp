@@ -541,6 +541,11 @@ namespace vke {
     return *m_sortReadback.buffer;
   }
 
+  bool ParticleSystem::wantsSortReadback() const
+  {
+    return m_sortReadbackWanted && !m_sortReadbackClaimed;
+  }
+
   vk::DeviceSize ParticleSystem::getSortBufferSize() const
   {
     return sortBufferBytes(m_capacity);

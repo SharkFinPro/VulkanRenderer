@@ -65,6 +65,10 @@ namespace vke {
     // old ones. The rest are one sample always. Call before anything of the frame binds one.
     void recreateScenePipelines();
 
+    // Once per frame, before any view is recorded: what recording the views would otherwise change, while several threads
+    // may record them.
+    void prepareViews(uint32_t currentFrame) const;
+
     // Once per frame, before any view is recorded.
     void updateDotsPipeline(uint32_t currentFrame) const;
 
@@ -115,7 +119,10 @@ namespace vke {
 
     // The compute passes of a view's volumetric fog (FogPipeline::record); once per view, between the two parts of its
     // scene pass
-    void recordFog(const FogRecordInfo& info);
+    void recordFog(const FogRecordInfo& info) const;
+
+    // Before the views are recorded, when a traced one has fog (FogPipeline::prepareTraced)
+    void prepareTracedFog(bool alphaCutouts) const;
 
     // The compute pass of the frame's light tiles (LightTilePipeline::record), before the views that read them
     void recordLightTiles(const CommandBuffer& commandBuffer,
@@ -141,14 +148,18 @@ namespace vke {
                                              vk::DescriptorSet descriptorSet,
                                              uint32_t location) const;
 
+    // Creates the pipeline recordRayQueryShading uses for the features if there is none yet; before the views are
+    // recorded, which several threads may do. Only on a device that ray traces.
+    void prepareRayQueryShading(RayQueryFeatures features,
+                                bool readsGBuffer);
+
     // Shades a ray traced view with ray queries (RayQueryShadingPipeline::record); push is null for the variant that
-    // finds its first surfaces itself. The pipeline for the features is created on its first use. Only on a device that
-    // ray traces.
+    // finds its first surfaces itself. prepareRayQueryShading has made the pipeline.
     void recordRayQueryShading(const CommandBuffer& commandBuffer,
                                const RayQueryShadingSets& sets,
                                const DeferredLightingPush* push,
                                RayQueryFeatures features,
-                               vk::Extent2D extent);
+                               vk::Extent2D extent) const;
 
     template<typename T>
     void pushRayTracingPipelineConstants(const std::shared_ptr<CommandBuffer>& commandBuffer,
@@ -195,6 +206,10 @@ namespace vke {
     vk::DescriptorSetLayout m_rayQueryLightingLayout;
     vk::DescriptorSetLayout m_rayQueryOutputLayout;
     vk::DescriptorSetLayout m_rayQueryGBufferLayout;
+
+    // Where the pipeline for the features is in m_rayQueryShadingPipelines
+    [[nodiscard]] static size_t rayQueryShadingIndex(RayQueryFeatures features,
+                                                     bool readsGBuffer);
 
     void createGraphicsPipeline(PipelineType pipelineType,
                                 const GraphicsPipelineOptions& graphicsPipelineOptions);

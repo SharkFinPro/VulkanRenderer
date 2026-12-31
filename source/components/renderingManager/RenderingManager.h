@@ -24,6 +24,7 @@ namespace vke {
   class AssetManager;
   class CommandBuffer;
   class FrameScheduler;
+  class JobPool;
   struct FramebufferResizeEvent;
   struct RenderInfo;
   class LightingManager;
@@ -36,6 +37,7 @@ namespace vke {
   class RenderTargetLayouts;
   class Renderer2D;
   class Renderer3D;
+  class SecondaryCommandBuffer;
   class Surface;
   class SwapChain;
   class TemporalTarget;
@@ -251,6 +253,13 @@ namespace vke {
 
     std::shared_ptr<CommandBuffer> m_swapchainCommandBuffer;
 
+    // One for each view of the most views recorded apart in a frame so far, by index in m_renderedViews; the views' work
+    // is split among threads, so each has its own
+    std::vector<std::shared_ptr<SecondaryCommandBuffer>> m_viewCommandBuffers;
+
+    // The engine's pool, which records the views; weak, as the asset manager holds it
+    std::weak_ptr<JobPool> m_jobPool;
+
     std::shared_ptr<SwapChain> m_swapChain;
 
     bool m_framebufferResized = false;
@@ -396,6 +405,26 @@ namespace vke {
                      const std::shared_ptr<LightingManager>& lightingManager,
                      uint32_t currentFrame);
 
+    // Each rendered view's passes, in order: on this thread, or on several when that is faster
+    void recordEachView(size_t pickingIndex,
+                        bool traced,
+                        const std::shared_ptr<PipelineManager>& pipelineManager,
+                        const std::shared_ptr<LightingManager>& lightingManager,
+                        uint32_t currentFrame);
+
+    // Makes what recording the views would otherwise create or change, and everything they share, before any is recorded
+    void prepareViewRecording(bool traced,
+                              PipelineManager& pipelineManager,
+                              uint32_t currentFrame);
+
+    // The pool to record the views on, null when one thread is as fast or their order matters
+    [[nodiscard]] std::shared_ptr<JobPool> chooseViewRecordingPool() const;
+
+    // Points each view at a command buffer of its own, set to the frame
+    void assignViewCommandBuffers(uint32_t currentFrame);
+
+    // Several threads may each record a view of the frame at once, so it changes only what belongs to its view, and to
+    // the picking view the mouse picker.
     void recordView(size_t viewIndex,
                     bool picking,
                     bool traced,

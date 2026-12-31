@@ -351,27 +351,29 @@ namespace vke {
 
     const Frustum frustum = Frustum::fromViewProjection(renderInfo->getProjectionMatrix() * renderInfo->viewMatrix);
 
-    m_drawn.clear();
-    m_drawItems.clear();
+    auto& [drawn, items, order] = m_drawScratch[renderInfo->viewMask.getSlot()];
+
+    drawn.clear();
+    items.clear();
 
     for (const ParticleSystemSubmission& submission : *submissions)
     {
       if (isDrawnIn(submission, *renderInfo, frustum))
       {
-        m_drawn.push_back(&submission);
-        m_drawItems.push_back({ submission.system->isAdditive(),
+        drawn.push_back(&submission);
+        items.push_back({ submission.system->isAdditive(),
                                 glm::distance(renderInfo->viewPosition, systemCenter(submission)) });
       }
     }
 
-    m_drawOrder.resize(m_drawItems.size());
+    order.resize(items.size());
 
-    particleSystemDrawOrder(m_drawItems, m_drawOrder);
+    particleSystemDrawOrder(items, order);
 
     const GraphicsPipeline* bound = nullptr;
-    for (const uint32_t drawn : m_drawOrder)
+    for (const uint32_t index : order)
     {
-      const ParticleSystem& system = *m_drawn[drawn]->system;
+      const ParticleSystem& system = *drawn[index]->system;
       const GraphicsPipeline& pipeline = drawPipeline(system.isAdditive(), static_cast<bool>(renderInfo->fogSet));
 
       if (&pipeline != bound)

@@ -118,7 +118,7 @@
 - **UI.** `ImGuiInstance` integrates Dear ImGui (docking) with a configurable dockspace, the views' windows and
   detachable OS windows (multi-viewport).
 - **Utilities.** `EventSystem`, `Buffers`, `Images`, `Bounds`/`Frustum`, `FrameLimiter`, `JobPool` and
-  `CompletionQueue`, the only route from a job to the GPU.
+  `CompletionQueue`, a job's only route to the GPU but view recording.
 
 ## Documentation map
 

@@ -31,4 +31,6 @@ the home of the utility semantics below.
   same data.
 - `Hash64.h` is XXH64, for data on disk (`derivedDataCache` check): its results must never change.
 - `CompletionQueue` is the only route from a job to the GPU: jobs push results from any thread, the frame thread
-  drains them at one known point per frame, and nothing a job produces is handed to Vulkan anywhere else.
+  drains them at one known point per frame, and nothing a job produces is handed to Vulkan anywhere else. The exception
+  is [recording a frame's views](../../docs/architecture/rendering.md#recording-views-on-several-threads), which the
+  frame thread waits for.

@@ -144,6 +144,9 @@ namespace vke {
     // side.
     [[nodiscard]] vk::Buffer getSortBuffer(uint32_t currentFrame) const;
     [[nodiscard]] vk::Buffer claimSortReadbackBuffer(ViewMask view);
+
+    // Whether a view of this frame may still claim it, so that the views must be recorded in order
+    [[nodiscard]] bool wantsSortReadback() const;
     [[nodiscard]] vk::DeviceSize getSortBufferSize() const;
 
     [[nodiscard]] uint32_t getCapacity() const;

@@ -41,6 +41,10 @@ namespace vke {
   public:
     [[nodiscard]] const std::shared_ptr<Texture2D>& getTexture() const;
 
+    // Points the frame's set at the texture's image if that is another one now. Once per frame, before anything binds the
+    // set and before the views are recorded.
+    void refreshTextureDescriptor(uint32_t currentFrame);
+
     // Records the view's view projection, which the vertex shader reads, into the frame's buffer; once per view, with
     // the barriers Renderer3D::recordViewUniforms issues around it, and before the frame's first draw.
     void recordViewUniforms(const RenderInfo& renderInfo) const;
@@ -80,14 +84,11 @@ namespace vke {
     std::shared_ptr<Texture2D> m_texture;
 
     // Per frame slot: the texture's getImageVersion when the slot's set was written
-    mutable std::vector<uint32_t> m_writtenTextureVersions;
+    std::vector<uint32_t> m_writtenTextureVersions;
 
     std::unique_ptr<GraphicsPipeline> m_velocityPipeline;
 
     std::unique_ptr<FoliageGeneratorPipeline> m_generator;
-
-    // Points the frame's set at the texture's image if that is another one now
-    void refreshTextureDescriptor(uint32_t currentFrame) const;
 
     void createDescriptorSet(const std::shared_ptr<LogicalDevice>& logicalDevice,
                              vk::DescriptorPool descriptorPool);

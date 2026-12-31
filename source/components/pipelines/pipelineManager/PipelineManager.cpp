@@ -13,6 +13,7 @@
 #include "components/renderingManager/Exposure.h"
 #include "components/renderingManager/RenderingManager.h"
 #include <ranges>
+#include <stdexcept>
 
 namespace vke {
 
@@ -81,6 +82,11 @@ namespace vke {
     const auto& graphicsPipeline = getGraphicsPipeline(pipelineType, variant);
 
     graphicsPipeline.bindDescriptorSet(commandBuffer, descriptorSet, location);
+  }
+
+  void PipelineManager::prepareViews(const uint32_t currentFrame) const
+  {
+    m_swordfernPipeline->refreshTextureDescriptor(currentFrame);
   }
 
   void PipelineManager::updateDotsPipeline(const uint32_t currentFrame) const
@@ -171,9 +177,14 @@ namespace vke {
     m_exposurePipeline->record(commandBuffer, exposureDescriptorSet, extent, push, buffersZeroed);
   }
 
-  void PipelineManager::recordFog(const FogRecordInfo& info)
+  void PipelineManager::recordFog(const FogRecordInfo& info) const
   {
     m_fogPipeline->record(info);
+  }
+
+  void PipelineManager::prepareTracedFog(const bool alphaCutouts) const
+  {
+    m_fogPipeline->prepareTraced(alphaCutouts);
   }
 
   void PipelineManager::recordLightTiles(const CommandBuffer& commandBuffer,
@@ -201,19 +212,36 @@ namespace vke {
     m_rayTracingPipeline->doRayTracing(commandBuffer, extent);
   }
 
-  void PipelineManager::recordRayQueryShading(const CommandBuffer& commandBuffer,
-                                              const RayQueryShadingSets& sets,
-                                              const DeferredLightingPush* push,
-                                              const RayQueryFeatures features,
-                                              const vk::Extent2D extent)
+  size_t PipelineManager::rayQueryShadingIndex(const RayQueryFeatures features,
+                                               const bool readsGBuffer)
   {
-    auto& pipeline = m_rayQueryShadingPipelines[features.bits() + (push ? 1u << rayQueryFeatureCount : 0u)];
+    return features.bits() + (readsGBuffer ? 1u << rayQueryFeatureCount : 0u);
+  }
+
+  void PipelineManager::prepareRayQueryShading(const RayQueryFeatures features,
+                                               const bool readsGBuffer)
+  {
+    auto& pipeline = m_rayQueryShadingPipelines[rayQueryShadingIndex(features, readsGBuffer)];
 
     if (!pipeline)
     {
       pipeline = std::make_unique<RayQueryShadingPipeline>(
         m_logicalDevice, m_rayQueryRayTracingLayout, m_rayQueryLightingLayout, m_rayQueryOutputLayout, features,
-        push ? m_rayQueryGBufferLayout : vk::DescriptorSetLayout {});
+        readsGBuffer ? m_rayQueryGBufferLayout : vk::DescriptorSetLayout {});
+    }
+  }
+
+  void PipelineManager::recordRayQueryShading(const CommandBuffer& commandBuffer,
+                                              const RayQueryShadingSets& sets,
+                                              const DeferredLightingPush* push,
+                                              const RayQueryFeatures features,
+                                              const vk::Extent2D extent) const
+  {
+    const auto& pipeline = m_rayQueryShadingPipelines[rayQueryShadingIndex(features, push != nullptr)];
+
+    if (!pipeline)
+    {
+      throw std::logic_error("PipelineManager::recordRayQueryShading: the pipeline for the features was not prepared");
     }
 
     pipeline->record(commandBuffer, sets, push, extent);

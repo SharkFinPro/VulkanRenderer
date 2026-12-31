@@ -9,7 +9,8 @@
 namespace vke {
 
   // Hands results from any thread (jobs) to one consumer (the frame thread), which drains them at one known point per
-  // frame. This is the only route from a job to the GPU.
+  // frame. This is the only route from a job to the GPU, except
+  // for recording a frame's views (ViewRecording.h).
   template <typename T>
   class CompletionQueue {
   public:

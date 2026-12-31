@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cassert>
 #include <limits>
+#include <optional>
+#include <span>
 
 namespace vke {
 
@@ -143,7 +145,7 @@ namespace vke {
     m_current.memory = {};
 
     m_cpuNesting.clear();
-    m_gpuNesting.clear();
+    m_nextQueryPair = 0;
   }
 
   void Profiler::beginGpuFrame(const uint32_t frameSlot)
@@ -196,21 +198,23 @@ namespace vke {
   ProfileSpanId Profiler::beginGpuSpan(const CommandBuffer& commandBuffer,
                                        const std::string_view name)
   {
-    if (!m_timestamps.supported || !m_gpuFrameOpen || m_current.gpuSpans.size() >= maxGpuSpansPerFrame)
+    constexpr ProfileSpanId untimed { .frameNumber = 0, .index = invalidSpan };
+
+    if (!m_timestamps.supported || !m_gpuFrameOpen)
     {
-      return { .frameNumber = 0, .index = invalidSpan };
+      return untimed;
     }
 
-    const auto index = static_cast<uint32_t>(m_current.gpuSpans.size());
-    const auto position = m_gpuNesting.open(index);
+    const uint32_t queryPair = m_nextQueryPair.fetch_add(1, std::memory_order_relaxed);
 
-    m_current.gpuSpans.push_back({
-      .name = name,
-      .depth = position.depth,
-      .parent = position.parent
-    });
+    if (queryPair >= maxGpuSpansPerFrame)
+    {
+      return untimed;
+    }
 
-    commandBuffer.writeTimestamp(vk::PipelineStageFlagBits2::eTopOfPipe, *m_queryPools[m_currentSlot], 2 * index);
+    const uint32_t index = gpuSpansOf(commandBuffer).open(name, queryPair);
+
+    commandBuffer.writeTimestamp(vk::PipelineStageFlagBits2::eTopOfPipe, *m_queryPools[m_currentSlot], 2 * queryPair);
 
     return { .frameNumber = m_current.frameNumber, .index = index };
   }
@@ -218,14 +222,28 @@ namespace vke {
   void Profiler::endGpuSpan(const CommandBuffer& commandBuffer,
                             const ProfileSpanId span)
   {
-    if (!m_gpuFrameOpen || span.index == invalidSpan || span.frameNumber != m_current.frameNumber ||
-        !m_gpuNesting.close(span.index))
+    if (!m_gpuFrameOpen || span.index == invalidSpan || span.frameNumber != m_current.frameNumber)
     {
       return;
     }
 
-    commandBuffer.writeTimestamp(vk::PipelineStageFlagBits2::eAllCommands, *m_queryPools[m_currentSlot],
-                                 2 * span.index + 1);
+    if (const std::optional<uint32_t> queryPair = gpuSpansOf(commandBuffer).close(span.index))
+    {
+      commandBuffer.writeTimestamp(vk::PipelineStageFlagBits2::eAllCommands, *m_queryPools[m_currentSlot],
+                                   2 * *queryPair + 1);
+    }
+  }
+
+  void Profiler::addGpuSpans(const SpanList& spans)
+  {
+    m_current.gpuSpans.append(spans);
+  }
+
+  SpanList& Profiler::gpuSpansOf(const CommandBuffer& commandBuffer)
+  {
+    SpanList* const own = commandBuffer.getSpanList();
+
+    return own ? *own : m_current.gpuSpans;
   }
 
   void Profiler::addCommandCounts(const CommandCounts& counts)
@@ -282,12 +300,15 @@ namespace vke {
     gpu.spans.clear();
     gpu.frameMilliseconds = 0.0;
 
-    if (!m_timestamps.supported || record.gpuSpans.empty())
+    const std::span<const SpanList::Span> recorded = record.gpuSpans.spans();
+
+    if (!m_timestamps.supported || recorded.empty())
     {
       return true;
     }
 
-    const auto queryCount = static_cast<uint32_t>(record.gpuSpans.size() * 2);
+    // The frame's spans took the pairs from 0 on, in no particular order
+    const auto queryCount = static_cast<uint32_t>(recorded.size() * 2);
 
     if (!m_logicalDevice->getQueryPoolResults(*m_queryPools[slot], 0, queryCount, m_queryResults))
     {
@@ -295,7 +316,6 @@ namespace vke {
     }
 
     // Two values per query: the timestamp, then its availability
-    const auto timestamp = [this](const uint32_t query) { return m_queryResults[2 * static_cast<size_t>(query)]; };
     const auto written = [this](const uint32_t query) { return m_queryResults[2 * static_cast<size_t>(query) + 1] != 0; };
 
     for (uint32_t query = 0; query < queryCount; query++)
@@ -306,21 +326,35 @@ namespace vke {
       }
     }
 
+    placeGpuSpans(recorded);
+
+    gpu.frameMilliseconds = coveredMilliseconds(gpu.spans, m_intervals);
+
+    return true;
+  }
+
+  void Profiler::placeGpuSpans(const std::span<const SpanList::Span> recorded)
+  {
+    auto& spans = m_statistics.gpu.spans;
+
+    const auto timestamp = [this](const uint32_t query) { return m_queryResults[2 * static_cast<size_t>(query)]; };
+
     // Starts are measured from the first span's, then shifted so the earliest is 0: a span on another queue may have
     // started before it.
-    const uint64_t origin = timestamp(0);
+    const uint64_t origin = timestamp(2 * recorded.front().queryPair);
     double earliest = 0.0;
 
-    for (uint32_t i = 0; i < record.gpuSpans.size(); i++)
+    for (const SpanList::Span& source : recorded)
     {
-      const auto& source = record.gpuSpans[i];
+      const uint64_t began = timestamp(2 * source.queryPair);
+      const uint64_t ended = timestamp(2 * source.queryPair + 1);
 
-      const double start = timestampDeltaMilliseconds(origin, timestamp(2 * i), m_timestamps.validBits,
+      const double start = timestampDeltaMilliseconds(origin, began, m_timestamps.validBits,
                                                       m_timestamps.periodNanoseconds);
-      const double duration = timestampDeltaMilliseconds(timestamp(2 * i), timestamp(2 * i + 1), m_timestamps.validBits,
+      const double duration = timestampDeltaMilliseconds(began, ended, m_timestamps.validBits,
                                                          m_timestamps.periodNanoseconds);
 
-      gpu.spans.push_back({
+      spans.push_back({
         .name = source.name,
         .depth = source.depth,
         .parent = source.parent,
@@ -332,14 +366,10 @@ namespace vke {
       earliest = std::min(earliest, start);
     }
 
-    for (auto& span : gpu.spans)
+    for (auto& span : spans)
     {
       span.startMilliseconds -= earliest;
     }
-
-    gpu.frameMilliseconds = coveredMilliseconds(gpu.spans, m_intervals);
-
-    return true;
   }
 
   CpuProfileScope::CpuProfileScope(Profiler& profiler,

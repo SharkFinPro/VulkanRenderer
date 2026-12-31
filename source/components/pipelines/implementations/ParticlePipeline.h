@@ -4,8 +4,10 @@
 #include "components/pipelines/ComputePipeline.h"
 #include "components/assets/particleSystems/ParticleSort.h"
 #include "components/pipelines/GraphicsPipeline.h"
+#include "components/renderingManager/ViewMask.h"
 #include "ParticleSortPipeline.h"
 #include <vulkan/vulkan_raii.hpp>
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -64,9 +66,14 @@ namespace vke {
     std::unique_ptr<GraphicsPipeline> m_foggedAdditivePipeline;
 
     // Scratch of render, kept to avoid an allocation a frame: the systems drawn and how they order
-    mutable std::vector<const ParticleSystemSubmission*> m_drawn;
-    mutable std::vector<ParticleDrawItem> m_drawItems;
-    mutable std::vector<uint32_t> m_drawOrder;
+    struct DrawScratch {
+      std::vector<const ParticleSystemSubmission*> drawn;
+      std::vector<ParticleDrawItem> items;
+      std::vector<uint32_t> order;
+    };
+
+    // By view slot, since views are recorded on different threads
+    mutable std::array<DrawScratch, ViewMask::s_maxViews> m_drawScratch;
 
     void recordUpdatePass(const CommandBuffer& commandBuffer,
                           uint32_t currentFrame,

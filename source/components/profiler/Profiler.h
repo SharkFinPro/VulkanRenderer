@@ -6,9 +6,11 @@
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "utilities/TimingSpans.h"
 #include <vulkan/vulkan_raii.hpp>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -54,20 +56,14 @@ namespace vke {
   private:
     using Clock = std::chrono::steady_clock;
 
-    struct GpuSpanRecord {
-      std::string_view name;
-      uint32_t depth = 0;
-      uint32_t parent = TimingSpan::noParent;
-    };
-
     // Everything gathered for one frame until it is published.
     struct FrameRecord {
       uint64_t frameNumber = 0;
       Clock::time_point start;
       double frameMilliseconds = 0.0;
       std::vector<TimingSpan> cpuSpans;
-      // Span i uses the queries 2i and 2i + 1 of the frame's slot's pool
-      std::vector<GpuSpanRecord> gpuSpans;
+      // Query pair i is the queries 2i and 2i + 1 of the frame's slot's pool
+      SpanList gpuSpans;
       CommandCounts commands;
       ResidentCounts resources;
       uint64_t pendingUploadBytes = 0;
@@ -99,7 +95,8 @@ namespace vke {
 
     SpanNesting m_cpuNesting;
 
-    SpanNesting m_gpuNesting;
+    // The current frame's next free query pair, taken by every thread that records; past maxGpuSpansPerFrame there is none
+    std::atomic<uint32_t> m_nextQueryPair = 0;
 
     FrameStatistics m_statistics;
 
@@ -116,12 +113,19 @@ namespace vke {
     void endFrame(uint64_t pendingUploadBytes,
                   const ResidencyStatistics& residency);
 
-    // GPU spans, written into the command buffer as timestamps. Through GpuProfileScope.
+    // GPU spans, written into the command buffer as timestamps. Through GpuProfileScope. Threads may record spans into
+    // different command buffers at once if at most one of those has no span list of its own (CommandBuffer::getSpanList).
     ProfileSpanId beginGpuSpan(const CommandBuffer& commandBuffer,
                                std::string_view name);
 
     void endGpuSpan(const CommandBuffer& commandBuffer,
                     ProfileSpanId span);
+
+    // Through CommandBuffer::executeCommands: nests the spans of the executed buffer in the innermost open one.
+    void addGpuSpans(const SpanList& spans);
+
+    // The list a buffer's spans go into: its own, or else the frame's
+    [[nodiscard]] SpanList& gpuSpansOf(const CommandBuffer& commandBuffer);
 
     // Through CommandBuffer, after each recording.
     void addCommandCounts(const CommandCounts& counts);
@@ -136,6 +140,9 @@ namespace vke {
     // Fills m_statistics.gpu from the slot's queries; false when any of them was not written.
     bool readGpuSpans(const FrameRecord& record,
                       uint32_t slot);
+
+    // Adds the spans to m_statistics.gpu with the times in m_queryResults, which are all written.
+    void placeGpuSpans(std::span<const SpanList::Span> recorded);
 
     [[nodiscard]] static constexpr uint32_t queriesPerSlot()
     {

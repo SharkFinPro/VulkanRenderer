@@ -367,6 +367,33 @@ namespace vke {
     pipelineManager->uploadLines(currentFrame, m_lineBatches);
   }
 
+  bool Renderer3D::wantsViewsInOrder() const
+  {
+    return std::ranges::any_of(m_particleSystemsToRender, [](const ParticleSystemSubmission& submission) {
+      return submission.system->wantsSortReadback();
+    });
+  }
+
+  size_t Renderer3D::countViewDraws(const size_t viewIndex) const
+  {
+    const ViewDrawLists& lists = m_viewLists[viewIndex];
+
+    size_t draws = lists.volumeRuns.size() + lists.outlineRuns.size() + lists.outlineAlphaTestedRuns.size() +
+                   lists.volumeOutlineRuns.size();
+
+    for (const auto& [pipelineType, runs] : lists.pipelineRuns)
+    {
+      draws += runs.size();
+    }
+
+    for (size_t i = 0; i < lists.directionalShadowCount; ++i)
+    {
+      draws += lists.directionalShadowRuns[i].size() + lists.volumeDirectionalShadowRuns[i].size();
+    }
+
+    return draws;
+  }
+
   void Renderer3D::recordViewUniforms(const RenderInfo& viewInfo,
                                       const std::shared_ptr<LightingManager>& lightingManager,
                                       const std::shared_ptr<PipelineManager>& pipelineManager,
@@ -1787,7 +1814,7 @@ namespace vke {
                           const std::shared_ptr<PipelineManager>& pipelineManager,
                           const std::shared_ptr<LightingManager>& lightingManager,
                           const size_t viewIndex,
-                          const vk::DescriptorSet gbufferSet)
+                          const vk::DescriptorSet gbufferSet) const
   {
     const ViewDrawLists& lists = m_viewLists[viewIndex];
 
@@ -2000,7 +2027,7 @@ namespace vke {
   void Renderer3D::renderViewOnly(const RenderInfo* renderInfo,
                                   const std::shared_ptr<PipelineManager>& pipelineManager,
                                   const std::shared_ptr<LightingManager>& lightingManager,
-                                  const size_t viewIndex)
+                                  const size_t viewIndex) const
   {
     const ViewDrawLists& lists = m_viewLists[viewIndex];
 
@@ -2133,7 +2160,7 @@ namespace vke {
                              const std::shared_ptr<PipelineManager>& pipelineManager,
                              const std::shared_ptr<LightingManager>& lightingManager,
                              const vk::DescriptorSet rayTracingOutputDescriptorSet,
-                             const vk::DescriptorSet gbufferSet)
+                             const vk::DescriptorSet gbufferSet) const
   {
     if (renderInfo->rayPath == RayTracedPath::pipeline)
     {
@@ -2141,6 +2168,23 @@ namespace vke {
       return;
     }
 
+    m_rayTracer->shadeView(renderInfo, pipelineManager, lightingManager, rayTracingOutputDescriptorSet, gbufferSet);
+  }
+
+  void Renderer3D::prepareTraceView(RenderInfo& renderInfo,
+                                    PipelineManager& pipelineManager) const
+  {
+    if (renderInfo.rayPath != RayTracedPath::pipeline)
+    {
+      renderInfo.rayFeatures = reachableFeatures(renderInfo);
+
+      pipelineManager.prepareRayQueryShading(renderInfo.rayFeatures,
+                                             renderInfo.rayPath == RayTracedPath::rayQueryGBuffer);
+    }
+  }
+
+  RayQueryFeatures Renderer3D::reachableFeatures(const RenderInfo& renderInfo) const
+  {
     const bool tracedGlass = std::ranges::any_of(m_submitted.getTracedObjects(), [](const auto& object) {
       return object->getRefractivity() > 0.0f;
     });
@@ -2149,11 +2193,8 @@ namespace vke {
       return object->isTwoSided();
     });
 
-    RenderInfo reachable = *renderInfo;
-    reachable.rayFeatures = reachableRayQueryFeatures(renderInfo->rayFeatures, m_viewClassesExact, tracedGlass,
-                                                      !m_volumeSurfacesToRender.empty(), tracedTwoSided);
-
-    m_rayTracer->shadeView(&reachable, pipelineManager, lightingManager, rayTracingOutputDescriptorSet, gbufferSet);
+    return reachableRayQueryFeatures(renderInfo.rayFeatures, m_viewClassesExact, tracedGlass,
+                                     !m_volumeSurfacesToRender.empty(), tracedTwoSided);
   }
 
   RayTracedChoice Renderer3D::chooseViewRayTracedPath(const RayTracedPath requested,
