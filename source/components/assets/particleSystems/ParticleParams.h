@@ -99,8 +99,9 @@ namespace vke {
   static_assert(offsetof(ParticleParams, exclusions) == 592);
 
   // std430 mirror of the shader's ParticleCounters, one per frame slot in host-visible memory. The first four members
-  // are the step's indirect draw (VkDrawIndirectCommand); instanceCount is the number of live particles, read back as
-  // the alive count. The host resets it to PARTICLE_COUNTERS_RESET before the step.
+  // are the step's indirect draw (VkDrawIndirectCommand); instanceCount is the number of live particles, copied after
+  // the step into a readback buffer as the alive count. The host resets it to PARTICLE_COUNTERS_RESET before the step
+  // and never reads it, since the memory is usually write-combined.
   struct ParticleCounters {
     uint32_t vertexCount;
     uint32_t instanceCount; // live particles after the step, listed in the alive half of the index buffer
