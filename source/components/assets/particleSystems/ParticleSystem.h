@@ -5,6 +5,7 @@
 #include "ParticleBounds.h"
 #include "ParticleEmitterClock.h"
 #include "ParticleEmitterDescription.h"
+#include "ParticleExclusion.h"
 #include "ParticleParams.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/renderingManager/ViewMask.h"
@@ -12,9 +13,11 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace vke {
@@ -62,6 +65,15 @@ namespace vke {
     void setDescription(const ParticleEmitterDescription& description);
 
     [[nodiscard]] const ParticleEmitterDescription& getDescription() const;
+
+    // Boxes in world space the particles do not enter, at most MAX_PARTICLE_EXCLUSION_VOLUMES; empty removes them.
+    // Validates first (std::invalid_argument, the system unchanged). They hold from the next simulated step, also for
+    // the particles already alive, and are kept over restart and setDescription. A particle whose path enters a box
+    // dies, so thin boxes stop particles too. Only particle centers are tested: make a box larger by half a sprite. In
+    // local space the path is taken under the step's model.
+    void setExclusionVolumes(std::span<const ParticleExclusionVolume> volumes);
+
+    [[nodiscard]] std::span<const ParticleExclusionVolume> getExclusionVolumes() const;
 
     // Advances the emitter by seconds of the application's clock (finite and at least 0; 0 freezes the system). Steps
     // add up until the system next simulates.
@@ -229,6 +241,10 @@ namespace vke {
 
     ParticleBoundsTracker m_worldBounds;
 
+    std::vector<ParticleExclusionVolume> m_exclusions;
+    std::vector<glm::dmat4> m_exclusionsFromWorld; // particleExclusionFromWorld of each
+    std::array<glm::mat4, MAX_PARTICLE_EXCLUSION_VOLUMES> m_stepExclusions {};
+
     uint32_t m_stepSpawnCount = 0;
 
     ReadbackBuffer m_readback;
@@ -288,6 +304,9 @@ namespace vke {
     // The step's conversion of the live particles into the description's space; sets clear instead when there is none
     [[nodiscard]] std::optional<glm::mat4> takeSpaceConversion(const glm::mat4& modelMatrix,
                                                                bool& clear);
+
+    // The step's matrices from its simulation space to each exclusion volume's unit box, in m_stepExclusions
+    [[nodiscard]] std::span<const glm::mat4> stepExclusions(const glm::mat4& modelMatrix);
 
     // Takes a finished readback of the slot, then starts the requested one in it
     void updateReadback(uint32_t currentFrame);

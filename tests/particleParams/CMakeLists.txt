@@ -7,6 +7,7 @@ add_executable(${PROJECT_NAME}
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/particleSystems/ParticleMotion.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/particleSystems/ParticleParams.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/particleSystems/ParticleEmitterDescription.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/particleSystems/ParticleExclusion.cpp
 )
 
 # Engine files include each other by paths rooted at source/

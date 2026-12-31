@@ -194,13 +194,46 @@ void stepMotion(inout vec3 position, inout vec3 velocity, float lifetime, float 
   position += velocity * evaluateSpeedCurve(t) * dt;
 }
 
+// A segment against the unit box [-0.5, 0.5]^3 by separating axes, without divisions, so a zero length is a point.
+// Touching counts. Mirrored by ParticleExclusion.cpp
+bool pathEntersBox(mat4 boxFromParticle, vec3 from, vec3 to)
+{
+  vec3 a = (boxFromParticle * vec4(from, 1.0)).xyz;
+  vec3 b = (boxFromParticle * vec4(to, 1.0)).xyz;
+  vec3 middle = (a + b) * 0.5;
+  vec3 halfStep = (b - a) * 0.5;
+  vec3 extent = abs(halfStep);
+
+  if (any(greaterThan(abs(middle), 0.5 + extent)))
+  {
+    return false;
+  }
+
+  extent += 1e-6;
+
+  return !any(greaterThan(abs(cross(middle, halfStep)), 0.5 * (extent.yxx + extent.zzy)));
+}
+
+bool entersExclusion(vec3 from, vec3 to)
+{
+  for (uint i = 0u; i < params.spawn.w; ++i)
+  {
+    if (pathEntersBox(params.exclusions[i], from, to))
+    {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 // Up to PARTICLE_CATCH_UP_MAX_STEPS equal sub-steps from age 0, none longer than 1 / PARTICLE_CATCH_UP_RATE where that
-// fits
-void catchUp(inout vec3 position, inout vec3 velocity, float lifetime, float age)
+// fits. False when the path enters an exclusion volume
+bool catchUp(inout vec3 position, inout vec3 velocity, float lifetime, float age)
 {
   if (!(age > 0.0))
   {
-    return;
+    return true;
   }
 
   float wanted = ceil(age * PARTICLE_CATCH_UP_RATE);
@@ -209,8 +242,16 @@ void catchUp(inout vec3 position, inout vec3 velocity, float lifetime, float age
 
   for (uint i = 1u; i <= steps; ++i)
   {
+    vec3 from = position;
     stepMotion(position, velocity, lifetime, dt, age * float(i) / float(steps));
+
+    if (entersExclusion(from, position))
+    {
+      return false;
+    }
   }
+
+  return true;
 }
 
 // The k-th spawn of the step; its content depends on the seed, the step and k, not on the slot it lands in
@@ -247,7 +288,12 @@ Particle spawnParticle(uint k)
     return Particle(vec4(position, age), vec4(velocity, lifetime), vec4(size, rotation, spin, unit));
   }
 
-  catchUp(position, velocity, lifetime, age);
+  // Spawned inside a volume, or carried into one since
+  if (entersExclusion(position, position) || !catchUp(position, velocity, lifetime, age))
+  {
+    return deadParticle();
+  }
+
   rotation += spin * age;
 
   return Particle(vec4(position, age), vec4(velocity, lifetime), vec4(size, rotation, spin, unit));
@@ -278,6 +324,14 @@ Particle advanceParticle(Particle p)
   return Particle(vec4(position, age), vec4(velocity, lifetime), p.sizeRotationSpin);
 }
 
+// The particle dies when its step's path enters an exclusion volume, also a frozen one a volume moved onto
+Particle advanceOutsideExclusions(Particle p)
+{
+  Particle next = advanceParticle(p);
+
+  return entersExclusion(p.positionAge.xyz, next.positionAge.xyz) ? deadParticle() : next;
+}
+
 // Every slot: advance the live particles, then list each slot as dead or alive. A group reserves its list space with
 // one atomic per list.
 void updatePass(uint index)
@@ -303,7 +357,7 @@ void updatePass(uint index)
 
     if (isAlive(p))
     {
-      p = advanceParticle(hasFlag(PARTICLE_FLAG_CONVERT_SPACE) ? convertSpace(p) : p);
+      p = advanceOutsideExclusions(hasFlag(PARTICLE_FLAG_CONVERT_SPACE) ? convertSpace(p) : p);
     }
 
     particlesOut[index] = p;

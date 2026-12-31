@@ -65,6 +65,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/particleSystems/ParticleEmitterClock.h
     components/assets/particleSystems/ParticleEmitterDescription.cpp
     components/assets/particleSystems/ParticleEmitterDescription.h
+    components/assets/particleSystems/ParticleExclusion.cpp
+    components/assets/particleSystems/ParticleExclusion.h
     components/assets/particleSystems/ParticleMotion.cpp
     components/assets/particleSystems/ParticleMotion.h
     components/assets/particleSystems/ParticleParams.cpp
