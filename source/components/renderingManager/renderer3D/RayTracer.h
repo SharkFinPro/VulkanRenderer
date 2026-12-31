@@ -114,6 +114,9 @@ namespace vke {
     // gives the casters their shadow bit back from the next prepare.
     void setStaticShadowCasterMerging(bool merges);
 
+    // The frame's ray tracing set, with its TLAS, after prepare returned true in that frame
+    [[nodiscard]] vk::DescriptorSet getDescriptorSet(uint32_t currentFrame) const;
+
     // Records the view's camera into the frame's buffer; once per view, with the barriers
     // Renderer3D::recordViewUniforms issues around it. cullMask is the view's class bit (RayViewClasses::getCullMask),
     // which its rays take as their cull mask.

@@ -3,6 +3,7 @@
 
 #include "components/pipelines/ComputePipeline.h"
 #include <vulkan/vulkan_raii.hpp>
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -18,19 +19,25 @@ namespace vke {
     FogTarget& target;                // The view's volumes and sets, its uniform block already written for the frame
     vk::DescriptorSet lightingSet;    // The frame's lighting set, with the view's cascades recorded
     uint32_t currentFrame;
+    // The frame's ray tracing set when a TLAS was built: shadows come from ray queries. Null: from the shadow maps
+    vk::DescriptorSet rayTracingSet {};
+    bool alphaCutouts = false;        // Whether a traced object may be cut out
   };
 
   // The volumetric fog's two compute passes: inject the scattering into the froxels, then integrate it along each
-  // column from the eye outward. The apply pass is a graphics one (PipelineType::fogApply).
+  // column from the eye outward. The apply pass is a graphics one (PipelineType::fogApply). The inject pass of a ray
+  // traced view (post/FogInjectTraced.comp) is created on its first use.
   class FogPipeline final {
   public:
+    // rayTracingDescriptorSetLayout is null on a device without ray tracing
     FogPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                 vk::DescriptorSetLayout fogDescriptorSetLayout,
-                vk::DescriptorSetLayout lightingDescriptorSetLayout);
+                vk::DescriptorSetLayout lightingDescriptorSetLayout,
+                vk::DescriptorSetLayout rayTracingDescriptorSetLayout);
 
-    // Outside render passes, after the shadow maps are readable by compute. Leaves the integrated volume in
-    // ShaderReadOnlyOptimal for the fragment stage.
-    void record(const FogRecordInfo& info) const;
+    // Outside render passes, after the shadow maps are readable by compute, or the TLAS when info names the ray tracing
+    // set. Leaves the integrated volume in ShaderReadOnlyOptimal for the fragment stage.
+    void record(const FogRecordInfo& info);
 
   private:
     class Pass final : public ComputePipeline {
@@ -38,16 +45,25 @@ namespace vke {
       Pass(const std::shared_ptr<LogicalDevice>& logicalDevice,
            std::vector<vk::DescriptorSetLayout> layouts,
            const char* shader,
-           const char* debugName);
+           const char* debugName,
+           const vk::SpecializationInfo* specializationInfo = nullptr);
 
-      // Binds the pipeline with the fog set at 0 and, when given, the lighting set at 1
+      // Binds the pipeline and its sets, from set 0 on
       void bind(const CommandBuffer& commandBuffer,
-                vk::DescriptorSet fogSet,
-                vk::DescriptorSet lightingSet = nullptr) const;
+                const vk::ArrayProxy<const vk::DescriptorSet>& sets) const;
     };
+
+    std::shared_ptr<LogicalDevice> m_logicalDevice;
+    vk::DescriptorSetLayout m_fogLayout;
+    vk::DescriptorSetLayout m_lightingLayout;
+    vk::DescriptorSetLayout m_rayTracingLayout;
 
     Pass m_inject;
     Pass m_integrate;
+    // Indexed by alphaCutouts
+    std::array<std::unique_ptr<Pass>, 2> m_tracedInject;
+
+    [[nodiscard]] const Pass& tracedInject(bool alphaCutouts);
   };
 
 } // namespace vke

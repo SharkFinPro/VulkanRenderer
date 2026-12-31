@@ -192,12 +192,11 @@ namespace vke {
     // Draw candidates a worker tests against a frustum at a time
     constexpr uint32_t s_cullGrain = 2048;
 
-    // Whether the view samples directional shadow maps: every raster view that wants them does, a traced one only for
-    // its fog
+    // Whether the view samples directional shadow maps: every raster view that wants them does, a traced one never
     [[nodiscard]] bool samplesShadowMaps(const RenderInfo& view,
                                          const bool rayTraced)
     {
-      return view.directionalShadows && (!rayTraced || view.fogSet);
+      return view.directionalShadows && !rayTraced;
     }
 
     [[nodiscard]] bool anySamplesShadowMaps(const std::span<const RenderInfo> views,
@@ -2076,6 +2075,11 @@ namespace vke {
         .time = m_foliageTime
       }
     );
+  }
+
+  vk::DescriptorSet Renderer3D::getRayTracingDescriptorSet(const uint32_t currentFrame) const
+  {
+    return m_rayTracer->getDescriptorSet(currentFrame);
   }
 
   float Renderer3D::tracedAlphaCutoff(const size_t object) const

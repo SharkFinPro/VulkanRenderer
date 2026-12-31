@@ -115,7 +115,7 @@ namespace vke {
 
     // The compute passes of a view's volumetric fog (FogPipeline::record); once per view, between the two parts of its
     // scene pass
-    void recordFog(const FogRecordInfo& info) const;
+    void recordFog(const FogRecordInfo& info);
 
     // The compute pass of the frame's light tiles (LightTilePipeline::record), before the views that read them
     void recordLightTiles(const CommandBuffer& commandBuffer,
@@ -243,7 +243,8 @@ namespace vke {
     void createLightTilePipelines(const std::shared_ptr<RenderingManager>& renderingManager,
                                   const std::shared_ptr<LightingManager>& lightingManager);
 
-    void createFogPipelines(const std::shared_ptr<RenderingManager>& renderingManager,
+    void createFogPipelines(const std::shared_ptr<AssetManager>& assetManager,
+                            const std::shared_ptr<RenderingManager>& renderingManager,
                             const std::shared_ptr<LightingManager>& lightingManager);
 
     void createCommandPool();

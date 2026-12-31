@@ -390,7 +390,7 @@ namespace {
 
   void testShaderInject()
   {
-    const std::string comp = readFile(VKE_FOG_INJECT_COMP);
+    const std::string comp = readFile(VKE_FOG_INJECT_GLSL);
 
     check(contains(comp, "henyeyGreenstein(dot(viewDirection, toLight), fog.albedoAnisotropy.w)"),
           "the phase's angle is between the view ray and the direction to the light");
@@ -402,12 +402,36 @@ namespace {
     check(contains(comp, "vec3 light = fog.ambient.rgb;"), "the sky's ambient comes from the uniform block");
   }
 
+  // The raster variant shadows the shared body's lights from the shadow maps
+  void testShaderInjectRaster()
+  {
+    const std::string comp = readFile(VKE_FOG_INJECT_COMP);
+
+    check(contains(comp, "#include \"FogInject.glsl\""), "the raster inject includes the shared body");
+    check(contains(comp, "return pointLightShadow(i, position, toLight);")
+          && contains(comp, "return spotLightShadow(i, position, toLight);")
+          && contains(comp, "return directionalLightShadow(i, position, toLight);"), "its three map lookups");
+  }
+
+  // The traced variant shadows them with ray queries, and reads no map
+  void testShaderInjectTraced()
+  {
+    const std::string comp = readFile(VKE_FOG_INJECT_TRACED_COMP);
+
+    check(contains(comp, "#include \"FogInject.glsl\""), "the traced inject includes the shared body");
+    check(contains(comp, "shadowMapIndex != noShadowsIndex"), "a light that casts no shadows traces no ray");
+    check(contains(comp, "isOccluded(1, position, toLight, lightDistance)")
+          && contains(comp, "isOccludedAlongDirection(1, position, toLight)"), "shadow ray queries");
+    check(contains(comp, "fog.ambient.w != 0.0"), "a view without directional shadows has none in its fog");
+    check(!contains(comp, "ShadowMaps[") && !contains(comp, "LightShadow("), "no shadow map is read");
+  }
+
   void testShaderGroupSize()
   {
     const std::string expected = "layout(local_size_x = " + std::to_string(s_fogGroupSize)
       + ", local_size_y = " + std::to_string(s_fogGroupSize) + ",";
 
-    for (const char* path : { VKE_FOG_INJECT_COMP, VKE_FOG_INTEGRATE_COMP })
+    for (const char* path : { VKE_FOG_INJECT_GLSL, VKE_FOG_INTEGRATE_COMP })
     {
       check(contains(readFile(path), expected.c_str()), "the dispatch's group size is the shader's");
     }
@@ -536,6 +560,8 @@ int main()
   testShaderFunctions();
   testShaderIntegration();
   testShaderInject();
+  testShaderInjectRaster();
+  testShaderInjectTraced();
   testShaderGroupSize();
   testShaderApply();
   testShaderSample();

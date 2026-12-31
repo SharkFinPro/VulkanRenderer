@@ -12,7 +12,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
   VKE_LIGHT_TILES_COMP="${VKE_SHADERS}/lighting/LightTiles.comp"
   VKE_LIGHT_TILE_DEBUG_FRAG="${VKE_SHADERS}/post/LightTileDebug.frag"
   VKE_LIGHT_WALK_GLSL="${VKE_SHADERS}/common/LightWalk.glsl"
-  VKE_FOG_INJECT_COMP="${VKE_SHADERS}/post/FogInject.comp"
+  VKE_FOG_INJECT_GLSL="${VKE_SHADERS}/post/FogInject.glsl"
   VKE_RENDERING_MANAGER_CPP="${VKE_SHADERS}/../components/renderingManager/RenderingManager.cpp")
 
 # Header-only: glm::glm is a shared library here (BUILD_SHARED_LIBS), which the engine does not use either

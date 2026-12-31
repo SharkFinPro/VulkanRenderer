@@ -97,9 +97,8 @@ namespace vke {
     // view; the shadow lists and the TLAS's shadow bit take every submission.
     // Everything is written before the first pass records, since the buffers must not be replaced afterwards. Call once
     // per frame, after the frame's command buffer slot is known to be free and before the first pass that draws objects.
-    // views is not empty. When rayTraced (which shadows with rays) a view without fog has no cascade fitted and no
-    // cascade list built, so its directional lights read as having no map; a fog view has them, for the fog samples the
-    // maps.
+    // views is not empty. When rayTraced (which shadows with rays, the fog too) no view has a cascade fitted or a
+    // cascade list built, so the directional lights read as having no map.
     void updateSceneData(std::span<const RenderInfo> views,
                          size_t pickingView,
                          const std::shared_ptr<LightingManager>& lightingManager,
@@ -241,9 +240,13 @@ namespace vke {
     [[nodiscard]] bool prepareRayTracing(const RenderInfo* renderInfo,
                                          const std::shared_ptr<PipelineManager>& pipelineManager);
 
+    // The frame's ray tracing set, after prepareRayTracing returned true
+    [[nodiscard]] vk::DescriptorSet getRayTracingDescriptorSet(uint32_t currentFrame) const;
+
     // The cutoff the traced views cut the traced object at this index with, 0 for none
     [[nodiscard]] float tracedAlphaCutoff(size_t object) const;
 
+    // Whether any of the frame's traced objects is cut out
     [[nodiscard]] bool tracesAlphaCutouts() const;
 
     // Traces the view into the images of rayTracingOutputDescriptorSet, after prepareRayTracing returned true and

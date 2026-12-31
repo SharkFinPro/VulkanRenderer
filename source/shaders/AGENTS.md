@@ -56,10 +56,11 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
 - `rayTracing/Refraction.glsl` holds how glass bends a ray, in the subset GLSL and GLM share: the `refraction` check
   compiles it as C++ and reads `object.rchit` and `RayQueryShading.glsl`.
 - `RayQueryShading.glsl` shares the hit shaders' includes: change traced shading there, with no `gl_*` ray tracing
-  built-ins, and match in it what a hit shader does elsewhere
+  built-ins, and match in it what hit shaders do elsewhere
   ([ray query shading](../../docs/architecture/rendering.md#ray-query-shading)).
 - The light loops of `objects.frag`, `VolumeSurface.frag` and the deferred lighting pass are
-  `common/SurfaceLighting.glsl`; keep them there, so forward and deferred views light alike.
+  `common/SurfaceLighting.glsl`, and the fog's is `post/FogInject.glsl` (shadows by maps or rays); keep them
+  there, so views light alike.
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`
   by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike (and `ObjectMaterial.glsl` and
   `VolumeSurfaceMaterial.glsl` by the forward and G-buffer shaders). Keep them shared, as

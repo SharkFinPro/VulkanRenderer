@@ -70,8 +70,9 @@ namespace vke {
   // about an eighth of the work and memory; shafts and edges in the fog get softer.
   enum class FogDetail : uint8_t { full, low };
 
-  // Volumetric fog with light shafts: a froxel volume (Fog.h) lit by the lights and their shadow maps and composited
-  // over the scene before the rest of the post chain. It is on only while fogActive.
+  // Volumetric fog with light shafts: a froxel volume (Fog.h) lit by the lights, shadowed by their shadow maps or, in
+  // a ray traced view, by ray queries, and composited over the scene before the rest of the post chain. It is on only
+  // while fogActive.
   struct FogSettings {
     bool enabled = false;
     // Extinction per world unit at baseHeight and below

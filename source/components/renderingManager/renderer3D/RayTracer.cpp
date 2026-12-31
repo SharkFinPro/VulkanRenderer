@@ -110,6 +110,11 @@ namespace vke {
 
   RayTracer::~RayTracer() = default;
 
+  vk::DescriptorSet RayTracer::getDescriptorSet(const uint32_t currentFrame) const
+  {
+    return m_rayTracingDescriptorSet->getDescriptorSet(currentFrame);
+  }
+
   bool RayTracer::prepare(const RenderInfo* renderInfo,
                           const std::shared_ptr<PipelineManager>& pipelineManager,
                           const std::vector<std::shared_ptr<RenderObject>>& renderObjects,
@@ -271,7 +276,7 @@ namespace vke {
   {
     // Host writes (instances, mesh infos) are made visible to the device by the queue submission itself, and the models'
     // and chunks' buffers by the barriers recorded after their uploads. The traces run in the ray tracing pipeline or,
-    // for ray query shading, in compute.
+    // for ray query shading, in compute; the traced fog's shadow queries run in compute too.
     constexpr vk::MemoryBarrier2 memoryBarrier {
       .srcStageMask = vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
       .srcAccessMask = vk::AccessFlagBits2::eAccelerationStructureWriteKHR,

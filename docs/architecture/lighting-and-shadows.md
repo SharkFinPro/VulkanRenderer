@@ -157,7 +157,7 @@ A frame has no limit on lights but memory and what the device binds in one stora
   ([rendering.md](rendering.md#view-masks)).
 - The ray traced path has no shadow range and no limit of shadow maps (every light that casts shadows
   and faces a surface is shadowed, at full strength), so raster and traced shadows agree only within the
-  range, on the lights with a map.
+  range, on the lights with a map. The same holds for [fog](#fog).
 
 ## Shadow quality
 
@@ -184,8 +184,8 @@ finest the engine drew before there was a setting.
   bounds are always drawn, and so are volume surface chunks, which are pieces of one surface.
 
 A view can do without the sun's shadows (`ViewConfig::directionalShadows`, `View::setDirectionalShadows`): it fits no
-cascades and builds no lists for them, and its directional lights read as lit, on surfaces and in its fog. The directional
-maps are freed once no view that draws the maps wants them, or, when no view draws any, no view wants them at all.
+cascades and builds no lists for them, and its directional lights read as lit, on rasterized surfaces and in its fog,
+ray traced or not. The directional maps are freed once no view wants them.
 
 ## Lighting detail
 
@@ -225,7 +225,7 @@ the lights chosen for it ([below](#which-lights-get-a-shadow-map)), the light of
   waits for the GPU: a new image is not transitioned on creation (its first barrier starts from `UNDEFINED`), and a freed
   one is retired. A lowered limit's maps therefore live until the frames in flight end.
 - A lent map holds another light's depth until it is drawn, so maps are lent only in a frame that draws them
-  (`RenderingManager::drawsShadowMaps`: raster, or a traced frame in which a view has fog), and every lent map is
+  (`RenderingManager::drawsShadowMaps`: raster, never ray traced), and every lent map is
   cleared and drawn before any pass samples it. In other frames no light has a map.
 - The shadow map bindings are partially bound: the entries past the maps in use may name a freed map while a frame in
   flight has the set bound, and no lookup reads them.
@@ -267,10 +267,10 @@ the lights are cleared. A frame with no rendered view does not choose.
   without one; ray tracing still traces its shadow. With more casters than maps it is ranked with the others all the
   same, and dropped afterwards, so that the number of casters, which the fade depends on, does not change as the camera
   turns.
-- Only what a view shows samples the maps (raster surfaces and fog), so nothing loses a shadow. Fog starts at the near
-  plane's distance along each ray, so toward the corners it begins slightly before that plane, and a light reaching
-  only there has no shadow in it; this could show only with a distant near plane.
-  A new kind of lookup outside the frustum would have to widen this rule.
+- Only what a view shows samples the maps (raster surfaces and their fog), so nothing loses a shadow. Fog starts at
+  the near plane's distance along each ray, so toward the corners it begins slightly before that plane, and a light
+  reaching only there has no shadow in it; this could show only with a distant near plane. A new kind of lookup
+  outside the frustum would have to widen this rule.
 
 The maps in use therefore change as the camera turns, but the pool holds one for every caster it can
 ([above](#shadow-map-pool)).
@@ -315,8 +315,8 @@ Lights are told apart by `Light::getId`, which is never reused.
   (`LightingManager::recordDirectionalShadows`, in `Renderer3D::recordViewUniforms`); the light entries and the
   descriptor writes stay in `update`. Every raster view then renders its cascades into the one map array
   (`LightingManager::renderDirectionalShadowMaps`, a "Directional shadow maps" span in the view) before its passes
-  sample it, so the maps are rewritten for each view. A ray traced view traces its shadows, so without fog, which
-  samples the maps, no cascade is fitted for it and no cascade list is built: its array carries no cascades. The cost is
+  sample it, so the maps are rewritten for each view. A ray traced view traces its shadows, its fog's too, so
+  no cascade is fitted for it and no cascade list is built: its array carries no cascades. The cost is
   the directional passes per raster view; the point and spot maps are rendered once per frame.
 - Each cascade of each view draws its own culled list (`s_maxShadowCascades` lists per light and view), and the lookup
   takes the first cascade containing the fragment, blends into the next over 5% of the cascade edge, and fades to lit
@@ -492,7 +492,14 @@ shaders.
 
 The volumetric fog's inject pass ([rendering.md](rendering.md#volumetric-fog)) walks the [light tile](#light-tiles) of
 each froxel's sample point. It includes `SceneLighting.glsl` with the
-lighting set at set 1, so attenuation, the spot cone and all three shadow lookups are the surfaces' own, with every
-filter radius taken as 0 and the noise coordinate fixed (`VKE_SHADOW_SINGLE_TAP`, `VKE_SHADOW_NOISE_COORD`). So the
-set's bindings it reads are visible to compute, and the shadow map barriers include the compute stage once a view has had fog
-(`LightingManager::sampleShadowMapsInCompute`).
+lighting set at set 1, so attenuation and the spot cone are the surfaces' own, and the set's bindings it reads are
+visible to compute.
+
+In a raster view all three shadow lookups are the surfaces' own too, with every filter radius taken as 0 and the noise
+coordinate fixed (`VKE_SHADOW_SINGLE_TAP`, `VKE_SHADOW_NOISE_COORD`), and the shadow map barriers include the compute
+stage once a raster view has had fog (`LightingManager::sampleShadowMapsInCompute`).
+
+A ray traced view's fog casts one shadow ray per froxel and light that casts shadows instead. It has no shadow range,
+shadow distance or map limit, like traced surfaces, so it matches raster fog within them; its shadow edges are
+unfiltered at the froxel, foliage and clouds cast no shadow in it, and a view with directional shadows off keeps them
+off in its fog.

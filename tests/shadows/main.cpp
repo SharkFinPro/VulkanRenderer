@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -543,6 +544,29 @@ namespace {
               << static_cast<double>(statistics.memory.engineUsedBytes) / mebibyte << " MiB" << std::endl;
   }
 
+  // How many frames --check-traced-fog runs without --frames, well past the warm-up of FrameTimes
+  constexpr int s_checkFrames = 120;
+
+  // Whether the timed frames held the fog, and shadow maps in raster alone; says why not on stderr
+  bool checkShadowSpans(const FrameTimes& times,
+                        const bool raster)
+  {
+    if (!times.saw("Frame") || !times.saw("Fog"))
+    {
+      std::cerr << "--check-traced-fog: no GPU time of a Fog span was read" << std::endl;
+      return false;
+    }
+
+    if (times.saw("hadow map") != raster)
+    {
+      std::cerr << "--check-traced-fog: " << (raster ? "a rasterized frame drew no shadow map"
+                                                     : "a ray traced frame drew shadow maps") << std::endl;
+      return false;
+    }
+
+    return true;
+  }
+
   // What every flag sets
   struct Options {
     PostFlags post;
@@ -550,6 +574,8 @@ namespace {
     bool secondView = false;
     // Hidden: 0 runs until the window closes, N prints the GPU times after N frames and exits
     int frames = 0;
+    // Exit with a failure unless the frames drew shadow maps in raster and none ray traced, with fog on
+    bool checkTracedFog = false;
     float lightRange = 0.0f;
     bool sun = false;
     int cascades = 0;
@@ -588,7 +614,7 @@ namespace {
     return distance;
   }
 
-  // Reads --sun, --raster or --second-view; false when flag is another one
+  // Reads --sun, --raster, --second-view or --check-traced-fog; false when flag is another one
   bool parseSwitchFlag(const std::string& flag,
                        Options& options)
   {
@@ -599,6 +625,10 @@ namespace {
     else if (flag == "--raster")
     {
       options.raster = true;
+    }
+    else if (flag == "--check-traced-fog")
+    {
+      options.checkTracedFog = true;
     }
     else if (flag == "--second-view")
     {
@@ -673,7 +703,9 @@ namespace {
   // --shadow-samples 1|4|16 and --min-caster-texels F set the shadow quality, --no-specular leaves the highlights out,
   // --second-view-unshadowed turns the second view's directional shadows off, --frames N runs N frames, prints GPU
   // times and memory and exits, and the hidden --shadow-quality-toggle N switches between the quality asked for and the
-  // lowest every N frames, printing the memory around each switch
+  // lowest every N frames, printing the memory around each switch; --check-traced-fog turns the fog on, runs 120 frames
+  // (or --frames N) and fails unless the fog was timed and no shadow map was drawn, or with --raster unless one was;
+  // without --raster it needs a GPU with ray tracing
   Options parseOptions(const int argc,
                        char** argv)
   {
@@ -687,6 +719,12 @@ namespace {
       {
         parseLightFlag(argc, argv, i, options);
       }
+    }
+
+    if (options.checkTracedFog)
+    {
+      options.post.settings.fog.enabled = true;
+      options.frames = options.frames != 0 ? options.frames : s_checkFrames;
     }
 
     return options;
@@ -783,13 +821,13 @@ namespace {
     }
   }
 
-  // Until the window is closed, or for the frames asked for
-  void runFrames(vke::VulkanEngine& renderer,
-                 vke::View& sceneView,
-                 const Options& options,
-                 const std::vector<std::shared_ptr<vke::RenderObject>>& objects,
-                 const std::vector<std::shared_ptr<vke::Light>>& lights,
-                 MotionProps& motionProps)
+  // Until the window is closed, or for the frames asked for; returns the exit code
+  int runFrames(vke::VulkanEngine& renderer,
+                vke::View& sceneView,
+                const Options& options,
+                const std::vector<std::shared_ptr<vke::RenderObject>>& objects,
+                const std::vector<std::shared_ptr<vke::Light>>& lights,
+                MotionProps& motionProps)
   {
     const auto gui = renderer.getImGuiInstance();
     const auto renderingManager = renderer.getRenderingManager();
@@ -822,6 +860,8 @@ namespace {
     {
       times.print();
     }
+
+    return !options.checkTracedFog || checkShadowSpans(times, options.raster) ? EXIT_SUCCESS : EXIT_FAILURE;
   }
 
 } // namespace
@@ -837,6 +877,12 @@ int main(int argc,
 
     vke::VulkanEngine renderer(createEngineConfig(options));
 
+    if (options.checkTracedFog && !options.raster && !renderer.getGpuCapabilities().rayTracing)
+    {
+      std::cerr << "--check-traced-fog: this GPU has no ray tracing; only --raster can be checked" << std::endl;
+      return EXIT_FAILURE;
+    }
+
     const Views views = createViews(renderer, options);
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
@@ -848,15 +894,13 @@ int main(int argc,
 
     MotionProps motionProps = createMotionProps(renderer, options.post);
 
-    runFrames(renderer, *views.scene, options, objects, lights, motionProps);
+    return runFrames(renderer, *views.scene, options, objects, lights, motionProps);
   }
   catch (const std::exception& e)
   {
     std::cerr << e.what() << std::endl;
     return EXIT_FAILURE;
   }
-
-  return EXIT_SUCCESS;
 }
 
 void setupScene(const vke::VulkanEngine& renderer,

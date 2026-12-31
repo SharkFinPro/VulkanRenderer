@@ -55,8 +55,9 @@ keep. The full notes are in
 - Map sizes and layers come from `ShadowQuality` (`lights/ShadowQuality.h`, test `shadowQuality`), never a constant;
   `s_maxShadowCascades` is only array capacity. A new shape frees the pool's maps at once, so a light keeps no view of
   one. Settings the shaders take each pixel are cheaper to apply on the CPU where possible (the 1 sample radius).
-- The lighting set and its lookups are also read by the fog's compute pass (`post/FogInject.comp`): a binding it reads
-  is visible to compute (the light arrays to vertex too, for `Smoke.vert`), and `SceneLighting.glsl` must not need a fragment-only builtin outside its `VKE_SHADOW_*` macros.
+- The lighting set and its lookups are also read by the fog's compute passes (`post/FogInject.comp`,
+  `post/FogInjectTraced.comp`): a binding they read is visible to compute (the light arrays to vertex too, for
+  `Smoke.vert`), and `SceneLighting.glsl` must not need a fragment-only builtin outside its `VKE_SHADOW_*` macros.
 - Shadow bias is world-space in shadow-map texels, with no depth bias, one scheme for all three light types. Defaults
   live in `ShadowBias.h` and `ShadowFilter.h`, not at call sites.
 - Point light shadow depth is reversed (near plane 1, shadow range 0) and sampled with its own greater-or-equal

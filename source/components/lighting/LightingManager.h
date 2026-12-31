@@ -138,8 +138,9 @@ namespace vke {
     // at once
     void skipShadowFrame();
 
-    // The fog samples the shadow maps in compute, so their barriers must include that stage. Call before the frame's
-    // shadow maps are rendered; it stays on, since a later frame must wait for an earlier one's compute reads.
+    // A raster view's fog samples the shadow maps in compute, so their barriers must include that stage. Call before
+    // the frame's shadow maps are rendered; it stays on, since a later frame must wait for an earlier one's compute
+    // reads.
     void sampleShadowMapsInCompute();
 
     // Records the camera block the lighting shaders read into the frame's buffer: the view's position and where its

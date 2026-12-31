@@ -76,10 +76,12 @@ namespace vke {
   FogPipeline::Pass::Pass(const std::shared_ptr<LogicalDevice>& logicalDevice,
                           std::vector<vk::DescriptorSetLayout> layouts,
                           const char* shader,
-                          const char* debugName)
+                          const char* debugName,
+                          const vk::SpecializationInfo* specializationInfo)
   {
     const ComputePipelineOptions options {
       .shaders { .computeShader = shader },
+      .specializationInfo = specializationInfo,
       .descriptorSetLayouts = std::move(layouts)
     };
 
@@ -89,30 +91,54 @@ namespace vke {
   }
 
   void FogPipeline::Pass::bind(const CommandBuffer& commandBuffer,
-                               const vk::DescriptorSet fogSet,
-                               const vk::DescriptorSet lightingSet) const
+                               const vk::ArrayProxy<const vk::DescriptorSet>& sets) const
   {
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, m_pipeline);
-
-    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, m_pipelineLayout, 0, { fogSet });
-
-    if (lightingSet)
-    {
-      commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, m_pipelineLayout, 1, { lightingSet });
-    }
+    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, m_pipelineLayout, 0, sets);
   }
 
   FogPipeline::FogPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice,
                            const vk::DescriptorSetLayout fogDescriptorSetLayout,
-                           const vk::DescriptorSetLayout lightingDescriptorSetLayout)
-    : m_inject(logicalDevice, { fogDescriptorSetLayout, lightingDescriptorSetLayout },
+                           const vk::DescriptorSetLayout lightingDescriptorSetLayout,
+                           const vk::DescriptorSetLayout rayTracingDescriptorSetLayout)
+    : m_logicalDevice(logicalDevice),
+      m_fogLayout(fogDescriptorSetLayout),
+      m_lightingLayout(lightingDescriptorSetLayout),
+      m_rayTracingLayout(rayTracingDescriptorSetLayout),
+      m_inject(logicalDevice, { fogDescriptorSetLayout, lightingDescriptorSetLayout },
                "assets/shaders/post/FogInject.comp.spv", "fogInject"),
       m_integrate(logicalDevice, { fogDescriptorSetLayout }, "assets/shaders/post/FogIntegrate.comp.spv",
                   "fogIntegrate")
   {
   }
 
-  void FogPipeline::record(const FogRecordInfo& info) const
+  const FogPipeline::Pass& FogPipeline::tracedInject(const bool alphaCutouts)
+  {
+    auto& pass = m_tracedInject[alphaCutouts ? 1 : 0];
+
+    if (!pass)
+    {
+      // constant_id 0 of the shader, hasAlphaCutouts
+      const vk::Bool32 value = alphaCutouts;
+      constexpr vk::SpecializationMapEntry entry { .constantID = 0, .offset = 0, .size = sizeof(vk::Bool32) };
+
+      const vk::SpecializationInfo specialization {
+        .mapEntryCount = 1,
+        .pMapEntries = &entry,
+        .dataSize = sizeof(value),
+        .pData = &value
+      };
+
+      pass = std::make_unique<Pass>(
+        m_logicalDevice, std::vector { m_rayTracingLayout, m_lightingLayout, m_fogLayout },
+        "assets/shaders/post/FogInjectTraced.comp.spv", alphaCutouts ? "fogInjectTracedCutouts" : "fogInjectTraced",
+        &specialization);
+    }
+
+    return *pass;
+  }
+
+  void FogPipeline::record(const FogRecordInfo& info)
   {
     const CommandBuffer& commandBuffer = *info.commandBuffer;
     const FogTarget& target = info.target;
@@ -123,14 +149,21 @@ namespace vke {
 
     beginVolumes(commandBuffer, target);
 
-    m_inject.bind(commandBuffer, fogSet, info.lightingSet);
+    if (info.rayTracingSet)
+    {
+      tracedInject(info.alphaCutouts).bind(commandBuffer, { info.rayTracingSet, info.lightingSet, fogSet });
+    }
+    else
+    {
+      m_inject.bind(commandBuffer, { fogSet, info.lightingSet });
+    }
 
     commandBuffer.dispatch(columnsX, columnsY, grid.slices);
 
     barrier(commandBuffer, imageBarrier(target.getScatteringImage(), { computeStage, storageWrite, general },
                                         { computeStage, storageRead, general }));
 
-    m_integrate.bind(commandBuffer, fogSet);
+    m_integrate.bind(commandBuffer, { fogSet });
 
     commandBuffer.dispatch(columnsX, columnsY, 1);
 
