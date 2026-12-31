@@ -147,15 +147,17 @@ A frame has no limit on lights but memory and what the device binds in one stora
   treat as lit). The shadow entry carries the `strength` of the map's shadow: the three lookups (`pointLightShadow` and
   the like) mix from lit toward the map's result by it, do no lookup at 0 and return the map's result unchanged at 1.
 - `Light::setCastsShadows` (default true) switches a light's shadows, in raster and ray tracing alike. It only sets a
-  flag, read in the next frame. Such a light's `shadowMapIndex` is -2 (`s_castsNoShadows`, `noShadowsIndex` in
-  `Lighting.glsl`), for which the hit shaders test no shadow, solid or cloud; -1 is a light that casts shadows but has no
+  flag, read in the next frame. Such a light's index (`shadowMapOf(shadowMapIndex)`, whose word also holds the traced
+  cull mask) is -2 (`s_castsNoShadows`, `noShadowsIndex` in `Lighting.glsl`), for which the hit shaders test no shadow,
+  solid or cloud; -1 is a light that casts shadows but has no
   map, which they still trace.
 - Only scene entries cast shadows, in the maps and in the traced path alike: a view-only submission (an unlit icon,
   `isViewOnlyPipeline`) never does, and an object submitted with several pipelines is drawn into each map once
   ([rendering.md](rendering.md)).
 - A light lights only the views its [view mask](rendering.md#view-masks) includes, and a caster shadows it only when
   their masks share a view; with the default light mask every shadow-casting submission shadows it, whichever views
-  draw the submission.
+  draw the submission. Traced shadow rays follow the same rule by the instance mask
+  ([rendering.md](rendering.md#view-masks)).
 - The ray traced path has no shadow range and no limit of shadow maps (every light that casts shadows
   and faces a surface is shadowed, at full strength), so raster and traced shadows agree only within the
   range, on the lights with a map. The same holds for [fog](#fog).

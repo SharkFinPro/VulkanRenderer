@@ -352,7 +352,7 @@ namespace vke {
 
     if (rayTraced && m_rayTracer)
     {
-      assignRayViewClasses(views);
+      assignRayViewClasses(views, *lightingManager, currentFrame);
     }
 
     // The lists are cut short at the buffer's end (buildDrawRuns), which the capacity formula never reaches
@@ -543,8 +543,8 @@ namespace vke {
 
         if (mesh->hasBLAS())
         {
-          const uint32_t instanceMask = m_rayViewClasses.getVisibility(draw.viewMask) |
-                                        (draw.surface->castsShadows() ? s_shadowCasterInstanceMask : 0u);
+          const uint32_t shadowBits = draw.surface->castsShadows() ? m_rayViewClasses.getCasterBits(draw.viewMask) : 0u;
+          const uint32_t instanceMask = m_rayViewClasses.getVisibility(draw.viewMask) | shadowBits;
 
           m_tracedVolumeChunks.push_back({ mesh, draw.modelMatrix, instanceMask, draw.surface->getPalette() });
         }
@@ -2156,7 +2156,8 @@ namespace vke {
 
     for (const ViewMask viewMask : m_submitted.getTracedViewMasks())
     {
-      m_rayTracedInstanceMasks.push_back(m_rayViewClasses.getVisibility(viewMask) | s_shadowCasterInstanceMask);
+      m_rayTracedInstanceMasks.push_back(m_rayViewClasses.getVisibility(viewMask) |
+                                         m_rayViewClasses.getCasterBits(viewMask));
     }
 
     m_rayTracedAlphaCutoffs.clear();
@@ -2347,7 +2348,9 @@ namespace vke {
            m_lineViewMasks[static_cast<size_t>(DebugDepth::xray)].includes(view);
   }
 
-  void Renderer3D::assignRayViewClasses(const std::span<const RenderInfo> views)
+  void Renderer3D::assignRayViewClasses(const std::span<const RenderInfo> views,
+                                        LightingManager& lightingManager,
+                                        const uint32_t currentFrame)
   {
     m_viewMaskScratch.clear();
 
@@ -2365,7 +2368,19 @@ namespace vke {
       m_submissionMaskScratch.push_back(draw.viewMask);
     }
 
-    m_viewClassesExact = m_rayViewClasses.assign(m_viewMaskScratch, m_submissionMaskScratch);
+    m_lightMaskScratch.clear();
+    lightingManager.appendShadowViewMasks(m_lightMaskScratch);
+
+    m_viewClassesExact = m_rayViewClasses.assign(m_viewMaskScratch, m_submissionMaskScratch, m_lightMaskScratch);
+    lightingManager.setShadowCullMasks(currentFrame, m_rayViewClasses);
+    m_rayTracer->setInstanceBits(m_rayViewClasses.getInstanceBits());
+
+    if (!m_rayViewClasses.areLightClassesExact() && !m_warnedAboutLightClasses)
+    {
+      std::cerr << "A ray traced frame has no instance mask bit left for every set of light view masks; some lights are"
+                << " also shadowed by objects they should not be" << std::endl;
+      m_warnedAboutLightClasses = true;
+    }
 
     if (!m_viewClassesExact && !m_warnedAboutViewClasses)
     {

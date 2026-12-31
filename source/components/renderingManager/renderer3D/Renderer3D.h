@@ -489,10 +489,12 @@ namespace vke {
     std::vector<uint32_t> m_rayTracedInstanceMasks;
     std::vector<ViewMask> m_viewMaskScratch;
     std::vector<ViewMask> m_submissionMaskScratch;
+    std::vector<ViewMask> m_lightMaskScratch;
 
     // Which rendered views see what the TLAS holds, assigned by every updateSceneData that ray traces
     RayViewClasses m_rayViewClasses;
     bool m_warnedAboutViewClasses = false;
+    bool m_warnedAboutLightClasses = false;
     // Whether each view's rays hit only what its view mask includes, as of the last assignRayViewClasses
     bool m_viewClassesExact = true;
 
@@ -836,7 +838,9 @@ namespace vke {
     [[nodiscard]] bool testedLinesDrawIn(ViewMask view) const;
 
     // Tells the views apart for the TLAS by what this frame submitted, and warns once when there are too many classes
-    void assignRayViewClasses(std::span<const RenderInfo> views);
+    void assignRayViewClasses(std::span<const RenderInfo> views,
+                              LightingManager& lightingManager,
+                              uint32_t currentFrame);
 
     void renderLinesAndGrid(const RenderInfo* renderInfo,
                             const std::shared_ptr<PipelineManager>& pipelineManager) const;

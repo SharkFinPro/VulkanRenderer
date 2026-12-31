@@ -41,10 +41,11 @@ namespace {
     uint32_t triangles = 12;
     bool casts = true;
     bool cutout = false;
+    bool everyLight = true;
 
     [[nodiscard]] StaticShadowSet::Caster caster() const
     {
-      return { address, alive, &models[model], matrix, triangles, casts, cutout };
+      return { address, alive, &models[model], matrix, triangles, casts, cutout, everyLight };
     }
   };
 
@@ -403,6 +404,27 @@ namespace {
     check(set.isMerged(0), "the freed room is used");
   }
 
+  // A caster that some light is not shadowed by cannot be in the one instance every shadow ray meets
+  void checkShadowsEveryLight()
+  {
+    StaticShadowSet set;
+    Object first;
+    Object second;
+    second.everyLight = false;
+    const std::vector<const Object*> objects { &first, &second };
+
+    run(set, objects, StaticShadowSet::s_settleFrames + 1);
+    check(set.isMerged(0) && !set.isMerged(1), "only a caster that shadows every light merges");
+
+    first.everyLight = false;
+    check(update(set, objects) && !set.isMerged(0), "a merged caster that stops shadowing every light leaves at once");
+
+    first.everyLight = true;
+    second.everyLight = true;
+    run(set, objects, 2 * StaticShadowSet::s_settleFrames + 1);
+    check(set.isMerged(0) && set.isMerged(1), "both merge again once they shadow every light and have settled");
+  }
+
 } // namespace
 
 int main()
@@ -418,6 +440,7 @@ int main()
   checkDestroyed();
   checkIneligible();
   checkAlphaCutout();
+  checkShadowsEveryLight();
   checkOtherLevel();
   checkBudget();
 

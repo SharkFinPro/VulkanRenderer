@@ -1,5 +1,6 @@
 // Headless checks of view masks: the mask type, the slot choice, the per-view draw lists, which casters shadow which
-// lights, the ray tracing view classes and the instance mask constant shared with the shaders. No engine, no GPU: ctest runs this.
+// lights, the ray tracing view and light classes and the cull masks of the shaders' shadow rays. No engine, no GPU:
+// ctest runs this.
 #include "source/components/renderingManager/ViewMask.h"
 #include "source/components/renderingManager/renderer3D/DrawRun.h"
 #include "source/components/renderingManager/renderer3D/RayViewClasses.h"
@@ -10,6 +11,7 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -239,26 +241,91 @@ namespace {
           "visibility stays within the seven class bits");
   }
 
-  void checkInstanceMaskConstant()
+  void checkDefaultLights()
   {
-    std::ifstream file(std::filesystem::path(VKE_RAY_TRACING_SHADERS) / "InstanceMasks.glsl");
-    check(file.is_open(), "InstanceMasks.glsl is readable");
+    vke::RayViewClasses classes;
 
-    const std::string declaration = "const uint shadowCasterMask = ";
-    uint32_t value = 0;
+    const std::vector<ViewMask> views = slotMasks(2);
+    const std::vector<ViewMask> submissions { views[0], ViewMask::all() };
+    const std::vector<ViewMask> lights { ViewMask::all(), ViewMask::all() };
 
-    for (std::string line; std::getline(file, line);)
-    {
-      if (line.rfind(declaration, 0) == 0)
-      {
-        value = static_cast<uint32_t>(std::strtoul(line.c_str() + declaration.size(), nullptr, 0));
-      }
-    }
+    check(classes.assign(views, submissions, lights) && classes.areLightClassesExact(), "default lights are exact");
+    check(classes.getShadowCullMask(ViewMask::all()) == 0x80u, "a default light's shadow rays carry bit 7 alone");
+    check(classes.getCasterBits(views[0]) == 0x80u && classes.getCasterBits(ViewMask::all()) == 0x80u,
+          "with default lights every caster has bit 7 and no other light bit");
+    check(classes.getInstanceBits().lights == 0x80u && classes.getInstanceBits().views == 0x03u,
+          "the instance bits in use are the two view classes and bit 7");
+  }
 
-    check(value == vke::s_shadowCasterInstanceMask, "the shader's shadow caster mask equals the C++ constant");
+  void checkLightClasses()
+  {
+    vke::RayViewClasses classes;
+
+    const std::vector<ViewMask> views = slotMasks(3);
+    const std::vector<ViewMask> submissions { views[0], views[1], ViewMask::all() };
+    // Views 1 and 2 are told apart by the submissions, and view 2 has no submission of its own
+    const std::vector<ViewMask> lights { ViewMask::all(), views[0], views[1], views[0], views[0] | views[2] };
+
+    check(classes.assign(views, submissions, lights) && classes.areLightClassesExact(), "three light classes fit");
+
+    const uint32_t main = classes.getShadowCullMask(views[0]);
+    const uint32_t preview = classes.getShadowCullMask(views[1]);
+
+    check(classes.getShadowCullMask(ViewMask::all()) == 0x80u, "the default light keeps bit 7");
+    check(main == 0x40u && preview == 0x20u, "light classes take bits from 7 down");
+    check(classes.getShadowCullMask(views[0] | views[2]) == main,
+          "lights the same casters shadow share a class");
+    check(classes.getCasterBits(views[0]) == (0x80u | main), "a view 0 caster shadows view 0's and default lights");
+    check(classes.getCasterBits(views[1]) == (0x80u | preview), "a view 1 caster does not shadow view 0's light");
+    check(classes.getCasterBits(ViewMask::all()) == (0x80u | main | preview), "a default caster shadows every light");
+    check((classes.getInstanceBits().lights & classes.getInstanceBits().views) == 0u,
+          "no bit is both a view's and a light's");
+  }
+
+  void checkTooManyLightClasses()
+  {
+    vke::RayViewClasses classes;
+
+    const std::vector<ViewMask> views = slotMasks(6);
+    const std::vector<ViewMask> lights = slotMasks(4);
+
+    // Six view classes leave bits 6 and 7, so one masked light keeps a bit of its own
+    check(classes.assign(views, views, lights), "the views still have their classes");
+    check(!classes.areLightClassesExact(), "four light classes do not fit in two bits");
+    check(classes.getShadowCullMask(lights[0]) == 0x40u, "the first masked light keeps a bit");
+    check(classes.getShadowCullMask(lights[1]) == 0x80u && classes.getShadowCullMask(lights[3]) == 0x80u,
+          "the rest share the bit every caster has");
+    check(classes.getCasterBits(lights[0]) == 0xC0u && classes.getCasterBits(views[5]) == 0x80u,
+          "so every caster shadows them");
+    check((classes.getInstanceBits().lights & classes.getInstanceBits().views) == 0u,
+          "overflow takes no view bit");
+
+    check(classes.assign(slotMasks(7), slotMasks(7), lights) && classes.getShadowCullMask(lights[0]) == 0x80u,
+          "seven view classes leave only bit 7");
+  }
+
+  void checkConstants()
+  {
     check((vke::s_shadowCasterInstanceMask & vke::s_allViewClassesMask) == 0u, "the shadow bit is not a view class bit");
     check((vke::s_shadowCasterInstanceMask | vke::s_allViewClassesMask) == 0xFFu, "the bits fill an instance mask");
     check(vke::s_viewClassCount == 7u, "seven view classes");
+  }
+
+  // The shaders trace shadow rays with the light's own cull mask
+  void checkShadowRays()
+  {
+    for (const char* name : { "ShadowRay.glsl", "volume.rchit" })
+    {
+      std::ifstream file(std::filesystem::path(VKE_RAY_TRACING_SHADERS) / name);
+      std::stringstream contents;
+      contents << file.rdbuf();
+
+      const std::string source = contents.str();
+      const size_t query = source.find(name == std::string("volume.rchit") ? "traceRayEXT(" : "rayQueryInitializeEXT(");
+      const std::string call = query == std::string::npos ? "" : source.substr(query, source.find(';', query) - query);
+
+      check(call.find("cullMask,") != std::string::npos, "a shadow ray carries the light's cull mask");
+    }
   }
 
 } // namespace
@@ -273,7 +340,11 @@ int main()
   checkSeparateClasses();
   checkSharedClass();
   checkTooManyClasses();
-  checkInstanceMaskConstant();
+  checkDefaultLights();
+  checkLightClasses();
+  checkTooManyLightClasses();
+  checkConstants();
+  checkShadowRays();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " view mask checks passed\n";
 

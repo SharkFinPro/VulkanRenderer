@@ -62,7 +62,7 @@ namespace vke {
                 "MeshInfo must match the std430 layout in HitGeometry.glsl");
 
   // One displayed chunk of a volume surface: its mesh (which must have a BLAS), the surface's model matrix and its TLAS
-  // instance mask (the view classes that see it, plus s_shadowCasterInstanceMask when it casts traced shadows).
+  // instance mask (the view classes that see it, plus the light classes it shadows when it casts traced shadows).
   struct TracedVolumeChunk {
     const Mesh* mesh = nullptr;
     glm::mat4 modelMatrix{1.0f};
@@ -109,6 +109,12 @@ namespace vke {
                                const std::shared_ptr<Cloud>& cloud,
                                std::span<const TracedVolumeChunk> volumeChunks,
                                const FoliageSubmissions& foliage);
+
+    // The instance mask bits the frame's view and light classes use; before prepare
+    void setInstanceBits(const RayInstanceBits bits)
+    {
+      m_instanceBits = bits;
+    }
 
     // Merges the shadow casters that hold still into one BLAS (on by default). Turning it off releases that BLAS and
     // gives the casters their shadow bit back from the next prepare.
@@ -216,6 +222,8 @@ namespace vke {
     // Generates the frame's foliage triangles and builds their BLAS, the one TLAS instance after the cloud
     std::unique_ptr<FoliageTracer> m_foliageTracer;
 
+    RayInstanceBits m_instanceBits {};
+
     // The still shadow casters in one world space BLAS, which only shadow rays meet (null when it holds nothing)
     bool m_mergesStaticShadows = true;
     StaticShadowSet m_staticShadowSet;
@@ -322,8 +330,8 @@ namespace vke {
                                  std::span<RenderObject* const> renderObjects,
                                  std::span<const uint32_t> objectInstanceMasks) const;
 
-    // The mask's bits 0..6 are the view classes that see the instance and bit 7 (s_shadowCasterInstanceMask) marks a
-    // traced shadow caster.
+    // The mask's low bits are the view classes that see the instance and its high ones the light classes it shadows
+    // (RayViewClasses.h)
     [[nodiscard]] vk::AccelerationStructureInstanceKHR makeInstance(const glm::mat4& modelMatrix,
                                                                     vk::AccelerationStructureKHR blas,
                                                                     uint32_t customIndex,

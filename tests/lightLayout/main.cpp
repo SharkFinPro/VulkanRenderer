@@ -205,6 +205,29 @@ namespace {
                            VKE_FIELD(D, specular), VKE_FIELD(D, padding2), VKE_FIELD(D, tailPadding) }, sizeof(D) });
   }
 
+  // The shaders unpack shadowMapIndex with these two bit ranges (packShadowIndex)
+  int checkShadowIndexPacking(const std::string& source)
+  {
+    int failures = 0;
+
+    failures += source.find("return bitfieldExtract(shadowMapIndex, 0, 16);") == std::string::npos;
+    failures += source.find("return bitfieldExtract(uint(shadowMapIndex), 16, 8);") == std::string::npos;
+
+    for (const int32_t map : { 0, 15, -1, -2 })
+    {
+      const int32_t packed = vke::packShadowIndex(map, 0xA0u);
+      failures += static_cast<int16_t>(packed & 0xFFFF) != map;
+      failures += ((static_cast<uint32_t>(packed) >> 16u) & 0xFFu) != 0xA0u;
+    }
+
+    if (failures != 0)
+    {
+      std::cout << "FAIL: shadowMapIndex packing\n";
+    }
+
+    return failures;
+  }
+
   int checkShadowEntries(const std::string& source)
   {
     using P = vke::PointLightShadowUniform;
@@ -314,7 +337,8 @@ int main()
     return EXIT_FAILURE;
   }
 
-  const int failures = checkLightEntries(source) + checkShadowEntries(source) + checkMetadataDeclarations() +
+  const int failures = checkLightEntries(source) + checkShadowIndexPacking(source) + checkShadowEntries(source) +
+                       checkMetadataDeclarations() +
                        checkViewDeclarations() + checkCullCount();
 
   std::cout << 14 - failures << "/14 light layouts match\n";

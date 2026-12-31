@@ -38,6 +38,7 @@ namespace vke {
   class LightTileBuffers;
   class LogicalDevice;
   class PipelineManager;
+  class RayViewClasses;
   class UniformBuffer;
 
   // What the point and spot light shadow passes draw: runs of render objects and runs of volume surface chunks, six lists
@@ -130,6 +131,14 @@ namespace vke {
     // and before the frame is submitted. It does nothing on a device without ray tracing, or while every light has a
     // cull entry (s_lightCulls).
     void prepareLightHierarchy(uint32_t currentFrame);
+
+    // The masks of the submitted lights that cast shadows, one each, appended to viewMasks
+    void appendShadowViewMasks(std::vector<ViewMask>& viewMasks) const;
+
+    // For a ray traced frame: writes the cull mask of each light's shadow rays into the frame's entries. Call after
+    // update and before the frame is submitted; update() gives every light the bit all casters have.
+    void setShadowCullMasks(uint32_t currentFrame,
+                            const RayViewClasses& classes);
 
     // Orders the frame's point and spot lights for the screen tiles of each of these cameras and writes the lists,
     // which the light tile pass completes (lights/LightTiles.h) and the lighting set binds. Call after update, before the

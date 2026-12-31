@@ -9,6 +9,7 @@
 #include "components/assets/objects/Model.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/renderingManager/renderer3D/RayViewClasses.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
 #include "components/pipelines/pipelineManager/PipelineManager.h"
@@ -254,12 +255,35 @@ namespace {
 
       uniform.viewMask = viewMasks[i].getBits();
 
-      if (const int32_t map = shadows.mapOf[i]; map >= 0)
-      {
-        uniform.shadowMapIndex = map;
-      }
+      const int32_t map = shadows.mapOf[i];
+      uniform.shadowMapIndex = vke::packShadowIndex(map >= 0 ? map : uniform.shadowMapIndex,
+                                                    vke::s_shadowCasterInstanceMask);
 
       entries[i] = uniform;
+    }
+  }
+
+  // Rewrites the shadowMapIndex of the entries of lights whose mask leaves a view out, whose shadow rays may carry
+  // another cull mask
+  template <typename Uniform>
+  void writeShadowCullMasks(Uniform* entries,
+                            const std::vector<std::shared_ptr<vke::Light>>& lights,
+                            const std::span<const vke::ViewMask> viewMasks,
+                            const vke::ShadowMapAssignment& shadows,
+                            const vke::RayViewClasses& classes)
+  {
+    for (size_t i = 0; i < lights.size(); ++i)
+    {
+      if (viewMasks[i] == vke::ViewMask::all())
+      {
+        continue;
+      }
+
+      const int32_t map = shadows.mapOf[i];
+      const int32_t unmapped = std::get<Uniform>(lights[i]->getUniform()).shadowMapIndex;
+
+      const uint32_t cullMask = classes.getShadowCullMask(viewMasks[i]);
+      entries[i].shadowMapIndex = vke::packShadowIndex(map >= 0 ? map : unmapped, cullMask);
     }
   }
 
@@ -673,6 +697,38 @@ namespace vke {
 
     // Up to the cull entries, which keep what update() wrote
     m_lightMetadataUniform->update(currentFrame, &metadata, offsetof(LightMetadataUniform, pointLightCull));
+  }
+
+  void LightingManager::appendShadowViewMasks(std::vector<ViewMask>& viewMasks) const
+  {
+    const auto append = [&viewMasks](const std::vector<std::shared_ptr<Light>>& lights, const LightShadows& shadows) {
+      for (size_t i = 0; i < lights.size(); ++i)
+      {
+        if (lights[i]->castsShadows())
+        {
+          viewMasks.push_back(shadows.viewMasks[i]);
+        }
+      }
+    };
+
+    append(m_pointLightsToRender, m_pointLights);
+    append(m_spotLightsToRender, m_spotLights);
+    append(m_directionalLightsToRender, m_directionalLights);
+  }
+
+  void LightingManager::setShadowCullMasks(const uint32_t currentFrame,
+                                           const RayViewClasses& classes)
+  {
+    requireActive("LightingManager::setShadowCullMasks");
+
+    LightBuffers& buffers = m_lightBuffers[currentFrame];
+
+    writeShadowCullMasks(buffers.pointLights.data<PointLightUniform>(), m_pointLightsToRender, m_pointLights.viewMasks,
+                         m_pointLights.maps, classes);
+    writeShadowCullMasks(buffers.spotLights.data<SpotLightUniform>(), m_spotLightsToRender, m_spotLights.viewMasks,
+                         m_spotLights.maps, classes);
+    writeShadowCullMasks(buffers.directionalLights.data<DirectionalLightUniform>(), m_directionalLightsToRender,
+                         m_directionalLights.viewMasks, m_directionalLights.maps, classes);
   }
 
   void LightingManager::writeLightTileDescriptor(const uint32_t currentFrame) const

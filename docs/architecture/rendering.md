@@ -748,15 +748,22 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   [impact](lighting-and-shadows.md#which-shadows-matter).
 - Smoke systems, sword ferns, the cloud and 2D take no mask and are drawn in every view. The grid is a setting of the
   view, not a mask.
-- Ray tracing shares one TLAS between views, so a view's rays tell what they may see by the instance mask's 8 bits: bit 7
-  (`s_shadowCasterInstanceMask`, `InstanceMasks.glsl`) marks a shadow caster and is the cull mask of every shadow ray,
-  and bits 0..6 are the visibility bits of up to 7 view classes (`RayViewClasses.h`). `Renderer3D::updateSceneData`
-  groups the rendered views that no traced submission tells apart into one class (`RayViewClasses::assign`; with
-  default masks all views are one class, bit 0), a view's rays take its class bit as their cull mask (the camera block's
-  `cullMask`, then `payload.cullMask` for the secondary rays), and an instance's visibility is the class bits of the
-  views its mask includes, joined over all the scene submissions of its object (`SceneMembership::admit` returns the
-  object's entry index). Foliage and the cloud are seen by every class. Views past the 7th class share the last bit,
-  so they see each other's submissions, with one warning.
+- Ray tracing shares one TLAS between views and lights, so rays tell what they may meet by the instance mask's 8 bits
+  (`RayViewClasses.h`). View classes take bits from 0 up, at most 7. `Renderer3D::updateSceneData` groups the rendered
+  views that no traced submission tells apart into one class (`RayViewClasses::assign`; with default masks all views are
+  one class, bit 0), a view's rays take its class bit as their cull mask (the camera block's `cullMask`, then
+  `payload.cullMask` for the secondary rays), and an instance's visibility is the class bits of the views its mask
+  includes, joined over all the scene submissions of its object (`SceneMembership::admit` returns the object's entry
+  index). Foliage and the cloud are seen by every class. Views past the 7th class share the last bit, so they see each
+  other's submissions, with one warning.
+- Light classes take bits from 7 down and follow the shadow rule above: light masks that the same submissions shadow
+  share a class. Class 0, bit 7 (`s_shadowCasterInstanceMask`), is shadowed by every caster, so with default light masks
+  it is the only one. A caster's instance has the bits of the classes it shadows, and each light entry carries its
+  class's bit as the cull mask of its shadow rays (`packShadowIndex`, `shadowCullMaskOf`), which
+  `LightingManager::setShadowCullMasks` writes. When the view classes leave no bit for a light class, its lights use
+  bit 7, so every caster shadows them, with one warning.
+- Hits are lit only by the lights of the view they are traced for (`litAtHit` in `rayTracing/HitLights.glsl`, which
+  tests the lighting set's camera block): the cull entries and the light hierarchy are shared by the views.
 
 ## Draw runs
 
@@ -893,13 +900,14 @@ both paths show the same background, and a ray traced frame with nothing to trac
   inside, or a camera inside, leaves a part. What lies past the far plane is still drawn, averaged by itself. The march
   is `rayTracing/CloudMarch.glsl`, which the `cloudMarch` check compiles. A ray that starts inside the box spends a
   recursion level on the cloud before it reaches a surface, so mirrors inside a cloud show fewer bounces.
-- The cloud casts its shadow by being marched, not traced: its instance has no shadow caster bit, so no shadow ray
+- The cloud casts its shadow by being marched, not traced: its instance has no light class bit, so no shadow ray
   meets its box, and the hit shaders scale each light no solid blocks by `cloudTransmittance`
   ([lighting-and-shadows.md](lighting-and-shadows.md#cloud-shadows)). Its uniform (`CloudUniform`, with the box's
   translation, scale and an enabled flag) is written every frame, with or without a cloud. Raster views draw no cloud,
   so they show no cloud shadow either.
 - Shadow rays would walk every overlapping instance, so the shadow casters that hold still share one world space BLAS,
-  whose one instance has only the shadow caster bit; their own instances give that bit up and keep their view bits, so
+  whose one instance has every light class's bit, so only casters that shadow every light join it; their own instances
+  give those bits up and keep their view bits, so
   camera and secondary rays see them as before. It has one geometry per caster, read from the model's own vertex and
   index buffers and placed by a per-geometry transform, so a rebuild copies no vertices on the CPU. It costs memory
   instead, since merged triangles are no longer shared between instances; `StaticShadowSet::s_maxMergedTriangles`

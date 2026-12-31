@@ -10,7 +10,8 @@
 //   for (int i = nextHitLight(walk, position); i >= 0; i = nextHitLight(walk, position))
 //
 // which gives every light that reaches the position, and no invocation the light of another. The includer enables
-// GL_EXT_buffer_reference and GL_EXT_buffer_reference_uvec2.
+// GL_EXT_buffer_reference and GL_EXT_buffer_reference_uvec2, and includes ../common/Lighting.glsl. A hit takes only the
+// lights of the view it is traced for (litAtHit).
 #include "../common/LightHierarchy.glsl"
 
 const int lightCulls = 64; // s_lightCulls
@@ -32,6 +33,21 @@ layout(set = 1, binding = 0) uniform PointLightsMetadata {
   vec4 pointLightCull[64];
   vec4 spotLightCull[64];
 };
+
+// CameraUniform (lights/LightUniforms.h), recorded for each view. Named apart from the ray tracing camera block.
+layout(set = 1, binding = 3) uniform ViewCamera {
+  vec3 position;
+  uint lightTileBase;
+  uint shadowFilterSamples;
+  uint specularHighlights;
+  uint viewMask;
+  uint padding;
+} viewCamera;
+
+bool litAtHit(uint lightViewMask)
+{
+  return lightsView(lightViewMask, viewCamera.viewMask);
+}
 
 bool lightsFitCullEntries()
 {

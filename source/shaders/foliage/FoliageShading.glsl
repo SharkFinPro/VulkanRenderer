@@ -28,17 +28,20 @@ struct FoliagePoint {
   vec3 position;
 };
 
+#include "../rayTracing/HitLights.glsl"
+#define VKE_FOLIAGE_VIEW_MASK viewCamera.viewMask
+
 vec3 shadeFoliagePointLight(int i, FoliagePoint surface)
 {
-  return SmokePointLightAffect(pointLights[i], surface.albedo, surface.position);
+  return litAtHit(pointLights[i].viewMask) ? SmokePointLightAffect(pointLights[i], surface.albedo, surface.position)
+                                           : vec3(0);
 }
 
 vec3 shadeFoliageSpotLight(int i, FoliagePoint surface)
 {
-  return SmokeSpotLightAffect(spotLights[i], surface.albedo, surface.position);
+  return litAtHit(spotLights[i].viewMask) ? SmokeSpotLightAffect(spotLights[i], surface.albedo, surface.position)
+                                          : vec3(0);
 }
-
-#include "../rayTracing/HitLights.glsl"
 
 vec3 positionalFoliageLighting(vec3 albedo, vec3 position)
 {
@@ -117,12 +120,10 @@ vec3 foliageLighting(vec3 albedo, vec3 position)
 
   for (int i = 0; i < numDirectionalLights; i++)
   {
-#ifdef VKE_FOLIAGE_VIEW_MASK
     if (!lightsView(directionalLights[i].viewMask, VKE_FOLIAGE_VIEW_MASK))
     {
       continue;
     }
-#endif
 
     result += SmokeDirectionalLightAffect(directionalLights[i], albedo);
   }

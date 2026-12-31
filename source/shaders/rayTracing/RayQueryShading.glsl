@@ -13,7 +13,6 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "../common/Lighting.glsl"
 #include "../common/Sky.glsl"
-#include "InstanceMasks.glsl"
 #include "RayCone.glsl"
 #include "RayRecursion.glsl"
 #include "Refraction.glsl"
