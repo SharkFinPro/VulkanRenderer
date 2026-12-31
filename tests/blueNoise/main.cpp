@@ -123,7 +123,7 @@ namespace {
     return sum / count / dot(values, values);
   }
 
-  constexpr double s_maxLowFrequencyShare = 0.15;
+  constexpr double s_maxLowFrequencyShare = 0.02;
 
   // The same values in a random order
   std::vector<uint8_t> shuffled(std::vector<uint8_t> texels)
@@ -251,6 +251,8 @@ namespace {
     check(std::vector<uint8_t>(file.begin(), data) == header, "the header says 64 x 64 x 1");
 
     const std::vector<uint8_t> texels(data, file.end());
+
+    check(texels == blueNoise::generate(s_seed), "the texture is what --generate writes");
 
     testHistograms(texels);
     testSpectrum(texels);

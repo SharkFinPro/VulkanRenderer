@@ -255,10 +255,11 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
   across the draw.
 - `tonemap` and `tonemapBloom` then dither (`PostProcessSettings::dither`, on by default): `ditherToDisplay`
   (`post/Dither.glsl`, headless test `blueNoise`) adds triangular noise of one 8-bit step, less within a step of 0 or
-  1 so both stay exact, which turns the bands of a smooth gradient into fine grain. The noise is one texel per pixel of
-  a 64 x 64 blue noise texture (`assets/noise/blueNoise.064.tex`, written by `blueNoise --generate PATH`), fixed on the
-  screen, so a still scene gives the same image every frame. `RenderingManager` owns the texture and its set; its four
-  channels are independent, for later effects to share. It costs one texel fetch a pixel; off (a push constant, or
+  1 so both stay exact, which turns the bands of a smooth gradient into fine grain. The noise is one texel per
+  rendered pixel of a 64 x 64 blue noise texture (`assets/noise/blueNoise.064.tex`, written by
+  `blueNoise --generate PATH`), fixed on the image, so a still scene gives the same image every frame and a view rendered
+  below its shown size has coarser grain. `RenderingManager` owns the texture and its set; its four channels are
+  independent, for later fragment passes to share. It costs one texel fetch a pixel; off (a push constant, or
   `--no-dither` in the test apps) the written colors are the tonemap's own. Debug views are not dithered.
 - A manual exposure scales by 2^`exposureEv` and records no pass, barrier or buffer write. It is not free of state:
   each view's `RenderTarget` still holds the two small exposure buffers (the 1 KiB histogram and the 16 B state) and

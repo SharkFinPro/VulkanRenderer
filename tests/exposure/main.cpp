@@ -618,11 +618,13 @@ namespace {
     return text.find(statement) == std::string::npos;
   }
 
-  // The dither writes the color channels only, so the alpha stays the 1 tonemapToDisplay gave
+  // The dither has its switch and writes the color channels only, so the alpha stays the 1 tonemapToDisplay gave
   void testDisplayWrites(std::string frag,
                          const char* name)
   {
-    const bool ordered = frag.find("outColor = tonemapToDisplay(") < frag.find("outColor.rgb = ditherToDisplay(");
+    const size_t guard = frag.find("if (pc.dither != 0u)");
+    const bool ordered = guard != std::string::npos && frag.find("outColor = tonemapToDisplay(") < guard
+      && guard < frag.find("outColor.rgb = ditherToDisplay(");
     const bool statements = takeOnce(frag, "out vec4 outColor;")
       && takeOnce(frag, "outColor = tonemapToDisplay(")
       && takeOnce(frag, "outColor.rgb = ditherToDisplay(outColor.rgb, ");

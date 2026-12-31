@@ -223,13 +223,13 @@ namespace vke {
 
     std::shared_ptr<RenderTargetLayouts> m_renderTargetLayouts;
 
-    // The tonemap dithers with it, and later effects share it: 64 x 64 x 1 texels of four independent blue noise
-    // channels, in a set of one combined image sampler at binding 0 (the offscreen image layout). Never rewritten.
+    // The tonemap dithers with it, and later fragment passes can share it: 64 x 64 x 1 texels of four independent blue
+    // noise channels, in a set of one combined image sampler at binding 0. The set has the offscreen image layout, which
+    // only the fragment stage may read. Never rewritten.
     vk::raii::DescriptorPool m_blueNoiseDescriptorPool = nullptr;
     std::shared_ptr<Texture3D> m_blueNoiseTexture;
     std::shared_ptr<DescriptorSet> m_blueNoiseDescriptorSet;
 
-    // Live views in creation order
     // True while renderGuiViews iterates m_views
     bool m_layingOutViews = false;
 
@@ -241,6 +241,7 @@ namespace vke {
       bool& m_flag;
     };
 
+    // Live views in creation order
     std::vector<std::shared_ptr<View>> m_views;
 
     // Scratch reused every frame: the views drawn this frame (those with area) with their cameras, and the flags the
