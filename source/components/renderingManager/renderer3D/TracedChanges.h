@@ -79,17 +79,17 @@ namespace vke {
       m_uncompared = false;
     }
 
-    // Compares [begin, end) with what read(index) returns. Threads may call it at once for ranges that do not overlap.
+    // Compares [begin, end) with what inputOf(index) returns. Threads may call it at once for ranges that do not overlap.
     template <typename F>
     void compare(const uint32_t begin,
                  const uint32_t end,
-                 F&& read)
+                 F&& inputOf)
     {
       Difference difference;
 
       for (uint32_t index = begin; index < end; ++index)
       {
-        update(m_entries[index], read(index), difference);
+        update(m_entries[index], inputOf(index), difference);
       }
 
       // Once for the range: every index of a moving scene would otherwise write to the one cache line

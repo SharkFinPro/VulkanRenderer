@@ -522,6 +522,18 @@ namespace {
       return std::uniform_int_distribution<size_t>(0, count - 1)(m_random);
     }
 
+    void changeTriangles(Object& object)
+    {
+      if (chance(0.3))
+      {
+        object.triangles = object.triangles > 100 ? object.triangles - 1 : 101;
+      }
+      else if (chance(0.1))
+      {
+        object.triangles = 0;
+      }
+    }
+
     void change(Counts& counts)
     {
       const size_t kind = below(10);
@@ -554,16 +566,7 @@ namespace {
         case 4: object.casts = chance(0.7); break;
         case 5: object.cutout = chance(0.3); break;
         case 6: object.everyLight = chance(0.7); break;
-        case 7:
-          if (chance(0.3))
-          {
-            object.triangles = object.triangles > 100 ? object.triangles - 1 : 101;
-          }
-          else if (chance(0.1))
-          {
-            object.triangles = 0;
-          }
-          break;
+        case 7: changeTriangles(object); break;
         case 8:
           // Another object at the address
           object.alive = std::shared_ptr<int>(std::make_shared<int>(0));
