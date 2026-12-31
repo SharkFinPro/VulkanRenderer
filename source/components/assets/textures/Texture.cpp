@@ -1,6 +1,7 @@
 #include "Texture.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
+#include "utilities/Images.h"
 #include <imgui_impl_vulkan.h>
 #include <utility>
 
@@ -33,6 +34,7 @@ namespace vke {
   void Texture::destroyVulkanObjects()
   {
     m_imGuiTexture.reset();
+    m_imGuiView.clear();
 
     m_imageInfo = vk::DescriptorImageInfo{};
 
@@ -68,12 +70,28 @@ namespace vke {
     {
       m_imGuiTexture.reset(ImGui_ImplVulkan_AddTexture(
         *m_textureSampler,
-        *m_textureImageView,
+        imGuiView(),
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
       ));
     }
 
     return reinterpret_cast<ImTextureID>(m_imGuiTexture.get());
+  }
+
+  vk::ImageView Texture::imGuiView()
+  {
+    if (m_imGuiViewFormat == vk::Format::eUndefined)
+    {
+      return *m_textureImageView;
+    }
+
+    if (!*m_imGuiView)
+    {
+      m_imGuiView = Images::createImageView(m_logicalDevice, *m_textureImage, m_imGuiViewFormat,
+                                            vk::ImageAspectFlagBits::eColor, m_mipLevels, vk::ImageViewType::e2D, 1);
+    }
+
+    return *m_imGuiView;
   }
 
   bool Texture::isInImGui() const
@@ -105,6 +123,8 @@ namespace vke {
     m_textureImageMemory = std::move(image.memory);
     m_textureImage = std::move(image.image);
     m_textureImageView = std::move(image.view);
+    m_imGuiViewFormat = image.imGuiViewFormat;
+    m_imGuiView = std::move(image.imGuiView);
 
     m_mipLevels = mipLevels;
     m_imageInfo.imageView = *m_textureImageView;
@@ -119,7 +139,9 @@ namespace vke {
       .image = {
         .memory = std::move(m_textureImageMemory),
         .image = std::move(m_textureImage),
-        .view = std::move(m_textureImageView)
+        .view = std::move(m_textureImageView),
+        .imGuiViewFormat = m_imGuiViewFormat,
+        .imGuiView = std::move(m_imGuiView)
       },
       .imGuiTexture = std::move(m_imGuiTexture)
     };

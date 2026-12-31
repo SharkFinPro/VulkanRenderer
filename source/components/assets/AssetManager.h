@@ -46,6 +46,7 @@ namespace vke {
   class SmokeSystem;
   class Texture;
   class Texture2D;
+  enum class TextureContent : uint8_t;
   enum class TextureResidency : uint8_t;
   struct TextureResidencyState;
   class TextureStreamer;
@@ -105,6 +106,12 @@ namespace vke {
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
                                                          bool repeat,
                                                          TextureResidency residency);
+
+    // The same with what the texture holds; the others load colors. TextureContent is in Texture2D.h.
+    [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
+                                                         bool repeat,
+                                                         TextureResidency residency,
+                                                         TextureContent content);
 
     // Has the GPU hold only the coarsest mipLevels levels of the texture's Texture2D::getMipLevels(), at least its
     // floor and within setMaxTextureDimension: fewer free the memory of the rest, and more are read from the file again

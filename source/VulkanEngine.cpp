@@ -308,7 +308,8 @@ namespace vke {
     m_physicalDevice = std::make_shared<PhysicalDevice>(m_instance, m_surface);
 
     m_logicalDevice = std::make_shared<LogicalDevice>(m_physicalDevice, m_instance->debugUtilsEnabled(),
-                                                      engineConfig.memory.deviceBudgetBytes);
+                                                      engineConfig.memory.deviceBudgetBytes,
+                                                      engineConfig.rendering.lightingSpace);
   }
 
   void VulkanEngine::createComponents(const EngineConfig& engineConfig)

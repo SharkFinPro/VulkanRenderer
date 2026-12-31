@@ -279,6 +279,10 @@ add_subdirectory(lightLayout)
 add_test(NAME lightLayout COMMAND lightLayout)
 add_dependencies(build_all lightLayout)
 
+add_subdirectory(lightingSpace)
+add_test(NAME lightingSpace COMMAND lightingSpace)
+add_dependencies(build_all lightingSpace)
+
 add_subdirectory(lightUnits)
 add_test(NAME lightUnits COMMAND lightUnits)
 add_dependencies(build_all lightUnits)

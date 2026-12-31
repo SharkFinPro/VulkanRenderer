@@ -7,6 +7,7 @@
 // Lights at the object space position the geometry shader gives, which the tiles do not cover
 #define VKE_LIGHTS_UNTILED
 #include "../common/LightWalk.glsl"
+#include "../common/SceneColor.glsl"
 
 layout(push_constant) uniform CrossesPC {
   vec3 position;
@@ -37,6 +38,8 @@ void main()
     t = clamp(t, 0., 2./3.);
     color = Rainbow(t);
   }
+
+  color = sceneColor(color);
 
   vec3 result = vec3(0);
   LightWalk points = pointLightWalk(fragPos);

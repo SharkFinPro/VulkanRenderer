@@ -21,6 +21,9 @@ namespace {
 
   using namespace vke;
 
+  // The colors as the settings give them
+  constexpr LightingSpace unchanged = LightingSpace::display;
+
   int g_checks = 0;
   int g_failures = 0;
 
@@ -211,16 +214,19 @@ namespace {
     SkySettings sky;
     const glm::vec3 expected = sky.zenithColor + (sky.horizonColor - sky.zenithColor) / 7.0f;
 
-    check(glm::distance(fogSkyAmbient(sky), expected) < 0.02f, "the sky's ambient is its mean over the sphere");
+    check(glm::distance(fogSkyAmbient(sky, unchanged), expected) < 0.02f,
+          "the sky's ambient is its mean over the sphere");
 
     sky.groundColor = glm::vec3(0.0f);
-    check(glm::distance(fogSkyAmbient(sky), expected - glm::vec3(3.0f / 7.0f) * sky.zenithColor) < 0.02f,
-          "the ground color fills its lower half");
+    const glm::vec3 withoutGround = expected - glm::vec3(3.0f / 7.0f) * sky.zenithColor;
+    check(glm::distance(fogSkyAmbient(sky, unchanged), withoutGround) < 0.02f, "the ground color fills its lower half");
+    check(fogSkyAmbient(sky, LightingSpace::linear) == fogSkyAmbient(sceneSky(sky, LightingSpace::linear), unchanged),
+          "the linear ambient is that of the decoded colors");
 
-    const glm::vec3 before = fogSkyAmbient(sky);
+    const glm::vec3 before = fogSkyAmbient(sky, unchanged);
     sky.disc = { .enabled = true, .color = glm::vec3(100.0f), .glowIntensity = 1.0f, .glowFalloff = 1.0f };
     sky.stars.enabled = true;
-    check(fogSkyAmbient(sky) == before, "the disc and the stars leave it alone");
+    check(fogSkyAmbient(sky, unchanged) == before, "the disc and the stars leave it alone");
   }
 
   void testFogActive()

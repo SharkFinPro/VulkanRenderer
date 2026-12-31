@@ -53,8 +53,8 @@ numbers mean, the same for every light type and shading path. `color` multiplies
 | ambient A | `albedo * A * color * att`, never shadowed | `pi * A * color * att`, from all around |
 | specular S | highlight peak `S * color * att * specular map` | none: Phong only, not scaled by the albedo |
 
-- The results are scene color values, where 1 is full scale before exposure and tone mapping. Nothing is converted from
-  or to sRGB.
+- The results are scene color values, where 1 is full scale before exposure and tone mapping. `color` is taken as the
+  [lighting space](rendering.md#lighting-space) says; the intensities are factors, used as given.
 - A shading model built on irradiance takes `lightIrradiance` (`LightUnits.glsl`): a Lambert BRDF, `albedo / pi`, fed it
   and multiplied by the cosine gives exactly the Phong diffuse.
 - Who reads what: lit objects, curtains, dots, snake, crosses, volume surfaces (forward, deferred and traced) use all

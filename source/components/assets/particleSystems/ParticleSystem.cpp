@@ -392,7 +392,8 @@ namespace vke {
       .convert = convert
     };
 
-    const ParticleParams params = packParticleParams(description, step, modelMatrix, m_seed);
+    const ParticleParams params = packParticleParams(description, step, modelMatrix, m_seed,
+                                                     m_logicalDevice->getLightingSpace());
 
     std::memcpy(m_buffers.paramsMapped[currentFrame], &params, sizeof(ParticleParams));
 

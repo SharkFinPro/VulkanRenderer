@@ -6,6 +6,7 @@
 #include "PooledMemory.h"
 #include "ResourceKind.h"
 #include "components/profiler/FrameStatistics.h"
+#include "utilities/LightingSpace.h"
 #include "utilities/ShutdownRegistry.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <array>
@@ -40,7 +41,8 @@ namespace vke {
     // requestedMemoryBudget: EngineConfig::Memory::deviceBudgetBytes
     explicit LogicalDevice(const std::shared_ptr<PhysicalDevice>& physicalDevice,
                            bool debugUtilsEnabled = false,
-                           uint64_t requestedMemoryBudget = 0);
+                           uint64_t requestedMemoryBudget = 0,
+                           LightingSpace lightingSpace = LightingSpace::display);
 
     ~LogicalDevice();
 
@@ -49,6 +51,9 @@ namespace vke {
     void waitIdle() const;
 
     [[nodiscard]] bool debugUtilsEnabled() const;
+
+    // Here because image formats and pipelines are made from it everywhere; it goes with the switch.
+    [[nodiscard]] LightingSpace getLightingSpace() const { return m_lightingSpace; }
 
     // Names the handle in validation messages and graphics debugger captures; does nothing without VK_EXT_debug_utils.
     template<typename Handle>
@@ -293,6 +298,8 @@ namespace vke {
     bool m_shutDown = false;
 
     bool m_debugUtilsEnabled = false;
+
+    LightingSpace m_lightingSpace = LightingSpace::display;
 
     void setObjectName(vk::ObjectType objectType,
                        uint64_t handle,

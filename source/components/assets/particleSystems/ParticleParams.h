@@ -2,6 +2,7 @@
 #define VKE_PARTICLEPARAMS_H
 
 #include "ParticleEmitterDescription.h"
+#include "utilities/LightingSpace.h"
 
 #include <glm/ext/vector_uint4.hpp>
 #include <glm/mat4x4.hpp>
@@ -123,11 +124,13 @@ namespace vke {
     std::optional<glm::mat4> convert; // moves the live particles into this step's simulation space first
   };
 
-  // Counts above MAX_PARTICLE_CURVE_KEYS are clamped (validation already refuses them).
+  // Counts above MAX_PARTICLE_CURVE_KEYS are clamped (validation already refuses them). The color keys are packed as the
+  // scene of the lighting space holds them.
   [[nodiscard]] ParticleParams packParticleParams(const ParticleEmitterDescription& description,
                                                   const ParticleStep& step,
                                                   const glm::mat4& model,
-                                                  uint32_t seed);
+                                                  uint32_t seed,
+                                                  LightingSpace space = LightingSpace::display);
 
   // CPU mirrors of the shader's curve evaluation: piecewise linear between keys by time, clamped to the first and last
   // key outside them; no keys gives 1 (curve) or opaque white (gradient). Of keys with equal times the later one

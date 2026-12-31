@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "common/Lighting.glsl"
+#include "common/SceneColor.glsl"
 
 layout(set = 1, binding = 0) uniform PointLightsMetadata {
   int numPointLights;
@@ -106,6 +107,6 @@ void main()
     return;
   }
 
-  const vec3 color = vec3(inVelocityColor.w);
+  const vec3 color = sceneColor(vec3(inVelocityColor.w));
   fragColor = vec4(lightParticle(inPositionTtl.xyz, color), sqrt((TTL - inPositionTtl.w) / TTL));
 }

@@ -49,11 +49,14 @@ namespace vke {
     // Destroys the ImGui descriptor set, the view, sampler, image and memory.
     void destroyVulkanObjects() override;
 
-    // An image, its view and its memory, which is destroyed last
+    // An image, its views and its memory, which is destroyed last
     struct ViewedImage {
       PooledMemory memory;
       vk::raii::Image image = nullptr;
       vk::raii::ImageView view = nullptr;
+      // For an sRGB image, the UNORM format ImGui takes it through; the view is made when ImGui first asks
+      vk::Format imGuiViewFormat = vk::Format::eUndefined;
+      vk::raii::ImageView imGuiView = nullptr;
     };
 
     // Puts another image in the place of the texture's own, which is retired with the ImGui descriptor set that shows it.
@@ -94,6 +97,13 @@ namespace vke {
 
     // Null until the application asks for it
     ImGuiTexture m_imGuiTexture;
+
+    // ViewedImage's, of the current image
+    vk::Format m_imGuiViewFormat = vk::Format::eUndefined;
+    vk::raii::ImageView m_imGuiView = nullptr;
+
+    // What ImGui samples, making the UNORM view of an sRGB image the first time
+    [[nodiscard]] vk::ImageView imGuiView();
 
     uint32_t m_imageVersion = 0;
 

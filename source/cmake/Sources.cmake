@@ -369,6 +369,7 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES
   components/pipelines/ComputePipeline.h
   components/pipelines/GraphicsPipeline.cpp
   components/pipelines/GraphicsPipeline.h
+  components/pipelines/LightingSpecialization.h
   components/pipelines/Pipeline.cpp
   components/pipelines/Pipeline.h
   components/pipelines/RayTracingPipeline.cpp
@@ -457,6 +458,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/Images.h
   utilities/JobPool.cpp
   utilities/JobPool.h
+  utilities/LightingSpace.h
   utilities/LodSelection.h
   utilities/ParallelFor.h
   utilities/ParallelRanges.h

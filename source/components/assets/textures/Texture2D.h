@@ -26,6 +26,14 @@ namespace vke {
     floor
   };
 
+  // What a texture's color channels hold. Alpha is linear in both.
+  enum class TextureContent : uint8_t {
+    // sRGB encoded colors, decoded when sampled in the linear lighting space
+    color,
+    // Normals, masks, numbers: read as stored
+    data
+  };
+
   // How the last change of a texture's resident levels stands, whether the application asked for it or the engine did
   enum class ResidentMipsStatus : uint8_t {
     // None was asked for
@@ -51,7 +59,8 @@ namespace vke {
                        TextureSource source,
                        vk::SamplerAddressMode samplerAddressMode,
                        const MipsNeeded& needed = {},
-                       JobPool* jobPool = nullptr);
+                       JobPool* jobPool = nullptr,
+                       TextureContent content = TextureContent::color);
 
     ~Texture2D() override;
 
@@ -89,8 +98,11 @@ namespace vke {
     // The texel bytes of the levels it holds
     [[nodiscard]] uint64_t getResidentBytes() const;
 
-    // How its color is stored, which its format says
-    [[nodiscard]] static MipEncoding getEncoding();
+    [[nodiscard]] TextureContent getContent() const;
+
+    // The space its levels are averaged in, and whether its format is an sRGB one: srgb for color in the linear
+    // lighting space alone
+    [[nodiscard]] MipEncoding getEncoding() const;
 
     // Copies the levels it holds back from the GPU, as they are stored there, and waits for that. Between frames only.
     [[nodiscard]] MipChain readBack(vk::CommandPool commandPool) const;
@@ -118,6 +130,9 @@ namespace vke {
     };
 
     TextureSource m_source;
+
+    TextureContent m_content = TextureContent::color;
+    MipEncoding m_encoding = MipEncoding::linear;
 
     MipFormat m_format = MipFormat::rgba8;
 

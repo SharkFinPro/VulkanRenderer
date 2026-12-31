@@ -294,9 +294,9 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
   previous frame's reads. The format is `PhysicalDevice::getBloomFormat()`: `B10G11R11UfloatPack32` where it can be
   blended and linearly filtered as a color attachment, else RGBA16F (the spec requires the B10G11R11 features, so the
   fallback is defensive).
-- The engine shades in the values its 8-bit textures hold and writes the display image without an sRGB encoding, so
-  the operators and the 0.18 middle grey reshape the range rather than manage color: a scene lit for the 8-bit look
-  comes out darker under automatic exposure than in a linear-light pipeline, and `exposureEv` compensates.
+- The scene holds linear light or display values, by the [lighting space](#lighting-space). In the `display` space the
+  operators and the 0.18 middle grey reshape the range rather than manage color: a scene lit for that look comes out
+  darker under automatic exposure than in the `linear` space, and `exposureEv` compensates.
 - Outlines, on-top lines and 2D are drawn in the scene pass, so they pass through the chain.
 - [Volumetric fog](#volumetric-fog), off by default, is applied in the scene pass, so the whole chain reads the fogged
   image.
@@ -318,6 +318,38 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
   `PipelineType` with its pipeline (`PipelineManager::createMiscPipelines`; an HDR pass renders into
   `sceneColorFormat`), and a place in `buildPostChain` before `tonemap`. The scene resolve image is also readable by
   compute (`endOffscreenRendering`), for measurements like the exposure's.
+
+## Lighting space
+
+`EngineConfig::Rendering::lightingSpace` (`utilities/LightingSpace.h`), chosen at startup, says what the scene's values
+are. `display`, the default, converts nothing: lights add up in the values the display takes. It is the older look, kept
+for one release. `linear` decodes sRGB inputs on the way in, lights and blends in linear light, and encodes once, at
+the end of the final pass (`tonemapToDisplay`, `post/Tonemap.glsl`).
+
+| Input | In the `linear` space |
+|-------|-----------------------|
+| `TextureContent::color` textures (the default of `loadTexture`, specular maps too), foliage leaves, cube maps | sRGB: decoded by their image format |
+| `TextureContent::data` textures, noise, glyph coverage | linear: used as given |
+| volume material colors and textures | sRGB: converted (a palette takes no data textures) |
+| light colors | sRGB: converted |
+| sky zenith, horizon, ground and disc colors | sRGB: converted |
+| particle color keys, the gray of smoke, the cloud's brightness | sRGB: converted |
+| 2D, text, line and outline colors | sRGB: converted |
+| the surface colors built into the curtain, crosses, dots and snake shaders | sRGB: converted |
+| light ambient, diffuse and specular intensities | linear: used as given |
+| fog albedo and ambient intensity | linear: used as given |
+| exposure, the bloom's threshold, knee and intensity | linear: used as given |
+| sky star and glow intensities | linear: used as given |
+| every alpha, of textures and colors | linear: used as given |
+
+- A color above 1 is a display color times a brightness, its largest component: it keeps its hue and grows linearly.
+- Blending is linear too, so translucent 2D shapes, text edges, lines and particles look different than in `display`.
+- C++ converts what it packs (`sceneColor`); shaders use `common/SceneColor.glsl`, whose constant every pipeline sets
+  (`pipelines/LightingSpecialization.h`). Each is the identity in `display`.
+- Color textures and palettes have sRGB formats, and the [G-buffer](#g-buffer) stores its colors sRGB encoded. ImGui
+  draws in display values, so `Texture::getImGuiTexture` shows an sRGB image through a UNORM view of it.
+- Mip levels of sRGB textures are averaged in linear light, which takes longer
+  ([making the levels](resources.md#making-the-levels)).
 
 ## Velocity buffer
 
@@ -397,14 +429,15 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
 
   | Image | Format | Holds |
   |-------|--------|-------|
-  | color | RGBA8 UNORM | the albedo; alpha above 0.5 marks a pixel whose lighting is deferred (a volume surface writes 0.75, an object above 0.9: the error of its [level of detail](#levels-of-detail) in a ray query shaded view, else 1), 0 the others |
-  | specular | RGBA8 UNORM | the specular color; alpha is the reflectivity in a ray query shaded view, else unused |
+  | color | RGBA8 | the albedo; alpha above 0.5 marks a pixel whose lighting is deferred (a volume surface writes 0.75, an object above 0.9: the error of its [level of detail](#levels-of-detail) in a ray query shaded view, else 1), 0 the others |
+  | specular | RGBA8 | the specular color; alpha is the reflectivity in a ray query shaded view, else unused |
   | normal | RG16F | the unit world normal, octahedral (`shaders/common/GBufferNormal.glsl`) |
   | velocity | RG16F | as in the [velocity buffer](#velocity-buffer) |
   | depth | `findDepthFormat` | as in the velocity buffer |
 
-  The colors are the values the textures hold, not converted from sRGB, which is what the forward shaders light with, so
-  8 bits keep them to within half a step (filtering blends texels). RG16F is used because the spec requires it as a
+  The colors are those the forward shaders light with, in the [lighting space](#lighting-space). Color and specular are
+  UNORM in `display` and sRGB formats in `linear`, where 8 bits of linear values would band in the dark; alpha is linear
+  in both. The debug view shows them as the display takes them. RG16F is used because the spec requires it as a
   color attachment, which it does not for the 16 bit normalized formats. A stored normal is within about 0.001 radians
   of the one encoded. A zero normal encodes as +Z.
 - The order of a view with a G-buffer, around its scene pass, from the view's culled, sorted draw lists:

@@ -5,6 +5,7 @@
 #extension GL_EXT_control_flow_attributes : require
 #include "../common/SceneLighting.glsl"
 #include "../common/LightWalk.glsl"
+#include "../common/SceneColor.glsl"
 #include "../common/TwoSided.glsl"
 
 layout(push_constant) uniform PushConstants {
@@ -46,6 +47,7 @@ void main()
   color.g -= tension;
   color.b -= tension;
   color.r += tension;
+  color = sceneColor(color);
 
   const vec3 normal = twoSidedFragmentNormal(fragNormal);
 

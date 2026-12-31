@@ -13,7 +13,8 @@ What a change in `tests/` must keep, and the test app catalog.
   (`tests/common/testConfig.h`), set the ImGui context, load assets, then loop `while (renderer.isActive()) { GUI,
   submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - `testConfig` turns the derived data cache off unless `--cache-dir DIR` is given, so no run depends on an earlier one
-  or fills the user's cache. `--compression none|fast` sets texture compression in every app.
+  or fills the user's cache. Every app takes `--compression none|fast` and
+  `--lighting-space display|linear`.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** need no GPU and are registered with CTest (`add_test` in `tests/CMakeLists.txt`), so
@@ -22,8 +23,7 @@ What a change in `tests/` must keep, and the test app catalog.
   `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
   engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, where engine includes
   are rooted. `agentDocs` holds the agent docs to their budgets and checks their links.
-- The pipeline parameter sliders are `tests/common/pipelineGui.h`; an app shows them only while the raster pipeline
-  draws.
+- `tests/common/pipelineGui.h` has the pipeline parameter sliders, shown only while rasterizing.
 
 ## Focused feature tests
 

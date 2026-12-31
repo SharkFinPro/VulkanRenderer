@@ -419,7 +419,7 @@ namespace vke {
     // The picking pass reads the scene camera without the jitter, which recordJitteredSceneCamera then adds
     recordCameraUniforms(viewInfo, !(picking && isMousePickingActive()));
 
-    const SkyUniform sky = skyUniform(*viewInfo.sky);
+    const SkyUniform sky = skyUniform(*viewInfo.sky, m_logicalDevice->getLightingSpace());
 
     m_skyUniform->recordUpdate(commandBuffer, viewInfo.currentFrame, &sky);
 

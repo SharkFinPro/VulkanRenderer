@@ -9,6 +9,7 @@
 #include "components/uploadQueue/UploadRequest.h"
 #include "utilities/Buffers.h"
 #include "utilities/Images.h"
+#include "utilities/LightingSpace.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -19,9 +20,6 @@
 namespace vke {
 
   namespace {
-
-    // The engine shades in the space textures are stored in, so what is sampled is not decoded
-    constexpr MipEncoding s_encoding = MipEncoding::linear;
 
     // Makes the levels of an image that shaders sample ready to be copied, or ready for them again
     void moveForCopy(const SingleUseCommandBuffer& commandBuffer,
@@ -60,9 +58,13 @@ namespace vke {
                        TextureSource source,
                        const vk::SamplerAddressMode samplerAddressMode,
                        const MipsNeeded& needed,
-                       JobPool* jobPool)
+                       JobPool* jobPool,
+                       const TextureContent content)
     : Texture(logicalDevice, samplerAddressMode),
-      m_source(std::move(source))
+      m_source(std::move(source)),
+      m_content(content),
+      m_encoding(content == TextureContent::color && logicalDevice->getLightingSpace() == LightingSpace::linear
+                   ? MipEncoding::srgb : MipEncoding::linear)
   {
     load(commandPool, needed, jobPool);
   }
@@ -128,9 +130,14 @@ namespace vke {
     return extentFor(m_mipLevels);
   }
 
-  MipEncoding Texture2D::getEncoding()
+  TextureContent Texture2D::getContent() const
   {
-    return s_encoding;
+    return m_content;
+  }
+
+  MipEncoding Texture2D::getEncoding() const
+  {
+    return m_encoding;
   }
 
   MipFormat Texture2D::getFormat() const
@@ -292,11 +299,15 @@ namespace vke {
     m_change->cursor = MipUploadCursor(extent.width, extent.height, newLevels, texelBlock(format));
     m_change->upload = std::make_shared<UploadState>();
 
+    // ImGui draws in display values, so it takes an sRGB image through a UNORM view
+    const vk::Format imGuiFormat = m_encoding == MipEncoding::srgb ? vulkanFormat(format, MipEncoding::linear)
+                                                                   : vk::Format::eUndefined;
+
     auto [memory, image] = Images::createImage(m_logicalDevice, {
       .extent = { extent.width, extent.height, 1 },
       .mipLevels = mipLevels,
       .numSamples = vk::SampleCountFlagBits::e1,
-      .format = vulkanFormat(format, s_encoding),
+      .format = vulkanFormat(format, m_encoding),
       .tiling = vk::ImageTiling::eOptimal,
       .usage = vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst |
                vk::ImageUsageFlagBits::eSampled,
@@ -304,11 +315,13 @@ namespace vke {
       .layerCount = 1,
       .properties = vk::MemoryPropertyFlagBits::eDeviceLocal,
       .recovery = recovery,
-      .streamed = true
+      .streamed = true,
+      .secondViewFormat = imGuiFormat
     });
 
     m_change->image.memory = std::move(memory);
     m_change->image.image = std::move(image);
+    m_change->image.imGuiViewFormat = imGuiFormat;
 
     createImageView(m_logicalDevice);
   }
@@ -476,7 +489,7 @@ namespace vke {
     m_change->image.view = Images::createImageView(
       logicalDevice,
       *m_change->image.image,
-      vulkanFormat(m_change->format, s_encoding),
+      vulkanFormat(m_change->format, m_encoding),
       vk::ImageAspectFlagBits::eColor,
       m_change->mipLevels,
       vk::ImageViewType::e2D,

@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common/SceneColor.glsl"
 
 layout(set = 0, binding = 0) uniform usampler2D outlineMask;
 
@@ -58,5 +60,6 @@ void main()
     discard;
   }
 
-  outColor = colors[closestValue - 1u];
+  const vec4 color = colors[closestValue - 1u];
+  outColor = vec4(sceneColor(color.rgb), color.a);
 }

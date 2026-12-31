@@ -126,6 +126,12 @@ namespace {
     check(nearly(p.sizeValues[0].y, 2.0f) && nearly(p.sizeTimes[0].y, 0.4f), "size curve values and times");
     check(nearly(p.speedValues[0].x, 7.0f) && nearly(p.speedTimes[0].x, 0.5f), "speed curve values and times");
 
+    d.colorOverLife = { { 0.0f, glm::vec4 { 0.5f, 1.0f, 0.0f, 0.5f } } };
+    const vke::ParticleParams linear =
+      vke::packParticleParams(d, {}, glm::mat4 { 1.0f }, 0, vke::LightingSpace::linear);
+    check(nearly(linear.colorKeys[0], glm::vec4 { 0.21404f, 1.0f, 0.0f, 0.5f }),
+          "color keys are decoded in linear, their alpha is not");
+
     d.colorOverLife.assign(12, ParticleColorKey {});
     check((vke::packParticleParams(d, {}, glm::mat4 { 1.0f }, 0).options.w & 0xFFu) == 8, "counts clamp to 8");
   }

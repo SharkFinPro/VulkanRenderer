@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common/SceneColor.glsl"
 
 layout(push_constant) uniform PushConstants {
     mat4 viewProjection;
@@ -29,7 +31,7 @@ void main() {
         return;
     }
 
-    outColor = vec4(inColor.rgb, inColor.a * alphaScale);
+    outColor = vec4(sceneColor(inColor.rgb), inColor.a * alphaScale);
 
     vec4 a = viewProjection * vec4(inStart, 1.0);
     vec4 b = viewProjection * vec4(inEnd, 1.0);

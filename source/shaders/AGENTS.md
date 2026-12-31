@@ -18,6 +18,8 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
     only, with no swizzles, `inout`, `layout` or resources. Phong surface shading applies a light's color and attenuation
     only in its `combineLight`
   - `LightUnits.glsl` <-> `LightUnits.h` (`lightUnits`)
+  - `SrgbTransfer.glsl` <-> `utilities/LightingSpace.h` (`lightingSpace`); a color a shader writes goes through
+    `SceneColor.glsl`
   - `SceneLighting.glsl` filter disc and constants <-> `ShadowFilter.h` (`shadowFilter` reads this file)
   - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials` reads this file)
   - `particles/ParticleParams.glsl` <-> `assets/particleSystems/ParticleParams.h` (`particleParams` reads this file);

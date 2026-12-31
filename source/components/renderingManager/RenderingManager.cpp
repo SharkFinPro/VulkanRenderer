@@ -1733,7 +1733,8 @@ namespace vke {
       .albedoAnisotropy = { fog.albedo[0], fog.albedo[1], fog.albedo[2], fog.anisotropy },
       .medium = { fog.density, fog.heightFalloff, fog.baseHeight, 0.0f },
       .range = { range.start, range.end, static_cast<float>(ditherFrame), static_cast<float>(slices) },
-      .ambient = glm::vec4(fogSkyAmbient(view.getSkySettings()) * fog.ambientIntensity,
+      .ambient = glm::vec4(fogSkyAmbient(view.getSkySettings(), m_logicalDevice->getLightingSpace())
+                             * fog.ambientIntensity,
                            renderInfo.directionalShadows ? 1.0f : 0.0f)
     });
 
