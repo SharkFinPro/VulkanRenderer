@@ -2,6 +2,7 @@
 #include "../common/testConfig.h"
 #include "applicationInput.h"
 #include "applicationView.h"
+#include "litScene.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Model.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -42,7 +43,7 @@
 // a light the other views do not, and none of the scene's cubes or lights: those are submitted to every view but the
 // preview and the preview's to the preview alone (view masks). The cube stands between the scene's light and a scene
 // cube, so --no-masks, which submits everything to every view as the control to compare with, shows it casting a
-// shadow there and lit by both lights.
+// shadow there and lit by both lights. --lit adds a floor, a sword fern and fog to every view (litScene.h).
 //
 // --application-view adds an on request view the app places in a panel of its own (applicationView.h) in place of the
 // views panel. With --script it checks how many frames render it through requests, hiding, resizing and sample count
@@ -58,6 +59,7 @@ namespace {
     bool preview = false;
     bool noMasks = false;
     bool applicationView = false;
+    bool lit = false;
   };
 
   Options parseOptions(const int argc,
@@ -75,6 +77,7 @@ namespace {
       options.preview = options.preview || arg == "--preview";
       options.noMasks = options.noMasks || arg == "--no-masks";
       options.applicationView = options.applicationView || arg == "--application-view";
+      options.lit = options.lit || arg == "--lit";
     }
 
     return options;
@@ -612,6 +615,17 @@ namespace {
       applicationView.emplace(renderer, mainView, objects.front().object, options.script);
     }
 
+    // Both lights above the floor, placed so that each view sees the shadow its own light casts there
+    std::optional<LitScene> litScene;
+
+    if (options.lit && preview)
+    {
+      litScene = createLitScene(renderer);
+      lights.front()->setPosition({ 0.0f, 6.0f, -6.0f });
+      preview->light = renderer.getLightingManager()->createPointLight({ 1.5f, 4.0f, -4.0f }, { 1.0f, 0.7f, 0.4f },
+                                                                       0.15f, 0.8f);
+    }
+
     const SubmissionMasks masks = chooseMasks(options, preview);
     ViewsState state;
     int frame = 0;
@@ -632,6 +646,11 @@ namespace {
       submitScene(renderer, objects, lights, options.script, masks.scene);
 
       submitPreview(renderer, preview, masks.preview);
+
+      if (litScene)
+      {
+        submitLitScene(renderer, *litScene);
+      }
 
       renderer.render();
 
