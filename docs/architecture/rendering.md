@@ -1137,6 +1137,13 @@ both paths show the same background, and a ray traced frame with nothing to trac
   walked whole, as a new buffer is. Instances also follow the merged casters and the light classes' bits. The static
   shadow set is given every caster only when the list differs from the one of its last update, else the changed ones.
   Headless tests: `tracedChanges`, `staticShadowSet`.
+- What the path choice and the view classes ask of the traced objects comes from `TracedSummary` (headless test
+  `tracedSummary`), made once a frame before the paths are chosen, and only with ray tracing on: each distinct traced
+  view mask with the feature bits of its objects (refractive, two-sided, mirrored, reflectivity outside [0, 1], alpha
+  cutoff; `utilities/TraceFeatures.h`), the cutoff as the entry's pipeline applies it. The batches' part is kept
+  while they are not rebuilt and no object's bits change (`TraceFeatures::getChanges`, which moving and fading leave
+  alone); the other submissions are added every frame. Only when one of them widened a batched entry's views is every
+  entry read again. So a still frame reads no batched object here, and a new question of this kind needs a bit.
 - A hit on an object reads its triangle from the model's own vertex and index buffers, the ones raster draws, so ray
   tracing keeps no copy of the geometry. Each object's `MeshInfo` (binding 5 of the ray tracing set, in the order of the
   TLAS instances) carries the two buffers' device addresses, read through `ModelVertexRef` and `IndexRef`

@@ -432,6 +432,10 @@ add_subdirectory(viewRules)
 add_test(NAME viewRules COMMAND viewRules)
 add_dependencies(build_all viewRules)
 
+add_subdirectory(tracedSummary)
+add_test(NAME tracedSummary COMMAND tracedSummary)
+add_dependencies(build_all tracedSummary)
+
 add_subdirectory(viewMasks)
 add_test(NAME viewMasks COMMAND viewMasks)
 add_dependencies(build_all viewMasks)

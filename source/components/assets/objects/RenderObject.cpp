@@ -127,6 +127,8 @@ namespace vke {
     m_modelMatrix = glm::translate(glm::mat4(1.0f), m_position)
                     * glm::mat4(m_orientation)
                     * glm::scale(glm::mat4(1.0f), m_scale);
+
+    m_traceFeatures.setModelMatrix(m_modelMatrix);
   }
 
   const std::shared_ptr<Texture>& RenderObject::getTexture() const
@@ -197,7 +199,10 @@ namespace vke {
 
   void RenderObject::setReflectivity(const float reflectivity)
   {
-    m_revision.assign(m_reflectivity, reflectivity);
+    if (m_revision.assign(m_reflectivity, reflectivity))
+    {
+      m_traceFeatures.setReflectivity(reflectivity);
+    }
   }
 
   float RenderObject::getReflectivity() const
@@ -207,7 +212,10 @@ namespace vke {
 
   void RenderObject::setRefractivity(const float refractivity)
   {
-    m_revision.assign(m_refractivity, refractivity);
+    if (m_revision.assign(m_refractivity, refractivity))
+    {
+      m_traceFeatures.setRefractivity(refractivity);
+    }
   }
 
   float RenderObject::getRefractivity() const
@@ -227,7 +235,10 @@ namespace vke {
 
   void RenderObject::setTwoSided(const bool twoSided)
   {
-    m_revision.assign(m_twoSided, twoSided);
+    if (m_revision.assign(m_twoSided, twoSided))
+    {
+      m_traceFeatures.setTwoSided(twoSided);
+    }
   }
 
   bool RenderObject::isTwoSided() const
@@ -242,12 +253,20 @@ namespace vke {
       throw std::invalid_argument("RenderObject::setAlphaCutoff: alphaCutoff must be finite and not below 0");
     }
 
-    m_revision.assign(m_alphaCutoff, alphaCutoff);
+    if (m_revision.assign(m_alphaCutoff, alphaCutoff))
+    {
+      m_traceFeatures.setAlphaCutoff(alphaCutoff);
+    }
   }
 
   float RenderObject::getAlphaCutoff() const
   {
     return m_alphaCutoff;
+  }
+
+  uint32_t RenderObject::getTraceFeatures() const
+  {
+    return m_traceFeatures.get();
   }
 
 } // namespace vke

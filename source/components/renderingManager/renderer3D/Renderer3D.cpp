@@ -2361,17 +2361,16 @@ namespace vke {
                               m_submitted.getTracedObjects()[object]->getAlphaCutoff());
   }
 
+  void Renderer3D::summarizeTracedObjects()
+  {
+    m_tracedSummary.update(m_submitted, TraceFeatures::getChanges(), [](const RenderObject& object) {
+      return object.getTraceFeatures();
+    });
+  }
+
   bool Renderer3D::tracesAlphaCutouts() const
   {
-    for (size_t i = 0; i < m_submitted.getTracedObjects().size(); ++i)
-    {
-      if (tracedAlphaCutoff(i) > 0.0f)
-      {
-        return true;
-      }
-    }
-
-    return false;
+    return m_tracedSummary.hasAny(s_traceAlphaCutout);
   }
 
   void Renderer3D::traceView(const RenderInfo* renderInfo,
@@ -2403,16 +2402,9 @@ namespace vke {
 
   RayQueryFeatures Renderer3D::reachableFeatures(const RenderInfo& renderInfo) const
   {
-    const bool tracedGlass = std::ranges::any_of(m_submitted.getTracedObjects(), [](const auto& object) {
-      return object->getRefractivity() > 0.0f;
-    });
-
-    const bool tracedTwoSided = std::ranges::any_of(m_submitted.getTracedObjects(), [](const auto& object) {
-      return object->isTwoSided();
-    });
-
-    return reachableRayQueryFeatures(renderInfo.rayFeatures, m_viewClassesExact, tracedGlass,
-                                     !m_volumeSurfacesToRender.empty(), tracedTwoSided,
+    return reachableRayQueryFeatures(renderInfo.rayFeatures, m_viewClassesExact,
+                                     m_tracedSummary.hasAny(s_traceRefractive), !m_volumeSurfacesToRender.empty(),
+                                     m_tracedSummary.hasAny(s_traceTwoSided),
                                      renderInfo.lightsLeftOut || m_rayViewClasses.hasMaskedShadowRays());
   }
 
@@ -2427,31 +2419,15 @@ namespace vke {
         return draw.viewMask.includes(viewMask);
       }),
       .manyLights = !lightingManager.lightsFitCullEntries(),
-      .forwardObjects = m_submitted.getForwardSceneViews().includes(viewMask),
-      // Of every object, whatever the view: the shadow rays of each view meet every caster
-      .alphaCutouts = tracesAlphaCutouts()
+      .forwardObjects = m_submitted.getForwardSceneViews().includes(viewMask)
     };
 
-    for (size_t i = 0; i < m_submitted.getTracedObjects().size(); ++i)
-    {
-      if (!m_submitted.getTracedViewMasks()[i].includes(viewMask))
-      {
-        continue;
-      }
-
-      const RenderObject& object = *m_submitted.getTracedObjects()[i];
-      const float reflectivity = object.getReflectivity();
-
-      scene.refraction = scene.refraction || object.getRefractivity() > 0.0f;
-      scene.twoSidedObjects = scene.twoSidedObjects || object.isTwoSided();
-      scene.mirroredObjects = scene.mirroredObjects || glm::determinant(glm::mat3(object.getModelMatrix())) < 0.0f;
-      scene.reflectivityOutOfRange = scene.reflectivityOutOfRange || !(reflectivity >= 0.0f && reflectivity <= 1.0f);
-    }
+    m_tracedSummary.describe(scene, viewMask);
 
     // Volume surfaces too: the G-buffer's shading normal follows gl_FrontFacing, which mirroring turns around
     scene.mirroredObjects = scene.mirroredObjects || std::ranges::any_of(m_volumeSurfacesToRender,
       [viewMask](const VolumeSurfaceDraw& draw) {
-        return draw.viewMask.includes(viewMask) && glm::determinant(glm::mat3(draw.modelMatrix)) < 0.0f;
+        return draw.viewMask.includes(viewMask) && mirrorsFaces(draw.modelMatrix);
       });
 
     return chooseRayTracedPath(requested, scene);
@@ -2529,8 +2505,8 @@ namespace vke {
     }
 
     // What the TLAS holds that a view mask can hide: the scene entries and the volume surfaces
-    const std::span<const ViewMask> tracedViewMasks = m_submitted.getTracedViewMasks();
-    m_submissionMaskScratch.assign(tracedViewMasks.begin(), tracedViewMasks.end());
+    m_submissionMaskScratch.clear();
+    m_tracedSummary.appendViewMasks(m_submissionMaskScratch);
 
     for (const VolumeSurfaceDraw& draw : m_volumeSurfacesToRender)
     {
