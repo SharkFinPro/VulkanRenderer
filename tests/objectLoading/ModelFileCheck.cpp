@@ -130,6 +130,16 @@ namespace {
     return ok;
   }
 
+  // Whether the call gives the object another revision
+  bool raisesRevision(vke::RenderObject& object,
+                      void (*set)(vke::RenderObject&))
+  {
+    const uint64_t before = object.getRevision();
+    set(object);
+
+    return object.getRevision() != before;
+  }
+
   // Each setter raises the revision for a value the object does not have, and leaves it for one it has
   bool checkRevisions(vke::AssetManager& assets)
   {
@@ -162,13 +172,9 @@ namespace {
 
     for (const Setter& setter : setters)
     {
-      const uint64_t before = object->getRevision();
-      setter.set(*object);
-      const uint64_t changed = object->getRevision();
-      setter.set(*object);
-
-      ok &= require(changed != before, std::string(setter.name) + " raises the revision for a new value");
-      ok &= require(object->getRevision() == changed, std::string(setter.name) + " leaves it for an equal one");
+      ok &= require(raisesRevision(*object, setter.set),
+                    std::string(setter.name) + " raises the revision for a new value");
+      ok &= require(!raisesRevision(*object, setter.set), std::string(setter.name) + " leaves it for an equal one");
     }
 
     return ok;
