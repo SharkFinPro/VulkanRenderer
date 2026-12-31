@@ -25,6 +25,8 @@ namespace vke {
 
     std::atomic<uint64_t> s_bufferReplacements { 0 };
 
+    std::atomic<uint64_t> s_levelCountChanges { 0 };
+
   } // namespace
 
   Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -366,7 +368,7 @@ namespace vke {
     const vk::DeviceSize size = made.lods.indices.size() * sizeof(uint32_t);
 
     // Set first, so that dropLods clears what a failure leaves
-    m_lodUpload = std::make_shared<UploadState>();
+    m_lodUpload = std::make_shared<UploadState>(UploadState { .readyCounter = &s_levelCountChanges });
 
     Buffers::createBuffer(
       m_logicalDevice,
@@ -429,6 +431,7 @@ namespace vke {
     m_buffers.lodIndices = nullptr;
     m_levels.resize(1);
     m_lodErrorsSquared.clear();
+    s_levelCountChanges.fetch_add(1, std::memory_order_relaxed);
   }
 
   void Model::settleSource(MadeLevels& made)
@@ -679,6 +682,11 @@ namespace vke {
   uint64_t Model::getBufferReplacements()
   {
     return s_bufferReplacements.load(std::memory_order_relaxed);
+  }
+
+  uint64_t Model::getLevelCountChanges()
+  {
+    return s_levelCountChanges.load(std::memory_order_relaxed);
   }
 
   vk::AccelerationStructureKHR Model::getBLAS() const

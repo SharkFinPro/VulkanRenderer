@@ -77,23 +77,29 @@ namespace vke {
 
     // Brings the slot's previous model in a copy last written at writtenAt up to date. history is the object's, model
     // its matrix and sceneFrame the frame its history counts. changed is what update returned. The copy is only written.
-    void writePreviousModel(const uint32_t slot,
-                            const bool changed,
-                            TransformHistory& history,
-                            const glm::mat4& model,
-                            const uint64_t sceneFrame,
-                            const uint64_t writtenAt,
-                            glm::mat4& previous)
+    // Returns whether the slot's previous model changed, which the other copies, and this one's next write, lack
+    [[nodiscard]] bool writePreviousModel(const uint32_t slot,
+                                          const bool changed,
+                                          TransformHistory& history,
+                                          const glm::mat4& model,
+                                          const uint64_t sceneFrame,
+                                          const uint64_t writtenAt,
+                                          glm::mat4& previous)
     {
       if (changed || !history.rest(sceneFrame))
       {
         noteMotion(slot);
         previous = history.advance(model, sceneFrame);
+
+        return true;
       }
-      else if (isMotionBehind(slot, writtenAt))
+
+      if (isMotionBehind(slot, writtenAt))
       {
         previous = model;
       }
+
+      return false;
     }
 
     // Whether a copy last written at writtenAt lacks the slot's entry, or its previous model

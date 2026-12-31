@@ -112,6 +112,11 @@ namespace vke {
     return m_revision.get();
   }
 
+  const MarkedRevision& RenderObject::getMarkedRevision() const
+  {
+    return m_revision;
+  }
+
   glm::mat4 RenderObject::getModelMatrix() const
   {
     return m_modelMatrix;

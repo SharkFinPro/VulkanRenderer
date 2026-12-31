@@ -2,8 +2,8 @@
 #define VKE_RENDEROBJECT_H
 
 #include "components/logicalDevice/DeviceObject.h"
+#include "utilities/ChangeMarks.h"
 #include "utilities/LodSelection.h"
-#include "utilities/Revision.h"
 #include "utilities/TextureScroll.h"
 #include "utilities/TransformHistory.h"
 #include <glm/gtc/quaternion.hpp>
@@ -135,6 +135,9 @@ namespace vke {
     // change.
     [[nodiscard]] uint64_t getRevision() const;
 
+    // The revision, for the renderer to be told by it of changes (ChangeMarks.h); the application has no use for it.
+    [[nodiscard]] const MarkedRevision& getMarkedRevision() const;
+
   protected:
     // Owns no Vulkan object itself: the material and the model are shut down on their own.
     void destroyVulkanObjects() override {}
@@ -162,7 +165,7 @@ namespace vke {
     bool m_twoSided = false;
     float m_alphaCutoff = 0.0f;
 
-    Revision m_revision;
+    MarkedRevision m_revision;
 
     // Written by the renderer while it records, through the const object it is handed
     mutable TransformHistory m_transformHistory;

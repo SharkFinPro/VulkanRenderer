@@ -267,6 +267,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/Renderer3D.h
     components/renderingManager/renderer3D/SceneMembership.h
     components/renderingManager/renderer3D/SlotChanges.h
+    components/renderingManager/renderer3D/SlotVisits.h
     components/renderingManager/renderer3D/SubmittedObjects.cpp
     components/renderingManager/renderer3D/SubmittedObjects.h
     components/renderingManager/renderer3D/StaticShadowSet.h
@@ -451,6 +452,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/BufferGrowth.h
   utilities/Buffers.cpp
   utilities/Buffers.h
+  utilities/ChangeMarks.h
   utilities/CompletionQueue.h
   utilities/ComputeDispatch.h
   utilities/EventSystem.h

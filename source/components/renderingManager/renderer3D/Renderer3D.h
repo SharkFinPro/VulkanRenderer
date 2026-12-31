@@ -11,6 +11,7 @@
 #include "SubmittedObjects.h"
 #include "RayQueryShading.h"
 #include "SlotChanges.h"
+#include "SlotVisits.h"
 #include "components/assets/particleSystems/ParticleSystemSubmission.h"
 #include "components/lighting/lights/DirectionalShadow.h"
 #include "components/logicalDevice/DeviceObject.h"
@@ -591,8 +592,10 @@ namespace vke {
     std::vector<std::pair<float, DrawRun>> m_runOrderScratch;
 
     // The slot vectors keep the submissions' values between frames, and a slot's are computed again only when
-    // m_slotChanges says so; the outlines' are appended to the keys and bounds every frame.
+    // m_slotChanges says so; the outlines' are appended to the keys and bounds every frame. m_slotVisits picks the
+    // submissions looked at at all.
     SlotChanges m_slotChanges;
+    SlotVisits m_slotVisits;
 
     // By object table slot (submissions, then outlines): the world-space bounds of the slot's model
     std::vector<AABB> m_slotBounds;
@@ -610,7 +613,7 @@ namespace vke {
     // By submission: what the workers found for the part this thread does after them
     std::vector<uint32_t> m_slotFlags;
     std::vector<AlphaCutout> m_slotCutouts;
-    std::vector<float> m_slotLodScales;
+    LevelScales m_levelScales;
 
     // Scratch of the shadow lists: whether each candidate is in the cascade being built
     std::vector<uint8_t> m_candidateVisible;
@@ -910,10 +913,15 @@ namespace vke {
       uint64_t previousWrittenAt;
     };
 
-    // The render submissions' slots: computes what changed and brings the frame's copy of the table up to date
+    // The render submissions' slots that may differ (m_slotVisits): computes what changed and brings the frame's copy of
+    // the table up to date
     void writeSubmissionSlots(uint32_t currentFrame,
                               ObjectData* entries,
                               glm::mat4* previous);
+
+    // Has m_slotVisits pick the slots the write of this copy looks at
+    void beginSlotVisits(uint32_t currentFrame,
+                         const TableCopy& copy);
 
     // One of them, which touches its object and its own slot alone, so slots of different objects are written at once.
     // Returns whether the slot changed.
