@@ -755,7 +755,21 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   and no hash table of objects while the list repeats the last frame's, all different. It validates every one before
   adding any (`validateSubmissions`).
 - While it names borrowed objects the renderer holds `AssetManager`'s released render objects
-  ([Running out of memory](resources.md#running-out-of-memory)).
+  ([Running out of memory](resources.md#running-out-of-memory)). A batch's are shared, so this does not concern them.
+- A retained batch (`ObjectBatch`, filled once, edited by stable handles, drawn with `Renderer3D::renderBatch`) makes a
+  still scene's submission free. The batches' entries lead every list, in the order the batches were submitted, then
+  the frame's other submissions: the same lists as submitting the entries first, afresh (but for the order pipelines
+  draw in, which follows their first use). Entries draw in the order added; `update` keeps an entry's place.
+- `clear` cuts the lists back to that leading part instead of emptying them, and `SubmittedObjects::finish` compares
+  the batches' revisions (each names exact contents) and whether picking is on with what the part was built from. Equal:
+  no entry is visited. Different: the part is built again from the batches, and the other submissions are appended
+  again behind it, their pick ids and the volume surfaces' moved by the change in the batches' number of ids.
+  `RenderingManager` calls it before anything reads the lists and before the picking readback sets flags, so an edit
+  made after it (from a pick callback) shows in the next frame.
+- The kept part holds a share of each of its objects until it is built without it, so an entry removed or a batch
+  dropped leaves no list naming a destroyed object. Its membership is kept apart from the other submissions', so those
+  changing visits no batched entry; an object in both has one scene entry, the batches', whose traced view mask the
+  others widen until `clear`. The table loop still visits every slot.
 
 ## Texture transform
 

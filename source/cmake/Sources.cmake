@@ -249,6 +249,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/DrawRun.h
     components/renderingManager/renderer3D/MousePicker.cpp
     components/renderingManager/renderer3D/MousePicker.h
+    components/renderingManager/renderer3D/ObjectBatch.cpp
+    components/renderingManager/renderer3D/ObjectBatch.h
     components/renderingManager/renderer3D/ObjectFlags.h
     components/renderingManager/renderer3D/ObjectSubmission.h
     components/renderingManager/renderer3D/ObjectTable.cpp

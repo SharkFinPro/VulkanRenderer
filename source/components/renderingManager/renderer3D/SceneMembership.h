@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace vke {
@@ -57,6 +58,28 @@ namespace vke {
           return enter(m_table[i], viewOnly, false);
         }
       }
+    }
+
+    // The object's place among the scene entries, s_noEntry when it has view-only submissions alone, or nullopt when it
+    // was not admitted
+    [[nodiscard]] std::optional<uint32_t> find(const void* object) const
+    {
+      if (m_count == 0)
+      {
+        return std::nullopt;
+      }
+
+      const size_t mask = m_table.size() - 1;
+
+      for (size_t i = hash(object) & mask; m_table[i].object; i = (i + 1) & mask)
+      {
+        if (m_table[i].object == object)
+        {
+          return m_table[i].entry;
+        }
+      }
+
+      return std::nullopt;
     }
 
     void clear()

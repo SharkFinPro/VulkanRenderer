@@ -167,6 +167,9 @@ namespace vke {
 
     m_renderer3D->getMousePicker()->beginFrame();
 
+    // Before anything reads the submissions, and before the readback sets the flags of the objects submitted
+    m_renderer3D->finishSubmissions();
+
     // The frame that last used this slot has completed (FrameScheduler::beginFrame waited for it).
     m_renderer3D->resolveMousePicking(currentFrame);
 

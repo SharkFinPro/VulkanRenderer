@@ -88,8 +88,12 @@ namespace vke {
     // picked object, then calls the callbacks of the requests that frame carried.
     void resolveReadback(uint32_t currentFrame);
 
-    // At the end of every frame: drops its submissions and activates the requests made so far for the next frame.
-    void clearObjectsToMousePick();
+    // At the end of every frame: drops its submissions but the first keptPicks ids, the retained batches'
+    // (SubmittedObjects), and activates the requests made so far for the next frame.
+    void clearObjectsToMousePick(uint32_t keptPicks);
+
+    // Moves the ids of the volume surfaces submitted so far, which a change of the batches' ids ahead of them did
+    void shiftCandidateIds(uint32_t shift);
 
     void setViewportExtent(vk::Extent2D viewportExtent);
 

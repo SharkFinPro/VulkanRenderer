@@ -29,6 +29,9 @@ namespace vke {
       return true;
     }
 
+    // A new state whatever changed, for what keeps no one field to compare
+    void advance() noexcept { m_value = next(); }
+
   private:
     [[nodiscard]] static uint64_t next()
     {

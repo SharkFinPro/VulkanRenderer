@@ -245,8 +245,10 @@ namespace vke {
 
   void Renderer3D::destroyVulkanObjects()
   {
-    // The lists of what to render hold the application's resources
+    // The lists of what to render hold the application's resources, the retained batches' between frames too
     createNewFrame();
+    m_submitted = {};
+    m_mousePicker->clearObjectsToMousePick(0);
 
     // In reverse order of creation
     m_cloudToRender.reset();
@@ -2586,7 +2588,7 @@ namespace vke {
     m_volumeSurfacesToRender.clear();
     m_volumeOutlines.clear();
 
-    m_mousePicker->clearObjectsToMousePick();
+    m_mousePicker->clearObjectsToMousePick(m_submitted.getBatchPickCount());
 
     // No list names an object the renderer does not own anymore. An application may call this after shutdown.
     if (m_assetManager)
@@ -2686,6 +2688,32 @@ namespace vke {
     m_assetManager->holdReleasedObjects(true);
 
     m_submitted.add(submissions, m_mousePicker->getPickList());
+  }
+
+  void Renderer3D::renderBatch(const std::shared_ptr<ObjectBatch>& batch)
+  {
+    requireActive("Renderer3D::renderBatch");
+    requireArgument(batch, "Renderer3D::renderBatch", "batch");
+
+    m_submitted.addBatch(batch);
+  }
+
+  void Renderer3D::finishSubmissions()
+  {
+    const uint32_t pickShift = m_submitted.finish(m_mousePicker->m_picks, m_mousePicker->isPicking());
+
+    if (pickShift == 0)
+    {
+      return;
+    }
+
+    // Volume surfaces took ids behind the batches' as they were
+    m_mousePicker->shiftCandidateIds(pickShift);
+
+    for (VolumeSurfaceDraw& draw : m_volumeSurfacesToRender)
+    {
+      draw.pickId += draw.pickId == 0 ? 0 : pickShift;
+    }
   }
 
   std::optional<PickResult> Renderer3D::getPickResult() const

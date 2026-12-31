@@ -313,6 +313,10 @@ namespace {
       static_cast<void>(held.texture->getImGuiTexture());
     });
 
+    ok &= throwsLogicError("Renderer3D::renderBatch", [&held] {
+      held.renderer3D->renderBatch(std::make_shared<vke::ObjectBatch>());
+    });
+
     held.renderer3D->createNewFrame();
     held.assets->release(held.object);
     held.assets->release(held.texture);
@@ -408,6 +412,8 @@ namespace {
       { "Renderer3D::renderPickableObject", "renderObject", [&] { r3d->renderPickableObject(noObject, pipeline); } },
       { "Renderer3D::renderObjects", "object",
         [&] { r3d->renderObjects(std::array { vke::ObjectSubmission {} }); } },
+      { "Renderer3D::renderBatch", "batch", [&] { r3d->renderBatch(nullptr); } },
+      { "ObjectBatch::add", "object", [] { static_cast<void>(vke::ObjectBatch().add(vke::BatchedSubmission {})); } },
       { "Renderer3D::renderOutline", "renderObject", [&] { r3d->renderOutline(noObject, glm::vec4(1.0f)); } },
       { "Renderer3D::renderOutline", "surface",
         [&] { r3d->renderOutline(noSurface, glm::mat4(1.0f), glm::vec4(1.0f)); } },

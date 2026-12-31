@@ -218,10 +218,16 @@ namespace vke {
       return m_entries.capacity();
     }
 
+    // Forgets the entries from index size on, which is at least 1
+    void truncate(const std::size_t size)
+    {
+      m_entries.resize(size);
+    }
+
     // Keeps the storage, so a steady frame allocates nothing
     void clear()
     {
-      m_entries.resize(1);
+      truncate(1);
     }
 
   private:

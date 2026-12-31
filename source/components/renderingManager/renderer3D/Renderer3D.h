@@ -5,6 +5,7 @@
 #include "RayTracer.h"
 #include "PickResult.h"
 #include "RayViewClasses.h"
+#include "ObjectBatch.h"
 #include "ObjectSubmission.h"
 #include "PipelineParameters.h"
 #include "SubmittedObjects.h"
@@ -318,6 +319,16 @@ namespace vke {
     // not. Everything is checked before anything is submitted, so a throw (a null object, or a pipeline or parameters
     // that renderObject would refuse, both std::invalid_argument; std::logic_error after shutdown) submits nothing.
     void renderObjects(std::span<const ObjectSubmission> submissions);
+
+    // Draws the batch's entries this frame, as renderObjects would, ahead of the frame's other submissions and after
+    // the batches submitted before it. While the same batches are submitted in the same order, unchanged, the call
+    // visits no entry (but to set their mousePicked flags false), and the frame's lists keep what they held of them.
+    // A batch is drawn once however often it is submitted in a frame. Submit before render(): one submitted from inside
+    // it (a pick callback) is not drawn.
+    void renderBatch(const std::shared_ptr<ObjectBatch>& batch);
+
+    // Brings the frame's lists up to date with the batches submitted, before anything reads them; RenderingManager's
+    void finishSubmissions();
 
     // What the cursor was over a few frames ago: the readback is read once its frame has completed, so it never waits
     // on the GPU but arrives up to the number of frames in flight late.
