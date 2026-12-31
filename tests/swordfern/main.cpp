@@ -131,11 +131,11 @@ namespace {
     const auto lightingManager = renderer.getLightingManager();
 
     return {
-      lightingManager->createPointLight({ 0, -3.5f, 0 }, { 1.0f, 1.0f, 1.0f }, 0.1f, 0.5f, 1.0f),
-      lightingManager->createPointLight({ 5.0f, -3.5f, 5.0f }, { 1.0f, 1.0f, 0 }, 0, 0.5f, 1.0f),
-      lightingManager->createPointLight({ -5.0f, -3.5f, -5.0f }, { 0.5f, 0.5f, 1.0f }, 0, 0.5f, 1.0f),
-      lightingManager->createPointLight({ 5.0f, -3.5f, -5.0f }, { 0, 1.0f, 0 }, 0, 0.5f, 1.0f),
-      lightingManager->createPointLight({ -5.0f, -3.5f, 5.0f }, { 1.0f, 0.5f, 1.0f }, 0, 0.5f, 1.0f)
+      lightingManager->createPointLight({ 0, -3.5f, 0 }, { 1.0f, 1.0f, 1.0f }, 0.01f, 0.4f, 1.0f),
+      lightingManager->createPointLight({ 5.0f, -3.5f, 5.0f }, { 1.0f, 1.0f, 0 }, 0, 0.35f, 1.0f),
+      lightingManager->createPointLight({ -5.0f, -3.5f, -5.0f }, { 0.5f, 0.5f, 1.0f }, 0, 0.35f, 1.0f),
+      lightingManager->createPointLight({ 5.0f, -3.5f, -5.0f }, { 0, 1.0f, 0 }, 0, 0.35f, 1.0f),
+      lightingManager->createPointLight({ -5.0f, -3.5f, 5.0f }, { 1.0f, 0.5f, 1.0f }, 0, 0.35f, 1.0f)
     };
   }
 

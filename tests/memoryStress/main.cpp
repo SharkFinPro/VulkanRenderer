@@ -733,7 +733,7 @@ namespace {
       }
 
       scene.light = renderer.getLightingManager()->createPointLight({ 0.0f, 12.0f, 0.0f }, { 1.0f, 1.0f, 1.0f },
-                                                                    0.2f, 0.7f, 1.0f);
+                                                                    0.033f, 0.75f, 1.0f);
 
       std::cout << "loaded in " << std::chrono::duration<double>(Clock::now() - start).count() << " s" << std::endl;
     }

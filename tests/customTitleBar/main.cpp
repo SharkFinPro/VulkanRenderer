@@ -377,8 +377,8 @@ namespace {
       .cube = assets->loadRenderObject(assets->loadTexture("assets/textures/container.png"),
                                        assets->loadTexture("assets/textures/container_specular.png"),
                                        assets->loadModel("assets/models/cube.obj")),
-      .light = renderer.getLightingManager()->createPointLight({ 0.0f, -4.0f, -4.0f }, { 1.0f, 1.0f, 1.0f }, 0.2f,
-                                                               0.8f),
+      .light = renderer.getLightingManager()->createPointLight({ 0.0f, -4.0f, -4.0f }, { 1.0f, 1.0f, 1.0f }, 0.033f,
+                                                               0.97f),
       .view = renderer.getRenderingManager()->createView(testView({ .name = "Scene View", .camera = renderer.getCamera() }))
     };
   }

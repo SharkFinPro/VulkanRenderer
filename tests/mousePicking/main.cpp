@@ -310,15 +310,15 @@ void setupScene(const vke::VulkanEngine& renderer,
   mousePickingObjects.push_back({ octahedronObject });
   objects.push_back(octahedronObject);
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({0, -3.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.1f, 0.5f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({0, -3.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.01f, 0.4f, 1.0f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.5f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.35f, 1.0f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, -5.0f}, {0.5f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, -5.0f}, {0.5f, 0.5f, 1.0f}, 0, 0.35f, 1.0f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.5f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.35f, 1.0f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.5f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.35f, 1.0f));
 }
 
 void setupIconShadowScene(const vke::VulkanEngine& renderer,
@@ -342,7 +342,7 @@ void setupIconShadowScene(const vke::VulkanEngine& renderer,
   mousePickingObjects.push_back({ icon, false, false, vke::PipelineType::texturedPlane });
   objects.push_back(icon);
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({ 2.0f, 2.0f, -3.0f }, { 1.0f, 1.0f, 1.0f }, 0.1f, 0.5f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({ 2.0f, 2.0f, -3.0f }, { 1.0f, 1.0f, 1.0f }, 0.01f, 0.4f, 1.0f));
 }
 
 // Flat shaded: each of the 8 faces has its own 3 vertices and its face normal.

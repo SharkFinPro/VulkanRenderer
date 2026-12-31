@@ -311,11 +311,11 @@ std::shared_ptr<vke::Cloud> createCloud(const vke::VulkanEngine& renderer, const
 std::vector<std::shared_ptr<vke::Light>> createLights(const vke::VulkanEngine& renderer)
 {
   return {
-    renderer.getLightingManager()->createPointLight({0, 1.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.4f, 0.5f, 1.0f),
-    renderer.getLightingManager()->createPointLight({5.0f, 1.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.5f, 1.0f),
-    renderer.getLightingManager()->createPointLight({-5.0f, 1.5f, -5.0f}, {0.5f, 0.5f, 1.0f}, 0, 0.5f, 1.0f),
-    renderer.getLightingManager()->createPointLight({5.0f, 1.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.5f, 1.0f),
-    renderer.getLightingManager()->createPointLight({-5.0f, 1.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.5f, 1.0f)
+    renderer.getLightingManager()->createPointLight({0, 1.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.13f, 0.65f, 1.0f),
+    renderer.getLightingManager()->createPointLight({5.0f, 1.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.35f, 1.0f),
+    renderer.getLightingManager()->createPointLight({-5.0f, 1.5f, -5.0f}, {0.5f, 0.5f, 1.0f}, 0, 0.35f, 1.0f),
+    renderer.getLightingManager()->createPointLight({5.0f, 1.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.35f, 1.0f),
+    renderer.getLightingManager()->createPointLight({-5.0f, 1.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.35f, 1.0f)
   };
 }
 
@@ -378,7 +378,7 @@ Scene createShadowScene(const vke::VulkanEngine& renderer)
   renderer.getRenderingManager()->getRenderer3D()->disableGrid();
 
   const auto sun = renderer.getLightingManager()->createDirectionalLight({ 0.0f, -1.0f, -0.6f }, { 1.0f, 1.0f, 1.0f },
-                                                                         0.25f, 0.65f, 0.0f);
+                                                                         0.051f, 0.74f, 0.0f);
 
   return { .objects = { floor }, .lights = { sun }, .cloud = cloud, .surface = surface };
 }

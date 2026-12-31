@@ -322,7 +322,7 @@ namespace {
   {
     const glm::vec3 up = glm::vec3(scene.model * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
     const glm::vec3 centerInWorld = glm::vec3(scene.model * glm::vec4(scene.center, 1.0f));
-    const auto light = renderer.getLightingManager()->createPointLight(centerInWorld + up * 40.0f, { 1.0f, 1.0f, 1.0f }, 0.1f, 1.0f, 0.0f);
+    const auto light = renderer.getLightingManager()->createPointLight(centerInWorld + up * 40.0f, { 1.0f, 1.0f, 1.0f }, 0.01f, 1.24f, 0.0f);
     light->setShadowRange(0.2f);
 
     return light;
