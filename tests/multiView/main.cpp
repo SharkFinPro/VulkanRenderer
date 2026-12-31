@@ -1,5 +1,6 @@
 #include "../common/gui.h"
 #include "../common/testConfig.h"
+#include "applicationView.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Model.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -39,6 +40,10 @@
 // --preview adds a "Preview" view with a camera of its own, docked on the right. It shows one cube the other views do
 // not, and none of the scene's cubes: the scene is submitted to every view but the preview and the cube to the preview
 // alone (view masks). --no-masks submits everything to every view, the control to compare it with.
+//
+// --application-view adds an on request view the app places in a panel of its own (applicationView.h) in place of the
+// views panel. With --script it checks how many frames render it through requests, hiding, resizing and sample count
+// changes, and exits non-zero on a wrong count.
 
 namespace {
 
@@ -48,6 +53,7 @@ namespace {
     bool script = false;
     bool preview = false;
     bool noMasks = false;
+    bool applicationView = false;
   };
 
   Options parseOptions(const int argc,
@@ -64,6 +70,7 @@ namespace {
       options.script = options.script || arg == "--script";
       options.preview = options.preview || arg == "--preview";
       options.noMasks = options.noMasks || arg == "--no-masks";
+      options.applicationView = options.applicationView || arg == "--application-view";
     }
 
     return options;
@@ -511,7 +518,7 @@ namespace {
                    std::optional<Preview>& preview,
                    const int frame)
   {
-    if (options.mainWindow)
+    if (options.mainWindow || options.applicationView)
     {
       return;
     }
@@ -566,6 +573,13 @@ namespace {
       preview = createPreview(renderer);
     }
 
+    std::optional<ApplicationView> applicationView;
+
+    if (options.applicationView)
+    {
+      applicationView.emplace(renderer, mainView, options.script);
+    }
+
     const SubmissionMasks masks = chooseMasks(options, preview);
     ViewsState state;
     int frame = 0;
@@ -576,7 +590,12 @@ namespace {
 
       updateViews(renderer, options, state, preview, frame);
 
-      if (options.script && frame == scriptEndFrame)
+      if (applicationView && !applicationView->update())
+      {
+        renderer.getWindow()->close();
+      }
+
+      if (options.script && !options.applicationView && frame == scriptEndFrame)
       {
         endScript(renderer, state.resizeStatistics);
       }

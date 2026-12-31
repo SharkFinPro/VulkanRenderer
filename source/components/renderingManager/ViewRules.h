@@ -15,8 +15,54 @@ namespace vke {
 
   enum class ViewPresentation {
     imGuiWindow, // an ImGui window titled by the view's name: dockable (ImGuiInstance::dockCenter(name)) and detachable
-    mainWindow   // fills the main window, drawn to the swapchain before ImGui; at most one such view
+    mainWindow,  // fills the main window, drawn to the swapchain before ImGui; at most one such view
+    application  // where the application places it in a window of its own (View::drawImage)
   };
+
+  // When a shown view renders
+  enum class ViewRendering : uint32_t {
+    everyFrame,
+    onRequest // only for requested frames (View::requestRender), or when it has no image of its size; else it keeps it
+  };
+
+  [[nodiscard]] constexpr bool isValidViewRendering(const ViewRendering rendering)
+  {
+    return rendering == ViewRendering::everyFrame || rendering == ViewRendering::onRequest;
+  }
+
+  [[nodiscard]] constexpr bool viewNeedsRender(const ViewRendering rendering,
+                                               const uint32_t requestedFrames,
+                                               const bool hasImage)
+  {
+    return rendering == ViewRendering::everyFrame || requestedFrames > 0 || !hasImage;
+  }
+
+  // Whether an on request view that renders in this frame skipped the one before, so its temporal state is stale
+  [[nodiscard]] constexpr bool viewRenderedAfterGap(const ViewRendering rendering,
+                                                    const uint64_t lastRenderedFrame,
+                                                    const uint64_t frame)
+  {
+    return rendering == ViewRendering::onRequest && lastRenderedFrame + 1 != frame;
+  }
+
+  // The ImTextureID an application placed view's image is submitted to ImGui with, until the engine puts the view's
+  // descriptor set in its place. At the top of the address range, where no descriptor set handle is.
+  inline constexpr uint64_t s_viewImagePlaceholderBase = 0xFFFF'FFFF'FFFF'FF00ull;
+
+  [[nodiscard]] constexpr uint64_t viewImagePlaceholder(const uint32_t slot)
+  {
+    return s_viewImagePlaceholderBase + slot;
+  }
+
+  [[nodiscard]] constexpr std::optional<uint32_t> viewImagePlaceholderSlot(const uint64_t textureId)
+  {
+    if (textureId < s_viewImagePlaceholderBase || textureId - s_viewImagePlaceholderBase >= ViewMask::s_maxViews)
+    {
+      return std::nullopt;
+    }
+
+    return static_cast<uint32_t>(textureId - s_viewImagePlaceholderBase);
+  }
 
   // How a view's objects and volume surfaces are lit. Everything else is drawn forward in both.
   enum class ViewShading : uint32_t {

@@ -4,6 +4,9 @@
 #include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/logicalDevice/MemoryRecovery.h"
+#include <imgui.h>
+#include <imgui_internal.h>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -39,6 +42,8 @@ namespace vke {
 
     setShading(config.shading);
 
+    setRendering(config.rendering);
+
     setRenderResolution(config.resolution);
 
     m_renderTarget = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
@@ -62,6 +67,175 @@ namespace vke {
   ViewPresentation View::getPresentation() const
   {
     return m_presentation;
+  }
+
+  void View::drawImage(const float width,
+                       const float height)
+  {
+    requireActive("View::drawImage");
+
+    if (m_presentation != ViewPresentation::application)
+    {
+      throw std::logic_error("View::drawImage: the view's presentation is not ViewPresentation::application");
+    }
+
+    const int frame = ImGui::GetFrameCount();
+
+    if (m_placedFrame == frame)
+    {
+      throw std::logic_error("View::drawImage: the view was already drawn in this ImGui frame");
+    }
+
+    if (ImGui::GetCurrentWindow()->SkipItems)
+    {
+      return;
+    }
+
+    const ImVec2 available = ImGui::GetContentRegionAvail();
+    const ImVec2 size(width > 0.0f ? width : available.x, height > 0.0f ? height : available.y);
+
+    if (size.x <= 0.0f || size.y <= 0.0f)
+    {
+      return;
+    }
+
+    const ImVec2 position = ImGui::GetCursorScreenPos();
+    const ImVec2 scale = ImGui::GetWindowViewport()->FramebufferScale;
+
+    m_placedFrame = frame;
+    m_placedScaleX = scale.x;
+    m_placedScaleY = scale.y;
+    m_rect = ViewRect { .x = position.x, .y = position.y, .width = size.x, .height = size.y };
+    m_isFocused = ImGui::IsWindowFocused();
+    m_isHovered = ImGui::IsWindowHovered();
+
+    ImGui::PushID(this);
+    ImGui::Image(ImTextureRef(static_cast<ImTextureID>(viewImagePlaceholder(m_slot))), size);
+    updateImageInput();
+    ImGui::PopID();
+
+    runPlacedOverlay();
+  }
+
+  void View::runPlacedOverlay()
+  {
+    if (!m_overlay)
+    {
+      return;
+    }
+
+    ImGuiContext& context = *ImGui::GetCurrentContext();
+    ImGuiWindow& window = *context.CurrentWindow;
+    const ImGuiLastItemData lastItem = context.LastItemData;
+    const ImGuiWindowTempData layout = window.DC;
+
+    struct OverlayGuard {
+      bool& running;
+      ~OverlayGuard() { running = false; }
+    } const guard { m_runningOverlay = true };
+
+    m_overlay(window.DrawList, m_rect);
+
+    // What the application submits next follows the image, whatever the overlay submitted
+    context.LastItemData = lastItem;
+    window.DC.CursorPos = layout.CursorPos;
+    window.DC.CursorPosPrevLine = layout.CursorPosPrevLine;
+    window.DC.CurrLineSize = layout.CurrLineSize;
+    window.DC.PrevLineSize = layout.PrevLineSize;
+    window.DC.CurrLineTextBaseOffset = layout.CurrLineTextBaseOffset;
+    window.DC.PrevLineTextBaseOffset = layout.PrevLineTextBaseOffset;
+    window.DC.IsSameLine = layout.IsSameLine;
+    window.DC.IsSetPos = layout.IsSetPos;
+  }
+
+  void View::updateImageInput()
+  {
+    const ImVec2 imagePos(m_rect.x, m_rect.y);
+    const ImVec2 imageSize(m_rect.width, m_rect.height);
+
+    // An image isn't an interactive item, so a left press on it counts as a press on the window's body, which moves
+    // the window once it is undocked. A button over the image takes the press instead. Overlap is allowed so items an
+    // application submits from the overlay, over the view, still receive the mouse.
+    ImGui::SetCursorScreenPos(imagePos);
+    ImGui::SetNextItemAllowOverlap();
+    ImGui::InvisibleButton("##viewImage", imageSize);
+
+    // The image rather than the window: a press on a floating view's title bar or border, or on an item an
+    // application drew over the view (which takes hover from this overlapping button), is not a camera drag.
+    const bool imageHovered = ImGui::IsItemHovered();
+
+    // While the button holds the mouse it is the active item, which would otherwise stop the window counting as
+    // hovered for the rest of a drag over the view, including the frame it is released on (the caller's check still saw
+    // it active).
+    if (ImGui::IsItemActive() || ImGui::IsItemDeactivated())
+    {
+      m_isHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    }
+
+    // ImGui focuses a window on a left press only, so a right press has to focus the view itself for the keyboard to
+    // move the camera along with the drag.
+    if (updateRightDrag(imageHovered))
+    {
+      ImGui::SetWindowFocus();
+      m_isFocused = true;
+    }
+  }
+
+  bool View::updateRightDrag(const bool pressStartsDrag)
+  {
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+    {
+      m_ownsRightDrag = pressStartsDrag;
+      return m_ownsRightDrag;
+    }
+
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Right))
+    {
+      m_ownsRightDrag = false;
+    }
+
+    return false;
+  }
+
+  void View::clearLayout()
+  {
+    m_extent = vk::Extent2D {};
+    m_shownExtent = vk::Extent2D {};
+    m_rect = ViewRect {};
+    m_isFocused = false;
+    m_isHovered = false;
+    m_ownsRightDrag = false;
+  }
+
+  void View::setRendering(const ViewRendering rendering)
+  {
+    if (!isValidViewRendering(rendering))
+    {
+      throw std::invalid_argument("a view renders every frame or on request");
+    }
+
+    // What the history holds is older than the frame it would be taken for
+    if (m_rendering == ViewRendering::onRequest && rendering == ViewRendering::everyFrame)
+    {
+      resetMotionHistory();
+    }
+
+    m_rendering = rendering;
+  }
+
+  ViewRendering View::getRendering() const
+  {
+    return m_rendering;
+  }
+
+  void View::requestRender(const uint32_t frames)
+  {
+    m_requestedFrames = std::max(m_requestedFrames, frames);
+  }
+
+  uint64_t View::getRenderedFrameCount() const
+  {
+    return m_renderedFrameCount;
   }
 
   ViewMask View::getViewMask() const

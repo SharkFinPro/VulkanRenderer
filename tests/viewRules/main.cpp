@@ -206,6 +206,32 @@ namespace {
     check(vke::viewSize2D(1, 1, 2.0f) == std::array { 0.5f, 0.5f }, "a view smaller than one unit has a size above 0");
   }
 
+  void checkOnRequest()
+  {
+    using vke::ViewRendering;
+
+    check(vke::viewNeedsRender(ViewRendering::everyFrame, 0, true), "every frame renders with nothing requested");
+    check(!vke::viewNeedsRender(ViewRendering::onRequest, 0, true), "on request keeps its image");
+    check(vke::viewNeedsRender(ViewRendering::onRequest, 1, true), "a requested frame renders");
+    check(vke::viewNeedsRender(ViewRendering::onRequest, 0, false), "a view without an image renders");
+
+    check(!vke::viewRenderedAfterGap(ViewRendering::onRequest, 6, 7), "the frame after a rendered one follows it");
+    check(vke::viewRenderedAfterGap(ViewRendering::onRequest, 5, 7), "a skipped frame is a gap");
+    check(!vke::viewRenderedAfterGap(ViewRendering::everyFrame, 5, 7), "rendering every frame keeps its history");
+
+    check(vke::isValidViewRendering(ViewRendering::onRequest), "on request is valid");
+    check(!vke::isValidViewRendering(static_cast<ViewRendering>(2)), "only the named ways of rendering are valid");
+  }
+
+  void checkImagePlaceholders()
+  {
+    check(vke::viewImagePlaceholderSlot(vke::viewImagePlaceholder(0)) == 0u, "the first slot's placeholder names it");
+    check(vke::viewImagePlaceholderSlot(vke::viewImagePlaceholder(31)) == 31u, "the last slot's placeholder names it");
+    check(!vke::viewImagePlaceholderSlot(vke::viewImagePlaceholder(0) - 1), "the id below them is no placeholder");
+    check(!vke::viewImagePlaceholderSlot(vke::viewImagePlaceholder(31) + 1), "the id above them is no placeholder");
+    check(!vke::viewImagePlaceholderSlot(0), "no texture is no placeholder");
+  }
+
 } // namespace
 
 int main()
@@ -216,6 +242,8 @@ int main()
   checkTargetResize();
   checkDrawSlotCapacity();
   checkSize2D();
+  checkOnRequest();
+  checkImagePlaceholders();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
 

@@ -19,6 +19,8 @@ and update it in the same change when that behavior moves. Mouse picking has its
   holds the checks that need no Vulkan (headless test `viewRules`). At most 32 views are live at once. Each holds a
   slot, and `View::getViewMask()` is the `ViewMask` naming it alone, which limits a submission to chosen views ([View
   masks](#view-masks)).
+- `ViewPresentation::application` places the image in a window of the application's
+  ([below](#application-placed-views)).
 - `ViewPresentation::imGuiWindow` is an ImGui window titled by the view's name, dockable
   (`ImGuiInstance::dockCenter(name)`) and detachable; with the dockspace off it floats. `mainWindow` fills the main
   window: the swapchain pass blits its display image before ImGui, its input comes from `!WantCaptureMouse` and its
@@ -60,6 +62,35 @@ and update it in the same change when that behavior moves. Mouse picking has its
   renders them. A swapchain rebuild leaves the views' targets alone.
 - A view with no area (a collapsed or zero-sized window) is not rendered. With no rendered view the frame still records
   the uploads and nothing else.
+
+## Application placed views
+
+- `View::drawImage` is called while the application builds its GUI, between `render()` calls, when the engine has not
+  begun the frame: no target can be resized and the frame in flight is unknown. It therefore records the rect, the
+  window's framebuffer scale and the input, runs the overlay, and submits the image with a placeholder `ImTextureID`
+  (`viewImagePlaceholder(slot)`).
+- `render()` then sizes the view (`layOutApplicationView`, after the other views' layout) and
+  `resolveViewImagePlaceholders` puts the descriptor set into every draw command holding the placeholder, or gives the
+  command the font atlas and no elements where there is no image: the view was destroyed, or had no memory. It searches
+  all of ImGui's windows, so no draw list pointer is kept. Both happen in `renderGuiViews`, which every path that draws
+  ImGui passes first; a frame that ends before it (minimized, swapchain out of date) never renders its ImGui data.
+- A view not placed in the frame, or in a window whose `Begin` returned false, is hidden like a collapsed window view.
+  One placed but scrolled out of sight still counts as shown.
+
+## Rendering on request
+
+- A view with `ViewRendering::onRequest` renders in a frame only when `View::requestRender` frames remain or its target
+  keeps no image of the shown size (`viewNeedsRender`): new, resized, images released or remade for another sample
+  count. Otherwise it records nothing: no passes, lights, shadow maps, draw lists or picking, and keeps its optional
+  images. `getExtent` stays the shown image's size, so tell rendered frames by `getRenderedFrameCount`.
+- Display images are per frame in flight, so `RenderTarget::keepImage` remembers the slot the last submitted frame
+  rendered, and ImGui or the swapchain blit samples that slot until the view renders again. Frames of the other slots
+  sample it too, so a later render into it can overlap an earlier frame's sampling: `postDestinationBarrier` waits for
+  fragment shader work submitted before it on the graphics queue, which covers that.
+- After a skipped frame (`viewRenderedAfterGap`) the view's motion and temporal history restart, as after
+  `resetMotionHistory`, and automatic exposure measures afresh, so one requested frame is complete by itself (with no
+  temporal anti-aliasing from earlier frames). What settles over frames (TAA, a shadow map fading in while other views
+  render) needs more requested frames.
 
 ## Render resolution
 
