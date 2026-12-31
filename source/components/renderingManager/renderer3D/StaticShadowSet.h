@@ -8,7 +8,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -34,6 +36,12 @@ namespace vke {
       bool shadowsEveryLight = true;
     };
 
+    // A caster that differs from what the last update was given at its index
+    struct ChangedCaster {
+      uint32_t index = 0;
+      Caster caster;
+    };
+
     // Frames a caster holds still before it can be merged, and the fewest between rebuilds that only add casters
     static constexpr uint64_t s_settleFrames = 60;
 
@@ -45,14 +53,17 @@ namespace vke {
     // Casters that don't fit keep their own instances. It also stays under every device's per-BLAS limits.
     static constexpr uint64_t s_maxMergedTriangles = 1u << 21;
 
-    // Call once a frame with every traced object. True when the merged casters changed, so the BLAS must be rebuilt
-    // before this frame traces: a merged caster that moved, changed model, stopped casting or went away leaves at once.
-    // When that follows the last rebuild closely, every caster leaves with it, so a burst cannot rebuild every frame.
+    // Call once a frame with every traced object, or updateChanged when the list is the last one's. True when the merged
+    // casters changed, so the BLAS must be rebuilt before this frame traces: a merged caster that moved, changed model,
+    // stopped casting or went away leaves at once. When that follows the last rebuild closely, every caster leaves with
+    // it, so a burst cannot rebuild every frame.
     [[nodiscard]] bool update(const std::span<const Caster> casters)
     {
       ++m_frame;
 
-      // The last update's casters, which track asks before the map
+      const uint64_t listBefore = std::exchange(m_listFrame, m_frame);
+
+      // The last update's casters, which add asks before the map
       std::swap(m_current, m_previous);
       std::swap(m_currentObjects, m_previousObjects);
       m_current.clear();
@@ -62,33 +73,32 @@ namespace vke {
 
       for (const Caster& caster : casters)
       {
-        removed |= track(caster);
+        removed |= add(caster, listBefore);
       }
 
       removed |= forgetUnseen();
 
-      if (isStreaming())
+      forgetMergedTriangles();
+
+      return decide(removed);
+    }
+
+    // The same as update with the last one's objects in the last one's order, of which only these differ
+    [[nodiscard]] bool updateChanged(const std::span<const ChangedCaster> changed)
+    {
+      ++m_frame;
+
+      bool removed = false;
+
+      for (const auto& [index, caster] : changed)
       {
-        return stopMerging(removed);
+        Entry& entry = *m_current[index];
+
+        removed |= track(entry, caster, false, m_listFrame);
+        noteFit(entry);
       }
 
-      // A burst: none turns restless for this, and they merge again once the usual gap has passed
-      if (removed && !gapHasPassed())
-      {
-        unmergeAll();
-      }
-      else if (removed || (gapHasPassed() && anyFits()))
-      {
-        mergeFitting();
-      }
-      else
-      {
-        return false;
-      }
-
-      m_lastRebuild = m_frame;
-
-      return true;
+      return decide(removed);
     }
 
     // Of the caster at this index in the last update
@@ -113,8 +123,9 @@ namespace vke {
       bool restless = false;
     };
 
-    // Brings the caster's entry up to date; true when that took it out of the merged set
-    [[nodiscard]] bool track(const Caster& caster)
+    // Takes the caster into the list; true when that took it out of the merged set
+    [[nodiscard]] bool add(const Caster& caster,
+                           const uint64_t listBefore)
     {
       // A frame's casters mostly come in the last one's order, which saves looking each up. Every entry of the last
       // update was seen in it, so forgetUnseen erased none of them.
@@ -130,7 +141,19 @@ namespace vke {
         inserted = emplaced;
       }
 
-      Entry& entry = *known;
+      m_current.push_back(known);
+      m_currentObjects.push_back(caster.object);
+
+      return track(*known, caster, inserted, listBefore);
+    }
+
+    // Brings the caster's entry up to date; true when that took it out of the merged set. listBefore is the frame of
+    // the list the caster was last looked for in.
+    [[nodiscard]] bool track(Entry& entry,
+                             const Caster& caster,
+                             bool inserted,
+                             const uint64_t listBefore)
+    {
       bool removed = false;
 
       // A new object at a released one's address is not the old one
@@ -138,12 +161,23 @@ namespace vke {
       {
         removed = entry.merged;
         entry = {};
+        forgetMergedTriangles();
         inserted = true;
+      }
+      else if (!inserted && entry.seenFrame != listBefore)
+      {
+        // Hidden until now, which counts as moving in the frame before this one
+        entry.stillSince = m_frame - 1;
       }
 
       if (!inserted && entry.model == caster.model && entry.triangleCount != caster.triangleCount)
       {
         m_streamedFrame = m_frame;
+
+        if (entry.merged)
+        {
+          forgetMergedTriangles();
+        }
       }
 
       // Not a move: a caster that turns cut out, or stops shadowing every light, leaves, and may merge again once it is
@@ -151,7 +185,7 @@ namespace vke {
       if (!inserted && (entry.alphaCutout != caster.alphaCutout || entry.shadowsEveryLight != caster.shadowsEveryLight))
       {
         removed |= entry.merged;
-        entry.merged = false;
+        unmerge(entry);
         entry.stillSince = m_frame;
       }
 
@@ -169,11 +203,36 @@ namespace vke {
         entry.stillSince = m_frame;
       }
 
-      entry.seenFrame = m_frame;
-      m_current.push_back(&entry);
-      m_currentObjects.push_back(caster.object);
+      entry.seenFrame = m_listFrame;
 
       return removed;
+    }
+
+    // After the casters are up to date: merges, or takes apart, what this frame calls for
+    [[nodiscard]] bool decide(const bool removed)
+    {
+      if (isStreaming())
+      {
+        return stopMerging(removed);
+      }
+
+      // A burst: none turns restless for this, and they merge again once the usual gap has passed
+      if (removed && !gapHasPassed())
+      {
+        unmergeAll();
+      }
+      else if (removed || (gapHasPassed() && anyFits()))
+      {
+        mergeFitting();
+      }
+      else
+      {
+        return false;
+      }
+
+      m_lastRebuild = m_frame;
+
+      return true;
     }
 
     [[nodiscard]] static bool differs(const Entry& entry,
@@ -195,7 +254,6 @@ namespace vke {
         }
 
         removed |= leave(entry);
-        entry.stillSince = m_frame;
 
         return entry.lifetime.expired();
       });
@@ -227,29 +285,67 @@ namespace vke {
       return true;
     }
 
-    [[nodiscard]] uint64_t countMergedTriangles() const
+    [[nodiscard]] uint64_t countMergedTriangles()
     {
-      uint64_t triangles = 0;
-
-      for (const Entry* entry : m_current)
+      if (!m_mergedTriangles)
       {
-        triangles += entry->merged ? entry->triangleCount : 0;
+        uint64_t triangles = 0;
+
+        for (const Entry* entry : m_current)
+        {
+          triangles += entry->merged ? entry->triangleCount : 0;
+        }
+
+        m_mergedTriangles = triangles;
       }
 
-      return triangles;
+      return *m_mergedTriangles;
+    }
+
+    // What is merged, or how much that is, changed: both are worked out again when next needed
+    void forgetMergedTriangles()
+    {
+      m_mergedTriangles.reset();
+      m_fitFrame = s_unknownFrame;
     }
 
     [[nodiscard]] bool fits(const Entry& entry,
                             const uint64_t mergedTriangles) const
     {
-      return isEligible(entry) && mergedTriangles + entry.triangleCount <= s_maxMergedTriangles;
+      return isEligible(entry, mergedTriangles) && m_frame >= settledFrame(entry);
     }
 
-    [[nodiscard]] bool anyFits() const
+    // Walks the casters only from the first frame in which one of them could fit
+    [[nodiscard]] bool anyFits()
     {
+      if (m_fitFrame != s_unknownFrame && m_frame < m_fitFrame)
+      {
+        return false;
+      }
+
       const uint64_t triangles = countMergedTriangles();
 
-      return std::ranges::any_of(m_current, [this, triangles](const Entry* entry) { return fits(*entry, triangles); });
+      m_fitFrame = s_neverFrame;
+
+      for (const Entry* entry : m_current)
+      {
+        if (isEligible(*entry, triangles))
+        {
+          m_fitFrame = std::min(m_fitFrame, settledFrame(*entry));
+        }
+      }
+
+      return m_frame >= m_fitFrame;
+    }
+
+    // Keeps the bound below a changed caster's own frame
+    void noteFit(const Entry& entry)
+    {
+      // A known frame goes with a known count
+      if (m_fitFrame != s_unknownFrame && isEligible(entry, *m_mergedTriangles))
+      {
+        m_fitFrame = std::min(m_fitFrame, settledFrame(entry));
+      }
     }
 
     void mergeFitting()
@@ -264,6 +360,9 @@ namespace vke {
           triangles += entry->triangleCount;
         }
       }
+
+      forgetMergedTriangles();
+      m_mergedTriangles = triangles;
     }
 
     void unmergeAll()
@@ -272,25 +371,45 @@ namespace vke {
       {
         entry->merged = false;
       }
+
+      forgetMergedTriangles();
+      m_mergedTriangles = 0;
     }
 
-    [[nodiscard]] static bool leave(Entry& entry)
+    void unmerge(Entry& entry)
+    {
+      if (entry.merged)
+      {
+        entry.merged = false;
+        forgetMergedTriangles();
+      }
+    }
+
+    [[nodiscard]] bool leave(Entry& entry)
     {
       if (!entry.merged)
       {
         return false;
       }
 
-      entry.merged = false;
+      unmerge(entry);
       entry.restless = true;
 
       return true;
     }
 
-    [[nodiscard]] bool isEligible(const Entry& entry) const
+    [[nodiscard]] static uint64_t settledFrame(const Entry& entry)
+    {
+      return entry.stillSince + s_settleFrames;
+    }
+
+    // Everything but having settled
+    [[nodiscard]] static bool isEligible(const Entry& entry,
+                                         const uint64_t mergedTriangles)
     {
       return !entry.merged && !entry.restless && entry.castsShadows && !entry.alphaCutout && entry.shadowsEveryLight &&
-             entry.triangleCount > 0 && m_frame - entry.stillSince >= s_settleFrames && canTransform(entry.matrix);
+             entry.triangleCount > 0 && mergedTriangles + entry.triangleCount <= s_maxMergedTriangles &&
+             canTransform(entry.matrix);
     }
 
     // A build takes only finite matrices with an invertible upper 3x3; a flattened object stays its own instance
@@ -318,7 +437,17 @@ namespace vke {
     std::vector<Entry*> m_previous;
     std::vector<const void*> m_previousObjects;
 
+    static constexpr uint64_t s_unknownFrame = 0;
+    static constexpr uint64_t s_neverFrame = std::numeric_limits<uint64_t>::max();
+
+    // Of the merged casters, while known
+    std::optional<uint64_t> m_mergedTriangles;
+    // No caster can fit in a frame before this one
+    uint64_t m_fitFrame = s_unknownFrame;
+
     uint64_t m_frame = 0;
+    // The last update that was given the whole list
+    uint64_t m_listFrame = 0;
     uint64_t m_lastRebuild = 0;
     // The last in which a model had other levels than before, 0 for none
     uint64_t m_streamedFrame = 0;

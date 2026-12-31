@@ -367,7 +367,9 @@ namespace {
     checkStatements(VKE_RENDERER_3D, {
       { "Renderer3D.cpp", "object.advanceTextureScroll(m_frameTime);" },
       { "Renderer3D.cpp", "entry.textureTransform = object.getTextureTransform();" },
-      { "RayTracer.cpp", ".textureTransform = renderObject->getTextureTransform()," }
+      { "RayTracer.cpp", ".textureTransform = renderObject.getTextureTransform()," },
+      // Or the ray tracer would keep a scrolling object's mesh info as it first wrote it
+      { "RayTracer.cpp", ".always = moved || object.getTextureScroll() != glm::vec2(0.0f)" }
     });
   }
 

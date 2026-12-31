@@ -7,6 +7,7 @@
 #include "ObjectFlags.h"
 #include "RayViewClasses.h"
 #include "StaticShadowSet.h"
+#include "TracedChanges.h"
 #include "foliage/FoliageLayout.h"
 #include "utilities/TextureSlots.h"
 #include <array>
@@ -86,6 +87,17 @@ namespace vke {
 
   static_assert(sizeof(VolumeChunkInfo) == 32);
 
+  // The render objects a frame traces and what the renderer knows of them
+  struct TracedObjects {
+    std::span<RenderObject* const> objects;
+    // The TLAS instance mask of each
+    std::span<const uint32_t> instanceMasks;
+    // The alpha each is cut out below, 0 for none
+    std::span<const float> alphaCutoffs;
+    // Equal to an earlier frame's: the list, every object of it, its mask and its cutoff are what they were then
+    uint64_t version = 0;
+  };
+
   class RayTracer {
   public:
     // skyUniform is the renderer's, which it records for each view before the view is traced
@@ -99,13 +111,11 @@ namespace vke {
     // The part of ray tracing that does not depend on the view, recorded once per frame: the foliage triangles and their
     // BLAS, the static shadow BLAS when it changes, the TLAS and the barrier that orders them before the traces.
     // renderInfo gives the command buffer and the frame. False when there was nothing to trace, which leaves traceView
-    // with nothing to do. objectInstanceMasks holds the TLAS instance mask of each render object, and
-    // objectAlphaCutoffs the alpha it is cut out below (0 for none), in the same order.
+    // with nothing to do. Objects of an unchanged version are not compared, and are read only for a buffer that lacks
+    // them or when the merged casters or the light classes change.
     [[nodiscard]] bool prepare(const RenderInfo* renderInfo,
                                const std::shared_ptr<PipelineManager>& pipelineManager,
-                               std::span<RenderObject* const> renderObjects,
-                               std::span<const uint32_t> objectInstanceMasks,
-                               std::span<const float> objectAlphaCutoffs,
+                               const TracedObjects& objects,
                                const std::shared_ptr<Cloud>& cloud,
                                std::span<const TracedVolumeChunk> volumeChunks,
                                const FoliageSubmissions& foliage);
@@ -113,7 +123,11 @@ namespace vke {
     // The instance mask bits the frame's view and light classes use; before prepare
     void setInstanceBits(const RayInstanceBits bits)
     {
-      m_instanceBits = bits;
+      if (bits != m_instanceBits)
+      {
+        m_instanceBits = bits;
+        m_instanceBitsMoved = true;
+      }
     }
 
     // Merges the shadow casters that hold still into one BLAS (on by default). Turning it off releases that BLAS and
@@ -165,6 +179,9 @@ namespace vke {
     struct FrameResources {
       // Instances the TLAS buffers are sized for.
       uint32_t instanceCapacity = 0;
+      // The TracedChanges frame the objects' instances and mesh infos were last written in, 0 for a new buffer
+      uint64_t instancesWrittenAt = 0;
+      uint64_t meshInfosWrittenAt = 0;
       MappedBuffer instances;
       vk::DeviceAddress instancesAddress = 0;
 
@@ -203,9 +220,13 @@ namespace vke {
     std::shared_ptr<DescriptorSet> m_rayTracingDescriptorSet;
 
     // The texture array binding holds this many textures (PhysicalDevice::getRayTracingTextureCapacity), the same count
-    // its layout and the descriptor pool are sized with. Slots and their image infos are rebuilt every frame in first-seen
-    // order; their capacity is kept, so a frame allocates nothing. A texture past the capacity uses slot 0.
+    // its layout and the descriptor pool are sized with. The objects' slots are in first-seen order, kept while their
+    // textures are (TracedChanges), and foliage takes further ones every frame. The image infos are read anew each
+    // frame, as texture residency replaces views; capacity is kept, so a frame allocates nothing. A texture past the
+    // capacity uses slot 0.
     TextureSlots m_textureSlots;
+    // The objects' textures by slot
+    std::vector<const void*> m_tracedTextures;
     std::vector<vk::DescriptorImageInfo> m_textureImageInfos;
     bool m_warnedTextureOverflow = false;
 
@@ -224,10 +245,19 @@ namespace vke {
 
     RayInstanceBits m_instanceBits {};
 
+    // What of the traced objects changed, so that the rest is neither read nor written
+    TracedChanges m_traced;
+    bool m_instanceBitsMoved = false;
+    // The merged casters or their BLAS changed since the last TLAS build, which every instance's mask follows
+    bool m_mergedCastersMoved = false;
+
     // The still shadow casters in one world space BLAS, which only shadow rays meet (null when it holds nothing)
     bool m_mergesStaticShadows = true;
     StaticShadowSet m_staticShadowSet;
     std::vector<StaticShadowSet::Caster> m_shadowCasters;
+    std::vector<StaticShadowSet::ChangedCaster> m_changedShadowCasters;
+    // The TracedChanges frame of the set's last update, 0 for a new set
+    uint64_t m_shadowSetUpdatedAt = 0;
     // For the BLAS and its scratch, in frames that trace; the longest wait is minutes, since a still scene that never
     // fits gains nothing from another attempt
     static constexpr MemoryRetry s_newStaticShadowRetry { 240, 15360 };
@@ -246,10 +276,29 @@ namespace vke {
     std::vector<vk::AccelerationStructureBuildRangeInfoKHR> m_shadowBuildRanges;
     std::vector<uint32_t> m_shadowTriangleCounts;
 
+    // Finds the objects that changed, reading none when the version and the models' buffers did not, and gives their
+    // textures slots
+    void compareTracedObjects(const TracedObjects& objects);
+
+    // The image info of every texture the objects use
+    void refreshTextureImageInfos();
+
+    void warnTextureOverflow();
+
     // Rebuilds the static shadow BLAS in the frames where its casters change
     void updateStaticShadows(const RenderInfo* renderInfo,
                              std::span<RenderObject* const> renderObjects,
                              std::span<const uint32_t> objectInstanceMasks);
+
+    // Gives the set the casters, all when the list is not the one it last had; true when the merged ones changed
+    [[nodiscard]] bool updateStaticShadowSet(std::span<RenderObject* const> renderObjects,
+                                             std::span<const uint32_t> objectInstanceMasks);
+
+    [[nodiscard]] StaticShadowSet::Caster makeShadowCaster(RenderObject& renderObject,
+                                                           uint32_t instanceMask,
+                                                           float alphaCutoff) const;
+
+    void resetStaticShadowSet();
 
     // Whether to merge this frame: false when merging is off, or waits for memory
     [[nodiscard]] bool mergesStaticShadowsNow();
@@ -292,8 +341,7 @@ namespace vke {
 
     // Records the builds this frame needs, the TLAS last.
     void buildAccelerationStructures(const RenderInfo* renderInfo,
-                                     std::span<RenderObject* const> renderObjects,
-                                     std::span<const uint32_t> objectInstanceMasks,
+                                     const TracedObjects& objects,
                                      const std::shared_ptr<Cloud>& cloud,
                                      std::span<const TracedVolumeChunk> volumeChunks,
                                      bool tracesFoliage);
@@ -323,12 +371,12 @@ namespace vke {
                            const std::shared_ptr<Cloud>& cloud,
                            std::span<const TracedVolumeChunk> volumeChunks,
                            bool tracesFoliage,
-                           uint32_t currentFrame) const;
+                           uint32_t currentFrame);
 
-    // The render objects' instances, the first in the TLAS
-    void populateObjectInstances(vk::AccelerationStructureInstanceKHR* instances,
+    // The render objects' instances, the first in the TLAS: those the frame's buffer lacks
+    void populateObjectInstances(FrameResources& frame,
                                  std::span<RenderObject* const> renderObjects,
-                                 std::span<const uint32_t> objectInstanceMasks) const;
+                                 std::span<const uint32_t> objectInstanceMasks);
 
     // The mask's low bits are the view classes that see the instance and its high ones the light classes it shadows
     // (RayViewClasses.h)
@@ -349,6 +397,9 @@ namespace vke {
 
     void updateMeshInfos(FrameResources& frame,
                          std::span<RenderObject* const> renderObjects);
+
+    [[nodiscard]] MeshInfo makeMeshInfo(const RenderObject& renderObject,
+                                        uint32_t objectIndex) const;
 
     // The index of the palette among this frame's, adding it when there is room
     [[nodiscard]] uint32_t getVolumePaletteIndex(const VolumePalette* palette);

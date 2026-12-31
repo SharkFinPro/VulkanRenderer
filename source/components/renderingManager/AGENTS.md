@@ -16,8 +16,8 @@ Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.m
   after that point.
 - `parallelRanges` loops (`writeSubmissionSlot`) write only their own slot and its object; shared or ordered work
   follows.
-- A slot's entry, key and bounds are recomputed only when it changed: inputs beyond the object's setters go in
-  `SlotState` (`SlotChanges.h`).
+- A slot's entry, key and bounds, and a traced object's data, are recomputed only when changed: inputs beyond the
+  object's setters go in `SlotState` (`SlotChanges.h`) and `TracedState` or `Input::always` (`TracedChanges.h`).
 - Views share the frame's per-frame buffers, so a uniform that depends on the camera is written per view by command
   (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording, and any other
   host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
@@ -44,9 +44,8 @@ Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.m
 - All frame synchronization goes through `FrameScheduler`: one timeline semaphore; binary semaphores only for WSI
   acquire/present. Barriers are Synchronization2 through `CommandBuffer::pipelineBarrier`.
 - Mouse picking never waits on the GPU: the readback is read when its frame-in-flight slot comes around again. Keep
-  pick request bookkeeping in the header-only `PickRequests.h` (headless test `pickRequests`), and draw-run building
-  in `DrawRun.cpp` (headless test `drawRuns`), free of Vulkan. So is which casters the ray tracer's static shadow BLAS
-  holds (`StaticShadowSet.h`, headless test `staticShadowSet`).
+  pick request bookkeeping in `PickRequests.h` (headless test `pickRequests`), draw-run building in `DrawRun.cpp`
+  (`drawRuns`) and the static shadow BLAS's casters in `StaticShadowSet.h` (`staticShadowSet`), all free of Vulkan.
 - `RenderingManager`, `Renderer2D`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class
   that owns Vulkan objects and that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D`
   member that owns Vulkan objects goes in its `destroyVulkanObjects()` in reverse order of creation.

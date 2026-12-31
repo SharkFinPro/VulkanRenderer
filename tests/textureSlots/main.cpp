@@ -159,12 +159,58 @@ namespace {
           "a null key is an ordinary key");
   }
 
+  // A truncated table must answer as one that was only ever given the keys it kept
+  void checkTruncate()
+  {
+    constexpr uint32_t capacity = 64;
+    constexpr size_t keys = 200;
+
+    int mismatches = 0;
+
+    for (size_t kept = 0; kept <= capacity; ++kept)
+    {
+      vke::TextureSlots truncated;
+      vke::TextureSlots rebuilt;
+      truncated.reserve(capacity);
+      rebuilt.reserve(capacity);
+
+      // Fuller than it holds, so that probe chains collide and some lookups overflow
+      for (size_t i = 0; i < capacity + 5; ++i)
+      {
+        static_cast<void>(truncated.assign(texture(i * 37 % keys)));
+      }
+
+      truncated.truncate(static_cast<uint32_t>(kept));
+
+      for (size_t i = 0; i < kept; ++i)
+      {
+        static_cast<void>(rebuilt.assign(texture(i * 37 % keys)));
+      }
+
+      mismatches += truncated.size() == rebuilt.size() ? 0 : 1;
+      mismatches += kept < capacity && truncated.overflowCount() != 0 ? 1 : 0;
+
+      // The kept keys first, then new ones in an order of their own
+      for (size_t i = 0; i < kept + keys; ++i)
+      {
+        const void* key = texture(i < kept ? i * 37 % keys : (i - kept) * 91 % keys);
+        const auto a = truncated.assign(key);
+        const auto b = rebuilt.assign(key);
+
+        mismatches += a.slot == b.slot && a.added == b.added && a.overflowed == b.overflowed ? 0 : 1;
+      }
+    }
+
+    check(mismatches == 0, "a truncated table answers as one rebuilt from the keys it kept");
+  }
+
 } // namespace
 
 int main()
 {
   checkCapacity();
   checkSlotsInOrder();
+  checkTruncate();
   checkOverflow();
   checkClear();
   checkLargeScene();

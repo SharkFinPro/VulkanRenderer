@@ -102,6 +102,24 @@ namespace vke {
       return { .slot = slot, .added = true };
     }
 
+    // Drops the slots assigned after the first count, the newest first: with linear probing that leaves the chain of
+    // every older key whole. The lookups that found the slots full came after all of them.
+    void truncate(const uint32_t count)
+    {
+      if (count >= m_used.size())
+      {
+        return;
+      }
+
+      while (m_used.size() > count)
+      {
+        m_buckets[m_used.back()] = Bucket{};
+        m_used.pop_back();
+      }
+
+      m_overflowCount = 0;
+    }
+
     // Slots taken since the last clear
     [[nodiscard]] uint32_t size() const
     {

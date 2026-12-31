@@ -363,6 +363,10 @@ add_subdirectory(textureSlots)
 add_test(NAME textureSlots COMMAND textureSlots)
 add_dependencies(build_all textureSlots)
 
+add_subdirectory(tracedChanges)
+add_test(NAME tracedChanges COMMAND tracedChanges)
+add_dependencies(build_all tracedChanges)
+
 add_subdirectory(shutdownRegistry)
 add_test(NAME shutdownRegistry COMMAND shutdownRegistry)
 add_dependencies(build_all shutdownRegistry)
