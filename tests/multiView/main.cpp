@@ -2,6 +2,7 @@
 #include "../common/testConfig.h"
 #include "applicationInput.h"
 #include "applicationView.h"
+#include "litScene.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Model.h>
 #include <source/components/assets/objects/RenderObject.h>
@@ -38,9 +39,11 @@
 // it destroys the last and then the first view (the Scene View) by passing destroyView the live list's own entry, and
 // exits non-zero if another view than that one changed.
 //
-// --preview adds a "Preview" view with a camera of its own, docked on the right. It shows one cube the other views do
-// not, and none of the scene's cubes: the scene is submitted to every view but the preview and the cube to the preview
-// alone (view masks). --no-masks submits everything to every view, the control to compare it with.
+// --preview adds a "Preview" view with a camera of its own, docked on the right, without the grid. It shows one cube and
+// a light the other views do not, and none of the scene's cubes or lights: those are submitted to every view but the
+// preview and the preview's to the preview alone (view masks). The cube stands between the scene's light and a scene
+// cube, so --no-masks, which submits everything to every view as the control to compare with, shows it casting a
+// shadow there and lit by both lights. --lit adds a floor, a sword fern and fog to every view (litScene.h).
 //
 // --application-view adds an on request view the app places in a panel of its own (applicationView.h) in place of the
 // views panel. With --script it checks how many frames render it through requests, hiding, resizing and sample count
@@ -56,6 +59,7 @@ namespace {
     bool preview = false;
     bool noMasks = false;
     bool applicationView = false;
+    bool lit = false;
   };
 
   Options parseOptions(const int argc,
@@ -73,6 +77,7 @@ namespace {
       options.preview = options.preview || arg == "--preview";
       options.noMasks = options.noMasks || arg == "--no-masks";
       options.applicationView = options.applicationView || arg == "--application-view";
+      options.lit = options.lit || arg == "--lit";
     }
 
     return options;
@@ -88,15 +93,16 @@ namespace {
     bool docked = false;
   };
 
-  // The view and the one object only it draws
+  // The view, and the one object and light only it draws
   struct Preview {
     std::shared_ptr<vke::View> view;
     std::shared_ptr<vke::RenderObject> object;
+    std::shared_ptr<vke::Light> light;
     bool hovered = false;
     bool docked = false;
   };
 
-  // The views the scene's cubes and the preview's cube are submitted to
+  // The views the scene's cubes and lights and the preview's are submitted to
   struct SubmissionMasks {
     vke::ViewMask scene;
     vke::ViewMask preview;
@@ -409,21 +415,26 @@ namespace {
   }
 
   // The preview: a camera of its own, placed so the scene's cubes would show behind its cube if masks were ignored, and
-  // the cube between the main camera (at z = -8) and the scene's cubes, so the Scene View would show it too
-  Preview createPreview(const vke::VulkanEngine& renderer)
+  // the cube on the line from the scene's light to the scene's first cube, in sight of the main camera too
+  Preview createPreview(const vke::VulkanEngine& renderer,
+                        const bool drawsGrid)
   {
     const auto assets = renderer.getAssetManager();
 
     const auto object = assets->loadRenderObject(assets->loadTexture("assets/textures/texture.jpg"),
                                                  assets->loadTexture("assets/textures/blank_specular.png"),
                                                  assets->loadModel("assets/models/cube.obj"));
-    object->setPosition({ 0.0f, -1.0f, -4.5f });
+    object->setPosition({ 0.0f, -2.4f, -2.4f });
 
     const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{
-      .position = { 0.0f, -1.0f, -11.0f }
+      .position = { 0.0f, -2.4f, -9.0f }
     });
 
-    return { renderer.getRenderingManager()->createView({ .name = "Preview", .camera = camera }), object };
+    const auto light = renderer.getLightingManager()->createPointLight({ 4.0f, -5.0f, -6.0f }, { 1.0f, 0.7f, 0.4f },
+                                                                       0.15f, 0.8f);
+
+    return { renderer.getRenderingManager()->createView({ .name = "Preview", .camera = camera, .drawsGrid = drawsGrid }),
+             object, light };
   }
 
   void dockPreview(const vke::VulkanEngine& renderer,
@@ -469,7 +480,7 @@ namespace {
 
     for (const auto& light : lights)
     {
-      renderer.getLightingManager()->renderLight(light);
+      renderer.getLightingManager()->renderLight(light, viewMask);
     }
   }
 
@@ -490,6 +501,7 @@ namespace {
     }
 
     r3d->renderObject(preview->object, vke::PipelineType::object, &preview->hovered, viewMask);
+    renderer.getLightingManager()->renderLight(preview->light, viewMask);
   }
 
   [[nodiscard]] vke::EngineConfig createConfig(const Options& options)
@@ -592,7 +604,7 @@ namespace {
 
     if (options.preview)
     {
-      preview = createPreview(renderer);
+      preview = createPreview(renderer, options.noMasks);
     }
 
     std::optional<ApplicationView> applicationView;
@@ -601,6 +613,17 @@ namespace {
     if (options.applicationView)
     {
       applicationView.emplace(renderer, mainView, objects.front().object, options.script);
+    }
+
+    // Both lights above the floor, placed so that each view sees the shadow its own light casts there
+    std::optional<LitScene> litScene;
+
+    if (options.lit && preview)
+    {
+      litScene = createLitScene(renderer);
+      lights.front()->setPosition({ 0.0f, 6.0f, -6.0f });
+      preview->light = renderer.getLightingManager()->createPointLight({ 1.5f, 4.0f, -4.0f }, { 1.0f, 0.7f, 0.4f },
+                                                                       0.15f, 0.8f);
     }
 
     const SubmissionMasks masks = chooseMasks(options, preview);
@@ -623,6 +646,11 @@ namespace {
       submitScene(renderer, objects, lights, options.script, masks.scene);
 
       submitPreview(renderer, preview, masks.preview);
+
+      if (litScene)
+      {
+        submitLitScene(renderer, *litScene);
+      }
 
       renderer.render();
 

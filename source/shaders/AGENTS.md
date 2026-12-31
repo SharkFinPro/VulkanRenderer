@@ -12,7 +12,8 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
   - `Lighting.glsl` light and shadow structs <-> `lighting/lights/LightUniforms.h` (`lightLayout`);
     `lightAttenuation` and `softLightAttenuation` <-> `LightRange.h` (`lightRange`);
     `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`).
-    `foliage/FoliageShading.glsl` repeats `SceneLighting.glsl`'s camera block
+    `foliage/FoliageShading.glsl`, `Smoke.vert` and `rayTracing/HitLights.glsl` repeat
+    `SceneLighting.glsl`'s camera block
   - `LightShading.glsl` is GLSL that also compiles as C++ (`lightShading`): `vec3` and `float` functions
     only, with no swizzles, `inout`, `layout` or resources. Phong surface shading applies a light's color and attenuation
     only in its `combineLight`
@@ -65,12 +66,10 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
   by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike (and `ObjectMaterial.glsl` and
   `VolumeSurfaceMaterial.glsl` by the forward and G-buffer shaders). Keep them shared, as
   [foliage](../../docs/architecture/foliage.md) is.
-- A TLAS instance mask is bit 7 (0x80, `rayTracing/InstanceMasks.glsl`, `s_shadowCasterInstanceMask`) for a shadow
-  caster and bits 0..6 (0x7F) for the view classes that see it. Shadow rays and ray queries use `shadowCasterMask`; a
-  view's primary rays use the camera block's `cullMask` and every other ray traces with `payload.cullMask`
-  (`rayTracing/RayPayload.glsl`, the one declaration of the payload). The `viewMasks` check compares the constant.
-  A caster in the static shadow BLAS is the exception: that BLAS's instance has only bit 7, and the caster's
-  own instance only its view bits ([rendering.md](../../docs/architecture/rendering.md#ray-tracing)).
+- A TLAS instance mask holds view class bits from 0 up and light class bits from 7 down
+  ([rendering.md](../../docs/architecture/rendering.md#view-masks), `RayViewClasses.h`). A view's primary rays use the
+  camera block's `cullMask`, a shadow ray its light's `shadowCullMaskOf`, and every other ray `payload.cullMask`
+  (`rayTracing/RayPayload.glsl`, the one declaration of the payload). Read `shadowMapIndex` through `shadowMapOf`.
 - Rays are not forced opaque (`gl_RayFlagsOpaqueEXT`): any hit runs for foliage and cut-out objects, and every
   other TLAS instance is `eForceOpaque`. A `traceRayEXT` that can run one passes a `RayPayload`.
 - **Ray recursion.** `rayTracing/RayRecursion.glsl` holds the one limit the pipeline requests (`RayRecursion.h`),

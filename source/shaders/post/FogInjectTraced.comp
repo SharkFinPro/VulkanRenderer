@@ -18,7 +18,6 @@
 #include "../common/LightWalk.glsl"
 #define FOG_SET 2
 #include "Fog.glsl"
-#include "../rayTracing/InstanceMasks.glsl"
 #include "../rayTracing/RayCone.glsl"
 #include "../rayTracing/RayRecursion.glsl"
 #include "../rayTracing/HitGeometry.glsl"
@@ -33,19 +32,27 @@ layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 
 float fogPointLightLit(int i, vec3 position, vec3 toLight, float lightDistance)
 {
-  return pointLights[i].shadowMapIndex != noShadowsIndex && isOccluded(1, position, toLight, lightDistance) ? 0.0 : 1.0;
+  const int shadow = pointLights[i].shadowMapIndex;
+
+  return shadowMapOf(shadow) != noShadowsIndex &&
+         isOccluded(1, shadowCullMaskOf(shadow), position, toLight, lightDistance) ? 0.0 : 1.0;
 }
 
 float fogSpotLightLit(int i, vec3 position, vec3 toLight, float lightDistance)
 {
-  return spotLights[i].shadowMapIndex != noShadowsIndex && isOccluded(1, position, toLight, lightDistance) ? 0.0 : 1.0;
+  const int shadow = spotLights[i].shadowMapIndex;
+
+  return shadowMapOf(shadow) != noShadowsIndex &&
+         isOccluded(1, shadowCullMaskOf(shadow), position, toLight, lightDistance) ? 0.0 : 1.0;
 }
 
 // fog.ambient.w is 0 where the view turned its directional shadows off
 float fogDirectionalLightLit(int i, vec3 position, vec3 toLight)
 {
-  return fog.ambient.w != 0.0 && directionalLights[i].shadowMapIndex != noShadowsIndex &&
-         isOccludedAlongDirection(1, position, toLight) ? 0.0 : 1.0;
+  const int shadow = directionalLights[i].shadowMapIndex;
+
+  return fog.ambient.w != 0.0 && shadowMapOf(shadow) != noShadowsIndex &&
+         isOccludedAlongDirection(1, shadowCullMaskOf(shadow), position, toLight) ? 0.0 : 1.0;
 }
 
 #include "FogInject.glsl"

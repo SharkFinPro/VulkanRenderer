@@ -108,6 +108,7 @@ namespace {
     check(RayQueryFeatures { .manyLights = true }.bits() == 8u, "many lights is constant 3");
     check(RayQueryFeatures { .twoSided = true }.bits() == 16u, "two-sided is constant 4");
     check(RayQueryFeatures { .alphaCutouts = true }.bits() == 32u, "alpha cutouts is constant 5");
+    check(RayQueryFeatures { .maskedLights = true }.bits() == 64u, "masked lights is constant 6");
   }
 
   void checkReachableFeatures()
@@ -115,13 +116,16 @@ namespace {
     using vke::reachableRayQueryFeatures;
 
     const RayQueryFeatures own { .foliage = true, .manyLights = true };
-    check(reachableRayQueryFeatures(own, true, true, true, true) == own, "views told apart hold only their own");
-    check(reachableRayQueryFeatures(own, false, false, false, false) == own, "nothing traced adds nothing");
+    check(reachableRayQueryFeatures(own, true, true, true, true, false) == own, "views told apart hold only their own");
+    check(reachableRayQueryFeatures(own, false, false, false, false, false) == own, "nothing traced adds nothing");
 
-    const auto shared = reachableRayQueryFeatures(own, false, true, true, true);
+    const auto shared = reachableRayQueryFeatures(own, false, true, true, true, false);
     check(shared == RayQueryFeatures { .glass = true, .foliage = true, .volume = true, .manyLights = true,
                                        .twoSided = true },
           "views sharing a class hold every traced glass, volume surface and two-sided object");
+
+    check(reachableRayQueryFeatures(own, true, false, false, false, true).maskedLights,
+          "a view with a light left out holds the view test");
   }
 
   void checkDescriptions()

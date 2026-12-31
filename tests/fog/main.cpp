@@ -419,9 +419,10 @@ namespace {
     const std::string comp = readFile(VKE_FOG_INJECT_TRACED_COMP);
 
     check(contains(comp, "#include \"FogInject.glsl\""), "the traced inject includes the shared body");
-    check(contains(comp, "shadowMapIndex != noShadowsIndex"), "a light that casts no shadows traces no ray");
-    check(contains(comp, "isOccluded(1, position, toLight, lightDistance)")
-          && contains(comp, "isOccludedAlongDirection(1, position, toLight)"), "shadow ray queries");
+    check(contains(comp, "shadowMapOf(shadow) != noShadowsIndex"), "a light that casts no shadows traces no ray");
+    check(contains(comp, "isOccluded(1, shadowCullMaskOf(shadow), position, toLight, lightDistance)")
+          && contains(comp, "isOccludedAlongDirection(1, shadowCullMaskOf(shadow), position, toLight)"),
+          "shadow ray queries");
     check(contains(comp, "fog.ambient.w != 0.0"), "a view without directional shadows has none in its fog");
     check(!contains(comp, "ShadowMaps[") && !contains(comp, "LightShadow("), "no shadow map is read");
   }

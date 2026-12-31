@@ -493,7 +493,7 @@ namespace vke {
       const glm::mat4 modelMatrix = glm::scale(glm::translate(glm::mat4(1.0f), cloud->getTranslation()), cloud->getScale());
 
       // No shadow ray meets the cloud: the receivers march its density instead (rayTracing/CloudShadow.glsl)
-      instances[instanceIndex] = makeInstance(modelMatrix, cloud->getBLAS(), instanceIndex, 1, s_allViewClassesMask,
+      instances[instanceIndex] = makeInstance(modelMatrix, cloud->getBLAS(), instanceIndex, 1, m_instanceBits.views,
                                               opaque);
 
       ++instanceIndex;
@@ -503,16 +503,18 @@ namespace vke {
     // traced shadows, as it casts no shadow maps in raster.
     if (tracesFoliage)
     {
-      instances[instanceIndex] = makeInstance(glm::mat4(1.0f), m_foliageTracer->getBLAS(currentFrame), 0, 3, s_allViewClassesMask,
+      instances[instanceIndex] = makeInstance(glm::mat4(1.0f), m_foliageTracer->getBLAS(currentFrame), 0, 3,
+                                              m_instanceBits.views,
                                               vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable);
 
       ++instanceIndex;
     }
 
-    // Already in world space. No view's rays carry its only mask bit, so nothing reads a hit on it.
+    // Already in world space, and only casters that shadow every light. No view's rays carry its mask bits, so nothing
+    // reads a hit on it.
     if (*m_staticShadowBlas)
     {
-      instances[instanceIndex] = makeInstance(glm::mat4(1.0f), *m_staticShadowBlas, 0, 0, s_shadowCasterInstanceMask,
+      instances[instanceIndex] = makeInstance(glm::mat4(1.0f), *m_staticShadowBlas, 0, 0, m_instanceBits.lights,
                                               opaque);
     }
   }
@@ -533,7 +535,7 @@ namespace vke {
 
         // A merged caster casts its shadows from the static shadow BLAS instead
         const uint32_t mask = isStaticShadowCaster(i)
-          ? objectInstanceMasks[i] & ~s_shadowCasterInstanceMask
+          ? objectInstanceMasks[i] & ~m_instanceBits.lights
           : objectInstanceMasks[i];
 
         // Only a cut-out object's hits are candidates, which the any hit shader and the ray queries test against its
@@ -614,7 +616,9 @@ namespace vke {
         .matrix = renderObject->getModelMatrix(),
         .triangleCount = renderObject->getModel()->getTracedTriangleCount(),
         .castsShadows = (objectInstanceMasks[i] & s_shadowCasterInstanceMask) != 0,
-        .alphaCutout = m_objectAlphaCutoffs[i] > 0.0f
+        .alphaCutout = m_objectAlphaCutoffs[i] > 0.0f,
+        // The merged BLAS is one instance, with every light class's bit
+        .shadowsEveryLight = (objectInstanceMasks[i] & m_instanceBits.lights) == m_instanceBits.lights
       });
     }
 

@@ -33,11 +33,11 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   no shadow, before a wall under a point light, `--twice` also submits every object with the `object` pipeline, and
   `--outline-icon` outlines the ring icon every frame. `--render-scale F` renders below the shown size, `--batch`
   submits through `renderObjects`; `--pick-check` checks picks at cursors it sets, then exits.
-- `multiView`: the reference for runtime views. A "Scene View" with the engine camera, and a "Views" panel that adds
-  and removes views with cameras of their own; hovering an object outlines it. `--main-window` fills the main window
-  with one view, `--script` adds, removes and resizes views, prints the "Views" span, exits (~320 frames).
-  `--preview` docks a view that alone draws one cube (view masks; `--no-masks` is the control). `--application-view`
-  places an on request view with `drawImage`; `--script` then checks it and its input.
+- `multiView`: the reference for runtime views: a "Scene View" with the engine camera, and a "Views" panel that adds
+  and removes views with cameras of their own; hover outlines an object. `--main-window` fills the main window
+  with one view, `--script` adds, removes and resizes views, prints the "Views" span and exits.
+  `--preview` docks a view with its own cube and light (`--no-masks` is the control; `--lit` adds floor, fern, fog).
+  `--application-view` places a view with `drawImage`; `--script` checks it.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,

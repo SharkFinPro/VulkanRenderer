@@ -193,16 +193,39 @@ namespace {
 
     return checkStruct(source, "PointLight",
                        { { VKE_FIELD(P, position), VKE_FIELD(P, range), VKE_FIELD(P, color), VKE_FIELD(P, shadowMapIndex),
-                           VKE_FIELD(P, ambient), VKE_FIELD(P, diffuse), VKE_FIELD(P, specular), VKE_FIELD(P, padding),
+                           VKE_FIELD(P, ambient), VKE_FIELD(P, diffuse), VKE_FIELD(P, specular), VKE_FIELD(P, viewMask),
                            VKE_FIELD(P, tailPadding) }, sizeof(P) })
          + checkStruct(source, "SpotLight",
                        { { VKE_FIELD(S, position), VKE_FIELD(S, range), VKE_FIELD(S, color), VKE_FIELD(S, shadowMapIndex),
                            VKE_FIELD(S, direction), VKE_FIELD(S, coneAngle), VKE_FIELD(S, ambient),
-                           VKE_FIELD(S, diffuse), VKE_FIELD(S, specular), VKE_FIELD(S, padding) }, sizeof(S) })
+                           VKE_FIELD(S, diffuse), VKE_FIELD(S, specular), VKE_FIELD(S, viewMask) }, sizeof(S) })
          + checkStruct(source, "DirectionalLight",
-                       { { VKE_FIELD(D, direction), VKE_FIELD(D, padding), VKE_FIELD(D, color),
+                       { { VKE_FIELD(D, direction), VKE_FIELD(D, viewMask), VKE_FIELD(D, color),
                            VKE_FIELD(D, shadowMapIndex), VKE_FIELD(D, ambient), VKE_FIELD(D, diffuse),
                            VKE_FIELD(D, specular), VKE_FIELD(D, padding2), VKE_FIELD(D, tailPadding) }, sizeof(D) });
+  }
+
+  // The shaders unpack shadowMapIndex with these two bit ranges (packShadowIndex)
+  int checkShadowIndexPacking(const std::string& source)
+  {
+    int failures = 0;
+
+    failures += source.find("return bitfieldExtract(shadowMapIndex, 0, 16);") == std::string::npos;
+    failures += source.find("return bitfieldExtract(uint(shadowMapIndex), 16, 8);") == std::string::npos;
+
+    for (const int32_t map : { 0, 15, -1, -2 })
+    {
+      const int32_t packed = vke::packShadowIndex(map, 0xA0u);
+      failures += static_cast<int16_t>(packed & 0xFFFF) != map;
+      failures += ((static_cast<uint32_t>(packed) >> 16u) & 0xFFu) != 0xA0u;
+    }
+
+    if (failures != 0)
+    {
+      std::cout << "FAIL: shadowMapIndex packing\n";
+    }
+
+    return failures;
   }
 
   int checkShadowEntries(const std::string& source)
@@ -238,17 +261,17 @@ namespace {
     return 1;
   }
 
-  // The block recorded for each view, whose last word tells the shaders where its light tiles start, as each of the
-  // includes that declare it has it
+  // The block recorded for each view, as each of the shaders that declare it has it
   int checkViewDeclarations()
   {
     using C = vke::CameraUniform;
 
     const Layout camera { { VKE_FIELD(C, position), VKE_FIELD(C, lightTileBase), VKE_FIELD(C, shadowFilterSamples),
-                            VKE_FIELD(C, specularHighlights), VKE_FIELD(C, padding) }, sizeof(C) };
+                            VKE_FIELD(C, specularHighlights), VKE_FIELD(C, viewMask), VKE_FIELD(C, padding) },
+                          sizeof(C) };
     int failures = 0;
 
-    for (const char* path : { VKE_SCENE_LIGHTING_GLSL, VKE_FOLIAGE_SHADING_GLSL })
+    for (const char* path : { VKE_SCENE_LIGHTING_GLSL, VKE_FOLIAGE_SHADING_GLSL, VKE_SMOKE_VERT })
     {
       const Layout actual = parseLayout(readFile(path), "uniform Camera {");
 
@@ -257,6 +280,14 @@ namespace {
         std::cerr << "FAIL: the camera block of " << path << " does not match\n";
         ++failures;
       }
+    }
+
+    const Layout hit = parseLayout(readFile(VKE_HIT_LIGHTS_GLSL), "uniform ViewCamera {");
+
+    if (hit.fields != camera.fields || hit.size != camera.size)
+    {
+      std::cerr << "FAIL: the camera block of the hit shaders does not match\n";
+      ++failures;
     }
 
     // The lighting set's binding of the light tile buffer (LightingManager.cpp)
@@ -314,10 +345,11 @@ int main()
     return EXIT_FAILURE;
   }
 
-  const int failures = checkLightEntries(source) + checkShadowEntries(source) + checkMetadataDeclarations() +
+  const int failures = checkLightEntries(source) + checkShadowIndexPacking(source) + checkShadowEntries(source) +
+                       checkMetadataDeclarations() +
                        checkViewDeclarations() + checkCullCount();
 
-  std::cout << 13 - failures << "/13 light layouts match\n";
+  std::cout << 15 - failures << "/15 light layouts match\n";
 
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

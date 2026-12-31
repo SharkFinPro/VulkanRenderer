@@ -94,7 +94,7 @@ namespace vke {
     // directional lights' cascades with their lists, and the picking lists are built once against the view at pickingView.
     // The lists are culled against the view they are drawn from (see the member comments), so the lights must already be
     // submitted. A view's lists, and the picking lists, leave out the submissions whose view mask does not include the
-    // view; the shadow lists and the TLAS's shadow bit take every submission.
+    // view; the shadow lists and the TLAS's light bits go by each light's mask (shadowsLight).
     // Everything is written before the first pass records, since the buffers must not be replaced afterwards. Call once
     // per frame, after the frame's command buffer slot is known to be free and before the first pass that draws objects.
     // views is not empty. When rayTraced (which shadows with rays, the fog too) no view has a cascade fitted or a
@@ -286,7 +286,8 @@ namespace vke {
 
     [[nodiscard]] std::shared_ptr<MousePicker> getMousePicker() const;
 
-    // Drawn only in the views viewMask includes (also picked and outlined only there); it casts shadows into every view.
+    // Drawn only in the views viewMask includes (also picked and outlined only there); it casts shadows by the lights'
+    // view masks.
     // A null mousePicked submits it without a flag, not pickable by it.
     // pipelineType is one of bumpyCurtain, crosses, curtain, cubeMap, ellipticalDots, magnifyWhirlMosaic,
     // noisyEllipticalDots, object, texturedPlane or snake (isObjectPipeline); any other throws std::invalid_argument.
@@ -414,7 +415,7 @@ namespace vke {
     // pass, or traced (every displayed chunk, off-screen ones included) with ray tracing on. Chunks outside the view each list is drawn from are
     // skipped. A non-null mousePicked makes the surface pickable and is set as renderObject's flag is, reporting a frame
     // rendered a few frames earlier; read the outcome through getPickResult(). Without a flag the surface is not
-    // pickable. Drawn only in the views viewMask includes; it casts shadows into every view.
+    // pickable. Drawn only in the views viewMask includes; it casts shadows by the lights' view masks.
     void renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
                              const glm::mat4& modelMatrix,
                              bool* mousePicked = nullptr,
@@ -489,10 +490,12 @@ namespace vke {
     std::vector<uint32_t> m_rayTracedInstanceMasks;
     std::vector<ViewMask> m_viewMaskScratch;
     std::vector<ViewMask> m_submissionMaskScratch;
+    std::vector<ViewMask> m_lightMaskScratch;
 
     // Which rendered views see what the TLAS holds, assigned by every updateSceneData that ray traces
     RayViewClasses m_rayViewClasses;
     bool m_warnedAboutViewClasses = false;
+    bool m_warnedAboutLightClasses = false;
     // Whether each view's rays hit only what its view mask includes, as of the last assignRayViewClasses
     bool m_viewClassesExact = true;
 
@@ -548,6 +551,9 @@ namespace vke {
 
     // Scratch: the slots within the current point light's shadow range
     std::vector<uint32_t> m_shadowCandidates;
+
+    // Per scene entry slot, the views its object is drawn in; only filled while a light leaves a view out
+    std::vector<ViewMask> m_casterViewMasks;
 
     // One list per spot light with a shadow map, in the order of getShadowedSpotLights. Only the first
     // m_spotShadowCount are current; the rest are kept so that their storage is reused.
@@ -710,7 +716,7 @@ namespace vke {
     };
 
     // The filter and the view the list is for: a draw whose mask does not include the view is left out. The shadow
-    // filter ignores the view, as shadows do.
+    // filter takes a light's mask as the view (shadowsLight).
     struct VolumeSelection {
       VolumeFilter filter = VolumeFilter::all;
       ViewMask view;
@@ -822,7 +828,11 @@ namespace vke {
     // Whether anything renderViewOnly or renderBlended draws in the view this frame tests depth: view-only objects,
     // smoke, particle systems, tested or x-ray lines, the grid. Keep in step with both: a depth-tested draw added there
     // must be counted here
-    [[nodiscard]] bool viewOnlyDrawsTestDepth(const ViewDrawLists& lists) const;
+    [[nodiscard]] bool viewOnlyDrawsTestDepth(const ViewDrawLists& lists,
+                                              const RenderInfo& view) const;
+
+    // The renderer draws the grid and the view shows it
+    [[nodiscard]] bool showsGrid(const RenderInfo& view) const;
 
     // Whether a particle system submission or a tested or x-ray line is drawn in the view
     [[nodiscard]] bool particlesDrawIn(ViewMask view) const;
@@ -830,7 +840,9 @@ namespace vke {
     [[nodiscard]] bool testedLinesDrawIn(ViewMask view) const;
 
     // Tells the views apart for the TLAS by what this frame submitted, and warns once when there are too many classes
-    void assignRayViewClasses(std::span<const RenderInfo> views);
+    void assignRayViewClasses(std::span<const RenderInfo> views,
+                              LightingManager& lightingManager,
+                              uint32_t currentFrame);
 
     void renderLinesAndGrid(const RenderInfo* renderInfo,
                             const std::shared_ptr<PipelineManager>& pipelineManager) const;
@@ -966,8 +978,15 @@ namespace vke {
                                                uint32_t offset,
                                                const LightingManager& lightingManager);
 
-    // The world box of everything that casts shadows, which the cascades' depth ranges reach back to
-    [[nodiscard]] AABB computeCasterBounds() const;
+    // The world box of everything that shadows a light of this mask, which its cascades' depth ranges reach back to
+    [[nodiscard]] AABB computeCasterBounds(ViewMask lightMask = {}) const;
+
+    // Fills m_casterViewMasks, for a frame with a shadowed light whose mask leaves a view out
+    void gatherCasterViewMasks();
+
+    // Whether the slot's object shadows a light of this mask (shadowsLight)
+    [[nodiscard]] bool castsInto(uint32_t slot,
+                                 ViewMask lightMask) const;
 
     // Fits the cascades of each directional light with a shadow map to the view's camera, then builds each cascade's lists,
     // into the view's lists

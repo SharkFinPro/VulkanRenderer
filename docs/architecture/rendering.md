@@ -15,7 +15,8 @@ and update it in the same change when that behavior moves. Mouse picking has its
   `RenderingManager::createView` and destroys them with `destroyView`, between frames; the engine creates none. An
   editor creates one per panel, a game one that fills the window. `ViewConfig` holds the name (unique among live views;
   the ImGui window title), the presentation, an optional `Camera` the engine drives, the projection, whether it draws
-  [directional shadows](lighting-and-shadows.md#shadow-quality) and whether `Renderer2D` draws over it. `ViewRules.h`
+  [directional shadows](lighting-and-shadows.md#shadow-quality), whether it draws the grid while the renderer's own
+  setting has one (`ViewConfig::drawsGrid`, `View::setDrawsGrid`) and whether `Renderer2D` draws over it. `ViewRules.h`
   holds the checks that need no Vulkan (headless test `viewRules`). At most 32 views are live at once. Each holds a
   slot, and `View::getViewMask()` is the `ViewMask` naming it alone, which limits a submission to chosen views ([View
   masks](#view-masks)).
@@ -740,7 +741,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   the outline mask by mask value then model, opaque outlines first and then the alpha-tested ones by mask value,
   material and model (so where outlines of different colors overlap, an alpha-tested one is drawn over an opaque one).
 - A view's pipeline, volume surface and outline lists, and the picking lists, leave out the submissions whose view mask
-  does not include that view ([View masks](#view-masks)); the shadow lists take every submission.
+  does not include that view; the shadow lists go by the light's mask instead ([View masks](#view-masks)).
 - The lists are culled against the view they are drawn from, using each submission's world bounds (`Model::getBounds`
   under the model matrix, computed with the object table): scene and outline lists against the camera, picking lists
   against the pixels around the cursor alone; the list of each spot light with a shadow map and each directional light
@@ -760,9 +761,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 
 - A submission is drawn in every view unless the application gives it a `ViewMask` (`ViewMask.h`, header-only, headless
   test `viewMasks`): the last parameter of `renderObject`, `renderPickableObject`, `renderOutline`,
-  `renderVolumeSurface`, `renderParticleSystem`, `renderLine` and `renderAxes`, and `DebugStyle::viewMask` for the
-  shapes. A default mask
-  includes every view, so a caller that passes none is unchanged. A mask is a set of 32 view slots: `RenderingManager`
+  `renderVolumeSurface`, `renderParticleSystem`, `renderLine` and `renderAxes`, `LightingManager::renderLight`, and
+  `DebugStyle::viewMask` for the shapes. A default mask includes every view, so a caller that passes none is unchanged. A mask is a set of 32 view slots: `RenderingManager`
   gives each new view the lowest slot no live view holds (`chooseViewSlot`), `View::getViewMask()` names it alone, and
   `ViewMask::all().without(mask)` and `|` build the rest. A destroyed view's slot is reused by a later view, so don't
   keep its mask; `destroyView` takes it out of the masks of the lines kept for a lifetime (`Renderer3D::forgetView`),
@@ -773,19 +773,36 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   `LineInstance::viewMask` and `Line.vert` rejects the ones the view's `RenderInfo::viewMask` (a push constant) does not
   include, so a timed line keeps its mask for its lifetime. `viewOnlyDrawsTestDepth` counts a view's own particle
   systems and lines only.
-- Shadows are part of the world, so a mask never affects them: every shadow-casting submission shadows every view,
-  whichever views draw it. The point and spot light lists, the directional cascade lists, the caster bounds and
-  `SubmittedObjects::getInScene` ignore masks, which keeps raster and ray traced lighting matching.
-- Smoke systems, sword ferns, the cloud, the grid and 2D take no mask and are drawn in every view.
-- Ray tracing shares one TLAS between views, so a view's rays tell what they may see by the instance mask's 8 bits: bit 7
-  (`s_shadowCasterInstanceMask`, `InstanceMasks.glsl`) marks a shadow caster and is the cull mask of every shadow ray,
-  and bits 0..6 are the visibility bits of up to 7 view classes (`RayViewClasses.h`). `Renderer3D::updateSceneData`
-  groups the rendered views that no traced submission tells apart into one class (`RayViewClasses::assign`; with
-  default masks all views are one class, bit 0), a view's rays take its class bit as their cull mask (the camera block's
-  `cullMask`, then `payload.cullMask` for the secondary rays), and an instance's visibility is the class bits of the
-  views its mask includes, joined over all the scene submissions of its object (`SceneMembership::admit` returns the
-  object's entry index). Foliage and the cloud are seen by every class. Views past the 7th class share the last bit,
-  so they see each other's submissions, with one warning.
+- A view is lit only by the lights whose mask includes it. A light's entry carries its mask and the camera block the
+  view's, and every shader loop over lights compares them (`lightsView` in `Lighting.glsl`): surfaces forward and
+  deferred, the special object pipelines, foliage, smoke and fog. The light tiles are built per view, so they list
+  only its lights and a tile walk tests nothing.
+- A caster shadows a light when the two masks share a view, and every caster shadows a light that keeps the default
+  mask (`shadowsLight`, `ViewMask.h`): an object left out of a view still casts its shadow there, while a light that
+  leaves a view out is not shadowed by what only that view draws. Only the slots of live views count (`shadowMaskOf`):
+  the others are in every mask made with `without()`. An object's mask here is that of all its scene
+  submissions together. The point and spot lists, shared by the views, and the directional cascade lists and caster
+  bounds, per view, apply it; a view a directional light does not light fits no cascades for it. A light in no
+  rendered view takes no shadow map, and a view a light does not light does not count toward its
+  [impact](lighting-and-shadows.md#which-shadows-matter).
+- Smoke systems, sword ferns, the cloud and 2D take no mask and are drawn in every view. The grid is a setting of the
+  view, not a mask.
+- Ray tracing shares one TLAS between views and lights, so rays tell what they may meet by the instance mask's 8 bits
+  (`RayViewClasses.h`). View classes take bits from 0 up, at most 7. `Renderer3D::updateSceneData` groups the rendered
+  views that no traced submission tells apart into one class (`RayViewClasses::assign`; with default masks all views are
+  one class, bit 0), a view's rays take its class bit as their cull mask (the camera block's `cullMask`, then
+  `payload.cullMask` for the secondary rays), and an instance's visibility is the class bits of the views its mask
+  includes, joined over all the scene submissions of its object (`SceneMembership::admit` returns the object's entry
+  index). Foliage and the cloud are seen by every class. Views past the 7th class share the last bit, so they see each
+  other's submissions, with one warning.
+- Light classes take bits from 7 down and follow the shadow rule above: light masks that the same submissions shadow
+  share a class. A light of no rendered view takes none (`tracedShadowMask`). Class 0, bit 7 (`s_shadowCasterInstanceMask`), is shadowed by every caster, so with default light masks
+  it is the only one. A caster's instance has the bits of the classes it shadows, and each light entry carries its
+  class's bit as the cull mask of its shadow rays (`packShadowIndex`, `shadowCullMaskOf`), which
+  `LightingManager::setShadowCullMasks` writes. When the view classes leave no bit for a light class, its lights use
+  bit 7, so every caster shadows them, with one warning.
+- Hits are lit only by the lights of the view they are traced for (`litAtHit` in `rayTracing/HitLights.glsl`, which
+  tests the lighting set's camera block): the cull entries and the light hierarchy are shared by the views.
 
 ## Draw runs
 
@@ -922,13 +939,14 @@ both paths show the same background, and a ray traced frame with nothing to trac
   inside, or a camera inside, leaves a part. What lies past the far plane is still drawn, averaged by itself. The march
   is `rayTracing/CloudMarch.glsl`, which the `cloudMarch` check compiles. A ray that starts inside the box spends a
   recursion level on the cloud before it reaches a surface, so mirrors inside a cloud show fewer bounces.
-- The cloud casts its shadow by being marched, not traced: its instance has no shadow caster bit, so no shadow ray
+- The cloud casts its shadow by being marched, not traced: its instance has no light class bit, so no shadow ray
   meets its box, and the hit shaders scale each light no solid blocks by `cloudTransmittance`
   ([lighting-and-shadows.md](lighting-and-shadows.md#cloud-shadows)). Its uniform (`CloudUniform`, with the box's
   translation, scale and an enabled flag) is written every frame, with or without a cloud. Raster views draw no cloud,
   so they show no cloud shadow either.
 - Shadow rays would walk every overlapping instance, so the shadow casters that hold still share one world space BLAS,
-  whose one instance has only the shadow caster bit; their own instances give that bit up and keep their view bits, so
+  whose one instance has every light class's bit, so only casters that shadow every light join it; their own instances
+  give those bits up and keep their view bits, so
   camera and secondary rays see them as before. It has one geometry per caster, read from the model's own vertex and
   index buffers and placed by a per-geometry transform, so a rebuild copies no vertices on the CPU. It costs memory
   instead, since merged triangles are no longer shared between instances; `StaticShadowSet::s_maxMergedTriangles`
@@ -1048,7 +1066,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   smaller than the hit shaders, so the GPU runs many more threads at once. It writes the same color and depth images
   (general layout, compute writes), so everything after is unchanged, and its span is also named "Trace".
 - What a frame needs beyond opaque objects is a set of specialization constants (`RayQueryFeatures`: glass, foliage,
-  volume surfaces, more lights than cull entries, two-sided objects, alpha cutouts). `PipelineManager` creates a
+  volume surfaces, more lights than cull entries, two-sided objects, alpha cutouts, masked lights: a light left out of
+  the view or with a shadow cull mask of its own, without which no hit tests a view mask). `PipelineManager` creates a
   pipeline for each combination when a frame first uses it, so the rest, the ray stack included, is compiled out.
 - The first surface of a pixel comes from the view's [G-buffer](#g-buffer), recorded before the dispatch: `object`
   surfaces, through `gbufferObjectTraced`, which also writes the reflectivity into the specular image's alpha, and

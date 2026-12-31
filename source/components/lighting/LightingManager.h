@@ -4,7 +4,9 @@
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/pipelines/uniformBuffers/MappedStorageBuffer.h"
 #include "components/renderingManager/renderer3D/DrawRun.h"
+#include "components/renderingManager/ViewMask.h"
 #include "LightingDetail.h"
+#include "lights/Light.h"
 #include "lights/DirectionalShadow.h"
 #include "lights/LightHierarchy.h"
 #include "lights/LightSelection.h"
@@ -36,6 +38,7 @@ namespace vke {
   class LightTileBuffers;
   class LogicalDevice;
   class PipelineManager;
+  class RayViewClasses;
   class UniformBuffer;
 
   // What the point and spot light shadow passes draw: runs of render objects and runs of volume surface chunks, six lists
@@ -103,7 +106,10 @@ namespace vke {
                                                                 float diffuse,
                                                                 float specular = 1.0f);
 
-    void renderLight(const std::shared_ptr<Light>& light);
+    // Lights the views viewMask includes (View::getViewMask). Only casters that share a view with the light shadow it,
+    // and every caster shadows a light that keeps the default mask (ViewMask.h, shadowsLight).
+    void renderLight(const std::shared_ptr<Light>& light,
+                     ViewMask viewMask = {});
 
     [[nodiscard]] std::shared_ptr<DescriptorSet> getLightingDescriptorSet() const;
 
@@ -126,6 +132,25 @@ namespace vke {
     // cull entry (s_lightCulls).
     void prepareLightHierarchy(uint32_t currentFrame);
 
+    // The slots of the views that exist, and of those rendered this frame; before update
+    void setViews(const ViewMask live,
+                  const ViewMask rendered)
+    {
+      m_liveViews = live;
+      m_renderedViews = rendered;
+    }
+
+    // Whether some submitted light does not light the view
+    [[nodiscard]] bool leavesLightOut(ViewMask view) const;
+
+    // The masks that the submitted lights cast shadows with in the rendered views, one each, appended to viewMasks
+    void appendShadowViewMasks(std::vector<ViewMask>& viewMasks) const;
+
+    // For a ray traced frame: writes the cull mask of each light's shadow rays into the frame's entries. Call after
+    // update and before the frame is submitted; update() gives every light the bit all casters have.
+    void setShadowCullMasks(uint32_t currentFrame,
+                            const RayViewClasses& classes);
+
     // Orders the frame's point and spot lights for the screen tiles of each of these cameras and writes the lists,
     // which the light tile pass completes (lights/LightTiles.h) and the lighting set binds. Call after update, before the
     // frame records anything that binds the set; with no camera it costs nothing, and in time gives the buffers up.
@@ -143,12 +168,13 @@ namespace vke {
     // reads.
     void sampleShadowMapsInCompute();
 
-    // Records the camera block the lighting shaders read into the frame's buffer: the view's position and where its
-    // light tile data starts (getLightTileBuffers), which only a view prepareLightTiles was given reads. Once per view,
-    // with the barriers Renderer3D::recordViewUniforms issues around it.
+    // Records the camera block the lighting shaders read into the frame's buffer: the view's position, its mask, which
+    // says what lights it, and where its light tile data starts (getLightTileBuffers), which only a view
+    // prepareLightTiles was given reads. Once per view, with the barriers Renderer3D::recordViewUniforms issues around it.
     void recordViewUniforms(const CommandBuffer& commandBuffer,
                             uint32_t currentFrame,
                             glm::vec3 viewPosition,
+                            ViewMask viewMask,
                             uint32_t lightTileBase) const;
 
     // Records the directional lights' shadow array for one view. cascades holds the fit of each light in
@@ -160,6 +186,13 @@ namespace vke {
 
     // The directional lights submitted since the lights were last cleared, in order: the ones lit by
     [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getDirectionalLightsToRender() const;
+
+    // The mask the light of a shadow map of this type was submitted with
+    [[nodiscard]] ViewMask getShadowViewMask(LightType type,
+                                             size_t map) const;
+
+    // Whether a light with a shadow map has a mask that leaves a view out, so that some casters may not shadow it
+    [[nodiscard]] bool hasMaskedShadows() const;
 
     // Whether the point and spot lights submitted so far each have a cull entry (s_lightCulls); past that a traced hit
     // finds its lights in the light hierarchy
@@ -247,7 +280,13 @@ namespace vke {
       // How many maps the casters could use if the views saw them all
       size_t wantedMaps = 0;
       ShadowFade fade {};
+      // The mask of each submitted light of the type, in submission order
+      std::vector<ViewMask> viewMasks {};
     };
+
+    // The view slots setViews gave
+    ViewMask m_liveViews;
+    ViewMask m_renderedViews;
 
     LightShadows m_pointLights;
     LightShadows m_spotLights;
@@ -307,6 +346,8 @@ namespace vke {
 
     // Since the update before, in seconds and at most a tenth of one
     [[nodiscard]] float secondsSinceUpdate();
+
+    [[nodiscard]] const LightShadows& shadowsOfType(LightType type) const;
 
     // Every type's next shadows are shown without a fade
     void resetShadowFades();

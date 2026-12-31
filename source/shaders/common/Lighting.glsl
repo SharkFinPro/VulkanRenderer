@@ -14,6 +14,18 @@
 // but has no map: lit in raster, traced as usual.
 const int noShadowsIndex = -2;
 
+// A light entry's shadowMapIndex (packShadowIndex in lights/LightUniforms.h): the index of its map, or below 0
+int shadowMapOf(int shadowMapIndex)
+{
+  return bitfieldExtract(shadowMapIndex, 0, 16);
+}
+
+// The cull mask of the shadow rays toward the light (rayTracing/RayViewClasses.h)
+uint shadowCullMaskOf(int shadowMapIndex)
+{
+  return bitfieldExtract(uint(shadowMapIndex), 16, 8);
+}
+
 // The six structs below mirror the uniform structs of lights/LightUniforms.h (std430; the lightLayout test compares them).
 // A light's entry holds what every shader reads for it, in 64 bytes, and what only a shadow lookup reads is in its type's
 // shadow array, entry m belonging to shadow map m.
@@ -21,11 +33,11 @@ struct PointLight {
   vec3 position;
   float range; // 0 when the light has no range
   vec3 color;
-  int shadowMapIndex; // Into pointLightShadowMaps and pointLightShadows, or below 0 when the light has none (noShadowsIndex)
+  int shadowMapIndex; // shadowMapOf gives the index into pointLightShadowMaps and pointLightShadows
   float ambient;
   float diffuse;
   float specular;
-  float padding;
+  uint viewMask; // The views the light lights (lightsView)
   vec4 tailPadding; // The stride up to 64 bytes
 };
 
@@ -33,21 +45,20 @@ struct SpotLight {
   vec3 position;
   float range; // 0 when the light has no range
   vec3 color;
-  int shadowMapIndex; // Into spotLightShadowMaps and spotLightShadows, or below 0 when the light has none (noShadowsIndex)
+  int shadowMapIndex; // As PointLight, into spotLightShadowMaps and spotLightShadows
   vec3 direction;
   float coneAngle;
   float ambient;
   float diffuse;
   float specular;
-  float padding;
+  uint viewMask;
 };
 
 struct DirectionalLight {
   vec3 direction; // The direction the light travels, normalized
-  float padding;
+  uint viewMask;
   vec3 color;
-  // Into directionalLightShadowMaps and directionalLightShadows, or below 0 when the light has none (noShadowsIndex)
-  int shadowMapIndex;
+  int shadowMapIndex; // As PointLight, into directionalLightShadowMaps and directionalLightShadows
   float ambient;
   float diffuse;
   float specular;
@@ -83,6 +94,12 @@ struct DirectionalLightShadow {
   float filterRadius;
   float strength;
 };
+
+// Whether a light lights a view: their masks share a view (ViewMask::includes)
+bool lightsView(uint lightViewMask, uint viewMask)
+{
+  return (lightViewMask & viewMask) != 0u;
+}
 
 // 1 for a light without a range (0). Otherwise inverse square in world units, windowed smoothly to 0 at the range;
 // LightRange.h mirrors it on the CPU.

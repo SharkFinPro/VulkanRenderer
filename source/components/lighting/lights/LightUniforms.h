@@ -22,6 +22,14 @@ namespace vke {
   // more lights, and past that walks the light hierarchy (shaders/rayTracing/HitLights.glsl).
   inline constexpr uint32_t s_lightCulls = 64;
 
+  // A light entry's shadowMapIndex: the map's index (or s_noShadowMap, s_castsNoShadows) in the low 16 bits, signed, and
+  // the cull mask of the light's traced shadow rays in the 8 above (Lighting.glsl, shadowMapOf and shadowCullMaskOf)
+  [[nodiscard]] constexpr int32_t packShadowIndex(const int32_t map,
+                                                  const uint32_t cullMask)
+  {
+    return static_cast<int32_t>((static_cast<uint32_t>(map) & 0xFFFFu) | (cullMask << 16u));
+  }
+
   // Binding 0 of the light set, a uniform block: the counts of lights, then where a ray traced frame's light
   // hierarchy is (LightHierarchy.h), then the cull entries of the first point and spot lights, whose ranges a hit tests
   // from the constant cache. The entries past a count are zero. A shader may declare only the members
@@ -47,18 +55,19 @@ namespace vke {
     uint32_t lightTileBase; // The view's first word of light tile data, when it reads light tiles (lights/LightTiles.h)
     uint32_t shadowFilterSamples; // ShadowQuality::filterSamples
     uint32_t specularHighlights; // 0 with LightingDetail::noSpecular
-    glm::uvec2 padding {};
+    uint32_t viewMask; // The view's bits (ViewMask); a light whose entry shares none does not light it
+    uint32_t padding = 0;
   };
 
   struct alignas(16) PointLightUniform {
     glm::vec3 position;
     float range; // 0 when the light has no range
     glm::vec3 color;
-    int32_t shadowMapIndex; // Into the point light shadow maps and shadows, or s_noShadowMap or s_castsNoShadows
+    int32_t shadowMapIndex; // Into the point light shadow maps and shadows (packShadowIndex)
     float ambient;
     float diffuse;
     float specular;
-    float padding = 0.0f;
+    uint32_t viewMask = ~0u; // The views the light lights (ViewMask)
     glm::vec4 tailPadding {}; // The stride up to 64
   };
 
@@ -66,20 +75,20 @@ namespace vke {
     glm::vec3 position;
     float range; // 0 when the light has no range
     glm::vec3 color;
-    int32_t shadowMapIndex; // Into the spot light shadow maps and shadows, or s_noShadowMap or s_castsNoShadows
+    int32_t shadowMapIndex; // Into the spot light shadow maps and shadows (packShadowIndex)
     glm::vec3 direction;
     float coneAngle; // In radians
     float ambient;
     float diffuse;
     float specular;
-    float padding = 0.0f;
+    uint32_t viewMask = ~0u; // As PointLightUniform
   };
 
   struct alignas(16) DirectionalLightUniform {
     glm::vec3 direction; // The way the light travels, normalized
-    float padding = 0.0f;
+    uint32_t viewMask = ~0u; // As PointLightUniform
     glm::vec3 color;
-    int32_t shadowMapIndex; // Into the directional light shadow maps and shadows, or s_noShadowMap or s_castsNoShadows
+    int32_t shadowMapIndex; // Into the directional light shadow maps and shadows (packShadowIndex)
     float ambient;
     float diffuse;
     float specular;

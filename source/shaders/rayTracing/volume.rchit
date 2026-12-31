@@ -5,7 +5,6 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "../common/Lighting.glsl"
-#include "InstanceMasks.glsl"
 #include "RayCone.glsl"
 #include "RayPayload.glsl"
 #include "RayRecursion.glsl"
@@ -25,6 +24,7 @@ layout(location = 1) rayPayloadEXT RayPayload shadow;
 hitAttributeEXT vec2 barycentrics;
 
 #include "../common/LightBuffers.glsl"
+#include "HitLights.glsl"
 
 // The cone's width at the hit, which the alpha of a cut-out caster is filtered to, as the ray queries' is
 float casterConeWidth = 0.0;
@@ -38,7 +38,7 @@ void armShadowRay()
 
 // Starts off the surface along the normal facing the ray, since facing culling is off and a ray from the hit point could
 // hit its own triangle again
-bool isOccluded(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
+bool isOccluded(int depth, uint cullMask, vec3 fragPos, vec3 normal, vec3 lightPosition)
 {
   if (!canTraceFrom(depth))
   {
@@ -52,7 +52,7 @@ bool isOccluded(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
   traceRayEXT(
     tlas,
     gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-    shadowCasterMask,
+    cullMask,
     0,
     0,
     1,
@@ -67,7 +67,7 @@ bool isOccluded(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
 }
 
 // A directional light has no position: the ray along the light vector has no end
-bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLight)
+bool isOccludedAlongDirection(int depth, uint cullMask, vec3 fragPos, vec3 normal, vec3 toLight)
 {
   if (!canTraceFrom(depth))
   {
@@ -80,7 +80,7 @@ bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLight
   traceRayEXT(
     tlas,
     gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-    shadowCasterMask,
+    cullMask,
     0,
     0,
     1,
@@ -95,9 +95,9 @@ bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLight
 }
 
 // The share of a positional light that reaches the surface: none behind a solid, else what the cloud lets through
-float litFraction(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
+float litFraction(int depth, uint cullMask, vec3 fragPos, vec3 normal, vec3 lightPosition)
 {
-  if (isOccluded(depth, fragPos, normal, lightPosition))
+  if (isOccluded(depth, cullMask, fragPos, normal, lightPosition))
   {
     return 0.0;
   }
@@ -108,9 +108,11 @@ float litFraction(int depth, vec3 fragPos, vec3 normal, vec3 lightPosition)
 }
 
 // The same for a directional light
-float litFractionAlongDirection(int depth, vec3 fragPos, vec3 normal, vec3 toLight)
+float litFractionAlongDirection(int depth, uint cullMask, vec3 fragPos, vec3 normal, vec3 toLight)
 {
-  return isOccludedAlongDirection(depth, fragPos, normal, toLight) ? 0.0 : cloudTransmittance(fragPos, toLight, 1.0e30);
+  return isOccludedAlongDirection(depth, cullMask, fragPos, normal, toLight)
+         ? 0.0
+         : cloudTransmittance(fragPos, toLight, 1.0e30);
 }
 
 // What the point and spot lights shade: the hit, and the level it runs at
@@ -134,7 +136,7 @@ vec3 shadePointLight(int i, Surface surface)
   const PointLight light = pointLights[i];
 
   float attenuation = lightAttenuation(light.range, light.position, fragPos);
-  if (attenuation <= 0.0)
+  if (attenuation <= 0.0 || !litAtHit(light.viewMask))
   {
     return vec3(0);
   }
@@ -142,7 +144,9 @@ vec3 shadePointLight(int i, Surface surface)
   float lit = 0.0;
   if (facesLight(normal, fragPos, light.position))
   {
-    lit = light.shadowMapIndex != noShadowsIndex ? litFraction(depth, fragPos, normal, light.position) : 1.0;
+    lit = shadowMapOf(light.shadowMapIndex) != noShadowsIndex
+            ? litFraction(depth, shadowCullMaskOf(light.shadowMapIndex), fragPos, normal, light.position)
+            : 1.0;
   }
 
   if (lit > 0.0)
@@ -167,7 +171,7 @@ vec3 shadeSpotLight(int i, Surface surface)
   const SpotLight light = spotLights[i];
 
   float attenuation = lightAttenuation(light.range, light.position, fragPos);
-  if (attenuation <= 0.0)
+  if (attenuation <= 0.0 || !litAtHit(light.viewMask))
   {
     return vec3(0);
   }
@@ -175,7 +179,9 @@ vec3 shadeSpotLight(int i, Surface surface)
   float lit = 0.0;
   if (isInSpotlight(light, fragPos) && facesLight(normal, fragPos, light.position))
   {
-    lit = light.shadowMapIndex != noShadowsIndex ? litFraction(depth, fragPos, normal, light.position) : 1.0;
+    lit = shadowMapOf(light.shadowMapIndex) != noShadowsIndex
+            ? litFraction(depth, shadowCullMaskOf(light.shadowMapIndex), fragPos, normal, light.position)
+            : 1.0;
   }
 
   if (lit > 0.0)
@@ -187,8 +193,6 @@ vec3 shadeSpotLight(int i, Surface surface)
     return ambientLight(light.ambient, albedo, light.color, attenuation);
   }
 }
-
-#include "HitLights.glsl"
 
 void main()
 {
@@ -237,12 +241,17 @@ void main()
   for (int i = 0; i < numDirectionalLights; i++)
   {
     const DirectionalLight light = directionalLights[i];
+    if (!litAtHit(light.viewMask))
+    {
+      continue;
+    }
 
     float lit = 0.0;
     if (facesDirectionalLight(normal, light.direction))
     {
-      lit = light.shadowMapIndex != noShadowsIndex
-            ? litFractionAlongDirection(depth, fragPos, normal, -light.direction)
+      lit = shadowMapOf(light.shadowMapIndex) != noShadowsIndex
+            ? litFractionAlongDirection(depth, shadowCullMaskOf(light.shadowMapIndex), fragPos, normal,
+                                        -light.direction)
             : 1.0;
     }
 

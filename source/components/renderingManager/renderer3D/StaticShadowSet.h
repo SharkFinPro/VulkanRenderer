@@ -30,6 +30,8 @@ namespace vke {
       bool castsShadows = true;
       // Cut out by its texture's alpha, which the merged BLAS's opaque triangles cannot do
       bool alphaCutout = false;
+      // False when some light is shadowed by other casters and not by this one, which needs an instance of its own
+      bool shadowsEveryLight = true;
     };
 
     // Frames a caster holds still before it can be merged, and the fewest between rebuilds that only add casters
@@ -105,6 +107,7 @@ namespace vke {
       uint32_t triangleCount = 0;
       bool castsShadows = true;
       bool alphaCutout = false;
+      bool shadowsEveryLight = true;
       bool merged = false;
       // Left the merged set once, so it stays its own instance
       bool restless = false;
@@ -143,8 +146,9 @@ namespace vke {
         m_streamedFrame = m_frame;
       }
 
-      // Not a move: a caster that turns cut out leaves, and may merge again once it is opaque and has settled
-      if (!inserted && entry.alphaCutout != caster.alphaCutout)
+      // Not a move: a caster that turns cut out, or stops shadowing every light, leaves, and may merge again once it is
+      // back and has settled
+      if (!inserted && (entry.alphaCutout != caster.alphaCutout || entry.shadowsEveryLight != caster.shadowsEveryLight))
       {
         removed |= entry.merged;
         entry.merged = false;
@@ -152,6 +156,7 @@ namespace vke {
       }
 
       entry.alphaCutout = caster.alphaCutout;
+      entry.shadowsEveryLight = caster.shadowsEveryLight;
       entry.triangleCount = caster.triangleCount;
 
       if (inserted || differs(entry, caster))
@@ -284,8 +289,8 @@ namespace vke {
 
     [[nodiscard]] bool isEligible(const Entry& entry) const
     {
-      return !entry.merged && !entry.restless && entry.castsShadows && !entry.alphaCutout && entry.triangleCount > 0 &&
-             m_frame - entry.stillSince >= s_settleFrames && canTransform(entry.matrix);
+      return !entry.merged && !entry.restless && entry.castsShadows && !entry.alphaCutout && entry.shadowsEveryLight &&
+             entry.triangleCount > 0 && m_frame - entry.stillSince >= s_settleFrames && canTransform(entry.matrix);
     }
 
     // A build takes only finite matrices with an invertible upper 3x3; a flattened object stays its own instance

@@ -1089,7 +1089,8 @@ namespace vke {
         .farPlane = view->m_farPlane,
         .viewMask = view->getViewMask(),
         .sky = &view->m_sky,
-        .directionalShadows = view->m_directionalShadows
+        .directionalShadows = view->m_directionalShadows,
+        .drawsGrid = view->m_drawsGrid
       });
 
       setTargetInfo(m_viewInfos.back(), *view->m_renderTarget);
@@ -2063,11 +2064,31 @@ namespace vke {
       // The frustum the view's draws are culled to (Renderer3D::buildDrawLists)
       m_cameraViews.push_back({
         .position = info.viewPosition,
-        .frustum = Frustum::fromViewProjection(info.getProjectionMatrix() * info.viewMatrix)
+        .frustum = Frustum::fromViewProjection(info.getProjectionMatrix() * info.viewMatrix),
+        .viewMask = info.viewMask
       });
     }
 
+    ViewMask liveViews = ViewMask::none();
+    ViewMask renderedViews = ViewMask::none();
+
+    for (const auto& view : m_views)
+    {
+      liveViews |= view->getViewMask();
+    }
+
+    for (const RenderInfo& info : m_viewInfos)
+    {
+      renderedViews |= info.viewMask;
+    }
+
+    lightingManager.setViews(liveViews, renderedViews);
     lightingManager.update(currentFrame, m_cameraViews, drawsShadowMaps(), keepsDirectionalShadowMaps());
+
+    for (RenderInfo& info : m_viewInfos)
+    {
+      info.lightsLeftOut = lightingManager.leavesLightOut(info.viewMask);
+    }
 
     if (m_rayTracingEnabled)
     {
@@ -2126,7 +2147,8 @@ namespace vke {
       .width = info.extent.width,
       .height = info.extent.height,
       .nearPlane = info.nearPlane,
-      .farPlane = info.farPlane
+      .farPlane = info.farPlane,
+      .viewMask = info.viewMask
     };
 
     if (!info.fogSet)

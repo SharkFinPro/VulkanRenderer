@@ -52,6 +52,8 @@ namespace vke {
     bool velocity = false;
     // Whether the view wants directional shadows (View::setDirectionalShadows): cascades in raster, rays in traced fog
     bool directionalShadows = true;
+    // Whether the view draws the renderer's grid while that is on (View::setDrawsGrid)
+    bool drawsGrid = true;
     // Whether the view records a G-buffer pass this frame (renderingManager/GBuffer.h); velocity holds then too
     bool gbuffer = false;
     // Whether the view lights that G-buffer in a deferred lighting pass, which draws its objects and volume surfaces
@@ -60,6 +62,8 @@ namespace vke {
     RayTracedPath rayPath = RayTracedPath::pipeline;
     // What the ray query shader has to shade, when the path is one of its own
     RayQueryFeatures rayFeatures {};
+    // Whether some submitted light does not light this view
+    bool lightsLeftOut = false;
     // The view's fog set (FogTarget), from which the draws that blend take the fog; null without fog this frame
     vk::DescriptorSet fogSet;
     // The view's first word of light tile data, when it reads light tiles (lighting/lights/LightTiles.h)

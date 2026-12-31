@@ -56,18 +56,21 @@ namespace vke {
     bool manyLights = false;
     bool twoSided = false;
     bool alphaCutouts = false;
+    // A light that does not light the view, or one with its own shadow cull mask
+    bool maskedLights = false;
 
     // The shader's specialization constants, by constant id
     [[nodiscard]] constexpr uint32_t bits() const
     {
       return (glass ? 1u : 0u) | (foliage ? 2u : 0u) | (volume ? 4u : 0u) | (manyLights ? 8u : 0u) |
-             (twoSided ? 16u : 0u) | (alphaCutouts ? 32u : 0u);
+             (twoSided ? 16u : 0u) | (alphaCutouts ? 32u : 0u) |
+             (maskedLights ? 64u : 0u);
     }
 
     [[nodiscard]] bool operator==(const RayQueryFeatures&) const = default;
   };
 
-  constexpr uint32_t rayQueryFeatureCount = 6;
+  constexpr uint32_t rayQueryFeatureCount = 7;
 
   struct RayTracedChoice {
     RayTracedPath path = RayTracedPath::pipeline;
@@ -84,8 +87,11 @@ namespace vke {
                                                                      const bool viewsToldApart,
                                                                      const bool tracedGlass,
                                                                      const bool tracedVolume,
-                                                                     const bool tracedTwoSided)
+                                                                     const bool tracedTwoSided,
+                                                                     const bool maskedLights)
   {
+    features.maskedLights = maskedLights;
+
     if (!viewsToldApart)
     {
       features.glass = features.glass || tracedGlass;

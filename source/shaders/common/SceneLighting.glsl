@@ -14,7 +14,8 @@ layout(set = VKE_LIGHTING_SET, binding = 3) uniform Camera {
   uint lightTileBase; // The view's first word of light tile data
   uint shadowFilterSamples; // 1, 4 or 16
   uint specularHighlights; // 0 leaves them out
-  uvec2 padding;
+  uint viewMask; // The view's bits, for lightsView
+  uint padding;
 } camera;
 
 #define VKE_SPECULAR_HIGHLIGHTS (camera.specularHighlights != 0u)
@@ -311,7 +312,7 @@ float spotLightMapShadow(int i, int shadowMap, vec3 fragPos, vec3 normal)
 // the shadow array, so its index is tested first.
 float pointLightShadow(int i, vec3 fragPos, vec3 normal)
 {
-  int shadowMap = pointLights[i].shadowMapIndex;
+  int shadowMap = shadowMapOf(pointLights[i].shadowMapIndex);
 
   if (shadowMap < 0)
   {
@@ -332,7 +333,7 @@ float pointLightShadow(int i, vec3 fragPos, vec3 normal)
 
 float spotLightShadow(int i, vec3 fragPos, vec3 normal)
 {
-  int shadowMap = spotLights[i].shadowMapIndex;
+  int shadowMap = shadowMapOf(spotLights[i].shadowMapIndex);
 
   if (shadowMap < 0)
   {
@@ -520,7 +521,7 @@ float directionalLightMapShadow(int i, int shadowMap, vec3 fragPos, vec3 normal)
 // 1 where the fragment is lit by the directional light, 0 where its shadow map hides it, with the map's strength as above
 float directionalLightShadow(int i, vec3 fragPos, vec3 normal)
 {
-  int shadowMap = directionalLights[i].shadowMapIndex;
+  int shadowMap = shadowMapOf(directionalLights[i].shadowMapIndex);
 
   if (shadowMap < 0)
   {

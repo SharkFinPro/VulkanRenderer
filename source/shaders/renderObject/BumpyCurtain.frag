@@ -60,6 +60,11 @@ void main()
 
   for (int i = 0; i < numDirectionalLights; i++)
   {
+    if (!lightsView(directionalLights[i].viewMask, camera.viewMask))
+    {
+      continue;
+    }
+
     result += StandardDirectionalLightAffect(directionalLights[i], fragColor, n, fragPos, camera.position, pc.shininess);
   }
 

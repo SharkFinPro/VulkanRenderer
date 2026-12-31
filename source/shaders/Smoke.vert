@@ -16,6 +16,16 @@ layout(set = 1, binding = 2) readonly buffer SpotLights {
   SpotLight spotLights[];
 };
 
+// CameraUniform (lights/LightUniforms.h), recorded for each view
+layout(set = 1, binding = 3) uniform Camera {
+  vec3 position;
+  uint lightTileBase;
+  uint shadowFilterSamples;
+  uint specularHighlights;
+  uint viewMask;
+  uint padding;
+} camera;
+
 layout(set = 1, binding = 6) readonly buffer DirectionalLights {
   DirectionalLight directionalLights[];
 };
@@ -42,17 +52,26 @@ vec3 lightParticle(vec3 position, vec3 color)
   vec3 result = vec3(0);
   for (int i = 0; i < numPointLights; i++)
   {
-    result += SmokePointLightAffect(pointLights[i], color, position);
+    if (lightsView(pointLights[i].viewMask, camera.viewMask))
+    {
+      result += SmokePointLightAffect(pointLights[i], color, position);
+    }
   }
 
   for (int i = 0; i < numSpotLights; i++)
   {
-    result += SmokeSpotLightAffect(spotLights[i], color, position);
+    if (lightsView(spotLights[i].viewMask, camera.viewMask))
+    {
+      result += SmokeSpotLightAffect(spotLights[i], color, position);
+    }
   }
 
   for (int i = 0; i < numDirectionalLights; i++)
   {
-    result += SmokeDirectionalLightAffect(directionalLights[i], color);
+    if (lightsView(directionalLights[i].viewMask, camera.viewMask))
+    {
+      result += SmokeDirectionalLightAffect(directionalLights[i], color);
+    }
   }
 
   return result;

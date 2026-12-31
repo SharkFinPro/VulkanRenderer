@@ -4,7 +4,7 @@
 // The lighting of a traced surface, with shadows from ray queries, shared by the object closest hit shader and the ray
 // query shading (RayQueryShading.glsl), so both light alike. Before the include, the includer declares the acceleration
 // structure tlas and cloudTransmittance(origin, toLight, lightDistance), includes ../common/Lighting.glsl,
-// InstanceMasks.glsl and RayRecursion.glsl, and enables GL_EXT_ray_query, GL_EXT_control_flow_attributes,
+// RayRecursion.glsl, and enables GL_EXT_ray_query, GL_EXT_control_flow_attributes,
 // GL_KHR_shader_subgroup_arithmetic and the buffer reference extensions of HitLights.glsl. It also includes
 // HitGeometry.glsl and declares hasAlphaCutouts, whether a traced object may be cut out.
 
@@ -32,7 +32,7 @@ struct Surface {
 };
 
 // The share of a positional light that reaches the surface: none behind a solid, else what the cloud lets through
-float litFraction(Surface surface, vec3 L, float lightDist)
+float litFraction(Surface surface, uint cullMask, vec3 L, float lightDist)
 {
   vec3 direction = L;
   float reach = lightDist;
@@ -43,15 +43,15 @@ float litFraction(Surface surface, vec3 L, float lightDist)
     direction = toLight / reach;
   }
 
-  return isOccluded(surface.depth, surface.shadowOrigin, direction, reach)
+  return isOccluded(surface.depth, cullMask, surface.shadowOrigin, direction, reach)
          ? 0.0
          : cloudTransmittance(surface.position, L, lightDist);
 }
 
 // The same for a directional light
-float litFractionAlongDirection(Surface surface, vec3 toLight)
+float litFractionAlongDirection(Surface surface, uint cullMask, vec3 toLight)
 {
-  return isOccludedAlongDirection(surface.depth, surface.shadowOrigin, toLight)
+  return isOccludedAlongDirection(surface.depth, cullMask, surface.shadowOrigin, toLight)
          ? 0.0
          : cloudTransmittance(surface.position, toLight, 1.0e30);
 }
@@ -90,7 +90,7 @@ vec3 shadePointLight(int i, Surface surface)
   vec3 lightPosition = pointLights[i].position;
 
   float attenuation = lightAttenuation(pointLights[i].range, lightPosition, fragPos);
-  if (attenuation <= 0.0)
+  if (attenuation <= 0.0 || !litAtHit(pointLights[i].viewMask))
   {
     return vec3(0);
   }
@@ -108,9 +108,9 @@ vec3 shadePointLight(int i, Surface surface)
   float lit = 0.0;
   if (dot(fragNormal, L) > 0.0)
   {
-    lit = pointLights[i].shadowMapIndex != noShadowsIndex &&
+    lit = shadowMapOf(pointLights[i].shadowMapIndex) != noShadowsIndex &&
           isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
-          ? litFraction(surface, L, lightDist)
+          ? litFraction(surface, hitShadowCullMask(pointLights[i].shadowMapIndex), L, lightDist)
           : 1.0;
   }
 
@@ -136,7 +136,7 @@ vec3 shadeSpotLight(int i, Surface surface)
   vec3 lightPosition = spotLights[i].position;
 
   float attenuation = lightAttenuation(spotLights[i].range, lightPosition, fragPos);
-  if (attenuation <= 0.0)
+  if (attenuation <= 0.0 || !litAtHit(spotLights[i].viewMask))
   {
     return vec3(0);
   }
@@ -162,9 +162,9 @@ vec3 shadeSpotLight(int i, Surface surface)
   float diffuse = spotLights[i].diffuse;
   float specular = spotLights[i].specular;
 
-  const float lit = spotLights[i].shadowMapIndex != noShadowsIndex &&
+  const float lit = shadowMapOf(spotLights[i].shadowMapIndex) != noShadowsIndex &&
                     isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
-                    ? litFraction(surface, L, lightDist)
+                    ? litFraction(surface, hitShadowCullMask(spotLights[i].shadowMapIndex), L, lightDist)
                     : 1.0;
 
   if (lit > 0.0)
@@ -352,6 +352,11 @@ vec3 shadeDirectionalLights(vec3 result, Surface surface)
 {
   for (int i = 0; i < numDirectionalLights; i++)
   {
+    if (!litAtHit(directionalLights[i].viewMask))
+    {
+      continue;
+    }
+
     vec3 direction = directionalLights[i].direction;
     float ambient = directionalLights[i].ambient;
     vec3 lightColor = directionalLights[i].color;
@@ -359,8 +364,8 @@ vec3 shadeDirectionalLights(vec3 result, Surface surface)
     float lit = 0.0;
     if (facesDirectionalLight(surface.normal, direction))
     {
-      lit = directionalLights[i].shadowMapIndex != noShadowsIndex
-            ? litFractionAlongDirection(surface, -direction)
+      lit = shadowMapOf(directionalLights[i].shadowMapIndex) != noShadowsIndex
+            ? litFractionAlongDirection(surface, hitShadowCullMask(directionalLights[i].shadowMapIndex), -direction)
             : 1.0;
     }
 
