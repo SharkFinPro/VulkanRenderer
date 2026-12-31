@@ -267,6 +267,26 @@ namespace {
     check(other.advance(c, 1) == c && other.advance(a, 2) == c, "histories are independent per object");
   }
 
+  void testTransformRest()
+  {
+    const glm::mat4 a = glm::translate(glm::mat4(1.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    const glm::mat4 b = glm::translate(glm::mat4(1.0f), glm::vec3(2.0f, 0.0f, 0.0f));
+
+    vke::TransformHistory history;
+
+    check(!history.rest(1), "an object never submitted cannot rest");
+    static_cast<void>(history.advance(a, 1));
+    check(history.rest(1) && history.rest(2) && history.rest(3) && history.frame == 3,
+          "a new object rests in its frame and in each one that follows");
+    check(!history.rest(5) && history.frame == 3, "a gap is left to advance");
+    check(history.advance(b, 4) == a, "a move after resting has the matrix rested with as previous");
+    check(!history.rest(4) && !history.rest(5) && history.frame == 4, "an object that just moved cannot rest");
+    check(history.advance(b, 5) == b && history.rest(6), "it rests once its previous matrix caught up");
+    static_cast<void>(history.advance(a, 6));
+    check(!history.rest(6) && !history.rest(7), "an object given a second matrix in a frame cannot rest");
+    check(history.advance(a, 7) == b, "the next frame's previous is the first matrix");
+  }
+
   void testMotionHistory()
   {
     const glm::mat4 first = viewProjectionAt(glm::vec3(0.0f, 0.0f, 4.0f));
@@ -411,6 +431,7 @@ int main()
   testBehindThePreviousCamera();
   testClampAndNearZeroW();
   testTransformHistory();
+  testTransformRest();
   testMotionHistory();
   testSettings();
   testShaderConvention();

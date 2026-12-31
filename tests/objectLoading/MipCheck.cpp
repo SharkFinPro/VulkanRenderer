@@ -229,7 +229,11 @@ namespace {
       }
     };
 
-    for (uint32_t levels = floor + 1; levels <= all; ++levels)
+    // Compared after one change, while the old id is still in use. Once freed, it may be given out again.
+    changeAll(floor + 1);
+    const bool newId = scene.shown[0]->getImGuiTexture() != image;
+
+    for (uint32_t levels = floor + 2; levels <= all; ++levels)
     {
       changeAll(levels);
     }
@@ -238,7 +242,7 @@ namespace {
       return texture->getResidentMipLevels() == all;
     }), "textures ImGui shows gain levels");
 
-    ok &= require(scene.shown[0]->getImGuiTexture() != image, "and have other ids for them");
+    ok &= require(newId, "and have other ids for them");
 
     changeAll(floor);
     renderFrames(renderer, scene, s_settleFrames);

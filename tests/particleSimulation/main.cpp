@@ -1,6 +1,7 @@
 #include "../common/testConfig.h"
 #include "Bounds.h"
 #include "Checks.h"
+#include "Exclusion.h"
 #include "Finish.h"
 #include "FogScene.h"
 #include "Motion.h"
@@ -41,7 +42,7 @@
 // Motion.cpp checks particle motion against the C++ mirror of the step; Bounds.cpp checks the world bounds a system
 // reports and that a system behind the camera is not drawn; Sort.cpp that the sort each of two views runs on an alpha
 // system's live particles lists them far to near for that view; Finish.cpp that a one-shot system submitted every
-// frame reports isFinished.
+// frame reports isFinished; Exclusion.cpp that particles stay out of exclusion volumes.
 // --profile N instead measures N frames of 100,000 live particles (Profile.cpp).
 namespace {
   int g_failures = 0;
@@ -563,6 +564,7 @@ namespace {
     BoundsChecks bounds(*renderer.getAssetManager());
     SortChecks sort(*renderer.getAssetManager(), *renderer.getRenderingManager());
     FinishChecks finish(*renderer.getAssetManager());
+    ExclusionChecks exclusion(*renderer.getAssetManager());
 
     const auto renderer3D = renderer.getRenderingManager()->getRenderer3D();
     const auto profiler = renderer.getRenderingManager()->getProfiler();
@@ -577,16 +579,19 @@ namespace {
       bounds.step(frame);
       sort.step(frame, *sceneView);
       finish.step(frame);
+      exclusion.step(frame);
       checkSystems(systems, frame);
       motion.check(frame);
       bounds.check(frame);
       sort.check(frame);
       finish.check(frame);
+      exclusion.check(frame);
       submitSystems(*renderer3D, systems, frame);
       motion.submit(*renderer3D);
       bounds.submit(*renderer3D, frame);
       sort.submit(*renderer3D);
       finish.submit(*renderer3D);
+      exclusion.submit(*renderer3D);
 
       renderer.render();
 

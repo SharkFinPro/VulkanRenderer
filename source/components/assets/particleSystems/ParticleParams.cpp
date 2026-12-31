@@ -112,7 +112,10 @@ namespace vke {
     packRanges(description, params);
 
     params.timing = { step.seconds, step.spawnWindow, 0.0f, 0.0f };
-    params.spawn = { description.maxParticles, step.spawnCount, seed, 0u };
+    const auto exclusions = static_cast<uint32_t>(std::min<size_t>(step.exclusions.size(),
+                                                                   MAX_PARTICLE_EXCLUSION_VOLUMES));
+    std::copy_n(step.exclusions.begin(), exclusions, params.exclusions);
+    params.spawn = { description.maxParticles, step.spawnCount, seed, exclusions };
 
     const uint32_t counts = clampKeyCount(description.colorOverLife.size()) |
                             (clampKeyCount(description.sizeOverLife.size()) << 8) |
@@ -127,6 +130,11 @@ namespace vke {
     params.facing = { static_cast<float>(description.facing), description.velocityStretch, 0.0f, 0.0f };
 
     return params;
+  }
+
+  size_t particleParamsBytes(const ParticleParams& params)
+  {
+    return offsetof(ParticleParams, exclusions) + params.spawn.w * sizeof(glm::mat4);
   }
 
   float evaluateParticleCurve(const std::span<const ParticleCurveKey> keys,

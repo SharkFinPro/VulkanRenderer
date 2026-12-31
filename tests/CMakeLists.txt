@@ -339,6 +339,10 @@ add_subdirectory(objectSubmission)
 add_test(NAME objectSubmission COMMAND objectSubmission)
 add_dependencies(build_all objectSubmission)
 
+add_subdirectory(slotChanges)
+add_test(NAME slotChanges COMMAND slotChanges)
+add_dependencies(build_all slotChanges)
+
 add_subdirectory(pipelineTypeNames)
 add_test(NAME pipelineTypeNames COMMAND pipelineTypeNames)
 add_dependencies(build_all pipelineTypeNames)
@@ -370,6 +374,10 @@ add_dependencies(build_all memoryBudget)
 add_subdirectory(memorySuballocator)
 add_test(NAME memorySuballocator COMMAND memorySuballocator)
 add_dependencies(build_all memorySuballocator)
+
+add_subdirectory(memoryTypes)
+add_test(NAME memoryTypes COMMAND memoryTypes)
+add_dependencies(build_all memoryTypes)
 
 add_subdirectory(skyModel)
 add_test(NAME skyModel COMMAND skyModel)

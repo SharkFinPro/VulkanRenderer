@@ -87,11 +87,25 @@ namespace vke {
 
     [[nodiscard]] size_t getDrawSlotCapacity(uint32_t frame) const;
 
+    // The SlotChanges frame in which the frame's submission entries, and previous models, were last brought up to date;
+    // 0 while its buffer holds none of them.
+    [[nodiscard]] uint64_t getEntriesWrittenAt(uint32_t frame) const;
+
+    void setEntriesWrittenAt(uint32_t frame,
+                             uint64_t writtenAt);
+
+    [[nodiscard]] uint64_t getPreviousWrittenAt(uint32_t frame) const;
+
+    void setPreviousWrittenAt(uint32_t frame,
+                              uint64_t writtenAt);
+
   private:
     struct Frame {
       MappedStorageBuffer objects;
       MappedStorageBuffer drawSlots;
       MappedStorageBuffer previousModels;
+      uint64_t entriesWrittenAt = 0;
+      uint64_t previousWrittenAt = 0;
     };
 
     std::shared_ptr<LogicalDevice> m_logicalDevice;

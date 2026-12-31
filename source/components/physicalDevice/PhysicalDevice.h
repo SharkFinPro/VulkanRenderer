@@ -82,8 +82,11 @@ namespace vke {
     // The sample counts both color and depth framebuffers can have
     [[nodiscard]] vk::SampleCountFlags getSupportedSampleCounts() const;
 
+    // A type with the preferred properties as well when there is one (findMemoryTypeIndex); throws when no type has the
+    // required ones
     [[nodiscard]] uint32_t findMemoryType(uint32_t typeFilter,
-                                          const vk::MemoryPropertyFlags& properties) const;
+                                          const vk::MemoryPropertyFlags& properties,
+                                          const vk::MemoryPropertyFlags& preferred = {}) const;
 
     [[nodiscard]] vk::PhysicalDeviceMemoryProperties getMemoryProperties() const;
 

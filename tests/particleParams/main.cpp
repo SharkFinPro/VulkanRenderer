@@ -1,7 +1,8 @@
 // Headless checks of a particle system's packed parameters, its curve evaluation, ring spawning and frame history, the
-// step's motion, noise, catch-up and space conversion, and the shader constants and uniform block they mirror. No
-// engine, no GPU: ctest runs this.
+// step's motion, noise, catch-up and space conversion, the exclusion volumes, and the shader constants and uniform block
+// they mirror. No engine, no GPU: ctest runs this.
 #include "components/assets/particleSystems/ParticleEmitterClock.h"
+#include "components/assets/particleSystems/ParticleExclusion.h"
 #include "components/assets/particleSystems/ParticleMotion.h"
 #include "components/assets/particleSystems/ParticleParams.h"
 #include <glm/common.hpp>
@@ -17,10 +18,14 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <random>
 #include <regex>
+#include <span>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -1093,6 +1098,238 @@ namespace {
           "velocity facing along the view direction is camera facing");
   }
 
+  void testPackedExclusions()
+  {
+    const Description d = makeDescription();
+    const glm::mat4 model { 1.0f };
+    std::vector<glm::mat4> matrices;
+
+    for (uint32_t i = 0; i < vke::MAX_PARTICLE_EXCLUSION_VOLUMES + 1; ++i)
+    {
+      matrices.push_back(glm::mat4 { static_cast<float>(i + 1) });
+    }
+
+    struct Case {
+      const char* name;
+      uint32_t given;
+      uint32_t packed;
+      size_t bytes;
+    };
+
+    const Case cases[] {
+      { "no exclusion volumes", 0, 0, 592 },
+      { "one exclusion volume", 1, 1, 656 },
+      { "as many exclusion volumes as fit", 16, 16, 1616 },
+      { "more exclusion volumes than fit are left out", 17, 16, 1616 },
+    };
+
+    for (const Case& c : cases)
+    {
+      const vke::ParticleStep step { .exclusions = std::span(matrices).first(c.given) };
+      const vke::ParticleParams p = packForDisplay(d, step, model, 0);
+
+      check(p.spawn.w == c.packed && vke::particleParamsBytes(p) == c.bytes, c.name);
+      check(std::equal(p.exclusions, p.exclusions + c.packed, matrices.begin()), "their matrices are copied in order");
+    }
+  }
+
+  void testExclusionValidation()
+  {
+    constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
+    constexpr float INFINITE = std::numeric_limits<float>::infinity();
+
+    const vke::ParticleExclusionVolume valid {
+      .transform = glm::rotate(glm::translate(glm::mat4 { 1.0f }, { 1e5f, 2.0f, 3.0f }), 0.5f, { 0.0f, 1.0f, 0.0f }),
+      .size = { 2.0f, 0.01f, 3.0f }
+    };
+
+    struct Case {
+      const char* name;
+      vke::ParticleExclusionVolume volume;
+      const char* problem;
+    };
+
+    std::vector<Case> cases {
+      { "a NaN transform", valid, "volumes[0].transform must be finite" },
+      { "a projective transform", valid, "volumes[0].transform must be affine (last row 0, 0, 0, 1)" },
+      { "a flat transform", valid, "volumes[0].transform must be invertible" },
+      { "a zero size", valid, "volumes[0].size component 1 must be finite and greater than 0" },
+      { "a negative size", valid, "volumes[0].size component 0 must be finite and greater than 0" },
+      { "an infinite size", valid, "volumes[0].size component 2 must be finite and greater than 0" },
+    };
+
+    cases[0].volume.transform[3][0] = NOT_A_NUMBER;
+    cases[1].volume.transform[0][3] = 1.0f;
+    cases[2].volume.transform = glm::scale(glm::mat4 { 1.0f }, { 1.0f, 0.0f, 1.0f });
+    cases[3].volume.size.y = 0.0f;
+    cases[4].volume.size.x = -1.0f;
+    cases[5].volume.size.z = INFINITE;
+
+    check(vke::findParticleExclusionProblems({ &valid, 1 }).empty(), "a moved, rotated, thin box is valid");
+    check(vke::findParticleExclusionProblems({}).empty(), "no volumes are valid");
+
+    for (const Case& c : cases)
+    {
+      const std::vector<std::string> problems = vke::findParticleExclusionProblems({ &c.volume, 1 });
+
+      check(problems.size() == 1 && problems[0] == c.problem, c.name);
+    }
+
+    const std::vector<vke::ParticleExclusionVolume> most(vke::MAX_PARTICLE_EXCLUSION_VOLUMES, valid);
+    std::vector<vke::ParticleExclusionVolume> tooMany = most;
+    tooMany.push_back(valid);
+
+    check(vke::findParticleExclusionProblems(most).empty(), "the maximum number of volumes is valid");
+    check(vke::findParticleExclusionProblems(tooMany).size() == 1, "one more is not");
+
+    bool threw = false;
+
+    try
+    {
+      vke::validateParticleExclusionVolumes(tooMany);
+    }
+    catch (const std::invalid_argument&)
+    {
+      threw = true;
+    }
+
+    check(threw, "validation throws std::invalid_argument");
+  }
+
+  glm::mat4 boxFromWorld(const vke::ParticleExclusionVolume& volume)
+  {
+    return glm::mat4(vke::particleExclusionFromWorld(volume));
+  }
+
+  void testExclusionPath()
+  {
+    struct Case {
+      const char* name;
+      glm::vec3 from;
+      glm::vec3 to;
+      bool enters;
+    };
+
+    // Against the unit box; a point is a segment of no length
+    const Case cases[] {
+      { "a point at the center", { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, true },
+      { "a point on the +x face", { 0.5f, 0.0f, 0.0f }, { 0.5f, 0.0f, 0.0f }, true },
+      { "a point on the -x face", { -0.5f, 0.1f, 0.0f }, { -0.5f, 0.1f, 0.0f }, true },
+      { "a point on the +y face", { 0.0f, 0.5f, 0.0f }, { 0.0f, 0.5f, 0.0f }, true },
+      { "a point on the -y face", { 0.0f, -0.5f, 0.0f }, { 0.0f, -0.5f, 0.0f }, true },
+      { "a point on the +z face", { 0.0f, 0.0f, 0.5f }, { 0.0f, 0.0f, 0.5f }, true },
+      { "a point on the -z face", { 0.0f, 0.0f, -0.5f }, { 0.0f, 0.0f, -0.5f }, true },
+      { "a point past the +x face", { 0.501f, 0.0f, 0.0f }, { 0.501f, 0.0f, 0.0f }, false },
+      { "a point past the -y face", { 0.0f, -0.501f, 0.0f }, { 0.0f, -0.501f, 0.0f }, false },
+      { "a point past the +z face", { 0.0f, 0.0f, 0.501f }, { 0.0f, 0.0f, 0.501f }, false },
+      { "a segment through the box", { -3.0f, 0.1f, 0.2f }, { 3.0f, 0.1f, 0.2f }, true },
+      { "a segment falling through the box", { 0.2f, 5.0f, -0.2f }, { 0.2f, -5.0f, -0.2f }, true },
+      { "a segment beside the box", { -3.0f, 0.6f, 0.0f }, { 3.0f, 0.6f, 0.0f }, false },
+      { "a segment stopping short", { 0.0f, 3.0f, 0.0f }, { 0.0f, 0.6f, 0.0f }, false },
+      { "past the xy edge", { 0.7f, 0.4f, 0.0f }, { 0.4f, 0.7f, 0.0f }, false },
+      { "past the yz edge", { 0.0f, 0.7f, 0.4f }, { 0.0f, 0.4f, 0.7f }, false },
+      { "past the xz edge", { -0.4f, 0.0f, -0.7f }, { -0.7f, 0.0f, -0.4f }, false },
+      { "past a corner", { 0.8f, 0.45f, 0.45f }, { 0.45f, 0.8f, 0.45f }, false },
+      { "touching an edge", { 0.6f, 0.4f, 0.0f }, { 0.4f, 0.6f, 0.0f }, true },
+    };
+
+    for (const Case& c : cases)
+    {
+      check(vke::particlePathEntersExclusion(glm::mat4 { 1.0f }, c.from, c.to) == c.enters, c.name);
+      check(vke::particlePathEntersExclusion(glm::mat4 { 1.0f }, c.to, c.from) == c.enters, c.name);
+    }
+  }
+
+  void testExclusionTransforms()
+  {
+    const auto contains = [](const glm::mat4& box, const glm::vec3 point) {
+      return vke::particlePathEntersExclusion(box, point, point);
+    };
+
+    const glm::vec3 center { 10.0f, 0.0f, 0.0f };
+    const float diagonal = std::sqrt(0.5f);
+    const glm::mat4 turned = glm::rotate(glm::translate(glm::mat4 { 1.0f }, center), glm::radians(45.0f),
+                                         { 0.0f, 0.0f, 1.0f });
+    const glm::mat4 rotated = boxFromWorld({ .transform = glm::scale(turned, { 2.0f, 1.0f, 1.0f }),
+                                             .size = { 1.0f, 1.0f, 1.0f } });
+
+    check(contains(rotated, center + 0.9f * glm::vec3(diagonal, diagonal, 0.0f)), "inside along a turned long axis");
+    check(!contains(rotated, center + glm::vec3(0.9f, 0.0f, 0.0f)), "outside where only an axis-aligned box reaches");
+    check(!contains(rotated, center + 1.1f * glm::vec3(diagonal, diagonal, 0.0f)), "outside past its scaled end");
+
+    const glm::vec3 far(1e5f);
+    const glm::mat4 distant = boxFromWorld({ .transform = glm::translate(glm::mat4 { 1.0f }, far), .size = { 1, 1, 1 } });
+
+    check(contains(distant, far) && contains(distant, far + glm::vec3(0.4f, 0.0f, 0.0f)), "a far box holds its inside");
+    check(!contains(distant, far + glm::vec3(0.6f, 0.0f, 0.0f)), "a far box does not hold what is past its face");
+
+    const glm::mat4 farTurned = glm::rotate(glm::translate(glm::mat4 { 1.0f }, far), glm::radians(45.0f),
+                                            { 0.0f, 0.0f, 1.0f });
+    const glm::mat4 distantTurned = boxFromWorld({ .transform = farTurned, .size = { 4.0f, 2.0f, 2.0f } });
+
+    check(contains(distantTurned, far + 1.9f * glm::vec3(diagonal, diagonal, 0.0f)), "inside a far turned box");
+    check(!contains(distantTurned, far + 2.1f * glm::vec3(diagonal, diagonal, 0.0f)), "past a far turned box's end");
+
+    // Too small for its matrix to be finite: it holds nothing rather than everything
+    const glm::mat4 vanishing = boxFromWorld({ .size = { 1e-39f, 1.0f, 1.0f } });
+
+    check(!contains(vanishing, { 50.0f, 0.0f, 0.0f }), "a vanishing box holds no distant point");
+    check(!contains(glm::mat4 { 1.0f }, glm::vec3(std::numeric_limits<float>::quiet_NaN())), "nor any box a NaN");
+
+    // A system in local space: the step takes its points through the model first
+    const glm::mat4 model = glm::rotate(glm::translate(glm::mat4 { 1.0f }, { 0.0f, 5.0f, 0.0f }), glm::radians(90.0f),
+                                        { 0.0f, 0.0f, 1.0f });
+    const vke::ParticleExclusionVolume room { .size = { 1.0f, 1.0f, 1.0f } };
+    const glm::mat4 local = glm::mat4(vke::particleExclusionFromWorld(room) * glm::dmat4(model));
+
+    check(contains(local, { -5.0f, 0.0f, 0.0f }), "a local point the model takes into the box");
+    check(!contains(local, { 0.0f, 0.0f, 0.0f }), "a local point the model takes away from it");
+  }
+
+  // Against dense sampling: a sample inside means the segment enters, and none near the box means it does not
+  void testExclusionPathSampled()
+  {
+    constexpr int SEGMENTS = 4000;
+    constexpr int SAMPLES = 1000; // at most 0.0052 apart
+
+    std::mt19937 random(7);
+    const auto coordinate = [&random] { return static_cast<float>(random() % 3001) * 0.001f - 1.5f; };
+    int missed = 0;
+    int invented = 0;
+    int inside = 0;
+
+    for (int i = 0; i < SEGMENTS; ++i)
+    {
+      const glm::vec3 from { coordinate(), coordinate(), coordinate() };
+      const glm::vec3 to { coordinate(), coordinate(), coordinate() };
+      float nearest = 10.0f; // the smallest largest coordinate of a sample
+
+      for (int s = 0; s <= SAMPLES; ++s)
+      {
+        const glm::vec3 p = glm::abs(glm::mix(from, to, static_cast<float>(s) / SAMPLES));
+        nearest = std::min(nearest, std::max({ p.x, p.y, p.z }));
+      }
+
+      const bool enters = vke::particlePathEntersExclusion(glm::mat4 { 1.0f }, from, to);
+      inside += nearest < 0.4999f ? 1 : 0;
+      missed += nearest < 0.4999f && !enters ? 1 : 0;
+      invented += nearest > 0.51f && enters ? 1 : 0;
+    }
+
+    check(inside > 100 && inside < SEGMENTS - 100, "the sampled segments both enter and miss the box");
+    check(missed == 0, "no segment with a sample inside is missed");
+    check(invented == 0, "no segment clear of the box is reported");
+  }
+
+  void testExclusions()
+  {
+    testPackedExclusions();
+    testExclusionValidation();
+    testExclusionPath();
+    testExclusionTransforms();
+    testExclusionPathSampled();
+  }
+
   std::string readFile(const char* path)
   {
     std::ifstream file(path);
@@ -1132,6 +1369,7 @@ namespace {
 
     const Define defines[] {
       { "PARTICLE_MAX_KEYS", vke::MAX_PARTICLE_CURVE_KEYS },
+      { "PARTICLE_MAX_EXCLUSIONS", vke::MAX_PARTICLE_EXCLUSION_VOLUMES },
       { "PARTICLE_GROUP_SIZE", vke::PARTICLE_GROUP_SIZE },
       { "PARTICLE_PASS_UPDATE", vke::PARTICLE_PASS_UPDATE },
       { "PARTICLE_PASS_SPAWN", vke::PARTICLE_PASS_SPAWN },
@@ -1204,7 +1442,7 @@ namespace {
     const std::vector<std::string> expected {
       "model", "colorKeys", "colorTimes", "sizeValues", "sizeTimes", "speedValues", "speedTimes", "lifetimeSpeed",
       "sizeRotation", "spinDragCone", "forceGravity", "boxRadius", "timing", "spawn", "options", "noise", "convert", "sprite",
-      "facing"
+      "facing", "exclusions"
     };
 
     check(blockMembers(glsl, "uniform ParticleParams {") == expected,
@@ -1260,6 +1498,7 @@ int main()
   testSpawnUnsettles();
   testInvalidateUnsettles();
   testCapacityLimits();
+  testExclusions();
 
   const std::string glsl = readFile(VKE_PARTICLE_PARAMS_GLSL);
 

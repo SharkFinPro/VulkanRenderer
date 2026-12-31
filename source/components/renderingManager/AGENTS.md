@@ -14,9 +14,11 @@ Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.m
 - `Renderer3D::updateSceneData` writes the object table and draw slots once per frame, for all views, before the
   first pass. A buffer cannot be replaced once commands using the set are recorded, so nothing may grow or swap one
   after that point.
-- `parallelRanges` loops (`fillObjectEntry`) write only their own slot and its object; shared or ordered work follows.
-- The engine creates no `View`; the application does (`RenderingManager::createView`). Views share the frame's
-  per-frame buffers, so a uniform that depends on the camera is written per view by command
+- `parallelRanges` loops (`writeSubmissionSlot`) write only their own slot and its object; shared or ordered work
+  follows.
+- A slot's entry, key and bounds are recomputed only when it changed: inputs beyond the object's setters go in
+  `SlotState` (`SlotChanges.h`).
+- Views share the frame's per-frame buffers, so a uniform that depends on the camera is written per view by command
   (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording, and any other
   host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
   command buffer being recorded has bound; per-view sets belong to the view's `RenderTarget`. The particle sort
@@ -27,10 +29,10 @@ Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.m
 - Per-frame GPU buffers are per frame in flight, grow-only and retired through the deferred destruction queue when
   replaced. A descriptor set is rewritten only for the current frame (`DescriptorSet::updateDescriptorSet`), since
   other frames' sets may still be in use.
-- A new draw list is sorted so equal keys are adjacent (that is what makes it one `DrawRun` per key) and culled
+- A new draw list is sorted so equal keys are adjacent (one `DrawRun` per key) and culled
   against the view it is drawn from. Scene-pass culling is opt-in: only pipelines listed in `cullsByBounds`
-  (`Renderer3D.cpp`) are culled, and one whose draw displaces or emits geometry (curtains, snake, crosses) must
-  never be listed.
+  (`Renderer3D.cpp`) are culled; one that displaces or emits geometry (curtains, snake, crosses) must never be
+  listed.
 - Per-view lists (pipelines, volume surfaces, outlines, particles, lines) and the picking lists filter by the
   submissions' view masks. Shadow lists go by the light's mask (`shadowsLight`); raster and traced shadows agree.
 - An object has one level of detail per frame, chosen in `selectLevels` for every view, pass and shadow map: a pass that
@@ -70,11 +72,11 @@ Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.m
   and [deferred shading](../../../docs/architecture/rendering.md#deferred-shading) `RenderInfo::deferred`. Change how a
   forward shader gets albedo, specular color or normal in the include the G-buffer shader shares
   ([rendering.md](../../../docs/architecture/rendering.md#g-buffer)).
-- A view's velocity images (`VelocityTarget`) exist only while `velocityWanted` (debug view, TAA, fog, G-buffer), set by
+- A view's velocity images (`VelocityTarget`) exist only while `velocityWanted`, set by
   `RenderTarget::setVelocityWanted` in `collectRenderedViews`; recording follows the collected decision
   (`RenderInfo::velocity`, `RenderTarget::getDebugView`), never the live settings. A new opaque pipeline drawn in the
-  scene pass gets a velocity variant (`velocityPipelineFor`). For previous transforms and what a variant must declare
-  see [rendering.md](../../../docs/architecture/rendering.md#velocity-buffer); never grow `ObjectData` for them.
+  scene pass gets a velocity variant (`velocityPipelineFor`). For previous transforms and a variant's declarations see
+  [rendering.md](../../../docs/architecture/rendering.md#velocity-buffer); never grow `ObjectData` for them.
 - A view's temporal anti-aliasing (`TemporalTarget`, `Temporal.h`) exists only while `taaActive`, set by
   `RenderTarget::setTemporalWanted` in `collectRenderedViews`, and the chain and the jitter follow that collected
   decision. Everything that rasterizes or traces into the scene color uses `RenderInfo::getJitteredProjectionMatrix()`;

@@ -25,13 +25,28 @@ namespace vke {
       table.objects.reserve(m_logicalDevice, objectCount, sizeof(ObjectData), s_minimumCapacity);
     const bool slotsReplaced = table.drawSlots.reserve(m_logicalDevice, slotCount, sizeof(uint32_t), s_minimumCapacity);
 
+    if (objectsReplaced)
+    {
+      table.entriesWrittenAt = 0;
+    }
+
     return objectsReplaced || slotsReplaced;
   }
 
   bool ObjectTable::reservePrevious(const uint32_t frame,
                                     const size_t objectCount)
   {
-    return m_frames[frame].previousModels.reserve(m_logicalDevice, objectCount, sizeof(glm::mat4), s_minimumCapacity);
+    auto& table = m_frames[frame];
+
+    const bool replaced =
+      table.previousModels.reserve(m_logicalDevice, objectCount, sizeof(glm::mat4), s_minimumCapacity);
+
+    if (replaced)
+    {
+      table.previousWrittenAt = 0;
+    }
+
+    return replaced;
   }
 
   void ObjectTable::releasePrevious()
@@ -40,6 +55,7 @@ namespace vke {
     {
       // Retired rather than destroyed, since a frame in flight may still read it
       frame.previousModels.release(*m_logicalDevice);
+      frame.previousWrittenAt = 0;
     }
   }
 
@@ -82,6 +98,28 @@ namespace vke {
   size_t ObjectTable::getDrawSlotCapacity(const uint32_t frame) const
   {
     return m_frames[frame].drawSlots.getCapacity();
+  }
+
+  uint64_t ObjectTable::getEntriesWrittenAt(const uint32_t frame) const
+  {
+    return m_frames[frame].entriesWrittenAt;
+  }
+
+  void ObjectTable::setEntriesWrittenAt(const uint32_t frame,
+                                        const uint64_t writtenAt)
+  {
+    m_frames[frame].entriesWrittenAt = writtenAt;
+  }
+
+  uint64_t ObjectTable::getPreviousWrittenAt(const uint32_t frame) const
+  {
+    return m_frames[frame].previousWrittenAt;
+  }
+
+  void ObjectTable::setPreviousWrittenAt(const uint32_t frame,
+                                         const uint64_t writtenAt)
+  {
+    m_frames[frame].previousWrittenAt = writtenAt;
   }
 
 } // namespace vke

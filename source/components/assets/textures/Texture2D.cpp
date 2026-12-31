@@ -202,9 +202,7 @@ namespace vke {
 
     PooledMemory memory;
     vk::raii::Buffer buffer = nullptr;
-    Buffers::createBuffer(m_logicalDevice, bytes, vk::BufferUsageFlagBits::eTransferDst,
-                          vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-                          buffer, memory);
+    Buffers::createReadbackBuffer(m_logicalDevice, bytes, buffer, memory);
 
     const SingleUseCommandBuffer commandBuffer(m_logicalDevice, commandPool, m_logicalDevice->getGraphicsQueue());
 
