@@ -155,8 +155,9 @@ namespace vke {
 
     [[nodiscard]] bool getDraws2D() const;
 
-    // Without them the view draws no cascades: its rasterized directional lights and its fog are unshadowed. Ray traced
-    // surfaces trace their shadows as ever. When no view wants them, their maps are freed. From the next frame.
+    // Without them the view draws no cascades: its rasterized directional lights and its fog, ray traced or not, are
+    // unshadowed. Ray traced surfaces trace their shadows as ever. When no view wants them, their maps are freed. From
+    // the next frame.
     void setDirectionalShadows(bool directionalShadows);
 
     [[nodiscard]] bool getDirectionalShadows() const;

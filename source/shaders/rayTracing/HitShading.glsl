@@ -17,50 +17,7 @@
 #define VKE_SHADOW_RAY_AIMS_FROM_ORIGIN false
 #endif
 
-// The ray cone's width at the surface being shaded, which the alpha of a cut-out caster is filtered to
-float tracedConeWidth = 0.0;
-
-// Whether anything that casts traced shadows (instance mask bit shadowCasterMask) lies along the ray, as an inline ray
-// query rather than a traced ray: no miss shader or payload, and no call, so the values this shader keeps across a
-// shadow test stay in registers instead of being saved to and restored from local memory around it. The instances with
-// that bit are opaque but for cut-out objects (foliage casts no traced shadow), so without those the query forces
-// opaque and has no candidates to resolve. Past the recursion limit no solid shadows anything, as for a traced shadow
-// ray.
-bool isOccludedRay(int depth, vec3 origin, vec3 direction, float tMax)
-{
-  if (!canTraceFrom(depth))
-  {
-    return false;
-  }
-
-  rayQueryEXT query;
-  rayQueryInitializeEXT(query, tlas,
-                        gl_RayFlagsTerminateOnFirstHitEXT |
-                          (hasAlphaCutouts ? gl_RayFlagsNoneEXT : gl_RayFlagsOpaqueEXT),
-                        shadowCasterMask, origin, 0.001, direction, tMax);
-
-  while (rayQueryProceedEXT(query))
-  {
-    if (hasAlphaCutouts && VKE_CANDIDATE_PASSES_CUTOUT(query, direction, tracedConeWidth))
-    {
-      rayQueryConfirmIntersectionEXT(query);
-    }
-  }
-
-  return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
-}
-
-// A directional light has no position: the ray along the light vector has no end
-bool isOccludedAlongDirection(int depth, vec3 fragPos, vec3 toLight)
-{
-  return isOccludedRay(depth, fragPos, toLight, 1.0e30);
-}
-
-// A positional light: L is the unit vector from the fragment toward the light, lightDist the distance to it
-bool isOccluded(int depth, vec3 fragPos, vec3 L, float lightDist)
-{
-  return isOccludedRay(depth, fragPos, L, lightDist - 0.001);
-}
+#include "ShadowRay.glsl"
 
 // What the lights shade: the point, the level it is shaded at, the ray origin that sees it (the viewer of the specular
 // term) and where its shadow rays start, which is the position unless that is only approximate

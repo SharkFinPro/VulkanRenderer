@@ -94,12 +94,12 @@ shadow maps for the rendered views' cameras
 
 1. Uploads, even with no view.
 2. `Renderer3D::updateSceneData` once for all rendered views: the object table, the point and spot light shadow lists,
-   and each view's own culled lists, with the directional light cascades fitted to that view and their lists (raster,
-   or a view with fog), all in the one draw-slot buffer.
+   and each view's own culled lists, with the directional light cascades fitted to that view and their lists (raster
+   only), all in the one draw-slot buffer.
    The picking lists are built once against the picking view (`choosePickingView`: the first hovered rendered view,
    else the first rendered one) and hold only the submissions whose view mask includes it.
    `getVolumeChunkCounts()` reports the first rendered view's counts.
-3. The point and spot light shadow maps once (raster, or any view has fog), then under ray tracing its preparation
+3. The point and spot light shadow maps once (raster), or under ray tracing, which draws no shadow map, its preparation
    once (foliage triangles, static shadow BLAS, TLAS, cloud uniform).
 4. For each view, in a "View" GPU span: its camera uniforms, then (when it has cascades) its directional light shadow
    maps, its
@@ -509,7 +509,7 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
 ## Volumetric fog
 
 `FogSettings` (`PostProcessSettings::fog`, off by default) adds height fog lit by the lights, with light shafts where
-their shadow maps block it. It is on while `fogActive` holds (enabled, density above 0) and no debug view is shown.
+something shadows them. It is on while `fogActive` holds (enabled, density above 0) and no debug view is shown.
 A view without it records no fog pass or barrier, holds no fog image, set or buffer and writes none.
 
 **Volume.** A froxel grid (`FogTarget`, `Fog.h` mirrored by `post/Fog.glsl`, headless test `fog`): at
@@ -536,7 +536,8 @@ A view without fog records one scene pass, with no other attachment operations, 
 `PostPass`: the chain's planner describes passes that each write a new image from the last one. Automatic exposure
 measures the fogged image.
 
-1. Inject (`FogInject.comp`), one thread per froxel, at its center, lit by the
+1. Inject (`post/FogInject.glsl`, as `FogInject.comp` or, in a ray traced view,
+   `FogInjectTraced.comp`), one thread per froxel, at its center, lit by the
    [light tile](lighting-and-shadows.md#light-tiles) and depth bin that hold that point: extinction is
    `density * exp(-heightFalloff * max(y - baseHeight, 0))`, scattering is that times `albedo`, and the image holds the
    scattered light (rgb) and the extinction (a). Jitter of temporal anti-aliasing does not enter: positions come from
@@ -559,30 +560,34 @@ alpha blended one composes as `color * transmittance + inScatter`; an additive o
 what it adds to holds the in-scatter already. A new blending draw in the scene pass needs such a variant, or it shows
 unfogged.
 
-**Lighting.** Each froxel evaluates the point and spot lights that the [light tile](lighting-and-shadows.md#light-tiles)
-and depth bin of its sample point hold, the lights without a range and the directional lights. The view's tiles are
-built to hold every sample point (`coveringRayDistances`), so moving the points means changing that too. A light in
-range costs its attenuation, a Henyey-Greenstein phase value and, when it casts, one comparison sample (a directional
-light in the cascade blend band takes two). Attenuation, the spot cone and the shadow lookups are the surfaces' own
-(`SceneLighting.glsl`), with the filter radius taken as 0 (one hardware 2x2 sample instead of 16 taps; the volume's
-trilinear filtering softens the rest) and the direction to the light as the normal of the shadow bias. A light
-scatters `color * diffuse * pi * phase`, the irradiance its diffuse intensity stands for
-([light units](lighting-and-shadows.md#light-units)). A light's `ambient` term does not scatter. Surfaces have no sky ambient
-(their ambient is each light's `ambient`), so the fog's ambient is the mean of the view's sky gradient over 16
-directions times `ambientIntensity`, computed on the CPU into the uniform block (`fogSkyAmbient` in `Fog.h`, from
-`skyGradient` in `Sky.h`, which mirrors `common/SkyModel.glsl`). The sky's disc and stars are left out: the disc stands
-for a light the application has, which the fog scatters by itself.
+**Lighting.** Each froxel evaluates the point and spot lights that the [light
+tile](lighting-and-shadows.md#light-tiles) and depth bin of its sample point hold, the lights without a range and the
+directional lights. The view's tiles are built to hold every sample point (`coveringRayDistances`), so moving the
+points means changing that too. A light in range costs its attenuation, a Henyey-Greenstein phase value and, when it
+casts, one comparison sample (a directional light in the cascade blend band takes two) or, ray traced, one shadow ray.
+Attenuation and the spot cone are the surfaces' own (`SceneLighting.glsl`), and so are a raster view's shadow lookups,
+with the filter radius taken as 0 (one hardware 2x2 sample instead of 16 taps; the volume's trilinear filtering
+softens the rest) and the direction to the light as the normal of the shadow bias. A light scatters `color * diffuse *
+pi * phase`, the irradiance its diffuse intensity stands for ([light units](lighting-and-shadows.md#light-units)). A
+light's `ambient` term does not scatter. Surfaces have no sky ambient (their ambient is each light's `ambient`), so
+the fog's ambient is the mean of the view's sky gradient over 16 directions times `ambientIntensity`, computed on the
+CPU into the uniform block (`fogSkyAmbient` in `Fog.h`, from `skyGradient` in `Sky.h`, which mirrors
+`common/SkyModel.glsl`). The sky's disc and stars are left out: the disc stands for a light the application has, which
+the fog scatters by itself.
 
-**Ray-traced views.** Traced surfaces shadow with rays, but the fog samples shadow maps, the same lookups as raster.
-While any view has fog, a traced frame also renders the point and spot shadow maps once, and fits cascades, culls and
-renders the directional maps for each fog view. The fog therefore has the maps' limits (shadow range, shadow distance,
-no foliage casters) where traced surfaces do not.
+**Ray-traced views.** The fog shadows with rays, as traced surfaces do: `FogInjectTraced.comp` casts one shadow ray
+query per froxel and light that casts shadows, against the frame's TLAS (`rayTracing/ShadowRay.glsl`, the surfaces'
+own test), and samples no map, so a traced frame renders none. Its pipelines, with and without alpha cutouts, are
+created on first use. Like traced surfaces, the fog has no shadow range, shadow distance or map limit, so it matches
+raster fog within them. Its shadow edges are unfiltered at the froxel, and foliage and clouds cast no shadow in it. A
+view with directional shadows off keeps them off in its fog (`ambient.w` of the uniform block). When ray tracing is on
+but nothing was traceable, the raster inject runs and reads every light as lit, since no maps are lent.
 
 **Cost.** At 3840 x 2160 the full grid is 240 x 135 x 64, about 2.1 million froxels, and the two volumes about 33 MB;
 the low one is 120 x 68 x 32, about 4 MB. On an RTX 3070 Ti over a 980 x 515 view with a sun and two other lights, the
-"Fog" span took 0.27 ms at full and 0.027 ms at low. The
-inject cost grows with the froxels times the lights near each; apply is one volume sample and one blend per pixel. The
-scene image needs no usage a view without fog would not give it.
+"Fog" span took 0.27 ms at full and 0.027 ms at low. The inject cost grows with the froxels times the lights near
+each, each casting one adding a ray where traced; apply is one volume sample and one blend per pixel. The scene image
+needs no usage a view without fog would not give it.
 
 Fog reads the depth of the whole [velocity prepass](#velocity-buffer), so a fog view pays for all of it even when
 nothing else wants velocity: an extra raster pass over the opaque geometry that also writes the RG16F velocity, the
@@ -597,6 +602,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - With MSAA the apply draw gives a silhouette pixel the one depth of the single-sample prepass, so an edge between a
   near and a far surface gets one amount of fog. Temporal anti-aliasing partly hides it.
 - There is no temporal reprojection of the froxels, so a shaft's edge is as sharp and as aliased as the grid.
+- In a ray traced view, foliage and clouds cast no shadow in the fog.
 
 ## The scene set
 

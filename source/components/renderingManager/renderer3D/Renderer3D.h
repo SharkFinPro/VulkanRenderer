@@ -97,9 +97,8 @@ namespace vke {
     // view; the shadow lists and the TLAS's shadow bit take every submission.
     // Everything is written before the first pass records, since the buffers must not be replaced afterwards. Call once
     // per frame, after the frame's command buffer slot is known to be free and before the first pass that draws objects.
-    // views is not empty. When rayTraced (which shadows with rays) a view without fog has no cascade fitted and no
-    // cascade list built, so its directional lights read as having no map; a fog view has them, for the fog samples the
-    // maps.
+    // views is not empty. When rayTraced (which shadows with rays, the fog too) no view has a cascade fitted or a
+    // cascade list built, so the directional lights read as having no map.
     void updateSceneData(std::span<const RenderInfo> views,
                          size_t pickingView,
                          const std::shared_ptr<LightingManager>& lightingManager,
@@ -240,6 +239,12 @@ namespace vke {
     // not be called.
     [[nodiscard]] bool prepareRayTracing(const RenderInfo* renderInfo,
                                          const std::shared_ptr<PipelineManager>& pipelineManager);
+
+    // The frame's ray tracing set, after prepareRayTracing returned true
+    [[nodiscard]] vk::DescriptorSet getRayTracingDescriptorSet(uint32_t currentFrame) const;
+
+    // Whether the last prepareRayTracing traced an object that is cut out
+    [[nodiscard]] bool hasTracedAlphaCutouts() const;
 
     // The cutoff the traced views cut the traced object at this index with, 0 for none
     [[nodiscard]] float tracedAlphaCutoff(size_t object) const;
@@ -486,6 +491,7 @@ namespace vke {
     // The pipeline of each traced object's entry submission, and the cutoff it applies this frame
     std::vector<PipelineType> m_rayTracedPipelineTypes;
     std::vector<float> m_rayTracedAlphaCutoffs;
+    bool m_hasTracedAlphaCutouts = false;
 
     // The views that draw a traced object with a pipeline the G-buffer does not hold
     ViewMask m_forwardSceneViews = ViewMask::none();

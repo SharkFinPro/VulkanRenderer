@@ -15,7 +15,7 @@ namespace vke {
 
   // How fine the shadow maps are and how they are read (LightingManager::setShadowQuality). Sizes are the side of a map
   // in texels: powers of two from s_minShadowMapSize to s_maxShadowMapSize, within what the device's images allow. Ray
-  // traced shadows use no maps, so only the fog's shadows follow these in a ray traced view.
+  // traced views, their fog included, shadow with rays and use no maps.
   struct ShadowQuality {
     uint32_t pointMapSize = 1024;
     uint32_t spotMapSize = 1024;

@@ -9,6 +9,7 @@
 #include <iostream>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // The median GPU time of every span over the frames after a warm-up, and the device memory, for --frames N
@@ -40,6 +41,14 @@ public:
     {
       m_spans[name].push_back(milliseconds);
     }
+  }
+
+  // Whether a span whose name holds part was timed after the warm-up ("Frame" once any GPU time was read)
+  [[nodiscard]] bool saw(const std::string_view part) const
+  {
+    return std::ranges::any_of(m_spans, [part](const auto& span) {
+      return span.first.find(part) != std::string::npos;
+    });
   }
 
   void print()

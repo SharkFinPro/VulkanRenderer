@@ -383,10 +383,10 @@ namespace vke {
     // Whether this frame draws shadow maps, for the views in m_viewInfos. Lights are lent maps only then.
     [[nodiscard]] bool drawsShadowMaps() const;
 
-    // Whether a view of m_viewInfos samples the directional lights' maps
+    // Whether a view of m_viewInfos wants the directional lights' shadows, so that their maps are kept
     [[nodiscard]] bool keepsDirectionalShadowMaps() const;
 
-    // The shadow maps every view shares, which a traced frame renders only when a view has fog
+    // The shadow maps every view shares, which a traced frame does not render
     void recordSharedShadowMaps(const std::shared_ptr<PipelineManager>& pipelineManager,
                                 const std::shared_ptr<LightingManager>& lightingManager,
                                 uint32_t currentFrame) const;
@@ -449,8 +449,10 @@ namespace vke {
                         const std::shared_ptr<PipelineManager>& pipelineManager,
                         const std::shared_ptr<LightingManager>& lightingManager);
 
-    // The compute passes of the view's volumetric fog; recorded only when the view's target holds fog
+    // The compute passes of the view's volumetric fog; recorded only when the view's target holds fog. traced is
+    // whether the frame has a TLAS, whose ray queries then shadow the fog
     void recordViewFog(size_t viewIndex,
+                       bool traced,
                        const std::shared_ptr<PipelineManager>& pipelineManager,
                        const std::shared_ptr<LightingManager>& lightingManager);
 

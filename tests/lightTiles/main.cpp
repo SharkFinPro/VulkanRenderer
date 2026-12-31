@@ -572,7 +572,7 @@ namespace {
     return glm::scale(glm::mat4(1.0f), glm::vec3(x, y, z));
   }
 
-  // A froxel's sample point as the fog's inject pass makes it (post/FogInject.comp)
+  // A froxel's sample point as the fog's inject pass makes it (post/FogInject.glsl)
   struct Froxel {
     glm::vec3 direction; // In view space
     glm::vec3 world;
@@ -1034,7 +1034,7 @@ namespace {
   // froxels
   void checkFogSources()
   {
-    const std::string fog = readFile(VKE_FOG_INJECT_COMP);
+    const std::string fog = readFile(VKE_FOG_INJECT_GLSL);
 
     for (const char* line : { "uvec2 pixel = lightTilePixel(camera.lightTileBase, direction);",
                               "vec3 direction = fogViewDirection(uv);",

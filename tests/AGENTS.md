@@ -42,8 +42,9 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,
-  `--second-view` docks a second view 190 units away at a pillar whose sun shadow only its cascades reach (with
+  `--second-view` docks a view 190 units away at a pillar whose sun shadow only its cascades reach (with
   `--sun --raster`), and `--second-view-unshadowed` turns that view's sun shadows off.
+  `--check-traced-fog` fails if traced fog draws shadow maps.
   `--tonemap clamp|reinhard|aces|neutral`, `--exposure EV` and `--auto-exposure` set the views' post processing;
   `--bloom`, `--bloom-intensity F` and `--bloom-threshold F` set bloom, `--taa` and `--taa-weight F` (0.02 to 0.5)
   temporal anti-aliasing (in `cubeMap`, `magicLens`, `mousePicking` and `renderObject` too), and `--fog`,

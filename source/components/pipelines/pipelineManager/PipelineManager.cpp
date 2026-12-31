@@ -171,7 +171,7 @@ namespace vke {
     m_exposurePipeline->record(commandBuffer, exposureDescriptorSet, extent, push, buffersZeroed);
   }
 
-  void PipelineManager::recordFog(const FogRecordInfo& info) const
+  void PipelineManager::recordFog(const FogRecordInfo& info)
   {
     m_fogPipeline->record(info);
   }
@@ -538,7 +538,7 @@ namespace vke {
     m_exposurePipeline = std::make_unique<ExposurePipeline>(
       m_logicalDevice, renderingManager->getExposureDescriptorSetLayout());
 
-    createFogPipelines(renderingManager, lightingManager);
+    createFogPipelines(assetManager, renderingManager, lightingManager);
 
     createLightTilePipelines(renderingManager, lightingManager);
 
@@ -583,13 +583,15 @@ namespace vke {
                                                           tileLayout));
   }
 
-  void PipelineManager::createFogPipelines(const std::shared_ptr<RenderingManager>& renderingManager,
+  void PipelineManager::createFogPipelines(const std::shared_ptr<AssetManager>& assetManager,
+                                           const std::shared_ptr<RenderingManager>& renderingManager,
                                            const std::shared_ptr<LightingManager>& lightingManager)
   {
     const vk::DescriptorSetLayout fogLayout = renderingManager->getFogDescriptorSetLayout();
 
     m_fogPipeline = std::make_unique<FogPipeline>(
-      m_logicalDevice, fogLayout, lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout());
+      m_logicalDevice, fogLayout, lightingManager->getLightingDescriptorSet()->getDescriptorSetLayout(),
+      assetManager->getRayTracingDescriptorSetLayout());
 
     createScenePipeline(PipelineType::fogApply,
       PipelineConfig::createFogApplyPipelineOptions(m_logicalDevice, fogLayout));

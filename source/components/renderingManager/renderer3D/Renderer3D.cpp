@@ -192,12 +192,11 @@ namespace vke {
     // Draw candidates a worker tests against a frustum at a time
     constexpr uint32_t s_cullGrain = 2048;
 
-    // Whether the view samples directional shadow maps: every raster view that wants them does, a traced one only for
-    // its fog
+    // Whether the view samples directional shadow maps: every raster view that wants them does, a traced one never
     [[nodiscard]] bool samplesShadowMaps(const RenderInfo& view,
                                          const bool rayTraced)
     {
-      return view.directionalShadows && (!rayTraced || view.fogSet);
+      return view.directionalShadows && !rayTraced;
     }
 
     [[nodiscard]] bool anySamplesShadowMaps(const std::span<const RenderInfo> views,
@@ -2057,10 +2056,14 @@ namespace vke {
     }
 
     m_rayTracedAlphaCutoffs.clear();
+    m_hasTracedAlphaCutouts = false;
 
     for (size_t i = 0; i < m_rayTracedRenderObjects.size(); ++i)
     {
-      m_rayTracedAlphaCutoffs.push_back(tracedAlphaCutoff(i));
+      const float cutoff = tracedAlphaCutoff(i);
+
+      m_rayTracedAlphaCutoffs.push_back(cutoff);
+      m_hasTracedAlphaCutouts = m_hasTracedAlphaCutouts || cutoff > 0.0f;
     }
 
     return m_rayTracer->prepare(
@@ -2076,6 +2079,16 @@ namespace vke {
         .time = m_foliageTime
       }
     );
+  }
+
+  vk::DescriptorSet Renderer3D::getRayTracingDescriptorSet(const uint32_t currentFrame) const
+  {
+    return m_rayTracer->getDescriptorSet(currentFrame);
+  }
+
+  bool Renderer3D::hasTracedAlphaCutouts() const
+  {
+    return m_hasTracedAlphaCutouts;
   }
 
   float Renderer3D::tracedAlphaCutoff(const size_t object) const

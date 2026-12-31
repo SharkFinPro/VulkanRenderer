@@ -17,7 +17,7 @@ layout(set = FOG_SET, binding = 0) uniform Fog {
   vec4 albedoAnisotropy;  // Albedo, Henyey-Greenstein g
   vec4 medium;            // Density, height falloff, base height, 0
   vec4 range;             // Near and far end of the volume, dither frame, slice count
-  vec4 ambient;           // The sky's mean color times the ambient intensity, 0
+  vec4 ambient;           // The sky's mean color times the ambient intensity; w: see Fog.h
 } fog;
 
 float fogSliceDistance(float slice)

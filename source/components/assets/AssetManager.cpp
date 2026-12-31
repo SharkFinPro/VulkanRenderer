@@ -983,7 +983,8 @@ namespace vke {
       return;
     }
 
-    // eCompute on what the ray query shading reads (shaders/rayTracing/RayQueryShading.glsl)
+    // eCompute on what the ray query shading (shaders/rayTracing/RayQueryShading.glsl) and the traced fog
+    // (shaders/post/FogInjectTraced.comp) read
     const std::array rayTracingBindings {
       vk::DescriptorSetLayoutBinding {
         .binding = 0,

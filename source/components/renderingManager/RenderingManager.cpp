@@ -1133,19 +1133,19 @@ namespace vke {
                                                 const std::shared_ptr<LightingManager>& lightingManager,
                                                 const uint32_t currentFrame) const
   {
-    const bool anyFog = std::ranges::any_of(m_viewInfos, &RenderingManager::hasFog);
+    if (!drawsShadowMaps())
+    {
+      return;
+    }
 
-    if (anyFog)
+    if (std::ranges::any_of(m_viewInfos, &RenderingManager::hasFog))
     {
       lightingManager->sampleShadowMapsInCompute();
     }
 
-    if (drawsShadowMaps())
-    {
-      const GpuProfileScope shadowScope(*m_offscreenCommandBuffer, "Shadow maps");
+    const GpuProfileScope shadowScope(*m_offscreenCommandBuffer, "Shadow maps");
 
-      m_renderer3D->renderShadowMaps(lightingManager, m_offscreenCommandBuffer, pipelineManager, currentFrame);
-    }
+    m_renderer3D->renderShadowMaps(lightingManager, m_offscreenCommandBuffer, pipelineManager, currentFrame);
   }
 
   void RenderingManager::recordViews(const std::shared_ptr<PipelineManager>& pipelineManager,
@@ -1219,7 +1219,7 @@ namespace vke {
     // The camera uniforms are written by commands, so they are current for this view's passes alone
     m_renderer3D->recordViewUniforms(renderInfo, lightingManager, pipelineManager, viewIndex, traced, picking);
 
-    // The directional light maps hold this view's cascades, drawn by it alone; a traced view has none unless it has fog
+    // The directional light maps hold this view's cascades, drawn by it alone; a traced view has none
     if (m_renderer3D->hasDirectionalShadowMaps(viewIndex))
     {
       const GpuProfileScope directionalShadowScope(*renderInfo.commandBuffer, "Directional shadow maps");
@@ -1568,6 +1568,7 @@ namespace vke {
   }
 
   void RenderingManager::recordViewFog(const size_t viewIndex,
+                                       const bool traced,
                                        const std::shared_ptr<PipelineManager>& pipelineManager,
                                        const std::shared_ptr<LightingManager>& lightingManager)
   {
@@ -1591,14 +1592,19 @@ namespace vke {
       .albedoAnisotropy = { fog.albedo[0], fog.albedo[1], fog.albedo[2], fog.anisotropy },
       .medium = { fog.density, fog.heightFalloff, fog.baseHeight, 0.0f },
       .range = { range.start, range.end, static_cast<float>(ditherFrame), static_cast<float>(slices) },
-      .ambient = glm::vec4(fogSkyAmbient(view.getSkySettings()) * fog.ambientIntensity, 0.0f)
+      .ambient = glm::vec4(fogSkyAmbient(view.getSkySettings()) * fog.ambientIntensity,
+                           renderInfo.directionalShadows ? 1.0f : 0.0f)
     });
 
+    // With ray tracing on but nothing traced there is no TLAS to query: the raster inject then reads every light as
+    // unshadowed, since no maps are lent
     pipelineManager->recordFog({
       .commandBuffer = renderInfo.commandBuffer,
       .target = fogTarget,
       .lightingSet = lightingManager->getLightingDescriptorSet()->getDescriptorSet(currentFrame),
-      .currentFrame = currentFrame
+      .currentFrame = currentFrame,
+      .rayTracingSet = traced ? m_renderer3D->getRayTracingDescriptorSet(currentFrame) : vk::DescriptorSet {},
+      .alphaCutouts = traced && m_renderer3D->hasTracedAlphaCutouts()
     });
   }
 
@@ -1719,7 +1725,7 @@ namespace vke {
     // The fog reads the depth of everything opaque, and what blends comes after it
     if (renderInfo.fogSet)
     {
-      recordViewFog(viewIndex, pipelineManager, lightingManager);
+      recordViewFog(viewIndex, traced, pipelineManager, lightingManager);
 
       recordViewFoggedPass(viewIndex, pipelineManager);
     }
@@ -2015,18 +2021,14 @@ namespace vke {
 
   bool RenderingManager::drawsShadowMaps() const
   {
-    // Ray tracing shadows its surfaces itself, but fog samples the maps
-    return !m_rayTracingEnabled || std::ranges::any_of(m_viewInfos, &RenderingManager::hasFog);
+    // Ray tracing shadows its surfaces and its fog with rays
+    return !m_rayTracingEnabled;
   }
 
   bool RenderingManager::keepsDirectionalShadowMaps() const
   {
     // In a frame that draws no maps, those a view still wants idle out as any others do
-    const bool draws = drawsShadowMaps();
-
-    return std::ranges::any_of(m_viewInfos, [this, draws](const RenderInfo& info) {
-      return info.directionalShadows && (!draws || !m_rayTracingEnabled || hasFog(info));
-    });
+    return std::ranges::any_of(m_viewInfos, [](const RenderInfo& info) { return info.directionalShadows; });
   }
 
   void RenderingManager::recordSwapchainCommandBuffer(const std::shared_ptr<PipelineManager>& pipelineManager,
