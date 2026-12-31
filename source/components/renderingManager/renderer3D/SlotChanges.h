@@ -25,6 +25,20 @@ namespace vke {
     bool operator==(const SlotState&) const = default;
   };
 
+  // What the lists kept between frames hold of a slot: the cut-out list and the sorted shadow candidates
+  struct SlotContent {
+    // Compared only
+    const void* object = nullptr;
+    const void* model = nullptr;
+    const void* material = nullptr;
+    uint32_t variant = 0;
+    float alphaCutoff = 0.0f;
+    bool cullsBack = false;
+    bool inScene = false;
+
+    bool operator==(const SlotContent&) const = default;
+  };
+
   class SlotChanges {
   public:
     // Starts a frame of count slots. Frames count from 1, so 0 is the watermark of what was never written. A slot past
@@ -41,6 +55,7 @@ namespace vke {
       m_states.resize(count);
       m_changedAt.resize(count);
       m_movedAt.resize(count);
+      m_contents.resize(count);
     }
 
     // Whether the slot must be computed again; always says that it must whatever its state. Threads may call it at once
@@ -62,7 +77,31 @@ namespace vke {
       return true;
     }
 
-    // Some slot changed this frame; from any thread
+    // Whether the slot's state is another than the one update was last given
+    [[nodiscard]] bool differs(const uint32_t slot,
+                               const SlotState& state) const
+    {
+      return m_states[slot] != state;
+    }
+
+    [[nodiscard]] bool isInScene(const uint32_t slot) const { return m_states[slot].inScene; }
+
+    // For a slot computed again: whether the lists hold something else of it now. Threads may call it at once for
+    // different slots.
+    [[nodiscard]] bool replaceContent(const uint32_t slot,
+                                      const SlotContent& content)
+    {
+      if (m_contents[slot] == content)
+      {
+        return false;
+      }
+
+      m_contents[slot] = content;
+
+      return true;
+    }
+
+    // Some slot's content, or its level of detail, changed this frame; from any thread
     void noteChange()
     {
       m_lastChange.store(m_frame, std::memory_order_relaxed);
@@ -115,7 +154,7 @@ namespace vke {
       return m_movedAt[slot] > writtenAt;
     }
 
-    // Whether any slot, or their number, changed after the frame
+    // Whether noteChange was called, or the number of slots changed, after the frame
     [[nodiscard]] bool changedSince(const uint64_t frame) const
     {
       return m_lastChange.load(std::memory_order_relaxed) > frame;
@@ -127,6 +166,7 @@ namespace vke {
     std::vector<SlotState> m_states;
     std::vector<uint64_t> m_changedAt;
     std::vector<uint64_t> m_movedAt;
+    std::vector<SlotContent> m_contents;
     std::atomic<uint64_t> m_lastChange { 0 };
     uint64_t m_frame = 0;
   };

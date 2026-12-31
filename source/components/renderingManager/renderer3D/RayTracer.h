@@ -96,6 +96,11 @@ namespace vke {
     std::span<const float> alphaCutoffs;
     // Equal to an earlier frame's: the list, every object of it, its mask and its cutoff are what they were then
     uint64_t version = 0;
+    // How this version differs from the one before: any object may, or those of these indices, changed in any way or
+    // only in their texture's scroll
+    bool whole = true;
+    std::span<const uint32_t> changed;
+    std::span<const uint32_t> scrolled;
   };
 
   class RayTracer {
@@ -276,8 +281,8 @@ namespace vke {
     std::vector<vk::AccelerationStructureBuildRangeInfoKHR> m_shadowBuildRanges;
     std::vector<uint32_t> m_shadowTriangleCounts;
 
-    // Finds the objects that changed, reading none when the version and the models' buffers did not, and gives their
-    // textures slots
+    // Finds the objects that changed, reading none when the version and the models' buffers did not, only the listed
+    // ones when they are few and follow the last comparison's version, and gives their textures slots
     void compareTracedObjects(const TracedObjects& objects);
 
     // The image info of every texture the objects use

@@ -47,6 +47,10 @@ namespace vke {
       uint64_t version = 0;
       // The count of replaced geometry
       uint64_t geometry = 0;
+      // Any index may differ; otherwise only the listed ones, which may repeat
+      bool whole = true;
+      std::span<const uint32_t> changed {};
+      std::span<const uint32_t> scrolled {};
     };
 
     // How many frames' changed indices are kept
@@ -94,8 +98,9 @@ namespace vke {
 
     [[nodiscard]] bool hasGeometryMoved(const uint64_t geometry) const { return geometry != m_geometry; }
 
-    // Compares every index with what inputOf(index) returns, when needsCompare asks for it. parallel(count, body) calls
-    // body(begin, end) for ranges that together are [0, count), from any threads. A comparison that threw is made again.
+    // Compares what needsCompare asks for with what inputOf(index) returns: the listed indices when the last comparison
+    // finished with the version before and they are few, else all. parallel(count, body) calls body(begin, end) for
+    // ranges that together are [0, count), from any threads. A comparison that threw is made again.
     template <typename Parallel, typename F>
     void compare(const Changes& changes,
                  Parallel&& parallel,
@@ -106,15 +111,14 @@ namespace vke {
         return;
       }
 
-      // Nothing is listed yet, so a comparison that throws leaves every copy to look at all
-      const uint64_t wholeAt = std::exchange(m_wholeAt, m_frame);
-
-      parallel(static_cast<uint32_t>(m_entries.size()), [&](const uint32_t begin, const uint32_t end) {
-        compareRange(begin, end, inputOf);
-      });
-
-      m_wholeAt = wholeAt;
-      listCompared();
+      if (canCompareListed(changes))
+      {
+        compareListed(changes, inputOf);
+      }
+      else
+      {
+        compareAll(parallel, inputOf);
+      }
 
       m_version = changes.version;
       m_geometry = changes.geometry;
@@ -339,6 +343,61 @@ namespace vke {
       bool object = false;
       bool texture = false;
     };
+
+    template <typename Parallel, typename F>
+    void compareAll(Parallel&& parallel,
+                    F&& inputOf)
+    {
+      // Nothing is listed yet, so a comparison that throws leaves every copy to look at all
+      const uint64_t wholeAt = std::exchange(m_wholeAt, m_frame);
+
+      parallel(static_cast<uint32_t>(m_entries.size()), [&](const uint32_t begin, const uint32_t end) {
+        compareRange(begin, end, inputOf);
+      });
+
+      m_wholeAt = wholeAt;
+      listCompared();
+    }
+
+    [[nodiscard]] bool canCompareListed(const Changes& changes) const
+    {
+      const size_t listed = changes.changed.size() + changes.scrolled.size();
+
+      // More of them than a list takes are compared as all are, which is on several threads
+      return !m_uncompared && !changes.whole && changes.version == m_version + 1 &&
+             !hasGeometryMoved(changes.geometry) && listed * s_listedPart <= m_entries.size();
+    }
+
+    // Lists and notes each index as it goes, so that the ones before a throw are behind for every copy
+    template <typename F>
+    void compareListed(const Changes& changes,
+                       F&& inputOf)
+    {
+      for (const uint32_t index : changes.changed)
+      {
+        const bool listed = m_entries[index].meshChangedAt == m_frame;
+        Difference difference;
+        update(index, inputOf(index), difference);
+
+        if (!listed && m_entries[index].meshChangedAt == m_frame)
+        {
+          list(index);
+        }
+
+        note(difference);
+      }
+
+      // A scroll changes the mesh info alone, which nothing is read for
+      for (const uint32_t index : changes.scrolled)
+      {
+        if (m_entries[index].meshChangedAt != m_frame)
+        {
+          m_entries[index].meshChangedAt = m_frame;
+          list(index);
+          note({ .mesh = true });
+        }
+      }
+    }
 
     // Threads may call it at once for ranges that do not overlap
     template <typename F>

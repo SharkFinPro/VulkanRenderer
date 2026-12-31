@@ -100,6 +100,7 @@ namespace {
     std::vector<vke::PipelineParameters> parameters;
     std::vector<int> inScene;
     std::vector<uint32_t> pickIds;
+    std::vector<uint32_t> tracedIndices;
     std::map<vke::PipelineType, std::vector<uint32_t>> slots;
     std::vector<size_t> traced;
     std::vector<uint32_t> tracedMasks;
@@ -151,6 +152,7 @@ namespace {
       .parameterIndices = copyOf<uint32_t>(submitted.getParameterIndices()),
       .inScene = copyOf<int>(submitted.getInScene()),
       .pickIds = copyOf<uint32_t>(submitted.getPickIds()),
+      .tracedIndices = copyOf<uint32_t>(submitted.getTracedIndices()),
       .traced = indicesOf(submitted.getTracedObjects()),
       .tracedMasks = bitsOf(submitted.getTracedViewMasks()),
       .tracedTypes = copyOf<vke::PipelineType>(submitted.getTracedPipelineTypes()),
@@ -206,6 +208,9 @@ namespace {
       result.slots[item.type].push_back(slot);
       result.duplicates = !m_seen.insert(item.object).second || result.duplicates;
       result.inScene.push_back(vke::isViewOnlyPipeline(item.type) ? 0 : addToScene(item));
+      result.tracedIndices.push_back(result.inScene.back() != 0
+        ? static_cast<uint32_t>(result.traced.size() - 1)
+        : vke::SubmittedObjects::s_untraced);
       result.pickIds.push_back(0);
 
       if (item.pickable || item.flagged)
@@ -1107,6 +1112,12 @@ namespace {
     afresh.drawAfresh(frame, script.batches, others, volumeFlags.data());
 
     check(resultOf(renderer.submitted, renderer.picks) == resultOf(afresh.submitted, afresh.picks), name);
+
+    const auto kept = renderer.submitted.getTracedIndices().first(renderer.submitted.getKeptCount());
+    check(static_cast<size_t>(std::ranges::count_if(kept, [](const uint32_t index) {
+      return index != vke::SubmittedObjects::s_untraced;
+    })) == renderer.submitted.getKeptTracedCount(), name + ": the batches' traced count");
+
     check(renderer.volumeIds == afresh.volumeIds, name + ": volume surface ids");
 
     for (bool& flag : volumeFlags)

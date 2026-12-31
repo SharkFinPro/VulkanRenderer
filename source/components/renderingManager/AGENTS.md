@@ -12,11 +12,12 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   buffer or descriptor set of its own.
 - `Renderer3D::updateSceneData` writes the object table and draw slots once per frame, for all views, before the
   first pass. A buffer cannot be replaced once commands using the set are recorded, so nothing may grow or swap one
-  after that point.
+  afterwards.
 - `parallelRanges` loops (`writeSubmissionSlot`) write only their own slot and its object; shared or ordered work
   follows.
 - A slot's entry, key and bounds, and a traced object's data, are recomputed only when changed: inputs beyond the
-  object's setters go in `SlotState` (or `SlotFrame`, with no mark), `TracedState` or `Input::always`.
+  object's setters go in `SlotState` (or `SlotFrame`, with no mark), `TracedState` or `Input::always`. Traced changes
+  must reach `TracedInputs`; what kept lists hold of a slot is `SlotContent`.
 - Views share the frame's per-frame buffers, so a uniform that depends on the camera is written per view by command
   (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording, and any other
   host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
@@ -28,16 +29,15 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
 - Per-frame GPU buffers are per frame in flight, grow-only and retired through the deferred destruction queue when
   replaced. A descriptor set is rewritten only for the current frame (`DescriptorSet::updateDescriptorSet`), since
   other frames' sets may still be in use.
-- A new draw list is sorted so equal keys are adjacent (one `DrawRun` per key) and culled
-  against the view it is drawn from. Scene-pass culling is opt-in: only pipelines listed in `cullsByBounds`
-  (`Renderer3D.cpp`) are culled; one that displaces or emits geometry (curtains, snake, crosses) must never be
-  listed.
-- Per-view lists (pipelines, volume surfaces, outlines, particles, lines) and the picking lists filter by the
+- A new draw list is sorted so equal keys are adjacent (one `DrawRun` per key) and culled against its view.
+  Scene-pass culling is opt-in: only pipelines listed in `cullsByBounds` (`Renderer3D.cpp`) are culled,
+  never one that displaces or emits geometry (curtains, snake, crosses).
+- Per-view lists (pipelines, volume surfaces, outlines, particles, lines) and picking lists filter by the
   submissions' view masks. Shadow lists go by the light's mask (`shadowsLight`); raster and traced shadows agree.
 - An object has one level of detail per frame, chosen in `selectLevels` for every view, pass and shadow map: a pass that
   drew another would z-fight or shadow itself. Picking and displacing pipelines draw level 0, and rays meet it
   ([rendering.md](../../../docs/architecture/rendering.md#levels-of-detail)).
-- Draws within a pass are not in submission order, which a new sorted pipeline that blends cannot rely on.
+- Draws within a pass are not in submission order; a new sorted pipeline that blends cannot rely on it.
 - Under ray tracing, anything drawn after the composite that tests depth must be covered by
   `Renderer3D::viewOnlyDrawsTestDepth`, or the color-only composite runs and it tests against no depth.
 - All frame synchronization goes through `FrameScheduler`: one timeline semaphore; binary semaphores only for WSI
@@ -45,15 +45,15 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
 - Mouse picking never waits on the GPU: the readback is read when its frame-in-flight slot comes around again. Keep
   pick request bookkeeping in `PickRequests.h` (headless test `pickRequests`), draw-run building in `DrawRun.cpp`
   (`drawRuns`) and the static shadow BLAS's casters in `StaticShadowSet.h` (`staticShadowSet`), all free of Vulkan.
-- Read the submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids.
+- Read submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids.
 - What traced views ask of objects is a bit in `TraceFeatures.h` and `TracedSummary`, not a loop.
 - `RenderingManager`, `Renderer2D`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class
   that owns Vulkan objects and that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D`
   member that owns Vulkan objects goes in its `destroyVulkanObjects()` in reverse order of creation.
-- A view's rect, overlay and cursor are in ImGui units; offscreen images are in framebuffer pixels.
+- A view's rect, overlay and cursor are in ImGui units; offscreen images in framebuffer pixels.
 - A new pass gets a `GpuProfileScope` in its command buffer and a new CPU
-  stage of the frame a `CpuProfileScope` (`wait` when it blocks); span names are string literals. The span lists in
-  [profiling.md](../../../docs/architecture/profiling.md) change with them.
+  stage a `CpuProfileScope` (`wait` when it blocks); span names are string literals, listed in
+  [profiling.md](../../../docs/architecture/profiling.md).
 - Scene-pass pipelines draw into `sceneColorFormat` (the `GraphicsPipelineOptions` default) and post passes into the
   formats of `RenderTargetFormats.h` (bloom's images into `PhysicalDevice::getBloomFormat()`); a new post pass goes in
   `PostPass` and `buildPostChain` (`PostChain.h`) before `tonemap`.
@@ -81,7 +81,7 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   `RenderTarget::setTemporalWanted` in `collectRenderedViews`, and the chain and the jitter follow that collected
   decision. Everything that rasterizes or traces into the scene color uses `RenderInfo::getJitteredProjectionMatrix()`;
   culling, picking, the cascades' fit and the velocity view-projections use the unjittered `getProjectionMatrix()`, or
-  the velocity gets the jitter and the picking and culling drift. A new user of the projection picks one on purpose
+  the velocity gets the jitter and the picking and culling drift. A new user of the projection picks on purpose
   ([rendering.md](../../../docs/architecture/rendering.md#temporal-anti-aliasing)).
-- A view's post processing (`PostProcessSettings`) costs nothing it does not use: a manual exposure records no pass,
-  barrier or buffer write.
+- A view's post processing (`PostProcessSettings`) costs nothing unused: manual exposure records no pass, barrier or
+  buffer write.
