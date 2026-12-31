@@ -1131,10 +1131,12 @@ both paths show the same background, and a ray traced frame with nothing to trac
   submission slot or a mask changed, as every frame with a scrolling texture does. While that and
   `Model::getBufferReplacements` (geometry residency replaces a model's buffers without touching its objects) are as
   last seen, no traced object is compared, and none is read once each frame in flight's buffers hold it. Otherwise
-  `TracedChanges` compares them all, and each frame in flight's buffers are written at the indices that changed since
-  they last were, all of them in a new buffer. Instances also follow the merged casters and the light classes' bits.
-  The static shadow set is given every caster only when the list differs from the one of its last update, else the
-  changed ones. Headless tests: `tracedChanges`, `staticShadowSet`.
+  `TracedChanges` compares them all. A scroll changes the mesh info alone: no instance or caster. The indices found in
+  the last `TracedChanges::s_listedFrames` frames are kept, so a buffer written that recently is brought up to date from
+  those lists; an older one, or one behind a frame that changed more than a quarter of them or had another count, is
+  walked whole, as a new buffer is. Instances also follow the merged casters and the light classes' bits. The static
+  shadow set is given every caster only when the list differs from the one of its last update, else the changed ones.
+  Headless tests: `tracedChanges`, `staticShadowSet`.
 - A hit on an object reads its triangle from the model's own vertex and index buffers, the ones raster draws, so ray
   tracing keeps no copy of the geometry. Each object's `MeshInfo` (binding 5 of the ray tracing set, in the order of the
   TLAS instances) carries the two buffers' device addresses, read through `ModelVertexRef` and `IndexRef`

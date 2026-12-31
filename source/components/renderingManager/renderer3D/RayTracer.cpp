@@ -188,6 +188,13 @@ namespace vke {
     buildTLAS(renderInfo, renderObjects, objectInstanceMasks, cloud, volumeChunks, tracesFoliage);
   }
 
+  auto RayTracer::parallelInstances() const
+  {
+    return [pool = m_jobPool.lock()](const uint32_t count, auto&& body) {
+      parallelRanges(pool.get(), count, s_instanceGrain, body);
+    };
+  }
+
   void RayTracer::compareTracedObjects(const TracedObjects& objects)
   {
     const auto count = static_cast<uint32_t>(objects.objects.size());
@@ -202,29 +209,23 @@ namespace vke {
 
     const uint64_t geometry = Model::getBufferReplacements();
 
-    if (m_traced.needsCompare(objects.version, geometry))
-    {
-      // A model's new buffers leave its objects as they were, so every object counts as changed
-      const bool moved = m_traced.hasGeometryMoved(geometry);
-      const std::shared_ptr<JobPool> pool = m_jobPool.lock();
+    // A model's new buffers leave its objects as they were, so every object counts as changed
+    const bool moved = m_traced.hasGeometryMoved(geometry);
+    const TracedChanges::Changes changes { .version = objects.version, .geometry = geometry };
 
-      parallelRanges(pool.get(), count, s_instanceGrain, [&](const uint32_t begin, const uint32_t end) {
-        m_traced.compare(begin, end, [&](const uint32_t i) {
-          const RenderObject& object = *objects.objects[i];
+    m_traced.compare(changes, parallelInstances(), [&](const uint32_t i) {
+      const RenderObject& object = *objects.objects[i];
 
-          return TracedChanges::Input {
-            .object = &object,
-            .state = { object.getRevision(), objects.instanceMasks[i], objects.alphaCutoffs[i] },
-            .texture = object.getTexture().get(),
-            .specularMap = object.getSpecularMap().get(),
-            // A scrolling texture moves every frame
-            .always = moved || object.getTextureScroll() != glm::vec2(0.0f)
-          };
-        });
-      });
-
-      m_traced.finishCompare(objects.version, geometry);
-    }
+      return TracedChanges::Input {
+        .object = &object,
+        .state = { object.getRevision(), objects.instanceMasks[i], objects.alphaCutoffs[i] },
+        .texture = object.getTexture().get(),
+        .specularMap = object.getSpecularMap().get(),
+        // A scrolling texture moves every frame
+        .scrolls = object.getTextureScroll() != glm::vec2(0.0f),
+        .always = moved
+      };
+    });
 
     if (m_traced.assignTextureSlots(m_textureSlots, m_tracedTextures))
     {
@@ -590,49 +591,36 @@ namespace vke {
                                           std::span<RenderObject* const> renderObjects,
                                           const std::span<const uint32_t> objectInstanceMasks)
   {
-    const uint64_t writtenAt = frame.instancesWrittenAt;
+    auto* instances = static_cast<vk::AccelerationStructureInstanceKHR*>(frame.instances.data);
 
-    if (m_traced.isAnyInstanceBehind(writtenAt))
-    {
-      auto* instances = static_cast<vk::AccelerationStructureInstanceKHR*>(frame.instances.data);
-
-      // Each instance is written from its own object alone, into memory nothing reads back
-      const std::shared_ptr<JobPool> pool = m_jobPool.lock();
-
-      const auto count = static_cast<uint32_t>(renderObjects.size());
-
-      parallelRanges(pool.get(), count, s_instanceGrain, [&](const uint32_t begin, const uint32_t end) {
-        for (uint32_t i = begin; i < end; ++i)
-        {
-          if (!m_traced.isInstanceBehind(i, writtenAt))
-          {
-            continue;
-          }
-
-          const auto& renderObject = renderObjects[i];
-
-          // A merged caster casts its shadows from the static shadow BLAS instead
-          const uint32_t mask = isStaticShadowCaster(i)
-            ? objectInstanceMasks[i] & ~m_instanceBits.lights
-            : objectInstanceMasks[i];
-
-          // Only a cut-out object's hits are candidates, which the any hit shader and the ray queries test against its
-          // alpha. Both faces of a two-sided object are hit by the rays that cull back faces.
-          vk::GeometryInstanceFlagsKHR flags = m_objectAlphaCutoffs[i] > 0.0f
-            ? vk::GeometryInstanceFlagBitsKHR::eForceNoOpaque
-            : vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
-          if (renderObject->isTwoSided())
-          {
-            flags |= vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable;
-          }
-
-          instances[i] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLASAddress(), i, 0,
-                                      mask, flags);
-        }
-      });
-    }
+    // Each instance is written from its own object alone, into memory nothing reads back
+    m_traced.forEachInstanceBehind(frame.instancesWrittenAt, parallelInstances(), [&](const uint32_t i) {
+      instances[i] = makeObjectInstance(*renderObjects[i], i, objectInstanceMasks[i]);
+    });
 
     frame.instancesWrittenAt = m_traced.getFrame();
+  }
+
+  vk::AccelerationStructureInstanceKHR RayTracer::makeObjectInstance(const RenderObject& renderObject,
+                                                                     const uint32_t objectIndex,
+                                                                     const uint32_t instanceMask) const
+  {
+    // A merged caster casts its shadows from the static shadow BLAS instead
+    const uint32_t mask = isStaticShadowCaster(objectIndex) ? instanceMask & ~m_instanceBits.lights : instanceMask;
+
+    // Only a cut-out object's hits are candidates, which the any hit shader and the ray queries test against its
+    // alpha. Both faces of a two-sided object are hit by the rays that cull back faces.
+    vk::GeometryInstanceFlagsKHR flags = m_objectAlphaCutoffs[objectIndex] > 0.0f
+      ? vk::GeometryInstanceFlagBitsKHR::eForceNoOpaque
+      : vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
+
+    if (renderObject.isTwoSided())
+    {
+      flags |= vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable;
+    }
+
+    return makeInstance(renderObject.getModelMatrix(), renderObject.getModel()->getBLASAddress(), objectIndex, 0, mask,
+                        flags);
   }
 
   void RayTracer::setStaticShadowCasterMerging(const bool merges)
@@ -988,7 +976,7 @@ namespace vke {
       meshInfos[0] = MeshInfo{};
     }
 
-    m_traced.forEachBehind(frame.meshInfosWrittenAt, [&](const uint32_t i) {
+    m_traced.forEachMeshBehind(frame.meshInfosWrittenAt, [&](const uint32_t i) {
       meshInfos[i] = makeMeshInfo(*renderObjects[i], i);
     });
 

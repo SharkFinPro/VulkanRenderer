@@ -369,7 +369,7 @@ namespace {
       { "Renderer3D.cpp", "entry.textureTransform = object.getTextureTransform();" },
       { "RayTracer.cpp", ".textureTransform = renderObject.getTextureTransform()," },
       // Or the ray tracer would keep a scrolling object's mesh info as it first wrote it
-      { "RayTracer.cpp", ".always = moved || object.getTextureScroll() != glm::vec2(0.0f)" }
+      { "RayTracer.cpp", ".scrolls = object.getTextureScroll() != glm::vec2(0.0f)," }
     });
   }
 
