@@ -14,24 +14,26 @@
 // velocity at 2) with the main pipeline's material set at 1. The lighting pass that reads them is here too.
 namespace vke::PipelineConfig {
 
-  inline void useGBufferAttachments(GraphicsPipelineOptions& options)
+  inline void useGBufferAttachments(GraphicsPipelineOptions& options,
+                                    const LightingSpace space)
   {
     options.states.colorBlendState = gps::colorBlendStateGBuffer;
     options.colorFormat = velocityFormat;
-    options.additionalColorFormats = { gbufferColorFormat, gbufferSpecularFormat, gbufferNormalFormat };
+    options.additionalColorFormats = { gbufferColorFormat(space), gbufferSpecularFormat(space), gbufferNormalFormat };
   }
 
   // The object pipeline's surfaces: back faces culled
   inline GraphicsPipelineOptions createGBufferObjectPipelineOptions(const vk::DescriptorSetLayout sceneLayout,
                                                                     const vk::DescriptorSetLayout materialLayout,
-                                                                    const vk::DescriptorSetLayout velocityLayout)
+                                                                    const vk::DescriptorSetLayout velocityLayout,
+                                                                    const LightingSpace space)
   {
     auto options = createVelocityObjectCullBackPipelineOptions(sceneLayout, materialLayout, velocityLayout);
 
     options.shaders.vertexShader = "assets/shaders/renderObject/GBufferObject.vert.spv";
     options.shaders.fragmentShader = "assets/shaders/renderObject/GBufferObject.frag.spv";
     options.states.vertexInputState = gps::vertexInputStateVertex;
-    useGBufferAttachments(options);
+    useGBufferAttachments(options, space);
 
     return options;
   }
@@ -39,9 +41,10 @@ namespace vke::PipelineConfig {
   // The same for a ray traced view, whose compute shading also reads the reflectivity
   inline GraphicsPipelineOptions createGBufferObjectTracedPipelineOptions(const vk::DescriptorSetLayout sceneLayout,
                                                                           const vk::DescriptorSetLayout materialLayout,
-                                                                          const vk::DescriptorSetLayout velocityLayout)
+                                                                          const vk::DescriptorSetLayout velocityLayout,
+                                                                          const LightingSpace space)
   {
-    auto options = createGBufferObjectPipelineOptions(sceneLayout, materialLayout, velocityLayout);
+    auto options = createGBufferObjectPipelineOptions(sceneLayout, materialLayout, velocityLayout, space);
 
     options.shaders.vertexShader = "assets/shaders/renderObject/GBufferObjectTraced.vert.spv";
     options.shaders.fragmentShader = "assets/shaders/renderObject/GBufferObjectTraced.frag.spv";
@@ -52,14 +55,15 @@ namespace vke::PipelineConfig {
   // Volume surfaces: both sides, with the surface's palette at set 1
   inline GraphicsPipelineOptions createGBufferVolumeSurfacePipelineOptions(const vk::DescriptorSetLayout sceneLayout,
                                                                            const vk::DescriptorSetLayout paletteLayout,
-                                                                           const vk::DescriptorSetLayout velocityLayout)
+                                                                           const vk::DescriptorSetLayout velocityLayout,
+                                                                           const LightingSpace space)
   {
     auto options = createVelocityObjectPipelineOptions(sceneLayout, paletteLayout, velocityLayout);
 
     options.shaders.vertexShader = "assets/shaders/volumeSurface/GBufferVolumeSurface.vert.spv";
     options.shaders.fragmentShader = "assets/shaders/volumeSurface/GBufferVolumeSurface.frag.spv";
     options.states.vertexInputState = gps::vertexInputStateVolumeVertex;
-    useGBufferAttachments(options);
+    useGBufferAttachments(options, space);
 
     return options;
   }

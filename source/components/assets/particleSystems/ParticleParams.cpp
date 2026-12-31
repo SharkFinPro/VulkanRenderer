@@ -32,13 +32,14 @@ namespace vke {
     }
 
     void packColors(const std::vector<ParticleColorKey>& keys,
+                    const LightingSpace space,
                     ParticleParams& params)
     {
       const uint32_t count = clampKeyCount(keys.size());
 
       for (uint32_t i = 0; i < count; ++i)
       {
-        params.colorKeys[i] = keys[i].color;
+        params.colorKeys[i] = sceneColor(keys[i].color, space);
         params.colorTimes[i / 4][static_cast<int>(i % 4)] = keys[i].time;
       }
     }
@@ -98,19 +99,23 @@ namespace vke {
   ParticleParams packParticleParams(const ParticleEmitterDescription& description,
                                     const ParticleStep& step,
                                     const glm::mat4& model,
-                                    const uint32_t seed)
+                                    const uint32_t seed,
+                                    const LightingSpace space)
   {
     ParticleParams params {};
 
     params.model = model;
 
-    packColors(description.colorOverLife, params);
+    packColors(description.colorOverLife, space, params);
     packCurve(description.sizeOverLife, params.sizeValues, params.sizeTimes);
     packCurve(description.speedOverLife, params.speedValues, params.speedTimes);
     packRanges(description, params);
 
     params.timing = { step.seconds, step.spawnWindow, 0.0f, 0.0f };
-    params.spawn = { description.maxParticles, step.spawnCount, seed, 0u };
+    const auto exclusions = static_cast<uint32_t>(std::min<size_t>(step.exclusions.size(),
+                                                                   MAX_PARTICLE_EXCLUSION_VOLUMES));
+    std::copy_n(step.exclusions.begin(), exclusions, params.exclusions);
+    params.spawn = { description.maxParticles, step.spawnCount, seed, exclusions };
 
     const uint32_t counts = clampKeyCount(description.colorOverLife.size()) |
                             (clampKeyCount(description.sizeOverLife.size()) << 8) |
@@ -125,6 +130,11 @@ namespace vke {
     params.facing = { static_cast<float>(description.facing), description.velocityStretch, 0.0f, 0.0f };
 
     return params;
+  }
+
+  size_t particleParamsBytes(const ParticleParams& params)
+  {
+    return offsetof(ParticleParams, exclusions) + params.spawn.w * sizeof(glm::mat4);
   }
 
   float evaluateParticleCurve(const std::span<const ParticleCurveKey> keys,

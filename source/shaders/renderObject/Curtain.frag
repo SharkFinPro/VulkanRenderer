@@ -5,6 +5,7 @@
 #extension GL_EXT_control_flow_attributes : require
 #include "../common/SceneLighting.glsl"
 #include "../common/LightWalk.glsl"
+#include "../common/SceneColor.glsl"
 #include "../common/SceneData.glsl"
 #include "../common/TwoSided.glsl"
 
@@ -24,7 +25,7 @@ layout(location = 0) out vec4 outColor;
 
 void main()
 {
-  vec3 fragColor = vec3(0.855, 0.647, 0.125);
+  vec3 fragColor = sceneColor(vec3(0.855, 0.647, 0.125));
   vec3 normal = mat3(objects[fragObject].normalMatrix) * fragNormal;
   normal = twoSidedFragmentNormal(normal);
 

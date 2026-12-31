@@ -5,9 +5,21 @@
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "utilities/Buffers.h"
 #include "utilities/Images.h"
+#include "utilities/LightingSpace.h"
 #include <cstring>
 
 namespace vke {
+
+  namespace {
+
+    // Colors, decoded when sampled in the linear lighting space
+    vk::Format cubemapFormat(const LogicalDevice& logicalDevice)
+    {
+      return logicalDevice.getLightingSpace() == LightingSpace::linear ? vk::Format::eR8G8B8A8Srgb
+                                                                       : vk::Format::eR8G8B8A8Unorm;
+    }
+
+  } // namespace
 
   TextureCubemap::TextureCubemap(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                  const vk::raii::CommandPool& commandPool,
@@ -73,7 +85,7 @@ namespace vke {
         },
         1,
         vk::SampleCountFlagBits::e1,
-        vk::Format::eR8G8B8A8Unorm,
+        cubemapFormat(*logicalDevice),
         vk::ImageTiling::eOptimal,
         vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
         vk::ImageType::e2D,
@@ -85,13 +97,15 @@ namespace vke {
     m_textureImage = std::move(image);
     m_textureImageMemory = std::move(imageMemory);
 
-    Images::transitionImageLayout(logicalDevice, commandPool, m_textureImage, vk::Format::eR8G8B8A8Unorm,
+    const vk::Format format = cubemapFormat(*logicalDevice);
+
+    Images::transitionImageLayout(logicalDevice, commandPool, m_textureImage, format,
                                   vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal,
                                   1, 6);
 
     copyBufferToImage(logicalDevice, commandPool, stagingBuffer, imageSize, texWidth, texHeight);
 
-    Images::transitionImageLayout(logicalDevice, commandPool, m_textureImage, vk::Format::eR8G8B8A8Unorm,
+    Images::transitionImageLayout(logicalDevice, commandPool, m_textureImage, format,
                                   vk::ImageLayout::eTransferDstOptimal,
                                   vk::ImageLayout::eShaderReadOnlyOptimal, 1, 6);
   }
@@ -134,7 +148,7 @@ namespace vke {
     m_textureImageView = Images::createImageView(
       logicalDevice,
       m_textureImage,
-      vk::Format::eR8G8B8A8Unorm,
+      cubemapFormat(*logicalDevice),
       vk::ImageAspectFlagBits::eColor,
       1,
       vk::ImageViewType::eCube,

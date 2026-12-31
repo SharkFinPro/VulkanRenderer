@@ -15,8 +15,8 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   after that point.
 - `parallelRanges` loops (`writeSubmissionSlot`) write only their own slot and its object; shared or ordered work
   follows.
-- A slot's entry, key and bounds are recomputed only when it changed: inputs beyond the object's setters go in
-  `SlotState` (`SlotChanges.h`).
+- A slot's entry, key and bounds, and a traced object's data, are recomputed only when changed: inputs beyond the
+  object's setters go in `SlotState` (`SlotChanges.h`) and `TracedState` or `Input::always` (`TracedChanges.h`).
 - Views share the frame's per-frame buffers, so a uniform that depends on the camera is written per view by command
   (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording, and any other
   host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
@@ -44,9 +44,9 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   acquire/present. Barriers are Synchronization2 through `CommandBuffer::pipelineBarrier`.
 - Mouse picking never waits on the GPU: the readback is read when its frame-in-flight slot comes around again. Keep
   pick request bookkeeping in `PickRequests.h` (headless test `pickRequests`), draw-run building in `DrawRun.cpp`
-  (`drawRuns`) and the static shadow BLAS's caster choice in `StaticShadowSet.h` (`staticShadowSet`) free of Vulkan.
-- Read the submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids for retained
-  batches ([rendering.md](../../../docs/architecture/rendering.md#submitting-objects)).
+  (`drawRuns`) and the static shadow BLAS's casters in `StaticShadowSet.h` (`staticShadowSet`), all free of Vulkan.
+- Read the submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids
+  ([rendering.md](../../../docs/architecture/rendering.md#submitting-objects)).
 - `RenderingManager`, `Renderer2D`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class
   that owns Vulkan objects and that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D`
   member that owns Vulkan objects goes in its `destroyVulkanObjects()` in reverse order of creation.

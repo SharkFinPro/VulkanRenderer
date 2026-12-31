@@ -50,6 +50,10 @@ add_subdirectory(agentDocs)
 add_test(NAME agentDocs COMMAND agentDocs)
 add_dependencies(build_all agentDocs)
 
+add_subdirectory(blueNoise)
+add_test(NAME blueNoise COMMAND blueNoise)
+add_dependencies(build_all blueNoise)
+
 add_subdirectory(blendStates)
 add_test(NAME blendStates COMMAND blendStates)
 add_dependencies(build_all blendStates)
@@ -279,6 +283,10 @@ add_subdirectory(lightLayout)
 add_test(NAME lightLayout COMMAND lightLayout)
 add_dependencies(build_all lightLayout)
 
+add_subdirectory(lightingSpace)
+add_test(NAME lightingSpace COMMAND lightingSpace)
+add_dependencies(build_all lightingSpace)
+
 add_subdirectory(lightUnits)
 add_test(NAME lightUnits COMMAND lightUnits)
 add_dependencies(build_all lightUnits)
@@ -355,6 +363,10 @@ add_subdirectory(textureSlots)
 add_test(NAME textureSlots COMMAND textureSlots)
 add_dependencies(build_all textureSlots)
 
+add_subdirectory(tracedChanges)
+add_test(NAME tracedChanges COMMAND tracedChanges)
+add_dependencies(build_all tracedChanges)
+
 add_subdirectory(shutdownRegistry)
 add_test(NAME shutdownRegistry COMMAND shutdownRegistry)
 add_dependencies(build_all shutdownRegistry)
@@ -370,6 +382,10 @@ add_dependencies(build_all memoryBudget)
 add_subdirectory(memorySuballocator)
 add_test(NAME memorySuballocator COMMAND memorySuballocator)
 add_dependencies(build_all memorySuballocator)
+
+add_subdirectory(memoryTypes)
+add_test(NAME memoryTypes COMMAND memoryTypes)
+add_dependencies(build_all memoryTypes)
 
 add_subdirectory(skyModel)
 add_test(NAME skyModel COMMAND skyModel)

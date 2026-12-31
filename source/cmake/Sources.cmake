@@ -65,6 +65,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/particleSystems/ParticleEmitterClock.h
     components/assets/particleSystems/ParticleEmitterDescription.cpp
     components/assets/particleSystems/ParticleEmitterDescription.h
+    components/assets/particleSystems/ParticleExclusion.cpp
+    components/assets/particleSystems/ParticleExclusion.h
     components/assets/particleSystems/ParticleMotion.cpp
     components/assets/particleSystems/ParticleMotion.h
     components/assets/particleSystems/ParticleParams.cpp
@@ -268,6 +270,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/SubmittedObjects.cpp
     components/renderingManager/renderer3D/SubmittedObjects.h
     components/renderingManager/renderer3D/StaticShadowSet.h
+    components/renderingManager/renderer3D/TracedChanges.h
 
       # Foliage
       components/renderingManager/renderer3D/foliage/FoliageLayout.h
@@ -372,6 +375,7 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES
   components/pipelines/ComputePipeline.h
   components/pipelines/GraphicsPipeline.cpp
   components/pipelines/GraphicsPipeline.h
+  components/pipelines/LightingSpecialization.h
   components/pipelines/Pipeline.cpp
   components/pipelines/Pipeline.h
   components/pipelines/RayTracingPipeline.cpp
@@ -460,7 +464,9 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/Images.h
   utilities/JobPool.cpp
   utilities/JobPool.h
+  utilities/LightingSpace.h
   utilities/LodSelection.h
+  utilities/MemoryTypes.h
   utilities/ParallelFor.h
   utilities/ParallelRanges.h
   utilities/RequireArgument.h

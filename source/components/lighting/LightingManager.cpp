@@ -234,9 +234,10 @@ namespace {
     };
   }
 
-  float brightnessOf(const vke::Light& light)
+  float brightnessOf(const vke::Light& light,
+                     const vke::LightingSpace space)
   {
-    const glm::vec3 color = light.getColor();
+    const glm::vec3 color = vke::sceneColor(light.getColor(), space);
 
     return vke::lightBrightness(color.r, color.g, color.b, light.getAmbient(), light.getDiffuse(), light.getSpecular());
   }
@@ -246,13 +247,15 @@ namespace {
   void writeLights(Uniform* entries,
                    const std::vector<std::shared_ptr<vke::Light>>& lights,
                    const std::span<const vke::ViewMask> viewMasks,
-                   const vke::ShadowMapAssignment& shadows)
+                   const vke::ShadowMapAssignment& shadows,
+                   const vke::LightingSpace space)
   {
     for (size_t i = 0; i < lights.size(); ++i)
     {
       // Built aside, since the mapping is for writing and reading it back is slow
       Uniform uniform = std::get<Uniform>(lights[i]->getUniform());
 
+      uniform.color = vke::sceneColor(uniform.color, space);
       uniform.viewMask = viewMasks[i].getBits();
 
       const int32_t map = shadows.mapOf[i];
@@ -814,14 +817,15 @@ namespace vke {
     // How much the light's shadows matter to the views
     float shadowImpactOf(const Light& light,
                          const ViewMask viewMask,
-                         const std::span<const CameraView> views)
+                         const std::span<const CameraView> views,
+                         const LightingSpace space)
     {
       if (light.getLightType() == LightType::directionalLight)
       {
-        return isLitView(views, viewMask) ? directionalShadowImpact(brightnessOf(light)) : 0.0f;
+        return isLitView(views, viewMask) ? directionalShadowImpact(brightnessOf(light, space)) : 0.0f;
       }
 
-      return shadowImpact(brightnessOf(light), light.getRange(), shadowVolumeOf(light), light.getPosition(), views,
+      return shadowImpact(brightnessOf(light, space), light.getRange(), shadowVolumeOf(light), light.getPosition(), views,
                           viewMask);
     }
 
@@ -866,9 +870,9 @@ namespace vke {
       maxMaps,
       lights.size(),
       [&lights](const size_t light) { return lights[light]->castsShadows(); },
-      [&lights, &shadows, views](const size_t light)
+      [this, &lights, &shadows, views](const size_t light)
       {
-        return shadowImpactOf(*lights[light], shadows.viewMasks[light], views);
+        return shadowImpactOf(*lights[light], shadows.viewMasks[light], views, m_logicalDevice->getLightingSpace());
       },
       m_shadowMapScratch,
       shadows.target);
@@ -1101,7 +1105,7 @@ namespace vke {
     }
 
     writeLights(m_lightBuffers[currentFrame].pointLights.data<PointLightUniform>(), m_pointLightsToRender,
-                m_pointLights.viewMasks, m_pointLights.maps);
+                m_pointLights.viewMasks, m_pointLights.maps, m_logicalDevice->getLightingSpace());
 
     writeShadowEntries(*m_pointShadowsUniform, currentFrame, m_shadowedPointLights, m_pointLights.maps,
                        m_pointShadowEntries);
@@ -1151,7 +1155,7 @@ namespace vke {
     }
 
     writeLights(m_lightBuffers[currentFrame].spotLights.data<SpotLightUniform>(), m_spotLightsToRender,
-                m_spotLights.viewMasks, m_spotLights.maps);
+                m_spotLights.viewMasks, m_spotLights.maps, m_logicalDevice->getLightingSpace());
 
     writeShadowEntries(*m_spotShadowsUniform, currentFrame, m_shadowedSpotLights, m_spotLights.maps,
                        m_spotShadowEntries);
@@ -1167,7 +1171,8 @@ namespace vke {
     }
 
     writeLights(m_lightBuffers[currentFrame].directionalLights.data<DirectionalLightUniform>(),
-                m_directionalLightsToRender, m_directionalLights.viewMasks, m_directionalLights.maps);
+                m_directionalLightsToRender, m_directionalLights.viewMasks, m_directionalLights.maps,
+                m_logicalDevice->getLightingSpace());
 
     writeShadowMaps(currentFrame, 7, m_shadowMapSampler, m_directionalShadowMaps, m_shadowedDirectionalLights.size());
   }

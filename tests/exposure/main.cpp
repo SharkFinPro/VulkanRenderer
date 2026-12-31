@@ -2,6 +2,7 @@
 // mirror. No engine, no GPU: ctest runs this.
 #include "components/renderingManager/Exposure.h"
 #include "components/renderingManager/PostProcess.h"
+#include "utilities/LightingSpace.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -54,6 +55,19 @@ namespace glsl {
     const vke::Rgb mapped = vke::tonemap(static_cast<vke::TonemapOperator>(op), { color.r, color.g, color.b });
 
     return { mapped[0], mapped[1], mapped[2] };
+  }
+
+  // shaders/common/SceneColor.glsl's, with its specialization constant as a variable
+  bool lightsInLinearSpace = false;
+
+  vec3 displayColor(const vec3 color)
+  {
+    if (!lightsInLinearSpace)
+    {
+      return color;
+    }
+
+    return { vke::srgbFromLinear(color.r), vke::srgbFromLinear(color.g), vke::srgbFromLinear(color.b) };
   }
 
 #include "TonemapToDisplay.inl"
@@ -397,8 +411,8 @@ namespace {
 
     check(PostProcessSettings {}.tonemap == TonemapOperator::clamp
           && PostProcessSettings {}.exposure.mode == ExposureMode::manual
-          && PostProcessSettings {}.exposure.exposureEv == 0.0f,
-          "the defaults clamp at 0 EV, manual");
+          && PostProcessSettings {}.exposure.exposureEv == 0.0f && PostProcessSettings {}.dither,
+          "the defaults clamp at 0 EV, manual, and dither");
   }
 
   // The display image is drawn alpha blended into the UI, so no scene alpha may reach it
@@ -425,6 +439,26 @@ namespace {
 
     check(display.rgb.r == 0.0f && display.rgb.g == 0.5f && display.rgb.b == 1.0f,
           "the display mapping stores NaN as 0 and clamps the color");
+  }
+
+  // In the linear lighting space, clamp of a decoded color encodes back to itself
+  void testDisplayEncodes()
+  {
+    glsl::lightsInLinearSpace = true;
+    bool exact = true;
+
+    for (int i = 0; i < 256; ++i)
+    {
+      const float decoded = vke::linearFromSrgb(static_cast<float>(i) / 255.0f);
+      const glsl::vec4 scene({ decoded, decoded, decoded }, 1.0);
+      const glsl::vec4 display = glsl::tonemapToDisplay(static_cast<uint32_t>(TonemapOperator::clamp), scene);
+
+      exact = exact && std::lround(display.rgb.r * 255.0f) == i;
+    }
+
+    glsl::lightsInLinearSpace = false;
+
+    check(exact, "clamp of a decoded color encodes back to itself");
   }
 
   std::string readFile(const char* path)
@@ -570,7 +604,8 @@ namespace {
     testFieldOrder(blockFields(frag, pushBlockHead),
                    { { "tonemapOperator", offsetof(TonemapPush, tonemapOperator) },
                      { "automaticExposure", offsetof(TonemapPush, automaticExposure) },
-                     { "exposureScale", offsetof(TonemapPush, exposureScale) } },
+                     { "exposureScale", offsetof(TonemapPush, exposureScale) },
+                     { "dither", offsetof(TonemapPush, dither) } },
                    sizeof(TonemapPush), "Tonemap.frag's push block matches TonemapPush");
 
     testFieldOrder(blockFields(frag, exposureBlockHead),
@@ -601,12 +636,34 @@ namespace {
                    sizeof(ExposureState), "ExposureAverage.comp's exposure buffer matches ExposureState");
   }
 
-  void testDisplayWrites(const std::string& frag,
+  // Removes the one occurrence of a statement; false when there is not exactly one
+  bool takeOnce(std::string& text,
+                const std::string& statement)
+  {
+    const size_t at = text.find(statement);
+
+    if (at == std::string::npos)
+    {
+      return false;
+    }
+
+    text.erase(at, statement.size());
+
+    return text.find(statement) == std::string::npos;
+  }
+
+  // The dither has its switch and writes the color channels only, so the alpha stays the 1 tonemapToDisplay gave
+  void testDisplayWrites(std::string frag,
                          const char* name)
   {
-    const size_t write = frag.find("outColor = tonemapToDisplay(");
+    const size_t guard = frag.find("if (pc.dither != 0u)");
+    const bool ordered = guard != std::string::npos && frag.find("outColor = tonemapToDisplay(") < guard
+      && guard < frag.find("outColor.rgb = ditherToDisplay(");
+    const bool statements = takeOnce(frag, "out vec4 outColor;")
+      && takeOnce(frag, "outColor = tonemapToDisplay(")
+      && takeOnce(frag, "outColor.rgb = ditherToDisplay(outColor.rgb, ");
 
-    check(write != std::string::npos && frag.find("outColor =") == write && frag.rfind("outColor") == write, name);
+    check(ordered && statements && frag.find("outColor") == std::string::npos, name);
   }
 
 } // namespace
@@ -629,6 +686,7 @@ int main()
   testSettings();
   testEvLimits();
   testDisplayIsOpaque();
+  testDisplayEncodes();
 
   const std::string exposureGlsl = readFile(VKE_EXPOSURE_GLSL);
   const std::string tonemapGlsl = readFile(VKE_TONEMAP_GLSL);
@@ -640,8 +698,8 @@ int main()
   testAcesGlsl(tonemapGlsl);
   testNeutralGlsl(tonemapGlsl);
   testTonemapBlocks(readFile(VKE_TONEMAP_FRAG));
-  testDisplayWrites(readFile(VKE_TONEMAP_FRAG), "Tonemap.frag writes only what tonemapToDisplay returns");
-  testDisplayWrites(readFile(VKE_TONEMAP_BLOOM_FRAG), "TonemapBloom.frag writes only what tonemapToDisplay returns");
+  testDisplayWrites(readFile(VKE_TONEMAP_FRAG), "Tonemap.frag writes only what tonemapToDisplay returns, dithered in color");
+  testDisplayWrites(readFile(VKE_TONEMAP_BLOOM_FRAG), "TonemapBloom.frag writes only what tonemapToDisplay returns, dithered in color");
   testAverageBlocks(readFile(VKE_EXPOSURE_AVERAGE_COMP));
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

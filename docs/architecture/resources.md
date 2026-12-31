@@ -79,11 +79,11 @@ destruction.
   simulated only on frames it is submitted: steps add up and run as one, and `ParticleFrameHistory` finds which of the
   frames-in-flight buffers holds the latest particles.
 - A step is two compute passes over a system's `maxParticles` slots (`ParticlePipeline::compute`, one dispatch path
-  for every system, three barriers a frame however many systems). The update pass advances the live particles and
+  for every system, four barriers a frame however many systems). The update pass advances the live particles and
   lists every slot as dead or alive in the step's index buffer; the spawn pass gives each spawn a dead slot, so dead
   particles are reused and a full system drops new spawns rather than replacing live ones. The counters
-  (`ParticleCounters`, host visible, reset by the host before the step) begin with the step's indirect draw, whose
-  instance count is the live particles. Nothing is done per particle on the CPU.
+  (`ParticleCounters`, host visible, reset by the host before the step and never read by it) begin with the step's
+  indirect draw, whose instance count is the live particles. Nothing is done per particle on the CPU.
 - A step moves a particle by one integrator: velocity gains gravity, the constant force and the noise force (seeded
   value noise sampled at the position times `noiseFrequency`, in simulation space), drag divides it by
   `1 + drag * dt`, and the position moves by it times the speed curve at the new age. A spawn catches up over its
@@ -106,6 +106,13 @@ destruction.
   which the sort writes per view and the vertex shader reads): an 8-byte entry for each of `particleSortCount` slots,
   the capacity rounded up to a power of two, or one entry while
   [sorting is off](rendering.md#ray-tracing), resized when the slot is next prepared.
+- `setExclusionVolumes` gives a system up to `MAX_PARTICLE_EXCLUSION_VOLUMES` boxes in world space
+  (`ParticleExclusion.h`, engine-independent) that its particles do not enter, such as rooms under falling snow. The
+  update pass kills a particle whose step's path touches one, a frozen step included, and a spawn that starts in one or
+  whose catch-up enters one takes no slot. The path is the particle's own motion, not that of a box or of a local space
+  system's model. Each step writes the matrices from simulation space to the unit box, inverted in double precision,
+  only as many as there are. Particle centers are tested, not quads. The bounds and alive count need nothing: killing
+  only shrinks the set.
 - `setDescription` keeps the clock's time and the live particles. A different `space` converts them at the next
   step by that step's model (to world) or its inverse (to local, clearing them when it has none), so they stay where
   they were. A different `maxParticles` reallocates the buffers (retired, not waited on) and clears the particles.
@@ -138,8 +145,9 @@ destruction.
   description stays for its `lifetime.max` after the change, since it holds any mix of the two. A space conversion and
   a non-finite box also withhold the box. Both boxes carry a margin of 1e-4 of their farthest coordinate
   for the shader's float rounding.
-- `getAliveCount` is read back from a host-visible counter when the frame slot comes around again, so it is up to the
-  frames in flight late while the system is submitted every frame, and 0 right after a restart or reallocation; a
+- `getAliveCount` is read back when the frame slot comes around again, from a copy of the instance count made after
+  the spawn pass into the system's [readback buffer](#device-memory), so it is up to the frames in flight late while
+  the system is submitted every frame, and 0 right after a restart or reallocation; a
   readback older than one already taken is dropped, so the count never steps back. `isFinished` also waits for spawns
   not yet simulated and for the count to settle (a readback taken from a step after which nothing spawned, since only
   spawning raises the count), so a system not simulated since its last restart never finishes.
@@ -264,13 +272,13 @@ fewer. The engine itself asks for what is drawn, within the memory budget ([Text
   one. So nothing is kept in memory once it is on the GPU.
 - Level sizes are Vulkan's, halved and rounded down. A level is an area average, so an odd size weighs three texels
   instead of dropping one, and an image of one row or column is halved along the other.
-- The engine shades in the space textures are stored in (`eR8G8B8A8Unorm`, no decoding in any shader), so its textures
-  are averaged as stored. `MipEncoding::srgb` averages in linear light, for an sRGB format, which `Texture2D` would
-  derive from its format (`getEncoding`).
-- Color is weighed by alpha, so what clear texels hold does not darken a cutout's edges, unless the whole image has one
-  alpha. Alpha is averaged as it is, so coverage is what plain averaging gives. How a texture will be used is not known
-  when it is loaded, so this also applies to an image with varying alpha that is drawn opaque or whose alpha means
-  something else (`AssetManager::loadTexture` says so).
+- A color texture in the linear [lighting space](rendering.md#lighting-space) has an sRGB format and is averaged in
+  linear light (`MipEncoding::srgb`, `Texture2D::getEncoding`). In the `display` space it is UNORM and averaged as
+  stored. A data texture (`TextureContent::data`, `MipEncoding::data`) is UNORM in both, every channel averaged alone.
+- The color of color textures is weighed by alpha, so what clear texels hold does not darken a cutout's edges, unless
+  the whole image has one alpha. Alpha is averaged as it is, so coverage is what plain averaging gives. How a texture
+  will be used is not known when it is loaded, so this also applies to an image with varying alpha that is drawn opaque
+  or whose alpha means something else (`AssetManager::loadTexture` says so).
 - The levels can be [compressed](#texture-compression) after that, each from its own texels.
 - One core of a desktop CPU takes about 6 ms for 2048 x 2048 and 25 ms for 4096 x 4096, and about twice that with
   varying alpha: a fraction of decoding the file. sRGB takes about six times as long. A blocking load shares that with
@@ -325,16 +333,16 @@ with it, on the GPU and in the derived data cache.
 
 - **Formats** (`MipFormat.h`, headless test `blockCompression`). A texture whose every texel has alpha 255 is BC1, any
   other BC3. BC1 could hold an alpha of one bit, but that would harden the edges of cutouts and lose the color of clear
-  texels. The file decides, not the use, which is unknown when it is loaded. Formats are UNORM, as the shaders decode
-  nothing; `vulkanFormat` (`MipVulkanFormat.h`) has the sRGB ones for `MipEncoding::srgb`.
+  texels. The file decides, not the use, which is unknown when it is loaded. Formats are sRGB or UNORM by the texture's
+  `MipEncoding` (`vulkanFormat`, `MipVulkanFormat.h`).
 - **What is not compressed.** Images of less than 64 KiB with their levels, which gain nothing in blocks of device
   memory; levels that compression would make less than 32 KiB smaller, such as the floor of a texture nothing draws,
   which is compressed with the levels it gains later; volume palettes, whose arrays scale and mix textures of any size
   ([their own way](volume-surfaces.md#materials) of reading a compressed one); the leaves of the foliage, fonts, ImGui's
-  own textures, cube maps, 3D textures and whatever the engine writes or reads back. There are no normal maps in the
-  engine: a texture that holds directions or data instead of color, or a gray map, which endpoints of 5, 6 and 5 bits
-  can tint slightly, would show the errors of BC1 more. Normals need BC5 with shaders that make up its third coordinate.
-  A role for it belongs in `loadTexture`; until there is one, `fast` compresses all of them.
+  own textures, cube maps, 3D textures and whatever the engine writes or reads back; data textures
+  (`TextureContent::data`), whose directions or numbers would show the errors of BC1 more. Normals need BC5 with shaders
+  that make up its third coordinate. A gray map loaded as a color is compressed, and endpoints of 5, 6 and 5 bits can
+  tint it slightly.
 - **Encoder.** `compressMips` (`BlockCompression.h`, the one translation unit with stb_dxt) compresses each level from
   its own RGBA texels. A block over the edge of a level, as in one of an odd size or of less than 4 texels, repeats the
   last row and column. It uses stb_dxt's normal mode: the high quality one gains 0.15 to 0.25 dB on the repository's
@@ -702,6 +710,9 @@ Every buffer and image the engine creates is bound to a range of a few large all
   instances 16), and only a resource alone at the start of an allocation gets that for free.
 - A block is mapped whole, once, when a range of it is first mapped, and stays mapped; `map()` returns the range's
   part of it. So nothing else maps or unmaps engine memory.
+- Mapped memory is written, not read: host-visible memory is usually write-combined, which the CPU reads very slowly.
+  What the CPU reads back comes from `Buffers::createReadbackBuffer`, which prefers host-cached memory
+  (`MemoryTypes.h`, `memoryTypes` check).
 - A range that is given back goes to the next request. So a `PooledMemory` is declared before the buffer or image
   bound to it, and both are retired as one item, so the resource is destroyed first and its bytes are reused only
   after the last frame that could use it. Move assignment releases members in declaration order, memory first, so a

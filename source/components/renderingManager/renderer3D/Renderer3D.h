@@ -495,11 +495,20 @@ namespace vke {
     // renderObjects takes no share
     std::vector<std::shared_ptr<RenderObject>> m_keptObjects;
 
-    // The cutoff each traced object's entry pipeline applies this frame
-    std::vector<float> m_rayTracedAlphaCutoffs;
+    // What the ray tracer is told of the traced objects, kept between frames
+    struct TracedInputs {
+      // The TLAS instance mask of each, and the cutoff its entry pipeline applies
+      std::vector<uint32_t> instanceMasks;
+      std::vector<float> alphaCutoffs;
+      // The m_slotChanges frame the above were last brought up to date in
+      uint64_t slotsSeenAt = 0;
+      // Goes up when a submission slot or a mask changed (TracedObjects::version)
+      uint64_t version = 0;
+    };
 
-    // Scratch: the TLAS instance masks of the traced objects, and the masks RayViewClasses tells the views apart by
-    std::vector<uint32_t> m_rayTracedInstanceMasks;
+    TracedInputs m_tracedInputs;
+
+    // Scratch: the masks RayViewClasses tells the views apart by
     std::vector<ViewMask> m_viewMaskScratch;
     std::vector<ViewMask> m_submissionMaskScratch;
     std::vector<ViewMask> m_lightMaskScratch;
@@ -856,6 +865,9 @@ namespace vke {
     [[nodiscard]] bool particlesDrawIn(ViewMask view) const;
 
     [[nodiscard]] bool testedLinesDrawIn(ViewMask view) const;
+
+    // Brings m_tracedInputs up to date with the submissions and the view classes, reading no object when neither changed
+    void updateTracedInputs();
 
     // Tells the views apart for the TLAS by what this frame submitted, and warns once when there are too many classes
     void assignRayViewClasses(std::span<const RenderInfo> views,

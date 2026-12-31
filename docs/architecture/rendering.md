@@ -249,10 +249,18 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
   A view's `PostProcessSettings` (`PostProcess.h`; `ViewConfig::postProcess`, `View::setPostProcessSettings`,
   validated by `isValidPostProcessSettings`) choose the `TonemapOperator`: `clamp`, `reinhard`, `acesFitted` (the
   Narkowicz fit) or `khronosPbrNeutral`. The defaults, `clamp` and a manual exposure of 0 EV (a scale of exactly 1),
-  leave the image as an 8-bit scene target would hold it. The curves are in `post/Tonemap.glsl`, mirrored by
+  change no color before the 8-bit write. The curves are in `post/Tonemap.glsl`, mirrored by
   `Exposure.h` (headless test `exposure`, which also reads the shader's constants). The operator and the manual scale
   are push constants (`TonemapPush`), so a change costs nothing and the shader's branch on the operator is uniform
   across the draw.
+- `tonemap` and `tonemapBloom` then dither (`PostProcessSettings::dither`, on by default): `ditherToDisplay`
+  (`post/Dither.glsl`, headless test `blueNoise`) adds triangular noise of one 8-bit step, less within a step of 0 or
+  1 so both stay exact, which turns the bands of a smooth gradient into fine grain. The noise is one texel per
+  rendered pixel of a 64 x 64 blue noise texture (`assets/noise/blueNoise.064.tex`, written by
+  `blueNoise --generate PATH`), fixed on the image, so a still scene gives the same image every frame and a view rendered
+  below its shown size has coarser grain. `RenderingManager` owns the texture and its set; its four channels are
+  independent, for later fragment passes to share. It costs one texel fetch a pixel; off (a push constant, or
+  `--no-dither` in the test apps) the written colors are the tonemap's own. Debug views are not dithered.
 - A manual exposure scales by 2^`exposureEv` and records no pass, barrier or buffer write. It is not free of state:
   each view's `RenderTarget` still holds the two small exposure buffers (the 1 KiB histogram and the 16 B state) and
   one exposure descriptor set per frame in flight, and the tonemap pass binds that set 1 every frame, since its shader
@@ -294,9 +302,9 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
   previous frame's reads. The format is `PhysicalDevice::getBloomFormat()`: `B10G11R11UfloatPack32` where it can be
   blended and linearly filtered as a color attachment, else RGBA16F (the spec requires the B10G11R11 features, so the
   fallback is defensive).
-- The engine shades in the values its 8-bit textures hold and writes the display image without an sRGB encoding, so
-  the operators and the 0.18 middle grey reshape the range rather than manage color: a scene lit for the 8-bit look
-  comes out darker under automatic exposure than in a linear-light pipeline, and `exposureEv` compensates.
+- The scene holds linear light or display values, by the [lighting space](#lighting-space). In the `display` space the
+  operators and the 0.18 middle grey reshape the range rather than manage color: a scene lit for that look comes out
+  darker under automatic exposure than in the `linear` space, and `exposureEv` compensates.
 - Outlines, on-top lines and 2D are drawn in the scene pass, so they pass through the chain.
 - [Volumetric fog](#volumetric-fog), off by default, is applied in the scene pass, so the whole chain reads the fogged
   image.
@@ -318,6 +326,38 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
   `PipelineType` with its pipeline (`PipelineManager::createMiscPipelines`; an HDR pass renders into
   `sceneColorFormat`), and a place in `buildPostChain` before `tonemap`. The scene resolve image is also readable by
   compute (`endOffscreenRendering`), for measurements like the exposure's.
+
+## Lighting space
+
+`EngineConfig::Rendering::lightingSpace` (`utilities/LightingSpace.h`), chosen at startup, says what the scene's values
+are. `display`, the default, converts nothing: lights add up in the values the display takes. It is the older look, kept
+for one release. `linear` decodes sRGB inputs on the way in, lights and blends in linear light, and encodes once, at
+the end of the final pass (`tonemapToDisplay`, `post/Tonemap.glsl`).
+
+| Input | In the `linear` space |
+|-------|-----------------------|
+| `TextureContent::color` textures (the default of `loadTexture`, specular maps too), foliage leaves, cube maps | sRGB: decoded by their image format |
+| `TextureContent::data` textures, noise, glyph coverage | linear: used as given |
+| volume material colors and textures | sRGB: converted (a palette takes no data textures) |
+| light colors | sRGB: converted |
+| sky zenith, horizon, ground and disc colors | sRGB: converted |
+| particle color keys, the gray of smoke, the cloud's brightness | sRGB: converted |
+| 2D, text, line and outline colors | sRGB: converted |
+| the surface colors built into the curtain, crosses, dots and snake shaders | sRGB: converted |
+| light ambient, diffuse and specular intensities | linear: used as given |
+| fog albedo and ambient intensity | linear: used as given |
+| exposure, the bloom's threshold, knee and intensity | linear: used as given |
+| sky star and glow intensities | linear: used as given |
+| every alpha, of textures and colors | linear: used as given |
+
+- A color above 1 is a display color times a brightness, its largest component: it keeps its hue and grows linearly.
+- Blending is linear too, so translucent 2D shapes, text edges, lines and particles look different than in `display`.
+- C++ converts what it packs (`sceneColor`); shaders use `common/SceneColor.glsl`, whose constant every pipeline sets
+  (`pipelines/LightingSpecialization.h`). Each is the identity in `display`.
+- Color textures and palettes have sRGB formats, and the [G-buffer](#g-buffer) stores its colors sRGB encoded. ImGui
+  draws in display values, so `Texture::getImGuiTexture` shows an sRGB image through a UNORM view of it.
+- Mip levels of sRGB textures are averaged in linear light, which takes longer
+  ([making the levels](resources.md#making-the-levels)).
 
 ## Velocity buffer
 
@@ -399,14 +439,15 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
 
   | Image | Format | Holds |
   |-------|--------|-------|
-  | color | RGBA8 UNORM | the albedo; alpha above 0.5 marks a pixel whose lighting is deferred (a volume surface writes 0.75, an object above 0.9: the error of its [level of detail](#levels-of-detail) in a ray query shaded view, else 1), 0 the others |
-  | specular | RGBA8 UNORM | the specular color; alpha is the reflectivity in a ray query shaded view, else unused |
+  | color | RGBA8 | the albedo; alpha above 0.5 marks a pixel whose lighting is deferred (a volume surface writes 0.75, an object above 0.9: the error of its [level of detail](#levels-of-detail) in a ray query shaded view, else 1), 0 the others |
+  | specular | RGBA8 | the specular color; alpha is the reflectivity in a ray query shaded view, else unused |
   | normal | RG16F | the unit world normal, octahedral (`shaders/common/GBufferNormal.glsl`) |
   | velocity | RG16F | as in the [velocity buffer](#velocity-buffer) |
   | depth | `findDepthFormat` | as in the velocity buffer |
 
-  The colors are the values the textures hold, not converted from sRGB, which is what the forward shaders light with, so
-  8 bits keep them to within half a step (filtering blends texels). RG16F is used because the spec requires it as a
+  The colors are those the forward shaders light with, in the [lighting space](#lighting-space). Color and specular are
+  UNORM in `display` and sRGB formats in `linear`, where 8 bits of linear values would band in the dark; alpha is linear
+  in both. The debug view shows them as the display takes them. RG16F is used because the spec requires it as a
   color attachment, which it does not for the 16 bit normalized formats. A stored normal is within about 0.001 radians
   of the one encoded. A zero normal encodes as +Z.
 - The order of a view with a G-buffer, around its scene pass, from the view's culled, sorted draw lists:
@@ -1061,10 +1102,19 @@ both paths show the same background, and a ray traced frame with nothing to trac
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
   them, grow-only) and records the TLAS build into the frame's command buffer, so a steady scene grows no buffer and
   never waits on the queue. It rewrites only the current frame's descriptor set
-  (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may still be in use. The objects' instances are
-  filled on the `JobPool`'s free workers and the frame thread (above 1024 of them, which allocates the parallel loop's
-  state and jobs each frame), from BLAS device addresses that `Model` and `Mesh` ask for
-  once, when the structure is made.
+  (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may still be in use. The objects are compared
+  and their instances filled on the `JobPool`'s free workers and the frame thread (above 1024 of them, which allocates
+  the parallel loop's state and jobs), from BLAS device addresses that `Model` and `Mesh` ask for once, when the
+  structure is made.
+- An object's instance, mesh info and static shadow caster are computed again only when it changed. `Renderer3D` gives
+  the ray tracer a version of the traced list, its masks and cutoffs (`TracedObjects::version`), which goes up when a
+  submission slot or a mask changed, as every frame with a scrolling texture does. While that and
+  `Model::getBufferReplacements` (geometry residency replaces a model's buffers without touching its objects) are as
+  last seen, no traced object is compared, and none is read once each frame in flight's buffers hold it. Otherwise
+  `TracedChanges` compares them all, and each frame in flight's buffers are written at the indices that changed since
+  they last were, all of them in a new buffer. Instances also follow the merged casters and the light classes' bits.
+  The static shadow set is given every caster only when the list differs from the one of its last update, else the
+  changed ones. Headless tests: `tracedChanges`, `staticShadowSet`.
 - A hit on an object reads its triangle from the model's own vertex and index buffers, the ones raster draws, so ray
   tracing keeps no copy of the geometry. Each object's `MeshInfo` (binding 5 of the ray tracing set, in the order of the
   TLAS instances) carries the two buffers' device addresses, read through `ModelVertexRef` and `IndexRef`
@@ -1079,8 +1129,9 @@ both paths show the same background, and a ray traced frame with nothing to trac
   device binds beyond the default ones, which are in the pipeline layout through the lighting set
   ([lighting-and-shadows.md](lighting-and-shadows.md#shadow-map-pool)). The set layout, the descriptor pool and the
   variable descriptor count of each frame's set all use that one value, which is fixed for the device, so a set is never
-  reallocated. `TextureSlots` gives each distinct texture of a frame the next slot, in first-seen order, without
-  allocating. Past the capacity a texture shows slot 0's texture and a warning is printed once, so no index the shaders
+  reallocated. `TextureSlots` gives each distinct texture the next slot, in first-seen order, without allocating. The
+  objects' slots are kept until some index has another texture or their number changes, foliage's are given again every
+  frame, and every slot's image info is read every frame, since texture residency replaces views. Past the capacity a texture shows slot 0's texture and a warning is printed once, so no index the shaders
   read reaches the written count.
 
 ## Ray query shading

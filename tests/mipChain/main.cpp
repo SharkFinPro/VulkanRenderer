@@ -187,6 +187,10 @@ namespace {
     }), MipEncoding::linear);
 
     check(texelOf(flat, 1, 0, 0) == Texel { 50, 0, 0, 0 }, "nor does an alpha of 0 everywhere lose the colors");
+
+    const vke::MipChain data(makeImage(2, 2, cutout), MipEncoding::data);
+
+    check(texelOf(data, 1, 0, 0) == Texel { 128, 100, 128, 128 }, "data is averaged whatever its alpha holds");
   }
 
   void checkOddSizes()

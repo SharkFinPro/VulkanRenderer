@@ -3,6 +3,7 @@
 #extension GL_EXT_ray_tracing : require
 #extension GL_EXT_ray_flags_primitive_culling : require
 #include "../common/Sky.glsl"
+#include "../common/SceneColor.glsl"
 #include "RayPayload.glsl"
 #include "RayRecursion.glsl"
 #include "CloudDensity.glsl"
@@ -73,7 +74,7 @@ vec3 blendCloud(const vec3 color, const vec2 part, const float from, const float
   const float density = cloudOpticalDensity(gl_ObjectRayOriginEXT, gl_ObjectRayDirectionEXT, part, from, to,
                                             cloudStepCount(part.y - part.x));
 
-  return mix(color, vec3(cloudBrightness(density)), cloudAlpha(density) * fade);
+  return mix(color, sceneColor(vec3(cloudBrightness(density))), cloudAlpha(density) * fade);
 }
 
 void main()

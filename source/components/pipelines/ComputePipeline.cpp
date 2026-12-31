@@ -1,4 +1,5 @@
 #include "ComputePipeline.h"
+#include "LightingSpecialization.h"
 #include "components/logicalDevice/LogicalDevice.h"
 
 namespace vke {
@@ -23,8 +24,11 @@ namespace vke {
 
     const auto shaderModule = computePipelineOptions.shaders.getShaderModule(logicalDevice);
 
+    const LightingSpecialization specialization(computePipelineOptions.specializationInfo,
+                                                logicalDevice->getLightingSpace());
+
     auto stage = shaderModule.getShaderStageCreateInfo();
-    stage.pSpecializationInfo = computePipelineOptions.specializationInfo;
+    stage.pSpecializationInfo = specialization.get();
 
     const vk::ComputePipelineCreateInfo computePipelineCreateInfo {
       .stage = stage,

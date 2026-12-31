@@ -9,5 +9,5 @@ void main()
   vec2 corners[3] = vec2[](inBounds.xy, inBounds.zw, inUV.xy);
 
   gl_Position = toClip(corners[gl_VertexIndex]);
-  fragColor = inColor;
+  fragColor = instanceColor();
 }

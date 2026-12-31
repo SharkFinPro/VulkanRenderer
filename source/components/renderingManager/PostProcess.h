@@ -92,8 +92,8 @@ namespace vke {
     FogDetail detail = FogDetail::full;
   };
 
-  // The defaults leave the scene as the 8-bit pipeline showed it: clamped, scaled by exactly 1, without bloom,
-  // temporal anti-aliasing or fog
+  // The defaults clamp and scale the scene by exactly 1, without bloom, temporal anti-aliasing or fog, and dither the
+  // 8-bit result
   struct PostProcessSettings {
     TonemapOperator tonemap = TonemapOperator::clamp;
     ExposureSettings exposure;
@@ -101,6 +101,9 @@ namespace vke {
     TaaSettings taa;
     FogSettings fog;
     PostDebugView debugView = PostDebugView::none;
+    // Adds a fixed blue noise pattern of one 8-bit step to the tonemapped image, which hides banding in smooth
+    // gradients. Turn it off where images are compared or a view's exact 8-bit values matter. Debug views ignore it.
+    bool dither = true;
   };
 
   inline constexpr float s_maxBloomRadius = 4.0f;

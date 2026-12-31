@@ -2,6 +2,8 @@
 #define VKE_PARTICLEPARAMS_H
 
 #include "ParticleEmitterDescription.h"
+#include "ParticleExclusion.h"
+#include "utilities/LightingSpace.h"
 
 #include <glm/ext/vector_uint4.hpp>
 #include <glm/mat4x4.hpp>
@@ -65,15 +67,17 @@ namespace vke {
     glm::vec4 forceGravity;  // constantForce xyz, w = -PARTICLE_GRAVITY * gravityMultiplier (y acceleration)
     glm::vec4 boxRadius;     // boxSize xyz, radius
     glm::vec4 timing;        // x seconds this step, y spawn window, zw 0
-    glm::uvec4 spawn;        // capacity, spawnCount, seed, 0
+    glm::uvec4 spawn;        // capacity, spawnCount, seed, exclusion count
     glm::uvec4 options;      // shape, flags, generation, key counts (color | size << 8 | speed << 16)
     glm::vec4 noise;         // noiseStrength, noiseFrequency, 0, 0
     glm::mat4 convert;       // from the live particles' simulation space to this step's (PARTICLE_FLAG_CONVERT_SPACE)
     glm::vec4 sprite;        // flipbook columns, rows, frameRate, 0
     glm::vec4 facing;        // facing mode, velocityStretch, 0, 0
+    // From this step's simulation space to each exclusion volume's unit box; only spawn.w of them are written
+    glm::mat4 exclusions[MAX_PARTICLE_EXCLUSION_VOLUMES];
   };
 
-  static_assert(sizeof(ParticleParams) == 592);
+  static_assert(sizeof(ParticleParams) == 1616);
   static_assert(offsetof(ParticleParams, model) == 0);
   static_assert(offsetof(ParticleParams, colorKeys) == 64);
   static_assert(offsetof(ParticleParams, colorTimes) == 192);
@@ -93,10 +97,12 @@ namespace vke {
   static_assert(offsetof(ParticleParams, convert) == 496);
   static_assert(offsetof(ParticleParams, sprite) == 560);
   static_assert(offsetof(ParticleParams, facing) == 576);
+  static_assert(offsetof(ParticleParams, exclusions) == 592);
 
   // std430 mirror of the shader's ParticleCounters, one per frame slot in host-visible memory. The first four members
-  // are the step's indirect draw (VkDrawIndirectCommand); instanceCount is the number of live particles, read back as
-  // the alive count. The host resets it to PARTICLE_COUNTERS_RESET before the step.
+  // are the step's indirect draw (VkDrawIndirectCommand); instanceCount is the number of live particles, copied after
+  // the step into a readback buffer as the alive count. The host resets it to PARTICLE_COUNTERS_RESET before the step
+  // and never reads it, since the memory is usually write-combined.
   struct ParticleCounters {
     uint32_t vertexCount;
     uint32_t instanceCount; // live particles after the step, listed in the alive half of the index buffer
@@ -121,13 +127,21 @@ namespace vke {
     uint32_t generation = 0;
     bool clear = false;
     std::optional<glm::mat4> convert; // moves the live particles into this step's simulation space first
+    // From this step's simulation space to the unit box of each volume particles do not enter; those past
+    // MAX_PARTICLE_EXCLUSION_VOLUMES are left out
+    std::span<const glm::mat4> exclusions;
   };
 
-  // Counts above MAX_PARTICLE_CURVE_KEYS are clamped (validation already refuses them).
+  // Counts above MAX_PARTICLE_CURVE_KEYS are clamped (validation already refuses them). The color keys are packed as the
+  // scene of the lighting space holds them.
   [[nodiscard]] ParticleParams packParticleParams(const ParticleEmitterDescription& description,
                                                   const ParticleStep& step,
                                                   const glm::mat4& model,
-                                                  uint32_t seed);
+                                                  uint32_t seed,
+                                                  LightingSpace space);
+
+  // The leading bytes of params the shaders read: up to the last exclusion matrix it holds
+  [[nodiscard]] size_t particleParamsBytes(const ParticleParams& params);
 
   // CPU mirrors of the shader's curve evaluation: piecewise linear between keys by time, clamped to the first and last
   // key outside them; no keys gives 1 (curve) or opaque white (gradient). Of keys with equal times the later one

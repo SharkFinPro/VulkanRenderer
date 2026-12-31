@@ -4,6 +4,7 @@
 #include "components/assets/textures/MipVulkanFormat.h"
 #include "components/instance/Instance.h"
 #include "components/window/Surface.h"
+#include "utilities/MemoryTypes.h"
 #include "utilities/TextureSlots.h"
 #include <algorithm>
 #include <array>
@@ -176,16 +177,15 @@ namespace vke {
   }
 
   uint32_t PhysicalDevice::findMemoryType(const uint32_t typeFilter,
-                                          const vk::MemoryPropertyFlags& properties) const
+                                          const vk::MemoryPropertyFlags& properties,
+                                          const vk::MemoryPropertyFlags& preferred) const
   {
-    const auto memoryProperties = m_physicalDevice.getMemoryProperties();
+    const std::optional<uint32_t> type = findMemoryTypeIndex(m_physicalDevice.getMemoryProperties(), typeFilter,
+                                                             properties, preferred);
 
-    for (uint32_t i = 0; i < memoryProperties.memoryTypeCount; i++)
+    if (type)
     {
-      if (typeFilter & (1 << i) && (memoryProperties.memoryTypes[i].propertyFlags & properties) == properties)
-      {
-        return i;
-      }
+      return *type;
     }
 
     throw std::runtime_error("failed to find suitable memory type!");
@@ -671,9 +671,12 @@ namespace vke {
 
     // The feature promises all of this, so the check is defensive
     return std::ranges::all_of(std::array { MipFormat::bc1, MipFormat::bc3 }, [&device](const MipFormat format) {
-      const vk::Format imageFormat = vulkanFormat(format, MipEncoding::linear);
+      return std::ranges::all_of(std::array { MipEncoding::linear, MipEncoding::srgb },
+                                 [&device, format](const MipEncoding encoding) {
+        const vk::Format imageFormat = vulkanFormat(format, encoding);
 
-      return (device.getFormatProperties(imageFormat).optimalTilingFeatures & needed) == needed;
+        return (device.getFormatProperties(imageFormat).optimalTilingFeatures & needed) == needed;
+      });
     });
   }
 

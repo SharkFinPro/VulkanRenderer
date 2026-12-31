@@ -1,4 +1,5 @@
 #include "GraphicsPipeline.h"
+#include "LightingSpecialization.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
@@ -33,22 +34,13 @@ namespace vke {
       specializationOf(s_variantValues[2])
     };
 
-    // Left at its default for neither, which compiles the variants' code out
-    void specialize(std::vector<vk::PipelineShaderStageCreateInfo>& stages,
-                    const bool twoSided,
-                    const bool alphaCutout)
+    // Null for neither, which leaves the constants at their defaults and compiles the variants' code out
+    [[nodiscard]] const vk::SpecializationInfo* variantSpecialization(const bool twoSided,
+                                                                      const bool alphaCutout)
     {
       const size_t variant = (twoSided ? 1 : 0) + (alphaCutout ? 2 : 0);
 
-      if (variant == 0)
-      {
-        return;
-      }
-
-      for (auto& stage : stages)
-      {
-        stage.pSpecializationInfo = &s_variantSpecializations[variant - 1];
-      }
+      return variant == 0 ? nullptr : &s_variantSpecializations[variant - 1];
     }
 
     // The formats of the color attachments, in the order of the fragment shader's outputs
@@ -126,7 +118,10 @@ namespace vke {
     const auto shaderModules = graphicsPipelineOptions.shaders.getShaderModules(logicalDevice);
     auto shaderStages = graphicsPipelineOptions.shaders.getShaderStages(shaderModules);
 
-    specialize(shaderStages, graphicsPipelineOptions.twoSided, graphicsPipelineOptions.alphaCutout);
+    const LightingSpecialization specialization(
+      variantSpecialization(graphicsPipelineOptions.twoSided, graphicsPipelineOptions.alphaCutout),
+      logicalDevice->getLightingSpace());
+    specialization.applyTo(shaderStages);
 
     const std::vector<vk::Format> colorFormats = colorAttachmentFormats(graphicsPipelineOptions);
 

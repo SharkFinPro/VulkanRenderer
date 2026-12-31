@@ -7,6 +7,7 @@
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/uploadQueue/UploadRequest.h"
 #include "utilities/Images.h"
+#include "utilities/LightingSpace.h"
 #include "utilities/UploadSchedule.h"
 #include <algorithm>
 #include <array>
@@ -21,7 +22,12 @@ namespace vke {
 
   namespace {
 
-    constexpr vk::Format s_format = vk::Format::eR8G8B8A8Unorm;
+    // The array's, which its sources share: decoded when sampled in the linear lighting space
+    vk::Format arrayFormat(const LogicalDevice& logicalDevice)
+    {
+      return logicalDevice.getLightingSpace() == LightingSpace::linear ? vk::Format::eR8G8B8A8Srgb
+                                                                       : vk::Format::eR8G8B8A8Unorm;
+    }
 
     using Layout = vk::ImageLayout;
 
@@ -109,7 +115,8 @@ namespace vke {
 
     void checkBlitSupport(const std::shared_ptr<LogicalDevice>& logicalDevice)
     {
-      const auto features = logicalDevice->getPhysicalDevice()->getFormatProperties(s_format).optimalTilingFeatures;
+      const vk::Format format = arrayFormat(*logicalDevice);
+      const auto features = logicalDevice->getPhysicalDevice()->getFormatProperties(format).optimalTilingFeatures;
       constexpr auto required = vk::FormatFeatureFlagBits::eSampledImageFilterLinear |
                                 vk::FormatFeatureFlagBits::eBlitSrc | vk::FormatFeatureFlagBits::eBlitDst;
 
@@ -263,21 +270,23 @@ namespace vke {
     // All levels of a source, uncompressed. A compressed texture's are not stored: they would take several times the
     // room of what the cache keeps for it.
     MipChain loadUncompressed(const LogicalDevice& logicalDevice,
-                              TextureSource source,
+                              const Texture2D& texture,
                               JobPool* jobPool)
     {
+      TextureSource source = texture.getSource();
       const bool stores = source.compression == TextureCompression::none;
       source.compression = TextureCompression::none;
 
       return loadMipChain(source, logicalDevice.getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension2D,
-                          Texture2D::getEncoding(), { .pool = jobPool, .stores = stores });
+                          texture.getEncoding(), { .pool = jobPool, .stores = stores });
     }
 
     // All levels of the layers that take a solid color or a texture the GPU has all of
     void fillLayers(const SingleUseCommandBuffer& commandBuffer,
                     const vk::Image image,
                     const vk::Extent2D extent,
-                    const std::span<const Texture2DArrayLayer> layers)
+                    const std::span<const Texture2DArrayLayer> layers,
+                    const LightingSpace space)
     {
       const uint32_t mipLevels = mipLevelCount(extent.width, extent.height);
 
@@ -287,7 +296,9 @@ namespace vke {
 
         if (!layer.source)
         {
-          const vk::ClearColorValue color { std::array { layer.fill.r, layer.fill.g, layer.fill.b, layer.fill.a } };
+          // Clearing an sRGB image takes linear values
+          const glm::vec4 fill = sceneColor(layer.fill, space);
+          const vk::ClearColorValue color { std::array { fill.r, fill.g, fill.b, fill.a } };
 
           commandBuffer.clearColorImage(image, Layout::eTransferDstOptimal, color, colorRange(0, mipLevels, i, 1));
         }
@@ -308,7 +319,7 @@ namespace vke {
                           JobPool* jobPool)
         : m_logicalDevice(logicalDevice),
           m_commandPool(commandPool),
-          m_chain(loadUncompressed(*logicalDevice, source.getSource(), jobPool))
+          m_chain(loadUncompressed(*logicalDevice, source, jobPool))
       {
       }
 
@@ -334,7 +345,7 @@ namespace vke {
           .extent = { copy.sourceExtent.width, copy.sourceExtent.height, 1 },
           .mipLevels = 1,
           .numSamples = vk::SampleCountFlagBits::e1,
-          .format = s_format,
+          .format = arrayFormat(*m_logicalDevice),
           .tiling = vk::ImageTiling::eOptimal,
           .usage = vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst,
           .imageType = vk::ImageType::e2D,
@@ -466,7 +477,7 @@ namespace vke {
         vk::Extent3D{ extent.width, extent.height, 1 },
         m_mipLevels,
         vk::SampleCountFlagBits::e1,
-        s_format,
+        arrayFormat(*logicalDevice),
         vk::ImageTiling::eOptimal,
         vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
         vk::ImageType::e2D,
@@ -485,7 +496,7 @@ namespace vke {
               Layout::eUndefined, Layout::eTransferDstOptimal,
               { vk::PipelineStageFlagBits2::eTopOfPipe, {} }, s_transferWrite);
 
-      fillLayers(commandBuffer, dst, extent, layers);
+      fillLayers(commandBuffer, dst, extent, layers, logicalDevice->getLightingSpace());
     });
 
     copyPartialSources(logicalDevice, commandPool, dst, extent, layers, jobPool);
@@ -501,7 +512,7 @@ namespace vke {
     m_textureImageView = Images::createImageView(
       logicalDevice,
       m_textureImage,
-      s_format,
+      arrayFormat(*logicalDevice),
       vk::ImageAspectFlagBits::eColor,
       m_mipLevels,
       vk::ImageViewType::e2DArray,

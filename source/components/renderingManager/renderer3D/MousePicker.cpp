@@ -33,14 +33,7 @@ namespace vke {
 
     for (auto& slot : m_readbackSlots)
     {
-      Buffers::createBuffer(
-        m_logicalDevice,
-        bufferSize,
-        vk::BufferUsageFlagBits::eTransferDst,
-        vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-        slot.buffer,
-        slot.memory
-      );
+      Buffers::createReadbackBuffer(m_logicalDevice, bufferSize, slot.buffer, slot.memory);
 
       // Stays mapped while the slot holds the memory
       slot.mapped = slot.memory.map();

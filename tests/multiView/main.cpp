@@ -179,7 +179,7 @@ namespace {
       .position = { side * (1.0f + step), -1.0f - 0.5f * step, -9.0f - 2.0f * step }
     });
 
-    return renderer.getRenderingManager()->createView({ .name = "View " + std::to_string(number), .camera = camera });
+    return renderer.getRenderingManager()->createView(testView({ .name = "View " + std::to_string(number), .camera = camera }));
   }
 
   // A window docks once the dockspace has its first layout; the views spread over the left, right and top
@@ -433,7 +433,7 @@ namespace {
     const auto light = renderer.getLightingManager()->createPointLight({ 4.0f, -5.0f, -6.0f }, { 1.0f, 0.7f, 0.4f },
                                                                        0.15f, 0.8f);
 
-    return { renderer.getRenderingManager()->createView({ .name = "Preview", .camera = camera, .drawsGrid = drawsGrid }),
+    return { renderer.getRenderingManager()->createView(testView({ .name = "Preview", .camera = camera, .drawsGrid = drawsGrid })),
              object, light };
   }
 
@@ -589,11 +589,11 @@ namespace {
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 
-    const auto mainView = renderer.getRenderingManager()->createView({
+    const auto mainView = renderer.getRenderingManager()->createView(testView({
       .name = "Scene View",
       .presentation = options.mainWindow ? vke::ViewPresentation::mainWindow : vke::ViewPresentation::imGuiWindow,
       .camera = renderer.getCamera()
-    });
+    }));
 
     std::vector<SceneObject> objects;
     std::vector<std::shared_ptr<vke::RenderObject>> objectPointers;

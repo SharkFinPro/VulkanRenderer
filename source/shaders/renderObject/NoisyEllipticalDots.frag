@@ -5,6 +5,7 @@
 #extension GL_EXT_control_flow_attributes : require
 #include "../common/SceneLighting.glsl"
 #include "../common/LightWalk.glsl"
+#include "../common/SceneColor.glsl"
 #include "../common/TwoSided.glsl"
 
 layout(push_constant) uniform PushConstants {
@@ -58,7 +59,7 @@ void main()
 
   // Smooth blending based on ellipse distance
   float t = smoothstep(1.0 - pc.blendFactor, 1.0 + pc.blendFactor, dist);
-  vec3 fragColor = mix(ELLIPSECOLOR, OBJECTCOLOR, t);
+  vec3 fragColor = sceneColor(mix(ELLIPSECOLOR, OBJECTCOLOR, t));
 
   const vec3 normal = twoSidedFragmentNormal(fragNormal);
 

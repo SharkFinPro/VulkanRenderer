@@ -4,6 +4,7 @@
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/logicalDevice/MemorySuballocator.h"
 #include "components/physicalDevice/PhysicalDevice.h"
+#include <array>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -48,8 +49,16 @@ namespace vke::Images {
   BoundImage createImage(const std::shared_ptr<LogicalDevice>& logicalDevice,
                          const ImageConfig& imageConfig)
   {
+    const std::array viewFormats { imageConfig.format, imageConfig.secondViewFormat };
+    const vk::ImageFormatListCreateInfo formatList {
+      .viewFormatCount = static_cast<uint32_t>(viewFormats.size()),
+      .pViewFormats = viewFormats.data()
+    };
+    const bool twoFormats = imageConfig.secondViewFormat != vk::Format::eUndefined;
+
     const vk::ImageCreateInfo imageCreateInfo{
-      .flags = imageConfig.flags,
+      .pNext = twoFormats ? &formatList : nullptr,
+      .flags = twoFormats ? imageConfig.flags | vk::ImageCreateFlagBits::eMutableFormat : imageConfig.flags,
       .imageType = imageConfig.imageType,
       .format = imageConfig.format,
       .extent = imageConfig.extent,

@@ -13,7 +13,8 @@ What a change in `tests/` must keep, and the test app catalog.
   (`tests/common/testConfig.h`), set the ImGui context, load assets, then loop `while (renderer.isActive()) { GUI,
   submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - `testConfig` turns the derived data cache off unless `--cache-dir DIR` is given, so no run depends on an earlier one
-  or fills the user's cache. `--compression none|fast` sets texture compression in every app.
+  or fills the user's cache. Every app takes `--compression none|fast`, `--lighting-space display|linear` and
+  `--no-dither` (views take `testView`).
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** need no GPU and are registered with CTest (`add_test` in `tests/CMakeLists.txt`), so
@@ -22,8 +23,7 @@ What a change in `tests/` must keep, and the test app catalog.
   `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
   engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, where engine includes
   are rooted. `agentDocs` holds the agent docs to their budgets and checks their links.
-- The pipeline parameter sliders are `tests/common/pipelineGui.h`; an app shows them only while the raster pipeline
-  draws.
+- `tests/common/pipelineGui.h` has the pipeline parameter sliders, shown only while rasterizing.
 
 ## Focused feature tests
 
@@ -86,10 +86,10 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   compression (nor this with `none`), `--check-residency` and `--check-short-residency` texture residency,
   `--check-geometry` and `--check-short-geometry` that of models (run them with and without `--cache-dir`).
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window of playback controls, presets and looping.
-  `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera, `--no-sort` and `--sort-toggle N` control particle sorting; `--frames N` runs a scripted
-  check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.
-- `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--profile N` times 100k,
-  `--fog-check` shows `FogScene.h`.
+  `--preset E P` (repeatable) starts emitter E on preset P, `--second-view` adds a camera, `--no-sort` and
+  `--sort-toggle N` control sorting; `--frames N` (at least 230) runs a scripted check at 1/60 s steps.
+- `particleSimulation`: GPU checks (bounds, culling, sort, exclusion); `--profile N` times 100k,
+  `--fog-check`, `--room` and `--room-inside` show scenes (see its `main.cpp`).
 - `customTitleBar`: an application-drawn title bar; flags in its `main.cpp` header comment.
 - `2D`: 2D shapes and text over the sky. `--scene NAME` fills the main window with one small scene and no ImGui, so a
   capture shows its colors: `single`, `single-triangle`, `single-ellipse`, `single-text` (one white shape alone),
@@ -114,9 +114,9 @@ Combine systems into an interactive app (e.g. `snake`).
 
 ## Benchmarks
 
-`--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and the present mode
-(`mailbox` if not given, since vsync would hold the timings); `--frames N` sums up per-frame timings, excluding the
-first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, and exits.
+`--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set cap and present mode
+(default `mailbox`, as vsync holds timings); `--frames N` sums up frame timings, after
+`--warmup` frames, with the engine profiler's CPU stages and GPU passes, and exits.
 
 - `manyObjects` submits many objects of few meshes and materials, with point-light shadows and
   picking (`--objects N`). `render` includes GPU and present waits, so compare CPU-bound runs. `--batch` submits a

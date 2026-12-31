@@ -507,26 +507,27 @@ namespace vke {
     const auto renderer3D = renderingManager->getRenderer3D();
     const auto sceneLayout = renderer3D->getSceneDescriptorSetLayout();
     const auto velocityLayout = renderer3D->getVelocityDescriptorSetLayout();
+    const LightingSpace space = m_logicalDevice->getLightingSpace();
 
     createGraphicsPipeline(PipelineType::gbufferObject,
       PipelineConfig::createGBufferObjectPipelineOptions(sceneLayout, assetManager->getMaterialDescriptorSetLayout(),
-                                                         velocityLayout));
+                                                         velocityLayout, space));
 
     createGraphicsPipeline(PipelineType::gbufferObjectTraced,
       PipelineConfig::createGBufferObjectTracedPipelineOptions(sceneLayout,
-        assetManager->getMaterialDescriptorSetLayout(), velocityLayout));
+        assetManager->getMaterialDescriptorSetLayout(), velocityLayout, space));
 
     createAlphaCutoutPipelines(PipelineType::gbufferObject,
       PipelineConfig::createGBufferObjectPipelineOptions(sceneLayout, assetManager->getMaterialDescriptorSetLayout(),
-                                                         velocityLayout));
+                                                         velocityLayout, space));
 
     createAlphaCutoutPipelines(PipelineType::gbufferObjectTraced,
       PipelineConfig::createGBufferObjectTracedPipelineOptions(sceneLayout,
-        assetManager->getMaterialDescriptorSetLayout(), velocityLayout));
+        assetManager->getMaterialDescriptorSetLayout(), velocityLayout, space));
 
     createGraphicsPipeline(PipelineType::gbufferVolumeSurface,
       PipelineConfig::createGBufferVolumeSurfacePipelineOptions(sceneLayout,
-        assetManager->getVolumeMaterialDescriptorSetLayout(), velocityLayout));
+        assetManager->getVolumeMaterialDescriptorSetLayout(), velocityLayout, space));
 
     createGraphicsPipeline(PipelineType::gbufferDebug,
       PipelineConfig::createGBufferDebugPipelineOptions(renderingManager->getGBufferDescriptorSetLayout()));
@@ -559,7 +560,8 @@ namespace vke {
 
     createGraphicsPipeline(PipelineType::tonemap,
       PipelineConfig::createTonemapPipelineOptions(renderingManager->getOffscreenImageDescriptorSetLayout(),
-                                                   renderingManager->getExposureDescriptorSetLayout()));
+                                                   renderingManager->getExposureDescriptorSetLayout(),
+                                                   renderingManager->getOffscreenImageDescriptorSetLayout()));
 
     createBloomPipelines(renderingManager);
 
@@ -586,7 +588,7 @@ namespace vke {
     const vk::Format bloomFormat = m_logicalDevice->getPhysicalDevice()->getBloomFormat();
 
     createGraphicsPipeline(PipelineType::tonemapBloom,
-      PipelineConfig::createTonemapBloomPipelineOptions(imageLayout, exposureLayout, imageLayout));
+      PipelineConfig::createTonemapBloomPipelineOptions(imageLayout, exposureLayout, imageLayout, imageLayout));
 
     createGraphicsPipeline(PipelineType::bloomPrefilter,
       PipelineConfig::createBloomPrefilterPipelineOptions(imageLayout, exposureLayout, bloomFormat));

@@ -6,6 +6,7 @@
 #ifndef VKE_TESTS_LARGESCENE_H
 #define VKE_TESTS_LARGESCENE_H
 
+#include "../common/testConfig.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/volume/VolumeSource.h>
 #include <source/components/assets/volume/VolumeSurface.h>
@@ -356,7 +357,7 @@ namespace large {
     {
       const auto rendering = m_renderer.getRenderingManager();
 
-      m_view = rendering->createView({ .name = "Scene View", .presentation = vke::ViewPresentation::mainWindow });
+      m_view = rendering->createView(testView({ .name = "Scene View", .presentation = vke::ViewPresentation::mainWindow }));
       m_view->setProjectionParameters(70.0f, 0.1f, 500.0f);
       rendering->setFrameRateLimit(options.cap);
 

@@ -379,7 +379,7 @@ namespace {
                                        assets->loadModel("assets/models/cube.obj")),
       .light = renderer.getLightingManager()->createPointLight({ 0.0f, -4.0f, -4.0f }, { 1.0f, 1.0f, 1.0f }, 0.2f,
                                                                0.8f),
-      .view = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() })
+      .view = renderer.getRenderingManager()->createView(testView({ .name = "Scene View", .camera = renderer.getCamera() }))
     };
   }
 

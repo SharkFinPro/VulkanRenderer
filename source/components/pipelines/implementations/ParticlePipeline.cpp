@@ -14,6 +14,7 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 
 namespace {
@@ -224,7 +225,7 @@ namespace vke {
 
     recordReadbacks(*commandBuffer, currentFrame, *submissions);
 
-    // The host reads the counters and readbacks when the frame's slot comes around again
+    // The host reads the readbacks, and writes the counters again, when the frame's slot comes around again
     writeBarrier(*commandBuffer,
                  vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eCopy,
                  vk::AccessFlagBits2::eShaderStorageWrite | vk::AccessFlagBits2::eTransferWrite,
@@ -235,26 +236,27 @@ namespace vke {
                                          const uint32_t currentFrame,
                                          const std::vector<ParticleSystemSubmission>& submissions) const
   {
-    bool barrierRecorded = false;
+    storageWriteBarrier(commandBuffer, vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferRead);
 
     for (const ParticleSystemSubmission& submission : submissions)
     {
-      const vk::Buffer readback = submission.system->getReadbackBuffer();
+      const ParticleSystem& system = *submission.system;
+      const ParticleSystem::CountReadback count = system.getCountReadback(currentFrame);
 
-      if (!readback)
+      const vk::BufferCopy countRegion {
+        .srcOffset = offsetof(ParticleCounters, instanceCount),
+        .dstOffset = count.offset,
+        .size = sizeof(uint32_t)
+      };
+
+      commandBuffer.copyBuffer(system.getCounterBuffer(currentFrame), count.buffer, countRegion);
+
+      if (const vk::Buffer readback = system.getReadbackBuffer())
       {
-        continue;
+        const vk::BufferCopy region { .size = system.getParticleBufferSize() };
+
+        commandBuffer.copyBuffer(system.getParticleBuffer(currentFrame), readback, region);
       }
-
-      if (!barrierRecorded)
-      {
-        storageWriteBarrier(commandBuffer, vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferRead);
-        barrierRecorded = true;
-      }
-
-      const vk::BufferCopy region { .size = submission.system->getParticleBufferSize() };
-
-      commandBuffer.copyBuffer(submission.system->getParticleBuffer(currentFrame), readback, region);
     }
   }
 

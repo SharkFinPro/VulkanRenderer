@@ -10,6 +10,6 @@ void main()
   vec2 corner = stripCorner();
 
   gl_Position = toClip(inBounds.xy + corner * inBounds.zw);
-  fragColor = inColor;
+  fragColor = instanceColor();
   fragUV = mix(inUV.xy, inUV.zw, corner);
 }

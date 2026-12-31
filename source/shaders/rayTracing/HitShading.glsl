@@ -9,6 +9,7 @@
 // HitGeometry.glsl and declares hasAlphaCutouts, whether a traced object may be cut out.
 
 #include "../common/LightBuffers.glsl"
+#include "../common/SceneColor.glsl"
 #include "HitLights.glsl"
 
 // Whether a point or spot light's shadow ray aims at the light from where it starts, as volume.rchit's does, rather
@@ -57,13 +58,18 @@ float litFractionAlongDirection(Surface surface, uint cullMask, vec3 toLight)
 }
 
 // A light that can add less than this to a channel (of 1) is lit without a shadow test: a traversal costs far more than
-// an error below half of an 8-bit step, which is all the test could change. The bound is the light's strength times the
-// brightest the diffuse and the specular terms get (the texture and specular map values are at most 1).
+// an error below half of an 8-bit step of the display, which is all the test could change. The sRGB encoding of linear
+// light is 12.92 times as steep near black, so the bound is that much lower there. What it is compared with is the
+// light's strength times the brightest the diffuse and the specular terms get (the texture and specular map values are at
+// most 1).
 const float minShadowedContribution = 1.0 / 512.0;
 
 bool isShadowWorthTesting(float attenuation, vec3 lightColor, float diffuse, float specular)
 {
-  return attenuation * max(lightColor.r, max(lightColor.g, lightColor.b)) * (diffuse + specular) >= minShadowedContribution;
+  // Not a const: a specialization constant cannot pick a float one
+  float threshold = lightsInLinearSpace ? minShadowedContribution / 12.92 : minShadowedContribution;
+
+  return attenuation * max(lightColor.r, max(lightColor.g, lightColor.b)) * (diffuse + specular) >= threshold;
 }
 
 // The shading of one light that reaches the fragment, from fields read out of the light buffer. attenuation is 1 for a

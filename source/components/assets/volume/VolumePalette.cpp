@@ -22,6 +22,15 @@ namespace vke {
 
     constexpr glm::vec4 s_white { 1.0f };
 
+    // The layers are copied texel by texel into arrays of colors
+    void requireColor(const std::shared_ptr<Texture2D>& texture)
+    {
+      if (texture && texture->getContent() == TextureContent::data)
+      {
+        throw std::invalid_argument("A volume surface palette takes color textures, not data textures.");
+      }
+    }
+
   } // namespace
 
   VolumePalette::VolumePalette(const VolumePaletteContext& context,
@@ -38,6 +47,9 @@ namespace vke {
 
         for (const VolumeMaterial& material : materials)
         {
+          requireColor(material.albedo);
+          requireColor(material.specular);
+
           layers.albedo.push_back({ .source = material.albedo, .fill = albedoFill(material) });
           layers.specular.push_back({ .source = material.specular, .fill = s_white });
           layers.scales.push_back(material.textureScale);

@@ -435,7 +435,7 @@ namespace vke {
     // The picking pass reads the scene camera without the jitter, which recordJitteredSceneCamera then adds
     recordCameraUniforms(viewInfo, !(picking && isMousePickingActive()));
 
-    const SkyUniform sky = skyUniform(*viewInfo.sky);
+    const SkyUniform sky = skyUniform(*viewInfo.sky, m_logicalDevice->getLightingSpace());
 
     m_skyUniform->recordUpdate(commandBuffer, viewInfo.currentFrame, &sky);
 
@@ -2271,27 +2271,17 @@ namespace vke {
   {
     gatherTracedVolumeChunks();
 
-    m_rayTracedInstanceMasks.clear();
-
-    for (const ViewMask viewMask : m_submitted.getTracedViewMasks())
-    {
-      m_rayTracedInstanceMasks.push_back(m_rayViewClasses.getVisibility(viewMask) |
-                                         m_rayViewClasses.getCasterBits(viewMask));
-    }
-
-    m_rayTracedAlphaCutoffs.clear();
-
-    for (size_t i = 0; i < m_submitted.getTracedObjects().size(); ++i)
-    {
-      m_rayTracedAlphaCutoffs.push_back(tracedAlphaCutoff(i));
-    }
+    updateTracedInputs();
 
     return m_rayTracer->prepare(
       renderInfo,
       pipelineManager,
-      m_submitted.getTracedObjects(),
-      m_rayTracedInstanceMasks,
-      m_rayTracedAlphaCutoffs,
+      TracedObjects {
+        .objects = m_submitted.getTracedObjects(),
+        .instanceMasks = m_tracedInputs.instanceMasks,
+        .alphaCutoffs = m_tracedInputs.alphaCutoffs,
+        .version = m_tracedInputs.version
+      },
       m_cloudToRender,
       m_tracedVolumeChunks,
       FoliageSubmissions {
@@ -2299,6 +2289,39 @@ namespace vke {
         .time = m_foliageTime
       }
     );
+  }
+
+  void Renderer3D::updateTracedInputs()
+  {
+    const std::span<const ViewMask> viewMasks = m_submitted.getTracedViewMasks();
+
+    // The list and its cutoffs follow from the submission slots alone
+    bool changed = m_slotChanges.changedSince(m_tracedInputs.slotsSeenAt) ||
+                   viewMasks.size() != m_tracedInputs.instanceMasks.size();
+
+    if (changed)
+    {
+      m_tracedInputs.alphaCutoffs.resize(viewMasks.size());
+
+      for (size_t i = 0; i < viewMasks.size(); ++i)
+      {
+        m_tracedInputs.alphaCutoffs[i] = tracedAlphaCutoff(i);
+      }
+    }
+
+    m_tracedInputs.instanceMasks.resize(viewMasks.size());
+
+    // The masks follow the view classes too, which are assigned anew each frame
+    for (size_t i = 0; i < viewMasks.size(); ++i)
+    {
+      const uint32_t mask = m_rayViewClasses.getVisibility(viewMasks[i]) | m_rayViewClasses.getCasterBits(viewMasks[i]);
+
+      changed = changed || m_tracedInputs.instanceMasks[i] != mask;
+      m_tracedInputs.instanceMasks[i] = mask;
+    }
+
+    m_tracedInputs.version += changed ? 1 : 0;
+    m_tracedInputs.slotsSeenAt = m_slotChanges.getFrame();
   }
 
   vk::DescriptorSet Renderer3D::getRayTracingDescriptorSet(const uint32_t currentFrame) const
