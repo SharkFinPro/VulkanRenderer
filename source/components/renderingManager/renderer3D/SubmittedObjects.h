@@ -41,7 +41,9 @@ namespace vke {
     // as adding the batches' entries first to an empty list. The lists keep what the last frame's batches gave, so
     // this visits no entry while the same batches come unchanged and picking stays on or off, and needs calling
     // before the lists of a frame are read. picks is the list add was given, or what it would have been given when
-    // picking. Returns how far the ids in picks that are not the batches' moved (modulo 2^32).
+    // picking. Returns how far the ids in picks that are not the batches' moved (modulo 2^32). The order of
+    // getPipelineSlots alone may differ, as it follows the pipelines' first use. When it throws, the frame's lists and
+    // picks are empty, and the next finish builds them from the batches again.
     uint32_t finish(PickList& picks,
                     bool picking);
 
@@ -123,6 +125,13 @@ namespace vke {
     void reserve(size_t additional);
 
     [[nodiscard]] bool matchesPrefix(bool picking) const;
+
+    // finish, once the prefix is not what the frame needs
+    uint32_t rebuild(PickList& picks,
+                     bool picking);
+
+    // Empties every list, the prefix included, but keeps its shares
+    void forgetPrefix();
 
     // Copies out what add gave this frame, which follows the prefix
     void saveOthers();

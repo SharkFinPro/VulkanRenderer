@@ -324,7 +324,7 @@ namespace vke {
     // the batches submitted before it. While the same batches are submitted in the same order, unchanged, the call
     // visits no entry (but to set their mousePicked flags false), and the frame's lists keep what they held of them.
     // A batch is drawn once however often it is submitted in a frame. Submit before render(): one submitted from inside
-    // it (a pick callback) may not be drawn in that frame.
+    // it (a pick callback) is not drawn.
     void renderBatch(const std::shared_ptr<ObjectBatch>& batch);
 
     // Brings the frame's lists up to date with the batches submitted, before anything reads them; RenderingManager's

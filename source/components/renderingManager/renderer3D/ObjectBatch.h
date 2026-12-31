@@ -34,6 +34,12 @@ namespace vke {
   // that was removed or is another batch's; a call that throws leaves the batch as it was.
   class ObjectBatch {
   public:
+    ObjectBatch() = default;
+
+    // The renderer knows a batch by its address and revision, which a move would leave behind on an emptied one
+    ObjectBatch(const ObjectBatch&) = delete;
+    ObjectBatch& operator=(const ObjectBatch&) = delete;
+
     // A handle of an entry, good until it is removed
     struct Entry {
       uint32_t index = 0;

@@ -104,6 +104,23 @@ namespace vke {
       return 0;
     }
 
+    try
+    {
+      return rebuild(picks, picking);
+    }
+    catch (...)
+    {
+      // Half built lists must not pass for the batches' in a later frame, so that one starts from nothing
+      forgetPrefix();
+      m_prefix.shares.clear();
+      picks.clear();
+      throw;
+    }
+  }
+
+  uint32_t SubmittedObjects::rebuild(PickList& picks,
+                                     const bool picking)
+  {
     const uint32_t oldSize = m_prefix.size;
     const uint32_t oldPicks = m_prefix.picks;
 
@@ -173,9 +190,8 @@ namespace vke {
     }
   }
 
-  void SubmittedObjects::buildPrefix(const bool picking)
+  void SubmittedObjects::forgetPrefix()
   {
-    // Empty first, so that running out of memory half way leaves no prefix behind to trust
     m_prefix.revisions.clear();
     m_prefix.membership.clear();
     m_prefix.size = 0;
@@ -187,6 +203,11 @@ namespace vke {
     m_joinedViews.clear();
     cutToPrefix();
     m_previousDistinct = 0;
+  }
+
+  void SubmittedObjects::buildPrefix(const bool picking)
+  {
+    forgetPrefix();
     m_batchPicks.clear();
 
     for (const std::shared_ptr<ObjectBatch>& batch : m_batches)

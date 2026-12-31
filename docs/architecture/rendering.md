@@ -754,8 +754,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   ([Running out of memory](resources.md#running-out-of-memory)). A batch's are shared, so this does not concern them.
 - A retained batch (`ObjectBatch`, filled once, edited by stable handles, drawn with `Renderer3D::renderBatch`) makes a
   still scene's submission free. The batches' entries lead every list, in the order the batches were submitted, then
-  the frame's other submissions: the same lists as submitting the entries first, afresh. Entries draw in the order
-  added; `update` keeps an entry's place.
+  the frame's other submissions: the same lists as submitting the entries first, afresh (but for the order pipelines
+  draw in, which follows their first use). Entries draw in the order added; `update` keeps an entry's place.
 - `clear` cuts the lists back to that leading part instead of emptying them, and `SubmittedObjects::finish` compares
   the batches' revisions (each names exact contents) and whether picking is on with what the part was built from. Equal:
   no entry is visited. Different: the part is built again from the batches, and the other submissions are appended

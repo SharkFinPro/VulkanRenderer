@@ -2,6 +2,7 @@
 // call, one by one or in several calls gives the same, a list kept from frame to frame gives what a naive one does, and
 // the lists kept of retained batches (ObjectBatch) give what submitting everything afresh does. No engine, no GPU:
 // ctest runs this.
+#include "Allocations.h"
 #include "components/renderingManager/renderer3D/DrawRun.h"
 #include "components/renderingManager/renderer3D/ObjectBatch.h"
 #include "components/renderingManager/renderer3D/SubmittedObjects.h"
@@ -13,6 +14,7 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <new>
 #include <optional>
 #include <random>
 #include <set>
@@ -1342,6 +1344,110 @@ namespace {
 
 } // namespace
 
+namespace {
+
+  // Draws two batches and other objects around a volume surface, and returns whether running out of memory stopped it
+  bool drawShort(Frameful& renderer,
+                 const std::vector<std::shared_ptr<vke::ObjectBatch>>& batches,
+                 const Submissions& others,
+                 const int failAfter)
+  {
+    for (const auto& batch : batches)
+    {
+      renderer.submitted.addBatch(batch);
+    }
+
+    renderer.submitted.add(others.list, &renderer.picks);
+
+    try
+    {
+      failAllocation(failAfter);
+      static_cast<void>(renderer.submitted.finish(renderer.picks, true));
+      failAllocation(-1);
+    }
+    catch (const std::bad_alloc&)
+    {
+      return true;
+    }
+
+    return false;
+  }
+
+  bool picksAreInRange(const Frameful& renderer)
+  {
+    return std::ranges::all_of(renderer.picks.getSlots(), [&renderer](const uint32_t slot) {
+      return slot < renderer.submitted.getObjects().size();
+    });
+  }
+
+  std::shared_ptr<vke::ObjectBatch> batchOf(const size_t first,
+                                            const size_t count)
+  {
+    const auto batch = std::make_shared<vke::ObjectBatch>();
+
+    for (size_t i = first; i < first + count; ++i)
+    {
+      static_cast<void>(batch->add({ .object = shared(i), .pickable = true }));
+    }
+
+    return batch;
+  }
+
+#if defined(_ITERATOR_DEBUG_LEVEL) && _ITERATOR_DEBUG_LEVEL > 0
+  // Checked iterators allocate in functions that may not throw
+  void checkShortMemory() {}
+#else
+  // Every allocation of a rebuild fails in turn: the frames after it must be as if it had not
+  void checkShortMemory()
+  {
+    const auto first = batchOf(0, 10);
+    const auto second = batchOf(10, 2);
+    Frame rest = plain({ 20, 21, 22 });
+    rest[1].pickable = true;
+    const Submissions others(rest);
+
+    // The frames after the failure: both batches, as before, or one of them
+    const std::vector<std::vector<std::shared_ptr<vke::ObjectBatch>>> next { { first, second }, { first }, { second } };
+    int failures = 0;
+
+    for (const auto& batches : next)
+    {
+      Frameful fresh;
+      check(!drawShort(fresh, batches, others, -1), "memory suffices without a failure");
+      const Result expected = resultOf(fresh.submitted, fresh.picks);
+
+      for (int failAfter = 0;; ++failAfter)
+      {
+        Frameful renderer;
+
+        if (!drawShort(renderer, { first, second }, others, failAfter))
+        {
+          break;
+        }
+
+        ++failures;
+
+        // A frame that is tried again before its lists were cleared
+        static_cast<void>(renderer.submitted.finish(renderer.picks, true));
+        check(picksAreInRange(renderer), "picks name slots of the lists after a failed rebuild");
+        renderer.end();
+
+        for (int frame = 0; frame < 2; ++frame)
+        {
+          static_cast<void>(drawShort(renderer, batches, others, -1));
+          check(resultOf(renderer.submitted, renderer.picks) == expected,
+                "lists after allocation " + std::to_string(failAfter) + " of a rebuild failed");
+          renderer.end();
+        }
+      }
+    }
+
+    check(failures > 20, "a rebuild's allocations were made to fail");
+  }
+#endif
+
+} // namespace
+
 int main()
 {
   checkWaysOfSubmitting();
@@ -1356,6 +1462,7 @@ int main()
   checkRefused();
   checkRevisions();
   checkShares();
+  checkShortMemory();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";
 
