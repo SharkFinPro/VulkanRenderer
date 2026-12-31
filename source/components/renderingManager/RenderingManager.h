@@ -23,6 +23,7 @@ namespace vke {
 
   class AssetManager;
   class CommandBuffer;
+  class DescriptorSet;
   class FrameScheduler;
   class JobPool;
   struct FramebufferResizeEvent;
@@ -41,6 +42,7 @@ namespace vke {
   class Surface;
   class SwapChain;
   class TemporalTarget;
+  class Texture3D;
   class UploadQueue;
   class VelocityTarget;
   class Window;
@@ -220,6 +222,12 @@ namespace vke {
     std::shared_ptr<Window> m_window;
 
     std::shared_ptr<RenderTargetLayouts> m_renderTargetLayouts;
+
+    // The tonemap dithers with it, and later effects share it: 64 x 64 x 1 texels of four independent blue noise
+    // channels, in a set of one combined image sampler at binding 0 (the offscreen image layout). Never rewritten.
+    vk::raii::DescriptorPool m_blueNoiseDescriptorPool = nullptr;
+    std::shared_ptr<Texture3D> m_blueNoiseTexture;
+    std::shared_ptr<DescriptorSet> m_blueNoiseDescriptorSet;
 
     // Live views in creation order
     // True while renderGuiViews iterates m_views
@@ -523,7 +531,7 @@ namespace vke {
                          const PostStep& step,
                          const std::shared_ptr<PipelineManager>& pipelineManager);
 
-    // The exposure set, bloom set and push constants of the tonemap pass the pipeline is bound for
+    // The exposure, blue noise and bloom sets and the push constants of the tonemap pass the pipeline is bound for
     void recordTonemapState(size_t viewIndex,
                             bool bloomed,
                             const std::shared_ptr<PipelineManager>& pipelineManager);
@@ -540,6 +548,8 @@ namespace vke {
                                       uint32_t imageIndex) const;
 
     void createCommandPool();
+
+    void createBlueNoise();
   };
 
 } // namespace vke

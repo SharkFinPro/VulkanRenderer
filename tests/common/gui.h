@@ -870,6 +870,8 @@ inline void displayViewPostProcess(vke::View& view)
 
   changed |= displayFogOptions(settings.fog);
 
+  changed |= ImGui::Checkbox("Dither", &settings.dither);
+
   if (changed)
   {
     view.setPostProcessSettings(settings);

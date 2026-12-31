@@ -1,5 +1,6 @@
 #include "Sort.h"
 #include "Checks.h"
+#include "../common/testConfig.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/View.h>
@@ -123,7 +124,7 @@ SortChecks::SortChecks(vke::AssetManager& assets,
   m_burst = { assets.createParticleSystem(burstDescription(), seed), BURST_COUNT };
 
   // Created after the scene view, so it sorts the systems second in every frame
-  m_backView = m_rendering.createView({ .name = "Back View" });
+  m_backView = m_rendering.createView(testView({ .name = "Back View" }));
   m_backView->setCameraParameters(BACK_POSITION, glm::lookAt(BACK_POSITION, glm::vec3(0.0f), { 0.0f, 1.0f, 0.0f }));
 }
 

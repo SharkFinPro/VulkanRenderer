@@ -22,6 +22,7 @@
 #include "renderer2D/Renderer2D.h"
 #include "renderer3D/Renderer3D.h"
 #include "components/assets/AssetManager.h"
+#include "components/assets/textures/Texture3D.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/commandBuffer/SecondaryCommandBuffer.h"
 #include "components/pipelines/descriptorSets/DescriptorSet.h"
@@ -99,6 +100,8 @@ namespace vke {
 
     m_renderTargetLayouts = std::make_shared<RenderTargetLayouts>(m_logicalDevice);
 
+    createBlueNoise();
+
     m_framebufferResizeEventListener = m_window->on<FramebufferResizeEvent>([this]([[maybe_unused]] const FramebufferResizeEvent& e) {
       m_framebufferResized = true;
     });
@@ -134,6 +137,11 @@ namespace vke {
     m_swapchainCommandBuffer.reset();
     m_viewCommandBuffers.clear();
     m_offscreenCommandBuffer.reset();
+    m_blueNoiseDescriptorSet->shutdown();
+    m_blueNoiseDescriptorSet.reset();
+    m_blueNoiseTexture->shutdown();
+    m_blueNoiseTexture.reset();
+    m_blueNoiseDescriptorPool.clear();
     m_commandPool.clear();
     m_renderTargetLayouts.reset();
 
@@ -1520,12 +1528,17 @@ namespace vke {
     pipelineManager->bindGraphicsPipelineDescriptorSet(
       renderInfo.commandBuffer, pipelineType, target.getExposureDescriptorSet(renderInfo.currentFrame), 1);
 
+    // Bound with dithering off too, since the shader declares it
+    pipelineManager->bindGraphicsPipelineDescriptorSet(
+      renderInfo.commandBuffer, pipelineType, m_blueNoiseDescriptorSet->getDescriptorSet(renderInfo.currentFrame), 2);
+
     if (!bloomed)
     {
       const TonemapPush push {
         .tonemapOperator = static_cast<uint32_t>(settings.tonemap),
         .automaticExposure = automatic ? 1u : 0u,
-        .exposureScale = exposureScale(settings.exposure.exposureEv)
+        .exposureScale = exposureScale(settings.exposure.exposureEv),
+        .dither = settings.dither ? 1u : 0u
       };
 
       pipelineManager->pushGraphicsPipelineConstants(renderInfo.commandBuffer, pipelineType,
@@ -1534,12 +1547,13 @@ namespace vke {
     }
 
     pipelineManager->bindGraphicsPipelineDescriptorSet(
-      renderInfo.commandBuffer, pipelineType, target.getBloomTarget()->getLevelDescriptorSet(0), 2);
+      renderInfo.commandBuffer, pipelineType, target.getBloomTarget()->getLevelDescriptorSet(0), 3);
 
     const TonemapBloomPush push {
       .tonemapOperator = static_cast<uint32_t>(settings.tonemap),
       .automaticExposure = automatic ? 1u : 0u,
       .exposureScale = exposureScale(settings.exposure.exposureEv),
+      .dither = settings.dither ? 1u : 0u,
       .bloomIntensity = settings.bloom.intensity
     };
 
@@ -2278,5 +2292,30 @@ namespace vke {
     };
 
     m_commandPool = m_logicalDevice->createCommandPool(poolInfo);
+  }
+
+  void RenderingManager::createBlueNoise()
+  {
+    const uint32_t frames = m_logicalDevice->getMaxFramesInFlight();
+    const vk::DescriptorPoolSize poolSize { vk::DescriptorType::eCombinedImageSampler, frames };
+
+    m_blueNoiseDescriptorPool = m_logicalDevice->createDescriptorPool({
+      .maxSets = frames,
+      .poolSizeCount = 1,
+      .pPoolSizes = &poolSize
+    });
+
+    // Repeating, so a pass may also sample it by coordinates that run past the edges
+    m_blueNoiseTexture = std::make_shared<Texture3D>(m_logicalDevice, m_commandPool,
+                                                     "assets/noise/blueNoise.064.tex",
+                                                     vk::SamplerAddressMode::eRepeat);
+
+    m_blueNoiseDescriptorSet = std::make_shared<DescriptorSet>(
+      m_logicalDevice, *m_blueNoiseDescriptorPool, m_renderTargetLayouts->getOffscreenImageDescriptorSetLayout());
+    m_blueNoiseDescriptorSet->updateDescriptorSets([this](const vk::DescriptorSet descriptorSet,
+                                                          [[maybe_unused]] const size_t frame)
+    {
+      return std::array { m_blueNoiseTexture->getDescriptorSet(0, descriptorSet) };
+    });
   }
 } // namespace vke

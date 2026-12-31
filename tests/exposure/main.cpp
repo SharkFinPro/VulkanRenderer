@@ -397,8 +397,8 @@ namespace {
 
     check(PostProcessSettings {}.tonemap == TonemapOperator::clamp
           && PostProcessSettings {}.exposure.mode == ExposureMode::manual
-          && PostProcessSettings {}.exposure.exposureEv == 0.0f,
-          "the defaults clamp at 0 EV, manual");
+          && PostProcessSettings {}.exposure.exposureEv == 0.0f && PostProcessSettings {}.dither,
+          "the defaults clamp at 0 EV, manual, and dither");
   }
 
   // The display image is drawn alpha blended into the UI, so no scene alpha may reach it
@@ -570,7 +570,8 @@ namespace {
     testFieldOrder(blockFields(frag, pushBlockHead),
                    { { "tonemapOperator", offsetof(TonemapPush, tonemapOperator) },
                      { "automaticExposure", offsetof(TonemapPush, automaticExposure) },
-                     { "exposureScale", offsetof(TonemapPush, exposureScale) } },
+                     { "exposureScale", offsetof(TonemapPush, exposureScale) },
+                     { "dither", offsetof(TonemapPush, dither) } },
                    sizeof(TonemapPush), "Tonemap.frag's push block matches TonemapPush");
 
     testFieldOrder(blockFields(frag, exposureBlockHead),
@@ -601,12 +602,32 @@ namespace {
                    sizeof(ExposureState), "ExposureAverage.comp's exposure buffer matches ExposureState");
   }
 
-  void testDisplayWrites(const std::string& frag,
+  // Removes the one occurrence of a statement; false when there is not exactly one
+  bool takeOnce(std::string& text,
+                const std::string& statement)
+  {
+    const size_t at = text.find(statement);
+
+    if (at == std::string::npos)
+    {
+      return false;
+    }
+
+    text.erase(at, statement.size());
+
+    return text.find(statement) == std::string::npos;
+  }
+
+  // The dither writes the color channels only, so the alpha stays the 1 tonemapToDisplay gave
+  void testDisplayWrites(std::string frag,
                          const char* name)
   {
-    const size_t write = frag.find("outColor = tonemapToDisplay(");
+    const bool ordered = frag.find("outColor = tonemapToDisplay(") < frag.find("outColor.rgb = ditherToDisplay(");
+    const bool statements = takeOnce(frag, "out vec4 outColor;")
+      && takeOnce(frag, "outColor = tonemapToDisplay(")
+      && takeOnce(frag, "outColor.rgb = ditherToDisplay(outColor.rgb, ");
 
-    check(write != std::string::npos && frag.find("outColor =") == write && frag.rfind("outColor") == write, name);
+    check(ordered && statements && frag.find("outColor") == std::string::npos, name);
   }
 
 } // namespace
@@ -640,8 +661,8 @@ int main()
   testAcesGlsl(tonemapGlsl);
   testNeutralGlsl(tonemapGlsl);
   testTonemapBlocks(readFile(VKE_TONEMAP_FRAG));
-  testDisplayWrites(readFile(VKE_TONEMAP_FRAG), "Tonemap.frag writes only what tonemapToDisplay returns");
-  testDisplayWrites(readFile(VKE_TONEMAP_BLOOM_FRAG), "TonemapBloom.frag writes only what tonemapToDisplay returns");
+  testDisplayWrites(readFile(VKE_TONEMAP_FRAG), "Tonemap.frag writes only what tonemapToDisplay returns, dithered in color");
+  testDisplayWrites(readFile(VKE_TONEMAP_BLOOM_FRAG), "TonemapBloom.frag writes only what tonemapToDisplay returns, dithered in color");
   testAverageBlocks(readFile(VKE_EXPOSURE_AVERAGE_COMP));
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

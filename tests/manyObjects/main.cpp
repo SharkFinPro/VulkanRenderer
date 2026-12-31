@@ -618,8 +618,8 @@ std::vector<std::shared_ptr<vke::View>> createViews(const vke::VulkanEngine& ren
 
   for (uint32_t i = 0; i < options.views; ++i)
   {
-    views.push_back(renderer.getRenderingManager()->createView(
-      { .name = viewName(i), .camera = renderer.getCamera(), .shading = options.shading }));
+    views.push_back(renderer.getRenderingManager()->createView(testView(
+      { .name = viewName(i), .camera = renderer.getCamera(), .shading = options.shading })));
   }
 
   return views;

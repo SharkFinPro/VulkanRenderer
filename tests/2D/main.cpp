@@ -204,16 +204,17 @@ namespace {
     };
   }
 
-  // A scene fills the main window with no ImGui over it, so a capture shows the scene's own colors
+  // A scene fills the main window with no ImGui over it and is not dithered, so a capture shows the scene's own colors
   void run(const Scene* scene)
   {
     vke::VulkanEngine renderer(testConfig(engineConfigFor(scene)));
 
-    const auto sceneView = renderer.getRenderingManager()->createView({
+    const auto sceneView = renderer.getRenderingManager()->createView(testView({
       .name = "Scene View",
       .presentation = scene == nullptr ? vke::ViewPresentation::imGuiWindow : vke::ViewPresentation::mainWindow,
-      .camera = renderer.getCamera()
-    });
+      .camera = renderer.getCamera(),
+      .postProcess { .dither = scene == nullptr }
+    }));
 
     const auto gui = renderer.getImGuiInstance();
 
