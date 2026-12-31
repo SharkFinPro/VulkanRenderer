@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "Tonemap.glsl"
+#include "Dither.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D sceneImage;
 
@@ -11,13 +12,17 @@ layout(std430, set = 1, binding = 2) readonly buffer Exposure {
   uint initialized;
 } exposure;
 
+// Blue noise, 64 x 64 x 1, four independent channels
+layout(set = 2, binding = 0) uniform sampler3D blueNoise;
+
 // The bloom's first level, half the size of the scene image
-layout(set = 2, binding = 0) uniform sampler2D bloomImage;
+layout(set = 3, binding = 0) uniform sampler2D bloomImage;
 
 layout(push_constant) uniform TonemapBloom {
   uint tonemapOperator;
   uint automaticExposure;
   float exposureScale;
+  uint dither;
   float bloomIntensity;
 } pc;
 
@@ -35,4 +40,12 @@ void main()
   color.rgb += texture(bloomImage, uv).rgb * pc.bloomIntensity;
 
   outColor = tonemapToDisplay(pc.tonemapOperator, color);
+
+  // The noise stays in place on the screen, so a still scene gives the same image every frame
+  if (pc.dither != 0u)
+  {
+    vec3 noise = texelFetch(blueNoise, ivec3(ivec2(gl_FragCoord.xy) & 63, 0), 0).rgb;
+
+    outColor.rgb = ditherToDisplay(outColor.rgb, noise);
+  }
 }

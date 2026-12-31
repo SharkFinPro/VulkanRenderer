@@ -552,10 +552,10 @@ namespace {
   {
     vke::VulkanEngine renderer(testConfig(createParticleEngineConfig(raster)));
 
-    const auto sceneView = renderer.getRenderingManager()->createView({
+    const auto sceneView = renderer.getRenderingManager()->createView(testView({
       .name = "Scene View",
       .camera = renderer.getCamera()
-    });
+    }));
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 

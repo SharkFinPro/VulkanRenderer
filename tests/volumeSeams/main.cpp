@@ -348,10 +348,12 @@ namespace {
   {
     vke::VulkanEngine renderer(testConfig(createConfig()));
 
-    const auto sceneView = renderer.getRenderingManager()->createView({
+    const auto sceneView = renderer.getRenderingManager()->createView(testView({
       .name = "Scene View",
-      .presentation = vke::ViewPresentation::mainWindow
-    });
+      .presentation = vke::ViewPresentation::mainWindow,
+      // Seams are compared pixel for pixel in captures of a --frames run
+      .postProcess { .dither = options.frames == 0 }
+    }));
 
     renderer.getCamera()->disable();
 

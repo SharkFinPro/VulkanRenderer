@@ -337,11 +337,11 @@ std::shared_ptr<vke::View> createView(const vke::VulkanEngine& renderer, const b
 {
   if (shadows)
   {
-    return renderer.getRenderingManager()->createView({ .name = "Scene View",
-                                                        .presentation = vke::ViewPresentation::mainWindow });
+    return renderer.getRenderingManager()->createView(testView({ .name = "Scene View",
+                                                        .presentation = vke::ViewPresentation::mainWindow }));
   }
 
-  return renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera() });
+  return renderer.getRenderingManager()->createView(testView({ .name = "Scene View", .camera = renderer.getCamera() }));
 }
 
 Scene createSkyScene(const vke::VulkanEngine& renderer, const bool row)

@@ -220,10 +220,12 @@ namespace vke {
     // Nonzero: the scale is the exposure buffer's, and exposureScale is not read
     uint32_t automaticExposure = 0;
     float exposureScale = 1.0f;
+    // Nonzero: the display color is dithered (post/Dither.glsl)
+    uint32_t dither = 0;
   };
 
-  static_assert(sizeof(TonemapPush) == 12 && offsetof(TonemapPush, automaticExposure) == 4
-                && offsetof(TonemapPush, exposureScale) == 8);
+  static_assert(sizeof(TonemapPush) == 16 && offsetof(TonemapPush, automaticExposure) == 4
+                && offsetof(TonemapPush, exposureScale) == 8 && offsetof(TonemapPush, dither) == 12);
 
   // post/ExposureAverage.comp's push constant block
   struct ExposureAveragePush {

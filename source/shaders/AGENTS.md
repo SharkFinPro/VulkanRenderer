@@ -25,7 +25,8 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
     (`particleParams`, `particleSimulation`);
     `particles/ParticleSort.comp` compare-exchange and passes <-> `ParticleSort.h` (`particleSort`, `particleSimulation`)
   - `post/Exposure.glsl` and `post/Tonemap.glsl` <-> `renderingManager/Exposure.h` (`exposure` reads both files);
-    `post/Tonemap.frag` and `post/ExposureAverage.comp` push blocks <-> `TonemapPush`, `ExposureAveragePush` there
+    `post/Tonemap.frag` and `post/ExposureAverage.comp` push blocks <-> `TonemapPush`, `ExposureAveragePush` there.
+    `post/Dither.glsl` is compiled as C++ (`blueNoise`)
   - `post/Fog.glsl`, `post/FogSample.glsl`, `post/FogIntegrate.comp`'s step and the fog uniform block <->
     `renderingManager/Fog.h` (`fog`)
   - `common/SkyModel.glsl` is compiled as C++ (`skyModel`); its `SkyParams` and `skyGradient` <-> `SkyUniform` and
