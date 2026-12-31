@@ -283,7 +283,8 @@ namespace {
     check(!history.rest(4) && !history.rest(5) && history.frame == 4, "an object that just moved cannot rest");
     check(history.advance(b, 5) == b && history.rest(6), "it rests once its previous matrix caught up");
     static_cast<void>(history.advance(a, 6));
-    check(history.rest(6), "a second matrix in a frame leaves what its first submission found");
+    check(!history.rest(6) && !history.rest(7), "an object given a second matrix in a frame cannot rest");
+    check(history.advance(a, 7) == b, "the next frame's previous is the first matrix");
   }
 
   void testMotionHistory()

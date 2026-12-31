@@ -27,6 +27,9 @@ namespace vke {
     {
       if (seen && submittedFrame == frame)
       {
+        // The object may have moved for good, which only advance can tell in the next frame
+        still = still && model == current;
+
         return model == current ? previous : model;
       }
 

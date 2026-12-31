@@ -4,6 +4,7 @@
 #include <source/components/assets/objects/RenderObject.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>

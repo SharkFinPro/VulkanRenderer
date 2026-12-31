@@ -1,5 +1,6 @@
 // Headless checks of what lets the renderer skip unchanged objects: utilities/Revision.h and renderer3D/SlotChanges.h,
-// the latter also against a table that computes everything every frame. No engine, no GPU: ctest runs this.
+// the latter also against a table that computes everything every frame, and that every setter of RenderObject raises its
+// revision. No engine, no GPU: ctest runs this.
 #include "components/renderingManager/renderer3D/SlotChanges.h"
 #include "utilities/Revision.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -7,7 +8,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <random>
@@ -146,11 +149,16 @@ namespace {
       }
     }
 
-    // Returns the number of slots computed again
-    uint32_t frame(const bool velocity)
+    // Returns the number of slots computed again. A retry is the same frame once more, as after a render that threw.
+    uint32_t frame(const bool velocity,
+                   const bool retry = false)
     {
-      ++m_sceneFrame;
-      m_current = (m_current + 1) % m_copies.size();
+      if (!retry)
+      {
+        ++m_sceneFrame;
+        m_current = (m_current + 1) % m_copies.size();
+      }
+
       Copy& copy = m_copies[m_current];
       const auto count = static_cast<uint32_t>(m_list.size());
 
@@ -367,7 +375,14 @@ namespace {
       }
 
       // In runs, so that there are frames with and without velocity in a row
-      static_cast<void>(simulation.frame((i / 37) % 4 != 3));
+      const bool velocity = (i / 37) % 4 != 3;
+      static_cast<void>(simulation.frame(velocity));
+
+      if (random() % 16 == 0)
+      {
+        simulation.mutate(random);
+        static_cast<void>(simulation.frame(velocity, true));
+      }
     }
 
     static_cast<void>(simulation.frame(true));
@@ -376,10 +391,35 @@ namespace {
     check(simulation.frame(true) != 0, "a move is computed");
   }
 
+  // The renderer goes on drawing the old state after a setter that does not
+  void checkSettersRaiseTheRevision()
+  {
+    std::ifstream file(VKE_RENDER_OBJECT);
+    const std::string source { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+    const std::string start = "void RenderObject::set";
+    int setters = 0;
+
+    for (size_t at = source.find(start); at != std::string::npos; at = source.find(start, at + 1))
+    {
+      const std::string body = source.substr(at, source.find("\n  }", at) - at);
+      const std::string name = body.substr(0, body.find('('));
+
+      // An overload may call the other one
+      const std::string call = "    " + name.substr(name.find("::") + 2) + "(";
+
+      check(body.find("m_revision.assign(") != std::string::npos || body.find(call) != std::string::npos,
+            name + " raises the revision");
+      ++setters;
+    }
+
+    check(setters == 14, "every setter was found");
+  }
+
 } // namespace
 
 int main()
 {
+  checkSettersRaiseTheRevision();
   checkRevision();
   checkWatermarks();
   checkSimulation();
