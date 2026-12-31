@@ -290,7 +290,8 @@ namespace vke {
     void clearCache() const;
 
     // Called by the engine at the end of each frame and before teardown. Hands every released resource nothing
-    // else holds to the logical device's deferred destruction; returns whether it handed over any.
+    // else holds to the logical device's deferred destruction; returns whether it handed over any. Not for the
+    // application: between Renderer3D::renderObjects and render() it would hand over objects the frame draws.
     bool destroyReleasedResources();
 
     // Called when device memory runs out between frames, when a scene released since the last one still waits for the

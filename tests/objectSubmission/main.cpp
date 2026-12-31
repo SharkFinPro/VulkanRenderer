@@ -495,13 +495,14 @@ namespace {
   void addRun(Frame& frame,
               const size_t first,
               const size_t count,
-              const Item& like)
+              const Item& like,
+              const uint32_t firstView = 0)
   {
     for (size_t i = 0; i < count; ++i)
     {
       frame.push_back(like);
       frame.back().object = first + i;
-      frame.back().mask = vke::ViewMask::fromSlot(static_cast<uint32_t>(i % 3));
+      frame.back().mask = vke::ViewMask::fromSlot(firstView + static_cast<uint32_t>(i % 3));
     }
   }
 
@@ -515,7 +516,8 @@ namespace {
     addRun(frame, 12, 9, { .type = texturedPlane, .pickable = true });
     addRun(frame, 21, 10, { .type = snake });
     addRun(frame, 31, 3, { .type = snake, .parameters = wiggle(4) });
-    addRun(frame, 34, 11, { .type = snake });
+    // In views no other forward submission is in
+    addRun(frame, 34, 11, { .type = snake }, 3);
     addRun(frame, 45, 2, { .type = object, .flagged = true });
     addRun(frame, 47, 13, { .type = object });
 

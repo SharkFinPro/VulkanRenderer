@@ -2333,8 +2333,11 @@ namespace vke {
 
     m_mousePicker->clearObjectsToMousePick();
 
-    // No list names an object the renderer does not own anymore
-    m_assetManager->holdReleasedObjects(false);
+    // No list names an object the renderer does not own anymore. An application may call this after shutdown.
+    if (m_assetManager)
+    {
+      m_assetManager->holdReleasedObjects(false);
+    }
 
     m_smokeSystemsToRender.clear();
     for (const ParticleSystemSubmission& submission : m_particleSystemsToRender)

@@ -633,8 +633,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   so a steady frame allocates nothing.
 - `renderObject` and `renderPickableObject` add one submission and take a share of the object, held until the frame's
   lists are cleared. `Renderer3D::renderObjects` adds a span of `ObjectSubmission` through the same
-  `SubmittedObjects::add`, so both give the same lists, and takes no share: a steady frame touches no reference count,
-  object or hash table per submission. It validates every one before adding any (`validateSubmissions`).
+  `SubmittedObjects::add`, so both give the same lists, and takes no share: it touches no reference count or object,
+  and no hash table of objects while the list repeats the last frame's, all different. It validates every one before
+  adding any (`validateSubmissions`).
 - While it names borrowed objects the renderer holds `AssetManager`'s released render objects
   ([Running out of memory](resources.md#running-out-of-memory)).
 
@@ -658,15 +659,15 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 
 - Scene membership is decided per submission by its pipeline. A submission with a view-only pipeline
   (`isViewOnlyPipeline`) is drawn by its pipeline, picked and outlined, but is never in the shadow maps or the TLAS. A
-  scene submission is its object's scene entry the first time the object is submitted in a frame
-  (`SceneMembership`, an open addressing pointer set reused every frame, so no allocation in a steady frame; it notes
-  view-only submissions too, which tells a repeated object). While a frame's list repeats the leading objects of the
-  last one, which were all different, `SubmittedObjects` knows the answer without it, and it enters the set only from
-  the first submission that differs. Only
-  scene entries are cut into the shadow lists, set the cascades' depth range and become TLAS instances, so an object
-  submitted with several pipelines casts one shadow and has one instance, and one submitted with `object` and a
-  view-only pipeline is one scene entry. A TLAS instance carries only the object's model, matrix and material, never
-  the pipeline, so there is nothing for two scene submissions to disagree on; the first one fixes its place in the list.
+  scene submission is its object's scene entry the first time the object is submitted in a frame (`SceneMembership`, an
+  open addressing pointer set reused every frame, so no allocation in a steady frame; it notes view-only submissions
+  too, which tells a repeated object). While a frame's list repeats the leading objects of the last one, which were all
+  different, `SubmittedObjects` knows the answer without it; the first submission that differs has the ones before it
+  enter the set too. Only scene entries are cut into the shadow lists, set the cascades' depth range and become TLAS
+  instances, so an object submitted with several pipelines casts one shadow and has one instance, and one submitted
+  with `object` and a view-only pipeline is one scene entry. A TLAS instance carries only the object's model, matrix
+  and material, never the pipeline, so there is nothing for two scene submissions to disagree on; the first one fixes
+  its place in the list.
 - Each pass draws from its own list, sorted so equal keys are adjacent: shadow maps and plain picking by model; the
   main pass per `PipelineType` by [parameters](#pipeline-parameters), material then model (view-only pipelines use the
   same lists) and its volume surface

@@ -75,18 +75,17 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
 - `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
   picture; `--raster`, `--main-window`, `--camera X,Y,Z`, and `--frames N` prints the GPU time of the trace.
 - `objectLoading`: `--frames N` runs N frames, then exits; `--hold-subsystems` keeps every getter's `shared_ptr` and a
-  resource of each kind past the engine's scope, then drops them, which must leave no validation error and exit code
-  0; `--check-inert` (implies it) also calls the held subsystems after the engine is gone and fails unless the calls
-  that need the GPU throw `std::logic_error`. Validate it in a debug build, which asserts that nothing else holds
-  the device. `--check-null` passes a null to every checked public call and fails unless each throws
-  `std::invalid_argument` naming the call and argument (documented no-ops aside), then runs the frames (default 60).
-  `--check-lights` does so with the values light setters and create calls must refuse, and `--check-assets` with a
-  missing file, one of another kind and too large a font, expecting `std::runtime_error` naming the file.
-  `--check-model-files` compares `ModelFile` and path loads and checks render object matrices.
-  `--check-allocations` checks allocation counts, `--check-mips` changing textures' mip levels (not with
-  `--compression fast`), `--check-compression` texture compression (nor this with `none`), `--check-residency` and
-  `--check-short-residency` texture residency, `--check-geometry` and `--check-short-geometry` that of models (run
-  them with and without `--cache-dir`).
+  resource of each kind past the engine, then drops them, which must leave no validation error and exit code 0;
+  `--check-inert` (implies it) also calls them after the engine is gone and fails unless the calls that need the GPU
+  throw `std::logic_error`. A debug build also asserts that nothing else holds the device. `--check-null` passes a null
+  to every checked call and fails unless each throws `std::invalid_argument` naming the call and argument (documented
+  no-ops aside), then runs the frames (default 60). `--check-lights` does so with the values light setters and create
+  calls must refuse, and `--check-assets` with a missing file, one of another kind and too large a font, expecting
+  `std::runtime_error` naming the file. `--check-model-files` compares `ModelFile` and path loads and checks render
+  object matrices. `--check-allocations` checks allocation counts, `--check-release` releasing a batch's object,
+  `--check-mips` changing textures' mip levels (not with `--compression fast`), `--check-compression` texture
+  compression (nor this with `none`), `--check-residency` and `--check-short-residency` texture residency,
+  `--check-geometry` and `--check-short-geometry` that of models (run them with and without `--cache-dir`).
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window of playback controls, presets and looping.
   `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera, `--no-sort` and `--sort-toggle N` control particle sorting; `--frames N` runs a scripted
   check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.
