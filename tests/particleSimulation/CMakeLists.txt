@@ -4,6 +4,8 @@ add_executable(${PROJECT_NAME} main.cpp
   Bounds.cpp
   Bounds.h
   Checks.h
+  Exclusion.cpp
+  Exclusion.h
   Finish.cpp
   Finish.h
   FogScene.cpp

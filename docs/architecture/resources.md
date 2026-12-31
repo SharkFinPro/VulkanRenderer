@@ -106,6 +106,13 @@ destruction.
   which the sort writes per view and the vertex shader reads): an 8-byte entry for each of `particleSortCount` slots,
   the capacity rounded up to a power of two, or one entry while
   [sorting is off](rendering.md#ray-tracing), resized when the slot is next prepared.
+- `setExclusionVolumes` gives a system up to `MAX_PARTICLE_EXCLUSION_VOLUMES` boxes in world space
+  (`ParticleExclusion.h`, engine-independent) that its particles do not enter, such as rooms under falling snow. The
+  update pass kills a particle whose step's path touches one, a frozen step included, and a spawn that starts in one or
+  whose catch-up enters one takes no slot. The path is the particle's own motion, not that of a box or of a local space
+  system's model. Each step writes the matrices from simulation space to the unit box, inverted in double precision,
+  only as many as there are. Particle centers are tested, not quads. The bounds and alive count need nothing: killing
+  only shrinks the set.
 - `setDescription` keeps the clock's time and the live particles. A different `space` converts them at the next
   step by that step's model (to world) or its inverse (to local, clearing them when it has none), so they stay where
   they were. A different `maxParticles` reallocates the buffers (retired, not waited on) and clears the particles.

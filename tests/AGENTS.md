@@ -88,7 +88,7 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
 - `particleEmitters`: a Fountain, Sparks and Fire, each with a window of playback controls, presets and looping.
   `--preset E P` (repeatable) starts emitter E on preset P; `--second-view` adds a camera, `--no-sort` and `--sort-toggle N` control particle sorting; `--frames N` runs a scripted
   check at 1/60 s steps, failing on an error or if N (at least 230) frames do not reach its end.
-- `particleSimulation`: scripted GPU particle checks (bounds, culling, the sort); `--profile N` times 100k,
+- `particleSimulation`: GPU particle checks (bounds, culling, sort, exclusion); `--profile N` times 100k,
   `--fog-check` shows `FogScene.h`.
 - `customTitleBar`: an application-drawn title bar; flags in its `main.cpp` header comment.
 - `2D`: 2D shapes and text over the sky. `--scene NAME` fills the main window with one small scene and no ImGui, so a

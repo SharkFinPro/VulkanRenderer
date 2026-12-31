@@ -21,7 +21,8 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
   - `SceneLighting.glsl` filter disc and constants <-> `ShadowFilter.h` (`shadowFilter` reads this file)
   - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials` reads this file)
   - `particles/ParticleParams.glsl` <-> `assets/particleSystems/ParticleParams.h` (`particleParams` reads this file);
-    `particles/Particle.comp` step, noise and catch-up <-> `ParticleMotion.h` (`particleParams`, `particleSimulation`);
+    `particles/Particle.comp` step, noise and catch-up <-> `ParticleMotion.h`, its box test <-> `ParticleExclusion.h`
+    (`particleParams`, `particleSimulation`);
     `particles/ParticleSort.comp` compare-exchange and passes <-> `ParticleSort.h` (`particleSort`, `particleSimulation`)
   - `post/Exposure.glsl` and `post/Tonemap.glsl` <-> `renderingManager/Exposure.h` (`exposure` reads both files);
     `post/Tonemap.frag` and `post/ExposureAverage.comp` push blocks <-> `TonemapPush`, `ExposureAveragePush` there

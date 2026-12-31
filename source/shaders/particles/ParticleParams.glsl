@@ -4,6 +4,7 @@
 #define PARTICLE_PARAMS_GLSL
 
 #define PARTICLE_MAX_KEYS 8
+#define PARTICLE_MAX_EXCLUSIONS 16
 #define PARTICLE_GROUP_SIZE 256
 
 #define PARTICLE_PASS_UPDATE 0u
@@ -78,6 +79,7 @@ layout(set = 0, binding = 0) uniform ParticleParams {
   mat4 convert;
   vec4 sprite;
   vec4 facing;
+  mat4 exclusions[PARTICLE_MAX_EXCLUSIONS];
 } params;
 
 bool hasFlag(uint flag)
