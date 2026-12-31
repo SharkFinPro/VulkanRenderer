@@ -1047,10 +1047,18 @@ both paths show the same background, and a ray traced frame with nothing to trac
 - `RayTracer` keeps its TLAS, instance, scratch and mesh-info buffers per frame in flight (mapped where the CPU writes
   them, grow-only) and records the TLAS build into the frame's command buffer, so a steady scene grows no buffer and
   never waits on the queue. It rewrites only the current frame's descriptor set
-  (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may still be in use. The objects' instances are
-  filled on the `JobPool`'s free workers and the frame thread (above 1024 of them, which allocates the parallel loop's
-  state and jobs each frame), from BLAS device addresses that `Model` and `Mesh` ask for
-  once, when the structure is made.
+  (`DescriptorSet::updateDescriptorSet`), since the other frames' sets may still be in use. The objects are compared
+  and their instances filled on the `JobPool`'s free workers and the frame thread (above 1024 of them, which allocates
+  the parallel loop's state and jobs), from BLAS device addresses that `Model` and `Mesh` ask for once, when the
+  structure is made.
+- An object's instance, mesh info and static shadow caster are computed again only when it changed. `Renderer3D` gives
+  the ray tracer a version of the traced list, its masks and cutoffs (`TracedObjects::version`), which goes up when a
+  submission slot or a mask changed, as every frame with a scrolling texture does. While that and
+  `Model::getBufferReplacements` (geometry residency replaces a model's buffers without touching its objects) are as
+  last seen, no traced object is read. Otherwise `TracedChanges` compares them all, and each frame in flight's buffers
+  are written at the indices that changed since they last were, all of them in a new buffer. Instances also follow the
+  merged casters and the light classes' bits. The static shadow set is given every caster only when the list differs
+  from the one of its last update, else the changed ones. Headless tests: `tracedChanges`, `staticShadowSet`.
 - A hit on an object reads its triangle from the model's own vertex and index buffers, the ones raster draws, so ray
   tracing keeps no copy of the geometry. Each object's `MeshInfo` (binding 5 of the ray tracing set, in the order of the
   TLAS instances) carries the two buffers' device addresses, read through `ModelVertexRef` and `IndexRef`
@@ -1065,8 +1073,9 @@ both paths show the same background, and a ray traced frame with nothing to trac
   device binds beyond the default ones, which are in the pipeline layout through the lighting set
   ([lighting-and-shadows.md](lighting-and-shadows.md#shadow-map-pool)). The set layout, the descriptor pool and the
   variable descriptor count of each frame's set all use that one value, which is fixed for the device, so a set is never
-  reallocated. `TextureSlots` gives each distinct texture of a frame the next slot, in first-seen order, without
-  allocating. Past the capacity a texture shows slot 0's texture and a warning is printed once, so no index the shaders
+  reallocated. `TextureSlots` gives each distinct texture the next slot, in first-seen order, without allocating. The
+  objects' slots are kept until some index has another texture or their number changes, foliage's are given again every
+  frame, and every slot's image info is read every frame, since texture residency replaces views. Past the capacity a texture shows slot 0's texture and a warning is printed once, so no index the shaders
   read reaches the written count.
 
 ## Ray query shading

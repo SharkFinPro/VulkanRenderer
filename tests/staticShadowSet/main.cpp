@@ -1,13 +1,17 @@
 // Headless checks of which casters the static shadow BLAS holds: settling, debounce, leaving and lifetimes. No engine, no
 // GPU: ctest runs this.
 #include "source/components/renderingManager/renderer3D/StaticShadowSet.h"
+#include "ReferenceShadowSet.h"
 #include <glm/mat4x4.hpp>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <random>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -386,6 +390,17 @@ namespace {
     check(set.isMerged(0) && set.isMerged(1), "all of them");
   }
 
+  // What a merged caster brings is counted anew when its triangles change, down to none
+  void checkEmptiedMember()
+  {
+    StaticShadowSet set;
+    Object a;
+
+    settle(set, { &a });
+    setTriangles(a, 0);
+    check(!update(set, { &a }), "a merged caster left without triangles leaves nothing merged to take apart");
+  }
+
   void checkBudget()
   {
     StaticShadowSet set;
@@ -432,6 +447,203 @@ namespace {
     check(set.isMerged(0) && set.isMerged(1), "both merge again once they shadow every light and have settled");
   }
 
+  // Random casters given in full to the reference every frame, and to the set as the ray tracer gives them: all when the
+  // list differs from the one it last had, else only the casters that differ
+  class Differential {
+  public:
+    explicit Differential(const uint32_t seed)
+      : m_random(seed)
+    {
+      // Some are large enough that not all fit, and some objects' models never change
+      for (Object& object : m_objects)
+      {
+        object.triangles = chance(0.3) ? static_cast<uint32_t>(StaticShadowSet::s_maxMergedTriangles / 3) : 100;
+        m_list.push_back(&object);
+      }
+    }
+
+    struct Counts {
+      uint64_t mismatches = 0;
+      uint64_t rebuilds = 0;
+      uint64_t changedUpdates = 0;
+      uint64_t merged = 0;
+      uint64_t returns = 0;
+    };
+
+    void run(const uint64_t frames,
+             Counts& counts)
+    {
+      for (uint64_t frame = 0; frame < frames; ++frame)
+      {
+        // Long calm stretches let casters settle and streaming pass
+        if (chance(0.0015))
+        {
+          m_churn = chance(0.5) ? 0.3 : 0.0;
+        }
+
+        if (chance(std::max(m_churn, 0.004)))
+        {
+          change(counts);
+        }
+
+        // The ray tracer replaces its set when merging is turned off or runs out of memory
+        if (chance(0.0003))
+        {
+          m_set = {};
+          m_reference = {};
+          m_given.clear();
+          m_fresh = true;
+          continue;
+        }
+
+        step(counts);
+      }
+    }
+
+  private:
+    std::mt19937 m_random;
+    std::vector<Object> m_objects = std::vector<Object>(10);
+    std::vector<Object*> m_list;
+    std::vector<Object*> m_hidden;
+
+    StaticShadowSet m_set;
+    reference::StaticShadowSet m_reference;
+    std::vector<StaticShadowSet::Caster> m_given;
+    bool m_fresh = true;
+    double m_churn = 0.0;
+
+    bool chance(const double probability)
+    {
+      return std::uniform_real_distribution<>(0.0, 1.0)(m_random) < probability;
+    }
+
+    size_t below(const size_t count)
+    {
+      return std::uniform_int_distribution<size_t>(0, count - 1)(m_random);
+    }
+
+    void change(Counts& counts)
+    {
+      const size_t kind = below(10);
+
+      if (kind == 0 && !m_hidden.empty())
+      {
+        const size_t i = below(m_hidden.size());
+        m_list.insert(m_list.begin() + static_cast<ptrdiff_t>(below(m_list.size() + 1)), m_hidden[i]);
+        m_hidden.erase(m_hidden.begin() + static_cast<ptrdiff_t>(i));
+        ++counts.returns;
+        return;
+      }
+
+      if (m_list.empty())
+      {
+        return;
+      }
+
+      const size_t i = below(m_list.size());
+      Object& object = *m_list[i];
+
+      switch (kind)
+      {
+        case 1:
+          m_hidden.push_back(&object);
+          m_list.erase(m_list.begin() + static_cast<ptrdiff_t>(i));
+          break;
+        case 2: std::swap(m_list[i], m_list[below(m_list.size())]); break;
+        case 3: object.matrix[3][0] += 1.0f; break;
+        case 4: object.casts = chance(0.7); break;
+        case 5: object.cutout = chance(0.3); break;
+        case 6: object.everyLight = chance(0.7); break;
+        case 7:
+          if (chance(0.3))
+          {
+            object.triangles = object.triangles > 100 ? object.triangles - 1 : 101;
+          }
+          else if (chance(0.1))
+          {
+            object.triangles = 0;
+          }
+          break;
+        case 8:
+          // Another object at the address
+          object.alive = std::shared_ptr<int>(std::make_shared<int>(0));
+          break;
+        default: object.model = chance(0.2) ? 1 - object.model : object.model; break;
+      }
+    }
+
+    static bool same(const StaticShadowSet::Caster& a,
+                     const StaticShadowSet::Caster& b)
+    {
+      return a.object == b.object && !a.lifetime.owner_before(b.lifetime) && !b.lifetime.owner_before(a.lifetime) &&
+             a.model == b.model && a.matrix == b.matrix && a.triangleCount == b.triangleCount &&
+             a.castsShadows == b.castsShadows && a.alphaCutout == b.alphaCutout &&
+             a.shadowsEveryLight == b.shadowsEveryLight;
+    }
+
+    bool updateSet(const std::vector<StaticShadowSet::Caster>& casters,
+                   Counts& counts)
+    {
+      const bool sameList = !m_fresh && std::ranges::equal(casters, m_given, {}, &StaticShadowSet::Caster::object,
+                                                           &StaticShadowSet::Caster::object);
+      std::vector<StaticShadowSet::ChangedCaster> changed;
+
+      for (uint32_t i = 0; sameList && i < casters.size(); ++i)
+      {
+        // A scrolling object is given though its caster is as it was
+        if (!same(casters[i], m_given[i]) || chance(0.02))
+        {
+          changed.push_back({ i, casters[i] });
+        }
+      }
+
+      m_given = casters;
+      m_fresh = false;
+      counts.changedUpdates += sameList ? 1 : 0;
+
+      return sameList ? m_set.updateChanged(changed) : m_set.update(casters);
+    }
+
+    void step(Counts& counts)
+    {
+      std::vector<StaticShadowSet::Caster> casters;
+
+      for (const Object* object : m_list)
+      {
+        casters.push_back(object->caster());
+      }
+
+      const bool expected = m_reference.update(casters);
+      bool matches = updateSet(casters, counts) == expected;
+
+      for (size_t i = 0; i < casters.size(); ++i)
+      {
+        matches = matches && m_set.isMerged(i) == m_reference.isMerged(i);
+        counts.merged += m_reference.isMerged(i) ? 1 : 0;
+      }
+
+      counts.rebuilds += expected ? 1 : 0;
+      counts.mismatches += matches ? 0 : 1;
+    }
+  };
+
+  void checkAgainstReference()
+  {
+    Differential::Counts counts;
+
+    for (uint32_t seed = 1; seed <= 60; ++seed)
+    {
+      Differential(seed).run(20000, counts);
+    }
+
+    std::cout << "differential: " << counts.rebuilds << " rebuilds, " << counts.changedUpdates << " partial updates, "
+              << counts.returns << " returns, " << counts.mismatches << " mismatches\n";
+
+    check(counts.mismatches == 0, "the set decides every frame as one given every caster does");
+    check(counts.rebuilds > 1000 && counts.changedUpdates > 100000 && counts.returns > 100 && counts.merged > 100000,
+          "the random frames merge, rebuild, return and update in part often");
+  }
+
 } // namespace
 
 int main()
@@ -449,7 +661,9 @@ int main()
   checkAlphaCutout();
   checkShadowsEveryLight();
   checkOtherLevel();
+  checkEmptiedMember();
   checkBudget();
+  checkAgainstReference();
 
   std::cout << g_checks - g_failures << '/' << g_checks << " checks passed\n";
 

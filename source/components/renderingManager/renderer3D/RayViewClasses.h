@@ -27,6 +27,8 @@ namespace vke {
   struct RayInstanceBits {
     uint32_t views = s_allViewClassesMask;
     uint32_t lights = s_shadowCasterInstanceMask;
+
+    bool operator==(const RayInstanceBits&) const = default;
   };
 
   // Groups the rendered views that no traced submission tells apart, so each group gets one visibility bit, and the

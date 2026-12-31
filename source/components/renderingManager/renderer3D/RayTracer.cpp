@@ -101,6 +101,7 @@ namespace vke {
     m_volumePalettes.reserve(s_maxTracedVolumePalettes);
 
     m_textureSlots.reserve(textureCapacity);
+    m_tracedTextures.reserve(textureCapacity);
     m_textureImageInfos.reserve(textureCapacity);
 
     m_frameResources.resize(m_logicalDevice->getMaxFramesInFlight());
@@ -117,17 +118,17 @@ namespace vke {
 
   bool RayTracer::prepare(const RenderInfo* renderInfo,
                           const std::shared_ptr<PipelineManager>& pipelineManager,
-                          std::span<RenderObject* const> renderObjects,
-                          const std::span<const uint32_t> objectInstanceMasks,
-                          const std::span<const float> objectAlphaCutoffs,
+                          const TracedObjects& objects,
                           const std::shared_ptr<Cloud>& cloud,
                           const std::span<const TracedVolumeChunk> volumeChunks,
                           const FoliageSubmissions& foliage)
   {
-    assert(objectInstanceMasks.size() == renderObjects.size());
-    assert(objectAlphaCutoffs.size() == renderObjects.size());
+    const std::span<RenderObject* const> renderObjects = objects.objects;
 
-    m_objectAlphaCutoffs = objectAlphaCutoffs;
+    assert(objects.instanceMasks.size() == renderObjects.size());
+    assert(objects.alphaCutoffs.size() == renderObjects.size());
+
+    m_objectAlphaCutoffs = objects.alphaCutoffs;
 
     if (renderObjects.empty() && !cloud && volumeChunks.empty() && foliage.empty())
     {
@@ -148,7 +149,7 @@ namespace vke {
       return false;
     }
 
-    buildAccelerationStructures(renderInfo, renderObjects, objectInstanceMasks, cloud, volumeChunks, tracesFoliage);
+    buildAccelerationStructures(renderInfo, objects, cloud, volumeChunks, tracesFoliage);
 
     recordTraceInputBarrier(renderInfo);
 
@@ -161,8 +162,7 @@ namespace vke {
   }
 
   void RayTracer::buildAccelerationStructures(const RenderInfo* renderInfo,
-                                              std::span<RenderObject* const> renderObjects,
-                                              const std::span<const uint32_t> objectInstanceMasks,
+                                              const TracedObjects& objects,
                                               const std::shared_ptr<Cloud>& cloud,
                                               const std::span<const TracedVolumeChunk> volumeChunks,
                                               const bool tracesFoliage)
@@ -171,6 +171,11 @@ namespace vke {
 
     // The static shadow BLAS, when it is rebuilt, and the frame's TLAS
     const GpuProfileScope accelerationStructureScope(*renderInfo->commandBuffer, "Acceleration structures");
+
+    const std::span<RenderObject* const> renderObjects = objects.objects;
+    const std::span<const uint32_t> objectInstanceMasks = objects.instanceMasks;
+
+    compareTracedObjects(objects);
 
     updateMeshInfos(frame, renderObjects);
 
@@ -181,6 +186,62 @@ namespace vke {
     updateStaticShadows(renderInfo, renderObjects, objectInstanceMasks);
 
     buildTLAS(renderInfo, renderObjects, objectInstanceMasks, cloud, volumeChunks, tracesFoliage);
+  }
+
+  void RayTracer::compareTracedObjects(const TracedObjects& objects)
+  {
+    const auto count = static_cast<uint32_t>(objects.objects.size());
+
+    m_traced.beginFrame(count);
+
+    if (std::exchange(m_instanceBitsMoved, false))
+    {
+      m_traced.changeCasters();
+      m_traced.changeInstances();
+    }
+
+    const uint64_t geometry = Model::getBufferReplacements();
+
+    if (m_traced.needsCompare(objects.version, geometry))
+    {
+      // A model's new buffers leave its objects as they were, so every object counts as changed
+      const bool moved = m_traced.hasGeometryMoved(geometry);
+      const std::shared_ptr<JobPool> pool = m_jobPool.lock();
+
+      parallelRanges(pool.get(), count, s_instanceGrain, [&](const uint32_t begin, const uint32_t end) {
+        m_traced.compare(begin, end, [&](const uint32_t i) {
+          const RenderObject& object = *objects.objects[i];
+
+          return TracedChanges::Input {
+            .object = &object,
+            .state = { object.getRevision(), objects.instanceMasks[i], objects.alphaCutoffs[i] },
+            .texture = object.getTexture().get(),
+            .specularMap = object.getSpecularMap().get(),
+            // A scrolling texture moves every frame
+            .always = moved || object.getTextureScroll() != glm::vec2(0.0f)
+          };
+        });
+      });
+
+      m_traced.finishCompare(objects.version, geometry);
+    }
+
+    if (m_traced.assignTextureSlots(m_textureSlots, m_tracedTextures))
+    {
+      warnTextureOverflow();
+    }
+
+    refreshTextureImageInfos();
+  }
+
+  void RayTracer::refreshTextureImageInfos()
+  {
+    m_textureImageInfos.clear();
+
+    for (const void* texture : m_tracedTextures)
+    {
+      m_textureImageInfos.push_back(static_cast<const Texture*>(texture)->getImageInfo());
+    }
   }
 
   void RayTracer::updateCloudUniform(const uint32_t currentFrame,
@@ -301,6 +362,11 @@ namespace vke {
 
     reserveTLAS(frame, instanceCount);
 
+    if (std::exchange(m_mergedCastersMoved, false))
+    {
+      m_traced.changeInstances();
+    }
+
     populateInstances(static_cast<vk::AccelerationStructureInstanceKHR*>(frame.instances.data), renderObjects,
                       objectInstanceMasks, cloud,
                       volumeChunks, tracesFoliage, renderInfo->currentFrame);
@@ -348,6 +414,7 @@ namespace vke {
 
     // Cleared until everything below exists, so a failed allocation is retried on the next call.
     frame.instanceCapacity = 0;
+    frame.instancesWrittenAt = 0;
 
     reserveMappedBuffer(
       frame.instances,
@@ -465,12 +532,12 @@ namespace vke {
                                     const std::shared_ptr<Cloud>& cloud,
                                     const std::span<const TracedVolumeChunk> volumeChunks,
                                     const bool tracesFoliage,
-                                    const uint32_t currentFrame) const
+                                    const uint32_t currentFrame)
   {
     // Rays are not forced opaque, so that foliage can run its any hit shader; every other instance is opaque itself
     constexpr vk::GeometryInstanceFlagsKHR opaque = vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
 
-    populateObjectInstances(instances, renderObjects, objectInstanceMasks);
+    populateObjectInstances(m_frameResources[currentFrame], renderObjects, objectInstanceMasks);
 
     auto instanceIndex = static_cast<uint32_t>(renderObjects.size());
 
@@ -519,39 +586,53 @@ namespace vke {
     }
   }
 
-  void RayTracer::populateObjectInstances(vk::AccelerationStructureInstanceKHR* instances,
+  void RayTracer::populateObjectInstances(FrameResources& frame,
                                           std::span<RenderObject* const> renderObjects,
-                                          const std::span<const uint32_t> objectInstanceMasks) const
+                                          const std::span<const uint32_t> objectInstanceMasks)
   {
-    // Each instance is written from its own object alone, into memory nothing reads back
-    const std::shared_ptr<JobPool> pool = m_jobPool.lock();
+    const uint64_t writtenAt = frame.instancesWrittenAt;
 
-    const auto count = static_cast<uint32_t>(renderObjects.size());
+    if (m_traced.isAnyInstanceBehind(writtenAt))
+    {
+      auto* instances = static_cast<vk::AccelerationStructureInstanceKHR*>(frame.instances.data);
 
-    parallelRanges(pool.get(), count, s_instanceGrain, [&](const uint32_t begin, const uint32_t end) {
-      for (uint32_t i = begin; i < end; ++i)
-      {
-        const auto& renderObject = renderObjects[i];
+      // Each instance is written from its own object alone, into memory nothing reads back
+      const std::shared_ptr<JobPool> pool = m_jobPool.lock();
 
-        // A merged caster casts its shadows from the static shadow BLAS instead
-        const uint32_t mask = isStaticShadowCaster(i)
-          ? objectInstanceMasks[i] & ~m_instanceBits.lights
-          : objectInstanceMasks[i];
+      const auto count = static_cast<uint32_t>(renderObjects.size());
 
-        // Only a cut-out object's hits are candidates, which the any hit shader and the ray queries test against its
-        // alpha. Both faces of a two-sided object are hit by the rays that cull back faces.
-        vk::GeometryInstanceFlagsKHR flags = m_objectAlphaCutoffs[i] > 0.0f
-          ? vk::GeometryInstanceFlagBitsKHR::eForceNoOpaque
-          : vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
-        if (renderObject->isTwoSided())
+      parallelRanges(pool.get(), count, s_instanceGrain, [&](const uint32_t begin, const uint32_t end) {
+        for (uint32_t i = begin; i < end; ++i)
         {
-          flags |= vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable;
-        }
+          if (!m_traced.isInstanceBehind(i, writtenAt))
+          {
+            continue;
+          }
 
-        instances[i] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLASAddress(), i, 0,
-                                    mask, flags);
-      }
-    });
+          const auto& renderObject = renderObjects[i];
+
+          // A merged caster casts its shadows from the static shadow BLAS instead
+          const uint32_t mask = isStaticShadowCaster(i)
+            ? objectInstanceMasks[i] & ~m_instanceBits.lights
+            : objectInstanceMasks[i];
+
+          // Only a cut-out object's hits are candidates, which the any hit shader and the ray queries test against its
+          // alpha. Both faces of a two-sided object are hit by the rays that cull back faces.
+          vk::GeometryInstanceFlagsKHR flags = m_objectAlphaCutoffs[i] > 0.0f
+            ? vk::GeometryInstanceFlagBitsKHR::eForceNoOpaque
+            : vk::GeometryInstanceFlagBitsKHR::eForceOpaque;
+          if (renderObject->isTwoSided())
+          {
+            flags |= vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable;
+          }
+
+          instances[i] = makeInstance(renderObject->getModelMatrix(), renderObject->getModel()->getBLASAddress(), i, 0,
+                                      mask, flags);
+        }
+      });
+    }
+
+    frame.instancesWrittenAt = m_traced.getFrame();
   }
 
   void RayTracer::setStaticShadowCasterMerging(const bool merges)
@@ -563,9 +644,16 @@ namespace vke {
     {
       // Between frames, so the last one may have traced it
       m_logicalDevice->retire(takeStaticShadowBLAS());
-      m_staticShadowSet = {};
-      m_shadowCasters.clear();
+      resetStaticShadowSet();
     }
+  }
+
+  void RayTracer::resetStaticShadowSet()
+  {
+    m_staticShadowSet = {};
+    m_shadowSetUpdatedAt = 0;
+    m_shadowCasters.clear();
+    m_changedShadowCasters.clear();
   }
 
   bool RayTracer::isStaticShadowCaster(const size_t objectIndex) const
@@ -590,6 +678,7 @@ namespace vke {
                                                              .blas = std::move(m_staticShadowBlas) });
     m_staticShadowBlas = nullptr;
     m_staticShadowBlasBuffer = {};
+    m_mergedCastersMoved = true;
 
     return taken;
   }
@@ -603,29 +692,65 @@ namespace vke {
       return;
     }
 
-    m_shadowCasters.clear();
-
-    for (size_t i = 0; i < renderObjects.size(); ++i)
+    if (updateStaticShadowSet(renderObjects, objectInstanceMasks))
     {
-      const auto& renderObject = renderObjects[i];
+      m_mergedCastersMoved = true;
+      rebuildStaticShadows(renderInfo, renderObjects);
+    }
+  }
 
-      m_shadowCasters.push_back({
-        .object = renderObject,
-        .lifetime = renderObject->weak_from_this(),
-        .model = renderObject->getModel().get(),
-        .matrix = renderObject->getModelMatrix(),
-        .triangleCount = renderObject->getModel()->getTracedTriangleCount(),
-        .castsShadows = (objectInstanceMasks[i] & s_shadowCasterInstanceMask) != 0,
-        .alphaCutout = m_objectAlphaCutoffs[i] > 0.0f,
-        // The merged BLAS is one instance, with every light class's bit
-        .shadowsEveryLight = (objectInstanceMasks[i] & m_instanceBits.lights) == m_instanceBits.lights
+  bool RayTracer::updateStaticShadowSet(std::span<RenderObject* const> renderObjects,
+                                        const std::span<const uint32_t> objectInstanceMasks)
+  {
+    // Since the set's last update rather than the last frame: none is made while merging is off or waits for memory
+    const uint64_t updatedAt = m_shadowSetUpdatedAt;
+
+    if (m_traced.isListChangedSince(updatedAt))
+    {
+      m_shadowCasters.clear();
+
+      for (size_t i = 0; i < renderObjects.size(); ++i)
+      {
+        m_shadowCasters.push_back(makeShadowCaster(*renderObjects[i], objectInstanceMasks[i], m_objectAlphaCutoffs[i]));
+      }
+
+      const bool changed = m_staticShadowSet.update(m_shadowCasters);
+      // Only now, so that an update that threw is given every caster again
+      m_shadowSetUpdatedAt = m_traced.getFrame();
+
+      return changed;
+    }
+
+    m_changedShadowCasters.clear();
+
+    for (const uint32_t i : m_traced.collectCastersChangedSince(updatedAt))
+    {
+      m_changedShadowCasters.push_back({
+        .index = i,
+        .caster = makeShadowCaster(*renderObjects[i], objectInstanceMasks[i], m_objectAlphaCutoffs[i])
       });
     }
 
-    if (m_staticShadowSet.update(m_shadowCasters))
-    {
-      rebuildStaticShadows(renderInfo, renderObjects);
-    }
+    m_shadowSetUpdatedAt = m_traced.getFrame();
+
+    return m_staticShadowSet.updateChanged(m_changedShadowCasters);
+  }
+
+  StaticShadowSet::Caster RayTracer::makeShadowCaster(RenderObject& renderObject,
+                                                      const uint32_t instanceMask,
+                                                      const float alphaCutoff) const
+  {
+    return {
+      .object = &renderObject,
+      .lifetime = renderObject.weak_from_this(),
+      .model = renderObject.getModel().get(),
+      .matrix = renderObject.getModelMatrix(),
+      .triangleCount = renderObject.getModel()->getTracedTriangleCount(),
+      .castsShadows = (instanceMask & s_shadowCasterInstanceMask) != 0,
+      .alphaCutout = alphaCutoff > 0.0f,
+      // The merged BLAS is one instance, with every light class's bit
+      .shadowsEveryLight = (instanceMask & m_instanceBits.lights) == m_instanceBits.lights
+    };
   }
 
   void RayTracer::rebuildStaticShadows(const RenderInfo* renderInfo,
@@ -643,7 +768,7 @@ namespace vke {
     {
       if (!isOutOfMemory(error))
       {
-        m_staticShadowSet = {};
+        resetStaticShadowSet();
         throw;
       }
 
@@ -652,7 +777,7 @@ namespace vke {
     catch (...)
     {
       // Nothing was built, so nothing is merged
-      m_staticShadowSet = {};
+      resetStaticShadowSet();
       throw;
     }
   }
@@ -665,8 +790,7 @@ namespace vke {
   void RayTracer::stopMergingForMemory(const char* error)
   {
     // The old BLAS was retired and no new one was recorded, so every caster keeps its own shadow bit
-    m_staticShadowSet = {};
-    m_shadowCasters.clear();
+    resetStaticShadowSet();
     m_staticShadowRetry.fail(m_staticShadowBytes);
 
     if (!m_warnedStaticShadowMemory)
@@ -846,14 +970,12 @@ namespace vke {
   void RayTracer::updateMeshInfos(FrameResources& frame,
                                   std::span<RenderObject* const> renderObjects)
   {
-    m_textureImageInfos.clear();
-    m_textureSlots.clear();
-
     // The descriptor needs a buffer even when only a cloud is traced.
     const size_t meshCount = std::max<size_t>(renderObjects.size(), 1);
 
     if (meshCount * sizeof(MeshInfo) > frame.meshInfos.size)
     {
+      frame.meshInfosWrittenAt = 0;
       reserveMappedBuffer(frame.meshInfos, growCapacity(meshCount) * sizeof(MeshInfo), vk::BufferUsageFlagBits::eStorageBuffer);
       frame.meshInfoInfo.buffer = *frame.meshInfos.buffer;
     }
@@ -862,29 +984,35 @@ namespace vke {
 
     if (renderObjects.empty())
     {
+      // An object that takes index 0 again is new to TracedChanges, so it is written over this
       meshInfos[0] = MeshInfo{};
-      return;
     }
 
-    for (size_t i = 0; i < renderObjects.size(); ++i)
-    {
-      const auto& renderObject = renderObjects[i];
+    m_traced.forEachBehind(frame.meshInfosWrittenAt, [&](const uint32_t i) {
+      meshInfos[i] = makeMeshInfo(*renderObjects[i], i);
+    });
 
-      const auto& model = renderObject->getModel();
+    frame.meshInfosWrittenAt = m_traced.getFrame();
+  }
 
-      meshInfos[i] = {
-        .textureTransform = renderObject->getTextureTransform(),
-        .vertexAddress = model->getVertexBufferAddress(),
-        .indexAddress = model->getIndexBufferAddress(),
-        .textureIndex = getTextureIndex(renderObject->getTexture().get()),
-        .specularIndex = getTextureIndex(renderObject->getSpecularMap().get()),
-        .reflectivity = renderObject->getReflectivity(),
-        .refractivity = renderObject->getRefractivity(),
-        .indexOfRefraction = renderObject->getIndexOfRefraction(),
-        .flags = renderObject->isTwoSided() ? s_meshTwoSidedFlag : 0u,
-        .alphaCutoff = m_objectAlphaCutoffs[i]
-      };
-    }
+  MeshInfo RayTracer::makeMeshInfo(const RenderObject& renderObject,
+                                   const uint32_t objectIndex) const
+  {
+    const auto& model = renderObject.getModel();
+    const TracedChanges::Slots slots = m_traced.getTextureSlots(objectIndex);
+
+    return {
+      .textureTransform = renderObject.getTextureTransform(),
+      .vertexAddress = model->getVertexBufferAddress(),
+      .indexAddress = model->getIndexBufferAddress(),
+      .textureIndex = slots.texture,
+      .specularIndex = slots.specularMap,
+      .reflectivity = renderObject.getReflectivity(),
+      .refractivity = renderObject.getRefractivity(),
+      .indexOfRefraction = renderObject.getIndexOfRefraction(),
+      .flags = renderObject.isTwoSided() ? s_meshTwoSidedFlag : 0u,
+      .alphaCutoff = m_objectAlphaCutoffs[objectIndex]
+    };
   }
 
   void RayTracer::updateVolumeChunkInfos(FrameResources& frame,
@@ -991,14 +1119,22 @@ namespace vke {
       m_textureImageInfos.push_back(texture->getImageInfo());
     }
 
-    if (assignment.overflowed && !m_warnedTextureOverflow)
+    if (assignment.overflowed)
+    {
+      warnTextureOverflow();
+    }
+
+    return assignment.slot;
+  }
+
+  void RayTracer::warnTextureOverflow()
+  {
+    if (!m_warnedTextureOverflow)
     {
       m_warnedTextureOverflow = true;
       std::cerr << "More than " << m_textureSlots.capacity()
                 << " distinct textures traced in a frame; the extra ones show the first texture" << std::endl;
     }
-
-    return assignment.slot;
   }
 
   void RayTracer::reserveMappedBuffer(MappedBuffer& mappedBuffer,

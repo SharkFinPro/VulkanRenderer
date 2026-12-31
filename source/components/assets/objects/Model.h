@@ -136,6 +136,10 @@ namespace vke {
     // The device address of getBLAS(), kept from when it was made
     [[nodiscard]] vk::DeviceAddress getBLASAddress() const;
 
+    // Goes up whenever any model's buffers, addresses, triangle count or acceleration structure are replaced, which no
+    // render object's revision tells
+    [[nodiscard]] static uint64_t getBufferReplacements();
+
     // How many triangles the acceleration structure has: those of the finest resident level
     [[nodiscard]] uint32_t getTracedTriangleCount() const;
 

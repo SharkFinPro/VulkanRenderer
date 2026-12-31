@@ -10,6 +10,7 @@
 #include "utilities/Buffers.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -21,6 +22,8 @@ namespace vke {
 
     // About what a compacted acceleration structure takes for a triangle, before one was built
     constexpr uint64_t s_blasTriangleBytes = 48;
+
+    std::atomic<uint64_t> s_bufferReplacements { 0 };
 
   } // namespace
 
@@ -224,6 +227,7 @@ namespace vke {
                    const uint32_t finest)
   {
     m_buffers = std::move(buffers);
+    s_bufferReplacements.fetch_add(1, std::memory_order_relaxed);
     m_finestLevel = finest;
     m_firstIndices.resize(m_levels.size());
 
@@ -670,6 +674,11 @@ namespace vke {
 
     m_countedResidentBytes = resident;
     m_countedFullBytes = full;
+  }
+
+  uint64_t Model::getBufferReplacements()
+  {
+    return s_bufferReplacements.load(std::memory_order_relaxed);
   }
 
   vk::AccelerationStructureKHR Model::getBLAS() const
