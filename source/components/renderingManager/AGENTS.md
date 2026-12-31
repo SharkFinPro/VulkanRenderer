@@ -45,8 +45,7 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
 - Mouse picking never waits on the GPU: the readback is read when its frame-in-flight slot comes around again. Keep
   pick request bookkeeping in `PickRequests.h` (headless test `pickRequests`), draw-run building in `DrawRun.cpp`
   (`drawRuns`) and the static shadow BLAS's casters in `StaticShadowSet.h` (`staticShadowSet`), all free of Vulkan.
-- Read the submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids
-  ([rendering.md](../../../docs/architecture/rendering.md#submitting-objects)).
+- Read the submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids.
 - `RenderingManager`, `Renderer2D`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class
   that owns Vulkan objects and that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D`
   member that owns Vulkan objects goes in its `destroyVulkanObjects()` in reverse order of creation.
