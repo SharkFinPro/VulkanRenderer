@@ -170,8 +170,7 @@ namespace vke {
 
     // Records the camera block the lighting shaders read into the frame's buffer: the view's position, its mask, which
     // says what lights it, and where its light tile data starts (getLightTileBuffers), which only a view
-    // prepareLightTiles was given reads. Once per view,
-    // with the barriers Renderer3D::recordViewUniforms issues around it.
+    // prepareLightTiles was given reads. Once per view, with the barriers Renderer3D::recordViewUniforms issues around it.
     void recordViewUniforms(const CommandBuffer& commandBuffer,
                             uint32_t currentFrame,
                             glm::vec3 viewPosition,

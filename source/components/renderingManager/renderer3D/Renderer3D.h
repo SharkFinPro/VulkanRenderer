@@ -286,7 +286,8 @@ namespace vke {
 
     [[nodiscard]] std::shared_ptr<MousePicker> getMousePicker() const;
 
-    // Drawn only in the views viewMask includes (also picked and outlined only there); it casts shadows by the lights' view masks.
+    // Drawn only in the views viewMask includes (also picked and outlined only there); it casts shadows by the lights'
+    // view masks.
     // A null mousePicked submits it without a flag, not pickable by it.
     // pipelineType is one of bumpyCurtain, crosses, curtain, cubeMap, ellipticalDots, magnifyWhirlMosaic,
     // noisyEllipticalDots, object, texturedPlane or snake (isObjectPipeline); any other throws std::invalid_argument.
