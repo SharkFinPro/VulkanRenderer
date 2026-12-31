@@ -53,6 +53,12 @@ namespace vke {
       bool positionSet;
     };
 
+    void restoreLastItem(ImGuiContext& context,
+                         const ImGuiLastItemData& item)
+    {
+      context.LastItemData = item;
+    }
+
   } // namespace
 
   View::View(std::shared_ptr<LogicalDevice> logicalDevice,
@@ -186,7 +192,7 @@ namespace vke {
     m_overlay(window.DrawList, m_rect);
 
     // What the application submits next follows the image, whatever the overlay submitted
-    context.LastItemData = lastItem;
+    restoreLastItem(context, lastItem);
     layout.restore(window.DC);
   }
 
