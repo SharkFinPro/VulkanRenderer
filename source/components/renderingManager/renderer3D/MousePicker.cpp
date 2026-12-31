@@ -85,9 +85,14 @@ namespace vke {
     m_pickRequests.request(std::move(callback));
   }
 
+  bool MousePicker::hasActiveRequest() const
+  {
+    return m_pickRequests.hasActive();
+  }
+
   bool MousePicker::isPicking() const
   {
-    return m_pickMode == PickMode::continuous || m_pickRequests.hasActive();
+    return m_pickMode == PickMode::continuous || hasActiveRequest();
   }
 
   void MousePicker::updateCanMousePick()

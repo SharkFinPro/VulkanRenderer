@@ -76,12 +76,17 @@ and update it in the same change when that behavior moves. Mouse picking has its
   ImGui passes first; a frame that ends before it (minimized, swapchain out of date) never renders its ImGui data.
 - A view not placed in the frame, or in a window whose `Begin` returned false, is hidden like a collapsed window view.
   One placed but scrolled out of sight still counts as shown.
+- A window can hold several such views and items of the application's, so hover is the image button's and focus is the
+  image being what was last pressed (`View::updatePlacedInput`), not the window's. The button lays nothing out.
+- The image is rendered at most `maxImageDimension2D` a side, keeping its aspect ratio (`renderExtent`), and stretched
+  to the asked size, as every view's is.
 
 ## Rendering on request
 
 - A view with `ViewRendering::onRequest` renders in a frame only when `View::requestRender` frames remain or its target
   keeps no image of the shown size (`viewNeedsRender`): new, resized, images released or remade for another sample
-  count. Otherwise it records nothing: no passes, lights, shadow maps, draw lists or picking, and keeps its optional
+  count, or a one-shot pick waits and the cursor is over it (`viewTakesPick`). Otherwise it records nothing: no passes,
+  lights, shadow maps, draw lists or picking, and keeps its optional
   images. `getExtent` stays the shown image's size, so tell rendered frames by `getRenderedFrameCount`.
 - Display images are per frame in flight, so `RenderTarget::keepImage` remembers the slot the last submitted frame
   rendered, and ImGui or the swapchain blit samples that slot until the view renders again. Frames of the other slots
@@ -91,6 +96,8 @@ and update it in the same change when that behavior moves. Mouse picking has its
   `resetMotionHistory`, and automatic exposure measures afresh, so one requested frame is complete by itself (with no
   temporal anti-aliasing from earlier frames). What settles over frames (TAA, a shadow map fading in while other views
   render) needs more requested frames.
+- Object and volume surface motion and foliage sway likewise show none over frames that rendered no view: the frame
+  counter moves on every frame.
 
 ## Render resolution
 

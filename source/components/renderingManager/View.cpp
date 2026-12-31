@@ -4,6 +4,7 @@
 #include "components/logicalDevice/DeviceMemoryAllocator.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/logicalDevice/MemoryRecovery.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -14,6 +15,45 @@
 #include <utility>
 
 namespace vke {
+
+  namespace {
+
+    // Where the window puts what is submitted next
+    struct LineLayout {
+      explicit LineLayout(const ImGuiWindowTempData& data)
+        : cursor(data.CursorPos),
+          previousLineCursor(data.CursorPosPrevLine),
+          currentLineSize(data.CurrLineSize),
+          previousLineSize(data.PrevLineSize),
+          currentBaseline(data.CurrLineTextBaseOffset),
+          previousBaseline(data.PrevLineTextBaseOffset),
+          sameLine(data.IsSameLine),
+          positionSet(data.IsSetPos)
+      {}
+
+      void restore(ImGuiWindowTempData& data) const
+      {
+        data.CursorPos = cursor;
+        data.CursorPosPrevLine = previousLineCursor;
+        data.CurrLineSize = currentLineSize;
+        data.PrevLineSize = previousLineSize;
+        data.CurrLineTextBaseOffset = currentBaseline;
+        data.PrevLineTextBaseOffset = previousBaseline;
+        data.IsSameLine = sameLine;
+        data.IsSetPos = positionSet;
+      }
+
+      ImVec2 cursor;
+      ImVec2 previousLineCursor;
+      ImVec2 currentLineSize;
+      ImVec2 previousLineSize;
+      float currentBaseline;
+      float previousBaseline;
+      bool sameLine;
+      bool positionSet;
+    };
+
+  } // namespace
 
   View::View(std::shared_ptr<LogicalDevice> logicalDevice,
              ViewConfig config,
@@ -79,6 +119,11 @@ namespace vke {
       throw std::logic_error("View::drawImage: the view's presentation is not ViewPresentation::application");
     }
 
+    if (!std::isfinite(width) || !std::isfinite(height))
+    {
+      throw std::invalid_argument("View::drawImage: the size must be finite");
+    }
+
     const int frame = ImGui::GetFrameCount();
 
     if (m_placedFrame == frame)
@@ -106,12 +151,16 @@ namespace vke {
     m_placedScaleX = scale.x;
     m_placedScaleY = scale.y;
     m_rect = ViewRect { .x = position.x, .y = position.y, .width = size.x, .height = size.y };
-    m_isFocused = ImGui::IsWindowFocused();
-    m_isHovered = ImGui::IsWindowHovered();
 
     ImGui::PushID(this);
     ImGui::Image(ImTextureRef(static_cast<ImTextureID>(viewImagePlaceholder(m_slot))), size);
+
+    // The button over the image is not to lay anything out, as after SameLine its own size would
+    ImGuiWindow& window = *ImGui::GetCurrentWindow();
+    const LineLayout layout(window.DC);
     updateImageInput();
+    layout.restore(window.DC);
+
     ImGui::PopID();
 
     runPlacedOverlay();
@@ -127,7 +176,7 @@ namespace vke {
     ImGuiContext& context = *ImGui::GetCurrentContext();
     ImGuiWindow& window = *context.CurrentWindow;
     const ImGuiLastItemData lastItem = context.LastItemData;
-    const ImGuiWindowTempData layout = window.DC;
+    const LineLayout layout(window.DC);
 
     struct OverlayGuard {
       bool& running;
@@ -138,14 +187,7 @@ namespace vke {
 
     // What the application submits next follows the image, whatever the overlay submitted
     context.LastItemData = lastItem;
-    window.DC.CursorPos = layout.CursorPos;
-    window.DC.CursorPosPrevLine = layout.CursorPosPrevLine;
-    window.DC.CurrLineSize = layout.CurrLineSize;
-    window.DC.PrevLineSize = layout.PrevLineSize;
-    window.DC.CurrLineTextBaseOffset = layout.CurrLineTextBaseOffset;
-    window.DC.PrevLineTextBaseOffset = layout.PrevLineTextBaseOffset;
-    window.DC.IsSameLine = layout.IsSameLine;
-    window.DC.IsSetPos = layout.IsSetPos;
+    layout.restore(window.DC);
   }
 
   void View::updateImageInput()
@@ -164,6 +206,12 @@ namespace vke {
     // application drew over the view (which takes hover from this overlapping button), is not a camera drag.
     const bool imageHovered = ImGui::IsItemHovered();
 
+    if (m_presentation == ViewPresentation::application)
+    {
+      updatePlacedInput(imageHovered);
+      return;
+    }
+
     // While the button holds the mouse it is the active item, which would otherwise stop the window counting as
     // hovered for the rest of a drag over the view, including the frame it is released on (the caller's check still saw
     // it active).
@@ -179,6 +227,31 @@ namespace vke {
       ImGui::SetWindowFocus();
       m_isFocused = true;
     }
+  }
+
+  void View::updatePlacedInput(const bool imageHovered)
+  {
+    // The image alone, as the window can hold several views and other items
+    m_isHovered = imageHovered || ImGui::IsItemActive();
+
+    if (updateRightDrag(imageHovered))
+    {
+      ImGui::SetWindowFocus();
+    }
+
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right) ||
+        ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
+    {
+      m_ownsFocus = imageHovered;
+    }
+
+    // The keys being typed are not for the camera
+    if (ImGui::GetIO().WantTextInput)
+    {
+      m_ownsFocus = false;
+    }
+
+    m_isFocused = ImGui::IsWindowFocused() && (m_ownsFocus || m_ownsRightDrag);
   }
 
   bool View::updateRightDrag(const bool pressStartsDrag)
@@ -205,6 +278,7 @@ namespace vke {
     m_isFocused = false;
     m_isHovered = false;
     m_ownsRightDrag = false;
+    m_ownsFocus = false;
   }
 
   void View::setRendering(const ViewRendering rendering)
@@ -230,6 +304,11 @@ namespace vke {
 
   void View::requestRender(const uint32_t frames)
   {
+    if (m_rendering == ViewRendering::everyFrame)
+    {
+      return;
+    }
+
     m_requestedFrames = std::max(m_requestedFrames, frames);
   }
 
@@ -452,7 +531,7 @@ namespace vke {
 
   void View::releaseStaleImages()
   {
-    if (!renderImagesStale(m_sizedShownExtent, m_renderTarget->getExtent(), m_resolution))
+    if (!renderImagesStale(m_sizedShownExtent, m_renderTarget->getExtent(), m_resolution, getMaxImageDimension()))
     {
       return;
     }
@@ -460,6 +539,11 @@ namespace vke {
     auto imageless = std::make_shared<RenderTarget>(m_logicalDevice, m_commandPool, m_layouts);
 
     m_logicalDevice->retireFromPreviousFrame(std::exchange(m_renderTarget, std::move(imageless)));
+  }
+
+  uint32_t View::getMaxImageDimension() const
+  {
+    return m_logicalDevice->getPhysicalDevice()->getDeviceProperties().limits.maxImageDimension2D;
   }
 
   bool View::resizeRenderTarget(const vk::Extent2D extent)

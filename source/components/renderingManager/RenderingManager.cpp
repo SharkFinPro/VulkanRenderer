@@ -611,7 +611,7 @@ namespace vke {
                                     const vk::Extent2D shown,
                                     const uint32_t currentFrame) const
   {
-    const vk::Extent2D extent = renderExtent(shown, view.m_resolution);
+    const vk::Extent2D extent = renderExtent(shown, view.m_resolution, view.getMaxImageDimension());
     const bool sized = view.resizeRenderTarget(extent);
 
     if (sized)
@@ -624,7 +624,9 @@ namespace vke {
 
     const std::optional<uint32_t> kept = sized ? view.m_renderTarget->getKeptImage(shown) : std::nullopt;
 
-    view.m_renderNow = sized && viewNeedsRender(view.m_rendering, view.m_requestedFrames, kept.has_value());
+    const bool picks = viewTakesPick(view.m_isHovered, m_renderer3D->getMousePicker()->hasActiveRequest());
+
+    view.m_renderNow = sized && viewNeedsRender(view.m_rendering, view.m_requestedFrames, kept.has_value(), picks);
     view.m_shownSlot = view.m_renderNow ? currentFrame : kept.value_or(currentFrame);
 
     // Here rather than once rendered, so a request made later in the frame, from an overlay, is kept for the next
@@ -649,6 +651,8 @@ namespace vke {
   {
     const vk::Extent2D extent = m_swapChain->getExtent();
 
+    view.m_isHovered = !ImGui::GetIO().WantCaptureMouse;
+
     if (extent.width == 0 || extent.height == 0 || !resizeView(view, extent, currentFrame))
     {
       view.clearLayout();
@@ -657,8 +661,7 @@ namespace vke {
 
     view.m_pixelsPer2DUnit = m_window->getContentScale();
 
-    view.m_isFocused = !ImGui::GetIO().WantCaptureMouse;
-    view.m_isHovered = view.m_isFocused;
+    view.m_isFocused = view.m_isHovered;
 
     view.updateRightDrag(view.m_isHovered);
 
@@ -762,8 +765,8 @@ namespace vke {
     }
 
     const vk::Extent2D shown {
-      .width = static_cast<uint32_t>(view.m_rect.width * view.m_placedScaleX),
-      .height = static_cast<uint32_t>(view.m_rect.height * view.m_placedScaleY)
+      .width = framebufferPixels(view.m_rect.width, view.m_placedScaleX),
+      .height = framebufferPixels(view.m_rect.height, view.m_placedScaleY)
     };
 
     if (shown.width == 0 || shown.height == 0 || !resizeView(view, shown, currentFrame))

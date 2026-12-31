@@ -32,9 +32,17 @@ namespace vke {
 
   [[nodiscard]] constexpr bool viewNeedsRender(const ViewRendering rendering,
                                                const uint32_t requestedFrames,
-                                               const bool hasImage)
+                                               const bool hasImage,
+                                               const bool picks)
   {
-    return rendering == ViewRendering::everyFrame || requestedFrames > 0 || !hasImage;
+    return rendering == ViewRendering::everyFrame || requestedFrames > 0 || !hasImage || picks;
+  }
+
+  // Whether a one-shot pick waits on this view: only a rendered view's picking image can answer it
+  [[nodiscard]] constexpr bool viewTakesPick(const bool hovered,
+                                             const bool pickRequested)
+  {
+    return hovered && pickRequested;
   }
 
   // Whether an on request view that renders in this frame skipped the one before, so its temporal state is stale

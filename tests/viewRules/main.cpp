@@ -210,10 +210,15 @@ namespace {
   {
     using vke::ViewRendering;
 
-    check(vke::viewNeedsRender(ViewRendering::everyFrame, 0, true), "every frame renders with nothing requested");
-    check(!vke::viewNeedsRender(ViewRendering::onRequest, 0, true), "on request keeps its image");
-    check(vke::viewNeedsRender(ViewRendering::onRequest, 1, true), "a requested frame renders");
-    check(vke::viewNeedsRender(ViewRendering::onRequest, 0, false), "a view without an image renders");
+    check(vke::viewNeedsRender(ViewRendering::everyFrame, 0, true, false), "every frame renders with nothing requested");
+    check(!vke::viewNeedsRender(ViewRendering::onRequest, 0, true, false), "on request keeps its image");
+    check(vke::viewNeedsRender(ViewRendering::onRequest, 1, true, false), "a requested frame renders");
+    check(vke::viewNeedsRender(ViewRendering::onRequest, 0, false, false), "a view without an image renders");
+    check(vke::viewNeedsRender(ViewRendering::onRequest, 0, true, true), "a view a pick waits on renders");
+
+    check(vke::viewTakesPick(true, true), "the hovered view takes a requested pick");
+    check(!vke::viewTakesPick(false, true), "a view the cursor is not over takes no pick");
+    check(!vke::viewTakesPick(true, false), "hovering alone renders nothing");
 
     check(!vke::viewRenderedAfterGap(ViewRendering::onRequest, 6, 7), "the frame after a rendered one follows it");
     check(vke::viewRenderedAfterGap(ViewRendering::onRequest, 5, 7), "a skipped frame is a gap");

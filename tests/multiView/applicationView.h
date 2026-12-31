@@ -1,14 +1,19 @@
 #ifndef VKE_TEST_APPLICATIONVIEW_H
 #define VKE_TEST_APPLICATIONVIEW_H
 
+#include <source/components/assets/objects/RenderObject.h>
 #include <source/components/camera/Camera.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/components/renderingManager/View.h>
+#include <source/utilities/TransformHistory.h>
 #include <source/VulkanEngine.h>
+#include <glm/vec3.hpp>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <cstdint>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -19,10 +24,12 @@
 // With --script it checks, step by step, how many frames render it, and the application's script closes the window.
 class ApplicationView {
 public:
+  // object is one the application submits every frame
   ApplicationView(vke::VulkanEngine& renderer,
                   std::shared_ptr<vke::View> mainView,
+                  std::shared_ptr<vke::RenderObject> object,
                   const bool script)
-    : m_renderer(renderer), m_mainView(std::move(mainView)), m_script(script)
+    : m_renderer(renderer), m_mainView(std::move(mainView)), m_object(std::move(object)), m_script(script)
   {
     const auto rendering = renderer.getRenderingManager();
 
@@ -39,6 +46,11 @@ public:
   // Builds the panel. Returns false once the script has run every step.
   bool update()
   {
+    if (m_script)
+    {
+      checkShownImage();
+    }
+
     const bool running = !m_script || runScript();
 
     if (running)
@@ -49,6 +61,13 @@ public:
     return running;
   }
 
+  // Removes the view and leaves the scene as it was
+  void finish()
+  {
+    m_renderer.getRenderingManager()->destroyView(m_view);
+    m_object->setPosition({ 0.0f, 0.0f, 0.0f });
+  }
+
 private:
   struct Step {
     std::string name;
@@ -56,6 +75,7 @@ private:
     // Frames the application view, and the main view, render in the step
     uint64_t renders = 0;
     uint64_t mainRenders = stepFrames;
+    std::function<void()> check = [] {};
   };
 
   static constexpr int settleFrames = 30;
@@ -65,10 +85,14 @@ private:
   vke::VulkanEngine& m_renderer;
   std::shared_ptr<vke::View> m_mainView;
   std::shared_ptr<vke::View> m_view;
+  std::shared_ptr<vke::RenderObject> m_object;
   bool m_script;
 
   int m_panelFrames = 0;
   float m_panelWidth = 420.0f;
+  float m_imageWidth = 0.0f;
+  uint64_t m_shownImage = 0;
+  uint64_t m_shownImageRenders = 0;
   bool m_collapsed = false;
   bool m_placed = true;
   bool m_replaceAfterDraw = false;
@@ -103,6 +127,57 @@ private:
     }
 
     require(false, what + " did not throw std::logic_error");
+  }
+
+  template <typename Call>
+  static void requireInvalidArgument(const Call& call,
+                                     const std::string& what)
+  {
+    try
+    {
+      call();
+    }
+    catch (const std::invalid_argument&)
+    {
+      return;
+    }
+
+    require(false, what + " did not throw std::invalid_argument");
+  }
+
+  // The image the panel's last draw list sampled: its one texture that ImGui does not own, or 0 without one
+  static uint64_t sampledImage()
+  {
+    const ImGuiWindow* window = ImGui::FindWindowByName("Panel");
+
+    if (window == nullptr)
+    {
+      return 0;
+    }
+
+    for (const ImDrawCmd& command : window->DrawList->CmdBuffer)
+    {
+      if (command.TexRef._TexData == nullptr && command.ElemCount > 0)
+      {
+        return static_cast<uint64_t>(command.TexRef._TexID);
+      }
+    }
+
+    return 0;
+  }
+
+  // Called before the panel is begun, while its draw list is the last frame's. A view that did not render must be shown
+  // from the image it was shown from before.
+  void checkShownImage()
+  {
+    const uint64_t image = sampledImage();
+    const uint64_t renders = m_view->getRenderedFrameCount();
+
+    require(image == 0 || m_shownImage == 0 || renders != m_shownImageRenders || image == m_shownImage,
+            "a view that did not render changed the image it is shown from");
+
+    m_shownImage = image;
+    m_shownImageRenders = renders;
   }
 
   void createView()
@@ -181,7 +256,7 @@ private:
 
   void displayView()
   {
-    m_view->drawImage(0.0f, imageHeight);
+    m_view->drawImage(m_imageWidth, imageHeight);
 
     // The image's button, not the overlay's, is what the application can ask about
     require(ImGui::GetItemID() != 0 && ImGui::GetItemRectSize().y == imageHeight &&
@@ -193,6 +268,10 @@ private:
       m_checkMisuse = false;
       requireLogicError([this] { m_view->drawImage(); }, "a second drawImage in a frame");
       requireLogicError([this] { m_mainView->drawImage(); }, "drawImage of another presentation");
+      requireInvalidArgument([this] { m_view->drawImage(std::numeric_limits<float>::infinity(), 0.0f); },
+                             "drawImage of an infinite width");
+      requireInvalidArgument([this] { m_view->drawImage(0.0f, std::numeric_limits<float>::quiet_NaN()); },
+                             "drawImage of a height that is no number");
     }
   }
 
@@ -240,12 +319,14 @@ private:
     require(mainRenders == step.mainRenders, step.name + ": the main view rendered " + std::to_string(mainRenders) +
                                                " frames, not " + std::to_string(step.mainRenders));
     require((m_view->getExtent().width != 0) == (m_placed && !m_collapsed), step.name + ": wrong extent");
+    step.check();
   }
 
   void createSteps()
   {
     addVisibilitySteps();
     addChangeSteps();
+    addGapSteps();
   }
 
   void addVisibilitySteps()
@@ -282,12 +363,36 @@ private:
       { "ray tracing back", [rendering, traced] { if (traced) { rendering->enableRayTracing(); } } },
       { "request after it", [this] { m_view->requestRender(2); }, 2 },
       { "every frame", [this] { m_view->setRendering(vke::ViewRendering::everyFrame); }, stepFrames },
-      { "on request again", [this] { m_view->setRendering(vke::ViewRendering::onRequest); } },
-      { "no view renders", [this] { m_mainView->setRendering(vke::ViewRendering::onRequest); }, 0, 0 },
-      { "only the placed view", [this] { m_view->requestRender(); }, 1, 0 },
-      { "only the main view", [this] { m_mainView->requestRender(); }, 0, 1 },
-      { "main view every frame", [this] { m_mainView->setRendering(vke::ViewRendering::everyFrame); } },
+      // The request is made while it renders every frame, so it is ignored
+      { "on request again",
+        [this] {
+          m_view->requestRender(3);
+          m_view->setRendering(vke::ViewRendering::onRequest);
+        } },
+      { "wider than an image can be", [this] { m_imageWidth = 100000.0f; }, 1, stepFrames,
+        [this] {
+          require(m_view->getShownExtent().width >= 100000 && m_view->getExtent().width < 100000,
+                  "the image was not limited");
+        } },
+      { "as wide as the panel", [this] { m_imageWidth = 0.0f; }, 1 },
       { "replaced after drawImage", [this] { m_replaceAfterDraw = true; }, 1 }
+    };
+
+    m_steps.insert(m_steps.end(), steps.begin(), steps.end());
+  }
+
+  void addGapSteps()
+  {
+    const std::vector<Step> steps {
+      { "no view renders", [this] { m_mainView->setRendering(vke::ViewRendering::onRequest); }, 0, 0 },
+      { "moved while no view renders", [this] { m_object->setPosition({ 0.0f, 0.5f, 0.0f }); }, 0, 0 },
+      { "only the placed view", [this] { m_view->requestRender(); }, 1, 0,
+        [this] {
+          const vke::TransformHistory& history = m_object->getTransformHistory();
+          require(history.previous == history.current, "an object moved across a gap in the frames shows motion");
+        } },
+      { "only the main view", [this] { m_mainView->requestRender(); }, 0, 1 },
+      { "main view every frame", [this] { m_mainView->setRendering(vke::ViewRendering::everyFrame); } }
     };
 
     m_steps.insert(m_steps.end(), steps.begin(), steps.end());

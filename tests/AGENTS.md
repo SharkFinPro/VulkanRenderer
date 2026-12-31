@@ -37,7 +37,7 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   and removes views with cameras of their own; hovering an object outlines it. `--main-window` fills the main window
   with one view, `--script` adds, removes and resizes views, prints the "Views" span, exits (~320 frames).
   `--preview` docks a view that alone draws one cube (view masks; `--no-masks` is the control). `--application-view`
-  places an on request view with `drawImage`; `--script` then checks its frame counts.
+  places an on request view with `drawImage`; `--script` then checks it and its input.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,

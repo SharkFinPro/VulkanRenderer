@@ -1,5 +1,6 @@
 #include "../common/gui.h"
 #include "../common/testConfig.h"
+#include "applicationInput.h"
 #include "applicationView.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/Model.h>
@@ -43,7 +44,8 @@
 //
 // --application-view adds an on request view the app places in a panel of its own (applicationView.h) in place of the
 // views panel. With --script it checks how many frames render it through requests, hiding, resizing and sample count
-// changes, and exits non-zero on a wrong count.
+// changes, then how two such views in one window answer a mouse it plays into ImGui (applicationInput.h), and exits
+// non-zero on a wrong answer.
 
 namespace {
 
@@ -538,6 +540,26 @@ namespace {
     }
   }
 
+  // The application view's checks, then those of its input
+  void updateApplicationViews(vke::VulkanEngine& renderer,
+                              const std::shared_ptr<vke::View>& mainView,
+                              const std::shared_ptr<vke::RenderObject>& object,
+                              std::optional<ApplicationView>& view,
+                              std::optional<ApplicationInput>& input)
+  {
+    if (view && !view->update())
+    {
+      view->finish();
+      view.reset();
+      input.emplace(renderer, mainView, object);
+    }
+
+    if (input && !input->update())
+    {
+      renderer.getWindow()->close();
+    }
+  }
+
   void endScript(vke::VulkanEngine& renderer,
                  const ResizeStatistics& statistics)
   {
@@ -574,10 +596,11 @@ namespace {
     }
 
     std::optional<ApplicationView> applicationView;
+    std::optional<ApplicationInput> applicationInput;
 
     if (options.applicationView)
     {
-      applicationView.emplace(renderer, mainView, options.script);
+      applicationView.emplace(renderer, mainView, objects.front().object, options.script);
     }
 
     const SubmissionMasks masks = chooseMasks(options, preview);
@@ -590,10 +613,7 @@ namespace {
 
       updateViews(renderer, options, state, preview, frame);
 
-      if (applicationView && !applicationView->update())
-      {
-        renderer.getWindow()->close();
-      }
+      updateApplicationViews(renderer, mainView, objects.front().object, applicationView, applicationInput);
 
       if (options.script && !options.applicationView && frame == scriptEndFrame)
       {

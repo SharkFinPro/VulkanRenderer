@@ -86,18 +86,19 @@ namespace vke {
 
     // For an application presentation: submits the image and its input to the current ImGui window, between the
     // application's Begin and End, while it builds its GUI (between render() calls). The size is in ImGui units; a side
-    // of 0 or less takes the content region left. The image's button is the last item afterwards, for
-    // ImGui::IsItemHovered and IsItemActive, and the overlay has run, with the window's draw list. A view not placed in
-    // a frame, or placed with no room or in a collapsed window, is hidden in it. Throws std::logic_error for another
-    // presentation, after shutdown, and for a second call in one ImGui frame.
+    // of 0 or less takes the content region left, and one that is not finite throws std::invalid_argument. The image's
+    // button is the last item afterwards, for ImGui::IsItemHovered and IsItemActive, and the overlay has run, with the
+    // window's draw list. A view not placed in a frame, or placed with no room or in a collapsed window, is hidden in
+    // it. Throws std::logic_error for another presentation, after shutdown, and for a second call in one ImGui frame.
     void drawImage(float width = 0.0f,
                    float height = 0.0f);
 
     // An on request view that is shown renders only in requested frames, or when its image is missing or no longer
-    // matches (another size or sample count); otherwise it records nothing and keeps showing its last image. Changes to
-    // its camera, settings or the scene, ray tracing on or off included, render nothing by themselves. Its picking
-    // image and hover results are drawn only in frames it renders. After a frame it skipped, motion, temporal history
-    // and automatic exposure start over. Takes effect from the next render().
+    // matches (another size or sample count), or a MousePicker::requestPick waits with the cursor over it; otherwise it
+    // records nothing and keeps showing its last image. Changes to its camera, settings or the scene, ray tracing on or
+    // off included, render nothing by themselves. Its picking image and hover results are drawn only in frames it
+    // renders. After a frame it skipped, motion, temporal history and automatic exposure start over. Takes effect from
+    // the next render().
     void setRendering(ViewRendering rendering);
 
     [[nodiscard]] ViewRendering getRendering() const;
@@ -190,11 +191,13 @@ namespace vke {
 
     [[nodiscard]] bool getDirectionalShadows() const;
 
-    // Whether the view is the focused window (or the main window view while no ImGui window wants the mouse). As of the
-    // last frame's layout.
+    // For an application presentation: whether its window is focused and the image was what was last pressed, with no
+    // text input active. Otherwise whether the view is the focused window (or the main window view while no ImGui window
+    // wants the mouse). As of the last frame's layout.
     [[nodiscard]] bool isFocused() const;
 
-    // Whether the cursor is over the view, rather than covered by another window.
+    // Whether the cursor is over the view (for an application presentation its image, or the image is held), rather
+    // than covered by another window.
     [[nodiscard]] bool isHovered() const;
 
     // True while the right button is held after being pressed over the view. The drag keeps it even once the cursor leaves
@@ -239,6 +242,11 @@ namespace vke {
 
     // Draws the button over the view's image that takes its mouse presses, and updates the view's hover, focus and drag
     void updateImageInput();
+
+    // For an application presentation, after its button: hover and focus are the image's, not its window's
+    void updatePlacedInput(bool imageHovered);
+
+    [[nodiscard]] uint32_t getMaxImageDimension() const;
 
     // Starts the right-button drag on a press when pressStartsDrag, and ends it on release. Returns whether a drag
     // started this frame.
@@ -323,6 +331,8 @@ namespace vke {
     bool m_isFocused = false;
     bool m_isHovered = false;
     bool m_ownsRightDrag = false;
+    // Whether an application placed image was what its window was last pressed on
+    bool m_ownsFocus = false;
 
     RenderResolution m_resolution;
 
