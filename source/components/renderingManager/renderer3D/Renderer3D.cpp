@@ -424,7 +424,7 @@ namespace vke {
     m_skyUniform->recordUpdate(commandBuffer, viewInfo.currentFrame, &sky);
 
     lightingManager->recordViewUniforms(commandBuffer, viewInfo.currentFrame, viewInfo.viewPosition,
-                                        viewInfo.lightTileBase);
+                                        viewInfo.viewMask, viewInfo.lightTileBase);
 
     lightingManager->recordDirectionalShadows(commandBuffer, viewInfo.currentFrame, m_viewLists[viewIndex].directionalCascades);
 
@@ -944,6 +944,11 @@ namespace vke {
   {
     sortDrawCandidates();
 
+    if (lightingManager.hasMaskedShadows())
+    {
+      gatherCasterViewMasks();
+    }
+
     uint32_t offset = buildShadowRuns(drawSlots, 0, lightingManager);
 
     const AABB casterBounds = anySamplesShadowMaps(views, rayTraced) ? computeCasterBounds() : AABB{};
@@ -987,6 +992,30 @@ namespace vke {
     }
 
     return offset;
+  }
+
+  void Renderer3D::gatherCasterViewMasks()
+  {
+    const std::span<const uint32_t> inScene = m_submitted.getInScene();
+    // Parallel to the scene entries in slot order
+    const std::span<const ViewMask> entryMasks = m_submitted.getTracedViewMasks();
+
+    m_casterViewMasks.resize(inScene.size());
+
+    for (size_t slot = 0, entry = 0; slot < inScene.size(); ++slot)
+    {
+      if (inScene[slot])
+      {
+        m_casterViewMasks[slot] = entryMasks[entry++];
+      }
+    }
+  }
+
+  bool Renderer3D::castsInto(const uint32_t slot,
+                             const ViewMask lightMask) const
+  {
+    // The masks are only gathered while a light leaves a view out
+    return lightMask == ViewMask::all() || shadowsLight(m_casterViewMasks[slot], lightMask);
   }
 
   uint32_t Renderer3D::buildPickLists(std::span<uint32_t> drawSlots,
@@ -1119,7 +1148,8 @@ namespace vke {
     switch (selection.filter)
     {
       case VolumeFilter::castsShadows:
-        return draw.surface->castsShadows();
+        // The view here is the light's mask
+        return draw.surface->castsShadows() && shadowsLight(draw.viewMask, selection.view);
       case VolumeFilter::pickable:
         return draw.pickId != 0 && draw.viewMask.includes(selection.view);
       case VolumeFilter::all:
@@ -1250,8 +1280,13 @@ namespace vke {
     const float texelPerDepth = pointShadowTexelPerDepth(static_cast<float>(quality.pointMapSize));
 
     // The order LightingManager draws the lists in
-    for (const std::shared_ptr<PointLight>& pointLight : lightingManager.getShadowedPointLights())
+    const auto& pointLights = lightingManager.getShadowedPointLights();
+
+    for (size_t map = 0; map < pointLights.size(); ++map)
     {
+      const std::shared_ptr<PointLight>& pointLight = pointLights[map];
+      const ViewMask lightMask = lightingManager.getShadowViewMask(LightType::pointLight, map);
+
       // The submissions within the shadow range; each face draws those of them in its frustum
       const glm::vec3 position = pointLight->getPosition();
       const float range = pointLight->getEffectiveShadowRange();
@@ -1260,7 +1295,7 @@ namespace vke {
 
       for (const uint32_t slot : m_slotsByModel)
       {
-        if (intersectsSphere(m_slotBounds[slot], position, range) &&
+        if (castsInto(slot, lightMask) && intersectsSphere(m_slotBounds[slot], position, range) &&
             !isSmallShadowCaster(m_slotBounds[slot], position, texelPerDepth, quality.minCasterTexels))
         {
           m_shadowCandidates.push_back(slot);
@@ -1295,7 +1330,7 @@ namespace vke {
 
         // The face's far plane keeps the chunks it draws within the shadow range's cube
         offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &faceFrustum,
-                                 { VolumeFilter::castsShadows }, volumeRuns);
+                                 { VolumeFilter::castsShadows, lightMask }, volumeRuns);
       }
     }
 
@@ -1311,8 +1346,13 @@ namespace vke {
     const ShadowQuality quality = lightingManager.getShadowQuality();
 
     // The order LightingManager draws the lists in
-    for (const std::shared_ptr<SpotLight>& spotLight : lightingManager.getShadowedSpotLights())
+    const auto& spotLights = lightingManager.getShadowedSpotLights();
+
+    for (size_t map = 0; map < spotLights.size(); ++map)
     {
+      const std::shared_ptr<SpotLight>& spotLight = spotLights[map];
+      const ViewMask lightMask = lightingManager.getShadowViewMask(LightType::spotLight, map);
+
       if (m_spotShadowCount == m_spotShadowRuns.size())
       {
         m_spotShadowRuns.emplace_back();
@@ -1334,7 +1374,8 @@ namespace vke {
 
       for (const uint32_t slot : m_slotsByModel)
       {
-        if (!isSmallShadowCaster(m_slotBounds[slot], position, texelPerDepth, quality.minCasterTexels))
+        if (castsInto(slot, lightMask) &&
+            !isSmallShadowCaster(m_slotBounds[slot], position, texelPerDepth, quality.minCasterTexels))
         {
           addVisibleDrawItem(lightFrustum, slot, false, 0);
         }
@@ -1343,13 +1384,13 @@ namespace vke {
       offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
 
       offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &lightFrustum,
-                               { VolumeFilter::castsShadows }, volumeRuns);
+                               { VolumeFilter::castsShadows, lightMask }, volumeRuns);
     }
 
     return offset;
   }
 
-  AABB Renderer3D::computeCasterBounds() const
+  AABB Renderer3D::computeCasterBounds(const ViewMask lightMask) const
   {
     AABB casterBounds;
 
@@ -1357,7 +1398,7 @@ namespace vke {
     {
       const AABB& bounds = m_slotBounds[slot];
 
-      if (!bounds.isEmpty())
+      if (castsInto(slot, lightMask) && !bounds.isEmpty())
       {
         casterBounds.expand(bounds.min);
         casterBounds.expand(bounds.max);
@@ -1366,7 +1407,7 @@ namespace vke {
 
     for (size_t i = 0; i < m_volumeSurfacesToRender.size(); ++i)
     {
-      if (!getVolumeDraw(i).surface->castsShadows())
+      if (!isSelected(getVolumeDraw(i), { VolumeFilter::castsShadows, lightMask }))
       {
         continue;
       }
@@ -1410,10 +1451,18 @@ namespace vke {
     };
 
     // The order is the one LightingManager draws the lists in
-    for (const std::shared_ptr<DirectionalLight>& directionalLight : lightingManager.getShadowedDirectionalLights())
+    const auto& directionalLights = lightingManager.getShadowedDirectionalLights();
+
+    for (size_t map = 0; map < directionalLights.size(); ++map)
     {
+      const ViewMask lightMask = lightingManager.getShadowViewMask(LightType::directionalLight, map);
+
+      // A view the light does not light draws it no cascades. A light every caster shadows fits the bounds of all.
       const DirectionalCascades& fitted = lists.directionalCascades.emplace_back(
-        directionalLight->fitCascades(cascadeCamera, view.farPlane, casterBounds));
+        !lightMask.includes(view.viewMask) ? DirectionalCascades{} :
+          directionalLights[map]->fitCascades(cascadeCamera, view.farPlane,
+                                              lightMask == ViewMask::all() ? casterBounds
+                                                                           : computeCasterBounds(lightMask)));
 
       // s_maxShadowCascades lists per light, so that cascade c of a light is entry light * s_maxShadowCascades + c
       while (lists.directionalShadowRuns.size() < lists.directionalShadowCount + s_maxShadowCascades)
@@ -1449,7 +1498,7 @@ namespace vke {
           for (uint32_t i = begin; i < end; ++i)
           {
             const AABB& bounds = m_slotBounds[m_slotsByModel[i]];
-            m_candidateVisible[i] = cascadeFrustum.intersects(bounds) &&
+            m_candidateVisible[i] = castsInto(m_slotsByModel[i], lightMask) && cascadeFrustum.intersects(bounds) &&
                                     !isSmallShadowCaster(bounds, texelSize, minCasterTexels) ? 1 : 0;
           }
         });
@@ -1465,7 +1514,7 @@ namespace vke {
         offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
 
         offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &cascadeFrustum,
-                                 { VolumeFilter::castsShadows }, volumeRuns);
+                                 { VolumeFilter::castsShadows, lightMask }, volumeRuns);
       }
     }
 
@@ -2066,7 +2115,7 @@ namespace vke {
   {
     pipelineManager->renderLinePipeline(renderInfo);
 
-    if (m_shouldRenderGrid)
+    if (showsGrid(*renderInfo))
     {
       renderGrid(pipelineManager, renderInfo);
     }
@@ -2245,7 +2294,7 @@ namespace vke {
   {
     // The pass clears depth to the far plane and discards it at the end, so without a depth test after this nothing
     // reads the traced depth
-    const PipelineType pipelineType = viewOnlyDrawsTestDepth(m_viewLists[viewIndex])
+    const PipelineType pipelineType = viewOnlyDrawsTestDepth(m_viewLists[viewIndex], *renderInfo)
       ? PipelineType::rayTracingComposite
       : PipelineType::rayTracingCompositeColor;
 
@@ -2261,9 +2310,15 @@ namespace vke {
     renderInfo->commandBuffer->draw(3, 1, 0, 0);
   }
 
-  bool Renderer3D::viewOnlyDrawsTestDepth(const ViewDrawLists& lists) const
+  bool Renderer3D::showsGrid(const RenderInfo& view) const
   {
-    if (m_shouldRenderGrid || !m_smokeSystemsToRender.empty() || particlesDrawIn(lists.viewMask))
+    return m_shouldRenderGrid && view.drawsGrid;
+  }
+
+  bool Renderer3D::viewOnlyDrawsTestDepth(const ViewDrawLists& lists,
+                                          const RenderInfo& view) const
+  {
+    if (showsGrid(view) || !m_smokeSystemsToRender.empty() || particlesDrawIn(lists.viewMask))
     {
       return true;
     }

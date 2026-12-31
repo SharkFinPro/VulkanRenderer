@@ -36,8 +36,8 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
 - `multiView`: the reference for runtime views. A "Scene View" with the engine camera, and a "Views" panel whose "Add
   view" button creates "View N" with a camera of its own and "Remove" destroys it; hovering an object in any view
   outlines it. `--main-window` fills the main window with one view, `--script` adds, removes and resizes views by
-  itself, prints the "Views" span and exits after ~320 frames. `--preview` docks a "Preview" view that alone draws one
-  cube and draws none of the scene (view masks); `--no-masks` is the control.
+  itself, prints the "Views" span and exits after ~320 frames. `--preview` docks a grid-less "Preview" view with its
+  cube and light, none of the scene's (view masks); `--no-masks` is the control.
 - `shadows`: `--sun` adds a directional light, `--cascades N` and `--shadow-distance D` set its cascades,
   `--light-range R` gives the other lights a range, `--shadow-bias C,S,N` sets every light's shadow bias,
   `--shadow-filter R` its filter radius in texels, `--sun-elevation DEG` the sun's angle above the horizon,

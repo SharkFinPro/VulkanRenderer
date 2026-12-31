@@ -193,14 +193,14 @@ namespace {
 
     return checkStruct(source, "PointLight",
                        { { VKE_FIELD(P, position), VKE_FIELD(P, range), VKE_FIELD(P, color), VKE_FIELD(P, shadowMapIndex),
-                           VKE_FIELD(P, ambient), VKE_FIELD(P, diffuse), VKE_FIELD(P, specular), VKE_FIELD(P, padding),
+                           VKE_FIELD(P, ambient), VKE_FIELD(P, diffuse), VKE_FIELD(P, specular), VKE_FIELD(P, viewMask),
                            VKE_FIELD(P, tailPadding) }, sizeof(P) })
          + checkStruct(source, "SpotLight",
                        { { VKE_FIELD(S, position), VKE_FIELD(S, range), VKE_FIELD(S, color), VKE_FIELD(S, shadowMapIndex),
                            VKE_FIELD(S, direction), VKE_FIELD(S, coneAngle), VKE_FIELD(S, ambient),
-                           VKE_FIELD(S, diffuse), VKE_FIELD(S, specular), VKE_FIELD(S, padding) }, sizeof(S) })
+                           VKE_FIELD(S, diffuse), VKE_FIELD(S, specular), VKE_FIELD(S, viewMask) }, sizeof(S) })
          + checkStruct(source, "DirectionalLight",
-                       { { VKE_FIELD(D, direction), VKE_FIELD(D, padding), VKE_FIELD(D, color),
+                       { { VKE_FIELD(D, direction), VKE_FIELD(D, viewMask), VKE_FIELD(D, color),
                            VKE_FIELD(D, shadowMapIndex), VKE_FIELD(D, ambient), VKE_FIELD(D, diffuse),
                            VKE_FIELD(D, specular), VKE_FIELD(D, padding2), VKE_FIELD(D, tailPadding) }, sizeof(D) });
   }
@@ -238,17 +238,17 @@ namespace {
     return 1;
   }
 
-  // The block recorded for each view, whose last word tells the shaders where its light tiles start, as each of the
-  // includes that declare it has it
+  // The block recorded for each view, as each of the shaders that declare it has it
   int checkViewDeclarations()
   {
     using C = vke::CameraUniform;
 
     const Layout camera { { VKE_FIELD(C, position), VKE_FIELD(C, lightTileBase), VKE_FIELD(C, shadowFilterSamples),
-                            VKE_FIELD(C, specularHighlights), VKE_FIELD(C, padding) }, sizeof(C) };
+                            VKE_FIELD(C, specularHighlights), VKE_FIELD(C, viewMask), VKE_FIELD(C, padding) },
+                          sizeof(C) };
     int failures = 0;
 
-    for (const char* path : { VKE_SCENE_LIGHTING_GLSL, VKE_FOLIAGE_SHADING_GLSL })
+    for (const char* path : { VKE_SCENE_LIGHTING_GLSL, VKE_FOLIAGE_SHADING_GLSL, VKE_SMOKE_VERT })
     {
       const Layout actual = parseLayout(readFile(path), "uniform Camera {");
 
@@ -317,7 +317,7 @@ int main()
   const int failures = checkLightEntries(source) + checkShadowEntries(source) + checkMetadataDeclarations() +
                        checkViewDeclarations() + checkCullCount();
 
-  std::cout << 13 - failures << "/13 light layouts match\n";
+  std::cout << 14 - failures << "/14 light layouts match\n";
 
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

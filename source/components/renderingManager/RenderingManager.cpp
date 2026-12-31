@@ -1038,7 +1038,8 @@ namespace vke {
         .farPlane = view->m_farPlane,
         .viewMask = view->getViewMask(),
         .sky = &view->m_sky,
-        .directionalShadows = view->m_directionalShadows
+        .directionalShadows = view->m_directionalShadows,
+        .drawsGrid = view->m_drawsGrid
       });
 
       setTargetInfo(m_viewInfos.back(), *view->m_renderTarget);
@@ -2005,7 +2006,8 @@ namespace vke {
       // The frustum the view's draws are culled to (Renderer3D::buildDrawLists)
       m_cameraViews.push_back({
         .position = info.viewPosition,
-        .frustum = Frustum::fromViewProjection(info.getProjectionMatrix() * info.viewMatrix)
+        .frustum = Frustum::fromViewProjection(info.getProjectionMatrix() * info.viewMatrix),
+        .viewMask = info.viewMask
       });
     }
 
@@ -2068,7 +2070,8 @@ namespace vke {
       .width = info.extent.width,
       .height = info.extent.height,
       .nearPlane = info.nearPlane,
-      .farPlane = info.farPlane
+      .farPlane = info.farPlane,
+      .viewMask = info.viewMask
     };
 
     if (!info.fogSet)

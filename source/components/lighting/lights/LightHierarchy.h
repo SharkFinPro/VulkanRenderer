@@ -319,7 +319,8 @@ namespace vke {
 
       for (uint32_t light = 0; light < lights.size(); ++light)
       {
-        const auto& [position, range] = lights[light];
+        const glm::vec3 position = lights[light].position;
+        const float range = lights[light].range;
 
         if (range > 0.0f)
         {

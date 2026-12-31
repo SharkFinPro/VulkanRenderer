@@ -42,16 +42,28 @@ LightWalk lightWalk(vec3 fragPos, bool spot)
 struct LightWalk {
   int next;
   int end;
+  bool spot;
 };
 
 LightWalk lightWalk(vec3 fragPos, bool spot)
 {
-  return LightWalk(0, spot ? numSpotLights : numPointLights);
+  return LightWalk(0, spot ? numSpotLights : numPointLights, spot);
 }
 
 int nextLight(inout LightWalk walk)
 {
-  return walk.next < walk.end ? walk.next++ : -1;
+  // The tiles hold only the view's lights; this walk has to skip the others itself
+  while (walk.next < walk.end)
+  {
+    const int i = walk.next++;
+
+    if (lightsView(walk.spot ? spotLights[i].viewMask : pointLights[i].viewMask, camera.viewMask))
+    {
+      return i;
+    }
+  }
+
+  return -1;
 }
 #endif
 

@@ -81,10 +81,12 @@ layout(set = 1, binding = 3) uniform Camera {
   uint lightTileBase; // The view's first word of light tile data
   uint shadowFilterSamples;
   uint specularHighlights;
-  uvec2 padding;
+  uint viewMask;
+  uint padding;
 } camera;
 
 #define VKE_LIGHTING_SET 1
+#define VKE_FOLIAGE_VIEW_MASK camera.viewMask
 #include "../common/LightWalk.glsl"
 
 vec3 positionalFoliageLighting(vec3 albedo, vec3 position)
@@ -115,6 +117,13 @@ vec3 foliageLighting(vec3 albedo, vec3 position)
 
   for (int i = 0; i < numDirectionalLights; i++)
   {
+#ifdef VKE_FOLIAGE_VIEW_MASK
+    if (!lightsView(directionalLights[i].viewMask, VKE_FOLIAGE_VIEW_MASK))
+    {
+      continue;
+    }
+#endif
+
     result += SmokeDirectionalLightAffect(directionalLights[i], albedo);
   }
 

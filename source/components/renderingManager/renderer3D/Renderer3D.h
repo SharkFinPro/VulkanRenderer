@@ -549,6 +549,9 @@ namespace vke {
     // Scratch: the slots within the current point light's shadow range
     std::vector<uint32_t> m_shadowCandidates;
 
+    // Per scene entry slot, the views its object is drawn in; only filled while a light leaves a view out
+    std::vector<ViewMask> m_casterViewMasks;
+
     // One list per spot light with a shadow map, in the order of getShadowedSpotLights. Only the first
     // m_spotShadowCount are current; the rest are kept so that their storage is reused.
     std::vector<std::vector<DrawRun>> m_spotShadowRuns;
@@ -821,7 +824,11 @@ namespace vke {
     // Whether anything renderViewOnly or renderBlended draws in the view this frame tests depth: view-only objects,
     // smoke, particle systems, tested or x-ray lines, the grid. Keep in step with both: a depth-tested draw added there
     // must be counted here
-    [[nodiscard]] bool viewOnlyDrawsTestDepth(const ViewDrawLists& lists) const;
+    [[nodiscard]] bool viewOnlyDrawsTestDepth(const ViewDrawLists& lists,
+                                              const RenderInfo& view) const;
+
+    // The renderer draws the grid and the view shows it
+    [[nodiscard]] bool showsGrid(const RenderInfo& view) const;
 
     // Whether a particle system submission or a tested or x-ray line is drawn in the view
     [[nodiscard]] bool particlesDrawIn(ViewMask view) const;
@@ -965,8 +972,15 @@ namespace vke {
                                                uint32_t offset,
                                                const LightingManager& lightingManager);
 
-    // The world box of everything that casts shadows, which the cascades' depth ranges reach back to
-    [[nodiscard]] AABB computeCasterBounds() const;
+    // The world box of everything that shadows a light of this mask, which its cascades' depth ranges reach back to
+    [[nodiscard]] AABB computeCasterBounds(ViewMask lightMask = {}) const;
+
+    // Fills m_casterViewMasks, for a frame with a shadowed light whose mask leaves a view out
+    void gatherCasterViewMasks();
+
+    // Whether the slot's object shadows a light of this mask (shadowsLight)
+    [[nodiscard]] bool castsInto(uint32_t slot,
+                                 ViewMask lightMask) const;
 
     // Fits the cascades of each directional light with a shadow map to the view's camera, then builds each cascade's lists,
     // into the view's lists

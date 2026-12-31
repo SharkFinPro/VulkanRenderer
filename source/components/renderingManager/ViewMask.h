@@ -85,6 +85,15 @@ namespace vke {
     uint32_t m_bits = ~0u;
   };
 
+  // Whether a caster drawn in the caster's views shadows a light that lights the light's: when the two share a view.
+  // A light that keeps the default mask is shadowed by every caster, so that an object left out of a view still casts
+  // there.
+  [[nodiscard]] constexpr bool shadowsLight(const ViewMask caster,
+                                            const ViewMask light)
+  {
+    return light == ViewMask::all() || caster.includes(light);
+  }
+
   // The lowest slot no live view uses (usedSlots holds one bit per used slot), or nullopt when all 32 are taken
   [[nodiscard]] constexpr std::optional<uint32_t> chooseViewSlot(const uint32_t usedSlots)
   {

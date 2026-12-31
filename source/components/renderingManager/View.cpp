@@ -27,6 +27,7 @@ namespace vke {
       m_farPlane(config.farPlane),
       m_draws2D(config.draws2D),
       m_directionalShadows(config.directionalShadows),
+      m_drawsGrid(config.drawsGrid),
       m_commandPool(commandPool),
       m_layouts(std::move(layouts))
   {
@@ -157,6 +158,16 @@ namespace vke {
   bool View::getDirectionalShadows() const
   {
     return m_directionalShadows;
+  }
+
+  void View::setDrawsGrid(const bool drawsGrid)
+  {
+    m_drawsGrid = drawsGrid;
+  }
+
+  bool View::getDrawsGrid() const
+  {
+    return m_drawsGrid;
   }
 
   void View::resetMotionHistory()

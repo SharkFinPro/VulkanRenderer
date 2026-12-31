@@ -1,5 +1,5 @@
-// Headless checks of view masks: the mask type, the slot choice, the per-view draw lists, the ray tracing view classes
-// and the instance mask constant shared with the shaders. No engine, no GPU: ctest runs this.
+// Headless checks of view masks: the mask type, the slot choice, the per-view draw lists, which casters shadow which
+// lights, the ray tracing view classes and the instance mask constant shared with the shaders. No engine, no GPU: ctest runs this.
 #include "source/components/renderingManager/ViewMask.h"
 #include "source/components/renderingManager/renderer3D/DrawRun.h"
 #include "source/components/renderingManager/renderer3D/RayViewClasses.h"
@@ -133,6 +133,28 @@ namespace {
           "a mask without view 1 does not draw in it");
   }
 
+  void checkShadowRule()
+  {
+    const ViewMask view0 = ViewMask::fromSlot(0);
+    const ViewMask view1 = ViewMask::fromSlot(1);
+
+    // A default light is shadowed as without masks, by an object hidden from a view and by one in no view
+    bool everyCaster = true;
+
+    for (const ViewMask caster : { ViewMask::all(), view0, ViewMask::all().without(view1), ViewMask::none() })
+    {
+      everyCaster = everyCaster && vke::shadowsLight(caster, ViewMask::all());
+    }
+
+    check(everyCaster, "every caster shadows a light of the default mask");
+    check(vke::shadowsLight(view0, view0) && vke::shadowsLight(ViewMask::all(), view0),
+          "a caster that shares a view with a light shadows it");
+    check(!vke::shadowsLight(view1, view0) && !vke::shadowsLight(ViewMask::none(), view0),
+          "a caster that shares no view with a light does not shadow it");
+    check(!vke::shadowsLight(view1, ViewMask::all().without(view1)),
+          "a light left out of a view is not shadowed by what only that view draws");
+  }
+
   std::vector<ViewMask> slotMasks(const uint32_t count)
   {
     std::vector<ViewMask> masks;
@@ -246,6 +268,7 @@ int main()
   checkMask();
   checkChooseSlot();
   checkDrawLists();
+  checkShadowRule();
   checkDefaultClasses();
   checkSeparateClasses();
   checkSharedClass();

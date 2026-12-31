@@ -1,6 +1,7 @@
 #ifndef VKE_SHADOWIMPACT_H
 #define VKE_SHADOWIMPACT_H
 
+#include "components/renderingManager/ViewMask.h"
 #include "utilities/Frustum.h"
 #include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
@@ -17,7 +18,15 @@ namespace vke {
   struct CameraView {
     glm::vec3 position {};
     Frustum frustum;
+    ViewMask viewMask {}; // The view's own (View::getViewMask)
   };
+
+  // Whether a light with this mask lights any of the views
+  [[nodiscard]] inline bool isLitView(const std::span<const CameraView> views,
+                                      const ViewMask lightMask)
+  {
+    return std::ranges::any_of(views, [lightMask](const CameraView& view) { return lightMask.includes(view.viewMask); });
+  }
 
   // A sphere that holds everywhere a light's shadows can appear
   struct ShadowVolume {
@@ -81,20 +90,27 @@ namespace vke {
     return brightness > 0.0f ? std::min(brightness, std::numeric_limits<float>::max()) : 0.0f;
   }
 
-  // How much a point or spot light's shadows matter to the views, the most to any of them; 0 when none can see them. A
+  // How much a point or spot light's shadows matter to the views it lights, the most to any of them; 0 when none can
+  // see them. A
   // light with a range counts by its falloff summed over the range; one without (range 0) lights the whole picture, and
   // its nearness only separates equal lights. Always finite and not negative; a NaN gives 0.
   [[nodiscard]] inline float shadowImpact(const float brightness,
                                           const float range,
                                           const ShadowVolume& volume,
                                           const glm::vec3 lightPosition,
-                                          const std::span<const CameraView> views)
+                                          const std::span<const CameraView> views,
+                                          const ViewMask lightMask = {})
   {
     const double reach = range;
     double best = 0.0;
 
     for (const CameraView& view : views)
     {
+      if (!lightMask.includes(view.viewMask))
+      {
+        continue;
+      }
+
       const glm::dvec3 offset = glm::dvec3(view.position) - glm::dvec3(lightPosition);
       const double nearness = 1.0 / (1.0 + glm::dot(offset, offset));
       const double covered = range > 0.0f ? std::log1p(reach * reach) * nearness : 1.0 + nearness;

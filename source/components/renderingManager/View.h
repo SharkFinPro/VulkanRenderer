@@ -49,6 +49,8 @@ namespace vke {
     bool draws2D = true;
     // Whether the view draws the directional lights' shadow cascades (View::setDirectionalShadows)
     bool directionalShadows = true;
+    // Whether the view draws the grid while the renderer draws one (View::setDrawsGrid)
+    bool drawsGrid = true;
     // Deferred or forward shading (View::setShading). createView throws std::invalid_argument for an unknown value.
     ViewShading shading = ViewShading::deferred;
     // The tonemapping operator and exposure (View::setPostProcessSettings); the defaults show the scene unscaled and
@@ -162,6 +164,12 @@ namespace vke {
 
     [[nodiscard]] bool getDirectionalShadows() const;
 
+    // The view draws the grid when this and the renderer's own setting (Renderer3D::enableGrid) are both on. From the
+    // next frame.
+    void setDrawsGrid(bool drawsGrid);
+
+    [[nodiscard]] bool getDrawsGrid() const;
+
     // Whether the view is the focused window (or the main window view while no ImGui window wants the mouse). As of the
     // last frame's layout.
     [[nodiscard]] bool isFocused() const;
@@ -250,6 +258,7 @@ namespace vke {
     bool m_draws2D;
 
     bool m_directionalShadows = true;
+    bool m_drawsGrid = true;
 
     ViewShading m_shading = ViewShading::deferred;
 

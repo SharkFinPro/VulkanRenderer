@@ -40,7 +40,9 @@ keep. The full notes are in
 - Raster and ray tracing must light alike: range attenuation, `facesLight` and the shadowed-when-facing-away rule
   apply in both (the one exception, a negligible light's shadow ray skipped in the hit shader, is in the design note).
   The traced path has no shadow range, so they agree only within it.
-- Every submitted light is lit, in submission order (entries, cull entries, tiles, hierarchy): nothing may assume a
+- A light lights the views its view mask includes: its entry carries the mask, the light tiles are filtered by it on
+  the CPU, and every other shader loop over lights tests it (`lightsView`); a new loop must too.
+- Every submitted light is kept, in submission order (entries, cull entries, tiles, hierarchy): nothing may assume a
   most lights. Only the shadow maps are limited (`ShadowMapLimits`, up to `maxShadowMapLimits`), which sizes per-map
   arrays. `lights/LightSelection.h` (test `lightSelection`) is the one rule that chooses among more casters, applied
   once in `update`, which needs the rendered views' cameras and frustums. Maps go by `ShadowImpact.h` (test

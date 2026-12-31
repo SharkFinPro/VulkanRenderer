@@ -32,8 +32,7 @@ Also [lighting-and-shadows.md](../../../docs/architecture/lighting-and-shadows.m
   (`Renderer3D.cpp`) are culled, and one whose draw displaces or emits geometry (curtains, snake, crosses) must
   never be listed.
 - Per-view lists (pipelines, volume surfaces, outlines, particles, lines) and the picking lists filter by the
-  submissions' view masks; the shared lists (shadow maps, the TLAS's shadow bit) take every submission, so shadows
-  match between raster and ray tracing.
+  submissions' view masks. Shadow lists go by the light's mask (`shadowsLight`); raster and traced shadows agree.
 - An object has one level of detail per frame, chosen in `selectLevels` for every view, pass and shadow map: a pass that
   drew another would z-fight or shadow itself. Picking and displacing pipelines draw level 0, and rays meet it
   ([rendering.md](../../../docs/architecture/rendering.md#levels-of-detail)).

@@ -153,8 +153,9 @@ A frame has no limit on lights but memory and what the device binds in one stora
 - Only scene entries cast shadows, in the maps and in the traced path alike: a view-only submission (an unlit icon,
   `isViewOnlyPipeline`) never does, and an object submitted with several pipelines is drawn into each map once
   ([rendering.md](rendering.md)).
-- Shadows ignore view masks: every shadow-casting submission shadows every view, whichever views draw it
-  ([rendering.md](rendering.md#view-masks)).
+- A light lights only the views its [view mask](rendering.md#view-masks) includes, and a caster shadows it only when
+  their masks share a view; with the default light mask every shadow-casting submission shadows it, whichever views
+  draw the submission.
 - The ray traced path has no shadow range and no limit of shadow maps (every light that casts shadows
   and faces a surface is shadowed, at full strength), so raster and traced shadows agree only within the
   range, on the lights with a map. The same holds for [fog](#fog).
@@ -399,6 +400,7 @@ frames in a row without a reader.
 `lights/LightTiles.h` holds the math and the layout of a view's data, `shaders/common/LightTiles.glsl` mirrors it
 (headless test `lightTiles`).
 
+- A view's data holds only the lights whose [view mask](rendering.md#view-masks) includes it.
 - The lights with a range that can reach the view are ordered by view depth, the points and then the spots. Each
   type has 64 depth bins, logarithmic over the depths those lights reach within the near and far planes, each holding
   the first and last ordered index of the lights that reach it. A depth outside them is in an end bin.

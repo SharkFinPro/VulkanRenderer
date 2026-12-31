@@ -81,6 +81,11 @@ vec3 directionalLightScattering(vec3 position, vec3 viewDirection)
 
   for (int i = 0; i < numDirectionalLights; i++)
   {
+    if (!lightsView(directionalLights[i].viewMask, camera.viewMask))
+    {
+      continue;
+    }
+
     vec3 toLight = -directionalLights[i].direction;
 
     sum += scatteredLight(directionalLights[i].color, directionalLights[i].diffuse, toLight, viewDirection)

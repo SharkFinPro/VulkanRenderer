@@ -1,6 +1,7 @@
 #ifndef VKE_LIGHTTILES_H
 #define VKE_LIGHTTILES_H
 
+#include "components/renderingManager/ViewMask.h"
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/mat3x3.hpp>
@@ -81,6 +82,7 @@ namespace vke {
   struct LightSphere {
     glm::vec3 position;
     float range; // 0 when the light has no range
+    ViewMask viewMask {}; // The views the light lights
   };
 
   // A view's camera. The projection is the perspective one rasterized with, jitter included, looking along -z.
@@ -91,6 +93,7 @@ namespace vke {
     uint32_t height;
     float nearPlane;
     float farPlane;
+    ViewMask viewMask {}; // The view's own; its lists hold only the lights that light it
   };
 
   // The tiles a light's screen bound covers, both ends included, and the cone from the eye around its sphere. cosine is
@@ -577,6 +580,11 @@ namespace vke {
 
       for (uint32_t slot = 0; slot < lights.size(); ++slot)
       {
+        if (!lights[slot].viewMask.includes(m_camera.viewMask))
+        {
+          continue;
+        }
+
         if (!(lights[slot].range > 0.0f))
         {
           m_rangeless.push_back(slot);

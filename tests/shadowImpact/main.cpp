@@ -221,6 +221,29 @@ namespace {
           "the widest spot with the longest shadow range has a finite sphere");
   }
 
+  // A light counts only the views it lights, and lights none when its mask includes no rendered view
+  void testViewMasks()
+  {
+    const vke::ViewMask first = vke::ViewMask::fromSlot(0);
+    const vke::ViewMask second = vke::ViewMask::fromSlot(1);
+    vke::CameraView near = forwardCamera();
+    near.viewMask = first;
+    vke::CameraView far = cameraAt({ 0.0f, 0.0f, -20.0f }, { 0.0f, 0.0f, 1.0f });
+    far.viewMask = second;
+    const std::vector<vke::CameraView> views { near, far };
+
+    const glm::vec3 position(0.0f, 0.0f, 5.0f);
+    const auto impact = [&](const vke::ViewMask lightMask) {
+      return vke::shadowImpact(1.0f, 8.0f, { position, 8.0f }, position, views, lightMask);
+    };
+
+    check(impact(vke::ViewMask::all()) == impact(first), "the nearer view decides");
+    check(impact(second) > 0.0f && impact(second) < impact(first), "a light counts only the views it lights");
+    check(impact(vke::ViewMask::fromSlot(2)) == 0.0f, "a light of no rendered view scores nothing");
+    check(vke::isLitView(views, second) && !vke::isLitView(views, vke::ViewMask::fromSlot(2)) &&
+          vke::isLitView(views, vke::ViewMask::all()), "isLitView asks every rendered view");
+  }
+
 } // namespace
 
 int main()
@@ -231,6 +254,7 @@ int main()
   testRanking();
   testTwoViews();
   testExtremes();
+  testViewMasks();
 
   std::cout << g_checks - g_failures << " of " << g_checks << " checks passed\n";
 

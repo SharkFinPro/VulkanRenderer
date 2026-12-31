@@ -976,6 +976,27 @@ namespace {
           vke::lightDepthBin(1e30f, 1.0f, 0.0f) == vke::s_lightDepthBins - 1, "depths outside are in the end bins");
   }
 
+  // A view lists only the lights that light it, those with a range and those without alike
+  void checkViewMasks()
+  {
+    const vke::ViewMask view = vke::ViewMask::fromSlot(1);
+    const vke::ViewMask other = vke::ViewMask::fromSlot(0);
+    Scene scene = gridScene(2, 4.0f);
+    scene.camera.viewMask = view;
+    scene.points = { { glm::vec3(0.0f, 0.0f, 20.0f), 2.0f, other }, { glm::vec3(0.0f, 0.0f, 20.0f), 2.0f, view },
+                     { glm::vec3(0.0f, 0.0f, 20.0f), 2.0f }, { glm::vec3(5.0f, 0.0f, 0.0f), 0.0f, other },
+                     { glm::vec3(5.0f, 0.0f, 0.0f), 0.0f, view } };
+    scene.spots = { { glm::vec3(0.0f, 0.0f, 20.0f), 2.0f, vke::ViewMask::all().without(view) },
+                    { glm::vec3(0.0f, 0.0f, 0.0f), 0.0f, vke::ViewMask::none() } };
+    const std::vector<uint32_t> data = buildData(scene);
+    const uint32_t order = data[vke::s_lightOrderOffset];
+
+    check(data[vke::s_lightPointCount] == 2 && data[vke::s_lightSpotCount] == 0, "ranged lights of other views are left out");
+    check(data[order] == 1 && data[order + 1] == 2, "the ranged lights of the view and of every view are listed");
+    check(data[vke::s_lightRangelessPointCount] == 1 && data[vke::s_lightRangelessSpotCount] == 0 &&
+          data[data[vke::s_lightRangelessOffset]] == 4, "rangeless lights of other views are left out");
+  }
+
   [[nodiscard]] std::string readFile(const char* path)
   {
     std::ifstream file(path, std::ios::binary);
@@ -1062,6 +1083,7 @@ int main()
   checkShaderConstants();
   checkFogSources();
   checkOrder();
+  checkViewMasks();
   checkEmpty();
   checkEqualDepths();
   checkBinsAreTight();

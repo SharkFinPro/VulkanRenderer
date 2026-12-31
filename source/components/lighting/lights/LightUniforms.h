@@ -47,7 +47,8 @@ namespace vke {
     uint32_t lightTileBase; // The view's first word of light tile data, when it reads light tiles (lights/LightTiles.h)
     uint32_t shadowFilterSamples; // ShadowQuality::filterSamples
     uint32_t specularHighlights; // 0 with LightingDetail::noSpecular
-    glm::uvec2 padding {};
+    uint32_t viewMask; // The view's bits (ViewMask); a light whose entry shares none does not light it
+    uint32_t padding = 0;
   };
 
   struct alignas(16) PointLightUniform {
@@ -58,7 +59,7 @@ namespace vke {
     float ambient;
     float diffuse;
     float specular;
-    float padding = 0.0f;
+    uint32_t viewMask = ~0u; // The views the light lights (ViewMask)
     glm::vec4 tailPadding {}; // The stride up to 64
   };
 
@@ -72,12 +73,12 @@ namespace vke {
     float ambient;
     float diffuse;
     float specular;
-    float padding = 0.0f;
+    uint32_t viewMask = ~0u; // As PointLightUniform
   };
 
   struct alignas(16) DirectionalLightUniform {
     glm::vec3 direction; // The way the light travels, normalized
-    float padding = 0.0f;
+    uint32_t viewMask = ~0u; // As PointLightUniform
     glm::vec3 color;
     int32_t shadowMapIndex; // Into the directional light shadow maps and shadows, or s_noShadowMap or s_castsNoShadows
     float ambient;

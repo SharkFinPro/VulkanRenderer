@@ -63,6 +63,10 @@ vec3 directionalLighting(vec3 result, vec3 position, vec3 albedo, vec3 specColor
   for (int i = 0; i < numDirectionalLights; i++)
   {
     DirectionalLight light = directionalLights[i];
+    if (!lightsView(light.viewMask, camera.viewMask))
+    {
+      continue;
+    }
 
     float shadow = facesDirectionalLight(normal, light.direction)
       ? directionalLightShadow(i, position, shadowNormal)

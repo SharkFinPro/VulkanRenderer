@@ -25,7 +25,7 @@ struct PointLight {
   float ambient;
   float diffuse;
   float specular;
-  float padding;
+  uint viewMask; // The views the light lights (lightsView)
   vec4 tailPadding; // The stride up to 64 bytes
 };
 
@@ -39,12 +39,12 @@ struct SpotLight {
   float ambient;
   float diffuse;
   float specular;
-  float padding;
+  uint viewMask;
 };
 
 struct DirectionalLight {
   vec3 direction; // The direction the light travels, normalized
-  float padding;
+  uint viewMask;
   vec3 color;
   // Into directionalLightShadowMaps and directionalLightShadows, or below 0 when the light has none (noShadowsIndex)
   int shadowMapIndex;
@@ -83,6 +83,12 @@ struct DirectionalLightShadow {
   float filterRadius;
   float strength;
 };
+
+// Whether a light lights a view: their masks share a view (ViewMask::includes)
+bool lightsView(uint lightViewMask, uint viewMask)
+{
+  return (lightViewMask & viewMask) != 0u;
+}
 
 // 1 for a light without a range (0). Otherwise inverse square in world units, windowed smoothly to 0 at the range;
 // LightRange.h mirrors it on the CPU.

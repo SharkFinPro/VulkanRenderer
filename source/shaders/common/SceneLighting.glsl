@@ -14,7 +14,8 @@ layout(set = VKE_LIGHTING_SET, binding = 3) uniform Camera {
   uint lightTileBase; // The view's first word of light tile data
   uint shadowFilterSamples; // 1, 4 or 16
   uint specularHighlights; // 0 leaves them out
-  uvec2 padding;
+  uint viewMask; // The view's bits, for lightsView
+  uint padding;
 } camera;
 
 #define VKE_SPECULAR_HIGHLIGHTS (camera.specularHighlights != 0u)
