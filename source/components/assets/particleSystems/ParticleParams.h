@@ -130,7 +130,7 @@ namespace vke {
                                                   const ParticleStep& step,
                                                   const glm::mat4& model,
                                                   uint32_t seed,
-                                                  LightingSpace space = LightingSpace::display);
+                                                  LightingSpace space);
 
   // CPU mirrors of the shader's curve evaluation: piecewise linear between keys by time, clamped to the first and last
   // key outside them; no keys gives 1 (curve) or opaque white (gradient). Of keys with equal times the later one

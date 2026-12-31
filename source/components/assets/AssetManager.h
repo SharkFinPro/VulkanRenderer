@@ -96,8 +96,9 @@ namespace vke {
     // Throws std::runtime_error with the path and reason if the file cannot be read or decoded, or if the image is
     // larger than the device allows. In the coarser levels of an image with varying alpha each texel's color counts by
     // its alpha, as coverage; a file that keeps something else there, such as a roughness beside a specular color,
-    // should be split. With EngineConfig::Assets::textureCompression it is compressed whatever it is for, data (normals,
-    // masks, packed channels) and images shown through ImGui included, which can also tint a gray map slightly.
+    // should be split. With EngineConfig::Assets::textureCompression it is compressed, images shown through ImGui
+    // included, which can also tint a gray map slightly. Load data (normals, masks, packed channels) as
+    // TextureContent::data, which does neither.
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(const char* path,
                                                          bool repeat = true);
 

@@ -30,7 +30,8 @@ namespace vke {
   enum class TextureContent : uint8_t {
     // sRGB encoded colors, decoded when sampled in the linear lighting space
     color,
-    // Normals, masks, numbers: read as stored
+    // Normals, masks, numbers: read as stored, never compressed, and every channel of the coarser levels is averaged by
+    // itself
     data
   };
 
@@ -100,8 +101,8 @@ namespace vke {
 
     [[nodiscard]] TextureContent getContent() const;
 
-    // The space its levels are averaged in, and whether its format is an sRGB one: srgb for color in the linear
-    // lighting space alone
+    // How its levels are averaged, and whether its format is an sRGB one: srgb for color in the linear lighting space,
+    // linear for color in the display space, data for data
     [[nodiscard]] MipEncoding getEncoding() const;
 
     // Copies the levels it holds back from the GPU, as they are stored there, and waits for that. Between frames only.

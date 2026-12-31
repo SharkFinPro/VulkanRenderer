@@ -40,9 +40,9 @@ namespace vke {
   public:
     // requestedMemoryBudget: EngineConfig::Memory::deviceBudgetBytes
     explicit LogicalDevice(const std::shared_ptr<PhysicalDevice>& physicalDevice,
-                           bool debugUtilsEnabled = false,
-                           uint64_t requestedMemoryBudget = 0,
-                           LightingSpace lightingSpace = LightingSpace::display);
+                           bool debugUtilsEnabled,
+                           uint64_t requestedMemoryBudget,
+                           LightingSpace lightingSpace);
 
     ~LogicalDevice();
 

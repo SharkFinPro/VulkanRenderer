@@ -110,7 +110,7 @@ namespace {
     for (const auto& [width, height] : { std::pair { 256u, 256u }, std::pair { 612u, 203u }, std::pair { 129u, 511u },
                                          std::pair { 4096u, 5u } })
     {
-      for (const MipEncoding encoding : { MipEncoding::linear, MipEncoding::srgb })
+      for (const MipEncoding encoding : { MipEncoding::linear, MipEncoding::srgb, MipEncoding::data })
       {
         const auto path = directory.path() / (std::to_string(width) + "x" + std::to_string(height) + ".tga");
         writeFile(path, makeTga(width, height, width));
@@ -449,6 +449,8 @@ namespace {
 
     writeFile(path, {});
     check(vke::mipCacheKey(path.string(), MipEncoding::linear).has_value(), "an empty file has a key too");
+    check(vke::mipCacheKey(path.string(), MipEncoding::linear)->name
+          != vke::mipCacheKey(path.string(), MipEncoding::data)->name, "colors and data have their own entries");
     check(!vke::mipCacheKey(directory.path().string(), MipEncoding::linear), "but not a directory");
   }
 

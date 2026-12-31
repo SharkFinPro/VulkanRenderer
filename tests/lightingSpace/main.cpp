@@ -1,15 +1,19 @@
 // Headless checks of the lighting space: utilities/LightingSpace.h, its mirror in shaders/common/SrgbTransfer.glsl,
 // compiled as C++, and that the shaders convert their colors. No engine, no GPU: ctest runs this.
+#include "components/pipelines/LightingSpecialization.h"
 #include "utilities/LightingSpace.h"
 #include <glm/glm.hpp>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <string>
 
 namespace shader {
@@ -17,6 +21,7 @@ namespace shader {
   using namespace glm;
 
 #include "shaders/common/SrgbTransfer.glsl"
+#include "SceneColor.inl"
 #include "shaders/common/LightShading.glsl"
 
 } // namespace shader
@@ -132,6 +137,65 @@ namespace {
     check(agrees, "SrgbTransfer.glsl is LightingSpace.h");
   }
 
+  void testShaderSpaces()
+  {
+    const glm::vec3 color(0.5f, 0.25f, 0.8f);
+
+    shader::lightsInLinearSpace = false;
+    check(shader::sceneColor(color) == color && shader::displayColor(color) == color,
+          "SceneColor.glsl converts nothing in the display space");
+
+    shader::lightsInLinearSpace = true;
+    check(near(shader::sceneColor(color), vke::linearFromSrgb(color)), "SceneColor.glsl decodes in the linear space");
+    check(near(shader::displayColor(shader::sceneColor(color)), color), "and encodes for the display");
+  }
+
+  // The value a specialization info gives a constant; empty when it has none
+  template<typename T>
+  std::optional<T> constantOf(const vk::SpecializationInfo& info,
+                              const uint32_t id)
+  {
+    for (uint32_t i = 0; i < info.mapEntryCount; ++i)
+    {
+      const vk::SpecializationMapEntry& entry = info.pMapEntries[i];
+
+      if (entry.constantID == id && entry.size == sizeof(T) && entry.offset + sizeof(T) <= info.dataSize)
+      {
+        T value;
+        std::memcpy(&value, static_cast<const std::byte*>(info.pData) + entry.offset, sizeof(T));
+        return value;
+      }
+    }
+
+    return std::nullopt;
+  }
+
+  void testSpecialization()
+  {
+    const vke::LightingSpecialization display(nullptr, LightingSpace::display);
+    const vke::LightingSpecialization linear(nullptr, LightingSpace::linear);
+
+    check(constantOf<vk::Bool32>(*display.get(), 16) == vk::False, "constant 16 is off in the display space");
+    check(constantOf<vk::Bool32>(*linear.get(), 16) == vk::True, "constant 16 is on in the linear space");
+    check(!constantOf<vk::Bool32>(*linear.get(), 0), "no other constant is set");
+
+    const std::array<uint32_t, 2> values { 7, 9 };
+    const std::array entries {
+      vk::SpecializationMapEntry { .constantID = 0, .offset = 0, .size = sizeof(uint32_t) },
+      vk::SpecializationMapEntry { .constantID = 3, .offset = sizeof(uint32_t), .size = sizeof(uint32_t) }
+    };
+    const vk::SpecializationInfo base {
+      .mapEntryCount = static_cast<uint32_t>(entries.size()),
+      .pMapEntries = entries.data(),
+      .dataSize = sizeof(values),
+      .pData = values.data()
+    };
+    const vke::LightingSpecialization merged(&base, LightingSpace::linear);
+
+    check(constantOf<uint32_t>(*merged.get(), 0) == 7u && constantOf<uint32_t>(*merged.get(), 3) == 9u
+          && constantOf<vk::Bool32>(*merged.get(), 16) == vk::True, "a stage keeps its own constants beside it");
+  }
+
   // Two lights of half intensity on one spot show the same as one of full intensity
   void testLightsAddUp()
   {
@@ -174,8 +238,13 @@ namespace {
             std::string(name) + " takes the converted fill");
     }
 
-    check(readShader("common/SceneColor.glsl").find("layout(constant_id = 16)") != std::string::npos,
-          "the lighting space is specialization constant 16");
+    for (const char* name : { "post/Tonemap.glsl", "post/GBufferDebug.frag" })
+    {
+      check(readShader(name).find("displayColor(") != std::string::npos, std::string(name) + " encodes for the display");
+    }
+
+    check(readShader("rayTracing/HitShading.glsl").find("lightsInLinearSpace ?") != std::string::npos,
+          "the shadow ray's limit goes by the lighting space");
   }
 
 } // namespace
@@ -187,6 +256,8 @@ int main()
   testBrightColors();
   testSceneColor();
   testShaderAgrees();
+  testShaderSpaces();
+  testSpecialization();
   testLightsAddUp();
   testShadersConvert();
 

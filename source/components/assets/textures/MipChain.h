@@ -31,7 +31,8 @@ namespace vke {
   inline constexpr uint32_t s_mipFloorExtent = 64;
 
   // How a texture's color channels are stored, which decides the space they are averaged in. Alpha is always linear.
-  enum class MipEncoding : uint8_t { linear, srgb };
+  // data: not colors, so every channel is averaged alone, whatever alpha holds.
+  enum class MipEncoding : uint8_t { linear, srgb, data };
 
   // Vulkan's: halved per level, rounded down, at least 1
   [[nodiscard]] constexpr uint32_t mipExtent(const uint32_t extent,
@@ -189,7 +190,7 @@ namespace vke {
 
     explicit MipChain(StoredMips stored);
 
-    // Colors are weighed by alpha unless the image has the same alpha everywhere. Empty when cancelled.
+    // Colors are weighed by alpha unless the image has the same alpha everywhere; data never is. Empty when cancelled.
     MipChain(ImageFile image,
              MipEncoding encoding,
              const MipWork& work = {});

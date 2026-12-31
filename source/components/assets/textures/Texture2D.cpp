@@ -53,6 +53,21 @@ namespace vke {
 
   } // namespace
 
+  namespace {
+
+    MipEncoding encodingFor(const TextureContent content,
+                            const LightingSpace space)
+    {
+      if (content == TextureContent::data)
+      {
+        return MipEncoding::data;
+      }
+
+      return space == LightingSpace::linear ? MipEncoding::srgb : MipEncoding::linear;
+    }
+
+  } // namespace
+
   Texture2D::Texture2D(const std::shared_ptr<LogicalDevice>& logicalDevice,
                        const vk::CommandPool commandPool,
                        TextureSource source,
@@ -63,9 +78,14 @@ namespace vke {
     : Texture(logicalDevice, samplerAddressMode),
       m_source(std::move(source)),
       m_content(content),
-      m_encoding(content == TextureContent::color && logicalDevice->getLightingSpace() == LightingSpace::linear
-                   ? MipEncoding::srgb : MipEncoding::linear)
+      m_encoding(encodingFor(content, logicalDevice->getLightingSpace()))
   {
+    // Blocks keep colors that look alike, not numbers
+    if (content == TextureContent::data)
+    {
+      m_source.compression = TextureCompression::none;
+    }
+
     load(commandPool, needed, jobPool);
   }
 

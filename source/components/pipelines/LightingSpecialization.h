@@ -2,8 +2,9 @@
 #define VKE_LIGHTINGSPECIALIZATION_H
 
 #include "utilities/LightingSpace.h"
-#include <vulkan/vulkan_raii.hpp>
+#include <vulkan/vulkan.hpp>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <vector>
 

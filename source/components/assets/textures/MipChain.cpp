@@ -418,6 +418,7 @@ namespace vke {
     const uint32_t levels = getLevelCount();
     const uint64_t coarserBytes = mipTailBytes(m_width, m_height, levels) - image.byteCount();
     const bool oneAlpha = hasOneAlpha(image, work);
+    const bool weighColorByAlpha = !oneAlpha && encoding != MipEncoding::data;
 
     m_opaque = oneAlpha && image.pixels.get()[3] == 255;
 
@@ -440,7 +441,7 @@ namespace vke {
         return;
       }
 
-      makeLevel(level, encoding, !oneAlpha, work, destination);
+      makeLevel(level, encoding, weighColorByAlpha, work, destination);
       m_levels.push_back(destination);
 
       destination += mipLevelBytes(m_width, m_height, level);

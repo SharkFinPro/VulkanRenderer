@@ -265,12 +265,12 @@ fewer. The engine itself asks for what is drawn, within the memory budget ([Text
 - Level sizes are Vulkan's, halved and rounded down. A level is an area average, so an odd size weighs three texels
   instead of dropping one, and an image of one row or column is halved along the other.
 - A color texture in the linear [lighting space](rendering.md#lighting-space) has an sRGB format and is averaged in
-  linear light (`MipEncoding::srgb`, `Texture2D::getEncoding`). Data textures (`TextureContent::data`) and every texture
-  in the `display` space are UNORM and averaged as stored.
-- Color is weighed by alpha, so what clear texels hold does not darken a cutout's edges, unless the whole image has one
-  alpha. Alpha is averaged as it is, so coverage is what plain averaging gives. How a texture will be used is not known
-  when it is loaded, so this also applies to an image with varying alpha that is drawn opaque or whose alpha means
-  something else (`AssetManager::loadTexture` says so).
+  linear light (`MipEncoding::srgb`, `Texture2D::getEncoding`). In the `display` space it is UNORM and averaged as
+  stored. A data texture (`TextureContent::data`, `MipEncoding::data`) is UNORM in both, every channel averaged alone.
+- The color of color textures is weighed by alpha, so what clear texels hold does not darken a cutout's edges, unless
+  the whole image has one alpha. Alpha is averaged as it is, so coverage is what plain averaging gives. How a texture
+  will be used is not known when it is loaded, so this also applies to an image with varying alpha that is drawn opaque
+  or whose alpha means something else (`AssetManager::loadTexture` says so).
 - The levels can be [compressed](#texture-compression) after that, each from its own texels.
 - One core of a desktop CPU takes about 6 ms for 2048 x 2048 and 25 ms for 4096 x 4096, and about twice that with
   varying alpha: a fraction of decoding the file. sRGB takes about six times as long. A blocking load shares that with
@@ -331,10 +331,10 @@ with it, on the GPU and in the derived data cache.
   memory; levels that compression would make less than 32 KiB smaller, such as the floor of a texture nothing draws,
   which is compressed with the levels it gains later; volume palettes, whose arrays scale and mix textures of any size
   ([their own way](volume-surfaces.md#materials) of reading a compressed one); the leaves of the foliage, fonts, ImGui's
-  own textures, cube maps, 3D textures and whatever the engine writes or reads back. There are no normal maps in the
-  engine: a texture that holds directions or data instead of color, or a gray map, which endpoints of 5, 6 and 5 bits
-  can tint slightly, would show the errors of BC1 more. Normals need BC5 with shaders that make up its third coordinate.
-  A role for it belongs in `loadTexture`; until there is one, `fast` compresses all of them.
+  own textures, cube maps, 3D textures and whatever the engine writes or reads back; data textures
+  (`TextureContent::data`), whose directions or numbers would show the errors of BC1 more. Normals need BC5 with shaders
+  that make up its third coordinate. A gray map loaded as a color is compressed, and endpoints of 5, 6 and 5 bits can
+  tint it slightly.
 - **Encoder.** `compressMips` (`BlockCompression.h`, the one translation unit with stb_dxt) compresses each level from
   its own RGBA texels. A block over the edge of a level, as in one of an odd size or of less than 4 texels, repeats the
   last row and column. It uses stb_dxt's normal mode: the high quality one gains 0.15 to 0.25 dB on the repository's
