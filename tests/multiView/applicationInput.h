@@ -1,6 +1,7 @@
 #ifndef VKE_TEST_APPLICATIONINPUT_H
 #define VKE_TEST_APPLICATIONINPUT_H
 
+#include "../common/testConfig.h"
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/camera/Camera.h>
 #include <source/components/renderingManager/RenderingManager.h>
@@ -123,11 +124,11 @@ private:
 
   [[nodiscard]] std::shared_ptr<vke::View> createView(const std::string& name) const
   {
-    const auto view = m_renderer.getRenderingManager()->createView({
+    const auto view = m_renderer.getRenderingManager()->createView(testView({
       .name = name,
       .presentation = vke::ViewPresentation::application,
       .rendering = vke::ViewRendering::onRequest
-    });
+    }));
 
     // Looking at the cube at the origin, which the middle of the image then shows
     const vke::Camera camera(vke::EngineConfig::Camera{ .position = { 0.0f, 0.0f, -6.0f } });

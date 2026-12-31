@@ -13,8 +13,8 @@ What a change in `tests/` must keep, and the test app catalog.
   (`tests/common/testConfig.h`), set the ImGui context, load assets, then loop `while (renderer.isActive()) { GUI,
   submissions, renderer.render(); }`, inside a try/catch on `std::exception`.
 - `testConfig` turns the derived data cache off unless `--cache-dir DIR` is given, so no run depends on an earlier one
-  or fills the user's cache. Every app takes `--compression none|fast` and
-  `--lighting-space display|linear`.
+  or fills the user's cache. Every app takes `--compression none|fast`, `--lighting-space display|linear` and
+  `--no-dither` (views take `testView`).
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** need no GPU and are registered with CTest (`add_test` in `tests/CMakeLists.txt`), so
@@ -114,9 +114,9 @@ Combine systems into an interactive app (e.g. `snake`).
 
 ## Benchmarks
 
-`--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set the cap and the present mode
-(`mailbox` if not given, since vsync would hold the timings); `--frames N` sums up per-frame timings, excluding the
-first `--warmup` frames, with the engine profiler's CPU stages and GPU passes, and exits.
+`--frame-rate-limit N` and `--present-mode fifo|fifoRelaxed|mailbox|immediate` set cap and present mode
+(default `mailbox`, as vsync holds timings); `--frames N` sums up frame timings, after
+`--warmup` frames, with the engine profiler's CPU stages and GPU passes, and exits.
 
 - `manyObjects` submits many objects sharing a few small meshes and materials, with point-light
   shadows and picking (`--objects N`). `render` includes GPU and present waits, so compare CPU-bound runs. `--batch`

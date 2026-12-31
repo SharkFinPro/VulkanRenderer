@@ -81,13 +81,13 @@ namespace {
                                              const int argc,
                                              char** argv)
   {
-    return renderer.getRenderingManager()->createView({
+    return renderer.getRenderingManager()->createView(testView({
       .name = "Scene View",
       .presentation = g_options.pickCheck ? vke::ViewPresentation::mainWindow : vke::ViewPresentation::imGuiWindow,
       .camera = renderer.getCamera(),
       .postProcess = parsePostProcessArgs(argc, argv),
       .resolution = { .scale = g_options.renderScale }
-    });
+    }));
   }
 
   // A frame and crosshair over the scene view

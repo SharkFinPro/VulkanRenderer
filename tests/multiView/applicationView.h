@@ -1,6 +1,7 @@
 #ifndef VKE_TEST_APPLICATIONVIEW_H
 #define VKE_TEST_APPLICATIONVIEW_H
 
+#include "../common/testConfig.h"
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/camera/Camera.h>
 #include <source/components/renderingManager/RenderingManager.h>
@@ -185,7 +186,7 @@ private:
     const auto camera = std::make_shared<vke::Camera>(vke::EngineConfig::Camera{ .position = { 3.0f, -2.0f, -9.0f } });
 
     // Temporal history, exposure and bloom, so that frames after a gap exercise what carries over between frames
-    m_view = m_renderer.getRenderingManager()->createView({
+    m_view = m_renderer.getRenderingManager()->createView(testView({
       .name = "Application View",
       .presentation = vke::ViewPresentation::application,
       .rendering = vke::ViewRendering::onRequest,
@@ -196,7 +197,7 @@ private:
         .taa { .enabled = true },
         .fog { .enabled = true }
       }
-    });
+    }));
     m_view->setCameraParameters(camera->getPosition(), camera->getViewMatrix());
 
     m_view->setOverlay([this](ImDrawList*, const vke::ViewRect& rect) {

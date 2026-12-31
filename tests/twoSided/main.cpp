@@ -361,10 +361,10 @@ namespace {
   {
     vke::VulkanEngine renderer(testConfig(createConfig(options)));
 
-    const auto view = renderer.getRenderingManager()->createView({
+    const auto view = renderer.getRenderingManager()->createView(testView({
       .name = "Scene View",
       .presentation = vke::ViewPresentation::mainWindow
-    });
+    }));
     view->setShading(options.forward ? vke::ViewShading::forward : vke::ViewShading::deferred);
 
     auto postProcess = view->getPostProcessSettings();

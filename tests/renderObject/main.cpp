@@ -94,7 +94,7 @@ int main(int argc, char** argv)
   {
     vke::VulkanEngine renderer(testConfig(ENGINE_CONFIG));
 
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera(), .postProcess = parsePostProcessArgs(argc, argv) });
+    const auto sceneView = renderer.getRenderingManager()->createView(testView({ .name = "Scene View", .camera = renderer.getCamera(), .postProcess = parsePostProcessArgs(argc, argv) }));
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 

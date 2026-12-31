@@ -12,14 +12,13 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
   - `Lighting.glsl` light and shadow structs <-> `lighting/lights/LightUniforms.h` (`lightLayout`);
     `lightAttenuation` and `softLightAttenuation` <-> `LightRange.h` (`lightRange`);
     `shadowLookupPosition` <-> `ShadowBias.h` (`shadowBias`).
-    `foliage/FoliageShading.glsl`, `Smoke.vert` and `rayTracing/HitLights.glsl` repeat
-    `SceneLighting.glsl`'s camera block
+    `foliage/FoliageShading.glsl`, `Smoke.vert` and `rayTracing/HitLights.glsl` repeat `SceneLighting.glsl`'s
+    camera block
   - `LightShading.glsl` is GLSL that also compiles as C++ (`lightShading`): `vec3` and `float` functions
     only, with no swizzles, `inout`, `layout` or resources. Phong surface shading applies a light's color and attenuation
     only in its `combineLight`
   - `LightUnits.glsl` <-> `LightUnits.h` (`lightUnits`)
-  - `SrgbTransfer.glsl` <-> `utilities/LightingSpace.h` (`lightingSpace`); a color a shader writes goes through
-    `SceneColor.glsl`
+  - `SrgbTransfer.glsl` <-> `utilities/LightingSpace.h` (`lightingSpace`); colors written go through `SceneColor.glsl`
   - `SceneLighting.glsl` filter disc and constants <-> `ShadowFilter.h` (`shadowFilter` reads this file)
   - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials` reads this file)
   - `particles/ParticleParams.glsl` <-> `assets/particleSystems/ParticleParams.h` (`particleParams` reads this file);
@@ -27,7 +26,8 @@ What a change here must keep; build rules are in [docs/architecture/build.md](..
     (`particleParams`, `particleSimulation`);
     `particles/ParticleSort.comp` compare-exchange and passes <-> `ParticleSort.h` (`particleSort`, `particleSimulation`)
   - `post/Exposure.glsl` and `post/Tonemap.glsl` <-> `renderingManager/Exposure.h` (`exposure` reads both files);
-    `post/Tonemap.frag` and `post/ExposureAverage.comp` push blocks <-> `TonemapPush`, `ExposureAveragePush` there
+    `post/Tonemap.frag` and `post/ExposureAverage.comp` push blocks <-> `TonemapPush`, `ExposureAveragePush` there.
+    `post/Dither.glsl` is compiled as C++ (`blueNoise`)
   - `post/Fog.glsl`, `post/FogSample.glsl`, `post/FogIntegrate.comp`'s step and the fog uniform block <->
     `renderingManager/Fog.h` (`fog`)
   - `common/SkyModel.glsl` is compiled as C++ (`skyModel`); its `SkyParams` and `skyGradient` <-> `SkyUniform` and

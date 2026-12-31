@@ -336,12 +336,12 @@ namespace {
   std::shared_ptr<vke::View> createSceneView(const vke::VulkanEngine& renderer,
                                              const Options& options)
   {
-    auto view = renderer.getRenderingManager()->createView({
+    auto view = renderer.getRenderingManager()->createView(testView({
       .name = "Scene View",
       .presentation = options.mainWindow ? vke::ViewPresentation::mainWindow : vke::ViewPresentation::imGuiWindow,
       .camera = options.mainWindow ? nullptr : renderer.getCamera(),
       .postProcess = options.postProcess
-    });
+    }));
 
     if (options.mainWindow)
     {
@@ -360,12 +360,12 @@ namespace {
   {
     const auto presets = createSkyPresets();
 
-    return renderer.getRenderingManager()->createView({
+    return renderer.getRenderingManager()->createView(testView({
       .name = "Second View",
       .camera = renderer.getCamera(),
       .postProcess = options.postProcess,
       .sky = presets[(options.preset + 1) % presets.size()].sky
-    });
+    }));
   }
 
   void run(const Options& options)

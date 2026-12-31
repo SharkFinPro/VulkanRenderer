@@ -1276,9 +1276,9 @@ namespace {
     config.assets.residency.finestModelLod = options.finestModelLod;
     vke::VulkanEngine renderer(config);
 
-    const auto view = renderer.getRenderingManager()->createView(
+    const auto view = renderer.getRenderingManager()->createView(testView(
       { .name = "Scene View", .camera = isScripted(options) ? nullptr : renderer.getCamera(),
-        .farPlane = std::max(1000.0f, sceneDepth(options) * 1.5f) });
+        .farPlane = std::max(1000.0f, sceneDepth(options) * 1.5f) }));
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 

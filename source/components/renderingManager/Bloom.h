@@ -183,11 +183,12 @@ namespace vke {
     uint32_t tonemapOperator = 0;
     uint32_t automaticExposure = 0;
     float exposureScale = 1.0f;
+    uint32_t dither = 0;
     float bloomIntensity = 0.0f;
   };
 
-  static_assert(sizeof(TonemapBloomPush) == 16 && offsetof(TonemapBloomPush, exposureScale) == 8
-                && offsetof(TonemapBloomPush, bloomIntensity) == 12);
+  static_assert(sizeof(TonemapBloomPush) == 20 && offsetof(TonemapBloomPush, exposureScale) == 8
+                && offsetof(TonemapBloomPush, dither) == 12 && offsetof(TonemapBloomPush, bloomIntensity) == 16);
 
 } // namespace vke
 

@@ -108,26 +108,29 @@ namespace vke::PipelineConfig {
   }
 
   // Scales the scene color by the exposure and maps it to the display image, a single-sample pass without depth. Set 0
-  // is the scene image, set 1 the view's exposure set, of which only the exposure buffer is read.
+  // is the scene image, set 1 the view's exposure set, of which only the exposure buffer is read, set 2 the blue noise.
   inline GraphicsPipelineOptions createTonemapPipelineOptions(
     const vk::DescriptorSetLayout sceneImageDescriptorSetLayout,
-    const vk::DescriptorSetLayout exposureDescriptorSetLayout)
+    const vk::DescriptorSetLayout exposureDescriptorSetLayout,
+    const vk::DescriptorSetLayout blueNoiseDescriptorSetLayout)
   {
     return createFullscreenPassPipelineOptions("assets/shaders/post/Tonemap.frag.spv", gps::colorBlendState,
-                                               { sceneImageDescriptorSetLayout, exposureDescriptorSetLayout },
+                                               { sceneImageDescriptorSetLayout, exposureDescriptorSetLayout,
+                                                 blueNoiseDescriptorSetLayout },
                                                sizeof(TonemapPush), displayColorFormat);
   }
 
-  // The tonemap with the view's bloom added before the operator: sets 0 and 1 as the tonemap's, set 2 the bloom's
+  // The tonemap with the view's bloom added before the operator: sets 0 to 2 as the tonemap's, set 3 the bloom's
   // first level
   inline GraphicsPipelineOptions createTonemapBloomPipelineOptions(
     const vk::DescriptorSetLayout sceneImageDescriptorSetLayout,
     const vk::DescriptorSetLayout exposureDescriptorSetLayout,
+    const vk::DescriptorSetLayout blueNoiseDescriptorSetLayout,
     const vk::DescriptorSetLayout bloomLevelDescriptorSetLayout)
   {
     return createFullscreenPassPipelineOptions("assets/shaders/post/TonemapBloom.frag.spv", gps::colorBlendState,
                                                { sceneImageDescriptorSetLayout, exposureDescriptorSetLayout,
-                                                 bloomLevelDescriptorSetLayout },
+                                                 blueNoiseDescriptorSetLayout, bloomLevelDescriptorSetLayout },
                                                sizeof(TonemapBloomPush), displayColorFormat);
   }
 

@@ -560,7 +560,8 @@ namespace vke {
 
     createGraphicsPipeline(PipelineType::tonemap,
       PipelineConfig::createTonemapPipelineOptions(renderingManager->getOffscreenImageDescriptorSetLayout(),
-                                                   renderingManager->getExposureDescriptorSetLayout()));
+                                                   renderingManager->getExposureDescriptorSetLayout(),
+                                                   renderingManager->getOffscreenImageDescriptorSetLayout()));
 
     createBloomPipelines(renderingManager);
 
@@ -587,7 +588,7 @@ namespace vke {
     const vk::Format bloomFormat = m_logicalDevice->getPhysicalDevice()->getBloomFormat();
 
     createGraphicsPipeline(PipelineType::tonemapBloom,
-      PipelineConfig::createTonemapBloomPipelineOptions(imageLayout, exposureLayout, imageLayout));
+      PipelineConfig::createTonemapBloomPipelineOptions(imageLayout, exposureLayout, imageLayout, imageLayout));
 
     createGraphicsPipeline(PipelineType::bloomPrefilter,
       PipelineConfig::createBloomPrefilterPipelineOptions(imageLayout, exposureLayout, bloomFormat));

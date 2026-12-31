@@ -396,12 +396,12 @@ namespace {
                                         const Options& options,
                                         const char* name)
   {
-    auto view = renderer.getRenderingManager()->createView({
+    auto view = renderer.getRenderingManager()->createView(testView({
       .name = name,
       .presentation = options.mainWindow ? vke::ViewPresentation::mainWindow : vke::ViewPresentation::imGuiWindow,
       .shading = options.forward ? vke::ViewShading::forward : vke::ViewShading::deferred,
       .postProcess { .taa { .enabled = options.taa } }
-    });
+    }));
 
     placeCamera(*view, options.far);
 

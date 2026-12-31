@@ -258,10 +258,10 @@ namespace {
   {
     vke::VulkanEngine renderer(testConfig(createConfig(options)));
 
-    const auto view = renderer.getRenderingManager()->createView({
+    const auto view = renderer.getRenderingManager()->createView(testView({
       .name = "Scene View",
       .presentation = options.mainWindow ? vke::ViewPresentation::mainWindow : vke::ViewPresentation::imGuiWindow
-    });
+    }));
 
     ImGui::SetCurrentContext(vke::ImGuiInstance::getImGuiContext());
 

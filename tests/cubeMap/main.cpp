@@ -40,7 +40,7 @@ int main(int argc, char** argv)
 
     vke::VulkanEngine renderer(testConfig(engineConfig));
 
-    const auto sceneView = renderer.getRenderingManager()->createView({ .name = "Scene View", .camera = renderer.getCamera(), .postProcess = parsePostProcessArgs(argc, argv) });
+    const auto sceneView = renderer.getRenderingManager()->createView(testView({ .name = "Scene View", .camera = renderer.getCamera(), .postProcess = parsePostProcessArgs(argc, argv) }));
 
     const auto gui = renderer.getImGuiInstance();
 
