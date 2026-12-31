@@ -111,7 +111,8 @@ namespace vke {
     // The part of ray tracing that does not depend on the view, recorded once per frame: the foliage triangles and their
     // BLAS, the static shadow BLAS when it changes, the TLAS and the barrier that orders them before the traces.
     // renderInfo gives the command buffer and the frame. False when there was nothing to trace, which leaves traceView
-    // with nothing to do. Objects of an unchanged version are not read, and their data is not written again.
+    // with nothing to do. Objects of an unchanged version are not compared, and are read only for a buffer that lacks
+    // them or when the merged casters or the light classes change.
     [[nodiscard]] bool prepare(const RenderInfo* renderInfo,
                                const std::shared_ptr<PipelineManager>& pipelineManager,
                                const TracedObjects& objects,
