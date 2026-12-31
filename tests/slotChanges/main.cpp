@@ -875,121 +875,203 @@ namespace {
     check(simulation.frame(velocity) == 0, name + ": an equal value visits nothing");
   }
 
-  // The cases that an object not visited, and so not counted by its history, could get wrong
-  void checkVelocityCases(const size_t copies)
-  {
-    Simulation simulation(20, copies);
-    const auto still = [&simulation](const int frames) {
-      for (int i = 0; i < frames; ++i)
-      {
-        static_cast<void>(simulation.frame(true));
-      }
-    };
-    const auto step = [&simulation](const float x) {
-      simulation.move(simulation.batched(3), x);
-      static_cast<void>(simulation.frame(true));
-    };
+  // The cases that an object not visited, and so not counted by its history, could get wrong. One scene goes through
+  // them all, in the order of run.
+  class VelocityCases {
+  public:
+    explicit VelocityCases(const size_t copies)
+      : m_simulation(20, copies)
+    {}
 
-    still(8);
-    step(1.0f); // Starts to move after still frames
-    step(2.0f);
-    still(8); // Stops
-
-    for (int i = 0; i < 12; ++i)
+    void run()
     {
-      step(static_cast<float>(i));
-      still(i % 3);
+      startAndStop();
+      withoutVelocity();
+      withoutViews();
+      withoutTheBatch();
+      editTheBatch();
+      moveBetweenLists();
+      visitAll();
+      outline();
+      throwing();
     }
 
-    still(8);
-    static_cast<void>(simulation.frame(false));
-    still(1);
-    step(20.0f);
-    still(4);
-    static_cast<void>(simulation.frame(false));
-    simulation.move(simulation.batched(3), 21.0f);
-    still(4);
+  private:
+    void still(const int frames)
+    {
+      for (int i = 0; i < frames; ++i)
+      {
+        static_cast<void>(m_simulation.frame(true));
+      }
+    }
 
-    // Frames that render no view
-    simulation.skipFrame();
-    step(22.0f);
-    still(8);
-    simulation.skipFrame();
-    still(1);
-    step(23.0f);
+    void step(const float x)
+    {
+      m_simulation.move(m_simulation.batched(3), x);
+      static_cast<void>(m_simulation.frame(true));
+    }
 
-    // The batch is not submitted for a frame, and then again
-    still(8);
-    simulation.showBatch(false);
-    still(1);
-    simulation.showBatch(true);
-    step(24.0f);
-    still(8);
-    simulation.showBatch(false);
-    simulation.move(simulation.batched(3), 25.0f);
-    still(2);
-    simulation.showBatch(true);
-    still(3);
-
-    // The batch is edited in the frame another of its objects starts to move
-    still(8);
-    simulation.setPicking(true);
-    step(26.0f);
-    still(8);
-
-    // An object leaves the batch for a submission of its own and comes back, moving as it does
-    for (const size_t index : { 4u, 1u, 6u, 3u })
+    void startAndStop()
     {
       still(8);
-      simulation.moveBetweenLists(index);
-      simulation.move(simulation.batched(3), static_cast<float>(30 + index));
+      step(1.0f); // Starts to move after still frames
+      step(2.0f);
+      still(8); // Stops
+
+      for (int i = 0; i < 12; ++i)
+      {
+        step(static_cast<float>(i));
+        still(i % 3);
+      }
+    }
+
+    void withoutVelocity()
+    {
+      still(8);
+      static_cast<void>(m_simulation.frame(false));
       still(1);
-      step(static_cast<float>(40 + index));
+      step(20.0f);
+      still(4);
+      static_cast<void>(m_simulation.frame(false));
+      m_simulation.move(m_simulation.batched(3), 21.0f);
+      still(4);
+    }
+
+    // Frames that render no view
+    void withoutViews()
+    {
+      m_simulation.skipFrame();
+      step(22.0f);
+      still(8);
+      m_simulation.skipFrame();
+      still(1);
+      step(23.0f);
+    }
+
+    // The batch is not submitted for a frame, and then again
+    void withoutTheBatch()
+    {
+      still(8);
+      m_simulation.showBatch(false);
+      still(1);
+      m_simulation.showBatch(true);
+      step(24.0f);
+      still(8);
+      m_simulation.showBatch(false);
+      m_simulation.move(m_simulation.batched(3), 25.0f);
+      still(2);
+      m_simulation.showBatch(true);
+      still(3);
+    }
+
+    // The batch is edited in the frame another of its objects starts to move
+    void editTheBatch()
+    {
+      still(8);
+      m_simulation.setPicking(true);
+      step(26.0f);
+      still(8);
+    }
+
+    // An object leaves the batch for a submission of its own and comes back, moving as it does
+    void moveBetweenLists()
+    {
+      for (const size_t index : { 4u, 1u, 6u, 3u })
+      {
+        still(8);
+        m_simulation.moveBetweenLists(index);
+        m_simulation.move(m_simulation.batched(3), static_cast<float>(30 + index));
+        still(1);
+        step(static_cast<float>(40 + index));
+      }
     }
 
     // Visiting all for another reason, after frames that visited none
-    still(8);
-    simulation.enableLevels(true);
-    step(50.0f);
-    still(8);
+    void visitAll()
+    {
+      still(8);
+      m_simulation.enableLevels(true);
+      step(50.0f);
+      still(8);
+    }
 
     // Outlined while it is not visited, while it moves and when it has just left the batch
-    simulation.outline(3);
-    step(51.0f);
-    simulation.outline(3);
-    still(8);
-    simulation.moveBetweenLists(0);
-    simulation.move(simulation.batched(0), 52.0f);
-    static_cast<void>(simulation.frame(true));
-    simulation.outline(0);
-    still(4);
+    void outline()
+    {
+      m_simulation.outline(3);
+      step(51.0f);
+      m_simulation.outline(3);
+      still(8);
+      m_simulation.moveBetweenLists(0);
+      m_simulation.move(m_simulation.batched(0), 52.0f);
+      static_cast<void>(m_simulation.frame(true));
+      m_simulation.outline(0);
+      still(4);
+    }
 
     // A write that throws before a slot was visited must not lose what it took
-    simulation.move(simulation.batched(5), 60.0f);
-    simulation.frameThatThrows(0);
-    still(4);
-    simulation.scroll(simulation.batched(5), 0.5f);
-    simulation.move(simulation.batched(6), 61.0f);
-    simulation.frameThatThrows(1);
-    static_cast<void>(simulation.frame(false));
-    still(4);
-  }
-
-  void checkRandomFrames(const size_t copies,
-                         const uint32_t seed)
-  {
-    Simulation simulation(150, copies);
-    std::mt19937 random(seed);
-    const auto pick = [&random](const uint32_t bound) { return static_cast<uint32_t>(random() % bound); };
-    bool velocity = true;
-    int partial = 0;
-
-    for (int i = 0; i < 6000; ++i)
+    void throwing()
     {
-      // Changes to objects alone, which leave most frames with a few slots to visit
+      m_simulation.move(m_simulation.batched(5), 60.0f);
+      m_simulation.frameThatThrows(0);
+      still(4);
+      m_simulation.scroll(m_simulation.batched(5), 0.5f);
+      m_simulation.move(m_simulation.batched(6), 61.0f);
+      m_simulation.frameThatThrows(1);
+      static_cast<void>(m_simulation.frame(false));
+      still(4);
+    }
+
+    Simulation m_simulation;
+  };
+
+  // Frames of random changes, most of which leave few slots to visit
+  class RandomFrames {
+  public:
+    RandomFrames(const size_t copies,
+                 const uint32_t seed)
+      : m_simulation(150, copies), m_random(seed)
+    {}
+
+    // Returns how many slots the frame visited
+    uint32_t step()
+    {
+      changeObjects();
+
+      // Runs of objects stop scrolling, or the scrolls would pile up
+      if (pick(20) == 0)
+      {
+        stopScrolling();
+      }
+
+      const uint32_t choice = pick(160);
+      changeLists(choice);
+      changeFrames(choice);
+
+      if (pick(20) == 0)
+      {
+        m_simulation.removeDuplicates();
+      }
+
+      return m_simulation.frame(m_velocity);
+    }
+
+    void outlineSometimes()
+    {
+      if (pick(16) == 0)
+      {
+        m_simulation.outline(pick(2) == 0 ? pick(12) : pick(200));
+      }
+    }
+
+  private:
+    [[nodiscard]] uint32_t pick(const uint32_t bound) { return static_cast<uint32_t>(m_random() % bound); }
+
+    void changeObjects()
+    {
       for (uint32_t changes = pick(5); changes > 2; --changes)
       {
-        Object& object = simulation.batched(pick(8) == 0 ? pick(200) : pick(12));
+        Object& object = m_simulation.batched(pick(8) == 0 ? pick(200) : pick(12));
 
         switch (pick(8))
         {
@@ -997,60 +1079,76 @@ namespace {
             object.revision.assign(object.value, static_cast<float>(pick(3)));
             break;
           case 1:
-            simulation.scroll(object, 0.25f * static_cast<float>(pick(3)));
+            m_simulation.scroll(object, 0.25f * static_cast<float>(pick(3)));
             break;
           default:
             // From a small set, so that objects also move back, and are set to where they are
-            simulation.move(object, static_cast<float>(pick(3)));
+            m_simulation.move(object, static_cast<float>(pick(3)));
             break;
         }
       }
+    }
 
-      // Runs of objects stop scrolling, or the scrolls would pile up
-      if (pick(20) == 0)
+    void stopScrolling()
+    {
+      for (size_t index = 0; index < 12; ++index)
       {
-        for (size_t index = 0; index < 12; ++index)
-        {
-          simulation.scroll(simulation.batched(index), 0.0f);
-        }
+        m_simulation.scroll(m_simulation.batched(index), 0.0f);
       }
+    }
 
-      switch (pick(160))
+    void changeLists(const uint32_t choice)
+    {
+      switch (choice)
       {
-        case 0: simulation.editBatch(random); break;
-        case 1: simulation.editOthers(random); break;
-        case 2: simulation.moveBetweenLists(pick(1000)); break;
-        case 3: simulation.showBatch(pick(3) != 0); break;
-        case 4: simulation.setPicking(pick(2) == 0); break;
-        case 5: simulation.enableLevels(pick(2) == 0); break;
-        case 6: simulation.setMeshLevels(pick(3), pick(2) == 0); break;
-        case 7: simulation.replace(random); break;
-        case 8: velocity = !velocity; break;
-        case 9: simulation.frameThatThrows(pick(3)); break;
-        case 10:
-        case 11: simulation.skipFrame(); break;
+        case 0: m_simulation.editBatch(m_random); break;
+        case 1: m_simulation.editOthers(m_random); break;
+        case 2: m_simulation.moveBetweenLists(pick(1000)); break;
+        case 3: m_simulation.showBatch(pick(3) != 0); break;
+        case 7: m_simulation.replace(m_random); break;
         case 12:
-        case 13: simulation.showBatch(true); break;
+        case 13: m_simulation.showBatch(true); break;
         default: break;
       }
+    }
 
-      if (pick(20) == 0)
+    void changeFrames(const uint32_t choice)
+    {
+      switch (choice)
       {
-        simulation.removeDuplicates();
+        case 4: m_simulation.setPicking(pick(2) == 0); break;
+        case 5: m_simulation.enableLevels(pick(2) == 0); break;
+        case 6: m_simulation.setMeshLevels(pick(3), pick(2) == 0); break;
+        case 8: m_velocity = !m_velocity; break;
+        case 9: m_simulation.frameThatThrows(pick(3)); break;
+        case 10:
+        case 11: m_simulation.skipFrame(); break;
+        default: break;
       }
+    }
 
+    Simulation m_simulation;
+    std::mt19937 m_random;
+    bool m_velocity = true;
+  };
+
+  void checkRandomFrames(const size_t copies,
+                         const uint32_t seed)
+  {
+    RandomFrames frames(copies, seed);
+    int partial = 0;
+
+    for (int i = 0; i < 6000; ++i)
+    {
       const int failed = g_failures;
-      partial += simulation.frame(velocity) < 40 ? 1 : 0;
+      partial += frames.step() < 40 ? 1 : 0;
 
       if (failed == 0 && g_failures != 0)
       {
         std::cout << "first failure: copies " << copies << ", seed " << seed << ", step " << i << '\n';
       }
 
-      if (pick(16) == 0)
-      {
-        simulation.outline(pick(2) == 0 ? pick(12) : pick(200));
-      }
+      frames.outlineSometimes();
     }
 
     check(partial > 2000, "most random frames visit few slots, not " + std::to_string(partial));
@@ -1102,7 +1200,7 @@ int main()
   {
     checkVisitCounts(copies, false);
     checkVisitCounts(copies, true);
-    checkVelocityCases(copies);
+    VelocityCases(copies).run();
 
     for (const uint32_t seed : { 1234u, 99u })
     {
