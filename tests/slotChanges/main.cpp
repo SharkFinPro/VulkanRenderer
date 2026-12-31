@@ -9,6 +9,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <barrier>
 #include <bit>
 #include <cstddef>
@@ -215,16 +216,101 @@ namespace {
     const uint64_t created = revision.get();
 
     check(revision.assign(value, 2.0f) && revision.get() != created && value == 2.0f, "a change without a tracker");
-    check(!revision.isTracked(marks.get(), 1), "tracked by none until told");
+    check(!revision.isTracked(1), "tracked by none until told");
 
     revision.track(marks, 3, 1);
-    check(revision.isTracked(marks.get(), 1) && !revision.isTracked(marks.get(), 2) &&
-          !revision.isTracked(nullptr, 1), "tracked by the marks and epoch it was told");
+    check(revision.isTracked(1) && !revision.isTracked(2), "tracked by the epoch it was told");
     check(!revision.assign(value, 2.0f) && marks->takeWord(0) == 0, "an equal value marks nothing");
     check(revision.assign(value, 3.0f) && marks->takeWord(0) == 8, "a change marks the told index");
 
     revision.track(marks, 20, 2);
     check(revision.assign(value, 4.0f) && marks->takeWord(0) == 0, "a stale index past the end is ignored");
+  }
+
+  // A write of kept slots alone, whose objects are the first ones
+  uint32_t writeKept(vke::SlotVisits& visits,
+                     const std::vector<vke::MarkedRevision>& objects,
+                     const uint32_t kept,
+                     const uint64_t sceneFrame)
+  {
+    visits.begin({ .slots = kept, .kept = kept, .rebuilds = kept, .sceneFrame = sceneFrame, .velocity = true });
+
+    for (uint32_t i = 0; i < visits.getCount(); ++i)
+    {
+      visits.finishSlot(visits.getSlot(i), objects[visits.getSlot(i)], false, false);
+    }
+
+    visits.commit();
+
+    return visits.getCount();
+  }
+
+  // An object that left the batches may be changed at any time, also while their slots outgrow the marks it has
+  void checkGrowingBesideADroppedObject()
+  {
+    vke::SlotVisits visits;
+    vke::MarkedRevision dropped;
+    std::vector<vke::MarkedRevision> objects(20000);
+    std::atomic<bool> stop { false };
+    std::atomic<uint32_t> changes { 0 };
+
+    visits.begin({ .slots = 1, .kept = 1, .rebuilds = 1, .sceneFrame = 1 });
+    visits.finishSlot(0, dropped, false, false);
+    visits.commit();
+
+    std::thread changing([&dropped, &stop, &changes] {
+      uint32_t value = 0;
+
+      while (!stop)
+      {
+        static_cast<void>(dropped.assign(value, value + 1));
+        ++changes;
+      }
+    });
+
+    while (changes == 0)
+    {
+      std::this_thread::yield();
+    }
+
+    uint64_t sceneFrame = 1;
+
+    for (uint32_t kept = 2; kept <= objects.size(); kept += kept / 2)
+    {
+      check(writeKept(visits, objects, kept, ++sceneFrame) == kept, "a rebuild visits every slot");
+    }
+
+    stop = true;
+    changing.join();
+
+    const uint32_t kept = 10000;
+    static_cast<void>(writeKept(visits, objects, kept, ++sceneFrame));
+    static_cast<void>(writeKept(visits, objects, kept, ++sceneFrame));
+    static_cast<void>(writeKept(visits, objects, kept, ++sceneFrame));
+    check(writeKept(visits, objects, kept, ++sceneFrame) == 0, "nothing is left to visit");
+
+    float value = 0.0f;
+    objects[kept - 1].assign(value, 1.0f);
+    check(writeKept(visits, objects, kept, ++sceneFrame) == 1, "an object marks the marks the batches grew to");
+  }
+
+  // The write that grows the marks still knows the objects that were kept, and passed over, before it
+  void checkHistoryAcrossGrowth()
+  {
+    vke::SlotVisits visits;
+    const std::vector<vke::MarkedRevision> objects(1000);
+    vke::TransformHistory history;
+    const glm::mat4 model(1.0f);
+
+    static_cast<void>(writeKept(visits, objects, 1, 1));
+    static_cast<void>(history.advance(model, 1));
+    static_cast<void>(writeKept(visits, objects, 1, 2));
+    static_cast<void>(history.advance(model, 2));
+    static_cast<void>(writeKept(visits, objects, 1, 3));
+
+    visits.begin({ .slots = 1000, .kept = 1000, .rebuilds = 1000, .sceneFrame = 4, .velocity = true });
+    visits.keepHistory(objects[0], history);
+    check(history.frame == 3, "a slot passed over before the marks grew was at rest");
   }
 
   void checkRestUntil()
@@ -411,7 +497,6 @@ namespace {
     {
       Object& object = *m_batch[index % m_batch.size()].object;
 
-      m_visits.keepHistory(object.revision, object.history);
       check(sameBits(object.history.advance(object.model, m_sceneFrame),
                      object.control.advance(object.model, m_sceneFrame)), "an outline's previous model" + at());
     }
@@ -1003,6 +1088,8 @@ int main()
   checkWatermarks();
   checkMarks();
   checkMarkedRevision();
+  checkGrowingBesideADroppedObject();
+  checkHistoryAcrossGrowth();
   checkRestUntil();
   checkLevelScales();
 

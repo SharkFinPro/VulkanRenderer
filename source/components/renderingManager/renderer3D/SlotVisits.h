@@ -3,11 +3,13 @@
 
 #include "utilities/ChangeMarks.h"
 #include "utilities/TransformHistory.h"
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 // Which submission slots a write of the object table has to visit, so that the slots of a retained batch that did not
@@ -50,14 +52,18 @@ namespace vke {
       // own matrix as its previous one already. Once none are written they are released, which makes the copies new.
       m_keepsHistories = frame.velocity && m_velocityFrame + 1 == frame.sceneFrame;
       m_tracks = rebuilt;
-      m_epoch = rebuilt ? ++m_epochs : m_keptEpoch;
+      m_epoch = rebuilt ? Revision {}.get() : m_keptEpoch;
       m_unfinished = true;
 
       resize(rebuilt);
 
-      if (failed)
+      // The other copies may lack what a slot was given before it was a kept one, or by a write that failed
+      if (failed || rebuilt)
       {
-        markEveryCopy();
+        for (ChangeMarks& pending : m_pending)
+        {
+          pending.markAll();
+        }
       }
 
       collect(all);
@@ -81,7 +87,7 @@ namespace vke {
     void keepHistory(const MarkedRevision& revision,
                      TransformHistory& history) const
     {
-      if (m_keepsHistories && revision.isTracked(m_marks.get(), m_keptEpoch))
+      if (m_keepsHistories && revision.isTracked(m_keptEpoch))
       {
         history.restUntil(m_frame.sceneFrame - 1);
       }
@@ -94,7 +100,13 @@ namespace vke {
                     const bool changed,
                     const bool again)
     {
-      if (m_tracks && slot < m_frame.kept)
+      // Every write visits the slots after the kept ones
+      if (slot >= m_frame.kept)
+      {
+        return;
+      }
+
+      if (m_tracks)
       {
         revision.track(m_marks, slot, m_epoch);
       }
@@ -134,24 +146,21 @@ namespace vke {
 
       for (ChangeMarks& pending : m_pending)
       {
-        pending.resize(m_frame.slots);
+        pending.resize(m_frame.kept);
       }
 
       if (rebuilt)
       {
-        m_marks->resize(m_frame.kept);
-        m_list.reserve(m_frame.kept);
-      }
-    }
-
-    void markEveryCopy()
-    {
-      for (ChangeMarks& pending : m_pending)
-      {
-        for (uint32_t slot = 0; slot < m_frame.slots; ++slot)
+        // Others rather than larger ones, as an object that is no longer kept may mark at any time. The kept objects are
+        // told of them by this write, which visits them all.
+        if (m_frame.kept > m_marks->size())
         {
-          pending.mark(slot);
+          auto marks = std::make_shared<ChangeMarks>();
+          marks->resize(std::max<size_t>(m_frame.kept, m_marks->size() * 2));
+          m_marks = std::move(marks);
         }
+
+        m_list.reserve(m_frame.kept);
       }
     }
 
@@ -161,7 +170,7 @@ namespace vke {
       m_list.clear();
       m_first = all ? 0 : m_frame.kept;
 
-      for (size_t word = 0; word < ChangeMarks::wordsFor(m_frame.slots); ++word)
+      for (size_t word = 0; word < ChangeMarks::wordsFor(m_frame.kept); ++word)
       {
         uint64_t bits = m_marks->takeWord(word) | m_pending[m_frame.copy].takeWord(word);
 
@@ -169,6 +178,7 @@ namespace vke {
         {
           const auto slot = static_cast<uint32_t>(word * ChangeMarks::s_wordBits + std::countr_zero(bits));
 
+          // An object of a larger batch before may still mark past the end
           if (slot < m_frame.kept)
           {
             m_list.push_back(slot);
@@ -177,7 +187,7 @@ namespace vke {
       }
     }
 
-    // The objects of the kept slots mark their slot here
+    // The objects of the kept slots mark their slot here; at least as many as those slots
     std::shared_ptr<ChangeMarks> m_marks = std::make_shared<ChangeMarks>();
     // By copy of the table, the slots its next write has to visit
     std::vector<ChangeMarks> m_pending;
@@ -189,8 +199,7 @@ namespace vke {
     SlotFrame m_frame;
     SlotFrame m_last; // The last write that was committed
     uint64_t m_velocityFrame = 0; // The scene frame of that write, or 0 when it wrote no previous models
-    // An epoch for each set of kept slots its objects were told of
-    uint64_t m_epochs = 0;
+    // Names the set of kept slots this write tells the objects of, and the one the last write did (Revision.h)
     uint64_t m_epoch = 0;
     uint64_t m_keptEpoch = 0;
     bool m_keepsHistories = false;

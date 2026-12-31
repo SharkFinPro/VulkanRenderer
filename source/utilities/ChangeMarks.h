@@ -63,6 +63,15 @@ namespace vke {
       }
     }
 
+    void markAll() noexcept
+    {
+      for (size_t i = 0; i < wordsFor(m_size); ++i)
+      {
+        const size_t rest = m_size - i * s_wordBits;
+        m_words[i].store(rest < s_wordBits ? (uint64_t { 1 } << rest) - 1 : ~uint64_t { 0 }, std::memory_order_relaxed);
+      }
+    }
+
     // The marks of the entries from index * s_wordBits on, which it clears; none past the end
     [[nodiscard]] uint64_t takeWord(const size_t index) noexcept
     {
@@ -84,8 +93,9 @@ namespace vke {
   };
 
   // A Revision that also marks its entry of whoever tracks it, so that none has to look at every object to find the
-  // changed ones. The marks are shared, so an object may mark after its tracker is gone or has forgotten it; such a mark
-  // only has an entry looked at that did not change.
+  // changed ones. The marks are shared, so an object may mark after its tracker is gone or has forgotten it, from any
+  // thread and at any time; such a mark only has an entry looked at that did not change. So marks that were given to an
+  // object are never resized.
   class MarkedRevision {
   public:
     [[nodiscard]] uint64_t get() const { return m_revision.get(); }
@@ -108,8 +118,8 @@ namespace vke {
       return true;
     }
 
-    // Changes from now on mark index of marks. epoch is the tracker's own, for isTracked. Const, as the tracker is
-    // handed a const object; one thread at a time for one object.
+    // Changes from now on mark index of marks. epoch is for isTracked, one no other tracker uses. Const, as the tracker
+    // is handed a const object; one thread at a time for one object.
     void track(const std::shared_ptr<ChangeMarks>& marks,
                const size_t index,
                const uint64_t epoch) const
@@ -124,12 +134,8 @@ namespace vke {
       m_epoch = epoch;
     }
 
-    // Whether the last track was with these
-    [[nodiscard]] bool isTracked(const ChangeMarks* marks,
-                                 const uint64_t epoch) const
-    {
-      return m_marks.get() == marks && m_epoch == epoch;
-    }
+    // Whether the last track was with this epoch
+    [[nodiscard]] bool isTracked(const uint64_t epoch) const { return m_marks && m_epoch == epoch; }
 
   private:
     Revision m_revision;

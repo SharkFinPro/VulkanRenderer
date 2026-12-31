@@ -821,8 +821,6 @@ namespace vke {
 
     if (previousEntry)
     {
-      // The object may be one of a kept slot that was not visited
-      m_slotVisits.keepHistory(object.getMarkedRevision(), object.getTransformHistory());
       *previousEntry = object.getTransformHistory().advance(object.getModelMatrix(), m_sceneFrame);
     }
 

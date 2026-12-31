@@ -452,7 +452,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/BufferGrowth.h
   utilities/Buffers.cpp
   utilities/Buffers.h
-    utilities/ChangeMarks.h
+  utilities/ChangeMarks.h
   utilities/CompletionQueue.h
   utilities/ComputeDispatch.h
   utilities/EventSystem.h

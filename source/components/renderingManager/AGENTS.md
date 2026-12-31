@@ -16,7 +16,7 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
 - `parallelRanges` loops (`writeSubmissionSlot`) write only their own slot and its object; shared or ordered work
   follows.
 - A slot's entry, key and bounds, and a traced object's data, are recomputed only when changed: inputs beyond the
-  object's setters go in `SlotState` and `SlotFrame` (unmarked), `TracedState` or `Input::always`.
+  object's setters go in `SlotState` (or `SlotFrame`, with no mark), `TracedState` or `Input::always`.
 - Views share the frame's per-frame buffers, so a uniform that depends on the camera is written per view by command
   (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording, and any other
   host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
