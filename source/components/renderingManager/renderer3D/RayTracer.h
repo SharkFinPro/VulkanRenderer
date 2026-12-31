@@ -378,6 +378,10 @@ namespace vke {
                                  std::span<RenderObject* const> renderObjects,
                                  std::span<const uint32_t> objectInstanceMasks);
 
+    [[nodiscard]] vk::AccelerationStructureInstanceKHR makeObjectInstance(const RenderObject& renderObject,
+                                                                          uint32_t objectIndex,
+                                                                          uint32_t instanceMask) const;
+
     // The mask's low bits are the view classes that see the instance and its high ones the light classes it shadows
     // (RayViewClasses.h)
     [[nodiscard]] vk::AccelerationStructureInstanceKHR makeInstance(const glm::mat4& modelMatrix,
@@ -394,6 +398,9 @@ namespace vke {
                                                                            uint32_t hitGroupOffset,
                                                                            uint32_t mask,
                                                                            vk::GeometryInstanceFlagsKHR flags = {});
+
+    // parallelRanges on the engine's pool, as TracedChanges takes it
+    [[nodiscard]] auto parallelInstances() const;
 
     void updateMeshInfos(FrameResources& frame,
                          std::span<RenderObject* const> renderObjects);
