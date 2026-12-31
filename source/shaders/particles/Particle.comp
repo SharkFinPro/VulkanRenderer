@@ -195,7 +195,7 @@ void stepMotion(inout vec3 position, inout vec3 velocity, float lifetime, float 
 }
 
 // A segment against the unit box [-0.5, 0.5]^3 by separating axes, without divisions, so a zero length is a point.
-// Touching counts. Mirrored by ParticleExclusion.cpp
+// Touching counts, a NaN does not. Mirrored by ParticleExclusion.cpp
 bool pathEntersBox(mat4 boxFromParticle, vec3 from, vec3 to)
 {
   vec3 a = (boxFromParticle * vec4(from, 1.0)).xyz;
@@ -204,14 +204,14 @@ bool pathEntersBox(mat4 boxFromParticle, vec3 from, vec3 to)
   vec3 halfStep = (b - a) * 0.5;
   vec3 extent = abs(halfStep);
 
-  if (any(greaterThan(abs(middle), 0.5 + extent)))
+  if (!all(lessThanEqual(abs(middle), 0.5 + extent)))
   {
     return false;
   }
 
   extent += 1e-6;
 
-  return !any(greaterThan(abs(cross(middle, halfStep)), 0.5 * (extent.yxx + extent.zzy)));
+  return all(lessThanEqual(abs(cross(middle, halfStep)), 0.5 * (extent.yxx + extent.zzy)));
 }
 
 bool entersExclusion(vec3 from, vec3 to)

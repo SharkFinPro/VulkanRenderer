@@ -23,6 +23,7 @@
 #include <optional>
 #include <random>
 #include <regex>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -1246,6 +1247,19 @@ namespace {
 
     check(contains(distant, far) && contains(distant, far + glm::vec3(0.4f, 0.0f, 0.0f)), "a far box holds its inside");
     check(!contains(distant, far + glm::vec3(0.6f, 0.0f, 0.0f)), "a far box does not hold what is past its face");
+
+    const glm::mat4 farTurned = glm::rotate(glm::translate(glm::mat4 { 1.0f }, far), glm::radians(45.0f),
+                                            { 0.0f, 0.0f, 1.0f });
+    const glm::mat4 distantTurned = boxFromWorld({ .transform = farTurned, .size = { 4.0f, 2.0f, 2.0f } });
+
+    check(contains(distantTurned, far + 1.9f * glm::vec3(diagonal, diagonal, 0.0f)), "inside a far turned box");
+    check(!contains(distantTurned, far + 2.1f * glm::vec3(diagonal, diagonal, 0.0f)), "past a far turned box's end");
+
+    // Too small for its matrix to be finite: it holds nothing rather than everything
+    const glm::mat4 vanishing = boxFromWorld({ .size = { 1e-39f, 1.0f, 1.0f } });
+
+    check(!contains(vanishing, { 50.0f, 0.0f, 0.0f }), "a vanishing box holds no distant point");
+    check(!contains(glm::mat4 { 1.0f }, glm::vec3(std::numeric_limits<float>::quiet_NaN())), "nor any box a NaN");
 
     // A system in local space: the step takes its points through the model first
     const glm::mat4 model = glm::rotate(glm::translate(glm::mat4 { 1.0f }, { 0.0f, 5.0f, 0.0f }), glm::radians(90.0f),

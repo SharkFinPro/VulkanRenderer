@@ -43,6 +43,12 @@ namespace {
     return box({ 1.75f, 2.0f, 0.0f }, { 0.6f, 0.4f, 5.0f });
   }
 
+  // Far thinner than a particle's fall in a step (about 3 cm there), so only its path meets it
+  vke::ParticleExclusionVolume sheet()
+  {
+    return box({ 0.0f, 1.0f, 0.0f }, { ROOM_SIZE.x, 0.001f, ROOM_SIZE.z });
+  }
+
   vke::ParticleExclusionVolume tiltedRoom()
   {
     vke::ParticleExclusionVolume volume = box(glm::vec3(0.0f), { 2.0f, 1.0f, 2.0f });
@@ -124,7 +130,7 @@ ExclusionChecks::ExclusionChecks(vke::AssetManager& assets)
     subject->model = above;
   }
 
-  for (Subject* subject : { &m_open, &m_covered, &m_tilted, &m_frozen })
+  for (Subject* subject : { &m_open, &m_covered, &m_tilted, &m_sheltered, &m_frozen })
   {
     subject->system = assets.createParticleSystem(snowDescription(), 51);
   }
@@ -142,21 +148,24 @@ ExclusionChecks::ExclusionChecks(vke::AssetManager& assets)
 
   const std::array volumes { room(), eaves() };
   const std::array tilted { tiltedRoom() };
+  const std::array sheets { sheet() };
 
   m_covered.system->setExclusionVolumes(volumes);
   m_prewarmed.system->setExclusionVolumes(volumes);
   m_local.system->setExclusionVolumes(volumes);
   m_tilted.system->setExclusionVolumes(tilted);
+  m_sheltered.system->setExclusionVolumes(sheets);
 }
 
 std::vector<ExclusionChecks::Subject*> ExclusionChecks::subjects()
 {
-  return { &m_open, &m_covered, &m_tilted, &m_prewarmedOpen, &m_prewarmed, &m_localOpen, &m_local, &m_frozen };
+  return { &m_open, &m_covered, &m_tilted, &m_sheltered, &m_prewarmedOpen, &m_prewarmed, &m_localOpen, &m_local,
+           &m_frozen };
 }
 
 void ExclusionChecks::step(const uint32_t frame)
 {
-  for (const Subject* subject : { &m_open, &m_covered, &m_tilted, &m_localOpen, &m_local })
+  for (const Subject* subject : { &m_open, &m_covered, &m_tilted, &m_sheltered, &m_localOpen, &m_local })
   {
     subject->system->advance(STEP);
   }
@@ -174,7 +183,7 @@ void ExclusionChecks::step(const uint32_t frame)
 
   if (frame == FALLING_REQUEST)
   {
-    for (const Subject* subject : { &m_open, &m_covered, &m_tilted, &m_localOpen, &m_local })
+    for (const Subject* subject : { &m_open, &m_covered, &m_tilted, &m_sheltered, &m_localOpen, &m_local })
     {
       subject->system->requestReadback();
     }
@@ -212,8 +221,8 @@ void ExclusionChecks::stepFrozen(const uint32_t frame)
 
 void ExclusionChecks::submit(vke::Renderer3D& renderer3D) const
 {
-  for (const Subject* subject : { &m_open, &m_covered, &m_tilted, &m_prewarmedOpen, &m_prewarmed, &m_localOpen,
-                                  &m_local, &m_frozen })
+  for (const Subject* subject : { &m_open, &m_covered, &m_tilted, &m_sheltered, &m_prewarmedOpen, &m_prewarmed,
+                                  &m_localOpen, &m_local, &m_frozen })
   {
     renderer3D.renderParticleSystem(subject->system, subject->model);
   }
@@ -234,8 +243,8 @@ void ExclusionChecks::checkFalling() const
 {
   bool read = true;
 
-  for (const Subject* subject : { &m_open, &m_covered, &m_tilted, &m_prewarmedOpen, &m_prewarmed, &m_localOpen,
-                                  &m_local })
+  for (const Subject* subject : { &m_open, &m_covered, &m_tilted, &m_sheltered, &m_prewarmedOpen, &m_prewarmed,
+                                  &m_localOpen, &m_local })
   {
     read = read && subject->readbacks.size() == 1 && !subject->readbacks[0].empty();
   }
@@ -262,6 +271,8 @@ void ExclusionChecks::checkFalling() const
          counts(open.size(), covered.size()));
   expectKeptOut("a rotated box keeps them out", countInside(open, tiltedRoom(), world),
                 countInside(m_tilted.readbacks[0], tiltedRoom(), world));
+  expectKeptOut("a sheet thinner than a step stops what falls on it", countUnderRoom(open),
+                countUnderRoom(m_sheltered.readbacks[0]));
   expectKeptOut("a prewarm leaves none in the room", countInside(prewarmedOpen, room(), world),
                 countInside(prewarmed, room(), world));
   expectKeptOut("nor any its catch-up carried through", countUnderRoom(prewarmedOpen), countUnderRoom(prewarmed));

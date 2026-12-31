@@ -115,8 +115,8 @@ namespace vke {
     const glm::vec3 halfStep = (b - a) * 0.5f;
     glm::vec3 extent = glm::abs(halfStep);
 
-    // Separating axes: the box's faces, then its edges crossed with the segment
-    if (glm::any(glm::greaterThan(glm::abs(middle), 0.5f + extent)))
+    // Separating axes: the box's faces, then its edges crossed with the segment. A NaN is no overlap.
+    if (!glm::all(glm::lessThanEqual(glm::abs(middle), 0.5f + extent)))
     {
       return false;
     }
@@ -126,6 +126,6 @@ namespace vke {
     const glm::vec3 separation = glm::abs(glm::cross(middle, halfStep));
     const glm::vec3 reach = 0.5f * glm::vec3(extent.y + extent.z, extent.x + extent.z, extent.x + extent.y);
 
-    return !glm::any(glm::greaterThan(separation, reach));
+    return glm::all(glm::lessThanEqual(separation, reach));
   }
 }

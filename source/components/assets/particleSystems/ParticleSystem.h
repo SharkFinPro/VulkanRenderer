@@ -69,8 +69,9 @@ namespace vke {
     // Boxes in world space the particles do not enter, at most MAX_PARTICLE_EXCLUSION_VOLUMES; empty removes them.
     // Validates first (std::invalid_argument, the system unchanged). They hold from the next simulated step, also for
     // the particles already alive, and are kept over restart and setDescription. A particle whose path enters a box
-    // dies, so thin boxes stop particles too. Only particle centers are tested: make a box larger by half a sprite. In
-    // local space the path is taken under the step's model.
+    // dies, so thin boxes stop particles too. Only the particle's own motion counts as its path: a box, or the model of
+    // a local space system, that moves farther in a step than the box is thick can pass over a particle. Only particle
+    // centers are tested: make a box larger by half a sprite.
     void setExclusionVolumes(std::span<const ParticleExclusionVolume> volumes);
 
     [[nodiscard]] std::span<const ParticleExclusionVolume> getExclusionVolumes() const;

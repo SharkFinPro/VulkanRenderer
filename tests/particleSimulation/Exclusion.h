@@ -15,8 +15,9 @@ namespace vke {
 }
 
 // GPU checks of exclusion volumes through readbacks: snow falling from a wide box over a room leaves no particle in the
-// room or under it, while the same seed without volumes puts some there; a prewarm, a rotated box and a local space
-// system under a turned model; volumes set on a frozen system kill what is inside; removing them lets particles back.
+// room or under it, while the same seed without volumes puts some there; a sheet thinner than a step's fall, a prewarm,
+// a rotated box and a local space system under a turned model; volumes set on a frozen system kill what is inside;
+// removing them lets particles back.
 class ExclusionChecks {
 public:
   explicit ExclusionChecks(vke::AssetManager& assets);
@@ -38,6 +39,7 @@ private:
   Subject m_open;
   Subject m_covered;
   Subject m_tilted;
+  Subject m_sheltered;
   Subject m_prewarmedOpen;
   Subject m_prewarmed;
   Subject m_localOpen;

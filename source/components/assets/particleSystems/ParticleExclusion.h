@@ -27,7 +27,8 @@ namespace vke {
   // Throws std::invalid_argument listing every problem (joined with "; ") when there is any.
   void validateParticleExclusionVolumes(std::span<const ParticleExclusionVolume> volumes);
 
-  // From world space to the unit box [-0.5, 0.5]^3, in double precision so boxes far from the origin stay exact
+  // From world space to the unit box [-0.5, 0.5]^3. In double precision, so that far from the origin the inverse adds no
+  // error to that of the particles' own float positions
   [[nodiscard]] glm::dmat4 particleExclusionFromWorld(const ParticleExclusionVolume& volume);
 
   // Whether the segment from from to to, taken into box space by boxFromParticle, touches the unit box. Mirrors
