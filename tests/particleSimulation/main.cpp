@@ -6,6 +6,7 @@
 #include "FogScene.h"
 #include "Motion.h"
 #include "Profile.h"
+#include "RoomScene.h"
 #include "Sort.h"
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/particleSystems/ParticleEmitterClock.h>
@@ -28,6 +29,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #ifdef _MSC_VER
@@ -617,6 +619,9 @@ namespace {
   struct Options {
     bool raster = false;
     bool fogCheck = false;
+    bool room = false;
+    bool roomInside = false;
+    bool noVolumes = false;
     uint32_t profileFrames = 0; // 0: the scripted checks
   };
 
@@ -634,21 +639,37 @@ namespace {
     return static_cast<uint32_t>(value);
   }
 
+  // Sets the option a flag without a value names; false for any other argument
+  bool takeOption(const char* argument,
+                  Options& options)
+  {
+    const std::pair<const char*, bool*> switches[] {
+      { "--raster", &options.raster },
+      { "--fog-check", &options.fogCheck },
+      { "--room", &options.room },
+      { "--room-inside", &options.roomInside },
+      { "--no-volumes", &options.noVolumes }
+    };
+
+    for (const auto& [name, value] : switches)
+    {
+      if (std::strcmp(argument, name) == 0)
+      {
+        *value = true;
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   bool parseArguments(const int argc,
                       char** argv,
                       Options& options)
   {
     for (int i = 1; i < argc; ++i)
     {
-      if (std::strcmp(argv[i], "--raster") == 0)
-      {
-        options.raster = true;
-      }
-      else if (std::strcmp(argv[i], "--fog-check") == 0)
-      {
-        options.fogCheck = true;
-      }
-      else if (std::strcmp(argv[i], "--profile") == 0 && i + 1 < argc)
+      if (std::strcmp(argv[i], "--profile") == 0 && i + 1 < argc)
       {
         options.profileFrames = parseFrameCount(argv[++i]);
 
@@ -657,7 +678,7 @@ namespace {
           return false;
         }
       }
-      else
+      else if (!takeOption(argv[i], options))
       {
         return false;
       }
@@ -667,8 +688,9 @@ namespace {
   }
 }
 
-// --raster turns ray tracing off; --profile N measures N frames of 100,000 live particles instead of the checks, and
-// --fog-check shows the still scene of FogScene.h instead
+// --raster turns ray tracing off; --profile N measures N frames of 100,000 live particles instead of the checks,
+// --fog-check shows the still scene of FogScene.h instead, and --room or --room-inside that of RoomScene.h, without its
+// exclusion volume when --no-volumes is given
 int main(int argc,
          char** argv)
 {
@@ -678,7 +700,8 @@ int main(int argc,
 
   if (!parseArguments(argc, argv, options))
   {
-    std::cerr << "Usage: particleSimulation [--raster] [--profile N | --fog-check]\n";
+    std::cerr << "Usage: particleSimulation [--raster] [--profile N | --fog-check | --room | --room-inside]"
+                 " [--no-volumes]\n";
     return EXIT_FAILURE;
   }
 
@@ -696,6 +719,12 @@ int main(int argc,
     if (options.fogCheck)
     {
       runFogScene(options.raster);
+      return EXIT_SUCCESS;
+    }
+
+    if (options.room || options.roomInside)
+    {
+      runRoomScene(options.raster, options.roomInside, !options.noVolumes);
       return EXIT_SUCCESS;
     }
 
