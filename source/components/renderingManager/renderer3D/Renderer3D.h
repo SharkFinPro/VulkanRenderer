@@ -94,7 +94,7 @@ namespace vke {
     // directional lights' cascades with their lists, and the picking lists are built once against the view at pickingView.
     // The lists are culled against the view they are drawn from (see the member comments), so the lights must already be
     // submitted. A view's lists, and the picking lists, leave out the submissions whose view mask does not include the
-    // view; the shadow lists and the TLAS's shadow bit take every submission.
+    // view; the shadow lists and the TLAS's light bits go by each light's mask (shadowsLight).
     // Everything is written before the first pass records, since the buffers must not be replaced afterwards. Call once
     // per frame, after the frame's command buffer slot is known to be free and before the first pass that draws objects.
     // views is not empty. When rayTraced (which shadows with rays, the fog too) no view has a cascade fitted or a
@@ -286,7 +286,7 @@ namespace vke {
 
     [[nodiscard]] std::shared_ptr<MousePicker> getMousePicker() const;
 
-    // Drawn only in the views viewMask includes (also picked and outlined only there); it casts shadows into every view.
+    // Drawn only in the views viewMask includes (also picked and outlined only there); it casts shadows by the lights' view masks.
     // A null mousePicked submits it without a flag, not pickable by it.
     // pipelineType is one of bumpyCurtain, crosses, curtain, cubeMap, ellipticalDots, magnifyWhirlMosaic,
     // noisyEllipticalDots, object, texturedPlane or snake (isObjectPipeline); any other throws std::invalid_argument.
@@ -414,7 +414,7 @@ namespace vke {
     // pass, or traced (every displayed chunk, off-screen ones included) with ray tracing on. Chunks outside the view each list is drawn from are
     // skipped. A non-null mousePicked makes the surface pickable and is set as renderObject's flag is, reporting a frame
     // rendered a few frames earlier; read the outcome through getPickResult(). Without a flag the surface is not
-    // pickable. Drawn only in the views viewMask includes; it casts shadows into every view.
+    // pickable. Drawn only in the views viewMask includes; it casts shadows by the lights' view masks.
     void renderVolumeSurface(const std::shared_ptr<VolumeSurface>& surface,
                              const glm::mat4& modelMatrix,
                              bool* mousePicked = nullptr,
@@ -715,7 +715,7 @@ namespace vke {
     };
 
     // The filter and the view the list is for: a draw whose mask does not include the view is left out. The shadow
-    // filter ignores the view, as shadows do.
+    // filter takes a light's mask as the view (shadowsLight).
     struct VolumeSelection {
       VolumeFilter filter = VolumeFilter::all;
       ViewMask view;

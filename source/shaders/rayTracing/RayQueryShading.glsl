@@ -35,6 +35,8 @@ layout(constant_id = 2) const bool hasVolume = false;
 layout(constant_id = 3) const bool hasManyLights = false;
 layout(constant_id = 4) const bool hasTwoSided = false;
 layout(constant_id = 5) const bool hasAlphaCutouts = false;
+layout(constant_id = 6) const bool hasMaskedLights = false;
+#define VKE_MASKED_LIGHTS hasMaskedLights
 
 layout(binding = 0, set = 0) uniform accelerationStructureEXT tlas;
 

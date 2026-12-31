@@ -4,6 +4,7 @@
 #include "source/components/renderingManager/ViewMask.h"
 #include "source/components/renderingManager/renderer3D/DrawRun.h"
 #include "source/components/renderingManager/renderer3D/RayViewClasses.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -169,6 +171,156 @@ namespace {
     return masks;
   }
 
+  std::string readSource(const std::filesystem::path& path)
+  {
+    std::ifstream file(path);
+    std::stringstream contents;
+    contents << file.rdbuf();
+
+    return contents.str();
+  }
+
+  bool containsAny(const std::string& text,
+                   const std::vector<std::string>& tokens)
+  {
+    return std::ranges::any_of(tokens, [&text](const std::string& token) {
+      return text.find(token) != std::string::npos;
+    });
+  }
+
+  // The block opened by the first brace after from
+  std::string bracedAfter(const std::string& source,
+                          const size_t from)
+  {
+    const size_t start = source.find('{', from);
+    int depth = 0;
+
+    for (size_t at = start; at < source.size(); ++at)
+    {
+      depth += source[at] == '{' ? 1 : (source[at] == '}' ? -1 : 0);
+
+      if (depth == 0)
+      {
+        return source.substr(start, at - start + 1);
+      }
+    }
+
+    return {};
+  }
+
+  bool isLightLoop(const std::string& header)
+  {
+    return containsAny(header, { "< numPointLights", "< numSpotLights", "< numDirectionalLights", "nextLight(",
+                                 "nextHitLight(", "popLight(" });
+  }
+
+  // Adds a call of each function whose own body holds one of the tokens. A function starts in the first column
+  // with its return type and name.
+  void addFilteringFunctions(const std::vector<std::string>& sources,
+                             std::vector<std::string>& filters)
+  {
+    const std::regex definition(R"((?:^|\n)\w+ (\w+)\([^;{]*\)\s*\{)");
+    std::vector<std::string> calls;
+
+    for (const std::string& source : sources)
+    {
+      for (std::sregex_iterator it(source.begin(), source.end(), definition), end; it != end; ++it)
+      {
+        const std::string name = (*it)[1].str();
+        const size_t from = static_cast<size_t>(it->position(0));
+
+        if (name != "main" && containsAny(bracedAfter(source, from), filters))
+        {
+          calls.push_back(name + "(");
+        }
+      }
+    }
+
+    filters.insert(filters.end(), calls.begin(), calls.end());
+  }
+
+  // The slots no view holds are in every mask made with without(), and must not make views out of them
+  void checkLiveViews()
+  {
+    const ViewMask main = ViewMask::fromSlot(0);
+    const ViewMask preview = ViewMask::fromSlot(1);
+    const ViewMask live = main | preview;
+    const ViewMask previewLight = ViewMask::all().without(main);
+    const ViewMask mainObject = ViewMask::all().without(preview);
+
+    check(!vke::shadowsLight(mainObject, vke::shadowMaskOf(previewLight, live)),
+          "a caster hidden from the light's only live view does not shadow it");
+    check(vke::shadowsLight(ViewMask::all(), vke::shadowMaskOf(previewLight, live)), "a default caster does");
+    check(vke::shadowMaskOf(ViewMask::all(), live) == ViewMask::all(), "the default light mask is kept");
+    check(vke::tracedShadowMask(previewLight, live, preview) == preview, "a traced light goes by its live views");
+    check(!vke::tracedShadowMask(previewLight, live, main).has_value(),
+          "a light of no rendered view takes no light class");
+  }
+
+  void checkSlotAndVolumeShadows()
+  {
+    const ViewMask main = ViewMask::fromSlot(0);
+    const std::vector<ViewMask> casters { main, ViewMask::fromSlot(1) };
+
+    check(vke::slotShadowsLight(casters, 0, main) && !vke::slotShadowsLight(casters, 1, main),
+          "a slot shadows a light by its caster's mask");
+    check(vke::slotShadowsLight({}, 0, ViewMask::all()), "and by no mask for the default light");
+    check(vke::volumeShadowsLight(true, main, main), "a volume surface shadows a light of its view");
+    check(!vke::volumeShadowsLight(true, casters[1], main), "and no other masked light");
+    check(!vke::volumeShadowsLight(false, main, main), "nor any when it casts no shadows");
+  }
+
+  // Every shader loop over lights leaves out those of other views: by its walk, by a test of its own, or by the
+  // function it calls for each light
+  void checkLightLoops()
+  {
+    const std::filesystem::path shaders = std::filesystem::path(VKE_RAY_TRACING_SHADERS).parent_path();
+    std::vector<std::string> sources;
+
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(shaders))
+    {
+      const std::string extension = entry.path().extension().string();
+
+      if (entry.is_regular_file() && extension != ".md")
+      {
+        sources.push_back(readSource(entry.path()));
+      }
+    }
+
+    std::vector<std::string> filters { "lightsView(", "litAtHit(", "VKE_FOLIAGE_LIT(" };
+    addFilteringFunctions(sources, filters);
+
+    int loops = 0;
+    int unfiltered = 0;
+
+    for (const std::string& source : sources)
+    {
+      for (size_t at = source.find("for ("); at != std::string::npos; at = source.find("for (", at + 1))
+      {
+        const std::string header = source.substr(at, source.find('\n', at) - at);
+
+        // The walks' usage comments show their loops
+        const bool commented = source.substr(source.rfind('\n', at) + 1, 2) == "//";
+
+        if (commented || !isLightLoop(header))
+        {
+          continue;
+        }
+
+        ++loops;
+
+        if (header.find("nextLight(") == std::string::npos && !containsAny(bracedAfter(source, at), filters))
+        {
+          ++unfiltered;
+          std::cout << "unfiltered: " << header << '\n';
+        }
+      }
+    }
+
+    check(loops > 30, "the light loops are found");
+    check(unfiltered == 0, "every light loop filters by view");
+  }
+
   void checkDefaultClasses()
   {
     vke::RayViewClasses classes;
@@ -304,6 +456,18 @@ namespace {
           "seven view classes leave only bit 7");
   }
 
+  void checkMaskedShadowRays()
+  {
+    vke::RayViewClasses classes;
+
+    const std::vector<ViewMask> views = slotMasks(2);
+    const std::vector<ViewMask> defaults { ViewMask::all() };
+
+    check(classes.assign(views, views, defaults) && !classes.hasMaskedShadowRays(), "default lights trace with bit 7");
+    check(classes.assign(views, views, std::vector<ViewMask> { views[0] }) && classes.hasMaskedShadowRays(),
+          "a light with a class of its own does not");
+  }
+
   void checkConstants()
   {
     check((vke::s_shadowCasterInstanceMask & vke::s_allViewClassesMask) == 0u, "the shadow bit is not a view class bit");
@@ -311,20 +475,23 @@ namespace {
     check(vke::s_viewClassCount == 7u, "seven view classes");
   }
 
-  // The shaders trace shadow rays with the light's own cull mask
+  // The shaders trace every shadow ray with the light's own cull mask
   void checkShadowRays()
   {
     for (const char* name : { "ShadowRay.glsl", "volume.rchit" })
     {
-      std::ifstream file(std::filesystem::path(VKE_RAY_TRACING_SHADERS) / name);
-      std::stringstream contents;
-      contents << file.rdbuf();
+      const std::string source = readSource(std::filesystem::path(VKE_RAY_TRACING_SHADERS) / name);
+      const std::string trace = name == std::string("volume.rchit") ? "traceRayEXT(" : "rayQueryInitializeEXT(";
+      int rays = 0;
 
-      const std::string source = contents.str();
-      const size_t query = source.find(name == std::string("volume.rchit") ? "traceRayEXT(" : "rayQueryInitializeEXT(");
-      const std::string call = query == std::string::npos ? "" : source.substr(query, source.find(';', query) - query);
+      for (size_t at = source.find(trace); at != std::string::npos; at = source.find(trace, at + 1))
+      {
+        ++rays;
+        check(source.substr(at, source.find(';', at) - at).find("cullMask,") != std::string::npos,
+              "a shadow ray carries the light's cull mask");
+      }
 
-      check(call.find("cullMask,") != std::string::npos, "a shadow ray carries the light's cull mask");
+      check(rays > 0, "the shadow rays are found");
     }
   }
 
@@ -336,6 +503,9 @@ int main()
   checkChooseSlot();
   checkDrawLists();
   checkShadowRule();
+  checkLiveViews();
+  checkSlotAndVolumeShadows();
+  checkLightLoops();
   checkDefaultClasses();
   checkSeparateClasses();
   checkSharedClass();
@@ -343,6 +513,7 @@ int main()
   checkDefaultLights();
   checkLightClasses();
   checkTooManyLightClasses();
+  checkMaskedShadowRays();
   checkConstants();
   checkShadowRays();
 

@@ -110,7 +110,7 @@ vec3 shadePointLight(int i, Surface surface)
   {
     lit = shadowMapOf(pointLights[i].shadowMapIndex) != noShadowsIndex &&
           isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
-          ? litFraction(surface, shadowCullMaskOf(pointLights[i].shadowMapIndex), L, lightDist)
+          ? litFraction(surface, hitShadowCullMask(pointLights[i].shadowMapIndex), L, lightDist)
           : 1.0;
   }
 
@@ -164,7 +164,7 @@ vec3 shadeSpotLight(int i, Surface surface)
 
   const float lit = shadowMapOf(spotLights[i].shadowMapIndex) != noShadowsIndex &&
                     isShadowWorthTesting(attenuation, lightColor, diffuse, specular)
-                    ? litFraction(surface, shadowCullMaskOf(spotLights[i].shadowMapIndex), L, lightDist)
+                    ? litFraction(surface, hitShadowCullMask(spotLights[i].shadowMapIndex), L, lightDist)
                     : 1.0;
 
   if (lit > 0.0)
@@ -365,7 +365,7 @@ vec3 shadeDirectionalLights(vec3 result, Surface surface)
     if (facesDirectionalLight(surface.normal, direction))
     {
       lit = shadowMapOf(directionalLights[i].shadowMapIndex) != noShadowsIndex
-            ? litFractionAlongDirection(surface, shadowCullMaskOf(directionalLights[i].shadowMapIndex), -direction)
+            ? litFractionAlongDirection(surface, hitShadowCullMask(directionalLights[i].shadowMapIndex), -direction)
             : 1.0;
     }
 

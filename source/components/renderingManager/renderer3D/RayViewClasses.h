@@ -103,6 +103,12 @@ namespace vke {
         : m_lightCullMasks[static_cast<size_t>(found - m_lightMasks.begin())];
     }
 
+    // Whether some light of those assign was given traces its shadow rays with another mask than bit 7
+    [[nodiscard]] bool hasMaskedShadowRays() const
+    {
+      return std::ranges::any_of(m_lightCullMasks, [](const uint32_t mask) { return mask != s_shadowCasterInstanceMask; });
+    }
+
     [[nodiscard]] RayInstanceBits getInstanceBits() const
     {
       return {

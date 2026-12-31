@@ -269,6 +269,7 @@ namespace {
   void writeShadowCullMasks(Uniform* entries,
                             const std::vector<std::shared_ptr<vke::Light>>& lights,
                             const std::span<const vke::ViewMask> viewMasks,
+                            const vke::ViewMask liveViews,
                             const vke::ShadowMapAssignment& shadows,
                             const vke::RayViewClasses& classes)
   {
@@ -282,7 +283,7 @@ namespace {
       const int32_t map = shadows.mapOf[i];
       const int32_t unmapped = std::get<Uniform>(lights[i]->getUniform()).shadowMapIndex;
 
-      const uint32_t cullMask = classes.getShadowCullMask(viewMasks[i]);
+      const uint32_t cullMask = classes.getShadowCullMask(vke::shadowMaskOf(viewMasks[i], liveViews));
       entries[i].shadowMapIndex = vke::packShadowIndex(map >= 0 ? map : unmapped, cullMask);
     }
   }
@@ -699,14 +700,25 @@ namespace vke {
     m_lightMetadataUniform->update(currentFrame, &metadata, offsetof(LightMetadataUniform, pointLightCull));
   }
 
+  bool LightingManager::leavesLightOut(const ViewMask view) const
+  {
+    return std::ranges::any_of(std::array { &m_pointLights, &m_spotLights, &m_directionalLights },
+      [view](const LightShadows* shadows) {
+        return std::ranges::any_of(shadows->viewMasks, [view](const ViewMask mask) { return !mask.includes(view); });
+      });
+  }
+
   void LightingManager::appendShadowViewMasks(std::vector<ViewMask>& viewMasks) const
   {
-    const auto append = [&viewMasks](const std::vector<std::shared_ptr<Light>>& lights, const LightShadows& shadows) {
+    const auto append = [this, &viewMasks](const std::vector<std::shared_ptr<Light>>& lights,
+                                           const LightShadows& shadows) {
       for (size_t i = 0; i < lights.size(); ++i)
       {
-        if (lights[i]->castsShadows())
+        const auto mask = tracedShadowMask(shadows.viewMasks[i], m_liveViews, m_renderedViews);
+
+        if (lights[i]->castsShadows() && mask)
         {
-          viewMasks.push_back(shadows.viewMasks[i]);
+          viewMasks.push_back(*mask);
         }
       }
     };
@@ -724,11 +736,11 @@ namespace vke {
     LightBuffers& buffers = m_lightBuffers[currentFrame];
 
     writeShadowCullMasks(buffers.pointLights.data<PointLightUniform>(), m_pointLightsToRender, m_pointLights.viewMasks,
-                         m_pointLights.maps, classes);
+                         m_liveViews, m_pointLights.maps, classes);
     writeShadowCullMasks(buffers.spotLights.data<SpotLightUniform>(), m_spotLightsToRender, m_spotLights.viewMasks,
-                         m_spotLights.maps, classes);
+                         m_liveViews, m_spotLights.maps, classes);
     writeShadowCullMasks(buffers.directionalLights.data<DirectionalLightUniform>(), m_directionalLightsToRender,
-                         m_directionalLights.viewMasks, m_directionalLights.maps, classes);
+                         m_directionalLights.viewMasks, m_liveViews, m_directionalLights.maps, classes);
   }
 
   void LightingManager::writeLightTileDescriptor(const uint32_t currentFrame) const
@@ -905,7 +917,7 @@ namespace vke {
   {
     const LightShadows& shadows = shadowsOfType(type);
 
-    return shadows.viewMasks[shadows.maps.lightOf[map]];
+    return shadowMaskOf(shadows.viewMasks[shadows.maps.lightOf[map]], m_liveViews);
   }
 
   bool LightingManager::hasMaskedShadows() const

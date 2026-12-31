@@ -741,7 +741,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   only its lights and a tile walk tests nothing.
 - A caster shadows a light when the two masks share a view, and every caster shadows a light that keeps the default
   mask (`shadowsLight`, `ViewMask.h`): an object left out of a view still casts its shadow there, while a light that
-  leaves a view out is not shadowed by what only that view draws. An object's mask here is that of all its scene
+  leaves a view out is not shadowed by what only that view draws. Only the slots of live views count (`shadowMaskOf`):
+  the others are in every mask made with `without()`. An object's mask here is that of all its scene
   submissions together. The point and spot lists, shared by the views, and the directional cascade lists and caster
   bounds, per view, apply it; a view a directional light does not light fits no cascades for it. A light in no
   rendered view takes no shadow map, and a view a light does not light does not count toward its
@@ -757,7 +758,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   index). Foliage and the cloud are seen by every class. Views past the 7th class share the last bit, so they see each
   other's submissions, with one warning.
 - Light classes take bits from 7 down and follow the shadow rule above: light masks that the same submissions shadow
-  share a class. Class 0, bit 7 (`s_shadowCasterInstanceMask`), is shadowed by every caster, so with default light masks
+  share a class. A light of no rendered view takes none (`tracedShadowMask`). Class 0, bit 7 (`s_shadowCasterInstanceMask`), is shadowed by every caster, so with default light masks
   it is the only one. A caster's instance has the bits of the classes it shadows, and each light entry carries its
   class's bit as the cull mask of its shadow rays (`packShadowIndex`, `shadowCullMaskOf`), which
   `LightingManager::setShadowCullMasks` writes. When the view classes leave no bit for a light class, its lights use
@@ -1027,7 +1028,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   smaller than the hit shaders, so the GPU runs many more threads at once. It writes the same color and depth images
   (general layout, compute writes), so everything after is unchanged, and its span is also named "Trace".
 - What a frame needs beyond opaque objects is a set of specialization constants (`RayQueryFeatures`: glass, foliage,
-  volume surfaces, more lights than cull entries, two-sided objects, alpha cutouts). `PipelineManager` creates a
+  volume surfaces, more lights than cull entries, two-sided objects, alpha cutouts, masked lights: a light left out of
+  the view or with a shadow cull mask of its own, without which no hit tests a view mask). `PipelineManager` creates a
   pipeline for each combination when a frame first uses it, so the rest, the ray stack included, is compiled out.
 - The first surface of a pixel comes from the view's [G-buffer](#g-buffer), recorded before the dispatch: `object`
   surfaces, through `gbufferObjectTraced`, which also writes the reflectivity into the specular image's alpha, and

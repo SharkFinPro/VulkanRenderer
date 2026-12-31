@@ -35,7 +35,8 @@ namespace vke {
     // A submission's slot is its index in these, and its entry in the object table
     [[nodiscard]] std::span<RenderObject* const> getObjects() const { return m_objects; }
     [[nodiscard]] std::span<const PipelineType> getPipelineTypes() const { return m_pipelineTypes; }
-    // The views the submission is drawn, picked and outlined in. Shadows ignore it (getInScene decides them).
+    // The views the submission is drawn, picked and outlined in. Shadows go by getInScene and each
+    // light's mask (shadowsLight).
     [[nodiscard]] std::span<const ViewMask> getViewMasks() const { return m_viewMasks; }
     // The index of the submission's resolved pipeline parameters in getParameters
     [[nodiscard]] std::span<const uint32_t> getParameterIndices() const { return m_parameterIndices; }

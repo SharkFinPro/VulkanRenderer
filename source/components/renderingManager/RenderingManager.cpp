@@ -2011,7 +2011,26 @@ namespace vke {
       });
     }
 
+    ViewMask liveViews = ViewMask::none();
+    ViewMask renderedViews = ViewMask::none();
+
+    for (const auto& view : m_views)
+    {
+      liveViews |= view->getViewMask();
+    }
+
+    for (const RenderInfo& info : m_viewInfos)
+    {
+      renderedViews |= info.viewMask;
+    }
+
+    lightingManager.setViews(liveViews, renderedViews);
     lightingManager.update(currentFrame, m_cameraViews, drawsShadowMaps(), keepsDirectionalShadowMaps());
+
+    for (RenderInfo& info : m_viewInfos)
+    {
+      info.lightsLeftOut = lightingManager.leavesLightOut(info.viewMask);
+    }
 
     if (m_rayTracingEnabled)
     {

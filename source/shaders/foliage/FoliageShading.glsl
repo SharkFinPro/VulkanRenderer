@@ -29,7 +29,7 @@ struct FoliagePoint {
 };
 
 #include "../rayTracing/HitLights.glsl"
-#define VKE_FOLIAGE_VIEW_MASK viewCamera.viewMask
+#define VKE_FOLIAGE_LIT(mask) litAtHit(mask)
 
 vec3 shadeFoliagePointLight(int i, FoliagePoint surface)
 {
@@ -89,7 +89,7 @@ layout(set = 1, binding = 3) uniform Camera {
 } camera;
 
 #define VKE_LIGHTING_SET 1
-#define VKE_FOLIAGE_VIEW_MASK camera.viewMask
+#define VKE_FOLIAGE_LIT(mask) lightsView(mask, camera.viewMask)
 #include "../common/LightWalk.glsl"
 
 vec3 positionalFoliageLighting(vec3 albedo, vec3 position)
@@ -120,7 +120,7 @@ vec3 foliageLighting(vec3 albedo, vec3 position)
 
   for (int i = 0; i < numDirectionalLights; i++)
   {
-    if (!lightsView(directionalLights[i].viewMask, VKE_FOLIAGE_VIEW_MASK))
+    if (!VKE_FOLIAGE_LIT(directionalLights[i].viewMask))
     {
       continue;
     }

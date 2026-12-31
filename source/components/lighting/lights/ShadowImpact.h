@@ -91,8 +91,7 @@ namespace vke {
   }
 
   // How much a point or spot light's shadows matter to the views it lights, the most to any of them; 0 when none can
-  // see them. A
-  // light with a range counts by its falloff summed over the range; one without (range 0) lights the whole picture, and
+  // see them. A light with a range counts by its falloff summed over the range; one without (range 0) lights the whole picture, and
   // its nearness only separates equal lights. Always finite and not negative; a NaN gives 0.
   [[nodiscard]] inline float shadowImpact(const float brightness,
                                           const float range,

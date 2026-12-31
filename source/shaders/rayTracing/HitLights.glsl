@@ -44,9 +44,20 @@ layout(set = 1, binding = 3) uniform ViewCamera {
   uint padding;
 } viewCamera;
 
+// An includer that knows when no light is left out of a view defines this, and the tests below compile away
+#ifndef VKE_MASKED_LIGHTS
+#define VKE_MASKED_LIGHTS true
+#endif
+
 bool litAtHit(uint lightViewMask)
 {
-  return lightsView(lightViewMask, viewCamera.viewMask);
+  return !VKE_MASKED_LIGHTS || lightsView(lightViewMask, viewCamera.viewMask);
+}
+
+// The cull mask of a shadow ray toward the light; without masked lights every one is bit 7 (s_shadowCasterInstanceMask)
+uint hitShadowCullMask(int shadowMapIndex)
+{
+  return VKE_MASKED_LIGHTS ? shadowCullMaskOf(shadowMapIndex) : 0x80u;
 }
 
 bool lightsFitCullEntries()

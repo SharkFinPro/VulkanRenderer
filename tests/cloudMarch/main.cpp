@@ -350,9 +350,9 @@ namespace {
 
     // The positional lights' helper, its use for point and spot lights, and the directional lights
     check(count(object, ": cloudTransmittance(surface.position, L, lightDist);") == 1 &&
-          count(object, "? litFraction(surface, shadowCullMaskOf(") == 2 &&
+          count(object, "? litFraction(surface, hitShadowCullMask(") == 2 &&
           count(object, ": cloudTransmittance(surface.position, toLight, 1.0e30);") == 1 &&
-          count(object, "? litFractionAlongDirection(surface, shadowCullMaskOf(") == 1 &&
+          count(object, "? litFractionAlongDirection(surface, hitShadowCullMask(") == 1 &&
           contains(readShader("object.rchit"), "#include \"HitShading.glsl\""),
           "objects take the cloud's shadow from every kind of light");
     check(count(volume, "return cloudTransmittance(fragPos, normalize(toLight), length(toLight));") == 1 &&

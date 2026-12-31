@@ -282,6 +282,14 @@ namespace {
       }
     }
 
+    const Layout hit = parseLayout(readFile(VKE_HIT_LIGHTS_GLSL), "uniform ViewCamera {");
+
+    if (hit.fields != camera.fields || hit.size != camera.size)
+    {
+      std::cerr << "FAIL: the camera block of the hit shaders does not match\n";
+      ++failures;
+    }
+
     // The lighting set's binding of the light tile buffer (LightingManager.cpp)
     if (readFile(VKE_LIGHT_WALK_GLSL).find("#define VKE_LIGHT_TILE_BINDING 11\n") == std::string::npos)
     {
@@ -341,7 +349,7 @@ int main()
                        checkMetadataDeclarations() +
                        checkViewDeclarations() + checkCullCount();
 
-  std::cout << 14 - failures << "/14 light layouts match\n";
+  std::cout << 15 - failures << "/15 light layouts match\n";
 
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -1015,7 +1015,7 @@ namespace vke {
                              const ViewMask lightMask) const
   {
     // The masks are only gathered while a light leaves a view out
-    return lightMask == ViewMask::all() || shadowsLight(m_casterViewMasks[slot], lightMask);
+    return slotShadowsLight(m_casterViewMasks, slot, lightMask);
   }
 
   uint32_t Renderer3D::buildPickLists(std::span<uint32_t> drawSlots,
@@ -1149,7 +1149,7 @@ namespace vke {
     {
       case VolumeFilter::castsShadows:
         // The view here is the light's mask
-        return draw.surface->castsShadows() && shadowsLight(draw.viewMask, selection.view);
+        return volumeShadowsLight(draw.surface->castsShadows(), draw.viewMask, selection.view);
       case VolumeFilter::pickable:
         return draw.pickId != 0 && draw.viewMask.includes(selection.view);
       case VolumeFilter::all:
@@ -2244,7 +2244,8 @@ namespace vke {
     });
 
     return reachableRayQueryFeatures(renderInfo.rayFeatures, m_viewClassesExact, tracedGlass,
-                                     !m_volumeSurfacesToRender.empty(), tracedTwoSided);
+                                     !m_volumeSurfacesToRender.empty(), tracedTwoSided,
+                                     renderInfo.lightsLeftOut || m_rayViewClasses.hasMaskedShadowRays());
   }
 
   RayTracedChoice Renderer3D::chooseViewRayTracedPath(const RayTracedPath requested,

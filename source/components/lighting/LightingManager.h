@@ -132,7 +132,18 @@ namespace vke {
     // cull entry (s_lightCulls).
     void prepareLightHierarchy(uint32_t currentFrame);
 
-    // The masks of the submitted lights that cast shadows, one each, appended to viewMasks
+    // The slots of the views that exist, and of those rendered this frame; before update
+    void setViews(const ViewMask live,
+                  const ViewMask rendered)
+    {
+      m_liveViews = live;
+      m_renderedViews = rendered;
+    }
+
+    // Whether some submitted light does not light the view
+    [[nodiscard]] bool leavesLightOut(ViewMask view) const;
+
+    // The masks that the submitted lights cast shadows with in the rendered views, one each, appended to viewMasks
     void appendShadowViewMasks(std::vector<ViewMask>& viewMasks) const;
 
     // For a ray traced frame: writes the cull mask of each light's shadow rays into the frame's entries. Call after
@@ -158,7 +169,8 @@ namespace vke {
     void sampleShadowMapsInCompute();
 
     // Records the camera block the lighting shaders read into the frame's buffer: the view's position, its mask, which
-    // says what lights it, and where its light tile data starts (getLightTileBuffers), which only a view prepareLightTiles was given reads. Once per view,
+    // says what lights it, and where its light tile data starts (getLightTileBuffers), which only a view
+    // prepareLightTiles was given reads. Once per view,
     // with the barriers Renderer3D::recordViewUniforms issues around it.
     void recordViewUniforms(const CommandBuffer& commandBuffer,
                             uint32_t currentFrame,
@@ -272,6 +284,10 @@ namespace vke {
       // The mask of each submitted light of the type, in submission order
       std::vector<ViewMask> viewMasks {};
     };
+
+    // The view slots setViews gave
+    ViewMask m_liveViews;
+    ViewMask m_renderedViews;
 
     LightShadows m_pointLights;
     LightShadows m_spotLights;
