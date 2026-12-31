@@ -9,6 +9,7 @@
 #include "PipelineParameters.h"
 #include "SubmittedObjects.h"
 #include "RayQueryShading.h"
+#include "SlotChanges.h"
 #include "components/assets/particleSystems/ParticleSystemSubmission.h"
 #include "components/lighting/lights/DirectionalShadow.h"
 #include "components/logicalDevice/DeviceObject.h"
@@ -569,6 +570,10 @@ namespace vke {
     // Scratch for ordering the scene pass's volume chunk runs front to back
     std::vector<std::pair<float, DrawRun>> m_runOrderScratch;
 
+    // The slot vectors keep the submissions' values between frames, and a slot's are computed again only when
+    // m_slotChanges says so; the outlines' are appended to the keys and bounds every frame.
+    SlotChanges m_slotChanges;
+
     // By object table slot (submissions, then outlines): the world-space bounds of the slot's model
     std::vector<AABB> m_slotBounds;
 
@@ -582,7 +587,7 @@ namespace vke {
 
     std::vector<SlotKey> m_slotKeys;
 
-    // Scratch of writeObjectTable, by submission: what the workers found for the part this thread does after them
+    // By submission: what the workers found for the part this thread does after them
     std::vector<uint32_t> m_slotFlags;
     std::vector<AlphaCutout> m_slotCutouts;
     std::vector<float> m_slotLodScales;
@@ -620,9 +625,10 @@ namespace vke {
     // Rays hit what no view shows
     bool m_tracesObjects = false;
 
-    // Scratch: this frame's submitted objects drawn with an alpha cutout pipeline, sorted, which the outline mask
-    // cuts out the same way
+    // This frame's submitted objects drawn with an alpha cutout pipeline, sorted, which the outline mask cuts out the
+    // same way, and the m_slotChanges frame they were listed in
     std::vector<std::pair<const RenderObject*, AlphaCutout>> m_alphaCutoutObjects;
+    uint64_t m_cutoutsListedAt = 0;
 
     // Each outlined object with its value in the mask, which is its color's index plus one (zero is no outline), and the
     // views the outline is drawn in
@@ -696,6 +702,7 @@ namespace vke {
     };
 
     std::vector<uint32_t> m_slotsByModel;
+    uint64_t m_candidatesSortedAt = 0; // The m_slotChanges frame m_slotsByModel was sorted in
     std::vector<VolumeChunkRef> m_volumeChunkOrder;
 
     // Scratch of sortDrawCandidates: the last frame's order, the slots it placed, and the chunks beside their keys
@@ -872,31 +879,50 @@ namespace vke {
 
     void advanceFoliageTime(std::chrono::steady_clock::time_point now);
 
-    // Writes the object's table entry and records its key and world bounds, which are by slot. A previousEntry gets the
-    // matrix the object had in the frame before.
+    // The table copy a frame writes, and what it was last brought up to date in
+    struct TableCopy {
+      ObjectData* entries;
+      glm::mat4* previous; // Null unless the frame records velocity
+      uint64_t entriesWrittenAt;
+      uint64_t previousWrittenAt;
+    };
+
+    // The render submissions' slots: computes what changed and brings the frame's copy of the table up to date
+    void writeSubmissionSlots(uint32_t currentFrame,
+                              ObjectData* entries,
+                              glm::mat4* previous);
+
+    // One of them, which touches its object and its own slot alone, so slots of different objects are written at once.
+    // Returns whether the slot changed.
+    [[nodiscard]] bool writeSubmissionSlot(uint32_t slot,
+                                           const TableCopy& copy);
+
+    // Appends an outline's slot, writing its entry. A previousEntry gets the matrix the object had in the frame before.
     void writeObjectEntry(ObjectData& entry,
                           glm::mat4* previousEntry,
                           const RenderObject& object,
                           uint32_t pickId,
                           AlphaCutout cutout);
 
-    // The part of writeObjectEntry that touches the object and its own slot alone, so slots of different objects are
-    // filled at once. Returns the entry's flags.
-    [[nodiscard]] uint32_t fillObjectEntry(ObjectData& entry,
-                                           glm::mat4* previousEntry,
-                                           const RenderObject& object,
-                                           uint32_t pickId,
-                                           AlphaCutout cutout,
-                                           SlotKey& key,
-                                           AABB& bounds) const;
+    // The object's key and world bounds, and its texture scrolled to this frame. Returns the entry's flags.
+    [[nodiscard]] uint32_t computeSlot(const RenderObject& object,
+                                       AlphaCutout cutout,
+                                       SlotKey& key,
+                                       AABB& bounds) const;
 
-    // The rest of it, in slot order: the demand the slot's object makes and its place among the slots with levels.
+    // Fills m_alphaCutoutObjects, when a slot changed since it was filled
+    void listAlphaCutouts();
+
+    // What of a slot depends on order: the demand its object makes and its place among the slots with levels.
     // lodScaleSquared is lodScaleSquaredOf the object.
     void noteSlot(uint32_t slot,
                   const RenderObject& object,
                   uint32_t flags,
                   bool cutout,
                   float lodScaleSquared);
+
+    // Whether selectLevels has levels of the object's model to choose from
+    [[nodiscard]] bool hasLevelsToChoose(const RenderObject& object) const;
 
     // What selectLevels scales the object's levels by, or a negative value where it has none to choose from
     [[nodiscard]] float lodScaleSquaredOf(const RenderObject& object) const;
@@ -1052,6 +1078,10 @@ namespace vke {
 
     // Fills m_slotsByModel and m_volumeChunkOrder for this frame's submissions; before any list is built
     void sortDrawCandidates();
+
+    void sortSlotsByModel();
+
+    void sortVolumeChunks();
 
     [[nodiscard]] DrawItem makeDrawItem(uint32_t slot,
                                         bool byMaterial,

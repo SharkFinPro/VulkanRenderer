@@ -3,6 +3,7 @@
 
 #include "components/logicalDevice/DeviceObject.h"
 #include "utilities/LodSelection.h"
+#include "utilities/Revision.h"
 #include "utilities/TextureScroll.h"
 #include "utilities/TransformHistory.h"
 #include <glm/gtc/quaternion.hpp>
@@ -130,6 +131,10 @@ namespace vke {
     // application never sets it.
     [[nodiscard]] LodState& getLodState() const;
 
+    // Raised by each setter that changes what is drawn, for the renderer (Revision.h); setting an equal value is no
+    // change.
+    [[nodiscard]] uint64_t getRevision() const;
+
   protected:
     // Owns no Vulkan object itself: the material and the model are shut down on their own.
     void destroyVulkanObjects() override {}
@@ -156,6 +161,8 @@ namespace vke {
     float m_indexOfRefraction = 1.0f;
     bool m_twoSided = false;
     float m_alphaCutoff = 0.0f;
+
+    Revision m_revision;
 
     // Written by the renderer while it records, through the const object it is handed
     mutable TransformHistory m_transformHistory;

@@ -359,19 +359,21 @@ samples, 874 with 4 and 745 with 1, and its "Scene" span takes 0.50, 0.36 and 0.
   surfaces the scene pass draws.
 - Previous transforms: a view's previous unjittered view-projection is kept in the `MotionHistory` of its
   `VelocityTarget`, so it starts over (previous = current) when the target is made (velocity first wanted, or the view
-  resized) and after `View::resetMotionHistory()`. It reaches the
-  shaders in `RenderInfo::previousViewProjection`, uploaded per view with the scene camera. An object's previous model
-  matrix is kept on the `RenderObject` and the `VolumeSurface` (`TransformHistory`, written by the renderer), not in
-  `ObjectData`: `Renderer3D::updateSceneData` counts frames, and at an object's first submission in a frame its
-  history gives the matrix it was submitted with the frame before, or its current one when it is new or was not
-  submitted the frame before (a gap resets it, so an object that was off screen does not streak). The first
-  submission's matrix is what the next frame's previous comes from: a later submission of the same object in a frame
-  with the same matrix gets the same previous, and one with a different matrix has no history (its previous is its own
-  matrix). The previous models are a second storage buffer per frame in flight, by the same table slot, written only
-  in a frame some rendered view records velocity (`ObjectTable::reservePrevious`) and retired when a frame has no such
-  view (`ObjectTable::releasePrevious`), so a scene that wants no velocity holds none; they are made again at the next
-  want and kept while it lasts. The velocity set (set 2 of the velocity pipelines) binds them with the `VelocityCamera`
-  uniform. A view that needs no velocity leaves both alone.
+  resized) and after `View::resetMotionHistory()`. It reaches the shaders in `RenderInfo::previousViewProjection`,
+  uploaded per view with the scene camera. An object's previous model matrix is kept on the `RenderObject` and the
+  `VolumeSurface` (`TransformHistory`, written by the renderer), not in `ObjectData`: `Renderer3D::updateSceneData`
+  counts frames, and at an object's first submission in a frame its history gives the matrix it was submitted with the
+  frame before, or its current one when it is new or was not submitted the frame before (a gap resets it, so an object
+  that was off screen does not streak). The first submission's matrix is what the next frame's previous comes from: a
+  later submission of the same object in a frame with the same matrix gets the same previous, and one with a different
+  matrix has no history (its previous is its own matrix). The previous models are a second storage buffer per frame in
+  flight, by the same table slot, written only in a frame some rendered view records velocity
+  (`ObjectTable::reservePrevious`) and retired when a frame has no such view (`ObjectTable::releasePrevious`), so a
+  scene that wants no velocity holds none; they are made again at the next want and kept while it lasts. An unchanged
+  slot whose history is at rest (`TransformHistory::rest`: submitted the frame before too, with no motion) is only
+  counted, and its previous model is written only into a copy that is behind its last motion
+  (`SlotChanges::writePreviousModel`). The velocity set (set 2 of the velocity pipelines) binds them with the
+  `VelocityCamera` uniform. A view that needs no velocity leaves both alone.
 - The velocity image is not one per frame in flight: like the bloom's it is written and read inside one command buffer,
   its barriers order a frame's passes after the previous frame's reads, and it is retired through the deferred queue
   when the view stops wanting it (`RenderTarget::setVelocityWanted`, from `collectRenderedViews`, as bloom is). The
@@ -682,6 +684,13 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   replaced once commands using the set are recorded. The camera and [sky](#sky) uniforms are the exception: they
   hold the current view's, recorded by command per view.
 - The table is write-combined memory, so nothing reads an entry back.
+- A render submission's entry, bounds and sort key are computed again only when its slot changed (`SlotChanges.h`,
+  headless test `slotChanges`): its object's `Revision` (raised by the setters that change what is drawn), pick id,
+  pipeline, scene entry or having levels of detail differs, or its texture scrolls. An unchanged slot costs a compare.
+  Each frame in flight's copy of the table is written where it is behind the slot's last change, by the frame it was
+  last written in (`ObjectTable`, forgotten when its buffer is replaced). The cut-out list and the sorted object
+  candidates are rebuilt only after some slot, the number of slots or a submission's level of detail changed. Outline
+  and volume surface entries are written every frame.
 - The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
   history. What depends on order (the cut-out list, texture demand, the level of detail slots) follows on the frame
@@ -753,8 +762,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   by the system's `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
 - The shadow lists' render submissions and every list's volume chunks are cut from candidate orders sorted once per
   frame with the lists' own comparator (`sortDrawCandidates`, `drawsBefore`), so `buildDrawRuns` finds them in order
-  and only checks (it sorts anything else). The object candidates start in the last frame's order, which is found
-  sorted while no key changed; the order is total, so where they start never changes the result. Which of them a
+  and only checks (it sorts anything else). The object candidates are kept while no slot changed
+  ([the scene set](#the-scene-set)) and otherwise start in the last frame's order, which is found sorted while no key
+  changed; the order is total, so where they start never changes the result. Which of them a
   directional cascade holds is tested on the workers too, and its list is then cut in order.
 
 ## View masks

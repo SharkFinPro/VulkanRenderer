@@ -365,8 +365,8 @@ namespace {
   void checkRendererFillsTransforms()
   {
     checkStatements(VKE_RENDERER_3D, {
-      { "Renderer3D.cpp",
-        "object.advanceTextureScroll(m_frameTime); entry.textureTransform = object.getTextureTransform();" },
+      { "Renderer3D.cpp", "object.advanceTextureScroll(m_frameTime);" },
+      { "Renderer3D.cpp", "entry.textureTransform = object.getTextureTransform();" },
       { "RayTracer.cpp", ".textureTransform = renderObject->getTextureTransform()," }
     });
   }

@@ -162,6 +162,20 @@ namespace {
     };
   }
 
+  // A render object's table entry. Its texture scroll must have been advanced to this frame.
+  void writeEntry(vke::ObjectData& entry,
+                  const vke::RenderObject& object,
+                  const uint32_t pickId,
+                  const uint32_t flags,
+                  const float alphaCutoff)
+  {
+    entry = makeObjectData(object.getModelMatrix(), pickId);
+    entry.reflectivity = object.getReflectivity();
+    entry.flags = flags;
+    entry.alphaCutoff = alphaCutoff;
+    entry.textureTransform = object.getTextureTransform();
+  }
+
   // A memory barrier from one scope to another, recorded now
   void recordMemoryBarrier(const vke::CommandBuffer& commandBuffer,
                            const vk::PipelineStageFlags2 srcStage,
@@ -563,45 +577,12 @@ namespace vke {
     // The previous models share the entries' slots; written only while a view records velocity
     glm::mat4* previous = m_velocityActive ? m_objectTable->getPreviousModels(currentFrame) : nullptr;
 
-    m_slotKeys.clear();
-    m_slotBounds.clear();
     m_lodSlots.clear();
-    m_alphaCutoutObjects.clear();
+
+    writeSubmissionSlots(currentFrame, entries, previous);
+    listAlphaCutouts();
 
     const auto submissions = static_cast<uint32_t>(m_submitted.getObjects().size());
-
-    m_slotKeys.resize(submissions);
-    m_slotBounds.resize(submissions);
-    m_slotFlags.resize(submissions);
-    m_slotCutouts.resize(submissions);
-    m_slotLodScales.resize(submissions);
-
-    // What a slot reads and advances of its own object, on the pool's free workers too. An object submitted twice has
-    // its scroll and history advanced by each of its slots in turn, so such a frame is written by this thread alone.
-    const std::shared_ptr<JobPool> pool = m_submitted.hasDuplicates() ? nullptr : m_assetManager->getJobPool();
-
-    parallelRanges(pool.get(), submissions, s_objectEntryGrain, [&](const uint32_t begin, const uint32_t end) {
-      for (uint32_t slot = begin; slot < end; ++slot)
-      {
-        const RenderObject& object = *m_submitted.getObjects()[slot];
-        const AlphaCutout cutout = alphaCutoutOf(m_submitted.getPipelineTypes()[slot], object.getAlphaCutoff(),
-                                                 object.isTwoSided());
-
-        m_slotCutouts[slot] = cutout;
-        m_slotFlags[slot] = fillObjectEntry(entries[slot], previous ? previous + slot : nullptr, object,
-                                            m_submitted.getPickIds()[slot], cutout, m_slotKeys[slot],
-                                            m_slotBounds[slot]);
-        m_slotLodScales[slot] = lodScaleSquaredOf(object);
-      }
-    });
-
-    for (uint32_t slot = 0; slot < submissions; ++slot)
-    {
-      if (m_slotCutouts[slot].cutoff > 0.0f)
-      {
-        m_alphaCutoutObjects.emplace_back(m_submitted.getObjects()[slot], m_slotCutouts[slot]);
-      }
-    }
 
     if (m_notesDemand || m_levelOfDetail.isEnabled())
     {
@@ -614,8 +595,6 @@ namespace vke {
         }
       }
     }
-
-    std::ranges::sort(m_alphaCutoutObjects);
 
     // The outlines' entries follow the render submissions'
     entries += m_submitted.getObjects().size();
@@ -642,6 +621,115 @@ namespace vke {
         previous[i] = draw.surface->getTransformHistory().advance(draw.modelMatrix, m_sceneFrame);
       }
     }
+  }
+
+  void Renderer3D::writeSubmissionSlots(const uint32_t currentFrame,
+                                        ObjectData* entries,
+                                        glm::mat4* previous)
+  {
+    const auto submissions = static_cast<uint32_t>(m_submitted.getObjects().size());
+
+    m_slotChanges.beginFrame(submissions);
+
+    // Also drops what the last frame's outlines appended
+    m_slotKeys.resize(submissions);
+    m_slotBounds.resize(submissions);
+    m_slotFlags.resize(submissions);
+    m_slotCutouts.resize(submissions);
+    m_slotLodScales.resize(submissions);
+
+    const TableCopy copy {
+      .entries = entries,
+      .previous = previous,
+      .entriesWrittenAt = m_objectTable->getEntriesWrittenAt(currentFrame),
+      .previousWrittenAt = m_objectTable->getPreviousWrittenAt(currentFrame)
+    };
+
+    // What a slot reads and advances of its own object, on the pool's free workers too. An object submitted twice has
+    // its scroll and history advanced by each of its slots in turn, so such a frame is written by this thread alone.
+    const std::shared_ptr<JobPool> pool = m_submitted.hasDuplicates() ? nullptr : m_assetManager->getJobPool();
+
+    parallelRanges(pool.get(), submissions, s_objectEntryGrain, [&](const uint32_t begin, const uint32_t end) {
+      bool changed = false;
+
+      for (uint32_t slot = begin; slot < end; ++slot)
+      {
+        changed = writeSubmissionSlot(slot, copy) || changed;
+      }
+
+      if (changed)
+      {
+        m_slotChanges.noteChange();
+      }
+    });
+
+    // Only once all are written, so that a frame that threw is caught up by the next
+    m_objectTable->setEntriesWrittenAt(currentFrame, m_slotChanges.getFrame());
+
+    if (previous)
+    {
+      m_objectTable->setPreviousWrittenAt(currentFrame, m_slotChanges.getFrame());
+    }
+  }
+
+  bool Renderer3D::writeSubmissionSlot(const uint32_t slot,
+                                       const TableCopy& copy)
+  {
+    const RenderObject& object = *m_submitted.getObjects()[slot];
+
+    const SlotState state {
+      .revision = object.getRevision(),
+      .pickId = m_submitted.getPickIds()[slot],
+      .pipelineType = m_submitted.getPipelineTypes()[slot],
+      .inScene = m_submitted.getInScene()[slot] != 0,
+      .hasLevels = hasLevelsToChoose(object)
+    };
+
+    // A scrolling texture moves every frame
+    const bool changed = m_slotChanges.update(slot, state, object.getTextureScroll() != glm::vec2(0.0f));
+
+    if (changed)
+    {
+      m_slotCutouts[slot] = alphaCutoutOf(state.pipelineType, object.getAlphaCutoff(), object.isTwoSided());
+      m_slotFlags[slot] = computeSlot(object, m_slotCutouts[slot], m_slotKeys[slot], m_slotBounds[slot]);
+      m_slotLodScales[slot] = lodScaleSquaredOf(object);
+    }
+
+    // A copy of another frame in flight can be behind a slot that did not change in this one
+    if (m_slotChanges.isBehind(slot, copy.entriesWrittenAt))
+    {
+      writeEntry(copy.entries[slot], object, state.pickId, m_slotFlags[slot], m_slotCutouts[slot].cutoff);
+    }
+
+    if (copy.previous)
+    {
+      m_slotChanges.writePreviousModel(slot, changed, object.getTransformHistory(), object.getModelMatrix(),
+                                       m_sceneFrame, copy.previousWrittenAt, copy.previous[slot]);
+    }
+
+    return changed;
+  }
+
+  void Renderer3D::listAlphaCutouts()
+  {
+    if (!m_slotChanges.changedSince(m_cutoutsListedAt))
+    {
+      return;
+    }
+
+    m_alphaCutoutObjects.clear();
+
+    for (uint32_t slot = 0; slot < m_slotCutouts.size(); ++slot)
+    {
+      if (m_slotCutouts[slot].cutoff > 0.0f)
+      {
+        m_alphaCutoutObjects.emplace_back(m_submitted.getObjects()[slot], m_slotCutouts[slot]);
+      }
+    }
+
+    std::ranges::sort(m_alphaCutoutObjects);
+
+    m_cutoutsListedAt = m_slotChanges.getFrame();
   }
 
   void Renderer3D::prepareVelocity(const std::span<const RenderInfo> views,
@@ -699,40 +787,29 @@ namespace vke {
     m_slotKeys.emplace_back();
     m_slotBounds.emplace_back();
 
-    const uint32_t flags = fillObjectEntry(entry, previousEntry, object, pickId, cutout, m_slotKeys.back(),
-                                           m_slotBounds.back());
+    const uint32_t flags = computeSlot(object, cutout, m_slotKeys.back(), m_slotBounds.back());
+
+    writeEntry(entry, object, pickId, flags, cutout.cutoff);
+
+    if (previousEntry)
+    {
+      *previousEntry = object.getTransformHistory().advance(object.getModelMatrix(), m_sceneFrame);
+    }
 
     noteSlot(static_cast<uint32_t>(m_slotKeys.size() - 1), object, flags, cutout.cutoff > 0.0f,
              lodScaleSquaredOf(object));
   }
 
-  uint32_t Renderer3D::fillObjectEntry(ObjectData& entry,
-                                       glm::mat4* previousEntry,
-                                       const RenderObject& object,
-                                       const uint32_t pickId,
-                                       const AlphaCutout cutout,
-                                       SlotKey& key,
-                                       AABB& bounds) const
+  uint32_t Renderer3D::computeSlot(const RenderObject& object,
+                                   const AlphaCutout cutout,
+                                   SlotKey& key,
+                                   AABB& bounds) const
   {
-    const glm::mat4 model = object.getModelMatrix();
-
-    // Kept in a local too: the entry is in mapped memory, which is slow to read back
-    const uint32_t flags = objectFlags(model, object.isTwoSided()) | (cutout.cullsBack ? s_objectCullBackFlag : 0u);
-
-    entry = makeObjectData(model, pickId);
-    entry.reflectivity = object.getReflectivity();
-    entry.flags = flags;
-    entry.alphaCutoff = cutout.cutoff;
-
-    // One time for the whole frame, so every submission, view and pass sees the texture at the same place
+    // One time for the whole frame, so every submission, view and pass sees the texture at the same place. At a speed of
+    // zero this stops the object's scroll clock.
     object.advanceTextureScroll(m_frameTime);
-    entry.textureTransform = object.getTextureTransform();
 
-    if (previousEntry)
-    {
-      *previousEntry = object.getTransformHistory().advance(model, m_sceneFrame);
-    }
-
+    const glm::mat4 model = object.getModelMatrix();
     const Model* mesh = object.getModel().get();
 
     key = { mesh, object.getMaterial().get(),
@@ -740,12 +817,17 @@ namespace vke {
 
     bounds = transformAABB(mesh->getBounds(), model);
 
-    return flags;
+    return objectFlags(model, object.isTwoSided()) | (cutout.cullsBack ? s_objectCullBackFlag : 0u);
+  }
+
+  bool Renderer3D::hasLevelsToChoose(const RenderObject& object) const
+  {
+    return m_levelOfDetail.isEnabled() && object.getModel()->getLodCount() > 0;
   }
 
   float Renderer3D::lodScaleSquaredOf(const RenderObject& object) const
   {
-    return m_levelOfDetail.isEnabled() && object.getModel()->getLodCount() > 0
+    return hasLevelsToChoose(object)
       ? largestScaleSquared(object.getModelMatrix())
       : -1.0f;
   }
@@ -878,16 +960,30 @@ namespace vke {
       // Rays meet the finest resident level, whatever is drawn
       const uint32_t traced = key.model->getFinestResidentLevel();
 
-      key.level = drawnLevel(selected, traced);
+      const bool submission = lodSlot.slot < m_submitted.getPipelineTypes().size();
+      const uint32_t level = drawnLevel(selected, traced);
+
+      // The lists are sorted by level
+      if (submission && key.level != level)
+      {
+        m_slotChanges.noteChange();
+      }
+
+      key.level = level;
+
+      uint32_t flags = lodSlot.flags;
 
       if (key.level > traced)
       {
         const float error = tracedLodError(key.model->getLodError(key.level), key.model->getLodError(traced));
 
-        entries[lodSlot.slot].flags = lodSlot.flags | objectLodErrorBits(error * std::sqrt(lodSlot.scaleSquared));
+        flags |= objectLodErrorBits(error * std::sqrt(lodSlot.scaleSquared));
       }
 
-      coarserObjects += key.level > selected && lodSlot.slot < m_submitted.getPipelineTypes().size() ? 1 : 0;
+      // Written whatever the level, as an entry left from an earlier frame may hold its error bits
+      entries[lodSlot.slot].flags = flags;
+
+      coarserObjects += key.level > selected && submission ? 1 : 0;
     }
 
     m_assetManager->noteCoarserObjects(coarserObjects);
@@ -1166,6 +1262,17 @@ namespace vke {
 
   void Renderer3D::sortDrawCandidates()
   {
+    // Unless a slot changed, the last order is still this frame's
+    if (m_slotChanges.changedSince(m_candidatesSortedAt))
+    {
+      sortSlotsByModel();
+    }
+
+    sortVolumeChunks();
+  }
+
+  void Renderer3D::sortSlotsByModel()
+  {
     // The scene entries as a list keyed by model alone (no material, no mask value) sorts them: the shadow lists.
     // Lists that also key by material (the scene and picking lists) build their own items and sort them.
     // The items are built once rather than two per comparison. They go in in the last frame's order, which is this
@@ -1208,6 +1315,11 @@ namespace vke {
 
     m_drawItems.clear();
 
+    m_candidatesSortedAt = m_slotChanges.getFrame();
+  }
+
+  void Renderer3D::sortVolumeChunks()
+  {
     // The submitted surfaces' chunks, keyed as buildVolumeRuns keys them (mask value, mesh, slot). Each key is built
     // once, beside its chunk, rather than two per comparison.
     m_volumeChunkOrder.clear();
