@@ -25,7 +25,6 @@ namespace {
 
   // What a SkinVertex can name
   constexpr size_t s_maxJoints = size_t { std::numeric_limits<uint16_t>::max() } + 1;
-  constexpr uint32_t s_none = std::numeric_limits<uint32_t>::max();
   // The determinant of unit axes below which a matrix counts as singular
   constexpr double s_dependentAxes = 1e-6;
 
@@ -66,7 +65,9 @@ namespace {
       if (count > 0 && weights[count - 1].vertex == weight.vertex &&
           weights[count - 1].influence.joint == weight.influence.joint)
       {
-        weights[count - 1].influence.weight += weight.influence.weight;
+        // Two finite weights may add up to more than a float holds
+        float& sum = weights[count - 1].influence.weight;
+        sum = std::min(sum + weight.influence.weight, std::numeric_limits<float>::max());
       }
       else
       {
@@ -158,63 +159,6 @@ namespace {
     return std::abs(glm::determinant(linear)) > s_dependentAxes * lengths;
   }
 
-  // A mesh's joint as the file has it
-  struct MeshJoint {
-    // s_none where it has no vertices
-    uint32_t bone = s_none;
-    glm::dmat4 inverseBind { 1.0 };
-  };
-
-  // Those with vertices, by their index in the mesh
-  [[nodiscard]] std::vector<MeshJoint> readJoints(const aiMesh* mesh,
-                                                  const std::vector<bool>& used,
-                                                  const vke::BonesByName& bonesByName,
-                                                  const std::string& path)
-  {
-    std::vector<MeshJoint> joints(mesh->mNumBones);
-
-    for (unsigned int i = 0; i < mesh->mNumBones; ++i)
-    {
-      if (!used[i])
-      {
-        continue;
-      }
-
-      const glm::mat4 inverseBind = vke::toGlm(mesh->mBones[i]->mOffsetMatrix);
-
-      if (!vke::isFiniteMatrix(inverseBind))
-      {
-        throw std::runtime_error("Model has an inverse bind matrix that is not finite: " + path);
-      }
-
-      joints[i] = { .bone = vke::boneOfJoint(mesh, i, bonesByName, path), .inverseBind = glm::dmat4(inverseBind) };
-    }
-
-    return joints;
-  }
-
-  // Where the rest pose has the mesh, by the first joint that says: all do where the mesh was bound in that pose
-  [[nodiscard]] glm::dmat4 restPlacement(const std::vector<MeshJoint>& joints,
-                                         const std::span<const vke::BoneTransform> restPose)
-  {
-    for (const MeshJoint& joint : joints)
-    {
-      if (joint.bone == s_none)
-      {
-        continue;
-      }
-
-      const glm::dmat4 placement = glm::dmat4(vke::toMatrix(restPose[joint.bone])) * joint.inverseBind;
-
-      if (isInvertible(placement))
-      {
-        return placement;
-      }
-    }
-
-    return glm::dmat4(1.0);
-  }
-
 } // namespace
 
 namespace vke {
@@ -245,10 +189,73 @@ namespace vke {
       m_restPose(std::move(restPose))
   {}
 
+  std::vector<RigSkinReader::MeshJoint> RigSkinReader::readJoints(const aiMesh* mesh,
+                                                                  const std::vector<bool>& used) const
+  {
+    std::vector<MeshJoint> joints(mesh->mNumBones);
+
+    for (unsigned int i = 0; i < mesh->mNumBones; ++i)
+    {
+      if (!used[i])
+      {
+        continue;
+      }
+
+      const glm::mat4 inverseBind = toGlm(mesh->mBones[i]->mOffsetMatrix);
+
+      if (!isFiniteMatrix(inverseBind))
+      {
+        throw std::runtime_error("Model has an inverse bind matrix that is not finite: " + m_path);
+      }
+
+      joints[i] = { .bone = boneOfJoint(mesh, i, m_bonesByName, m_path), .inverseBind = glm::dmat4(inverseBind) };
+    }
+
+    return joints;
+  }
+
+  const RigSkinReader::BoundJoint* RigSkinReader::findBound(const MeshJoint& joint) const
+  {
+    const auto found = std::ranges::find_if(m_boundJoints, [&joint](const BoundJoint& bound) {
+      return joint.bone == bound.bone && joint.inverseBind == bound.inverseBind;
+    });
+
+    return found == m_boundJoints.end() ? nullptr : &*found;
+  }
+
+  glm::dmat4 RigSkinReader::placeMesh(const std::vector<MeshJoint>& joints) const
+  {
+    for (const MeshJoint& joint : joints)
+    {
+      if (const BoundJoint* bound = findBound(joint))
+      {
+        return bound->placement;
+      }
+    }
+
+    // By the first joint that says: all do where the mesh was bound in the rest pose
+    for (const MeshJoint& joint : joints)
+    {
+      if (!joint.bone)
+      {
+        continue;
+      }
+
+      const glm::dmat4 placement = glm::dmat4(toMatrix(m_restPose[*joint.bone])) * joint.inverseBind;
+
+      if (isInvertible(placement))
+      {
+        return placement;
+      }
+    }
+
+    return glm::dmat4(1.0);
+  }
+
   uint32_t RigSkinReader::takeJoint(const uint32_t bone,
                                     const glm::mat4& inverseBind)
   {
-    // Meshes of one skin give the very same matrices; near ones only cost a joint more
+    // Meshes placed alike give the very same matrices (placeMesh); near ones only cost a joint more
     const auto found = std::ranges::find_if(m_skin.joints, [bone, &inverseBind](const SkinJoint& joint) {
       return joint.bone == bone && joint.inverseBind == inverseBind;
     });
@@ -333,18 +340,28 @@ namespace vke {
     const MeshSkin skin = packWeights(mesh);
     warnOfWeights(mesh, skin, warnings);
 
-    const std::vector<MeshJoint> meshJoints = readJoints(mesh, usedJoints(mesh, skin), m_bonesByName, m_path);
+    const std::vector<MeshJoint> meshJoints = readJoints(mesh, usedJoints(mesh, skin));
 
     // The joints take back what the vertices are moved by
-    const glm::dmat4 placement = restPlacement(meshJoints, m_restPose);
+    const glm::dmat4 placement = placeMesh(meshJoints);
     const glm::dmat4 fromPlacement = glm::inverse(placement);
     std::vector<uint32_t> joints(meshJoints.size(), 0);
 
     for (size_t i = 0; i < joints.size(); ++i)
     {
-      if (meshJoints[i].bone != s_none)
+      const MeshJoint& joint = meshJoints[i];
+
+      if (!joint.bone)
       {
-        joints[i] = takeJoint(meshJoints[i].bone, glm::mat4(meshJoints[i].inverseBind * fromPlacement));
+        continue;
+      }
+
+      joints[i] = takeJoint(*joint.bone, glm::mat4(joint.inverseBind * fromPlacement));
+
+      // One that flattens the mesh is the same in any units, so it does not tell where a mesh goes
+      if (isInvertible(joint.inverseBind) && !findBound(joint))
+      {
+        m_boundJoints.push_back({ .bone = *joint.bone, .inverseBind = joint.inverseBind, .placement = placement });
       }
     }
 
@@ -360,6 +377,7 @@ namespace vke {
   {
     RigSkin skin = std::exchange(m_skin, {});
     ModelGeometry geometry = std::exchange(m_geometry, {});
+    m_boundJoints.clear();
 
     if (geometry.indices.empty())
     {

@@ -53,11 +53,37 @@ namespace vke {
     ModelGeometry m_geometry;
     RigSkin m_skin;
 
+    // A joint as the file has it, and where the rest pose put the first mesh that had it
+    struct BoundJoint {
+      uint32_t bone = 0;
+      glm::dmat4 inverseBind { 1.0 };
+      glm::dmat4 placement { 1.0 };
+    };
+
+    std::vector<BoundJoint> m_boundJoints;
+
+    // A mesh's joint; no bone where it has no vertices
+    struct MeshJoint {
+      std::optional<uint32_t> bone;
+      glm::dmat4 inverseBind { 1.0 };
+    };
+
+    // Those with vertices, by their index in the mesh
+    [[nodiscard]] std::vector<MeshJoint> readJoints(const aiMesh* mesh,
+                                                    const std::vector<bool>& used) const;
+
+    [[nodiscard]] const BoundJoint* findBound(const MeshJoint& joint) const;
+
+    // Where the rest pose has the mesh. One that shares a joint with an earlier mesh goes where that one did, so that
+    // meshes of one skin get the very same joints.
+    [[nodiscard]] glm::dmat4 placeMesh(const std::vector<MeshJoint>& joints) const;
+
     // The skin's joint for the bone with this inverse bind matrix, a new one if it has none yet
     [[nodiscard]] uint32_t takeJoint(uint32_t bone,
                                      const glm::mat4& inverseBind);
 
-    // vertices names the mesh's joints, joints gives the skin's for each, and placement takes the mesh into the skin's space
+    // vertices names the mesh's joints, joints gives the skin's for each, and placement takes the mesh into the skin's
+    // space
     void appendVertices(const aiMesh* mesh,
                         const std::vector<SkinVertex>& vertices,
                         const std::vector<uint32_t>& joints,

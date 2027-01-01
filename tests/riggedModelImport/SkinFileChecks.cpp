@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -188,6 +189,13 @@ namespace {
     float secondScale = 0.0f;
     // Whether the second mesh has the first one's skin
     bool sharedSkin = false;
+    // Whether the second mesh leaves the first joint without vertices: its vertex i follows joint 1 + i % (joints - 1)
+    bool secondSkipsFirst = false;
+    // How far each joint is turned about z at rest, times its number from 1, which the inverse bind matrices leave out
+    float turn = 0.0f;
+    // What the first inverse bind matrix scales by
+    float firstScale = 1.0f;
+    float weightScale = 1.0f;
   };
 
   // A file of a strip along x, one vertex a joint, each joint a node of its own one unit after the last one
@@ -285,6 +293,11 @@ namespace {
       ++m_meshCount;
     }
 
+    int jointOf(const int index) const
+    {
+      return m_strip.secondSkipsFirst && m_meshCount > 0 ? 1 + index % (m_strip.joints - 1) : index % m_strip.joints;
+    }
+
     std::string weightSet(const int set)
     {
       std::vector<uint8_t> joints;
@@ -295,8 +308,8 @@ namespace {
         for (int i = set * 4; i < set * 4 + 4; ++i)
         {
           const bool used = i < m_strip.influences;
-          joints.push_back(static_cast<uint8_t>(used ? (vertex + i) % m_strip.joints : 0));
-          weights.push_back(used ? static_cast<float>(m_strip.influences - i) : 0.0f);
+          joints.push_back(static_cast<uint8_t>(used ? jointOf(vertex + i) : 0));
+          weights.push_back(used ? static_cast<float>(m_strip.influences - i) * m_strip.weightScale : 0.0f);
         }
       }
 
@@ -314,7 +327,8 @@ namespace {
 
       for (int i = 0; i < m_strip.joints; ++i)
       {
-        matrices.insert(matrices.end(), { scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0,
+        const float axis = i == 0 ? scale * m_strip.firstScale : scale;
+        matrices.insert(matrices.end(), { axis, 0, 0, 0, 0, axis, 0, 0, 0, 0, axis, 0,
                                           -static_cast<float>(i), 0, 0, 1 });
         joints += (i > 0 ? "," : "") + std::to_string(i + 1);
       }
@@ -330,8 +344,11 @@ namespace {
 
       for (int i = 0; i < m_strip.joints; ++i)
       {
+        const float angle = 0.5f * m_strip.turn * static_cast<float>(i + 1);
         children += std::to_string(i + 1) + ",";
-        joints += R"(,{"name":"j)" + std::to_string(i) + R"(","translation":[)" + std::to_string(i) + ",0,0]}";
+        joints += R"(,{"name":"j)" + std::to_string(i) + R"(","translation":[)" + std::to_string(i) +
+                  R"(,0,0],"rotation":[0,0,)" + std::to_string(std::sin(angle)) + "," + std::to_string(std::cos(angle)) +
+                  "]}";
       }
 
       for (int i = 0; i < m_meshCount; ++i)
@@ -395,6 +412,73 @@ namespace {
           std::abs(first.weights[0] / 65535.0 - 6.0 / 18.0) < 1e-4, "six joints a vertex: the strongest four");
   }
 
+  // Of two strips of five
+  bool samePlaces(const std::vector<vke::Vertex>& vertices)
+  {
+    return vertices.size() == 10 && std::equal(vertices.begin(), vertices.begin() + 5, vertices.begin() + 5,
+      [](const vke::Vertex& a, const vke::Vertex& b) { return isNear(a.pos, b.pos); });
+  }
+
+  // Not in the pose the meshes were bound in, each joint says another place for them
+  void checkSharedJoints(const std::filesystem::path& directory)
+  {
+    constexpr float turn = 0.3f;
+    const auto file = readSkin(StripWriter({ .joints = 5, .secondScale = 1.0f, .sharedSkin = true,
+                                             .secondSkipsFirst = true, .turn = turn }).write(directory, "stripTurned"));
+
+    if (!file.skin || file.skin->vertices.size() != 10)
+    {
+      check(false, "meshes with other joints of one skin: one mesh");
+      return;
+    }
+
+    check(file.skin->joints.size() == 5, "meshes with other joints of one skin: no joint twice");
+
+    const auto posed = poseSkin(file, restOf(file));
+    bool follows = true;
+
+    for (int i = 0; i < 10; ++i)
+    {
+      const int vertex = i % 5;
+      const int joint = i < 5 ? vertex : 1 + vertex % 4;
+      const auto at = static_cast<float>(joint);
+      const glm::vec3 fromJoint(static_cast<float>(vertex) - at, static_cast<float>(vertex % 2), 0.0f);
+      const glm::quat turned = glm::angleAxis(turn * (at + 1.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+      follows = follows && isNear(posed[static_cast<size_t>(i)].pos, glm::vec3(at, 0.0f, 0.0f) + turned * fromJoint);
+    }
+
+    check(follows, "meshes with other joints of one skin: each vertex where its joint has it");
+  }
+
+  void checkOddMatrices(const std::filesystem::path& directory)
+  {
+    const auto flat = readSkin(StripWriter({ .joints = 5, .secondScale = 0.01f, .firstScale = 0.0f })
+      .write(directory, "stripFlat"));
+    check(flat.skin && samePlaces(flat.skin->geometry->vertices), "a joint that flattens: another one places the mesh");
+
+    const std::string path = StripWriter({ .joints = 5, .firstScale = std::numeric_limits<float>::quiet_NaN() })
+      .write(directory, "stripNotFinite");
+    check(throwsError<std::runtime_error>([&path] { (void)readSkin(path); }, "not finite"),
+          "an inverse bind matrix that is not finite: refused");
+  }
+
+  // Each joint is there twice, the first two with more together than a float holds
+  void checkHugeWeights(const std::filesystem::path& directory)
+  {
+    const auto file = readSkin(StripWriter({ .joints = 4, .influences = 8, .weightScale = 4e37f })
+      .write(directory, "stripHuge"));
+
+    if (!file.skin || file.skin->vertices.size() != 4)
+    {
+      check(false, "huge weights: a skin");
+      return;
+    }
+
+    const auto& weights = file.skin->vertices[0].weights;
+    check(weights[0] + weights[1] + weights[2] + weights[3] == 65535 && std::abs(weights[0] - weights[1]) <= 4 &&
+          weights[1] > weights[2] && weights[2] > weights[3] && weights[3] > 0, "huge weights: shared out");
+  }
+
   void checkMergedMeshes(const std::filesystem::path& directory)
   {
     const auto shared = readSkin(StripWriter({ .joints = 5, .secondScale = 1.0f, .sharedSkin = true })
@@ -411,11 +495,6 @@ namespace {
       return;
     }
 
-    const auto samePlaces = [](const std::vector<vke::Vertex>& vertices) {
-      return std::equal(vertices.begin(), vertices.begin() + 5, vertices.begin() + 5,
-                        [](const vke::Vertex& a, const vke::Vertex& b) { return isNear(a.pos, b.pos); });
-    };
-
     check(samePlaces(scaled.skin->geometry->vertices), "two meshes of other units: stored in the model's");
     check(samePlaces(poseSkin(scaled, bentPose(scaled))), "two meshes of other units: posed alike");
     check(std::ranges::all_of(std::vector<uint32_t>(scaled.skin->geometry->indices.begin() + 9,
@@ -431,6 +510,13 @@ namespace {
       const std::string name = "bounds of " + std::to_string(influences) + " joints a vertex: ";
       const auto file = readSkin(StripWriter({ .joints = 12, .influences = influences })
         .write(directory, "stripBounds" + std::to_string(influences)));
+
+      if (!file.skin)
+      {
+        check(false, name + "a skin");
+        continue;
+      }
+
       const auto local = bentPose(file);
       std::vector<vke::BoneTransform> model(local.size());
       vke::resolveModelPose(file.bones, local, model);
@@ -505,6 +591,9 @@ namespace rigTest {
     checkManyBones(directory);
     checkManyInfluences(directory);
     checkMergedMeshes(directory);
+    checkSharedJoints(directory);
+    checkOddMatrices(directory);
+    checkHugeWeights(directory);
     checkBounds(directory);
     checkMirroredBind(directory);
     checkOddWeights(directory);

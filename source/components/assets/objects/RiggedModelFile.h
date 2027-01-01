@@ -14,7 +14,8 @@
 #include <string>
 #include <vector>
 
-// A model file read as a skeleton with rigid parts, and a skin where that is asked for. No device, so it can be checked headless.
+// A model file read as a skeleton with rigid parts, and a skin where that is asked for. No device, so it can be
+// checked headless.
 
 namespace vke {
 
@@ -137,8 +138,8 @@ namespace vke {
   [[nodiscard]] bool modelFileHasRig(const char* path);
 
   // Reads the file's nodes as bones and its meshes as parts, but skinned ones as skinnedMeshes says. Every part's
-  // triangles face along their normals in the bone's space, and so the other way where the bone is mirrored. The animations are read as clips,
-  // resampled at sampleRate; a file of animations without meshes gives bones and clips and no parts.
+  // triangles face along their normals in the bone's space, and so the other way where the bone is mirrored. The
+  // animations are read as clips, resampled at sampleRate; a file of animations without meshes gives bones and clips and no parts.
   // Throws std::invalid_argument for a null path and a sampleRate that is not finite or not above 0. Throws
   // std::runtime_error where readModelFile does (but for a file without meshes that has animations), for more than
   // maxRigBones nodes, a transform or an animation key that is not finite, a joint that is no node of the scene, more
