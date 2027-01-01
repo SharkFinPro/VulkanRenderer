@@ -17,9 +17,9 @@ namespace vke {
   class SkinGeometry;
 
   // A RiggedModel placed in the world in a pose (AssetManager::loadRiggedObject), drawn with
-  // Renderer3D::renderRiggedObject. Inside, each part is a render object of its own that the application never sees,
-  // and so is a skinned mesh, whose vertices every rig has a copy of; they share one material, and every setter here goes to all of them. None of the transform setters or setPose
-  // allocates.
+  // Renderer3D::renderRiggedObject. Inside, each part is a render object of its own that the application never sees, and
+  // so is a skinned mesh, whose vertices every rig has a copy of; they share one material, and every setter here goes to
+  // all of them. None of the transform setters or setPose allocates.
   //
   // A pose that mirrors a bone its rest does not, or the other way round, and a scale of the object that mirrors, draw
   // one-sided parts inside out, as such a scale does a RenderObject.
@@ -56,9 +56,9 @@ namespace vke {
     [[nodiscard]] glm::quat getOrientationQuat() const;
 
     // Puts every part where its bone is, in model space (resolveModelPose, RigPose.h), and bends the skin, which the GPU
-    // does when the rig is next drawn and the pose is another one than it was. Until the first call it is the
-    // model's rest pose. Throws std::invalid_argument for another number of transforms than the model has bones or a
-    // value that is not finite, and then keeps the pose it had.
+    // does when the rig is next drawn and the pose is another one than it was. Until the first call it is the model's
+    // rest pose. Throws std::invalid_argument for another number of transforms than the model has bones or a value that
+    // is not finite, and then keeps the pose it had.
     void setPose(std::span<const BoneTransform> modelSpace);
 
     [[nodiscard]] std::span<const BoneTransform> getPose() const;
