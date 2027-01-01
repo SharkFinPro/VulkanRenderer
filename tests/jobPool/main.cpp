@@ -648,12 +648,17 @@ namespace {
         helped = true;
       }
 
+      // The caller would do all of it before a worker that is slow to wake takes part
+      while (!helped)
+      {
+        std::this_thread::yield();
+      }
+
       // Longer than a turn
       std::this_thread::sleep_for(std::chrono::milliseconds(3));
       ++runs[i];
     });
 
-    check(helped, "a worker takes part");
     check(std::ranges::all_of(runs, [](const std::atomic<int>& count) { return count == 1; }),
           "parallelFor runs every index without the helpers that cannot go on");
     check(pool.failedCount() == 0, "which is no failed job");

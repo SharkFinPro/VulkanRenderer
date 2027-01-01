@@ -14,7 +14,8 @@ void failAllocations(const int after)
   t_allocationsLeft = after;
 }
 
-// The other forms of new and delete go through these
+// The array forms go through these. The nothrow ones are replaced too, as an address sanitizer has its own, whose memory
+// these would free.
 void* operator new(const size_t size)
 {
   if (t_allocationsLeft == 0)
@@ -35,6 +36,19 @@ void* operator new(const size_t size)
   throw std::bad_alloc();
 }
 
+void* operator new(const size_t size,
+                   const std::nothrow_t&) noexcept
+{
+  try
+  {
+    return ::operator new(size);
+  }
+  catch (const std::bad_alloc&)
+  {
+    return nullptr;
+  }
+}
+
 void operator delete(void* memory) noexcept
 {
   std::free(memory);
@@ -42,6 +56,12 @@ void operator delete(void* memory) noexcept
 
 void operator delete(void* memory,
                      size_t) noexcept
+{
+  std::free(memory);
+}
+
+void operator delete(void* memory,
+                     const std::nothrow_t&) noexcept
 {
   std::free(memory);
 }
