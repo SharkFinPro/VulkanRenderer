@@ -43,7 +43,12 @@ destruction.
   into parts: each triangle goes whole to the strongest joint of its first vertex, so blended joints show gaps. Joints
   are found by node name, the first of a repeated one; an unnamed node is named by its place in the file. What is not
   kept as it is (non-uniform scale or shear, blended or missing weights, a repeated name, a skinned mesh on several
-  nodes) is listed in `warnings`. A file with more than `maxRigBones` (256) nodes, or a joint outside the scene, throws
+  nodes) is listed in `warnings`. So are the defects of a skin that show only once it is posed (`objects/RigDefects.h`):
+  vertices of more than four joints, weights that do not add up to 1, a split vertex whose copies are weighted
+  differently, triangles between vertices that share no joint, and an inverse bind matrix that flattens. None is
+  refused. Vertices are compared within one primitive, so a tear between two of them is not found.
+  `AssetManager::loadRiggedModel` says the warnings on `std::cerr`.
+  A file with more than `maxRigBones` (256) nodes, or a joint outside the scene, throws
   `std::runtime_error`. The `riggedModelImport` check covers it.
 - `objects/RigPose.h` (engine-independent, same check) is the math of poses: `resolveModelPose` puts bones relative to
   their parents into model space, `rigPartFile` gives one part of a rigged model file as a `ModelFile`, and
