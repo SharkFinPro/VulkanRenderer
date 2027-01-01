@@ -206,6 +206,9 @@ namespace vke {
     // Draw candidates a worker tests against a frustum at a time
     constexpr uint32_t s_cullGrain = 2048;
 
+    // Slots a worker tests against the faces of a point or spot light's shadow map at a time
+    constexpr uint32_t s_shadowCasterGrain = 1024;
+
     // Whether the view samples directional shadow maps: every raster view that wants them does, a traced one never
     [[nodiscard]] bool samplesShadowMaps(const RenderInfo& view,
                                          const bool rayTraced)
@@ -632,6 +635,7 @@ namespace vke {
     const auto submissions = static_cast<uint32_t>(m_submitted.getObjects().size());
 
     m_slotChanges.beginFrame(submissions);
+    m_keptShadows.resizeSlots(submissions);
 
     if (m_rayTracer)
     {
@@ -641,7 +645,8 @@ namespace vke {
     // A write that threw may have computed slots again without saying so
     if (m_slotVisits.isUnfinished())
     {
-      m_slotChanges.note({ .content = true, .bounds = true });
+      m_slotChanges.noteChange();
+      m_keptShadows.invalidate();
     }
 
     // Also drops what the last frame's outlines appended
@@ -666,14 +671,17 @@ namespace vke {
 
     parallelRanges(pool.get(), m_slotVisits.getCount(), s_objectEntryGrain,
                    [&](const uint32_t begin, const uint32_t end) {
-      SlotNotes notes;
+      bool content = false;
 
       for (uint32_t i = begin; i < end; ++i)
       {
-        writeSubmissionSlot(m_slotVisits.getSlot(i), copy, notes);
+        writeSubmissionSlot(m_slotVisits.getSlot(i), copy, content);
       }
 
-      m_slotChanges.note(notes);
+      if (content)
+      {
+        m_slotChanges.noteChange();
+      }
     });
 
     // Only once all are written, so that a frame that threw is caught up by the next
@@ -704,7 +712,7 @@ namespace vke {
 
   void Renderer3D::writeSubmissionSlot(const uint32_t slot,
                                        const TableCopy& copy,
-                                       SlotNotes& notes)
+                                       bool& content)
   {
     const RenderObject& object = *m_submitted.getObjects()[slot];
 
@@ -723,7 +731,7 @@ namespace vke {
 
     if (changed)
     {
-      recomputeSlot(slot, object, state, notes);
+      recomputeSlot(slot, object, state, content);
     }
 
     // A copy of another frame in flight can be behind a slot that did not change in this one
@@ -747,7 +755,7 @@ namespace vke {
   void Renderer3D::recomputeSlot(const uint32_t slot,
                                  const RenderObject& object,
                                  const SlotState& state,
-                                 SlotNotes& notes)
+                                 bool& content)
   {
     SlotKey& key = m_slotKeys[slot];
     const Model* previousModel = key.model;
@@ -775,8 +783,12 @@ namespace vke {
       .inScene = state.inScene
     });
 
-    notes.content = notes.content || replaced || key.level != previousLevel;
-    notes.bounds = notes.bounds || isAnotherBox(previousBounds, m_slotBounds[slot]);
+    content = content || replaced || key.level != previousLevel;
+
+    if (isAnotherBox(previousBounds, m_slotBounds[slot]))
+    {
+      m_keptShadows.getSlotMarks().mark(slot);
+    }
   }
 
   void Renderer3D::noteTracedSlot(const uint32_t slot,
@@ -1187,7 +1199,7 @@ namespace vke {
 
   void Renderer3D::gatherCasterViewMasks()
   {
-    m_casterViewMasks.gather(m_submitted.getInScene(), m_submitted.getTracedViewMasks(), m_slotChanges.getFrame());
+    m_casterViewMasks.gather(m_submitted.getInScene(), m_submitted.getTracedViewMasks(), m_keptShadows.getSlotMarks());
   }
 
   bool Renderer3D::castsInto(const uint32_t slot,
@@ -1391,6 +1403,7 @@ namespace vke {
       m_slotsByModel.push_back(item.slot);
     }
 
+    m_shadowRunGroups.assign(m_drawItems);
     m_drawItems.clear();
 
     m_candidatesSortedAt = m_slotChanges.getFrame();
@@ -1469,8 +1482,11 @@ namespace vke {
     m_keptShadows.begin(currentFrame, m_objectTable->getDrawSlotsGeneration(currentFrame), drawSlots,
                         pointLights.size(), spotLights.size());
 
-    const ShadowCasters casters { m_slotsByModel, m_slotBounds, m_casterViewMasks, m_slotChanges };
-    const auto makeItem = [this](const uint32_t slot) { return makeDrawItem(slot, false, 0); };
+    const ShadowCasters casters { m_slotsByModel, m_shadowRunGroups, m_slotBounds, m_casterViewMasks, m_slotChanges };
+    const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
+    const auto parallel = [&pool](const uint32_t count, auto&& body) {
+      parallelRanges(pool.get(), count, s_shadowCasterGrain, body);
+    };
 
     for (size_t map = 0; map < pointLights.size(); ++map)
     {
@@ -1480,7 +1496,7 @@ namespace vke {
       m_keptShadows.add(pointShadowKey(light.getPosition(), light.getEffectiveShadowRange(),
                                        light.getLightViewProjectionMatrices(),
                                        lightingManager.getShadowViewMask(LightType::pointLight, map), quality),
-                        casters, makeItem);
+                        casters, parallel);
     }
 
     for (size_t map = 0; map < spotLights.size(); ++map)
@@ -1490,7 +1506,7 @@ namespace vke {
       m_keptShadows.add(spotShadowKey(light.getPosition(), light.getEffectiveShadowRange(),
                                       light.getLightViewProjectionMatrix(), light.getConeAngle(),
                                       lightingManager.getShadowViewMask(LightType::spotLight, map), quality),
-                        casters, makeItem);
+                        casters, parallel);
     }
 
     return buildShadowVolumeRuns(drawSlots, m_keptShadows.finish());
