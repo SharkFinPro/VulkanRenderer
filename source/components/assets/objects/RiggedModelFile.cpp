@@ -3,6 +3,8 @@
 #include "ModelImport.h"
 #include "RigClipReader.h"
 #include "RigMatrix.h"
+#include "RigPose.h"
+#include "RigSkinReader.h"
 #include "utilities/RequireArgument.h"
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
@@ -15,6 +17,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -46,6 +49,8 @@ namespace {
     // One of each for every bone
     std::vector<const aiNode*> nodes;
     std::vector<PartBuilder> builders;
+    // Where skinned meshes are kept whole
+    std::optional<vke::RigSkinReader> skin;
     // The first bone of each name, and the names that more than one has
     std::unordered_map<std::string, uint32_t> bonesByName;
     std::unordered_set<std::string> repeatedNames;
@@ -314,15 +319,7 @@ namespace {
         continue;
       }
 
-      const std::string name = mesh->mBones[joint]->mName.C_Str();
-      const auto found = reader.bonesByName.find(name);
-
-      if (found == reader.bonesByName.end())
-      {
-        throw std::runtime_error("Model's joint \"" + name + "\" is no node of the scene: " + reader.path);
-      }
-
-      bones[joint] = found->second;
+      bones[joint] = vke::boneOfJoint(mesh, joint, reader.bonesByName, reader.path);
     }
 
     return bones;
@@ -452,7 +449,11 @@ namespace {
     // Its joints place it, whichever node has it
     const unsigned int uses = ++reader.skinnedUses[meshIndex];
 
-    if (uses == 1)
+    if (uses == 1 && reader.skin)
+    {
+      reader.skin->append(mesh, reader.file.warnings);
+    }
+    else if (uses == 1)
     {
       appendSkinnedMesh(reader, mesh);
     }
@@ -497,8 +498,15 @@ namespace {
                                           reader.file.warnings);
   }
 
-  void readParts(RigReader& reader)
+  void readParts(RigReader& reader,
+                 const vke::SkinnedMeshes skinnedMeshes)
   {
+    if (skinnedMeshes == vke::SkinnedMeshes::keep)
+    {
+      reader.skin.emplace(reader.scene, reader.path, reader.bonesByName,
+                          vke::resolveRestPose(reader.file.bones));
+    }
+
     reader.builders.resize(reader.nodes.size());
 
     for (uint32_t bone = 0; bone < reader.nodes.size(); ++bone)
@@ -519,7 +527,12 @@ namespace {
       }
     }
 
-    if (reader.file.parts.empty())
+    if (reader.skin)
+    {
+      reader.file.skin = reader.skin->finish();
+    }
+
+    if (reader.file.parts.empty() && !reader.file.skin)
     {
       throw std::runtime_error("Model has no triangles: " + reader.path);
     }
@@ -544,7 +557,8 @@ namespace vke {
 
   RiggedModelFile readRiggedModelFile(const char* path,
                                       const glm::quat orientation,
-                                      const float sampleRate)
+                                      const float sampleRate,
+                                      const SkinnedMeshes skinnedMeshes)
   {
     requireArgument(path, "readRiggedModelFile", "path");
 
@@ -582,7 +596,7 @@ namespace vke {
 
     if (hasMeshes)
     {
-      readParts(reader);
+      readParts(reader, skinnedMeshes);
     }
 
     reader.file.path = absoluteModelPath(path);

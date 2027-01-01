@@ -30,6 +30,8 @@ add_executable(${PROJECT_NAME}
   ${ASSETS_SOURCES}/objects/RigClipReader.cpp
   ${ASSETS_SOURCES}/objects/RiggedModelFile.cpp
   ${ASSETS_SOURCES}/objects/RigPose.cpp
+  ${ASSETS_SOURCES}/objects/RigSkin.cpp
+  ${ASSETS_SOURCES}/objects/RigSkinReader.cpp
   ${ASSETS_SOURCES}/objects/VertexSnap.cpp
   ${ASSETS_SOURCES}/residency/ResidencyPlanner.cpp
   ${ENGINE_SOURCES}/utilities/JobPool.cpp
