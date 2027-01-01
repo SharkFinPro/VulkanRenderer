@@ -6,6 +6,7 @@
 #include "components/assets/cache/DerivedDataCache.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -18,8 +19,9 @@ namespace vke {
     // The part a rigged model file has for the bone, as rigPartFile gives it; null where it has none
     std::shared_ptr<const ModelGeometry> importRigPart(const ModelSource& source)
     {
-      // The clips are not wanted, so they are sampled as little as can be
-      const RiggedModelFile file = readRiggedModelFile(source.path.c_str(), source.orientation, 1.0f);
+      // The clips are not wanted, so they are sampled as little as can be, which no clip is too long for
+      constexpr float sampleRate = std::numeric_limits<float>::min();
+      const RiggedModelFile file = readRiggedModelFile(source.path.c_str(), source.orientation, sampleRate);
       const std::vector<BoneTransform> restPose = resolveRestPose(file.bones);
 
       for (size_t part = 0; part < file.parts.size(); ++part)

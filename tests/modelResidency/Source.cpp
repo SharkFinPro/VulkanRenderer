@@ -8,6 +8,7 @@
 #include "components/assets/objects/RigPose.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -151,7 +152,18 @@ namespace {
     return setup;
   }
 
-  // Two nodes with the grid as their mesh, the second mirrored; without secondMesh it has none
+  // A glTF accessor of a whole buffer view
+  std::string accessor(const int view,
+                       const int type,
+                       const size_t count,
+                       const std::string& shape)
+  {
+    return R"({"bufferView":)" + std::to_string(view) + R"(,"componentType":)" + std::to_string(type) +
+           R"(,"count":)" + std::to_string(count) + R"(,"type":")" + shape + "\"}";
+  }
+
+  // Two nodes with the grid as their mesh, the second mirrored; without secondMesh it has none. A clip moves the first
+  // for so long that it can only be read at a low sample rate.
   void writeRig(const std::filesystem::path& path,
                 const Grid& grid,
                 const bool secondMesh)
@@ -183,10 +195,10 @@ namespace {
     append(texCoords.data(), texCoords.size() * sizeof(float));
     append(grid.indices.data(), grid.indices.size() * sizeof(uint32_t));
 
-    const auto accessor = [](const int view, const int type, const size_t count, const std::string& shape) {
-      return R"({"bufferView":)" + std::to_string(view) + R"(,"componentType":)" + std::to_string(type) +
-             R"(,"count":)" + std::to_string(count) + R"(,"type":")" + shape + "\"}";
-    };
+    constexpr std::array<float, 2> times { 0.0f, 70000.0f };
+    constexpr std::array<float, 6> moves { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+    append(times.data(), sizeof(times));
+    append(moves.data(), sizeof(moves));
 
     const size_t vertices = grid.vertices.size();
     std::ofstream file(path, std::ios::trunc);
@@ -197,7 +209,9 @@ namespace {
          << R"("buffers":[{"uri":"rig.bin","byteLength":)" << offset << R"(}],"bufferViews":[)" << views
          << R"(],"accessors":[)" << accessor(0, 5126, vertices, "VEC3") << ','
          << accessor(1, 5126, vertices, "VEC3") << ',' << accessor(2, 5126, vertices, "VEC2") << ','
-         << accessor(3, 5125, grid.indices.size(), "SCALAR") << "]}";
+         << accessor(3, 5125, grid.indices.size(), "SCALAR") << ',' << accessor(4, 5126, times.size(), "SCALAR") << ','
+         << accessor(5, 5126, moves.size() / 3, "VEC3") << R"(],"animations":[{"samplers":[{"input":4,"output":5}],)"
+         << R"("channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}]}]})";
   }
 
   // A part of a rigged model file, as loadRiggedModel has it
@@ -205,7 +219,7 @@ namespace {
                  const size_t part,
                  std::shared_ptr<vke::DerivedDataCache> cache)
   {
-    const vke::RiggedModelFile file = vke::readRiggedModelFile(path.c_str(), s_upright);
+    const vke::RiggedModelFile file = vke::readRiggedModelFile(path.c_str(), s_upright, 0.01f);
     const vke::ModelFile partFile = vke::rigPartFile(file, part, vke::resolveRestPose(file.bones));
 
     Setup setup;
