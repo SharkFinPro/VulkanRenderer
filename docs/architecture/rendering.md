@@ -747,8 +747,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   [sorted orders](#draw-lists-sorting-and-culling) of the object lists are rebuilt only after the number of slots, a
   submission's level of detail, or what they hold of some slot (`SlotContent`: its object, sort key, cutout or scene
   membership) changed, a pipeline's order also after its slots or their parameters did, so a moving or scrolling object
-  rebuilds none of them; a write that threw counts as a change. A slot whose box is another than before is marked instead,
-  for the [kept shadow lists](#draw-lists-sorting-and-culling), which alone depend on bounds. Outline and volume
+  rebuilds none of them; a write that threw counts as a change. A slot whose box is another than before is marked
+  instead, for the [kept shadow lists](#draw-lists-sorting-and-culling), which alone depend on bounds. Outline and volume
   surface entries are written every frame.
 - The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
