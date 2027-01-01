@@ -1,13 +1,12 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require
-#include "Skinning.glsl"
 
 // Writes a skinned mesh's vertices in its pose, one vertex per invocation
 
 layout(local_size_x = 64) in;
 
-// Mirrors Vertex.h: 48 bytes
+// Mirrors Vertex.h: 48 bytes, held to it by SkinningPipeline.cpp
 struct Vertex {
   vec3 pos;
   float padding1;
@@ -48,13 +47,12 @@ layout(push_constant) uniform PushConstants {
   uint vertexCount;
 };
 
-mat4 blendPair(uint jointPair, uint weightPair)
+mat4 jointMatrix(uint joint)
 {
-  const uvec2 joint = unpackSkinPair(jointPair);
-  const uvec2 weight = unpackSkinPair(weightPair);
-
-  return joints.matrices[joint.x] * skinWeight(weight.x) + joints.matrices[joint.y] * skinWeight(weight.y);
+  return joints.matrices[joint];
 }
+
+#include "Skinning.glsl"
 
 void main()
 {
@@ -66,16 +64,10 @@ void main()
   }
 
   const SkinVertex influences = skin.vertices[index];
-  mat4 blended = blendPair(influences.joints.x, influences.weights.x);
-
-  // The strongest come first, so most vertices have nothing here
-  if (influences.weights.y != 0u)
-  {
-    blended += blendPair(influences.joints.y, influences.weights.y);
-  }
+  const mat4 blended = blendSkin(influences.joints, influences.weights);
 
   Vertex vertex = rest.vertices[index];
-  vertex.pos = (blended * vec4(vertex.pos, 1.0)).xyz;
+  vertex.pos = skinPosition(blended, vertex.pos);
   vertex.normal = skinNormal(mat3(blended), vertex.normal);
   posed.vertices[index] = vertex;
 }
