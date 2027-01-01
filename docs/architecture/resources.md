@@ -51,16 +51,12 @@ destruction.
   `blendPoses` (the weighted mean of any number of poses, or from one to another) and `layerPose` blend poses relative
   to the parents, before `resolveModelPose`, so bones turn about their joints and limbs keep their length. A layer goes
   over its base by one weight times a weight per bone; `subtreeWeights` makes that mask for a bone and all below it.
-- With `SkinnedMeshes::keep`, `readRiggedModelFile` does not cut skinned meshes but merges them into one
-  `RiggedModelFile::skin`: a geometry, a `SkinVertex` beside each vertex (its four strongest joints, with 16 bit weights
-  that add up to exactly one) and the joints, each a bone with an inverse bind matrix. Meshes of one skin share its joints.
-  The `Vertex` stays as it is, since the ray tracing shaders read it. Each mesh is moved to where the rest pose has it in
-  model space and its inverse bind matrices take that back, so meshes bound in other units merge, and bounds, texture
-  density and the errors of levels are in the units that are drawn. More than four joints a vertex are warned of. Rigid
-  meshes stay parts. `objects/RigSkin.h` is the math, linear blend skinning as glTF defines it: a matrix per joint
-  (`resolveSkinMatrices`), a vertex in a pose (`skinVertex`), and a box around all of them from the joints' own boxes
-  (`skinnedBounds`), without reading a vertex. Nothing draws a skin yet, so `loadRiggedModel` refuses such a file. The
-  `riggedModelImport` check covers it.
+- `objects/RigSkin.h` (engine-independent, same check) is the math of a mesh that several bones bend: linear blend
+  skinning, as glTF defines it. A `SkinVertex` beside each `Vertex` names its four strongest joints, with 16 bit weights
+  that add up to exactly one (`packSkinVertex`); the `Vertex` stays as it is, since the ray tracing shaders read it. A
+  `SkinJoint` is a bone with an inverse bind matrix. `resolveSkinMatrices` makes a matrix per joint, `skinVertex` puts a
+  vertex in the pose, and `skinnedBounds` gives a box around all of them from the joints' own boxes, without reading a
+  vertex. No reader gives a skin and nothing draws one yet.
 - `AssetManager::loadRiggedModel` uploads each part as a `Model` of its own (`objects/RiggedModel.h`), and
   `loadRiggedObject` places one (`objects/RiggedObject.h`): a `RenderObject` per part, all of one material, which the
   application never sees. Its transform and surface setters and `setPose`, which takes the bones in model space, go to

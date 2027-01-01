@@ -17,7 +17,6 @@ add_executable(${PROJECT_NAME}
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigClipReader.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigPose.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigSkin.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigSkinReader.cpp
 )
 
 # Vulkan headers only (Vertex.h): the check never calls into the loader. Imported targets are directory-scoped.
