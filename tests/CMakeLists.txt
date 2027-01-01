@@ -19,6 +19,7 @@ set(TESTS
   particleSimulation
   rayTracing
   renderObject
+  riggedModel
   shadows
   sky
   smoke
