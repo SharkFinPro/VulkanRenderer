@@ -11,6 +11,7 @@
 #include <glm/matrix.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -27,6 +28,7 @@ namespace {
   constexpr double s_dependentAxes = 1e-6;
   // Enough for axes that are barely independent; others settle in a few
   constexpr int s_polarIterations = 32;
+  constexpr uint32_t s_none = std::numeric_limits<uint32_t>::max();
 
   struct PartBuilder {
     std::vector<vke::Vertex> vertices;
@@ -42,9 +44,11 @@ namespace {
     // One of each for every bone
     std::vector<const aiNode*> nodes;
     std::vector<PartBuilder> builders;
-    // How many bones have each name
-    std::unordered_map<std::string, uint32_t> names;
-    std::unordered_set<unsigned int> skinnedMeshes;
+    // The first bone of each name, and the names that more than one has
+    std::unordered_map<std::string, uint32_t> bonesByName;
+    std::unordered_set<std::string> repeatedNames;
+    // How many nodes have had each skinned mesh
+    std::unordered_map<unsigned int, unsigned int> skinnedUses;
   };
 
   // Assimp's matrices are row-major, glm's column-major
@@ -162,9 +166,10 @@ namespace {
   }
 
   void registerName(RigReader& reader,
-                    const std::string& name)
+                    const std::string& name,
+                    const uint32_t bone)
   {
-    if (++reader.names[name] == 2)
+    if (!reader.bonesByName.try_emplace(name, bone).second && reader.repeatedNames.insert(name).second)
     {
       reader.file.warnings.push_back("several nodes are named \"" + name +
                                      "\": what is bound by name goes to the first");
@@ -187,7 +192,7 @@ namespace {
 
     reader.nodes.push_back(node);
     reader.file.bones.push_back({ .name = name, .parent = parent, .rest = readRest(reader, node, name) });
-    registerName(reader, name);
+    registerName(reader, name, bone);
 
     for (unsigned int i = 0; i < node->mNumChildren; ++i)
     {
@@ -232,6 +237,234 @@ namespace {
     addMaterial(reader, mesh, builder);
   }
 
+  // The joint each vertex follows, by its index in the mesh
+  struct VertexJoints {
+    std::vector<uint32_t> joint;
+    size_t blended = 0;
+    size_t unweighted = 0;
+  };
+
+  // What the joints seen so far weigh on a vertex
+  struct Influence {
+    // The last joint that had the vertex, what it weighs there in all, and how many joints have had it
+    uint32_t last = s_none;
+    float sum = 0.0f;
+    uint32_t joints = 0;
+    float strongest = 0.0f;
+  };
+
+  // Joints come one after another, so that the earlier of two equal ones stays. strongest is the vertex's joint.
+  void addWeight(Influence& influence,
+                 const uint32_t joint,
+                 const float weight,
+                 uint32_t& strongest)
+  {
+    if (influence.last != joint)
+    {
+      influence.last = joint;
+      influence.sum = 0.0f;
+      ++influence.joints;
+    }
+
+    influence.sum += weight;
+
+    if (influence.sum > influence.strongest)
+    {
+      influence.strongest = influence.sum;
+      strongest = joint;
+    }
+  }
+
+  [[nodiscard]] VertexJoints strongestJoints(const aiMesh* mesh)
+  {
+    VertexJoints result { .joint = std::vector<uint32_t>(mesh->mNumVertices, s_none) };
+    std::vector<Influence> influences(mesh->mNumVertices);
+
+    for (unsigned int joint = 0; joint < mesh->mNumBones; ++joint)
+    {
+      const aiBone* bone = mesh->mBones[joint];
+
+      for (unsigned int i = 0; i < bone->mNumWeights; ++i)
+      {
+        const aiVertexWeight& weight = bone->mWeights[i];
+
+        // Assimp gives a joint without vertices one weight of 0
+        if (weight.mVertexId < mesh->mNumVertices && weight.mWeight > 0.0f)
+        {
+          addWeight(influences[weight.mVertexId], joint, weight.mWeight, result.joint[weight.mVertexId]);
+        }
+      }
+    }
+
+    result.blended = static_cast<size_t>(std::ranges::count_if(influences, [](const Influence& influence) {
+      return influence.joints > 1;
+    }));
+    result.unweighted = static_cast<size_t>(std::ranges::count(result.joint, s_none));
+    std::ranges::replace(result.joint, s_none, 0u);
+
+    return result;
+  }
+
+  void warnOfJoints(RigReader& reader,
+                    const aiMesh* mesh,
+                    const VertexJoints& joints)
+  {
+    const std::string name = "mesh \"" + std::string(mesh->mName.C_Str()) + "\": ";
+
+    if (joints.unweighted > 0)
+    {
+      reader.file.warnings.push_back(name + std::to_string(joints.unweighted) +
+                                     " vertices have no joint and follow the first one");
+    }
+
+    if (joints.blended > 0)
+    {
+      reader.file.warnings.push_back(name + std::to_string(joints.blended) + " vertices have more than one joint and "
+                                     "will show gaps at joints until skinned meshes are supported");
+    }
+  }
+
+  // The rig's bone for each joint that a vertex follows
+  [[nodiscard]] std::vector<uint32_t> bonesOfJoints(const RigReader& reader,
+                                                    const aiMesh* mesh,
+                                                    const VertexJoints& joints)
+  {
+    std::vector<uint32_t> bones(mesh->mNumBones, s_none);
+
+    for (const uint32_t joint : joints.joint)
+    {
+      if (bones[joint] != s_none)
+      {
+        continue;
+      }
+
+      const std::string name = mesh->mBones[joint]->mName.C_Str();
+      const auto found = reader.bonesByName.find(name);
+
+      if (found == reader.bonesByName.end())
+      {
+        throw std::runtime_error("Model's joint \"" + name + "\" is no node of the scene: " + reader.path);
+      }
+
+      bones[joint] = found->second;
+    }
+
+    return bones;
+  }
+
+  // Takes a mesh's vertices into a joint's space
+  struct JointSpace {
+    glm::mat4 position;
+    glm::dmat3 normal;
+    bool mirrored = false;
+  };
+
+  [[nodiscard]] JointSpace jointSpace(const RigReader& reader,
+                                      const aiBone* joint)
+  {
+    const glm::mat4 bind = toGlm(joint->mOffsetMatrix);
+
+    if (!isFinite(bind))
+    {
+      throw std::runtime_error("Model has an inverse bind matrix that is not finite: " + reader.path);
+    }
+
+    // The cofactors are the inverse transpose times the determinant, and exist for a singular matrix too
+    const glm::dmat3 m { glm::mat3(bind) };
+    const glm::dmat3 cofactors(glm::cross(m[1], m[2]), glm::cross(m[2], m[0]), glm::cross(m[0], m[1]));
+    const double sign = glm::dot(m[0], cofactors[0]) < 0.0 ? -1.0 : 1.0;
+
+    return { .position = bind, .normal = cofactors * sign, .mirrored = sign < 0.0 };
+  }
+
+  [[nodiscard]] vke::Vertex toJointSpace(vke::Vertex vertex,
+                                         const JointSpace& space)
+  {
+    vertex.pos = glm::vec3(space.position * glm::vec4(vertex.pos, 1.0f));
+
+    const glm::dvec3 normal = space.normal * glm::dvec3(vertex.normal);
+    const double length = glm::length(normal);
+    vertex.normal = length > 0.0 ? glm::vec3(normal / length) : glm::vec3(0.0f, 1.0f, 0.0f);
+
+    return vertex;
+  }
+
+  // The mesh's triangles by the joint of their first vertex
+  [[nodiscard]] std::vector<std::vector<const aiFace*>> trianglesOfJoints(const aiMesh* mesh,
+                                                                          const VertexJoints& joints)
+  {
+    std::vector<std::vector<const aiFace*>> triangles(mesh->mNumBones);
+
+    for (unsigned int i = 0; i < mesh->mNumFaces; ++i)
+    {
+      const aiFace& face = mesh->mFaces[i];
+
+      if (face.mNumIndices == 3)
+      {
+        triangles[joints.joint[face.mIndices[0]]].push_back(&face);
+      }
+    }
+
+    return triangles;
+  }
+
+  // remap holds s_none for every vertex of the mesh, before and after
+  void appendJointTriangles(const aiMesh* mesh,
+                            const std::vector<const aiFace*>& triangles,
+                            const JointSpace& space,
+                            std::vector<uint32_t>& remap,
+                            PartBuilder& builder)
+  {
+    std::vector<unsigned int> used;
+
+    for (const aiFace* face : triangles)
+    {
+      for (unsigned int i = 0; i < 3; ++i)
+      {
+        // A mirrored triangle is turned around, so that it still faces along its normals as a part's others do
+        const unsigned int vertex = face->mIndices[space.mirrored ? 2 - i : i];
+
+        if (remap[vertex] == s_none)
+        {
+          remap[vertex] = static_cast<uint32_t>(builder.vertices.size());
+          used.push_back(vertex);
+          builder.vertices.push_back(toJointSpace(vke::readMeshVertex(mesh, vertex), space));
+        }
+
+        builder.indices.push_back(remap[vertex]);
+      }
+    }
+
+    for (const unsigned int vertex : used)
+    {
+      remap[vertex] = s_none;
+    }
+  }
+
+  void appendSkinnedMesh(RigReader& reader,
+                         const aiMesh* mesh)
+  {
+    const VertexJoints joints = strongestJoints(mesh);
+    warnOfJoints(reader, mesh, joints);
+
+    const std::vector<uint32_t> bones = bonesOfJoints(reader, mesh, joints);
+    const auto triangles = trianglesOfJoints(mesh, joints);
+    std::vector<uint32_t> remap(mesh->mNumVertices, s_none);
+
+    for (unsigned int joint = 0; joint < mesh->mNumBones; ++joint)
+    {
+      if (triangles[joint].empty())
+      {
+        continue;
+      }
+
+      PartBuilder& builder = reader.builders[bones[joint]];
+      const JointSpace space = jointSpace(reader, mesh->mBones[joint]);
+      appendJointTriangles(mesh, triangles[joint], space, remap, builder);
+      addMaterial(reader, mesh, builder);
+    }
+  }
+
   void appendMesh(RigReader& reader,
                   const unsigned int meshIndex,
                   const uint32_t bone)
@@ -243,13 +476,24 @@ namespace {
       return;
     }
 
-    if (mesh->HasBones() && reader.skinnedMeshes.insert(meshIndex).second)
+    if (!mesh->HasBones())
     {
-      reader.file.warnings.push_back("mesh \"" + std::string(mesh->mName.C_Str()) +
-                                     "\" is skinned: it moves with its node, not with its joints");
+      appendRigidMesh(reader, mesh, reader.builders[bone]);
+      return;
     }
 
-    appendRigidMesh(reader, mesh, reader.builders[bone]);
+    // Its joints place it, whichever node has it
+    const unsigned int uses = ++reader.skinnedUses[meshIndex];
+
+    if (uses == 1)
+    {
+      appendSkinnedMesh(reader, mesh);
+    }
+    else if (uses == 2)
+    {
+      reader.file.warnings.push_back("mesh \"" + std::string(mesh->mName.C_Str()) +
+                                     "\" is skinned and on several nodes: it is read once, with one skin");
+    }
   }
 
   [[nodiscard]] vke::RigPart finishPart(PartBuilder& builder,

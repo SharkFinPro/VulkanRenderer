@@ -54,6 +54,12 @@ namespace {
     writeValues(file, identity);
     writeValues(file, std::array<float, 2> { 0, 1 });
     writeValues(file, std::array<float, 6> { 0, 0, 0, 1, 0, 0 });
+    // Mirrors x and leans it along z
+    writeValues(file, std::array<float, 16> { -1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 });
+    // The second joint twice and the first, as strong as each other, then weaker than the two together
+    writeValues(file, std::array<uint8_t, 12> { 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0 });
+    writeValues(file, std::array<float, 12> { 0.5f, 0.5f, 0, 0, 0.5f, 0.5f, 0, 0, 0.5f, 0.5f, 0, 0 });
+    writeValues(file, std::array<float, 12> { 0.3f, 0.4f, 0.3f, 0, 0.3f, 0.4f, 0.3f, 0, 0.3f, 0.4f, 0.3f, 0 });
 
     if (!file)
     {
@@ -66,12 +72,14 @@ namespace {
                    const std::string& parts)
   {
     return std::string(R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)") +
-      R"("buffers":[{"uri":"tri.bin","byteLength":348}],"bufferViews":[)"
+      R"("buffers":[{"uri":"tri.bin","byteLength":520}],"bufferViews":[)"
       R"({"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36},)"
       R"({"buffer":0,"byteOffset":72,"byteLength":6},{"buffer":0,"byteOffset":80,"byteLength":12},)"
       R"({"buffer":0,"byteOffset":92,"byteLength":48},{"buffer":0,"byteOffset":140,"byteLength":48},)"
       R"({"buffer":0,"byteOffset":188,"byteLength":128},{"buffer":0,"byteOffset":316,"byteLength":8},)"
-      R"({"buffer":0,"byteOffset":324,"byteLength":24}],"accessors":[)"
+      R"({"buffer":0,"byteOffset":324,"byteLength":24},)"
+      R"({"buffer":0,"byteOffset":348,"byteLength":64},{"buffer":0,"byteOffset":412,"byteLength":12},)"
+      R"({"buffer":0,"byteOffset":424,"byteLength":48},{"buffer":0,"byteOffset":472,"byteLength":48}],"accessors":[)"
       R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
       R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)"
       R"({"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"},)"
@@ -80,21 +88,27 @@ namespace {
       R"({"bufferView":5,"componentType":5126,"count":3,"type":"VEC4"},)"
       R"({"bufferView":6,"componentType":5126,"count":2,"type":"MAT4"},)"
       R"({"bufferView":7,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},)"
-      R"({"bufferView":8,"componentType":5126,"count":2,"type":"VEC3"}],)" +
+      R"({"bufferView":8,"componentType":5126,"count":2,"type":"VEC3"},)"
+      R"({"bufferView":9,"componentType":5126,"count":1,"type":"MAT4"},)"
+      R"({"bufferView":10,"componentType":5121,"count":3,"type":"VEC4"},)"
+      R"({"bufferView":11,"componentType":5126,"count":3,"type":"VEC4"},)"
+      R"({"bufferView":12,"componentType":5126,"count":3,"type":"VEC4"}],)" +
       "\"nodes\":[" + nodes + "]" + (parts.empty() ? "" : ",") + parts + "}";
   }
 
   const std::string s_triangle = R"({"attributes":{"POSITION":0,"NORMAL":1},"indices":2})";
   const std::string s_mesh = R"("meshes":[{"primitives":[)" + s_triangle + "]}]";
 
-  // A triangle under a joint; weights is the accessor of the weights
+  // A triangle under joints; the last three are the accessors of its weights, bind matrices and joint indices
   std::string skinnedGltf(const std::string& nodes,
                           const std::string& joints,
-                          const int weights)
+                          const int weights,
+                          const int matrices = 6,
+                          const int indices = 3)
   {
     return gltf(nodes, std::string(R"("meshes":[{"name":"tri","primitives":[{"attributes":)") +
-      R"({"POSITION":0,"NORMAL":1,"JOINTS_0":3,"WEIGHTS_0":)" + std::to_string(weights) +
-      R"(},"indices":2}]}],"skins":[{"joints":[)" + joints + R"(],"inverseBindMatrices":6}])");
+      R"({"POSITION":0,"NORMAL":1,"JOINTS_0":)" + std::to_string(indices) + R"(,"WEIGHTS_0":)" + std::to_string(weights) +
+      R"(},"indices":2}]}],"skins":[{"joints":[)" + joints + R"(],"inverseBindMatrices":)" + std::to_string(matrices) + "}]");
   }
 
   const std::string s_skinNodes =
@@ -262,16 +276,70 @@ namespace {
     check(refusesFile(fixtures.write("more.gltf", manyNodes(257)), "more than 256 nodes"), "257 nodes are refused");
   }
 
-  void checkSkinnedMesh(const Fixtures& fixtures)
+  void checkJoints(const Fixtures& fixtures)
   {
-    const std::string path = fixtures.write("skinned.gltf", skinnedGltf(s_skinNodes, "1", 4));
-    const auto file = readRig(path);
+    const auto gap = readRig(fixtures.write("gap.gltf", skinnedGltf(s_skinNodes, "1", 5)));
 
-    check(vke::modelFileHasRig(path.c_str()), "a rig: a skinned mesh");
-    check(file.parts.size() == 1 && file.parts[0].bone == 2, "skinned mesh: a part of its node");
-    check(file.warnings == std::vector<std::string> {
-      "mesh \"tri\" is skinned: it moves with its node, not with its joints"
-    }, "skinned mesh: warned");
+    check(gap.warnings == std::vector<std::string> { "mesh \"tri\": 1 vertices have no joint and follow the first one" },
+          "unweighted vertex: warned");
+    check(gap.parts.size() == 1 && gap.parts[0].bone == 1 && gap.parts[0].geometry->vertices.size() == 3,
+          "unweighted vertex: follows the joint");
+
+    const auto unused = readRig(fixtures.write("unused.gltf", skinnedGltf(
+      R"({"name":"root","children":[1,2]},{"name":"joint"},{"name":"skin","mesh":0,"skin":0},)"
+      R"({"name":"out"})", "1,3", 4)));
+
+    check(unused.parts.size() == 1 && unused.warnings.empty(), "a joint outside the scene without vertices does no harm");
+
+    const auto shared = readRig(fixtures.write("shared.gltf", skinnedGltf(
+      R"({"name":"root","children":[1,2,3]},{"name":"joint"},{"name":"a","mesh":0,"skin":0},)"
+      R"({"name":"b","mesh":0,"skin":0})", "1", 4)));
+
+    check(shared.parts.size() == 1 && shared.parts[0].geometry->indices.size() == 3 && shared.warnings.size() == 1,
+          "a skinned mesh on two nodes: drawn once and warned");
+
+    const auto unnamed = readRig(fixtures.write("unnamedJoint.gltf", skinnedGltf(
+      R"({"name":"root","children":[1,2]},{},{"name":"skin","mesh":0,"skin":0})", "1", 4)));
+
+    check(unnamed.parts.size() == 1 && unnamed.parts[0].bone == 1, "an unnamed joint is found");
+
+    const std::string outside =
+      R"({"name":"root","children":[2]},{"name":"out"},{"name":"skin","mesh":0,"skin":0})";
+
+    check(refusesFile(fixtures.write("outside.gltf", skinnedGltf(outside, "1", 4)), "\"out\" is no node"),
+          "a joint outside the scene is refused");
+  }
+
+  void checkMirroredJoint(const Fixtures& fixtures)
+  {
+    const auto file = readRig(fixtures.write("mirroredJoint.gltf", skinnedGltf(s_skinNodes, "1", 4, 9)));
+
+    if (file.parts.size() != 1 || file.parts[0].geometry->indices.size() != 3)
+    {
+      check(false, "mirrored joint: one triangle");
+      return;
+    }
+
+    const auto& [vertices, indices] = *file.parts[0].geometry;
+    const glm::vec3 a = vertices[indices[0]].pos;
+    const glm::vec3 facing = glm::cross(vertices[indices[1]].pos - a, vertices[indices[2]].pos - a);
+    const float half = std::sqrt(0.5f);
+
+    check(isNear(vertices[indices[0]].normal, { half, 0.0f, half }), "mirrored joint: the normal");
+    check(isNear(glm::normalize(facing), { half, 0.0f, half }), "mirrored joint: the triangle faces along it");
+  }
+
+  void checkStrongestJoint(const Fixtures& fixtures)
+  {
+    const std::string nodes =
+      R"({"name":"root","children":[1,2,3]},{"name":"a"},{"name":"b"},{"name":"skin","mesh":0,"skin":0})";
+    const auto tied = readRig(fixtures.write("tied.gltf", skinnedGltf(nodes, "1,2", 11, 6, 10)));
+    const auto twice = readRig(fixtures.write("twiceWeighted.gltf", skinnedGltf(nodes, "1,2", 12, 6, 10)));
+
+    check(tied.parts.size() == 1 && tied.parts[0].bone == 1, "equal weights: the earlier joint");
+    check(twice.parts.size() == 1 && twice.parts[0].bone == 2, "a joint listed twice: its weights add up");
+    check(twice.warnings.size() == 1 && twice.warnings[0].find("3 vertices have more") != std::string::npos,
+          "a joint listed twice: counted once");
   }
 
   void checkRigDetection(const Fixtures& fixtures)
@@ -284,6 +352,8 @@ namespace {
 
     check(!hasRig(assetPath("rig_arm.gltf")), "no rig: meshes on nodes");
     check(!hasRig(assetPath("cube.obj")), "no rig: an obj");
+    check(hasRig(assetPath("rig_arm_skinned.gltf")), "a rig: a skinned mesh");
+    check(hasRig(assetPath("rig_arm_blended.gltf")), "a rig: blended weights");
     check(hasRig(animation), "a rig: animations without meshes");
     check(refusesFile(animation, "Model has no meshes"), "animations without meshes: nothing to read");
   }
@@ -317,7 +387,9 @@ namespace rigTest {
     checkScales(fixtures);
     checkMirror(fixtures);
     checkBoneLimit(fixtures);
-    checkSkinnedMesh(fixtures);
+    checkJoints(fixtures);
+    checkMirroredJoint(fixtures);
+    checkStrongestJoint(fixtures);
     checkRigDetection(fixtures);
     checkRefusals(fixtures);
   }

@@ -70,9 +70,12 @@ namespace vke {
   // std::runtime_error for a file that fails to import. Any thread, several at once.
   [[nodiscard]] bool modelFileHasRig(const char* path);
 
-  // Reads the file's nodes as bones and its meshes as parts. A skinned mesh is a part of its node, with a warning.
+  // Reads the file's nodes as bones and its meshes as parts. A skinned mesh is cut into rigid parts: each triangle goes
+  // to the strongest joint of its first vertex, so joints that blend show gaps. Every part's triangles face along their
+  // normals in the bone's space, and so the other way where the bone is mirrored.
   // Throws std::invalid_argument for a null path, and std::runtime_error where readModelFile does, for more than
-  // maxRigBones nodes and a transform that is not finite. Any thread, several at once.
+  // maxRigBones nodes, a transform that is not finite and a joint that is no node of the scene. Any thread, several at
+  // once.
   [[nodiscard]] RiggedModelFile readRiggedModelFile(const char* path,
                                                     glm::quat orientation);
 
