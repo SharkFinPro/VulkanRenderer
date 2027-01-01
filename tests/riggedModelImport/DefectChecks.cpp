@@ -1,6 +1,7 @@
 // The checks of what is warned of in a skin that is bound badly (RigDefects.h). Each writes a glTF file with up to
 // eight joints a vertex, so that the weights are what Assimp makes of them.
 #include "RigChecks.h"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -131,7 +132,8 @@ namespace {
     return buffer.describe(path.filename().string());
   }
 
-  // The warnings of the skin but for the one that its joints blend, which is not a defect
+  // The warnings of the skin but for the one that its joints blend, which is not a defect. Keeping it whole warns
+  // of them too, and may add that a vertex whose weight is not finite has no joint.
   std::vector<std::string> defects(const std::filesystem::path& directory,
                                    const Skin& skin)
   {
@@ -148,6 +150,14 @@ namespace {
     std::erase_if(warnings, [](const std::string& warning) {
       return warning.find("until skinned meshes are supported") != std::string::npos;
     });
+
+    const auto kept = vke::readRiggedModelFile(path.string().c_str(), s_identity, vke::defaultClipSampleRate,
+                                               vke::SkinnedMeshes::keep);
+    const bool warned = std::ranges::all_of(warnings, [&kept](const std::string& warning) {
+      return std::ranges::find(kept.warnings, warning) != kept.warnings.end();
+    });
+
+    check(kept.skin && warned, "kept whole: warned of the same defects");
 
     return warnings;
   }

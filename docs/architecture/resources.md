@@ -66,7 +66,13 @@ destruction.
   that add up to exactly one (`packSkinVertex`); the `Vertex` stays as it is, since the ray tracing shaders read it. A
   `SkinJoint` is a bone with an inverse bind matrix. `resolveSkinMatrices` makes a matrix per joint, `skinVertex` puts a
   vertex in the pose, and `skinnedBounds` gives a box around all of them from the joints' own boxes, without reading a
-  vertex. No reader gives a skin and nothing draws one yet.
+  vertex.
+- With `SkinnedMeshes::keep`, `readRiggedModelFile` does not cut skinned meshes but merges them into one
+  `RiggedModelFile::skin` (`objects/RigSkinReader.h`): a geometry, its `SkinVertex`es and its joints, which meshes of
+  one skin share. Each mesh is moved to where the rest pose has it in model space and its inverse bind matrices take
+  that back, so meshes bound in other units merge, and bounds, texture density and the errors of levels are in the units
+  that are drawn. Its defects are warned of as when it is cut, and rigid meshes stay parts. Nothing draws a skin yet, so
+  `loadRiggedModel` refuses such a file.
 - `AssetManager::loadRiggedModel` uploads each part as a `Model` of its own (`objects/RiggedModel.h`), and
   `loadRiggedObject` places one (`objects/RiggedObject.h`): a `RenderObject` per part, all of one material, which the
   application never sees. Its transform and surface setters and `setPose`, which takes the bones in model space, go to
