@@ -261,7 +261,7 @@ namespace {
 
     turn(bones, scene.raised, scene.bones.upperArm, glm::radians(80.0f));
     turn(bones, scene.raised, scene.bones.forearm, glm::radians(20.0f));
-    // Its rest has its z axis the other way round, so the same turn mirrors the upper arm's
+    // Its rest mirrors it, so the same turn mirrors the upper arm's
     turn(bones, scene.raised, scene.bones.mirroredArm, glm::radians(80.0f));
 
     scene.oneArm = vke::subtreeWeights(bones, scene.bones.upperArm);
