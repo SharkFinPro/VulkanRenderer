@@ -410,8 +410,8 @@ namespace {
   {
     constexpr uint32_t leadIn = 10;
 
-    std::cout << "rig picked in " << counts.flagged << " of " << counts.frames << " frames, and named by getPickResult in " << counts.named
-              << " of them\n";
+    std::cout << "rig picked in " << counts.flagged << " of " << counts.frames << " frames, and named by getPickResult in "
+              << counts.named << " of them\n";
 
     const bool passed = counts.flagged > 0 && counts.flagged + leadIn >= counts.frames &&
                         counts.named == counts.flagged;
