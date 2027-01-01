@@ -236,6 +236,12 @@ namespace vke {
     // Slots a worker tests against the faces of a point or spot light's shadow map at a time
     constexpr uint32_t s_shadowCasterGrain = 1024;
 
+    // The parallel loop of SlotOrder::cut
+    [[nodiscard]] auto cullRanges(JobPool* const pool)
+    {
+      return [pool](const uint32_t count, auto&& body) { parallelRanges(pool, count, s_cullGrain, body); };
+    }
+
     // Whether the view samples directional shadow maps: every raster view that wants them does, a traced one never
     [[nodiscard]] bool samplesShadowMaps(const RenderInfo& view,
                                          const bool rayTraced)
@@ -1382,58 +1388,50 @@ namespace vke {
     // Unless what a candidate holds changed, the last order is still this frame's
     if (m_slotChanges.changedSince(m_candidatesSortedAt))
     {
-      sortSlotsByModel();
+      sortShadowOrder();
     }
+
+    sortPipelineOrders();
 
     sortVolumeChunks();
   }
 
-  void Renderer3D::sortSlotsByModel()
+  void Renderer3D::sortShadowOrder()
   {
-    // The scene entries as a list keyed by model alone (no material, no mask value) sorts them: the shadow lists.
-    // Lists that also key by material (the scene and picking lists) build their own items and sort them.
-    // The items are built once rather than two per comparison. They go in in the last frame's order, which is this
-    // frame's too unless a key changed: a sorted list is found sorted in one pass, and drawsBefore ends on the slot, so
-    // where the items start does not change where they end.
-    m_previousSlotsByModel.swap(m_slotsByModel);
-    m_slotsByModel.clear();
-    m_drawItems.clear();
-
+    // The scene entries as a list keyed by model alone (no material, no mask value) sorts them
     const std::span<const uint32_t> inScene = m_submitted.getInScene();
 
-    m_slotPlaced.assign(inScene.size(), 0);
-
-    for (const uint32_t slot : m_previousSlotsByModel)
-    {
-      if (slot < inScene.size() && inScene[slot] && !m_slotPlaced[slot])
-      {
-        m_slotPlaced[slot] = 1;
-        m_drawItems.push_back(makeDrawItem(slot, false, 0));
-      }
-    }
+    m_sceneSlots.clear();
 
     for (uint32_t slot = 0; slot < inScene.size(); ++slot)
     {
-      if (inScene[slot] && !m_slotPlaced[slot])
+      if (inScene[slot])
       {
-        m_drawItems.push_back(makeDrawItem(slot, false, 0));
+        m_sceneSlots.push_back(slot);
       }
     }
 
-    if (!std::ranges::is_sorted(m_drawItems, drawsBefore))
-    {
-      std::ranges::sort(m_drawItems, drawsBefore);
-    }
-
-    for (const DrawItem& item : m_drawItems)
-    {
-      m_slotsByModel.push_back(item.slot);
-    }
-
-    m_shadowRunGroups.assign(m_drawItems);
-    m_drawItems.clear();
+    m_shadowOrder.sort(m_sceneSlots, inScene.size(),
+                       [this](const uint32_t slot) { return makeDrawItem(slot, false, 0); }, m_orderScratch);
 
     m_candidatesSortedAt = m_slotChanges.getFrame();
+  }
+
+  void Renderer3D::sortPipelineOrders()
+  {
+    const std::span<const uint32_t> parameterIndices = m_submitted.getParameterIndices();
+
+    const auto makeItem = [this, parameterIndices](const uint32_t slot) {
+      DrawItem item = makeDrawItem(slot, true, 0);
+      item.parameters = parameterIndices[slot];
+
+      return item;
+    };
+
+    for (const auto& [pipelineType, slots] : m_submitted.getPipelineSlots())
+    {
+      m_pipelineOrders[pipelineType].update(slots, parameterIndices, m_slotChanges, makeItem, m_orderScratch);
+    }
   }
 
   void Renderer3D::sortVolumeChunks()
@@ -1509,7 +1507,8 @@ namespace vke {
     m_keptShadows.begin(currentFrame, m_objectTable->getDrawSlotsGeneration(currentFrame), drawSlots,
                         pointLights.size(), spotLights.size());
 
-    const ShadowCasters casters { m_slotsByModel, m_shadowRunGroups, m_slotBounds, m_casterViewMasks, m_slotChanges };
+    const ShadowCasters casters { m_shadowOrder.getSlots(), m_shadowOrder.getGroups(), m_slotBounds, m_casterViewMasks,
+                                  m_slotChanges };
     const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
     const auto parallel = [&pool](const uint32_t count, auto&& body) {
       parallelRanges(pool.get(), count, s_shadowCasterGrain, body);
@@ -1572,7 +1571,7 @@ namespace vke {
   {
     AABB casterBounds;
 
-    for (const uint32_t slot : m_slotsByModel)
+    for (const uint32_t slot : m_shadowOrder.getSlots())
     {
       const AABB& bounds = m_slotBounds[slot];
 
@@ -1665,31 +1664,14 @@ namespace vke {
         const Frustum cascadeFrustum = Frustum::fromViewProjection(fitted.cascades[cascade].viewProjection);
         const float texelSize = fitted.cascades[cascade].texelSize;
 
-        m_drawItems.clear();
+        const auto casts = [&](const uint32_t slot) {
+          const AABB& bounds = m_slotBounds[slot];
 
-        // Which candidates the cascade holds is asked of the pool's free workers too; the list is cut in order here
-        const auto candidates = static_cast<uint32_t>(m_slotsByModel.size());
+          return castsInto(slot, lightMask) && cascadeFrustum.intersects(bounds) &&
+                 !isSmallShadowCaster(bounds, texelSize, minCasterTexels);
+        };
 
-        m_candidateVisible.resize(candidates);
-
-        parallelRanges(pool.get(), candidates, s_cullGrain, [&](const uint32_t begin, const uint32_t end) {
-          for (uint32_t i = begin; i < end; ++i)
-          {
-            const AABB& bounds = m_slotBounds[m_slotsByModel[i]];
-            m_candidateVisible[i] = castsInto(m_slotsByModel[i], lightMask) && cascadeFrustum.intersects(bounds) &&
-                                    !isSmallShadowCaster(bounds, texelSize, minCasterTexels) ? 1 : 0;
-          }
-        });
-
-        for (uint32_t i = 0; i < candidates; ++i)
-        {
-          if (m_candidateVisible[i])
-          {
-            m_drawItems.push_back(makeDrawItem(m_slotsByModel[i], false, 0));
-          }
-        }
-
-        offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
+        offset = m_shadowOrder.cut(casts, cullRanges(pool.get()), m_candidateVisible, drawSlots, offset, runs);
 
         offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &cascadeFrustum,
                                  { VolumeFilter::castsShadows, lightMask }, volumeRuns);
@@ -1704,38 +1686,22 @@ namespace vke {
                                          const Frustum& camera,
                                          ViewDrawLists& lists)
   {
-    for (const auto& [pipelineType, slots] : m_submitted.getPipelineSlots())
-    {
-      m_drawItems.clear();
+    const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
+    const std::span<const ViewMask> viewMasks = m_submitted.getViewMasks();
 
+    for (const auto& [pipelineType, _] : m_submitted.getPipelineSlots())
+    {
       std::vector<DrawRun>& runs = lists.pipelineRuns[pipelineType];
       runs.clear();
 
       const bool culled = cullsByBounds(pipelineType);
 
-      for (const uint32_t slot : slots)
-      {
-        if (!m_submitted.getViewMasks()[slot].includes(lists.viewMask))
-        {
-          continue;
-        }
+      const auto visible = [&](const uint32_t slot) {
+        return viewMasks[slot].includes(lists.viewMask) && (!culled || camera.intersects(m_slotBounds[slot]));
+      };
 
-        if (culled)
-        {
-          addVisibleDrawItem(camera, slot, true, 0);
-        }
-        else
-        {
-          m_drawItems.push_back(makeDrawItem(slot, true, 0));
-        }
-      }
-
-      for (DrawItem& item : m_drawItems)
-      {
-        item.parameters = m_submitted.getParameterIndices()[item.slot];
-      }
-
-      offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
+      offset = m_pipelineOrders.at(pipelineType).get().cut(visible, cullRanges(pool.get()), m_candidateVisible,
+                                                           drawSlots, offset, runs);
     }
 
     return offset;

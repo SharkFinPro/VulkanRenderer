@@ -743,11 +743,12 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   pipeline, scene entry or having levels of detail differs, or its texture scrolls. A visited slot that is unchanged
   costs a compare; which slots are visited is `SlotVisits` ([Submitting objects](#submitting-objects)).
   Each frame in flight's copy of the table is written where it is behind the slot's last change, by the frame it was
-  last written in (`ObjectTable`, forgotten when its buffer is replaced). The cut-out list and the sorted object
-  candidates are rebuilt only after the number of slots, a submission's level of detail, or what they hold of some
-  slot (`SlotContent`: its object, sort key, cutout or scene membership) changed, so a moving or scrolling object
-  rebuilds neither; a write that threw counts as a change. A slot whose box is another than before is marked instead,
-  for the [kept shadow lists](#draw-lists-sorting-and-culling), which alone depend on bounds. Outline and volume
+  last written in (`ObjectTable`, forgotten when its buffer is replaced). The cut-out list and the
+  [sorted orders](#draw-lists-sorting-and-culling) of the object lists are rebuilt only after the number of slots, a
+  submission's level of detail, or what they hold of some slot (`SlotContent`: its object, sort key, cutout or scene
+  membership) changed, a pipeline's order also after its slots or their parameters did, so a moving or scrolling object
+  rebuilds none of them; a write that threw counts as a change. A slot whose box is another than before is marked
+  instead, for the [kept shadow lists](#draw-lists-sorting-and-culling), which alone depend on bounds. Outline and volume
   surface entries are written every frame.
 - The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
@@ -755,7 +756,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   order, as does noting texture demand once the workers have found it
   ([Texture residency](resources.md#texture-residency)). A list that holds one object more than once is filled by the
   frame thread alone, as its slots share that state (`SubmittedObjects::hasDuplicates`). Each frame that splits this,
-  the demand walk, the cascade culling or a shadow map's test allocates the parallel loop's state and jobs (above the
+  the demand walk, a list's culling or a shadow map's test allocates the parallel loop's state and jobs (above the
   grains in `Renderer3D.cpp`).
 
 ## Submitting objects
@@ -847,13 +848,18 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   in the scene pass.
 - Each view's particle systems are culled in `ParticlePipeline::render` and `recordSort` against that view's frustum,
   by the system's `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
-- The shadow lists' render submissions and every list's volume chunks are cut from candidate orders sorted once per
-  frame with the lists' own comparator (`sortDrawCandidates`, `drawsBefore`), so `buildDrawRuns` finds them in order
-  and only checks (it sorts anything else); the point and spot light lists are cut without it (below). The object
-  candidates are kept while nothing they hold changed
-  ([the scene set](#the-scene-set)) and otherwise start in the last frame's order, which is found sorted while no key
-  changed; the order is total, so where they start never changes the result. Which of them a
-  directional cascade holds is tested on the workers too, and its list is then cut in order.
+- The main pass's and the directional cascades' object lists, and every list's volume chunks, are cut from orders
+  sorted once for all views with the lists' own comparator (`sortDrawCandidates`, `drawsBefore`); the point and spot
+  light lists are cut from the cascades' order too (below). The outline and picking lists of render objects are sorted
+  by `buildDrawRuns` each time.
+  - The object orders are kept (`DrawOrder.h`, headless test `drawRuns`), one of the scene entries for the shadow maps
+    and one per `PipelineType` of its submissions, each with the run every slot belongs to (`RunGroups`). One is sorted
+    again after a content change ([the scene set](#the-scene-set)), and a pipeline's also when its slots or their
+    parameter indices differ from those it was sorted from. A sort starts in the last order, which is found sorted
+    while no key changed; the order is total, so where it starts never changes the result.
+  - A list is then cut with no sort (`SlotOrder::cut`): the workers test each slot in order (view mask and frustum,
+    or the cascade's tests), and one walk writes the slots that passed and starts a run where the group changes. The
+    result is what `buildDrawRuns` gives for their items. Such a frame allocates only what the parallel loop does.
 - The object lists of the point and spot light shadow maps are kept between frames (`KeptShadowLists.h`, headless test
   `keptShadowLists`), so that their cost follows what changed. A frame still walks every slot for the view masks while
   a light leaves a view out, and for the directional cascades' caster bounds, and builds the volume surface lists.
@@ -865,8 +871,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
     for the next one at its place.
   - A map's lists are put together again only when a slot joined or left a face, or a slot's content or level of detail
     or the number of slots changed (`SlotChanges`; a scrolling texture changes none), so a caster that moves within its
-    faces costs its test alone. Each list is a subsequence of the sorted candidates, cut by one walk over them with the
-    run of each known beforehand (`ShadowRunGroups`). A kept run holds `Model` and `Material` pointers that its slots
+    faces costs its test alone. Each list is a subsequence of the scene entries' order, cut by one walk over it with
+    the run of each known beforehand (`RunGroups`). A kept run holds `Model` and `Material` pointers that its slots
     still hold, as anything else is a change of content.
 - Their slots are the first of the draw-slot buffer, map after map, point lights before spot lights, and nothing else
   writes there. A frame in flight's buffer is written only where it lacks a list: one built again, one moved by an

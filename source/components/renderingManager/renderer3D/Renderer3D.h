@@ -1,6 +1,7 @@
 #ifndef VULKANPROJECT_RENDERER3D_H
 #define VULKANPROJECT_RENDERER3D_H
 
+#include "DrawOrder.h"
 #include "DrawRun.h"
 #include "RayTracer.h"
 #include "PickResult.h"
@@ -602,7 +603,7 @@ namespace vke {
     std::vector<AlphaCutout> m_slotCutouts;
     LevelScales m_levelScales;
 
-    // Scratch of the shadow lists: whether each candidate is in the cascade being built
+    // Scratch of the lists cut from a kept order: whether each of its slots is in the list being built
     std::vector<uint8_t> m_candidateVisible;
 
     LevelOfDetail m_levelOfDetail;
@@ -700,24 +701,22 @@ namespace vke {
     std::vector<VolumeDrawChunks> m_volumeDrawChunks;
     std::vector<VolumeChunk> m_volumeChunks;
 
-    // The frame's draw candidates in the order buildDrawRuns sorts a list into (drawsBefore), sorted once by
-    // sortDrawCandidates: the scene entries' slots as a list that groups by model alone keys them (the shadow lists),
-    // and the submitted surfaces' chunks, by draw and chunk index. Every list cut from them in this order arrives sorted,
-    // so the dozen or more lists built from the same candidates each frame (four per directional light and view, six per
-    // point light, the scene and picking lists) don't each sort again.
+    // The frame's draw candidates in the order buildDrawRuns sorts a list into (drawsBefore), sorted by
+    // sortDrawCandidates: the scene entries' slots keyed by model alone (the shadow lists), each pipeline's slots (the
+    // scene pass) and the submitted surfaces' chunks, by draw and chunk index. The lists cut from them don't each sort.
     struct VolumeChunkRef {
       uint32_t draw;
       uint32_t chunk;
     };
 
-    std::vector<uint32_t> m_slotsByModel;
-    ShadowRunGroups m_shadowRunGroups; // Of m_slotsByModel
-    uint64_t m_candidatesSortedAt = 0; // The m_slotChanges frame m_slotsByModel was sorted in
+    SlotOrder m_shadowOrder;
+    uint64_t m_candidatesSortedAt = 0; // The m_slotChanges frame m_shadowOrder was sorted in
+    std::unordered_map<PipelineType, PipelineOrder> m_pipelineOrders;
     std::vector<VolumeChunkRef> m_volumeChunkOrder;
 
-    // Scratch of sortDrawCandidates: the last frame's order, the slots it placed, and the chunks beside their keys
-    std::vector<uint32_t> m_previousSlotsByModel;
-    std::vector<uint8_t> m_slotPlaced;
+    // Scratch of sortDrawCandidates: the orders', the scene entries' slots, and the chunks beside their keys
+    OrderScratch m_orderScratch;
+    std::vector<uint32_t> m_sceneSlots;
     std::vector<std::pair<DrawItem, VolumeChunkRef>> m_volumeChunkItems;
 
     // The displayed chunks of the submitted surfaces, unculled, for the ray tracer's TLAS; empty without ray tracing
@@ -1100,10 +1099,13 @@ namespace vke {
 
     [[nodiscard]] const VolumeSurfaceDraw& getVolumeDraw(size_t index) const;
 
-    // Fills m_slotsByModel and m_volumeChunkOrder for this frame's submissions; before any list is built
+    // Fills m_shadowOrder, m_pipelineOrders and m_volumeChunkOrder for this frame's submissions; before any list is
+    // built
     void sortDrawCandidates();
 
-    void sortSlotsByModel();
+    void sortShadowOrder();
+
+    void sortPipelineOrders();
 
     void sortVolumeChunks();
 

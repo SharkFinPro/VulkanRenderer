@@ -1,10 +1,15 @@
-// Headless checks of buildDrawRuns, which groups a pass's draws into instanced runs. No engine, no GPU: ctest runs this.
-#include "source/components/renderingManager/renderer3D/DrawRun.h"
+// Headless checks of buildDrawRuns, which groups a pass's draws into instanced runs, and of the lists cut from the
+// orders DrawOrder.h keeps, against it. No engine, no GPU: ctest runs this.
+#include "components/renderingManager/renderer3D/DrawOrder.h"
+#include "../objectSubmission/Allocations.h"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <iostream>
+#include <new>
+#include <random>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -439,6 +444,346 @@ namespace {
     check(std::ranges::is_sorted(shuffled, vke::drawsBefore), "a list in any other order is still sorted");
   }
 
+  // What DrawOrder.h's PipelineOrder is told of a slot. A change of model, material, variant or level is noted in
+  // SlotChanges; one of pipeline, parameters, view mask or position is not.
+  struct Slot {
+    int model = 0;
+    int material = 0;
+    uint32_t variant = 0;
+    uint32_t level = 0;
+    uint32_t pipeline = 0;
+    uint32_t parameters = 0;
+    uint32_t views = 3;
+    uint32_t x = 0;
+  };
+
+  // A view of one bit, which the culled pipelines also need a slot's position below limit for
+  struct Camera {
+    uint32_t view = 1;
+    uint32_t limit = 100;
+  };
+
+  class OrderScene {
+  public:
+    static constexpr uint32_t s_pipelines = 3;
+    static constexpr uint32_t s_unculled = 2;
+
+    std::vector<Slot> slots;
+    bool content = false;
+    uint32_t itemsMade = 0;
+    uint32_t pieces = 1;
+
+    // Orders that own nothing allocate at every step, so that any of them can fail
+    void forget()
+    {
+      m_orders = {};
+      m_scratch = {};
+    }
+
+    // The table write: what changed of the slots, and the lists the submissions give
+    void prepare()
+    {
+      m_changes.beginFrame(slots.size());
+
+      if (std::exchange(content, false))
+      {
+        m_changes.noteChange();
+      }
+
+      m_parameters.clear();
+
+      for (std::vector<uint32_t>& members : m_members)
+      {
+        members.clear();
+      }
+
+      for (uint32_t slot = 0; slot < slots.size(); ++slot)
+      {
+        m_members[slots[slot].pipeline].push_back(slot);
+        m_parameters.push_back(slots[slot].parameters);
+      }
+    }
+
+    void update()
+    {
+      const auto makeItem = [this](const uint32_t slot) {
+        ++itemsMade;
+
+        return item(slot);
+      };
+
+      for (uint32_t i = 0; i < s_pipelines; ++i)
+      {
+        m_orders[i].update(m_members[i], m_parameters, m_changes, makeItem, m_scratch);
+      }
+    }
+
+    uint32_t cut(const Camera camera,
+                 const std::span<uint32_t> drawSlots)
+    {
+      // Backwards and in pieces, as the pool's workers may run them
+      const auto parallel = [this](const uint32_t count, const auto& body) {
+        const uint32_t size = count / pieces + 1;
+
+        for (uint32_t end = count; end > 0;)
+        {
+          const uint32_t begin = (end - 1) / size * size;
+          body(begin, end);
+          end = begin;
+        }
+      };
+
+      uint32_t offset = 0;
+
+      for (uint32_t i = 0; i < s_pipelines; ++i)
+      {
+        m_runs[i].clear();
+        offset = m_orders[i].get().cut([&](const uint32_t slot) { return isVisible(slot, camera); }, parallel,
+                                       m_visible, drawSlots, offset, m_runs[i]);
+      }
+
+      return offset;
+    }
+
+    // Whether the lists and their slots are those buildDrawRuns makes from nothing
+    void compare(const Camera camera,
+                 const size_t capacity,
+                 const char* name)
+    {
+      std::vector<uint32_t> actual(capacity, ~0u);
+      std::vector<uint32_t> expected(capacity, ~0u);
+      const uint32_t end = cut(camera, actual);
+      uint32_t offset = 0;
+
+      for (uint32_t i = 0; i < s_pipelines; ++i)
+      {
+        std::vector<vke::DrawItem> items;
+
+        for (uint32_t slot = 0; slot < slots.size(); ++slot)
+        {
+          if (slots[slot].pipeline == i && isVisible(slot, camera))
+          {
+            items.push_back(item(slot));
+          }
+        }
+
+        std::vector<vke::DrawRun> runs;
+        offset = vke::buildDrawRuns(items, expected, offset, runs);
+        check(std::ranges::equal(m_runs[i], runs, isSameRun), name);
+      }
+
+      check(end == offset && actual == expected, name);
+    }
+
+  private:
+    [[nodiscard]] vke::DrawItem item(const uint32_t slot) const
+    {
+      const Slot& from = slots[slot];
+
+      return { .model = model(from.model), .material = material(from.material), .maskValue = 0, .slot = slot,
+               .parameters = from.parameters, .level = from.level, .variant = from.variant };
+    }
+
+    [[nodiscard]] bool isVisible(const uint32_t slot,
+                                 const Camera camera) const
+    {
+      const Slot& from = slots[slot];
+
+      return (from.views & camera.view) != 0 && (from.pipeline == s_unculled || from.x < camera.limit);
+    }
+
+    [[nodiscard]] static bool isSameRun(const vke::DrawRun& a,
+                                        const vke::DrawRun& b)
+    {
+      return a.model == b.model && a.material == b.material && a.mesh == b.mesh && a.palette == b.palette &&
+             a.maskValue == b.maskValue && a.parameters == b.parameters && a.level == b.level &&
+             a.variant == b.variant && a.firstInstance == b.firstInstance && a.instanceCount == b.instanceCount;
+    }
+
+    vke::SlotChanges m_changes;
+    std::array<std::vector<uint32_t>, s_pipelines> m_members;
+    std::vector<uint32_t> m_parameters;
+    std::array<vke::PipelineOrder, s_pipelines> m_orders;
+    std::array<std::vector<vke::DrawRun>, s_pipelines> m_runs;
+    vke::OrderScratch m_scratch;
+    std::vector<uint8_t> m_visible;
+  };
+
+  [[nodiscard]] Slot randomSlot(std::mt19937& random)
+  {
+    const auto below = [&random](const uint32_t limit) { return static_cast<uint32_t>(random() % limit); };
+
+    return { .model = static_cast<int>(below(3)), .material = static_cast<int>(below(2)), .variant = below(4),
+             .level = below(3), .pipeline = below(OrderScene::s_pipelines), .parameters = below(3), .views = below(4),
+             .x = below(100) };
+  }
+
+  void mutate(OrderScene& scene,
+              std::mt19937& random)
+  {
+    const auto below = [&random](const size_t limit) { return static_cast<size_t>(random() % limit); };
+    const size_t what = below(8);
+
+    if (what == 0 || scene.slots.empty())
+    {
+      for (size_t i = below(8); i > 0; --i)
+      {
+        scene.slots.push_back(randomSlot(random));
+        scene.content = true;
+      }
+
+      return;
+    }
+
+    Slot& slot = scene.slots[below(scene.slots.size())];
+    const Slot other = randomSlot(random);
+
+    switch (what)
+    {
+      case 1: scene.slots.resize(scene.slots.size() - below(scene.slots.size() / 4 + 1)); break;
+      case 2:
+        slot.model = other.model;
+        slot.material = other.material;
+        slot.variant = other.variant;
+        scene.content = true;
+        break;
+      case 3:
+        slot.level = other.level;
+        scene.content = true;
+        break;
+      case 4: slot.pipeline = other.pipeline; break;
+      case 5: slot.parameters = other.parameters; break;
+      case 6: slot.views = other.views; break;
+      default: slot.x = other.x; break;
+    }
+  }
+
+  // Each list cut from the kept orders is the one built from nothing, whatever changed since, sorts that threw included
+  void checkKeptOrders()
+  {
+    std::mt19937 random(1234);
+    OrderScene scene;
+    int failed = 0;
+
+    for (int frame = 0; frame < 4000 && g_failures == 0; ++frame)
+    {
+      for (size_t i = random() % 4; i > 0; --i)
+      {
+        mutate(scene, random);
+      }
+
+      scene.prepare();
+      scene.pieces = 1 + random() % 4;
+      const bool failing = random() % 4 == 0;
+
+      if (failing && random() % 3 == 0)
+      {
+        scene.forget();
+      }
+
+      failAllocation(failing ? static_cast<int>(random() % 12) : -1);
+
+      try
+      {
+        scene.update();
+        failAllocation(-1);
+        const Camera camera { static_cast<uint32_t>(1 + random() % 2), static_cast<uint32_t>(random() % 120) };
+        scene.compare(camera, random() % 5 == 0 ? random() % 40 : 4096, "a list cut from a kept order");
+      }
+      catch (const std::bad_alloc&)
+      {
+        failAllocation(-1);
+        ++failed;
+      }
+    }
+
+    check(failed > 20, "sorts threw in some frames");
+  }
+
+  // Each allocation of a sort fails in turn, after slots changed pipeline, which only the slots themselves tell of
+  void checkThrowingSort()
+  {
+    for (int after = 0;; ++after)
+    {
+      OrderScene scene;
+
+      for (int i = 0; i < 40; ++i)
+      {
+        scene.slots.push_back({ .model = i % 3, .pipeline = i < 4 ? 0u : 1u });
+      }
+
+      scene.prepare();
+      scene.update();
+
+      for (Slot& slot : scene.slots)
+      {
+        slot.pipeline = 0;
+      }
+
+      scene.prepare();
+      failAllocation(after);
+
+      try
+      {
+        scene.update();
+        failAllocation(-1);
+        check(after > 2, "the sort allocates at several steps");
+        return;
+      }
+      catch (const std::bad_alloc&)
+      {
+        failAllocation(-1);
+      }
+
+      scene.prepare();
+      scene.update();
+      scene.compare({}, 64, "a sort that threw is made again");
+    }
+  }
+
+  void checkMovingFrames()
+  {
+    OrderScene scene;
+    std::mt19937 random(7);
+
+    for (int i = 0; i < 200; ++i)
+    {
+      scene.slots.push_back(randomSlot(random));
+    }
+
+    std::vector<uint32_t> drawSlots(512);
+    scene.prepare();
+    scene.update();
+    // Nothing in view at first, so that no list has yet held a run of the culled pipelines
+    static_cast<void>(scene.cut({ .limit = 0 }, drawSlots));
+    scene.itemsMade = 0;
+
+    for (Slot& slot : scene.slots)
+    {
+      slot.x /= 2;
+    }
+
+    scene.prepare();
+    bool allocated = false;
+    failAllocation(0);
+
+    try
+    {
+      scene.update();
+      static_cast<void>(scene.cut({}, drawSlots));
+    }
+    catch (const std::bad_alloc&)
+    {
+      allocated = true;
+    }
+
+    failAllocation(-1);
+
+    check(scene.itemsMade == 0, "a frame that only moves slots sorts nothing");
+    check(!allocated, "a frame that only moves slots allocates nothing");
+    scene.compare({}, 512, "after moving");
+  }
+
 } // namespace
 
   void checkBoundedByCapacity()
@@ -490,6 +835,9 @@ int main()
   checkParametersBreakRuns();
   checkMeshBreaksRuns();
   checkSameMeshSharesRun();
+  checkKeptOrders();
+  checkThrowingSort();
+  checkMovingFrames();
 
   if (g_failures > 0)
   {

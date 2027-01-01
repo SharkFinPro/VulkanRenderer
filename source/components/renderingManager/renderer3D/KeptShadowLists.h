@@ -1,6 +1,7 @@
 #ifndef VKE_KEPTSHADOWLISTS_H
 #define VKE_KEPTSHADOWLISTS_H
 
+#include "DrawOrder.h"
 #include "DrawRun.h"
 #include "SlotChanges.h"
 #include "components/lighting/lights/ShadowBias.h"
@@ -99,45 +100,11 @@ namespace vke {
     std::vector<ViewMask> m_masks;
   };
 
-  // Which of the ordered slots share a run, found once when their order changes rather than by every list
-  class ShadowRunGroups {
-  public:
-    // sorted holds the DrawItems of the order, in it (drawsBefore), so that those that share a run are adjacent
-    void assign(const std::span<const DrawItem> sorted)
-    {
-      m_groupOf.clear();
-      m_runs.clear();
-
-      for (size_t i = 0; i < sorted.size(); ++i)
-      {
-        const DrawItem& item = sorted[i];
-
-        if (i == 0 || !sharesRun(sorted[i - 1], item))
-        {
-          m_runs.push_back({ item.model, item.material, item.maskValue, 0, 0, item.parameters, item.level, item.variant,
-                             item.mesh, item.palette });
-        }
-
-        m_groupOf.push_back(static_cast<uint32_t>(m_runs.size() - 1));
-      }
-    }
-
-    // By position in the order
-    [[nodiscard]] std::span<const uint32_t> getGroupOf() const { return m_groupOf; }
-
-    // A run of each group, with no instances yet
-    [[nodiscard]] std::span<const DrawRun> getRuns() const { return m_runs; }
-
-  private:
-    std::vector<uint32_t> m_groupOf;
-    std::vector<DrawRun> m_runs;
-  };
-
   // What the lists are cut from
   struct ShadowCasters {
     // The scene slots, in the order the lists draw them (drawsBefore)
     std::span<const uint32_t> order;
-    const ShadowRunGroups& groups;
+    const RunGroups& groups;
     std::span<const AABB> bounds;
     const CasterViewMasks& viewMasks;
     const SlotChanges& changes;
