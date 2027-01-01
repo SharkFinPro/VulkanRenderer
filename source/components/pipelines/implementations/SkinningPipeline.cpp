@@ -1,9 +1,17 @@
 #include "SkinningPipeline.h"
+#include "vertexInputs/Vertex.h"
+#include "components/assets/objects/RiggedModelFile.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "utilities/ComputeDispatch.h"
 #include <cassert>
+#include <cstddef>
 
 namespace vke {
+
+  // As Skin.comp declares them
+  static_assert(sizeof(Vertex) == 48 && offsetof(Vertex, pos) == 0 && offsetof(Vertex, normal) == 16 &&
+                offsetof(Vertex, texCoord) == 32);
+  static_assert(offsetof(SkinVertex, joints) == 0 && offsetof(SkinVertex, weights) == 8);
 
   SkinningPipeline::SkinningPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice)
   {

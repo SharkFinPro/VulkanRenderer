@@ -20,7 +20,7 @@ What a change here must keep; build rules are in [build.md](../../docs/architect
   - `LightUnits.glsl` <-> `LightUnits.h` (`lightUnits`)
   - `SrgbTransfer.glsl` <-> `utilities/LightingSpace.h` (`lightingSpace`); colors written go through `SceneColor.glsl`
   - `SceneLighting.glsl` filter disc and constants <-> `ShadowFilter.h` (`shadowFilter` reads this file)
-  - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials` reads this file)
+  - `VolumeMaterial.glsl` <-> `assets/volume/VolumeMaterial.h` (`volumeMaterials`)
   - `particles/ParticleParams.glsl` <-> `assets/particleSystems/ParticleParams.h` (`particleParams` reads this file);
     `particles/Particle.comp` step, noise and catch-up <-> `ParticleMotion.h`, its box test <-> `ParticleExclusion.h`
     (`particleParams`, `particleSimulation`); `particles/ParticleSort.comp` compare-exchange and
@@ -38,11 +38,11 @@ What a change here must keep; build rules are in [build.md](../../docs/architect
   - `post/Temporal.glsl` and the `post/TemporalResolve.frag` push block <-> `renderingManager/Temporal.h`
     (`temporal` reads them; the jitter sequence and the projection offset are C++ only, in `jitterProjection`)
   - `common/LightTiles.glsl` and `lighting/LightTiles.comp` <-> `lighting/lights/LightTiles.h`, and the
-    `post/LightTileDebug.frag` push block <-> `LightTileDebugPush` there (`lightTiles` compiles the include as C++)
-  - `common/LightHierarchy.glsl` <-> `lighting/lights/LightHierarchy.h` (`lightHierarchy` compiles the include as C++)
-  - Compiled as C++: `skinning/Skinning.glsl` (`riggedModelImport`), `SmokeMotion.glsl` (`smokeMotion`),
-    `common/CurtainWave.glsl` (`curtainNormals`) and
-    `common/LodError.glsl` (`lodSelection`)
+    `post/LightTileDebug.frag` push block <-> `LightTileDebugPush` there (`lightTiles`, compiled as C++)
+  - `common/LightHierarchy.glsl` <-> `lighting/lights/LightHierarchy.h` (`lightHierarchy`, compiled as C++)
+  - Compiled as C++: `skinning/Skinning.glsl` (`riggedModelImport`; `Skin.comp` <-> `SkinningPipeline.h`),
+    `SmokeMotion.glsl` (`smokeMotion`), `common/CurtainWave.glsl` (`curtainNormals`) and `common/LodError.glsl`
+    (`lodSelection`)
   - `common/GBufferNormal.glsl` is compiled as C++ (`gbuffer`); `post/GBufferDebug.frag`'s push block <->
     `GBufferDebugPush` (`renderingManager/GBuffer.h`), and its channel constants follow `PostDebugView`
   - `common/DeferredPosition.glsl` is compiled as C++ (`deferred`); `lighting/DeferredLighting.frag`'s push block

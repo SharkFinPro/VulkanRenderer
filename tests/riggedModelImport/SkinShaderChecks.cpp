@@ -22,6 +22,14 @@ namespace shader {
   using namespace glm;
   using uint = glm::uint;
 
+  // Stands for the shader's buffer
+  std::span<const glm::mat4> s_jointMatrices;
+
+  mat4 jointMatrix(const uint joint)
+  {
+    return s_jointMatrices[joint];
+  }
+
 #include "source/shaders/skinning/Skinning.glsl"
 
 } // namespace shader
@@ -38,19 +46,13 @@ namespace {
                            const vke::SkinVertex& skin,
                            const std::span<const glm::mat4> matrices)
   {
+    shader::s_jointMatrices = matrices;
+
     const auto words = std::bit_cast<SkinWords>(skin);
-    glm::mat4 blended(0.0f);
-
-    for (size_t pair = 0; pair < 2; ++pair)
-    {
-      const glm::uvec2 joints = shader::unpackSkinPair(words[pair]);
-      const glm::uvec2 weights = shader::unpackSkinPair(words[2 + pair]);
-
-      blended += matrices[joints.x] * shader::skinWeight(weights.x) + matrices[joints.y] * shader::skinWeight(weights.y);
-    }
+    const glm::mat4 blended = shader::blendSkin({ words[0], words[1] }, { words[2], words[3] });
 
     vke::Vertex posed = vertex;
-    posed.pos = glm::vec3(blended * glm::vec4(vertex.pos, 1.0f));
+    posed.pos = shader::skinPosition(blended, vertex.pos);
     posed.normal = shader::skinNormal(glm::mat3(blended), vertex.normal);
 
     return posed;
@@ -89,6 +91,8 @@ namespace rigTest {
     // Each joint and weight another number, so that none can stand for another
     checkAgainstSkinVertex({ .joints = { 3, 0, 1, 2 }, .weights = { 30000, 20000, 10000, 5535 } }, matrices,
                            "four joints");
+    checkAgainstSkinVertex({ .joints = { 3, 0, 1, 2 }, .weights = { 30000, 20000, 15535, 0 } }, matrices,
+                           "three joints");
     checkAgainstSkinVertex({ .joints = { 1, 0, 0, 0 }, .weights = { 65535, 0, 0, 0 } }, matrices, "one joint");
     checkAgainstSkinVertex({ .joints = { 2, 0, 0, 0 }, .weights = { 65535, 0, 0, 0 } }, matrices, "a mirroring joint");
     checkAgainstSkinVertex({ .joints = { 4, 0, 0, 0 }, .weights = { 65535, 0, 0, 0 } }, matrices, "a flattening joint");
