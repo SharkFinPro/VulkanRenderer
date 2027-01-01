@@ -113,7 +113,7 @@ namespace {
     Ranges ranges = Ranges::whole;
     // The next classification throws once its ranges ran, as parallelRanges rethrows
     bool failRanges = false;
-    vke::ShadowRunGroups groups;
+    vke::RunGroups groups;
     std::vector<AABB> bounds;
     std::vector<uint32_t> order;
     std::vector<uint32_t> inScene;

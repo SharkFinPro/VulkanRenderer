@@ -28,9 +28,10 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   ([rendering.md](../../../docs/architecture/rendering.md#recording-views-on-several-threads)).
 - Per-frame GPU buffers are per frame in flight, grow-only and retired through the deferred destruction queue when
   replaced. Only the current frame's descriptor set is rewritten (`DescriptorSet::updateDescriptorSet`).
-- A new draw list is sorted so equal keys are adjacent (one `DrawRun` per key) and culled against its view.
+- A new draw list keeps equal keys adjacent (one `DrawRun` per key) and is culled against its view.
   Scene-pass culling is opt-in: only pipelines listed in `cullsByBounds` (`Renderer3D.cpp`) are culled,
-  never one that displaces or emits geometry (curtains, snake, crosses).
+  never one that displaces or emits geometry (curtains, snake, crosses). A kept
+  order's keys must reach `SlotChanges` or `PipelineOrder`.
 - Per-view lists (pipelines, volume surfaces, outlines, particles, lines) and picking lists filter by the
   submissions' view masks. Shadow lists go by the light's mask (`shadowsLight`); raster and traced shadows agree.
 - An object has one level of detail per frame, chosen in `selectLevels` for every view, pass and shadow map: a pass that
@@ -41,14 +42,14 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   `Renderer3D::viewOnlyDrawsTestDepth`, or the color-only composite runs and it tests against no depth.
 - All frame synchronization goes through `FrameScheduler`: one timeline semaphore; binary semaphores only for WSI
   acquire/present. Barriers are Synchronization2 through `CommandBuffer::pipelineBarrier`.
-- Mouse picking never waits on the GPU: the readback is read once its frame slot comes around again. Keep
-  pick request bookkeeping in `PickRequests.h` (headless test `pickRequests`), draw-run building in `DrawRun.cpp`
-  (`drawRuns`) and the static shadow BLAS's casters in `StaticShadowSet.h` (`staticShadowSet`), all free of Vulkan.
+- Mouse picking never waits on the GPU. Keep pick request bookkeeping in `PickRequests.h` (headless test
+  `pickRequests`), draw runs in `DrawRun.cpp` and `DrawOrder.h` (`drawRuns`) and the static shadow BLAS's casters in
+  `StaticShadowSet.h` (`staticShadowSet`), all free of Vulkan.
 - Read submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids.
 - What traced views ask of objects is a bit in `TraceFeatures.h` and `TracedSummary`, not a loop.
 - `RenderingManager`, `Renderer2D`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class
-  that owns Vulkan objects and that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D`
-  member that owns Vulkan objects goes in its `destroyVulkanObjects()` in reverse order of creation.
+  with Vulkan objects that `RenderingManager` or `Renderer3D` hands out must be too, and a `Renderer3D`
+  member with them goes in its `destroyVulkanObjects()` in reverse order of creation.
 - A view's rect, overlay and cursor are in ImGui units; offscreen images in framebuffer pixels.
 - A new pass gets a `GpuProfileScope` in its command buffer and a new CPU
   stage a `CpuProfileScope` (`wait` when it blocks); span names are string literals, listed in
