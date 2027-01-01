@@ -48,6 +48,9 @@ destruction.
   `partMatrix` places it where its bone is. A mirroring matrix would show a one-sided part inside out, as the facing
   comes from the winding, so where the rest pose has the bone mirrored the part's geometry is a copy reflected through
   the bone's origin, which `partMatrix` undoes.
+  A pose replaces the rest, and most files' bones are turned at rest, so a rotation given alone snaps a bone out of its
+  bind orientation. `turnFromRest` puts a turn on top of the rest, in the bone's own axes, and `angleFromRest` measures
+  how far a pose has turned a bone from it, 0 at rest.
   `blendPoses` (the weighted mean of any number of poses, or from one to another) and `layerPose` blend poses relative
   to the parents, before `resolveModelPose`, so bones turn about their joints and limbs keep their length. A layer goes
   over its base by one weight times a weight per bone; `subtreeWeights` makes that mask for a bone and all below it.

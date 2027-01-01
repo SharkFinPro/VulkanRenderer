@@ -3,6 +3,7 @@
 
 #include "ModelFile.h"
 #include "RiggedModelFile.h"
+#include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
 #include <cstddef>
 #include <span>
@@ -22,6 +23,17 @@ namespace vke {
 
   // The rest pose in model space. Throws as resolveModelPose does for a parent.
   [[nodiscard]] std::vector<BoneTransform> resolveRestPose(std::span<const RigBone> bones);
+
+  // A pose replaces the rest, which may turn the bone. So to turn a bone from where it rests, give turnFromRest's result
+  // as its transform relative to its parent: the rest, turned about its joint in the axes the bone has at rest. Neither
+  // rotation need be unit; the result's is.
+  [[nodiscard]] BoneTransform turnFromRest(const BoneTransform& rest,
+                                           glm::quat turn);
+
+  // How far local, which is relative to the parent too, has the bone turned from its rest, whatever the axis: radians in
+  // [0, pi], 0 at rest. The rotations need not be unit.
+  [[nodiscard]] float angleFromRest(const BoneTransform& rest,
+                                    const BoneTransform& local);
 
   // Poses are blended relative to the parents, before resolveModelPose, so each bone turns about its joint and keeps
   // its length; blending model space poses would shorten limbs. The blends' rotations come out unit, those of
