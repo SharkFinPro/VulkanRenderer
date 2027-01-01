@@ -18,6 +18,12 @@ namespace vke {
   // The most bones, which are the file's nodes, that a rigged model may have
   inline constexpr size_t maxRigBones = 256;
 
+  // Samples a second that clips are read at unless another rate is asked for
+  inline constexpr float defaultClipSampleRate = 30.0f;
+
+  // The most samples a clip may have
+  inline constexpr size_t maxClipSamples = 65536;
+
   // A bone relative to its parent: scaled, then rotated, then moved
   struct BoneTransform {
     glm::quat rotation { 1.0f, 0.0f, 0.0f, 0.0f };
@@ -47,9 +53,16 @@ namespace vke {
   };
 
   struct RigClip {
+    // The animation's, or one made of its place in the file, such as "clip0", where it has none
     std::string name;
+    // In seconds
     float duration = 0.0f;
+    // Samples a second: near what was asked for, and such that a whole number of intervals fills the duration, so
+    // sample i is at i / sampleRate and the last at duration. A clip of no duration has one sample and the asked rate.
     float sampleRate = 0.0f;
+    // One for every bone: every sample of the bone's whole local transform, which replaces its rest, or empty where no
+    // channel of the clip moves the bone. Neighboring rotations are in one hemisphere, so they can be interpolated as
+    // they are. The root's include the orientation, as its rest does.
     std::vector<std::vector<BoneTransform>> tracks;
   };
 
@@ -60,7 +73,7 @@ namespace vke {
     std::vector<RigBone> bones;
     // At most one per bone, in the order of the bones
     std::vector<RigPart> parts;
-    // Always empty: the file's animations are not read
+    // The file's animations, in its order
     std::vector<RigClip> clips;
     // What of the file is not kept as it is
     std::vector<std::string> warnings;
@@ -72,12 +85,15 @@ namespace vke {
 
   // Reads the file's nodes as bones and its meshes as parts. A skinned mesh is cut into rigid parts: each triangle goes
   // to the strongest joint of its first vertex, so joints that blend show gaps. Every part's triangles face along their
-  // normals in the bone's space, and so the other way where the bone is mirrored.
-  // Throws std::invalid_argument for a null path, and std::runtime_error where readModelFile does, for more than
-  // maxRigBones nodes, a transform that is not finite and a joint that is no node of the scene. Any thread, several at
-  // once.
+  // normals in the bone's space, and so the other way where the bone is mirrored. The animations are read as clips,
+  // resampled at sampleRate; a file of animations without meshes gives bones and clips and no parts.
+  // Throws std::invalid_argument for a null path and a sampleRate that is not finite or not above 0. Throws
+  // std::runtime_error where readModelFile does (but for a file without meshes that has animations), for more than
+  // maxRigBones nodes, a transform or an animation key that is not finite, a joint that is no node of the scene, and a
+  // clip of a negative or not finite duration or of more than maxClipSamples samples. Any thread, several at once.
   [[nodiscard]] RiggedModelFile readRiggedModelFile(const char* path,
-                                                    glm::quat orientation);
+                                                    glm::quat orientation,
+                                                    float sampleRate = defaultClipSampleRate);
 
 } // namespace vke
 

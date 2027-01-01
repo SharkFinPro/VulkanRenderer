@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -15,22 +14,6 @@
 namespace {
 
   using namespace rigTest;
-
-  std::filesystem::path writeText(const std::filesystem::path& directory,
-                                  const std::string& name,
-                                  const std::string& text)
-  {
-    const auto path = directory / name;
-    std::ofstream file(path);
-    file << text;
-
-    if (!file)
-    {
-      throw std::runtime_error("cannot write fixture " + path.string());
-    }
-
-    return path;
-  }
 
   template <typename Value, size_t Count>
   void writeValues(std::ofstream& file,
@@ -230,23 +213,6 @@ namespace {
     check(isNear(pointInWorld(file, 0, { 0.0f, 0.0f, 1.0f }), { 5.0f, 0.0f, 1.0f }), "mirror: z axis");
   }
 
-  template <typename Exception, typename Call>
-  bool throwsError(const Call& call,
-                   const std::string& part)
-  {
-    try
-    {
-      call();
-    }
-    catch (const Exception& e)
-    {
-      std::cout << "  (threw: " << e.what() << ")\n";
-      return std::string(e.what()).find(part) != std::string::npos;
-    }
-
-    return false;
-  }
-
   bool refusesFile(const std::string& path,
                    const std::string& part)
   {
@@ -355,7 +321,11 @@ namespace {
     check(hasRig(assetPath("rig_arm_skinned.gltf")), "a rig: a skinned mesh");
     check(hasRig(assetPath("rig_arm_blended.gltf")), "a rig: blended weights");
     check(hasRig(animation), "a rig: animations without meshes");
-    check(refusesFile(animation, "Model has no meshes"), "animations without meshes: nothing to read");
+    const auto alone = readRig(animation);
+    check(alone.bones.size() == 1 && alone.clips.size() == 1 && alone.parts.empty(),
+          "animations without meshes: bones and clips, no parts");
+    check(refusesFile(fixtures.write("empty.gltf", gltf(R"({"name":"n"})", "")), "Model has no meshes"),
+          "neither meshes nor animations: refused");
   }
 
   void checkRefusals(const Fixtures& fixtures)

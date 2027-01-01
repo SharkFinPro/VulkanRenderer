@@ -4,12 +4,14 @@ project("riggedModelImport")
 add_executable(${PROJECT_NAME}
   main.cpp
   FixtureChecks.cpp
+  ClipChecks.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/fonts/Utf8.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelFile.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelImport.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelIOSystem.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelReference.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RiggedModelFile.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigClipReader.cpp
 )
 
 # Vulkan headers only (Vertex.h): the check never calls into the loader. Imported targets are directory-scoped.
