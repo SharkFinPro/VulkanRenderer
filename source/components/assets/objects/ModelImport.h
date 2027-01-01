@@ -45,7 +45,8 @@ namespace vke {
   extern const unsigned int sharedModelPostProcessing;
 
   // Reads the file, UTF-8 its path, into the importer, which owns the scene. Throws std::runtime_error if it fails to
-  // import or has no root node. The scene may be flagged incomplete, as a glTF file of animations without meshes is.
+  // import, has no root node or is a glTF file with a skin without inverseBindMatrices, which Assimp crashes on. The
+  // scene may be flagged incomplete, as a glTF file of animations without meshes is.
   [[nodiscard]] const aiScene* readModelScene(Assimp::Importer& importer,
                                               const std::string& path,
                                               unsigned int postProcessing);

@@ -90,7 +90,7 @@ namespace rigTest {
                                          const std::string& text)
   {
     const auto path = directory / name;
-    std::ofstream file(path);
+    std::ofstream file(path, std::ios::binary);
     file << text;
 
     if (!file)
