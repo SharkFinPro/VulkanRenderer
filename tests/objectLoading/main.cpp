@@ -15,6 +15,7 @@
 #include <source/components/assets/cache/DerivedDataCache.h>
 #include <source/components/assets/objects/Mesh.h>
 #include <source/components/assets/objects/Model.h>
+#include <source/components/assets/objects/RiggedModelFile.h>
 #include <source/components/assets/particleSystems/ParticleSystem.h>
 #include <source/components/assets/particleSystems/SmokeSystem.h>
 #include <source/components/assets/residency/ResidencyManager.h>
@@ -394,9 +395,23 @@ namespace {
         [&] { static_cast<void>(assets.loadRenderObject(held.texture, noTexture, held.model)); } },
       { "AssetManager::loadRenderObject", "model",
         [&] { static_cast<void>(assets.loadRenderObject(held.texture, held.specular, nullptr)); } },
+      { "AssetManager::loadRiggedObject", "texture",
+        [&] { static_cast<void>(assets.loadRiggedObject(noTexture, held.specular, nullptr)); } },
+      { "AssetManager::loadRiggedObject", "specularMap",
+        [&] { static_cast<void>(assets.loadRiggedObject(held.texture, noTexture, nullptr)); } },
+      { "AssetManager::loadRiggedObject", "riggedModel",
+        [&] { static_cast<void>(assets.loadRiggedObject(held.texture, held.specular, nullptr)); } },
       { "AssetManager::createVolumeSurface", "source",
         [&] { static_cast<void>(assets.createVolumeSurface({}, nullptr)); } }
     });
+  }
+
+  // loadRiggedModel takes no pointer; a rig that holds nothing is what it must refuse
+  [[nodiscard]] bool checkEmptyRig(vke::AssetManager& assets)
+  {
+    return throwsError<std::invalid_argument>(
+      "AssetManager::loadRiggedModel with an empty file", "std::invalid_argument",
+      [&] { static_cast<void>(assets.loadRiggedModel(vke::RiggedModelFile {})); }, "AssetManager::loadRiggedModel: ");
   }
 
   // Submissions, so made while a frame is being built
@@ -417,6 +432,9 @@ namespace {
       { "Renderer3D::renderOutline", "renderObject", [&] { r3d->renderOutline(noObject, glm::vec4(1.0f)); } },
       { "Renderer3D::renderOutline", "surface",
         [&] { r3d->renderOutline(noSurface, glm::mat4(1.0f), glm::vec4(1.0f)); } },
+      { "Renderer3D::renderRiggedObject", "riggedObject", [&] { r3d->renderRiggedObject(nullptr, pipeline); } },
+      { "Renderer3D::renderRiggedOutline", "riggedObject",
+        [&] { r3d->renderRiggedOutline(nullptr, glm::vec4(1.0f)); } },
       { "Renderer3D::renderVolumeSurface", "surface",
         [&] { r3d->renderVolumeSurface(noSurface, glm::mat4(1.0f)); } },
       { "Renderer3D::renderSmokeSystem", "smokeSystem", [&] { r3d->renderSmokeSystem(nullptr); } },
@@ -457,6 +475,8 @@ namespace {
     try
     {
       renderer.getAssetManager()->release(std::shared_ptr<vke::Model>{});
+      renderer.getAssetManager()->release(std::shared_ptr<vke::RiggedModel>{});
+      renderer.getAssetManager()->release(std::shared_ptr<vke::RiggedObject>{});
       renderer.getRenderingManager()->getRenderer3D()->setCloudToRender(nullptr);
       renderer.getRenderingManager()->destroyView(nullptr);
     }
@@ -466,7 +486,7 @@ namespace {
       return false;
     }
 
-    std::cout << "ok: a null model to release, cloud to render and view to destroy are accepted" << std::endl;
+    std::cout << "ok: a null model and rig to release, cloud to render and view to destroy are accepted" << std::endl;
     return true;
   }
 
@@ -475,6 +495,7 @@ namespace {
   {
     bool ok = checkNullAssets(held, *renderer.getAssetManager());
 
+    ok &= checkEmptyRig(*renderer.getAssetManager());
     ok &= checkNullSubmissions(renderer);
     ok &= checkNullWindowAndGui(renderer);
     ok &= acceptsDocumentedNulls(renderer);
