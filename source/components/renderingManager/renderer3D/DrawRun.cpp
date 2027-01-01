@@ -4,16 +4,12 @@
 
 namespace vke {
 
-  namespace {
-
-    [[nodiscard]] bool sharesRun(const DrawItem& a,
-                                 const DrawItem& b)
-    {
-      return a.model == b.model && a.level == b.level && a.material == b.material && a.mesh == b.mesh &&
-             a.maskValue == b.maskValue && a.parameters == b.parameters && a.variant == b.variant;
-    }
-
-  } // namespace
+  bool sharesRun(const DrawItem& a,
+                 const DrawItem& b)
+  {
+    return a.model == b.model && a.level == b.level && a.material == b.material && a.mesh == b.mesh &&
+           a.maskValue == b.maskValue && a.parameters == b.parameters && a.variant == b.variant;
+  }
 
   bool drawsBefore(const DrawItem& a,
                    const DrawItem& b)

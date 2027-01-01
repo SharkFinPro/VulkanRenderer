@@ -83,6 +83,10 @@ namespace vke {
   // parameters, level and variant sit in what was padding, so neither struct grew
   static_assert(sizeof(void*) != 8 || (sizeof(DrawItem) == 48 && sizeof(DrawRun) == 48));
 
+  // Whether buildDrawRuns puts neighboring items into one run
+  [[nodiscard]] bool sharesRun(const DrawItem& a,
+                               const DrawItem& b);
+
   // The order buildDrawRuns sorts items into: (maskValue, variant, parameters, material, mesh, model, level, slot),
   // pointers by std::less. A caller building many lists from the same candidates can sort them once with it, and
   // buildDrawRuns then finds each list already in order.

@@ -711,6 +711,7 @@ namespace vke {
     };
 
     std::vector<uint32_t> m_slotsByModel;
+    ShadowRunGroups m_shadowRunGroups; // Of m_slotsByModel
     uint64_t m_candidatesSortedAt = 0; // The m_slotChanges frame m_slotsByModel was sorted in
     std::vector<VolumeChunkRef> m_volumeChunkOrder;
 
@@ -910,16 +911,18 @@ namespace vke {
                          const TableCopy& copy);
 
     // One of them, which touches its object and its own slot alone, so slots of different objects are written at once.
-    // Adds to notes what the lists kept between frames hold of it that changed (SlotChanges::note).
+    // Sets content when what the lists kept between frames hold of it changed (SlotChanges::noteChange), and marks the
+    // slot for the shadow lists when its box did.
     void writeSubmissionSlot(uint32_t slot,
                              const TableCopy& copy,
-                             SlotNotes& notes);
+                             bool& content);
 
-    // Computes a slot's cutout, key, bounds, flags and level scale again; adds to notes what changed
+    // Computes a slot's cutout, key, bounds, flags and level scale again, and tells what changed as writeSubmissionSlot
+    // does
     void recomputeSlot(uint32_t slot,
                        const RenderObject& object,
                        const SlotState& state,
-                       SlotNotes& notes);
+                       bool& content);
 
     // Tells m_tracedInputs of a slot whose traced data may differ, before SlotChanges forgets what it was
     void noteTracedSlot(uint32_t slot,

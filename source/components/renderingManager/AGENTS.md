@@ -11,14 +11,13 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   `ObjectData`, changed in `ObjectTable.h` and `shaders/common/SceneData.glsl` together; no pass gets a per-object
   buffer or descriptor set of its own.
 - `Renderer3D::updateSceneData` writes the object table and draw slots once per frame, for all views, before the
-  first pass. A buffer cannot be replaced once commands using the set are recorded, so nothing may grow or swap one
-  afterwards.
+  first pass: nothing may grow or swap a buffer once commands using the set are recorded.
 - `parallelRanges` loops (`writeSubmissionSlot`) write only their own slot and its object; shared or ordered work
   follows.
-- A slot's entry, key and bounds, and a traced object's data, are recomputed only when changed: inputs beyond the
+- A slot's data, and a traced object's, are recomputed only when changed: inputs beyond the
   object's setters go in `SlotState` (or `SlotFrame`, with no mark), `TracedState` or `Input::always`. Traced changes
-  must reach `TracedInputs`; what kept lists hold of a slot is `SlotContent`, of a light `ShadowListKey`. Only
-  `KeptShadowLists` writes the front draw slots.
+  must reach `TracedInputs`; what kept lists hold of a slot is `SlotContent` (another box or view mask marks it,
+  `getSlotMarks`), of a light `ShadowListKey`. Only `KeptShadowLists` writes the front draw slots.
 - Views share the per-frame buffers, so a camera-dependent uniform is written per view by command
   (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording; any other
   host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
@@ -42,7 +41,7 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   `Renderer3D::viewOnlyDrawsTestDepth`, or the color-only composite runs and it tests against no depth.
 - All frame synchronization goes through `FrameScheduler`: one timeline semaphore; binary semaphores only for WSI
   acquire/present. Barriers are Synchronization2 through `CommandBuffer::pipelineBarrier`.
-- Mouse picking never waits on the GPU: the readback is read when its frame-in-flight slot comes around again. Keep
+- Mouse picking never waits on the GPU: the readback is read once its frame slot comes around again. Keep
   pick request bookkeeping in `PickRequests.h` (headless test `pickRequests`), draw-run building in `DrawRun.cpp`
   (`drawRuns`) and the static shadow BLAS's casters in `StaticShadowSet.h` (`staticShadowSet`), all free of Vulkan.
 - Read submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids.

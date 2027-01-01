@@ -336,7 +336,10 @@ values the display takes. It is the older look, kept for one release.
 
 A scene tuned for `display` looks washed out in `linear`, since its light intensities are linear factors there. An
 ambient intensity `a` and a full light `a + d` that showed those values on white show them again as
-`linearFromSrgb(a)` and `linearFromSrgb(a + d)`: 0.1 becomes 0.01, 0.2 becomes 0.033 and 0.5 becomes 0.21.
+`linearFromSrgb(a)` and `linearFromSrgb(a + d)`: 0.1 becomes 0.01, 0.2 becomes 0.033 and 0.5 becomes 0.21. That holds
+only where the light shines head on. A slanted surface dims with the cosine in linear light, which shows brighter than the
+same cosine did in `display`, so a scene of slanted or distant surfaces wants less diffuse: matched to how one surface
+looked, at cosine times attenuation `c`, it is `(linearFromSrgb(a + d * c) - linearFromSrgb(a)) / c`.
 
 | Input | In the `linear` space |
 |-------|-----------------------|
@@ -344,17 +347,20 @@ ambient intensity `a` and a full light `a + d` that showed those values on white
 | `TextureContent::data` textures, noise, glyph coverage | linear: used as given |
 | volume material colors and textures | sRGB: converted (a palette takes no data textures) |
 | light colors | sRGB: converted |
-| sky zenith, horizon, ground and disc colors | sRGB: converted |
-| particle color keys, the gray of smoke, the cloud's brightness | sRGB: converted |
+| the sky: its colors, and its glow and stars, which add to them | sRGB: the finished sky is converted, so it looks the same in both spaces |
+| particle color keys (the color between two of them), the gray of smoke, the cloud's brightness | sRGB: converted |
 | 2D, text, line and outline colors | sRGB: converted |
 | the surface colors built into the curtain, crosses, dots and snake shaders | sRGB: converted |
 | light ambient, diffuse and specular intensities | linear: used as given |
 | fog albedo and ambient intensity | linear: used as given |
 | exposure, the bloom's threshold, knee and intensity | linear: used as given |
-| sky star and glow intensities | linear: used as given |
 | every alpha, of textures and colors | linear: used as given |
 
+- A mix between two authored colors (the sky's gradient, a particle's color keys, a cloud over the sky) is made in
+  display values and converted once (`mixAsDisplayed`, `sceneColorPastWhite`): mixed after the conversion, the colors
+  between the two come out paler than authored. Only light is summed and blended in linear light.
 - A color above 1 is a display color times a brightness, its largest component: it keeps its hue and grows linearly.
+  The sky's finished color keeps each channel's excess above 1 instead, so its glow clips as it does in `display`.
 - Blending is linear too, so translucent 2D shapes, text edges, lines and particles look different than in `display`.
 - C++ converts what it packs (`sceneColor`); shaders use `common/SceneColor.glsl`, whose constant every pipeline sets
   (`pipelines/LightingSpecialization.h`). Each is the identity in `display`.
@@ -740,8 +746,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   last written in (`ObjectTable`, forgotten when its buffer is replaced). The cut-out list and the sorted object
   candidates are rebuilt only after the number of slots, a submission's level of detail, or what they hold of some
   slot (`SlotContent`: its object, sort key, cutout or scene membership) changed, so a moving or scrolling object
-  rebuilds neither; a write that threw counts as a change. A slot whose box is another than before is noted apart
-  from that, as only the [kept shadow lists](#draw-lists-sorting-and-culling) depend on bounds. Outline and volume
+  rebuilds neither; a write that threw counts as a change. A slot whose box is another than before is marked instead,
+  for the [kept shadow lists](#draw-lists-sorting-and-culling), which alone depend on bounds. Outline and volume
   surface entries are written every frame.
 - The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
@@ -749,8 +755,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   order, as does noting texture demand once the workers have found it
   ([Texture residency](resources.md#texture-residency)). A list that holds one object more than once is filled by the
   frame thread alone, as its slots share that state (`SubmittedObjects::hasDuplicates`). Each frame that splits this,
-  the demand walk or the cascade culling allocates the parallel loop's state and jobs (above the grains in
-  `Renderer3D.cpp`).
+  the demand walk, the cascade culling or a shadow map's test allocates the parallel loop's state and jobs (above the
+  grains in `Renderer3D.cpp`).
 
 ## Submitting objects
 
@@ -788,8 +794,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - Every slot is visited when something no object marks may differ: the kept part was built again, an object is behind
   more than one slot, level of detail was turned on or off or a model gained or lost levels
   (`Model::getLevelCountChanges`), the copy's buffer is new (the previous models' too, so also when velocity comes
-  back), or the last write did not finish (which every copy then makes up for). A new input of a slot's entry, key or
-  bounds that the revision does not tell must join these, or be part of the revision.
+  back), or the last write did not finish (which every copy then makes up for). A new input of a slot's entry, key,
+  bounds or `SlotTexels` that the revision does not tell must join these, or be part of the revision.
 - The level of detail choice still walks the slots when a slot has levels (`LevelScales`), and texture demand when the
   frame notes it.
 
@@ -843,18 +849,25 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   by the system's `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
 - The shadow lists' render submissions and every list's volume chunks are cut from candidate orders sorted once per
   frame with the lists' own comparator (`sortDrawCandidates`, `drawsBefore`), so `buildDrawRuns` finds them in order
-  and only checks (it sorts anything else). The object candidates are kept while nothing they hold changed
+  and only checks (it sorts anything else); the point and spot light lists are cut without it (below). The object
+  candidates are kept while nothing they hold changed
   ([the scene set](#the-scene-set)) and otherwise start in the last frame's order, which is found sorted while no key
   changed; the order is total, so where they start never changes the result. Which of them a
   directional cascade holds is tested on the workers too, and its list is then cut in order.
 - The object lists of the point and spot light shadow maps are kept between frames (`KeptShadowLists.h`, headless test
-  `keptShadowLists`), so a frame of a scene that does not change builds no object list and writes no slot. It still
-  walks every slot for the view masks while a light leaves a view out, and for the directional cascades' caster bounds,
-  and builds the volume surface lists. A map's lists are built again when its `ShadowListKey` differs (position, range,
-  view-projections, light mask, texel size, `minCasterTexels`), when a slot's content, level of detail or bounds
-  changed, or the number of slots did (`SlotChanges`; a scrolling texture changes none), and, for a light that leaves a
-  view out, when a caster's view mask did (`CasterViewMasks`). A kept run holds `Model` and `Material` pointers that its
-  slots still hold, as anything else is a change of content.
+  `keptShadowLists`), so that their cost follows what changed. A frame still walks every slot for the view masks while
+  a light leaves a view out, and for the directional cascades' caster bounds, and builds the volume surface lists.
+  - A map holds one byte per slot: the faces whose list would have the slot (light mask, range sphere, small caster
+    test, face frusta). It is computed again, on the workers too, for all slots when the map's `ShadowListKey` differs
+    (position, range, view-projections, light mask, texel size, `minCasterTexels`) or it missed a write, and otherwise
+    only for the slots marked since the last one: another box, another view mask (`CasterViewMasks`) or a new slot. A
+    table write or a list write that did not finish computes everything again. The bytes of a map that is gone are kept
+    for the next one at its place.
+  - A map's lists are put together again only when a slot joined or left a face, or a slot's content or level of detail
+    or the number of slots changed (`SlotChanges`; a scrolling texture changes none), so a caster that moves within its
+    faces costs its test alone. Each list is a subsequence of the sorted candidates, cut by one walk over them with the
+    run of each known beforehand (`ShadowRunGroups`). A kept run holds `Model` and `Material` pointers that its slots
+    still hold, as anything else is a change of content.
 - Their slots are the first of the draw-slot buffer, map after map, point lights before spot lights, and nothing else
   writes there. A frame in flight's buffer is written only where it lacks a list: one built again, one moved by an
   earlier map's new length, or all of them after the buffer was replaced. The volume surface lists of the same maps

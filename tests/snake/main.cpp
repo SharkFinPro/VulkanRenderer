@@ -117,13 +117,13 @@ void animateWiggle(const std::shared_ptr<vke::RenderingManager>& renderingManage
 void populateLights(const vke::VulkanEngine& renderer,
                     std::vector<std::shared_ptr<vke::Light>>& lights)
 {
-  lights.push_back(renderer.getLightingManager()->createPointLight({0, 15.0f, 0}, {1.0f, 1.0f, 1.0f}, 0.01f, 0.4f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({0, 15.0f, 0}, {1.0f, 1.0f, 1.0f}, 0.003f, 0.29f, 0.87f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.35f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.33f, 1.1f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, -5.0f}, {0.5f, 0.5f, 1.0f}, 0, 0.35f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, -5.0f}, {0.62f, 0.64f, 1.0f}, 0, 0.245f, 0.8f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.35f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({5.0f, -3.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.39f, 1.05f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, 5.0f}, {1.0f, 0.5f, 1.0f}, 0, 0.35f, 1.0f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({-5.0f, -3.5f, 5.0f}, {1.0f, 0.68f, 1.0f}, 0, 0.38f, 1.03f));
 }

@@ -13,6 +13,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -88,7 +89,10 @@ namespace {
     return vke::spotShadowKey(light.position, light.range, viewProjection, 30.0f, light.mask, quality);
   }
 
-  // The renderer's part: the slots, what SlotChanges is told of them, and a draw slot buffer per frame in flight
+  // How the ranges of a classification are run
+  enum class Ranges { whole, pieces, threads };
+
+  // The renderer's part: the slots, what SlotChanges and the lists are told of them, and a draw slot buffer per frame
   struct Scene {
     struct Copy {
       std::vector<uint32_t> slots;
@@ -102,8 +106,14 @@ namespace {
     std::vector<Copy> copies;
 
     vke::SlotChanges changes;
-    // What the mutators changed since the last frame
-    vke::SlotNotes notes;
+    // Whether the mutators changed what the lists hold of a slot since the last frame
+    bool content = false;
+    // The next table write did not finish: boxes are stored without their marks
+    bool unfinishedTableWrite = false;
+    Ranges ranges = Ranges::whole;
+    // The next classification throws once its ranges ran, as parallelRanges rethrows
+    bool failRanges = false;
+    vke::ShadowRunGroups groups;
     std::vector<AABB> bounds;
     std::vector<uint32_t> order;
     std::vector<uint32_t> inScene;
@@ -132,20 +142,19 @@ namespace {
     void add(const AABB& box)
     {
       objects.push_back({ .box = box });
-      notes.content = true;
+      content = true;
     }
 
     void move(const size_t slot,
               const AABB& box)
     {
       objects[slot].box = box;
-      notes.bounds = true;
     }
 
     // For a change of what the lists hold of the slot
     [[nodiscard]] Object& change(const size_t slot)
     {
-      notes.content = true;
+      content = true;
 
       return objects[slot];
     }
@@ -163,19 +172,37 @@ namespace {
                .variant = object.variant };
     }
 
+    // The table write: boxes that differ from the stored ones are marked
     void prepare()
     {
       changes.beginFrame(objects.size());
-      changes.note(std::exchange(notes, {}));
+      kept.resizeSlots(objects.size());
 
-      bounds.clear();
+      if (std::exchange(content, false))
+      {
+        changes.noteChange();
+      }
+
+      const bool unfinished = std::exchange(unfinishedTableWrite, false);
+
+      if (unfinished)
+      {
+        kept.invalidate();
+      }
+
+      bounds.resize(objects.size());
       order.clear();
       inScene.clear();
       entryMasks.clear();
 
       for (uint32_t slot = 0; slot < objects.size(); ++slot)
       {
-        bounds.push_back(objects[slot].box);
+        if (!unfinished && vke::isAnotherBox(bounds[slot], objects[slot].box))
+        {
+          kept.getSlotMarks().mark(slot);
+        }
+
+        bounds[slot] = objects[slot].box;
         inScene.push_back(objects[slot].inScene ? 1u : 0u);
 
         if (objects[slot].inScene)
@@ -186,6 +213,49 @@ namespace {
       }
 
       std::ranges::sort(order, [this](const uint32_t a, const uint32_t b) { return vke::drawsBefore(item(a), item(b)); });
+
+      std::vector<vke::DrawItem> items;
+
+      for (const uint32_t slot : order)
+      {
+        items.push_back(item(slot));
+      }
+
+      groups.assign(items);
+    }
+
+    // parallelRanges' part, in one range, several backwards, or several on their own threads
+    template <typename Body>
+    void run(const uint32_t count,
+             const Body& body)
+    {
+      const uint32_t piece = ranges == Ranges::whole ? std::max(count, 1u) : count / 3 + 1;
+
+      // Joined at the end of the block, also when starting one fails
+      {
+        std::vector<std::jthread> workers;
+
+        for (uint32_t end = count; end > 0;)
+        {
+          const uint32_t begin = (end - 1) / piece * piece;
+
+          if (ranges == Ranges::threads)
+          {
+            workers.emplace_back(body, begin, end);
+          }
+          else
+          {
+            body(begin, end);
+          }
+
+          end = begin;
+        }
+      }
+
+      if (std::exchange(failRanges, false))
+      {
+        throw std::bad_alloc();
+      }
     }
 
     [[nodiscard]] bool isMasked() const
@@ -201,13 +271,13 @@ namespace {
     {
       if (isMasked())
       {
-        viewMasks.gather(inScene, entryMasks, changes.getFrame());
+        viewMasks.gather(inScene, entryMasks, kept.getSlotMarks());
       }
 
       kept.begin(static_cast<uint32_t>(copy), copies[copy].generation, copies[copy].slots, points.size(), spots.size());
 
-      const vke::ShadowCasters casters { order, bounds, viewMasks, changes };
-      const auto makeItem = [this](const uint32_t slot) { return item(slot); };
+      const vke::ShadowCasters casters { order, groups, bounds, viewMasks, changes };
+      const auto parallel = [this](const uint32_t count, const auto& body) { run(count, body); };
 
       for (size_t map = 0; map < points.size() + spots.size(); ++map)
       {
@@ -217,7 +287,7 @@ namespace {
         }
 
         kept.add(map < points.size() ? pointKey(points[map], quality) : spotKey(spots[map - points.size()], quality),
-                 casters, makeItem);
+                 casters, parallel);
       }
 
       return kept.finish();
@@ -324,28 +394,30 @@ namespace {
     }
   }
 
-  // Maps built and slots written by a frame of each copy
-  [[nodiscard]] std::pair<uint64_t, uint64_t> costOf(Scene& scene,
-                                                     const std::string& name)
+  // What a frame of each copy did: slots tested against a map, maps put together, draw slots written
+  struct Cost {
+    uint64_t classified = 0;
+    uint64_t builds = 0;
+    uint64_t written = 0;
+
+    bool operator==(const Cost&) const = default;
+  };
+
+  [[nodiscard]] Cost costOf(Scene& scene,
+                            const std::string& name)
   {
-    const uint64_t builds = scene.kept.getBuildCount();
-    const uint64_t written = scene.kept.getWrittenSlotCount();
+    const Cost before { scene.kept.getClassifiedCount(), scene.kept.getBuildCount(),
+                        scene.kept.getWrittenSlotCount() };
 
     warm(scene, name);
 
-    return { scene.kept.getBuildCount() - builds, scene.kept.getWrittenSlotCount() - written };
+    return { scene.kept.getClassifiedCount() - before.classified, scene.kept.getBuildCount() - before.builds,
+             scene.kept.getWrittenSlotCount() - before.written };
   }
 
-  void checkCosts(const size_t copies)
+  // The lists alone, without the reference the comparison builds
+  [[nodiscard]] bool writesWithoutAllocating(Scene& scene)
   {
-    Scene scene(copies);
-    fillRow(scene);
-    warm(scene, "first frames");
-
-    const std::pair<uint64_t, uint64_t> nothing { 0, 0 };
-    check(costOf(scene, "still") == nothing, "a still frame builds no list and writes no slot");
-
-    // The frame itself, without the reference the comparison builds
     scene.prepare();
     failAllocation(0);
     bool allocated = false;
@@ -360,19 +432,99 @@ namespace {
     }
 
     failAllocation(-1);
-    check(!allocated, "a still frame allocates nothing");
+
+    return !allocated;
+  }
+
+  void checkCosts(const size_t copies)
+  {
+    Scene scene(copies);
+    fillRow(scene);
+    warm(scene, "first frames");
+
+    check(costOf(scene, "still") == Cost {}, "a still frame tests no slot, builds no list and writes none");
+    check(writesWithoutAllocating(scene), "a still frame allocates nothing");
+
+    scene.move(3, boxAt({ 2.65f, 0.0f, 0.0f }, 0.05f));
+    check(costOf(scene, "mover in its faces") == Cost { .classified = 3 },
+          "a mover that stays in its faces is tested once per map and builds nothing");
+
+    // Past the second point light's range, which alone had it
+    scene.move(20, boxAt({ 7.5f, 0.0f, 0.0f }, 0.05f));
+    const Cost left = costOf(scene, "mover leaving");
+    check(left.classified == 3 && left.builds == 1, "a mover that leaves a map's faces builds that map alone");
 
     scene.points[1].position.y = 0.25f;
-    check(costOf(scene, "light move").first == 1, "a moving light builds its own map alone");
+    const Cost moved = costOf(scene, "light move");
+    check(moved == Cost { .classified = 40 }, "a light that moves without another caster builds nothing");
 
-    scene.spots[0].position.y = 0.25f;
-    check(costOf(scene, "spot move").first == 1, "a moving spot light builds its own map alone");
-
-    scene.move(3, boxAt({ 3.0f, 0.5f, 0.0f }, 0.05f));
-    check(costOf(scene, "caster move").first == 3, "a moving caster builds every map");
+    scene.points[1].range = 5.5f;
+    check(costOf(scene, "light range").builds == 1, "a light builds its own map alone");
 
     scene.change(4).level = 1;
-    check(costOf(scene, "level").first == 3, "a level builds every map");
+    const Cost level = costOf(scene, "level");
+    check(level.classified == 0 && level.builds == 3, "a level builds every map and tests no slot");
+  }
+
+  void checkAllMoving(const size_t copies)
+  {
+    Scene scene(copies);
+    fillRow(scene);
+
+    // Every other slot far from all faces at first, so that the lists have yet to reach their size
+    for (size_t slot = 0; slot < scene.objects.size(); slot += 2)
+    {
+      scene.move(slot, boxAt({ 2.0f, 100.0f, 0.0f }, 0.05f));
+    }
+
+    warm(scene, "before all move");
+
+    const auto moveAll = [&scene](const float y) {
+      for (size_t slot = 0; slot < scene.objects.size(); ++slot)
+      {
+        scene.move(slot, boxAt({ 2.0f + 0.2f * static_cast<float>(slot), y, 0.0f }, 0.05f));
+      }
+    };
+
+    moveAll(0.01f);
+    check(writesWithoutAllocating(scene), "lists that double have room");
+    warm(scene, "doubled");
+    moveAll(0.02f);
+    const Cost all = costOf(scene, "all moving");
+    check(all.classified == 120 && all.builds <= 1, "slots that all move are tested once per map");
+
+    // Out of every face and back, so that the lists reach their size both ways
+    for (const float y : { 100.0f, 0.0f, 100.0f })
+    {
+      moveAll(y);
+      warm(scene, "all moving across faces");
+    }
+
+    for (const float y : { 0.0f, 100.0f, 0.03f })
+    {
+      moveAll(y);
+      check(writesWithoutAllocating(scene), "all moving allocates nothing once warm");
+      warm(scene, "after all moving");
+    }
+  }
+
+  // Slots dropped and back in frames without lists, with the box a new slot's stored one has
+  void checkShrunkSlots()
+  {
+    Scene scene(2);
+    fillRow(scene);
+    warm(scene, "all slots");
+
+    scene.objects.resize(20);
+    scene.content = true;
+    scene.prepare();
+
+    for (int i = 20; i < 40; ++i)
+    {
+      scene.add(AABB {});
+    }
+
+    warm(scene, "slots that came back");
   }
 
   // The factories against values computed here, with settings that a swap of one for another would show
@@ -423,7 +575,8 @@ namespace {
       fillRow(scene);
       warm(scene, "key");
       changes[i](scene);
-      check(costOf(scene, "key " + std::to_string(i)).first > 0, "change " + std::to_string(i) + " builds");
+      check(costOf(scene, "key " + std::to_string(i)).classified > 0,
+            "change " + std::to_string(i) + " tests slots again");
     }
 
     vke::ShadowListKey key = pointKey({}, {});
@@ -439,10 +592,11 @@ namespace {
     scene.points[0].mask = ViewMask::fromBits(1);
     warm(scene, "masked");
 
-    check(costOf(scene, "masked still").first == 0, "a masked light keeps its lists");
+    check(costOf(scene, "masked still") == Cost {}, "a masked light keeps its lists");
 
     scene.objects[1].mask = ViewMask::fromBits(2);
-    check(costOf(scene, "caster mask").first == 1, "a caster's view mask builds the masked light alone");
+    const Cost masked = costOf(scene, "caster mask");
+    check(masked.classified == 3 && masked.builds == 1, "a caster's view mask builds the masked light alone");
   }
 
   // A map that left and returns finds its old record, whose slots other lists have taken
@@ -468,6 +622,8 @@ namespace {
 
     const float range = scene.points[0].range;
     scene.points[0].range = 12.0f;
+    // The later maps never see the mark of this
+    scene.move(20, boxAt({ 7.5f, 0.0f, 0.0f }, 0.05f));
 
     for (size_t copy = 0; copy < copies; ++copy)
     {
@@ -482,13 +638,16 @@ namespace {
   class RandomFrames {
   public:
     RandomFrames(const size_t copies,
-                 const uint32_t seed)
+                 const uint32_t seed,
+                 const Ranges ranges = Ranges::whole)
       : m_scene(copies), m_random(seed)
-    {}
-
-    void run()
     {
-      for (int frame = 0; frame < 1500 && g_failures == 0; ++frame)
+      m_scene.ranges = ranges;
+    }
+
+    void run(const int frames = 1500)
+    {
+      for (int frame = 0; frame < frames && g_failures == 0; ++frame)
       {
         const size_t changes = chance(3) ? 0 : 1 + below(4);
 
@@ -514,7 +673,7 @@ namespace {
         }
       }
 
-      check(m_failed > 10, "allocations failed in some frames");
+      check(m_failed > frames / 150, "allocations failed in some frames");
     }
 
   private:
@@ -546,8 +705,10 @@ namespace {
       if (chance(3))
       {
         m_scene.kept = {};
+        m_scene.kept.resizeSlots(m_scene.objects.size());
       }
 
+      m_scene.failRanges = chance(4);
       failAllocation(static_cast<int>(below(chance(2) ? 8 : 60)));
 
       try
@@ -561,6 +722,8 @@ namespace {
         failAllocation(-1);
         ++m_failed;
       }
+
+      m_scene.failRanges = false;
     }
 
     void mutateObject()
@@ -572,9 +735,17 @@ namespace {
 
       const size_t slot = below(m_scene.objects.size());
 
-      switch (below(7))
+      switch (below(9))
       {
         case 0: m_scene.move(slot, randomBox()); break;
+        case 6:
+        {
+          // A little way, mostly within its faces
+          const AABB box = m_scene.objects[slot].box;
+          m_scene.move(slot, { box.min + 0.01f, box.max + 0.01f });
+          break;
+        }
+        case 7: m_scene.unfinishedTableWrite = chance(3); break;
         case 1: m_scene.change(slot).model = static_cast<int>(below(3)); break;
         case 2:
           m_scene.change(slot).material = static_cast<int>(below(3));
@@ -625,7 +796,7 @@ namespace {
           break;
         case 1:
           m_scene.objects.resize(m_scene.objects.size() - below(m_scene.objects.size() / 4 + 1));
-          m_scene.notes.content = true;
+          m_scene.content = true;
           break;
         case 2: mutateLights(m_scene.points); break;
         case 3: mutateLights(m_scene.spots); break;
@@ -657,17 +828,22 @@ int main()
   checkFactories();
   checkKeyFields();
   checkMasks();
+  checkShrunkSlots();
 
   for (const size_t copies : { 2u, 3u })
   {
     checkCosts(copies);
+    checkAllMoving(copies);
     checkReturningMaps(copies);
     checkUnfinishedWrite(copies);
 
     for (const uint32_t seed : { 1u, 77u, 4321u })
     {
       RandomFrames(copies, seed).run();
+      RandomFrames(copies, seed + 1, Ranges::pieces).run();
     }
+
+    RandomFrames(copies, 9, Ranges::threads).run(150);
   }
 
   if (g_failures > 0)
