@@ -392,6 +392,11 @@ namespace vke {
   void requireRig(const RiggedModelFile& file,
                   const char* call)
   {
+    if (file.skin)
+    {
+      refuse(call, "a skin, which is not drawn yet: read the file with SkinnedMeshes::cut");
+    }
+
     requireBones(file.bones, call);
     requireParts(file, call);
   }

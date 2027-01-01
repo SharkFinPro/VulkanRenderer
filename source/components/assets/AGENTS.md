@@ -49,8 +49,8 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
 - `Texture`'s destructor retires its image, view, sampler and ImGui set whatever used them last; keep new ones there.
 - Loading a model file goes through `readModelFile` (`objects/ModelFile.h`), over `importModel`
   (`objects/ModelImport.h`). Both run on any thread and must stay free of the engine and the GPU so the `modelImport`
-  check can compile them; `Model` only uploads what they return. `RiggedModelFile`, `RigClipReader`, `RigSkin` and
-  `RigPose` stay free of both too (`riggedModelImport` check).
+  check can compile them; `Model` only uploads what they return. `RiggedModelFile`, `RigClipReader`, `RigSkin`,
+  `RigSkinReader` and `RigPose` stay free of both too (`riggedModelImport` check).
 - A glTF file's references are read through `ModelIOSystem` (`objects/`): the written name first, then percent-decoded
   only inside the model's folder. Keep that limit (`modelReferences` check). Names as written are not confined.
 - `AssetManager::createModel` validates in-memory vertices and indices and throws `std::invalid_argument`; keep

@@ -4,14 +4,17 @@
 //
 // --raster           draws without ray tracing
 // --many             100 instances in a grid, each posed differently
+// --mixed            gives every other rig another skeleton, an arm cut from a skinned mesh, with other bones at other
+//                    indices and turned at rest; four rigs without --many
 // --script           swings by the frame number instead of the time
 // --blend F          starts "Raise both arms" at F, 0 to 1
 // --layer F          starts "Raise one arm" at F, 0 to 1
 // --still N          stops posing after N frames; with 200 and --frames 400, the static shadow BLAS would take the parts
 //                    in while frames are counted, were they not kept out of it
-// --outline          outlines the rig (with --many, the one --pick aims at)
-// --pick             puts the cursor, for the engine only, on the forearm and prints how often the rig was picked;
-//                    fails when more than a few frames missed it
+// --outline          outlines the rig (of several, the one --pick aims at)
+// --pick             puts the cursor, for the engine only, on the forearm and prints how often the rig was picked; with
+//                    --mixed on four rigs in turn, two of each skeleton. Fails when a frame picked or named another
+//                    rig, or more than a few picked none, but for the first few of each turn
 // --debug-view NAME  shows an internal image, such as velocity
 // --forward          shades the view forward instead of deferred
 // --frames N         runs N frames (at least 360), prints the draws, instances and static shadow BLAS
@@ -40,6 +43,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -52,6 +56,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #ifdef _MSC_VER
 #include <crtdbg.h>
@@ -60,6 +65,14 @@
 namespace {
 
   constexpr const char* s_rigPath = "assets/models/rig_swing.gltf";
+  constexpr const char* s_armPath = "assets/models/rig_arm_skinned.gltf";
+
+  // How long --pick aims at a rig before the next one's turn, and the frames of a turn whose picks may still be of the
+  // turn before, as they are read back late
+  constexpr uint32_t s_pickTurnFrames = 60;
+  constexpr uint32_t s_pickLeadIn = 10;
+  // Of a subject's frames, as now and then a single one picks nothing
+  constexpr uint32_t s_pickMissesAllowed = 3;
 
   struct Options {
     vke::PostDebugView debugView = vke::PostDebugView::none;
@@ -70,6 +83,7 @@ namespace {
     float layer = 0.0f;
     bool raster = false;
     bool many = false;
+    bool mixed = false;
     bool script = false;
     bool outline = false;
     bool pick = false;
@@ -88,20 +102,39 @@ namespace {
   struct Bones {
     size_t upperArm = 0;
     size_t forearm = 0;
-    size_t mirroredArm = 0;
+    // Not every skeleton has one
+    std::optional<size_t> mirroredArm;
   };
 
-  struct Scene {
+  struct Skeleton {
     std::shared_ptr<vke::RiggedModel> model;
-    std::vector<std::shared_ptr<vke::RiggedObject>> rigs;
-    // The one --pick aims at and --outline outlines: in the front row, so that nothing hides it
-    std::shared_ptr<vke::RiggedObject> subject;
-    std::shared_ptr<vke::RenderObject> floor;
-    std::array<std::shared_ptr<vke::Light>, 2> lights;
     Bones bones;
     std::vector<vke::BoneTransform> raised;
     // The bones of the upper arm and below
     std::vector<float> oneArm;
+    // How its rigs stand at their place in the grid
+    glm::vec3 offset { 0.0f };
+    glm::quat facing { 1.0f, 0.0f, 0.0f, 0.0f };
+    float scale = 1.0f;
+  };
+
+  struct Rig {
+    std::shared_ptr<vke::RiggedObject> object;
+    // Of Scene::skeletons
+    size_t skeleton = 0;
+    // Where the app last posed it, in model space. --pick aims by this and not by getPose, so that a rig drawn in
+    // another's pose is missed, unless --blend or --layer gives both the same.
+    vke::BoneTransform forearm;
+    bool picked = false;
+  };
+
+  struct Scene {
+    std::vector<Skeleton> skeletons;
+    std::vector<Rig> rigs;
+    // The ones --pick aims at in turn and --outline outlines, by index: in the front row, so that nothing hides them
+    std::vector<size_t> subjects;
+    std::shared_ptr<vke::RenderObject> floor;
+    std::array<std::shared_ptr<vke::Light>, 2> lights;
     // Reused by every rig's pose
     std::vector<vke::BoneTransform> local;
     std::vector<vke::BoneTransform> posed;
@@ -113,19 +146,22 @@ namespace {
     float y = 0.0f;
   };
 
-  // What --pick counts
+  // What --pick counts of one subject
   struct PickCounts {
     uint32_t frames = 0;
-    uint32_t flagged = 0;
-    uint32_t named = 0;
+    // Its flag alone was set, and getPickResult named it
+    uint32_t picked = 0;
+    // No flag was set and nothing named
+    uint32_t missed = 0;
   };
 
   bool parseSwitch(const std::string_view flag,
                    Options& options)
   {
-    const std::array<std::pair<std::string_view, bool*>, 5> switches {{
+    const std::array<std::pair<std::string_view, bool*>, 6> switches {{
       { "--raster", &options.raster },
       { "--many", &options.many },
+      { "--mixed", &options.mixed },
       { "--script", &options.script },
       { "--outline", &options.outline },
       { "--pick", &options.pick }
@@ -254,52 +290,102 @@ namespace {
     pose[bone] = vke::turnFromRest(bones[bone].rest, glm::angleAxis(angle, glm::vec3(0.0f, 0.0f, 1.0f)));
   }
 
-  void createRaisedPose(Scene& scene)
+  void createRaisedPose(Skeleton& skeleton)
   {
-    const auto bones = scene.model->getBones();
-    copyRest(bones, scene.raised);
+    const auto bones = skeleton.model->getBones();
+    copyRest(bones, skeleton.raised);
 
-    turn(bones, scene.raised, scene.bones.upperArm, glm::radians(80.0f));
-    turn(bones, scene.raised, scene.bones.forearm, glm::radians(20.0f));
-    // Its rest mirrors it, so the same turn mirrors the upper arm's
-    turn(bones, scene.raised, scene.bones.mirroredArm, glm::radians(80.0f));
+    turn(bones, skeleton.raised, skeleton.bones.upperArm, glm::radians(80.0f));
+    turn(bones, skeleton.raised, skeleton.bones.forearm, glm::radians(20.0f));
 
-    scene.oneArm = vke::subtreeWeights(bones, scene.bones.upperArm);
+    if (skeleton.bones.mirroredArm)
+    {
+      // Its rest mirrors it, so the same turn mirrors the upper arm's
+      turn(bones, skeleton.raised, *skeleton.bones.mirroredArm, glm::radians(80.0f));
+    }
+
+    skeleton.oneArm = vke::subtreeWeights(bones, skeleton.bones.upperArm);
+  }
+
+  Skeleton loadSkeleton(vke::AssetManager& assets,
+                        const char* path)
+  {
+    if (!vke::modelFileHasRig(path))
+    {
+      throw std::runtime_error(std::string(path) + " is not read as a rig");
+    }
+
+    Skeleton skeleton;
+    skeleton.model = assets.loadRiggedModel(vke::readRiggedModelFile(path, { 1.0f, 0.0f, 0.0f, 0.0f }));
+    skeleton.bones.upperArm = findBone(*skeleton.model, "upperArm");
+    skeleton.bones.forearm = findBone(*skeleton.model, "forearm");
+
+    return skeleton;
+  }
+
+  void createSkeletons(vke::AssetManager& assets,
+                       const Options& options,
+                       Scene& scene)
+  {
+    scene.skeletons.push_back(loadSkeleton(assets, s_rigPath));
+    scene.skeletons.back().bones.mirroredArm = findBone(*scene.skeletons.back().model, "mirroredArm");
+
+    if (options.mixed)
+    {
+      Skeleton arm = loadSkeleton(assets, s_armPath);
+      // Over five units long in the file. It is flat and its forearm is turned at rest, so it is turned back to show
+      // the camera its face and not its edge, and then put with its shoulder one unit above the floor.
+      arm.scale = 0.4f;
+      arm.facing = glm::angleAxis(glm::radians(-45.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+      arm.offset = glm::vec3(0.0f, 1.0f, 0.0f) -
+                   arm.facing * (arm.scale * arm.model->getRestPose()[arm.bones.upperArm].translation);
+      scene.skeletons.push_back(std::move(arm));
+    }
+
+    for (Skeleton& skeleton : scene.skeletons)
+    {
+      createRaisedPose(skeleton);
+    }
   }
 
   void createRigs(vke::AssetManager& assets,
                   const Options& options,
                   Scene& scene)
   {
-    if (!vke::modelFileHasRig(s_rigPath))
-    {
-      throw std::runtime_error("the model file is not read as a rig");
-    }
-
-    scene.model = assets.loadRiggedModel(vke::readRiggedModelFile(s_rigPath, { 1.0f, 0.0f, 0.0f, 0.0f }));
-    scene.bones = { findBone(*scene.model, "upperArm"), findBone(*scene.model, "forearm"),
-                    findBone(*scene.model, "mirroredArm") };
-    createRaisedPose(scene);
+    createSkeletons(assets, options, scene);
 
     const auto texture = assets.loadTexture("assets/textures/white.png");
     const auto specular = assets.loadTexture("assets/textures/blank_specular.png");
-    const uint32_t side = options.many ? 10u : 1u;
+    const uint32_t columns = options.many ? 10u : options.mixed ? 4u : 1u;
+    const uint32_t rows = options.many ? 10u : 1u;
 
-    for (uint32_t i = 0; i < side * side; ++i)
+    for (uint32_t i = 0; i < columns * rows; ++i)
     {
-      const auto rig = assets.loadRiggedObject(texture, specular, scene.model);
+      const uint32_t column = i % columns;
+      const uint32_t row = i / columns;
+      const glm::vec3 place(4.0f * static_cast<float>(column) - 2.0f * static_cast<float>(columns - 1), 0.0f,
+                            3.0f * static_cast<float>(row) - 1.5f * static_cast<float>(rows - 1));
+      const size_t index = (column + row) % scene.skeletons.size();
+      const Skeleton& skeleton = scene.skeletons[index];
+      const auto object = assets.loadRiggedObject(texture, specular, skeleton.model);
 
-      if (options.many)
-      {
-        rig->setPosition({ 4.0f * (static_cast<float>(i % side) - 4.5f), 0.0f,
-                           3.0f * (static_cast<float>(i / side) - 4.5f) });
-      }
+      object->setScale(skeleton.scale);
+      object->setOrientationQuat(skeleton.facing);
+      object->setPosition(skeleton.offset + place);
+      // The arm's mesh is flat
+      object->setTwoSided(index != 0);
 
-      scene.rigs.push_back(rig);
+      scene.rigs.push_back({ .object = object, .skeleton = index,
+                             .forearm = skeleton.model->getRestPose()[skeleton.bones.forearm] });
     }
 
-    // The sixth of the last row, which is the nearest
-    scene.subject = scene.rigs[options.many ? side * (side - 1) + 5 : 0];
+    // From the middle of the last row, which is the nearest
+    const size_t first = !options.many ? 0 : options.mixed ? 93 : 95;
+
+    for (size_t i = 0; i < (options.mixed ? 4u : 1u); ++i)
+    {
+      scene.subjects.push_back(first + i);
+    }
   }
 
   Scene createScene(const vke::VulkanEngine& renderer,
@@ -308,7 +394,7 @@ namespace {
     const auto lighting = renderer.getLightingManager();
 
     Scene scene;
-    scene.floor = createFloor(*renderer.getAssetManager(), options.many ? 30.0f : 6.0f);
+    scene.floor = createFloor(*renderer.getAssetManager(), options.many ? 30.0f : options.mixed ? 12.0f : 6.0f);
     scene.lights = {
       lighting->createDirectionalLight(glm::normalize(glm::vec3(0.5f, -1.0f, -0.6f)), glm::vec3(1.0f), 0.018f, 0.4f,
                                        0.0f),
@@ -321,25 +407,31 @@ namespace {
   }
 
   void poseRig(Scene& scene,
-               vke::RiggedObject& rig,
+               Rig& rig,
                const Sliders& sliders,
                const float time)
   {
-    const auto bones = scene.model->getBones();
+    const Skeleton& skeleton = scene.skeletons[rig.skeleton];
+    const auto bones = skeleton.model->getBones();
     copyRest(bones, scene.local);
 
     const float shoulder = 0.6f * std::sin(time);
 
-    turn(bones, scene.local, scene.bones.upperArm, shoulder + sliders.shoulder);
-    turn(bones, scene.local, scene.bones.forearm, 0.6f + 0.6f * std::sin(1.7f * time) + sliders.elbow);
-    turn(bones, scene.local, scene.bones.mirroredArm, shoulder + sliders.mirroredShoulder);
+    turn(bones, scene.local, skeleton.bones.upperArm, shoulder + sliders.shoulder);
+    turn(bones, scene.local, skeleton.bones.forearm, 0.6f + 0.6f * std::sin(1.7f * time) + sliders.elbow);
 
-    vke::blendPoses(scene.local, scene.raised, sliders.raiseBoth, scene.local);
-    vke::layerPose(scene.local, scene.raised, scene.oneArm, sliders.raiseOne, scene.local);
+    if (skeleton.bones.mirroredArm)
+    {
+      turn(bones, scene.local, *skeleton.bones.mirroredArm, shoulder + sliders.mirroredShoulder);
+    }
+
+    vke::blendPoses(scene.local, skeleton.raised, sliders.raiseBoth, scene.local);
+    vke::layerPose(scene.local, skeleton.raised, skeleton.oneArm, sliders.raiseOne, scene.local);
 
     scene.posed.resize(bones.size());
     vke::resolveModelPose(bones, scene.local, scene.posed);
-    rig.setPose(scene.posed);
+    rig.object->setPose(scene.posed);
+    rig.forearm = scene.posed[skeleton.bones.forearm];
   }
 
   void poseRigs(Scene& scene,
@@ -348,7 +440,7 @@ namespace {
   {
     for (size_t i = 0; i < scene.rigs.size(); ++i)
     {
-      poseRig(scene, *scene.rigs[i], sliders, time + 0.37f * static_cast<float>(i));
+      poseRig(scene, scene.rigs[i], sliders, time + 0.37f * static_cast<float>(i));
     }
   }
 
@@ -370,14 +462,15 @@ namespace {
   void placeCamera(vke::View& view,
                    const Options& options)
   {
-    const glm::vec3 position = options.many ? glm::vec3(0.0f, 14.0f, 30.0f) : glm::vec3(0.0f, 2.5f, 6.0f);
+    const glm::vec3 position = options.many ? glm::vec3(0.0f, 14.0f, 30.0f)
+                             : options.mixed ? glm::vec3(0.0f, 4.0f, 14.0f) : glm::vec3(0.0f, 2.5f, 6.0f);
     const glm::vec3 target = options.many ? glm::vec3(0.0f) : glm::vec3(0.0f, 1.2f, 0.0f);
     view.setCameraParameters(position, glm::lookAt(position, target, { 0.0f, 1.0f, 0.0f }));
   }
 
-  // Puts the cursor on the middle of the subject's forearm in the view, which fills the window
+  // Puts the cursor on the middle of the rig's forearm in the view, which fills the window
   void aimAtForearm(const vke::View& view,
-                    const Scene& scene,
+                    const Rig& rig,
                     Cursor& cursor)
   {
     const auto rect = view.getRect();
@@ -385,8 +478,9 @@ namespace {
                                             view.getNearPlane(), view.getFarPlane());
     projection[1][1] *= -1.0f;
 
-    const glm::mat4 model = glm::translate(glm::mat4(1.0f), scene.subject->getPosition()) *
-                            vke::toMatrix(scene.subject->getPose()[scene.bones.forearm]);
+    const glm::mat4 model = glm::translate(glm::mat4(1.0f), rig.object->getPosition()) *
+                            glm::mat4(rig.object->getOrientationQuat()) *
+                            glm::scale(glm::mat4(1.0f), rig.object->getScale()) * vke::toMatrix(rig.forearm);
     const glm::vec4 clip = projection * view.getViewMatrix() * model * glm::vec4(0.5f, 0.0f, 0.0f, 1.0f);
 
     cursor.x = rect.x + (clip.x / clip.w * 0.5f + 0.5f) * rect.width;
@@ -409,22 +503,23 @@ namespace {
   }
 
   void submitScene(const vke::VulkanEngine& renderer,
-                   const Scene& scene,
+                   Scene& scene,
+                   const Rig& subject,
                    const bool outline,
-                   bool* picked)
+                   const bool pick)
   {
     const auto r3d = renderer.getRenderingManager()->getRenderer3D();
 
     r3d->renderObject(scene.floor, vke::PipelineType::object);
 
-    for (const auto& rig : scene.rigs)
+    for (Rig& rig : scene.rigs)
     {
-      r3d->renderRiggedObject(rig, vke::PipelineType::object, rig == scene.subject ? picked : nullptr);
+      r3d->renderRiggedObject(rig.object, vke::PipelineType::object, pick ? &rig.picked : nullptr);
     }
 
     if (outline)
     {
-      r3d->renderRiggedOutline(scene.subject, { 1.0f, 0.5f, 0.0f, 1.0f });
+      r3d->renderRiggedOutline(subject.object, { 1.0f, 0.5f, 0.0f, 1.0f });
     }
 
     for (const auto& light : scene.lights)
@@ -436,33 +531,48 @@ namespace {
   // What the last render resolved, of a frame a few before it, and before the next one's submissions
   void countPick(const vke::VulkanEngine& renderer,
                  const Scene& scene,
-                 const bool picked,
+                 const Rig& subject,
                  PickCounts& counts)
   {
     const auto result = renderer.getRenderingManager()->getRenderer3D()->getPickResult();
+    const auto flagged = std::ranges::count_if(scene.rigs, [](const Rig& rig) { return rig.picked; });
 
     ++counts.frames;
-    counts.flagged += picked ? 1u : 0u;
-    counts.named += picked && result && result->riggedObject == scene.subject ? 1u : 0u;
+    counts.picked += subject.picked && flagged == 1 && result && result->riggedObject == subject.object ? 1u : 0u;
+    counts.missed += flagged == 0 && !result ? 1u : 0u;
   }
 
-  // Every frame that set the flag must name the rig, and all but the first few must, whose picks were not read back yet
-  bool printPicks(const PickCounts& counts)
+  bool printPicks(const Scene& scene,
+                  const std::vector<PickCounts>& picks)
   {
-    constexpr uint32_t leadIn = 10;
+    bool passed = true;
 
-    std::cout << "rig picked in " << counts.flagged << " of " << counts.frames << " frames, and named by getPickResult in "
-              << counts.named << " of them\n";
+    for (size_t i = 0; i < picks.size(); ++i)
+    {
+      const PickCounts& counts = picks[i];
+      const Rig& rig = scene.rigs[scene.subjects[i]];
 
-    const bool passed = counts.flagged > 0 && counts.flagged + leadIn >= counts.frames &&
-                        counts.named == counts.flagged;
+      std::cout << "rig " << scene.subjects[i] << " of " << scene.skeletons[rig.skeleton].model->getBones().size()
+                << " bones picked alone and named in " << counts.picked << " of " << counts.frames << " frames, nothing in "
+                << counts.missed << '\n';
+
+      passed = passed && counts.picked > 0 && counts.missed <= s_pickMissesAllowed &&
+               counts.picked + counts.missed == counts.frames;
+    }
 
     if (!passed)
     {
-      std::cout << "FAIL: frames missed the rig, or a pick did not name it\n";
+      std::cout << "FAIL: a rig was never picked, too many frames missed it, or one picked another\n";
     }
 
     return passed;
+  }
+
+  // Whether the picks read back in the frame are of the current turn. A single subject has one turn that never ends.
+  bool isPickSettled(const Scene& scene,
+                     const uint32_t frame)
+  {
+    return (scene.subjects.size() > 1 ? frame % s_pickTurnFrames : frame) >= s_pickLeadIn;
   }
 
   std::shared_ptr<vke::View> createSceneView(const vke::VulkanEngine& renderer,
@@ -500,7 +610,7 @@ namespace {
                  vke::View& view,
                  Scene& scene,
                  const Options& options,
-                 PickCounts& picks,
+                 std::vector<PickCounts>& picks,
                  FrameReport& report)
   {
     // Static, as the context keeps the hook until the engine is gone
@@ -513,7 +623,6 @@ namespace {
 
     Sliders sliders { .raiseBoth = options.blend, .raiseOne = options.layer };
     bool outline = options.outline;
-    bool picked = false;
 
     for (uint32_t frame = 0; renderer.isActive() && (options.frames == 0 || frame < options.frames); ++frame)
     {
@@ -521,15 +630,22 @@ namespace {
       displayGui(sliders, outline);
       swingRigs(scene, options, sliders, frame);
 
+      const size_t current = options.pick ? frame / s_pickTurnFrames % scene.subjects.size() : 0;
+      const Rig& subject = scene.rigs[scene.subjects[current]];
+
       if (options.pick && view.getRect().height > 0.0f)
       {
-        aimAtForearm(view, scene, cursor);
+        aimAtForearm(view, subject, cursor);
       }
 
-      submitScene(renderer, scene, outline, options.pick ? &picked : nullptr);
+      submitScene(renderer, scene, subject, outline, options.pick);
       renderer.render();
 
-      countPick(renderer, scene, picked, picks);
+      if (options.pick && isPickSettled(scene, frame))
+      {
+        countPick(renderer, scene, subject, picks[current]);
+      }
+
       report.record(renderer);
     }
   }
@@ -544,12 +660,12 @@ namespace {
     renderer.getRenderingManager()->getRenderer3D()->disableGrid();
 
     Scene scene = createScene(renderer, options);
-    PickCounts picks;
+    std::vector<PickCounts> picks(scene.subjects.size());
     FrameReport report;
 
     runFrames(renderer, *view, scene, options, picks, report);
 
-    const bool picksPassed = !options.pick || printPicks(picks);
+    const bool picksPassed = !options.pick || printPicks(scene, picks);
     const bool framesPassed = options.frames == 0 || report.print();
 
     return picksPassed && framesPassed;

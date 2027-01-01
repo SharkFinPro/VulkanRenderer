@@ -2,8 +2,8 @@
 // bone space, skinned meshes cut by joint, clips, and what is warned of or refused. The arm files are in
 // tests/assets/models and checked here; FixtureChecks.cpp, ClipChecks.cpp and DefectChecks.cpp, which has the skins that
 // are bound badly, write the others to a temp directory. PoseChecks.cpp checks the pose math and the parts as models'
-// files, BlendChecks.cpp the blending of poses, RestChecks.cpp turning bones from their rest, and SkinChecks.cpp the
-// skinning math. No engine, no GPU: ctest runs this.
+// files, BlendChecks.cpp the blending of poses, RestChecks.cpp turning bones from their rest, SkinChecks.cpp the
+// skinning math and SkinFileChecks.cpp skinned meshes kept whole. No engine, no GPU: ctest runs this.
 #include "RigChecks.h"
 #include "source/components/assets/objects/ModelImport.h"
 #include <glm/trigonometric.hpp>
@@ -230,6 +230,7 @@ int main()
     checkRests();
     checkSkins();
     checkSkinShader();
+    checkSkinFiles(directory);
   }
   catch (const std::exception& e)
   {
