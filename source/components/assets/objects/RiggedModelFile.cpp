@@ -2,6 +2,9 @@
 #include "ModelFile.h"
 #include "ModelImport.h"
 #include "RigClipReader.h"
+#include "RigMatrix.h"
+#include "RigPose.h"
+#include "RigSkinReader.h"
 #include "utilities/RequireArgument.h"
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
@@ -14,6 +17,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -45,39 +49,14 @@ namespace {
     // One of each for every bone
     std::vector<const aiNode*> nodes;
     std::vector<PartBuilder> builders;
+    // Where skinned meshes are kept whole
+    std::optional<vke::RigSkinReader> skin;
     // The first bone of each name, and the names that more than one has
     std::unordered_map<std::string, uint32_t> bonesByName;
     std::unordered_set<std::string> repeatedNames;
     // How many nodes have had each skinned mesh
     std::unordered_map<unsigned int, unsigned int> skinnedUses;
   };
-
-  // Assimp's matrices are row-major, glm's column-major
-  [[nodiscard]] glm::mat4 toGlm(const aiMatrix4x4& m)
-  {
-    return {
-      m.a1, m.b1, m.c1, m.d1,
-      m.a2, m.b2, m.c2, m.d2,
-      m.a3, m.b3, m.c3, m.d3,
-      m.a4, m.b4, m.c4, m.d4
-    };
-  }
-
-  [[nodiscard]] bool isFinite(const glm::mat4& matrix)
-  {
-    for (int column = 0; column < 4; ++column)
-    {
-      for (int row = 0; row < 4; ++row)
-      {
-        if (!std::isfinite(matrix[column][row]))
-        {
-          return false;
-        }
-      }
-    }
-
-    return true;
-  }
 
   // Whether the unit axes are square to each other and were equally long
   [[nodiscard]] bool isSimilarity(const glm::dmat3& axes,
@@ -149,11 +128,12 @@ namespace {
                                             const aiNode* node,
                                             const std::string& name)
   {
-    const glm::mat4 matrix = toGlm(node->mTransformation);
+    const glm::mat4 matrix = vke::toGlm(node->mTransformation);
     vke::BoneTransform rest;
-    const bool exact = isFinite(matrix) && decompose(matrix, rest);
+    const bool finite = vke::isFiniteMatrix(matrix);
+    const bool exact = finite && decompose(matrix, rest);
 
-    if (!isFinite(matrix) || !std::isfinite(rest.scale))
+    if (!finite || !std::isfinite(rest.scale))
     {
       throw std::runtime_error("Model has a node transform that is not finite: " + reader.path);
     }
@@ -339,15 +319,7 @@ namespace {
         continue;
       }
 
-      const std::string name = mesh->mBones[joint]->mName.C_Str();
-      const auto found = reader.bonesByName.find(name);
-
-      if (found == reader.bonesByName.end())
-      {
-        throw std::runtime_error("Model's joint \"" + name + "\" is no node of the scene: " + reader.path);
-      }
-
-      bones[joint] = found->second;
+      bones[joint] = vke::boneOfJoint(mesh, joint, reader.bonesByName, reader.path);
     }
 
     return bones;
@@ -356,36 +328,27 @@ namespace {
   // Takes a mesh's vertices into a joint's space
   struct JointSpace {
     glm::mat4 position;
-    glm::dmat3 normal;
-    bool mirrored = false;
+    vke::NormalTransform normal;
   };
 
   [[nodiscard]] JointSpace jointSpace(const RigReader& reader,
                                       const aiBone* joint)
   {
-    const glm::mat4 bind = toGlm(joint->mOffsetMatrix);
+    const glm::mat4 bind = vke::toGlm(joint->mOffsetMatrix);
 
-    if (!isFinite(bind))
+    if (!vke::isFiniteMatrix(bind))
     {
       throw std::runtime_error("Model has an inverse bind matrix that is not finite: " + reader.path);
     }
 
-    // The cofactors are the inverse transpose times the determinant, and exist for a singular matrix too
-    const glm::dmat3 m { glm::mat3(bind) };
-    const glm::dmat3 cofactors(glm::cross(m[1], m[2]), glm::cross(m[2], m[0]), glm::cross(m[0], m[1]));
-    const double sign = glm::dot(m[0], cofactors[0]) < 0.0 ? -1.0 : 1.0;
-
-    return { .position = bind, .normal = cofactors * sign, .mirrored = sign < 0.0 };
+    return { .position = bind, .normal = vke::normalTransform(glm::dmat3(glm::mat3(bind))) };
   }
 
   [[nodiscard]] vke::Vertex toJointSpace(vke::Vertex vertex,
                                          const JointSpace& space)
   {
     vertex.pos = glm::vec3(space.position * glm::vec4(vertex.pos, 1.0f));
-
-    const glm::dvec3 normal = space.normal * glm::dvec3(vertex.normal);
-    const double length = glm::length(normal);
-    vertex.normal = length > 0.0 ? glm::vec3(normal / length) : glm::vec3(0.0f, 1.0f, 0.0f);
+    vertex.normal = vke::transformNormal(space.normal, vertex.normal);
 
     return vertex;
   }
@@ -423,7 +386,7 @@ namespace {
       for (unsigned int i = 0; i < 3; ++i)
       {
         // A mirrored triangle is turned around, so that it still faces along its normals as a part's others do
-        const unsigned int vertex = face->mIndices[space.mirrored ? 2 - i : i];
+        const unsigned int vertex = face->mIndices[space.normal.mirrored ? 2 - i : i];
 
         if (remap[vertex] == s_none)
         {
@@ -486,7 +449,11 @@ namespace {
     // Its joints place it, whichever node has it
     const unsigned int uses = ++reader.skinnedUses[meshIndex];
 
-    if (uses == 1)
+    if (uses == 1 && reader.skin)
+    {
+      reader.skin->append(mesh, reader.file.warnings);
+    }
+    else if (uses == 1)
     {
       appendSkinnedMesh(reader, mesh);
     }
@@ -531,8 +498,15 @@ namespace {
                                           reader.file.warnings);
   }
 
-  void readParts(RigReader& reader)
+  void readParts(RigReader& reader,
+                 const vke::SkinnedMeshes skinnedMeshes)
   {
+    if (skinnedMeshes == vke::SkinnedMeshes::keep)
+    {
+      reader.skin.emplace(reader.scene, reader.path, reader.bonesByName,
+                          vke::resolveRestPose(reader.file.bones));
+    }
+
     reader.builders.resize(reader.nodes.size());
 
     for (uint32_t bone = 0; bone < reader.nodes.size(); ++bone)
@@ -553,7 +527,12 @@ namespace {
       }
     }
 
-    if (reader.file.parts.empty())
+    if (reader.skin)
+    {
+      reader.file.skin = reader.skin->finish();
+    }
+
+    if (reader.file.parts.empty() && !reader.file.skin)
     {
       throw std::runtime_error("Model has no triangles: " + reader.path);
     }
@@ -578,7 +557,8 @@ namespace vke {
 
   RiggedModelFile readRiggedModelFile(const char* path,
                                       const glm::quat orientation,
-                                      const float sampleRate)
+                                      const float sampleRate,
+                                      const SkinnedMeshes skinnedMeshes)
   {
     requireArgument(path, "readRiggedModelFile", "path");
 
@@ -616,7 +596,7 @@ namespace vke {
 
     if (hasMeshes)
     {
-      readParts(reader);
+      readParts(reader, skinnedMeshes);
     }
 
     reader.file.path = absoluteModelPath(path);

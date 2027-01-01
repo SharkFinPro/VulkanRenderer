@@ -64,7 +64,12 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/RiggedObject.cpp
     components/assets/objects/RiggedObject.h
     components/assets/objects/RigPose.cpp
+    components/assets/objects/RigMatrix.h
     components/assets/objects/RigPose.h
+    components/assets/objects/RigSkin.cpp
+    components/assets/objects/RigSkin.h
+    components/assets/objects/RigSkinReader.cpp
+    components/assets/objects/RigSkinReader.h
     components/assets/objects/VertexSnap.cpp
     components/assets/objects/VertexSnap.h
 
