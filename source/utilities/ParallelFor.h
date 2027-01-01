@@ -58,25 +58,35 @@ namespace vke {
       }
     }
 
-    // Has a worker take part, for a turn at a time
+    // Has a worker take part, for a turn at a time. Returns whether it could be asked to: without the memory for it, or
+    // another failure to queue it, the work is left to the threads that already take part.
     template <typename F>
-    void submitHelper(JobPool& pool,
+    bool submitHelper(JobPool& pool,
                       std::shared_ptr<Progress> progress,
                       const uint32_t count,
                       const int priority,
-                      F* work)
+                      F* work) noexcept
     {
-      // A job only runs while its pool is there
-      pool.submit(Job([&pool, progress = std::move(progress), count, priority, work]() mutable {
-        const auto end = std::chrono::steady_clock::now() + s_helperTurn;
+      try
+      {
+        // A job only runs while its pool is there
+        pool.submit(Job([&pool, progress = std::move(progress), count, priority, work]() mutable {
+          const auto end = std::chrono::steady_clock::now() + s_helperTurn;
 
-        take(*progress, count, work, [end] { return std::chrono::steady_clock::now() >= end; });
+          take(*progress, count, work, [end] { return std::chrono::steady_clock::now() >= end; });
 
-        if (progress->next < count)
-        {
-          submitHelper(pool, std::move(progress), count, priority, work);
-        }
-      }), priority);
+          if (progress->next < count)
+          {
+            submitHelper(pool, std::move(progress), count, priority, work);
+          }
+        }), priority);
+
+        return true;
+      }
+      catch (...)
+      {
+        return false;
+      }
     }
 
   } // namespace ParallelForDetail
@@ -85,7 +95,8 @@ namespace vke {
   // alone whatever no worker of the pool is free for, so a busy pool never holds it up. Nor does it hold up jobs of a
   // higher priority: each worker looks for them again every few milliseconds, or after a longer call of work. work must
   // not throw. Every call allocates (shared state and a job per helper), so it is not for per-draw paths, nor for
-  // per-frame ones with little work.
+  // per-frame ones with little work. Throws only when the shared state cannot be allocated, before any work has run; a
+  // helper that cannot be submitted is done without.
   template <typename F>
   void parallelFor(JobPool& pool,
                    const uint32_t count,
@@ -96,9 +107,12 @@ namespace vke {
     const auto progress = std::make_shared<ParallelForDetail::Progress>();
     const uint32_t helpers = std::min(pool.workerCount(), std::max(count, 1u) - 1);
 
-    for (uint32_t i = 0; i < helpers; ++i)
+    // Nothing may leave this function from here on before the wait below, as helpers hold a pointer to work
+    bool submitted = true;
+
+    for (uint32_t i = 0; i < helpers && submitted; ++i)
     {
-      ParallelForDetail::submitHelper(pool, progress, count, priority, call);
+      submitted = ParallelForDetail::submitHelper(pool, progress, count, priority, call);
     }
 
     ParallelForDetail::take(*progress, count, call, [] { return false; });

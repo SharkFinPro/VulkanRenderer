@@ -24,7 +24,8 @@ the home of the utility semantics below.
 - `parallelFor` (`ParallelFor.h`, same test) splits work a thread waits for. The caller takes part, so it never depends on
   a free worker; helpers go back to the queue every 2 ms, so jobs of a higher priority are not held up. `work` must
   not throw. Every call allocates (shared state and a job per helper), so it is not for per-draw paths, nor for
-  per-frame ones with little work.
+  per-frame ones with little work. A helper that cannot be submitted is done without, never thrown for: those already
+  queued point at the caller's `work`.
 - `parallelRanges` (`ParallelRanges.h`, same test) is `parallelFor` over pieces of at most `grain` indices, at the
   highest priority, for loops a frame waits for. Without a pool, or for a single piece, it calls `work` once on the
   caller and allocates nothing, so a per-frame caller picks a grain above which the split pays for `parallelFor`'s

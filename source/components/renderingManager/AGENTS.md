@@ -14,7 +14,7 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   first pass: nothing may grow or swap a buffer once commands using the set are recorded.
 - `parallelRanges` loops (`writeSubmissionSlot`) write only their own slot and its object; shared or ordered work
   follows.
-- A slot's entry, key and bounds, and a traced object's data, are recomputed only when changed: inputs beyond the
+- A slot's data, and a traced object's, are recomputed only when changed: inputs beyond the
   object's setters go in `SlotState` (or `SlotFrame`, with no mark), `TracedState` or `Input::always`. Traced changes
   must reach `TracedInputs`; what kept lists hold of a slot is `SlotContent` (another box or view mask marks it,
   `getSlotMarks`), of a light `ShadowListKey`. Only `KeptShadowLists` writes the front draw slots.

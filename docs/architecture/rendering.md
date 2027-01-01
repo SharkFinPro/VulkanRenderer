@@ -752,10 +752,12 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   surface entries are written every frame.
 - The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
-  history. What depends on order (the cut-out list, texture demand, the level of detail slots) follows on the frame
-  thread in slot order. A list that holds one object more than once is filled by the frame thread alone, as its
-  slots share that state (`SubmittedObjects::hasDuplicates`). Each frame that splits this, a list's culling or a
-  shadow map's test allocates the parallel loop's state and jobs (above the grains in `Renderer3D.cpp`).
+  history. What depends on order (the cut-out list, the level of detail slots) follows on the frame thread in slot
+  order, as does noting texture demand once the workers have found it
+  ([Texture residency](resources.md#texture-residency)). A list that holds one object more than once is filled by the
+  frame thread alone, as its slots share that state (`SubmittedObjects::hasDuplicates`). Each frame that splits this,
+  the demand walk, a list's culling or a shadow map's test allocates the parallel loop's state and jobs (above the
+  grains in `Renderer3D.cpp`).
 
 ## Submitting objects
 
@@ -793,10 +795,10 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - Every slot is visited when something no object marks may differ: the kept part was built again, an object is behind
   more than one slot, level of detail was turned on or off or a model gained or lost levels
   (`Model::getLevelCountChanges`), the copy's buffer is new (the previous models' too, so also when velocity comes
-  back), or the last write did not finish (which every copy then makes up for). A new input of a slot's entry, key or
-  bounds that the revision does not tell must join these, or be part of the revision.
-- The level of detail choice and texture demand still walk the slots when a slot has levels (`LevelScales`) or the
-  frame notes demand.
+  back), or the last write did not finish (which every copy then makes up for). A new input of a slot's entry, key,
+  bounds or `SlotTexels` that the revision does not tell must join these, or be part of the revision.
+- The level of detail choice still walks the slots when a slot has levels (`LevelScales`), and texture demand when the
+  frame notes it.
 
 ## Texture transform
 
