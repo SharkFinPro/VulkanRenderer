@@ -40,7 +40,8 @@ What a change here must keep; build rules are in [build.md](../../docs/architect
   - `common/LightTiles.glsl` and `lighting/LightTiles.comp` <-> `lighting/lights/LightTiles.h`, and the
     `post/LightTileDebug.frag` push block <-> `LightTileDebugPush` there (`lightTiles` compiles the include as C++)
   - `common/LightHierarchy.glsl` <-> `lighting/lights/LightHierarchy.h` (`lightHierarchy` compiles the include as C++)
-  - Compiled as C++: `SmokeMotion.glsl` (`smokeMotion`), `common/CurtainWave.glsl` (`curtainNormals`) and
+  - Compiled as C++: `skinning/Skinning.glsl` (`riggedModelImport`), `SmokeMotion.glsl` (`smokeMotion`),
+    `common/CurtainWave.glsl` (`curtainNormals`) and
     `common/LodError.glsl` (`lodSelection`)
   - `common/GBufferNormal.glsl` is compiled as C++ (`gbuffer`); `post/GBufferDebug.frag`'s push block <->
     `GBufferDebugPush` (`renderingManager/GBuffer.h`), and its channel constants follow `PostDebugView`
@@ -53,8 +54,6 @@ What a change here must keep; build rules are in [build.md](../../docs/architect
   - `rayTracing/CloudMarch.glsl` and `CloudShadow.glsl` are compiled as C++ by `cloudMarch`, which also reads the cloud
     and hit shaders; `CloudDensity.glsl`'s uniform block <-> `CloudUniform` (`assets/objects/Cloud.h`, offset
     `static_assert`s)
-  - `skinning/Skinning.glsl` is compiled as C++ and held to `skinVertex` (`riggedModelImport`); `Skin.comp`'s push
-    block <-> `SkinningPush` (`SkinningPipeline.h`)
   - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
     the kind's pipeline (`foliageLayout` reads these files)
   - `common/TextureTransform.glsl` is compiled as C++ (`textureScroll`, which checks `ObjectData`,
@@ -69,8 +68,7 @@ What a change here must keep; build rules are in [build.md](../../docs/architect
   there, so views light alike.
 - `common/Sky.glsl` is shared by the raster sky pass and the ray tracing miss shader, and `common/VolumeMaterial.glsl`
   by `VolumeSurface.frag` and `volume.rchit`, so raster and ray tracing look alike (and `ObjectMaterial.glsl` and
-  `VolumeSurfaceMaterial.glsl` by the forward and G-buffer shaders). Keep them shared, as
-  [foliage](../../docs/architecture/foliage.md) is.
+  `VolumeSurfaceMaterial.glsl` by the forward and G-buffer shaders). Keep them shared.
 - A TLAS instance mask holds view class bits from 0 up and light class bits from 7 down
   ([rendering.md](../../docs/architecture/rendering.md#view-masks), `RayViewClasses.h`). A view's primary rays use the
   camera block's `cullMask`, a shadow ray its light's `shadowCullMaskOf`, and every other ray `payload.cullMask`

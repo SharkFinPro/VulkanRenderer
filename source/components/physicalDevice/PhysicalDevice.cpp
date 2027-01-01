@@ -37,7 +37,9 @@ namespace vke {
       FeatureSpec<vk::PhysicalDeviceVulkan12Features>{ "shaderSampledImageArrayNonUniformIndexing", &vk::PhysicalDeviceVulkan12Features::shaderSampledImageArrayNonUniformIndexing },
       FeatureSpec<vk::PhysicalDeviceVulkan12Features>{ "descriptorBindingPartiallyBound", &vk::PhysicalDeviceVulkan12Features::descriptorBindingPartiallyBound },
       FeatureSpec<vk::PhysicalDeviceVulkan12Features>{ "runtimeDescriptorArray", &vk::PhysicalDeviceVulkan12Features::runtimeDescriptorArray },
-      FeatureSpec<vk::PhysicalDeviceVulkan12Features>{ "timelineSemaphore", &vk::PhysicalDeviceVulkan12Features::timelineSemaphore }
+      FeatureSpec<vk::PhysicalDeviceVulkan12Features>{ "timelineSemaphore", &vk::PhysicalDeviceVulkan12Features::timelineSemaphore },
+      // Vulkan 1.3 promises it, so asking for it leaves out no device
+      FeatureSpec<vk::PhysicalDeviceVulkan12Features>{ "bufferDeviceAddress", &vk::PhysicalDeviceVulkan12Features::bufferDeviceAddress }
     };
 
     constexpr std::array vulkan13Features {
@@ -48,8 +50,7 @@ namespace vke {
 
     // Needed only for ray tracing.
     constexpr std::array rayTracingVulkan12Features {
-      FeatureSpec<vk::PhysicalDeviceVulkan12Features>{ "descriptorBindingVariableDescriptorCount", &vk::PhysicalDeviceVulkan12Features::descriptorBindingVariableDescriptorCount },
-      FeatureSpec<vk::PhysicalDeviceVulkan12Features>{ "bufferDeviceAddress", &vk::PhysicalDeviceVulkan12Features::bufferDeviceAddress }
+      FeatureSpec<vk::PhysicalDeviceVulkan12Features>{ "descriptorBindingVariableDescriptorCount", &vk::PhysicalDeviceVulkan12Features::descriptorBindingVariableDescriptorCount }
     };
 
     constexpr std::array accelerationStructureFeatures {
