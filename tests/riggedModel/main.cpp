@@ -245,11 +245,13 @@ namespace {
     }
   }
 
-  // Turns a bone about its parent's z axis
-  void turn(vke::BoneTransform& bone,
+  // Poses a bone turned from its rest about its own z axis
+  void turn(const std::span<const vke::RigBone> bones,
+            std::vector<vke::BoneTransform>& pose,
+            const size_t bone,
             const float angle)
   {
-    bone.rotation = glm::angleAxis(angle, glm::vec3(0.0f, 0.0f, 1.0f)) * bone.rotation;
+    pose[bone] = vke::turnFromRest(bones[bone].rest, glm::angleAxis(angle, glm::vec3(0.0f, 0.0f, 1.0f)));
   }
 
   void createRaisedPose(Scene& scene)
@@ -257,9 +259,10 @@ namespace {
     const auto bones = scene.model->getBones();
     copyRest(bones, scene.raised);
 
-    turn(scene.raised[scene.bones.upperArm], glm::radians(80.0f));
-    turn(scene.raised[scene.bones.forearm], glm::radians(20.0f));
-    turn(scene.raised[scene.bones.mirroredArm], glm::radians(-80.0f));
+    turn(bones, scene.raised, scene.bones.upperArm, glm::radians(80.0f));
+    turn(bones, scene.raised, scene.bones.forearm, glm::radians(20.0f));
+    // Its rest mirrors it, so the same turn mirrors the upper arm's
+    turn(bones, scene.raised, scene.bones.mirroredArm, glm::radians(80.0f));
 
     scene.oneArm = vke::subtreeWeights(bones, scene.bones.upperArm);
   }
@@ -327,10 +330,9 @@ namespace {
 
     const float shoulder = 0.6f * std::sin(time);
 
-    turn(scene.local[scene.bones.upperArm], shoulder + sliders.shoulder);
-    turn(scene.local[scene.bones.forearm], 0.6f + 0.6f * std::sin(1.7f * time) + sliders.elbow);
-    // The other way round, as a mirror image turns
-    turn(scene.local[scene.bones.mirroredArm], -(shoulder + sliders.mirroredShoulder));
+    turn(bones, scene.local, scene.bones.upperArm, shoulder + sliders.shoulder);
+    turn(bones, scene.local, scene.bones.forearm, 0.6f + 0.6f * std::sin(1.7f * time) + sliders.elbow);
+    turn(bones, scene.local, scene.bones.mirroredArm, shoulder + sliders.mirroredShoulder);
 
     vke::blendPoses(scene.local, scene.raised, sliders.raiseBoth, scene.local);
     vke::layerPose(scene.local, scene.raised, scene.oneArm, sliders.raiseOne, scene.local);

@@ -123,6 +123,7 @@ namespace rigTest {
   void checkClips(const std::filesystem::path& directory);
   void checkPoses();
   void checkBlends();
+  void checkRests();
   void checkSkins();
 
 } // namespace rigTest
