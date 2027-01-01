@@ -272,6 +272,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/SlotLevels.h
     components/renderingManager/renderer3D/KeptShadowLists.h
     components/renderingManager/renderer3D/SlotVisits.h
+    components/renderingManager/renderer3D/SlotBlocks.h
     components/renderingManager/renderer3D/SubmittedObjects.cpp
     components/renderingManager/renderer3D/SubmittedObjects.h
     components/renderingManager/renderer3D/StaticShadowSet.h

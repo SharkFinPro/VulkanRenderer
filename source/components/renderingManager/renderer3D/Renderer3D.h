@@ -14,6 +14,7 @@
 #include "TracedInputs.h"
 #include "RayQueryShading.h"
 #include "KeptShadowLists.h"
+#include "SlotBlocks.h"
 #include "SlotChanges.h"
 #include "SlotDemand.h"
 #include "SlotLevels.h"
@@ -589,6 +590,10 @@ namespace vke {
     // By object table slot (submissions, then outlines): the world-space bounds of the slot's model
     std::vector<AABB> m_slotBounds;
 
+    // Boxes around runs of the submissions' m_slotBounds, and those the list being built may touch
+    SlotBlocks m_slotBlocks;
+    TouchedBlocks m_touchedBlocks;
+
     // By object table slot (submissions, then outlines): what draws are grouped by
     struct SlotKey {
       const Model* model;
@@ -1030,6 +1035,9 @@ namespace vke {
 
     // The world box of everything that shadows a light of this mask, which its cascades' depth ranges reach back to
     [[nodiscard]] AABB computeCasterBounds(ViewMask lightMask = {}) const;
+
+    // The render objects' part of it for a mask that leaves a view out, slot by slot
+    [[nodiscard]] AABB maskedCasterBounds(ViewMask lightMask) const;
 
     // Fills m_casterViewMasks, for a frame with a shadowed light whose mask leaves a view out
     void gatherCasterViewMasks();
