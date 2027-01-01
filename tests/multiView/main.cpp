@@ -165,7 +165,7 @@ namespace {
       objectPointers.push_back(object);
     }
 
-    lights.push_back(renderer.getLightingManager()->createPointLight({ 0.0f, -6.0f, -6.0f }, { 1.0f, 1.0f, 1.0f }, 0.02f, 0.87f));
+    lights.push_back(renderer.getLightingManager()->createPointLight({ 0.0f, -6.0f, -6.0f }, { 1.0f, 1.0f, 1.0f }, 0.005f, 0.69f, 1.3f));
   }
 
   // A camera of its own at a different place for each view; the engine drives it from that view's input

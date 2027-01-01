@@ -1,7 +1,6 @@
 #ifndef VKE_SKY_H
 #define VKE_SKY_H
 
-#include "utilities/LightingSpace.h"
 #include <glm/common.hpp>
 #include <glm/ext/vector_double3.hpp>
 #include <glm/geometric.hpp>
@@ -40,8 +39,8 @@ namespace vke {
     float density = 0.05f;
   };
 
-  // The defaults are a clear day. Colors are scene colors, as an object's lit color is: with the default post
-  // processing a value from 0 to 1 is what the screen shows, and brighter ones clip, or feed the bloom and the
+  // The defaults are a clear day. Colors are what the screen shows, in both lighting spaces: with the default
+  // post processing a value from 0 to 1 appears as given, and brighter ones clip, or feed the bloom and the
   // tonemapping. The stars and the disc cover the whole sphere, also below the horizon where a scene has no ground.
   struct SkySettings {
     // Straight up
@@ -116,25 +115,9 @@ namespace vke {
                 && offsetof(SkyUniform, disc) == 48 && offsetof(SkyUniform, discColor) == 64
                 && offsetof(SkyUniform, discGlow) == 80);
 
-  // The settings with their colors as the scene of the lighting space holds them. The intensities are linear factors.
-  [[nodiscard]] inline SkySettings sceneSky(const SkySettings& sky,
-                                            const LightingSpace space)
+  // For valid settings. The colors stay display values: the shader converts the finished sky (common/Sky.glsl).
+  [[nodiscard]] inline SkyUniform skyUniform(const SkySettings& sky)
   {
-    SkySettings scene = sky;
-    scene.zenithColor = sceneColor(sky.zenithColor, space);
-    scene.horizonColor = sceneColor(sky.horizonColor, space);
-    scene.groundColor = sceneColor(sky.groundColor, space);
-    scene.disc.color = sceneColor(sky.disc.color, space);
-
-    return scene;
-  }
-
-  // For valid settings
-  [[nodiscard]] inline SkyUniform skyUniform(const SkySettings& settings,
-                                             const LightingSpace space)
-  {
-    const SkySettings sky = sceneSky(settings, space);
-
     // In double no finite float direction underflows or overflows
     const glm::vec3 discDirection(glm::normalize(glm::dvec3(sky.disc.direction)));
     // Never 0 for a disc that is on, which the shader takes for none
@@ -150,12 +133,11 @@ namespace vke {
     };
   }
 
-  // The sky without its disc and stars in a unit direction: skyGradient of shaders/common/SkyModel.glsl
-  [[nodiscard]] inline glm::vec3 skyGradient(const SkySettings& settings,
-                                             const glm::vec3& direction,
-                                             const LightingSpace space)
+  // The sky without its disc and stars in a unit direction, in display values: skyGradient of
+  // shaders/common/SkyModel.glsl
+  [[nodiscard]] inline glm::vec3 skyGradient(const SkySettings& sky,
+                                             const glm::vec3& direction)
   {
-    const SkySettings sky = sceneSky(settings, space);
     const float horizon = std::pow(std::max(1.0f - std::fabs(direction.y), 0.0f), sky.horizonFalloff);
 
     return glm::mix(direction.y >= 0.0f ? sky.zenithColor : sky.groundColor, sky.horizonColor, horizon);

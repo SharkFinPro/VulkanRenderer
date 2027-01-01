@@ -145,9 +145,27 @@ namespace {
     check(shader::sceneColor(color) == color && shader::displayColor(color) == color,
           "SceneColor.glsl converts nothing in the display space");
 
+    const glm::vec3 other(0.1f, 0.9f, 3.0f);
+    const glm::vec3 mixed = glm::mix(color, other, 0.3f);
+    check(near(shader::mixAsDisplayed(color, other, 0.3f), mixed), "a mix in the display space is a plain one");
+    check(shader::sceneColorPastWhite(other) == other, "light past white stays in the display space");
+
     shader::lightsInLinearSpace = true;
     check(near(shader::sceneColor(color), vke::linearFromSrgb(color)), "SceneColor.glsl decodes in the linear space");
     check(near(shader::displayColor(shader::sceneColor(color)), color), "and encodes for the display");
+
+    const glm::vec3 dim(0.1f, 0.9f, 0.0f);
+    check(near(shader::mixAsDisplayed(shader::sceneColor(color), shader::sceneColor(dim), 0.3f),
+               shader::sceneColor(glm::mix(color, dim, 0.3f))), "a mix as displayed shows the mix of what is shown");
+
+    for (const glm::vec3& value : { color, other, glm::vec3(4.0f, 2.0f, 0.0f) })
+    {
+      check(near(shader::sceneColorPastWhite(value), vke::sceneColorPastWhite(value, LightingSpace::linear)),
+            "sceneColorPastWhite is LightingSpace.h's");
+    }
+
+    check(near(vke::sceneColorPastWhite({ 4.0f, 2.0f, 0.5f }, LightingSpace::linear), { 4.0f, 2.0f, 0.21404f }),
+          "past white each channel keeps its value");
   }
 
   // The value a specialization info gives a constant; empty when it has none
@@ -237,6 +255,11 @@ namespace {
       check(readShader(name).find("fragColor = instanceColor();") != std::string::npos,
             std::string(name) + " takes the converted fill");
     }
+
+    check(readShader("rayTracing/cloud.rchit").find("return mixAsDisplayed(") != std::string::npos,
+          "the cloud blends over the sky in display values");
+    check(readShader("particles/Particle.vert").find("vec4(sceneColor(color.rgb), color.a)") != std::string::npos,
+          "a particle converts the color between its keys");
 
     for (const char* name : { "post/Tonemap.glsl", "post/GBufferDebug.frag" })
     {

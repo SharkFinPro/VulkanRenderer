@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "ParticleParams.glsl"
+#include "../common/SceneColor.glsl"
 
 layout(set = 1, binding = 0) uniform Camera {
   mat4 view;
@@ -65,5 +66,7 @@ void main()
   vec4 viewPos = vec4(cornerViewPosition(camera.view, center, velocity, size, p.sizeRotationSpin.y, corner), 1.0);
 
   gl_Position = camera.proj * viewPos;
-  fragColor = evaluateGradient(t);
+  // The keys mix in the values they are given in, as an artist sees them
+  vec4 color = evaluateGradient(t);
+  fragColor = vec4(sceneColor(color.rgb), color.a);
 }

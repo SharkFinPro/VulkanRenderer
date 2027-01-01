@@ -47,6 +47,16 @@ namespace vke {
     return { sceneColor(glm::vec3(color.x, color.y, color.z), space), color.w };
   }
 
+  // Display values with light past white, such as a sky's: each channel keeps what it has above 1, so it clips where it
+  // does in the display space. Mirrored by shaders/common/SceneColor.glsl.
+  [[nodiscard]] inline glm::vec3 sceneColorPastWhite(const glm::vec3& color,
+                                                     const LightingSpace space)
+  {
+    const glm::vec3 shown(std::min(color.x, 1.0f), std::min(color.y, 1.0f), std::min(color.z, 1.0f));
+
+    return sceneColor(shown, space) + (color - shown);
+  }
+
 } // namespace vke
 
 #endif //VKE_LIGHTINGSPACE_H

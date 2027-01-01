@@ -3,6 +3,7 @@
 
 #include "PostProcess.h"
 #include "Sky.h"
+#include "utilities/LightingSpace.h"
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/mat4x4.hpp>
@@ -73,7 +74,6 @@ namespace vke {
   [[nodiscard]] inline glm::vec3 fogSkyAmbient(const SkySettings& sky,
                                                const LightingSpace space)
   {
-    const SkySettings scene = sceneSky(sky, space);
     constexpr float goldenAngle = 2.39996323f;
     glm::vec3 sum { 0.0f };
 
@@ -83,7 +83,9 @@ namespace vke {
       const float radius = std::sqrt(1.0f - y * y);
       const float angle = goldenAngle * static_cast<float>(i);
 
-      sum += skyGradient(scene, { std::cos(angle) * radius, y, std::sin(angle) * radius }, LightingSpace::display);
+      const glm::vec3 direction(std::cos(angle) * radius, y, std::sin(angle) * radius);
+
+      sum += sceneColorPastWhite(skyGradient(sky, direction), space);
     }
 
     return sum / static_cast<float>(s_fogSkySamples);

@@ -4,20 +4,7 @@ project("lightingSpace")
 add_executable(${PROJECT_NAME} main.cpp)
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../source)
 
-# Its specialization constant as a variable, so the check compiles the real functions with both values
-set(sceneColorGlsl ${CMAKE_CURRENT_SOURCE_DIR}/../../source/shaders/common/SceneColor.glsl)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${sceneColorGlsl})
-file(READ ${sceneColorGlsl} sceneColorSource)
-string(REPLACE "layout(constant_id = 16) const bool lightsInLinearSpace" "bool lightsInLinearSpace" sceneColorCpp
-       "${sceneColorSource}")
-
-if (sceneColorCpp STREQUAL sceneColorSource)
-  message(FATAL_ERROR "The lighting space constant was not found in ${sceneColorGlsl}")
-endif ()
-
-string(REPLACE "#include \"SrgbTransfer.glsl\"" "" sceneColorCpp "${sceneColorCpp}")
-file(CONFIGURE OUTPUT SceneColor.inl CONTENT "${sceneColorCpp}" @ONLY)
-target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+include(${CMAKE_CURRENT_SOURCE_DIR}/../common/SceneColor.cmake)
 
 # The shaders scanned for the conversions of their colors, read at run time
 target_compile_definitions(${PROJECT_NAME} PRIVATE

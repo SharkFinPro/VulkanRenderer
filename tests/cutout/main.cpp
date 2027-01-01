@@ -263,15 +263,15 @@ namespace {
 
     if (options.light == "directional")
     {
-      return lighting.createDirectionalLight(direction, glm::vec3(1.0f), 0.02f, 0.87f, 0.0f);
+      return lighting.createDirectionalLight(direction, glm::vec3(1.0f), 0.018f, 0.574f, 0.0f);
     }
 
     if (options.light == "point")
     {
-      return lighting.createPointLight(position, glm::vec3(1.0f), 0.02f, 0.87f, 0.0f);
+      return lighting.createPointLight(position, glm::vec3(1.0f), 0.018f, 0.574f, 0.0f);
     }
 
-    auto light = lighting.createSpotLight(position, glm::vec3(1.0f), 0.02f, 0.87f, 0.0f);
+    auto light = lighting.createSpotLight(position, glm::vec3(1.0f), 0.018f, 0.574f, 0.0f);
     const auto spot = std::static_pointer_cast<vke::SpotLight>(light);
     spot->setDirection(direction);
     spot->setConeAngle(40.0f);
