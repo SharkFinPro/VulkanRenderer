@@ -114,6 +114,64 @@ namespace {
     check(changes.isInScene(0), "the slot's scene membership");
   }
 
+  // Whether the last take took exactly these slots, and isTaken says so of each slot
+  bool isTakenAre(const vke::SlotChanges& changes,
+                  const std::vector<uint32_t>& slots)
+  {
+    bool bits = true;
+
+    for (uint32_t slot = 0; slot < changes.getCount(); ++slot)
+    {
+      bits = bits && changes.isTaken(slot) == std::ranges::binary_search(slots, slot);
+    }
+
+    return bits && std::ranges::equal(changes.getTaken(), slots);
+  }
+
+  void checkTaken()
+  {
+    vke::SlotChanges changes;
+
+    changes.beginFrame(130);
+    changes.take();
+    check(changes.getCount() == 130 && changes.getTaken().size() == 130 && changes.getTakenSince() == 0,
+          "new slots are marked");
+
+    changes.beginFrame(130);
+    changes.take();
+    check(isTakenAre(changes, {}) && changes.getTakenSince() == 1 && !changes.isAllTaken(), "a take forgets");
+
+    changes.beginFrame(130);
+    changes.markSlot(129);
+    changes.markSlot(3);
+    changes.noteMarked();
+    check(changes.changedSince(2), "a marked slot is a change");
+
+    // A frame that threw before the take
+    changes.beginFrame(130);
+    changes.markSlot(64);
+    changes.take();
+    check(isTakenAre(changes, { 3, 64, 129 }) && changes.getTakenSince() == 2,
+          "the marks of frames without a take stay");
+
+    changes.beginFrame(100);
+    changes.take();
+    check(isTakenAre(changes, {}) && changes.changedSince(4), "fewer slots are a change of none of the rest");
+
+    changes.beginFrame(102);
+    changes.take();
+    check(isTakenAre(changes, { 100, 101 }), "a slot that returns is marked");
+
+    changes.beginFrame(102);
+    changes.noteChange();
+    check(changes.changedSince(6), "a change of no known slot is one");
+    changes.take();
+    check(changes.isAllTaken(), "a change of no known slot takes all");
+    changes.beginFrame(102);
+    changes.take();
+    check(!changes.isAllTaken(), "only once");
+  }
+
   void checkBoxes()
   {
     const vke::AABB box { glm::vec3(0.0f), glm::vec3(1.0f) };
@@ -1291,6 +1349,7 @@ int main()
   checkRevision();
   checkWatermarks();
   checkContent();
+  checkTaken();
   checkBoxes();
   checkMarks();
   checkMarkedRevision();

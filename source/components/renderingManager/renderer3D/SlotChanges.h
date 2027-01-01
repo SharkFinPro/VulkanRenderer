@@ -3,11 +3,16 @@
 
 #include "components/pipelines/implementations/common/PipelineTypes.h"
 #include "utilities/Bounds.h"
+#include "utilities/ChangeMarks.h"
 #include "utilities/TransformHistory.h"
 #include <glm/mat4x4.hpp>
+#include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <utility>
 #include <vector>
 
 // Which submission slots of the object table have to be computed again, and which copies of the table are behind them.
@@ -55,15 +60,30 @@ namespace vke {
     {
       ++m_frame;
 
-      if (count != m_states.size())
-      {
-        noteChange();
-      }
-
       m_states.resize(count);
       m_changedAt.resize(count);
       m_movedAt.resize(count);
       m_contents.resize(count);
+
+      m_marks.resize(count);
+      m_takenBits.resize(ChangeMarks::wordsFor(count));
+
+      if (count > m_taken.capacity())
+      {
+        m_taken.reserve(std::max(count, m_taken.capacity() * 2));
+      }
+
+      // Last, so that a frame that threw above does this again
+      if (count != m_count)
+      {
+        for (size_t slot = m_count; slot < count; ++slot)
+        {
+          m_marks.mark(slot);
+        }
+
+        m_count = count;
+        noteMarked();
+      }
     }
 
     // Whether the slot must be computed again; always says that it must whatever its state. Threads may call it at once
@@ -109,11 +129,62 @@ namespace vke {
       return true;
     }
 
-    // Some slot's content, or its level of detail, changed this frame; from any thread
-    void noteChange()
+    // The slot's content, or its level of detail, changed this frame. From any thread, and followed by noteMarked, once
+    // for a range of slots as with update.
+    void markSlot(const uint32_t slot)
+    {
+      m_marks.mark(slot);
+    }
+
+    void noteMarked()
     {
       m_lastChange.store(m_frame, std::memory_order_relaxed);
     }
+
+    // Any slot may have changed, so whatever is kept is made from nothing
+    void noteChange()
+    {
+      m_allMarked = true;
+      noteMarked();
+    }
+
+    // Takes the slots marked since the last take, for what was brought up to date then (getTakenSince) to go through
+    // them alone. Once a frame, after every mark of it.
+    void take() noexcept
+    {
+      m_taken.clear();
+
+      for (size_t word = 0; word < m_takenBits.size(); ++word)
+      {
+        uint64_t bits = m_marks.takeWord(word);
+        m_takenBits[word] = bits;
+
+        for (; bits != 0; bits &= bits - 1)
+        {
+          m_taken.push_back(static_cast<uint32_t>(word * ChangeMarks::s_wordBits + std::countr_zero(bits)));
+        }
+      }
+
+      m_takenAll = std::exchange(m_allMarked, false);
+      m_takenSince = std::exchange(m_takenAt, m_frame);
+    }
+
+    // The slots take took, ascending
+    [[nodiscard]] std::span<const uint32_t> getTaken() const { return m_taken; }
+
+    // For a slot below getCount
+    [[nodiscard]] bool isTaken(const uint32_t slot) const
+    {
+      return (m_takenBits[slot / ChangeMarks::s_wordBits] >> (slot % ChangeMarks::s_wordBits) & 1) != 0;
+    }
+
+    // The frame of the take before the last one: the taken slots are all that changed since then
+    [[nodiscard]] uint64_t getTakenSince() const { return m_takenSince; }
+
+    // Whether more than the taken slots may have changed
+    [[nodiscard]] bool isAllTaken() const { return m_takenAll; }
+
+    [[nodiscard]] size_t getCount() const { return m_count; }
 
     // The slot's previous model may differ. The copy written this frame counts as behind too: another slot of the same
     // object, ahead of this one, can bring its history to rest, and this one then rests while that copy holds the move.
@@ -162,7 +233,7 @@ namespace vke {
       return m_movedAt[slot] > writtenAt;
     }
 
-    // Whether noteChange was called, or the number of slots changed, after the frame
+    // Whether noteMarked or noteChange was called, or the number of slots changed, after the frame
     [[nodiscard]] bool changedSince(const uint64_t frame) const
     {
       return m_lastChange.load(std::memory_order_relaxed) > frame;
@@ -177,6 +248,16 @@ namespace vke {
     std::vector<SlotContent> m_contents;
     std::atomic<uint64_t> m_lastChange { 0 };
     uint64_t m_frame = 0;
+    size_t m_count = 0;
+
+    // The slots marked since the last take, and those it took, as a list and as bits
+    ChangeMarks m_marks;
+    std::vector<uint32_t> m_taken;
+    std::vector<uint64_t> m_takenBits;
+    bool m_allMarked = false;
+    bool m_takenAll = false;
+    uint64_t m_takenAt = 0; // The frame of the last take
+    uint64_t m_takenSince = 0;
   };
 
 } // namespace vke

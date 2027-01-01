@@ -726,7 +726,7 @@ namespace vke {
 
       if (content)
       {
-        m_slotChanges.noteChange();
+        m_slotChanges.noteMarked();
       }
     });
 
@@ -830,7 +830,11 @@ namespace vke {
       .inScene = state.inScene
     });
 
-    content = content || replaced || key.level != previousLevel;
+    if (replaced || key.level != previousLevel)
+    {
+      m_slotChanges.markSlot(slot);
+      content = true;
+    }
 
     if (isAnotherBox(previousBounds, m_slotBounds[slot]))
     {
@@ -1099,7 +1103,8 @@ namespace vke {
       // The lists are sorted by level
       if (submission && key.level != level)
       {
-        m_slotChanges.noteChange();
+        m_slotChanges.markSlot(lodSlot.slot);
+        m_slotChanges.noteMarked();
       }
 
       key.level = level;
@@ -1385,36 +1390,16 @@ namespace vke {
 
   void Renderer3D::sortDrawCandidates()
   {
-    // Unless what a candidate holds changed, the last order is still this frame's
-    if (m_slotChanges.changedSince(m_candidatesSortedAt))
-    {
-      sortShadowOrder();
-    }
+    // Every slot of the frame is marked by now
+    m_slotChanges.take();
+
+    // The scene entries as a list keyed by model alone (no material, no mask value) sorts them
+    m_shadowOrder.update(m_submitted.getInScene(), m_slotChanges,
+                         [this](const uint32_t slot) { return makeDrawItem(slot, false, 0); }, m_orderScratch);
 
     sortPipelineOrders();
 
     sortVolumeChunks();
-  }
-
-  void Renderer3D::sortShadowOrder()
-  {
-    // The scene entries as a list keyed by model alone (no material, no mask value) sorts them
-    const std::span<const uint32_t> inScene = m_submitted.getInScene();
-
-    m_sceneSlots.clear();
-
-    for (uint32_t slot = 0; slot < inScene.size(); ++slot)
-    {
-      if (inScene[slot])
-      {
-        m_sceneSlots.push_back(slot);
-      }
-    }
-
-    m_shadowOrder.sort(m_sceneSlots, inScene.size(),
-                       [this](const uint32_t slot) { return makeDrawItem(slot, false, 0); }, m_orderScratch);
-
-    m_candidatesSortedAt = m_slotChanges.getFrame();
   }
 
   void Renderer3D::sortPipelineOrders()
@@ -1507,8 +1492,8 @@ namespace vke {
     m_keptShadows.begin(currentFrame, m_objectTable->getDrawSlotsGeneration(currentFrame), drawSlots,
                         pointLights.size(), spotLights.size());
 
-    const ShadowCasters casters { m_shadowOrder.getSlots(), m_shadowOrder.getGroups(), m_slotBounds, m_casterViewMasks,
-                                  m_slotChanges };
+    const SlotOrder& order = m_shadowOrder.get();
+    const ShadowCasters casters { order.getSlots(), order.getGroups(), m_slotBounds, m_casterViewMasks, m_slotChanges };
     const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
     const auto parallel = [&pool](const uint32_t count, auto&& body) {
       parallelRanges(pool.get(), count, s_shadowCasterGrain, body);
@@ -1571,7 +1556,7 @@ namespace vke {
   {
     AABB casterBounds;
 
-    for (const uint32_t slot : m_shadowOrder.getSlots())
+    for (const uint32_t slot : m_shadowOrder.get().getSlots())
     {
       const AABB& bounds = m_slotBounds[slot];
 
@@ -1671,7 +1656,8 @@ namespace vke {
                  !isSmallShadowCaster(bounds, texelSize, minCasterTexels);
         };
 
-        offset = m_shadowOrder.cut(casts, cullRanges(pool.get()), m_candidateVisible, drawSlots, offset, runs);
+        offset = m_shadowOrder.get().cut(casts, cullRanges(pool.get()), m_candidateVisible, drawSlots, offset,
+                                          runs);
 
         offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &cascadeFrustum,
                                  { VolumeFilter::castsShadows, lightMask }, volumeRuns);

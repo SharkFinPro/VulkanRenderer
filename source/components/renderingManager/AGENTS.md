@@ -31,7 +31,7 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
 - A new draw list keeps equal keys adjacent (one `DrawRun` per key) and is culled against its view.
   Scene-pass culling is opt-in: only pipelines listed in `cullsByBounds` (`Renderer3D.cpp`) are culled,
   never one that displaces or emits geometry (curtains, snake, crosses). A kept
-  order's keys must reach `SlotChanges` or `PipelineOrder`.
+  order's keys must mark their slot (`SlotChanges::markSlot`) or reach `PipelineOrder`.
 - Per-view lists (pipelines, volume surfaces, outlines, particles, lines) and picking lists filter by the
   submissions' view masks. Shadow lists go by the light's mask (`shadowsLight`); raster and traced shadows agree.
 - An object has one level of detail per frame, chosen in `selectLevels` for every view, pass and shadow map: a pass that
