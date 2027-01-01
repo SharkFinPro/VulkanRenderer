@@ -339,9 +339,14 @@ namespace vke {
     [[nodiscard]] static bool isCurrent(const Map& map,
                                         const SlotChanges& changes)
     {
-      if (map.builtAt == 0 || !changes.changedSince(map.builtAt))
+      if (map.builtAt == 0)
       {
-        return map.builtAt != 0;
+        return false;
+      }
+
+      if (!changes.changedSince(map.builtAt))
+      {
+        return true;
       }
 
       return map.builtAt == changes.getTakenSince() && !changes.isAllTaken() &&
