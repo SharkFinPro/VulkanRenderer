@@ -69,7 +69,7 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   limit. `--light-range R` gives the lights a range.
 - `rayTracing`: a checkered floor and a mirror on it, for traced texture filtering; `--raster`, `--main-window`,
   `--camera X,Y,Z`, `--slide` (moves the camera, to see shimmer) and `--frames N` as in `glass`.
-- `twoSided` (a two-sided sheet seen and lit from either side) and `riggedModel` (a posed rig of boxes): flags in each
+- `twoSided` (a two-sided sheet seen and lit from either side) and `riggedModel` (posed rigs of boxes): flags in each
   `main.cpp` header.
 - `cutout`: an alpha cut-out fence; `--check` fails on a wrong pick.
 - `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
