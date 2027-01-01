@@ -229,6 +229,7 @@ int main()
     checkBlends();
     checkRests();
     checkSkins();
+    checkSkinShader();
     checkSkinFiles(directory);
   }
   catch (const std::exception& e)

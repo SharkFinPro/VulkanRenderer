@@ -446,6 +446,8 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
   components/pipelines/implementations/ParticlePipeline.h
   components/pipelines/implementations/ParticleSortPipeline.cpp
   components/pipelines/implementations/ParticleSortPipeline.h
+  components/pipelines/implementations/SkinningPipeline.cpp
+  components/pipelines/implementations/SkinningPipeline.h
   components/pipelines/implementations/SmokePipeline.cpp
   components/pipelines/implementations/SmokePipeline.h
 
