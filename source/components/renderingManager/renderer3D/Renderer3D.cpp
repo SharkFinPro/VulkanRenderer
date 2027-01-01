@@ -230,6 +230,9 @@ namespace vke {
     // Slots a worker takes at a time when their texture demand is found, each a small part of writing its entry
     constexpr uint32_t s_demandGrain = 1024;
 
+    // The slots a worker chooses levels of detail for at a time
+    constexpr uint32_t s_levelGrain = 1024;
+
     // Draw candidates a worker tests against a frustum at a time
     constexpr uint32_t s_cullGrain = 2048;
 
@@ -615,7 +618,7 @@ namespace vke {
     // The previous models share the entries' slots; written only while a view records velocity
     glm::mat4* previous = m_velocityActive ? m_objectTable->getPreviousModels(currentFrame) : nullptr;
 
-    m_lodSlots.clear();
+    m_outlineLevels.clear();
 
     writeSubmissionSlots(currentFrame, entries, previous);
     listAlphaCutouts();
@@ -624,8 +627,6 @@ namespace vke {
     {
       noteSubmissionDemand();
     }
-
-    listLevelSlots();
 
     // The outlines' entries follow the render submissions'
     entries += m_submitted.getObjects().size();
@@ -650,25 +651,6 @@ namespace vke {
       if (previous)
       {
         previous[i] = draw.surface->getTransformHistory().advance(draw.modelMatrix, m_sceneFrame);
-      }
-    }
-  }
-
-  void Renderer3D::listLevelSlots()
-  {
-    if (m_levelScales.getCount() == 0)
-    {
-      return;
-    }
-
-    const auto submissions = static_cast<uint32_t>(m_submitted.getObjects().size());
-
-    for (uint32_t slot = 0; slot < submissions; ++slot)
-    {
-      if (const float scale = m_levelScales.get(slot); scale >= 0.0f)
-      {
-        m_lodSlots.push_back({ m_submitted.getObjects()[slot], slot, m_slotFlags[slot], scale,
-                               m_notesDemand && m_slotDemands[slot].seen });
       }
     }
   }
@@ -1001,7 +983,7 @@ namespace vke {
 
     if (lodScaleSquared >= 0.0f)
     {
-      m_lodSlots.push_back({ &object, slot, flags, lodScaleSquared, demand.seen });
+      m_outlineLevels.push_back({ &object, slot, flags, lodScaleSquared, demand.seen });
     }
   }
 
@@ -1067,100 +1049,135 @@ namespace vke {
                     });
   }
 
+  struct Renderer3D::LevelPass {
+    Renderer3D& renderer;
+    ObjectData* entries;
+    LevelViews views;
+
+    [[nodiscard]] bool hasLevels(const uint32_t slot) const { return renderer.m_levelScales.get(slot) >= 0.0f; }
+
+    void allow(const uint32_t slot) const
+    {
+      // The shadow lists take every submission
+      allowSlotLevel(renderer.m_submitted.getObjects()[slot]->getLodState(), views, renderer.m_slotBounds[slot],
+                     renderer.slotViewMask(slot), true,
+                     !cullsByBounds(renderer.m_submitted.getPipelineTypes()[slot]));
+    }
+
+    // Whether the slot is drawn coarser than selected
+    [[nodiscard]] bool choose(const uint32_t slot) const
+    {
+      SlotKey& key = renderer.m_slotKeys[slot];
+      const SlotLevel chosen = chooseSlotLevel(renderer.m_submitted.getObjects()[slot]->getLodState(), *key.model,
+                                               renderer.m_levelScales.get(slot), renderer.m_levelOfDetail.finestLevel);
+
+      // The lists are sorted by level
+      if (key.level != chosen.level)
+      {
+        renderer.m_slotChanges.noteChange();
+        key.level = chosen.level;
+      }
+
+      // Written whatever the level, as an entry left from an earlier frame may hold its error bits
+      entries[slot].flags = renderer.m_slotFlags[slot] | chosen.errorBits;
+
+      if (renderer.m_notesDemand)
+      {
+        renderer.m_selectedLevels[slot] = static_cast<uint8_t>(chosen.selected);
+      }
+
+      return chosen.level > chosen.selected;
+    }
+
+    [[nodiscard]] uint32_t getOutlineCount() const
+    {
+      return static_cast<uint32_t>(renderer.m_outlineLevels.size());
+    }
+
+    void allowOutline(const uint32_t index) const
+    {
+      const OutlineLevel& outline = renderer.m_outlineLevels[index];
+
+      allowSlotLevel(outline.object->getLodState(), views, renderer.m_slotBounds[outline.slot],
+                     renderer.slotViewMask(outline.slot), false, false);
+    }
+
+    void chooseOutline(const uint32_t index) const
+    {
+      OutlineLevel& outline = renderer.m_outlineLevels[index];
+      SlotKey& key = renderer.m_slotKeys[outline.slot];
+      const SlotLevel chosen = chooseSlotLevel(outline.object->getLodState(), *key.model, outline.scaleSquared,
+                                               renderer.m_levelOfDetail.finestLevel);
+
+      // The outline lists are built every frame, so nothing is noted
+      key.level = chosen.level;
+      entries[outline.slot].flags = outline.flags | chosen.errorBits;
+      outline.selected = chosen.selected;
+    }
+  };
+
   void Renderer3D::selectLevels(const std::span<const RenderInfo> views,
                                 ObjectData* entries)
   {
-    if (m_lodSlots.empty())
+    const bool submissionLevels = m_levelScales.getCount() > 0;
+
+    if (!submissionLevels && m_outlineLevels.empty())
     {
       return;
     }
 
-    allowLevels(views);
-
-    uint32_t coarserObjects = 0;
-
-    for (const LodSlot& lodSlot : m_lodSlots)
-    {
-      SlotKey& key = m_slotKeys[lodSlot.slot];
-      const uint32_t selected = lodSlot.object->getLodState().select(key.model->getLodErrorsSquared(),
-                                                                     lodSlot.scaleSquared, m_levelOfDetail.finestLevel);
-
-      if (m_notesDemand)
-      {
-        lodSlot.object->getModel()->getDemand().note(selected, lodSlot.seen);
-      }
-
-      // Rays meet the finest resident level, whatever is drawn
-      const uint32_t traced = key.model->getFinestResidentLevel();
-
-      const bool submission = lodSlot.slot < m_submitted.getPipelineTypes().size();
-      const uint32_t level = drawnLevel(selected, traced);
-
-      // The lists are sorted by level
-      if (submission && key.level != level)
-      {
-        m_slotChanges.noteChange();
-      }
-
-      key.level = level;
-
-      uint32_t flags = lodSlot.flags;
-
-      if (key.level > traced)
-      {
-        const float error = tracedLodError(key.model->getLodError(key.level), key.model->getLodError(traced));
-
-        flags |= objectLodErrorBits(error * std::sqrt(lodSlot.scaleSquared));
-      }
-
-      // Written whatever the level, as an entry left from an earlier frame may hold its error bits
-      entries[lodSlot.slot].flags = flags;
-
-      coarserObjects += key.level > selected && submission ? 1 : 0;
-    }
-
-    m_assetManager->noteCoarserObjects(coarserObjects);
-  }
-
-  void Renderer3D::allowLevels(const std::span<const RenderInfo> views)
-  {
     m_lodCameras.clear();
+    m_lodViewMasks.clear();
 
     for (const RenderInfo& view : views)
     {
       m_lodCameras.push_back(makeLodCamera(glm::vec3(glm::inverse(view.viewMatrix)[3]), view.getProjectionMatrix(),
                                            static_cast<float>(view.extent.height), m_levelOfDetail.pixelError));
+      m_lodViewMasks.push_back(view.viewMask);
     }
 
-    // All of an object's submissions and outlines before the first choice, as they share its level
-    for (const LodSlot& lodSlot : m_lodSlots)
+    const auto submissions = static_cast<uint32_t>(m_submitted.getObjects().size());
+
+    if (m_notesDemand)
     {
-      LodState& state = lodSlot.object->getLodState();
-
-      // What a shader displaces or builds from the vertices can differ from the model by more than the level does
-      if (lodSlot.slot < m_submitted.getPipelineTypes().size() &&
-          !cullsByBounds(m_submitted.getPipelineTypes()[lodSlot.slot]))
-      {
-        state.requireWhole(m_sceneFrame);
-      }
-      else
-      {
-        state.allow(allowedErrorSquared(lodSlot.slot, views), m_sceneFrame);
-      }
+      m_selectedLevels.resize(submissions);
     }
+
+    LevelPass pass { *this, entries, { m_lodCameras, m_lodViewMasks, m_sceneFrame } };
+
+    const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
+
+    const uint32_t coarserObjects = chooseSlotLevels(pass, pool.get(), submissionLevels ? submissions : 0, s_levelGrain,
+                                                     m_submitted.hasDuplicates());
+
+    if (m_notesDemand)
+    {
+      noteLevelDemand();
+    }
+
+    m_assetManager->noteCoarserObjects(coarserObjects);
   }
 
-  float Renderer3D::allowedErrorSquared(const uint32_t slot,
-                                        const std::span<const RenderInfo> views) const
+  void Renderer3D::noteLevelDemand()
   {
-    const ViewMask viewMask = slotViewMask(slot);
+    const std::span<RenderObject* const> objects = m_submitted.getObjects();
+    const uint32_t count = m_levelScales.getCount() > 0 ? static_cast<uint32_t>(objects.size()) : 0;
 
-    // The shadow lists take every submission; the slots after those are the outlines
-    const bool castsShadows = slot < m_submitted.getPipelineTypes().size();
+    // Here, as noting a model's demand and its alerts are for one thread
+    foldLevelDemands(count,
+                     [this](const uint32_t slot) {
+                       return m_levelScales.get(slot) >= 0.0f
+                         ? LevelDemand { m_slotKeys[slot].model, m_selectedLevels[slot], m_slotDemands[slot].seen }
+                         : LevelDemand {};
+                     },
+                     [objects](const uint32_t slot, const uint32_t level, const bool seen) {
+                       objects[slot]->getModel()->getDemand().note(level, seen);
+                     });
 
-    return allowedLodErrorSquared(m_lodCameras, m_slotBounds[slot], castsShadows, [&](const size_t view) {
-      return viewMask.includes(views[view].viewMask);
-    });
+    for (const OutlineLevel& outline : m_outlineLevels)
+    {
+      outline.object->getModel()->getDemand().note(outline.selected, outline.seen);
+    }
   }
 
   ViewMask Renderer3D::slotViewMask(const uint32_t slot) const

@@ -752,12 +752,12 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   surface entries are written every frame.
 - The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
-  history. What depends on order (the cut-out list, the level of detail slots) follows on the frame thread in slot
-  order, as does noting texture demand once the workers have found it
+  history. What depends on order (the cut-out list) follows on the frame thread in slot order, as does noting texture
+  demand once the workers have found it
   ([Texture residency](resources.md#texture-residency)). A list that holds one object more than once is filled by the
   frame thread alone, as its slots share that state (`SubmittedObjects::hasDuplicates`). Each frame that splits this,
-  the demand walk, a list's culling or a shadow map's test allocates the parallel loop's state and jobs (above the
-  grains in `Renderer3D.cpp`).
+  the [level of detail choice](#levels-of-detail), the demand walk, a list's culling or a shadow map's test allocates
+  the parallel loop's state and jobs (above the grains in `Renderer3D.cpp`).
 
 ## Submitting objects
 
@@ -797,8 +797,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   (`Model::getLevelCountChanges`), the copy's buffer is new (the previous models' too, so also when velocity comes
   back), or the last write did not finish (which every copy then makes up for). A new input of a slot's entry, key,
   bounds or `SlotTexels` that the revision does not tell must join these, or be part of the revision.
-- The level of detail choice still walks the slots when a slot has levels (`LevelScales`), and texture demand when the
-  frame notes it.
+- The [level of detail choice](#levels-of-detail) still walks every slot when a slot has levels (`LevelScales`), and
+  texture demand when the frame notes it.
 
 ## Texture transform
 
@@ -954,6 +954,13 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   against a squared allowance, so no square root or division per level. A camera inside the bounds allows no error, which gives level 0 or `finestLevel`.
 - The measure takes the object at the middle of the view: an error seen at an angle to the view direction covers up to
   1 / cos^2(angle) times as many pixels, twice as many at 45 degrees. It is the simplifier's estimate, not a bound.
+- The choice reads arrays by slot (box, view mask, scale, pipeline, model) and of the object only its `LodState`, and
+  runs on the `JobPool`'s free workers and the frame thread (`chooseSlotLevels`, `SlotLevels.h`, headless test
+  `lodSelection`), in every frame with levels, as objects and cameras move in most. Every submission and outline of an
+  object allows before its first select, whose level the later ones get: the outlines allow first, and select last, on
+  the frame thread; a submission does both on its worker. A list that holds an object more than once is chosen by the
+  frame thread alone, in two passes. What the slots share is folded: the models'
+  [demand](resources.md#geometry-residency) and the count of coarser objects.
 - All views, passes and shadow maps of a frame draw an object at that one level. The passes of a view would z-fight
   otherwise, and the shadow maps, which the views share, would cast one level's shadow on another's surface: the
   [shadow bias](lighting-and-shadows.md#shadow-bias) is sized for a map's texels, not for the distance between two
