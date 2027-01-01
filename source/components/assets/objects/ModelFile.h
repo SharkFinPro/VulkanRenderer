@@ -7,6 +7,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -23,6 +24,8 @@ namespace vke {
     float alphaCutoff = 0.0f;
     AABB bounds;
     float uvDensitySquared = 0.0f;
+    // The bone whose part of a rigged model file this is (RigPose.h), none for a file loaded whole
+    std::optional<uint32_t> rigBone;
   };
 
   struct ModelMeasures {

@@ -54,6 +54,7 @@ namespace vke {
     m_source.geometry = std::move(file.geometry);
     m_source.path = std::move(file.path);
     m_source.orientation = file.orientation;
+    m_source.rigBone = file.rigBone;
     m_doubleSided = file.doubleSided;
     m_alphaCutoff = file.alphaCutoff;
     m_bounds = file.bounds;

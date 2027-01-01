@@ -43,6 +43,11 @@ destruction.
   kept as it is (non-uniform scale or shear, blended or missing weights, a repeated name, a skinned mesh on several
   nodes) is listed in `warnings`. A file with more than `maxRigBones` (256) nodes, or a joint outside the scene, throws
   `std::runtime_error`. The `riggedModelImport` check covers it; nothing in the engine draws it.
+- `objects/RigPose.h` (engine-independent, same check) is the math of poses: `resolveModelPose` puts bones relative to
+  their parents into model space, `rigPartFile` gives one part of a rigged model file as a `ModelFile`, and
+  `partMatrix` places it where its bone is. A mirroring matrix would show a one-sided part inside out, as the facing
+  comes from the winding, so where the rest pose has the bone mirrored the part's geometry is a copy reflected through
+  the bone's origin, which `partMatrix` undoes.
 - Its animations become `clips` (`objects/RigClipReader.h`, engine-independent), resampled at `sampleRate` (30 a second
   by default), raised so that a whole number of intervals fills the duration. A bone a clip moves has its whole local
   transform at every sample, which replaces the rest, with neighboring rotations in one hemisphere; other bones have an
@@ -586,8 +591,9 @@ A model from a file drops its vertices and indices once its levels are known and
 [derived data cache](#derived-data-cache) has written the packed geometry, which changes are then read from. The write
 happens some time after the levels are made, and may never: a `CacheReceipt` says which, and until it says stored
 everything stays (`ModelSource`, `ModelLodBuilder`). When the entry is gone later the file is imported again and stored
-again, and refused when it holds another model by now. An entry that is evicted or cleared once the disk is full
-therefore costs an import for each change. The copy stays
+again, and refused when it holds another model by now. A part of a rigged model file (`ModelFile::rigBone`) is read
+again as its bone's part, not as the whole file. An entry that is evicted or cleared once the disk is full therefore
+costs an import for each change. The copy stays
 
 - without a cache, for a model the cache dropped (`CacheStatistics::entriesDropped`), and for models of fewer than 2048
   triangles, whose levels would take importing the file each time;

@@ -59,6 +59,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/RigClipReader.h
     components/assets/objects/RiggedModelFile.cpp
     components/assets/objects/RiggedModelFile.h
+    components/assets/objects/RigPose.cpp
+    components/assets/objects/RigPose.h
     components/assets/objects/VertexSnap.cpp
     components/assets/objects/VertexSnap.h
 
