@@ -7,6 +7,7 @@
 // --script           swings by the frame number instead of the time
 // --blend F          starts "Raise both arms" at F, 0 to 1
 // --layer F          starts "Raise one arm" at F, 0 to 1
+// --skin             draws the arms as skinned tubes instead of boxes
 // --still N          stops posing after N frames; with 200 and --frames 400, the static shadow BLAS would take the parts
 //                    in while frames are counted, were they not kept out of it
 // --outline          outlines the rig (with --many, the one --pick aims at)
@@ -17,6 +18,7 @@
 // --frames N         runs N frames (at least 360), prints the draws, instances and static shadow BLAS
 //                    builds and exits
 #include "FrameReport.h"
+#include "Sleeves.h"
 #include "../common/gui.h"
 #include "../common/shading.h"
 #include "../common/testConfig.h"
@@ -52,6 +54,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #ifdef _MSC_VER
 #include <crtdbg.h>
@@ -70,6 +73,7 @@ namespace {
     float layer = 0.0f;
     bool raster = false;
     bool many = false;
+    bool skin = false;
     bool script = false;
     bool outline = false;
     bool pick = false;
@@ -123,9 +127,10 @@ namespace {
   bool parseSwitch(const std::string_view flag,
                    Options& options)
   {
-    const std::array<std::pair<std::string_view, bool*>, 5> switches {{
+    const std::array<std::pair<std::string_view, bool*>, 6> switches {{
       { "--raster", &options.raster },
       { "--many", &options.many },
+      { "--skin", &options.skin },
       { "--script", &options.script },
       { "--outline", &options.outline },
       { "--pick", &options.pick }
@@ -276,7 +281,14 @@ namespace {
       throw std::runtime_error("the model file is not read as a rig");
     }
 
-    scene.model = assets.loadRiggedModel(vke::readRiggedModelFile(s_rigPath, { 1.0f, 0.0f, 0.0f, 0.0f }));
+    vke::RiggedModelFile file = vke::readRiggedModelFile(s_rigPath, { 1.0f, 0.0f, 0.0f, 0.0f });
+
+    if (options.skin)
+    {
+      wearSleeves(file);
+    }
+
+    scene.model = assets.loadRiggedModel(std::move(file));
     scene.bones = { findBone(*scene.model, "upperArm"), findBone(*scene.model, "forearm"),
                     findBone(*scene.model, "mirroredArm") };
     createRaisedPose(scene);

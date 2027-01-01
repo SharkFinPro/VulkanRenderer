@@ -138,6 +138,7 @@ shadow maps for the rendered views' cameras
    only), all in the one draw-slot buffer.
    The picking lists are built once against the picking view (`choosePickingView`: the first hovered rendered view,
    else the first rendered one) and hold only the submissions whose view mask includes it.
+   `recordSkinning` follows, and poses the frame's [skinned rigs](#skinned-rigs) for every pass after it.
    `getVolumeChunkCounts()` reports the first rendered view's counts.
 3. The point and spot light shadow maps once (raster), or under ray tracing, which draws no shadow map, its preparation
    once (foliage triangles, static shadow BLAS, TLAS, cloud uniform).
@@ -775,7 +776,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   ([Running out of memory](resources.md#running-out-of-memory)). A batch's are shared, so this does not concern them.
 - `renderRiggedObject` adds one submission for each part of a [rigged object](resources.md#assetmanager) in one call of
   `SubmittedObjects::add`, with one flag for all, and the renderer shares the rig until the lists are cleared.
-  `renderRiggedOutline` gives the parts one mask value, so the [outline](#outlines) runs around the whole.
+  `renderRiggedOutline` gives the parts one mask value, so the [outline](#outlines) runs around the whole. A skinned
+  mesh is one more part ([skinned rigs](#skinned-rigs)).
 - A retained batch (`ObjectBatch`, filled once, edited by stable handles, drawn with `Renderer3D::renderBatch`) makes a
   still scene's submission free. The batches' entries lead every list, in the order the batches were submitted, then
   the frame's other submissions: the same lists as submitting the entries first, afresh (but for the order pipelines
@@ -803,6 +805,22 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   bounds or `SlotTexels` that the revision does not tell must join these, or be part of the revision.
 - The [level of detail choice](#levels-of-detail) still walks every slot when a slot has levels (`LevelScales`), and
   texture demand when the frame notes it.
+
+## Skinned rigs
+
+- `SkinningPass` (`renderer3D/skinning/`) writes the vertices of each skinned rig in its pose once a frame, into the
+  rig's own vertex buffer, with the compute shader `skinning/Skin.comp`. Every pass and view then draws that buffer, so
+  shadows, picking and outlines follow the pose at no further cost.
+- Only rigs that are drawn or outlined, and whose pose changed since they were last skinned, are dispatched; a frame
+  without one records nothing. The joints' matrices go into one mapped buffer per frame in flight.
+- It runs on the graphics queue, in the offscreen command buffer, so a barrier each side is all its synchronization and
+  one vertex buffer per rig serves every frame in flight. A pass that reads the vertices at another stage has to be
+  added to both barriers. Synchronization validation does not see accesses through device addresses, so it does not
+  report one that is missing.
+- The shader takes buffers by device address, which every Vulkan 1.3 device supports, so it needs no descriptor sets.
+  `Skinning.glsl` is its math, which the `riggedModelImport` check holds to `skinVertex`.
+- The velocity buffer has the motion of the object but not of its pose. Rays pass a skinned mesh: a traced view shows
+  one where the G-buffer finds its first surfaces, without its shadow or reflection.
 
 ## Texture transform
 

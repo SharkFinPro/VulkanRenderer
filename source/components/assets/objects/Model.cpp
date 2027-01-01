@@ -1,5 +1,6 @@
 #include "Model.h"
 #include "ModelLodCache.h"
+#include "SkinGeometry.h"
 #include "components/assets/cache/DerivedDataCache.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/DeviceMemoryAllocator.h"
@@ -80,6 +81,38 @@ namespace vke {
     measureGeometry();
 
     createBuffers(commandPool, needed);
+  }
+
+  Model::Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
+               std::shared_ptr<const SkinGeometry> skin)
+    : DeviceObject(logicalDevice, ResourceKind::model),
+      m_skin(std::move(skin))
+  {
+    const RigSkin& file = m_skin->getSkin();
+    m_source.geometry = file.geometry;
+    m_keepsSource = true;
+    m_doubleSided = file.doubleSided;
+    m_alphaCutoff = file.alphaCutoff;
+    m_bounds = file.bounds;
+    m_uvDensitySquared = file.uvDensitySquared;
+
+    ModelBuffers buffers;
+    buffers.vertexCount = m_skin->getVertexCount();
+
+    Buffers::createBuffer(
+      m_logicalDevice,
+      buffers.vertexCount * sizeof(Vertex),
+      vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eStorageBuffer |
+      vk::BufferUsageFlagBits::eShaderDeviceAddress,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      buffers.vertices,
+      buffers.vertexMemory
+    );
+
+    buffers.vertexAddress = m_logicalDevice->getBufferDeviceAddress(*buffers.vertices);
+
+    setLevels({ { .vertexCount = buffers.vertexCount, .indexCount = m_skin->getIndexCount() } });
+    show(std::move(buffers), 0);
   }
 
   Model::~Model()
@@ -257,7 +290,16 @@ namespace vke {
 
     constexpr vk::DeviceSize offsets = 0;
     commandBuffer->bindVertexBuffers(0, { m_buffers.vertices }, offsets);
-    commandBuffer->bindIndexBuffer(apart ? *m_buffers.lodIndices : *m_buffers.indices, 0, vk::IndexType::eUint32);
+
+    if (m_skin)
+    {
+      commandBuffer->bindIndexBuffer(m_skin->getIndices(), 0, vk::IndexType::eUint32);
+    }
+    else
+    {
+      commandBuffer->bindIndexBuffer(apart ? *m_buffers.lodIndices : *m_buffers.indices, 0, vk::IndexType::eUint32);
+    }
+
     commandBuffer->drawIndexed(m_levels[drawn].indexCount, instanceCount, m_firstIndices[drawn], 0, firstInstance);
   }
 
@@ -738,6 +780,11 @@ namespace vke {
   const AABB& Model::getBounds() const
   {
     return m_bounds;
+  }
+
+  void Model::setBounds(const AABB& bounds)
+  {
+    m_bounds = bounds;
   }
 
   float Model::getUvDensitySquared() const

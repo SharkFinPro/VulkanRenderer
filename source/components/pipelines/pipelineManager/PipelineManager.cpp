@@ -126,6 +126,11 @@ namespace vke {
     return *m_swordfernPipeline;
   }
 
+  const SkinningPipeline& PipelineManager::getSkinningPipeline() const
+  {
+    return *m_skinningPipeline;
+  }
+
   void PipelineManager::renderSmokePipeline(const RenderInfo* renderInfo,
                                             const std::vector<std::shared_ptr<SmokeSystem>>* systems) const
   {
@@ -571,6 +576,8 @@ namespace vke {
     createFogPipelines(assetManager, renderingManager, lightingManager);
 
     createLightTilePipelines(renderingManager, lightingManager);
+
+    m_skinningPipeline = std::make_unique<SkinningPipeline>(m_logicalDevice);
 
     m_smokePipeline = std::make_unique<SmokePipeline>(
       m_logicalDevice, lightingManager->getLightingDescriptorSet(),

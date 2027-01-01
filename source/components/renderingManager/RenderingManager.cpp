@@ -1244,6 +1244,8 @@ namespace vke {
     // objects
     m_renderer3D->updateSceneData(m_viewInfos, pickingIndex, lightingManager, pipelineManager, m_rayTracingEnabled);
 
+    m_renderer3D->recordSkinning(*m_offscreenCommandBuffer, *pipelineManager, currentFrame);
+
     if (std::ranges::any_of(m_renderedViews, [](const View* view) { return view->m_draws2D; }))
     {
       m_renderer2D->upload(currentFrame);

@@ -1,8 +1,12 @@
 #include "RiggedObject.h"
+#include "Model.h"
 #include "RenderObject.h"
 #include "RigPose.h"
+#include "RigSkin.h"
 #include "RiggedModel.h"
+#include "SkinGeometry.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <utility>
 
 namespace vke {
@@ -26,9 +30,11 @@ namespace vke {
                              std::vector<std::shared_ptr<RenderObject>> parts)
     : m_model(std::move(model)),
       m_parts(std::move(parts)),
-      m_pose(m_model->getRestPose().begin(), m_model->getRestPose().end())
+      m_pose(m_model->getRestPose().begin(), m_model->getRestPose().end()),
+      m_skin(m_model->getSkin())
   {
     updateParts();
+    updateSkin();
   }
 
   void RiggedObject::updateParts()
@@ -38,10 +44,29 @@ namespace vke {
                              * glm::scale(glm::mat4(1.0f), m_scale);
     const std::span<const RiggedModel::Part> parts = m_model->getParts();
 
-    for (size_t i = 0; i < m_parts.size(); ++i)
+    for (size_t i = 0; i < parts.size(); ++i)
     {
       m_parts[i]->setModelMatrix(object * partMatrix(m_pose[parts[i].bone], parts[i].reflected));
     }
+
+    // The pose is in its vertices
+    if (m_skin)
+    {
+      m_parts.back()->setModelMatrix(object);
+    }
+  }
+
+  void RiggedObject::updateSkin()
+  {
+    if (!m_skin)
+    {
+      return;
+    }
+
+    RenderObject& skinned = *m_parts.back();
+    skinned.m_model->setBounds(skinnedBounds(m_skin->getJoints(), m_pose));
+    skinned.m_revision.advance();
+    m_skinOutdated = true;
   }
 
   void RiggedObject::setPosition(const glm::vec3 position)
@@ -97,6 +122,12 @@ namespace vke {
   {
     requirePose(modelSpace, m_pose.size(), "RiggedObject::setPose");
 
+    // Skinning a pose again would cost as much as another one
+    if (std::ranges::equal(m_pose, modelSpace))
+    {
+      return;
+    }
+
     // One by one, as it may be what getPose gave
     for (size_t i = 0; i < m_pose.size(); ++i)
     {
@@ -104,6 +135,7 @@ namespace vke {
     }
 
     updateParts();
+    updateSkin();
   }
 
   std::span<const BoneTransform> RiggedObject::getPose() const

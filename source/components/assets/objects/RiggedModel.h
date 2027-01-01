@@ -10,6 +10,7 @@
 namespace vke {
 
   class Model;
+  class SkinGeometry;
 
   // A rigged model file's skeleton with its parts uploaded, each as a model of its own (AssetManager::loadRiggedModel).
   // Nothing changes after it was made, so any number of RiggedObjects may share one.
@@ -23,10 +24,12 @@ namespace vke {
       std::shared_ptr<Model> model;
     };
 
-    // What AssetManager read of a rig: the rest pose is in model space, and there is at least one part
+    // What AssetManager read of a rig: the rest pose is in model space, and there is a part or a skin, which is null
+    // where the file has none
     RiggedModel(std::vector<RigBone> bones,
                 std::vector<BoneTransform> restPose,
-                std::vector<Part> parts);
+                std::vector<Part> parts,
+                std::shared_ptr<const SkinGeometry> skin);
 
     [[nodiscard]] std::span<const RigBone> getBones() const;
 
@@ -35,16 +38,20 @@ namespace vke {
 
     [[nodiscard]] std::span<const Part> getParts() const;
 
-    // Whether any part's model is, as Model::isDoubleSided: pass it to RiggedObject::setTwoSided
+    // The mesh that bends with the bones; null where there is none
+    [[nodiscard]] const std::shared_ptr<const SkinGeometry>& getSkin() const;
+
+    // Whether the skin or any part's model is, as Model::isDoubleSided: pass it to RiggedObject::setTwoSided
     [[nodiscard]] bool isDoubleSided() const;
 
-    // The largest of the parts' models, as Model::getAlphaCutoff: pass it to RiggedObject::setAlphaCutoff
+    // The largest of the skin and the parts' models, as Model::getAlphaCutoff: pass it to RiggedObject::setAlphaCutoff
     [[nodiscard]] float getAlphaCutoff() const;
 
   private:
     std::vector<RigBone> m_bones;
     std::vector<BoneTransform> m_restPose;
     std::vector<Part> m_parts;
+    std::shared_ptr<const SkinGeometry> m_skin;
   };
 
 } // namespace vke

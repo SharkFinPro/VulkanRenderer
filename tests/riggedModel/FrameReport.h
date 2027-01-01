@@ -12,7 +12,8 @@
 #include <string_view>
 
 // What --frames N prints: the draws and instances of the frames after a warm-up, and whether any of them built the static
-// shadow BLAS. Other builds have no GPU span of their own, so it does not see them.
+// shadow BLAS. Other builds have no GPU span of their own, so it does not see them. Also in how many the rigs were
+// skinned, and the longest that took on the GPU.
 class FrameReport {
 public:
   // StaticShadowSet merges what has held still for 60 frames, which the floor does once; that build is not counted
@@ -35,6 +36,16 @@ public:
     m_draws.add(statistics.commands.drawCalls);
     m_instances.add(statistics.commands.instances);
     m_traced += hasSpan(statistics, "Acceleration structures") ? 1u : 0u;
+
+    for (const auto& span : statistics.gpu.spans)
+    {
+      if (std::string_view(span.name) == "Skinning")
+      {
+        ++m_skinned;
+        m_longestSkinning = std::max(m_longestSkinning, static_cast<double>(span.durationMilliseconds));
+      }
+    }
+
     m_built += hasSpan(statistics, "Static shadow BLAS") ? 1u : 0u;
   }
 
@@ -51,6 +62,11 @@ public:
 
     std::cout << "draw calls per frame " << m_draws.least << " to " << m_draws.most << '\n'
               << "instances per frame " << m_instances.least << " to " << m_instances.most << '\n';
+
+    if (m_skinned > 0)
+    {
+      std::cout << "skinned in " << m_skinned << " frames, at most " << m_longestSkinning << " ms on the GPU\n";
+    }
 
     if (m_traced == 0)
     {
@@ -87,6 +103,8 @@ private:
   // Of those counted, the ones with GPU times of ray tracing, and of these the ones that built the BLAS
   uint64_t m_traced = 0;
   uint64_t m_built = 0;
+  uint64_t m_skinned = 0;
+  double m_longestSkinning = 0.0;
   Range m_draws;
   Range m_instances;
 };

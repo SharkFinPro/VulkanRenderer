@@ -71,7 +71,7 @@ namespace {
   void requireParts(const vke::RiggedModelFile& file,
                     const char* call)
   {
-    if (file.parts.empty())
+    if (file.parts.empty() && !file.skin)
     {
       refuse(call, "no parts");
     }
@@ -98,6 +98,37 @@ namespace {
       }
 
       vke::requireTriangles(part.geometry->vertices, part.geometry->indices, call);
+    }
+  }
+
+  void requireSkin(const vke::RigSkin& skin,
+                   const size_t boneCount,
+                   const char* call)
+  {
+    if (!skin.geometry || skin.vertices.size() != skin.geometry->vertices.size())
+    {
+      refuse(call, "the skin does not have joints for every vertex");
+    }
+
+    if (skin.vertices.size() > vke::maxSkinVertices)
+    {
+      refuse(call, "the skin has too many vertices");
+    }
+
+    vke::requireTriangles(skin.geometry->vertices, skin.geometry->indices, call);
+
+    if (std::ranges::any_of(skin.joints, [boneCount](const vke::SkinJoint& joint) { return joint.bone >= boneCount; }))
+    {
+      refuse(call, "a joint's bone is out of range");
+    }
+
+    // The shader reads the matrix of each, whatever its weight
+    for (const vke::SkinVertex& vertex : skin.vertices)
+    {
+      if (std::ranges::any_of(vertex.joints, [&skin](const uint16_t joint) { return joint >= skin.joints.size(); }))
+      {
+        refuse(call, "a vertex names a joint the skin does not have");
+      }
     }
   }
 
@@ -392,13 +423,13 @@ namespace vke {
   void requireRig(const RiggedModelFile& file,
                   const char* call)
   {
-    if (file.skin)
-    {
-      refuse(call, "a skin, which is not drawn yet: read the file with SkinnedMeshes::cut");
-    }
-
     requireBones(file.bones, call);
     requireParts(file, call);
+
+    if (file.skin)
+    {
+      requireSkin(*file.skin, file.bones.size(), call);
+    }
   }
 
   bool isReflectedPart(const BoneTransform& restBone)
