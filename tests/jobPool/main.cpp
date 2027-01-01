@@ -1,5 +1,6 @@
 // Headless checks of the job pool, cancellation tokens and completion queue. No engine, no GPU: ctest runs this.
 // Every wait has a timeout that records a failure instead of hanging.
+#include "Allocations.h"
 #include "source/utilities/CompletionQueue.h"
 #include "source/utilities/JobPool.h"
 #include "source/utilities/ParallelFor.h"
@@ -14,6 +15,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <numeric>
 #include <stdexcept>
 #include <thread>
@@ -590,6 +592,73 @@ namespace {
     check(doneBefore < count / 2, "which lets a job of a higher priority start soon");
   }
 
+  // Whether parallelFor returns with every index run once while the caller's allocations after the first few fail
+  bool runsAllWithAllocations(const int allocations)
+  {
+    std::vector<std::atomic<int>> runs(64);
+    bool returned = true;
+
+    // Destroyed first, so that no job outlives what it uses
+    JobPool pool(4);
+
+    failAllocations(allocations);
+
+    try
+    {
+      vke::parallelFor(pool, static_cast<uint32_t>(runs.size()), 0, [&runs](const uint32_t i) {
+        // So that the workers get some of it
+        std::this_thread::yield();
+        ++runs[i];
+      });
+    }
+    catch (const std::bad_alloc&)
+    {
+      returned = false;
+    }
+
+    failAllocations(-1);
+
+    return returned && std::ranges::all_of(runs, [](const std::atomic<int>& count) { return count == 1; });
+  }
+
+  // The first allocation is the shared state. What follows is for the helpers, of which the first few are queued.
+  void checkParallelForWithoutMemoryForHelpers()
+  {
+    for (int allocations = 1; allocations <= 8; ++allocations)
+    {
+      check(runsAllWithAllocations(allocations), "parallelFor does without the helpers it cannot submit");
+    }
+
+    check(!runsAllWithAllocations(0), "parallelFor throws without memory for its own state");
+  }
+
+  // A helper whose turn is over cannot queue itself again
+  void checkParallelForWithoutMemoryInHelpers()
+  {
+    const std::thread::id caller = std::this_thread::get_id();
+    std::vector<std::atomic<int>> runs(40);
+    std::atomic<bool> helped { false };
+
+    JobPool pool(2);
+
+    vke::parallelFor(pool, static_cast<uint32_t>(runs.size()), 0, [&](const uint32_t i) {
+      if (std::this_thread::get_id() != caller)
+      {
+        failAllocations(0);
+        helped = true;
+      }
+
+      // Longer than a turn
+      std::this_thread::sleep_for(std::chrono::milliseconds(3));
+      ++runs[i];
+    });
+
+    check(helped, "a worker takes part");
+    check(std::ranges::all_of(runs, [](const std::atomic<int>& count) { return count == 1; }),
+          "parallelFor runs every index without the helpers that cannot go on");
+    check(pool.failedCount() == 0, "which is no failed job");
+  }
+
   // Whether the call was one run of the whole range on the caller, or none at all for an empty one
   bool runsSerially(JobPool* const pool,
                     const uint32_t count,
@@ -773,6 +842,8 @@ int main()
   checkParallelFor();
   checkParallelForWithoutWorkers();
   checkParallelForLetsOthersIn();
+  checkParallelForWithoutMemoryForHelpers();
+  checkParallelForWithoutMemoryInHelpers();
   checkParallelRangesSerial();
   checkParallelRangesGrain();
   checkParallelRangesCoverage();
