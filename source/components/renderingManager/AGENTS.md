@@ -17,7 +17,8 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
 - A slot's data, and a traced object's, are recomputed only when changed: inputs beyond the
   object's setters go in `SlotState` (or `SlotFrame`, with no mark), `TracedState` or `Input::always`. Traced changes
   must reach `TracedInputs`; what kept lists hold of a slot is `SlotContent` (another box or view mask marks it,
-  `getSlotMarks`), of a light `ShadowListKey`. Only `KeptShadowLists` writes the front draw slots.
+  `getSlotMarks`), of a light `ShadowListKey`; another box or scene entry marks `SlotBlocks`. Only
+  `KeptShadowLists` writes the front draw slots.
 - Views share the per-frame buffers, so a camera-dependent uniform is written per view by command
   (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording; any other
   host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
@@ -42,9 +43,9 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   `Renderer3D::viewOnlyDrawsTestDepth`, or the color-only composite runs and it tests against no depth.
 - All frame synchronization goes through `FrameScheduler`: one timeline semaphore; binary semaphores only for WSI
   acquire/present. Barriers are Synchronization2 through `CommandBuffer::pipelineBarrier`.
-- Mouse picking never waits on the GPU. Keep pick request bookkeeping in `PickRequests.h` (headless test
-  `pickRequests`), draw runs in `DrawRun.cpp` and `DrawOrder.h` (`drawRuns`) and the static shadow BLAS's casters in
-  `StaticShadowSet.h` (`staticShadowSet`), all free of Vulkan.
+- Mouse picking never waits on the GPU. Keep pick request bookkeeping in `PickRequests.h`, draw runs in
+  `DrawRun.cpp` and `DrawOrder.h` and the static shadow BLAS's casters in `StaticShadowSet.h`, all free of Vulkan and
+  headless tested.
 - Read submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids.
 - What traced views ask of objects is a bit in `TraceFeatures.h` and `TracedSummary`, not a loop.
 - `RenderingManager`, `Renderer2D`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class

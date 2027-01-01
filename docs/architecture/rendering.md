@@ -847,6 +847,15 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   (`buildPointShadowRuns`) against its shadow range (`intersectsSphere`) and then the face's frustum. Pipelines that
   displace or emit geometry (curtains, snake, crosses; `cullsByBounds` in `Renderer3D.cpp`, default off) aren't culled
   in the scene pass.
+- The submissions' boxes are also joined in blocks of `s_blockSlots` consecutive slots (`SlotBlocks.h`, headless test
+  `slotBlocks`). A view's culled lists and a directional cascade's list ask them first: where the frustum touches no
+  block the order is not walked at all. Otherwise every slot's own box is tested, as asking its block before costs more
+  than it saves. A block is refused only when all in it would be (the header argues it; a box with a value that is not
+  finite leaves its block always touched), so the lists are those of testing every box. The table write marks the block
+  of a slot whose box or scene membership is another, and once all slots are written the marked blocks, those that
+  gained or lost slots, or all after a write that threw, are fitted again, on the workers when many. A block also keeps
+  the box of its scene entries, and their union is the directional cascades' caster bounds while a light leaves no view
+  out.
 - Each view's particle systems are culled in `ParticlePipeline::render` and `recordSort` against that view's frustum,
   by the system's `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
 - The main pass's and the directional cascades' object lists, and every list's volume chunks, are cut from orders
@@ -868,7 +877,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
     result is what `buildDrawRuns` gives for their items. Such a frame allocates only what the parallel loop does.
 - The object lists of the point and spot light shadow maps are kept between frames (`KeptShadowLists.h`, headless test
   `keptShadowLists`), so that their cost follows what changed. A frame still walks every slot for the view masks while
-  a light leaves a view out, and for the directional cascades' caster bounds, and builds the volume surface lists.
+  a light leaves a view out, and for the cascades' caster bounds of a directional light that does, and builds the volume
+  surface lists.
   - A map holds one byte per slot: the faces whose list would have the slot (light mask, range sphere, small caster
     test, face frusta). It is computed again, on the workers too, for all slots when the map's `ShadowListKey` differs
     (position, range, view-projections, light mask, texel size, `minCasterTexels`) or it missed a write, and otherwise

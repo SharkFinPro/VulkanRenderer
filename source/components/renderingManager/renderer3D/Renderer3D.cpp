@@ -227,6 +227,9 @@ namespace vke {
     // beside it
     constexpr uint32_t s_objectEntryGrain = 512;
 
+    // Slot blocks a worker fits again at a time, as many slots as a piece of a list's culling
+    constexpr uint32_t s_slotBlockGrain = 32;
+
     // Slots a worker takes at a time when their texture demand is found, each a small part of writing its entry
     constexpr uint32_t s_demandGrain = 1024;
 
@@ -663,6 +666,7 @@ namespace vke {
 
     m_slotChanges.beginFrame(submissions);
     m_keptShadows.resizeSlots(submissions);
+    m_slotBlocks.resize(submissions);
 
     if (m_rayTracer)
     {
@@ -674,6 +678,7 @@ namespace vke {
     {
       m_slotChanges.noteChange();
       m_keptShadows.invalidate();
+      m_slotBlocks.markAll();
     }
 
     // Also drops what the last frame's outlines appended
@@ -710,6 +715,13 @@ namespace vke {
       {
         m_slotChanges.noteMarked();
       }
+    });
+
+    // On the pool even where the slots were not: it reads no object
+    const std::shared_ptr<JobPool> refitPool = m_assetManager->getJobPool();
+
+    m_slotBlocks.refit(m_slotBounds, m_submitted.getInScene(), [&refitPool](const uint32_t count, auto&& body) {
+      parallelRanges(refitPool.get(), count, s_slotBlockGrain, body);
     });
 
     // Only once all are written, so that a frame that threw is caught up by the next
@@ -755,6 +767,13 @@ namespace vke {
     // A scrolling texture moves every frame
     const bool scrolls = object.getTextureScroll() != glm::vec2(0.0f);
     noteTracedSlot(slot, state, scrolls);
+
+    // A block keeps the box of its slots in the scene apart
+    if (m_slotChanges.isInScene(slot) != state.inScene)
+    {
+      m_slotBlocks.mark(slot);
+    }
+
     const bool changed = m_slotChanges.update(slot, state, scrolls);
 
     if (changed)
@@ -821,6 +840,7 @@ namespace vke {
     if (isAnotherBox(previousBounds, m_slotBounds[slot]))
     {
       m_keptShadows.getSlotMarks().mark(slot);
+      m_slotBlocks.mark(slot);
     }
   }
 
@@ -1571,18 +1591,8 @@ namespace vke {
 
   AABB Renderer3D::computeCasterBounds(const ViewMask lightMask) const
   {
-    AABB casterBounds;
-
-    for (const uint32_t slot : m_shadowOrder.get().getSlots())
-    {
-      const AABB& bounds = m_slotBounds[slot];
-
-      if (castsInto(slot, lightMask) && !bounds.isEmpty())
-      {
-        casterBounds.expand(bounds.min);
-        casterBounds.expand(bounds.max);
-      }
-    }
+    // Every slot in the scene casts into a light that leaves no view out, which the blocks already hold joined
+    AABB casterBounds = lightMask == ViewMask::all() ? m_slotBlocks.getSceneBounds() : maskedCasterBounds(lightMask);
 
     for (size_t i = 0; i < m_volumeSurfacesToRender.size(); ++i)
     {
@@ -1602,6 +1612,24 @@ namespace vke {
           casterBounds.expand(bounds.min);
           casterBounds.expand(bounds.max);
         }
+      }
+    }
+
+    return casterBounds;
+  }
+
+  AABB Renderer3D::maskedCasterBounds(const ViewMask lightMask) const
+  {
+    AABB casterBounds;
+
+    for (const uint32_t slot : m_shadowOrder.get().getSlots())
+    {
+      const AABB& bounds = m_slotBounds[slot];
+
+      if (castsInto(slot, lightMask) && !bounds.isEmpty())
+      {
+        casterBounds.expand(bounds.min);
+        casterBounds.expand(bounds.max);
       }
     }
 
@@ -1673,8 +1701,10 @@ namespace vke {
                  !isSmallShadowCaster(bounds, texelSize, minCasterTexels);
         };
 
-        offset = m_shadowOrder.get().cut(casts, cullRanges(pool.get()), m_candidateVisible, drawSlots, offset,
-                                          runs);
+        if (m_slotBlocks.mayTouch(cascadeFrustum))
+        {
+          offset = m_shadowOrder.get().cut(casts, cullRanges(pool.get()), m_candidateVisible, drawSlots, offset, runs);
+        }
 
         offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &cascadeFrustum,
                                  { VolumeFilter::castsShadows, lightMask }, volumeRuns);
@@ -1692,12 +1722,19 @@ namespace vke {
     const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
     const std::span<const ViewMask> viewMasks = m_submitted.getViewMasks();
 
+    const bool anyInView = m_slotBlocks.mayTouch(camera);
+
     for (const auto& [pipelineType, _] : m_submitted.getPipelineSlots())
     {
       std::vector<DrawRun>& runs = lists.pipelineRuns[pipelineType];
       runs.clear();
 
       const bool culled = cullsByBounds(pipelineType);
+
+      if (culled && !anyInView)
+      {
+        continue;
+      }
 
       const auto visible = [&](const uint32_t slot) {
         return viewMasks[slot].includes(lists.viewMask) && (!culled || camera.intersects(m_slotBounds[slot]));
