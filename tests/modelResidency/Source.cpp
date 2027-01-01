@@ -5,8 +5,10 @@
 #include "components/assets/objects/ModelLodCache.h"
 #include "components/assets/objects/ModelSource.h"
 #include "components/assets/objects/PackedModelCache.h"
+#include "components/assets/objects/RigPose.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -150,6 +152,86 @@ namespace {
     return setup;
   }
 
+  // A glTF accessor of a whole buffer view
+  std::string accessor(const int view,
+                       const int type,
+                       const size_t count,
+                       const std::string& shape)
+  {
+    return R"({"bufferView":)" + std::to_string(view) + R"(,"componentType":)" + std::to_string(type) +
+           R"(,"count":)" + std::to_string(count) + R"(,"type":")" + shape + "\"}";
+  }
+
+  // Two nodes with the grid as their mesh, the second mirrored; without secondMesh it has none. A clip moves the first
+  // for so long that it can only be read at a low sample rate.
+  void writeRig(const std::filesystem::path& path,
+                const Grid& grid,
+                const bool secondMesh)
+  {
+    std::vector<float> positions;
+    std::vector<float> normals;
+    std::vector<float> texCoords;
+
+    for (const vke::Vertex& vertex : grid.vertices)
+    {
+      positions.insert(positions.end(), { vertex.pos.x, vertex.pos.y, vertex.pos.z });
+      normals.insert(normals.end(), { vertex.normal.x, vertex.normal.y, vertex.normal.z });
+      texCoords.insert(texCoords.end(), { vertex.texCoord.x, vertex.texCoord.y });
+    }
+
+    std::ofstream buffer(path.parent_path() / "rig.bin", std::ios::binary | std::ios::trunc);
+    std::string views;
+    size_t offset = 0;
+
+    const auto append = [&](const void* data, const size_t bytes) {
+      buffer.write(static_cast<const char*>(data), static_cast<std::streamsize>(bytes));
+      views += std::string(offset > 0 ? "," : "") + R"({"buffer":0,"byteOffset":)" + std::to_string(offset) +
+               R"(,"byteLength":)" + std::to_string(bytes) + "}";
+      offset += bytes;
+    };
+
+    append(positions.data(), positions.size() * sizeof(float));
+    append(normals.data(), normals.size() * sizeof(float));
+    append(texCoords.data(), texCoords.size() * sizeof(float));
+    append(grid.indices.data(), grid.indices.size() * sizeof(uint32_t));
+
+    constexpr std::array<float, 2> times { 0.0f, 70000.0f };
+    constexpr std::array<float, 6> moves { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+    append(times.data(), sizeof(times));
+    append(moves.data(), sizeof(moves));
+
+    const size_t vertices = grid.vertices.size();
+    std::ofstream file(path, std::ios::trunc);
+    file << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+         << R"("nodes":[{"name":"a","mesh":0,"children":[1]},{"name":"b","scale":[-1,-1,-1])"
+         << (secondMesh ? R"(,"mesh":0)" : "") << "}],"
+         << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3}]}],)"
+         << R"("buffers":[{"uri":"rig.bin","byteLength":)" << offset << R"(}],"bufferViews":[)" << views
+         << R"(],"accessors":[)" << accessor(0, 5126, vertices, "VEC3") << ','
+         << accessor(1, 5126, vertices, "VEC3") << ',' << accessor(2, 5126, vertices, "VEC2") << ','
+         << accessor(3, 5125, grid.indices.size(), "SCALAR") << ',' << accessor(4, 5126, times.size(), "SCALAR") << ','
+         << accessor(5, 5126, moves.size() / 3, "VEC3") << R"(],"animations":[{"samplers":[{"input":4,"output":5}],)"
+         << R"("channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}]}]})";
+  }
+
+  // A part of a rigged model file, as loadRiggedModel has it
+  Setup loadPart(const std::string& path,
+                 const size_t part,
+                 std::shared_ptr<vke::DerivedDataCache> cache)
+  {
+    const vke::RiggedModelFile file = vke::readRiggedModelFile(path.c_str(), s_upright, 0.01f);
+    const vke::ModelFile partFile = vke::rigPartFile(file, part, vke::resolveRestPose(file.bones));
+
+    Setup setup;
+    setup.geometry = partFile.geometry;
+    setup.source = { .geometry = setup.geometry, .path = partFile.path, .orientation = partFile.orientation,
+                     .rigBone = partFile.rigBone, .cache = std::move(cache) };
+    setup.made = vke::makeLevels(setup.source, {});
+    setup.source.contentName = setup.made.contentName;
+
+    return setup;
+  }
+
   // What the model does once the cache said how its write went
   vke::ReleasedSource settle(Setup& setup)
   {
@@ -254,6 +336,50 @@ namespace {
     check(setup.fails(), "and another model in the file is not taken for it");
   }
 
+  [[nodiscard]] bool readsAgain(const Setup& setup)
+  {
+    try
+    {
+      const auto geometry = vke::loadGeometry(setup.source);
+
+      return geometry->indices == setup.geometry->indices &&
+             sameVertices(geometry->vertices, setup.geometry->vertices);
+    }
+    catch (const std::runtime_error&)
+    {
+      return false;
+    }
+  }
+
+  // A part lets go of its geometry as any model of a file, and reads its own part again
+  void checkRigParts(const std::filesystem::path& directory,
+                     const std::shared_ptr<vke::DerivedDataCache>& cache)
+  {
+    const std::filesystem::path path = directory / "rig.gltf";
+    writeRig(path, makeGrid(40), true);
+
+    Setup plain = loadPart(path.string(), 0, cache);
+    Setup mirrored = loadPart(path.string(), 1, cache);
+    check(plain.made.packed && mirrored.made.packed, "a rig part's geometry can go");
+    check(plain.source.contentName != mirrored.source.contentName, "the mirrored part is a reflected copy");
+    check(waitForCache(*cache), "the cache takes the parts");
+    check(settle(plain).geometry && settle(mirrored).geometry, "so their geometry goes");
+
+    cache->clear();
+    check(waitForCache(*cache), "and is cleared");
+    check(readsAgain(plain), "a part is read again from the file");
+    check(readsAgain(mirrored), "a mirrored part too, reflected");
+    check(mirrored.givesAll(), "and so are its levels");
+    check(waitForCache(*cache), "which are stored");
+
+    writeRig(path, makeGrid(40), false);
+    cache->clear();
+    check(waitForCache(*cache), "and cleared again");
+    check(readsAgain(plain), "a part that the file still has is read");
+    check(!readsAgain(mirrored), "one whose bone is gone is not");
+    check(mirrored.fails(), "nor are its levels");
+  }
+
   // Everything the source has to keep where nothing else would have it
   void checkMemory()
   {
@@ -347,6 +473,7 @@ void checkSources()
   {
     checkFile(path, cache);
     checkLostFile(path, cache);
+    checkRigParts(directory.path(), cache);
     cache->cancel();
   }
 

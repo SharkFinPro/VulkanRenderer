@@ -7,6 +7,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -28,6 +29,8 @@ namespace vke {
     // The model's file (absoluteModelPath) and how it was turned, empty for one made in memory
     std::string path;
     glm::quat orientation { 1.0f, 0.0f, 0.0f, 0.0f };
+    // The bone whose part of a rigged model file this is (ModelFile), so that the file is read as one again
+    std::optional<uint32_t> rigBone;
     // Null without a cache
     std::shared_ptr<DerivedDataCache> cache;
     // The content's (modelLodCacheKey), 0 until the levels were made

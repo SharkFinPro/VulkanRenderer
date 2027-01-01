@@ -18,6 +18,7 @@ add_executable(${PROJECT_NAME}
   ${ASSETS_SOURCES}/cache/DerivedDataCache.cpp
   ${ASSETS_SOURCES}/cache/RegularFile.cpp
   ${ASSETS_SOURCES}/fonts/Utf8.cpp
+  ${ASSETS_SOURCES}/objects/ModelFile.cpp
   ${ASSETS_SOURCES}/objects/ModelImport.cpp
   ${ASSETS_SOURCES}/objects/ModelIOSystem.cpp
   ${ASSETS_SOURCES}/objects/ModelLevels.cpp
@@ -26,6 +27,9 @@ add_executable(${PROJECT_NAME}
   ${ASSETS_SOURCES}/objects/ModelReference.cpp
   ${ASSETS_SOURCES}/objects/ModelSource.cpp
   ${ASSETS_SOURCES}/objects/PackedModelCache.cpp
+  ${ASSETS_SOURCES}/objects/RigClipReader.cpp
+  ${ASSETS_SOURCES}/objects/RiggedModelFile.cpp
+  ${ASSETS_SOURCES}/objects/RigPose.cpp
   ${ASSETS_SOURCES}/objects/VertexSnap.cpp
   ${ASSETS_SOURCES}/residency/ResidencyPlanner.cpp
   ${ENGINE_SOURCES}/utilities/JobPool.cpp

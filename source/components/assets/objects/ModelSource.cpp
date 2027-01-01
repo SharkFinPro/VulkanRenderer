@@ -2,14 +2,56 @@
 #include "ModelImport.h"
 #include "ModelLodCache.h"
 #include "PackedModelCache.h"
+#include "RigPose.h"
 #include "components/assets/cache/DerivedDataCache.h"
 #include "utilities/JobPool.h"
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace vke {
+
+  namespace {
+
+    // The part a rigged model file has for the bone, as rigPartFile gives it; null where it has none
+    std::shared_ptr<const ModelGeometry> importRigPart(const ModelSource& source)
+    {
+      // The clips are not wanted, so they are sampled as little as can be, which no clip is too long for
+      constexpr float sampleRate = std::numeric_limits<float>::min();
+      const RiggedModelFile file = readRiggedModelFile(source.path.c_str(), source.orientation, sampleRate);
+      const std::vector<BoneTransform> restPose = resolveRestPose(file.bones);
+
+      for (size_t part = 0; part < file.parts.size(); ++part)
+      {
+        if (file.parts[part].bone == *source.rigBone)
+        {
+          return rigPartFile(file, part, restPose).geometry;
+        }
+      }
+
+      return nullptr;
+    }
+
+    // What the model's file has now
+    std::shared_ptr<const ModelGeometry> importGeometry(const ModelSource& source)
+    {
+      if (source.rigBone)
+      {
+        return importRigPart(source);
+      }
+
+      ImportedModel imported = importModel(source.path, source.orientation);
+
+      return std::make_shared<const ModelGeometry>(ModelGeometry {
+        .vertices = std::move(imported.vertices),
+        .indices = std::move(imported.indices)
+      });
+    }
+
+  } // namespace
 
   std::shared_ptr<const ModelGeometry> loadGeometry(const ModelSource& source)
   {
@@ -27,17 +69,14 @@ namespace vke {
       }
     }
 
-    ImportedModel imported = importModel(source.path, source.orientation);
+    std::shared_ptr<const ModelGeometry> geometry = importGeometry(source);
 
-    if (modelLodCacheKey(imported.vertices, imported.indices).name != source.contentName)
+    if (!geometry || modelLodCacheKey(geometry->vertices, geometry->indices).name != source.contentName)
     {
       throw std::runtime_error("The model file changed since it was loaded: " + source.path);
     }
 
-    return std::make_shared<const ModelGeometry>(ModelGeometry {
-      .vertices = std::move(imported.vertices),
-      .indices = std::move(imported.indices)
-    });
+    return geometry;
   }
 
   MadeLevels makeLevels(const ModelSource& source,
