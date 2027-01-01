@@ -83,7 +83,7 @@ namespace vke {
 
   // Throws std::invalid_argument, its message beginning with call, unless there are 1 to maxRigBones bones, each after
   // its parent and with a finite rest, and parts, each of another of these bones and with geometry that
-  // requireTriangles takes.
+  // requireTriangles takes, and no skin.
   void requireRig(const RiggedModelFile& file,
                   const char* call);
 
