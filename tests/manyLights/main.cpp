@@ -458,10 +458,10 @@ namespace {
                                (static_cast<float>(i / side) + 0.5f) * spacing - areaSize * 0.5f);
 
       const auto light = i < options.pointLights
-        ? lighting->createPointLight(position, lightColor(i), 0.0f, 18.0f * options.intensity,
-                                     4.5f * options.intensity)
-        : lighting->createSpotLight(position, lightColor(i), 0.0f, 27.0f * options.intensity,
-                                    4.5f * options.intensity);
+        ? lighting->createPointLight(position, lightColor(i), 0.0f, 11.0f * options.intensity,
+                                     2.7f * options.intensity)
+        : lighting->createSpotLight(position, lightColor(i), 0.0f, 16.5f * options.intensity,
+                                    2.7f * options.intensity);
 
       light->setRange(options.lightRange);
 

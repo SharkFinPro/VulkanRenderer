@@ -336,7 +336,10 @@ values the display takes. It is the older look, kept for one release.
 
 A scene tuned for `display` looks washed out in `linear`, since its light intensities are linear factors there. An
 ambient intensity `a` and a full light `a + d` that showed those values on white show them again as
-`linearFromSrgb(a)` and `linearFromSrgb(a + d)`: 0.1 becomes 0.01, 0.2 becomes 0.033 and 0.5 becomes 0.21.
+`linearFromSrgb(a)` and `linearFromSrgb(a + d)`: 0.1 becomes 0.01, 0.2 becomes 0.033 and 0.5 becomes 0.21. That holds
+only where the light shines head on. A slanted surface dims with the cosine in linear light, which shows brighter than the
+same cosine did in `display`, so a scene of slanted or distant surfaces wants less diffuse: matched to how one surface
+looked, at cosine times attenuation `c`, it is `(linearFromSrgb(a + d * c) - linearFromSrgb(a)) / c`.
 
 | Input | In the `linear` space |
 |-------|-----------------------|
@@ -344,17 +347,20 @@ ambient intensity `a` and a full light `a + d` that showed those values on white
 | `TextureContent::data` textures, noise, glyph coverage | linear: used as given |
 | volume material colors and textures | sRGB: converted (a palette takes no data textures) |
 | light colors | sRGB: converted |
-| sky zenith, horizon, ground and disc colors | sRGB: converted |
-| particle color keys, the gray of smoke, the cloud's brightness | sRGB: converted |
+| the sky: its colors, and its glow and stars, which add to them | sRGB: the finished sky is converted, so it looks the same in both spaces |
+| particle color keys (the color between two of them), the gray of smoke, the cloud's brightness | sRGB: converted |
 | 2D, text, line and outline colors | sRGB: converted |
 | the surface colors built into the curtain, crosses, dots and snake shaders | sRGB: converted |
 | light ambient, diffuse and specular intensities | linear: used as given |
 | fog albedo and ambient intensity | linear: used as given |
 | exposure, the bloom's threshold, knee and intensity | linear: used as given |
-| sky star and glow intensities | linear: used as given |
 | every alpha, of textures and colors | linear: used as given |
 
+- A mix between two authored colors (the sky's gradient, a particle's color keys, a cloud over the sky) is made in
+  display values and converted once (`mixAsDisplayed`, `sceneColorPastWhite`): mixed after the conversion, the colors
+  between the two come out paler than authored. Only light is summed and blended in linear light.
 - A color above 1 is a display color times a brightness, its largest component: it keeps its hue and grows linearly.
+  The sky's finished color keeps each channel's excess above 1 instead, so its glow clips as it does in `display`.
 - Blending is linear too, so translucent 2D shapes, text edges, lines and particles look different than in `display`.
 - C++ converts what it packs (`sceneColor`); shaders use `common/SceneColor.glsl`, whose constant every pipeline sets
   (`pipelines/LightingSpecialization.h`). Each is the identity in `display`.

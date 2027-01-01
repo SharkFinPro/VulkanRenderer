@@ -1,7 +1,14 @@
 // The body of Grid.frag and GridFogged.frag
+#include "common/SceneColor.glsl"
 #ifdef VKE_FOGGED
 #include "post/FogSample.glsl"
 #endif
+
+// Blending in linear light shows more of a bright line over a dark surface, and more of a bright sky through an axis:
+// other coverages keep the grid about as faint, and its axes as strong, as in the display space
+const float MINOR_ALPHA = lightsInLinearSpace ? 0.04 : 0.1;
+const float MAJOR_ALPHA = lightsInLinearSpace ? 0.14 : 0.3;
+const float AXIS_ALPHA = lightsInLinearSpace ? 0.99 : 0.9;
 
 layout(push_constant) uniform GridPC {
   mat4 viewProj;
@@ -24,13 +31,13 @@ vec4 gridColor(vec3 position, int minor, int major)
   float axisAlphaX = 1.0 - smoothstep(0.0, axisWidth, axisDistance.y);
   if (axisAlphaX > 0.0)
   {
-    return vec4(1, 0, 0, 0.9 * axisAlphaX);
+    return vec4(1, 0, 0, AXIS_ALPHA * axisAlphaX);
   }
 
   float axisAlphaZ = 1.0 - smoothstep(0.0, axisWidth, axisDistance.x);
   if (axisAlphaZ > 0.0)
   {
-    return vec4(0, 0, 1, 0.9 * axisAlphaZ);
+    return vec4(0, 0, 1, AXIS_ALPHA * axisAlphaZ);
   }
 
   // Major Grid
@@ -41,7 +48,7 @@ vec4 gridColor(vec3 position, int minor, int major)
 
   if (majorAlpha > 0.0)
   {
-    return vec4(1, 1, 1, 0.3 * majorAlpha);
+    return vec4(1, 1, 1, MAJOR_ALPHA * majorAlpha);
   }
 
   // Minor Grid
@@ -52,7 +59,7 @@ vec4 gridColor(vec3 position, int minor, int major)
 
   if (minorAlpha > 0.0)
   {
-    return vec4(1, 1, 1, 0.1 * minorAlpha);
+    return vec4(1, 1, 1, MINOR_ALPHA * minorAlpha);
   }
 
   return vec4(0, 0, 0, 0);

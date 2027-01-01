@@ -654,7 +654,7 @@ Scene createScene(const vke::VulkanEngine& renderer)
     scene.objects.push_back(object);
   }
 
-  scene.light = renderer.getLightingManager()->createPointLight({ 0.0f, 5.0f, -3.0f }, { 1.0f, 1.0f, 1.0f }, 0.01f, 0.44f, 1.0f);
+  scene.light = renderer.getLightingManager()->createPointLight({ 0.0f, 5.0f, -3.0f }, { 1.0f, 1.0f, 1.0f }, 0.01f, 0.3f, 0.5f);
 
   return scene;
 }
