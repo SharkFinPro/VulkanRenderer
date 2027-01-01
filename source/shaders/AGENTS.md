@@ -53,6 +53,8 @@ What a change here must keep; build rules are in [build.md](../../docs/architect
   - `rayTracing/CloudMarch.glsl` and `CloudShadow.glsl` are compiled as C++ by `cloudMarch`, which also reads the cloud
     and hit shaders; `CloudDensity.glsl`'s uniform block <-> `CloudUniform` (`assets/objects/Cloud.h`, offset
     `static_assert`s)
+  - `skinning/Skinning.glsl` is compiled as C++ and held to `skinVertex` (`riggedModelImport`); `Skin.comp`'s push
+    block <-> `SkinningPush` (`SkinningPipeline.h`)
   - `foliage/` shape constants, strip corners, `FoliageVertex` and push-constant blocks <-> `renderer3D/foliage/` and
     the kind's pipeline (`foliageLayout` reads these files)
   - `common/TextureTransform.glsl` is compiled as C++ (`textureScroll`, which checks `ObjectData`,

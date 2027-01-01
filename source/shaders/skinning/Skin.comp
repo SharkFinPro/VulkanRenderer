@@ -1,0 +1,81 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#include "Skinning.glsl"
+
+// Writes a skinned mesh's vertices in its pose, one vertex per invocation
+
+layout(local_size_x = 64) in;
+
+// Mirrors Vertex.h: 48 bytes
+struct Vertex {
+  vec3 pos;
+  float padding1;
+  vec3 normal;
+  float padding2;
+  vec2 texCoord;
+  vec2 padding3;
+};
+
+// Mirrors SkinVertex in RiggedModelFile.h: 16 bytes
+struct SkinVertex {
+  uvec2 joints;
+  uvec2 weights;
+};
+
+layout(buffer_reference, std430) readonly buffer RestVertices {
+  Vertex vertices[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer SkinVertices {
+  SkinVertex vertices[];
+};
+
+layout(buffer_reference, std430) readonly buffer JointMatrices {
+  mat4 matrices[];
+};
+
+layout(buffer_reference, std430) writeonly buffer PosedVertices {
+  Vertex vertices[];
+};
+
+// Mirrors SkinningPush in SkinningPipeline.h: 40 bytes
+layout(push_constant) uniform PushConstants {
+  RestVertices rest;
+  SkinVertices skin;
+  JointMatrices joints;
+  PosedVertices posed;
+  uint vertexCount;
+};
+
+mat4 blendPair(uint jointPair, uint weightPair)
+{
+  const uvec2 joint = unpackSkinPair(jointPair);
+  const uvec2 weight = unpackSkinPair(weightPair);
+
+  return joints.matrices[joint.x] * skinWeight(weight.x) + joints.matrices[joint.y] * skinWeight(weight.y);
+}
+
+void main()
+{
+  const uint index = gl_GlobalInvocationID.x;
+
+  if (index >= vertexCount)
+  {
+    return;
+  }
+
+  const SkinVertex influences = skin.vertices[index];
+  mat4 blended = blendPair(influences.joints.x, influences.weights.x);
+
+  // The strongest come first, so most vertices have nothing here
+  if (influences.weights.y != 0u)
+  {
+    blended += blendPair(influences.joints.y, influences.weights.y);
+  }
+
+  Vertex vertex = rest.vertices[index];
+  vertex.pos = (blended * vec4(vertex.pos, 1.0)).xyz;
+  vertex.normal = skinNormal(mat3(blended), vertex.normal);
+  posed.vertices[index] = vertex;
+}

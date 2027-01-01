@@ -125,6 +125,7 @@ namespace rigTest {
   void checkBlends();
   void checkRests();
   void checkSkins();
+  void checkSkinShader();
 
 } // namespace rigTest
 
