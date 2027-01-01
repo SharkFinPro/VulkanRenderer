@@ -288,10 +288,10 @@ namespace vke {
                                     const uint32_t currentFrame) const
   {
     const ShadowDrawLists lists {
-      .pointLightFaceRuns = std::span(m_pointShadowFaceRuns).first(m_pointShadowListCount),
-      .spotLightRuns = std::span(m_spotShadowRuns).first(m_spotShadowCount),
-      .volumePointLightFaceRuns = std::span(m_volumePointShadowFaceRuns).first(m_pointShadowListCount),
-      .volumeSpotLightRuns = std::span(m_volumeSpotShadowRuns).first(m_spotShadowCount)
+      .pointLightFaceRuns = m_keptShadows.getPointLists(),
+      .spotLightRuns = m_keptShadows.getSpotLists(),
+      .volumePointLightFaceRuns = std::span(m_volumePointShadowFaceRuns).first(m_keptShadows.getPointLists().size()),
+      .volumeSpotLightRuns = std::span(m_volumeSpotShadowRuns).first(m_keptShadows.getSpotLists().size())
     };
 
     lightingManager->renderShadowMaps(commandBuffer, pipelineManager, lists,
@@ -372,8 +372,8 @@ namespace vke {
     }
 
     // The lists are cut short at the buffer's end (buildDrawRuns), which the capacity formula never reaches
-    [[maybe_unused]] const uint32_t slotsWritten = buildDrawLists(m_objectTable->getDrawSlots(currentFrame), views,
-                                                                  pickingView, *lightingManager, rayTraced);
+    [[maybe_unused]] const uint32_t slotsWritten = buildDrawLists(currentFrame, views, pickingView, *lightingManager,
+                                                                  rayTraced);
 
     // What every view draws from the same buffers, written once rather than per view
     updateOutlineColors(currentFrame);
@@ -641,7 +641,7 @@ namespace vke {
     // A write that threw may have computed slots again without saying so
     if (m_slotVisits.isUnfinished())
     {
-      m_slotChanges.noteChange();
+      m_slotChanges.note({ .content = true, .bounds = true });
     }
 
     // Also drops what the last frame's outlines appended
@@ -666,17 +666,14 @@ namespace vke {
 
     parallelRanges(pool.get(), m_slotVisits.getCount(), s_objectEntryGrain,
                    [&](const uint32_t begin, const uint32_t end) {
-      bool changed = false;
+      SlotNotes notes;
 
       for (uint32_t i = begin; i < end; ++i)
       {
-        changed = writeSubmissionSlot(m_slotVisits.getSlot(i), copy) || changed;
+        writeSubmissionSlot(m_slotVisits.getSlot(i), copy, notes);
       }
 
-      if (changed)
-      {
-        m_slotChanges.noteChange();
-      }
+      m_slotChanges.note(notes);
     });
 
     // Only once all are written, so that a frame that threw is caught up by the next
@@ -705,8 +702,9 @@ namespace vke {
     });
   }
 
-  bool Renderer3D::writeSubmissionSlot(const uint32_t slot,
-                                       const TableCopy& copy)
+  void Renderer3D::writeSubmissionSlot(const uint32_t slot,
+                                       const TableCopy& copy,
+                                       SlotNotes& notes)
   {
     const RenderObject& object = *m_submitted.getObjects()[slot];
 
@@ -722,7 +720,11 @@ namespace vke {
     const bool scrolls = object.getTextureScroll() != glm::vec2(0.0f);
     noteTracedSlot(slot, state, scrolls);
     const bool changed = m_slotChanges.update(slot, state, scrolls);
-    const bool replaced = changed && recomputeSlot(slot, object, state);
+
+    if (changed)
+    {
+      recomputeSlot(slot, object, state, notes);
+    }
 
     // A copy of another frame in flight can be behind a slot that did not change in this one
     if (m_slotChanges.isBehind(slot, copy.entriesWrittenAt))
@@ -740,17 +742,17 @@ namespace vke {
     }
 
     m_slotVisits.finishSlot(slot, object.getMarkedRevision(), changed, scrolls || moved);
-
-    return replaced;
   }
 
-  bool Renderer3D::recomputeSlot(const uint32_t slot,
+  void Renderer3D::recomputeSlot(const uint32_t slot,
                                  const RenderObject& object,
-                                 const SlotState& state)
+                                 const SlotState& state,
+                                 SlotNotes& notes)
   {
     SlotKey& key = m_slotKeys[slot];
     const Model* previousModel = key.model;
     const uint32_t previousLevel = key.level;
+    const AABB previousBounds = m_slotBounds[slot];
 
     const AlphaCutout cutout = alphaCutoutOf(state.pipelineType, object.getAlphaCutoff(), object.isTwoSided());
     m_slotCutouts[slot] = cutout;
@@ -773,7 +775,8 @@ namespace vke {
       .inScene = state.inScene
     });
 
-    return replaced || key.level != previousLevel;
+    notes.content = notes.content || replaced || key.level != previousLevel;
+    notes.bounds = notes.bounds || isAnotherBox(previousBounds, m_slotBounds[slot]);
   }
 
   void Renderer3D::noteTracedSlot(const uint32_t slot,
@@ -1122,7 +1125,7 @@ namespace vke {
     return slot < viewMasks.size() ? viewMasks[slot] : m_outlineObjects[slot - viewMasks.size()].viewMask;
   }
 
-  uint32_t Renderer3D::buildDrawLists(std::span<uint32_t> drawSlots,
+  uint32_t Renderer3D::buildDrawLists(const uint32_t currentFrame,
                                       const std::span<const RenderInfo> views,
                                       const size_t pickingView,
                                       const LightingManager& lightingManager,
@@ -1135,7 +1138,9 @@ namespace vke {
       gatherCasterViewMasks();
     }
 
-    uint32_t offset = buildShadowRuns(drawSlots, 0, lightingManager);
+    const std::span<uint32_t> drawSlots = m_objectTable->getDrawSlots(currentFrame);
+
+    uint32_t offset = buildShadowRuns(drawSlots, currentFrame, lightingManager);
 
     const AABB casterBounds = anySamplesShadowMaps(views, rayTraced) ? computeCasterBounds() : AABB{};
 
@@ -1182,26 +1187,14 @@ namespace vke {
 
   void Renderer3D::gatherCasterViewMasks()
   {
-    const std::span<const uint32_t> inScene = m_submitted.getInScene();
-    // Parallel to the scene entries in slot order
-    const std::span<const ViewMask> entryMasks = m_submitted.getTracedViewMasks();
-
-    m_casterViewMasks.resize(inScene.size());
-
-    for (size_t slot = 0, entry = 0; slot < inScene.size(); ++slot)
-    {
-      if (inScene[slot])
-      {
-        m_casterViewMasks[slot] = entryMasks[entry++];
-      }
-    }
+    m_casterViewMasks.gather(m_submitted.getInScene(), m_submitted.getTracedViewMasks(), m_slotChanges.getFrame());
   }
 
   bool Renderer3D::castsInto(const uint32_t slot,
                              const ViewMask lightMask) const
   {
     // The masks are only gathered while a light leaves a view out
-    return slotShadowsLight(m_casterViewMasks, slot, lightMask);
+    return slotShadowsLight(m_casterViewMasks.get(), slot, lightMask);
   }
 
   uint32_t Renderer3D::buildPickLists(std::span<uint32_t> drawSlots,
@@ -1464,129 +1457,69 @@ namespace vke {
   }
 
   uint32_t Renderer3D::buildShadowRuns(std::span<uint32_t> drawSlots,
-                                       uint32_t offset,
+                                       const uint32_t currentFrame,
                                        const LightingManager& lightingManager)
   {
-    offset = buildPointShadowRuns(drawSlots, offset, lightingManager);
-
-    return buildSpotShadowRuns(drawSlots, offset, lightingManager);
-  }
-
-  uint32_t Renderer3D::buildPointShadowRuns(std::span<uint32_t> drawSlots,
-                                            uint32_t offset,
-                                            const LightingManager& lightingManager)
-  {
-    m_pointShadowListCount = 0;
-
     const ShadowQuality quality = lightingManager.getShadowQuality();
-    const float texelPerDepth = pointShadowTexelPerDepth(static_cast<float>(quality.pointMapSize));
 
     // The order LightingManager draws the lists in
     const auto& pointLights = lightingManager.getShadowedPointLights();
+    const auto& spotLights = lightingManager.getShadowedSpotLights();
+
+    m_keptShadows.begin(currentFrame, m_objectTable->getDrawSlotsGeneration(currentFrame), drawSlots,
+                        pointLights.size(), spotLights.size());
+
+    const ShadowCasters casters { m_slotsByModel, m_slotBounds, m_casterViewMasks, m_slotChanges };
+    const auto makeItem = [this](const uint32_t slot) { return makeDrawItem(slot, false, 0); };
 
     for (size_t map = 0; map < pointLights.size(); ++map)
     {
-      const std::shared_ptr<PointLight>& pointLight = pointLights[map];
-      const ViewMask lightMask = lightingManager.getShadowViewMask(LightType::pointLight, map);
-
-      // The submissions within the shadow range; each face draws those of them in its frustum
-      const glm::vec3 position = pointLight->getPosition();
-      const float range = pointLight->getEffectiveShadowRange();
-
-      m_shadowCandidates.clear();
-
-      for (const uint32_t slot : m_slotsByModel)
-      {
-        if (castsInto(slot, lightMask) && intersectsSphere(m_slotBounds[slot], position, range) &&
-            !isSmallShadowCaster(m_slotBounds[slot], position, texelPerDepth, quality.minCasterTexels))
-        {
-          m_shadowCandidates.push_back(slot);
-        }
-      }
+      const PointLight& light = *pointLights[map];
 
       // The matrices the shadow vertex shader multiplies by
-      const auto viewProjections = pointLight->getLightViewProjectionMatrices();
-
-      for (const glm::mat4& viewProjection : viewProjections)
-      {
-        if (m_pointShadowListCount == m_pointShadowFaceRuns.size())
-        {
-          m_pointShadowFaceRuns.emplace_back();
-          m_volumePointShadowFaceRuns.emplace_back();
-        }
-
-        std::vector<DrawRun>& volumeRuns = m_volumePointShadowFaceRuns[m_pointShadowListCount];
-        std::vector<DrawRun>& runs = m_pointShadowFaceRuns[m_pointShadowListCount++];
-        runs.clear();
-
-        const Frustum faceFrustum = Frustum::fromViewProjection(viewProjection);
-
-        m_drawItems.clear();
-
-        for (const uint32_t slot : m_shadowCandidates)
-        {
-          addVisibleDrawItem(faceFrustum, slot, false, 0);
-        }
-
-        offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
-
-        // The face's far plane keeps the chunks it draws within the shadow range's cube
-        offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &faceFrustum,
-                                 { VolumeFilter::castsShadows, lightMask }, volumeRuns);
-      }
+      m_keptShadows.add(pointShadowKey(light.getPosition(), light.getEffectiveShadowRange(),
+                                       light.getLightViewProjectionMatrices(),
+                                       lightingManager.getShadowViewMask(LightType::pointLight, map), quality),
+                        casters, makeItem);
     }
-
-    return offset;
-  }
-
-  uint32_t Renderer3D::buildSpotShadowRuns(std::span<uint32_t> drawSlots,
-                                           uint32_t offset,
-                                           const LightingManager& lightingManager)
-  {
-    m_spotShadowCount = 0;
-
-    const ShadowQuality quality = lightingManager.getShadowQuality();
-
-    // The order LightingManager draws the lists in
-    const auto& spotLights = lightingManager.getShadowedSpotLights();
 
     for (size_t map = 0; map < spotLights.size(); ++map)
     {
-      const std::shared_ptr<SpotLight>& spotLight = spotLights[map];
-      const ViewMask lightMask = lightingManager.getShadowViewMask(LightType::spotLight, map);
+      const SpotLight& light = *spotLights[map];
 
-      if (m_spotShadowCount == m_spotShadowRuns.size())
-      {
-        m_spotShadowRuns.emplace_back();
-        m_volumeSpotShadowRuns.emplace_back();
-      }
+      m_keptShadows.add(spotShadowKey(light.getPosition(), light.getEffectiveShadowRange(),
+                                      light.getLightViewProjectionMatrix(), light.getConeAngle(),
+                                      lightingManager.getShadowViewMask(LightType::spotLight, map), quality),
+                        casters, makeItem);
+    }
 
-      std::vector<DrawRun>& volumeRuns = m_volumeSpotShadowRuns[m_spotShadowCount];
-      std::vector<DrawRun>& runs = m_spotShadowRuns[m_spotShadowCount++];
-      runs.clear();
+    return buildShadowVolumeRuns(drawSlots, m_keptShadows.finish());
+  }
 
-      // The matrix the shadow vertex shader multiplies by
-      const Frustum lightFrustum = Frustum::fromViewProjection(spotLight->getLightViewProjectionMatrix());
+  uint32_t Renderer3D::buildShadowVolumeRuns(std::span<uint32_t> drawSlots,
+                                             uint32_t offset)
+  {
+    const size_t pointLists = m_keptShadows.getPointLists().size();
+    const size_t spotLists = m_keptShadows.getSpotLists().size();
 
-      m_drawItems.clear();
+    // Never shrunk, so that their storage is reused
+    m_volumePointShadowFaceRuns.resize(std::max(m_volumePointShadowFaceRuns.size(), pointLists));
+    m_volumeSpotShadowRuns.resize(std::max(m_volumeSpotShadowRuns.size(), spotLists));
 
-      const glm::vec3 position = spotLight->getPosition();
-      const float texelPerDepth = spotShadowTexelPerDepth(spotLight->getConeAngle() * 2.0f,
-                                                          static_cast<float>(quality.spotMapSize));
+    // The point lights' faces, six a map, then the spot lights
+    for (size_t list = 0; list < pointLists + spotLists; ++list)
+    {
+      const bool point = list < pointLists;
+      const ShadowListKey& key = point ? m_keptShadows.getPointKey(list / 6)
+                                       : m_keptShadows.getSpotKey(list - pointLists);
+      std::vector<DrawRun>& runs = point ? m_volumePointShadowFaceRuns[list]
+                                         : m_volumeSpotShadowRuns[list - pointLists];
 
-      for (const uint32_t slot : m_slotsByModel)
-      {
-        if (castsInto(slot, lightMask) &&
-            !isSmallShadowCaster(m_slotBounds[slot], position, texelPerDepth, quality.minCasterTexels))
-        {
-          addVisibleDrawItem(lightFrustum, slot, false, 0);
-        }
-      }
+      // A point light face's far plane keeps the chunks it draws within the shadow range's cube
+      const Frustum frustum = Frustum::fromViewProjection(key.viewProjections[point ? list % 6 : 0]);
 
-      offset = buildDrawRuns(m_drawItems, drawSlots, offset, runs);
-
-      offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &lightFrustum,
-                               { VolumeFilter::castsShadows, lightMask }, volumeRuns);
+      offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &frustum,
+                               { VolumeFilter::castsShadows, key.lightMask }, runs);
     }
 
     return offset;
@@ -2603,8 +2536,7 @@ namespace vke {
   {
     clearViewLists();
 
-    m_pointShadowListCount = 0;
-    m_spotShadowCount = 0;
+    m_keptShadows.clear();
     m_pickRuns.clear();
     m_pickAlphaTestedRuns.clear();
     m_volumePickRuns.clear();

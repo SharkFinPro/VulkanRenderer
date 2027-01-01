@@ -2,6 +2,7 @@
 #define VKE_SLOTCHANGES_H
 
 #include "components/pipelines/implementations/common/PipelineTypes.h"
+#include "utilities/Bounds.h"
 #include "utilities/TransformHistory.h"
 #include <glm/mat4x4.hpp>
 #include <atomic>
@@ -38,6 +39,19 @@ namespace vke {
 
     bool operator==(const SlotContent&) const = default;
   };
+
+  // What computing a range of slots again changed of what lists kept between frames are built from
+  struct SlotNotes {
+    bool content = false;
+    bool bounds = false;
+  };
+
+  // Whether a slot's box is another than before; a NaN always is
+  [[nodiscard]] inline bool isAnotherBox(const AABB& before,
+                                         const AABB& after)
+  {
+    return before.min != after.min || before.max != after.max;
+  }
 
   class SlotChanges {
   public:
@@ -107,6 +121,26 @@ namespace vke {
       m_lastChange.store(m_frame, std::memory_order_relaxed);
     }
 
+    // Some slot's bounds changed this frame; from any thread. Apart from noteChange, as the candidate order does not
+    // depend on them and a moving scene keeps it.
+    void noteBoundsChange()
+    {
+      m_lastBoundsChange.store(m_frame, std::memory_order_relaxed);
+    }
+
+    void note(const SlotNotes notes)
+    {
+      if (notes.content)
+      {
+        noteChange();
+      }
+
+      if (notes.bounds)
+      {
+        noteBoundsChange();
+      }
+    }
+
     // The slot's previous model may differ. The copy written this frame counts as behind too: another slot of the same
     // object, ahead of this one, can bring its history to rest, and this one then rests while that copy holds the move.
     void noteMotion(const uint32_t slot)
@@ -160,6 +194,12 @@ namespace vke {
       return m_lastChange.load(std::memory_order_relaxed) > frame;
     }
 
+    // Whether noteBoundsChange was called after the frame
+    [[nodiscard]] bool boundsChangedSince(const uint64_t frame) const
+    {
+      return m_lastBoundsChange.load(std::memory_order_relaxed) > frame;
+    }
+
     [[nodiscard]] uint64_t getFrame() const { return m_frame; }
 
   private:
@@ -168,6 +208,7 @@ namespace vke {
     std::vector<uint64_t> m_movedAt;
     std::vector<SlotContent> m_contents;
     std::atomic<uint64_t> m_lastChange { 0 };
+    std::atomic<uint64_t> m_lastBoundsChange { 0 };
     uint64_t m_frame = 0;
   };
 

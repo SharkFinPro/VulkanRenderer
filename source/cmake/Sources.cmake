@@ -267,6 +267,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/renderingManager/renderer3D/Renderer3D.h
     components/renderingManager/renderer3D/SceneMembership.h
     components/renderingManager/renderer3D/SlotChanges.h
+    components/renderingManager/renderer3D/KeptShadowLists.h
     components/renderingManager/renderer3D/SlotVisits.h
     components/renderingManager/renderer3D/SubmittedObjects.cpp
     components/renderingManager/renderer3D/SubmittedObjects.h

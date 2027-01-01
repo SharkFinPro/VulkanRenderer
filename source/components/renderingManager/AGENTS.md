@@ -17,9 +17,10 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   follows.
 - A slot's entry, key and bounds, and a traced object's data, are recomputed only when changed: inputs beyond the
   object's setters go in `SlotState` (or `SlotFrame`, with no mark), `TracedState` or `Input::always`. Traced changes
-  must reach `TracedInputs`; what kept lists hold of a slot is `SlotContent`.
-- Views share the frame's per-frame buffers, so a uniform that depends on the camera is written per view by command
-  (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording, and any other
+  must reach `TracedInputs`; what kept lists hold of a slot is `SlotContent`, of a light `ShadowListKey`. Only
+  `KeptShadowLists` writes the front draw slots.
+- Views share the per-frame buffers, so a camera-dependent uniform is written per view by command
+  (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording; any other
   host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
   command buffer being recorded has bound; per-view sets belong to the view's `RenderTarget`. The particle sort
   (`ParticlePipeline::recordSort`) is per view the same way.
@@ -27,8 +28,7 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   made on first use too, is made in `prepareViewRecording`
   ([rendering.md](../../../docs/architecture/rendering.md#recording-views-on-several-threads)).
 - Per-frame GPU buffers are per frame in flight, grow-only and retired through the deferred destruction queue when
-  replaced. A descriptor set is rewritten only for the current frame (`DescriptorSet::updateDescriptorSet`), since
-  other frames' sets may still be in use.
+  replaced. Only the current frame's descriptor set is rewritten (`DescriptorSet::updateDescriptorSet`).
 - A new draw list is sorted so equal keys are adjacent (one `DrawRun` per key) and culled against its view.
   Scene-pass culling is opt-in: only pipelines listed in `cullsByBounds` (`Renderer3D.cpp`) are culled,
   never one that displaces or emits geometry (curtains, snake, crosses).
