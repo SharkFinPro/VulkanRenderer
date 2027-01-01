@@ -1,4 +1,5 @@
 #include "RigPose.h"
+#include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
@@ -263,6 +264,24 @@ namespace vke {
     resolveModelPose(bones, pose, pose);
 
     return pose;
+  }
+
+  BoneTransform turnFromRest(const BoneTransform& rest,
+                             const glm::quat turn)
+  {
+    BoneTransform local = rest;
+    local.rotation = glm::normalize(rest.rotation) * glm::normalize(turn);
+
+    return local;
+  }
+
+  float angleFromRest(const BoneTransform& rest,
+                      const BoneTransform& local)
+  {
+    const glm::quat turn = glm::conjugate(glm::normalize(rest.rotation)) * glm::normalize(local.rotation);
+
+    // Not acos(w), which loses small angles to rounding. A quaternion and its negation turn alike, hence abs.
+    return 2.0f * std::atan2(glm::length(glm::vec3(turn.x, turn.y, turn.z)), std::abs(turn.w));
   }
 
   void blendPoses(const std::span<const WeightedPose> poses,
