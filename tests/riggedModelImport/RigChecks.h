@@ -124,6 +124,7 @@ namespace rigTest {
   void checkPoses();
   void checkBlends();
   void checkRests();
+  void checkSkins();
 
 } // namespace rigTest
 

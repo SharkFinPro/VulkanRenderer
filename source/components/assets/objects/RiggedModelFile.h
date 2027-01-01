@@ -4,7 +4,9 @@
 #include "PackedModelCache.h"
 #include "utilities/Bounds.h"
 #include <glm/gtc/quaternion.hpp>
+#include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -50,6 +52,30 @@ namespace vke {
     AABB bounds;
     // UvDensity.h
     float uvDensitySquared = 0.0f;
+  };
+
+  // The joints that may move a vertex
+  inline constexpr size_t s_skinInfluences = 4;
+
+  // What a vertex's weights add up to
+  inline constexpr uint16_t s_skinWeightOne = 65535;
+
+  // Which joints move a vertex, the strongest first. One without weight names a joint
+  // that is there.
+  struct SkinVertex {
+    std::array<uint16_t, s_skinInfluences> joints {};
+    std::array<uint16_t, s_skinInfluences> weights {};
+  };
+
+  static_assert(sizeof(SkinVertex) == 16);
+
+  // A bone that moves vertices of a skin. A bone has several where meshes were bound to it in different ways.
+  struct SkinJoint {
+    uint32_t bone = 0;
+    // Takes the skin's geometry into the bone's space
+    glm::mat4 inverseBind { 1.0f };
+    // In the bone's space, of the vertices it moves
+    AABB bounds;
   };
 
   struct RigClip {
