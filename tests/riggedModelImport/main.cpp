@@ -1,6 +1,6 @@
 // Headless checks of reading a model file as a skeleton with rigid parts: bones and their rest transforms, parts in
-// bone space, and what is warned of or refused. The arm file is in tests/assets/models and checked here;
-// FixtureChecks.cpp writes the other fixtures to a temp directory. No engine, no GPU: ctest runs this.
+// bone space, skinned meshes cut by joint, and what is warned of or refused. The arm files are in tests/assets/models
+// and checked here; FixtureChecks.cpp writes the other fixtures to a temp directory. No engine, no GPU: ctest runs this.
 #include "RigChecks.h"
 #include "source/components/assets/objects/ModelImport.h"
 #include <glm/trigonometric.hpp>
@@ -153,6 +153,56 @@ namespace {
     check(turned.parts.size() == 2 && hasPositions(turned.parts[0], s_upperQuad), "orientation: parts stay");
   }
 
+  void checkSkinnedArm()
+  {
+    const auto file = readRig(assetPath("rig_arm_skinned.gltf"));
+
+    check(hasBones(file, { "arm", "upperArm", "forearm", "skin" }, { -1, 0, 1, 0 }), "skinned: bones");
+
+    if (file.bones.size() != 4)
+    {
+      return;
+    }
+
+    checkArmRests(file, 1, "skinned");
+    checkArmParts(file, 1, "skinned");
+    check(file.warnings.empty(), "skinned: no warnings");
+  }
+
+  void checkBlendedArm()
+  {
+    const auto file = readRig(assetPath("rig_arm_blended.gltf"));
+
+    check(file.warnings == std::vector<std::string> {
+      "mesh \"arm\": 3 vertices have more than one joint and will show gaps at joints until skinned meshes are supported"
+    }, "blended: one warning with the count");
+
+    if (file.parts.size() != 2 || file.parts[1].geometry->vertices.size() != 6)
+    {
+      check(false, "blended: the spanning triangle adds two vertices to the forearm");
+      return;
+    }
+
+    const vke::RigPart& upper = file.parts[0];
+    const vke::RigPart& fore = file.parts[1];
+
+    // Two of its vertices are the upper arm's, which the first is not
+    check(fore.geometry->indices == std::vector<uint32_t> { 0, 1, 2, 0, 2, 3, 0, 4, 5 },
+          "blended: the spanning triangle goes with its first vertex");
+    check(hasPositions(upper, s_upperQuad) && upper.geometry->indices.size() == 6, "blended: the upper arm keeps its own");
+
+    const auto& vertices = fore.geometry->vertices;
+
+    for (size_t i = 0; i < s_foreQuad.size(); ++i)
+    {
+      check(isNear(vertices[i].pos, s_foreQuad[i]), "blended: the forearm's own vertices");
+    }
+
+    check(isNear(pointInWorld(file, fore.bone, vertices[4].pos), pointInWorld(file, upper.bone, s_upperQuad[2])) &&
+          isNear(pointInWorld(file, fore.bone, vertices[5].pos), pointInWorld(file, upper.bone, s_upperQuad[1])),
+          "blended: the other joint's vertices are in the forearm's space");
+  }
+
 } // namespace
 
 int main()
@@ -167,6 +217,8 @@ int main()
   {
     checkArm();
     checkOrientation();
+    checkSkinnedArm();
+    checkBlendedArm();
     checkFixtureFiles(directory);
   }
   catch (const std::exception& e)
