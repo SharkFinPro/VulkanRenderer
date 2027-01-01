@@ -547,7 +547,7 @@ namespace {
     const auto lightingManager = renderer.getLightingManager();
 
     return {
-      lightingManager->createPointLight({ 0, 4.0f, 0 }, { 1.0f, 1.0f, 1.0f }, 0.003f, 0.32f, 0.15f),
+      lightingManager->createPointLight({ 0, 4.0f, 0 }, { 1.0f, 1.0f, 1.0f }, 0.003f, 0.4f, 0.4f),
       lightingManager->createPointLight({ 0, 2.0f, -4.0f }, { 1.0f, 0.9f, 0.8f }, 0, 0.37f, 0.1f)
     };
   }

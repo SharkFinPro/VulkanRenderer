@@ -132,10 +132,10 @@ namespace {
 
     return {
       lightingManager->createPointLight({ 0, -3.5f, 0 }, { 1.0f, 1.0f, 1.0f }, 0.003f, 0.43f, 1.1f),
-      lightingManager->createPointLight({ 5.0f, -3.5f, 5.0f }, { 1.0f, 1.0f, 0 }, 0, 0.16f, 0.7f),
+      lightingManager->createPointLight({ 5.0f, -3.5f, 5.0f }, { 1.0f, 1.0f, 0 }, 0, 0.4f, 0.9f),
       lightingManager->createPointLight({ -5.0f, -3.5f, -5.0f }, { 0.55f, 0.6f, 1.0f }, 0, 0.42f, 1.05f),
       lightingManager->createPointLight({ 5.0f, -3.5f, -5.0f }, { 0, 1.0f, 0 }, 0, 0.55f, 1.25f),
-      lightingManager->createPointLight({ -5.0f, -3.5f, 5.0f }, { 1.0f, 0.55f, 1.0f }, 0, 0.17f, 0.74f)
+      lightingManager->createPointLight({ -5.0f, -3.5f, 5.0f }, { 1.0f, 0.55f, 1.0f }, 0, 0.3f, 0.9f)
     };
   }
 

@@ -169,15 +169,15 @@ void createLights(const vke::VulkanEngine& renderer,
                   const float offset,
                   const float range)
 {
-  lights.push_back(renderer.getLightingManager()->createPointLight({offset, 1.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.003f, 0.21f, 0.78f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({offset, 1.5f, 0}, {1.0f, 1.0f, 1.0f}, 0.003f, 0.42f, 0.78f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({offset + 5.0f, 1.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.155f, 0.68f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({offset + 5.0f, 1.5f, 5.0f}, {1.0f, 1.0f, 0}, 0, 0.35f, 0.68f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({offset - 5.0f, 1.5f, -5.0f}, {0.63f, 0.63f, 1.0f}, 0, 0.2f, 0.68f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({offset - 5.0f, 1.5f, -5.0f}, {0.63f, 0.63f, 1.0f}, 0, 0.35f, 0.68f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({offset + 5.0f, 1.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.215f, 0.82f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({offset + 5.0f, 1.5f, -5.0f}, {0, 1.0f, 0}, 0, 0.45f, 0.82f));
 
-  lights.push_back(renderer.getLightingManager()->createPointLight({offset - 5.0f, 1.5f, 5.0f}, {1.0f, 0.6f, 1.0f}, 0, 0.18f, 0.74f));
+  lights.push_back(renderer.getLightingManager()->createPointLight({offset - 5.0f, 1.5f, 5.0f}, {1.0f, 0.6f, 1.0f}, 0, 0.38f, 0.74f));
 
   for (const auto& light : lights)
   {
