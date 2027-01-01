@@ -34,6 +34,8 @@ destruction.
   files at once on threads of its own (each read has its own Assimp importer), then pass each to
   `AssetManager::loadModel(ModelFile)` on the frame thread. `loadModel(path)` does both. A `ModelFile` built by
   hand is validated as `createModel`'s input is.
+- `modelFileHasRig` (`objects/RiggedModelFile.h`, engine-independent, `riggedModelImport` check) says whether a file has
+  animations or a skinned mesh, which `importModel` flattens.
 - A `Model`'s vertices and indices are copied from one staging buffer in one submission, which also builds the BLAS on a
   device that ray traces, and whose barrier covers every later reader: draws, builds and the hit shaders, which read
   the buffers through `getVertexBufferAddress` and `getIndexBufferAddress`. A second submission copies the BLAS into one
