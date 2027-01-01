@@ -336,7 +336,10 @@ values the display takes. It is the older look, kept for one release.
 
 A scene tuned for `display` looks washed out in `linear`, since its light intensities are linear factors there. An
 ambient intensity `a` and a full light `a + d` that showed those values on white show them again as
-`linearFromSrgb(a)` and `linearFromSrgb(a + d)`: 0.1 becomes 0.01, 0.2 becomes 0.033 and 0.5 becomes 0.21.
+`linearFromSrgb(a)` and `linearFromSrgb(a + d)`: 0.1 becomes 0.01, 0.2 becomes 0.033 and 0.5 becomes 0.21. That holds
+only where the light shines head on. A slanted surface dims with the cosine in linear light, which shows brighter than the
+same cosine did in `display`, so a scene of slanted or distant surfaces wants less diffuse: matched to how one surface
+looked, at cosine times attenuation `c`, it is `(linearFromSrgb(a + d * c) - linearFromSrgb(a)) / c`.
 
 | Input | In the `linear` space |
 |-------|-----------------------|
@@ -353,6 +356,9 @@ ambient intensity `a` and a full light `a + d` that showed those values on white
 | exposure, the bloom's threshold, knee and intensity | linear: used as given |
 | every alpha, of textures and colors | linear: used as given |
 
+- A mix between two authored colors (the sky's gradient, a particle's color keys, a cloud over the sky) is made in
+  display values and converted once (`mixAsDisplayed`, `sceneColorPastWhite`): mixed after the conversion, the colors
+  between the two come out paler than authored. Only light is summed and blended in linear light.
 - A color above 1 is a display color times a brightness, its largest component: it keeps its hue and grows linearly.
 - Blending is linear too, so translucent 2D shapes, text edges, lines and particles look different than in `display`.
 - C++ converts what it packs (`sceneColor`); shaders use `common/SceneColor.glsl`, whose constant every pipeline sets
