@@ -12,7 +12,9 @@ add_executable(${PROJECT_NAME}
   Pressure.cpp
   Reclaim.cpp
   Simulation.cpp
+  SlotDemands.cpp
   ${ENGINE_SOURCES}/components/assets/residency/ResidencyPlanner.cpp
+  ${ENGINE_SOURCES}/utilities/Frustum.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE ${ENGINE_SOURCES})

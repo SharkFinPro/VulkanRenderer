@@ -401,8 +401,11 @@ neighboring pixels, over all uses of a texture in a frame:
 - Each assumption errs toward the sharper level, by one or two levels for a typical model: a texture one level below
   its demand usually looks the same. The `textureResidency` headless test compares the formula with what an anisotropic
   sampler picks for random planes.
-- `Renderer3D` notes it on `Texture::getDemand()` while it writes the object table: a comparison per texture, without a
-  lookup or an allocation, and not at all in frames where the manager has nothing to decide (`beginDemand`).
+- `Renderer3D` notes it on `Texture::getDemand()` after it writes the object table, and not at all in frames where the
+  manager has nothing to decide (`beginDemand`). What a slot's demand takes from its object alone is kept with the slot
+  and computed with it (`SlotDemand.h`), so the walk reads arrays only, on the `JobPool`'s free workers and the frame
+  thread. The frame thread then notes each run of slots that share a material once, with the run's least distance.
+  Both textures of a run are noted at its end, so the two may reach the planner's list in the other order.
 - What the application does not draw demands nothing. One that culls objects itself has their textures fall to the floor
   when memory is short, and should pin or preload those that come into view at once.
 - A model whose bounds contain the camera, such as a landscape in one piece, counts as at no distance from it, so its

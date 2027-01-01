@@ -10,6 +10,9 @@ void check(bool condition,
 // What the draws need of a texture: TextureDemand.h and UvDensity.h
 void checkDemand();
 
+// The same over the slots of a frame at once: SlotDemand.h
+void checkSlotDemands();
+
 // What the planner makes of it, on a device that is only simulated: ResidencyPlanner.h
 void checkPlanner();
 
