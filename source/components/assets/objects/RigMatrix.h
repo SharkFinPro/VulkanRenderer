@@ -8,7 +8,7 @@
 #include <glm/vec3.hpp>
 #include <cmath>
 
-// The matrices of a file's nodes and joints, for the readers of rigged models
+// The matrices of nodes and joints, for reading rigged models and for skinning
 
 namespace vke {
 

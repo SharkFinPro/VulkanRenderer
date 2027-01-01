@@ -60,7 +60,7 @@ namespace vke {
   // What a vertex's weights add up to
   inline constexpr uint16_t s_skinWeightOne = 65535;
 
-  // Which joints move a vertex, the strongest first. Shaders read it as four words. One without weight names a joint
+  // Which joints move a vertex, the strongest first. One without weight names a joint
   // that is there.
   struct SkinVertex {
     std::array<uint16_t, s_skinInfluences> joints {};

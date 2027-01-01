@@ -7,9 +7,9 @@
 #include <glm/vec4.hpp>
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <stdexcept>
+#include <string>
 
 namespace vke {
 
@@ -46,6 +46,19 @@ namespace vke {
       return count;
     }
 
+    void requireBones(const std::span<const SkinJoint> joints,
+                      const std::span<const BoneTransform> modelSpace,
+                      const char* call)
+    {
+      for (const SkinJoint& joint : joints)
+      {
+        if (joint.bone >= modelSpace.size())
+        {
+          throw std::invalid_argument(std::string(call) + ": no transform for a joint's bone");
+        }
+      }
+    }
+
   } // namespace
 
   SkinVertex packSkinVertex(const std::span<const SkinInfluence> influences)
@@ -67,12 +80,12 @@ namespace vke {
       total += influence.weight;
     }
 
-    // The strongest takes what rounding leaves, which is little beside it
+    // The others are rounded down and the strongest takes what is left, so that none comes out above it
     int32_t left = s_skinWeightOne;
 
     for (size_t i = 1; i < count; ++i)
     {
-      const auto weight = static_cast<uint16_t>(std::lround(strongest[i].weight / total * s_skinWeightOne));
+      const auto weight = static_cast<uint16_t>(strongest[i].weight / total * s_skinWeightOne);
       packed.joints[i] = weight > 0 ? static_cast<uint16_t>(strongest[i].joint) : uint16_t { 0 };
       packed.weights[i] = weight;
       left -= weight;
@@ -93,13 +106,7 @@ namespace vke {
       throw std::invalid_argument("resolveSkinMatrices: not one matrix for every joint");
     }
 
-    for (const SkinJoint& joint : joints)
-    {
-      if (joint.bone >= modelSpace.size())
-      {
-        throw std::invalid_argument("resolveSkinMatrices: no transform for a joint's bone");
-      }
-    }
+    requireBones(joints, modelSpace, "resolveSkinMatrices");
 
     for (size_t i = 0; i < joints.size(); ++i)
     {
@@ -128,6 +135,8 @@ namespace vke {
   AABB skinnedBounds(const std::span<const SkinJoint> joints,
                      const std::span<const BoneTransform> modelSpace)
   {
+    requireBones(joints, modelSpace, "skinnedBounds");
+
     AABB bounds;
 
     for (const SkinJoint& joint : joints)

@@ -63,8 +63,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/RiggedModel.h
     components/assets/objects/RiggedObject.cpp
     components/assets/objects/RiggedObject.h
-    components/assets/objects/RigPose.cpp
     components/assets/objects/RigMatrix.h
+    components/assets/objects/RigPose.cpp
     components/assets/objects/RigPose.h
     components/assets/objects/RigSkin.cpp
     components/assets/objects/RigSkin.h

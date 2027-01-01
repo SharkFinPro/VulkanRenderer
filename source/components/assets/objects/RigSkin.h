@@ -19,7 +19,8 @@ namespace vke {
   };
 
   // The strongest of the influences, the earlier of equal ones, scaled to add up to s_skinWeightOne exactly. Each is of
-  // another joint and has a finite weight above 0. Without any the vertex follows joint 0.
+  // another joint, below 65536 as a SkinVertex holds no more, and has a finite weight above 0. Without any the vertex
+  // follows joint 0.
   [[nodiscard]] SkinVertex packSkinVertex(std::span<const SkinInfluence> influences);
 
   // The matrix of each joint, which takes the skin's geometry to where the pose has it in model space. Throws
@@ -34,8 +35,8 @@ namespace vke {
                                   std::span<const glm::mat4> matrices);
 
   // A box in model space around every vertex in the pose, from the joints alone. Every blended vertex is between the
-  // places its joints would put it, so it may be larger than needed but not too small. There is a transform for each
-  // joint's bone.
+  // places its joints would put it, so it may be larger than needed but not too small. Throws
+  // std::invalid_argument unless there is a transform for each joint's bone.
   [[nodiscard]] AABB skinnedBounds(std::span<const SkinJoint> joints,
                                    std::span<const BoneTransform> modelSpace);
 

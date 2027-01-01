@@ -108,7 +108,7 @@ namespace {
 
   struct Blend {
     glm::vec3 position { 0.0f };
-    // How far off rounding may put it: three weights by half a step of 1 / 65535 each, which the strongest makes up
+    // How far off rounding may put it: three weights by up to a step of 1 / 65535 each, which the strongest makes up
     // for, times how far apart the bones would put the vertex, and floats' own rounding at that distance
     float error = 0.0f;
   };
@@ -134,7 +134,7 @@ namespace {
     }
 
     blend.position /= total;
-    blend.error = spread * 1.5f / 65535.0f + (size + 1.0f) * 1e-5f;
+    blend.error = spread * 3.0f / 65535.0f + (size + 1.0f) * 1e-5f;
 
     return blend;
   }
@@ -175,14 +175,15 @@ namespace {
           name + "the bounds are no larger");
   }
 
+  using Influences = std::vector<vke::SkinInfluence>;
+
+  uint32_t total(const vke::SkinVertex& skin)
+  {
+    return std::accumulate(skin.weights.begin(), skin.weights.end(), 0u);
+  }
+
   void checkPacking()
   {
-    using Influences = std::vector<vke::SkinInfluence>;
-
-    const auto total = [](const vke::SkinVertex& skin) {
-      return std::accumulate(skin.weights.begin(), skin.weights.end(), 0u);
-    };
-
     const vke::SkinVertex none = vke::packSkinVertex({});
     check(none.joints[0] == 0 && none.weights[0] == 65535 && total(none) == 65535, "packing: none follows joint 0");
 
@@ -194,10 +195,27 @@ namespace {
     check(std::abs(six.weights[2] / 65535.0 - 0.2 / 0.9) < 1e-4, "packing: scaled by what is kept");
 
     const vke::SkinVertex large = vke::packSkinVertex(Influences { { 1, 3e38f }, { 2, 3e38f }, { 3, 3e38f } });
-    check(total(large) == 65535 && large.weights[1] == 21845, "packing: a sum past a float's range");
+    check(total(large) == 65535 && std::abs(large.weights[1] - 21845) <= 1, "packing: a sum past a float's range");
 
     const vke::SkinVertex faint = vke::packSkinVertex(Influences { { 6, 1.0f }, { 8, 1e-9f } });
-    check(faint.weights[0] == 65535 && faint.weights[1] == 0, "packing: too faint to count");
+    check(faint.weights[0] == 65535 && faint.weights[1] == 0 && faint.joints[1] == 0, "packing: too faint to count");
+  }
+
+  void checkEqualWeights()
+  {
+    for (uint32_t count = 2; count <= 4; ++count)
+    {
+      Influences equal;
+
+      for (uint32_t i = 0; i < count; ++i)
+      {
+        equal.push_back({ .joint = i + 1, .weight = 1.0f });
+      }
+
+      const vke::SkinVertex even = vke::packSkinVertex(equal);
+      check(total(even) == 65535 && std::ranges::is_sorted(even.weights, std::greater {}) && even.joints[0] == 1 &&
+            even.weights[count - 1] > 0, "packing: " + std::to_string(count) + " equal ones, the first the strongest");
+    }
   }
 
   // A transform that stretches one axis tilts a slope's normal the other way
@@ -231,6 +249,9 @@ namespace {
     check(throwsError<std::invalid_argument>([&] {
       vke::resolveSkinMatrices(joints, std::span(pose).first(1), matrices);
     }, "joint's bone"), "skin matrices: a bone without a transform is refused");
+    check(throwsError<std::invalid_argument>([&] { (void)vke::skinnedBounds(joints, std::span(pose).first(1)); },
+                                             "skinnedBounds: no transform"),
+          "skinned bounds: a bone without a transform is refused");
   }
 
 } // namespace
@@ -244,6 +265,7 @@ namespace rigTest {
     checkPosedVertices(12, 4);
     checkPosedVertices(200, 4);
     checkPacking();
+    checkEqualWeights();
     checkStretchedNormal();
     checkMatrixArguments();
   }
