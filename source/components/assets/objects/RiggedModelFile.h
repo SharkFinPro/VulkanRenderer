@@ -129,7 +129,7 @@ namespace vke {
     std::optional<RigSkin> skin;
     // The file's animations, in its order
     std::vector<RigClip> clips;
-    // What of the file is not kept as it is
+    // What of the file is not kept as it is, and what of its skins will look wrong once posed (RigDefects.h)
     std::vector<std::string> warnings;
   };
 

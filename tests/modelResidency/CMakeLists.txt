@@ -28,6 +28,7 @@ add_executable(${PROJECT_NAME}
   ${ASSETS_SOURCES}/objects/ModelSource.cpp
   ${ASSETS_SOURCES}/objects/PackedModelCache.cpp
   ${ASSETS_SOURCES}/objects/RigClipReader.cpp
+  ${ASSETS_SOURCES}/objects/RigDefects.cpp
   ${ASSETS_SOURCES}/objects/RiggedModelFile.cpp
   ${ASSETS_SOURCES}/objects/RigPose.cpp
   ${ASSETS_SOURCES}/objects/RigSkin.cpp

@@ -43,7 +43,12 @@ destruction.
   into parts: each triangle goes whole to the strongest joint of its first vertex, so blended joints show gaps. Joints
   are found by node name, the first of a repeated one; an unnamed node is named by its place in the file. What is not
   kept as it is (non-uniform scale or shear, blended or missing weights, a repeated name, a skinned mesh on several
-  nodes) is listed in `warnings`. A file with more than `maxRigBones` (256) nodes, or a joint outside the scene, throws
+  nodes) is listed in `warnings`. So are the defects of a skin that show only once it is posed (`objects/RigDefects.h`):
+  vertices of more than four joints, weights that do not add up to 1, a split vertex whose copies are weighted
+  differently, triangles between vertices that share no joint, and an inverse bind matrix that flattens. None is
+  refused. Vertices are compared within one primitive, so a tear between two of them is not found.
+  `AssetManager::loadRiggedModel` says the warnings on `std::cerr`.
+  A file with more than `maxRigBones` (256) nodes, or a joint outside the scene, throws
   `std::runtime_error`. The `riggedModelImport` check covers it.
 - `objects/RigPose.h` (engine-independent, same check) is the math of poses: `resolveModelPose` puts bones relative to
   their parents into model space, `rigPartFile` gives one part of a rigged model file as a `ModelFile`, and
@@ -66,7 +71,7 @@ destruction.
   `RiggedModelFile::skin` (`objects/RigSkinReader.h`): a geometry, its `SkinVertex`es and its joints, which meshes of
   one skin share. Each mesh is moved to where the rest pose has it in model space and its inverse bind matrices take
   that back, so meshes bound in other units merge, and bounds, texture density and the errors of levels are in the units
-  that are drawn. More than four joints a vertex are warned of, and rigid meshes stay parts. Nothing draws a skin yet, so
+  that are drawn. Its defects are warned of as when it is cut, and rigid meshes stay parts. Nothing draws a skin yet, so
   `loadRiggedModel` refuses such a file.
 - `AssetManager::loadRiggedModel` uploads each part as a `Model` of its own (`objects/RiggedModel.h`), and
   `loadRiggedObject` places one (`objects/RiggedObject.h`): a `RenderObject` per part, all of one material, which the

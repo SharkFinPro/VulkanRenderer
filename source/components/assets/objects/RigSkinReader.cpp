@@ -1,6 +1,7 @@
 #include "RigSkinReader.h"
 #include "ModelFile.h"
 #include "ModelImport.h"
+#include "RigDefects.h"
 #include "RigMatrix.h"
 #include "RigPose.h"
 #include "RigSkin.h"
@@ -84,8 +85,6 @@ namespace {
     // Their joints are the mesh's
     std::vector<vke::SkinVertex> vertices;
     size_t unweighted = 0;
-    // How many have more joints than are kept
-    size_t reduced = 0;
   };
 
   [[nodiscard]] MeshSkin packWeights(const aiMesh* mesh)
@@ -106,7 +105,6 @@ namespace {
       }
 
       skin.unweighted += influences.empty() ? 1 : 0;
-      skin.reduced += influences.size() > vke::s_skinInfluences ? 1 : 0;
       skin.vertices.push_back(vke::packSkinVertex(influences));
     }
 
@@ -117,18 +115,13 @@ namespace {
                      const MeshSkin& skin,
                      std::vector<std::string>& warnings)
   {
-    const std::string name = "mesh \"" + std::string(mesh->mName.C_Str()) + "\": ";
-
     if (skin.unweighted > 0)
     {
-      warnings.push_back(name + std::to_string(skin.unweighted) + " vertices have no joint and follow the first one");
+      warnings.push_back("mesh \"" + std::string(mesh->mName.C_Str()) + "\": " + std::to_string(skin.unweighted) +
+                         " vertices have no joint and follow the first one");
     }
 
-    if (skin.reduced > 0)
-    {
-      warnings.push_back(name + std::to_string(skin.reduced) + " vertices have more than " +
-                         std::to_string(vke::s_skinInfluences) + " joints, of which the strongest are kept");
-    }
+    vke::describeSkinDefects(*mesh, warnings);
   }
 
   // Whether each of the mesh's joints has a vertex
