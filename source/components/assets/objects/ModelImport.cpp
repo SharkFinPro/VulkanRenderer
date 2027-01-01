@@ -39,26 +39,7 @@ namespace {
   {
     for (unsigned int i = 0; i < mesh->mNumVertices; i++)
     {
-      vke::Vertex vertex {
-        .pos = {
-          mesh->mVertices[i].x,
-          mesh->mVertices[i].y,
-          mesh->mVertices[i].z
-        },
-        .normal = { 0.0f, 1.0f, 0.0f },
-        .texCoord = { 0.0f, 0.0f }
-      };
-
-      if (mesh->HasNormals())
-      {
-        vertex.normal = { mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z };
-      }
-
-      if (mesh->HasTextureCoords(0))
-      {
-        vertex.texCoord = { mesh->mTextureCoords[0][i].x, mesh->mTextureCoords[0][i].y };
-      }
-
+      vke::Vertex vertex = vke::readMeshVertex(mesh, i);
       vertex.pos = orientationMatrix * glm::vec4(vertex.pos, 1.0f);
       vertex.normal = orientationMatrix * glm::vec4(vertex.normal, 1.0f);
 
@@ -86,36 +67,6 @@ namespace {
     }
   }
 
-  [[nodiscard]] bool isDoubleSided(const aiScene* scene,
-                                   const aiMesh* mesh)
-  {
-    int twoSided = 0;
-
-    return mesh->mMaterialIndex < scene->mNumMaterials &&
-           scene->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_TWOSIDED, twoSided) == aiReturn_SUCCESS &&
-           twoSided != 0;
-  }
-
-  // 0 unless the mesh's material is alpha masked
-  [[nodiscard]] float maskCutoff(const aiScene* scene,
-                                 const aiMesh* mesh)
-  {
-    aiString mode;
-
-    if (mesh->mMaterialIndex >= scene->mNumMaterials ||
-        scene->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_GLTF_ALPHAMODE, mode) != aiReturn_SUCCESS ||
-        std::string_view(mode.C_Str()) != "MASK")
-    {
-      return 0.0f;
-    }
-
-    // glTF's default
-    float cutoff = 0.5f;
-    static_cast<void>(scene->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_GLTF_ALPHACUTOFF, cutoff));
-
-    return std::isfinite(cutoff) && cutoff > 0.0f ? cutoff : 0.0f;
-  }
-
   [[noreturn]] void throwImportError(const Assimp::Importer& importer,
                                      const std::string& path)
   {
@@ -125,6 +76,9 @@ namespace {
 } // namespace
 
 namespace vke {
+
+  const unsigned int sharedModelPostProcessing = aiProcess_Triangulate | aiProcess_GenSmoothNormals |
+                                                 aiProcess_FlipUVs | aiProcess_SortByPType;
 
   const aiScene* readModelScene(Assimp::Importer& importer,
                                 const std::string& path,
@@ -146,6 +100,61 @@ namespace vke {
     return scene;
   }
 
+  Vertex readMeshVertex(const aiMesh* mesh,
+                        const unsigned int index)
+  {
+    Vertex vertex {
+      .pos = {
+        mesh->mVertices[index].x,
+        mesh->mVertices[index].y,
+        mesh->mVertices[index].z
+      },
+      .normal = { 0.0f, 1.0f, 0.0f },
+      .texCoord = { 0.0f, 0.0f }
+    };
+
+    if (mesh->HasNormals())
+    {
+      vertex.normal = { mesh->mNormals[index].x, mesh->mNormals[index].y, mesh->mNormals[index].z };
+    }
+
+    if (mesh->HasTextureCoords(0))
+    {
+      vertex.texCoord = { mesh->mTextureCoords[0][index].x, mesh->mTextureCoords[0][index].y };
+    }
+
+    return vertex;
+  }
+
+  bool isDoubleSided(const aiScene* scene,
+                     const aiMesh* mesh)
+  {
+    int twoSided = 0;
+
+    return mesh->mMaterialIndex < scene->mNumMaterials &&
+           scene->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_TWOSIDED, twoSided) == aiReturn_SUCCESS &&
+           twoSided != 0;
+  }
+
+  float maskCutoff(const aiScene* scene,
+                   const aiMesh* mesh)
+  {
+    aiString mode;
+
+    if (mesh->mMaterialIndex >= scene->mNumMaterials ||
+        scene->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_GLTF_ALPHAMODE, mode) != aiReturn_SUCCESS ||
+        std::string_view(mode.C_Str()) != "MASK")
+    {
+      return 0.0f;
+    }
+
+    // glTF's default
+    float cutoff = 0.5f;
+    static_cast<void>(scene->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_GLTF_ALPHACUTOFF, cutoff));
+
+    return std::isfinite(cutoff) && cutoff > 0.0f ? cutoff : 0.0f;
+  }
+
   std::string absoluteModelPath(const std::string& path)
   {
     try
@@ -164,10 +173,8 @@ namespace vke {
                             const glm::quat orientation)
   {
     Assimp::Importer importer;
-
-    constexpr auto sceneFlags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs |
-                                aiProcess_CalcTangentSpace | aiProcess_PreTransformVertices | aiProcess_SortByPType;
-    const aiScene* scene = readModelScene(importer, path, sceneFlags);
+    const aiScene* scene = readModelScene(importer, path,
+      sharedModelPostProcessing | aiProcess_CalcTangentSpace | aiProcess_PreTransformVertices);
 
     if (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE)
     {

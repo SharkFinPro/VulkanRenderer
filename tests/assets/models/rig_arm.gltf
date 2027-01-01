@@ -1,0 +1,34 @@
+{
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [
+    {"nodes": [0]}
+  ],
+  "nodes": [
+    {"name": "upperArm", "translation": [1.0, 2.0, 3.0], "rotation": [0.0, 0.0, 0.7071067811865476, 0.7071067811865476], "scale": [2.0, 2.0, 2.0], "children": [1], "mesh": 0},
+    {"name": "forearm", "translation": [2.0, 0.0, 0.0], "rotation": [0.3826834323650898, 0.0, 0.0, 0.9238795325112867], "scale": [0.5, 0.5, 0.5], "mesh": 1}
+  ],
+  "meshes": [
+    {"name": "upper", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2}]},
+    {"name": "fore", "primitives": [{"attributes": {"POSITION": 3, "NORMAL": 4}, "indices": 5}]}
+  ],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3", "min": [0.0, -0.10000000149011612, 0.0], "max": [1.0, 0.10000000149011612, 0.0]},
+    {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC3"},
+    {"bufferView": 2, "componentType": 5123, "count": 6, "type": "SCALAR"},
+    {"bufferView": 3, "componentType": 5126, "count": 4, "type": "VEC3", "min": [0.0, -0.20000000298023224, 0.0], "max": [1.5, 0.20000000298023224, 0.0]},
+    {"bufferView": 4, "componentType": 5126, "count": 4, "type": "VEC3"},
+    {"bufferView": 5, "componentType": 5123, "count": 6, "type": "SCALAR"}
+  ],
+  "bufferViews": [
+    {"buffer": 0, "byteOffset": 0, "byteLength": 48},
+    {"buffer": 0, "byteOffset": 48, "byteLength": 48},
+    {"buffer": 0, "byteOffset": 96, "byteLength": 12},
+    {"buffer": 0, "byteOffset": 108, "byteLength": 48},
+    {"buffer": 0, "byteOffset": 156, "byteLength": 48},
+    {"buffer": 0, "byteOffset": 204, "byteLength": 12}
+  ],
+  "buffers": [
+    {"uri": "data:application/octet-stream;base64,AAAAAM3MzL0AAAAAAACAP83MzL0AAAAAAACAP83MzD0AAAAAAAAAAM3MzD0AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAABAAIAAAACAAMAAAAAAM3MTL4AAAAAAADAP83MTL4AAAAAAADAP83MTD4AAAAAAAAAAM3MTD4AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAABAAIAAAACAAMA", "byteLength": 216}
+  ]
+}

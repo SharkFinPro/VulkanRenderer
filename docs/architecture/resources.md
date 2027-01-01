@@ -34,8 +34,14 @@ destruction.
   files at once on threads of its own (each read has its own Assimp importer), then pass each to
   `AssetManager::loadModel(ModelFile)` on the frame thread. `loadModel(path)` does both. A `ModelFile` built by
   hand is validated as `createModel`'s input is.
-- `modelFileHasRig` (`objects/RiggedModelFile.h`, engine-independent, `riggedModelImport` check) says whether a file has
-  animations or a skinned mesh, which `importModel` flattens.
+- `readRiggedModelFile` (`objects/RiggedModelFile.h`, engine-independent) reads a file as a skeleton with rigid parts
+  instead, and `modelFileHasRig` says whether a file has animations or a skinned mesh. Every node is a bone, depth first
+  and so after its parent, with its rest as a rotation, a translation and one scale, negative for a mirror; the
+  orientation is part of the root's. The meshes of a bone merge into one part, in the bone's space. An unnamed
+  node is named by its place in the file. What is not kept as it is (non-uniform scale or shear, a repeated name, a
+  skinned mesh, which moves with its node) is listed in `warnings`. A file with more than `maxRigBones` (256) nodes
+  throws `std::runtime_error`. Animations are not read. The `riggedModelImport` check covers it; nothing in the engine
+  draws it.
 - A `Model`'s vertices and indices are copied from one staging buffer in one submission, which also builds the BLAS on a
   device that ray traces, and whose barrier covers every later reader: draws, builds and the hit shaders, which read
   the buffers through `getVertexBufferAddress` and `getIndexBufferAddress`. A second submission copies the BLAS into one
