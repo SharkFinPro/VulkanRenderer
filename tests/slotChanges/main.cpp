@@ -114,6 +114,31 @@ namespace {
     check(changes.isInScene(0), "the slot's scene membership");
   }
 
+  void checkBoundsNotes()
+  {
+    vke::SlotChanges changes;
+    changes.beginFrame(1);
+    changes.beginFrame(1);
+
+    changes.note({});
+    check(!changes.changedSince(1) && !changes.boundsChangedSince(1), "nothing noted");
+    changes.note({ .bounds = true });
+    check(!changes.changedSince(1) && changes.boundsChangedSince(1), "bounds are noted apart from content");
+    check(!changes.boundsChangedSince(changes.getFrame()), "what was noted in a frame is not since it");
+    changes.beginFrame(1);
+    changes.note({ .content = true });
+    check(changes.changedSince(2) && !changes.boundsChangedSince(2), "content is noted apart from bounds");
+
+    const vke::AABB box { glm::vec3(0.0f), glm::vec3(1.0f) };
+    vke::AABB other = box;
+    check(!vke::isAnotherBox(box, other) && !vke::isAnotherBox({}, {}), "an equal box is no other one");
+    other.max.y = 2.0f;
+    check(vke::isAnotherBox(box, other), "a larger box is another one");
+    other = box;
+    other.min.z = std::numeric_limits<float>::quiet_NaN();
+    check(vke::isAnotherBox(box, other) && vke::isAnotherBox(other, other), "a NaN always is another box");
+  }
+
   void checkContent()
   {
     vke::SlotChanges changes;
@@ -1279,6 +1304,7 @@ int main()
   checkRevision();
   checkWatermarks();
   checkContent();
+  checkBoundsNotes();
   checkMarks();
   checkMarkedRevision();
   checkGrowingBesideADroppedObject();

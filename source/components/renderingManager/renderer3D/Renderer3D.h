@@ -12,6 +12,7 @@
 #include "SubmittedObjects.h"
 #include "TracedInputs.h"
 #include "RayQueryShading.h"
+#include "KeptShadowLists.h"
 #include "SlotChanges.h"
 #include "SlotVisits.h"
 #include "components/assets/particleSystems/ParticleSystemSubmission.h"
@@ -562,26 +563,13 @@ namespace vke {
 
     std::vector<ViewDrawLists> m_viewLists;
 
-    // Six lists per point light with a shadow map (one per cube face, in face order) in the order of
-    // getShadowedPointLights, and the volume surface lists of the same faces by the same index. Only the first
-    // m_pointShadowListCount are current; the rest are kept so that their storage is reused.
-    std::vector<std::vector<DrawRun>> m_pointShadowFaceRuns;
+    // The object lists of the point and spot light shadow maps, and their volume surface lists by the same index, which
+    // are built every frame
+    KeptShadowLists m_keptShadows;
     std::vector<std::vector<DrawRun>> m_volumePointShadowFaceRuns;
-    size_t m_pointShadowListCount = 0;
-
-    // Scratch: the slots within the current point light's shadow range
-    std::vector<uint32_t> m_shadowCandidates;
-
-    // Per scene entry slot, the views its object is drawn in; only filled while a light leaves a view out
-    std::vector<ViewMask> m_casterViewMasks;
-
-    // One list per spot light with a shadow map, in the order of getShadowedSpotLights. Only the first
-    // m_spotShadowCount are current; the rest are kept so that their storage is reused.
-    std::vector<std::vector<DrawRun>> m_spotShadowRuns;
-    size_t m_spotShadowCount = 0;
-
-    // The volume surface lists of the same spot lights, by the same index; kept in step with m_spotShadowRuns
     std::vector<std::vector<DrawRun>> m_volumeSpotShadowRuns;
+
+    CasterViewMasks m_casterViewMasks;
 
     // Scratch reused by every list build
     std::vector<DrawItem> m_drawItems;
@@ -922,14 +910,16 @@ namespace vke {
                          const TableCopy& copy);
 
     // One of them, which touches its object and its own slot alone, so slots of different objects are written at once.
-    // Returns whether the lists kept between frames hold something else of it (SlotChanges::noteChange).
-    [[nodiscard]] bool writeSubmissionSlot(uint32_t slot,
-                                           const TableCopy& copy);
+    // Adds to notes what the lists kept between frames hold of it that changed (SlotChanges::note).
+    void writeSubmissionSlot(uint32_t slot,
+                             const TableCopy& copy,
+                             SlotNotes& notes);
 
-    // Computes a slot's cutout, key, bounds, flags and level scale again; returns what writeSubmissionSlot does
-    [[nodiscard]] bool recomputeSlot(uint32_t slot,
-                                     const RenderObject& object,
-                                     const SlotState& state);
+    // Computes a slot's cutout, key, bounds, flags and level scale again; adds to notes what changed
+    void recomputeSlot(uint32_t slot,
+                       const RenderObject& object,
+                       const SlotState& state,
+                       SlotNotes& notes);
 
     // Tells m_tracedInputs of a slot whose traced data may differ, before SlotChanges forgets what it was
     void noteTracedSlot(uint32_t slot,
@@ -1024,24 +1014,21 @@ namespace vke {
 
     // Fills the draw slots with every pass's runs, each list at the offset the previous one ended at. Returns the
     // number of slots written.
-    [[nodiscard]] uint32_t buildDrawLists(std::span<uint32_t> drawSlots,
+    [[nodiscard]] uint32_t buildDrawLists(uint32_t currentFrame,
                                           std::span<const RenderInfo> views,
                                           size_t pickingView,
                                           const LightingManager& lightingManager,
                                           bool rayTraced);
 
-    // The point and spot light lists, shared by every view
+    // The point and spot light lists, shared by every view, from the start of the frame's draw slots: the objects' (kept
+    // between frames), then the volume surfaces'
     [[nodiscard]] uint32_t buildShadowRuns(std::span<uint32_t> drawSlots,
-                                           uint32_t offset,
+                                           uint32_t currentFrame,
                                            const LightingManager& lightingManager);
 
-    [[nodiscard]] uint32_t buildPointShadowRuns(std::span<uint32_t> drawSlots,
-                                                uint32_t offset,
-                                                const LightingManager& lightingManager);
-
-    [[nodiscard]] uint32_t buildSpotShadowRuns(std::span<uint32_t> drawSlots,
-                                               uint32_t offset,
-                                               const LightingManager& lightingManager);
+    // The volume surface lists of the maps m_keptShadows holds, from offset
+    [[nodiscard]] uint32_t buildShadowVolumeRuns(std::span<uint32_t> drawSlots,
+                                                 uint32_t offset);
 
     // The world box of everything that shadows a light of this mask, which its cascades' depth ranges reach back to
     [[nodiscard]] AABB computeCasterBounds(ViewMask lightMask = {}) const;

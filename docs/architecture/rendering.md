@@ -729,7 +729,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   storage buffers are `MappedStorageBuffer`s, as the light buffers are.
 - `Renderer3D::updateSceneData` writes all of them once per frame before the first pass, since a buffer can't be
   replaced once commands using the set are recorded. The camera and [sky](#sky) uniforms are the exception: they
-  hold the current view's, recorded by command per view.
+  hold the current view's, recorded by command per view. The draw slots of the
+  [kept shadow lists](#draw-lists-sorting-and-culling) are written only where the frame's buffer lacks them.
 - The table is write-combined memory, so nothing reads an entry back.
 - A render submission's entry, bounds and sort key are computed again only when its slot changed (`SlotChanges.h`,
   headless test `slotChanges`): its object's `Revision` (raised by the setters that change what is drawn), pick id,
@@ -739,7 +740,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   last written in (`ObjectTable`, forgotten when its buffer is replaced). The cut-out list and the sorted object
   candidates are rebuilt only after the number of slots, a submission's level of detail, or what they hold of some
   slot (`SlotContent`: its object, sort key, cutout or scene membership) changed, so a moving or scrolling object
-  rebuilds neither; a write that threw counts as a change. Outline and volume surface entries are written every frame.
+  rebuilds neither; a write that threw counts as a change. A slot whose box is another than before is noted apart
+  from that, as only the [kept shadow lists](#draw-lists-sorting-and-culling) depend on bounds. Outline and volume
+  surface entries are written every frame.
 - The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
   history. What depends on order (the cut-out list, texture demand, the level of detail slots) follows on the frame
@@ -842,6 +845,18 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   ([the scene set](#the-scene-set)) and otherwise start in the last frame's order, which is found sorted while no key
   changed; the order is total, so where they start never changes the result. Which of them a
   directional cascade holds is tested on the workers too, and its list is then cut in order.
+- The object lists of the point and spot light shadow maps are kept between frames (`KeptShadowLists.h`, headless test
+  `keptShadowLists`), so a frame of a scene that does not change builds no object list and writes no slot. It still
+  walks every slot for the view masks while a light leaves a view out, and for the directional cascades' caster bounds,
+  and builds the volume surface lists. A map's lists are built again when its `ShadowListKey` differs (position, range,
+  view-projections, light mask, texel size, `minCasterTexels`), when a slot's content, level of detail or bounds
+  changed, or the number of slots did (`SlotChanges`; a scrolling texture changes none), and, for a light that leaves a
+  view out, when a caster's view mask did (`CasterViewMasks`). A kept run holds `Model` and `Material` pointers that its
+  slots still hold, as anything else is a change of content.
+- Their slots are the first of the draw-slot buffer, map after map, point lights before spot lights, and nothing else
+  writes there. A frame in flight's buffer is written only where it lacks a list: one built again, one moved by an
+  earlier map's new length, or all of them after the buffer was replaced. The volume surface lists of the same maps
+  follow and are built every frame.
 
 ## View masks
 

@@ -30,6 +30,11 @@ namespace vke {
       table.entriesWrittenAt = 0;
     }
 
+    if (slotsReplaced)
+    {
+      ++table.drawSlotsGeneration;
+    }
+
     return objectsReplaced || slotsReplaced;
   }
 
@@ -98,6 +103,11 @@ namespace vke {
   size_t ObjectTable::getDrawSlotCapacity(const uint32_t frame) const
   {
     return m_frames[frame].drawSlots.getCapacity();
+  }
+
+  uint64_t ObjectTable::getDrawSlotsGeneration(const uint32_t frame) const
+  {
+    return m_frames[frame].drawSlotsGeneration;
   }
 
   uint64_t ObjectTable::getEntriesWrittenAt(const uint32_t frame) const
