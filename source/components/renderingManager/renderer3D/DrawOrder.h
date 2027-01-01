@@ -156,18 +156,17 @@ namespace vke {
       m_nextGroups.clear();
 
       size_t from = 0;
-      uint32_t lastGroup = s_noGroup;
 
       for (const DrawItem& item : scratch.items)
       {
         const size_t to = positionOf(item, from);
-        keep(from, to, changes, lastGroup);
+        keep(from, to, changes);
         m_nextSlots.push_back(item.slot);
         m_nextGroups.append(item);
         from = to;
       }
 
-      keep(from, m_slots.size(), changes, lastGroup);
+      keep(from, m_slots.size(), changes);
 
       m_slots.swap(m_nextSlots);
       std::swap(m_groups, m_nextGroups);
@@ -202,8 +201,6 @@ namespace vke {
     [[nodiscard]] const RunGroups& getGroups() const { return m_groups; }
 
   private:
-    static constexpr uint32_t s_noGroup = ~0u;
-
     // The first position from `from` on that does not draw before the item, by what the slots were sorted by
     [[nodiscard]] size_t positionOf(const DrawItem& item,
                                     const size_t from) const
@@ -231,12 +228,10 @@ namespace vke {
     }
 
     // Takes over the positions [from, to) but for those of slots that changed or are gone, a stretch of one group at a
-    // time. lastGroup is the group of the last position taken over, or s_noGroup. An
-    // item put in place between two of one group has its keys, so that the groups need not be forgotten there.
+    // time
     void keep(const size_t from,
               const size_t to,
-              const SlotChanges& changes,
-              uint32_t& lastGroup)
+              const SlotChanges& changes)
     {
       const std::span<const uint32_t> groupOf = m_groups.getGroupOf();
       const auto isKept = [&](const size_t i) {
@@ -257,16 +252,8 @@ namespace vke {
           ++end;
         }
 
-        if (groupOf[i] != lastGroup)
-        {
-          lastGroup = groupOf[i];
-          m_nextGroups.append(RunGroups::itemOf(m_groups.getRuns()[lastGroup], m_slots[i]));
-          m_nextGroups.repeat(end - i - 1);
-        }
-        else
-        {
-          m_nextGroups.repeat(end - i);
-        }
+        m_nextGroups.append(RunGroups::itemOf(m_groups.getRuns()[groupOf[i]], m_slots[i]));
+        m_nextGroups.repeat(end - i - 1);
 
         m_nextSlots.insert(m_nextSlots.end(), m_slots.begin() + static_cast<std::ptrdiff_t>(i),
                            m_slots.begin() + static_cast<std::ptrdiff_t>(end));

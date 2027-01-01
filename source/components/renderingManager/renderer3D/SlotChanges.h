@@ -87,7 +87,7 @@ namespace vke {
     }
 
     // Whether the slot must be computed again; always says that it must whatever its state. Threads may call it at once
-    // for different slots. It leaves noteChange to the caller, once for a range of slots: every slot of a moving scene
+    // for different slots. It leaves noteMarked to the caller, once for a range of slots: every slot of a moving scene
     // would otherwise write to the one cache line.
     [[nodiscard]] bool update(const uint32_t slot,
                               const SlotState& state,

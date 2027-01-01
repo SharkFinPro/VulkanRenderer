@@ -908,7 +908,7 @@ namespace vke {
                          const TableCopy& copy);
 
     // One of them, which touches its object and its own slot alone, so slots of different objects are written at once.
-    // Sets content when what the lists kept between frames hold of it changed (SlotChanges::noteChange), and marks the
+    // Sets content when what the lists kept between frames hold of it changed (SlotChanges::noteMarked), and marks the
     // slot for the shadow lists when its box did.
     void writeSubmissionSlot(uint32_t slot,
                              const TableCopy& copy,
