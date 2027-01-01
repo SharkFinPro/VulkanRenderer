@@ -46,10 +46,11 @@ namespace {
     bool casts = true;
     bool cutout = false;
     bool everyLight = true;
+    bool apart = false;
 
     [[nodiscard]] StaticShadowSet::Caster caster() const
     {
-      return { address, alive, &models[model], matrix, triangles, casts, cutout, everyLight };
+      return { address, alive, &models[model], matrix, triangles, casts, cutout, everyLight, apart };
     }
   };
 
@@ -447,6 +448,21 @@ namespace {
     check(set.isMerged(0) && set.isMerged(1), "both merge again once they shadow every light and have settled");
   }
 
+  // A rig's part moves with its pose, so it keeps its own instance even while it holds still
+  void checkStaysApart()
+  {
+    StaticShadowSet set;
+    Object part;
+    part.apart = true;
+    const Object still;
+    const std::vector<const Object*> objects { &part, &still };
+
+    settle(set, objects);
+    check(!set.isMerged(0), "a caster that stays apart is not merged however long it holds still");
+    check(set.isMerged(1), "while another one is");
+    check(run(set, objects, 3 * s_settle) == 0, "nor is the set rebuilt for it");
+  }
+
   // Random casters given in full to the reference every frame, and to the set as the ray tracer gives them: all when the
   // list differs from the one it last had, else only the casters that differ
   class Differential {
@@ -534,6 +550,18 @@ namespace {
       }
     }
 
+    void changeShadowing(Object& object)
+    {
+      if (chance(0.5))
+      {
+        object.everyLight = chance(0.7);
+      }
+      else
+      {
+        object.apart = chance(0.3);
+      }
+    }
+
     void change(Counts& counts)
     {
       const size_t kind = below(10);
@@ -565,7 +593,7 @@ namespace {
         case 3: object.matrix[3][0] += 1.0f; break;
         case 4: object.casts = chance(0.7); break;
         case 5: object.cutout = chance(0.3); break;
-        case 6: object.everyLight = chance(0.7); break;
+        case 6: changeShadowing(object); break;
         case 7: changeTriangles(object); break;
         case 8:
           // Another object at the address
@@ -581,7 +609,7 @@ namespace {
       return a.object == b.object && !a.lifetime.owner_before(b.lifetime) && !b.lifetime.owner_before(a.lifetime) &&
              a.model == b.model && a.matrix == b.matrix && a.triangleCount == b.triangleCount &&
              a.castsShadows == b.castsShadows && a.alphaCutout == b.alphaCutout &&
-             a.shadowsEveryLight == b.shadowsEveryLight;
+             a.shadowsEveryLight == b.shadowsEveryLight && a.staysApart == b.staysApart;
     }
 
     bool updateSet(const std::vector<StaticShadowSet::Caster>& casters,
@@ -663,6 +691,7 @@ int main()
   checkIneligible();
   checkAlphaCutout();
   checkShadowsEveryLight();
+  checkStaysApart();
   checkOtherLevel();
   checkEmptiedMember();
   checkBudget();

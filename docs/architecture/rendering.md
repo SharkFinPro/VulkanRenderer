@@ -773,6 +773,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   adding any (`validateSubmissions`).
 - While it names borrowed objects the renderer holds `AssetManager`'s released render objects
   ([Running out of memory](resources.md#running-out-of-memory)). A batch's are shared, so this does not concern them.
+- `renderRiggedObject` adds one submission for each part of a [rigged object](resources.md#assetmanager) in one call of
+  `SubmittedObjects::add`, with one flag for all, and the renderer shares the rig until the lists are cleared.
+  `renderRiggedOutline` gives the parts one mask value, so the [outline](#outlines) runs around the whole.
 - A retained batch (`ObjectBatch`, filled once, edited by stable handles, drawn with `Renderer3D::renderBatch`) makes a
   still scene's submission free. The batches' entries lead every list, in the order the batches were submitted, then
   the frame's other submissions: the same lists as submitting the entries first, afresh (but for the order pipelines
@@ -1104,7 +1107,8 @@ both paths show the same background, and a ray traced frame with nothing to trac
   and does not join again while it lives. If the last rebuild was fewer than 60 frames before, the BLAS is released
   instead, every caster gets its shadow bit back that frame, and the still ones merge again after that gap. An
   application should submit off-screen casters every frame, since a member that is missed once never merges again.
-  Volume surfaces, foliage, the cloud and [cut-out](#alpha-cutout) objects are not merged; one that becomes cut out
+  Volume surfaces, foliage, the cloud, the parts of rigged objects (`Caster::staysApart`, as they move with their pose)
+  and [cut-out](#alpha-cutout) objects are not merged; one that becomes cut out
   leaves as a moved one does, but may join again once it is not. When a caster's model gains or loses levels in device
   memory, others usually follow, so the BLAS is released and nothing merged until 600 frames passed without one
   (`s_streamedSettleFrames`).

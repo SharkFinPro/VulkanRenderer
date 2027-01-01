@@ -37,6 +37,9 @@ namespace vke {
   struct ModelResidencyState;
   class ModelStreamer;
   class RenderObject;
+  class RiggedModel;
+  struct RiggedModelFile;
+  class RiggedObject;
   struct ParticleEmitterDescription;
   class ParticleSystem;
   class Profiler;
@@ -249,6 +252,20 @@ namespace vke {
                                                                  const std::shared_ptr<Texture2D>& specularMap,
                                                                  const std::shared_ptr<Model>& model);
 
+    // Uploads each part of a file readRiggedModelFile read as a model of its own, with its levels of detail and
+    // streaming as any model's. Throws std::invalid_argument for a rig without bones or parts, with more than
+    // maxRigBones bones, a parent that is not below its bone, a rest that is not finite, a part of no bone or of another
+    // part's, or one without geometry createModel would take. The parts' bounds and texture density are taken as they
+    // are, so whoever changes a part's geometry measures it again (measureModelGeometry). Nor can such a part be read
+    // from the file again, or one whose bone a changed rest mirrors: once the CPU let go of it and the derived data
+    // cache lost it, its levels stay as they are (ResidentLevelsStatus::sourceFailed).
+    [[nodiscard]] std::shared_ptr<RiggedModel> loadRiggedModel(RiggedModelFile file);
+
+    // The model in its rest pose, at the origin
+    [[nodiscard]] std::shared_ptr<RiggedObject> loadRiggedObject(const std::shared_ptr<Texture2D>& texture,
+                                                                 const std::shared_ptr<Texture2D>& specularMap,
+                                                                 const std::shared_ptr<RiggedModel>& riggedModel);
+
     // Hands over the caller's reference. Nothing is destroyed here, so this is safe at any point in the frame: the
     // resource is destroyed after the last frame that could use it has finished on the GPU, once nothing else holds
     // it (a render object keeps its texture and model alive). Handles taken from it, such as an ImTextureID from
@@ -256,6 +273,11 @@ namespace vke {
     void release(std::shared_ptr<RenderObject> renderObject);
 
     void release(std::shared_ptr<Model> model);
+
+    // The models of its parts go with it
+    void release(std::shared_ptr<RiggedModel> riggedModel);
+
+    void release(std::shared_ptr<RiggedObject> riggedObject);
 
     void release(std::shared_ptr<Mesh> mesh);
 
@@ -303,8 +325,8 @@ namespace vke {
     bool destroyReleasedResources();
 
     // Called when device memory runs out between frames, when a scene released since the last one still waits for the
-    // end of the next: hands over the render objects, models and meshes now. Textures wait, as ImGui may draw them in
-    // the coming frame, those of the render objects included.
+    // end of the next: hands over the render objects, rigged ones too, models and meshes now. Textures wait, as ImGui
+    // may draw them in the coming frame, those of the render objects included.
     void retireReleasedGeometry();
 
     // Called by the renderer: true while its draw list names objects it does not own (Renderer3D::renderObjects), when
@@ -429,6 +451,8 @@ namespace vke {
     // for retireReleasedGeometry
     std::vector<std::shared_ptr<RenderObject>> m_releasedObjects;
     bool m_holdsReleasedObjects = false;
+    // The renderer takes a share of one it draws, so these need no holding back
+    std::vector<std::shared_ptr<RiggedObject>> m_releasedRigs;
     std::vector<std::shared_ptr<void>> m_releasedGeometry;
     std::vector<std::shared_ptr<void>> m_releasedResources;
 

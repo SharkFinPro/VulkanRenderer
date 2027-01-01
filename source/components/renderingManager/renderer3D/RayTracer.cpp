@@ -743,7 +743,9 @@ namespace vke {
       .castsShadows = (instanceMask & s_shadowCasterInstanceMask) != 0,
       .alphaCutout = alphaCutoff > 0.0f,
       // The merged BLAS is one instance, with every light class's bit
-      .shadowsEveryLight = (instanceMask & m_instanceBits.lights) == m_instanceBits.lights
+      .shadowsEveryLight = (instanceMask & m_instanceBits.lights) == m_instanceBits.lights,
+      // A rig moves with its pose, and merging it would only have the BLAS rebuilt
+      .staysApart = renderObject.isRigPart()
     };
   }
 

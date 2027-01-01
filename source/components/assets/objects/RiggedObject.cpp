@@ -1,0 +1,238 @@
+#include "RiggedObject.h"
+#include "RenderObject.h"
+#include "RigPose.h"
+#include "RiggedModel.h"
+#include <glm/gtc/matrix_transform.hpp>
+#include <utility>
+
+namespace vke {
+
+  std::shared_ptr<RiggedObject> RiggedObject::create(std::shared_ptr<RiggedModel> model,
+                                                     std::vector<std::shared_ptr<RenderObject>> parts)
+  {
+    auto object = std::make_shared<RiggedObject>(Key {}, std::move(model), std::move(parts));
+
+    for (const std::shared_ptr<RenderObject>& part : object->m_parts)
+    {
+      part->m_riggedObject = object;
+      part->m_isRigPart = true;
+    }
+
+    return object;
+  }
+
+  RiggedObject::RiggedObject(Key,
+                             std::shared_ptr<RiggedModel> model,
+                             std::vector<std::shared_ptr<RenderObject>> parts)
+    : m_model(std::move(model)),
+      m_parts(std::move(parts)),
+      m_pose(m_model->getRestPose().begin(), m_model->getRestPose().end())
+  {
+    updateParts();
+  }
+
+  void RiggedObject::updateParts()
+  {
+    const glm::mat4 object = glm::translate(glm::mat4(1.0f), m_position)
+                             * glm::mat4(m_orientation)
+                             * glm::scale(glm::mat4(1.0f), m_scale);
+    const std::span<const RiggedModel::Part> parts = m_model->getParts();
+
+    for (size_t i = 0; i < m_parts.size(); ++i)
+    {
+      m_parts[i]->setModelMatrix(object * partMatrix(m_pose[parts[i].bone], parts[i].reflected));
+    }
+  }
+
+  void RiggedObject::setPosition(const glm::vec3 position)
+  {
+    m_position = position;
+    updateParts();
+  }
+
+  void RiggedObject::setScale(const glm::vec3 scale)
+  {
+    m_scale = scale;
+    updateParts();
+  }
+
+  void RiggedObject::setScale(const float scale)
+  {
+    setScale(glm::vec3(scale));
+  }
+
+  void RiggedObject::setOrientationEuler(const glm::vec3 orientation)
+  {
+    m_orientation = glm::quat(glm::radians(orientation));
+    updateParts();
+  }
+
+  void RiggedObject::setOrientationQuat(const glm::quat orientation)
+  {
+    m_orientation = glm::normalize(orientation);
+    updateParts();
+  }
+
+  glm::vec3 RiggedObject::getPosition() const
+  {
+    return m_position;
+  }
+
+  glm::vec3 RiggedObject::getScale() const
+  {
+    return m_scale;
+  }
+
+  glm::vec3 RiggedObject::getOrientationEuler() const
+  {
+    return glm::degrees(glm::eulerAngles(m_orientation));
+  }
+
+  glm::quat RiggedObject::getOrientationQuat() const
+  {
+    return m_orientation;
+  }
+
+  void RiggedObject::setPose(const std::span<const BoneTransform> modelSpace)
+  {
+    requirePose(modelSpace, m_pose.size(), "RiggedObject::setPose");
+
+    // One by one, as it may be what getPose gave
+    for (size_t i = 0; i < m_pose.size(); ++i)
+    {
+      m_pose[i] = modelSpace[i];
+    }
+
+    updateParts();
+  }
+
+  std::span<const BoneTransform> RiggedObject::getPose() const
+  {
+    return m_pose;
+  }
+
+  const std::shared_ptr<RiggedModel>& RiggedObject::getRiggedModel() const
+  {
+    return m_model;
+  }
+
+  const std::shared_ptr<Material>& RiggedObject::getMaterial() const
+  {
+    return m_parts.front()->getMaterial();
+  }
+
+  void RiggedObject::setTextureOffset(const glm::vec2 offset)
+  {
+    for (const auto& part : m_parts)
+    {
+      part->setTextureOffset(offset);
+    }
+  }
+
+  void RiggedObject::setTextureScale(const glm::vec2 scale)
+  {
+    for (const auto& part : m_parts)
+    {
+      part->setTextureScale(scale);
+    }
+  }
+
+  void RiggedObject::setTextureScale(const float scale)
+  {
+    setTextureScale(glm::vec2(scale));
+  }
+
+  void RiggedObject::setTextureScroll(const glm::vec2 speed)
+  {
+    for (const auto& part : m_parts)
+    {
+      part->setTextureScroll(speed);
+    }
+  }
+
+  void RiggedObject::setReflectivity(const float reflectivity)
+  {
+    for (const auto& part : m_parts)
+    {
+      part->setReflectivity(reflectivity);
+    }
+  }
+
+  void RiggedObject::setRefractivity(const float refractivity)
+  {
+    for (const auto& part : m_parts)
+    {
+      part->setRefractivity(refractivity);
+    }
+  }
+
+  void RiggedObject::setIndexOfRefraction(const float indexOfRefraction)
+  {
+    for (const auto& part : m_parts)
+    {
+      part->setIndexOfRefraction(indexOfRefraction);
+    }
+  }
+
+  void RiggedObject::setTwoSided(const bool twoSided)
+  {
+    for (const auto& part : m_parts)
+    {
+      part->setTwoSided(twoSided);
+    }
+  }
+
+  void RiggedObject::setAlphaCutoff(const float alphaCutoff)
+  {
+    for (const auto& part : m_parts)
+    {
+      part->setAlphaCutoff(alphaCutoff);
+    }
+  }
+
+  glm::vec2 RiggedObject::getTextureOffset() const
+  {
+    return m_parts.front()->getTextureOffset();
+  }
+
+  glm::vec2 RiggedObject::getTextureScale() const
+  {
+    return m_parts.front()->getTextureScale();
+  }
+
+  glm::vec2 RiggedObject::getTextureScroll() const
+  {
+    return m_parts.front()->getTextureScroll();
+  }
+
+  glm::vec2 RiggedObject::getTextureScrollOffset() const
+  {
+    return m_parts.front()->getTextureScrollOffset();
+  }
+
+  float RiggedObject::getReflectivity() const
+  {
+    return m_parts.front()->getReflectivity();
+  }
+
+  float RiggedObject::getRefractivity() const
+  {
+    return m_parts.front()->getRefractivity();
+  }
+
+  float RiggedObject::getIndexOfRefraction() const
+  {
+    return m_parts.front()->getIndexOfRefraction();
+  }
+
+  bool RiggedObject::isTwoSided() const
+  {
+    return m_parts.front()->isTwoSided();
+  }
+
+  float RiggedObject::getAlphaCutoff() const
+  {
+    return m_parts.front()->getAlphaCutoff();
+  }
+
+} // namespace vke

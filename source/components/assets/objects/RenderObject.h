@@ -19,6 +19,7 @@ namespace vke {
   class LogicalDevice;
   class Material;
   class Model;
+  class RiggedObject;
   class Texture;
 
   // The renderer takes a share of one it draws under the cursor, so a std::shared_ptr is to own it
@@ -142,12 +143,28 @@ namespace vke {
     // The revision, for the renderer to be told by it of changes (ChangeMarks.h); the application has no use for it.
     [[nodiscard]] const MarkedRevision& getMarkedRevision() const;
 
+    // Whether it is a part of a RiggedObject, which it then stays for life. The renderer's ray tracer asks; no
+    // application has one.
+    [[nodiscard]] bool isRigPart() const;
+
+    // The rig it is a part of, for the renderer to report in its place; null for any other object
+    [[nodiscard]] std::shared_ptr<RiggedObject> getRiggedObject() const;
+
   protected:
     // Owns no Vulkan object itself: the material and the model are shut down on their own.
     void destroyVulkanObjects() override {}
 
   private:
+    // Makes its parts and places them
+    friend class RiggedObject;
+
     void updateModelMatrix();
+
+    // A rig's part is placed by a whole matrix, which the position, scale and orientation then do not tell
+    void setModelMatrix(const glm::mat4& modelMatrix);
+
+    std::weak_ptr<RiggedObject> m_riggedObject;
+    bool m_isRigPart = false;
 
     std::shared_ptr<Material> m_material;
     std::shared_ptr<Model> m_model;

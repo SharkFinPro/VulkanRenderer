@@ -51,6 +51,9 @@ other is picked only where its front faces draw.
 - `renderObject(..., &flag)` still sets a bool; `renderPickableObject` makes an object pickable without one. For volume
   surfaces a non-null flag makes them pickable, and `PickResult::volumeSurface` is set instead of `renderObject`
   ([volume-surfaces.md](volume-surfaces.md)).
+- A rigged object is reported as itself, `PickResult::riggedObject`, never as a part. The parts have an id each and
+  share the submission's flag, so any of them sets it, and `triangleIndex` is within one part. A candidate holds the rig
+  with the part, so one released after its frame is still reported.
 
 ## Pick modes and requests
 

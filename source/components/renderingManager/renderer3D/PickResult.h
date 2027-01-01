@@ -8,18 +8,22 @@
 namespace vke {
 
   class RenderObject;
+  class RiggedObject;
   class VolumeSurface;
 
   struct PickResult {
-    // Exactly one of renderObject and volumeSurface is set.
+    // Exactly one of renderObject, riggedObject and volumeSurface is set.
     std::shared_ptr<RenderObject> renderObject;
+
+    std::shared_ptr<RiggedObject> riggedObject;
 
     std::shared_ptr<VolumeSurface> volumeSurface;
 
     // Triangle number within the object's draw (indices 3n to 3n + 2 of Model::getIndices, since a model is one draw). It
     // is the model's own even where a coarser level of detail of it is on screen, and always while level is 0. Where it
     // is not, the number is of another, coarser list of triangles: it must not be looked up in Model::getIndices.
-    // For a volume surface it is the triangle within one chunk's mesh, which is internal and has no stable meaning.
+    // For a volume surface it is the triangle within one chunk's mesh, which is internal and has no stable meaning, and
+    // for a rigged object within one of its parts, likewise.
     uint32_t triangleIndex;
 
     glm::vec3 worldPosition;

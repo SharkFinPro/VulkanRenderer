@@ -131,6 +131,24 @@ namespace vke {
     m_traceFeatures.setModelMatrix(m_modelMatrix);
   }
 
+  void RenderObject::setModelMatrix(const glm::mat4& modelMatrix)
+  {
+    if (m_revision.assign(m_modelMatrix, modelMatrix))
+    {
+      m_traceFeatures.setModelMatrix(m_modelMatrix);
+    }
+  }
+
+  bool RenderObject::isRigPart() const
+  {
+    return m_isRigPart;
+  }
+
+  std::shared_ptr<RiggedObject> RenderObject::getRiggedObject() const
+  {
+    return m_riggedObject.lock();
+  }
+
   const std::shared_ptr<Texture>& RenderObject::getTexture() const
   {
     return m_material->getTexture();

@@ -107,15 +107,17 @@ namespace vke {
 
     auto renderObject = m_pick->renderObject.lock();
     auto volumeSurface = m_pick->volumeSurface.lock();
+    auto riggedObject = m_pick->riggedObject.lock();
 
     // Whichever was picked has been destroyed
-    if (!renderObject && !volumeSurface)
+    if (!renderObject && !riggedObject && !volumeSurface)
     {
       return std::nullopt;
     }
 
     return PickResult {
       .renderObject = std::move(renderObject),
+      .riggedObject = std::move(riggedObject),
       .volumeSurface = std::move(volumeSurface),
       .triangleIndex = m_pick->triangleIndex,
       .worldPosition = m_pick->worldPosition,
@@ -309,12 +311,14 @@ namespace vke {
     std::memcpy(&depth, &depthBits, sizeof(depth));
 
     m_pick = Pick {
-      .renderObject = found->object,
+      // A rig's part is never reported itself
+      .renderObject = found->rig ? std::shared_ptr<RenderObject>() : found->object,
       .volumeSurface = found->surface,
       .triangleIndex = triangleIndex,
       .worldPosition = getWorldPosition(slot, depth),
       .depth = depth,
-      .level = found->level
+      .level = found->level,
+      .riggedObject = found->rig
     };
 
     // The ids belong to an earlier frame, so this frame's submissions are matched by object or surface
