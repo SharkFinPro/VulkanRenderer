@@ -18,7 +18,9 @@ destruction.
 - A `Model` comes from a file via Assimp (`importModel` in `ModelImport.h`, engine-independent and covered by the
   `modelImport` check), which merges every mesh of the file into one vertex and index array, so a model stays one draw
   and one BLAS. Only triangle faces are kept, a missing texture coordinate is zero, a missing normal is up, and a
-  file with no meshes or no triangles throws `std::runtime_error`. A glTF file may percent-encode the name of a buffer
+  file with no meshes or no triangles throws `std::runtime_error`. So does a glTF file with a skin that leaves out
+  `inverseBindMatrices`: it is valid, but Assimp 6.0.6 crashes on it, so `readModelScene` refuses it until a release has
+  the fix. A glTF file may percent-encode the name of a buffer
   file (`crate%20data.bin`): `ModelIOSystem` opens the name as written and, only when there is no such file, decoded
   once, if that is a file inside the model's folder, links followed (`modelReferences` check). The path the
   application gives is never decoded. A model also comes from

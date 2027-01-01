@@ -1,5 +1,6 @@
 // The checks of reading rigged models that write their own files: glTF text over one small buffer, and obj
 #include "RigChecks.h"
+#include "source/components/assets/objects/ModelImport.h"
 #include <glm/geometric.hpp>
 #include <array>
 #include <cmath>
@@ -7,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -82,6 +84,9 @@ namespace {
   const std::string s_triangle = R"({"attributes":{"POSITION":0,"NORMAL":1},"indices":2})";
   const std::string s_mesh = R"("meshes":[{"primitives":[)" + s_triangle + "]}]";
 
+  // For a skin that leaves out its bind matrices
+  constexpr int s_noMatrices = -1;
+
   // A triangle under joints; the last three are the accessors of its weights, bind matrices and joint indices
   std::string skinnedGltf(const std::string& nodes,
                           const std::string& joints,
@@ -89,9 +94,11 @@ namespace {
                           const int matrices = 6,
                           const int indices = 3)
   {
+    const std::string bind = matrices == s_noMatrices ? "" : R"(,"inverseBindMatrices":)" + std::to_string(matrices);
+
     return gltf(nodes, std::string(R"("meshes":[{"name":"tri","primitives":[{"attributes":)") +
       R"({"POSITION":0,"NORMAL":1,"JOINTS_0":)" + std::to_string(indices) + R"(,"WEIGHTS_0":)" + std::to_string(weights) +
-      R"(},"indices":2}]}],"skins":[{"joints":[)" + joints + R"(],"inverseBindMatrices":)" + std::to_string(matrices) + "}]");
+      R"(},"indices":2}]}],"skins":[{"joints":[)" + joints + "]" + bind + "}]");
   }
 
   const std::string s_skinNodes =
@@ -276,6 +283,103 @@ namespace {
           "a joint outside the scene is refused");
   }
 
+  std::string littleEndian(const size_t value)
+  {
+    std::string bytes;
+
+    for (int shift = 0; shift < 32; shift += 8)
+    {
+      bytes += static_cast<char>(value >> shift & 0xFF);
+    }
+
+    return bytes;
+  }
+
+  // Of a binary glTF file, its length first
+  std::string chunk(const std::string& type,
+                    const std::string& data)
+  {
+    return littleEndian(data.size()) + type + data;
+  }
+
+  // The glTF text as a binary file, with tri.bin in it
+  std::string glb(const Fixtures& fixtures,
+                  std::string json)
+  {
+    const std::string uri = R"("uri":"tri.bin",)";
+    json.erase(json.find(uri), uri.size());
+    json.resize((json.size() + 3) / 4 * 4, ' ');
+
+    std::ifstream file(fixtures.directory / "tri.bin", std::ios::binary);
+    const std::string buffer(std::istreambuf_iterator<char>(file), {});
+    const std::string chunks = chunk("JSON", json) + chunk(std::string("BIN\0", 4), buffer);
+
+    return "glTF" + littleEndian(2) + littleEndian(12 + chunks.size()) + chunks;
+  }
+
+  // Valid files that Assimp crashes on, so each reader has to refuse them first
+  void checkNoBindMatrices(const Fixtures& fixtures)
+  {
+    const std::string with = skinnedGltf(s_skinNodes, "1", 4);
+    const std::string without = skinnedGltf(s_skinNodes, "1", 4, s_noMatrices);
+    const std::string reason = "a skin without inverseBindMatrices is not supported yet";
+
+    check(readRig(fixtures.write("bind.gltf", with)).parts.size() == 1, "bind matrices: read");
+    check(readRig(fixtures.write("bind.glb", glb(fixtures, with))).parts.size() == 1, "bind matrices: read from a glb");
+
+    const std::string path = fixtures.write("noBind.gltf", without);
+    check(refusesFile(path, reason), "no bind matrices: refused");
+    check(refusesFile(path, path), "no bind matrices: the file is named");
+    check(refusesFile(fixtures.write("noBind.glb", glb(fixtures, without)), reason), "no bind matrices: a glb is refused");
+    // Assimp tells these by their content
+    check(readRig(fixtures.write("bind.model", with)).parts.size() == 1, "another extension: read");
+    check(refusesFile(fixtures.write("noBind.model", without), reason), "another extension: refused");
+    check(throwsError<std::runtime_error>([&path] { (void)vke::modelFileHasRig(path.c_str()); }, reason),
+          "no bind matrices: no rig to ask about");
+    check(throwsError<std::runtime_error>([&path] { (void)vke::importModel(path, s_identity); }, reason),
+          "no bind matrices: no model");
+  }
+
+  // The skins are found by where they are in the file, not by the words
+  void checkBindMatricesSearch(const Fixtures& fixtures)
+  {
+    const auto skins = [](const std::string& list) {
+      std::string text = skinnedGltf(s_skinNodes, "1", 4);
+      return text.replace(text.find("\"skins\":"), std::string::npos, "\"skins\" : [" + list + "]}");
+    };
+    const std::string good = R"({"joints":[1],"inverseBindMatrices" : 6})";
+    const std::string bad = R"({"joints":[1]})";
+    const std::string reason = "a skin without inverseBindMatrices";
+
+    check(readRig(fixtures.write("two.gltf", skins(good + "," + good))).parts.size() == 1, "two skins: read");
+    check(refusesFile(fixtures.write("second.gltf", skins(good + "," + bad)), reason), "the second skin without: refused");
+    check(refusesFile(fixtures.write("first.gltf", skins(bad + "," + good)), reason), "the first skin without: refused");
+    check(refusesFile(fixtures.write("named.gltf", skins(R"({"name":"inverseBindMatrices","joints":[1]})")), reason),
+          "a skin of that name: refused");
+    check(refusesFile(fixtures.write("nested.gltf", skins(R"({"joints":[1],"extras":{"inverseBindMatrices":6}})")),
+                      reason), "only in the extras: refused");
+    check(readRig(fixtures.write("quoted.gltf", skins(
+            R"({"name":"a\"}]{","extras":{"skins":[{}]},"joints":[1],"inverseBindMatrices":6})"))).parts.size() == 1,
+          "brackets in a name and skins in the extras: read");
+  }
+
+  // glTF 1 names its skins in an object and their matrices by text
+  void checkFirstGltf(const Fixtures& fixtures)
+  {
+    const std::string path = fixtures.write("gltf1.gltf",
+      R"({"asset":{"version":"1.0"},"scene":"s","scenes":{"s":{"nodes":["n"]}},"nodes":{"n":{"meshes":["m"]}},)"
+      R"("meshes":{"m":{"primitives":[{"attributes":{"POSITION":"p"},"indices":"i"}]}},)"
+      R"("skins":{"k":{"jointNames":["n"],"inverseBindMatrices":"b"}},)"
+      R"("buffers":{"d":{"uri":"tri.bin","byteLength":520}},"bufferViews":{)"
+      R"("v":{"buffer":"d","byteOffset":0,"byteLength":36},"w":{"buffer":"d","byteOffset":72,"byteLength":6},)"
+      R"("x":{"buffer":"d","byteOffset":188,"byteLength":64}},"accessors":{)"
+      R"("p":{"bufferView":"v","byteOffset":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+      R"("i":{"bufferView":"w","byteOffset":0,"componentType":5123,"count":3,"type":"SCALAR"},)"
+      R"("b":{"bufferView":"x","byteOffset":0,"componentType":5126,"count":1,"type":"MAT4"}}})");
+
+    check(vke::importModel(path, s_identity).indices.size() == 3, "glTF 1 with a skin: read");
+  }
+
   void checkMirroredJoint(const Fixtures& fixtures)
   {
     const auto file = readRig(fixtures.write("mirroredJoint.gltf", skinnedGltf(s_skinNodes, "1", 4, 9)));
@@ -358,6 +462,9 @@ namespace rigTest {
     checkMirror(fixtures);
     checkBoneLimit(fixtures);
     checkJoints(fixtures);
+    checkNoBindMatrices(fixtures);
+    checkBindMatricesSearch(fixtures);
+    checkFirstGltf(fixtures);
     checkMirroredJoint(fixtures);
     checkStrongestJoint(fixtures);
     checkRigDetection(fixtures);
