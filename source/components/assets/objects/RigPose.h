@@ -14,8 +14,8 @@
 namespace vke {
 
   // Puts the bones' transforms relative to their parents into model space. model may be the same span as local. Local
-  // rotations need not be unit, as blended ones are not. Throws std::invalid_argument for sizes that differ and for a
-  // parent that is neither -1 nor below its bone.
+  // rotations need not be unit. Throws std::invalid_argument for sizes that differ and for a parent that is neither -1
+  // nor below its bone.
   void resolveModelPose(std::span<const RigBone> bones,
                         std::span<const BoneTransform> local,
                         std::span<BoneTransform> model);
@@ -24,9 +24,9 @@ namespace vke {
   [[nodiscard]] std::vector<BoneTransform> resolveRestPose(std::span<const RigBone> bones);
 
   // Poses are blended relative to the parents, before resolveModelPose, so each bone turns about its joint and keeps
-  // its length; blending model space poses would shorten limbs. In all of these the result's rotations are unit, those
-  // of the inputs need not be, and blended may be the same span as any input. A bone mirrored in one pose but not in
-  // another passes through scale 0. Nothing is allocated. Throws std::invalid_argument, before anything is written,
+  // its length; blending model space poses would shorten limbs. The blends' rotations come out unit, those of
+  // the inputs need not be, and blended may be the same span as any input. A bone mirrored in one pose but not in
+  // another passes through scale 0. They allocate nothing and throw std::invalid_argument, before anything is written,
   // for sizes that differ and for bad weights.
 
   struct WeightedPose {
@@ -37,6 +37,8 @@ namespace vke {
 
   // The mean of the poses by weight. The weights are finite and at least 0, with a positive finite total, which they
   // are divided by. A pose of weight 0 has no part in the result. Also throws for no poses.
+  // Where a bone's rotations are all within 180 degrees of each other, their order does not matter and the result
+  // follows the weights smoothly. Further apart there is no one mean: it depends on the order and may jump as weights change.
   void blendPoses(std::span<const WeightedPose> poses,
                   std::span<BoneTransform> blended);
 

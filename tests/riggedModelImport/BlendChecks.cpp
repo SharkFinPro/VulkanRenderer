@@ -195,12 +195,24 @@ namespace {
     check(isAlike(blended, between({ bones[0] }, { bones[2] }, 0.3f)), "many: two agree with the pair's call");
   }
 
+  // The last is further than 180 degrees from the first, but not from the mean of the first two
   void checkFarApart()
   {
-    const vke::BoneTransform blended = meanOfThree({ at(0.0f), at(120.0f), at(240.0f) }, { 1.0f, 1.0f, 1.0f });
+    const vke::BoneTransform blended = meanOfThree({ at(0.0f), at(110.0f), at(220.0f) }, { 1.0f, 1.0f, 1.0f });
 
     check(isUnit(blended.rotation), "many: rotations far apart give a unit one");
-    check(isNear(blended.translation, { 1.0f, 0.0f, 0.0f }) && std::isfinite(blended.scale), "many: and a finite pose");
+    check(isAlike(blended, at(110.0f)), "many: and the one in their middle");
+  }
+
+  // Within 180 degrees of each other the order does not matter, whatever the signs of the quaternions
+  void checkOrder()
+  {
+    vke::BoneTransform negated = at(80.0f);
+    negated.rotation = scaled(negated.rotation, -1.0f);
+    const vke::BoneTransform expected = meanOfThree({ at(-90.0f), at(0.0f), at(80.0f) }, { 0.5f, 0.2f, 0.3f });
+
+    check(isAlike(meanOfThree({ negated, at(-90.0f), at(0.0f) }, { 0.3f, 0.5f, 0.2f }), expected), "order: last first");
+    check(isAlike(meanOfThree({ at(0.0f), negated, at(-90.0f) }, { 0.2f, 0.3f, 0.5f }), expected), "order: first last");
   }
 
   // Aligned with the first pose instead of the running sum, the first of these would turn to -30 degrees
@@ -432,6 +444,7 @@ namespace rigTest {
     checkNoCollapse();
     checkMany();
     checkFarApart();
+    checkOrder();
     checkFadeOut();
     checkInPlace();
     checkInPlaceLayer();

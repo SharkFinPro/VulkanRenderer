@@ -188,8 +188,8 @@ namespace {
 
       glm::quat turned = glm::normalize(bone.rotation);
 
-      // Aligned with the running sum, not the first pose, so the sum never cancels to zero and a pose fading out to
-      // weight 0 causes no jump
+      // A quaternion and its negation turn alike. Aligned with the running sum, not the first pose, so that the sum
+      // never cancels to zero and a first pose of nearly no weight does not decide the others' signs.
       if (glm::dot(rotation, turned) < 0.0f)
       {
         turned = -turned;
