@@ -255,9 +255,10 @@ namespace vke {
     // Uploads each part of a file readRiggedModelFile read as a model of its own, with its levels of detail and
     // streaming as any model's. Throws std::invalid_argument for a rig without bones or parts, with more than
     // maxRigBones bones, a parent that is not below its bone, a rest that is not finite, a part of no bone or of another
-    // part's, or one without geometry createModel would take. A part whose model has let go of the CPU's copy is read again from
-    // the file, so a RiggedModelFile that was edited after it was read (its geometry, or a rest that changes which bones
-    // mirror) cannot be read again: the part's levels then stay as they are (ResidentLevelsStatus::sourceFailed).
+    // part's, or one without geometry createModel would take. The parts' bounds and texture density are taken as they
+    // are, so whoever changes a part's geometry measures it again (measureModelGeometry). Nor can such a part be read
+    // from the file again, or one whose bone a changed rest mirrors: once the CPU let go of it and the derived data
+    // cache lost it, its levels stay as they are (ResidentLevelsStatus::sourceFailed).
     [[nodiscard]] std::shared_ptr<RiggedModel> loadRiggedModel(RiggedModelFile file);
 
     // The model in its rest pose, at the origin

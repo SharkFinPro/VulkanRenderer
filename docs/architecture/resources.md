@@ -52,9 +52,9 @@ destruction.
   `loadRiggedObject` places one (`objects/RiggedObject.h`): a `RenderObject` per part, all of one material, which the
   application never sees. Its transform and surface setters and `setPose`, which takes the bones in model space, go to
   every part and allocate nothing. A pose that mirrors a bone its rest does not, or the other way round, and an object
-  scale that mirrors, draw one-sided parts inside out. A `RiggedModelFile` that was edited after it was read cannot be
-  read again once a part's model let go of [the CPU's copy](#the-cpus-copy), and that model's levels then stay
-  (`ResidentLevelsStatus::sourceFailed`).
+  scale that mirrors, draw one-sided parts inside out. A part edited after its file was read cannot be read from the file
+  again, so its levels stay (`ResidentLevelsStatus::sourceFailed`) once both [the CPU's copy](#the-cpus-copy) and the
+  cache entry are gone.
 - Its animations become `clips` (`objects/RigClipReader.h`, engine-independent), resampled at `sampleRate` (30 a second
   by default), raised so that a whole number of intervals fills the duration. A bone a clip moves has its whole local
   transform at every sample, which replaces the rest, with neighboring rotations in one hemisphere; other bones have an

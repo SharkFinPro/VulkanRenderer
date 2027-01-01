@@ -363,16 +363,16 @@ namespace vke {
                        glm::vec4 color,
                        ViewMask viewMask = {});
 
-    // One outline around the whole rig, as renderOutline draws one around an object
-    void renderRiggedOutline(const std::shared_ptr<RiggedObject>& riggedObject,
-                             glm::vec4 color,
-                             ViewMask viewMask = {});
-
     // The same for a volume surface under the model matrix, drawn from its chunks' own draw calls.
     void renderOutline(const std::shared_ptr<VolumeSurface>& surface,
                        const glm::mat4& modelMatrix,
                        glm::vec4 color,
                        ViewMask viewMask = {});
+
+    // One outline around the whole rig, as renderOutline draws one around an object
+    void renderRiggedOutline(const std::shared_ptr<RiggedObject>& riggedObject,
+                             glm::vec4 color,
+                             ViewMask viewMask = {});
 
     // RenderingManager::setParticleSorting
     void setParticleSorting(const bool sorts) { m_sortsParticles = sorts; }

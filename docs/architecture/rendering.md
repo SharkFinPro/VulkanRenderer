@@ -771,11 +771,11 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   `SubmittedObjects::add`, so both give the same lists, and takes no share: it touches no reference count or object,
   and no hash table of objects while the list repeats the last frame's, all different. It validates every one before
   adding any (`validateSubmissions`).
-- `renderRiggedObject` adds one submission for each part of a [rigged object](resources.md#assetmanager) in one such
-  call, with one flag for all, and the renderer shares the rig until the lists are cleared. `renderRiggedOutline` gives
-  the parts one mask value, so the [outline](#outlines) runs around the whole.
 - While it names borrowed objects the renderer holds `AssetManager`'s released render objects
   ([Running out of memory](resources.md#running-out-of-memory)). A batch's are shared, so this does not concern them.
+- `renderRiggedObject` adds one submission for each part of a [rigged object](resources.md#assetmanager) in one call of
+  `SubmittedObjects::add`, with one flag for all, and the renderer shares the rig until the lists are cleared.
+  `renderRiggedOutline` gives the parts one mask value, so the [outline](#outlines) runs around the whole.
 - A retained batch (`ObjectBatch`, filled once, edited by stable handles, drawn with `Renderer3D::renderBatch`) makes a
   still scene's submission free. The batches' entries lead every list, in the order the batches were submitted, then
   the frame's other submissions: the same lists as submitting the entries first, afresh (but for the order pipelines

@@ -16,8 +16,9 @@ namespace vke {
   class RiggedModel;
 
   // A RiggedModel placed in the world in a pose (AssetManager::loadRiggedObject), drawn with
-  // Renderer3D::renderRiggedObject. Inside, each part is a render object of its own that the application never sees; they
-  // share one material, and every setter here goes to all of them. None of the transform setters or setPose allocates.
+  // Renderer3D::renderRiggedObject. Inside, each part is a render object of its own that the application never sees;
+  // they share one material, and every setter here goes to all of them. None of the transform setters or setPose
+  // allocates.
   //
   // A pose that mirrors a bone its rest does not, or the other way round, and a scale of the object that mirrors, draw
   // one-sided parts inside out, as such a scale does a RenderObject.
@@ -36,6 +37,10 @@ namespace vke {
     RiggedObject(Key key,
                  std::shared_ptr<RiggedModel> model,
                  std::vector<std::shared_ptr<RenderObject>> parts);
+
+    // A copy would share the parts, which name one rig
+    RiggedObject(const RiggedObject&) = delete;
+    RiggedObject& operator=(const RiggedObject&) = delete;
 
     void setPosition(glm::vec3 position);
     void setScale(glm::vec3 scale);
