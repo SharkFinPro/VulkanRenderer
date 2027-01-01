@@ -1,5 +1,6 @@
-// Headless checks of which mip levels textures are found to need (TextureDemand.h, UvDensity.h) and of which they are
-// given within the memory budget (ResidencyPolicy.h, ResidencyPlanner.h). No engine, no GPU: ctest runs this.
+// Headless checks of which mip levels textures are found to need (TextureDemand.h, UvDensity.h, SlotDemand.h) and of
+// which they are given within the memory budget (ResidencyPolicy.h, ResidencyPlanner.h). No engine, no GPU: ctest runs
+// this.
 #include "Check.h"
 #include "components/assets/residency/ResidencyPolicy.h"
 #include <cstdint>
@@ -218,6 +219,7 @@ int main()
   checkUse();
   checkLoading();
   checkDemand();
+  checkSlotDemands();
   checkPlanner();
   checkPressureChanges();
   checkManyTextures();

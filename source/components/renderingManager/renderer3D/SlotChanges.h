@@ -15,7 +15,7 @@
 
 namespace vke {
 
-  // What a slot's entry, key and bounds are computed from
+  // What a slot's entry, key, bounds and texels (SlotDemand.h) are computed from
   struct SlotState {
     uint64_t revision = 0; // RenderObject::getRevision
     uint32_t pickId = 0;

@@ -14,6 +14,7 @@
 #include "RayQueryShading.h"
 #include "KeptShadowLists.h"
 #include "SlotChanges.h"
+#include "SlotDemand.h"
 #include "SlotVisits.h"
 #include "components/assets/particleSystems/ParticleSystemSubmission.h"
 #include "components/lighting/lights/DirectionalShadow.h"
@@ -619,12 +620,11 @@ namespace vke {
     std::vector<LodSlot> m_lodSlots;
     std::vector<LodCamera> m_lodCameras; // By view
 
-    struct TextureView {
-      Frustum frustum;
-      ViewMask mask;
-    };
+    // By submission: computed with the slot, and what the demand walk found for it while the frame notes demand
+    std::vector<SlotTexels> m_slotTexels;
+    std::vector<SlotDemand> m_slotDemands;
 
-    // By view, for noteTextureDemand
+    // By view, for the demand
     std::vector<LodCamera> m_textureCameras;
     std::vector<TextureView> m_textureViews;
 
@@ -945,13 +945,13 @@ namespace vke {
     // Fills m_alphaCutoutObjects, when what it holds of a slot changed since it was filled
     void listAlphaCutouts();
 
-    // What of a slot depends on order: the demand its object makes and its place among the slots with levels.
-    // lodScaleSquared is lodScaleSquaredOf the object.
-    void noteSlot(uint32_t slot,
-                  const RenderObject& object,
-                  uint32_t flags,
-                  bool cutout,
-                  float lodScaleSquared);
+    // What an outline's slot adds beyond its entry: the demand its object makes and its place among the slots with
+    // levels. lodScaleSquared is lodScaleSquaredOf the object.
+    void noteOutlineSlot(uint32_t slot,
+                         const RenderObject& object,
+                         uint32_t flags,
+                         bool cutout,
+                         float lodScaleSquared);
 
     // Whether selectLevels has levels of the object's model to choose from
     [[nodiscard]] bool hasLevelsToChoose(const RenderObject& object) const;
@@ -966,17 +966,12 @@ namespace vke {
     void prepareDemand(std::span<const RenderInfo> views,
                        bool rayTraced);
 
-    // Notes how finely the views show the textures of the slot's object (TextureDemand.h). By its distance alone,
-    // wherever it is: what a ray finds in a reflection or through glass is at least as far as in a straight line, and an
-    // object behind the camera may be turned to in the next frame.
-    void noteTextureDemand(uint32_t slot,
-                           const RenderObject& object,
-                           const glm::mat4& model,
-                           bool cutout,
-                           bool seen) const;
+    // Adds the submissions that have levels of detail to choose from to m_lodSlots, after noteSubmissionDemand
+    void listLevelSlots();
 
-    // Whether a view of the frame shows the slot's object, or rays may meet it. While the frame notes demand.
-    [[nodiscard]] bool isSeen(uint32_t slot) const;
+    // Notes on the textures how finely the views show what the submissions put on them (SlotDemand.h). While the frame
+    // notes demand.
+    void noteSubmissionDemand();
 
     // Chooses the level of detail of every object that has some, one for the whole frame: the finest that a view it
     // is drawn in or can cast a shadow into needs, so that every pass and view draws the same triangles and the shadow

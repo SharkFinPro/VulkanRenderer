@@ -115,6 +115,30 @@ namespace {
     return cullsByBounds(pipelineType) && pipelineType != vke::PipelineType::magnifyWhirlMosaic;
   }
 
+  // unscaled says that the object's pipeline shows its textures as finely as its surface (showsTexturesUnscaled)
+  [[nodiscard]] vke::SlotTexels slotTexelsOf(const vke::RenderObject& object,
+                                             const bool unscaled)
+  {
+    if (!unscaled)
+    {
+      return {};
+    }
+
+    return {
+      .uvDensitySquared = object.getModel()->getUvDensitySquared(),
+      .scaleSquared = vke::largestScaleSquared(object.getModelMatrix()),
+      .textureScale = object.getTextureScale()
+    };
+  }
+
+  void noteMaterialDemand(const vke::Material& material,
+                          const float coords,
+                          const bool seen)
+  {
+    material.getTexture()->getDemand().note(coords, seen);
+    material.getSpecularMap()->getDemand().note(coords, seen);
+  }
+
   // How many lists the point and spot light shadow maps need: one per cube face of each point light that has a map and
   // one per spot light that has one
   [[nodiscard]] size_t countShadowLists(const vke::LightingManager& lightingManager)
@@ -202,6 +226,9 @@ namespace vke {
     // Objects a worker takes at a time when the object table is written: enough that taking a piece costs little
     // beside it
     constexpr uint32_t s_objectEntryGrain = 512;
+
+    // Slots a worker takes at a time when their texture demand is found, each a small part of writing its entry
+    constexpr uint32_t s_demandGrain = 1024;
 
     // Draw candidates a worker tests against a frustum at a time
     constexpr uint32_t s_cullGrain = 2048;
@@ -587,19 +614,12 @@ namespace vke {
     writeSubmissionSlots(currentFrame, entries, previous);
     listAlphaCutouts();
 
-    const auto submissions = static_cast<uint32_t>(m_submitted.getObjects().size());
-
-    if (m_notesDemand || m_levelScales.getCount() > 0)
+    if (m_notesDemand)
     {
-      for (uint32_t slot = 0; slot < submissions; ++slot)
-      {
-        if (m_notesDemand || m_levelScales.get(slot) >= 0.0f)
-        {
-          noteSlot(slot, *m_submitted.getObjects()[slot], m_slotFlags[slot],
-                   m_slotCutouts[slot].cutoff > 0.0f, m_levelScales.get(slot));
-        }
-      }
+      noteSubmissionDemand();
     }
+
+    listLevelSlots();
 
     // The outlines' entries follow the render submissions'
     entries += m_submitted.getObjects().size();
@@ -624,6 +644,25 @@ namespace vke {
       if (previous)
       {
         previous[i] = draw.surface->getTransformHistory().advance(draw.modelMatrix, m_sceneFrame);
+      }
+    }
+  }
+
+  void Renderer3D::listLevelSlots()
+  {
+    if (m_levelScales.getCount() == 0)
+    {
+      return;
+    }
+
+    const auto submissions = static_cast<uint32_t>(m_submitted.getObjects().size());
+
+    for (uint32_t slot = 0; slot < submissions; ++slot)
+    {
+      if (const float scale = m_levelScales.get(slot); scale >= 0.0f)
+      {
+        m_lodSlots.push_back({ m_submitted.getObjects()[slot], slot, m_slotFlags[slot], scale,
+                               m_notesDemand && m_slotDemands[slot].seen });
       }
     }
   }
@@ -654,6 +693,7 @@ namespace vke {
     m_slotBounds.resize(submissions);
     m_slotFlags.resize(submissions);
     m_slotCutouts.resize(submissions);
+    m_slotTexels.resize(submissions);
     m_levelScales.resize(submissions);
 
     const TableCopy copy {
@@ -765,6 +805,7 @@ namespace vke {
     const AlphaCutout cutout = alphaCutoutOf(state.pipelineType, object.getAlphaCutoff(), object.isTwoSided());
     m_slotCutouts[slot] = cutout;
     m_slotFlags[slot] = computeSlot(object, cutout, key, m_slotBounds[slot]);
+    m_slotTexels[slot] = slotTexelsOf(object, showsTexturesUnscaled(state.pipelineType));
     m_levelScales.set(slot, lodScaleSquaredOf(object));
 
     // selectLevels chooses again, and says so when its choice is another, so that a moving object's lists stay as they are
@@ -896,8 +937,8 @@ namespace vke {
       *previousEntry = object.getTransformHistory().advance(object.getModelMatrix(), m_sceneFrame);
     }
 
-    noteSlot(static_cast<uint32_t>(m_slotKeys.size() - 1), object, flags, cutout.cutoff > 0.0f,
-             lodScaleSquaredOf(object));
+    noteOutlineSlot(static_cast<uint32_t>(m_slotKeys.size() - 1), object, flags, cutout.cutoff > 0.0f,
+                    lodScaleSquaredOf(object));
   }
 
   uint32_t Renderer3D::computeSlot(const RenderObject& object,
@@ -932,22 +973,29 @@ namespace vke {
       : -1.0f;
   }
 
-  void Renderer3D::noteSlot(const uint32_t slot,
-                            const RenderObject& object,
-                            const uint32_t flags,
-                            const bool cutout,
-                            const float lodScaleSquared)
+  void Renderer3D::noteOutlineSlot(const uint32_t slot,
+                                   const RenderObject& object,
+                                   const uint32_t flags,
+                                   const bool cutout,
+                                   const float lodScaleSquared)
   {
-    const bool seen = m_notesDemand && isSeen(slot);
+    SlotDemand demand;
 
     if (m_notesDemand)
     {
-      noteTextureDemand(slot, object, object.getModelMatrix(), cutout, seen);
+      demand = slotDemandOf(slotTexelsOf(object, true), m_slotBounds[slot], slotViewMask(slot), cutout,
+                            m_textureCameras, m_textureViews, m_tracesObjects);
+
+      // An outline samples the texture only to cut the object out
+      if (cutout && demand.coords != SlotDemand::s_none)
+      {
+        noteMaterialDemand(*object.getMaterial(), demand.coords, demand.seen);
+      }
     }
 
     if (lodScaleSquared >= 0.0f)
     {
-      m_lodSlots.push_back({ &object, slot, flags, lodScaleSquared, seen });
+      m_lodSlots.push_back({ &object, slot, flags, lodScaleSquared, demand.seen });
     }
   }
 
@@ -987,51 +1035,30 @@ namespace vke {
     }
   }
 
-  void Renderer3D::noteTextureDemand(const uint32_t slot,
-                                     const RenderObject& object,
-                                     const glm::mat4& model,
-                                     const bool cutout,
-                                     const bool seen) const
+  void Renderer3D::noteSubmissionDemand()
   {
-    const bool submission = slot < m_submitted.getPipelineTypes().size();
+    const auto submissions = static_cast<uint32_t>(m_submitted.getObjects().size());
 
-    // An outline samples the texture only to cut the object out
-    if (!submission && !cutout)
-    {
-      return;
-    }
+    // Every result is written again, so what a walk that threw left behind is never noted
+    m_slotDemands.resize(submissions);
 
-    const AABB& bounds = m_slotBounds[slot];
-    const ViewMask viewMask = slotViewMask(slot);
+    const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
 
-    // The shadow maps of a cutout sample its texture in frames whose views do not draw it
-    const float pixel = allowedLodErrorSquared(m_textureCameras, bounds, cutout, [&](const size_t view) {
-      return viewMask.includes(m_textureViews[view].mask);
+    parallelRanges(pool.get(), submissions, s_demandGrain, [&](const uint32_t begin, const uint32_t end) {
+      for (uint32_t slot = begin; slot < end; ++slot)
+      {
+        m_slotDemands[slot] = slotDemandOf(m_slotTexels[slot], m_slotBounds[slot], slotViewMask(slot),
+                                           m_slotCutouts[slot].cutoff > 0.0f, m_textureCameras, m_textureViews,
+                                           m_tracesObjects);
+      }
     });
 
-    if (pixel == std::numeric_limits<float>::max())
-    {
-      return;
-    }
-
-    const float coords = submission && !showsTexturesUnscaled(m_submitted.getPipelineTypes()[slot])
-      ? 0.0f
-      : coordsPerPixelSquared(pixel, object.getModel()->getUvDensitySquared(), largestScaleSquared(model),
-                              object.getTextureScale());
-
-    const Material& material = *object.getMaterial();
-
-    material.getTexture()->getDemand().note(coords, seen);
-    material.getSpecularMap()->getDemand().note(coords, seen);
-  }
-
-  bool Renderer3D::isSeen(const uint32_t slot) const
-  {
-    const ViewMask viewMask = slotViewMask(slot);
-
-    return m_tracesObjects || std::ranges::any_of(m_textureViews, [&](const TextureView& view) {
-      return viewMask.includes(view.mask) && view.frustum.intersects(m_slotBounds[slot]);
-    });
+    // Here, as noting a texture's demand and its alerts are for one thread
+    foldSlotDemands(m_slotDemands,
+                    [this](const uint32_t slot) { return m_slotKeys[slot].material; },
+                    [](const Material* material, const float coords, const bool seen) {
+                      noteMaterialDemand(*material, coords, seen);
+                    });
   }
 
   void Renderer3D::selectLevels(const std::span<const RenderInfo> views,
