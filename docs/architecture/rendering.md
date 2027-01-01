@@ -344,14 +344,13 @@ ambient intensity `a` and a full light `a + d` that showed those values on white
 | `TextureContent::data` textures, noise, glyph coverage | linear: used as given |
 | volume material colors and textures | sRGB: converted (a palette takes no data textures) |
 | light colors | sRGB: converted |
-| sky zenith, horizon, ground and disc colors | sRGB: converted |
-| particle color keys, the gray of smoke, the cloud's brightness | sRGB: converted |
+| the sky: its colors, and its glow and stars, which add to them | sRGB: the finished sky is converted, so it looks the same in both spaces |
+| particle color keys (the color between two of them), the gray of smoke, the cloud's brightness | sRGB: converted |
 | 2D, text, line and outline colors | sRGB: converted |
 | the surface colors built into the curtain, crosses, dots and snake shaders | sRGB: converted |
 | light ambient, diffuse and specular intensities | linear: used as given |
 | fog albedo and ambient intensity | linear: used as given |
 | exposure, the bloom's threshold, knee and intensity | linear: used as given |
-| sky star and glow intensities | linear: used as given |
 | every alpha, of textures and colors | linear: used as given |
 
 - A color above 1 is a display color times a brightness, its largest component: it keeps its hue and grows linearly.

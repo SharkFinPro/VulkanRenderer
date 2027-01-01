@@ -220,8 +220,11 @@ namespace {
     sky.groundColor = glm::vec3(0.0f);
     const glm::vec3 withoutGround = expected - glm::vec3(3.0f / 7.0f) * sky.zenithColor;
     check(glm::distance(fogSkyAmbient(sky, unchanged), withoutGround) < 0.02f, "the ground color fills its lower half");
-    check(fogSkyAmbient(sky, LightingSpace::linear) == fogSkyAmbient(sceneSky(sky, LightingSpace::linear), unchanged),
-          "the linear ambient is that of the decoded colors");
+
+    SkySettings even;
+    even.zenithColor = even.horizonColor = even.groundColor = glm::vec3(0.5f);
+    check(glm::distance(fogSkyAmbient(even, LightingSpace::linear), glm::vec3(0.21404f)) < 1e-4f,
+          "the linear ambient is that of the sky as the scene holds it");
 
     const glm::vec3 before = fogSkyAmbient(sky, unchanged);
     sky.disc = { .enabled = true, .color = glm::vec3(100.0f), .glowIntensity = 1.0f, .glowFalloff = 1.0f };

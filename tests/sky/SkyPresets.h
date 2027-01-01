@@ -41,7 +41,7 @@ inline SkyPreset sunsetPreset()
         .direction = { -0.25f, 0.12f, 1.0f },
         .color = { 1.0f, 0.88f, 0.62f },
         .angularRadiusDegrees = 2.0f,
-        .glowIntensity = 0.3f,
+        .glowIntensity = 0.45f,
         .glowFalloff = 24.0f
       }
     },
@@ -63,7 +63,7 @@ inline SkyPreset nightPreset()
         .direction = { -0.35f, 0.40f, 1.0f },
         .color = { 0.90f, 0.92f, 1.0f },
         .angularRadiusDegrees = 1.5f,
-        .glowIntensity = 0.014f,
+        .glowIntensity = 0.12f,
         .glowFalloff = 80.0f
       },
       .stars { .enabled = true }
@@ -98,7 +98,7 @@ inline SkyPreset spacePreset()
         .enabled = true,
         .direction = { 0.30f, 0.35f, 1.0f },
         .angularRadiusDegrees = 0.7f,
-        .glowIntensity = 0.2f,
+        .glowIntensity = 0.6f,
         .glowFalloff = 600.0f
       },
       .stars { .enabled = true, .intensity = 1.5f, .density = 0.12f }
@@ -121,7 +121,7 @@ inline SkyPreset alienPreset()
         .direction = { -0.30f, 0.35f, 1.0f },
         .color = { 0.35f, 0.75f, 0.70f },
         .angularRadiusDegrees = 8.0f,
-        .glowIntensity = 0.12f,
+        .glowIntensity = 0.3f,
         .glowFalloff = 20.0f
       },
       .stars { .enabled = true, .intensity = 0.7f }

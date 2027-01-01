@@ -3,7 +3,6 @@
 
 #include "ParticleEmitterDescription.h"
 #include "ParticleExclusion.h"
-#include "utilities/LightingSpace.h"
 
 #include <glm/ext/vector_uint4.hpp>
 #include <glm/mat4x4.hpp>
@@ -132,13 +131,12 @@ namespace vke {
     std::span<const glm::mat4> exclusions;
   };
 
-  // Counts above MAX_PARTICLE_CURVE_KEYS are clamped (validation already refuses them). The color keys are packed as the
-  // scene of the lighting space holds them.
+  // Counts above MAX_PARTICLE_CURVE_KEYS are clamped (validation already refuses them). The color keys stay sRGB:
+  // Particle.vert converts the color between two of them.
   [[nodiscard]] ParticleParams packParticleParams(const ParticleEmitterDescription& description,
                                                   const ParticleStep& step,
                                                   const glm::mat4& model,
-                                                  uint32_t seed,
-                                                  LightingSpace space);
+                                                  uint32_t seed);
 
   // The leading bytes of params the shaders read: up to the last exclusion matrix it holds
   [[nodiscard]] size_t particleParamsBytes(const ParticleParams& params);

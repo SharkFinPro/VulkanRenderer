@@ -414,8 +414,7 @@ namespace vke {
       .exclusions = stepExclusions(modelMatrix)
     };
 
-    const ParticleParams params = packParticleParams(description, step, modelMatrix, m_seed,
-                                                     m_logicalDevice->getLightingSpace());
+    const ParticleParams params = packParticleParams(description, step, modelMatrix, m_seed);
 
     std::memcpy(m_buffers.paramsMapped[currentFrame], &params, particleParamsBytes(params));
 
