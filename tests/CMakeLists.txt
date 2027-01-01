@@ -144,6 +144,10 @@ add_subdirectory(modelReferences)
 add_test(NAME modelReferences COMMAND modelReferences)
 add_dependencies(build_all modelReferences)
 
+add_subdirectory(riggedModelImport)
+add_test(NAME riggedModelImport COMMAND riggedModelImport)
+add_dependencies(build_all riggedModelImport)
+
 add_subdirectory(particleBounds)
 add_test(NAME particleBounds COMMAND particleBounds)
 add_dependencies(build_all particleBounds)

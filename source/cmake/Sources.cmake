@@ -55,6 +55,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/PackedModelCache.h
     components/assets/objects/RenderObject.cpp
     components/assets/objects/RenderObject.h
+    components/assets/objects/RiggedModelFile.cpp
+    components/assets/objects/RiggedModelFile.h
     components/assets/objects/VertexSnap.cpp
     components/assets/objects/VertexSnap.h
 

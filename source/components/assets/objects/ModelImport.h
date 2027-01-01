@@ -9,6 +9,10 @@
 
 struct aiScene;
 
+namespace Assimp {
+  class Importer;
+}
+
 namespace vke {
 
   // The CPU side of a model file: every triangle mesh of the scene merged into one vertex and one index array.
@@ -35,6 +39,12 @@ namespace vke {
   [[nodiscard]] ImportedModel importModel(const aiScene* scene,
                                           const std::string& name,
                                           glm::quat orientation);
+
+  // Reads the file, UTF-8 its path, into the importer, which owns the scene. Throws std::runtime_error if it fails to
+  // import or has no root node. The scene may be flagged incomplete, as a glTF file of animations without meshes is.
+  [[nodiscard]] const aiScene* readModelScene(Assimp::Importer& importer,
+                                              const std::string& path,
+                                              unsigned int postProcessing);
 
 } // namespace vke
 

@@ -116,9 +116,35 @@ namespace {
     return std::isfinite(cutoff) && cutoff > 0.0f ? cutoff : 0.0f;
   }
 
+  [[noreturn]] void throwImportError(const Assimp::Importer& importer,
+                                     const std::string& path)
+  {
+    throw std::runtime_error("Assimp Error (" + path + "): " + std::string(importer.GetErrorString()));
+  }
+
 } // namespace
 
 namespace vke {
+
+  const aiScene* readModelScene(Assimp::Importer& importer,
+                                const std::string& path,
+                                const unsigned int postProcessing)
+  {
+    if (isGltf(path))
+    {
+      // The importer deletes its handler
+      importer.SetIOHandler(std::make_unique<ModelIOSystem>(path).release());
+    }
+
+    const aiScene* scene = importer.ReadFile(path.c_str(), postProcessing);
+
+    if (!scene || !scene->mRootNode)
+    {
+      throwImportError(importer, path);
+    }
+
+    return scene;
+  }
 
   std::string absoluteModelPath(const std::string& path)
   {
@@ -139,19 +165,13 @@ namespace vke {
   {
     Assimp::Importer importer;
 
-    if (isGltf(path))
-    {
-      // The importer deletes its handler
-      importer.SetIOHandler(std::make_unique<ModelIOSystem>(path).release());
-    }
-
     constexpr auto sceneFlags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs |
                                 aiProcess_CalcTangentSpace | aiProcess_PreTransformVertices | aiProcess_SortByPType;
-    const aiScene* scene = importer.ReadFile(path.c_str(), sceneFlags);
+    const aiScene* scene = readModelScene(importer, path, sceneFlags);
 
-    if (!scene || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) || !scene->mRootNode)
+    if (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE)
     {
-      throw std::runtime_error("Assimp Error (" + path + "): " + std::string(importer.GetErrorString()));
+      throwImportError(importer, path);
     }
 
     return importModel(scene, path, orientation);
