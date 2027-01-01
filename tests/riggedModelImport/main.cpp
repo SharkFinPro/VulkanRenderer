@@ -1,7 +1,8 @@
 // Headless checks of reading a model file as a skeleton with rigid parts: bones and their rest transforms, parts in
 // bone space, skinned meshes cut by joint, clips, and what is warned of or refused. The arm files are in
 // tests/assets/models and checked here; FixtureChecks.cpp and ClipChecks.cpp write the others to a temp directory.
-// PoseChecks.cpp checks the pose math and the parts as models' files. No engine, no GPU: ctest runs this.
+// PoseChecks.cpp checks the pose math and the parts as models' files, and BlendChecks.cpp the blending of poses. No
+// engine, no GPU: ctest runs this.
 #include "RigChecks.h"
 #include "source/components/assets/objects/ModelImport.h"
 #include <glm/trigonometric.hpp>
@@ -223,6 +224,7 @@ int main()
     checkFixtureFiles(directory);
     checkClips(directory);
     checkPoses();
+    checkBlends();
   }
   catch (const std::exception& e)
   {
