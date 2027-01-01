@@ -7,11 +7,14 @@
 #include "components/lighting/lights/ShadowQuality.h"
 #include "components/renderingManager/ViewMask.h"
 #include "utilities/Bounds.h"
+#include "utilities/ChangeMarks.h"
 #include "utilities/Frustum.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -68,10 +71,10 @@ namespace vke {
   // Per scene entry slot, the views its object is drawn in; gathered only while a light leaves a view out
   class CasterViewMasks {
   public:
-    // entryMasks holds those of the slots that are in the scene, in slot order. frame is SlotChanges'.
+    // entryMasks holds those of the slots that are in the scene, in slot order. A slot with another mask is marked.
     void gather(const std::span<const uint32_t> inScene,
                 const std::span<const ViewMask> entryMasks,
-                const uint64_t frame)
+                ChangeMarks& marks)
     {
       m_masks.resize(inScene.size());
 
@@ -85,25 +88,56 @@ namespace vke {
         if (const ViewMask mask = entryMasks[entry++]; m_masks[slot] != mask)
         {
           m_masks[slot] = mask;
-          m_changedAt = frame;
+          marks.mark(slot);
         }
       }
     }
 
     [[nodiscard]] std::span<const ViewMask> get() const { return m_masks; }
 
-    // The last frame whose gather found another mask
-    [[nodiscard]] uint64_t getChangedAt() const { return m_changedAt; }
-
   private:
     std::vector<ViewMask> m_masks;
-    uint64_t m_changedAt = 0;
+  };
+
+  // Which of the ordered slots share a run, found once when their order changes rather than by every list
+  class ShadowRunGroups {
+  public:
+    // sorted holds the DrawItems of the order, in it (drawsBefore), so that those that share a run are adjacent
+    void assign(const std::span<const DrawItem> sorted)
+    {
+      m_groupOf.clear();
+      m_runs.clear();
+
+      for (size_t i = 0; i < sorted.size(); ++i)
+      {
+        const DrawItem& item = sorted[i];
+
+        if (i == 0 || !sharesRun(sorted[i - 1], item))
+        {
+          m_runs.push_back({ item.model, item.material, item.maskValue, 0, 0, item.parameters, item.level, item.variant,
+                             item.mesh, item.palette });
+        }
+
+        m_groupOf.push_back(static_cast<uint32_t>(m_runs.size() - 1));
+      }
+    }
+
+    // By position in the order
+    [[nodiscard]] std::span<const uint32_t> getGroupOf() const { return m_groupOf; }
+
+    // A run of each group, with no instances yet
+    [[nodiscard]] std::span<const DrawRun> getRuns() const { return m_runs; }
+
+  private:
+    std::vector<uint32_t> m_groupOf;
+    std::vector<DrawRun> m_runs;
   };
 
   // What the lists are cut from
   struct ShadowCasters {
     // The scene slots, in the order the lists draw them (drawsBefore)
     std::span<const uint32_t> order;
+    const ShadowRunGroups& groups;
     std::span<const AABB> bounds;
     const CasterViewMasks& viewMasks;
     const SlotChanges& changes;
@@ -112,8 +146,30 @@ namespace vke {
   // A frame's write is begin, one add per shadow map and finish. The maps' slots go one after the other from the start of
   // the draw slots, where nothing else may write, so a copy of the buffer keeps what it holds of a list that is neither
   // built again nor moved.
+  //
+  // A map holds, per slot, the faces whose list would have it. That is computed again only for the slots marked since the
+  // last finished write, and the lists are put together again only when a slot joined or left a face, or what their runs
+  // hold changed, so a caster that stays in its faces costs one test per map.
   class KeptShadowLists {
   public:
+    // The number of scene slots, before they are written: a slot past the last number is marked
+    void resizeSlots(const size_t count)
+    {
+      const size_t before = m_marks.size();
+      m_marks.resize(count);
+
+      for (size_t slot = before; slot < count; ++slot)
+      {
+        m_marks.mark(slot);
+      }
+    }
+
+    // A slot is marked when its box is another, or its view mask (CasterViewMasks); from any thread
+    [[nodiscard]] ChangeMarks& getSlotMarks() { return m_marks; }
+
+    // Boxes may have changed unmarked: every map looks at every slot again
+    void invalidate() { m_finished = false; }
+
     // copy is the frame in flight whose draw slots are written; generation is another whenever their buffer is. The maps
     // of a light type are added in LightingManager's order.
     void begin(const uint32_t copy,
@@ -123,6 +179,10 @@ namespace vke {
                const size_t spotMaps)
     {
       clear();
+
+      // A write that did not finish has taken marks that some maps never saw, so that no map is current
+      m_write += m_finished ? 1 : 2;
+      m_finished = false;
 
       if (copy >= m_copies.size())
       {
@@ -150,13 +210,16 @@ namespace vke {
       m_copy = copy;
       m_drawSlots = drawSlots;
       m_offset = 0;
+
+      takeMarks();
     }
 
-    // The next map of the key's light type. makeItem gives the DrawItem of a slot.
-    template <typename MakeItem>
+    // The next map of the key's light type. parallel(count, body) calls body(begin, end) for ranges that together are
+    // [0, count), from any threads.
+    template <typename Parallel>
     void add(const ShadowListKey& key,
              const ShadowCasters& casters,
-             const MakeItem& makeItem)
+             Parallel&& parallel)
     {
       const bool point = key.faces == 6;
       Group& group = point ? m_point : m_spot;
@@ -164,10 +227,7 @@ namespace vke {
       Map& map = group.maps[group.count];
       const auto runs = std::span(group.runs).subspan(group.count * key.faces, key.faces);
 
-      if (!isCurrent(map, key, casters))
-      {
-        build(map, key, casters, makeItem, runs);
-      }
+      update(map, key, casters, parallel, runs);
 
       place(map, written, runs);
 
@@ -178,6 +238,7 @@ namespace vke {
     [[nodiscard]] uint32_t finish()
     {
       m_copies[m_copy].whole = true;
+      m_finished = true;
 
       return m_offset;
     }
@@ -203,15 +264,19 @@ namespace vke {
     [[nodiscard]] const ShadowListKey& getPointKey(const size_t map) const { return m_point.maps[map].key; }
     [[nodiscard]] const ShadowListKey& getSpotKey(const size_t map) const { return m_spot.maps[map].key; }
 
-    // Maps built and draw slots written since the start
+    // Slots tested against a map, maps put together and draw slots written since the start
+    [[nodiscard]] uint64_t getClassifiedCount() const { return m_classified; }
     [[nodiscard]] uint64_t getBuildCount() const { return m_builds; }
     [[nodiscard]] uint64_t getWrittenSlotCount() const { return m_writtenSlots; }
 
   private:
     struct Map {
       ShadowListKey key;
+      // Per slot, the bits of the faces whose list has it while it is in the scene
+      std::vector<uint8_t> memberships;
       // The slots of its lists, one after the other
       std::vector<uint32_t> slots;
+      uint64_t classifiedIn = 0; // The write memberships is of
       uint64_t builtAt = 0; // The SlotChanges frame, or 0 while there is no whole list
       uint64_t version = 0;
       uint32_t offset = 0; // What the runs' firstInstance count from
@@ -253,67 +318,204 @@ namespace vke {
       std::vector<Written> spot;
     };
 
-    [[nodiscard]] static bool isCurrent(const Map& map,
-                                        const ShadowListKey& key,
-                                        const ShadowCasters& casters)
+    void takeMarks()
     {
-      return map.builtAt != 0 && map.key == key && !casters.changes.changedSince(map.builtAt) &&
-             !casters.changes.boundsChangedSince(map.builtAt) &&
-             (key.lightMask == ViewMask::all() || casters.viewMasks.getChangedAt() <= map.builtAt);
-    }
+      m_marked.clear();
+      m_marked.reserve(m_marks.size());
 
-    void selectCandidates(const ShadowListKey& key,
-                          const ShadowCasters& casters)
-    {
-      m_candidates.clear();
-
-      for (const uint32_t slot : casters.order)
+      for (size_t word = 0; word < ChangeMarks::wordsFor(m_marks.size()); ++word)
       {
-        const AABB& bounds = casters.bounds[slot];
-
-        // A point light's faces take what is within its shadow range
-        if (slotShadowsLight(casters.viewMasks.get(), slot, key.lightMask) &&
-            (key.faces != 6 || intersectsSphere(bounds, key.position, key.range)) &&
-            !isSmallShadowCaster(bounds, key.position, key.texelPerDepth, key.minCasterTexels))
+        for (uint64_t bits = m_marks.takeWord(word); bits != 0; bits &= bits - 1)
         {
-          m_candidates.push_back(slot);
+          m_marked.push_back(static_cast<uint32_t>(word * ChangeMarks::s_wordBits + std::countr_zero(bits)));
         }
       }
     }
 
-    template <typename MakeItem>
-    void build(Map& map,
-               const ShadowListKey& key,
-               const ShadowCasters& casters,
-               const MakeItem& makeItem,
-               const std::span<std::vector<DrawRun>> runs)
+    template <typename Parallel>
+    void update(Map& map,
+                const ShadowListKey& key,
+                const ShadowCasters& casters,
+                Parallel& parallel,
+                const std::span<std::vector<DrawRun>> runs)
     {
-      map.builtAt = 0;
-      map.key = key;
-      map.slots.clear();
-      map.offset = 0;
+      // One that missed a write has seen neither its marks nor, perhaps, all of its own last test
+      const bool missed = map.classifiedIn + 1 != m_write;
 
-      selectCandidates(key, casters);
+      if (missed)
+      {
+        map.builtAt = 0;
+      }
+
+      const bool whole = missed || map.key != key;
+      map.key = key;
+
+      if (classify(map, whole, casters, parallel))
+      {
+        map.builtAt = 0;
+      }
+
+      map.classifiedIn = m_write;
+
+      if (map.builtAt == 0 || casters.changes.changedSince(map.builtAt))
+      {
+        build(map, casters, runs);
+      }
+    }
+
+    [[nodiscard]] static uint8_t facesOf(const ShadowListKey& key,
+                                         const std::array<Frustum, 6>& frusta,
+                                         const ShadowCasters& casters,
+                                         const uint32_t slot)
+    {
+      const AABB& bounds = casters.bounds[slot];
+
+      // A point light's faces take what is within its shadow range
+      if (!slotShadowsLight(casters.viewMasks.get(), slot, key.lightMask) ||
+          (key.faces == 6 && !intersectsSphere(bounds, key.position, key.range)) ||
+          isSmallShadowCaster(bounds, key.position, key.texelPerDepth, key.minCasterTexels))
+      {
+        return 0;
+      }
+
+      uint32_t faces = 0;
 
       for (uint32_t face = 0; face < key.faces; ++face)
       {
-        runs[face].clear();
-        m_items.clear();
+        faces |= frusta[face].intersects(bounds) ? 1u << face : 0u;
+      }
 
-        const Frustum frustum = Frustum::fromViewProjection(key.viewProjections[face]);
+      return static_cast<uint8_t>(faces);
+    }
 
-        for (const uint32_t slot : m_candidates)
+    // Tests all slots, or the marked ones, against the map. Returns whether one joined or left a face.
+    template <typename Parallel>
+    [[nodiscard]] bool classify(Map& map,
+                                const bool whole,
+                                const ShadowCasters& casters,
+                                Parallel& parallel)
+    {
+      map.memberships.resize(m_marks.size());
+
+      const auto count = static_cast<uint32_t>(whole ? m_marks.size() : m_marked.size());
+      std::array<Frustum, 6> frusta {};
+
+      for (uint32_t face = 0; face < map.key.faces; ++face)
+      {
+        frusta[face] = Frustum::fromViewProjection(map.key.viewProjections[face]);
+      }
+
+      std::atomic<bool> changed { false };
+
+      parallel(count, [&](const uint32_t begin, const uint32_t end) {
+        bool differs = false;
+
+        for (uint32_t i = begin; i < end; ++i)
         {
-          if (frustum.intersects(casters.bounds[slot]))
-          {
-            m_items.push_back(makeItem(slot));
-          }
+          const uint32_t slot = whole ? i : m_marked[i];
+          const uint8_t faces = facesOf(map.key, frusta, casters, slot);
+
+          differs = differs || faces != map.memberships[slot];
+          map.memberships[slot] = faces;
         }
 
-        const auto first = static_cast<uint32_t>(map.slots.size());
-        map.slots.resize(first + m_items.size());
+        if (differs)
+        {
+          changed.store(true, std::memory_order_relaxed);
+        }
+      });
 
-        [[maybe_unused]] const uint32_t end = buildDrawRuns(m_items, map.slots, first, runs[face]);
+      m_classified += count;
+
+      return changed.load(std::memory_order_relaxed);
+    }
+
+    // With room to grow into, so that counts that go up and down in a moving scene do not allocate
+    template <typename T>
+    static void reserveRoom(std::vector<T>& vector,
+                            const size_t size,
+                            const size_t most)
+    {
+      if (size > vector.capacity())
+      {
+        vector.reserve(std::min(size * 2, most));
+      }
+    }
+
+    // Calls visit(face) for the faces of the slot
+    template <typename Visit>
+    static void forEachFace(const uint8_t faces,
+                            const Visit& visit)
+    {
+      for (uint32_t bits = faces; bits != 0; bits &= bits - 1)
+      {
+        visit(static_cast<uint32_t>(std::countr_zero(bits)));
+      }
+    }
+
+    // Empties the runs and sizes the map's slots. Returns where each face's slots start.
+    [[nodiscard]] static std::array<uint32_t, 6> layOut(Map& map,
+                                                        const ShadowCasters& casters,
+                                                        const std::span<std::vector<DrawRun>> runs)
+    {
+      std::array<uint32_t, 6> next {};
+
+      for (const uint32_t slot : casters.order)
+      {
+        forEachFace(map.memberships[slot], [&next](const uint32_t face) { ++next[face]; });
+      }
+
+      const std::span<const DrawRun> groups = casters.groups.getRuns();
+      uint32_t total = 0;
+
+      for (uint32_t face = 0; face < map.key.faces; ++face)
+      {
+        const uint32_t size = next[face];
+        next[face] = total;
+        total += size;
+
+        runs[face].clear();
+        reserveRoom(runs[face], std::min<size_t>(size, groups.size()), groups.size());
+      }
+
+      reserveRoom(map.slots, total, casters.order.size() * map.key.faces);
+      map.slots.resize(total);
+
+      return next;
+    }
+
+    // Each list is a subsequence of the order, so one walk over it fills them all, sorted and grouped
+    void build(Map& map,
+               const ShadowCasters& casters,
+               const std::span<std::vector<DrawRun>> runs)
+    {
+      map.builtAt = 0;
+      map.offset = 0;
+
+      // Where each face's next slot goes
+      std::array<uint32_t, 6> next = layOut(map, casters, runs);
+      std::array<uint32_t, 6> last {};
+      const std::span<const DrawRun> groups = casters.groups.getRuns();
+      const std::span<const uint32_t> groupOf = casters.groups.getGroupOf();
+
+      for (size_t i = 0; i < casters.order.size(); ++i)
+      {
+        const uint32_t slot = casters.order[i];
+        const uint32_t group = groupOf[i];
+
+        forEachFace(map.memberships[slot], [&](const uint32_t face) {
+          std::vector<DrawRun>& list = runs[face];
+
+          if (list.empty() || last[face] != group)
+          {
+            last[face] = group;
+            list.push_back(groups[group]);
+            list.back().firstInstance = next[face];
+          }
+
+          ++list.back().instanceCount;
+          map.slots[next[face]++] = slot;
+        });
       }
 
       map.version = ++m_builds;
@@ -373,15 +575,21 @@ namespace vke {
     Group m_spot;
     std::vector<Copy> m_copies;
 
+    // The slots to test again, set until a write takes them
+    ChangeMarks m_marks;
+    // Counts the writes, and skips one after a write that did not finish
+    uint64_t m_write = 0;
+    bool m_finished = false;
+
     // The write in progress
     uint32_t m_copy = 0;
     std::span<uint32_t> m_drawSlots;
     uint32_t m_offset = 0;
 
-    // Scratch of a build
-    std::vector<uint32_t> m_candidates;
-    std::vector<DrawItem> m_items;
+    // The marks the write took
+    std::vector<uint32_t> m_marked;
 
+    uint64_t m_classified = 0;
     uint64_t m_builds = 0;
     uint64_t m_writtenSlots = 0;
   };

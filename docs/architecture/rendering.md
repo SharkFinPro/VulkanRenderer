@@ -746,15 +746,15 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   last written in (`ObjectTable`, forgotten when its buffer is replaced). The cut-out list and the sorted object
   candidates are rebuilt only after the number of slots, a submission's level of detail, or what they hold of some
   slot (`SlotContent`: its object, sort key, cutout or scene membership) changed, so a moving or scrolling object
-  rebuilds neither; a write that threw counts as a change. A slot whose box is another than before is noted apart
-  from that, as only the [kept shadow lists](#draw-lists-sorting-and-culling) depend on bounds. Outline and volume
+  rebuilds neither; a write that threw counts as a change. A slot whose box is another than before is marked instead,
+  for the [kept shadow lists](#draw-lists-sorting-and-culling), which alone depend on bounds. Outline and volume
   surface entries are written every frame.
 - The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
   history. What depends on order (the cut-out list, texture demand, the level of detail slots) follows on the frame
   thread in slot order. A list that holds one object more than once is filled by the frame thread alone, as its
-  slots share that state (`SubmittedObjects::hasDuplicates`). Each frame that splits this or the cascade culling
-  allocates the parallel loop's state and jobs (above the grains in `Renderer3D.cpp`).
+  slots share that state (`SubmittedObjects::hasDuplicates`). Each frame that splits this, the cascade culling or a
+  shadow map's test allocates the parallel loop's state and jobs (above the grains in `Renderer3D.cpp`).
 
 ## Submitting objects
 
@@ -847,18 +847,25 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   by the system's `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
 - The shadow lists' render submissions and every list's volume chunks are cut from candidate orders sorted once per
   frame with the lists' own comparator (`sortDrawCandidates`, `drawsBefore`), so `buildDrawRuns` finds them in order
-  and only checks (it sorts anything else). The object candidates are kept while nothing they hold changed
+  and only checks (it sorts anything else); the point and spot light lists are cut without it (below). The object
+  candidates are kept while nothing they hold changed
   ([the scene set](#the-scene-set)) and otherwise start in the last frame's order, which is found sorted while no key
   changed; the order is total, so where they start never changes the result. Which of them a
   directional cascade holds is tested on the workers too, and its list is then cut in order.
 - The object lists of the point and spot light shadow maps are kept between frames (`KeptShadowLists.h`, headless test
-  `keptShadowLists`), so a frame of a scene that does not change builds no object list and writes no slot. It still
-  walks every slot for the view masks while a light leaves a view out, and for the directional cascades' caster bounds,
-  and builds the volume surface lists. A map's lists are built again when its `ShadowListKey` differs (position, range,
-  view-projections, light mask, texel size, `minCasterTexels`), when a slot's content, level of detail or bounds
-  changed, or the number of slots did (`SlotChanges`; a scrolling texture changes none), and, for a light that leaves a
-  view out, when a caster's view mask did (`CasterViewMasks`). A kept run holds `Model` and `Material` pointers that its
-  slots still hold, as anything else is a change of content.
+  `keptShadowLists`), so that their cost follows what changed. A frame still walks every slot for the view masks while
+  a light leaves a view out, and for the directional cascades' caster bounds, and builds the volume surface lists.
+  - A map holds one byte per slot: the faces whose list would have the slot (light mask, range sphere, small caster
+    test, face frusta). It is computed again, on the workers too, for all slots when the map's `ShadowListKey` differs
+    (position, range, view-projections, light mask, texel size, `minCasterTexels`) or it missed a write, and otherwise
+    only for the slots marked since the last one: another box, another view mask (`CasterViewMasks`) or a new slot. A
+    table write or a list write that did not finish computes everything again. The bytes of a map that is gone are kept
+    for the next one at its place.
+  - A map's lists are put together again only when a slot joined or left a face, or a slot's content or level of detail
+    or the number of slots changed (`SlotChanges`; a scrolling texture changes none), so a caster that moves within its
+    faces costs its test alone. Each list is a subsequence of the sorted candidates, cut by one walk over them with the
+    run of each known beforehand (`ShadowRunGroups`). A kept run holds `Model` and `Material` pointers that its slots
+    still hold, as anything else is a change of content.
 - Their slots are the first of the draw-slot buffer, map after map, point lights before spot lights, and nothing else
   writes there. A frame in flight's buffer is written only where it lacks a list: one built again, one moved by an
   earlier map's new length, or all of them after the buffer was replaced. The volume surface lists of the same maps
