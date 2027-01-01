@@ -83,7 +83,9 @@ namespace vke {
       const float radius = std::sqrt(1.0f - y * y);
       const float angle = goldenAngle * static_cast<float>(i);
 
-      sum += sceneColor(skyGradient(sky, { std::cos(angle) * radius, y, std::sin(angle) * radius }), space);
+      const glm::vec3 direction(std::cos(angle) * radius, y, std::sin(angle) * radius);
+
+      sum += sceneColorPastWhite(skyGradient(sky, direction), space);
     }
 
     return sum / static_cast<float>(s_fogSkySamples);

@@ -360,6 +360,7 @@ looked, at cosine times attenuation `c`, it is `(linearFromSrgb(a + d * c) - lin
   display values and converted once (`mixAsDisplayed`, `sceneColorPastWhite`): mixed after the conversion, the colors
   between the two come out paler than authored. Only light is summed and blended in linear light.
 - A color above 1 is a display color times a brightness, its largest component: it keeps its hue and grows linearly.
+  The sky's finished color keeps each channel's excess above 1 instead, so its glow clips as it does in `display`.
 - Blending is linear too, so translucent 2D shapes, text edges, lines and particles look different than in `display`.
 - C++ converts what it packs (`sceneColor`); shaders use `common/SceneColor.glsl`, whose constant every pipeline sets
   (`pipelines/LightingSpecialization.h`). Each is the identity in `display`.

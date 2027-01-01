@@ -180,6 +180,12 @@ namespace {
 
     check(same, "the linear sky shows the colors of the display space, also between two of them");
 
+    settings.disc.enabled = settings.stars.enabled = false;
+    settings.zenithColor = { 4.0f, 2.0f, 0.0f };
+    const SkyUniform bright = skyUniform(settings);
+    std::memcpy(&shader::sky, &bright, sizeof(bright));
+    check(near(shader::skyColor({ 0.0f, 1.0f, 0.0f }), settings.zenithColor), "past white each channel keeps its value");
+
     shader::lightsInLinearSpace = false;
     const vec3 direction = glm::normalize(vec3(0.8f, 0.3f, 0.1f));
     check(shader::skyColor(direction) == shown(settings, direction), "the display space converts nothing");

@@ -226,6 +226,24 @@ namespace {
     check(glm::distance(fogSkyAmbient(even, LightingSpace::linear), glm::vec3(0.21404f)) < 1e-4f,
           "the linear ambient is that of the sky as the scene holds it");
 
+    // Black to white by the sixth power of 1 - |y|, which is uniform over the sphere
+    SkySettings band;
+    band.zenithColor = band.groundColor = glm::vec3(0.0f);
+    band.horizonColor = glm::vec3(1.0f);
+    float mean = 0.0f;
+
+    for (int i = 0; i < 1000; ++i)
+    {
+      mean += vke::linearFromSrgb(std::pow((static_cast<float>(i) + 0.5f) / 1000.0f, 6.0f)) / 1000.0f;
+    }
+
+    check(glm::distance(fogSkyAmbient(band, LightingSpace::linear), glm::vec3(mean)) < 0.02f,
+          "the gradient mixes before it is converted");
+
+    even.zenithColor = even.horizonColor = even.groundColor = glm::vec3(4.0f, 2.0f, 0.0f);
+    check(glm::distance(fogSkyAmbient(even, LightingSpace::linear), glm::vec3(4.0f, 2.0f, 0.0f)) < 1e-4f,
+          "a sky past white scatters what it shows");
+
     const glm::vec3 before = fogSkyAmbient(sky, unchanged);
     sky.disc = { .enabled = true, .color = glm::vec3(100.0f), .glowIntensity = 1.0f, .glowFalloff = 1.0f };
     sky.stars.enabled = true;
