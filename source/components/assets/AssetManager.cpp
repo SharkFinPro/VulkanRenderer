@@ -29,8 +29,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <array>
+#include <iostream>
 #include <optional>
 #include <stdexcept>
+#include <string>
 
 namespace vke {
 
@@ -447,6 +449,11 @@ namespace vke {
   {
     requireActive("AssetManager::loadRiggedModel");
     requireRig(file, "AssetManager::loadRiggedModel");
+
+    for (const std::string& warning : file.warnings)
+    {
+      std::cerr << "Rigged model " << file.path << ": " << warning << std::endl;
+    }
 
     std::vector<BoneTransform> restPose = resolveRestPose(file.bones);
     std::vector<RiggedModel::Part> parts;

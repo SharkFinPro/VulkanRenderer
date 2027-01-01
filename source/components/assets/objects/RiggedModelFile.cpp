@@ -2,6 +2,7 @@
 #include "ModelFile.h"
 #include "ModelImport.h"
 #include "RigClipReader.h"
+#include "RigDefects.h"
 #include "RigMatrix.h"
 #include "RigPose.h"
 #include "RigSkinReader.h"
@@ -410,6 +411,7 @@ namespace {
   {
     const VertexJoints joints = strongestJoints(mesh);
     warnOfJoints(reader, mesh, joints);
+    vke::describeSkinDefects(*mesh, reader.file.warnings);
 
     const std::vector<uint32_t> bones = bonesOfJoints(reader, mesh, joints);
     const auto triangles = trianglesOfJoints(mesh, joints);

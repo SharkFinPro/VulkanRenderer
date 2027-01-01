@@ -120,6 +120,7 @@ namespace rigTest {
 
   // The checks of the files written to the directory
   void checkFixtureFiles(const std::filesystem::path& directory);
+  void checkDefects(const std::filesystem::path& directory);
   void checkClips(const std::filesystem::path& directory);
   void checkPoses();
   void checkBlends();

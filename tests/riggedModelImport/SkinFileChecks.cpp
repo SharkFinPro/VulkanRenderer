@@ -424,8 +424,9 @@ namespace {
     const auto file = readSkin(StripWriter({ .joints = 8, .influences = 6 }).write(directory, "strip6"));
 
     check(file.warnings == std::vector<std::string> {
-      "mesh \"strip0\": 8 vertices have more than 4 joints, of which the strongest are kept"
-    }, "six joints a vertex: one warning with the count");
+      "mesh \"strip0\": 8 vertices have more than 4 joints: a skinned mesh keeps the 4 strongest",
+      "mesh \"strip0\": 8 vertices have weights that do not add up to 1"
+    }, "six joints a vertex: warned of with the count, as are their sums");
 
     if (!file.skin || file.skin->vertices.empty())
     {
