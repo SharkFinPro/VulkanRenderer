@@ -8,7 +8,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -83,8 +85,42 @@ namespace rigTest {
     return true;
   }
 
+  inline std::filesystem::path writeText(const std::filesystem::path& directory,
+                                         const std::string& name,
+                                         const std::string& text)
+  {
+    const auto path = directory / name;
+    std::ofstream file(path);
+    file << text;
+
+    if (!file)
+    {
+      throw std::runtime_error("cannot write fixture " + path.string());
+    }
+
+    return path;
+  }
+
+  template <typename Exception, typename Call>
+  bool throwsError(const Call& call,
+                   const std::string& part)
+  {
+    try
+    {
+      call();
+    }
+    catch (const Exception& e)
+    {
+      std::cout << "  (threw: " << e.what() << ")\n";
+      return std::string(e.what()).find(part) != std::string::npos;
+    }
+
+    return false;
+  }
+
   // The checks of the files written to the directory
   void checkFixtureFiles(const std::filesystem::path& directory);
+  void checkClips(const std::filesystem::path& directory);
 
 } // namespace rigTest
 

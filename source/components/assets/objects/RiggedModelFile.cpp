@@ -1,6 +1,7 @@
 #include "RiggedModelFile.h"
 #include "ModelFile.h"
 #include "ModelImport.h"
+#include "RigClipReader.h"
 #include "utilities/RequireArgument.h"
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
@@ -517,6 +518,19 @@ namespace {
     return part;
   }
 
+  void readClips(RigReader& reader,
+                 const glm::quat orientation,
+                 const float sampleRate)
+  {
+    reader.file.clips = vke::readRigClips({ .scene = reader.scene,
+                                            .path = reader.path,
+                                            .bonesByName = reader.bonesByName,
+                                            .bones = reader.file.bones,
+                                            .orientation = orientation,
+                                            .sampleRate = sampleRate },
+                                          reader.file.warnings);
+  }
+
   void readParts(RigReader& reader)
   {
     reader.builders.resize(reader.nodes.size());
@@ -563,32 +577,47 @@ namespace vke {
   }
 
   RiggedModelFile readRiggedModelFile(const char* path,
-                                      const glm::quat orientation)
+                                      const glm::quat orientation,
+                                      const float sampleRate)
   {
     requireArgument(path, "readRiggedModelFile", "path");
+
+    if (!std::isfinite(sampleRate) || sampleRate <= 0.0f)
+    {
+      throw std::invalid_argument("readRiggedModelFile: sampleRate must be finite and above 0");
+    }
 
     Assimp::Importer importer;
     RigReader reader;
     reader.path = path;
     reader.scene = readModelScene(importer, path, sharedModelPostProcessing);
 
-    if (reader.scene->mNumMeshes == 0)
+    // A file of animations alone has no meshes, and is flagged incomplete for that
+    const bool hasMeshes = reader.scene->mNumMeshes > 0;
+
+    if (!hasMeshes && !reader.scene->HasAnimations())
     {
       throw std::runtime_error("Model has no meshes: " + reader.path);
     }
 
-    if (reader.scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE)
+    if (hasMeshes && (reader.scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE))
     {
       throw std::runtime_error("Model is incomplete: " + reader.path);
     }
 
     appendBones(reader, reader.scene->mRootNode, -1, "node");
 
+    // Before the root's rest is turned, as the clips turn what they sample themselves
+    readClips(reader, orientation, sampleRate);
+
     BoneTransform& root = reader.file.bones.front().rest;
     root.rotation = orientation * root.rotation;
     root.translation = orientation * root.translation;
 
-    readParts(reader);
+    if (hasMeshes)
+    {
+      readParts(reader);
+    }
 
     reader.file.path = absoluteModelPath(path);
     reader.file.orientation = orientation;
