@@ -7,15 +7,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace {
 
-  // glTF's times are float seconds turned into ticks, so a key may miss a sample's time by a little. Both are
-  // fractions of a sample interval.
+  // glTF's times are float seconds turned into float ticks, so a key may miss a sample's time by a little: a fraction
+  // of a sample interval, or of the time itself, which counts late in a long clip
   constexpr double s_timeTolerance = 1e-3;
+  constexpr double s_timeRounding = 4.0 * std::numeric_limits<float>::epsilon();
   // How far a scale's axes may be from equally long, relative to their length
   constexpr double s_scaleTolerance = 1e-3;
   // Assimp's 0 for a file that does not say
@@ -27,6 +29,12 @@ namespace {
     double duration = 0.0;
     size_t intervals = 0;
     double toleranceTicks = 0.0;
+  };
+
+  struct BoneChannel {
+    const aiNodeAnim* keys = nullptr;
+    // The rotation key is not the file's, whose node has no rotation
+    bool unturned = false;
   };
 
   // A quaternion is kept as x, y, z, w, which is what a cubic spline interpolates
@@ -73,7 +81,8 @@ namespace {
     const size_t stride = cubic ? 3 : 1;
     const size_t value = cubic ? 1 : 0;
 
-    const Key* after = std::upper_bound(keys, keys + count, tick + timeline.toleranceTicks,
+    const double reach = tick + std::max(timeline.toleranceTicks, tick * s_timeRounding);
+    const Key* after = std::upper_bound(keys, keys + count, reach,
                                         [](const double time, const Key& key) { return time < key.mTime; });
     const size_t reached = static_cast<size_t>(after - keys) / stride;
 
@@ -109,10 +118,16 @@ namespace {
            keyValue(keys[start + 3]) * (seconds * (u3 - u2));
   }
 
-  // The proper rotation that is left of a scale's signs once one sign is taken for all three axes
-  [[nodiscard]] glm::dquat mirrorTurn(const glm::dvec3 scale,
-                                      const double sign)
+  // The one sign that a scale's axes are given
+  [[nodiscard]] double mirrorSign(const glm::dvec3 scale)
   {
+    return scale.x * scale.y * scale.z < 0.0 ? -1.0 : 1.0;
+  }
+
+  // The proper rotation that is left of a scale's signs once mirrorSign is taken for all three axes
+  [[nodiscard]] glm::dquat mirrorTurn(const glm::dvec3 scale)
+  {
+    const double sign = mirrorSign(scale);
     glm::dvec3 axes(1.0);
     int zero = -1;
 
@@ -142,13 +157,45 @@ namespace {
     return { 0.0, axes.x > 0.0 ? 1.0 : 0.0, axes.y > 0.0 ? 1.0 : 0.0, axes.z > 0.0 ? 1.0 : 0.0 };
   }
 
+  // For a node without a rotation Assimp makes a key of the node's matrix, in which the turn that a mirror leaves, or
+  // whatever a flat matrix gives, is included already. The file's own half turn can give the same matrix; the scale's
+  // signs tell them apart, unless the clip changes those of the node's scale.
+  [[nodiscard]] bool isUnturned(const aiNodeAnim& channel,
+                                const aiNode& node)
+  {
+    const aiMatrix4x4& m = node.mTransformation;
+    const bool diagonal = m.a2 == 0.0f && m.a3 == 0.0f && m.b1 == 0.0f && m.b3 == 0.0f && m.c1 == 0.0f && m.c2 == 0.0f;
+
+    if (!diagonal || channel.mNumRotationKeys != 1)
+    {
+      return false;
+    }
+
+    aiVector3D scaling;
+    aiQuaternion rotation;
+    aiVector3D position;
+    m.Decompose(scaling, rotation, position);
+
+    if (!(channel.mRotationKeys[0].mValue == rotation))
+    {
+      return false;
+    }
+
+    const glm::dvec3 scale(m.a1, m.b2, m.c3);
+
+    return scale.x * scale.y * scale.z == 0.0 ||
+           std::any_of(channel.mScalingKeys, channel.mScalingKeys + channel.mNumScalingKeys,
+                       [&scale](const aiVectorKey& key) { return mirrorTurn(keyValue(key)) == mirrorTurn(scale); });
+  }
+
   // Agrees with how a node's matrix is taken apart in RiggedModelFile.cpp. Sets uneven where the scale is not uniform.
-  [[nodiscard]] vke::BoneTransform sampleBone(const aiNodeAnim& channel,
+  [[nodiscard]] vke::BoneTransform sampleBone(const BoneChannel& boneChannel,
                                               const vke::BoneTransform& rest,
                                               const double tick,
                                               const Timeline& timeline,
                                               bool& uneven)
   {
+    const aiNodeAnim& channel = *boneChannel.keys;
     const glm::dvec3 translation = channel.mNumPositionKeys > 0
       ? sampleKeys(channel.mPositionKeys, channel.mNumPositionKeys, tick, timeline)
       : glm::dvec3(rest.translation);
@@ -157,23 +204,30 @@ namespace {
       : glm::dvec3(rest.scale);
     const glm::dvec3 lengths = glm::abs(scale);
     const double length = (lengths.x + lengths.y + lengths.z) / 3.0;
-    const double sign = scale.x * scale.y * scale.z < 0.0 ? -1.0 : 1.0;
     const glm::dvec3 stretch = glm::abs(lengths - length);
-    // The rest's rotation already has what its mirror leaves
-    const glm::dquat rotation = channel.mNumRotationKeys > 0
-      ? toQuat(sampleKeys(channel.mRotationKeys, channel.mNumRotationKeys, tick, timeline)) * mirrorTurn(scale, sign)
-      : glm::dquat(rest.rotation);
+    glm::dquat rotation(rest.rotation);
+
+    if (boneChannel.unturned)
+    {
+      rotation = mirrorTurn(scale);
+    }
+    else if (channel.mNumRotationKeys > 0)
+    {
+      rotation = toQuat(sampleKeys(channel.mRotationKeys, channel.mNumRotationKeys, tick, timeline)) *
+                 mirrorTurn(scale);
+    }
+
     uneven = uneven || std::max({ stretch.x, stretch.y, stretch.z }) > s_scaleTolerance * length;
 
     return {
       .rotation = glm::quat(rotation),
       .translation = glm::vec3(translation),
-      .scale = static_cast<float>(sign * length)
+      .scale = static_cast<float>(mirrorSign(scale) * length)
     };
   }
 
   [[nodiscard]] std::vector<vke::BoneTransform> sampleTrack(const vke::RigClipSource& source,
-                                                            const aiNodeAnim& channel,
+                                                            const BoneChannel& channel,
                                                             const uint32_t bone,
                                                             const Timeline& timeline,
                                                             bool& uneven)
@@ -230,13 +284,13 @@ namespace {
     }
   }
 
-  // The channel of each bone, null where the animation has none
-  [[nodiscard]] std::vector<const aiNodeAnim*> channelsOfBones(const vke::RigClipSource& source,
-                                                               const aiAnimation& animation,
-                                                               const std::string& prefix,
-                                                               std::vector<std::string>& warnings)
+  // The channel of each bone, without keys where the animation has none
+  [[nodiscard]] std::vector<BoneChannel> channelsOfBones(const vke::RigClipSource& source,
+                                                         const aiAnimation& animation,
+                                                         const std::string& prefix,
+                                                         std::vector<std::string>& warnings)
   {
-    std::vector<const aiNodeAnim*> channels(source.bones.size(), nullptr);
+    std::vector<BoneChannel> channels(source.bones.size());
 
     for (unsigned int i = 0; i < animation.mNumChannels; ++i)
     {
@@ -256,13 +310,16 @@ namespace {
       {
         warnOnce(warnings, prefix + "\"" + node + "\" is no node of the scene, its channel is skipped");
       }
-      else if (channels[found->second])
+      else if (channels[found->second].keys)
       {
         warnOnce(warnings, prefix + "several channels move \"" + node + "\": one is kept");
       }
       else
       {
-        channels[found->second] = channel;
+        // The first of its name, as bonesByName has it
+        const aiNode* target = source.scene->mRootNode->FindNode(channel->mNodeName);
+        channels[found->second].keys = channel;
+        channels[found->second].unturned = target && isUnturned(*channel, *target);
       }
     }
 
@@ -285,8 +342,9 @@ namespace {
       throw std::runtime_error("Model has an animation whose duration is negative or not finite: " + where);
     }
 
+    const double exact = timeline.duration * source.sampleRate;
     const double intervals = timeline.duration > 0.0
-      ? std::max(1.0, std::ceil(timeline.duration * source.sampleRate - s_timeTolerance))
+      ? std::max(1.0, std::ceil(exact - std::max(s_timeTolerance, exact * s_timeRounding)))
       : 0.0;
 
     if (intervals + 1.0 > static_cast<double>(vke::maxClipSamples))
@@ -331,13 +389,13 @@ namespace {
 
     for (uint32_t bone = 0; bone < channels.size(); ++bone)
     {
-      if (!channels[bone])
+      if (!channels[bone].keys)
       {
         continue;
       }
 
       bool uneven = false;
-      clip.tracks[bone] = sampleTrack(source, *channels[bone], bone, timeline, uneven);
+      clip.tracks[bone] = sampleTrack(source, channels[bone], bone, timeline, uneven);
 
       if (uneven)
       {

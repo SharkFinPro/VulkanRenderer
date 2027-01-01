@@ -57,12 +57,13 @@ namespace vke {
     std::string name;
     // In seconds
     float duration = 0.0f;
-    // Samples a second: near what was asked for, and such that a whole number of intervals fills the duration, so
-    // sample i is at i / sampleRate and the last at duration. A clip of no duration has one sample and the asked rate.
+    // Samples a second: what was asked for, raised until a whole number of intervals fills the duration, so sample i is
+    // at i / sampleRate and the last at duration. A clip shorter than an interval has two samples, and one of no
+    // duration a single sample and the asked rate.
     float sampleRate = 0.0f;
     // One for every bone: every sample of the bone's whole local transform, which replaces its rest, or empty where no
-    // channel of the clip moves the bone. Neighboring rotations are in one hemisphere, so they can be interpolated as
-    // they are. The root's include the orientation, as its rest does.
+    // channel of the clip moves the bone. Channels find their bone by its node's name. Neighboring rotations are in one
+    // hemisphere, so they can be interpolated as they are. The root's include the orientation, as its rest does.
     std::vector<std::vector<BoneTransform>> tracks;
   };
 

@@ -44,11 +44,12 @@ destruction.
   nodes) is listed in `warnings`. A file with more than `maxRigBones` (256) nodes, or a joint outside the scene, throws
   `std::runtime_error`. The `riggedModelImport` check covers it; nothing in the engine draws it.
 - Its animations become `clips` (`objects/RigClipReader.h`, engine-independent), resampled at `sampleRate` (30 a second
-  by default), adjusted so that a whole number of intervals fills the duration. A bone a clip moves has its whole local
+  by default), raised so that a whole number of intervals fills the duration. A bone a clip moves has its whole local
   transform at every sample, which replaces the rest, with neighboring rotations in one hemisphere; other bones have an
-  empty track. Step, linear and cubic spline keys are followed. Non-uniform scale, morph weights and channels of nodes
-  outside the scene are dropped with a warning. A file of animations without meshes gives bones and clips and no parts. A
-  key that is not finite, or a clip of more than `maxClipSamples` (65536) samples, throws. Nothing plays them.
+  empty track. Step, linear and cubic spline keys are followed. Channels find their bone by node name, as joints do.
+  Non-uniform scale, morph weights and channels of a name the scene does not have are dropped with a warning. A file of
+  animations without meshes gives bones and clips and no parts. A key that is not finite, or a clip of more than
+  `maxClipSamples` (65536) samples, throws. Nothing plays them.
 - A `Model`'s vertices and indices are copied from one staging buffer in one submission, which also builds the BLAS on a
   device that ray traces, and whose barrier covers every later reader: draws, builds and the hit shaders, which read
   the buffers through `getVertexBufferAddress` and `getIndexBufferAddress`. A second submission copies the BLAS into one

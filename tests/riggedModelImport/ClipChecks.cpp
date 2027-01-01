@@ -294,6 +294,80 @@ namespace {
     }, "non-uniform scale: warned once");
   }
 
+  struct MirrorCase {
+    const char* name;
+    // The node's rotation, if it has one, and scale
+    const char* transform;
+    // What the clip scales it to, if it does
+    std::vector<float> scale;
+    // Where the last sample takes the point (1, 2, 3)
+    glm::vec3 point;
+  };
+
+  // Assimp makes up a rotation key for a node that has none
+  void checkMadeUpRotations(const std::filesystem::path& directory)
+  {
+    const std::vector<MirrorCase> cases {
+      { "x", R"("scale":[-1,1,1])", {}, { -1, 2, 3 } },
+      { "y", R"("scale":[1,-1,1])", {}, { 1, -2, 3 } },
+      { "z", R"("scale":[1,1,-1])", {}, { 1, 2, -3 } },
+      { "xy", R"("scale":[-1,-1,1])", {}, { -1, -2, 3 } },
+      { "xyz", R"("scale":[-1,-1,-1])", {}, { -1, -2, -3 } },
+      { "unmirrored", R"("scale":[-1,1,1])", { -1, 1, 1, 1, 1, 1 }, { 1, 2, 3 } },
+      { "hidden", R"("scale":[0,0,0])", { 0, 0, 0, 1, 1, 1 }, { 1, 2, 3 } },
+      { "halfTurn", R"("rotation":[1,0,0,0])", { 1, 1, 1, 2, 2, 2 }, { 2, -4, -6 } },
+      { "turnedMirror", R"("rotation":[1,0,0,0],"scale":[-1,1,1])", {}, { -1, -2, -3 } }
+    };
+
+    for (const MirrorCase& mirror : cases)
+    {
+      std::vector<Channel> channels { { 0, "translation", { 0.0f, 0.1f }, { 0, 0, 0, 0, 0, 0 } } };
+
+      if (!mirror.scale.empty())
+      {
+        channels.push_back({ 0, "scale", { 0.0f, 0.1f }, mirror.scale });
+      }
+
+      const std::string name = std::string("madeUp_") + mirror.name;
+      const auto file = readRig(writeClipFile(directory, name, std::string(R"({"name":"n",)") + mirror.transform + "}",
+                                              { { "c", channels } }));
+
+      if (!hasSamples(file, 0, 0, 4))
+      {
+        check(false, name + ": four samples");
+        continue;
+      }
+
+      const vke::BoneTransform& last = file.clips[0].tracks[0].back();
+      check(isNear(last.rotation * (glm::vec3(1.0f, 2.0f, 3.0f) * last.scale), mirror.point),
+            name + ": the last sample");
+    }
+  }
+
+  // Late in a clip a float time is coarser than a thousandth of a sample
+  void checkLateKeys(const std::filesystem::path& directory)
+  {
+    const std::string path = writeClipFile(directory, "late", s_twoBones, {
+      { "late", { { 0, "translation", { 0.0f, 32.004f, 40.0f }, { 1, 0, 0, 2, 0, 0, 3, 0, 0 }, "STEP" } } }
+    });
+    const auto late = vke::readRiggedModelFile(path.c_str(), s_identity, 1000.0f);
+    const auto spanning = readRig(writeClipFile(directory, "long", s_twoBones, {
+      { "long", { { 0, "translation", { 0.0f, 15364.0f / 30.0f }, { 1, 0, 0, 2, 0, 0 } } } }
+    }));
+
+    check(hasSamples(spanning, 0, 0, 15365), "a long clip: no interval too many");
+
+    if (!hasSamples(late, 0, 0, 40001))
+    {
+      check(false, "a late key: the samples");
+      return;
+    }
+
+    const auto& track = late.clips[0].tracks[0];
+    check(isNear(track[32003].translation, { 1.0f, 0.0f, 0.0f }), "a late key: before it");
+    check(isNear(track[32004].translation, { 2.0f, 0.0f, 0.0f }), "a late key: on it");
+  }
+
   void checkSkipped(const std::filesystem::path& directory)
   {
     const auto file = readRig(writeClipFile(directory, "skipped", R"({"name":"a"},{"name":"out"})", {
@@ -365,6 +439,8 @@ namespace rigTest {
     checkHemispheres(directory);
     checkRootOrientation(directory);
     checkScaledClips(directory);
+    checkMadeUpRotations(directory);
+    checkLateKeys(directory);
     checkSkipped(directory);
     checkRepeatedTarget(directory);
     checkClipRefusals(directory);
