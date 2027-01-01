@@ -1,6 +1,7 @@
 #ifndef VKE_TESTS_RIGGEDMODEL_FRAMEREPORT_H
 #define VKE_TESTS_RIGGEDMODEL_FRAMEREPORT_H
 
+#include <source/components/profiler/FrameStatistics.h>
 #include <source/components/profiler/Profiler.h>
 #include <source/components/renderingManager/RenderingManager.h>
 #include <source/VulkanEngine.h>
@@ -8,11 +9,10 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
-#include <map>
-#include <set>
-#include <string>
+#include <string_view>
 
-// What --frames N prints: the draws and instances of the frames after a warm-up, and whether any of them built a BLAS
+// What --frames N prints: the draws and instances of the frames after a warm-up, and whether any of them built the static
+// shadow BLAS. Other builds have no GPU span of their own, so it does not see them.
 class FrameReport {
 public:
   // StaticShadowSet merges what has held still for 60 frames, which the floor does once; that build is not counted
@@ -34,26 +34,11 @@ public:
     ++m_counted;
     m_draws.add(statistics.commands.drawCalls);
     m_instances.add(statistics.commands.instances);
-    m_timed = m_timed || statistics.gpu.available;
-
-    // A frame with several spans of one name counts once
-    std::set<std::string> built;
-
-    for (const auto& span : statistics.gpu.spans)
-    {
-      if (std::string(span.name).find("BLAS") != std::string::npos)
-      {
-        built.emplace(span.name);
-      }
-    }
-
-    for (const std::string& name : built)
-    {
-      ++m_builds[name];
-    }
+    m_traced += hasSpan(statistics, "Acceleration structures") ? 1u : 0u;
+    m_built += hasSpan(statistics, "Static shadow BLAS") ? 1u : 0u;
   }
 
-  // Prints what was counted. False when too few frames were, or one of them built a BLAS.
+  // Prints what was counted. False when too few frames were, or one of them built the BLAS.
   [[nodiscard]] bool print() const
   {
     std::cout << "counted " << m_counted << " frames after frame " << s_warmupFrames << '\n';
@@ -67,18 +52,16 @@ public:
     std::cout << "draw calls per frame " << m_draws.least << " to " << m_draws.most << '\n'
               << "instances per frame " << m_instances.least << " to " << m_instances.most << '\n';
 
-    for (const auto& [name, frames] : m_builds)
+    if (m_traced == 0)
     {
-      std::cout << "FAIL: span \"" << name << "\" in " << frames << " frames\n";
+      std::cout << "static shadow BLAS not checked: no frame has GPU times of ray tracing\n";
+      return true;
     }
 
-    if (m_builds.empty())
-    {
-      std::cout << (m_timed ? "no BLAS span in any frame\n"
-                            : "BLAS builds not checked: the device times no GPU work\n");
-    }
+    std::cout << (m_built == 0 ? "" : "FAIL: ") << "static shadow BLAS built in " << m_built << " of " << m_traced
+              << " traced frames\n";
 
-    return m_builds.empty();
+    return m_built == 0;
   }
 
 private:
@@ -93,12 +76,19 @@ private:
     }
   };
 
+  [[nodiscard]] static bool hasSpan(const vke::FrameStatistics& statistics,
+                                    const std::string_view name)
+  {
+    return std::ranges::any_of(statistics.gpu.spans, [name](const auto& span) { return name == span.name; });
+  }
+
   uint64_t m_lastFrame = 0;
   uint64_t m_counted = 0;
-  bool m_timed = false;
+  // Of those counted, the ones with GPU times of ray tracing, and of these the ones that built the BLAS
+  uint64_t m_traced = 0;
+  uint64_t m_built = 0;
   Range m_draws;
   Range m_instances;
-  std::map<std::string, uint64_t> m_builds;
 };
 
 #endif //VKE_TESTS_RIGGEDMODEL_FRAMEREPORT_H

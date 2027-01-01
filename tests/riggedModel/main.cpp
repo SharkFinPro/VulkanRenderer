@@ -4,12 +4,15 @@
 // --raster           draws without ray tracing
 // --many             100 instances in a grid, each posed differently
 // --script           swings by the frame number instead of the time
-// --still N          stops posing after N frames
+// --still N          stops posing after N frames; with 200 and --frames 400, the static shadow BLAS would take the parts
+//                    in while frames are counted, were they not kept out of it
 // --outline          outlines the rig (with --many, the one --pick aims at)
-// --pick             puts the cursor, for the engine only, on the forearm and prints how often the rig was picked
+// --pick             puts the cursor, for the engine only, on the forearm and prints how often the rig was picked;
+//                    fails when more than a few frames missed it
 // --debug-view NAME  shows an internal image, such as velocity
 // --forward          shades the view forward instead of deferred
-// --frames N         runs N frames (at least 360), prints the draws, instances and BLAS builds and exits
+// --frames N         runs N frames (at least 360), prints the draws, instances and static shadow BLAS
+//                    builds and exits
 #include "FrameReport.h"
 #include "../common/gui.h"
 #include "../common/shading.h"
@@ -100,6 +103,7 @@ namespace {
 
   // What --pick counts
   struct PickCounts {
+    uint32_t frames = 0;
     uint32_t flagged = 0;
     uint32_t named = 0;
   };
@@ -388,7 +392,7 @@ namespace {
     }
   }
 
-  // Of the frame just rendered, before the next one's submissions
+  // What the last render resolved, of a frame a few before it, and before the next one's submissions
   void countPick(const vke::VulkanEngine& renderer,
                  const Scene& scene,
                  const bool picked,
@@ -396,21 +400,25 @@ namespace {
   {
     const auto result = renderer.getRenderingManager()->getRenderer3D()->getPickResult();
 
+    ++counts.frames;
     counts.flagged += picked ? 1u : 0u;
     counts.named += picked && result && result->riggedObject == scene.subject ? 1u : 0u;
   }
 
-  // Every frame that set the flag must name the rig, and one must have
+  // Every frame that set the flag must name the rig, and all but the first few must, whose picks were not read back yet
   bool printPicks(const PickCounts& counts)
   {
-    std::cout << "rig picked in " << counts.flagged << " frames, and named by getPickResult in " << counts.named
+    constexpr uint32_t leadIn = 10;
+
+    std::cout << "rig picked in " << counts.flagged << " of " << counts.frames << " frames, and named by getPickResult in " << counts.named
               << " of them\n";
 
-    const bool passed = counts.flagged > 0 && counts.named == counts.flagged;
+    const bool passed = counts.flagged > 0 && counts.flagged + leadIn >= counts.frames &&
+                        counts.named == counts.flagged;
 
     if (!passed)
     {
-      std::cout << "FAIL: the forearm was never picked, or a pick did not name the rig\n";
+      std::cout << "FAIL: frames missed the rig, or a pick did not name it\n";
     }
 
     return passed;
