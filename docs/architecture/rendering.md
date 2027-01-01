@@ -848,15 +848,14 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   displace or emit geometry (curtains, snake, crosses; `cullsByBounds` in `Renderer3D.cpp`, default off) aren't culled
   in the scene pass.
 - The submissions' boxes are also joined in blocks of `s_blockSlots` consecutive slots (`SlotBlocks.h`, headless test
-  `slotBlocks`), which the scene pass's culled lists and the directional cascades' ask first, once per view and once per
-  cascade: where the frustum touches no block the order is not walked at all, and otherwise a slot's own box is tested
-  only if its block is touched. The answer is that of testing every box, as a block is refused only when all in it would
-  be (the header argues it; a box with a value that is not finite leaves its block always touched). The table write marks
-  the block of a slot whose box or scene membership is another, and once all slots are written the marked blocks, those
-  that gained or lost slots, or all after a write that threw, are fitted again, on the workers when many. A block also
-  keeps the box of its scene entries, and their union is the directional cascades' caster bounds while a light leaves no
-  view out. The blocks follow submission order, so they refuse much only where neighbouring submissions are near each
-  other.
+  `slotBlocks`). A view's culled lists and a directional cascade's list ask them first: where the frustum touches no
+  block the order is not walked at all. Otherwise every slot's own box is tested, as asking its block before costs more
+  than it saves. A block is refused only when all in it would be (the header argues it; a box with a value that is not
+  finite leaves its block always touched), so the lists are those of testing every box. The table write marks the block
+  of a slot whose box or scene membership is another, and once all slots are written the marked blocks, those that
+  gained or lost slots, or all after a write that threw, are fitted again, on the workers when many. A block also keeps
+  the box of its scene entries, and their union is the directional cascades' caster bounds while a light leaves no view
+  out.
 - Each view's particle systems are culled in `ParticlePipeline::render` and `recordSort` against that view's frustum,
   by the system's `getWorldBounds` (see [resources.md](resources.md)); the lists above are not involved.
 - The main pass's and the directional cascades' object lists, and every list's volume chunks, are cut from orders

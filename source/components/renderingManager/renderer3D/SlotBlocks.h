@@ -1,47 +1,31 @@
 #ifndef VKE_SLOTBLOCKS_H
 #define VKE_SLOTBLOCKS_H
 
-#include "DrawRun.h"
 #include "utilities/Bounds.h"
 #include "utilities/ChangeMarks.h"
 #include "utilities/Frustum.h"
 #include <glm/common.hpp>
 #include <algorithm>
 #include <bit>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
 
-// A box around each s_blockSlots consecutive submission slots, so that a list and the caster bounds need not visit the
-// slots one by one. No Vulkan, and no object is read through, so it can be checked headless.
+// A box around each s_blockSlots consecutive submission slots, so that a list that has none of them in view and the
+// caster bounds need not visit the slots one by one. No Vulkan, and no object is read through, so it can be checked
+// headless.
 //
 // A block is refused only when every box in it would be. The block's box holds each of them, so along a plane's normal
 // its furthest corner is at least as far as theirs. Frustum::intersects computes the two distances by the same
 // operations, and rounding keeps the order of what each is given (a product with one factor, a sum), overflow included,
 // so a block's distance cannot come out behind a plane that a member's is not behind. A box with a value that is not
 // finite has no such order (NaN passes every comparison, and glm::min drops or keeps it by which side it is on), so its
-// block is touched by every frustum and its slots are tested one by one.
+// block is touched by every frustum.
 
 namespace vke {
 
   inline constexpr uint32_t s_blockSlots = 64;
-
-  // The blocks a frustum may touch, as SlotBlocks::query found them
-  class TouchedBlocks {
-  public:
-    [[nodiscard]] bool any() const { return m_any; }
-
-    // For a slot of the count the blocks were resized to
-    [[nodiscard]] bool holds(const uint32_t slot) const { return m_blocks[slot / s_blockSlots] != 0; }
-
-  private:
-    friend class SlotBlocks;
-
-    std::vector<uint8_t> m_blocks;
-    bool m_any = false;
-  };
 
   class SlotBlocks {
   public:
@@ -105,19 +89,12 @@ namespace vke {
     // The blocks the last refit fitted
     [[nodiscard]] std::span<const uint32_t> getRefitted() const { return m_refitted; }
 
-    void query(const Frustum& frustum,
-               TouchedBlocks& touched) const
+    // False only where the frustum would refuse the box of every slot
+    [[nodiscard]] bool mayTouch(const Frustum& frustum) const
     {
-      touched.m_blocks.resize(m_blocks.size());
-      touched.m_any = false;
-
-      for (size_t i = 0; i < m_blocks.size(); ++i)
-      {
-        const bool may = m_blocks[i].unordered || frustum.intersects(m_blocks[i].all);
-
-        touched.m_blocks[i] = may ? 1 : 0;
-        touched.m_any = touched.m_any || may;
-      }
+      return std::ranges::any_of(m_blocks, [&frustum](const Block& block) {
+        return block.unordered || frustum.intersects(block.all);
+      });
     }
 
     // What expanding a box by both corners of every box of a slot in the scene that is not empty gives, in any order:
@@ -142,53 +119,64 @@ namespace vke {
       bool unordered = false; // Holds a box with a value that is not finite
     };
 
-    [[nodiscard]] static bool isFinite(const AABB& box)
+    // The join of the boxes that are not empty: nothing intersects an empty one, and it casts nothing. wanted is by slot,
+    // or empty for every slot.
+    [[nodiscard]] static AABB join(const std::span<const AABB> bounds,
+                                   const std::span<const uint32_t> wanted)
     {
-      bool finite = true;
+      AABB total;
 
-      for (int axis = 0; axis < 3; ++axis)
+      for (size_t i = 0; i < bounds.size(); ++i)
       {
-        finite = finite && std::isfinite(box.min[axis]) && std::isfinite(box.max[axis]);
+        if (!bounds[i].isEmpty() && (wanted.empty() || wanted[i]))
+        {
+          total.expand(bounds[i].min);
+          total.expand(bounds[i].max);
+        }
       }
 
-      return finite;
-    }
-
-    static void add(AABB& total,
-                    const AABB& box)
-    {
-      total.expand(box.min);
-      total.expand(box.max);
+      return total;
     }
 
     void fit(const uint32_t index,
              const std::span<const AABB> bounds,
              const std::span<const uint32_t> inScene)
     {
-      Block block;
       const size_t first = static_cast<size_t>(index) * s_blockSlots;
-      const size_t end = std::min(m_slots, first + s_blockSlots);
+      const size_t count = std::min<size_t>(s_blockSlots, m_slots - first);
+      const std::span<const AABB> boxes = bounds.subspan(first, count);
+      const std::span<const uint32_t> scene = inScene.subspan(first, count);
 
-      for (size_t slot = first; slot < end; ++slot)
+      // Every frame for every slot where all move: one pass without calls, for the usual block. Zero times a value that
+      // is not finite is NaN, which no sum loses.
+      glm::vec3 zero(0.0f);
+      AABB all;
+      bool whole = true;
+
+      for (size_t i = 0; i < count; ++i)
       {
-        const AABB& box = bounds[slot];
-
-        // Nothing intersects it, and it casts nothing
-        if (box.isEmpty())
-        {
-          continue;
-        }
-
-        block.unordered = block.unordered || !isFinite(box);
-        add(block.all, box);
-
-        if (inScene[slot])
-        {
-          add(block.scene, box);
-        }
+        zero += boxes[i].min * 0.0f + boxes[i].max * 0.0f;
+        all.min = glm::min(all.min, boxes[i].min);
+        all.max = glm::max(all.max, boxes[i].max);
+        whole = whole && scene[i] != 0 && !boxes[i].isEmpty();
       }
 
-      m_blocks[index] = block;
+      // Also for an empty box, which is not finite by default
+      const bool unordered = zero != glm::vec3(0.0f);
+
+      m_blocks[index] = {
+        .all = whole && !unordered ? all : join(boxes, {}),
+        .scene = whole && !unordered ? all : join(boxes, scene),
+        .unordered = unordered && holdsUnordered(boxes)
+      };
+    }
+
+    // Whether a box that is not empty has a value that is not finite
+    [[nodiscard]] static bool holdsUnordered(const std::span<const AABB> boxes)
+    {
+      return std::ranges::any_of(boxes, [](const AABB& box) {
+        return !box.isEmpty() && box.min * 0.0f + box.max * 0.0f != glm::vec3(0.0f);
+      });
     }
 
     std::vector<Block> m_blocks;
@@ -196,27 +184,6 @@ namespace vke {
     std::vector<uint32_t> m_refitted;
     size_t m_slots = 0;
   };
-
-  // SlotOrder::cut (DrawOrder.h) of a list culled to the frustum the blocks were queried with: the order is not walked
-  // where none is touched, and visible is asked only about the slots of touched ones
-  template <typename Order, typename Visible, typename Parallel>
-  [[nodiscard]] uint32_t cutTouched(const Order& order,
-                                    const TouchedBlocks& touched,
-                                    const Visible& visible,
-                                    Parallel&& parallel,
-                                    std::vector<uint8_t>& isVisible,
-                                    const std::span<uint32_t> drawSlots,
-                                    const uint32_t offset,
-                                    std::vector<DrawRun>& runs)
-  {
-    if (!touched.any())
-    {
-      return offset;
-    }
-
-    return order.cut([&](const uint32_t slot) { return touched.holds(slot) && visible(slot); }, parallel, isVisible,
-                     drawSlots, offset, runs);
-  }
 
 } // namespace vke
 

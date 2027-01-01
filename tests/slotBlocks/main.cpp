@@ -1,8 +1,8 @@
 // Headless checks of renderer3D/SlotBlocks.h over frames of random boxes, moves, additions and removals: what a block
-// refuses against every box on its own, the caster bounds against their fold, and what is fitted and walked. No engine,
-// no GPU: ctest runs this.
-#include "components/renderingManager/renderer3D/DrawOrder.h"
+// refuses against every box on its own, the caster bounds against their fold, and what is fitted. No engine, no GPU:
+// ctest runs this.
 #include "components/renderingManager/renderer3D/SlotBlocks.h"
+#include "components/renderingManager/renderer3D/SlotChanges.h"
 #include "../objectSubmission/Allocations.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -66,7 +66,7 @@ namespace {
   {
     AABB box { center - glm::vec3(uniform(0.0f, 3.0f)), center + glm::vec3(uniform(0.0f, 3.0f)) };
 
-    // Rare, as one makes its whole block be tested slot by slot
+    // Rare, as one makes every frustum touch its block
     if (!odd || below(200) != 0)
     {
       return box;
@@ -77,9 +77,12 @@ namespace {
                                             std::numeric_limits<float>::max(), -std::numeric_limits<float>::max(),
                                             1.0e30f };
 
-    if (below(5) == 0)
+    // Empty, as a default box or around a point that it must not add
+    if (below(3) == 0)
     {
-      return {};
+      const glm::vec3 apart = point(200.0f);
+
+      return below(2) == 0 ? AABB{} : AABB { apart + glm::vec3(1.0f), apart - glm::vec3(1.0f) };
     }
 
     for (uint32_t i = 0, count = 1 + below(3); i < count; ++i)
@@ -121,6 +124,9 @@ namespace {
       return glm::vec3(block * 25.0f - reach, std::fmod(block * 7.0f, 30.0f), 0.0f) + point(8.0f);
     }
 
+    // Every other block has all of its slots in the scene, as most have
+    [[nodiscard]] static bool isWhole(const size_t slot) { return slot / s_blockSlots % 2 == 0; }
+
     void mark(const size_t slot)
     {
       blocks.mark(slot);
@@ -137,7 +143,7 @@ namespace {
       for (size_t slot = before; slot < count; ++slot)
       {
         bounds[slot] = randomBox(home(slot), odd);
-        inScene[slot] = below(4) != 0 ? 1 : 0;
+        inScene[slot] = isWhole(slot) || below(4) != 0 ? 1 : 0;
       }
 
       marked.erase(marked.lower_bound(static_cast<uint32_t>((count + s_blockSlots - 1) / s_blockSlots)), marked.end());
@@ -157,7 +163,7 @@ namespace {
       {
         const uint32_t slot = below(static_cast<uint32_t>(bounds.size()));
 
-        if (below(8) == 0)
+        if (!isWhole(slot) && below(8) == 0)
         {
           inScene[slot] ^= 1u;
           mark(slot);
@@ -240,36 +246,52 @@ namespace {
     int passed = 0;
   };
 
-  void checkFrustum(const Scene& scene,
-                    const Frustum& frustum,
-                    vke::TouchedBlocks& touched,
-                    Counts& counts)
+  // Whether the frustum touches the box of some block, or a block with a box that is not finite
+  [[nodiscard]] bool touchesBlock(const Scene& scene,
+                                  const Frustum& frustum)
   {
-    scene.blocks.query(frustum, touched);
-
-    bool exact = true;
-    bool anyHeld = false;
-
-    for (uint32_t slot = 0; slot < scene.bounds.size(); ++slot)
+    for (size_t first = 0; first < scene.bounds.size(); first += s_blockSlots)
     {
-      const bool alone = frustum.intersects(scene.bounds[slot]);
-      const bool held = touched.holds(slot);
+      AABB all;
+      bool finite = true;
 
-      exact = exact && (held && alone) == alone;
-      anyHeld = anyHeld || held;
-      counts.refused += held ? 0 : 1;
-      counts.passed += alone ? 1 : 0;
+      for (size_t slot = first; slot < std::min(scene.bounds.size(), first + s_blockSlots); ++slot)
+      {
+        if (const AABB& box = scene.bounds[slot]; !box.isEmpty())
+        {
+          finite = finite && std::isfinite(glm::dot(box.min, glm::vec3(0.0f)) + glm::dot(box.max, glm::vec3(0.0f)));
+          all.expand(box.min);
+          all.expand(box.max);
+        }
+      }
+
+      if (!finite || frustum.intersects(all))
+      {
+        return true;
+      }
     }
 
-    check(exact, "a refused block holds no box that passes");
-    check(touched.any() == anyHeld, "any says whether a block is touched");
+    return false;
+  }
+
+  void checkFrustum(const Scene& scene,
+                    const Frustum& frustum,
+                    Counts& counts)
+  {
+    const bool touched = scene.blocks.mayTouch(frustum);
+    const bool passes = std::ranges::any_of(scene.bounds, [&](const AABB& box) { return frustum.intersects(box); });
+
+    check(touched || !passes, "a frustum that touches no block passes no box");
+    check(touched == touchesBlock(scene, frustum), "a frustum touches what its blocks' boxes say");
+
+    counts.refused += touched ? 0 : 1;
+    counts.passed += passes ? 1 : 0;
   }
 
   void checkFrames(const bool odd)
   {
     Scene scene;
     scene.odd = odd;
-    vke::TouchedBlocks touched;
     Counts counts;
 
     for (int frame = 0; frame < 3000; ++frame)
@@ -317,123 +339,49 @@ namespace {
 
       for (int i = 0; i < 4; ++i)
       {
-        checkFrustum(scene, randomFrustum(scene.reach), touched, counts);
+        checkFrustum(scene, randomFrustum(scene.reach), counts);
       }
     }
 
-    check(counts.refused > 100000 && counts.passed > 10000, "blocks were refused and boxes passed");
+    check(counts.refused > 500 && counts.passed > 500, "some frusta saw nothing and others something");
   }
 
-  // Boxes a hair to either side of a plane, where a rounding difference between a block and a member would show
+  // A few boxes a hair to either side of one plane, where a rounding difference between a block and a member would show
   void checkAtPlanes()
   {
     Counts counts;
-    vke::TouchedBlocks touched;
 
-    for (int trial = 0; trial < 3000; ++trial)
+    for (int trial = 0; trial < 20000; ++trial)
     {
       const float reach = trial % 2 == 0 ? 100.0f : 1.0e7f;
       const Frustum frustum = randomFrustum(reach);
       Scene scene;
       scene.odd = false;
-      scene.resize(2 * s_blockSlots);
+      scene.resize(3);
+
+      const glm::vec4 plane = frustum.getPlanes()[below(6)];
+      const glm::vec3 normal(plane);
+
+      // Near one point of it, or their union would reach far to its inner side
+      const glm::vec3 around = point(reach);
+      const glm::vec3 onPlane = around - normal * (glm::dot(normal, around) + plane.w);
+      const float hair = 4.0e-7f * reach;
 
       for (AABB& box : scene.bounds)
       {
-        const glm::vec4 plane = frustum.getPlanes()[below(6)];
-        const glm::vec3 normal(plane);
-        const glm::vec3 around = point(reach);
-        const glm::vec3 onPlane = around - normal * (glm::dot(normal, around) + plane.w);
-        const float extent = below(2) == 0 ? 0.0f : uniform(0.0f, 1.0e-6f * reach);
+        const glm::vec3 center = onPlane + point(hair);
+        const float extent = below(2) == 0 ? 0.0f : uniform(0.0f, hair);
 
-        box = { onPlane - glm::vec3(extent), onPlane + glm::vec3(extent) };
+        box = { center - glm::vec3(extent), center + glm::vec3(extent) };
       }
 
       scene.blocks.markAll();
-      scene.marked = { 0, 1 };
+      scene.marked = { 0 };
       scene.refit();
-      checkFrustum(scene, frustum, touched, counts);
-    }
-  }
-
-  // An order of some of the slots
-  vke::SlotOrder randomOrder(const size_t slots)
-  {
-    std::vector<uint32_t> members;
-
-    for (uint32_t slot = 0; slot < slots; slot += 1 + below(3))
-    {
-      members.push_back(slot);
+      checkFrustum(scene, frustum, counts);
     }
 
-    vke::SlotOrder order;
-    vke::OrderScratch scratch;
-    order.sort(members, slots, [](const uint32_t slot) { return vke::DrawItem { nullptr, nullptr, slot % 3, slot }; },
-               scratch);
-
-    return order;
-  }
-
-  bool sameRuns(const std::vector<vke::DrawRun>& a,
-                const std::vector<vke::DrawRun>& b)
-  {
-    return std::ranges::equal(a, b, [](const vke::DrawRun& left, const vke::DrawRun& right) {
-      return left.firstInstance == right.firstInstance && left.instanceCount == right.instanceCount &&
-             left.maskValue == right.maskValue;
-    });
-  }
-
-  void checkCuts()
-  {
-    Scene scene;
-    scene.odd = false;
-    scene.resize(1000);
-    scene.refit();
-
-    const vke::SlotOrder order = randomOrder(scene.bounds.size());
-
-    vke::TouchedBlocks touched;
-    std::vector<uint8_t> isVisible;
-    std::vector<vke::DrawRun> runs;
-    std::vector<vke::DrawRun> expectedRuns;
-    std::vector<uint32_t> drawSlots(1100);
-    std::vector<uint32_t> expectedSlots(1100);
-    int unseen = 0;
-
-    for (int i = 0; i < 500; ++i)
-    {
-      const Frustum frustum = randomFrustum(scene.reach);
-      scene.blocks.query(frustum, touched);
-
-      int walks = 0;
-      bool onlyHeld = true;
-      const auto walk = [&walks](const uint32_t count, auto&& body) {
-        ++walks;
-        body(0u, count);
-      };
-      const auto visible = [&](const uint32_t slot) {
-        onlyHeld = onlyHeld && touched.holds(slot);
-        return frustum.intersects(scene.bounds[slot]);
-      };
-
-      runs.clear();
-      expectedRuns.clear();
-      const uint32_t end = vke::cutTouched(order, touched, visible, walk, isVisible, drawSlots, 5, runs);
-
-      check(onlyHeld, "only the slots of touched blocks are asked about");
-      check(walks == (touched.any() ? 1 : 0), "a view that sees no block walks no order");
-      unseen += touched.any() ? 0 : 1;
-
-      const uint32_t expectedEnd = order.cut(
-        [&](const uint32_t slot) { return frustum.intersects(scene.bounds[slot]); },
-        [](const uint32_t count, auto&& body) { body(0u, count); }, isVisible, expectedSlots, 5, expectedRuns);
-
-      check(end == expectedEnd && std::ranges::equal(drawSlots, expectedSlots) &&
-              sameRuns(runs, expectedRuns),
-            "the list is the one every box on its own gives");
-    }
-
-    check(unseen > 0, "some views saw nothing");
+    check(counts.refused > 500 && counts.passed > 500, "boxes at a plane were refused and passed");
   }
 
   void checkSteadyFrames()
@@ -443,9 +391,7 @@ namespace {
     scene.resize(5000);
     scene.refit();
 
-    vke::TouchedBlocks touched;
     const Frustum frustum = randomFrustum(scene.reach);
-    scene.blocks.query(frustum, touched);
 
     bool allocated = false;
     const auto serial = [](const uint32_t count, auto&& body) { body(0u, count); };
@@ -463,7 +409,7 @@ namespace {
       {
         scene.blocks.resize(scene.bounds.size());
         scene.blocks.refit(scene.bounds, scene.inScene, serial);
-        scene.blocks.query(frustum, touched);
+        static_cast<void>(scene.blocks.mayTouch(frustum));
         static_cast<void>(scene.blocks.getSceneBounds());
       }
       catch (const std::bad_alloc&)
@@ -491,7 +437,6 @@ int main()
   checkFrames(false);
   checkFrames(true);
   checkAtPlanes();
-  checkCuts();
   checkSteadyFrames();
 
   if (g_failures > 0)

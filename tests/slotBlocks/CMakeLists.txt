@@ -4,7 +4,6 @@ project("slotBlocks")
 add_executable(${PROJECT_NAME}
   main.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../objectSubmission/Allocations.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/renderingManager/renderer3D/DrawRun.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/utilities/Frustum.cpp
 )
 # Engine headers include each other by paths rooted at source/

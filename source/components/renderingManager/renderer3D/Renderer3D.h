@@ -590,9 +590,8 @@ namespace vke {
     // By object table slot (submissions, then outlines): the world-space bounds of the slot's model
     std::vector<AABB> m_slotBounds;
 
-    // Boxes around runs of the submissions' m_slotBounds, and those the list being built may touch
+    // Boxes around runs of the submissions' m_slotBounds
     SlotBlocks m_slotBlocks;
-    TouchedBlocks m_touchedBlocks;
 
     // By object table slot (submissions, then outlines): what draws are grouped by
     struct SlotKey {

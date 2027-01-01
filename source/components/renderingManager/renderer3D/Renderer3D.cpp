@@ -717,8 +717,11 @@ namespace vke {
       }
     });
 
-    m_slotBlocks.refit(m_slotBounds, m_submitted.getInScene(), [&pool](const uint32_t count, auto&& body) {
-      parallelRanges(pool.get(), count, s_slotBlockGrain, body);
+    // On the pool even where the slots were not: it reads no object
+    const std::shared_ptr<JobPool> refitPool = m_assetManager->getJobPool();
+
+    m_slotBlocks.refit(m_slotBounds, m_submitted.getInScene(), [&refitPool](const uint32_t count, auto&& body) {
+      parallelRanges(refitPool.get(), count, s_slotBlockGrain, body);
     });
 
     // Only once all are written, so that a frame that threw is caught up by the next
@@ -1698,10 +1701,10 @@ namespace vke {
                  !isSmallShadowCaster(bounds, texelSize, minCasterTexels);
         };
 
-        m_slotBlocks.query(cascadeFrustum, m_touchedBlocks);
-
-        offset = cutTouched(m_shadowOrder.get(), m_touchedBlocks, casts, cullRanges(pool.get()), m_candidateVisible,
-                            drawSlots, offset, runs);
+        if (m_slotBlocks.mayTouch(cascadeFrustum))
+        {
+          offset = m_shadowOrder.get().cut(casts, cullRanges(pool.get()), m_candidateVisible, drawSlots, offset, runs);
+        }
 
         offset = buildVolumeRuns(drawSlots, offset, 0, m_volumeSurfacesToRender.size(), &cascadeFrustum,
                                  { VolumeFilter::castsShadows, lightMask }, volumeRuns);
@@ -1719,22 +1722,26 @@ namespace vke {
     const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
     const std::span<const ViewMask> viewMasks = m_submitted.getViewMasks();
 
-    const auto shown = [&](const uint32_t slot) { return viewMasks[slot].includes(lists.viewMask); };
-    const auto inView = [&](const uint32_t slot) { return shown(slot) && camera.intersects(m_slotBounds[slot]); };
-
-    m_slotBlocks.query(camera, m_touchedBlocks);
+    const bool anyInView = m_slotBlocks.mayTouch(camera);
 
     for (const auto& [pipelineType, _] : m_submitted.getPipelineSlots())
     {
       std::vector<DrawRun>& runs = lists.pipelineRuns[pipelineType];
       runs.clear();
 
-      const SlotOrder& order = m_pipelineOrders.at(pipelineType).get();
+      const bool culled = cullsByBounds(pipelineType);
 
-      offset = cullsByBounds(pipelineType)
-        ? cutTouched(order, m_touchedBlocks, inView, cullRanges(pool.get()), m_candidateVisible, drawSlots, offset,
-                     runs)
-        : order.cut(shown, cullRanges(pool.get()), m_candidateVisible, drawSlots, offset, runs);
+      if (culled && !anyInView)
+      {
+        continue;
+      }
+
+      const auto visible = [&](const uint32_t slot) {
+        return viewMasks[slot].includes(lists.viewMask) && (!culled || camera.intersects(m_slotBounds[slot]));
+      };
+
+      offset = m_pipelineOrders.at(pipelineType).get().cut(visible, cullRanges(pool.get()), m_candidateVisible,
+                                                           drawSlots, offset, runs);
     }
 
     return offset;
