@@ -7,6 +7,7 @@
 #include "utilities/GeometryDemand.h"
 #include "utilities/LodSelection.h"
 #include "utilities/ParallelRanges.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>

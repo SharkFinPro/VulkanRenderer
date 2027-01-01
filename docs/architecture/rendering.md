@@ -744,12 +744,13 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   costs a compare; which slots are visited is `SlotVisits` ([Submitting objects](#submitting-objects)).
   Each frame in flight's copy of the table is written where it is behind the slot's last change, by the frame it was
   last written in (`ObjectTable`, forgotten when its buffer is replaced). The cut-out list and the
-  [sorted orders](#draw-lists-sorting-and-culling) of the object lists are rebuilt only after the number of slots, a
-  submission's level of detail, or what they hold of some slot (`SlotContent`: its object, sort key, cutout or scene
-  membership) changed, a pipeline's order also after its slots or their parameters did, so a moving or scrolling object
-  rebuilds none of them; a write that threw counts as a change. A slot whose box is another than before is marked
-  instead, for the [kept shadow lists](#draw-lists-sorting-and-culling), which alone depend on bounds. Outline and volume
-  surface entries are written every frame.
+  [sorted orders](#draw-lists-sorting-and-culling) of the object lists are brought up to date only after the number of
+  slots, a submission's level of detail, or what they hold of some slot (`SlotContent`: its object, sort key, cutout or
+  scene membership) changed, a pipeline's order also after its slots or their parameters did, so a moving or scrolling
+  object changes none of them. Each such slot is marked (`markSlot`, new slots by `beginFrame`) and `sortDrawCandidates`
+  takes the marks once a frame; a write that threw marks no known slot, which counts for all of them. A slot whose box is
+  another than before is marked apart, for the [kept shadow lists](#draw-lists-sorting-and-culling), which alone depend
+  on bounds. Outline and volume surface entries are written every frame.
 - The render submissions' entries, with their bounds and sort keys, are filled on the `JobPool`'s free workers and the
   frame thread (`parallelRanges`), each piece touching only its own slots and their objects' scroll and transform
   history. What depends on order (the cut-out list) follows on the frame thread in slot order, as does noting texture
@@ -853,10 +854,15 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   light lists are cut from the cascades' order too (below). The outline and picking lists of render objects are sorted
   by `buildDrawRuns` each time.
   - The object orders are kept (`DrawOrder.h`, headless test `drawRuns`), one of the scene entries for the shadow maps
-    and one per `PipelineType` of its submissions, each with the run every slot belongs to (`RunGroups`). One is sorted
-    again after a content change ([the scene set](#the-scene-set)), and a pipeline's also when its slots or their
-    parameter indices differ from those it was sorted from. A sort starts in the last order, which is found sorted
-    while no key changed; the order is total, so where it starts never changes the result.
+    and one per `PipelineType` of its submissions, each with the run every slot belongs to (`RunGroups`). After a content
+    change ([the scene set](#the-scene-set)) an order that was up to date at the take before puts only the marked slots
+    in place again (`SlotOrder::merge`): it drops them and the slots past the count, sorts the items of those that belong
+    to it, finds the place of each by search (a kept slot's item is its run's keys and the slot) and copies the stretches
+    between, so the cost is one pass over the order and a sort of what changed.
+  - An order is sorted whole when it missed a take, no slot is known for a change, more than one in `s_mergeShare` of
+    its slots changed, or, for a pipeline's, its slots or their parameter indices differ from those it was sorted from.
+    A sort starts in the last order, which is found sorted while no key changed. The order is total, so a merge, a sort
+    and where a sort starts all give the same result.
   - A list is then cut with no sort (`SlotOrder::cut`): the workers test each slot in order (view mask and frustum,
     or the cascade's tests), and one walk writes the slots that passed and starts a run where the group changes. The
     result is what `buildDrawRuns` gives for their items. Such a frame allocates only what the parallel loop does.
