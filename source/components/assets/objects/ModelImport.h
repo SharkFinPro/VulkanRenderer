@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+struct aiMesh;
 struct aiScene;
 
 namespace Assimp {
@@ -40,11 +41,26 @@ namespace vke {
                                           const std::string& name,
                                           glm::quat orientation);
 
+  // What both readers of model files, this one and RiggedModelFile.h, ask of Assimp
+  extern const unsigned int sharedModelPostProcessing;
+
   // Reads the file, UTF-8 its path, into the importer, which owns the scene. Throws std::runtime_error if it fails to
   // import or has no root node. The scene may be flagged incomplete, as a glTF file of animations without meshes is.
   [[nodiscard]] const aiScene* readModelScene(Assimp::Importer& importer,
                                               const std::string& path,
                                               unsigned int postProcessing);
+
+  // The vertex as the file has it, not transformed; a missing texture coordinate is zero and a missing normal is up.
+  [[nodiscard]] Vertex readMeshVertex(const aiMesh* mesh,
+                                      unsigned int index);
+
+  // Whether the mesh's material is two-sided
+  [[nodiscard]] bool isDoubleSided(const aiScene* scene,
+                                   const aiMesh* mesh);
+
+  // The cutoff of the mesh's material, 0 unless it is alpha masked
+  [[nodiscard]] float maskCutoff(const aiScene* scene,
+                                 const aiMesh* mesh);
 
 } // namespace vke
 
