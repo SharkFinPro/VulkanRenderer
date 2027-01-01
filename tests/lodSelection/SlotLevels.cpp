@@ -4,10 +4,12 @@
 #include "source/utilities/JobPool.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -53,6 +55,7 @@ namespace {
     std::vector<uint32_t> selected;
     std::vector<uint32_t> errorBits;
     uint32_t coarser = 0;
+    bool sharedOnWorker = false;
     std::array<vke::GeometryDemand, s_models> demand;
     vke::DemandAlerts alerts;
 
@@ -283,12 +286,25 @@ namespace {
     const Frame& frame;
     std::vector<vke::LodState>& states;
     Result& result;
+    std::atomic<bool>& sharedOnWorker;
     vke::LevelViews views;
+    std::thread::id caller = std::this_thread::get_id();
+
+    // What several slots share is for the calling thread alone
+    void noteThread(const uint32_t slot) const
+    {
+      if ((frame.duplicates || frame.slots[slot].outline) && std::this_thread::get_id() != caller)
+      {
+        sharedOnWorker = true;
+      }
+    }
 
     [[nodiscard]] bool hasLevels(const uint32_t slot) const { return frame.slots[slot].hasLevels; }
 
     void allow(const uint32_t slot) const
     {
+      noteThread(slot);
+
       const Slot& input = frame.slots[slot];
 
       vke::allowSlotLevel(states[input.object], views, input.bounds, input.viewMask, !input.outline, input.displaced);
@@ -296,6 +312,8 @@ namespace {
 
     bool choose(const uint32_t slot) const
     {
+      noteThread(slot);
+
       const Slot& input = frame.slots[slot];
       const vke::SlotLevel chosen = vke::chooseSlotLevel(states[input.object], scene.getMesh(input.model),
                                                          input.scaleSquared, frame.finestLevel);
@@ -323,9 +341,11 @@ namespace {
                   vke::JobPool& pool)
   {
     Result result(frame.slots.size());
-    Pass pass { scene, frame, states, result, { frame.cameras, frame.masks, frame.number } };
+    std::atomic<bool> sharedOnWorker { false };
+    Pass pass { scene, frame, states, result, sharedOnWorker, { frame.cameras, frame.masks, frame.number } };
 
     result.coarser = vke::chooseSlotLevels(pass, &pool, frame.submissions, 7, frame.duplicates);
+    result.sharedOnWorker = sharedOnWorker;
 
     vke::foldLevelDemands(frame.submissions,
       [&](const uint32_t slot) {
@@ -397,6 +417,7 @@ void checkSlotLevels(void (*check)(bool, const std::string&))
     bool errors = true;
     bool demand = true;
     bool counts = true;
+    bool onCaller = true;
     uint32_t coarser = 0;
     uint64_t number = 0;
 
@@ -413,6 +434,7 @@ void checkSlotLevels(void (*check)(bool, const std::string&))
       demand = demand && sameDemand(result, expected);
       counts = counts && result.coarser == expected.coarser;
       coarser += expected.coarser;
+      onCaller = onCaller && !result.sharedOnWorker;
     }
 
     const std::string with = duplicates ? " with duplicates" : "";
@@ -421,5 +443,6 @@ void checkSlotLevels(void (*check)(bool, const std::string&))
     check(errors, "and its error bits" + with);
     check(demand, "and what the models are asked for" + with);
     check(counts && coarser > 0, "and the number of coarser objects" + with);
+    check(onCaller, "and no worker touches an object behind several slots" + with);
   }
 }
