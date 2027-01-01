@@ -16,6 +16,7 @@
 #include "KeptShadowLists.h"
 #include "SlotChanges.h"
 #include "SlotDemand.h"
+#include "SlotLevels.h"
 #include "SlotVisits.h"
 #include "components/assets/particleSystems/ParticleSystemSubmission.h"
 #include "components/lighting/lights/DirectionalShadow.h"
@@ -608,18 +609,24 @@ namespace vke {
 
     LevelOfDetail m_levelOfDetail;
 
-    // Scratch: the object table slots whose model has levels of detail to choose from, with what the choice needs.
-    // Empty in a scene of small models, which then pays nothing for them.
-    struct LodSlot {
+    // The frame's outlines whose model has levels of detail to choose from, with what the choice needs
+    struct OutlineLevel {
       const RenderObject* object;
       uint32_t slot;
       uint32_t flags; // ObjectData::flags, which the choice adds to
       float scaleSquared;
       bool seen; // Only while the frame notes demand
+      uint32_t selected = 0; // Set by the choice
     };
 
-    std::vector<LodSlot> m_lodSlots;
-    std::vector<LodCamera> m_lodCameras; // By view
+    std::vector<OutlineLevel> m_outlineLevels;
+
+    // By view, for the choice of levels
+    std::vector<LodCamera> m_lodCameras;
+    std::vector<ViewMask> m_lodViewMasks;
+
+    // By submission: the level its object was given, while the frame notes demand
+    std::vector<uint8_t> m_selectedLevels;
 
     // By submission: computed with the slot, and what the demand walk found for it while the frame notes demand
     std::vector<SlotTexels> m_slotTexels;
@@ -963,9 +970,6 @@ namespace vke {
     void prepareDemand(std::span<const RenderInfo> views,
                        bool rayTraced);
 
-    // Adds the submissions that have levels of detail to choose from to m_lodSlots, after noteSubmissionDemand
-    void listLevelSlots();
-
     // Notes on the textures how finely the views show what the submissions put on them (SlotDemand.h). While the frame
     // notes demand.
     void noteSubmissionDemand();
@@ -977,12 +981,11 @@ namespace vke {
     void selectLevels(std::span<const RenderInfo> views,
                       ObjectData* entries);
 
-    // What the views allow of each object, before the first choice
-    void allowLevels(std::span<const RenderInfo> views);
+    // The renderer's side of chooseSlotLevels
+    struct LevelPass;
 
-    // The largest error, squared and in world units, the slot's object may be drawn with in this frame's views
-    [[nodiscard]] float allowedErrorSquared(uint32_t slot,
-                                            std::span<const RenderInfo> views) const;
+    // Notes on the models the levels selectLevels chose
+    void noteLevelDemand();
 
     // The views a table slot is drawn in
     [[nodiscard]] ViewMask slotViewMask(uint32_t slot) const;

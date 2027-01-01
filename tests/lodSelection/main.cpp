@@ -1,5 +1,6 @@
 // Headless checks of which level of detail an object is drawn at (LodSelection.h) and of how its error reaches the traced
-// views' shading (ObjectFlags.h, LodError.glsl). No engine, no GPU: ctest runs this.
+// views' shading (ObjectFlags.h, LodError.glsl), and in SlotLevels.cpp of how the table's slots are chosen on workers
+// (SlotLevels.h). No engine, no GPU: ctest runs this.
 #include "source/components/renderingManager/LevelOfDetail.h"
 #include "source/components/renderingManager/renderer3D/ObjectFlags.h"
 #include "source/utilities/LodSelection.h"
@@ -14,6 +15,9 @@
 #include <iterator>
 #include <limits>
 #include <string>
+
+// SlotLevels.cpp
+void checkSlotLevels(void (*check)(bool, const std::string&));
 
 namespace shader {
 
@@ -366,6 +370,7 @@ int main()
   checkSettings();
   checkErrorBits();
   checkErrorAlpha();
+  checkSlotLevels(check);
 
   if (g_failures > 0)
   {

@@ -87,8 +87,7 @@ namespace vke {
     }
 
     // Whether the slot must be computed again; always says that it must whatever its state. Threads may call it at once
-    // for different slots. It leaves noteMarked to the caller, once for a range of slots: every slot of a moving scene
-    // would otherwise write to the one cache line.
+    // for different slots. It leaves markSlot and noteMarked to the caller, who knows whether what the lists hold changed.
     [[nodiscard]] bool update(const uint32_t slot,
                               const SlotState& state,
                               const bool always)
@@ -129,8 +128,7 @@ namespace vke {
       return true;
     }
 
-    // The slot's content, or its level of detail, changed this frame. From any thread, and followed by noteMarked, once
-    // for a range of slots as with update.
+    // The slot's content, or its level of detail, changed this frame. From any thread, and followed by noteMarked.
     void markSlot(const uint32_t slot)
     {
       m_marks.mark(slot);
@@ -138,7 +136,11 @@ namespace vke {
 
     void noteMarked()
     {
-      m_lastChange.store(m_frame, std::memory_order_relaxed);
+      // Written once a frame, or every slot that changed would write to the one cache line
+      if (m_lastChange.load(std::memory_order_relaxed) != m_frame)
+      {
+        m_lastChange.store(m_frame, std::memory_order_relaxed);
+      }
     }
 
     // Any slot may have changed, so whatever is kept is made from nothing
