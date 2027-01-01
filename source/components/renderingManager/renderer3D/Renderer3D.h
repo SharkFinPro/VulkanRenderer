@@ -709,14 +709,12 @@ namespace vke {
       uint32_t chunk;
     };
 
-    SlotOrder m_shadowOrder;
-    uint64_t m_candidatesSortedAt = 0; // The m_slotChanges frame m_shadowOrder was sorted in
+    SceneOrder m_shadowOrder;
     std::unordered_map<PipelineType, PipelineOrder> m_pipelineOrders;
     std::vector<VolumeChunkRef> m_volumeChunkOrder;
 
-    // Scratch of sortDrawCandidates: the orders', the scene entries' slots, and the chunks beside their keys
+    // Scratch of sortDrawCandidates: the orders', and the chunks beside their keys
     OrderScratch m_orderScratch;
-    std::vector<uint32_t> m_sceneSlots;
     std::vector<std::pair<DrawItem, VolumeChunkRef>> m_volumeChunkItems;
 
     // The displayed chunks of the submitted surfaces, unculled, for the ray tracer's TLAS; empty without ray tracing
@@ -910,7 +908,7 @@ namespace vke {
                          const TableCopy& copy);
 
     // One of them, which touches its object and its own slot alone, so slots of different objects are written at once.
-    // Sets content when what the lists kept between frames hold of it changed (SlotChanges::noteChange), and marks the
+    // Sets content when what the lists kept between frames hold of it changed (SlotChanges::noteMarked), and marks the
     // slot for the shadow lists when its box did.
     void writeSubmissionSlot(uint32_t slot,
                              const TableCopy& copy,
@@ -1102,8 +1100,6 @@ namespace vke {
     // Fills m_shadowOrder, m_pipelineOrders and m_volumeChunkOrder for this frame's submissions; before any list is
     // built
     void sortDrawCandidates();
-
-    void sortShadowOrder();
 
     void sortPipelineOrders();
 

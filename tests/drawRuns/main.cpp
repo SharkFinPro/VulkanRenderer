@@ -444,8 +444,8 @@ namespace {
     check(std::ranges::is_sorted(shuffled, vke::drawsBefore), "a list in any other order is still sorted");
   }
 
-  // What DrawOrder.h's PipelineOrder is told of a slot. A change of model, material, variant or level is noted in
-  // SlotChanges; one of pipeline, parameters, view mask or position is not.
+  // What DrawOrder.h's orders are told of a slot. A change of model, material, variant, level or scene entry marks it in
+  // SlotChanges; one of pipeline, parameters, view mask or position does not.
   struct Slot {
     int model = 0;
     int material = 0;
@@ -455,6 +455,7 @@ namespace {
     uint32_t parameters = 0;
     uint32_t views = 3;
     uint32_t x = 0;
+    bool inScene = true;
   };
 
   // A view of one bit, which the culled pipelines also need a slot's position below limit for
@@ -469,13 +470,16 @@ namespace {
     static constexpr uint32_t s_unculled = 2;
 
     std::vector<Slot> slots;
-    bool content = false;
+    std::vector<uint32_t> changed; // The slots to mark in the next frame
+    bool unknown = false; // Whether something changed that no slot is marked for
     uint32_t itemsMade = 0;
     uint32_t pieces = 1;
+    uint32_t skipped = 0; // A bit for each pipeline whose order the next update leaves out, as if not submitted
 
     // Orders that own nothing allocate at every step, so that any of them can fail
     void forget()
     {
+      m_sceneOrder = {};
       m_orders = {};
       m_scratch = {};
     }
@@ -485,12 +489,24 @@ namespace {
     {
       m_changes.beginFrame(slots.size());
 
-      if (std::exchange(content, false))
+      for (const uint32_t slot : changed)
+      {
+        if (slot < slots.size())
+        {
+          m_changes.markSlot(slot);
+          m_changes.noteMarked();
+        }
+      }
+
+      changed.clear();
+
+      if (std::exchange(unknown, false))
       {
         m_changes.noteChange();
       }
 
       m_parameters.clear();
+      m_inScene.clear();
 
       for (std::vector<uint32_t>& members : m_members)
       {
@@ -501,6 +517,7 @@ namespace {
       {
         m_members[slots[slot].pipeline].push_back(slot);
         m_parameters.push_back(slots[slot].parameters);
+        m_inScene.push_back(slots[slot].inScene ? 1 : 0);
       }
     }
 
@@ -512,9 +529,43 @@ namespace {
         return item(slot);
       };
 
+      m_changes.take();
+      m_sceneOrder.update(m_inScene, m_changes, [this](const uint32_t slot) {
+        ++itemsMade;
+
+        return sceneItem(slot);
+      }, m_scratch);
+
       for (uint32_t i = 0; i < s_pipelines; ++i)
       {
-        m_orders[i].update(m_members[i], m_parameters, m_changes, makeItem, m_scratch);
+        if ((skipped & (1u << i)) == 0)
+        {
+          m_orders[i].update(m_members[i], m_parameters, m_changes, makeItem, m_scratch);
+        }
+      }
+    }
+
+    // Whether the orders that were updated, and their groups, are those sorted from nothing
+    void compareOrders(const char* name)
+    {
+      std::vector<uint32_t> members;
+
+      for (uint32_t slot = 0; slot < slots.size(); ++slot)
+      {
+        if (slots[slot].inScene)
+        {
+          members.push_back(slot);
+        }
+      }
+
+      check(isSortOf(m_sceneOrder.get(), members, [this](const uint32_t slot) { return sceneItem(slot); }), name);
+
+      for (uint32_t i = 0; i < s_pipelines; ++i)
+      {
+        if ((skipped & (1u << i)) == 0)
+        {
+          check(isSortOf(m_orders[i].get(), m_members[i], [this](const uint32_t slot) { return item(slot); }), name);
+        }
       }
     }
 
@@ -538,6 +589,13 @@ namespace {
       for (uint32_t i = 0; i < s_pipelines; ++i)
       {
         m_runs[i].clear();
+
+        // A pipeline that is not submitted draws no list
+        if ((skipped & (1u << i)) != 0)
+        {
+          continue;
+        }
+
         offset = m_orders[i].get().cut([&](const uint32_t slot) { return isVisible(slot, camera); }, parallel,
                                        m_visible, drawSlots, offset, m_runs[i]);
       }
@@ -555,8 +613,15 @@ namespace {
       const uint32_t end = cut(camera, actual);
       uint32_t offset = 0;
 
+      compareOrders(name);
+
       for (uint32_t i = 0; i < s_pipelines; ++i)
       {
+        if ((skipped & (1u << i)) != 0)
+        {
+          continue;
+        }
+
         std::vector<vke::DrawItem> items;
 
         for (uint32_t slot = 0; slot < slots.size(); ++slot)
@@ -576,6 +641,30 @@ namespace {
     }
 
   private:
+    // As the shadow lists key a slot: by material only where it is cut out
+    [[nodiscard]] vke::DrawItem sceneItem(const uint32_t slot) const
+    {
+      vke::DrawItem from = item(slot);
+      from.parameters = 0;
+      from.material = (from.variant & vke::s_alphaCutoutVariantBit) != 0 ? from.material : nullptr;
+
+      return from;
+    }
+
+    template <typename MakeItem>
+    [[nodiscard]] bool isSortOf(const vke::SlotOrder& order,
+                                const std::span<const uint32_t> members,
+                                const MakeItem& makeItem) const
+    {
+      vke::SlotOrder fresh;
+      vke::OrderScratch scratch;
+      fresh.sort(members, slots.size(), makeItem, scratch);
+
+      return std::ranges::equal(order.getSlots(), fresh.getSlots()) &&
+             std::ranges::equal(order.getGroups().getGroupOf(), fresh.getGroups().getGroupOf()) &&
+             std::ranges::equal(order.getGroups().getRuns(), fresh.getGroups().getRuns(), isSameRun);
+    }
+
     [[nodiscard]] vke::DrawItem item(const uint32_t slot) const
     {
       const Slot& from = slots[slot];
@@ -603,6 +692,8 @@ namespace {
     vke::SlotChanges m_changes;
     std::array<std::vector<uint32_t>, s_pipelines> m_members;
     std::vector<uint32_t> m_parameters;
+    std::vector<uint32_t> m_inScene;
+    vke::SceneOrder m_sceneOrder;
     std::array<vke::PipelineOrder, s_pipelines> m_orders;
     std::array<std::vector<vke::DrawRun>, s_pipelines> m_runs;
     vke::OrderScratch m_scratch;
@@ -622,20 +713,21 @@ namespace {
               std::mt19937& random)
   {
     const auto below = [&random](const size_t limit) { return static_cast<size_t>(random() % limit); };
-    const size_t what = below(8);
+    const size_t what = below(9);
 
     if (what == 0 || scene.slots.empty())
     {
       for (size_t i = below(8); i > 0; --i)
       {
+        scene.changed.push_back(static_cast<uint32_t>(scene.slots.size()));
         scene.slots.push_back(randomSlot(random));
-        scene.content = true;
       }
 
       return;
     }
 
-    Slot& slot = scene.slots[below(scene.slots.size())];
+    const auto index = static_cast<uint32_t>(below(scene.slots.size()));
+    Slot& slot = scene.slots[index];
     const Slot other = randomSlot(random);
 
     switch (what)
@@ -645,16 +737,39 @@ namespace {
         slot.model = other.model;
         slot.material = other.material;
         slot.variant = other.variant;
-        scene.content = true;
+        scene.changed.push_back(index);
         break;
       case 3:
         slot.level = other.level;
-        scene.content = true;
+        scene.changed.push_back(index);
         break;
       case 4: slot.pipeline = other.pipeline; break;
       case 5: slot.parameters = other.parameters; break;
       case 6: slot.views = other.views; break;
+      case 7:
+        slot.inScene = !slot.inScene;
+        scene.changed.push_back(index);
+        break;
       default: slot.x = other.x; break;
+    }
+    // Now and then a change that no slot is marked for, rarely as it hides what the marks miss
+    if (below(64) == 0)
+    {
+      slot.model = other.model;
+      scene.unknown = true;
+    }
+  }
+
+  // As a camera that flies over them changes their levels, a share of the slots at a time
+  void changeLevels(OrderScene& scene,
+                    std::mt19937& random,
+                    const size_t count)
+  {
+    for (size_t i = 0; i < count && !scene.slots.empty(); ++i)
+    {
+      const auto index = static_cast<uint32_t>(random() % scene.slots.size());
+      scene.slots[index].level = random() % 3;
+      scene.changed.push_back(index);
     }
   }
 
@@ -667,12 +782,22 @@ namespace {
 
     for (int frame = 0; frame < 4000 && g_failures == 0; ++frame)
     {
+      // Mostly a few changes, in some frames so many that sorting whole is cheaper
       for (size_t i = random() % 4; i > 0; --i)
       {
         mutate(scene, random);
       }
 
+      changeLevels(scene, random, random() % 8 == 0 ? scene.slots.size() : random() % 3);
+      scene.skipped = random() % 8 == 0 ? random() % 8 : 0;
       scene.prepare();
+
+      // A frame that threw before anything was sorted
+      if (random() % 16 == 0)
+      {
+        continue;
+      }
+
       scene.pieces = 1 + random() % 4;
       const bool failing = random() % 4 == 0;
 
@@ -739,6 +864,129 @@ namespace {
       scene.update();
       scene.compare({}, 64, "a sort that threw is made again");
     }
+  }
+
+  // Each allocation of a merge fails in turn, in orders that have not merged before
+  void checkThrowingMerge()
+  {
+    int failed = 0;
+
+    for (int after = 0;; ++after)
+    {
+      OrderScene scene;
+
+      for (int i = 0; i < 40; ++i)
+      {
+        scene.slots.push_back({ .model = i % 3, .pipeline = static_cast<uint32_t>(i % 2) });
+      }
+
+      scene.prepare();
+      scene.update();
+
+      for (uint32_t slot = 0; slot < 6; ++slot)
+      {
+        scene.slots[slot].level = 1 + slot % 2;
+        scene.changed.push_back(slot);
+      }
+
+      scene.prepare();
+      failAllocation(after);
+
+      try
+      {
+        scene.update();
+        failAllocation(-1);
+        break;
+      }
+      catch (const std::bad_alloc&)
+      {
+        failAllocation(-1);
+        ++failed;
+      }
+
+      scene.prepare();
+      scene.update();
+      scene.compare({}, 64, "a merge that threw is made again");
+    }
+
+    check(failed > 2, "the merge allocates at several steps");
+  }
+
+  void checkFewChanges()
+  {
+    check(vke::isWorthMerging(10, 1000) && !vke::isWorthMerging(600, 1000), "many changes are sorted whole");
+
+    OrderScene scene;
+    std::mt19937 random(11);
+
+    for (int i = 0; i < 400; ++i)
+    {
+      scene.slots.push_back(randomSlot(random));
+    }
+
+    scene.prepare();
+    scene.update();
+
+    // With a frame in which nothing changes between them, which leaves the orders up to date
+    for (int frame = 0; frame < 20; ++frame)
+    {
+      changeLevels(scene, random, 5);
+      scene.prepare();
+      scene.itemsMade = 0;
+      scene.update();
+      scene.prepare();
+      scene.update();
+
+      // One in the scene's order and one in its pipeline's
+      check(scene.itemsMade <= 10, "a few changes do not sort whole");
+      scene.compare({}, 1024, "after a few changes");
+    }
+
+    changeLevels(scene, random, 4000);
+    scene.prepare();
+    scene.update();
+    scene.compare({}, 1024, "after many changes");
+  }
+
+  void checkSteadyMerges()
+  {
+    OrderScene scene;
+
+    for (int i = 0; i < 300; ++i)
+    {
+      scene.slots.push_back({ .model = i % 3, .pipeline = static_cast<uint32_t>(i % 3) });
+    }
+
+    scene.prepare();
+    scene.update();
+    bool allocated = false;
+
+    // The same two slots to and fro: once both buffers of each order have held it, nothing grows
+    for (int frame = 0; frame < 12; ++frame)
+    {
+      for (const uint32_t slot : { 7u, 100u })
+      {
+        scene.slots[slot].level = frame % 2;
+        scene.changed.push_back(slot);
+      }
+
+      scene.prepare();
+      failAllocation(frame >= 4 ? 0 : -1);
+
+      try
+      {
+        scene.update();
+      }
+      catch (const std::bad_alloc&)
+      {
+        allocated = true;
+      }
+
+      failAllocation(-1);
+    }
+
+    check(!allocated, "a merge allocates nothing once the storage has grown");
+    scene.compare({}, 512, "after steady merges");
   }
 
   void checkMovingFrames()
@@ -837,6 +1085,9 @@ int main()
   checkSameMeshSharesRun();
   checkKeptOrders();
   checkThrowingSort();
+  checkThrowingMerge();
+  checkFewChanges();
+  checkSteadyMerges();
   checkMovingFrames();
 
   if (g_failures > 0)
