@@ -4,6 +4,7 @@ project("riggedModelImport")
 add_executable(${PROJECT_NAME}
   main.cpp
   FixtureChecks.cpp
+  DefectChecks.cpp
   ClipChecks.cpp
   PoseChecks.cpp
   BlendChecks.cpp
@@ -15,6 +16,7 @@ add_executable(${PROJECT_NAME}
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelImport.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelIOSystem.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelReference.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigDefects.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RiggedModelFile.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigClipReader.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigPose.cpp

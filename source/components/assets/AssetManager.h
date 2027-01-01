@@ -259,6 +259,7 @@ namespace vke {
     // are, so whoever changes a part's geometry measures it again (measureModelGeometry). Nor can such a part be read
     // from the file again, or one whose bone a changed rest mirrors: once the CPU let go of it and the derived data
     // cache lost it, its levels stay as they are (ResidentLevelsStatus::sourceFailed).
+    // The file's warnings are said on std::cerr: clear them first to handle them some other way.
     [[nodiscard]] std::shared_ptr<RiggedModel> loadRiggedModel(RiggedModelFile file);
 
     // The model in its rest pose, at the origin
