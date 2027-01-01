@@ -885,9 +885,10 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
     only for the slots marked since the last one: another box, another view mask (`CasterViewMasks`) or a new slot. A
     table write or a list write that did not finish computes everything again. The bytes of a map that is gone are kept
     for the next one at its place.
-  - A map's lists are put together again only when a slot joined or left a face, or a slot's content or level of detail
-    or the number of slots changed (`SlotChanges`; a scrolling texture changes none), so a caster that moves within its
-    faces costs its test alone. Each list is a subsequence of the scene entries' order, cut by one walk over it with
+  - A map's lists are put together again only when a slot joined or left a face or is gone from one, or when the content
+    or level of detail of a slot in one of its faces changed (`SlotChanges::getTaken`; a scrolling texture changes none).
+    So a caster that moves within its faces costs its test alone, and an object that no light reaches builds no list. A
+    map that lacks more than the last take's slots is put together as well. Each list is a subsequence of the scene entries' order, cut by one walk over it with
     the run of each known beforehand (`RunGroups`). A kept run holds `Model` and `Material` pointers that its slots
     still hold, as anything else is a change of content.
 - Their slots are the first of the draw-slot buffer, map after map, point lights before spot lights, and nothing else

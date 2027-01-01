@@ -106,8 +106,10 @@ namespace {
     std::vector<Copy> copies;
 
     vke::SlotChanges changes;
-    // Whether the mutators changed what the lists hold of a slot since the last frame
-    bool content = false;
+    // The slots of which the mutators changed what the lists hold since the last frame
+    std::vector<size_t> changed;
+    // The next table write says that any slot may have changed
+    bool anyChanged = false;
     // The next table write did not finish: boxes are stored without their marks
     bool unfinishedTableWrite = false;
     Ranges ranges = Ranges::whole;
@@ -141,8 +143,8 @@ namespace {
 
     void add(const AABB& box)
     {
+      changed.push_back(objects.size());
       objects.push_back({ .box = box });
-      content = true;
     }
 
     void move(const size_t slot,
@@ -154,7 +156,7 @@ namespace {
     // For a change of what the lists hold of the slot
     [[nodiscard]] Object& change(const size_t slot)
     {
-      content = true;
+      changed.push_back(slot);
 
       return objects[slot];
     }
@@ -178,17 +180,19 @@ namespace {
       changes.beginFrame(objects.size());
       kept.resizeSlots(objects.size());
 
-      if (std::exchange(content, false))
-      {
-        changes.noteChange();
-      }
-
       const bool unfinished = std::exchange(unfinishedTableWrite, false);
 
       if (unfinished)
       {
         kept.invalidate();
       }
+
+      if (std::exchange(anyChanged, false) || unfinished)
+      {
+        changes.noteChange();
+      }
+
+      markChanged(unfinished);
 
       bounds.resize(objects.size());
       order.clear();
@@ -222,6 +226,21 @@ namespace {
       }
 
       groups.assign(items);
+      changes.take();
+    }
+
+    // A write that did not finish marked none
+    void markChanged(const bool unfinished)
+    {
+      for (const size_t slot : std::exchange(changed, {}))
+      {
+        // Some are gone again
+        if (!unfinished && slot < objects.size())
+        {
+          changes.markSlot(static_cast<uint32_t>(slot));
+          changes.noteMarked();
+        }
+      }
     }
 
     // parallelRanges' part, in one range, several backwards, or several on their own threads
@@ -463,7 +482,27 @@ namespace {
 
     scene.change(4).level = 1;
     const Cost level = costOf(scene, "level");
-    check(level.classified == 0 && level.builds == 3, "a level builds every map and tests no slot");
+    check(level.classified == 0 && level.builds == 3, "a level builds every map that has the slot and tests no slot");
+
+    // Within the spot light's range alone
+    scene.change(38).level = 1;
+    check(costOf(scene, "level in one map").builds == 1, "a level builds no map of other slots");
+
+    scene.objects[4].level = 2;
+    scene.anyChanged = true;
+    check(costOf(scene, "any slot").builds == 3, "every map is built where any slot may have changed");
+
+    scene.objects.push_back({ .box = boxAt({ 2.0f, 100.0f, 0.0f }, 0.05f) });
+    check(costOf(scene, "slot in no face").builds == 0, "a new slot in no face builds nothing");
+
+    scene.change(40).level = 1;
+    check(costOf(scene, "level in no face") == Cost {}, "nor does its level");
+
+    scene.objects.pop_back();
+    check(costOf(scene, "gone from no face").builds == 0, "nor does its end");
+
+    scene.objects.pop_back();
+    check(costOf(scene, "gone from one map").builds == 1, "a slot that is gone builds the maps that had it");
   }
 
   void checkAllMoving(const size_t copies)
@@ -516,7 +555,6 @@ namespace {
     warm(scene, "all slots");
 
     scene.objects.resize(20);
-    scene.content = true;
     scene.prepare();
 
     for (int i = 20; i < 40; ++i)
@@ -796,7 +834,6 @@ namespace {
           break;
         case 1:
           m_scene.objects.resize(m_scene.objects.size() - below(m_scene.objects.size() / 4 + 1));
-          m_scene.content = true;
           break;
         case 2: mutateLights(m_scene.points); break;
         case 3: mutateLights(m_scene.spots); break;

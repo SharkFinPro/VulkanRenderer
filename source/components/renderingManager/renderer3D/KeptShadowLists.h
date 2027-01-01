@@ -107,7 +107,7 @@ namespace vke {
     const RunGroups& groups;
     std::span<const AABB> bounds;
     const CasterViewMasks& viewMasks;
-    const SlotChanges& changes;
+    const SlotChanges& changes; // After the frame's take
   };
 
   // A frame's write is begin, one add per shadow map and finish. The maps' slots go one after the other from the start of
@@ -115,7 +115,7 @@ namespace vke {
   // built again nor moved.
   //
   // A map holds, per slot, the faces whose list would have it. That is computed again only for the slots marked since the
-  // last finished write, and the lists are put together again only when a slot joined or left a face, or what their runs
+  // last finished write, and the lists are put together again only when a slot joined or left a face, or what the runs
   // hold changed, so a caster that stays in its faces costs one test per map.
   class KeptShadowLists {
   public:
@@ -324,10 +324,37 @@ namespace vke {
 
       map.classifiedIn = m_write;
 
-      if (map.builtAt == 0 || casters.changes.changedSince(map.builtAt))
+      if (isCurrent(map, casters.changes))
+      {
+        map.builtAt = casters.changes.getFrame();
+      }
+      else
       {
         build(map, casters, runs);
       }
+    }
+
+    // Whether the lists hold nothing of a slot that changed since they were put together, or last found current. The
+    // others keep their order among themselves, and every slot that left a face was told of by classify.
+    [[nodiscard]] static bool isCurrent(const Map& map,
+                                        const SlotChanges& changes)
+    {
+      if (map.builtAt == 0 || !changes.changedSince(map.builtAt))
+      {
+        return map.builtAt != 0;
+      }
+
+      return map.builtAt == changes.getTakenSince() && !changes.isAllTaken() &&
+             std::ranges::none_of(changes.getTaken(), [&map](const uint32_t slot) { return map.memberships[slot] != 0; });
+    }
+
+    // Whether a slot past the count is in a face
+    [[nodiscard]] static bool dropsSlots(const Map& map,
+                                         const size_t count)
+    {
+      const auto dropped = std::span(map.memberships).subspan(std::min(count, map.memberships.size()));
+
+      return std::ranges::any_of(dropped, [](const uint8_t faces) { return faces != 0; });
     }
 
     [[nodiscard]] static uint8_t facesOf(const ShadowListKey& key,
@@ -355,13 +382,15 @@ namespace vke {
       return static_cast<uint8_t>(faces);
     }
 
-    // Tests all slots, or the marked ones, against the map. Returns whether one joined or left a face.
+    // Tests all slots, or the marked ones, against the map. Returns whether one joined or left a face, or is gone from
+    // one.
     template <typename Parallel>
     [[nodiscard]] bool classify(Map& map,
                                 const bool whole,
                                 const ShadowCasters& casters,
                                 Parallel& parallel)
     {
+      std::atomic<bool> changed { dropsSlots(map, m_marks.size()) };
       map.memberships.resize(m_marks.size());
 
       const auto count = static_cast<uint32_t>(whole ? m_marks.size() : m_marked.size());
@@ -371,8 +400,6 @@ namespace vke {
       {
         frusta[face] = Frustum::fromViewProjection(map.key.viewProjections[face]);
       }
-
-      std::atomic<bool> changed { false };
 
       parallel(count, [&](const uint32_t begin, const uint32_t end) {
         bool differs = false;
