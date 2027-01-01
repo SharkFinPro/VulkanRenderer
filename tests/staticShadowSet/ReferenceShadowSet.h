@@ -80,6 +80,7 @@ namespace reference {
       bool castsShadows = true;
       bool alphaCutout = false;
       bool shadowsEveryLight = true;
+      bool staysApart = false;
       bool merged = false;
       bool restless = false;
     };
@@ -113,7 +114,8 @@ namespace reference {
         m_streamedFrame = m_frame;
       }
 
-      if (!inserted && (entry.alphaCutout != caster.alphaCutout || entry.shadowsEveryLight != caster.shadowsEveryLight))
+      if (!inserted && (entry.alphaCutout != caster.alphaCutout || entry.shadowsEveryLight != caster.shadowsEveryLight ||
+                        entry.staysApart != caster.staysApart))
       {
         removed |= entry.merged;
         entry.merged = false;
@@ -122,6 +124,7 @@ namespace reference {
 
       entry.alphaCutout = caster.alphaCutout;
       entry.shadowsEveryLight = caster.shadowsEveryLight;
+      entry.staysApart = caster.staysApart;
       entry.triangleCount = caster.triangleCount;
 
       if (inserted || differs(entry, caster))
@@ -253,7 +256,8 @@ namespace reference {
     [[nodiscard]] bool isEligible(const Entry& entry) const
     {
       return !entry.merged && !entry.restless && entry.castsShadows && !entry.alphaCutout && entry.shadowsEveryLight &&
-             entry.triangleCount > 0 && m_frame - entry.stillSince >= s_settleFrames && canTransform(entry.matrix);
+             !entry.staysApart && entry.triangleCount > 0 && m_frame - entry.stillSince >= s_settleFrames &&
+             canTransform(entry.matrix);
     }
 
     [[nodiscard]] static bool canTransform(const glm::mat4& matrix)

@@ -1334,7 +1334,7 @@ namespace {
       ++setters;
     }
 
-    check(setters == 14, "every setter was found");
+    check(setters == 15, "every setter was found");
 
     std::ifstream declarations(VKE_RENDER_OBJECT_HEADER);
     const std::string header { std::istreambuf_iterator<char>(declarations), std::istreambuf_iterator<char>() };

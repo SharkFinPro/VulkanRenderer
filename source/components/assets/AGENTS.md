@@ -12,6 +12,8 @@ The full notes are in [docs/architecture/resources.md](../../../docs/architectur
   table. Materials are shared per (texture, specular map) pair and held weakly by `AssetManager`.
 - A `RenderObject` setter that changes what is drawn assigns through `m_revision` (after its validation), or the
   renderer goes on drawing the old state: the assignment is what marks the object's slot (`MarkedRevision`).
+- A `RiggedObject`'s parts are `RenderObject`s the application never sees: a new surface setter of `RenderObject` gets
+  one in `RiggedObject`, and whatever hands an object to the application gives the rig in place of a part.
 - `RenderObject` and `VolumeSurface` carry a `TransformHistory` the renderer writes while it records (the matrices of
   the last two frames, for the velocity buffer). It is renderer state, not the application's: nothing else sets it.
   So are a `RenderObject`'s scrolled distance (`advanceTextureScroll`) and level of detail (`getLodState`).

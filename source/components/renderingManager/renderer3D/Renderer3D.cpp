@@ -9,6 +9,7 @@
 #include "components/assets/objects/Model.h"
 #include "components/assets/objects/ModelLod.h"
 #include "components/assets/objects/RenderObject.h"
+#include "components/assets/objects/RiggedObject.h"
 #include "components/assets/objects/Mesh.h"
 #include "components/assets/particleSystems/ParticleSystem.h"
 #include "components/assets/particleSystems/SmokeSystem.h"
@@ -1797,7 +1798,8 @@ namespace vke {
       RenderObject* object = m_submitted.getObjects()[slot];
       const uint32_t level = pickedLevel(object->getModel()->getFinestResidentLevel());
 
-      m_mousePicker->m_candidates.push_back({ i + 1, object->weak_from_this().lock(), nullptr, level });
+      m_mousePicker->m_candidates.push_back({ i + 1, object->weak_from_this().lock(), nullptr, level,
+                                              object->getRiggedObject() });
     }
   }
 
@@ -2592,6 +2594,7 @@ namespace vke {
 
     m_submitted.clear();
     m_keptObjects.clear();
+    m_keptRigs.clear();
 
     m_outlineObjects.clear();
     m_outlineColors.clear();
@@ -2718,6 +2721,29 @@ namespace vke {
     m_submitted.add(submissions, m_mousePicker->getPickList());
   }
 
+  void Renderer3D::renderRiggedObject(const std::shared_ptr<RiggedObject>& riggedObject,
+                                      const PipelineType pipelineType,
+                                      bool* mousePicked,
+                                      const ViewMask viewMask)
+  {
+    requireActive("Renderer3D::renderRiggedObject");
+    requireArgument(riggedObject, "Renderer3D::renderRiggedObject", "riggedObject");
+
+    m_rigSubmissions.clear();
+
+    for (const std::shared_ptr<RenderObject>& part : riggedObject->m_parts)
+    {
+      m_rigSubmissions.push_back({ .object = part.get(), .pipelineType = pipelineType, .viewMask = viewMask,
+                                   .mousePicked = mousePicked });
+    }
+
+    // Before anything is recorded of the submission
+    validateSubmissions(m_rigSubmissions, "Renderer3D::renderRiggedObject");
+
+    m_keptRigs.push_back(riggedObject);
+    m_submitted.add(m_rigSubmissions, m_mousePicker->getPickList());
+  }
+
   void Renderer3D::renderBatch(const std::shared_ptr<ObjectBatch>& batch)
   {
     requireActive("Renderer3D::renderBatch");
@@ -2757,6 +2783,22 @@ namespace vke {
     requireArgument(renderObject, "Renderer3D::renderOutline", "renderObject");
 
     m_outlineObjects.push_back({ renderObject, getOutlineMaskValue(color), viewMask });
+  }
+
+  void Renderer3D::renderRiggedOutline(const std::shared_ptr<RiggedObject>& riggedObject,
+                                       const glm::vec4 color,
+                                       const ViewMask viewMask)
+  {
+    requireActive("Renderer3D::renderRiggedOutline");
+    requireArgument(riggedObject, "Renderer3D::renderRiggedOutline", "riggedObject");
+
+    // One value for all, so that the outline runs around the whole
+    const uint32_t maskValue = getOutlineMaskValue(color);
+
+    for (const std::shared_ptr<RenderObject>& part : riggedObject->m_parts)
+    {
+      m_outlineObjects.push_back({ part, maskValue, viewMask });
+    }
   }
 
   void Renderer3D::renderOutline(const std::shared_ptr<VolumeSurface>& surface,

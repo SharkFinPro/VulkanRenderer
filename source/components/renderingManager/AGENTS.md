@@ -40,12 +40,13 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   ([rendering.md](../../../docs/architecture/rendering.md#levels-of-detail)).
 - Draws within a pass are not in submission order; a new sorted pipeline that blends cannot rely on it.
 - Under ray tracing, anything drawn after the composite that tests depth must be covered by
-  `Renderer3D::viewOnlyDrawsTestDepth`, or the color-only composite runs and it tests against no depth.
+  `Renderer3D::viewOnlyDrawsTestDepth`, or it tests against no depth.
 - All frame synchronization goes through `FrameScheduler`: one timeline semaphore; binary semaphores only for WSI
   acquire/present. Barriers are Synchronization2 through `CommandBuffer::pipelineBarrier`.
 - Mouse picking never waits on the GPU. Keep pick request bookkeeping in `PickRequests.h`, draw runs in
   `DrawRun.cpp` and `DrawOrder.h` and the static shadow BLAS's casters in `StaticShadowSet.h`, all free of Vulkan and
   headless tested.
+- A rig's part (`isRigPart`) never reaches the application: report `getRiggedObject`.
 - Read submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids.
 - What traced views ask of objects is a bit in `TraceFeatures.h` and `TracedSummary`, not a loop.
 - `RenderingManager`, `Renderer2D`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class
@@ -63,7 +64,7 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   ([rendering.md](../../../docs/architecture/rendering.md#pipeline-parameters)).
 - A view's bloom images exist only while `bloomActive` (enabled, intensity above 0), set by
   `RenderTarget::setBloomWanted` in `collectRenderedViews`; the post chain is built from whether the target holds them,
-  never from the live settings, which may have changed since.
+  never from the live settings.
 - A view's fog (`FogTarget`) follows `fogActive` as collected (`setFogWanted`, after the velocity images whose depth
   it reads; `RenderInfo::fogSet`, as is `directionalShadows`), and a traced frame shadows it with rays
   ([rendering.md](../../../docs/architecture/rendering.md#volumetric-fog)).
@@ -82,7 +83,7 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   `RenderTarget::setTemporalWanted` in `collectRenderedViews`, and the chain and the jitter follow that collected
   decision. Everything that rasterizes or traces into the scene color uses `RenderInfo::getJitteredProjectionMatrix()`;
   culling, picking, the cascades' fit and the velocity view-projections use the unjittered `getProjectionMatrix()`, or
-  the velocity gets the jitter and the picking and culling drift. A new user of the projection picks on purpose
+  they drift. A new user of the projection picks on purpose
   ([rendering.md](../../../docs/architecture/rendering.md#temporal-anti-aliasing)).
 - A view's post processing (`PostProcessSettings`) costs nothing unused: manual exposure records no pass, barrier or
   buffer write.

@@ -102,7 +102,7 @@
 - **Pipelines.** `PipelineManager` builds and owns pipelines keyed by the `PipelineType` enum, the central key tying
   render requests to pipelines, with one shared descriptor set numbering.
 - **Resources.** `AssetManager` loads and owns textures, models, render objects, materials, fonts, smoke systems,
-  clouds and volume surfaces; `Mesh` is the non-blocking upload path through the `UploadQueue`.
+  clouds, rigged models and volume surfaces; `Mesh` is the non-blocking upload path through the `UploadQueue`.
 - **Foliage.** Procedural plants (`Swordfern`) generated on the GPU from one shared shape function: strips in raster,
   and per-frame triangles in a rebuilt BLAS, alpha cut out by an any hit shader, when ray tracing.
 - **Volume surfaces.** A signed distance field the application owns (`VolumeSource`), meshed per chunk on `JobPool`

@@ -192,6 +192,7 @@ namespace {
     tells("setTwoSided", "setTwoSided(twoSided)");
     tells("setAlphaCutoff", "setAlphaCutoff(alphaCutoff)");
     tells("updateModelMatrix", "setModelMatrix(m_modelMatrix)");
+    tells("setModelMatrix", "setModelMatrix(m_modelMatrix)");
   }
 
   constexpr size_t s_objectCount = 48;

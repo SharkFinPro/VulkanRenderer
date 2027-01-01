@@ -64,6 +64,7 @@ namespace vke {
   class PipelineManager;
   struct RenderInfo;
   class RenderObject;
+  class RiggedObject;
   class SmokeSystem;
   class Texture3D;
   class TextureCubemap;
@@ -332,6 +333,14 @@ namespace vke {
     // that renderObject would refuse, both std::invalid_argument; std::logic_error after shutdown) submits nothing.
     void renderObjects(std::span<const ObjectSubmission> submissions);
 
+    // Draws every part of the rig, as renderObject would one object: one mousePicked flag, set when any part is under
+    // the cursor, which makes the whole pickable, and PickResult::riggedObject is the rig. The renderer shares the rig
+    // until the frame's lists are cleared.
+    void renderRiggedObject(const std::shared_ptr<RiggedObject>& riggedObject,
+                            PipelineType pipelineType,
+                            bool* mousePicked = nullptr,
+                            ViewMask viewMask = {});
+
     // Draws the batch's entries this frame, as renderObjects would, ahead of the frame's other submissions and after
     // the batches submitted before it. While the same batches are submitted in the same order, unchanged, the call
     // visits no entry (but to set their mousePicked flags false), and the frame's lists keep what they held of them.
@@ -353,6 +362,11 @@ namespace vke {
     void renderOutline(const std::shared_ptr<RenderObject>& renderObject,
                        glm::vec4 color,
                        ViewMask viewMask = {});
+
+    // One outline around the whole rig, as renderOutline draws one around an object
+    void renderRiggedOutline(const std::shared_ptr<RiggedObject>& riggedObject,
+                             glm::vec4 color,
+                             ViewMask viewMask = {});
 
     // The same for a volume surface under the model matrix, drawn from its chunks' own draw calls.
     void renderOutline(const std::shared_ptr<VolumeSurface>& surface,
@@ -506,6 +520,10 @@ namespace vke {
     // The objects renderObject and renderPickableObject submitted, which are kept alive until the lists are cleared;
     // renderObjects takes no share
     std::vector<std::shared_ptr<RenderObject>> m_keptObjects;
+
+    // The rigs submitted, kept as long, and scratch for one rig's parts
+    std::vector<std::shared_ptr<RiggedObject>> m_keptRigs;
+    std::vector<ObjectSubmission> m_rigSubmissions;
 
     // What the ray tracer is told of the traced objects, kept between frames; noted only when there is one
     TracedInputs m_tracedInputs;

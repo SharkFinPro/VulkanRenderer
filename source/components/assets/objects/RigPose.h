@@ -38,6 +38,9 @@ namespace vke {
   void requireRig(const RiggedModelFile& file,
                   const char* call);
 
+  // Whether the bone, as the rest pose has it, mirrors its part, which rigPartFile then reflects
+  [[nodiscard]] bool isReflectedPart(const BoneTransform& restBone);
+
   // A part as a model's file. A mirrored bone's matrix would show a one-sided part inside out: the raster passes and
   // rays both take the facing from the winding. So where restPose has the bone mirrored, the geometry is a copy
   // reflected through the bone's origin, which partMatrix undoes with a determinant that stays positive. Otherwise it is

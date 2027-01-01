@@ -1,0 +1,103 @@
+#ifndef VKE_RIGGEDOBJECT_H
+#define VKE_RIGGEDOBJECT_H
+
+#include "RiggedModelFile.h"
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+#include <memory>
+#include <span>
+#include <vector>
+
+namespace vke {
+
+  class Material;
+  class RenderObject;
+  class RiggedModel;
+
+  // A RiggedModel placed in the world in a pose (AssetManager::loadRiggedObject), drawn with
+  // Renderer3D::renderRiggedObject. Inside, each part is a render object of its own that the application never sees; they
+  // share one material, and every setter here goes to all of them. None of the transform setters or setPose allocates.
+  //
+  // A pose that mirrors a bone its rest does not, or the other way round, and a scale of the object that mirrors, draw
+  // one-sided parts inside out, as such a scale does a RenderObject.
+  class RiggedObject {
+    // Only create makes one, as it links the parts back to it
+    class Key {
+      friend class RiggedObject;
+      Key() = default;
+    };
+
+  public:
+    // parts are render objects of model's parts, in their order. For AssetManager.
+    [[nodiscard]] static std::shared_ptr<RiggedObject> create(std::shared_ptr<RiggedModel> model,
+                                                              std::vector<std::shared_ptr<RenderObject>> parts);
+
+    RiggedObject(Key key,
+                 std::shared_ptr<RiggedModel> model,
+                 std::vector<std::shared_ptr<RenderObject>> parts);
+
+    void setPosition(glm::vec3 position);
+    void setScale(glm::vec3 scale);
+    void setScale(float scale);
+    void setOrientationEuler(glm::vec3 orientation);
+    void setOrientationQuat(glm::quat orientation);
+
+    [[nodiscard]] glm::vec3 getPosition() const;
+    [[nodiscard]] glm::vec3 getScale() const;
+    [[nodiscard]] glm::vec3 getOrientationEuler() const;
+    [[nodiscard]] glm::quat getOrientationQuat() const;
+
+    // Puts every part where its bone is, in model space (resolveModelPose, RigPose.h). Until the first call it is the
+    // model's rest pose. Throws std::invalid_argument for another number of transforms than the model has bones or a
+    // value that is not finite, and then keeps the pose it had.
+    void setPose(std::span<const BoneTransform> modelSpace);
+
+    [[nodiscard]] std::span<const BoneTransform> getPose() const;
+
+    [[nodiscard]] const std::shared_ptr<RiggedModel>& getRiggedModel() const;
+
+    // Of all the parts
+    [[nodiscard]] const std::shared_ptr<Material>& getMaterial() const;
+
+    // As RenderObject's, for all the parts
+    void setTextureOffset(glm::vec2 offset);
+    void setTextureScale(glm::vec2 scale);
+    void setTextureScale(float scale);
+    void setTextureScroll(glm::vec2 speed);
+    void setReflectivity(float reflectivity);
+    void setRefractivity(float refractivity);
+    void setIndexOfRefraction(float indexOfRefraction);
+    void setTwoSided(bool twoSided);
+    void setAlphaCutoff(float alphaCutoff);
+
+    [[nodiscard]] glm::vec2 getTextureOffset() const;
+    [[nodiscard]] glm::vec2 getTextureScale() const;
+    [[nodiscard]] glm::vec2 getTextureScroll() const;
+    [[nodiscard]] glm::vec2 getTextureScrollOffset() const;
+    [[nodiscard]] float getReflectivity() const;
+    [[nodiscard]] float getRefractivity() const;
+    [[nodiscard]] float getIndexOfRefraction() const;
+    [[nodiscard]] bool isTwoSided() const;
+    [[nodiscard]] float getAlphaCutoff() const;
+
+  private:
+    // Draws and outlines the parts
+    friend class Renderer3D;
+
+    std::shared_ptr<RiggedModel> m_model;
+    // One for every part of the model, and at least one
+    std::vector<std::shared_ptr<RenderObject>> m_parts;
+    std::vector<BoneTransform> m_pose;
+
+    glm::vec3 m_position { 0.0f };
+    glm::vec3 m_scale { 1.0f };
+    glm::quat m_orientation { 1.0f, 0.0f, 0.0f, 0.0f };
+
+    // Gives every part its matrix of the object's transform and the pose
+    void updateParts();
+  };
+
+} // namespace vke
+
+#endif //VKE_RIGGEDOBJECT_H

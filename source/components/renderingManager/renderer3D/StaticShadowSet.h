@@ -34,6 +34,8 @@ namespace vke {
       bool alphaCutout = false;
       // False when some light is shadowed by other casters and not by this one, which needs an instance of its own
       bool shadowsEveryLight = true;
+      // Never to be merged, however still it holds
+      bool staysApart = false;
     };
 
     // A caster that differs from what the last update was given at its index
@@ -118,6 +120,7 @@ namespace vke {
       bool castsShadows = true;
       bool alphaCutout = false;
       bool shadowsEveryLight = true;
+      bool staysApart = false;
       bool merged = false;
       // Left the merged set once, so it stays its own instance
       bool restless = false;
@@ -180,9 +183,9 @@ namespace vke {
         }
       }
 
-      // Not a move: a caster that turns cut out, or stops shadowing every light, leaves, and may merge again once it is
-      // back and has settled
-      if (!inserted && (entry.alphaCutout != caster.alphaCutout || entry.shadowsEveryLight != caster.shadowsEveryLight))
+      // Not a move: a caster that turns cut out or to stay apart, or stops shadowing every light, leaves, and may merge
+      // again once it is back and has settled
+      if (!inserted && mergesOtherwise(entry, caster))
       {
         removed |= entry.merged;
         unmerge(entry);
@@ -191,6 +194,7 @@ namespace vke {
 
       entry.alphaCutout = caster.alphaCutout;
       entry.shadowsEveryLight = caster.shadowsEveryLight;
+      entry.staysApart = caster.staysApart;
       entry.triangleCount = caster.triangleCount;
 
       if (inserted || differs(entry, caster))
@@ -206,6 +210,14 @@ namespace vke {
       entry.seenFrame = m_listFrame;
 
       return removed;
+    }
+
+    // Whether what lets the caster into the merged set, but for its shape and place, is not what it was
+    [[nodiscard]] static bool mergesOtherwise(const Entry& entry,
+                                              const Caster& caster)
+    {
+      return entry.alphaCutout != caster.alphaCutout || entry.shadowsEveryLight != caster.shadowsEveryLight ||
+             entry.staysApart != caster.staysApart;
     }
 
     // After the casters are up to date: merges, or takes apart, what this frame calls for
@@ -408,8 +420,8 @@ namespace vke {
                                          const uint64_t mergedTriangles)
     {
       return !entry.merged && !entry.restless && entry.castsShadows && !entry.alphaCutout && entry.shadowsEveryLight &&
-             entry.triangleCount > 0 && mergedTriangles + entry.triangleCount <= s_maxMergedTriangles &&
-             canTransform(entry.matrix);
+             !entry.staysApart && entry.triangleCount > 0 &&
+             mergedTriangles + entry.triangleCount <= s_maxMergedTriangles && canTransform(entry.matrix);
     }
 
     // A build takes only finite matrices with an invertible upper 3x3; a flattened object stays its own instance

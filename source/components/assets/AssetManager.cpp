@@ -7,6 +7,9 @@
 #include "objects/ModelLodBuilder.h"
 #include "objects/ModelStreamer.h"
 #include "objects/RenderObject.h"
+#include "objects/RigPose.h"
+#include "objects/RiggedModel.h"
+#include "objects/RiggedObject.h"
 #include "particleSystems/ParticleSystem.h"
 #include "particleSystems/SmokeSystem.h"
 #include "volume/VolumePalette.h"
@@ -439,6 +442,47 @@ namespace vke {
     );
   }
 
+  std::shared_ptr<RiggedModel> AssetManager::loadRiggedModel(RiggedModelFile file)
+  {
+    requireActive("AssetManager::loadRiggedModel");
+    requireRig(file, "AssetManager::loadRiggedModel");
+
+    std::vector<BoneTransform> restPose = resolveRestPose(file.bones);
+    std::vector<RiggedModel::Part> parts;
+    parts.reserve(file.parts.size());
+
+    for (size_t i = 0; i < file.parts.size(); ++i)
+    {
+      const uint32_t bone = file.parts[i].bone;
+
+      parts.push_back({ .bone = bone,
+                        .reflected = isReflectedPart(restPose[bone]),
+                        .model = loadModel(rigPartFile(file, i, restPose)) });
+    }
+
+    return std::make_shared<RiggedModel>(std::move(file.bones), std::move(restPose), std::move(parts));
+  }
+
+  std::shared_ptr<RiggedObject> AssetManager::loadRiggedObject(const std::shared_ptr<Texture2D>& texture,
+                                                               const std::shared_ptr<Texture2D>& specularMap,
+                                                               const std::shared_ptr<RiggedModel>& riggedModel)
+  {
+    requireActive("AssetManager::loadRiggedObject");
+    requireArgument(texture, "AssetManager::loadRiggedObject", "texture");
+    requireArgument(specularMap, "AssetManager::loadRiggedObject", "specularMap");
+    requireArgument(riggedModel, "AssetManager::loadRiggedObject", "riggedModel");
+
+    std::vector<std::shared_ptr<RenderObject>> parts;
+    parts.reserve(riggedModel->getParts().size());
+
+    for (const RiggedModel::Part& part : riggedModel->getParts())
+    {
+      parts.push_back(loadRenderObject(texture, specularMap, part.model));
+    }
+
+    return RiggedObject::create(riggedModel, std::move(parts));
+  }
+
   void AssetManager::release(std::shared_ptr<RenderObject> renderObject)
   {
     queueRelease(m_releasedObjects, std::move(renderObject));
@@ -447,6 +491,16 @@ namespace vke {
   void AssetManager::release(std::shared_ptr<Model> model)
   {
     queueRelease<void>(m_releasedGeometry, std::move(model));
+  }
+
+  void AssetManager::release(std::shared_ptr<RiggedModel> riggedModel)
+  {
+    queueRelease<void>(m_releasedGeometry, std::move(riggedModel));
+  }
+
+  void AssetManager::release(std::shared_ptr<RiggedObject> riggedObject)
+  {
+    queueRelease(m_releasedRigs, std::move(riggedObject));
   }
 
   void AssetManager::release(std::shared_ptr<Mesh> mesh)
@@ -683,10 +737,11 @@ namespace vke {
     // A retired render object leaves its texture and model sole-owned only once the device destroys it, so
     // they are retired by a later call.
     const bool retiredObjects = retireSoleOwned(m_releasedObjects);
+    const bool retiredRigs = retireSoleOwned(m_releasedRigs);
     const bool retiredGeometry = retireSoleOwned(m_releasedGeometry);
     const bool retiredResources = retireSoleOwned(m_releasedResources);
 
-    return retiredObjects || retiredGeometry || retiredResources;
+    return retiredObjects || retiredRigs || retiredGeometry || retiredResources;
   }
 
   void AssetManager::retireReleasedGeometry()
@@ -704,6 +759,15 @@ namespace vke {
       retireSoleOwned(m_releasedObjects);
     }
 
+    for (const std::shared_ptr<RiggedObject>& rig : m_releasedRigs)
+    {
+      if (rig.use_count() == 1)
+      {
+        queueRelease<void>(m_releasedResources, rig->getMaterial());
+      }
+    }
+
+    retireSoleOwned(m_releasedRigs);
     retireSoleOwned(m_releasedGeometry);
   }
 
@@ -722,6 +786,7 @@ namespace vke {
     m_staleMaterials.clear();
     m_fonts.clear();
     m_releasedObjects.clear();
+    m_releasedRigs.clear();
     m_releasedGeometry.clear();
     m_releasedResources.clear();
     m_defaultVolumePalette.reset();

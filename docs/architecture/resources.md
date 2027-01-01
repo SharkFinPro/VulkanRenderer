@@ -42,12 +42,19 @@ destruction.
   are found by node name, the first of a repeated one; an unnamed node is named by its place in the file. What is not
   kept as it is (non-uniform scale or shear, blended or missing weights, a repeated name, a skinned mesh on several
   nodes) is listed in `warnings`. A file with more than `maxRigBones` (256) nodes, or a joint outside the scene, throws
-  `std::runtime_error`. The `riggedModelImport` check covers it; nothing in the engine draws it.
+  `std::runtime_error`. The `riggedModelImport` check covers it.
 - `objects/RigPose.h` (engine-independent, same check) is the math of poses: `resolveModelPose` puts bones relative to
   their parents into model space, `rigPartFile` gives one part of a rigged model file as a `ModelFile`, and
   `partMatrix` places it where its bone is. A mirroring matrix would show a one-sided part inside out, as the facing
   comes from the winding, so where the rest pose has the bone mirrored the part's geometry is a copy reflected through
   the bone's origin, which `partMatrix` undoes.
+- `AssetManager::loadRiggedModel` uploads each part as a `Model` of its own (`objects/RiggedModel.h`), and
+  `loadRiggedObject` places one (`objects/RiggedObject.h`): a `RenderObject` per part, all of one material, which the
+  application never sees. Its transform and surface setters and `setPose`, which takes the bones in model space, go to
+  every part and allocate nothing. A pose that mirrors a bone its rest does not, or the other way round, and an object
+  scale that mirrors, draw one-sided parts inside out. A `RiggedModelFile` that was edited after it was read cannot be
+  read again once a part's model let go of [the CPU's copy](#the-cpus-copy), and that model's levels then stay
+  (`ResidentLevelsStatus::sourceFailed`).
 - Its animations become `clips` (`objects/RigClipReader.h`, engine-independent), resampled at `sampleRate` (30 a second
   by default), raised so that a whole number of intervals fills the duration. A bone a clip moves has its whole local
   transform at every sample, which replaces the rest, with neighboring rotations in one hemisphere; other bones have an
@@ -199,10 +206,10 @@ destruction.
 - Device-idle waits remain only for teardown, swapchain rebuilds and `SingleUseCommandBuffer`. One more wait, for the
   frames already submitted rather than the whole device, happens only when an allocation would otherwise fail
   ([Running out of memory](#running-out-of-memory)).
-- `AssetManager::release()` takes a render object, model or texture and retires it at the end of a frame once nothing
-  else holds it; its descriptor sets go back to their pool. Render objects, models and meshes go sooner when memory
-  runs out between frames (render objects not while `renderObjects` has borrowed any); textures never do, as ImGui may
-  draw them in the coming frame.
+- `AssetManager::release()` takes a render object, model or texture, or a rigged object or model, and retires it at the
+  end of a frame once nothing else holds it; its descriptor sets go back to their pool. Render objects, models and
+  meshes go sooner when memory runs out between frames (render objects not while `renderObjects` has borrowed any);
+  textures never do, as ImGui may draw them in the coming frame.
 
 ## Shutdown and application-held resources
 
@@ -769,10 +776,10 @@ When the driver still refuses, `LogicalDevice::allocateMemory` gets memory back 
 1. It destroys the retired resources whose frames have finished, without waiting.
 2. It waits for the frames already submitted, destroys what is retired up to there and tries again.
 3. Between frames only, it calls the memory reclaimers (`LogicalDevice::addMemoryReclaimer`) one by one, which retire or
-   free what their owner can do without, and does step 2 after each. `AssetManager` registers one for the render objects,
-   models and meshes released since the last frame, so an application can release a scene and load the next without a
-   frame in between, and then one that takes [levels from textures and models](#texture-residency). The released render
-   objects stay while the renderer's list names objects it has borrowed
+   free what their owner can do without, and does step 2 after each. `AssetManager` registers one for the render objects
+   (rigged ones too), models and meshes released since the last frame, so an application can release a scene and load
+   the next without a frame in between, and then one that takes [levels from textures and models](#texture-residency).
+   The released render objects stay while the renderer's list names objects it has borrowed
    ([submitting objects](rendering.md#submitting-objects), `AssetManager::holdReleasedObjects`).
 4. Back to step 2 until nothing is left to free.
 

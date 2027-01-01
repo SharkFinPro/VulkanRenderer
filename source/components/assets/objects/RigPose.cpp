@@ -199,6 +199,11 @@ namespace vke {
     requireParts(file, call);
   }
 
+  bool isReflectedPart(const BoneTransform& restBone)
+  {
+    return restBone.scale < 0.0f;
+  }
+
   ModelFile rigPartFile(const RiggedModelFile& file,
                         const size_t part,
                         const std::span<const BoneTransform> restPose)
@@ -215,7 +220,7 @@ namespace vke {
     modelFile.uvDensitySquared = source.uvDensitySquared;
     modelFile.rigBone = source.bone;
 
-    if (restPose[source.bone].scale < 0.0f)
+    if (isReflectedPart(restPose[source.bone]))
     {
       modelFile.geometry = reflect(*source.geometry);
       modelFile.bounds.min = -source.bounds.max;

@@ -26,6 +26,7 @@ namespace vke {
   enum class PipelineType;
   struct RenderInfo;
   class RenderObject;
+  class RiggedObject;
   class VolumeSurface;
 
   // continuous picks every frame the cursor is over the scene and something pickable was submitted. onRequest picks only
@@ -176,6 +177,8 @@ namespace vke {
       std::shared_ptr<VolumeSurface> surface;
       // PickResult::level
       uint32_t level = 0;
+      // Where object is a rig's part: what is reported in its place
+      std::shared_ptr<RiggedObject> rig;
     };
 
     PickList m_picks;
@@ -192,6 +195,7 @@ namespace vke {
       glm::vec3 worldPosition;
       float depth;
       uint32_t level = 0;
+      std::weak_ptr<RiggedObject> riggedObject;
     };
     std::optional<Pick> m_pick;
 
