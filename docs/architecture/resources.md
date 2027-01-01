@@ -48,6 +48,9 @@ destruction.
   `partMatrix` places it where its bone is. A mirroring matrix would show a one-sided part inside out, as the facing
   comes from the winding, so where the rest pose has the bone mirrored the part's geometry is a copy reflected through
   the bone's origin, which `partMatrix` undoes.
+  `blendPoses` (the weighted mean of any number of poses, or from one to another) and `layerPose` blend poses relative
+  to the parents, before `resolveModelPose`, so bones turn about their joints and limbs keep their length. A layer goes
+  over its base by one weight times a weight per bone; `subtreeWeights` makes that mask for a bone and all below it.
 - `AssetManager::loadRiggedModel` uploads each part as a `Model` of its own (`objects/RiggedModel.h`), and
   `loadRiggedObject` places one (`objects/RiggedObject.h`): a `RenderObject` per part, all of one material, which the
   application never sees. Its transform and surface setters and `setPose`, which takes the bones in model space, go to

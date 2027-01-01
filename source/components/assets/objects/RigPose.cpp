@@ -119,6 +119,104 @@ namespace {
     return std::make_shared<const vke::ModelGeometry>(std::move(reflected));
   }
 
+  void requireSize(const size_t size,
+                   const size_t boneCount,
+                   const char* call)
+  {
+    if (size != boneCount)
+    {
+      refuse(call, "the sizes differ");
+    }
+  }
+
+  // Refuses NaN too
+  void requireFraction(const float weight,
+                       const char* call)
+  {
+    if (!(weight >= 0.0f && weight <= 1.0f))
+    {
+      refuse(call, "a weight is not in [0, 1]");
+    }
+  }
+
+  // The total of the weights
+  [[nodiscard]] float requireWeightedPoses(const std::span<const vke::WeightedPose> poses,
+                                           const size_t boneCount,
+                                           const char* call)
+  {
+    if (poses.empty())
+    {
+      refuse(call, "no poses");
+    }
+
+    float total = 0.0f;
+
+    for (const vke::WeightedPose& weighted : poses)
+    {
+      requireSize(weighted.pose.size(), boneCount, call);
+
+      if (!(weighted.weight >= 0.0f))
+      {
+        refuse(call, "a weight is negative or not a number");
+      }
+
+      total += weighted.weight;
+    }
+
+    // An infinite weight, or finite ones that add up to infinity, make the total infinite
+    if (!(total > 0.0f && std::isfinite(total)))
+    {
+      refuse(call, "the total weight is not positive and finite");
+    }
+
+    return total;
+  }
+
+  // One bone's weighted sum over poses, whose weights add up to 1
+  struct BlendSum {
+    glm::quat rotation { 0.0f, 0.0f, 0.0f, 0.0f };
+    glm::vec3 translation { 0.0f };
+    float scale = 0.0f;
+
+    void add(const vke::BoneTransform& bone,
+             const float weight)
+    {
+      if (weight == 0.0f)
+      {
+        return;
+      }
+
+      glm::quat turned = glm::normalize(bone.rotation);
+
+      // A quaternion and its negation turn alike. Aligned with the running sum, not the first pose, so that the sum
+      // never cancels to zero and a first pose of nearly no weight does not decide the others' signs.
+      if (glm::dot(rotation, turned) < 0.0f)
+      {
+        turned = -turned;
+      }
+
+      rotation = rotation + turned * weight;
+      translation += bone.translation * weight;
+      scale += bone.scale * weight;
+    }
+
+    [[nodiscard]] vke::BoneTransform finish() const
+    {
+      return { .rotation = glm::normalize(rotation), .translation = translation, .scale = scale };
+    }
+  };
+
+  [[nodiscard]] vke::BoneTransform mix(const vke::BoneTransform& from,
+                                       const vke::BoneTransform& to,
+                                       const float weight)
+  {
+    BlendSum sum;
+    sum.add(from, 1.0f - weight);
+    sum.add(to, weight);
+
+    return sum.finish();
+  }
+
 } // namespace
 
 namespace vke {
@@ -165,6 +263,86 @@ namespace vke {
     resolveModelPose(bones, pose, pose);
 
     return pose;
+  }
+
+  void blendPoses(const std::span<const WeightedPose> poses,
+                  const std::span<BoneTransform> blended)
+  {
+    const float total = requireWeightedPoses(poses, blended.size(), "blendPoses");
+
+    for (size_t bone = 0; bone < blended.size(); ++bone)
+    {
+      BlendSum sum;
+
+      for (const WeightedPose& weighted : poses)
+      {
+        sum.add(weighted.pose[bone], weighted.weight / total);
+      }
+
+      blended[bone] = sum.finish();
+    }
+  }
+
+  void blendPoses(const std::span<const BoneTransform> from,
+                  const std::span<const BoneTransform> to,
+                  const float weight,
+                  const std::span<BoneTransform> blended)
+  {
+    requireSize(from.size(), blended.size(), "blendPoses");
+    requireSize(to.size(), blended.size(), "blendPoses");
+    requireFraction(weight, "blendPoses");
+
+    for (size_t bone = 0; bone < blended.size(); ++bone)
+    {
+      blended[bone] = mix(from[bone], to[bone], weight);
+    }
+  }
+
+  void layerPose(const std::span<const BoneTransform> base,
+                 const std::span<const BoneTransform> layer,
+                 const std::span<const float> boneWeights,
+                 const float weight,
+                 const std::span<BoneTransform> blended)
+  {
+    requireSize(base.size(), blended.size(), "layerPose");
+    requireSize(layer.size(), blended.size(), "layerPose");
+    requireSize(boneWeights.size(), blended.size(), "layerPose");
+    requireFraction(weight, "layerPose");
+
+    for (const float boneWeight : boneWeights)
+    {
+      requireFraction(boneWeight, "layerPose");
+    }
+
+    for (size_t bone = 0; bone < blended.size(); ++bone)
+    {
+      blended[bone] = mix(base[bone], layer[bone], weight * boneWeights[bone]);
+    }
+  }
+
+  std::vector<float> subtreeWeights(const std::span<const RigBone> bones,
+                                    const size_t root)
+  {
+    requireParents(bones, "subtreeWeights");
+
+    if (root >= bones.size())
+    {
+      refuse("subtreeWeights", "the root is out of range");
+    }
+
+    std::vector<float> weights(bones.size(), 0.0f);
+    weights[root] = 1.0f;
+
+    // Parents come before their children
+    for (size_t i = root + 1; i < bones.size(); ++i)
+    {
+      if (bones[i].parent >= 0)
+      {
+        weights[i] = weights[static_cast<size_t>(bones[i].parent)];
+      }
+    }
+
+    return weights;
   }
 
   glm::mat4 toMatrix(const BoneTransform& transform)

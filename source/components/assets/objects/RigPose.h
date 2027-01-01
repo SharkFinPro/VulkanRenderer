@@ -14,14 +14,51 @@
 namespace vke {
 
   // Puts the bones' transforms relative to their parents into model space. model may be the same span as local. Local
-  // rotations need not be unit, as blended ones are not. Throws std::invalid_argument for sizes that differ and for a
-  // parent that is neither -1 nor below its bone.
+  // rotations need not be unit. Throws std::invalid_argument for sizes that differ and for a parent that is neither -1
+  // nor below its bone.
   void resolveModelPose(std::span<const RigBone> bones,
                         std::span<const BoneTransform> local,
                         std::span<BoneTransform> model);
 
   // The rest pose in model space. Throws as resolveModelPose does for a parent.
   [[nodiscard]] std::vector<BoneTransform> resolveRestPose(std::span<const RigBone> bones);
+
+  // Poses are blended relative to the parents, before resolveModelPose, so each bone turns about its joint and keeps
+  // its length; blending model space poses would shorten limbs. The blends' rotations come out unit, those of
+  // the inputs need not be, and blended may be the same span as any input. A bone mirrored in one pose but not in
+  // another passes through scale 0. They allocate nothing and throw std::invalid_argument, before anything is written,
+  // for sizes that differ and for bad weights.
+
+  struct WeightedPose {
+    // Relative to the parents
+    std::span<const BoneTransform> pose;
+    float weight = 0.0f;
+  };
+
+  // The mean of the poses by weight. The weights are finite and at least 0, with a positive finite total, which they
+  // are divided by. A pose of weight 0 has no part in the result. Also throws for no poses.
+  // Where a bone's rotations are all within 180 degrees of each other, their order does not matter and the result
+  // follows the weights smoothly. Further apart there is no one mean: it depends on the order and may jump as weights change.
+  void blendPoses(std::span<const WeightedPose> poses,
+                  std::span<BoneTransform> blended);
+
+  // Weight 0 gives from and weight 1 gives to
+  void blendPoses(std::span<const BoneTransform> from,
+                  std::span<const BoneTransform> to,
+                  float weight,
+                  std::span<BoneTransform> blended);
+
+  // Each bone goes from base to layer by weight * boneWeights[bone]; all of these are in [0, 1]
+  void layerPose(std::span<const BoneTransform> base,
+                 std::span<const BoneTransform> layer,
+                 std::span<const float> boneWeights,
+                 float weight,
+                 std::span<BoneTransform> blended);
+
+  // Bone weights for layerPose: 1 for root and every bone below it, 0 for the others. Throws std::invalid_argument for
+  // a root out of range and as resolveModelPose does for a parent.
+  [[nodiscard]] std::vector<float> subtreeWeights(std::span<const RigBone> bones,
+                                                  size_t root);
 
   // Scaled, then rotated, then moved. The rotation need not be unit.
   [[nodiscard]] glm::mat4 toMatrix(const BoneTransform& transform);

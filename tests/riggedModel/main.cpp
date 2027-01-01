@@ -1,9 +1,12 @@
 // A rigged model of boxes on a floor: a body, an upper arm with a forearm, and an arm that a node of negative scale
-// mirrors. The arms swing, and the sliders turn them further.
+// mirrors. The arms swing, and the sliders turn them further. Two more sliders blend the swing with a pose of raised
+// arms, both of them or the upper arm's alone.
 //
 // --raster           draws without ray tracing
 // --many             100 instances in a grid, each posed differently
 // --script           swings by the frame number instead of the time
+// --blend F          starts "Raise both arms" at F, 0 to 1
+// --layer F          starts "Raise one arm" at F, 0 to 1
 // --still N          stops posing after N frames; with 200 and --frames 400, the static shadow BLAS would take the parts
 //                    in while frames are counted, were they not kept out of it
 // --outline          outlines the rig (with --many, the one --pick aims at)
@@ -45,6 +48,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -62,6 +66,8 @@ namespace {
     vke::ViewShading shading = vke::ViewShading::deferred;
     std::optional<uint32_t> still;
     uint32_t frames = 0;
+    float blend = 0.0f;
+    float layer = 0.0f;
     bool raster = false;
     bool many = false;
     bool script = false;
@@ -69,11 +75,14 @@ namespace {
     bool pick = false;
   };
 
-  // The sliders' angles, in radians, added to the swing
-  struct Angles {
+  struct Sliders {
+    // Angles, in radians, added to the swing
     float shoulder = 0.0f;
     float elbow = 0.0f;
     float mirroredShoulder = 0.0f;
+    // Weights of the raised pose, for both arms and then for the upper arm's
+    float raiseBoth = 0.0f;
+    float raiseOne = 0.0f;
   };
 
   struct Bones {
@@ -90,6 +99,9 @@ namespace {
     std::shared_ptr<vke::RenderObject> floor;
     std::array<std::shared_ptr<vke::Light>, 2> lights;
     Bones bones;
+    std::vector<vke::BoneTransform> raised;
+    // The bones of the upper arm and below
+    std::vector<float> oneArm;
     // Reused by every rig's pose
     std::vector<vke::BoneTransform> local;
     std::vector<vke::BoneTransform> posed;
@@ -137,6 +149,8 @@ namespace {
   {
     if (flag == "--still") options.still = static_cast<uint32_t>(std::stoul(value));
     else if (flag == "--frames") options.frames = static_cast<uint32_t>(std::stoul(value));
+    else if (flag == "--blend") options.blend = std::stof(value);
+    else if (flag == "--layer") options.layer = std::stof(value);
     else if (flag == "--debug-view") options.debugView = parseDebugView(value);
     else throw std::invalid_argument("unknown option " + std::string(flag));
   }
@@ -220,6 +234,36 @@ namespace {
     throw std::runtime_error("the rig has no bone " + std::string(name));
   }
 
+  void copyRest(const std::span<const vke::RigBone> bones,
+                std::vector<vke::BoneTransform>& pose)
+  {
+    pose.clear();
+
+    for (const vke::RigBone& bone : bones)
+    {
+      pose.push_back(bone.rest);
+    }
+  }
+
+  // Turns a bone about its parent's z axis
+  void turn(vke::BoneTransform& bone,
+            const float angle)
+  {
+    bone.rotation = glm::angleAxis(angle, glm::vec3(0.0f, 0.0f, 1.0f)) * bone.rotation;
+  }
+
+  void createRaisedPose(Scene& scene)
+  {
+    const auto bones = scene.model->getBones();
+    copyRest(bones, scene.raised);
+
+    turn(scene.raised[scene.bones.upperArm], glm::radians(80.0f));
+    turn(scene.raised[scene.bones.forearm], glm::radians(20.0f));
+    turn(scene.raised[scene.bones.mirroredArm], glm::radians(-80.0f));
+
+    scene.oneArm = vke::subtreeWeights(bones, scene.bones.upperArm);
+  }
+
   void createRigs(vke::AssetManager& assets,
                   const Options& options,
                   Scene& scene)
@@ -232,6 +276,7 @@ namespace {
     scene.model = assets.loadRiggedModel(vke::readRiggedModelFile(s_rigPath, { 1.0f, 0.0f, 0.0f, 0.0f }));
     scene.bones = { findBone(*scene.model, "upperArm"), findBone(*scene.model, "forearm"),
                     findBone(*scene.model, "mirroredArm") };
+    createRaisedPose(scene);
 
     const auto texture = assets.loadTexture("assets/textures/white.png");
     const auto specular = assets.loadTexture("assets/textures/blank_specular.png");
@@ -272,32 +317,23 @@ namespace {
     return scene;
   }
 
-  // Turns a bone about its parent's z axis
-  void turn(vke::BoneTransform& bone,
-            const float angle)
-  {
-    bone.rotation = glm::angleAxis(angle, glm::vec3(0.0f, 0.0f, 1.0f)) * bone.rotation;
-  }
-
   void poseRig(Scene& scene,
                vke::RiggedObject& rig,
-               const Angles& angles,
+               const Sliders& sliders,
                const float time)
   {
     const auto bones = scene.model->getBones();
-    scene.local.clear();
-
-    for (const vke::RigBone& bone : bones)
-    {
-      scene.local.push_back(bone.rest);
-    }
+    copyRest(bones, scene.local);
 
     const float shoulder = 0.6f * std::sin(time);
 
-    turn(scene.local[scene.bones.upperArm], shoulder + angles.shoulder);
-    turn(scene.local[scene.bones.forearm], 0.6f + 0.6f * std::sin(1.7f * time) + angles.elbow);
+    turn(scene.local[scene.bones.upperArm], shoulder + sliders.shoulder);
+    turn(scene.local[scene.bones.forearm], 0.6f + 0.6f * std::sin(1.7f * time) + sliders.elbow);
     // The other way round, as a mirror image turns
-    turn(scene.local[scene.bones.mirroredArm], -(shoulder + angles.mirroredShoulder));
+    turn(scene.local[scene.bones.mirroredArm], -(shoulder + sliders.mirroredShoulder));
+
+    vke::blendPoses(scene.local, scene.raised, sliders.raiseBoth, scene.local);
+    vke::layerPose(scene.local, scene.raised, scene.oneArm, sliders.raiseOne, scene.local);
 
     scene.posed.resize(bones.size());
     vke::resolveModelPose(bones, scene.local, scene.posed);
@@ -305,23 +341,26 @@ namespace {
   }
 
   void poseRigs(Scene& scene,
-                const Angles& angles,
+                const Sliders& sliders,
                 const float time)
   {
     for (size_t i = 0; i < scene.rigs.size(); ++i)
     {
-      poseRig(scene, *scene.rigs[i], angles, time + 0.37f * static_cast<float>(i));
+      poseRig(scene, *scene.rigs[i], sliders, time + 0.37f * static_cast<float>(i));
     }
   }
 
-  void displayGui(Angles& angles,
+  void displayGui(Sliders& sliders,
                   bool& outline)
   {
     ImGui::SetNextWindowPos({ 10.0f, 10.0f }, ImGuiCond_FirstUseEver);
     ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::SliderAngle("Shoulder", &angles.shoulder, -90.0f, 90.0f);
-    ImGui::SliderAngle("Elbow", &angles.elbow, -90.0f, 90.0f);
-    ImGui::SliderAngle("Mirrored shoulder", &angles.mirroredShoulder, -90.0f, 90.0f);
+    ImGui::SliderAngle("Shoulder", &sliders.shoulder, -90.0f, 90.0f);
+    ImGui::SliderAngle("Elbow", &sliders.elbow, -90.0f, 90.0f);
+    ImGui::SliderAngle("Mirrored shoulder", &sliders.mirroredShoulder, -90.0f, 90.0f);
+    // Clamped when typed too, as a weight outside [0, 1] is refused
+    ImGui::SliderFloat("Raise both arms", &sliders.raiseBoth, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Raise one arm", &sliders.raiseOne, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     ImGui::Checkbox("Outline", &outline);
     ImGui::End();
   }
@@ -443,7 +482,7 @@ namespace {
   // Until --still stops it
   void swingRigs(Scene& scene,
                  const Options& options,
-                 const Angles& angles,
+                 const Sliders& sliders,
                  const uint32_t frame)
   {
     if (options.still && frame >= *options.still)
@@ -452,7 +491,7 @@ namespace {
     }
 
     const double time = options.script ? frame / 40.0 : ImGui::GetTime() * 1.5;
-    poseRigs(scene, angles, static_cast<float>(time));
+    poseRigs(scene, sliders, static_cast<float>(time));
   }
 
   void runFrames(vke::VulkanEngine& renderer,
@@ -470,15 +509,15 @@ namespace {
       addCursorHook(cursor);
     }
 
-    Angles angles;
+    Sliders sliders { .raiseBoth = options.blend, .raiseOne = options.layer };
     bool outline = options.outline;
     bool picked = false;
 
     for (uint32_t frame = 0; renderer.isActive() && (options.frames == 0 || frame < options.frames); ++frame)
     {
       placeCamera(view, options);
-      displayGui(angles, outline);
-      swingRigs(scene, options, angles, frame);
+      displayGui(sliders, outline);
+      swingRigs(scene, options, sliders, frame);
 
       if (options.pick && view.getRect().height > 0.0f)
       {

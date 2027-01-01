@@ -122,6 +122,7 @@ namespace rigTest {
   void checkFixtureFiles(const std::filesystem::path& directory);
   void checkClips(const std::filesystem::path& directory);
   void checkPoses();
+  void checkBlends();
 
 } // namespace rigTest
 
