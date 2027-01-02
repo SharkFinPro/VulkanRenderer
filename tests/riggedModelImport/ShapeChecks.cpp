@@ -300,6 +300,18 @@ namespace {
           isNear(reaches[0].offsets.max, { 0.0f, 2.0f, 0.0f }), "a shape's reach: in the bone's space");
   }
 
+  void checkWeights()
+  {
+    const std::vector<float> weights { -3.0f, 0.0f };
+    vke::requireShapeWeights(weights, 2, "theCall");
+    check(throwsError<std::invalid_argument>([&] { vke::requireShapeWeights(weights, 3, "theCall"); },
+                                             "theCall: not one weight for every shape"), "weights: one for each shape");
+
+    const std::vector<float> endless { 0.0f, std::numeric_limits<float>::quiet_NaN() };
+    check(throwsError<std::invalid_argument>([&] { vke::requireShapeWeights(endless, 2, "theCall"); },
+                                             "theCall: a shape's weight is not finite"), "weights: finite");
+  }
+
   void checkRequired(const vke::RiggedModelFile& file)
   {
     vke::requireRig(file, "theCall");
@@ -416,6 +428,7 @@ namespace rigTest {
     checkBlended(*file.skin);
     checkBounds(*file.skin);
     checkReach();
+    checkWeights();
     checkRequired(file);
     checkTracks(directory);
     checkLeftOut(directory);

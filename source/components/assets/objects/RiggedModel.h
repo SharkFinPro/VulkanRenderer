@@ -41,6 +41,9 @@ namespace vke {
     // The mesh that bends with the bones; null where there is none
     [[nodiscard]] const std::shared_ptr<const SkinGeometry>& getSkin() const;
 
+    // The shape keys of the skin, for RiggedObject::setShapeWeights; none without one
+    [[nodiscard]] std::span<const SkinShape> getShapes() const;
+
     // Whether the skin or any part's model is, as Model::isDoubleSided: pass it to RiggedObject::setTwoSided
     [[nodiscard]] bool isDoubleSided() const;
 

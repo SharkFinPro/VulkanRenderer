@@ -15,9 +15,9 @@ namespace vke {
 
   class LogicalDevice;
 
-  // What every posed copy of a rig's skinned mesh is made from: its vertices at rest, which joints move them and its
-  // triangles. Nothing changes after it was made. Each Model made of it has its own vertices, which the skinning pass
-  // writes (SkinningPass).
+  // What every posed copy of a rig's skinned mesh is made from: its vertices at rest, which shape keys and joints move
+  // them and its triangles. Nothing changes after it was made. Each Model made of it has its own vertices, which the
+  // skinning pass writes (SkinningPass).
   class SkinGeometry final : public DeviceObject {
   public:
     // Uploads the skin, which requireRig takes, and waits for that
@@ -32,6 +32,8 @@ namespace vke {
 
     [[nodiscard]] std::span<const SkinJoint> getJoints() const;
 
+    [[nodiscard]] const SkinShapes& getShapes() const;
+
     [[nodiscard]] uint32_t getVertexCount() const;
 
     [[nodiscard]] uint32_t getIndexCount() const;
@@ -42,6 +44,11 @@ namespace vke {
     [[nodiscard]] vk::DeviceAddress getRestAddress() const;
 
     [[nodiscard]] vk::DeviceAddress getInfluencesAddress() const;
+
+    // SkinShapes::firstDeltas and SkinShapes::deltas; 0 where no shape key moves a vertex
+    [[nodiscard]] vk::DeviceAddress getFirstShapeDeltasAddress() const;
+
+    [[nodiscard]] vk::DeviceAddress getShapeDeltasAddress() const;
 
     // Of the triangles, for acceleration structures and hit shaders; 0 when ray tracing is unsupported
     [[nodiscard]] vk::DeviceAddress getIndexAddress() const;
@@ -59,10 +66,16 @@ namespace vke {
       vk::raii::Buffer rest = nullptr;
       PooledMemory influenceMemory;
       vk::raii::Buffer influences = nullptr;
+      PooledMemory firstDeltaMemory;
+      vk::raii::Buffer firstDeltas = nullptr;
+      PooledMemory deltaMemory;
+      vk::raii::Buffer deltas = nullptr;
       PooledMemory indexMemory;
       vk::raii::Buffer indices = nullptr;
       vk::DeviceAddress restAddress = 0;
       vk::DeviceAddress influencesAddress = 0;
+      vk::DeviceAddress firstDeltasAddress = 0;
+      vk::DeviceAddress deltasAddress = 0;
       vk::DeviceAddress indexAddress = 0;
     };
 

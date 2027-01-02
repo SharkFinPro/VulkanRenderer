@@ -4,6 +4,7 @@
 #include <source/components/assets/objects/ModelFile.h>
 #include <source/components/assets/objects/RiggedModelFile.h>
 #include <source/components/assets/objects/RigPose.h>
+#include <source/components/assets/objects/RigShapes.h>
 #include <source/components/assets/objects/RigSkin.h>
 #include <source/components/pipelines/implementations/vertexInputs/Vertex.h>
 #include <glm/common.hpp>
@@ -88,6 +89,57 @@ inline void appendSleeve(vke::RigSkin& skin,
   }
 }
 
+// How far a shape key takes a tube's surface outward, from one place along it to another, and how fast that grows
+struct Swelling {
+  float from;
+  float to;
+  float height;
+
+  [[nodiscard]] glm::vec2 at(const float along) const
+  {
+    const float turn = glm::two_pi<float>() * glm::clamp((along - from) / (to - from), 0.0f, 1.0f);
+
+    return { 0.5f * height * (1.0f - std::cos(turn)),
+             0.5f * height * std::sin(turn) * glm::two_pi<float>() / (to - from) };
+  }
+};
+
+// Shape keys for the first tube, whose vertices are the skin's first ones: a muscle of the upper arm on one side and a
+// ring around the forearm
+inline void addSwellings(vke::RigSkin& skin,
+                         const vke::ModelGeometry& geometry,
+                         const glm::mat4& placement)
+{
+  constexpr std::array swellings { Swelling { 0.2f, 0.9f, 0.2f }, Swelling { 1.2f, 1.7f, 0.15f } };
+  constexpr uint32_t tubeVertices = (s_sleeveRings + 1) * (s_sleeveSides + 1);
+
+  skin.shapes.shapes = { { .name = "muscle" }, { .name = "ring" } };
+
+  for (uint32_t i = 0; i < geometry.vertices.size(); ++i)
+  {
+    skin.shapes.firstDeltas.push_back(static_cast<uint32_t>(skin.shapes.deltas.size()));
+
+    for (uint32_t shape = 0; shape < swellings.size() && i < tubeVertices; ++shape)
+    {
+      const glm::vec3 outward = glm::inverse(glm::mat3(placement)) * geometry.vertices[i].normal;
+      const float side = shape == 0 ? glm::max(glm::normalize(outward).y, 0.0f) : 1.0f;
+      const glm::vec2 swell = swellings[shape].at(geometry.vertices[i].texCoord.x) * side;
+
+      if (swell.x > 0.0f)
+      {
+        skin.shapes.deltas.push_back({
+          .position = glm::mat3(placement) * (glm::normalize(outward) * swell.x),
+          .shape = shape,
+          .normal = glm::normalize(glm::mat3(placement)[0]) * -swell.y
+        });
+      }
+    }
+  }
+
+  skin.shapes.firstDeltas.push_back(static_cast<uint32_t>(skin.shapes.deltas.size()));
+  skin.shapes.reaches = vke::findShapeReaches(skin);
+}
+
 // Gives the file tubes in the place of its arms, and keeps the body a rigid part
 inline void wearSleeves(vke::RiggedModelFile& file)
 {
@@ -104,6 +156,7 @@ inline void wearSleeves(vke::RiggedModelFile& file)
 
   appendSleeve(skin, geometry, vke::toMatrix(rest[bones[0]]), { 0, 1 }, 2.0f);
   appendSleeve(skin, geometry, vke::toMatrix(rest[bones[2]]), { 2, 2 }, 1.0f);
+  addSwellings(skin, geometry, vke::toMatrix(rest[bones[0]]));
 
   for (size_t i = 0; i < geometry.vertices.size(); ++i)
   {

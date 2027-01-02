@@ -145,4 +145,19 @@ namespace vke {
     }
   }
 
+  void requireShapeWeights(const std::span<const float> weights,
+                           const size_t shapeCount,
+                           const char* call)
+  {
+    if (weights.size() != shapeCount)
+    {
+      refuse(call, "not one weight for every shape");
+    }
+
+    if (!std::ranges::all_of(weights, [](const float weight) { return std::isfinite(weight); }))
+    {
+      refuse(call, "a shape's weight is not finite");
+    }
+  }
+
 } // namespace vke

@@ -64,6 +64,7 @@ namespace vke {
     upload(commandPool);
 
     m_countedBytes = static_cast<int64_t>(m_buffers.restMemory.getSize() + m_buffers.influenceMemory.getSize() +
+                                          m_buffers.firstDeltaMemory.getSize() + m_buffers.deltaMemory.getSize() +
                                           m_buffers.indexMemory.getSize());
     m_logicalDevice->addGeometryBytes(m_countedBytes, m_countedBytes);
   }
@@ -103,6 +104,17 @@ namespace vke {
     m_buffers.restAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.rest);
     m_buffers.influencesAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.influences);
 
+    if (!m_skin.shapes.deltas.empty())
+    {
+      createDeviceBuffer(m_logicalDevice, std::span(m_skin.shapes.firstDeltas).size_bytes(), readByAddress,
+                         m_buffers.firstDeltas, m_buffers.firstDeltaMemory);
+      createDeviceBuffer(m_logicalDevice, std::span(m_skin.shapes.deltas).size_bytes(), readByAddress,
+                         m_buffers.deltas, m_buffers.deltaMemory);
+
+      m_buffers.firstDeltasAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.firstDeltas);
+      m_buffers.deltasAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.deltas);
+    }
+
     if (rayTracing)
     {
       m_buffers.indexAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.indices);
@@ -115,7 +127,9 @@ namespace vke {
     const std::array parts {
       UploadPart { .bytes = std::as_bytes(std::span(m_skin.geometry->vertices)), .target = *m_buffers.rest },
       UploadPart { .bytes = std::as_bytes(std::span(m_skin.vertices)), .target = *m_buffers.influences },
-      UploadPart { .bytes = std::as_bytes(std::span(m_skin.geometry->indices)), .target = *m_buffers.indices }
+      UploadPart { .bytes = std::as_bytes(std::span(m_skin.geometry->indices)), .target = *m_buffers.indices },
+      UploadPart { .bytes = std::as_bytes(std::span(m_skin.shapes.firstDeltas)), .target = *m_buffers.firstDeltas },
+      UploadPart { .bytes = std::as_bytes(std::span(m_skin.shapes.deltas)), .target = *m_buffers.deltas }
     };
 
     vk::DeviceSize size = 0;
@@ -140,6 +154,12 @@ namespace vke {
 
       for (const UploadPart& part : parts)
       {
+        // A skin without shapes has no buffers for them
+        if (!part.target)
+        {
+          continue;
+        }
+
         std::memcpy(mapped + offset, part.bytes.data(), part.bytes.size());
         commandBuffer.copyBuffer(*staging, part.target,
                                  vk::BufferCopy { .srcOffset = offset, .size = part.bytes.size() });
@@ -158,6 +178,11 @@ namespace vke {
   std::span<const SkinJoint> SkinGeometry::getJoints() const
   {
     return m_skin.joints;
+  }
+
+  const SkinShapes& SkinGeometry::getShapes() const
+  {
+    return m_skin.shapes;
   }
 
   uint32_t SkinGeometry::getVertexCount() const
@@ -183,6 +208,16 @@ namespace vke {
   vk::DeviceAddress SkinGeometry::getInfluencesAddress() const
   {
     return m_buffers.influencesAddress;
+  }
+
+  vk::DeviceAddress SkinGeometry::getFirstShapeDeltasAddress() const
+  {
+    return m_buffers.firstDeltasAddress;
+  }
+
+  vk::DeviceAddress SkinGeometry::getShapeDeltasAddress() const
+  {
+    return m_buffers.deltasAddress;
   }
 
   vk::DeviceAddress SkinGeometry::getIndexAddress() const

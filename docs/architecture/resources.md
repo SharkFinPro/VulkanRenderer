@@ -75,7 +75,8 @@ destruction.
   (`objects/RigShapes.h`) adds them up before `skinVertex`, and `skinnedBounds` grows a joint's box by how far each
   shape takes the joint's vertices (`ShapeReach`), times its weight. A clip's `shapeTracks` have the weights at each of
   its samples, with every key taken as linear and none below 0, as Assimp gives no more. Of rigid and cut meshes, shapes
-  are dropped with a warning. Nothing draws them yet.
+  are dropped with a warning. `RiggedObject::setShapeWeights` takes a weight for each of `RiggedModel::getShapes`, and
+  the [skinning pass](rendering.md#skinned-rigs) applies them.
 - With `SkinnedMeshes::keep`, `readRiggedModelFile` does not cut skinned meshes but merges them into one
   `RiggedModelFile::skin` (`objects/RigSkinReader.h`): a geometry, its `SkinVertex`es and its joints, which meshes of
   one skin share. Each mesh is moved to where the rest pose has it in model space and its inverse bind matrices take

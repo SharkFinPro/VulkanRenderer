@@ -4,6 +4,8 @@
 
 // Writes a skinned mesh's vertices in its pose, one vertex per invocation, with how far each moved for SkinMotion.glsl
 
+#include "SkinShapes.glsl"
+
 layout(local_size_x = 64) in;
 
 // Mirrors Vertex.h: 48 bytes, held to it by SkinningPipeline.cpp
@@ -38,19 +40,51 @@ layout(buffer_reference, std430) buffer PosedVertices {
   Vertex vertices[];
 };
 
-// Mirrors SkinningPush in SkinningPipeline.h: 40 bytes
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer FirstShapeDeltas {
+  uint indices[];
+};
+
+layout(buffer_reference, std430) readonly buffer ShapeDeltas {
+  ShapeDelta deltas[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer ShapeWeights {
+  float weights[];
+};
+
+// Mirrors SkinningPush in SkinningPipeline.h: 72 bytes
 layout(push_constant) uniform PushConstants {
   RestVertices rest;
   SkinVertices skin;
   JointMatrices joints;
   PosedVertices posed;
+  FirstShapeDeltas firstShapeDeltas;
+  ShapeDeltas shapeDeltas;
+  ShapeWeights shapeWeights;
   uint vertexCount;
   uint moved; // Whether posed holds the pose of the frame before
+  uint shaped; // Whether shape keys move vertices, without which the three buffers of them may be null
+  uint padding;
 };
 
 mat4 jointMatrix(uint joint)
 {
   return joints.matrices[joint];
+}
+
+uint firstShapeDelta(uint vertex)
+{
+  return firstShapeDeltas.indices[vertex];
+}
+
+ShapeDelta shapeDelta(uint index)
+{
+  return shapeDeltas.deltas[index];
+}
+
+float shapeWeight(uint shape)
+{
+  return shapeWeights.weights[shape];
 }
 
 #include "Skinning.glsl"
@@ -69,6 +103,14 @@ void main()
   const mat4 blended = blendSkin(influences.joints, influences.weights);
 
   Vertex vertex = rest.vertices[index];
+
+  if (shaped != 0u)
+  {
+    const ShapeSum shapes = sumShapes(index);
+    vertex.pos += shapes.position;
+    vertex.normal += shapes.normal;
+  }
+
   vertex.pos = skinPosition(blended, vertex.pos);
   vertex.normal = skinNormal(mat3(blended), vertex.normal);
 

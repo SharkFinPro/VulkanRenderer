@@ -10,13 +10,15 @@
 #include "components/profiler/Profiler.h"
 #include "components/pipelines/implementations/SkinningPipeline.h"
 #include <glm/mat4x4.hpp>
+#include <algorithm>
 #include <utility>
 
 namespace vke {
 
   namespace {
 
-    constexpr size_t s_minimumJoints = 256;
+    constexpr size_t s_minimumMatrices = 256;
+    constexpr size_t s_weightsPerMatrix = sizeof(glm::mat4) / sizeof(float);
 
     static_assert(maxSkinVertices <= SkinningPipeline::s_maxVertices);
 
@@ -31,7 +33,7 @@ namespace vke {
   SkinningPass::SkinningPass(std::shared_ptr<LogicalDevice> logicalDevice)
     : m_logicalDevice(std::move(logicalDevice)),
       m_readerStages(vk::PipelineStageFlagBits2::eVertexInput),
-      m_jointMatrices(m_logicalDevice->getMaxFramesInFlight())
+      m_poseInputs(m_logicalDevice->getMaxFramesInFlight())
   {
     if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
@@ -50,14 +52,14 @@ namespace vke {
     m_submissions.record();
     renewLost(rigs);
 
-    const size_t jointCount = countPendingJoints(rigs, frame.velocity);
+    const size_t matrixCount = countPendingMatrices(rigs, frame.velocity);
 
     // May run out of memory, and then the rigs are still to be skinned
-    JointMatrices& matrices = m_jointMatrices[frame.index];
+    PoseInputs& inputs = m_poseInputs[frame.index];
 
-    if (jointCount > 0)
+    if (matrixCount > 0)
     {
-      reserve(matrices, jointCount);
+      reserve(inputs, matrixCount);
     }
 
     // Also with nothing to skin, as it counts the rigs as drawn
@@ -79,7 +81,7 @@ namespace vke {
       .dstAccessMask = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite
     });
 
-    skinChanged(commandBuffer, pipeline, matrices);
+    skinChanged(commandBuffer, pipeline, inputs);
 
     recordBarrier(commandBuffer, {
       .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
@@ -107,14 +109,20 @@ namespace vke {
     }
   }
 
-  size_t SkinningPass::countPendingJoints(const std::span<const std::shared_ptr<RiggedObject>> rigs,
-                                          const bool velocity)
+  size_t SkinningPass::countMatrices(const RiggedObject& rig)
+  {
+    return rig.m_skin->getJoints().size() +
+           (rig.m_shapeWeights.size() + s_weightsPerMatrix - 1) / s_weightsPerMatrix;
+  }
+
+  size_t SkinningPass::countPendingMatrices(const std::span<const std::shared_ptr<RiggedObject>> rigs,
+                                            const bool velocity)
   {
     size_t count = 0;
 
     for (const std::shared_ptr<RiggedObject>& rig : rigs)
     {
-      count += rig->m_skin && rig->m_skinHistory.isPending(velocity) ? rig->m_skin->getJoints().size() : 0;
+      count += rig->m_skin && rig->m_skinHistory.isPending(velocity) ? countMatrices(*rig) : 0;
     }
 
     return count;
@@ -143,7 +151,7 @@ namespace vke {
 
   void SkinningPass::skinChanged(const CommandBuffer& commandBuffer,
                                  const SkinningPipeline& pipeline,
-                                 const JointMatrices& matrices) const
+                                 const PoseInputs& inputs) const
   {
     pipeline.bind(commandBuffer);
 
@@ -152,30 +160,38 @@ namespace vke {
     for (const auto [rig, moved] : m_changed)
     {
       const SkinGeometry& skin = *rig->m_skin;
-      const size_t count = skin.getJoints().size();
+      const std::span<const float> weights = rig->m_shapeWeights;
+      const size_t jointCount = skin.getJoints().size();
+      const bool shaped = skin.getShapeDeltasAddress() != 0 &&
+                          std::ranges::any_of(weights, [](const float weight) { return weight != 0.0f; });
 
-      resolveSkinMatrices(skin.getJoints(), rig->m_pose, { matrices.buffer.data<glm::mat4>() + first, count });
+      resolveSkinMatrices(skin.getJoints(), rig->m_pose, { inputs.buffer.data<glm::mat4>() + first, jointCount });
+      std::ranges::copy(weights, inputs.buffer.data<float>() + (first + jointCount) * s_weightsPerMatrix);
 
       pipeline.skin(commandBuffer, {
         .rest = skin.getRestAddress(),
         .skin = skin.getInfluencesAddress(),
-        .joints = matrices.address + first * sizeof(glm::mat4),
+        .joints = inputs.address + first * sizeof(glm::mat4),
         .posed = rig->m_parts.back()->getModel()->getVertexBufferAddress(),
+        .firstShapeDeltas = skin.getFirstShapeDeltasAddress(),
+        .shapeDeltas = skin.getShapeDeltasAddress(),
+        .shapeWeights = inputs.address + (first + jointCount) * sizeof(glm::mat4),
         .vertexCount = skin.getVertexCount(),
-        .moved = moved ? vk::True : vk::False
+        .moved = moved ? vk::True : vk::False,
+        .shaped = shaped ? vk::True : vk::False
       });
 
-      first += count;
+      first += countMatrices(*rig);
     }
   }
 
-  void SkinningPass::reserve(JointMatrices& matrices,
-                             const size_t count) const
+  void SkinningPass::reserve(PoseInputs& inputs,
+                             const size_t matrixCount) const
   {
-    if (matrices.buffer.reserve(m_logicalDevice, count, sizeof(glm::mat4), s_minimumJoints,
-                                vk::BufferUsageFlagBits::eShaderDeviceAddress))
+    if (inputs.buffer.reserve(m_logicalDevice, matrixCount, sizeof(glm::mat4), s_minimumMatrices,
+                              vk::BufferUsageFlagBits::eShaderDeviceAddress))
     {
-      matrices.address = m_logicalDevice->getBufferDeviceAddress(matrices.buffer.getBufferInfo().buffer);
+      inputs.address = m_logicalDevice->getBufferDeviceAddress(inputs.buffer.getBufferInfo().buffer);
     }
   }
 

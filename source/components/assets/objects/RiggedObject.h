@@ -22,7 +22,8 @@ namespace vke {
   // A RiggedModel placed in the world in a pose (AssetManager::loadRiggedObject), drawn with
   // Renderer3D::renderRiggedObject. Inside, each part is a render object of its own that the application never sees,
   // and so is a skinned mesh, whose vertices every rig has a copy of; they share one material, and every setter here
-  // goes to all of them. None of the transform setters or setPose allocates.
+  // goes to all of them. None of the transform setters, setPose or
+  // setShapeWeights allocates.
   //
   // A pose that mirrors a bone its rest does not, or the other way round, and a scale of the object that mirrors, draw
   // one-sided parts inside out, as such a scale does a RenderObject.
@@ -66,6 +67,14 @@ namespace vke {
 
     [[nodiscard]] std::span<const BoneTransform> getPose() const;
 
+    // How much of each shape key the skin has, in the order of RiggedModel::getShapes: any finite numbers, and they add
+    // up. Like the pose, it is for the GPU to do when the rig is next drawn. Until the first call they are the file's
+    // rest weights. Throws std::invalid_argument for another number of weights than there are shapes or one that is not
+    // finite, and then keeps those it had.
+    void setShapeWeights(std::span<const float> weights);
+
+    [[nodiscard]] std::span<const float> getShapeWeights() const;
+
     [[nodiscard]] const std::shared_ptr<RiggedModel>& getRiggedModel() const;
 
     // Of all the parts
@@ -104,6 +113,7 @@ namespace vke {
     // One for every part of the model, then the skin's, and at least one
     std::vector<std::shared_ptr<RenderObject>> m_parts;
     std::vector<BoneTransform> m_pose;
+    std::vector<float> m_shapeWeights;
     // The model's; null without one
     std::shared_ptr<const SkinGeometry> m_skin;
     SkinHistory m_skinHistory;
@@ -118,7 +128,7 @@ namespace vke {
     // Gives every part its matrix of the object's transform and the pose
     void updateParts();
 
-    // Has the skin follow the pose
+    // Has the skin follow the pose and the shape weights
     void updateSkin();
   };
 

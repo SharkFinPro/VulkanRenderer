@@ -27,6 +27,11 @@ namespace vke {
   void requireShapes(const RigSkin& skin,
                      const char* call);
 
+  // Throws std::invalid_argument, its message beginning with call, unless there are shapeCount weights, all finite.
+  void requireShapeWeights(std::span<const float> weights,
+                           size_t shapeCount,
+                           const char* call);
+
 } // namespace vke
 
 #endif //VKE_RIGSHAPES_H

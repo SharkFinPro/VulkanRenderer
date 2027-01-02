@@ -39,8 +39,8 @@ Build rules: [build.md](../../docs/architecture/build.md).
     (`temporal` reads them; the jitter sequence and the projection offset are C++ only, in `jitterProjection`)
   - `common/LightTiles.glsl` and `lighting/LightTiles.comp` <-> `lighting/lights/LightTiles.h`, and the
     `post/LightTileDebug.frag` push block <-> `LightTileDebugPush` there (`lightTiles`, compiled as C++)
-  - `common/LightHierarchy.glsl` <-> `lighting/lights/LightHierarchy.h` (`lightHierarchy`, compiled as C++)
-  - Compiled as C++: `skinning/Skinning.glsl`, `SkinMotionMath.glsl` (`riggedModelImport`; `Skin.comp` <->
+  - `common/LightHierarchy.glsl` <-> `lighting/lights/LightHierarchy.h` (`lightHierarchy`, as C++)
+  - Compiled as C++: `skinning/Skinning.glsl`, `SkinShapes`, `SkinMotionMath` (`riggedModelImport`; `Skin.comp` <->
     `SkinningPipeline.h`), `SmokeMotion.glsl` (`smokeMotion`), `common/CurtainWave.glsl` (`curtainNormals`) and `common/LodError.glsl`
     (`lodSelection`)
   - `common/GBufferNormal.glsl` is compiled as C++ (`gbuffer`); `post/GBufferDebug.frag`'s push block <->

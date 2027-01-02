@@ -12,6 +12,7 @@ namespace vke {
   static_assert(sizeof(Vertex) == 48 && offsetof(Vertex, pos) == 0 && offsetof(Vertex, padding1) == 12 &&
                 offsetof(Vertex, normal) == 16 && offsetof(Vertex, padding2) == 28 &&
                 offsetof(Vertex, texCoord) == 32 && offsetof(Vertex, padding3) == 40);
+  static_assert(offsetof(ShapeDelta, shape) == 12 && offsetof(ShapeDelta, normal) == 16 && sizeof(ShapeDelta) == 32);
   static_assert(offsetof(SkinVertex, joints) == 0 && offsetof(SkinVertex, weights) == 8);
 
   SkinningPipeline::SkinningPipeline(const std::shared_ptr<LogicalDevice>& logicalDevice)
