@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <unordered_map>
@@ -21,9 +23,15 @@ namespace vke {
     using PointTriangle = std::array<uint32_t, 3>;
     using SkinWords = std::array<uint32_t, 4>;
 
-    // How far apart the copies of one position may be, as a share of the largest coordinate: several times what rounding
-    // does to them where each is worked out by itself, as at both ends of a turn around a tube
-    constexpr double s_sharedDistance = 1e-6;
+    // How far apart the copies of one position may be, as a share of the largest coordinate: what rounding does to them
+    // where each is worked out by itself, as at both ends of a turn around a tube
+    constexpr double s_sharedDistance = 4.0 * std::numeric_limits<float>::epsilon();
+
+    // And at most this share of a usual edge, so that no detail goes where a mesh is far from its origin
+    constexpr double s_sharedEdge = 0.1;
+
+    // Smaller shares are dropped between passes, or every joint of a fine mesh would get to every point
+    constexpr float s_leastPassedShare = 1e-6f;
 
     // The cell of a grid that a position is in, then the joints and weights
     using PointKey = std::array<uint32_t, 7>;
@@ -43,23 +51,6 @@ namespace vke {
       }
     };
 
-    // A grid of cells several times as wide as the copies of a position are apart
-    struct Grid {
-      double distance = 0.0;
-      double cell = 1.0;
-    };
-
-    [[nodiscard]] PointKey keyOf(const glm::dvec3 position,
-                                 const SkinWords& skin,
-                                 const Grid& grid)
-    {
-      const auto cellOf = [&](const double coordinate) {
-        return std::bit_cast<uint32_t>(static_cast<int32_t>(std::lround(coordinate / grid.cell)));
-      };
-
-      return { cellOf(position.x), cellOf(position.y), cellOf(position.z), skin[0], skin[1], skin[2], skin[3] };
-    }
-
     void requireCount(const bool matches,
                       const char* message)
     {
@@ -74,48 +65,130 @@ namespace vke {
       return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
     }
 
-    [[nodiscard]] Grid makeGrid(const std::span<const Vertex> vertices)
+    // The median length of the edges that have one; 0 without any
+    [[nodiscard]] double findUsualEdge(const std::span<const Vertex> vertices,
+                                       const std::span<const uint32_t> indices)
     {
-      double largest = 0.0;
+      std::vector<double> lengths;
+      lengths.reserve(indices.size());
 
-      for (const Vertex& vertex : vertices)
+      for (size_t i = 0; i < indices.size(); ++i)
       {
-        if (isFinite(vertex.pos))
+        const glm::dvec3 from(vertices[indices[i]].pos);
+        const glm::dvec3 to(vertices[indices[i - i % 3 + (i + 1) % 3]].pos);
+
+        if (const double length = glm::length(to - from); std::isfinite(length) && length > 0.0)
         {
-          largest = std::max({ largest, std::abs(double { vertex.pos.x }), std::abs(double { vertex.pos.y }),
-                               std::abs(double { vertex.pos.z }) });
+          lengths.push_back(length);
         }
       }
 
-      const double distance = s_sharedDistance * largest;
-
-      return { .distance = distance, .cell = largest > 0.0 ? 4.0 * distance : 1.0 };
-    }
-
-    using KnownPoints = std::unordered_map<PointKey, uint32_t, PointHash>;
-
-    // In every cell that one of its copies could be in
-    void addKnownPoint(KnownPoints& known,
-                       const glm::dvec3 position,
-                       const SkinWords& skin,
-                       const Grid& grid,
-                       const uint32_t point)
-    {
-      for (uint32_t corner = 0; corner < 8; ++corner)
+      if (lengths.empty())
       {
-        const glm::dvec3 side((corner & 1u) != 0 ? 1.0 : -1.0, (corner & 2u) != 0 ? 1.0 : -1.0,
-                              (corner & 4u) != 0 ? 1.0 : -1.0);
-        known.try_emplace(keyOf(position + side * grid.distance, skin, grid), point);
+        return 0.0;
       }
+
+      const auto middle = lengths.begin() + static_cast<std::ptrdiff_t>(lengths.size() / 2);
+      std::nth_element(lengths.begin(), middle, lengths.end());
+
+      return *middle;
     }
+
+    // How far apart the copies of a position may be
+    [[nodiscard]] double findSharedDistance(const std::span<const Vertex> vertices,
+                                            const std::span<const uint32_t> indices)
+    {
+      double largest = 0.0;
+
+      for (const uint32_t index : indices)
+      {
+        if (const glm::dvec3 position(vertices[index].pos); isFinite(vertices[index].pos))
+        {
+          largest = std::max({ largest, std::abs(position.x), std::abs(position.y), std::abs(position.z) });
+        }
+      }
+
+      return std::min(s_sharedDistance * largest, s_sharedEdge * findUsualEdge(vertices, indices));
+    }
+
+    // Finds the point that a position is a copy of, in a grid of cells several times as wide as copies are apart
+    class PointGrid {
+    public:
+      PointGrid(const double distance,
+                const size_t count)
+        : m_distance(distance),
+          m_cell(distance > 0.0 ? 4.0 * distance : 1.0)
+      {
+        m_points.reserve(count);
+      }
+
+      [[nodiscard]] std::optional<uint32_t> find(const glm::dvec3 position,
+                                                 const SkinWords& skin) const
+      {
+        const auto [first, end] = m_points.equal_range(keyOf(position, skin));
+
+        for (auto known = first; known != end; ++known)
+        {
+          if (glm::length(known->second.position - position) <= m_distance)
+          {
+            return known->second.point;
+          }
+        }
+
+        return std::nullopt;
+      }
+
+      // In every cell that one of its copies could be in
+      void add(const glm::dvec3 position,
+               const SkinWords& skin,
+               const uint32_t point)
+      {
+        std::array<PointKey, 8> keys {};
+
+        for (uint32_t corner = 0; corner < 8; ++corner)
+        {
+          const glm::dvec3 side((corner & 1u) != 0 ? 1.0 : -1.0, (corner & 2u) != 0 ? 1.0 : -1.0,
+                                (corner & 4u) != 0 ? 1.0 : -1.0);
+          keys[corner] = keyOf(position + side * m_distance, skin);
+
+          if (std::find(keys.begin(), keys.begin() + corner, keys[corner]) == keys.begin() + corner)
+          {
+            m_points.emplace(keys[corner], Known { .position = position, .point = point });
+          }
+        }
+      }
+
+    private:
+      struct Known {
+        glm::dvec3 position { 0.0 };
+        uint32_t point = 0;
+      };
+
+      double m_distance;
+      double m_cell;
+      std::unordered_multimap<PointKey, Known, PointHash> m_points;
+
+      // Cells far out may come to the same key, as the distance is compared too
+      [[nodiscard]] uint32_t cellOf(const double coordinate) const
+      {
+        constexpr double most = 1e18;
+
+        return static_cast<uint32_t>(std::llround(std::clamp(coordinate / m_cell, -most, most)));
+      }
+
+      [[nodiscard]] PointKey keyOf(const glm::dvec3 position,
+                                   const SkinWords& skin) const
+      {
+        return { cellOf(position.x), cellOf(position.y), cellOf(position.z), skin[0], skin[1], skin[2], skin[3] };
+      }
+    };
 
     void findPoints(const std::span<const Vertex> vertices,
                     const std::span<const SkinVertex> skin,
+                    const std::span<const uint32_t> indices,
                     SmoothingMesh& mesh)
     {
-      const Grid grid = makeGrid(vertices);
-      KnownPoints known;
-      known.reserve(vertices.size());
+      PointGrid grid(findSharedDistance(vertices, indices), vertices.size());
       mesh.points.reserve(vertices.size());
 
       for (size_t i = 0; i < vertices.size(); ++i)
@@ -124,13 +197,10 @@ namespace vke {
         const auto words = std::bit_cast<SkinWords>(skin[i]);
         const bool finite = isFinite(vertices[i].pos);
 
-        if (finite)
+        if (const auto known = finite ? grid.find(position, words) : std::nullopt)
         {
-          if (const auto found = known.find(keyOf(position, words, grid)); found != known.end())
-          {
-            mesh.points.push_back(found->second);
-            continue;
-          }
+          mesh.points.push_back(*known);
+          continue;
         }
 
         const auto point = static_cast<uint32_t>(mesh.vertices.size());
@@ -139,7 +209,7 @@ namespace vke {
 
         if (finite)
         {
-          addKnownPoint(known, position, words, grid, point);
+          grid.add(position, words, point);
         }
       }
     }
@@ -237,6 +307,32 @@ namespace vke {
       return shares;
     }
 
+    // Puts the largest first and gives it what those below the least have, so that the point stays where it is at rest
+    void dropSmallShares(Shares& shares,
+                         const float least)
+    {
+      if (shares.size() < 2)
+      {
+        return;
+      }
+
+      std::swap(shares.front(), *std::ranges::max_element(shares, {}, &Share::weight));
+
+      for (size_t i = 1; i < shares.size();)
+      {
+        if (shares[i].weight >= least)
+        {
+          ++i;
+          continue;
+        }
+
+        shares.front().weight += shares[i].weight;
+        shares.front().position += shares[i].position;
+        shares[i] = shares.back();
+        shares.pop_back();
+      }
+    }
+
     // One pass, from one shares to the other
     void passShares(const SmoothingMesh& mesh,
                     const std::vector<Shares>& from,
@@ -267,19 +363,8 @@ namespace vke {
           share.weight /= static_cast<float>(end - first);
           share.position /= static_cast<float>(end - first);
         }
-      }
-    }
 
-    // Puts the largest first and gives it what the smallest have, so that the point stays where it is at rest
-    void dropSmallShares(Shares& shares)
-    {
-      std::ranges::sort(shares, std::greater<> {}, &Share::weight);
-
-      while (shares.size() > 1 && shares.back().weight < s_leastSmoothedShare)
-      {
-        shares.front().weight += shares.back().weight;
-        shares.front().position += shares.back().position;
-        shares.pop_back();
+        dropSmallShares(to[point], s_leastPassedShare);
       }
     }
 
@@ -332,7 +417,7 @@ namespace vke {
     }
 
     SmoothingMesh mesh;
-    findPoints(vertices, skin, mesh);
+    findPoints(vertices, skin, indices, mesh);
     findNeighbors(findTriangles(mesh, vertices, indices), mesh);
 
     return mesh;
@@ -413,7 +498,7 @@ namespace vke {
     for (size_t point = 0; point < shares.size(); ++point)
     {
       const uint32_t vertex = mesh.vertices[point];
-      dropSmallShares(shares[point]);
+      dropSmallShares(shares[point], s_leastSmoothedShare);
 
       if (mesh.firstNeighbors[point] < mesh.firstNeighbors[point + 1] && !isLeftAlone(shares[point], skin[vertex]))
       {

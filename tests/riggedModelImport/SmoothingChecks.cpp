@@ -242,6 +242,14 @@ namespace {
                                          0.16f * std::sin(around) } });
     }
 
+    for (uint32_t i = 0; i < (sides + 1) * (rings - 1); ++i)
+    {
+      if (i % (sides + 1) < sides)
+      {
+        tube.indices.insert(tube.indices.end(), { i, i + 1, i + sides + 1 });
+      }
+    }
+
     bool apart = false;
 
     for (uint32_t i = 0; i < tube.vertices.size(); i += sides + 1)
@@ -252,10 +260,22 @@ namespace {
     check(apart, "smoothing mesh: the sides of this seam differ by rounding");
     check(makeMesh(tube).vertices.size() == size_t { sides } * rings, "smoothing mesh: and are one all the same");
 
-    // As small as the details of a mesh get, next to its size
-    const Sheet close { .vertices = { { .pos = { 10.0f, 0.0f, 0.0f } }, { .pos = { 10.0f, 0.0f, 0.0002f } } },
-                        .indices = {} };
-    check(makeMesh(close).vertices.size() == 2, "smoothing mesh: vertices that are only close stay apart");
+    // A rounding step is half as long as these edges are, this far from the origin
+    Sheet far = makeSheet(10, 0.002f);
+
+    for (vke::Vertex& vertex : far.vertices)
+    {
+      vertex.pos.x += 10000.0f;
+    }
+
+    check(makeMesh(far).vertices.size() == far.vertices.size(),
+          "smoothing mesh: vertices stay apart far from the origin");
+
+    Sheet stray = makeSheet(10, 0.01f);
+    const auto added = static_cast<uint32_t>(stray.vertices.size());
+    stray.vertices.push_back({ .pos = { 1e5f, 0.0f, 0.0f } });
+    stray.indices.insert(stray.indices.end(), { 0, 1, added });
+    check(makeMesh(stray).vertices.size() == stray.vertices.size(), "smoothing mesh: and beside one that is far off");
   }
 
   // Lips: two triangles that touch along an edge, whose vertices there follow other joints
@@ -344,10 +364,13 @@ namespace {
 
     float fromPasses = 0.0f;
     bool rests = true;
+    bool asOne = true;
     size_t count = 0;
 
     for (size_t i = 0; i < smoothed.vertices.size(); ++i)
     {
+      asOne = asOne && smoothed.vertices[i] == smoothed.vertices[mesh.vertices[mesh.points[i]]];
+
       if (const uint32_t point = smoothed.vertices[i]; point != vke::s_notSmoothed)
       {
         fromPasses = std::max(fromPasses, glm::length(sumParts(smoothed, point, matrices) - posed[mesh.points[i]]));
@@ -361,9 +384,7 @@ namespace {
     check(fromPasses < 12.0f * vke::s_leastSmoothedShare, "smoothed skin: what the passes give on the posed mesh");
     check(rests, "smoothed skin: at rest every vertex stays");
     check(count > 0 && count < smoothed.vertices.size(), "smoothed skin: only near where two joints meet");
-    check(std::ranges::all_of(smoothed.vertices, [&, i = size_t { 0 }](const uint32_t point) mutable {
-      return point == smoothed.vertices[mesh.vertices[mesh.points[i++]]];
-    }), "smoothed skin: the vertices of a point are smoothed as one");
+    check(asOne, "smoothed skin: the vertices of a point are smoothed as one");
   }
 
   // A mesh that follows one joint is left alone, but for a vertex of another in it

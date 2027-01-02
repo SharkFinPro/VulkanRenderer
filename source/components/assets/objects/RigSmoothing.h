@@ -82,8 +82,9 @@ namespace vke {
                                            std::span<const Vertex> vertices);
 
   // The passes of that step that spread a bend over the reach, which grows with the square root of their count: the even
-  // count nearest to the square of reach / step. Even, as an odd one leaves a point nothing of itself. At most s_maxSmoothingPasses, and 0, for no smoothing, when one pass already goes past the reach or
-  // either is 0. Throws std::invalid_argument when either is negative or not finite.
+  // count nearest to the square of reach / step. Even, as an odd one leaves a point nothing of itself. At most
+  // s_maxSmoothingPasses, and 0, for no smoothing, when one pass already goes past the reach or either is 0. Throws
+  // std::invalid_argument when either is negative or not finite.
   [[nodiscard]] uint32_t countSmoothingPasses(float step,
                                               float reach);
 
