@@ -22,9 +22,9 @@ namespace vke {
   public:
     explicit RigShapeReader(const std::string& path);
 
-    // bone is the node that has the mesh, and placement takes the mesh into the skin's space. The meshes of a node whose
-    // targets have the same names, as those of one glTF mesh do, share their shapes. Throws
-    // std::runtime_error for a target that is not finite.
+    // bone is the node that has the mesh, and placement takes the mesh into the skin's space. The meshes of a node
+    // whose targets have the same names, as those of one glTF mesh do, share their shapes. Throws std::runtime_error
+    // for a target that is not finite.
     void append(const aiMesh* mesh,
                 uint32_t bone,
                 const glm::dmat4& placement);
