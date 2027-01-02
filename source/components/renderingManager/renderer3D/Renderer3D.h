@@ -161,6 +161,9 @@ namespace vke {
                         const PipelineManager& pipelineManager,
                         uint32_t currentFrame) const;
 
+    // Once the command buffer recordSkinning recorded into is submitted
+    void skinningSubmitted() const;
+
     // Draws the point and spot light lists updateSceneData built, once per frame
     void renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
                           const std::shared_ptr<CommandBuffer>& commandBuffer,

@@ -338,6 +338,11 @@ namespace vke {
                            { .index = currentFrame, .count = m_sceneFrame, .velocity = m_velocityActive });
   }
 
+  void Renderer3D::skinningSubmitted() const
+  {
+    m_skinningPass->submitted();
+  }
+
   void Renderer3D::renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
                                     const std::shared_ptr<CommandBuffer>& commandBuffer,
                                     const std::shared_ptr<PipelineManager>& pipelineManager,

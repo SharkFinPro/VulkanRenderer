@@ -827,9 +827,11 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   did not move. One that stops is written once more, to say so, in the first frame in which a view writes velocity.
 - On a device that ray traces, each rig also has a BLAS over its vertices, made with its model. In a frame that traces,
   `SkinTracer` refits those of changed poses in place, before the TLAS is built, and hit shaders read the same vertices.
-  A refit keeps the tree of the pose it was built in, so after 60 of them it is built again, a sixtieth of the changing
-  rigs per frame at most (`BlasRefits`, headless test `blasRefits`). Builds of one frame share up to 16 MB of scratch
+  A refit keeps the tree of the pose it was built in, so after 60 of them it is built again, about a sixtieth of the
+  changing rigs per frame (`BlasRefits`, headless test `blasRefits`). Builds of one frame share up to 16 MB of scratch
   memory and go in batches past that. While nothing is traced no BLAS is touched, and the next traced frame catches up.
+- When a frame is abandoned after it recorded skinning, its writes never ran, so every rig is skinned and its BLAS built
+  again when next drawn (`SubmissionWatch`).
 
 ## Texture transform
 

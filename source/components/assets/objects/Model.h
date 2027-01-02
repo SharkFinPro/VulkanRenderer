@@ -91,7 +91,7 @@ namespace vke {
 
     // A copy of a skinned mesh to be posed: the skin's triangles over vertices of its own, which hold nothing until the
     // skinning pass wrote them. Its bounds are what setBounds last said. It has no coarser levels, its geometry is the
-    // skin's at rest, and rays pass it, as it has no acceleration structure: a traced view may not show it.
+    // skin's at rest, and SkinTracer builds its acceleration structure.
     Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
           std::shared_ptr<const SkinGeometry> skin);
 
@@ -160,7 +160,7 @@ namespace vke {
     [[nodiscard]] bool isSkinned() const;
 
     // Device addresses of the vertex buffer and of those triangles' indices, for shaders that read them directly; 0 when
-    // ray tracing is unsupported, but for the vertices of a skinned mesh, and the latter for a skinned mesh.
+    // ray tracing is unsupported, but for the vertices of a skinned mesh.
     [[nodiscard]] vk::DeviceAddress getVertexBufferAddress() const;
 
     [[nodiscard]] vk::DeviceAddress getIndexBufferAddress() const;

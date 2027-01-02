@@ -47,6 +47,9 @@ namespace vke {
                             const std::span<const std::shared_ptr<RiggedObject>> rigs,
                             const Frame& frame)
   {
+    m_submissions.record();
+    renewLost(rigs);
+
     const size_t jointCount = countPendingJoints(rigs, frame.velocity);
 
     // May run out of memory, and then the rigs are still to be skinned
@@ -84,6 +87,24 @@ namespace vke {
       .dstStageMask = m_readerStages,
       .dstAccessMask = vk::AccessFlagBits2::eVertexAttributeRead | vk::AccessFlagBits2::eShaderRead
     });
+  }
+
+  void SkinningPass::submitted()
+  {
+    m_submissions.submit();
+  }
+
+  void SkinningPass::renewLost(const std::span<const std::shared_ptr<RiggedObject>> rigs) const
+  {
+    for (const std::shared_ptr<RiggedObject>& rig : rigs)
+    {
+      if (rig->m_skinLosses != m_submissions.getLosses())
+      {
+        rig->m_skinLosses = m_submissions.getLosses();
+        rig->m_skinHistory = {};
+        rig->m_blasRefits = {};
+      }
+    }
   }
 
   size_t SkinningPass::countPendingJoints(const std::span<const std::shared_ptr<RiggedObject>> rigs,

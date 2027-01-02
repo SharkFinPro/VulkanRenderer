@@ -1,6 +1,8 @@
 // Headless checks of when the acceleration structure of a mesh that changes shape is refitted and when built again, and
-// of where builds that run at once have their scratch memory. No engine, no GPU: ctest runs this.
+// of where builds that run at once have their scratch memory, and of noticing builds that never ran. No engine, no
+// GPU: ctest runs this.
 #include "utilities/BlasRefits.h"
+#include "utilities/SubmissionWatch.h"
 #include <algorithm>
 #include <iostream>
 #include <string>
@@ -64,6 +66,35 @@ namespace {
 
     refits.changeShape();
     check(refits.update(rebuilds) == Action::refit && rebuilds == 1, "then refitted again");
+  }
+
+  void testDueAtOnce()
+  {
+    BlasRefits refits;
+    size_t rebuilds = 1;
+    check(refits.update(rebuilds) == Action::build && rebuilds == 1, "the first build takes none of the frame's");
+
+    refitUntilDue(refits);
+
+    refits.changeShape();
+    check(refits.update(rebuilds) == Action::build && rebuilds == 0, "the change after the last refit is a build");
+  }
+
+  void testSubmissions()
+  {
+    vke::SubmissionWatch watch;
+
+    watch.record();
+    watch.submit();
+    watch.record();
+    check(watch.getLosses() == 0, "nothing is lost while every recording is submitted");
+
+    watch.record();
+    check(watch.getLosses() == 1, "a recording after one that was not submitted tells of it");
+
+    watch.submit();
+    watch.record();
+    check(watch.getLosses() == 1, "and only once");
   }
 
   // Many that start together and change in every frame
@@ -137,6 +168,8 @@ namespace {
 int main()
 {
   testOne();
+  testDueAtOnce();
+  testSubmissions();
   testShare();
   testMany(1);
   testMany(200);

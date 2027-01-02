@@ -517,6 +517,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/TextureScroll.h
   utilities/TimingSpans.h
   utilities/SkinHistory.h
+  utilities/SubmissionWatch.h
   utilities/TransformHistory.h
   utilities/UploadSchedule.h
   utilities/UvDensity.h
