@@ -77,6 +77,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/RigSkin.h
     components/assets/objects/RigSkinReader.cpp
     components/assets/objects/RigSkinReader.h
+    components/assets/objects/RigSmoothing.cpp
+    components/assets/objects/RigSmoothing.h
     components/assets/objects/SkinGeometry.cpp
     components/assets/objects/SkinGeometry.h
     components/assets/objects/VertexSnap.cpp

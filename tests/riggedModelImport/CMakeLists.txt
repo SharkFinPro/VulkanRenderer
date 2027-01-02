@@ -13,6 +13,7 @@ add_executable(${PROJECT_NAME}
   SkinChecks.cpp
   SkinShaderChecks.cpp
   SkinFileChecks.cpp
+  SmoothingChecks.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/fonts/Utf8.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelFile.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelImport.cpp
@@ -26,6 +27,7 @@ add_executable(${PROJECT_NAME}
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigShapes.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigSkin.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigSkinReader.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigSmoothing.cpp
 )
 
 # Vulkan headers only (Vertex.h): the check never calls into the loader. Imported targets are directory-scoped.
