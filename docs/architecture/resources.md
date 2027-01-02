@@ -70,8 +70,8 @@ destruction.
   vertex in the pose, and `skinnedBounds` gives a box around all of them from the joints' own boxes, without reading a
   vertex.
 - `objects/RigSmoothing.h` (engine-independent, same check) is what smoothing a posed mesh needs to know of it at rest. A
-  `SmoothingMesh` takes the vertices at one position as one point, so a seam does not open, and has each point's
-  neighbors and triangles. A pass moves each point to the mean of its neighbors, which spreads a bend by the root mean
+  `SmoothingMesh` takes the vertices at one position that follow the same joints alike as one point, so a seam does
+  not open and touching lips do, and has each point's neighbors and triangles. A pass moves each point to the mean of its neighbors, which spreads a bend by the root mean
   square of the edges' lengths (`measureSmoothingStep`) times the square root of the passes, so one count for all meshes
   would smooth a coarse one too far and a fine one too little. `countSmoothingPasses` takes the distance instead and
   gives an even count, as passes write two buffers in turn. One count serves a whole mesh, so the reach is shorter where

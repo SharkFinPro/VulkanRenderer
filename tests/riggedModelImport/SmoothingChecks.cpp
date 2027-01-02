@@ -63,7 +63,7 @@ namespace {
 
   vke::SmoothingMesh makeMesh(const Sheet& sheet)
   {
-    return vke::makeSmoothingMesh(sheet.vertices, sheet.indices);
+    return vke::makeSmoothingMesh(sheet.vertices, std::vector<vke::SkinVertex>(sheet.vertices.size()), sheet.indices);
   }
 
   float measureStep(const Sheet& sheet)
@@ -148,7 +148,8 @@ namespace {
     Sheet odd = sheet;
     odd.vertices.push_back({ .pos = glm::vec3(std::numeric_limits<float>::quiet_NaN()) });
     odd.vertices.push_back({ .pos = glm::vec3(std::numeric_limits<float>::infinity(), 0.0f, 0.0f) });
-    odd.indices.insert(odd.indices.end(), { 0, 0, 1, added, added, added, 0, 1, added, 0, 1, added + 1 });
+    odd.indices.insert(odd.indices.end(), { 0, 0, 1, 0, 1, 1, 1, 0, 1, added, 0, 1, 0, added, 1,
+                                             0, 1, added, 0, 1, added + 1 });
 
     const vke::SmoothingMesh plain = makeMesh(sheet);
     const vke::SmoothingMesh mesh = makeMesh(odd);
@@ -164,10 +165,19 @@ namespace {
 
     const std::vector<uint32_t> partial { 0, 1 };
     const std::vector<uint32_t> outside { 0, 1, added };
-    check(throwsError<std::invalid_argument>([&] { (void)vke::makeSmoothingMesh(sheet.vertices, partial); },
-                                             "whole triangles"), "smoothing mesh: refuses part of a triangle");
-    check(throwsError<std::invalid_argument>([&] { (void)vke::makeSmoothingMesh(sheet.vertices, outside); },
-                                             "no vertex"), "smoothing mesh: refuses an index past the vertices");
+    check(throwsError<std::invalid_argument>([&] { (void)makeMesh({ sheet.vertices, partial }); }, "whole triangles"),
+          "smoothing mesh: refuses part of a triangle");
+    check(throwsError<std::invalid_argument>([&] { (void)makeMesh({ sheet.vertices, outside }); }, "no vertex"),
+          "smoothing mesh: refuses an index past the vertices");
+    check(throwsError<std::invalid_argument>([&] {
+      (void)vke::makeSmoothingMesh(sheet.vertices, {}, sheet.indices);
+    }, "SkinVertex"), "smoothing mesh: refuses vertices without joints");
+    check(throwsError<std::invalid_argument>([&] { (void)vke::measureSmoothingStep(mesh, sheet.vertices); },
+                                             "not the mesh's"), "smoothing step: refuses other vertices");
+    check(throwsError<std::invalid_argument>([&] { (void)vke::measureSmoothingRest(mesh, sheet.vertices, 2); },
+                                             "not the mesh's"), "smoothing rest: refuses other vertices");
+    check(throwsError<std::invalid_argument>([&] { (void)vke::smoothPoints(mesh, {}, 2); }, "each point"),
+          "smoothing: refuses another number of positions");
   }
 
   void checkMesh()
@@ -188,6 +198,44 @@ namespace {
     check(mesh.firstCorners == std::vector<uint32_t> { 0, 2, 3, 5, 6 }, "smoothing mesh: the triangles around a point");
     check(mesh.corners[0].next == 1 && mesh.corners[0].last == 2 && mesh.corners[5].next == 0 &&
           mesh.corners[5].last == 2, "smoothing mesh: corners in the triangle's order");
+  }
+
+  // Lips: two triangles that touch along an edge, whose vertices there follow other joints
+  void checkTouching()
+  {
+    const Sheet lips {
+      .vertices = { { .pos = { 0.0f, 0.0f, 0.0f } }, { .pos = { 1.0f, 0.0f, 0.0f } }, { .pos = { 0.0f, 1.0f, 0.0f } },
+                    { .pos = { 1.0f, 0.0f, 0.0f } }, { .pos = { 0.0f, 0.0f, 0.0f } }, { .pos = { 0.0f, -1.0f, 0.0f } } },
+      .indices = { 0, 1, 2, 3, 4, 5 }
+    };
+    const vke::SkinVertex upper { .joints = { 1, 0, 0, 0 }, .weights = { 65535, 0, 0, 0 } };
+    const vke::SkinVertex lower { .joints = { 2, 0, 0, 0 }, .weights = { 65535, 0, 0, 0 } };
+    const std::vector<vke::SkinVertex> apart { upper, upper, upper, lower, lower, lower };
+    const std::vector<vke::SkinVertex> together(6, upper);
+
+    check(vke::makeSmoothingMesh(lips.vertices, apart, lips.indices).vertices.size() == 6,
+          "smoothing mesh: vertices of other joints stay apart");
+    check(vke::makeSmoothingMesh(lips.vertices, together, lips.indices).vertices.size() == 4,
+          "smoothing mesh: those of the same joints do not");
+  }
+
+  void checkNormals()
+  {
+    // Around point 0, a triangle of twice the area of the other, which stands upright on it
+    Sheet corner {
+      .vertices = { { .pos = { 0.1f, 0.1f, 0.1f } }, { .pos = { 2.1f, 0.1f, 0.1f } }, { .pos = { 0.1f, 1.1f, 0.1f } },
+                    { .pos = { 0.1f, 0.1f, 1.1f } } },
+      .indices = { 0, 1, 2, 0, 2, 3 }
+    };
+    const auto normalOf = [](const Sheet& sheet) {
+      return vke::measureSmoothingRest(makeMesh(sheet), sheet.vertices, 2).front().normal;
+    };
+
+    check(isNear(normalOf(corner), glm::normalize(glm::vec3(1.0f, 0.0f, 2.0f))),
+          "smoothing rest: larger triangles weigh more in the normal");
+
+    corner.indices.insert(corner.indices.end(), { 0, 2, 1, 0, 3, 2 });
+    check(normalOf(corner) == glm::vec3(0.0f), "smoothing rest: no normal where both sides have triangles");
   }
 
   // A sheet with a ridge, so that smoothing takes something from it
@@ -212,7 +260,12 @@ namespace {
     const std::vector<vke::SmoothingRest> rest = vke::measureSmoothingRest(mesh, split.vertices, passes);
 
     std::vector<glm::vec3> positions;
-    for (const uint32_t vertex : mesh.vertices) positions.push_back(split.vertices[vertex].pos);
+
+    for (const uint32_t vertex : mesh.vertices)
+    {
+      positions.push_back(split.vertices[vertex].pos);
+    }
+
     const std::vector<glm::vec3> smoothed = vke::smoothPoints(mesh, positions, passes);
 
     bool restored = true;
@@ -288,6 +341,8 @@ namespace rigTest {
   {
     checkReach();
     checkMesh();
+    checkTouching();
+    checkNormals();
     checkStep();
     checkOddTriangles();
     checkRest();
