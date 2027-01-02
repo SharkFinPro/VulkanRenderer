@@ -8,9 +8,11 @@
 #include <span>
 #include <vector>
 
-// What smoothing a posed mesh needs to know of the mesh at rest. A pass moves every point to the mean of its neighbors,
-// which spreads a joint's bend over the surface but flattens its shape too, so what the same passes take from the mesh
-// at rest is put back afterwards. No device, so it can be checked headless.
+// Smoothing for posed meshes. A pass would move every point to the mean of its neighbors, which spreads a joint's bend
+// over the surface but flattens its shape too, so what the passes take from the mesh at rest would be put back after
+// them. As each pass is a sum, all of them are worked out here for the mesh at rest, and a pose needs none: a smoothed
+// vertex is a sum over its joints, as one that is not smoothed (Le and Lewis, Direct Delta Mush Skinning and Variants,
+// 2019). No device, so it can be checked headless.
 
 namespace vke {
 
@@ -18,18 +20,12 @@ namespace vke {
   constexpr float s_smoothingReach = 0.05f;
 
   // The most passes smoothing takes. A mesh twice as fine needs four times as many, so a very fine one is smoothed over
-  // less than the reach rather than at any cost.
+  // less than the reach rather than take any time to load.
   constexpr uint32_t s_maxSmoothingPasses = 256;
 
-  // The other two points of a triangle around a point, in the triangle's order
-  struct SmoothingCorner {
-    uint32_t next = 0;
-    uint32_t last = 0;
-  };
-
-  // A mesh by its points: the vertices at one position that follow the same joints alike are one, so that it does not
-  // come apart where they are split, as along a texture seam, and lips that touch at rest still open. Triangles with two
-  // corners at one point, or one that is not finite, are left out.
+  // A mesh by its points: the vertices at one position, but for rounding, that follow the same joints alike are one, so
+  // that it does not come apart where they are split, as along a texture seam, and lips that touch at rest still open.
+  // Triangles with two corners at one point, or one that is not finite, are left out.
   struct SmoothingMesh {
     // The point of every vertex
     std::vector<uint32_t> points;
@@ -38,22 +34,41 @@ namespace vke {
     // Point i has the neighbors from firstNeighbors[i] to firstNeighbors[i + 1], each once and in ascending order
     std::vector<uint32_t> firstNeighbors;
     std::vector<uint32_t> neighbors;
-    // Likewise, a corner for each triangle around the point
-    std::vector<uint32_t> firstCorners;
-    std::vector<SmoothingCorner> corners;
   };
 
-  // What smoothing puts back at a point, from the mesh at rest. Laid out as a shader reads it.
-  struct SmoothingRest {
-    // From the smoothed point to the point
+  // What one joint gives a smoothed point: its matrix times the position, which is already times the weight, and so
+  // takes the weight as its w. Laid out as a shader reads it.
+  struct SmoothedPart {
+    glm::vec3 position { 0.0f };
+    uint16_t joint = 0;
+    // Of s_skinWeightOne, which a point's parts add up to
+    uint16_t weight = 0;
+  };
+
+  static_assert(sizeof(SmoothedPart) == 16);
+
+  struct SmoothedPoint {
+    // What the passes take from the point at rest, to be turned with its joints
     glm::vec3 offset { 0.0f };
-    float padding1 = 0.0f;
-    // Of the triangles around it at rest, weighted by area; 0 without any, or where they face opposite ways and cancel
-    glm::vec3 normal { 0.0f };
-    float padding2 = 0.0f;
+    // Its parts go on to where the next point's begin
+    uint32_t firstPart = 0;
   };
 
-  static_assert(sizeof(SmoothingRest) == 32);
+  static_assert(sizeof(SmoothedPoint) == 16);
+
+  // A joint that smoothing gives a point less than this share of is left out, as the many far ones are
+  constexpr float s_leastSmoothedShare = 1.0f / 1024.0f;
+
+  // Of a vertex that is not smoothed
+  constexpr uint32_t s_notSmoothed = 0xFFFFFFFF;
+
+  struct SmoothedSkin {
+    // For each vertex its smoothed point, or s_notSmoothed where nothing but its own one joint is near
+    std::vector<uint32_t> vertices;
+    // With one more at the end, for where the last one's parts end
+    std::vector<SmoothedPoint> points;
+    std::vector<SmoothedPart> parts;
+  };
 
   // Throws std::invalid_argument unless there is a SkinVertex for each vertex and three indices for each triangle, all
   // of a vertex
@@ -67,23 +82,17 @@ namespace vke {
                                            std::span<const Vertex> vertices);
 
   // The passes of that step that spread a bend over the reach, which grows with the square root of their count: the even
-  // count nearest to the square of reach / step. Even, as passes write two buffers in turn and the result has to end up
-  // in the first. At most s_maxSmoothingPasses, and 0, for no smoothing, when one pass already goes past the reach or
+  // count nearest to the square of reach / step. Even, as an odd one leaves a point nothing of itself. At most s_maxSmoothingPasses, and 0, for no smoothing, when one pass already goes past the reach or
   // either is 0. Throws std::invalid_argument when either is negative or not finite.
   [[nodiscard]] uint32_t countSmoothingPasses(float step,
                                               float reach);
 
-  // The mesh's points after as many passes, from one position for each, or it throws
-  // std::invalid_argument. A point without neighbors stays.
-  [[nodiscard]] std::vector<glm::vec3> smoothPoints(const SmoothingMesh& mesh,
-                                                    std::vector<glm::vec3> positions,
-                                                    uint32_t passes);
-
-  // For every point, what as many passes take from the vertices the mesh was made of. Throws std::invalid_argument
-  // unless there are as many.
-  [[nodiscard]] std::vector<SmoothingRest> measureSmoothingRest(const SmoothingMesh& mesh,
-                                                                std::span<const Vertex> vertices,
-                                                                uint32_t passes);
+  // The skin after as many passes, for the vertices that the mesh was made of, or it throws std::invalid_argument. Where
+  // the joints do not move apart it gives what the skin does.
+  [[nodiscard]] SmoothedSkin makeSmoothedSkin(const SmoothingMesh& mesh,
+                                              std::span<const Vertex> vertices,
+                                              std::span<const SkinVertex> skin,
+                                              uint32_t passes);
 
 } // namespace vke
 

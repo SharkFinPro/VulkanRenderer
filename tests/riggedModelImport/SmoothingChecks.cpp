@@ -3,12 +3,18 @@
 #include "RigChecks.h"
 #include "source/components/assets/objects/RigSmoothing.h"
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -71,6 +77,33 @@ namespace {
     return vke::measureSmoothingStep(makeMesh(sheet), sheet.vertices);
   }
 
+  // The passes themselves, which a smoothed skin has to come out as
+  std::vector<glm::vec3> runPasses(const vke::SmoothingMesh& mesh,
+                                   std::vector<glm::vec3> positions,
+                                   const uint32_t passes)
+  {
+    for (uint32_t pass = 0; pass < passes; ++pass)
+    {
+      const std::vector<glm::vec3> from = positions;
+
+      for (size_t point = 0; point < from.size(); ++point)
+      {
+        const uint32_t first = mesh.firstNeighbors[point];
+        const uint32_t count = mesh.firstNeighbors[point + 1] - first;
+        glm::vec3 sum(0.0f);
+
+        for (uint32_t i = 0; i < count; ++i)
+        {
+          sum += from[mesh.neighbors[first + i]];
+        }
+
+        positions[point] = sum / static_cast<float>(count);
+      }
+    }
+
+    return positions;
+  }
+
   // How far from the middle a bump there is after the passes, as a root mean square
   double spreadBump(const Sheet& sheet,
                     const uint32_t passes)
@@ -79,7 +112,7 @@ namespace {
     const size_t middle = sheet.vertices.size() / 2;
     std::vector<glm::vec3> heights(sheet.vertices.size(), glm::vec3(0.0f));
     heights[middle].z = 1.0f;
-    heights = vke::smoothPoints(mesh, heights, passes);
+    heights = runPasses(mesh, heights, passes);
 
     double sum = 0.0;
     double total = 0.0;
@@ -153,15 +186,15 @@ namespace {
 
     const vke::SmoothingMesh plain = makeMesh(sheet);
     const vke::SmoothingMesh mesh = makeMesh(odd);
-    check(mesh.vertices.size() == plain.vertices.size() + 2 && mesh.neighbors == plain.neighbors &&
-          mesh.corners.size() == plain.corners.size(), "smoothing mesh: triangles without area or place are left out");
+    check(mesh.vertices.size() == plain.vertices.size() + 2 && mesh.neighbors == plain.neighbors,
+          "smoothing mesh: triangles without area or place are left out");
 
-    const std::vector<vke::SmoothingRest> rest = vke::measureSmoothingRest(mesh, odd.vertices, 4);
-    check(std::ranges::all_of(rest, [](const vke::SmoothingRest& point) {
-      return std::isfinite(glm::length(point.offset)) && std::isfinite(glm::length(point.normal));
-    }), "smoothing rest: finite beside points that are not");
-    check(rest[added].offset == glm::vec3(0.0f) && rest[added].normal == glm::vec3(0.0f),
-          "smoothing rest: nothing for a point without neighbors");
+    const vke::SmoothedSkin smoothed = vke::makeSmoothedSkin(mesh, odd.vertices,
+                                                             std::vector<vke::SkinVertex>(odd.vertices.size()), 4);
+    check(std::ranges::all_of(smoothed.points, [](const vke::SmoothedPoint& point) {
+      return std::isfinite(glm::length(point.offset));
+    }), "smoothed skin: finite beside points that are not");
+    check(smoothed.vertices[added] == vke::s_notSmoothed, "smoothed skin: not of a point without neighbors");
 
     const std::vector<uint32_t> partial { 0, 1 };
     const std::vector<uint32_t> outside { 0, 1, added };
@@ -174,10 +207,8 @@ namespace {
     }, "SkinVertex"), "smoothing mesh: refuses vertices without joints");
     check(throwsError<std::invalid_argument>([&] { (void)vke::measureSmoothingStep(mesh, sheet.vertices); },
                                              "not the mesh's"), "smoothing step: refuses other vertices");
-    check(throwsError<std::invalid_argument>([&] { (void)vke::measureSmoothingRest(mesh, sheet.vertices, 2); },
-                                             "not the mesh's"), "smoothing rest: refuses other vertices");
-    check(throwsError<std::invalid_argument>([&] { (void)vke::smoothPoints(mesh, {}, 2); }, "each point"),
-          "smoothing: refuses another number of positions");
+    check(throwsError<std::invalid_argument>([&] { (void)vke::makeSmoothedSkin(mesh, sheet.vertices, {}, 2); },
+                                             "not the mesh's"), "smoothed skin: refuses other vertices");
   }
 
   void checkMesh()
@@ -195,9 +226,36 @@ namespace {
     check(mesh.firstNeighbors == std::vector<uint32_t> { 0, 3, 5, 8, 10 } &&
           mesh.neighbors == std::vector<uint32_t> { 1, 2, 3, 0, 2, 0, 1, 3, 0, 2 },
           "smoothing mesh: each neighbor once, across the seam too");
-    check(mesh.firstCorners == std::vector<uint32_t> { 0, 2, 3, 5, 6 }, "smoothing mesh: the triangles around a point");
-    check(mesh.corners[0].next == 1 && mesh.corners[0].last == 2 && mesh.corners[5].next == 0 &&
-          mesh.corners[5].last == 2, "smoothing mesh: corners in the triangle's order");
+  }
+
+  // Around a tube, the last column of vertices is the first, but for rounding
+  void checkRoundedSeam()
+  {
+    constexpr uint32_t sides = 24;
+    constexpr uint32_t rings = 30;
+    Sheet tube;
+
+    for (uint32_t i = 0; i < (sides + 1) * rings; ++i)
+    {
+      const float around = glm::two_pi<float>() * static_cast<float>(i % (sides + 1)) / static_cast<float>(sides);
+      tube.vertices.push_back({ .pos = { 0.05f * static_cast<float>(i / (sides + 1)), 1.3f + 0.16f * std::cos(around),
+                                         0.16f * std::sin(around) } });
+    }
+
+    bool apart = false;
+
+    for (uint32_t i = 0; i < tube.vertices.size(); i += sides + 1)
+    {
+      apart = apart || tube.vertices[i].pos != tube.vertices[i + sides].pos;
+    }
+
+    check(apart, "smoothing mesh: the sides of this seam differ by rounding");
+    check(makeMesh(tube).vertices.size() == size_t { sides } * rings, "smoothing mesh: and are one all the same");
+
+    // As small as the details of a mesh get, next to its size
+    const Sheet close { .vertices = { { .pos = { 10.0f, 0.0f, 0.0f } }, { .pos = { 10.0f, 0.0f, 0.0002f } } },
+                        .indices = {} };
+    check(makeMesh(close).vertices.size() == 2, "smoothing mesh: vertices that are only close stay apart");
   }
 
   // Lips: two triangles that touch along an edge, whose vertices there follow other joints
@@ -219,25 +277,6 @@ namespace {
           "smoothing mesh: those of the same joints do not");
   }
 
-  void checkNormals()
-  {
-    // Around point 0, a triangle of twice the area of the other, which stands upright on it
-    Sheet corner {
-      .vertices = { { .pos = { 0.1f, 0.1f, 0.1f } }, { .pos = { 2.1f, 0.1f, 0.1f } }, { .pos = { 0.1f, 1.1f, 0.1f } },
-                    { .pos = { 0.1f, 0.1f, 1.1f } } },
-      .indices = { 0, 1, 2, 0, 2, 3 }
-    };
-    const auto normalOf = [](const Sheet& sheet) {
-      return vke::measureSmoothingRest(makeMesh(sheet), sheet.vertices, 2).front().normal;
-    };
-
-    check(isNear(normalOf(corner), glm::normalize(glm::vec3(1.0f, 0.0f, 2.0f))),
-          "smoothing rest: larger triangles weigh more in the normal");
-
-    corner.indices.insert(corner.indices.end(), { 0, 2, 1, 0, 3, 2 });
-    check(normalOf(corner) == glm::vec3(0.0f), "smoothing rest: no normal where both sides have triangles");
-  }
-
   // A sheet with a ridge, so that smoothing takes something from it
   Sheet makeRidge()
   {
@@ -251,41 +290,108 @@ namespace {
     return sheet;
   }
 
-  void checkRest()
+  constexpr uint16_t s_whole = vke::s_skinWeightOne;
+
+  // Of a ridge, one half that follows each of two joints
+  std::vector<vke::SkinVertex> halveSkin(const Sheet& sheet)
+  {
+    std::vector<vke::SkinVertex> skin;
+
+    for (const vke::Vertex& vertex : sheet.vertices)
+    {
+      const auto joint = static_cast<uint16_t>(vertex.pos.x < 5.5f ? 1 : 2);
+      skin.push_back({ .joints = { joint, 0, 0, 0 }, .weights = { s_whole, 0, 0, 0 } });
+    }
+
+    return skin;
+  }
+
+  // Where the matrices take a smoothed point, without what the passes took
+  glm::vec3 sumParts(const vke::SmoothedSkin& smoothed,
+                     const uint32_t point,
+                     const std::span<const glm::mat4> matrices)
+  {
+    glm::vec3 sum(0.0f);
+
+    for (uint32_t i = smoothed.points[point].firstPart; i < smoothed.points[point + 1].firstPart; ++i)
+    {
+      const vke::SmoothedPart& part = smoothed.parts[i];
+      const float weight = static_cast<float>(part.weight) / static_cast<float>(s_whole);
+      sum += glm::vec3(matrices[part.joint] * glm::vec4(part.position, weight));
+    }
+
+    return sum;
+  }
+
+  void checkSmoothedSkin()
   {
     constexpr uint32_t passes = 6;
-    const Sheet sheet = makeRidge();
-    const Sheet split = splitSheet(sheet);
-    const vke::SmoothingMesh mesh = makeMesh(split);
-    const std::vector<vke::SmoothingRest> rest = vke::measureSmoothingRest(mesh, split.vertices, passes);
-
-    std::vector<glm::vec3> positions;
+    const Sheet sheet = splitSheet(makeRidge());
+    const std::vector<vke::SkinVertex> skin = halveSkin(sheet);
+    const vke::SmoothingMesh mesh = vke::makeSmoothingMesh(sheet.vertices, skin, sheet.indices);
+    const vke::SmoothedSkin smoothed = vke::makeSmoothedSkin(mesh, sheet.vertices, skin, passes);
+    const std::array matrices { glm::mat4(0.0f), glm::translate(glm::mat4(1.0f), { 0.5f, 0.0f, 1.0f }),
+                                glm::rotate(glm::mat4(1.0f), 1.0f, { 0.0f, 1.0f, 0.0f }) };
+    const std::array still { glm::mat4(0.0f), glm::mat4(1.0f), glm::mat4(1.0f) };
+    std::vector<glm::vec3> posed;
 
     for (const uint32_t vertex : mesh.vertices)
     {
-      positions.push_back(split.vertices[vertex].pos);
+      posed.emplace_back(matrices[skin[vertex].joints[0]] * glm::vec4(sheet.vertices[vertex].pos, 1.0f));
     }
 
-    const std::vector<glm::vec3> smoothed = vke::smoothPoints(mesh, positions, passes);
+    posed = runPasses(mesh, posed, passes);
 
-    bool restored = true;
-    float most = 0.0f;
+    float fromPasses = 0.0f;
+    bool rests = true;
+    size_t count = 0;
 
-    for (size_t i = 0; i < rest.size(); ++i)
+    for (size_t i = 0; i < smoothed.vertices.size(); ++i)
     {
-      restored = restored && isNear(smoothed[i] + rest[i].offset, positions[i]);
-      most = std::max(most, glm::length(rest[i].offset));
+      if (const uint32_t point = smoothed.vertices[i]; point != vke::s_notSmoothed)
+      {
+        fromPasses = std::max(fromPasses, glm::length(sumParts(smoothed, point, matrices) - posed[mesh.points[i]]));
+        rests = rests && isNear(sumParts(smoothed, point, still) + smoothed.points[point].offset,
+                                sheet.vertices[i].pos);
+        ++count;
+      }
     }
 
-    check(rest.size() == sheet.vertices.size(), "smoothing rest: one for each point of a split sheet");
-    check(restored && most > 0.5f, "smoothing rest: puts back what the passes take");
+    // Small shares that are left out are of points up to 12 away
+    check(fromPasses < 12.0f * vke::s_leastSmoothedShare, "smoothed skin: what the passes give on the posed mesh");
+    check(rests, "smoothed skin: at rest every vertex stays");
+    check(count > 0 && count < smoothed.vertices.size(), "smoothed skin: only near where two joints meet");
+    check(std::ranges::all_of(smoothed.vertices, [&, i = size_t { 0 }](const uint32_t point) mutable {
+      return point == smoothed.vertices[mesh.vertices[mesh.points[i++]]];
+    }), "smoothed skin: the vertices of a point are smoothed as one");
+  }
 
-    // In the middle of the slope up to the ridge
-    const size_t slope = mesh.points[static_cast<size_t>(std::ranges::find(split.vertices, glm::vec3(3.0f, 6.0f, 0.0f),
-                                                                           &vke::Vertex::pos) -
-                                                         split.vertices.begin())];
-    check(isNear(rest[slope].normal, glm::normalize(glm::vec3(-1.0f, 0.0f, 1.0f))),
-          "smoothing rest: the normal of the triangles around a point");
+  // A mesh that follows one joint is left alone, but for a vertex of another in it
+  void checkOneJoint()
+  {
+    const Sheet sheet = makeSheet(12, 1.0f);
+    std::vector<vke::SkinVertex> skin(sheet.vertices.size(), { .joints = { 3, 0, 0, 0 },
+                                                             .weights = { s_whole, 0, 0, 0 } });
+    const auto smooth = [&] {
+      return vke::makeSmoothedSkin(vke::makeSmoothingMesh(sheet.vertices, skin, sheet.indices), sheet.vertices, skin, 6);
+    };
+
+    check(smooth().parts.empty() && smooth().points.size() == 1, "smoothed skin: nothing for one joint");
+
+    const size_t middle = skin.size() / 2;
+    skin[middle].joints[0] = 4;
+    const vke::SmoothedSkin smoothed = smooth();
+    check(smoothed.vertices[middle] != vke::s_notSmoothed, "smoothed skin: a stray vertex is smoothed");
+
+    uint32_t total = 0;
+    const uint32_t point = smoothed.vertices[middle];
+
+    for (uint32_t i = smoothed.points[point].firstPart; i < smoothed.points[point + 1].firstPart; ++i)
+    {
+      total += smoothed.parts[i].weight;
+    }
+
+    check(total == s_whole, "smoothed skin: weights add up to one");
   }
 
   void checkPasses()
@@ -341,11 +447,12 @@ namespace rigTest {
   {
     checkReach();
     checkMesh();
+    checkRoundedSeam();
     checkTouching();
-    checkNormals();
     checkStep();
     checkOddTriangles();
-    checkRest();
+    checkSmoothedSkin();
+    checkOneJoint();
     checkPasses();
   }
 

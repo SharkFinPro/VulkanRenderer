@@ -19,13 +19,13 @@ namespace vke {
   namespace {
 
     using PointTriangle = std::array<uint32_t, 3>;
-
-    // The share of their areas that triangles have to face one way with for a normal, far above what rounding leaves
-    constexpr double s_cancelled = 1e-6;
-
     using SkinWords = std::array<uint32_t, 4>;
 
-    // The position by its bits, so that one that is not finite equals itself, then the joints and weights
+    // How far apart the copies of one position may be, as a share of the largest coordinate: several times what rounding
+    // does to them where each is worked out by itself, as at both ends of a turn around a tube
+    constexpr double s_sharedDistance = 1e-6;
+
+    // The cell of a grid that a position is in, then the joints and weights
     using PointKey = std::array<uint32_t, 7>;
 
     struct PointHash {
@@ -43,14 +43,21 @@ namespace vke {
       }
     };
 
-    [[nodiscard]] PointKey keyOf(const glm::vec3 position,
-                                 const SkinVertex& skin)
-    {
-      const auto words = std::bit_cast<SkinWords>(skin);
+    // A grid of cells several times as wide as the copies of a position are apart
+    struct Grid {
+      double distance = 0.0;
+      double cell = 1.0;
+    };
 
-      // Adding 0 makes -0 the 0 it is equal to
-      return { std::bit_cast<uint32_t>(position.x + 0.0f), std::bit_cast<uint32_t>(position.y + 0.0f),
-               std::bit_cast<uint32_t>(position.z + 0.0f), words[0], words[1], words[2], words[3] };
+    [[nodiscard]] PointKey keyOf(const glm::dvec3 position,
+                                 const SkinWords& skin,
+                                 const Grid& grid)
+    {
+      const auto cellOf = [&](const double coordinate) {
+        return std::bit_cast<uint32_t>(static_cast<int32_t>(std::lround(coordinate / grid.cell)));
+      };
+
+      return { cellOf(position.x), cellOf(position.y), cellOf(position.z), skin[0], skin[1], skin[2], skin[3] };
     }
 
     void requireCount(const bool matches,
@@ -67,24 +74,72 @@ namespace vke {
       return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
     }
 
-    // Exporters write a split vertex's position once for each side, so the copies are exactly equal
+    [[nodiscard]] Grid makeGrid(const std::span<const Vertex> vertices)
+    {
+      double largest = 0.0;
+
+      for (const Vertex& vertex : vertices)
+      {
+        if (isFinite(vertex.pos))
+        {
+          largest = std::max({ largest, std::abs(double { vertex.pos.x }), std::abs(double { vertex.pos.y }),
+                               std::abs(double { vertex.pos.z }) });
+        }
+      }
+
+      const double distance = s_sharedDistance * largest;
+
+      return { .distance = distance, .cell = largest > 0.0 ? 4.0 * distance : 1.0 };
+    }
+
+    using KnownPoints = std::unordered_map<PointKey, uint32_t, PointHash>;
+
+    // In every cell that one of its copies could be in
+    void addKnownPoint(KnownPoints& known,
+                       const glm::dvec3 position,
+                       const SkinWords& skin,
+                       const Grid& grid,
+                       const uint32_t point)
+    {
+      for (uint32_t corner = 0; corner < 8; ++corner)
+      {
+        const glm::dvec3 side((corner & 1u) != 0 ? 1.0 : -1.0, (corner & 2u) != 0 ? 1.0 : -1.0,
+                              (corner & 4u) != 0 ? 1.0 : -1.0);
+        known.try_emplace(keyOf(position + side * grid.distance, skin, grid), point);
+      }
+    }
+
     void findPoints(const std::span<const Vertex> vertices,
                     const std::span<const SkinVertex> skin,
                     SmoothingMesh& mesh)
     {
-      std::unordered_map<PointKey, uint32_t, PointHash> known;
+      const Grid grid = makeGrid(vertices);
+      KnownPoints known;
       known.reserve(vertices.size());
       mesh.points.reserve(vertices.size());
 
       for (size_t i = 0; i < vertices.size(); ++i)
       {
-        const auto [point, added] = known.try_emplace(keyOf(vertices[i].pos, skin[i]),
-                                                      static_cast<uint32_t>(mesh.vertices.size()));
-        mesh.points.push_back(point->second);
+        const glm::dvec3 position(vertices[i].pos);
+        const auto words = std::bit_cast<SkinWords>(skin[i]);
+        const bool finite = isFinite(vertices[i].pos);
 
-        if (added)
+        if (finite)
         {
-          mesh.vertices.push_back(static_cast<uint32_t>(i));
+          if (const auto found = known.find(keyOf(position, words, grid)); found != known.end())
+          {
+            mesh.points.push_back(found->second);
+            continue;
+          }
+        }
+
+        const auto point = static_cast<uint32_t>(mesh.vertices.size());
+        mesh.points.push_back(point);
+        mesh.vertices.push_back(static_cast<uint32_t>(i));
+
+        if (finite)
+        {
+          addKnownPoint(known, position, words, grid, point);
         }
       }
     }
@@ -112,77 +167,150 @@ namespace vke {
       return triangles;
     }
 
-    void findCorners(const std::vector<PointTriangle>& triangles,
-                     SmoothingMesh& mesh)
+    void findNeighbors(const std::vector<PointTriangle>& triangles,
+                       SmoothingMesh& mesh)
     {
-      mesh.firstCorners.assign(mesh.vertices.size() + 1, 0);
-
-      for (const PointTriangle& triangle : triangles)
-      {
-        for (const uint32_t point : triangle)
-        {
-          ++mesh.firstCorners[size_t { point } + 1];
-        }
-      }
-
-      for (size_t i = 1; i < mesh.firstCorners.size(); ++i)
-      {
-        mesh.firstCorners[i] += mesh.firstCorners[i - 1];
-      }
-
-      mesh.corners.resize(mesh.firstCorners.back());
-      std::vector<uint32_t> nextFree = mesh.firstCorners;
+      std::vector<std::pair<uint32_t, uint32_t>> pairs;
+      pairs.reserve(triangles.size() * 6);
 
       for (const auto& [a, b, c] : triangles)
       {
-        mesh.corners[nextFree[a]++] = { .next = b, .last = c };
-        mesh.corners[nextFree[b]++] = { .next = c, .last = a };
-        mesh.corners[nextFree[c]++] = { .next = a, .last = b };
+        pairs.insert(pairs.end(), { { a, b }, { b, a }, { b, c }, { c, b }, { c, a }, { a, c } });
+      }
+
+      std::sort(pairs.begin(), pairs.end());
+      pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+
+      mesh.firstNeighbors.assign(mesh.vertices.size() + 1, 0);
+      mesh.neighbors.reserve(pairs.size());
+
+      for (const auto& [point, neighbor] : pairs)
+      {
+        ++mesh.firstNeighbors[size_t { point } + 1];
+        mesh.neighbors.push_back(neighbor);
+      }
+
+      for (size_t i = 1; i < mesh.firstNeighbors.size(); ++i)
+      {
+        mesh.firstNeighbors[i] += mesh.firstNeighbors[i - 1];
       }
     }
 
-    void findNeighbors(SmoothingMesh& mesh)
+    // A point's share of a joint, and the positions that came with it, each times its own share
+    struct Share {
+      uint32_t joint = 0;
+      float weight = 0.0f;
+      glm::vec3 position { 0.0f };
+    };
+
+    using Shares = std::vector<Share>;
+
+    void addShare(Shares& shares,
+                  const Share& added)
     {
-      std::vector<uint32_t> around;
-      mesh.firstNeighbors.reserve(mesh.vertices.size() + 1);
-      mesh.firstNeighbors.push_back(0);
+      const auto known = std::ranges::find(shares, added.joint, &Share::joint);
 
-      for (size_t point = 0; point < mesh.vertices.size(); ++point)
+      if (known == shares.end())
       {
-        around.clear();
+        shares.push_back(added);
+        return;
+      }
 
-        for (uint32_t i = mesh.firstCorners[point]; i < mesh.firstCorners[point + 1]; ++i)
+      known->weight += added.weight;
+      known->position += added.position;
+    }
+
+    [[nodiscard]] Shares sharesOf(const glm::vec3 position,
+                                  const SkinVertex& skin)
+    {
+      Shares shares;
+
+      for (size_t i = 0; i < skin.weights.size(); ++i)
+      {
+        if (skin.weights[i] > 0)
         {
-          around.push_back(mesh.corners[i].next);
-          around.push_back(mesh.corners[i].last);
+          const float weight = static_cast<float>(skin.weights[i]) / static_cast<float>(s_skinWeightOne);
+          addShare(shares, { .joint = skin.joints[i], .weight = weight, .position = position * weight });
+        }
+      }
+
+      return shares;
+    }
+
+    // One pass, from one shares to the other
+    void passShares(const SmoothingMesh& mesh,
+                    const std::vector<Shares>& from,
+                    std::vector<Shares>& to)
+    {
+      for (size_t point = 0; point < to.size(); ++point)
+      {
+        const uint32_t first = mesh.firstNeighbors[point];
+        const uint32_t end = mesh.firstNeighbors[point + 1];
+
+        if (first == end)
+        {
+          continue;
         }
 
-        std::sort(around.begin(), around.end());
-        mesh.neighbors.insert(mesh.neighbors.end(), around.begin(), std::unique(around.begin(), around.end()));
-        mesh.firstNeighbors.push_back(static_cast<uint32_t>(mesh.neighbors.size()));
+        to[point].clear();
+
+        for (uint32_t i = first; i < end; ++i)
+        {
+          for (const Share& share : from[mesh.neighbors[i]])
+          {
+            addShare(to[point], share);
+          }
+        }
+
+        for (Share& share : to[point])
+        {
+          share.weight /= static_cast<float>(end - first);
+          share.position /= static_cast<float>(end - first);
+        }
       }
     }
 
-    [[nodiscard]] glm::vec3 findNormal(const SmoothingMesh& mesh,
-                                       const std::span<const glm::vec3> positions,
-                                       const size_t point)
+    // Puts the largest first and gives it what the smallest have, so that the point stays where it is at rest
+    void dropSmallShares(Shares& shares)
     {
-      glm::dvec3 sum(0.0);
-      double area = 0.0;
-      const glm::dvec3 position(positions[point]);
+      std::ranges::sort(shares, std::greater<> {}, &Share::weight);
 
-      for (uint32_t i = mesh.firstCorners[point]; i < mesh.firstCorners[point + 1]; ++i)
+      while (shares.size() > 1 && shares.back().weight < s_leastSmoothedShare)
       {
-        const auto [next, last] = mesh.corners[i];
-        const glm::dvec3 face = glm::cross(glm::dvec3(positions[next]) - position,
-                                           glm::dvec3(positions[last]) - position);
-        sum += face;
-        area += glm::length(face);
+        shares.front().weight += shares.back().weight;
+        shares.front().position += shares.back().position;
+        shares.pop_back();
+      }
+    }
+
+    void addSmoothedPoint(const Shares& shares,
+                          const glm::vec3 position,
+                          SmoothedSkin& smoothed)
+    {
+      glm::vec3 offset = position;
+      // The others are rounded down and the largest takes what is left, as in packSkinVertex
+      int32_t left = s_skinWeightOne;
+      const size_t first = smoothed.parts.size();
+
+      for (const Share& share : shares)
+      {
+        const auto weight = static_cast<uint16_t>(share.weight * static_cast<float>(s_skinWeightOne));
+        smoothed.parts.push_back({ .position = share.position, .joint = static_cast<uint16_t>(share.joint),
+                                   .weight = weight });
+        offset -= share.position;
+        left -= weight;
       }
 
-      const double length = glm::length(sum);
+      smoothed.parts[first].weight = static_cast<uint16_t>(smoothed.parts[first].weight + left);
+      smoothed.points.push_back({ .offset = offset, .firstPart = static_cast<uint32_t>(first) });
+    }
 
-      return length > s_cancelled * area ? glm::vec3(sum / length) : glm::vec3(0.0f);
+    // Whether smoothing leaves the point with its own one joint, or no vertex near it has a weight
+    [[nodiscard]] bool isLeftAlone(const Shares& shares,
+                                   const SkinVertex& skin)
+    {
+      return shares.empty() || (shares.size() == 1 && skin.weights[0] == s_skinWeightOne &&
+                                skin.joints[0] == shares.front().joint);
     }
 
   } // namespace
@@ -205,8 +333,7 @@ namespace vke {
 
     SmoothingMesh mesh;
     findPoints(vertices, skin, mesh);
-    findCorners(findTriangles(mesh, vertices, indices), mesh);
-    findNeighbors(mesh);
+    findNeighbors(findTriangles(mesh, vertices, indices), mesh);
 
     return mesh;
   }
@@ -256,70 +383,54 @@ namespace vke {
     return 2 * static_cast<uint32_t>(pairs);
   }
 
-  std::vector<glm::vec3> smoothPoints(const SmoothingMesh& mesh,
-                                      std::vector<glm::vec3> positions,
-                                      const uint32_t passes)
+  SmoothedSkin makeSmoothedSkin(const SmoothingMesh& mesh,
+                                const std::span<const Vertex> vertices,
+                                const std::span<const SkinVertex> skin,
+                                const uint32_t passes)
   {
-    requireCount(positions.size() == mesh.vertices.size(), "smoothPoints: there is not a position for each point");
+    requireCount(vertices.size() == mesh.points.size() && skin.size() == mesh.points.size(),
+                 "makeSmoothedSkin: these are not the mesh's vertices");
 
-    std::vector<glm::vec3> smoothed = positions;
-
-    for (uint32_t pass = 0; pass < passes; ++pass)
-    {
-      for (size_t point = 0; point < positions.size(); ++point)
-      {
-        const uint32_t first = mesh.firstNeighbors[point];
-        const uint32_t end = mesh.firstNeighbors[point + 1];
-
-        if (first == end)
-        {
-          continue;
-        }
-
-        glm::vec3 sum(0.0f);
-
-        for (uint32_t i = first; i < end; ++i)
-        {
-          sum += positions[mesh.neighbors[i]];
-        }
-
-        smoothed[point] = sum / static_cast<float>(end - first);
-      }
-
-      std::swap(positions, smoothed);
-    }
-
-    return positions;
-  }
-
-  std::vector<SmoothingRest> measureSmoothingRest(const SmoothingMesh& mesh,
-                                                  const std::span<const Vertex> vertices,
-                                                  const uint32_t passes)
-  {
-    requireCount(vertices.size() == mesh.points.size(), "measureSmoothingRest: these are not the mesh's vertices");
-
-    std::vector<glm::vec3> positions;
-    positions.reserve(mesh.vertices.size());
+    std::vector<Shares> shares;
+    shares.reserve(mesh.vertices.size());
 
     for (const uint32_t vertex : mesh.vertices)
     {
-      positions.push_back(vertices[vertex].pos);
+      shares.push_back(sharesOf(vertices[vertex].pos, skin[vertex]));
     }
 
-    const std::vector<glm::vec3> smoothed = smoothPoints(mesh, positions, passes);
-    std::vector<SmoothingRest> rest(positions.size());
+    std::vector<Shares> next = shares;
 
-    for (size_t point = 0; point < rest.size(); ++point)
+    for (uint32_t pass = 0; pass < passes; ++pass)
     {
-      // One without neighbors, which may not be finite, was not moved
-      if (mesh.firstNeighbors[point] < mesh.firstNeighbors[point + 1])
+      passShares(mesh, shares, next);
+      std::swap(shares, next);
+    }
+
+    SmoothedSkin smoothed;
+    std::vector<uint32_t> smoothedPoints(mesh.vertices.size(), s_notSmoothed);
+
+    for (size_t point = 0; point < shares.size(); ++point)
+    {
+      const uint32_t vertex = mesh.vertices[point];
+      dropSmallShares(shares[point]);
+
+      if (mesh.firstNeighbors[point] < mesh.firstNeighbors[point + 1] && !isLeftAlone(shares[point], skin[vertex]))
       {
-        rest[point].offset = positions[point] - smoothed[point];
-        rest[point].normal = findNormal(mesh, positions, point);
+        smoothedPoints[point] = static_cast<uint32_t>(smoothed.points.size());
+        addSmoothedPoint(shares[point], vertices[vertex].pos, smoothed);
       }
     }
 
-    return rest;
+    smoothed.points.push_back({ .firstPart = static_cast<uint32_t>(smoothed.parts.size()) });
+    smoothed.vertices.reserve(mesh.points.size());
+
+    for (const uint32_t point : mesh.points)
+    {
+      smoothed.vertices.push_back(smoothedPoints[point]);
+    }
+
+    return smoothed;
   }
 
 } // namespace vke
