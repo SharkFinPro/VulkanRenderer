@@ -309,7 +309,7 @@ destruction.
   one buffer of the model (`Model::uploadLods`) through the `UploadQueue`, in parts no larger than its bytes per frame
   leave room for after what the frame's volume meshes took (`nextUploadPart`, `UploadSchedule.h`): the levels of 4
   million triangles are 48 MB, whose staging buffer and copy would stall one frame. Only the last part completes the
-  upload (`UploadRequest::completes`), and all levels are drawn from the frame after it was recorded. A model released
+  upload (`UploadRequest::completes`), and all levels are drawn from the frame after it was submitted. A model released
   between parts takes the rest with it. Memory is asked for with `MemoryRecovery::none`: without it for the buffer or a
   part's staging, what was made is retired and the model stays at level 0.
 - A job first looks for the levels in the cache (`loadModelLods`, `objects/ModelLodCache.h`), and stores what it made.
@@ -736,9 +736,11 @@ test `derivedDataCache` (`--time` prints what its steps cost).
   and budget rules are the header-only `UploadSchedule`, headless test `uploadSchedule`), with one barrier after the
   copies and one after the BLAS builds, and one before the copies when there are images. A request whose owner is
   already gone is dropped.
-- Staging and scratch buffers are retired through the deferred destruction queue in the frame they were recorded.
+- What a frame recorded stays pending until `UploadQueue::submitted()`, after the offscreen submission. A frame that is
+  abandoned before it leaves the requests, and the next one records them again. Staging and scratch buffers are retired
+  through the deferred destruction queue in the frame they were submitted.
 - `VulkanEngine::render()` calls `UploadQueue::beginFrame()` after the frame scheduler's, which marks the previous
-  frame's meshes ready, so a mesh is ready (`isReady()`) from the frame after its copies were recorded. `Mesh::draw`
+  frame's meshes ready, so a mesh is ready (`isReady()`) from the frame after its copies were submitted. `Mesh::draw`
   on a mesh that is not ready is skipped, not an error. Frames that skip the offscreen pass record nothing, so
   uploads wait.
 

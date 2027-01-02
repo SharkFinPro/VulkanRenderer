@@ -10,6 +10,7 @@
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace vke {
@@ -34,7 +35,7 @@ namespace vke {
 
     void enqueue(UploadRequest request);
 
-    // Marks the owners of the requests recorded in the previous frame ready: those copies are ahead of every command
+    // Marks the owners of the requests submitted in the previous frame ready: those copies are ahead of every command
     // recorded from now on on the graphics queue, behind a barrier. Work on another queue (compute) is not ordered
     // after them. Called right after the frame scheduler's beginFrame.
     void beginFrame();
@@ -43,9 +44,13 @@ namespace vke {
     // copied data visible to vertex input, shaders and BLAS builds, then the BLAS compactions and builds
     // and a barrier after them.
     // Images have one more barrier for all of them, before the copies. Records nothing when nothing is pending. A frame
-    // that skips the offscreen pass records nothing either, so uploads wait for the next one. Each recorded request's
-    // staging and scratch buffers are retired through the deferred destruction queue.
+    // that skips the offscreen pass records nothing either, so uploads wait for the next one. What was recorded stays
+    // pending until submitted(): without it, as when the frame was abandoned, the next call records the same again.
     void record(const CommandBuffer& commandBuffer);
+
+    // Once the command buffer record() recorded into is submitted, in the same frame. Each recorded request's staging
+    // and scratch buffers are retired through the deferred destruction queue.
+    void submitted();
 
     // Drops pending requests without recording them. For teardown with an idle device.
     void clear();
@@ -76,21 +81,21 @@ namespace vke {
     UploadSchedule<UploadRequest> m_schedule;
 
     // Scratch reused every frame.
-    std::vector<UploadRequest> m_recording;
     UploadRecorder m_recorder;
-    std::vector<std::weak_ptr<UploadState>> m_recordedThisFrame;
-    std::vector<std::weak_ptr<UploadState>> m_recordedLastFrame;
+    std::vector<std::weak_ptr<UploadState>> m_submittedThisFrame;
+    std::vector<std::weak_ptr<UploadState>> m_submittedLastFrame;
 
     // Leaves the requests whose owner is gone nothing to record
-    void dropOrphans();
+    static void dropOrphans(std::span<UploadRequest> requests);
 
     // The compactions and builds of the requests, and a barrier after them
-    void recordBlasWork(const CommandBuffer& commandBuffer) const;
+    static void recordBlasWork(const CommandBuffer& commandBuffer,
+                               std::span<const UploadRequest> requests);
 
     static void recordBlasBuild(const CommandBuffer& commandBuffer,
                                 const UploadBlasBuild& build);
 
-    void retireRecorded();
+    void retire(UploadRequest& request) const;
   };
 
 } // namespace vke

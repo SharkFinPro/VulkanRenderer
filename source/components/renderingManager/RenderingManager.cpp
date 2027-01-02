@@ -2075,6 +2075,8 @@ namespace vke {
       view->m_lastRenderedFrame = m_frameIndex;
       ++view->m_renderedFrameCount;
     }
+
+    m_uploadQueue->submitted();
   }
 
   void RenderingManager::updateLighting(LightingManager& lightingManager,

@@ -6,6 +6,7 @@
 #include <iostream>
 #include <memory>
 #include <random>
+#include <span>
 #include <vector>
 
 namespace {
@@ -181,6 +182,42 @@ namespace {
     });
 
     check(value == 7, "move-only items are taken");
+  }
+
+  // What an abandoned frame recorded must come again, whole and alone
+  void checkBatches()
+  {
+    Schedule schedule;
+    std::vector<int> done;
+    const auto confirm = [&] { schedule.confirmBatch([&](const int item) { done.push_back(item); }); };
+    const auto batch = [&](const uint64_t budget) {
+      const std::span<int> items = schedule.takeBatch(budget);
+
+      return std::vector<int>(items.begin(), items.end());
+    };
+
+    check(batch(100).empty() && schedule.empty(), "an empty schedule has an empty batch");
+
+    schedule.push(1, 40);
+    schedule.push(2, 50);
+    schedule.push(3, 60);
+
+    check(batch(100) == std::vector { 1, 2 }, "a batch holds what the budget allows");
+    check(schedule.size() == 3 && schedule.pendingBytes() == 150, "a batch stays pending until it is confirmed");
+
+    schedule.push(4, 5);
+    check(batch(1000) == std::vector { 1, 2 }, "a batch that was not confirmed comes again, with nothing added");
+
+    confirm();
+    check(done == std::vector { 1, 2 }, "confirming hands out the batch in order");
+    check(schedule.size() == 2 && schedule.pendingBytes() == 65, "a confirmed batch is no longer pending");
+
+    confirm();
+    check(done.size() == 2, "confirming without a batch does nothing");
+
+    check(batch(100) == std::vector { 3, 4 }, "the next batch goes on behind the last one");
+    schedule.clear();
+    check(schedule.empty() && schedule.pendingBytes() == 0 && batch(100).empty(), "clear drops the batch too");
   }
 
   void checkUploadPart()
@@ -433,6 +470,7 @@ int main()
   checkZeroBudget();
   checkBookkeeping();
   checkMoveOnlyItems();
+  checkBatches();
   checkUploadPart();
   checkPartsKeepToTheBudget();
   checkMipUpload();

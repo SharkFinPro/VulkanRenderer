@@ -6,7 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <span>
 #include <utility>
+#include <vector>
 
 namespace vke {
 
@@ -199,26 +201,56 @@ namespace vke {
       return taken;
     }
 
+    // What a frame is to record: items taken as take does, which stay pending until confirmBatch. Without it, as when
+    // the frame was abandoned before it was submitted, the next call hands out the same ones and takes no others.
+    [[nodiscard]] std::span<T> takeBatch(const uint64_t budgetBytes)
+    {
+      if (m_batch.empty())
+      {
+        m_batchBytes = take(budgetBytes, [this](T&& item) { m_batch.push_back(std::move(item)); });
+      }
+
+      return m_batch;
+    }
+
+    // Once the batch was submitted: calls onDone(T&) for each of its items, in order, and lets go of them. Does nothing
+    // without a batch.
+    template <typename F>
+    void confirmBatch(F&& onDone)
+    {
+      for (T& item : m_batch)
+      {
+        onDone(item);
+      }
+
+      // Keeps its capacity
+      m_batch.clear();
+      m_batchBytes = 0;
+    }
+
+    // The batch counts as pending in these three
     [[nodiscard]] bool empty() const
     {
-      return m_items.empty();
+      return m_items.empty() && m_batch.empty();
     }
 
     [[nodiscard]] size_t size() const
     {
-      return m_items.size();
+      return m_items.size() + m_batch.size();
     }
 
     [[nodiscard]] uint64_t pendingBytes() const
     {
-      return m_pendingBytes;
+      return m_pendingBytes + m_batchBytes;
     }
 
     // Drops everything without taking it.
     void clear()
     {
       m_items.clear();
+      m_batch.clear();
       m_pendingBytes = 0;
+      m_batchBytes = 0;
     }
 
   private:
@@ -228,8 +260,11 @@ namespace vke {
     };
 
     std::deque<Entry> m_items;
+    std::vector<T> m_batch;
 
+    // Of m_items, and of m_batch
     uint64_t m_pendingBytes = 0;
+    uint64_t m_batchBytes = 0;
   };
 
 } // namespace vke
