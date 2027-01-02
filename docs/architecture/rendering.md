@@ -844,7 +844,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   (`RigVisibility`, chosen in `updateSceneData` by the frame's own cameras and lights, headless test `rigVisibility`).
   It is skinned in the frame in which it can show again, as one that did not move. Until then its vertices hold an older
   pose, which shadow maps and the TLAS still contain, so the box that is asked about holds both poses, half its diagonal
-  larger on each side. No view mask is looked at. A new way for a picture to show what is outside its view has to join
+  larger on each side. It keeps its level of detail as long, and may come back at the next one to what it would have
+  had, as if it had not been drawn. No view mask is looked at. A new way for a picture to show what is outside its view has to join
   `gatherRigVisibility`: lights with a shadow map count, or while rays are traced all that cast shadows, and everything
   is skinned with a mirror, glass or volume surface in a traced scene, with a rig drawn by a pipeline that displaces
   vertices, and with more than 64 positional and directional lights that reach the views. While rays are traced the
@@ -854,16 +855,27 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   that of the whole rig in the view where it is largest, by the views of the frame before. Rigs take turns in the order
   they were made in (`PoseTurns`, headless test `poseTurns`), which spreads the cost over the frames. Where a rig is
   changes in every frame, and the velocity of a frame in which it takes a pose is that of the whole step.
+- A skin has [levels of detail](#levels-of-detail) if it was loaded while they were on. `SkinningPass` chooses one for
+  each rig before anything reads its triangles: the coarsest that looks the same in every view, which is then the one
+  that is skinned, drawn, shadowed, traced and picked. Its `Model` has it as its finest resident level
+  (`Model::setPosedLevel`), which everything that reads triangles follows already. The skin's vertices are in the order
+  of its levels, the coarsest first ([resources.md](resources.md#assetmanager)), so a level is skinned by writing the
+  first so many of them. `PosedVertices` (`utilities/SkinHistory.h`) tells how many are up to date and how many of those
+  can say how far they moved: what a finer level adds has no velocity for a frame.
+  A level's error grows with the rig's scale, but not with that of a bone in the pose: one that is scaled up a lot
+  shows its level sooner.
 - On a device that ray traces, each rig also has a BLAS over its vertices, made with its model. In a frame that traces,
-  `SkinTracer` refits those of changed poses in place, before the TLAS is built, and hit shaders read the same vertices.
-  A refit keeps the tree of the pose it was built in, so after 60 of them it is built again, about a sixtieth of the
-  changing rigs per frame (`BlasRefits`, headless test `blasRefits`). Builds of one frame share up to 16 MB of scratch
-  memory and go in batches past that. While nothing is traced no BLAS is touched, and the next traced frame catches up.
+  `SkinTracer` refits those of changed poses in place, before the TLAS is built, and hit shaders read the same
+  vertices. A refit keeps the tree of the pose it was built in, so after 60 of them it is built again, about a sixtieth
+  of the changing rigs per frame (`BlasRefits`, headless test `blasRefits`). So is one whose level changed, at once.
+  Builds of one frame share up to 16 MB of scratch memory and go in batches past that. While nothing is traced no BLAS
+  is touched, and the next traced frame catches up.
 - When a frame is abandoned after it recorded skinning, its writes never ran, so every rig is skinned and its BLAS built
   again when next drawn (`SubmissionWatch`).
 - The budget for 200 characters of 9,975 vertices and 18,816 triangles that all change their pose is 5 ms of GPU time a
   frame where rays are traced, and 1.5 ms where not, on a GeForce RTX 3070 Ti. Measured by `walkingCrowd --script
-  --frames 800` (add `--budget 5`, or `--raster --budget 1.5`, to have it fail), in average milliseconds:
+  --frames 800 --whole` (add `--budget 5`, or `--raster --budget 1.5`, to have it fail), in average milliseconds and
+  in full detail:
 
   | Of 200 | Skinning | Skinned BLAS | Posing in the app (CPU) | All CPU work |
   |--------|----------|--------------|-------------------------|--------------|
@@ -874,19 +886,20 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   | all move, with 200 bones each | 0.88 | 2.63 | 1.51 | 6.5 |
 
   Smoothing all 200 adds 0.06 ms to skinning, and 0.4 ms to the 4.8 ms of 1,000 characters (`--smooth`). Bones cost
-  the CPU, vertices and triangles the GPU. What makes a larger crowd cheaper is to have those far away take
-  fewer poses, here with `--full-rate 400` and the slowest interval (`--slowest`) of 4 and 8 frames:
+  the CPU, vertices and triangles the GPU. What makes a larger crowd cheaper is to have those far away in less detail,
+  which is on by default, and take fewer poses, here every 8th at most (`--full-rate 400 --slowest 8`). The GPU's frame
+  in milliseconds:
 
-  | Characters | GPU frame, each pose | At most every 4th | At most every 8th |
-  |------------|----------------------|-------------------|-------------------|
-  | 200 | 4.7 | 2.3 | 2.3 |
-  | 1,000 | 21.1 | 8.1 | 6.8 |
-  | 2,000 | 42.0 | 14.8 | 11.6 |
+  | Characters | Full detail (`--whole`) | Full detail, fewer poses | Levels | Levels, fewer poses |
+  |------------|-------------------------|--------------------------|--------|---------------------|
+  | 200 | 4.5 | 2.3 | 1.4 | 0.8 |
+  | 1,000 | 20.1 | 6.8 | 3.2 | 1.5 |
+  | 2,000 | 39.5 | 11.6 | 6.4 | 2.9 |
 
   Characters that nothing shows cost little more than their pose on the CPU. Of 1,000, seen from their middle by a
-  camera that turns once around (`--script --count 1000 --turn --frames 750`), skinning takes 2.2 ms where all would
-  take 4.9, and the BLASes 5.7 instead of 12.3; without rays (`--raster`), where the shadow maps' bias and filter make
-  the sun show some more, skinning takes 2.6.
+  camera that turns once around (`--script --count 1000 --turn --frames 750`), skinning takes 0.5 ms where all would
+  take 1.2, and the BLASes 1.7 instead of 3.4; in full detail (`--whole`) 2.2 instead of 4.9, and 6.2 instead of 13.2.
+  Without rays (`--raster`), where the shadow maps' bias and filter make the sun show some more, skinning takes 0.7.
 
 ## Texture transform
 
@@ -1077,8 +1090,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - Pipelines whose draws displace or emit geometry (those not in `cullsByBounds`) require the model itself
   (`LodState::requireWhole`), and so do a view without area, a model matrix that scales to nothing and values that are
   not finite: level 0 whatever `finestLevel` is. The [picking pass](mouse-picking.md#how-a-pick-is-made) always draws
-  level 0 too. Rays meet level 0: BLASes, hit shaders and the static shadow BLAS know no levels
-  ([ray query shading](#ray-query-shading) says how the two meet).
+  level 0 too, and rays meet it, but for [skins](#skinned-rigs): BLASes, hit shaders and the static shadow BLAS know
+  no levels ([ray query shading](#ray-query-shading) says how the two meet).
 - "Level 0" is the finest level the GPU holds where memory is short, for all of these alike, and an object given a finer
   one is drawn at that ([geometry residency](resources.md#geometry-residency)).
 

@@ -2,7 +2,9 @@
 #define VKE_SKINNINGPASS_H
 
 #include "components/pipelines/uniformBuffers/MappedStorageBuffer.h"
+#include "components/renderingManager/LevelOfDetail.h"
 #include "components/renderingManager/PoseUpdateRate.h"
+#include "utilities/SkinHistory.h"
 #include "utilities/SubmissionWatch.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
@@ -32,6 +34,9 @@ namespace vke {
       bool velocity = false;
       // What the frame can show of a rig; null where it may be anything
       const RigVisibility* visibility = nullptr;
+      LevelOfDetail levelOfDetail;
+      // The views, allowing its pixel error; only read while levels are on
+      std::span<const LodCamera> cameras;
     };
 
     struct PoseFrame {
@@ -51,7 +56,8 @@ namespace vke {
     void takePoses(std::span<const std::shared_ptr<RiggedObject>> rigs,
                    const PoseFrame& frame);
 
-    // Chooses what record is to do in this frame, after takePoses and before the objects' flags are read
+    // Chooses the skins' levels of detail and what record is to do in this frame, after takePoses and before anything
+    // reads the objects' flags, triangles or levels
     void prepare(std::span<const std::shared_ptr<RiggedObject>> rigs,
                  const Frame& frame);
 
@@ -87,8 +93,7 @@ namespace vke {
 
     struct Change {
       const RiggedObject* rig = nullptr;
-      // Whether its vertices are to say how far they moved
-      bool moved = false;
+      PosedVertices::Range vertices;
     };
 
     // Those to skin this frame, each once
@@ -114,6 +119,10 @@ namespace vke {
     // Whether the frame can show the rig as it is, or as its vertices still are
     [[nodiscard]] static bool isShown(const RiggedObject& rig,
                                       const Frame& frame);
+
+    // Gives the rig's skin the coarsest level that looks the same in every view
+    static void chooseLevel(RiggedObject& rig,
+                            const Frame& frame);
 
     // Lists the rigs whose vertices are to be written, which they then count as, and counts all but those
     // that wait to be seen as drawn

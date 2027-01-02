@@ -42,7 +42,7 @@ namespace vke {
         continue;
       }
 
-      const RefitBlasSizes& sizes = rig->m_skin->getBlasSizes();
+      const RefitBlasSizes& sizes = rig->m_skin->getBlasSizes(rig->getSkinLevel());
       const ScratchBatches::Place place = batches.place(action == BlasRefits::Action::build ? sizes.buildScratch
                                                                                             : sizes.refitScratch);
 
@@ -77,7 +77,7 @@ namespace vke {
     {
       if (rig->m_skin && rig->m_blasRefits.isOutdated())
       {
-        const RefitBlasSizes& sizes = rig->m_skin->getBlasSizes();
+        const RefitBlasSizes& sizes = rig->m_skin->getBlasSizes(rig->getSkinLevel());
         const size_t scratch = ScratchBatches::align(std::max(sizes.buildScratch, sizes.refitScratch));
         ++count;
         total += scratch;

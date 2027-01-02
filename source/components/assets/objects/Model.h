@@ -90,8 +90,9 @@ namespace vke {
           const ModelLevelsNeeded& needed = {});
 
     // A copy of a skinned mesh to be posed: the skin's triangles over vertices of its own, which hold nothing until the
-    // skinning pass wrote them. Its bounds are what setBounds last said. It has no coarser levels, its geometry is the
-    // skin's at rest, and SkinTracer builds its acceleration structure.
+    // skinning pass wrote them. Its bounds are what setBounds last said. Its geometry is the skin's at rest, and
+    // SkinTracer builds its acceleration structure. Everything draws, traces and picks it at the one level that
+    // setPosedLevel last said, which it has as its finest resident one, and it reports no coarser ones to choose from.
     Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
           std::shared_ptr<const SkinGeometry> skin);
 
@@ -276,6 +277,10 @@ namespace vke {
 
     // Of a skinned mesh in its pose. Its object's revision is to tell of it.
     void setBounds(const AABB& bounds);
+
+    // As setBounds: has it drawn, traced and picked at a level of the skin's. Its acceleration structure is then to be
+    // built anew.
+    void setPosedLevel(uint32_t level);
 
     // As setBounds. Returns whether it is another value.
     bool setSkinMotion(bool moved);

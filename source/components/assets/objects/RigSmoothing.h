@@ -101,6 +101,9 @@ namespace vke {
                                              std::span<const float> shapeLengths,
                                              std::span<const float> shapeWeights);
 
+  // As RigSkin::smoothingReach has it; without points where nothing is smoothed
+  [[nodiscard]] SmoothedSkin smoothSkin(const RigSkin& skin);
+
   // The skin after as many passes, for the vertices that the mesh was made of, or it throws std::invalid_argument. Where
   // the joints do not move apart it gives what the skin does.
   [[nodiscard]] SmoothedSkin makeSmoothedSkin(const SmoothingMesh& mesh,

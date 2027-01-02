@@ -9,6 +9,7 @@
 // --smooth           smooths the figures in their pose
 // --full-rate N      figures less than N pixels large take a new pose less often (PoseUpdateRate)
 // --slowest N        but at least every N frames, 4 unless given
+// --whole            draws every figure in full detail, however far away
 // --close            looks at the nearest figures from near
 // --turn             stands in the middle of them and looks around, once in 10 s
 // --script           walks by the frame number instead of the time
@@ -66,6 +67,7 @@ namespace {
     bool close = false;
     bool turn = false;
     bool smooth = false;
+    bool whole = false;
     bool script = false;
   };
 
@@ -91,11 +93,12 @@ namespace {
   bool parseSwitch(const std::string_view flag,
                    Options& options)
   {
-    const std::array<std::pair<std::string_view, bool*>, 5> switches {{
+    const std::array<std::pair<std::string_view, bool*>, 6> switches {{
       { "--raster", &options.raster },
       { "--close", &options.close },
       { "--turn", &options.turn },
       { "--smooth", &options.smooth },
+      { "--whole", &options.whole },
       { "--script", &options.script }
     }};
 
@@ -208,6 +211,7 @@ namespace {
       .rendering {
         .rayTracingEnabled = !options.raster,
         .presentMode = options.frames == 0 ? vke::PresentMode::fifo : vke::PresentMode::immediate,
+        .levelOfDetail { .pixelError = options.whole ? 0.0f : 1.0f },
         .poseUpdateRate = options.poseRate
       }
     };

@@ -96,9 +96,13 @@ destruction.
 - A file's skin is uploaded once as a `SkinGeometry` (`objects/SkinGeometry.h`), which nothing draws: its vertices at
   rest, their `SkinVertex`es and its indices. Each `RiggedObject` has a `Model` over it with vertices of its own, which
   the [skinning pass](rendering.md#skinned-rigs) writes, so every pass draws, picks and culls it as any other model. It
-  is a draw of its own, has no levels of detail, and stays whole in device memory. Its bounds are
+  is a draw of its own and stays whole in device memory. Its bounds are
   worked out (`skinnedBounds`) when the renderer has the rig take a new pose; `setPose` does nothing for the one the rig
   already has.
+- Where levels of detail are on, `loadRiggedModel` makes those of the skin too, or reads them from the cache, before it
+  uploads the skin: `orderSkinByLevels` (`objects/SkinLevels.h`, headless test `riggedModelImport`) puts the vertices of
+  the coarsest level first. A skin loaded while they are off has none later either. A mesh of 10,000 vertices takes
+  about 30 to 50 ms the first time.
 - `AssetManager::loadRiggedModel` uploads each part as a `Model` of its own (`objects/RiggedModel.h`), and
   `loadRiggedObject` places one (`objects/RiggedObject.h`): a `RenderObject` per part, all of one material, which the
   application never sees. Its transform and surface setters and `setPose`, which takes the bones in model space, go to
@@ -318,6 +322,10 @@ destruction.
   place. It never moves a vertex, and an open border may shrink within the error. It joins vertices only where their
   positions are bit-identical, so positions that differ by rounding, such as the two sides of a texture seam, are made
   equal first (`snapPositions`, `objects/VertexSnap.h`), or each side would be simplified on its own and leave cracks.
+- A skin that is simplified for its rest alone comes apart where it bends: what is flat there, as along a limb, looks
+  like nothing to keep. So it is simplified for a few poses too (`LodPoses`, `makeSkinLodPoses`), with every joint
+  turned about one axis and a third of the shape keys on in each, with and without smoothing. The places in them are
+  attributes, weighed to count as distances, and so are in the error. They are part of the cache's key.
 - `ModelLodBuilder`, owned by `AssetManager`, makes them on the `JobPool` at the lowest priority, behind the chunks of
   a [volume surface](volume-surfaces.md#order) still filling in, and on half of the workers at most, since a job that
   runs does not make way for others. A job shares ownership of the model's immutable `ModelGeometry` and knows neither

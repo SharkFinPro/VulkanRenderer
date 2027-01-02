@@ -31,9 +31,10 @@ namespace vke {
     // 0..1 depth the picking pass wrote at the pixel.
     float depth;
 
-    // The level of detail the triangle is of: 0 for the model itself, which it is whenever the GPU holds that. Else the
-    // finest one it holds, while device memory is short or AssetManager::setFinestModelLod keeps finer ones out. An
-    // application that needs the model's own triangles of an object pins its model (AssetManager::pinModel).
+    // The level of detail the triangle is of: 0 for the model itself, which it is whenever the GPU holds that. Else
+    // the finest one it holds, while device memory is short or AssetManager::setFinestModelLod keeps finer ones out.
+    // An application that needs the model's own triangles of an object pins its model (AssetManager::pinModel). Of a
+    // rig's skin it is the one it is drawn at, which only LevelOfDetail can keep at 0, for all objects.
     uint32_t level = 0;
   };
 

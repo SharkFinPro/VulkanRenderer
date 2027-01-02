@@ -478,6 +478,27 @@ namespace {
     check(skin.draw(6, true) == none, "unread skin: which is said once");
   }
 
+  // A coarser level of detail needs the first vertices alone
+  void testPosedVertices()
+  {
+    using enum vke::SkinHistory::Write;
+    const auto is = [](const vke::PosedVertices::Range range, const uint32_t count, const uint32_t moved) {
+      return range.count == count && range.moved == moved;
+    };
+
+    vke::PosedVertices posed;
+    check(is(posed.write(still, 40), 40, 0), "posed: first written");
+    check(is(posed.write(moved, 40), 40, 40), "posed: all moved");
+    check(is(posed.write(none, 10), 0, 0), "posed: a coarser level has them already");
+    check(is(posed.write(moved, 10), 10, 10), "posed: and poses no more than it needs");
+    check(is(posed.write(moved, 40), 40, 10), "posed: what a finer one adds says nothing of how far it moved");
+    check(is(posed.write(moved, 10), 10, 10), "posed: coarser again");
+    check(is(posed.write(none, 40), 40, 0), "posed: a finer one in the same pose");
+    check(is(posed.write(none, 40), 0, 0), "posed: once");
+    check(is(posed.write(moved, 10), 10, 10), "posed: coarser a last time");
+    check(is(posed.write(rest, 40), 40, 0), "posed: a finer one where it stops");
+  }
+
 } // namespace
 
 int main()
@@ -493,6 +514,7 @@ int main()
   testSkinHistory();
   testSkinWithoutVelocity();
   testSkinWaiting();
+  testPosedVertices();
   testMotionHistory();
   testSettings();
   testShaderConvention();

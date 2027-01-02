@@ -1,6 +1,7 @@
 #ifndef VKE_SKINHISTORY_H
 #define VKE_SKINHISTORY_H
 
+#include <algorithm>
 #include <cstdint>
 
 namespace vke {
@@ -73,6 +74,37 @@ namespace vke {
     bool m_outdated = true;
     // Whether the vertices say that they moved
     bool m_moved = false;
+  };
+
+  // How many of a skinned mesh's vertices are up to date, from the first on: a coarser level of detail needs fewer
+  class PosedVertices {
+  public:
+    struct Range {
+      // How many to write, 0 for none
+      uint32_t count = 0;
+      // How many of those hold where they were the frame before, and are to say how far they moved
+      uint32_t moved = 0;
+    };
+
+    // What to write for a level of needed vertices. In the pose they have already, that is all once some are missing.
+    [[nodiscard]] Range write(const SkinHistory::Write write,
+                              const uint32_t needed)
+    {
+      const bool posed = write == SkinHistory::Write::still || write == SkinHistory::Write::moved;
+
+      if (!posed && needed <= m_count)
+      {
+        return {};
+      }
+
+      const uint32_t moved = write == SkinHistory::Write::moved ? std::min(m_count, needed) : 0;
+      m_count = needed;
+
+      return { .count = needed, .moved = moved };
+    }
+
+  private:
+    uint32_t m_count = 0;
   };
 
 } // namespace vke

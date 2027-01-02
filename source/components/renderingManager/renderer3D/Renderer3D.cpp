@@ -383,7 +383,8 @@ namespace vke {
     }
 
     m_skinningPass->prepare(m_keptRigs, { .count = m_sceneFrame, .velocity = anyRecordsVelocity(views),
-                                          .visibility = &m_rigVisibility });
+                                          .visibility = &m_rigVisibility, .levelOfDetail = m_levelOfDetail,
+                                          .cameras = m_lodCameras });
   }
 
   void Renderer3D::gatherRigVisibility(const std::span<const RenderInfo> views,
@@ -559,6 +560,7 @@ namespace vke {
     const uint32_t currentFrame = views.front().currentFrame;
 
     notePoseCameras(views);
+    listLodCameras(views);
 
     // Before the objects' flags are written
     prepareSkinning(views, *lightingManager, rayTraced);
@@ -599,7 +601,7 @@ namespace vke {
 
     writeObjectTable(views, currentFrame);
 
-    selectLevels(views, m_objectTable->getEntries(currentFrame));
+    selectLevels(m_objectTable->getEntries(currentFrame));
 
     if (rayTraced && m_rayTracer)
     {
@@ -1335,16 +1337,8 @@ namespace vke {
     }
   };
 
-  void Renderer3D::selectLevels(const std::span<const RenderInfo> views,
-                                ObjectData* entries)
+  void Renderer3D::listLodCameras(const std::span<const RenderInfo> views)
   {
-    const bool submissionLevels = m_levelScales.getCount() > 0;
-
-    if (!submissionLevels && m_outlineLevels.empty())
-    {
-      return;
-    }
-
     m_lodCameras.clear();
     m_lodViewMasks.clear();
 
@@ -1353,6 +1347,16 @@ namespace vke {
       m_lodCameras.push_back(makeLodCamera(glm::vec3(glm::inverse(view.viewMatrix)[3]), view.getProjectionMatrix(),
                                            static_cast<float>(view.extent.height), m_levelOfDetail.pixelError));
       m_lodViewMasks.push_back(view.viewMask);
+    }
+  }
+
+  void Renderer3D::selectLevels(ObjectData* entries)
+  {
+    const bool submissionLevels = m_levelScales.getCount() > 0;
+
+    if (!submissionLevels && m_outlineLevels.empty())
+    {
+      return;
     }
 
     const auto submissions = static_cast<uint32_t>(m_submitted.getObjects().size());
@@ -2939,6 +2943,12 @@ namespace vke {
 
     // Before anything is recorded of the submission
     validateSubmissions(m_rigSubmissions, "Renderer3D::renderRiggedObject");
+
+    if (!cullsByBounds(pipelineType))
+    {
+      // What is displaced or built from the vertices can differ from the skin by more than a level does
+      riggedObject->m_skinLod.requireWhole(m_sceneFrame);
+    }
 
     m_keptRigs.push_back(riggedObject);
     m_displacesRigs = m_displacesRigs || !cullsByBounds(pipelineType);

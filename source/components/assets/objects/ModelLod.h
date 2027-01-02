@@ -2,6 +2,7 @@
 #define VKE_MODELLOD_H
 
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
+#include <glm/vec3.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -39,13 +40,21 @@ namespace vke {
     std::vector<ModelLod> levels;
   };
 
+  // Poses that a mesh which bends is simplified for, each a place for every vertex: a level also strays by how far it
+  // is off in them. Without, it would leave out what lies flat at rest but bends, as around an elbow.
+  using LodPoses = std::vector<std::vector<glm::vec3>>;
+
+  // More are not looked at
+  inline constexpr size_t s_maxLodPoses = 8;
+
   // Halves the triangles level by level until another would leave out less than a quarter of them, stray too far or be
   // too small to be worth a draw. No levels for a small mesh, one that does not simplify, or one with a vertex position
   // that is not finite. The index count must be a multiple of three and every index within the vertices. Checked before
   // each level, a cancelled token ends it with the levels so far.
   [[nodiscard]] ModelLods generateModelLods(std::span<const Vertex> vertices,
                                             std::span<const uint32_t> indices,
-                                            const CancellationToken& cancellation);
+                                            const CancellationToken& cancellation,
+                                            const LodPoses& poses = {});
 
   // Another number whenever the same mesh may get other levels: of the simplifier's version, the settings above and in
   // ModelLod.cpp, and the steps in between. Levels made before are kept in the derived data cache (ModelLodCache.h).

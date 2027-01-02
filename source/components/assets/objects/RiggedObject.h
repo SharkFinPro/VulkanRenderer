@@ -4,6 +4,7 @@
 #include "RiggedModelFile.h"
 #include "utilities/BlasRefits.h"
 #include "utilities/Bounds.h"
+#include "utilities/LodSelection.h"
 #include "utilities/PoseTurns.h"
 #include "utilities/SkinHistory.h"
 #include <glm/gtc/quaternion.hpp>
@@ -131,11 +132,13 @@ namespace vke {
     bool m_smoothed = true;
     // The model's; null without one
     std::shared_ptr<const SkinGeometry> m_skin;
-    SkinHistory m_skinHistory;
+    LodState m_skinLod;
     // Of the vertices as they were last written, which is not the shown pose while nothing of the rig shows
     AABB m_skinnedBounds;
+    SkinHistory m_skinHistory;
+    PosedVertices m_posedVertices;
     BlasRefits m_blasRefits;
-    // SubmissionWatch::getLosses when these two were last right
+    // SubmissionWatch::getLosses when the last three were last right
     uint64_t m_skinLosses = 0;
 
     glm::vec3 m_position { 0.0f };
@@ -147,6 +150,11 @@ namespace vke {
 
     // Whether the skin's vertices say how far they moved since the frame before
     void setSkinMotion(bool moved);
+
+    // The level of detail the skin is drawn at
+    [[nodiscard]] uint32_t getSkinLevel() const;
+
+    void setSkinLevel(uint32_t level);
 
     // Gives every part its matrix of the object's transform and the shown pose
     void updateParts();
