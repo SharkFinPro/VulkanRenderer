@@ -34,11 +34,14 @@ namespace vke {
                                   const SkinVertex& skin,
                                   std::span<const glm::mat4> matrices);
 
-  // A box in model space around every vertex in the pose, from the joints alone. Every blended vertex is between the
-  // places its joints would put it, so it may be larger than needed but not too small. Throws
-  // std::invalid_argument unless there is a transform for each joint's bone.
+  // A box in model space around every vertex in the pose, from the joints and, where shape keys move vertices, how far
+  // each takes those of a joint. Every blended vertex is between the places its joints would put it, so it may be
+  // larger than needed but not too small. There is a weight for every shape of a reach, and reaches are in
+  // findShapeReaches' order. Throws std::invalid_argument unless there is a transform for each joint's bone.
   [[nodiscard]] AABB skinnedBounds(std::span<const SkinJoint> joints,
-                                   std::span<const BoneTransform> modelSpace);
+                                   std::span<const BoneTransform> modelSpace,
+                                   std::span<const ShapeReach> reaches = {},
+                                   std::span<const float> shapeWeights = {});
 
 } // namespace vke
 

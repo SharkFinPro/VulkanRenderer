@@ -9,6 +9,7 @@ add_executable(${PROJECT_NAME}
   PoseChecks.cpp
   BlendChecks.cpp
   RestChecks.cpp
+  ShapeChecks.cpp
   SkinChecks.cpp
   SkinShaderChecks.cpp
   SkinFileChecks.cpp
@@ -21,6 +22,8 @@ add_executable(${PROJECT_NAME}
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RiggedModelFile.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigClipReader.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigPose.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigShapeReader.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigShapes.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigSkin.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/RigSkinReader.cpp
 )

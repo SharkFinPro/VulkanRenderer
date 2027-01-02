@@ -6,6 +6,7 @@
 #include "utilities/Bounds.h"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -58,6 +59,50 @@ namespace vke {
     AABB bounds;
   };
 
+  // A shape key: a morph target of one of the file's meshes
+  struct SkinShape {
+    // The target's, which those of other meshes may have too, or one made of its place in the mesh, such as "shape0",
+    // where it has none
+    std::string name;
+    // The node that has the mesh
+    uint32_t bone = 0;
+    // What the mesh has it at where nothing else says. A glTF node's own weights, which Assimp does not read, are not
+    // in it.
+    float restWeight = 0.0f;
+  };
+
+  // How far a shape of weight 1 moves a vertex, in the space of the skin's geometry. Laid out as a shader reads it.
+  struct ShapeDelta {
+    glm::vec3 position { 0.0f };
+    uint32_t shape = 0;
+    // Added to the unit normal
+    glm::vec3 normal { 0.0f };
+    float padding = 0.0f;
+  };
+
+  static_assert(sizeof(ShapeDelta) == 32);
+
+  // How far a shape of weight 1 takes the vertices that a joint moves, in the joint's bone's space
+  struct ShapeReach {
+    uint32_t joint = 0;
+    uint32_t shape = 0;
+    // Around every vertex's offset, and none
+    AABB offsets;
+  };
+
+  // What the shape keys do to a skin before its joints do (RigShapes.h). A weight is any finite number, and the shapes
+  // add up.
+  struct SkinShapes {
+    // By mesh, each mesh's in the file's order
+    std::vector<SkinShape> shapes;
+    // Vertex i has the deltas from firstDeltas[i] to firstDeltas[i + 1]: only of shapes that move it. Empty where there
+    // are no deltas.
+    std::vector<uint32_t> firstDeltas;
+    std::vector<ShapeDelta> deltas;
+    // By joint, then by shape (findShapeReaches)
+    std::vector<ShapeReach> reaches;
+  };
+
   // The file's skinned meshes as one, which a pose bends (RigSkin.h)
   struct RigSkin {
     // In model space, about where the rest pose has it, and exactly there if the meshes were bound in that pose. Its
@@ -66,6 +111,7 @@ namespace vke {
     // One for every vertex of the geometry
     std::vector<SkinVertex> vertices;
     std::vector<SkinJoint> joints;
+    SkinShapes shapes;
     bool doubleSided = false;
     float alphaCutoff = 0.0f;
     // Of the geometry as it is
@@ -102,12 +148,12 @@ namespace vke {
 
   // Reads the file's nodes as bones and its meshes as parts, but skinned ones as skinnedMeshes says. Every part's
   // triangles face along their normals in the bone's space, and so the other way where the bone is mirrored. The
-  // animations are read as clips, resampled at sampleRate; a file of animations without meshes gives bones and clips and no parts.
-  // Throws std::invalid_argument for a null path and a sampleRate that is not finite or not above 0. Throws
-  // std::runtime_error where readModelFile does (but for a file without meshes that has animations), for more than
-  // maxRigBones nodes, a transform or an animation key that is not finite, a joint that is no node of the scene, more
-  // joints than a SkinVertex can name, and a clip of a negative or not finite duration or of more than maxClipSamples
-  // samples. Any thread, several at once.
+  // animations are read as clips, resampled at sampleRate; a file of animations without meshes gives bones and clips
+  // and no parts. Throws std::invalid_argument for a null path and a sampleRate that is not finite or not above 0.
+  // Throws std::runtime_error where readModelFile does (but for a file without meshes that has animations), for more
+  // than maxRigBones nodes, a transform, a shape key or an animation key that is not finite, a joint that is no node of
+  // the scene, more joints than a SkinVertex can name, and a clip of a negative or not finite duration or of more than
+  // maxClipSamples samples. Any thread, several at once.
   [[nodiscard]] RiggedModelFile readRiggedModelFile(const char* path,
                                                     glm::quat orientation,
                                                     float sampleRate = defaultClipSampleRate,

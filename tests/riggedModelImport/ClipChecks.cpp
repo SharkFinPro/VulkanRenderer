@@ -380,8 +380,8 @@ namespace {
     check(file.clips.size() == 2 && file.clips[1].name == "clip1", "an unnamed clip: named by its index");
     check(hasSamples(file, 0, 0, 4), "skipped channels: the others are read");
     check(file.warnings == std::vector<std::string> {
-      "clip \"x\": morph weights are skipped",
-      "clip \"x\": \"out\" is no node of the scene, its channel is skipped"
+      "clip \"x\": \"out\" is no node of the scene, its channel is skipped",
+      "clip \"x\": \"a\" has no skin with the shape keys of its weights, which are skipped"
     }, "skipped channels: warned");
   }
 

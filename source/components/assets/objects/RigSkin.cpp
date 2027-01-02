@@ -133,15 +133,29 @@ namespace vke {
   }
 
   AABB skinnedBounds(const std::span<const SkinJoint> joints,
-                     const std::span<const BoneTransform> modelSpace)
+                     const std::span<const BoneTransform> modelSpace,
+                     const std::span<const ShapeReach> reaches,
+                     const std::span<const float> shapeWeights)
   {
     requireBones(joints, modelSpace, "skinnedBounds");
 
     AABB bounds;
+    auto reach = reaches.begin();
 
-    for (const SkinJoint& joint : joints)
+    for (size_t i = 0; i < joints.size(); ++i)
     {
-      const AABB posed = transformAABB(joint.bounds, toMatrix(modelSpace[joint.bone]));
+      AABB shaped = joints[i].bounds;
+
+      for (; reach != reaches.end() && reach->joint == i; ++reach)
+      {
+        // A weight below 0 takes the vertices the other way
+        const glm::vec3 a = reach->offsets.min * shapeWeights[reach->shape];
+        const glm::vec3 b = reach->offsets.max * shapeWeights[reach->shape];
+        shaped.min += glm::min(a, b);
+        shaped.max += glm::max(a, b);
+      }
+
+      const AABB posed = transformAABB(shaped, toMatrix(modelSpace[joints[i].bone]));
       bounds.min = glm::min(bounds.min, posed.min);
       bounds.max = glm::max(bounds.max, posed.max);
     }
