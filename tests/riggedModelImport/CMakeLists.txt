@@ -14,6 +14,7 @@ add_executable(${PROJECT_NAME}
   SkinShaderChecks.cpp
   SkinFileChecks.cpp
   SmoothingChecks.cpp
+  SmoothingShaderChecks.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/fonts/Utf8.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelFile.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../source/components/assets/objects/ModelImport.cpp

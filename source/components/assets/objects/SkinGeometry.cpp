@@ -1,10 +1,13 @@
 #include "SkinGeometry.h"
+#include "RigSmoothing.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/commandBuffer/SingleUseCommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include "utilities/Buffers.h"
+#include <glm/geometric.hpp>
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstring>
@@ -27,6 +30,46 @@ namespace vke {
     {
       Buffers::createBuffer(logicalDevice, size, usage | vk::BufferUsageFlagBits::eTransferDst,
                             vk::MemoryPropertyFlagBits::eDeviceLocal, buffer, memory);
+    }
+
+    // Puts the array at the end, where a shader may read any of them by address, and returns where
+    template <typename Element>
+    [[nodiscard]] vk::DeviceSize append(std::vector<std::byte>& bytes,
+                                        const std::vector<Element>& elements)
+    {
+      constexpr size_t alignment = 16;
+      const size_t offset = (bytes.size() + alignment - 1) / alignment * alignment;
+      const std::span<const std::byte> added = std::as_bytes(std::span(elements));
+
+      bytes.resize(offset);
+      bytes.insert(bytes.end(), added.begin(), added.end());
+
+      return offset;
+    }
+
+    [[nodiscard]] float measureLargestOffset(const std::vector<SmoothedPoint>& points)
+    {
+      float largest = 0.0f;
+
+      for (const SmoothedPoint& point : points)
+      {
+        largest = std::max(largest, glm::length(point.offset));
+      }
+
+      return largest;
+    }
+
+    // How far each shape of weight 1 moves a vertex at most
+    [[nodiscard]] std::vector<float> measureShapeLengths(const SkinShapes& shapes)
+    {
+      std::vector<float> lengths(shapes.shapes.size());
+
+      for (const ShapeDelta& delta : shapes.deltas)
+      {
+        lengths[delta.shape] = std::max(lengths[delta.shape], glm::length(delta.position));
+      }
+
+      return lengths;
     }
 
     // Before all that reads the buffers, which is rays too where the device traces them
@@ -61,11 +104,13 @@ namespace vke {
       m_skin(std::move(skin))
   {
     createBuffers();
+    createSmoothing();
     upload(commandPool);
+    m_smoothingBytes = {};
 
     m_countedBytes = static_cast<int64_t>(m_buffers.restMemory.getSize() + m_buffers.influenceMemory.getSize() +
                                           m_buffers.firstDeltaMemory.getSize() + m_buffers.deltaMemory.getSize() +
-                                          m_buffers.indexMemory.getSize());
+                                          m_buffers.indexMemory.getSize() + m_buffers.smoothingMemory.getSize());
     m_logicalDevice->addGeometryBytes(m_countedBytes, m_countedBytes);
   }
 
@@ -122,6 +167,45 @@ namespace vke {
     }
   }
 
+  void SkinGeometry::createSmoothing()
+  {
+    if (m_skin.smoothingReach == 0.0f)
+    {
+      return;
+    }
+
+    const std::span<const Vertex> vertices = m_skin.geometry->vertices;
+    const SmoothingMesh mesh = makeSmoothingMesh(vertices, m_skin.vertices, m_skin.geometry->indices);
+    const uint32_t passes = countSmoothingPasses(measureSmoothingStep(mesh, vertices), m_skin.smoothingReach);
+    const SmoothedSkin smoothed = makeSmoothedSkin(mesh, vertices, m_skin.vertices, passes);
+
+    if (passes == 0 || smoothed.parts.empty())
+    {
+      return;
+    }
+
+    growJointBounds(smoothed.parts, m_skin.joints);
+
+    const vk::DeviceSize vertexOffset = append(m_smoothingBytes, smoothed.vertices);
+    const vk::DeviceSize pointOffset = append(m_smoothingBytes, smoothed.points);
+    const vk::DeviceSize partOffset = append(m_smoothingBytes, smoothed.parts);
+
+    createDeviceBuffer(m_logicalDevice, m_smoothingBytes.size(),
+                       vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,
+                       m_buffers.smoothing, m_buffers.smoothingMemory);
+
+    const vk::DeviceAddress start = m_logicalDevice->getBufferDeviceAddress(*m_buffers.smoothing);
+
+    m_smoothing = {
+      .isSmoothed = true,
+      .vertices = start + vertexOffset,
+      .points = start + pointOffset,
+      .parts = start + partOffset,
+      .largestOffset = measureLargestOffset(smoothed.points),
+      .shapeLengths = measureShapeLengths(m_skin.shapes)
+    };
+  }
+
   void SkinGeometry::upload(const vk::CommandPool commandPool) const
   {
     const std::array parts {
@@ -129,7 +213,8 @@ namespace vke {
       UploadPart { .bytes = std::as_bytes(std::span(m_skin.vertices)), .target = *m_buffers.influences },
       UploadPart { .bytes = std::as_bytes(std::span(m_skin.geometry->indices)), .target = *m_buffers.indices },
       UploadPart { .bytes = std::as_bytes(std::span(m_skin.shapes.firstDeltas)), .target = *m_buffers.firstDeltas },
-      UploadPart { .bytes = std::as_bytes(std::span(m_skin.shapes.deltas)), .target = *m_buffers.deltas }
+      UploadPart { .bytes = std::as_bytes(std::span(m_skin.shapes.deltas)), .target = *m_buffers.deltas },
+      UploadPart { .bytes = m_smoothingBytes, .target = *m_buffers.smoothing }
     };
 
     vk::DeviceSize size = 0;
@@ -154,7 +239,7 @@ namespace vke {
 
       for (const UploadPart& part : parts)
       {
-        // A skin without shapes has no buffers for them
+        // A skin without shapes has no buffers for them, nor one that is not smoothed for that
         if (!part.target)
         {
           continue;
@@ -218,6 +303,11 @@ namespace vke {
   vk::DeviceAddress SkinGeometry::getShapeDeltasAddress() const
   {
     return m_buffers.deltasAddress;
+  }
+
+  const SkinSmoothing& SkinGeometry::getSmoothing() const
+  {
+    return m_smoothing;
   }
 
   vk::DeviceAddress SkinGeometry::getIndexAddress() const

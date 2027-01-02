@@ -31,11 +31,16 @@ namespace vke {
     vk::Bool32 moved = vk::False;
     // Whether shape keys move vertices before the joints do
     vk::Bool32 shaped = vk::False;
-    uint32_t padding = 0;
+    // Whether the three below, of a SmoothedSkin (RigSmoothing.h), are there and followed
+    vk::Bool32 smoothed = vk::False;
+    vk::DeviceAddress smoothedVertices = 0;
+    vk::DeviceAddress smoothedPoints = 0;
+    vk::DeviceAddress smoothedParts = 0;
   };
 
   static_assert(offsetof(SkinningPush, firstShapeDeltas) == 32 && offsetof(SkinningPush, vertexCount) == 56 &&
-                offsetof(SkinningPush, shaped) == 64 && sizeof(SkinningPush) == 72);
+                offsetof(SkinningPush, shaped) == 64 && offsetof(SkinningPush, smoothedVertices) == 72 &&
+                sizeof(SkinningPush) == 96);
 
   // The compute pipeline that writes the vertices of skinned meshes in their poses, for every pass to read
   class SkinningPipeline final : public ComputePipeline {

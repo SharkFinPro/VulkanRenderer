@@ -129,6 +129,7 @@ namespace rigTest {
   void checkSkins();
   void checkSkinShader();
   void checkSmoothing();
+  void checkSmoothingShader();
   // After checkFixtureFiles, as it reads some of its files
   void checkSkinFiles(const std::filesystem::path& directory);
 

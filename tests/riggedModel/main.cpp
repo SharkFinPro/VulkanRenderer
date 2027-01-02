@@ -11,6 +11,8 @@
 // --layer F          starts "Raise one arm" at F, 0 to 1
 // --skin             draws the arms as skinned tubes instead of boxes, and the arm of --mixed whole instead of cut
 // --shapes           with --skin, swells the first arm with two shape keys, also after --still
+// --smooth           with --skin, smooths the skins in their pose, until "Smooth" is cleared
+// --hard             with --skin, has the first arm bend from one vertex to the next, as a badly weighted one does
 // --still N          stops posing after N frames; with 200 and --frames 400, the static shadow BLAS would take the parts
 //                    in while frames are counted, were they not kept out of it
 // --mirror           makes the floor a mirror, for the reflections of a traced view
@@ -89,6 +91,8 @@ namespace {
     bool many = false;
     bool skin = false;
     bool shapes = false;
+    bool smooth = false;
+    bool hard = false;
     bool mixed = false;
     bool script = false;
     bool mirror = false;
@@ -165,11 +169,13 @@ namespace {
   bool parseSwitch(const std::string_view flag,
                    Options& options)
   {
-    const std::array<std::pair<std::string_view, bool*>, 9> switches {{
+    const std::array<std::pair<std::string_view, bool*>, 11> switches {{
       { "--raster", &options.raster },
       { "--many", &options.many },
       { "--skin", &options.skin },
       { "--shapes", &options.shapes },
+      { "--smooth", &options.smooth },
+      { "--hard", &options.hard },
       { "--mixed", &options.mixed },
       { "--script", &options.script },
       { "--mirror", &options.mirror },
@@ -319,7 +325,7 @@ namespace {
 
   Skeleton loadSkeleton(vke::AssetManager& assets,
                         const char* path,
-                        const bool skinned)
+                        const Options& options)
   {
     if (!vke::modelFileHasRig(path))
     {
@@ -327,11 +333,16 @@ namespace {
     }
 
     vke::RiggedModelFile file = vke::readRiggedModelFile(path, { 1.0f, 0.0f, 0.0f, 0.0f }, vke::defaultClipSampleRate,
-                                                         skinned ? vke::SkinnedMeshes::keep : vke::SkinnedMeshes::cut);
+                                                         options.skin ? vke::SkinnedMeshes::keep : vke::SkinnedMeshes::cut);
 
-    if (skinned && !file.skin)
+    if (options.skin && !file.skin)
     {
-      wearSleeves(file);
+      wearSleeves(file, options.hard);
+    }
+
+    if (options.smooth && file.skin)
+    {
+      file.skin->smoothingReach = s_sleeveSmoothing;
     }
 
     Skeleton skeleton;
@@ -346,12 +357,12 @@ namespace {
                        const Options& options,
                        Scene& scene)
   {
-    scene.skeletons.push_back(loadSkeleton(assets, s_rigPath, options.skin));
+    scene.skeletons.push_back(loadSkeleton(assets, s_rigPath, options));
     scene.skeletons.back().bones.mirroredArm = findBone(*scene.skeletons.back().model, "mirroredArm");
 
     if (options.mixed)
     {
-      Skeleton arm = loadSkeleton(assets, s_armPath, options.skin);
+      Skeleton arm = loadSkeleton(assets, s_armPath, options);
       // Over five units long in the file. It is flat and its forearm is turned at rest, so it is turned back to show
       // the camera its face and not its edge, and then put with its shoulder one unit above the floor.
       arm.scale = 0.4f;
@@ -462,6 +473,23 @@ namespace {
     {
       poseRig(scene, scene.rigs[i], sliders, time + 0.37f * static_cast<float>(i));
     }
+  }
+
+  // Only for rigs that were loaded to be smoothed
+  void displaySmoothing(const Scene& scene)
+  {
+    bool smoothed = scene.rigs.front().object->isSmoothed();
+    ImGui::Begin("Rig");
+
+    if (ImGui::Checkbox("Smooth", &smoothed))
+    {
+      for (const Rig& rig : scene.rigs)
+      {
+        rig.object->setSmoothed(smoothed);
+      }
+    }
+
+    ImGui::End();
   }
 
   void displayGui(Sliders& sliders,
@@ -670,6 +698,12 @@ namespace {
     {
       placeCamera(view, options);
       displayGui(sliders, outline);
+
+      if (options.smooth)
+      {
+        displaySmoothing(scene);
+      }
+
       swingRigs(scene, options, sliders, frame);
 
       const size_t current = options.pick ? frame / s_pickTurnFrames % scene.subjects.size() : 0;

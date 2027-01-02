@@ -6,6 +6,11 @@
 
 #include "SkinShapes.glsl"
 
+mat4 jointMatrix(uint joint);
+
+#include "Skinning.glsl"
+#include "SmoothingMath.glsl"
+
 layout(local_size_x = 64) in;
 
 // Mirrors Vertex.h: 48 bytes, held to it by SkinningPipeline.cpp
@@ -52,7 +57,25 @@ layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Sha
   float weights[];
 };
 
-// Mirrors SkinningPush in SkinningPipeline.h: 72 bytes
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer SmoothedVertices {
+  uint points[];
+};
+
+// Mirrors SmoothedPoint in RigSmoothing.h: 16 bytes
+struct SmoothedPoint {
+  vec3 offset;
+  uint firstPart;
+};
+
+layout(buffer_reference, std430) readonly buffer SmoothedPoints {
+  SmoothedPoint points[];
+};
+
+layout(buffer_reference, std430) readonly buffer SmoothedParts {
+  SmoothedPart parts[];
+};
+
+// Mirrors SkinningPush in SkinningPipeline.h: 96 bytes
 layout(push_constant) uniform PushConstants {
   RestVertices rest;
   SkinVertices skin;
@@ -64,7 +87,10 @@ layout(push_constant) uniform PushConstants {
   uint vertexCount;
   uint moved; // Whether posed holds the pose of the frame before
   uint shaped; // Whether shape keys move vertices, without which the three buffers of them may be null
-  uint padding;
+  uint smoothed; // Whether the mesh is smoothed, without which the three buffers after it may be null
+  SmoothedVertices smoothedVertices;
+  SmoothedPoints smoothedPoints;
+  SmoothedParts smoothedParts;
 };
 
 mat4 jointMatrix(uint joint)
@@ -87,8 +113,33 @@ float shapeWeight(uint shape)
   return shapeWeights.weights[shape];
 }
 
-#include "Skinning.glsl"
+SmoothedPart smoothedPart(uint index)
+{
+  return smoothedParts.parts[index];
+}
+
 #include "SkinMotionMath.glsl"
+
+const uint notSmoothed = 0xffffffffu;
+
+void skinVertex(uint index, inout Vertex vertex)
+{
+  const SkinVertex influences = skin.vertices[index];
+  const mat4 blended = blendSkin(influences.joints, influences.weights);
+
+  vertex.pos = skinPosition(blended, vertex.pos);
+  vertex.normal = skinNormal(mat3(blended), vertex.normal);
+}
+
+// Shape keys are put back with the offset, so that they are not smoothed away. shape is how far they moved the vertex.
+void skinSmoothedVertex(uint point, vec3 shape, inout Vertex vertex)
+{
+  const SmoothedPoint smoothedPoint = smoothedPoints.points[point];
+  const SmoothedPose pose = poseSmoothed(smoothedPoint.firstPart, smoothedPoints.points[point + 1u].firstPart);
+
+  vertex.pos = pose.position + pose.turn * (smoothedPoint.offset + shape) * pose.scale;
+  vertex.normal = skinNormal(pose.turn, vertex.normal);
+}
 
 void main()
 {
@@ -99,20 +150,27 @@ void main()
     return;
   }
 
-  const SkinVertex influences = skin.vertices[index];
-  const mat4 blended = blendSkin(influences.joints, influences.weights);
-
   Vertex vertex = rest.vertices[index];
+  vec3 shape = vec3(0.0);
 
   if (shaped != 0u)
   {
     const ShapeSum shapes = sumShapes(index);
-    vertex.pos += shapes.position;
+    shape = shapes.position;
+    vertex.pos += shape;
     vertex.normal += shapes.normal;
   }
 
-  vertex.pos = skinPosition(blended, vertex.pos);
-  vertex.normal = skinNormal(mat3(blended), vertex.normal);
+  const uint point = smoothed != 0u ? smoothedVertices.points[index] : notSmoothed;
+
+  if (point == notSmoothed)
+  {
+    skinVertex(index, vertex);
+  }
+  else
+  {
+    skinSmoothedVertex(point, shape, vertex);
+  }
 
   const vec3 motion = skinMotion(vertex.pos, posed.vertices[index].pos, moved != 0u);
   vertex.padding1 = motion.x;

@@ -88,6 +88,19 @@ namespace vke {
   [[nodiscard]] uint32_t countSmoothingPasses(float step,
                                               float reach);
 
+  // Makes each joint's box hold what the joint moves of smoothed points too, some of which are of other joints' vertices
+  void growJointBounds(std::span<const SmoothedPart> parts,
+                       std::span<SkinJoint> joints);
+
+  // How far outside skinnedBounds, of joints with grown boxes, a smoothed vertex may be: what is put back is an offset of
+  // at most largestOffset and the shape keys, each of at most its own of shapeLengths times its weight. There is a
+  // transform for each joint's bone and a weight for each length.
+  [[nodiscard]] float measureSmoothingMargin(std::span<const SkinJoint> joints,
+                                             std::span<const BoneTransform> modelSpace,
+                                             float largestOffset,
+                                             std::span<const float> shapeLengths,
+                                             std::span<const float> shapeWeights);
+
   // The skin after as many passes, for the vertices that the mesh was made of, or it throws std::invalid_argument. Where
   // the joints do not move apart it gives what the skin does.
   [[nodiscard]] SmoothedSkin makeSmoothedSkin(const SmoothingMesh& mesh,

@@ -74,6 +74,12 @@ namespace vke {
 
     [[nodiscard]] std::span<const float> getShapeWeights() const;
 
+    // Whether the skin is smoothed in its pose, as it is at first where the model was loaded to be
+    // (RigSkin::smoothingReach); for other models it does nothing.
+    void setSmoothed(bool smoothed);
+
+    [[nodiscard]] bool isSmoothed() const;
+
     [[nodiscard]] const std::shared_ptr<RiggedModel>& getRiggedModel() const;
 
     // Of all the parts
@@ -113,6 +119,7 @@ namespace vke {
     std::vector<std::shared_ptr<RenderObject>> m_parts;
     std::vector<BoneTransform> m_pose;
     std::vector<float> m_shapeWeights;
+    bool m_smoothed = true;
     // The model's; null without one
     std::shared_ptr<const SkinGeometry> m_skin;
     SkinHistory m_skinHistory;

@@ -195,6 +195,9 @@ namespace {
 
     refused("the skin does not have joints for every vertex", [](vke::RigSkin& skin) { skin.vertices.pop_back(); });
     refused("the skin does not have joints for every vertex", [](vke::RigSkin& skin) { skin.geometry = nullptr; });
+    refused("the skin's smoothing reach", [](vke::RigSkin& skin) { skin.smoothingReach = -1.0f; });
+    refused("the skin's smoothing reach",
+            [](vke::RigSkin& skin) { skin.smoothingReach = std::numeric_limits<float>::quiet_NaN(); });
     refused("a joint's bone is out of range", [](vke::RigSkin& skin) { skin.joints.back().bone = 200; });
     refused("a joint's inverse bind matrix is not finite",
             [](vke::RigSkin& skin) { skin.joints.back().inverseBind[3][1] = std::numeric_limits<float>::infinity(); });

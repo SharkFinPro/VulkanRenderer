@@ -4,6 +4,7 @@
 #include "RigPose.h"
 #include "RigShapes.h"
 #include "RigSkin.h"
+#include "RigSmoothing.h"
 #include "RiggedModel.h"
 #include "SkinGeometry.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -70,8 +71,17 @@ namespace vke {
     }
 
     RenderObject& skinned = *m_parts.back();
-    skinned.m_model->setBounds(skinnedBounds(m_skin->getJoints(), m_pose, m_skin->getShapes().reaches,
-                                             m_shapeWeights));
+    AABB bounds = skinnedBounds(m_skin->getJoints(), m_pose, m_skin->getShapes().reaches, m_shapeWeights);
+
+    if (const SkinSmoothing& smoothing = m_skin->getSmoothing(); m_smoothed && smoothing.isSmoothed)
+    {
+      const glm::vec3 margin(measureSmoothingMargin(m_skin->getJoints(), m_pose, smoothing.largestOffset,
+                                                    smoothing.shapeLengths, m_shapeWeights));
+      bounds.min -= margin;
+      bounds.max += margin;
+    }
+
+    skinned.m_model->setBounds(bounds);
     skinned.m_revision.advance();
     m_skinHistory.changePose();
     m_blasRefits.changeShape();
@@ -167,6 +177,26 @@ namespace vke {
   std::span<const float> RiggedObject::getShapeWeights() const
   {
     return m_shapeWeights;
+  }
+
+  void RiggedObject::setSmoothed(const bool smoothed)
+  {
+    if (m_smoothed == smoothed)
+    {
+      return;
+    }
+
+    m_smoothed = smoothed;
+
+    if (m_skin && m_skin->getSmoothing().isSmoothed)
+    {
+      updateSkin();
+    }
+  }
+
+  bool RiggedObject::isSmoothed() const
+  {
+    return m_smoothed;
   }
 
   const std::shared_ptr<RiggedModel>& RiggedObject::getRiggedModel() const
