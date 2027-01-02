@@ -50,6 +50,8 @@ destruction.
   `AssetManager::loadRiggedModel` says the warnings on `std::cerr`.
   A file with more than `maxRigBones` (256) nodes, or a joint outside the scene, throws
   `std::runtime_error`. The `riggedModelImport` check covers it.
+- The bone and clip types (`BoneTransform`, `RigBone`, `RigClip`) and their limits are in `objects/RigBones.h`, which
+  needs only glm and the standard library, so an application can use them without Vulkan's headers (`rigBones` check).
 - `objects/RigPose.h` (engine-independent, same check) is the math of poses: `resolveModelPose` puts bones relative to
   their parents into model space, `rigPartFile` gives one part of a rigged model file as a `ModelFile`, and
   `partMatrix` places it where its bone is. A mirroring matrix would show a one-sided part inside out, as the facing
