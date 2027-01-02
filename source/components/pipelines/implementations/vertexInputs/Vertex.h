@@ -111,7 +111,7 @@ namespace vke {
       return {{ full[0], full[1], full[2], motion[0], motion[1], motion[2] }};
     }
 
-    static constexpr std::array<vk::VertexInputAttributeDescription, 5> getAttributeDescriptionsPositionTexCoordAndMotion()
+    static constexpr std::array<vk::VertexInputAttributeDescription, 5> getAttributeDescriptionsPositionTexCoordMotion()
     {
       const auto full = getAttributeDescriptions();
       const auto motion = getMotionAttributes();

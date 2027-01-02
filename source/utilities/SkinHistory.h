@@ -6,9 +6,9 @@
 namespace vke {
 
   // When the vertices of a skinned mesh are to be written, and whether with how far each moved since the frame before,
-  // which the velocity buffer shows. They hold that until they are written again, so a mesh that stops moving is written
-  // once more without it, unless nothing reads it. As with TransformHistory, a mesh that was not drawn the frame before
-  // did not move. Engine-independent: checked by the velocity headless test.
+  // which the velocity buffer shows. They hold that until they are written again, so a mesh that stops moving is
+  // written once more without it, unless nothing reads it. As with TransformHistory, a mesh that was not drawn the
+  // frame before did not move. Engine-independent: checked by the velocity headless test.
   class SkinHistory {
   public:
     enum class Write : uint8_t {

@@ -17,8 +17,8 @@ namespace vke {
   class SkinningPipeline;
 
   // Writes the vertices of skinned rigs in their poses, once for all passes and views of the frame. It costs what the
-  // rigs whose pose changed have, and each once more when it stops while a view writes velocity (SkinHistory); any other
-  // frame records nothing.
+  // rigs whose pose changed have, and each once more when it stops while a view writes velocity (SkinHistory); any
+  // other frame records nothing.
   class SkinningPass {
   public:
     struct Frame {

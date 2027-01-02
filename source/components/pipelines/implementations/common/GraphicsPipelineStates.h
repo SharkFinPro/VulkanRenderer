@@ -340,13 +340,14 @@ namespace vke::gps {
     .pVertexAttributeDescriptions = vertexAttributeDescriptionsPositionAndTexCoord.data()
   };
 
-  inline std::array vertexAttributeDescriptionsPositionTexCoordAndMotion = Vertex::getAttributeDescriptionsPositionTexCoordAndMotion();
+  inline std::array vertexAttributeDescriptionsPositionTexCoordMotion =
+    Vertex::getAttributeDescriptionsPositionTexCoordMotion();
 
-  inline vk::PipelineVertexInputStateCreateInfo vertexInputStateVertexPositionTexCoordAndMotion {
+  inline vk::PipelineVertexInputStateCreateInfo vertexInputStateVertexPositionTexCoordMotion {
     .vertexBindingDescriptionCount = 1,
     .pVertexBindingDescriptions = &vertexBindingDescription,
-    .vertexAttributeDescriptionCount = static_cast<uint32_t>(vertexAttributeDescriptionsPositionTexCoordAndMotion.size()),
-    .pVertexAttributeDescriptions = vertexAttributeDescriptionsPositionTexCoordAndMotion.data()
+    .vertexAttributeDescriptionCount = static_cast<uint32_t>(vertexAttributeDescriptionsPositionTexCoordMotion.size()),
+    .pVertexAttributeDescriptions = vertexAttributeDescriptionsPositionTexCoordMotion.data()
   };
 
   inline std::array vertexAttributeDescriptionsAndMotion = Vertex::getAttributeDescriptionsAndMotion();
