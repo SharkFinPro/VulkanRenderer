@@ -146,6 +146,10 @@ add_subdirectory(modelReferences)
 add_test(NAME modelReferences COMMAND modelReferences)
 add_dependencies(build_all modelReferences)
 
+add_subdirectory(rigBones)
+add_test(NAME rigBones COMMAND rigBones)
+add_dependencies(build_all rigBones)
+
 add_subdirectory(riggedModelImport)
 add_test(NAME riggedModelImport COMMAND riggedModelImport)
 add_dependencies(build_all riggedModelImport)

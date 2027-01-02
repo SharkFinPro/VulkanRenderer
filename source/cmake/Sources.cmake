@@ -55,6 +55,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/PackedModelCache.h
     components/assets/objects/RenderObject.cpp
     components/assets/objects/RenderObject.h
+    components/assets/objects/RigBones.h
     components/assets/objects/RigClipReader.cpp
     components/assets/objects/RigClipReader.h
     components/assets/objects/RigDefects.cpp
