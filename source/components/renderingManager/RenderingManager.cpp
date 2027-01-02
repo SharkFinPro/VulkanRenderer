@@ -163,7 +163,7 @@ namespace vke {
     ++m_frameIndex;
 
     // Before the views are laid out, which creates images with the count
-    updateSampleCountForFrame(*pipelineManager, *lightingManager);
+    updateSampleCount(pipelineManager.get());
 
     m_renderer3D->getMousePicker()->beginFrame();
 
@@ -192,8 +192,8 @@ namespace vke {
     // so during a resize no frame would ever show.
     if (m_framebufferResized)
     {
-      m_framebufferResized = false;
-      recreateSwapChain();
+      // Still set if this throws, so the next frame tries again
+      m_framebufferResized = !recreateSwapChain();
     }
 
     uint32_t imageIndex;
@@ -249,6 +249,18 @@ namespace vke {
     else if (result != vk::Result::eSuccess)
     {
       throw std::runtime_error("failed to present swap chain image!");
+    }
+  }
+
+  void RenderingManager::abandonFrame()
+  {
+    requireActive("RenderingManager::abandonFrame");
+
+    if (!m_frameScheduler->abandonFrame())
+    {
+      // Unless it never began, the frame drew to its image, which presenting may have failed to give back. A new
+      // swapchain does.
+      m_framebufferResized = true;
     }
   }
 
@@ -400,6 +412,8 @@ namespace vke {
       m_framebufferResized = true;
       return false;
     }
+
+    m_frameScheduler->releaseHeldImage();
 
     m_logicalDevice->waitIdle();
 
@@ -850,24 +864,6 @@ namespace vke {
     requireActive("RenderingManager::getSampleCount");
 
     return m_logicalDevice->getSceneSampleCount();
-  }
-
-  void RenderingManager::updateSampleCountForFrame(PipelineManager& pipelineManager,
-                                                   LightingManager& lightingManager)
-  {
-    try
-    {
-      updateSampleCount(&pipelineManager);
-    }
-    catch (...)
-    {
-      // Nothing was recorded. The frame still ends, or later frames would wait for it forever, and what was submitted
-      // for it goes, since the application submits it again
-      lightingManager.clearLightsToRender();
-      createNewFrame();
-      m_frameScheduler->submitFrameEndWithoutSwapchain();
-      throw;
-    }
   }
 
   void RenderingManager::updateSampleCount(PipelineManager* pipelineManager)

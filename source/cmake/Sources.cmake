@@ -324,6 +324,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/FrameScheduler.cpp
   components/renderingManager/FrameScheduler.h
   components/renderingManager/FrameTimeline.h
+  components/renderingManager/ImageAcquisition.h
   components/renderingManager/ImageResource.cpp
   components/renderingManager/ImageResource.h
   components/renderingManager/LevelOfDetail.h

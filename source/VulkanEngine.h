@@ -32,6 +32,8 @@ namespace vke {
 
     [[nodiscard]] bool isActive() const;
 
+    // An exception ends the frame: nothing of it is shown, and what was submitted for it is dropped as after any frame.
+    // An application that catches it can go on with the next frame.
     void render();
 
     [[nodiscard]] std::shared_ptr<AssetManager> getAssetManager() const;
@@ -84,6 +86,8 @@ namespace vke {
     void createComponents(const EngineConfig& engineConfig);
 
     void createCamera(const EngineConfig& engineConfig);
+
+    void renderFrame();
 
     void createNewFrame();
 
