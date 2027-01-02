@@ -5,6 +5,8 @@
 // SceneData.glsl. Skin.comp leaves how far it came in what Vertex otherwise pads with (Vertex::getMotionAttributes),
 // which holds nothing of use in other models.
 
+#include "SkinMotionMath.glsl"
+
 layout(location = 3) in float inMotionX;
 layout(location = 4) in float inMotionY;
 layout(location = 5) in float inMotionZ;
@@ -16,7 +18,7 @@ vec3 previousPosition(vec3 position, uint object)
 {
   const bool skinned = (objects[object].flags & objectSkinnedFlag) != 0u;
 
-  return skinned ? position - vec3(inMotionX, inMotionY, inMotionZ) : position;
+  return beforeSkinMotion(position, vec3(inMotionX, inMotionY, inMotionZ), skinned);
 }
 
 #endif
