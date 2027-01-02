@@ -69,13 +69,17 @@ destruction.
   `SkinJoint` is a bone with an inverse bind matrix. `resolveSkinMatrices` makes a matrix per joint, `skinVertex` puts a
   vertex in the pose, and `skinnedBounds` gives a box around all of them from the joints' own boxes, without reading a
   vertex.
-- `objects/RigSmoothing.h` (engine-independent, same check) says how many passes smooth a posed mesh over a distance. A
-  pass moves each vertex to the mean of its neighbors, which spreads a bend by the root mean square of the edges'
-  lengths (`measureSmoothingStep`) times the square root of the passes, so one count for all meshes would smooth a
-  coarse one too far and a fine one too little. `countSmoothingPasses` takes the distance instead and gives an even
-  count, as passes write two buffers in turn. One count serves a whole mesh, so the reach is shorter where it is finer
-  than on average and longer where it is coarser. Vertices split along a seam do not change the step, but a pass has to
-  take those at one position as one, or the seam opens. Nothing smooths a skin yet: this is for the pass that will.
+- `objects/RigSmoothing.h` (engine-independent, same check) works out at load what smoothing makes of a posed mesh. A
+  `SmoothingMesh` takes the vertices at one position, but for rounding, that follow the same joints alike as one point,
+  so a seam does not open and touching lips do, and has each point's neighbors. Smoothing is passes that move each point
+  to the mean of its neighbors, which spreads a bend by the root mean square of the edges' lengths
+  (`measureSmoothingStep`) times the square root of the passes, so one count for all meshes would smooth a coarse one
+  too far and a fine one too little. `countSmoothingPasses` takes the distance instead. One count serves a whole mesh,
+  so the reach is shorter where it is finer than on average and longer where it is coarser.
+- No pose runs a pass: each is a sum, so `makeSmoothedSkin` runs them once on the mesh at rest, for every joint by
+  itself, and a smoothed point is a sum over the few joints near it. Most vertices have one joint near and stay as they
+  are. What the passes take from the shape at rest is an offset, to be turned with the point's joints. Nothing draws a
+  smoothed skin yet.
 - A skin that is kept whole also has the file's shape keys (`RigSkin::shapes`, read by `objects/RigShapeReader.h`): each
   morph target of each mesh, with its name, its mesh's node and its weight at rest. Every vertex has a range of
   `ShapeDelta`s, only of the shapes that move it, so a face's shapes cost the vertices of the face. `shapeVertex`
