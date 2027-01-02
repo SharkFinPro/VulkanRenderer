@@ -1,5 +1,5 @@
 // The checks of how often a mesh is smoothed: a bump on sheets of different fineness, smoothed as often as asked for,
-// spreads as far on each
+// spreads as far on each, and of what smoothing knows of a mesh
 #include "RigChecks.h"
 #include "source/components/assets/objects/RigSmoothing.h"
 #include <glm/geometric.hpp>
@@ -61,40 +61,25 @@ namespace {
     return split;
   }
 
-  std::vector<double> smoothOnce(const Sheet& sheet,
-                                 const std::vector<double>& heights)
+  vke::SmoothingMesh makeMesh(const Sheet& sheet)
   {
-    std::vector<double> sums(heights.size());
-    std::vector<uint32_t> counts(heights.size());
+    return vke::makeSmoothingMesh(sheet.vertices, sheet.indices);
+  }
 
-    for (size_t i = 0; i < sheet.indices.size(); ++i)
-    {
-      const size_t first = i - i % 3;
-      const uint32_t vertex = sheet.indices[i];
-      sums[vertex] += heights[sheet.indices[first + (i + 1) % 3]] + heights[sheet.indices[first + (i + 2) % 3]];
-      counts[vertex] += 2;
-    }
-
-    for (size_t i = 0; i < sums.size(); ++i)
-    {
-      sums[i] /= counts[i];
-    }
-
-    return sums;
+  float measureStep(const Sheet& sheet)
+  {
+    return vke::measureSmoothingStep(makeMesh(sheet), sheet.vertices);
   }
 
   // How far from the middle a bump there is after the passes, as a root mean square
   double spreadBump(const Sheet& sheet,
                     const uint32_t passes)
   {
+    const vke::SmoothingMesh mesh = makeMesh(sheet);
     const size_t middle = sheet.vertices.size() / 2;
-    std::vector<double> heights(sheet.vertices.size());
-    heights[middle] = 1.0;
-
-    for (uint32_t pass = 0; pass < passes; ++pass)
-    {
-      heights = smoothOnce(sheet, heights);
-    }
+    std::vector<glm::vec3> heights(sheet.vertices.size(), glm::vec3(0.0f));
+    heights[middle].z = 1.0f;
+    heights = vke::smoothPoints(mesh, heights, passes);
 
     double sum = 0.0;
     double total = 0.0;
@@ -102,8 +87,8 @@ namespace {
     for (size_t i = 0; i < heights.size(); ++i)
     {
       const double distance = glm::length(sheet.vertices[i].pos - sheet.vertices[middle].pos);
-      sum += heights[i] * distance * distance;
-      total += heights[i];
+      sum += heights[i].z * distance * distance;
+      total += heights[i].z;
     }
 
     return std::sqrt(sum / total);
@@ -119,7 +104,7 @@ namespace {
     {
       // Wide enough that next to nothing of the bump gets to an edge. An even count, for a vertex in the middle.
       const Sheet sheet = makeSheet(2 * static_cast<uint32_t>(std::lround(4.0f * reach / spacing)), spacing);
-      const float step = vke::measureSmoothingStep(sheet.vertices, sheet.indices);
+      const float step = measureStep(sheet);
       const uint32_t passes = vke::countSmoothingPasses(step, reach);
       const double spread = spreadBump(sheet, passes);
       const std::string name = "smoothing at " + std::to_string(spacing);
@@ -144,32 +129,110 @@ namespace {
   void checkStep()
   {
     const Sheet sheet = makeSheet(4, 3.0f);
-    const float step = vke::measureSmoothingStep(sheet.vertices, sheet.indices);
+    const float step = measureStep(sheet);
     const auto isStep = [step](const Sheet& other) {
-      return std::abs(vke::measureSmoothingStep(other.vertices, other.indices) - step) < 1e-4f;
+      return std::abs(measureStep(other) - step) < 1e-4f;
     };
 
-    // Sides of 9, 9 and 18 squared
-    check(std::abs(step - std::sqrt(12.0f)) < 1e-4f, "smoothing step: the root mean square of the edges");
+    // Of 16 squares: 40 sides of 9 squared, 16 diagonals of 18
+    check(std::abs(step - std::sqrt((40.0f * 9.0f + 16.0f * 18.0f) / 56.0f)) < 1e-4f,
+          "smoothing step: the root mean square of the edges");
     check(isStep(splitSheet(sheet)), "smoothing step: splitting vertices does not change it");
+    check(measureStep({ .vertices = sheet.vertices, .indices = {} }) == 0.0f, "smoothing step: 0 without triangles");
+  }
 
+  void checkOddTriangles()
+  {
+    const Sheet sheet = makeSheet(4, 3.0f);
+    const auto added = static_cast<uint32_t>(sheet.vertices.size());
     Sheet odd = sheet;
-    const auto added = static_cast<uint32_t>(odd.vertices.size());
     odd.vertices.push_back({ .pos = glm::vec3(std::numeric_limits<float>::quiet_NaN()) });
     odd.vertices.push_back({ .pos = glm::vec3(std::numeric_limits<float>::infinity(), 0.0f, 0.0f) });
-    odd.indices.insert(odd.indices.end(), { 0, 0, 0, added, added, added, 0, 0, added + 1 });
-    check(isStep(odd), "smoothing step: edges without length or place do not count");
+    odd.indices.insert(odd.indices.end(), { 0, 0, 1, added, added, added, 0, 1, added, 0, 1, added + 1 });
 
-    check(vke::measureSmoothingStep(sheet.vertices, {}) == 0.0f, "smoothing step: 0 without triangles");
+    const vke::SmoothingMesh plain = makeMesh(sheet);
+    const vke::SmoothingMesh mesh = makeMesh(odd);
+    check(mesh.vertices.size() == plain.vertices.size() + 2 && mesh.neighbors == plain.neighbors &&
+          mesh.corners.size() == plain.corners.size(), "smoothing mesh: triangles without area or place are left out");
+
+    const std::vector<vke::SmoothingRest> rest = vke::measureSmoothingRest(mesh, odd.vertices, 4);
+    check(std::ranges::all_of(rest, [](const vke::SmoothingRest& point) {
+      return std::isfinite(glm::length(point.offset)) && std::isfinite(glm::length(point.normal));
+    }), "smoothing rest: finite beside points that are not");
+    check(rest[added].offset == glm::vec3(0.0f) && rest[added].normal == glm::vec3(0.0f),
+          "smoothing rest: nothing for a point without neighbors");
 
     const std::vector<uint32_t> partial { 0, 1 };
     const std::vector<uint32_t> outside { 0, 1, added };
-    check(throwsError<std::invalid_argument>([&] {
-      (void)vke::measureSmoothingStep(sheet.vertices, partial);
-    }, "whole triangles"), "smoothing step: refuses part of a triangle");
-    check(throwsError<std::invalid_argument>([&] {
-      (void)vke::measureSmoothingStep(sheet.vertices, outside);
-    }, "no vertex"), "smoothing step: refuses an index past the vertices");
+    check(throwsError<std::invalid_argument>([&] { (void)vke::makeSmoothingMesh(sheet.vertices, partial); },
+                                             "whole triangles"), "smoothing mesh: refuses part of a triangle");
+    check(throwsError<std::invalid_argument>([&] { (void)vke::makeSmoothingMesh(sheet.vertices, outside); },
+                                             "no vertex"), "smoothing mesh: refuses an index past the vertices");
+  }
+
+  void checkMesh()
+  {
+    // Two triangles, the second of which has copies of the first one's vertices, one at -0 instead of 0
+    const Sheet pair {
+      .vertices = { { .pos = { 0.0f, 0.0f, 0.0f } }, { .pos = { 1.0f, 0.0f, 0.0f } }, { .pos = { 1.0f, 1.0f, 0.0f } },
+                    { .pos = { -0.0f, 0.0f, 0.0f } }, { .pos = { 1.0f, 1.0f, 0.0f } }, { .pos = { 0.0f, 1.0f, 0.0f } } },
+      .indices = { 0, 1, 2, 3, 4, 5 }
+    };
+    const vke::SmoothingMesh mesh = makeMesh(pair);
+
+    check(mesh.points == std::vector<uint32_t> { 0, 1, 2, 0, 2, 3 }, "smoothing mesh: a point for each position");
+    check(mesh.vertices == std::vector<uint32_t> { 0, 1, 2, 5 }, "smoothing mesh: the first vertex of each");
+    check(mesh.firstNeighbors == std::vector<uint32_t> { 0, 3, 5, 8, 10 } &&
+          mesh.neighbors == std::vector<uint32_t> { 1, 2, 3, 0, 2, 0, 1, 3, 0, 2 },
+          "smoothing mesh: each neighbor once, across the seam too");
+    check(mesh.firstCorners == std::vector<uint32_t> { 0, 2, 3, 5, 6 }, "smoothing mesh: the triangles around a point");
+    check(mesh.corners[0].next == 1 && mesh.corners[0].last == 2 && mesh.corners[5].next == 0 &&
+          mesh.corners[5].last == 2, "smoothing mesh: corners in the triangle's order");
+  }
+
+  // A sheet with a ridge, so that smoothing takes something from it
+  Sheet makeRidge()
+  {
+    Sheet sheet = makeSheet(12, 1.0f);
+
+    for (vke::Vertex& vertex : sheet.vertices)
+    {
+      vertex.pos.z = 3.0f - std::abs(vertex.pos.x - 6.0f);
+    }
+
+    return sheet;
+  }
+
+  void checkRest()
+  {
+    constexpr uint32_t passes = 6;
+    const Sheet sheet = makeRidge();
+    const Sheet split = splitSheet(sheet);
+    const vke::SmoothingMesh mesh = makeMesh(split);
+    const std::vector<vke::SmoothingRest> rest = vke::measureSmoothingRest(mesh, split.vertices, passes);
+
+    std::vector<glm::vec3> positions;
+    for (const uint32_t vertex : mesh.vertices) positions.push_back(split.vertices[vertex].pos);
+    const std::vector<glm::vec3> smoothed = vke::smoothPoints(mesh, positions, passes);
+
+    bool restored = true;
+    float most = 0.0f;
+
+    for (size_t i = 0; i < rest.size(); ++i)
+    {
+      restored = restored && isNear(smoothed[i] + rest[i].offset, positions[i]);
+      most = std::max(most, glm::length(rest[i].offset));
+    }
+
+    check(rest.size() == sheet.vertices.size(), "smoothing rest: one for each point of a split sheet");
+    check(restored && most > 0.5f, "smoothing rest: puts back what the passes take");
+
+    // In the middle of the slope up to the ridge
+    const size_t slope = mesh.points[static_cast<size_t>(std::ranges::find(split.vertices, glm::vec3(3.0f, 6.0f, 0.0f),
+                                                                           &vke::Vertex::pos) -
+                                                         split.vertices.begin())];
+    check(isNear(rest[slope].normal, glm::normalize(glm::vec3(-1.0f, 0.0f, 1.0f))),
+          "smoothing rest: the normal of the triangles around a point");
   }
 
   void checkPasses()
@@ -224,7 +287,10 @@ namespace rigTest {
   void checkSmoothing()
   {
     checkReach();
+    checkMesh();
     checkStep();
+    checkOddTriangles();
+    checkRest();
     checkPasses();
   }
 
