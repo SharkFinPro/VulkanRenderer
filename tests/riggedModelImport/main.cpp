@@ -228,6 +228,7 @@ int main()
     checkPoses();
     checkBlends();
     checkRests();
+    checkShapes(directory);
     checkSkins();
     checkSkinShader();
     checkSkinFiles(directory);

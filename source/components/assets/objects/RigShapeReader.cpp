@@ -66,11 +66,12 @@ namespace vke {
                                      const size_t weight,
                                      const double tick)
     {
-      const aiMeshMorphKey* end = channel.mKeys + channel.mNumKeys;
-      const aiMeshMorphKey* after = std::upper_bound(channel.mKeys, end, tick,
+      const aiMeshMorphKey* begin = channel.mKeys;
+      const aiMeshMorphKey* end = begin + channel.mNumKeys;
+      const aiMeshMorphKey* after = std::upper_bound(begin, end, tick,
         [](const double time, const aiMeshMorphKey& key) { return time < key.mTime; });
 
-      if (after == channel.mKeys || after == end)
+      if (after == begin || after == end)
       {
         const aiMeshMorphKey& key = after == end ? *(end - 1) : *after;
 
