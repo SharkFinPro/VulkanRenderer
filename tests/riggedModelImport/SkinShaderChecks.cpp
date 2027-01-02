@@ -1,5 +1,6 @@
 // The checks of the skinning shader's math (Skinning.glsl and SkinShapes.glsl, compiled here as C++) against skinVertex
-// and shapeVertex, which the other checks hold to blends worked out one by one, and of how the motion gets from it to the passes that read it
+// and shapeVertex, which the other checks hold to blends worked out one by one, and of how the motion gets from it to
+// the passes that read it
 #include "RigChecks.h"
 #include "source/components/assets/objects/RigShapes.h"
 #include "source/components/assets/objects/RigSkin.h"
