@@ -3,14 +3,14 @@
 //
 // --count N          figures, 200 unless given
 // --moving N         only so many walk, the others hold the pose they began in
-// --bones N          of a figure, 19 unless given and at most 256; all of them move vertices
+// --bones N          of a figure, 19 unless given and at most 256; all of up to 239 move vertices
 // --raster           draws without ray tracing
 // --forward          shades the view forward instead of deferred
 // --close            looks at the nearest figures from near
 // --script           walks by the frame number instead of the time
 // --debug-view NAME  shows an internal image, such as velocity
 // --frames N         runs N frames (at least 360) without waiting for the display, prints CPU and GPU times and exits
-// --budget MS        with --frames, fails when skinning and refitting BLASes take the GPU longer on average
+// --budget MS        above 0 and with --frames, fails when skinning and refitting BLASes take the GPU longer on average
 #include "Character.h"
 #include "CrowdReport.h"
 #include "Walk.h"
@@ -101,15 +101,43 @@ namespace {
     return parseShadingFlag(flag, options.shading);
   }
 
+  // Refuses what std::stoul would wrap around or read only the start of
+  size_t parseCount(const std::string_view flag,
+                    const std::string& value)
+  {
+    constexpr size_t most = 1'000'000;
+
+    if (value.empty() || value.size() > 7 || value.find_first_not_of("0123456789") != std::string::npos ||
+        std::stoul(value) > most)
+    {
+      throw std::invalid_argument(std::string(flag) + " takes a whole number up to " + std::to_string(most));
+    }
+
+    return std::stoul(value);
+  }
+
+  double parseBudget(const std::string& value)
+  {
+    size_t read = 0;
+    const double budget = std::stod(value, &read);
+
+    if (read != value.size() || !std::isfinite(budget) || budget <= 0.0)
+    {
+      throw std::invalid_argument("--budget takes milliseconds above 0");
+    }
+
+    return budget;
+  }
+
   void parseValue(const std::string_view flag,
                   const std::string& value,
                   Options& options)
   {
-    if (flag == "--count") options.count = std::stoul(value);
-    else if (flag == "--moving") options.moving = std::stoul(value);
-    else if (flag == "--bones") options.bones = std::stoul(value);
-    else if (flag == "--frames") options.frames = static_cast<uint32_t>(std::stoul(value));
-    else if (flag == "--budget") options.budget = std::stod(value);
+    if (flag == "--count") options.count = parseCount(flag, value);
+    else if (flag == "--moving") options.moving = parseCount(flag, value);
+    else if (flag == "--bones") options.bones = parseCount(flag, value);
+    else if (flag == "--frames") options.frames = static_cast<uint32_t>(parseCount(flag, value));
+    else if (flag == "--budget") options.budget = parseBudget(value);
     else if (flag == "--debug-view") options.debugView = parseDebugView(value);
     else throw std::invalid_argument("unknown option " + std::string(flag));
   }
@@ -138,6 +166,11 @@ namespace {
     if (options.frames != 0 && options.frames < minimumFrames)
     {
       throw std::invalid_argument("--frames takes at least " + std::to_string(minimumFrames));
+    }
+
+    if (options.budget > 0.0 && options.frames == 0)
+    {
+      throw std::invalid_argument("--budget needs --frames");
     }
 
     if (options.count == 0)
@@ -322,7 +355,7 @@ namespace {
       report.record(renderer, posing);
     }
 
-    return options.frames == 0 || report.print(options.budget);
+    return options.frames == 0 || report.print(options.budget, options.moving > 0);
   }
 
 } // namespace

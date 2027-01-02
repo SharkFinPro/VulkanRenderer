@@ -32,8 +32,14 @@ public:
     ++m_counted;
     m_posing.add(posingMilliseconds);
     m_cpu.add(statistics.cpu.workMilliseconds());
+
+    if (statistics.gpu.spans.empty())
+    {
+      return;
+    }
+
+    ++m_timed;
     m_gpu.add(statistics.gpu.frameMilliseconds);
-    m_timed += statistics.gpu.spans.empty() ? 0u : 1u;
 
     double following = 0.0;
 
@@ -48,28 +54,29 @@ public:
   }
 
   // False when too few frames were counted or, with a budget above 0, following the poses took more of the GPU's
-  // milliseconds on average or was not timed
-  [[nodiscard]] bool print(const double budget) const
+  // milliseconds on average or was not timed though figures walk
+  [[nodiscard]] bool print(const double budget,
+                           const bool walking) const
   {
     std::cout << "counted " << m_counted << " frames after frame " << s_warmupFrames
               << ", milliseconds on average and at most\n" << std::fixed << std::setprecision(3);
 
-    printTime("CPU: posing in the app", m_posing);
-    printTime("CPU: all work of a frame", m_cpu);
-    printTime("GPU: frame", m_gpu);
+    printTime("CPU: posing in the app", m_posing, m_counted);
+    printTime("CPU: all work of a frame", m_cpu, m_counted);
+    printTime("GPU: frame", m_gpu, m_timed);
 
     for (const Pass& pass : m_passes)
     {
       if (pass.time.most > 0.0)
       {
-        printTime(pass.name, pass.time);
+        printTime(pass.name, pass.time, m_timed);
       }
     }
 
-    printTime("GPU: following the poses", m_following);
+    printTime("GPU: following the poses", m_following, m_timed);
 
     const bool enough = m_counted >= s_minimumCounted;
-    const bool within = budget <= 0.0 || (m_timed > 0 && average(m_following) <= budget);
+    const bool within = budget <= 0.0 || (hasFollowed(walking) && average(m_following, m_timed) <= budget);
 
     std::cout << (enough ? "" : "FAIL: too few frames were counted\n")
               << (within ? "" : "FAIL: following the poses is over the budget or has no GPU times\n");
@@ -110,15 +117,30 @@ private:
     return duration;
   }
 
-  [[nodiscard]] double average(const Time& time) const
+  // Whether enough frames were timed, and in them what follows the poses of walking figures
+  [[nodiscard]] bool hasFollowed(const bool walking) const
   {
-    return m_counted == 0 ? 0.0 : time.total / static_cast<double>(m_counted);
+    const auto wasTimed = [this](const std::string_view name) {
+      return std::ranges::any_of(m_passes, [name](const Pass& pass) {
+        return pass.name == name && pass.time.most > 0.0;
+      });
+    };
+    const bool traced = wasTimed("Acceleration structures");
+
+    return m_timed >= s_minimumCounted && (!walking || (wasTimed("Skinning") && (!traced || wasTimed("Skinned BLAS"))));
   }
 
-  void printTime(const std::string_view name,
-                 const Time& time) const
+  [[nodiscard]] static double average(const Time& time,
+                                      const uint64_t frames)
   {
-    std::cout << "  " << std::left << std::setw(28) << name << std::right << std::setw(9) << average(time)
+    return frames == 0 ? 0.0 : time.total / static_cast<double>(frames);
+  }
+
+  static void printTime(const std::string_view name,
+                        const Time& time,
+                        const uint64_t frames)
+  {
+    std::cout << "  " << std::left << std::setw(28) << name << std::right << std::setw(9) << average(time, frames)
               << std::setw(9) << time.most << '\n';
   }
 
