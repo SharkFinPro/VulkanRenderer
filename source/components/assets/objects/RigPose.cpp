@@ -1,4 +1,5 @@
 #include "RigPose.h"
+#include "RigMatrix.h"
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -6,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -101,6 +103,46 @@ namespace {
     }
   }
 
+  void requireJoints(const std::span<const vke::SkinJoint> joints,
+                     const size_t boneCount,
+                     const char* call)
+  {
+    for (const vke::SkinJoint& joint : joints)
+    {
+      if (joint.bone >= boneCount)
+      {
+        refuse(call, "a joint's bone is out of range");
+      }
+
+      if (!vke::isFiniteMatrix(joint.inverseBind))
+      {
+        refuse(call, "a joint's inverse bind matrix is not finite");
+      }
+    }
+  }
+
+  void requireSkinVertices(const vke::RigSkin& skin,
+                           const char* call)
+  {
+    for (const vke::SkinVertex& vertex : skin.vertices)
+    {
+      for (size_t i = 0; i < vke::s_skinInfluences; ++i)
+      {
+        // The shader reads the matrix of each, whatever its weight
+        if (vertex.joints[i] >= skin.joints.size())
+        {
+          refuse(call, "a vertex names a joint the skin does not have");
+        }
+
+        // It would be culled wherever it is
+        if (vertex.weights[i] > 0 && skin.joints[vertex.joints[i]].bounds.isEmpty())
+        {
+          refuse(call, "a joint has no bounds around the vertices it moves");
+        }
+      }
+    }
+  }
+
   void requireSkin(const vke::RigSkin& skin,
                    const size_t boneCount,
                    const char* call)
@@ -117,19 +159,8 @@ namespace {
 
     vke::requireTriangles(skin.geometry->vertices, skin.geometry->indices, call);
 
-    if (std::ranges::any_of(skin.joints, [boneCount](const vke::SkinJoint& joint) { return joint.bone >= boneCount; }))
-    {
-      refuse(call, "a joint's bone is out of range");
-    }
-
-    // The shader reads the matrix of each, whatever its weight
-    for (const vke::SkinVertex& vertex : skin.vertices)
-    {
-      if (std::ranges::any_of(vertex.joints, [&skin](const uint16_t joint) { return joint >= skin.joints.size(); }))
-      {
-        refuse(call, "a vertex names a joint the skin does not have");
-      }
-    }
+    requireJoints(skin.joints, boneCount, call);
+    requireSkinVertices(skin, call);
   }
 
   // Through the origin, with the triangles turned around so that they still face along their normals

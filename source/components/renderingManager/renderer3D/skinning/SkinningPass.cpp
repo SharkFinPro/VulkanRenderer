@@ -37,23 +37,28 @@ namespace vke {
                             const std::span<const std::shared_ptr<RiggedObject>> rigs,
                             const uint32_t currentFrame)
   {
-    const size_t jointCount = collectChanged(rigs);
+    const size_t jointCount = countOutdatedJoints(rigs);
 
-    if (m_changed.empty())
+    if (jointCount == 0)
     {
       return;
     }
 
-    const GpuProfileScope scope(commandBuffer, "Skinning");
-
+    // May run out of memory, and then the rigs are still to be skinned
     JointMatrices& matrices = m_jointMatrices[currentFrame];
     reserve(matrices, jointCount);
+
+    collectChanged(rigs);
+
+    const GpuProfileScope scope(commandBuffer, "Skinning");
 
     // Each rig has one set of vertices for all frames in flight: what earlier ones drew of them is done on this queue
     // before they are written again
     recordBarrier(commandBuffer, {
-      .srcStageMask = vk::PipelineStageFlagBits2::eVertexInput,
-      .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader
+      .srcStageMask = vk::PipelineStageFlagBits2::eVertexInput | vk::PipelineStageFlagBits2::eComputeShader,
+      .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+      .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+      .dstAccessMask = vk::AccessFlagBits2::eShaderStorageWrite
     });
 
     skinChanged(commandBuffer, pipeline, matrices);
@@ -66,21 +71,29 @@ namespace vke {
     });
   }
 
-  size_t SkinningPass::collectChanged(const std::span<const std::shared_ptr<RiggedObject>> rigs)
+  size_t SkinningPass::countOutdatedJoints(const std::span<const std::shared_ptr<RiggedObject>> rigs)
+  {
+    size_t count = 0;
+
+    for (const std::shared_ptr<RiggedObject>& rig : rigs)
+    {
+      count += rig->m_skinOutdated ? rig->m_skin->getJoints().size() : 0;
+    }
+
+    return count;
+  }
+
+  void SkinningPass::collectChanged(const std::span<const std::shared_ptr<RiggedObject>> rigs)
   {
     m_changed.clear();
-    size_t jointCount = 0;
 
     for (const std::shared_ptr<RiggedObject>& rig : rigs)
     {
       if (std::exchange(rig->m_skinOutdated, false))
       {
         m_changed.push_back(rig.get());
-        jointCount += rig->m_skin->getJoints().size();
       }
     }
-
-    return jointCount;
   }
 
   void SkinningPass::skinChanged(const CommandBuffer& commandBuffer,

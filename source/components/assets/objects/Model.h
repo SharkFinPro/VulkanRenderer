@@ -91,7 +91,7 @@ namespace vke {
 
     // A copy of a skinned mesh to be posed: the skin's triangles over vertices of its own, which hold nothing until the
     // skinning pass wrote them. Its bounds are what setBounds last said. It has no coarser levels, its geometry is the
-    // skin's at rest, and rays pass it, as it has no acceleration structure.
+    // skin's at rest, and rays pass it, as it has no acceleration structure: a traced view may not show it.
     Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
           std::shared_ptr<const SkinGeometry> skin);
 

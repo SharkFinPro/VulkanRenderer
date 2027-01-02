@@ -43,8 +43,11 @@ namespace vke {
     // Those to skin this frame, each once
     std::vector<RiggedObject*> m_changed;
 
-    // Lists the rigs that are not in their pose and returns how many joints they have
-    [[nodiscard]] size_t collectChanged(std::span<const std::shared_ptr<RiggedObject>> rigs);
+    // How many joints the rigs that are not in their pose have at most
+    [[nodiscard]] static size_t countOutdatedJoints(std::span<const std::shared_ptr<RiggedObject>> rigs);
+
+    // Lists the rigs that are not in their pose, which they then count as
+    void collectChanged(std::span<const std::shared_ptr<RiggedObject>> rigs);
 
     void reserve(JointMatrices& matrices,
                  size_t count) const;

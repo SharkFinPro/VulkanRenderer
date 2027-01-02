@@ -819,8 +819,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   report one that is missing.
 - The shader takes buffers by device address, which every Vulkan 1.3 device supports, so it needs no descriptor sets.
   `Skinning.glsl` is its math, which the `riggedModelImport` check holds to `skinVertex`.
-- The velocity buffer has the motion of the object but not of its pose. Rays pass a skinned mesh: a traced view shows
-  one where the G-buffer finds its first surfaces, without its shadow or reflection.
+- The velocity buffer has the motion of the object but not of its pose. Rays pass a skinned mesh, as it has no BLAS:
+  a traced view shows one only while the G-buffer finds its first surfaces ([when](#ray-query-shading)), without its
+  shadow or reflection, and otherwise not at all.
 
 ## Texture transform
 
