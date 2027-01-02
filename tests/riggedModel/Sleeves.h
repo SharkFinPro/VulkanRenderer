@@ -25,6 +25,9 @@
 constexpr uint32_t s_sleeveSides = 24;
 constexpr uint32_t s_sleeveRings = 48;
 
+// RigSkin::smoothingReach for tubes of this size
+constexpr float s_sleeveSmoothing = 0.15f;
+
 inline uint32_t sleeveBone(const vke::RiggedModelFile& file,
                            const std::string_view name)
 {
@@ -36,13 +39,25 @@ inline uint32_t sleeveBone(const vke::RiggedModelFile& file,
   throw std::runtime_error("the rig has no such bone");
 }
 
+// With so much of the second joint, and the rest of the first
+inline vke::SkinVertex blendSleeve(const std::array<uint16_t, 2> joints,
+                                   const float second)
+{
+  std::vector<vke::SkinInfluence> influences;
+  if (second < 1.0f) influences.push_back({ .joint = joints[0], .weight = 1.0f - second });
+  if (second > 0.0f) influences.push_back({ .joint = joints[1], .weight = second });
+
+  return vke::packSkinVertex(influences);
+}
+
 // A tube along x from the first joint's bone, as long as both bones. It bends from the first joint to the second around
-// its middle, or follows the first alone where they are one.
+// its middle, from one ring to the next if hard, or follows the first alone where they are one.
 inline void appendSleeve(vke::RigSkin& skin,
                          vke::ModelGeometry& geometry,
                          const glm::mat4& placement,
                          const std::array<uint16_t, 2> joints,
-                         const float length)
+                         const float length,
+                         const bool hard)
 {
   const auto first = static_cast<uint32_t>(geometry.vertices.size());
   const bool mirrored = glm::determinant(glm::mat3(placement)) < 0.0f;
@@ -50,7 +65,8 @@ inline void appendSleeve(vke::RigSkin& skin,
   for (uint32_t ring = 0; ring <= s_sleeveRings; ++ring)
   {
     const float along = length * static_cast<float>(ring) / static_cast<float>(s_sleeveRings);
-    const float second = joints[0] == joints[1] ? 0.0f : glm::smoothstep(0.35f, 0.65f, along / length);
+    const float second = joints[0] == joints[1] ? 0.0f : hard ? (along > 0.5f * length ? 1.0f : 0.0f)
+                         : glm::smoothstep(0.35f, 0.65f, along / length);
 
     for (uint32_t side = 0; side <= s_sleeveSides; ++side)
     {
@@ -64,10 +80,7 @@ inline void appendSleeve(vke::RigSkin& skin,
         .texCoord = { along, static_cast<float>(side) / static_cast<float>(s_sleeveSides) }
       });
 
-      std::vector<vke::SkinInfluence> influences;
-      if (second < 1.0f) influences.push_back({ .joint = joints[0], .weight = 1.0f - second });
-      if (second > 0.0f) influences.push_back({ .joint = joints[1], .weight = second });
-      skin.vertices.push_back(vke::packSkinVertex(influences));
+      skin.vertices.push_back(blendSleeve(joints, second));
     }
   }
 
@@ -141,7 +154,8 @@ inline void addSwellings(vke::RigSkin& skin,
 }
 
 // Gives the file tubes in the place of its arms, and keeps the body a rigid part
-inline void wearSleeves(vke::RiggedModelFile& file)
+inline void wearSleeves(vke::RiggedModelFile& file,
+                        const bool hard)
 {
   const auto rest = vke::resolveRestPose(file.bones);
   const std::array bones { sleeveBone(file, "upperArm"), sleeveBone(file, "forearm"), sleeveBone(file, "mirroredArm") };
@@ -154,8 +168,8 @@ inline void wearSleeves(vke::RiggedModelFile& file)
     skin.joints.push_back({ .bone = bone, .inverseBind = glm::inverse(vke::toMatrix(rest[bone])), .bounds = {} });
   }
 
-  appendSleeve(skin, geometry, vke::toMatrix(rest[bones[0]]), { 0, 1 }, 2.0f);
-  appendSleeve(skin, geometry, vke::toMatrix(rest[bones[2]]), { 2, 2 }, 1.0f);
+  appendSleeve(skin, geometry, vke::toMatrix(rest[bones[0]]), { 0, 1 }, 2.0f, hard);
+  appendSleeve(skin, geometry, vke::toMatrix(rest[bones[2]]), { 2, 2 }, 1.0f, hard);
   addSwellings(skin, geometry, vke::toMatrix(rest[bones[0]]));
 
   for (size_t i = 0; i < geometry.vertices.size(); ++i)

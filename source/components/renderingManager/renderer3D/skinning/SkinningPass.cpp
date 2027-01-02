@@ -165,6 +165,7 @@ namespace vke {
     for (const auto [rig, moved] : m_changed)
     {
       const SkinGeometry& skin = *rig->m_skin;
+      const SkinSmoothing& smoothing = skin.getSmoothing();
       const std::span<const float> weights = rig->m_shapeWeights;
       const size_t jointCount = skin.getJoints().size();
       const bool shaped = skin.getShapeDeltasAddress() != 0 &&
@@ -183,7 +184,11 @@ namespace vke {
         .shapeWeights = inputs.address + (first + jointCount) * sizeof(glm::mat4),
         .vertexCount = skin.getVertexCount(),
         .moved = moved ? vk::True : vk::False,
-        .shaped = shaped ? vk::True : vk::False
+        .shaped = shaped ? vk::True : vk::False,
+        .smoothed = rig->m_smoothed && smoothing.isSmoothed ? vk::True : vk::False,
+        .smoothedVertices = smoothing.vertices,
+        .smoothedPoints = smoothing.points,
+        .smoothedParts = smoothing.parts
       });
 
       first += countMatrices(*rig);

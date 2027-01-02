@@ -158,6 +158,11 @@ namespace {
       refuse(call, "the skin has too many vertices");
     }
 
+    if (!std::isfinite(skin.smoothingReach) || skin.smoothingReach < 0.0f)
+    {
+      refuse(call, "the skin's smoothing reach is negative or not finite");
+    }
+
     vke::requireTriangles(skin.geometry->vertices, skin.geometry->indices, call);
 
     requireJoints(skin.joints, boneCount, call);

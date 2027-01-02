@@ -232,6 +232,7 @@ int main()
     checkSkins();
     checkSkinShader();
     checkSmoothing();
+    checkSmoothingShader();
     checkSkinFiles(directory);
   }
   catch (const std::exception& e)

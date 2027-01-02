@@ -6,6 +6,7 @@
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/logicalDevice/PooledMemory.h"
 #include <vulkan/vulkan_raii.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -14,6 +15,18 @@
 namespace vke {
 
   class LogicalDevice;
+
+  // The smoothed skin of a mesh (RigSmoothing.h)
+  struct SkinSmoothing {
+    bool isSmoothed = false;
+    // Of the arrays of its SmoothedSkin
+    vk::DeviceAddress vertices = 0;
+    vk::DeviceAddress points = 0;
+    vk::DeviceAddress parts = 0;
+    // What of it measureSmoothingMargin takes
+    float largestOffset = 0.0f;
+    std::vector<float> shapeLengths;
+  };
 
   // What every posed copy of a rig's skinned mesh is made from: its vertices at rest, which shape keys and joints move
   // them and its triangles. Nothing changes after it was made. Each Model made of it has its own vertices, which the
@@ -50,6 +63,8 @@ namespace vke {
 
     [[nodiscard]] vk::DeviceAddress getShapeDeltasAddress() const;
 
+    [[nodiscard]] const SkinSmoothing& getSmoothing() const;
+
     // Of the triangles, for acceleration structures and hit shaders; 0 when ray tracing is unsupported
     [[nodiscard]] vk::DeviceAddress getIndexAddress() const;
 
@@ -72,6 +87,8 @@ namespace vke {
       vk::raii::Buffer deltas = nullptr;
       PooledMemory indexMemory;
       vk::raii::Buffer indices = nullptr;
+      PooledMemory smoothingMemory;
+      vk::raii::Buffer smoothing = nullptr;
       vk::DeviceAddress restAddress = 0;
       vk::DeviceAddress influencesAddress = 0;
       vk::DeviceAddress firstDeltasAddress = 0;
@@ -82,9 +99,14 @@ namespace vke {
     RigSkin m_skin;
     GpuBuffers m_buffers;
     RefitBlasSizes m_blasSizes;
+    SkinSmoothing m_smoothing;
+    // The arrays of the smoothing buffer one after another, until they are uploaded
+    std::vector<std::byte> m_smoothingBytes;
     int64_t m_countedBytes = 0;
 
     void createBuffers();
+
+    void createSmoothing();
 
     void upload(vk::CommandPool commandPool) const;
   };

@@ -118,6 +118,11 @@ namespace vke {
     AABB bounds;
     // UvDensity.h
     float uvDensitySquared = 0.0f;
+    // How far to spread the bends of a pose over the surface, in the geometry's units, for whoever loads the file to
+    // set: s_smoothingReach (RigSmoothing.h) suits a figure of human size in meters. It softens joints whose weights
+    // change abruptly and keeps twisted limbs round, but thins a bend whose weights are smooth already. It makes loading
+    // slower and posing hardly. 0 for none.
+    float smoothingReach = 0.0f;
   };
 
   enum class SkinnedMeshes : uint8_t {

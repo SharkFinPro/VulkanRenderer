@@ -1,6 +1,8 @@
 #include "RigSmoothing.h"
 #include <glm/geometric.hpp>
+#include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -466,6 +468,46 @@ namespace vke {
     const double pairs = std::min(std::round(steps * steps / 2.0), s_maxSmoothingPasses / 2.0);
 
     return 2 * static_cast<uint32_t>(pairs);
+  }
+
+  void growJointBounds(const std::span<const SmoothedPart> parts,
+                       const std::span<SkinJoint> joints)
+  {
+    for (const SmoothedPart& part : parts)
+    {
+      if (part.weight > 0)
+      {
+        const float weight = static_cast<float>(part.weight) / static_cast<float>(s_skinWeightOne);
+        SkinJoint& joint = joints[part.joint];
+        joint.bounds.expand(glm::vec3(joint.inverseBind * glm::vec4(part.position / weight, 1.0f)));
+      }
+    }
+  }
+
+  float measureSmoothingMargin(const std::span<const SkinJoint> joints,
+                               const std::span<const BoneTransform> modelSpace,
+                               const float largestOffset,
+                               const std::span<const float> shapeLengths,
+                               const std::span<const float> shapeWeights)
+  {
+    float length = largestOffset;
+
+    for (size_t i = 0; i < shapeLengths.size(); ++i)
+    {
+      length += shapeLengths[i] * std::abs(shapeWeights[i]);
+    }
+
+    float scale = 0.0f;
+
+    for (const SkinJoint& joint : joints)
+    {
+      const glm::mat3 inverseBind(joint.inverseBind);
+      const float bindScale = std::max({ glm::length(inverseBind[0]), glm::length(inverseBind[1]),
+                                         glm::length(inverseBind[2]) });
+      scale = std::max(scale, bindScale * std::abs(modelSpace[joint.bone].scale));
+    }
+
+    return length * scale;
   }
 
   SmoothedSkin makeSmoothedSkin(const SmoothingMesh& mesh,

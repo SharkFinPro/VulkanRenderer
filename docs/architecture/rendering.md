@@ -824,6 +824,12 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   vertex adds up its own range of deltas, so what they cost is how many deltas the mesh has, whichever weights are not
   0. A rig whose weights are all 0 skips them. On a GeForce RTX 3070 Ti, 50 shapes that each move 450 vertices add 0.2 ms
   to skinning 200 characters. New weights count as a new pose for all that follows.
+- A rig whose skin was loaded with a `smoothingReach` is smoothed in the same dispatch (`SmoothingMath.glsl`), unless
+  `RiggedObject::setSmoothed` turns it off: a vertex near a joint is a sum over the parts that [loading worked
+  out](resources.md#assetmanager), plus what smoothing took from it at rest, turned with its joints. So is what shape
+  keys move, which is not smoothed. Other vertices go the plain way, and a rig that is not smoothed only tests one flag. It
+  rounds joints whose weights change abruptly and keeps twisted limbs from thinning. Joints with smooth weights lose a
+  little volume in a bend, which is why it is off unless asked for.
 - Before a vertex is written, its last position is still there: how far it moved goes into the 16 bytes `Vertex` pads
   with, so the [velocity buffer](#velocity-buffer) needs no second copy of the vertices. The velocity and G-buffer
   pipelines of plain objects read them at locations 3 to 5 (`SkinMotion.glsl`), for objects with `s_objectSkinnedFlag`
@@ -849,7 +855,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   | all move | 0.94 | 2.73 | 0.42 | 1.8 |
   | all move, with 200 bones each | 0.87 | 2.69 | 3.13 | 6.4 |
 
-  Bones cost the CPU, vertices and triangles the GPU. Levels of detail, which skins do not have, would be what makes a
+  Smoothing all 200 adds 0.06 ms to skinning, and 0.4 ms to the 4.8 ms of 1,000 characters (`--smooth`). Bones cost
+  the CPU, vertices and triangles the GPU. Levels of detail, which skins do not have, would be what makes a
   larger crowd cheaper.
 
 ## Texture transform

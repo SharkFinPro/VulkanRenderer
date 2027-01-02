@@ -6,6 +6,7 @@
 // --bones N          of a figure, 19 unless given and at most 256; all of up to 239 move vertices
 // --raster           draws without ray tracing
 // --forward          shades the view forward instead of deferred
+// --smooth           smooths the figures in their pose
 // --close            looks at the nearest figures from near
 // --script           walks by the frame number instead of the time
 // --debug-view NAME  shows an internal image, such as velocity
@@ -21,6 +22,7 @@
 #include <source/components/assets/AssetManager.h>
 #include <source/components/assets/objects/RenderObject.h>
 #include <source/components/assets/objects/RiggedObject.h>
+#include <source/components/assets/objects/RigSmoothing.h>
 #include <source/components/lighting/LightingManager.h>
 #include <source/components/window/PresentMode.h>
 #include <glm/gtc/constants.hpp>
@@ -58,6 +60,7 @@ namespace {
     double budget = 0.0;
     bool raster = false;
     bool close = false;
+    bool smooth = false;
     bool script = false;
   };
 
@@ -83,9 +86,10 @@ namespace {
   bool parseSwitch(const std::string_view flag,
                    Options& options)
   {
-    const std::array<std::pair<std::string_view, bool*>, 3> switches {{
+    const std::array<std::pair<std::string_view, bool*>, 4> switches {{
       { "--raster", &options.raster },
       { "--close", &options.close },
+      { "--smooth", &options.smooth },
       { "--script", &options.script }
     }};
 
@@ -248,6 +252,7 @@ namespace {
   {
     Scene scene;
     scene.character = createCharacter(options.bones);
+    scene.character.file.skin->smoothingReach = options.smooth ? vke::s_smoothingReach : 0.0f;
     scene.local.resize(options.bones);
     scene.posed.resize(options.bones);
 

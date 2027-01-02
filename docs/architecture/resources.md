@@ -78,8 +78,8 @@ destruction.
   so the reach is shorter where it is finer than on average and longer where it is coarser.
 - No pose runs a pass: each is a sum, so `makeSmoothedSkin` runs them once on the mesh at rest, for every joint by
   itself, and a smoothed point is a sum over the few joints near it. Most vertices have one joint near and stay as they
-  are. What the passes take from the shape at rest is an offset, to be turned with the point's joints. Nothing draws a
-  smoothed skin yet.
+  are. What the passes take from the shape at rest is an offset, to be turned with the point's joints. `SkinGeometry`
+  does this for a skin with a `RigSkin::smoothingReach`, and the [skinning pass](rendering.md#skinned-rigs) draws it.
 - A skin that is kept whole also has the file's shape keys (`RigSkin::shapes`, read by `objects/RigShapeReader.h`): each
   morph target of each mesh, with its name, its mesh's node and its weight at rest. Every vertex has a range of
   `ShapeDelta`s, only of the shapes that move it, so a face's shapes cost the vertices of the face. `shapeVertex`
