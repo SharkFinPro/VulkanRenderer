@@ -22,8 +22,7 @@ namespace vke {
   // A RiggedModel placed in the world in a pose (AssetManager::loadRiggedObject), drawn with
   // Renderer3D::renderRiggedObject. Inside, each part is a render object of its own that the application never sees,
   // and so is a skinned mesh, whose vertices every rig has a copy of; they share one material, and every setter here
-  // goes to all of them. None of the transform setters, setPose or
-  // setShapeWeights allocates.
+  // goes to all of them. None of the transform setters, setPose or setShapeWeights allocates.
   //
   // A pose that mirrors a bone its rest does not, or the other way round, and a scale of the object that mirrors, draw
   // one-sided parts inside out, as such a scale does a RenderObject.

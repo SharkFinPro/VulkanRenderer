@@ -24,7 +24,8 @@ namespace vke {
 
   // Throws std::invalid_argument, its message beginning with call, unless the skin has no deltas or a range of them for
   // every vertex, all finite and of shapes it has, and finite reaches, where it has deltas, of its joints and shapes in
-  // findShapeReaches' order. Whether they reach as far as the deltas is not checked.
+  // findShapeReaches' order, and the rest weights are finite. Whether the reaches are as far as the deltas go is not
+  // checked.
   void requireShapes(const RigSkin& skin,
                      const char* call);
 

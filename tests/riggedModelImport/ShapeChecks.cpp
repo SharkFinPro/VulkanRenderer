@@ -337,6 +337,8 @@ namespace {
     refused("a shape's delta is not finite",
             [](vke::SkinShapes& shapes) { shapes.deltas[0].normal.y = std::numeric_limits<float>::infinity(); });
     refused("a shape's reach is of a joint or a shape", [](vke::SkinShapes& shapes) { shapes.reaches[0].joint = 2; });
+    refused("a shape's rest weight is not finite",
+            [](vke::SkinShapes& shapes) { shapes.shapes[0].restWeight = std::numeric_limits<float>::quiet_NaN(); });
     refused("a shape's reach is not finite",
             [](vke::SkinShapes& shapes) { shapes.reaches[0].offsets.max.z = std::numeric_limits<float>::infinity(); });
     refused("the shapes have deltas and no reaches", [](vke::SkinShapes& shapes) { shapes.reaches.clear(); });
