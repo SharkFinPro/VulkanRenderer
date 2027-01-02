@@ -2071,6 +2071,7 @@ namespace vke {
     });
 
     m_frameScheduler->submitOffscreenCommandBuffer(m_offscreenCommandBuffer->getCommandBuffer());
+    m_renderer3D->skinningSubmitted();
 
     for (View* view : m_renderedViews)
     {

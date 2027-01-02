@@ -7,6 +7,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
@@ -107,6 +108,8 @@ namespace vke {
     std::shared_ptr<const SkinGeometry> m_skin;
     SkinHistory m_skinHistory;
     BlasRefits m_blasRefits;
+    // SubmissionWatch::getLosses when these two were last right
+    uint64_t m_skinLosses = 0;
 
     glm::vec3 m_position { 0.0f };
     glm::vec3 m_scale { 1.0f };
