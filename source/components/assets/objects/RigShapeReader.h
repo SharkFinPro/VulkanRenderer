@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <span>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 // A scene's morph targets as the shapes of a rig's skin, and their animation. Free of the engine and the GPU, as
@@ -23,8 +22,9 @@ namespace vke {
   public:
     explicit RigShapeReader(const std::string& path);
 
-    // bone is the node that has the mesh, and placement takes the mesh into the skin's space. The meshes of a node are
-    // of one glTF mesh and share its shapes. Throws std::runtime_error for a target that is not finite.
+    // bone is the node that has the mesh, and placement takes the mesh into the skin's space. The meshes of a node whose
+    // targets have the same names, as those of one glTF mesh do, share their shapes. Throws
+    // std::runtime_error for a target that is not finite.
     void append(const aiMesh* mesh,
                 uint32_t bone,
                 const glm::dmat4& placement);
@@ -35,8 +35,10 @@ namespace vke {
   private:
     const std::string& m_path;
     SkinShapes m_shapes;
+    // The first of the shapes of the last mesh that had any
+    uint32_t m_firstShape = 0;
 
-    // The first of the node's shapes, which are added where it has too few
+    // The first of the mesh's shapes, which are added unless the last mesh shares its own
     [[nodiscard]] uint32_t takeShapes(const aiMesh* mesh,
                                       uint32_t bone);
 
@@ -47,7 +49,7 @@ namespace vke {
   // Throws std::runtime_error for a key that is not finite.
   void readShapeTracks(const aiScene* scene,
                        const std::string& path,
-                       const std::unordered_map<std::string, uint32_t>& bonesByName,
+                       std::span<const RigBone> bones,
                        std::span<const SkinShape> shapes,
                        std::vector<RigClip>& clips,
                        std::vector<std::string>& warnings);

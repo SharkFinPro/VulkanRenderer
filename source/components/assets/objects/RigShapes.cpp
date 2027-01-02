@@ -137,6 +137,17 @@ namespace vke {
       {
         refuse(call, "a shape's reach is of a joint or a shape the skin does not have");
       }
+
+      if (!isFinite(reach.offsets.min) || !isFinite(reach.offsets.max))
+      {
+        refuse(call, "a shape's reach is not finite");
+      }
+    }
+
+    // It would be culled where the shapes take it
+    if (shapes.reaches.empty() && !shapes.deltas.empty())
+    {
+      refuse(call, "the shapes have deltas and no reaches");
     }
 
     if (!std::ranges::is_sorted(shapes.reaches, comesBefore))

@@ -519,7 +519,7 @@ namespace {
   {
     const std::span<const vke::SkinShape> shapes = reader.file.skin ? reader.file.skin->shapes.shapes
                                                                     : std::span<const vke::SkinShape>();
-    vke::readShapeTracks(reader.scene, reader.path, reader.bonesByName, shapes, reader.file.clips,
+    vke::readShapeTracks(reader.scene, reader.path, reader.file.bones, shapes, reader.file.clips,
                          reader.file.warnings);
   }
 

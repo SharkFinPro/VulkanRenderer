@@ -66,7 +66,8 @@ namespace vke {
     std::string name;
     // The node that has the mesh
     uint32_t bone = 0;
-    // What the file has it at where nothing else says
+    // What the mesh has it at where nothing else says. A glTF node's own weights, which Assimp does not read, are not
+    // in it.
     float restWeight = 0.0f;
   };
 

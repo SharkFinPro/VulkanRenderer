@@ -107,7 +107,8 @@ namespace vke {
                                                  const size_t weight)
     {
       // A whole number, which the clip's rate was chosen for
-      const auto intervals = static_cast<size_t>(std::lround(static_cast<double>(clip.duration) * clip.sampleRate));
+      const double exact = static_cast<double>(clip.duration) * clip.sampleRate;
+      const auto intervals = static_cast<size_t>(std::lround(std::min(exact, static_cast<double>(maxClipSamples - 1))));
       std::vector<float> track(intervals + 1);
 
       for (size_t i = 0; i < track.size(); ++i)
@@ -120,7 +121,7 @@ namespace vke {
     }
 
     void readClipShapes(const aiAnimation& animation,
-                        const std::unordered_map<std::string, uint32_t>& bonesByName,
+                        const std::span<const RigBone> bones,
                         const std::span<const SkinShape> shapes,
                         RigClip& clip,
                         std::vector<std::string>& warnings)
@@ -129,12 +130,13 @@ namespace vke {
       {
         const aiMeshMorphAnim& channel = *animation.mMorphMeshChannels[i];
         const std::string node = channel.mName.C_Str();
-        const auto bone = bonesByName.find(node);
-        const auto isOfNode = [&](const SkinShape& shape) {
-          return bone != bonesByName.end() && shape.bone == bone->second;
-        };
-        const auto first = static_cast<size_t>(std::ranges::find_if(shapes, isOfNode) - shapes.begin());
-        const auto targets = static_cast<size_t>(std::ranges::count_if(shapes, isOfNode));
+        // The first node of the name that has shapes, as a joint may have the name too
+        const auto first = std::ranges::find_if(shapes, [&](const SkinShape& shape) {
+          return bones[shape.bone].name == node;
+        });
+        const auto targets = static_cast<size_t>(std::count_if(first, shapes.end(), [&](const SkinShape& shape) {
+          return shape.bone == first->bone;
+        }));
 
         if (!hasWeights(channel, targets))
         {
@@ -143,11 +145,21 @@ namespace vke {
           continue;
         }
 
+        const auto firstTrack = static_cast<size_t>(first - shapes.begin());
+        const auto tracks = std::span(clip.shapeTracks).subspan(firstTrack, targets);
+
+        if (!tracks.front().empty())
+        {
+          warnings.push_back("clip \"" + clip.name + "\": several channels have the weights of \"" + node +
+                             "\": one is kept");
+          continue;
+        }
+
         const size_t offset = firstWeight(channel.mKeys[0].mNumValuesAndWeights, targets);
 
         for (size_t target = 0; target < targets; ++target)
         {
-          clip.shapeTracks[first + target] = sampleTrack(animation, channel, clip, offset + target);
+          tracks[target] = sampleTrack(animation, channel, clip, offset + target);
         }
       }
     }
@@ -161,25 +173,29 @@ namespace vke {
   uint32_t RigShapeReader::takeShapes(const aiMesh* mesh,
                                       const uint32_t bone)
   {
-    // A node's meshes come one after another
-    auto first = static_cast<uint32_t>(m_shapes.shapes.size());
+    std::vector<SkinShape> shapes;
 
-    while (first > 0 && m_shapes.shapes[first - 1].bone == bone)
-    {
-      --first;
-    }
-
-    for (auto i = static_cast<unsigned int>(m_shapes.shapes.size() - first); i < mesh->mNumAnimMeshes; ++i)
+    for (unsigned int i = 0; i < mesh->mNumAnimMeshes; ++i)
     {
       const aiAnimMesh& target = *mesh->mAnimMeshes[i];
-      m_shapes.shapes.push_back({
+      shapes.push_back({
         .name = target.mName.length > 0 ? std::string(target.mName.C_Str()) : "shape" + std::to_string(i),
         .bone = bone,
         .restWeight = std::isfinite(target.mWeight) ? target.mWeight : 0.0f
       });
     }
 
-    return first;
+    const auto last = std::span<const SkinShape>(m_shapes.shapes).subspan(m_firstShape);
+
+    if (!shapes.empty() && !std::ranges::equal(last, shapes, [](const SkinShape& a, const SkinShape& b) {
+          return a.bone == b.bone && a.name == b.name;
+        }))
+    {
+      m_firstShape = static_cast<uint32_t>(m_shapes.shapes.size());
+      m_shapes.shapes.insert(m_shapes.shapes.end(), shapes.begin(), shapes.end());
+    }
+
+    return m_firstShape;
   }
 
   void RigShapeReader::appendDelta(const ShapeDelta& delta)
@@ -224,7 +240,9 @@ namespace vke {
         appendDelta({
           .position = glm::vec3(linear * readDelta(target.mVertices, mesh->mVertices, vertex)),
           .shape = firstShape + i,
-          .normal = glm::vec3(normals.matrix * readDelta(target.mNormals, mesh->mNormals, vertex) * scale)
+          .normal = scale > 0.0
+            ? glm::vec3(normals.matrix * readDelta(target.mNormals, mesh->mNormals, vertex) * scale)
+            : glm::vec3(0.0f)
         });
       }
     }
@@ -233,6 +251,7 @@ namespace vke {
   SkinShapes RigShapeReader::finish()
   {
     SkinShapes shapes = std::exchange(m_shapes, {});
+    m_firstShape = 0;
 
     if (shapes.deltas.empty())
     {
@@ -248,7 +267,7 @@ namespace vke {
 
   void readShapeTracks(const aiScene* scene,
                        const std::string& path,
-                       const std::unordered_map<std::string, uint32_t>& bonesByName,
+                       const std::span<const RigBone> bones,
                        const std::span<const SkinShape> shapes,
                        std::vector<RigClip>& clips,
                        std::vector<std::string>& warnings)
@@ -263,7 +282,7 @@ namespace vke {
       }
 
       clips[i].shapeTracks.resize(shapes.size());
-      readClipShapes(animation, bonesByName, shapes, clips[i], warnings);
+      readClipShapes(animation, bones, shapes, clips[i], warnings);
     }
   }
 

@@ -58,6 +58,9 @@ namespace {
     // Values the animations have from accessor 11 on, each a list of scalars
     std::vector<std::vector<float>> values;
     bool skinned = true;
+    bool normals = true;
+    std::string secondJoint = "b";
+    std::string secondMesh = "hair";
   };
 
   // A glTF file's buffer and what describes it
@@ -144,15 +147,17 @@ namespace {
     std::ofstream(directory / (name + ".bin"), std::ios::binary) << buffer.bytes;
 
     const std::string joints = options.skinned ? R"(,"JOINTS_0":2,"WEIGHTS_0":3)" : "";
+    const std::string normals = options.normals ? R"(,"NORMAL":1)" : "";
     const std::string skin = options.skinned ? R"(,"skin":0)" : "";
-    const std::string mesh = R"({"attributes":{"POSITION":0,"NORMAL":1)" + joints + R"(},"indices":4,"targets":[)";
+    const std::string mesh = R"({"attributes":{"POSITION":0)" + normals + joints + R"(},"indices":4,"targets":[)";
     const std::string second = R"({"POSITION":8,"NORMAL":9})";
     const std::string face = mesh + R"({"POSITION":6,"NORMAL":7},)" + second + "]}";
 
     const auto path = writeText(directory, name + ".gltf",
       R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[
-        {"name":"root","children":[1,2,3,4]},{"name":"a"},{"name":"b","translation":[1,0,0]},
-        {"name":"face","mesh":0)" + skin + R"(},{"name":"hair","mesh":1)" + skin + R"(}],
+        {"name":"root","children":[1,2,3,4]},{"name":"a"},
+        {"name":")" + options.secondJoint + R"(","translation":[1,0,0]},
+        {"name":"face","mesh":0)" + skin + R"(},{"name":")" + options.secondMesh + R"(","mesh":1)" + skin + R"(}],
         "meshes":[{"name":"face","primitives":[)" + face + "," + face + R"(],"weights":[0,0.25],
         "extras":{"targetNames":["smile","blink"]}},{"name":"hair","primitives":[)" + mesh + second + R"(]}],
         "extras":{"targetNames":["smile"]}}],
@@ -320,6 +325,9 @@ namespace {
     refused("a shape's delta is not finite",
             [](vke::SkinShapes& shapes) { shapes.deltas[0].normal.y = std::numeric_limits<float>::infinity(); });
     refused("a shape's reach is of a joint or a shape", [](vke::SkinShapes& shapes) { shapes.reaches[0].joint = 2; });
+    refused("a shape's reach is not finite",
+            [](vke::SkinShapes& shapes) { shapes.reaches[0].offsets.max.z = std::numeric_limits<float>::infinity(); });
+    refused("the shapes have deltas and no reaches", [](vke::SkinShapes& shapes) { shapes.reaches.clear(); });
     refused("the shapes' reaches are not in order",
             [](vke::SkinShapes& shapes) { std::ranges::reverse(shapes.reaches); });
   }
@@ -377,6 +385,32 @@ namespace {
     }, "shape tracks: those of no shape are warned of");
   }
 
+  // Nodes of one name
+  void checkSharedNames(const std::filesystem::path& directory)
+  {
+    const std::vector<std::vector<float>> values { { 0.0f, 1.0f, 1.0f, 0.5f }, { 0.25f, 0.75f } };
+    const auto joint = readShapes(directory, "jointOfTheName", {
+      .animations = weightClip("x", 3, 11, "LINEAR"), .values = values, .secondJoint = "face"
+    });
+    check(joint.clips.size() == 1 && joint.clips[0].shapeTracks.size() == 3 &&
+          joint.clips[0].shapeTracks[0].size() == 5 && joint.warnings.size() == 1,
+          "a joint of a mesh's name: the mesh's weights are read");
+
+    const auto meshes = readShapes(directory, "meshesOfOneName", {
+      .animations = R"({"name":"x","samplers":[{"input":10,"output":11},{"input":10,"output":11}],"channels":[
+        {"sampler":0,"target":{"node":3,"path":"weights"}},{"sampler":1,"target":{"node":4,"path":"weights"}}]})",
+      .values = values, .secondMesh = "face"
+    });
+    const std::string warning = "clip \"x\": several channels have the weights of \"face\": one is kept";
+    check(std::ranges::count(meshes.warnings, warning) == 1, "two meshes of one name: warned of");
+  }
+
+  void checkNoNormals(const std::filesystem::path& directory)
+  {
+    const auto file = readShapes(directory, "noNormals", { .normals = false });
+    check(file.skin && file.skin->shapes.deltas.size() == 8, "shapes of a mesh without normals: read");
+  }
+
   void checkLeftOut(const std::filesystem::path& directory)
   {
     const auto shapeWarnings = [](const vke::RiggedModelFile& file) {
@@ -395,6 +429,15 @@ namespace {
       (void)readShapes(directory, "endlessShapes", { .reach = std::numeric_limits<float>::max() });
     };
     check(throwsError<std::runtime_error>(endless, "a shape key that is not finite"), "an endless shape: refused");
+
+    const auto endlessKey = [&directory] {
+      (void)readShapes(directory, "endlessWeight", {
+        .animations = weightClip("x", 3, 11, "LINEAR"),
+        .values = { { 0.0f, 1.0f, std::numeric_limits<float>::infinity(), 0.5f } }
+      });
+    };
+    check(throwsError<std::runtime_error>(endlessKey, "an animation key that is not finite"),
+          "an endless weight: refused");
   }
 
 } // namespace
@@ -418,6 +461,8 @@ namespace rigTest {
     checkReach();
     checkRequired(file);
     checkTracks(directory);
+    checkSharedNames(directory);
+    checkNoNormals(directory);
     checkLeftOut(directory);
   }
 
