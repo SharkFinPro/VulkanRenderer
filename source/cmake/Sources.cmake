@@ -72,6 +72,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
     components/assets/objects/RigSkin.h
     components/assets/objects/RigSkinReader.cpp
     components/assets/objects/RigSkinReader.h
+    components/assets/objects/SkinGeometry.cpp
+    components/assets/objects/SkinGeometry.h
     components/assets/objects/VertexSnap.cpp
     components/assets/objects/VertexSnap.h
 
@@ -302,6 +304,10 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
       components/renderingManager/renderer3D/foliage/FoliageTracer.cpp
       components/renderingManager/renderer3D/foliage/FoliageTracer.h
       components/renderingManager/renderer3D/foliage/Swordfern.h
+
+      # Skinning
+      components/renderingManager/renderer3D/skinning/SkinningPass.cpp
+      components/renderingManager/renderer3D/skinning/SkinningPass.h
 
   components/renderingManager/Bloom.h
   components/renderingManager/BloomPass.cpp

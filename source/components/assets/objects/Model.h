@@ -27,6 +27,7 @@ namespace vke {
 
   class CommandBuffer;
   class LogicalDevice;
+  class SkinGeometry;
   class UploadQueue;
   struct UploadBlasBuild;
   struct UploadState;
@@ -87,6 +88,12 @@ namespace vke {
           std::span<const Vertex> vertices,
           std::span<const uint32_t> indices,
           const ModelLevelsNeeded& needed = {});
+
+    // A copy of a skinned mesh to be posed: the skin's triangles over vertices of its own, which hold nothing until the
+    // skinning pass wrote them. Its bounds are what setBounds last said. It has no coarser levels, its geometry is the
+    // skin's at rest, and rays pass it, as it has no acceleration structure: a traced view may not show it.
+    Model(const std::shared_ptr<LogicalDevice>& logicalDevice,
+          std::shared_ptr<const SkinGeometry> skin);
 
     ~Model() override;
 
@@ -150,7 +157,7 @@ namespace vke {
     [[nodiscard]] vk::AccelerationStructureGeometryTrianglesDataKHR getTriangles() const;
 
     // Device addresses of the vertex buffer and of those triangles' indices, for shaders that read them directly; 0 when
-    // ray tracing is unsupported.
+    // ray tracing is unsupported, but for the vertices of a skinned mesh, and the latter for a skinned mesh.
     [[nodiscard]] vk::DeviceAddress getVertexBufferAddress() const;
 
     [[nodiscard]] vk::DeviceAddress getIndexBufferAddress() const;
@@ -181,6 +188,7 @@ namespace vke {
     friend class ModelLodBuilder;
     friend class ModelStreamer;
     friend class ResidencyManager;
+    friend class RiggedObject;
 
     // The buffers that take the place of the model's once everything is in them
     struct Change {
@@ -221,6 +229,9 @@ namespace vke {
     // What it keeps until the cache has it
     SourceHold m_sourceHold;
 
+    // Has the indices and the geometry of one that is posed; null for any other
+    std::shared_ptr<const SkinGeometry> m_skin;
+
     AABB m_bounds;
     float m_uvDensitySquared = 0.0f;
     bool m_doubleSided = false;
@@ -256,6 +267,9 @@ namespace vke {
 
     // ResidencyManager's
     std::optional<uint32_t> m_residencyIndex;
+
+    // Of a skinned mesh in its pose. Its object's revision is to tell of it.
+    void setBounds(const AABB& bounds);
 
     // Its bounds and its texture density
     void measureGeometry();

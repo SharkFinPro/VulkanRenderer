@@ -325,6 +325,10 @@ namespace {
     check(!revision.assign(value, 2.0f) && marks->takeWord(0) == 0, "an equal value marks nothing");
     check(revision.assign(value, 3.0f) && marks->takeWord(0) == 8, "a change marks the told index");
 
+    const uint64_t before = revision.get();
+    revision.advance();
+    check(revision.get() != before && marks->takeWord(0) == 8, "a change without a field marks the told index");
+
     revision.track(marks, 20, 2);
     check(revision.assign(value, 4.0f) && marks->takeWord(0) == 0, "a stale index past the end is ignored");
   }

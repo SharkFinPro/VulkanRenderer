@@ -71,8 +71,12 @@ destruction.
   `RiggedModelFile::skin` (`objects/RigSkinReader.h`): a geometry, its `SkinVertex`es and its joints, which meshes of
   one skin share. Each mesh is moved to where the rest pose has it in model space and its inverse bind matrices take
   that back, so meshes bound in other units merge, and bounds, texture density and the errors of levels are in the units
-  that are drawn. Its defects are warned of as when it is cut, and rigid meshes stay parts. Nothing draws a skin yet, so
-  `loadRiggedModel` refuses such a file.
+  that are drawn. Its defects are warned of as when it is cut, and rigid meshes stay parts.
+- A file's skin is uploaded once as a `SkinGeometry` (`objects/SkinGeometry.h`), which nothing draws: its vertices at
+  rest, their `SkinVertex`es and its indices. Each `RiggedObject` has a `Model` over it with vertices of its own, which
+  the [skinning pass](rendering.md#skinned-rigs) writes, so every pass draws, picks and culls it as any other model. It
+  is a draw of its own, has no levels of detail, and stays whole in device memory. `setPose` works out its bounds
+  (`skinnedBounds`), and does nothing for the pose the rig already has.
 - `AssetManager::loadRiggedModel` uploads each part as a `Model` of its own (`objects/RiggedModel.h`), and
   `loadRiggedObject` places one (`objects/RiggedObject.h`): a `RenderObject` per part, all of one material, which the
   application never sees. Its transform and surface setters and `setPose`, which takes the bones in model space, go to

@@ -9,6 +9,7 @@
 #include "components/pipelines/implementations/LinePipeline.h"
 #include "components/pipelines/implementations/ParticlePipeline.h"
 #include "components/pipelines/implementations/RayQueryShadingPipeline.h"
+#include "components/pipelines/implementations/SkinningPipeline.h"
 #include "components/pipelines/implementations/SmokePipeline.h"
 #include "components/pipelines/implementations/foliage/SwordfernPipeline.h"
 #include "components/pipelines/implementations/common/PipelineTypes.h"
@@ -89,6 +90,8 @@ namespace vke {
                                  float previousTime) const;
 
     [[nodiscard]] const SwordfernPipeline& getSwordfernPipeline() const;
+
+    [[nodiscard]] const SkinningPipeline& getSkinningPipeline() const;
 
     void renderSmokePipeline(const RenderInfo* renderInfo,
                              const std::vector<std::shared_ptr<SmokeSystem>>* systems) const;
@@ -175,6 +178,8 @@ namespace vke {
     vk::raii::DescriptorPool m_descriptorPool = nullptr;
 
     std::unique_ptr<DotsPipeline> m_dotsPipeline;
+
+    std::unique_ptr<SkinningPipeline> m_skinningPipeline;
 
     std::unique_ptr<SmokePipeline> m_smokePipeline;
 

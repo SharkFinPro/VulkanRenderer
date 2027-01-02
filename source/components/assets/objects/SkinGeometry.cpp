@@ -1,0 +1,161 @@
+#include "SkinGeometry.h"
+#include "components/commandBuffer/CommandBuffer.h"
+#include "components/commandBuffer/SingleUseCommandBuffer.h"
+#include "components/logicalDevice/LogicalDevice.h"
+#include "components/pipelines/implementations/vertexInputs/Vertex.h"
+#include "utilities/Buffers.h"
+#include <array>
+#include <cstddef>
+#include <cstring>
+#include <utility>
+
+namespace vke {
+
+  namespace {
+
+    struct UploadPart {
+      std::span<const std::byte> bytes;
+      vk::Buffer target;
+    };
+
+    void createDeviceBuffer(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                            const vk::DeviceSize size,
+                            const vk::BufferUsageFlags usage,
+                            vk::raii::Buffer& buffer,
+                            PooledMemory& memory)
+    {
+      Buffers::createBuffer(logicalDevice, size, usage | vk::BufferUsageFlagBits::eTransferDst,
+                            vk::MemoryPropertyFlagBits::eDeviceLocal, buffer, memory);
+    }
+
+  } // namespace
+
+  SkinGeometry::SkinGeometry(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                             const vk::CommandPool commandPool,
+                             RigSkin skin)
+    : DeviceObject(logicalDevice),
+      m_skin(std::move(skin))
+  {
+    createBuffers();
+    upload(commandPool);
+
+    m_countedBytes = static_cast<int64_t>(m_buffers.restMemory.getSize() + m_buffers.influenceMemory.getSize() +
+                                          m_buffers.indexMemory.getSize());
+    m_logicalDevice->addGeometryBytes(m_countedBytes, m_countedBytes);
+  }
+
+  SkinGeometry::~SkinGeometry()
+  {
+    if (m_logicalDevice)
+    {
+      m_logicalDevice->addGeometryBytes(-m_countedBytes, -m_countedBytes);
+    }
+  }
+
+  void SkinGeometry::destroyVulkanObjects()
+  {
+    m_logicalDevice->addGeometryBytes(-m_countedBytes, -m_countedBytes);
+
+    // Moved out, so its members are destroyed in reverse order of declaration
+    const GpuBuffers destroyed = std::exchange(m_buffers, {});
+  }
+
+  void SkinGeometry::createBuffers()
+  {
+    constexpr vk::BufferUsageFlags readByAddress = vk::BufferUsageFlagBits::eStorageBuffer |
+                                                   vk::BufferUsageFlagBits::eShaderDeviceAddress;
+
+    createDeviceBuffer(m_logicalDevice, std::span(m_skin.geometry->vertices).size_bytes(), readByAddress,
+                       m_buffers.rest, m_buffers.restMemory);
+    createDeviceBuffer(m_logicalDevice, std::span(m_skin.vertices).size_bytes(), readByAddress,
+                       m_buffers.influences, m_buffers.influenceMemory);
+    createDeviceBuffer(m_logicalDevice, std::span(m_skin.geometry->indices).size_bytes(),
+                       vk::BufferUsageFlagBits::eIndexBuffer, m_buffers.indices, m_buffers.indexMemory);
+
+    m_buffers.restAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.rest);
+    m_buffers.influencesAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.influences);
+  }
+
+  void SkinGeometry::upload(const vk::CommandPool commandPool) const
+  {
+    const std::array parts {
+      UploadPart { .bytes = std::as_bytes(std::span(m_skin.geometry->vertices)), .target = *m_buffers.rest },
+      UploadPart { .bytes = std::as_bytes(std::span(m_skin.vertices)), .target = *m_buffers.influences },
+      UploadPart { .bytes = std::as_bytes(std::span(m_skin.geometry->indices)), .target = *m_buffers.indices }
+    };
+
+    vk::DeviceSize size = 0;
+
+    for (const UploadPart& part : parts)
+    {
+      size += part.bytes.size();
+    }
+
+    PooledMemory stagingMemory;
+    vk::raii::Buffer staging = nullptr;
+    Buffers::createBuffer(m_logicalDevice, size, vk::BufferUsageFlagBits::eTransferSrc,
+                          vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
+                          staging, stagingMemory);
+
+    auto* mapped = static_cast<std::byte*>(stagingMemory.map());
+    const auto commandBuffer = SingleUseCommandBuffer(m_logicalDevice, commandPool,
+                                                      m_logicalDevice->getGraphicsQueue());
+
+    commandBuffer.record([&] {
+      vk::DeviceSize offset = 0;
+
+      for (const UploadPart& part : parts)
+      {
+        std::memcpy(mapped + offset, part.bytes.data(), part.bytes.size());
+        commandBuffer.copyBuffer(*staging, part.target,
+                                 vk::BufferCopy { .srcOffset = offset, .size = part.bytes.size() });
+        offset += part.bytes.size();
+      }
+
+      constexpr vk::MemoryBarrier2 barrier {
+        .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
+        .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eVertexInput,
+        .dstAccessMask = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eIndexRead
+      };
+
+      commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+    });
+  }
+
+  const RigSkin& SkinGeometry::getSkin() const
+  {
+    return m_skin;
+  }
+
+  std::span<const SkinJoint> SkinGeometry::getJoints() const
+  {
+    return m_skin.joints;
+  }
+
+  uint32_t SkinGeometry::getVertexCount() const
+  {
+    return static_cast<uint32_t>(m_skin.vertices.size());
+  }
+
+  uint32_t SkinGeometry::getIndexCount() const
+  {
+    return static_cast<uint32_t>(m_skin.geometry->indices.size());
+  }
+
+  vk::Buffer SkinGeometry::getIndices() const
+  {
+    return *m_buffers.indices;
+  }
+
+  vk::DeviceAddress SkinGeometry::getRestAddress() const
+  {
+    return m_buffers.restAddress;
+  }
+
+  vk::DeviceAddress SkinGeometry::getInfluencesAddress() const
+  {
+    return m_buffers.influencesAddress;
+  }
+
+} // namespace vke

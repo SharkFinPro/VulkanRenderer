@@ -27,6 +27,7 @@
 #include "components/renderingManager/ViewMask.h"
 #include "DebugShapes.h"
 #include "foliage/Swordfern.h"
+#include "skinning/SkinningPass.h"
 #include "components/renderingManager/LevelOfDetail.h"
 #include "utilities/Bounds.h"
 #include "utilities/Frustum.h"
@@ -153,6 +154,11 @@ namespace vke {
     void renderGBuffer(const RenderInfo* renderInfo,
                        const std::shared_ptr<PipelineManager>& pipelineManager,
                        size_t viewIndex) const;
+
+    // Poses the skinned rigs of the frame's submissions, once, before any pass that draws them
+    void recordSkinning(const CommandBuffer& commandBuffer,
+                        const PipelineManager& pipelineManager,
+                        uint32_t currentFrame) const;
 
     // Draws the point and spot light lists updateSceneData built, once per frame
     void renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
@@ -815,6 +821,8 @@ namespace vke {
     std::shared_ptr<UniformBuffer> m_outlineColorsUniform;
 
     std::shared_ptr<DescriptorSet> m_outlineColorsDescriptorSet;
+
+    std::unique_ptr<SkinningPass> m_skinningPass;
 
     std::unique_ptr<RayTracer> m_rayTracer;
 

@@ -10,6 +10,7 @@
 #include "objects/RigPose.h"
 #include "objects/RiggedModel.h"
 #include "objects/RiggedObject.h"
+#include "objects/SkinGeometry.h"
 #include "particleSystems/ParticleSystem.h"
 #include "particleSystems/SmokeSystem.h"
 #include "volume/VolumePalette.h"
@@ -467,7 +468,14 @@ namespace vke {
                         .model = loadModel(rigPartFile(file, i, restPose)) });
     }
 
-    return std::make_shared<RiggedModel>(std::move(file.bones), std::move(restPose), std::move(parts));
+    std::shared_ptr<const SkinGeometry> skin;
+
+    if (file.skin)
+    {
+      skin = std::make_shared<SkinGeometry>(m_logicalDevice, *m_commandPool, std::move(*file.skin));
+    }
+
+    return std::make_shared<RiggedModel>(std::move(file.bones), std::move(restPose), std::move(parts), std::move(skin));
   }
 
   std::shared_ptr<RiggedObject> AssetManager::loadRiggedObject(const std::shared_ptr<Texture2D>& texture,
@@ -480,11 +488,16 @@ namespace vke {
     requireArgument(riggedModel, "AssetManager::loadRiggedObject", "riggedModel");
 
     std::vector<std::shared_ptr<RenderObject>> parts;
-    parts.reserve(riggedModel->getParts().size());
+    parts.reserve(riggedModel->getParts().size() + 1);
 
     for (const RiggedModel::Part& part : riggedModel->getParts())
     {
       parts.push_back(loadRenderObject(texture, specularMap, part.model));
+    }
+
+    if (const std::shared_ptr<const SkinGeometry>& skin = riggedModel->getSkin())
+    {
+      parts.push_back(loadRenderObject(texture, specularMap, std::make_shared<Model>(m_logicalDevice, skin)));
     }
 
     return RiggedObject::create(riggedModel, std::move(parts));

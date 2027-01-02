@@ -110,12 +110,16 @@ namespace vke {
         return false;
       }
 
-      if (m_marks)
-      {
-        m_marks->mark(m_index);
-      }
+      markEntry();
 
       return true;
+    }
+
+    // Revision::advance, marking the entry
+    void advance()
+    {
+      m_revision.advance();
+      markEntry();
     }
 
     // Changes from now on mark index of marks. epoch is for isTracked, one no other tracker uses. Const, as the tracker
@@ -138,6 +142,14 @@ namespace vke {
     [[nodiscard]] bool isTracked(const uint64_t epoch) const { return m_marks && m_epoch == epoch; }
 
   private:
+    void markEntry() const
+    {
+      if (m_marks)
+      {
+        m_marks->mark(m_index);
+      }
+    }
+
     Revision m_revision;
 
     mutable std::shared_ptr<ChangeMarks> m_marks;

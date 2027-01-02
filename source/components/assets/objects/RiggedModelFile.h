@@ -34,6 +34,8 @@ namespace vke {
     glm::vec3 translation { 0.0f };
     // Negative where the bone is mirrored
     float scale = 1.0f;
+
+    [[nodiscard]] bool operator==(const BoneTransform&) const = default;
   };
 
   struct RigBone {
@@ -55,6 +57,9 @@ namespace vke {
     // UvDensity.h
     float uvDensitySquared = 0.0f;
   };
+
+  // The most vertices of a skin that is drawn, which one dispatch takes
+  inline constexpr size_t maxSkinVertices = 65535 * 64;
 
   // The joints that may move a vertex
   inline constexpr size_t s_skinInfluences = 4;
@@ -99,7 +104,7 @@ namespace vke {
   enum class SkinnedMeshes : uint8_t {
     // Into rigid parts: each triangle goes to the strongest joint of its first vertex, so joints that blend show gaps
     cut,
-    // Whole, as RiggedModelFile::skin. AssetManager::loadRiggedModel does not take such a file yet.
+    // Whole, as RiggedModelFile::skin
     keep
   };
 

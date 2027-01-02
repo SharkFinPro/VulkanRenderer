@@ -1,4 +1,5 @@
 #include "RigPose.h"
+#include "RigMatrix.h"
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -6,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -71,7 +73,7 @@ namespace {
   void requireParts(const vke::RiggedModelFile& file,
                     const char* call)
   {
-    if (file.parts.empty())
+    if (file.parts.empty() && !file.skin)
     {
       refuse(call, "no parts");
     }
@@ -99,6 +101,66 @@ namespace {
 
       vke::requireTriangles(part.geometry->vertices, part.geometry->indices, call);
     }
+  }
+
+  void requireJoints(const std::span<const vke::SkinJoint> joints,
+                     const size_t boneCount,
+                     const char* call)
+  {
+    for (const vke::SkinJoint& joint : joints)
+    {
+      if (joint.bone >= boneCount)
+      {
+        refuse(call, "a joint's bone is out of range");
+      }
+
+      if (!vke::isFiniteMatrix(joint.inverseBind))
+      {
+        refuse(call, "a joint's inverse bind matrix is not finite");
+      }
+    }
+  }
+
+  void requireSkinVertices(const vke::RigSkin& skin,
+                           const char* call)
+  {
+    for (const vke::SkinVertex& vertex : skin.vertices)
+    {
+      for (size_t i = 0; i < vke::s_skinInfluences; ++i)
+      {
+        // The shader reads the matrix of each, whatever its weight
+        if (vertex.joints[i] >= skin.joints.size())
+        {
+          refuse(call, "a vertex names a joint the skin does not have");
+        }
+
+        // It would be culled wherever it is
+        if (vertex.weights[i] > 0 && skin.joints[vertex.joints[i]].bounds.isEmpty())
+        {
+          refuse(call, "a joint has no bounds around the vertices it moves");
+        }
+      }
+    }
+  }
+
+  void requireSkin(const vke::RigSkin& skin,
+                   const size_t boneCount,
+                   const char* call)
+  {
+    if (!skin.geometry || skin.vertices.size() != skin.geometry->vertices.size())
+    {
+      refuse(call, "the skin does not have joints for every vertex");
+    }
+
+    if (skin.vertices.size() > vke::maxSkinVertices)
+    {
+      refuse(call, "the skin has too many vertices");
+    }
+
+    vke::requireTriangles(skin.geometry->vertices, skin.geometry->indices, call);
+
+    requireJoints(skin.joints, boneCount, call);
+    requireSkinVertices(skin, call);
   }
 
   // Through the origin, with the triangles turned around so that they still face along their normals
@@ -392,13 +454,13 @@ namespace vke {
   void requireRig(const RiggedModelFile& file,
                   const char* call)
   {
-    if (file.skin)
-    {
-      refuse(call, "a skin, which is not drawn yet: read the file with SkinnedMeshes::cut");
-    }
-
     requireBones(file.bones, call);
     requireParts(file, call);
+
+    if (file.skin)
+    {
+      requireSkin(*file.skin, file.bones.size(), call);
+    }
   }
 
   bool isReflectedPart(const BoneTransform& restBone)

@@ -280,6 +280,8 @@ namespace vke {
 
     createSceneDescriptorSet();
 
+    m_skinningPass = std::make_unique<SkinningPass>(m_logicalDevice);
+
     if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
       m_rayTracer = std::make_unique<RayTracer>(m_logicalDevice, m_assetManager, m_descriptorPool, m_skyUniform);
@@ -296,6 +298,7 @@ namespace vke {
     // In reverse order of creation
     m_cloudToRender.reset();
     m_rayTracer.reset();
+    m_skinningPass.reset();
 
     const auto shutDown = [](auto& object) {
       if (object)
@@ -323,6 +326,13 @@ namespace vke {
     m_commandPool.clear();
 
     m_assetManager.reset();
+  }
+
+  void Renderer3D::recordSkinning(const CommandBuffer& commandBuffer,
+                                  const PipelineManager& pipelineManager,
+                                  const uint32_t currentFrame) const
+  {
+    m_skinningPass->record(commandBuffer, pipelineManager.getSkinningPipeline(), m_keptRigs, currentFrame);
   }
 
   void Renderer3D::renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
@@ -2799,6 +2809,9 @@ namespace vke {
     {
       m_outlineObjects.push_back({ part, maskValue, viewMask });
     }
+
+    // Skinned, also when nothing else draws it
+    m_keptRigs.push_back(riggedObject);
   }
 
   void Renderer3D::renderOutline(const std::shared_ptr<VolumeSurface>& surface,

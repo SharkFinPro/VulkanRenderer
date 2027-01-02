@@ -14,11 +14,12 @@ namespace vke {
   class Material;
   class RenderObject;
   class RiggedModel;
+  class SkinGeometry;
 
   // A RiggedModel placed in the world in a pose (AssetManager::loadRiggedObject), drawn with
-  // Renderer3D::renderRiggedObject. Inside, each part is a render object of its own that the application never sees;
-  // they share one material, and every setter here goes to all of them. None of the transform setters or setPose
-  // allocates.
+  // Renderer3D::renderRiggedObject. Inside, each part is a render object of its own that the application never sees,
+  // and so is a skinned mesh, whose vertices every rig has a copy of; they share one material, and every setter here
+  // goes to all of them. None of the transform setters or setPose allocates.
   //
   // A pose that mirrors a bone its rest does not, or the other way round, and a scale of the object that mirrors, draw
   // one-sided parts inside out, as such a scale does a RenderObject.
@@ -30,7 +31,8 @@ namespace vke {
     };
 
   public:
-    // parts are render objects of model's parts, in their order. For AssetManager.
+    // parts are render objects of model's parts, in their order, then one of a posed copy of its skin if it has one.
+    // For AssetManager.
     [[nodiscard]] static std::shared_ptr<RiggedObject> create(std::shared_ptr<RiggedModel> model,
                                                               std::vector<std::shared_ptr<RenderObject>> parts);
 
@@ -53,7 +55,8 @@ namespace vke {
     [[nodiscard]] glm::vec3 getOrientationEuler() const;
     [[nodiscard]] glm::quat getOrientationQuat() const;
 
-    // Puts every part where its bone is, in model space (resolveModelPose, RigPose.h). Until the first call it is the
+    // Puts every part where its bone is, in model space (resolveModelPose, RigPose.h), and bends the skin, which the
+    // GPU does when the rig is next drawn and the pose is another one than it was. Until the first call it is the
     // model's rest pose. Throws std::invalid_argument for another number of transforms than the model has bones or a
     // value that is not finite, and then keeps the pose it had.
     void setPose(std::span<const BoneTransform> modelSpace);
@@ -89,11 +92,17 @@ namespace vke {
   private:
     // Draws and outlines the parts
     friend class Renderer3D;
+    // Skins it
+    friend class SkinningPass;
 
     std::shared_ptr<RiggedModel> m_model;
-    // One for every part of the model, and at least one
+    // One for every part of the model, then the skin's, and at least one
     std::vector<std::shared_ptr<RenderObject>> m_parts;
     std::vector<BoneTransform> m_pose;
+    // The model's; null without one
+    std::shared_ptr<const SkinGeometry> m_skin;
+    // Whether the skin's vertices are not of the pose
+    bool m_skinOutdated = false;
 
     glm::vec3 m_position { 0.0f };
     glm::vec3 m_scale { 1.0f };
@@ -101,6 +110,9 @@ namespace vke {
 
     // Gives every part its matrix of the object's transform and the pose
     void updateParts();
+
+    // Has the skin follow the pose
+    void updateSkin();
   };
 
 } // namespace vke

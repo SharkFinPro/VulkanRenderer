@@ -9,6 +9,7 @@
 // --script           swings by the frame number instead of the time
 // --blend F          starts "Raise both arms" at F, 0 to 1
 // --layer F          starts "Raise one arm" at F, 0 to 1
+// --skin             draws the arms as skinned tubes instead of boxes, and the arm of --mixed whole instead of cut
 // --still N          stops posing after N frames; with 200 and --frames 400, the static shadow BLAS would take the parts
 //                    in while frames are counted, were they not kept out of it
 // --outline          outlines the rig (of several, the one --pick aims at)
@@ -20,6 +21,7 @@
 // --frames N         runs N frames (at least 360), prints the draws, instances and static shadow BLAS
 //                    builds and exits
 #include "FrameReport.h"
+#include "Sleeves.h"
 #include "../common/gui.h"
 #include "../common/shading.h"
 #include "../common/testConfig.h"
@@ -83,6 +85,7 @@ namespace {
     float layer = 0.0f;
     bool raster = false;
     bool many = false;
+    bool skin = false;
     bool mixed = false;
     bool script = false;
     bool outline = false;
@@ -158,9 +161,10 @@ namespace {
   bool parseSwitch(const std::string_view flag,
                    Options& options)
   {
-    const std::array<std::pair<std::string_view, bool*>, 6> switches {{
+    const std::array<std::pair<std::string_view, bool*>, 7> switches {{
       { "--raster", &options.raster },
       { "--many", &options.many },
+      { "--skin", &options.skin },
       { "--mixed", &options.mixed },
       { "--script", &options.script },
       { "--outline", &options.outline },
@@ -308,15 +312,24 @@ namespace {
   }
 
   Skeleton loadSkeleton(vke::AssetManager& assets,
-                        const char* path)
+                        const char* path,
+                        const bool skinned)
   {
     if (!vke::modelFileHasRig(path))
     {
       throw std::runtime_error(std::string(path) + " is not read as a rig");
     }
 
+    vke::RiggedModelFile file = vke::readRiggedModelFile(path, { 1.0f, 0.0f, 0.0f, 0.0f }, vke::defaultClipSampleRate,
+                                                         skinned ? vke::SkinnedMeshes::keep : vke::SkinnedMeshes::cut);
+
+    if (skinned && !file.skin)
+    {
+      wearSleeves(file);
+    }
+
     Skeleton skeleton;
-    skeleton.model = assets.loadRiggedModel(vke::readRiggedModelFile(path, { 1.0f, 0.0f, 0.0f, 0.0f }));
+    skeleton.model = assets.loadRiggedModel(std::move(file));
     skeleton.bones.upperArm = findBone(*skeleton.model, "upperArm");
     skeleton.bones.forearm = findBone(*skeleton.model, "forearm");
 
@@ -327,12 +340,12 @@ namespace {
                        const Options& options,
                        Scene& scene)
   {
-    scene.skeletons.push_back(loadSkeleton(assets, s_rigPath));
+    scene.skeletons.push_back(loadSkeleton(assets, s_rigPath, options.skin));
     scene.skeletons.back().bones.mirroredArm = findBone(*scene.skeletons.back().model, "mirroredArm");
 
     if (options.mixed)
     {
-      Skeleton arm = loadSkeleton(assets, s_armPath);
+      Skeleton arm = loadSkeleton(assets, s_armPath, options.skin);
       // Over five units long in the file. It is flat and its forearm is turned at rest, so it is turned back to show
       // the camera its face and not its edge, and then put with its shoulder one unit above the floor.
       arm.scale = 0.4f;
@@ -666,7 +679,7 @@ namespace {
     runFrames(renderer, *view, scene, options, picks, report);
 
     const bool picksPassed = !options.pick || printPicks(scene, picks);
-    const bool framesPassed = options.frames == 0 || report.print();
+    const bool framesPassed = options.frames == 0 || report.print(options.skin && !options.still);
 
     return picksPassed && framesPassed;
   }

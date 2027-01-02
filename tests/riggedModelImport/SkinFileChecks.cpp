@@ -170,8 +170,39 @@ namespace {
 
     check(glm::length(moved(1) - moved(2)) > 0.1f, "kept blend: the joints pull apart");
     check(isNear(poseSkin(file, local)[1].pos, expected), "kept blend: between its joints");
-    check(throwsError<std::invalid_argument>([&file] { vke::requireRig(file, "theCall"); }, "theCall: a skin"),
-          "kept blend: a model is not made of it yet");
+  }
+
+  // What a broken skin is refused with
+  void checkRequired()
+  {
+    const auto file = readSkin(assetPath("rig_arm_blended.gltf"));
+
+    if (!file.skin)
+    {
+      check(false, "required skin: one");
+      return;
+    }
+
+    vke::requireRig(file, "theCall");
+    check(file.parts.empty(), "required skin: enough without parts");
+
+    const auto refused = [&file](const std::string& why, const auto& breakSkin) {
+      auto broken = file;
+      breakSkin(*broken.skin);
+      check(throwsError<std::invalid_argument>([&broken] { vke::requireRig(broken, "theCall"); }, "theCall: " + why),
+            "required skin: " + why);
+    };
+
+    refused("the skin does not have joints for every vertex", [](vke::RigSkin& skin) { skin.vertices.pop_back(); });
+    refused("the skin does not have joints for every vertex", [](vke::RigSkin& skin) { skin.geometry = nullptr; });
+    refused("a joint's bone is out of range", [](vke::RigSkin& skin) { skin.joints.back().bone = 200; });
+    refused("a joint's inverse bind matrix is not finite",
+            [](vke::RigSkin& skin) { skin.joints.back().inverseBind[3][1] = std::numeric_limits<float>::infinity(); });
+    refused("a joint has no bounds around the vertices it moves",
+            [](vke::RigSkin& skin) { skin.joints.front().bounds = {}; });
+    // Of no weight, and read by the shader all the same
+    refused("a vertex names a joint the skin does not have",
+            [](vke::RigSkin& skin) { skin.vertices.front().joints[3] = 2; });
   }
 
   template <typename Value>
@@ -589,6 +620,7 @@ namespace rigTest {
   {
     checkAgainstParts();
     checkBlend();
+    checkRequired();
     checkManyBones(directory);
     checkManyInfluences(directory);
     checkMergedMeshes(directory);
