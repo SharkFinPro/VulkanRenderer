@@ -28,6 +28,7 @@ set(TESTS
   twoSided
   volumeSeams
   volumeSurface
+  walkingCrowd
 )
 
 foreach(test ${TESTS})
