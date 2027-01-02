@@ -63,9 +63,9 @@ other is picked only where its front faces draw.
   is still refreshed.
 - `requestPick(callback)` takes a pick in the first frame whose submissions are made after the `render()` following
   the call (pending requests become active when `clearObjectsToMousePick` runs at the end of each frame, so a request
-  carries over frames that never reach the readback) and calls the callback once from `resolveReadback`, inside
-  `render()`, with the `PickResult` or `nullopt` (empty space, cursor off the scene, nothing pickable, a frame that
-  could not pick).
+  carries over frames that never reach the readback or are never submitted) and calls the callback once from
+  `resolveReadback`, inside `render()`, with the `PickResult` or `nullopt` (empty space, cursor off the scene, nothing
+  pickable, a frame that could not pick).
 - An idle [on request view](rendering.md#rendering-on-request) under the cursor renders to take an active request; with
   the cursor over none, the request waits for a frame that renders one. Continuous flags and `getPickResult()` update
   only in frames a view renders.

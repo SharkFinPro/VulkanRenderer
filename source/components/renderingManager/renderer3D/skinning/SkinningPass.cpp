@@ -89,6 +89,11 @@ namespace vke {
     });
   }
 
+  void SkinningPass::beginFrame()
+  {
+    m_submissions.beginFrame();
+  }
+
   void SkinningPass::submitted()
   {
     m_submissions.submit();

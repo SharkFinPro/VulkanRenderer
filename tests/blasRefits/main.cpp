@@ -95,6 +95,16 @@ namespace {
     watch.submit();
     watch.record();
     check(watch.getLosses() == 1, "and only once");
+
+    watch.beginFrame();
+    watch.submit();
+    check(watch.getLosses() == 2, "the submission of a later frame, which recorded nothing, does not settle it");
+
+    watch.beginFrame();
+    watch.record();
+    watch.submit();
+    watch.beginFrame();
+    check(watch.getLosses() == 2, "a frame after one that was submitted finds nothing lost");
   }
 
   // Many that start together and change in every frame

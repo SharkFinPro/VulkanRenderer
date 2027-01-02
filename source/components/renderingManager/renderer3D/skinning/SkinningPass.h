@@ -43,6 +43,9 @@ namespace vke {
     // Once what record recorded is submitted. Without it, the next frame skins every rig anew.
     void submitted();
 
+    // At the start of each frame, whether or not it records
+    void beginFrame();
+
   private:
     struct JointMatrices {
       MappedStorageBuffer buffer;

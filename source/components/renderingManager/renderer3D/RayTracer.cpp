@@ -642,6 +642,16 @@ namespace vke {
     }
   }
 
+  void RayTracer::beginFrame()
+  {
+    m_staticShadowBuilds.beginFrame();
+  }
+
+  void RayTracer::submitted()
+  {
+    m_staticShadowBuilds.submit();
+  }
+
   void RayTracer::resetStaticShadowSet()
   {
     m_staticShadowSet = {};
@@ -686,7 +696,10 @@ namespace vke {
       return;
     }
 
-    if (updateStaticShadowSet(renderObjects, objectInstanceMasks))
+    const bool changed = updateStaticShadowSet(renderObjects, objectInstanceMasks);
+
+    // Also when the last build never ran
+    if (changed || m_staticShadowBuilds.getLosses() != m_staticShadowLosses)
     {
       m_mergedCastersMoved = true;
       rebuildStaticShadows(renderInfo, renderObjects);
@@ -755,6 +768,8 @@ namespace vke {
     const GpuProfileScope scope(*renderInfo->commandBuffer, "Static shadow BLAS");
 
     m_staticShadowBytes = 0;
+    m_staticShadowBuilds.record();
+    m_staticShadowLosses = m_staticShadowBuilds.getLosses();
 
     try
     {

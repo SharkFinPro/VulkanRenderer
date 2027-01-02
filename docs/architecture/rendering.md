@@ -1400,6 +1400,10 @@ frame rate cap (`EngineConfig::Rendering::frameRateLimit`, `RenderingManager::se
   (`ImageAcquisition.h`, same test) instead of acquiring. Rebuilding the swapchain lets go of it
   (`releaseHeldImage`). When the frame had made its last submission already, presenting may be what failed, so the next
   frame rebuilds the swapchain.
+- What an abandoned frame recorded before its offscreen submission never ran, so state that says it did is settled only
+  after that submission (`Renderer3D::submitted`, `View::m_submissions`, `FrameRequests`). Otherwise the next frame
+  restarts the view's histories and exposure, renders a requested frame again, builds the static shadow BLAS again and
+  takes the one-shot picks.
 - A resize reaches the engine while events are polled, at the start of `render()`. The swapchain is rebuilt then, before
   an image is acquired, because an image of the old size can no longer be presented: during a drag every frame would be
   lost. ImGui laid the frame out for the old size, so `ImGuiInstance::render` fits its draw data to the new image and the

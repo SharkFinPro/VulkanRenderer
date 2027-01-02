@@ -10,6 +10,12 @@ namespace vke {
   // that what they were to write is not taken as written. Engine-independent: checked by the blasRefits headless test.
   class SubmissionWatch {
   public:
+    // At the start of a frame, when submit may come in frames that record nothing: what is open now is lost
+    void beginFrame()
+    {
+      m_losses += std::exchange(m_open, false) ? 1 : 0;
+    }
+
     // Before each recording
     void record()
     {

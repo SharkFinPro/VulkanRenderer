@@ -9,6 +9,7 @@
 #include "renderer3D/RayQueryShading.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/logicalDevice/MemoryRetry.h"
+#include "utilities/SubmissionWatch.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <vulkan/vulkan_raii.hpp>
@@ -307,7 +308,9 @@ namespace vke {
     bool m_draws2D;
 
     ViewRendering m_rendering = ViewRendering::everyFrame;
-    uint32_t m_requestedFrames = 0;
+    FrameRequests m_requests;
+    // The frames that render it
+    SubmissionWatch m_submissions;
     uint64_t m_renderedFrameCount = 0;
     // RenderingManager's number of the last frame that rendered the view
     uint64_t m_lastRenderedFrame = 0;

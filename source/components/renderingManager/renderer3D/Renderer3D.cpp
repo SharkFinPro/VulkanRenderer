@@ -338,9 +338,25 @@ namespace vke {
                            { .index = currentFrame, .count = m_sceneFrame, .velocity = m_velocityActive });
   }
 
-  void Renderer3D::skinningSubmitted() const
+  void Renderer3D::beginFrame() const
+  {
+    m_skinningPass->beginFrame();
+
+    if (m_rayTracer)
+    {
+      m_rayTracer->beginFrame();
+    }
+  }
+
+  void Renderer3D::submitted() const
   {
     m_skinningPass->submitted();
+    m_mousePicker->submitted();
+
+    if (m_rayTracer)
+    {
+      m_rayTracer->submitted();
+    }
   }
 
   void Renderer3D::renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,

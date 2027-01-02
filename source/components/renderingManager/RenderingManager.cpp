@@ -165,7 +165,13 @@ namespace vke {
     // Before the views are laid out, which creates images with the count
     updateSampleCount(pipelineManager.get());
 
+    m_renderer3D->beginFrame();
     m_renderer3D->getMousePicker()->beginFrame();
+
+    for (const auto& view : m_views)
+    {
+      view->m_requests.restoreLost();
+    }
 
     // Before anything reads the submissions, and before the readback sets the flags of the objects submitted
     m_renderer3D->finishSubmissions();
@@ -651,13 +657,13 @@ namespace vke {
 
     const bool picks = viewTakesPick(view.m_isHovered, m_renderer3D->getMousePicker()->hasActiveRequest());
 
-    view.m_renderNow = sized && viewNeedsRender(view.m_rendering, view.m_requestedFrames, kept.has_value(), picks);
+    view.m_renderNow = sized && viewNeedsRender(view.m_rendering, view.m_requests.waiting(), kept.has_value(), picks);
     view.m_shownSlot = view.m_renderNow ? currentFrame : kept.value_or(currentFrame);
 
     // Here rather than once rendered, so a request made later in the frame, from an overlay, is kept for the next
-    if (view.m_renderNow && view.m_requestedFrames > 0)
+    if (view.m_renderNow)
     {
-      --view.m_requestedFrames;
+      view.m_requests.take();
     }
 
     return sized;
@@ -1075,10 +1081,9 @@ namespace vke {
       // that keeps its image keeps the rest too, for the frame it is next asked for.
       if (view->m_renderTarget && (rendered || !shown))
       {
-        if (rendered && viewRenderedAfterGap(view->m_rendering, view->m_lastRenderedFrame, m_frameIndex))
+        if (rendered)
         {
-          view->resetMotionHistory();
-          view->m_renderTarget->restartExposure();
+          restartAfterGap(*view);
         }
 
         prepareViewTarget(*view, rendered, rayChoice.path);
@@ -1120,6 +1125,26 @@ namespace vke {
     }
 
     return !m_renderedViews.empty();
+  }
+
+  void RenderingManager::restartAfterGap(View& view) const
+  {
+    const uint64_t losses = view.m_submissions.getLosses();
+    view.m_submissions.record();
+
+    const bool lost = view.m_submissions.getLosses() != losses;
+
+    if (lost)
+    {
+      // Its images may have been left without the contents and layouts recorded for them, so they are made anew
+      view.m_renderTarget->setTemporalWanted(false);
+    }
+
+    if (lost || viewRenderedAfterGap(view.m_rendering, view.m_lastRenderedFrame, m_frameIndex))
+    {
+      view.resetMotionHistory();
+      view.m_renderTarget->restartExposure();
+    }
   }
 
   void RenderingManager::prepareViewTarget(View& view,
@@ -2067,11 +2092,17 @@ namespace vke {
     });
 
     m_frameScheduler->submitOffscreenCommandBuffer(m_offscreenCommandBuffer->getCommandBuffer());
-    m_renderer3D->skinningSubmitted();
+    m_renderer3D->submitted();
+
+    for (const auto& view : m_views)
+    {
+      view->m_requests.submitted();
+    }
 
     for (View* view : m_renderedViews)
     {
       view->m_renderTarget->keepImage(currentFrame, view->m_shownExtent);
+      view->m_submissions.submit();
       view->m_lastRenderedFrame = m_frameIndex;
       ++view->m_renderedFrameCount;
     }

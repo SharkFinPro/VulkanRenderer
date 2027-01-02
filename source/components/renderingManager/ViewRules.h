@@ -2,6 +2,7 @@
 #define VKE_VIEWRULES_H
 
 #include "ViewMask.h"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -37,6 +38,45 @@ namespace vke {
   {
     return rendering == ViewRendering::everyFrame || requestedFrames > 0 || !hasImage || picks;
   }
+
+  // The frames an on request view is still to render. One taken by a frame that was never submitted comes back.
+  class FrameRequests {
+  public:
+    // At least this many from now on
+    constexpr void request(const uint32_t frames)
+    {
+      m_waiting = std::max(m_waiting, frames);
+      m_waitingIfLost = std::max(m_waitingIfLost, frames);
+    }
+
+    [[nodiscard]] constexpr uint32_t waiting() const
+    {
+      return m_waiting;
+    }
+
+    // The frame being built answers one, if any waits
+    constexpr void take()
+    {
+      m_waiting -= m_waiting > 0 ? 1 : 0;
+    }
+
+    // Once the frame that took them is submitted
+    constexpr void submitted()
+    {
+      m_waitingIfLost = m_waiting;
+    }
+
+    // At the start of a frame
+    constexpr void restoreLost()
+    {
+      m_waiting = m_waitingIfLost;
+    }
+
+  private:
+    uint32_t m_waiting = 0;
+    // What is waiting again when the frame being built is never submitted
+    uint32_t m_waitingIfLost = 0;
+  };
 
   // Whether a one-shot pick waits on this view: only a rendered view's picking image can answer it
   [[nodiscard]] constexpr bool viewTakesPick(const bool hovered,

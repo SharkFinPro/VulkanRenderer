@@ -390,6 +390,10 @@ namespace vke {
     [[nodiscard]] RayTracedChoice chooseViewRayTracedPath(View& view,
                                                         const LightingManager& lightingManager) const;
 
+    // Restarts what the view keeps from one frame to the next when it did not render in the last one, or that one was
+    // never submitted. Once per frame that renders it, before prepareViewTarget.
+    void restartAfterGap(View& view) const;
+
     // Makes the view's target hold exactly what the view's settings ask of this frame (bloom images, velocity images,
     // the G-buffer, the temporal history, the debug view the post chain shows) and applies a pending
     // View::resetMotionHistory
