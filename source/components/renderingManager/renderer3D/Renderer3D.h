@@ -161,8 +161,12 @@ namespace vke {
                         const PipelineManager& pipelineManager,
                         uint32_t currentFrame) const;
 
-    // Once the command buffer recordSkinning recorded into is submitted
-    void skinningSubmitted() const;
+    // At the start of each frame: what an earlier one recorded and never submitted is lost
+    void beginFrame() const;
+
+    // Once the frame's offscreen command buffer is submitted. What was recorded into one that never is, as in a frame
+    // that was abandoned, is recorded again.
+    void submitted() const;
 
     // Draws the point and spot light lists updateSceneData built, once per frame
     void renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,

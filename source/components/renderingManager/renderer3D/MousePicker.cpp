@@ -130,6 +130,7 @@ namespace vke {
   {
     m_canMousePick = false;
     m_pick.reset();
+    m_recordedReadback.reset();
   }
 
   void MousePicker::clearObjectsToMousePick(const uint32_t keptPicks)
@@ -334,29 +335,46 @@ namespace vke {
 
     m_canMousePick = pixel.has_value();
 
-    auto& slot = m_readbackSlots[currentFrame];
+    m_recordedReadback = RecordedReadback { .slot = currentFrame, .copies = pixel && !m_picks.empty() };
 
-    // The frame's requests resolve with it, with nothing when it could not pick.
-    m_pickRequests.take(slot.callbacks);
-
-    if (!pixel || m_picks.empty())
+    if (!m_recordedReadback->copies)
     {
       return;
     }
 
-    slot.pending = true;
+    auto& slot = m_readbackSlots[currentFrame];
     slot.mouseX = pixel->x;
     slot.mouseY = pixel->y;
     slot.extent = m_viewportExtent;
     slot.viewMatrix = m_viewMatrix;
     slot.projectionMatrix = m_projectionMatrix;
 
-    // The slot's previous candidates were resolved and cleared, so this hands back an empty vector with capacity.
-    slot.candidates.swap(m_candidates);
-
     // An identifier buffer rather than a ray query: it works without ray tracing and matches exactly what was
     // rasterized.
     recordPixelCopy(*commandBuffer, image, slot);
+  }
+
+  void MousePicker::submitted()
+  {
+    if (!m_recordedReadback)
+    {
+      return;
+    }
+
+    auto& slot = m_readbackSlots[m_recordedReadback->slot];
+
+    // The frame's requests resolve with it, with nothing when it could not pick
+    m_pickRequests.take(slot.callbacks);
+
+    if (m_recordedReadback->copies)
+    {
+      slot.pending = true;
+
+      // The slot's previous candidates were resolved and cleared, so this hands back an empty vector with capacity
+      slot.candidates.swap(m_candidates);
+    }
+
+    m_recordedReadback.reset();
   }
 
   std::optional<glm::ivec2> MousePicker::findCursorPixel() const

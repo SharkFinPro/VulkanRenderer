@@ -54,8 +54,8 @@ namespace vke {
     // cursor position in that frame, and calls callback exactly once, from inside render(), when that frame's readback
     // resolves (up to the frames in flight later). It receives what getPickResult would report for that frame, or
     // nullopt over empty space, when the cursor is not over the scene or nothing pickable was submitted, or once the
-    // object has been destroyed. A request made while frames never reach their readback (a minimized window, a frame
-    // abandoned for a swapchain rebuild) waits for the next frame that does. Works in both modes; in continuous mode it
+    // object has been destroyed. A request made while frames never reach their readback (a minimized window, an
+    // abandoned frame) waits for the next frame that does. Works in both modes; in continuous mode it
     // attaches to the next frame's readback. In onRequest mode only pickable submissions are drawn into the pick: render
     // objects through Renderer3D::renderPickableObject (or renderObject with a non-null flag), volume surfaces with a
     // non-null flag; renderObject with a null flag is not pickable. Frame thread only. A request made from inside a callback is active for the
@@ -81,7 +81,7 @@ namespace vke {
     [[nodiscard]] std::optional<PickResult> getPickResult() const;
 
     // Called before each frame's rendering, so a frame that never reaches the picking readback (a zero-sized scene
-    // view, a frame abandoned for a swapchain rebuild) reports that it can't pick rather than the previous answer.
+    // view, an abandoned frame) reports that it can't pick rather than the previous answer.
     void beginFrame();
 
     // Reads the result recorded when this frame-in-flight slot was last used, once the frame has completed (call after
@@ -116,6 +116,10 @@ namespace vke {
                 std::span<const DrawRun> plainRuns,
                 std::span<const DrawRun> alphaTestedRuns,
                 std::span<const DrawRun> volumeRuns) const;
+
+    // Once the command buffer recordReadback recorded into is submitted: the frame's requests go with it. Without it,
+    // they wait for the next frame that picks.
+    void submitted();
 
     // Records the one-pixel copy under the cursor into the frame's command buffer, after the picking pass has ended.
     // Only the host read after the frame completes uses the result. Also updates canMousePick.
@@ -219,6 +223,13 @@ namespace vke {
       std::vector<PickCallback> callbacks;
     };
     std::vector<ReadbackSlot> m_readbackSlots;
+
+    // What recordReadback left for submitted: the slot, and whether the copy was recorded
+    struct RecordedReadback {
+      uint32_t slot = 0;
+      bool copies = false;
+    };
+    std::optional<RecordedReadback> m_recordedReadback;
 
     void createReadbackSlots();
 

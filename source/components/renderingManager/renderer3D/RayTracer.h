@@ -9,6 +9,7 @@
 #include "StaticShadowSet.h"
 #include "TracedChanges.h"
 #include "foliage/FoliageLayout.h"
+#include "utilities/SubmissionWatch.h"
 #include "utilities/TextureSlots.h"
 #include <array>
 #include <cstddef>
@@ -138,6 +139,12 @@ namespace vke {
     // Merges the shadow casters that hold still into one BLAS (on by default). Turning it off releases that BLAS and
     // gives the casters their shadow bit back from the next prepare.
     void setStaticShadowCasterMerging(bool merges);
+
+    // At the start of each frame
+    void beginFrame();
+
+    // Once the frame is submitted. What prepare recorded in one that never is, is built again by the next prepare.
+    void submitted();
 
     // The frame's ray tracing set, with its TLAS, after prepare returned true in that frame
     [[nodiscard]] vk::DescriptorSet getDescriptorSet(uint32_t currentFrame) const;
@@ -275,6 +282,9 @@ namespace vke {
     std::span<const float> m_objectAlphaCutoffs;
     DeviceBuffer m_staticShadowBlasBuffer;
     vk::raii::AccelerationStructureKHR m_staticShadowBlas = nullptr;
+    // Its builds, and their losses when it was last built
+    SubmissionWatch m_staticShadowBuilds;
+    uint64_t m_staticShadowLosses = 0;
 
     // Scratch for the build's inputs, kept so that a rebuild allocates nothing on the host
     std::vector<vk::AccelerationStructureGeometryKHR> m_shadowGeometries;

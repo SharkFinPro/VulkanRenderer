@@ -64,6 +64,43 @@ namespace {
     check(std::string_view(vke::describeViewValidation(ViewValidation::valid)).empty(), "an accepted view has none");
   }
 
+  void checkFrameRequests()
+  {
+    vke::FrameRequests requests;
+
+    requests.take();
+    requests.restoreLost();
+    check(requests.waiting() == 0, "taking from no requests takes none");
+
+    requests.request(2);
+    requests.request(1);
+    check(requests.waiting() == 2, "a smaller request does not shorten a larger one");
+
+    requests.take();
+    check(requests.waiting() == 1, "a frame takes one");
+
+    requests.submitted();
+    requests.restoreLost();
+    check(requests.waiting() == 1, "a submitted frame's stays taken");
+
+    requests.take();
+    requests.restoreLost();
+    check(requests.waiting() == 1, "a lost frame's comes back");
+
+    requests.restoreLost();
+    check(requests.waiting() == 1, "and only once");
+
+    requests.take();
+    requests.request(1);
+    requests.submitted();
+    check(requests.waiting() == 1, "one made while the frame is built is for the next");
+
+    requests.take();
+    requests.request(1);
+    requests.restoreLost();
+    check(requests.waiting() == 1, "one made again after a loss does not add to the one that came back");
+  }
+
   void checkViewLimit()
   {
     std::vector<vke::LiveViewInfo> live(vke::ViewMask::s_maxViews - 1, { "x", ViewPresentation::imGuiWindow });
@@ -248,6 +285,7 @@ int main()
   checkDrawSlotCapacity();
   checkSize2D();
   checkOnRequest();
+  checkFrameRequests();
   checkImagePlaceholders();
 
   std::cout << g_checks << " checks, " << g_failures << " failures\n";

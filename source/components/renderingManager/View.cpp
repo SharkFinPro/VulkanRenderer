@@ -316,7 +316,7 @@ namespace vke {
       return;
     }
 
-    m_requestedFrames = std::max(m_requestedFrames, frames);
+    m_requests.request(frames);
   }
 
   uint64_t View::getRenderedFrameCount() const
