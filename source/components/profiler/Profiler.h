@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -86,7 +87,9 @@ namespace vke {
 
     uint64_t m_frameNumber = 0;
 
-    uint32_t m_currentSlot = 0;
+    // The current frame's slot, once beginGpuFrame has named it. A frame that an exception ended before that has none,
+    // and is not published.
+    std::optional<uint32_t> m_currentSlot;
 
     bool m_frameOpen = false;
 

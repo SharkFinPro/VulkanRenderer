@@ -85,9 +85,11 @@ Tonemap, or Velocity debug, G-buffer debug or Light tile debug in its place)) an
 - `gpu.frameMilliseconds` is the time covered by at least one top-level span (`coveredMilliseconds`), so compute on
   another queue that overlaps the graphics work counts once. Starts are relative to the frame's earliest timestamp.
 - Each frame-in-flight slot has its own query pool of `2 * maxGpuSpansPerFrame` queries, reset from the host when the
-  slot's previous frame has finished (`Profiler::beginGpuFrame`, right after `FrameScheduler::beginFrame`). One pool
-  per slot keeps a reset from touching a pool another frame's commands still use. Spans beyond the limit in a frame are
-  not timed. Results are read with availability, never waiting; a frame with an unwritten query reports no GPU spans.
+  slot's previous frame has finished (`Profiler::beginGpuFrame`, right after `FrameScheduler::beginFrame`). That call
+  also names the slot, so a frame an exception ended before it has none: it is not published, and the frames after it
+  stay in step with the scheduler's. One pool per slot keeps a reset from touching a pool another frame's commands
+  still use. Spans beyond the limit in a frame are not timed. Results are read with availability, never waiting; a
+  frame with an unwritten query reports no GPU spans.
 - Deltas use the queue's timestamp period and valid bits, and survive the counter wrapping
   (`timestampDeltaMilliseconds`). Spans from the graphics and compute queues are placed on one timeline, which assumes
   the queues share a timestamp counter, as they do on desktop drivers; Vulkan does not guarantee it.

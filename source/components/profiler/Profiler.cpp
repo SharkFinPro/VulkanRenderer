@@ -2,7 +2,6 @@
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
 #include <algorithm>
-#include <cassert>
 #include <limits>
 #include <optional>
 #include <span>
@@ -125,11 +124,14 @@ namespace vke {
       m_current.frameMilliseconds = millisecondsSinceFrameStart(now);
 
       // The slot's previous frame was published when this frame freed the slot
-      std::swap(m_slots[m_currentSlot], m_current);
+      if (m_currentSlot)
+      {
+        std::swap(m_slots[*m_currentSlot], m_current);
+      }
     }
 
     m_frameNumber++;
-    m_currentSlot = static_cast<uint32_t>((m_frameNumber - 1) % m_maxFramesInFlight);
+    m_currentSlot.reset();
     m_frameOpen = true;
     m_gpuFrameOpen = false;
 
@@ -150,22 +152,21 @@ namespace vke {
 
   void Profiler::beginGpuFrame(const uint32_t frameSlot)
   {
-    // Profiler and FrameScheduler both count one frame per render() call
-    assert(frameSlot == m_currentSlot && "the profiler's frame slot differs from the frame scheduler's");
-
-    if (frameSlot != m_currentSlot || !m_frameOpen)
+    if (!m_frameOpen)
     {
       return;
     }
 
-    if (const auto& finished = m_slots[m_currentSlot]; finished.frameNumber != 0)
+    m_currentSlot = frameSlot;
+
+    if (const auto& finished = m_slots[frameSlot]; finished.frameNumber != 0)
     {
-      publish(finished, m_currentSlot);
+      publish(finished, frameSlot);
     }
 
     if (m_timestamps.supported)
     {
-      m_queryPools[m_currentSlot].reset(0, queriesPerSlot());
+      m_queryPools[frameSlot].reset(0, queriesPerSlot());
     }
 
     m_gpuFrameOpen = true;
@@ -214,7 +215,7 @@ namespace vke {
 
     const uint32_t index = gpuSpansOf(commandBuffer).open(name, queryPair);
 
-    commandBuffer.writeTimestamp(vk::PipelineStageFlagBits2::eTopOfPipe, *m_queryPools[m_currentSlot], 2 * queryPair);
+    commandBuffer.writeTimestamp(vk::PipelineStageFlagBits2::eTopOfPipe, *m_queryPools[*m_currentSlot], 2 * queryPair);
 
     return { .frameNumber = m_current.frameNumber, .index = index };
   }
@@ -229,7 +230,7 @@ namespace vke {
 
     if (const std::optional<uint32_t> queryPair = gpuSpansOf(commandBuffer).close(span.index))
     {
-      commandBuffer.writeTimestamp(vk::PipelineStageFlagBits2::eAllCommands, *m_queryPools[m_currentSlot],
+      commandBuffer.writeTimestamp(vk::PipelineStageFlagBits2::eAllCommands, *m_queryPools[*m_currentSlot],
                                    2 * *queryPair + 1);
     }
   }
