@@ -2,10 +2,12 @@
 #define VKE_RIGGEDOBJECT_H
 
 #include "RiggedModelFile.h"
+#include "utilities/BlasRefits.h"
 #include "utilities/SkinHistory.h"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
@@ -95,6 +97,8 @@ namespace vke {
     friend class Renderer3D;
     // Skins it
     friend class SkinningPass;
+    // Has its acceleration structure follow
+    friend class SkinTracer;
 
     std::shared_ptr<RiggedModel> m_model;
     // One for every part of the model, then the skin's, and at least one
@@ -103,6 +107,9 @@ namespace vke {
     // The model's; null without one
     std::shared_ptr<const SkinGeometry> m_skin;
     SkinHistory m_skinHistory;
+    BlasRefits m_blasRefits;
+    // SubmissionWatch::getLosses when these two were last right
+    uint64_t m_skinLosses = 0;
 
     glm::vec3 m_position { 0.0f };
     glm::vec3 m_scale { 1.0f };

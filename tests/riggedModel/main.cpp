@@ -12,6 +12,7 @@
 // --skin             draws the arms as skinned tubes instead of boxes, and the arm of --mixed whole instead of cut
 // --still N          stops posing after N frames; with 200 and --frames 400, the static shadow BLAS would take the parts
 //                    in while frames are counted, were they not kept out of it
+// --mirror           makes the floor a mirror, for the reflections of a traced view
 // --outline          outlines the rig (of several, the one --pick aims at)
 // --pick             puts the cursor, for the engine only, on the forearm and prints how often the rig was picked; with
 //                    --mixed on four rigs in turn, two of each skeleton. Fails when a frame picked or named another
@@ -88,6 +89,7 @@ namespace {
     bool skin = false;
     bool mixed = false;
     bool script = false;
+    bool mirror = false;
     bool outline = false;
     bool pick = false;
   };
@@ -161,12 +163,13 @@ namespace {
   bool parseSwitch(const std::string_view flag,
                    Options& options)
   {
-    const std::array<std::pair<std::string_view, bool*>, 7> switches {{
+    const std::array<std::pair<std::string_view, bool*>, 8> switches {{
       { "--raster", &options.raster },
       { "--many", &options.many },
       { "--skin", &options.skin },
       { "--mixed", &options.mixed },
       { "--script", &options.script },
+      { "--mirror", &options.mirror },
       { "--outline", &options.outline },
       { "--pick", &options.pick }
     }};
@@ -408,6 +411,7 @@ namespace {
 
     Scene scene;
     scene.floor = createFloor(*renderer.getAssetManager(), options.many ? 30.0f : options.mixed ? 12.0f : 6.0f);
+    scene.floor->setReflectivity(options.mirror ? 0.7f : 0.0f);
     scene.lights = {
       lighting->createDirectionalLight(glm::normalize(glm::vec3(0.5f, -1.0f, -0.6f)), glm::vec3(1.0f), 0.018f, 0.4f,
                                        0.0f),

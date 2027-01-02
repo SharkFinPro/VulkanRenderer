@@ -82,6 +82,26 @@ namespace vke {
                                                  uint32_t vertexCount,
                                                  uint32_t triangleCount);
 
+  // Of structures whose vertices move, which are refitted to them
+  constexpr vk::BuildAccelerationStructureFlagsKHR s_refitBlasFlags =
+    vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace |
+    vk::BuildAccelerationStructureFlagBitsKHR::eAllowUpdate;
+
+  struct RefitBlasSizes {
+    vk::DeviceSize storage = 0;
+    vk::DeviceSize buildScratch = 0;
+    vk::DeviceSize refitScratch = 0;
+  };
+
+  // Of a structure with s_refitBlasFlags; nothing on a device without
+  [[nodiscard]] RefitBlasSizes getRefitBlasSizes(const LogicalDevice& logicalDevice,
+                                                 uint32_t vertexCount,
+                                                 uint32_t triangleCount);
+
+  // Not built, which the first build of it that is recorded does (SkinTracer)
+  [[nodiscard]] ModelBlas createRefitBlas(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                                          const RefitBlasSizes& sizes);
+
   // Creates the buffers' acceleration structure and what the upload queue needs to build it
   [[nodiscard]] UploadBlasBuild createModelBlas(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                                 ModelBuffers& buffers,

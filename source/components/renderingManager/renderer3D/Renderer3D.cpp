@@ -284,6 +284,7 @@ namespace vke {
 
     if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
     {
+      m_skinTracer = std::make_unique<SkinTracer>(m_logicalDevice);
       m_rayTracer = std::make_unique<RayTracer>(m_logicalDevice, m_assetManager, m_descriptorPool, m_skyUniform);
     }
   }
@@ -298,6 +299,7 @@ namespace vke {
     // In reverse order of creation
     m_cloudToRender.reset();
     m_rayTracer.reset();
+    m_skinTracer.reset();
     m_skinningPass.reset();
 
     const auto shutDown = [](auto& object) {
@@ -334,6 +336,11 @@ namespace vke {
   {
     m_skinningPass->record(commandBuffer, pipelineManager.getSkinningPipeline(), m_keptRigs,
                            { .index = currentFrame, .count = m_sceneFrame, .velocity = m_velocityActive });
+  }
+
+  void Renderer3D::skinningSubmitted() const
+  {
+    m_skinningPass->submitted();
   }
 
   void Renderer3D::renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
@@ -2351,6 +2358,8 @@ namespace vke {
     gatherTracedVolumeChunks();
 
     updateTracedInputs();
+
+    m_skinTracer->record(*renderInfo->commandBuffer, m_keptRigs);
 
     return m_rayTracer->prepare(
       renderInfo,

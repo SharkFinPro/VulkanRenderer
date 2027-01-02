@@ -18,6 +18,10 @@ namespace vke {
     // Compacting waits for a submission of its own, a stall a model created during play should not pay for less
     constexpr vk::DeviceSize s_minCompactionSaving = 64 * 1024;
 
+    constexpr vk::BuildAccelerationStructureFlagsKHR s_compactedBlasFlags =
+      vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace |
+      vk::BuildAccelerationStructureFlagBitsKHR::eAllowCompaction;
+
     // Orders an acceleration structure build or copy before what reads its result
     void recordBlasBarrier(const CommandBuffer& commandBuffer)
     {
@@ -74,7 +78,8 @@ namespace vke {
 
     vk::AccelerationStructureBuildSizesInfoKHR getBlasSizes(const LogicalDevice& logicalDevice,
                                                             const vk::AccelerationStructureGeometryTrianglesDataKHR& data,
-                                                            const uint32_t triangleCount)
+                                                            const uint32_t triangleCount,
+                                                            const vk::BuildAccelerationStructureFlagsKHR flags)
     {
       const vk::AccelerationStructureGeometryKHR triangles {
         .geometryType = vk::GeometryTypeKHR::eTriangles,
@@ -84,8 +89,7 @@ namespace vke {
 
       const vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {
         .type = vk::AccelerationStructureTypeKHR::eBottomLevel,
-        .flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace |
-                 vk::BuildAccelerationStructureFlagBitsKHR::eAllowCompaction,
+        .flags = flags,
         .geometryCount = 1,
         .pGeometries = &triangles
       };
@@ -170,8 +174,7 @@ namespace vke {
 
       vk::AccelerationStructureBuildGeometryInfoKHR buildGeometryInfo {
         .type = vk::AccelerationStructureTypeKHR::eBottomLevel,
-        .flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace |
-                 vk::BuildAccelerationStructureFlagBitsKHR::eAllowCompaction,
+        .flags = s_compactedBlasFlags,
         .dstAccelerationStructure = build.destination,
         .geometryCount = 1,
         .pGeometries = &triangles
@@ -319,16 +322,45 @@ namespace vke {
     ModelBuffers buffers;
     buffers.vertexCount = vertexCount;
 
-    const auto sizes = getBlasSizes(logicalDevice, buffers.getTriangles(), triangleCount);
+    const auto sizes = getBlasSizes(logicalDevice, buffers.getTriangles(), triangleCount, s_compactedBlasFlags);
 
     return { .storage = sizes.accelerationStructureSize, .scratch = sizes.buildScratchSize };
+  }
+
+  RefitBlasSizes getRefitBlasSizes(const LogicalDevice& logicalDevice,
+                                   const uint32_t vertexCount,
+                                   const uint32_t triangleCount)
+  {
+    if (!logicalDevice.getPhysicalDevice()->supportsRayTracing())
+    {
+      return {};
+    }
+
+    // The addresses do not matter for the sizes
+    ModelBuffers buffers;
+    buffers.vertexCount = vertexCount;
+
+    const auto sizes = getBlasSizes(logicalDevice, buffers.getTriangles(), triangleCount, s_refitBlasFlags);
+
+    return {
+      .storage = sizes.accelerationStructureSize,
+      .buildScratch = sizes.buildScratchSize,
+      .refitScratch = sizes.updateScratchSize
+    };
+  }
+
+  ModelBlas createRefitBlas(const std::shared_ptr<LogicalDevice>& logicalDevice,
+                            const RefitBlasSizes& sizes)
+  {
+    return createBlas(logicalDevice, sizes.storage, MemoryRecovery::reclaim);
   }
 
   UploadBlasBuild createModelBlas(const std::shared_ptr<LogicalDevice>& logicalDevice,
                                   ModelBuffers& buffers,
                                   const MemoryRecovery recovery)
   {
-    const auto sizes = getBlasSizes(*logicalDevice, buffers.getTriangles(), buffers.indexCount / 3);
+    const auto sizes = getBlasSizes(*logicalDevice, buffers.getTriangles(), buffers.indexCount / 3,
+                                    s_compactedBlasFlags);
 
     buffers.blas = createBlas(logicalDevice, sizes.accelerationStructureSize, recovery);
 

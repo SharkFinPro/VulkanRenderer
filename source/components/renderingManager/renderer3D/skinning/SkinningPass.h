@@ -2,6 +2,7 @@
 #define VKE_SKINNINGPASS_H
 
 #include "components/pipelines/uniformBuffers/MappedStorageBuffer.h"
+#include "utilities/SubmissionWatch.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -39,6 +40,9 @@ namespace vke {
                 std::span<const std::shared_ptr<RiggedObject>> rigs,
                 const Frame& frame);
 
+    // Once what record recorded is submitted. Without it, the next frame skins every rig anew.
+    void submitted();
+
   private:
     struct JointMatrices {
       MappedStorageBuffer buffer;
@@ -47,8 +51,13 @@ namespace vke {
 
     std::shared_ptr<LogicalDevice> m_logicalDevice;
 
+    // All that read the vertices: draws and, on a device that ray traces, acceleration structure builds and hit shaders
+    vk::PipelineStageFlags2 m_readerStages;
+
     // One per frame in flight
     std::vector<JointMatrices> m_jointMatrices;
+
+    SubmissionWatch m_submissions;
 
     struct Change {
       const RiggedObject* rig = nullptr;
@@ -58,6 +67,10 @@ namespace vke {
 
     // Those to skin this frame, each once
     std::vector<Change> m_changed;
+
+    // Has rigs whose vertices, or acceleration structures, a frame that was never submitted may have been to write
+    // start over
+    void renewLost(std::span<const std::shared_ptr<RiggedObject>> rigs) const;
 
     // How many joints the rigs whose vertices are to be written have at most
     [[nodiscard]] static size_t countPendingJoints(std::span<const std::shared_ptr<RiggedObject>> rigs,

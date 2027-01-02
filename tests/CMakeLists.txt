@@ -340,6 +340,10 @@ add_subdirectory(staticShadowSet)
 add_test(NAME staticShadowSet COMMAND staticShadowSet)
 add_dependencies(build_all staticShadowSet)
 
+add_subdirectory(blasRefits)
+add_test(NAME blasRefits COMMAND blasRefits)
+add_dependencies(build_all blasRefits)
+
 add_subdirectory(sceneMembership)
 add_test(NAME sceneMembership COMMAND sceneMembership)
 add_dependencies(build_all sceneMembership)

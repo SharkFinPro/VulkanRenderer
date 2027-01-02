@@ -169,6 +169,11 @@ namespace vke {
     void buildAccelerationStructure(const vk::AccelerationStructureBuildGeometryInfoKHR& buildGeometryInfo,
                                     const vk::AccelerationStructureBuildRangeInfoKHR* buildRangeInfo) const;
 
+    // Builds that may run at once, each with the ranges of its geometries
+    void buildAccelerationStructures(
+      vk::ArrayProxy<const vk::AccelerationStructureBuildGeometryInfoKHR> builds,
+      vk::ArrayProxy<const vk::AccelerationStructureBuildRangeInfoKHR* const> ranges) const;
+
     // Writes the size a compacted copy of a built acceleration structure needs into the pool's query, which it resets.
     // The build must allow compaction and be made visible to acceleration structure reads in the build stage.
     void writeCompactedSize(vk::AccelerationStructureKHR accelerationStructure,

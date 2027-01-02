@@ -28,6 +28,7 @@
 #include "DebugShapes.h"
 #include "foliage/Swordfern.h"
 #include "skinning/SkinningPass.h"
+#include "skinning/SkinTracer.h"
 #include "components/renderingManager/LevelOfDetail.h"
 #include "utilities/Bounds.h"
 #include "utilities/Frustum.h"
@@ -159,6 +160,9 @@ namespace vke {
     void recordSkinning(const CommandBuffer& commandBuffer,
                         const PipelineManager& pipelineManager,
                         uint32_t currentFrame) const;
+
+    // Once the command buffer recordSkinning recorded into is submitted
+    void skinningSubmitted() const;
 
     // Draws the point and spot light lists updateSceneData built, once per frame
     void renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
@@ -823,6 +827,9 @@ namespace vke {
     std::shared_ptr<DescriptorSet> m_outlineColorsDescriptorSet;
 
     std::unique_ptr<SkinningPass> m_skinningPass;
+
+    // These two are null when ray tracing is unsupported
+    std::unique_ptr<SkinTracer> m_skinTracer;
 
     std::unique_ptr<RayTracer> m_rayTracer;
 

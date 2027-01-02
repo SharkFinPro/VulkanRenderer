@@ -2,6 +2,7 @@
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/commandBuffer/SingleUseCommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include "components/pipelines/implementations/vertexInputs/Vertex.h"
 #include "utilities/Buffers.h"
 #include <array>
@@ -26,6 +27,29 @@ namespace vke {
     {
       Buffers::createBuffer(logicalDevice, size, usage | vk::BufferUsageFlagBits::eTransferDst,
                             vk::MemoryPropertyFlagBits::eDeviceLocal, buffer, memory);
+    }
+
+    // Before all that reads the buffers, which is rays too where the device traces them
+    void recordUploadedBarrier(const CommandBuffer& commandBuffer,
+                               const bool rayTracing)
+    {
+      vk::PipelineStageFlags2 readers = vk::PipelineStageFlagBits2::eComputeShader |
+                                        vk::PipelineStageFlagBits2::eVertexInput;
+
+      if (rayTracing)
+      {
+        readers |= vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
+                   vk::PipelineStageFlagBits2::eRayTracingShaderKHR;
+      }
+
+      const vk::MemoryBarrier2 barrier {
+        .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
+        .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+        .dstStageMask = readers,
+        .dstAccessMask = vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eIndexRead
+      };
+
+      commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
     }
 
   } // namespace
@@ -64,16 +88,26 @@ namespace vke {
   {
     constexpr vk::BufferUsageFlags readByAddress = vk::BufferUsageFlagBits::eStorageBuffer |
                                                    vk::BufferUsageFlagBits::eShaderDeviceAddress;
+    const bool rayTracing = m_logicalDevice->getPhysicalDevice()->supportsRayTracing();
+    const vk::BufferUsageFlags readByRays = rayTracing
+      ? readByAddress | vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR
+      : vk::BufferUsageFlags {};
 
     createDeviceBuffer(m_logicalDevice, std::span(m_skin.geometry->vertices).size_bytes(), readByAddress,
                        m_buffers.rest, m_buffers.restMemory);
     createDeviceBuffer(m_logicalDevice, std::span(m_skin.vertices).size_bytes(), readByAddress,
                        m_buffers.influences, m_buffers.influenceMemory);
     createDeviceBuffer(m_logicalDevice, std::span(m_skin.geometry->indices).size_bytes(),
-                       vk::BufferUsageFlagBits::eIndexBuffer, m_buffers.indices, m_buffers.indexMemory);
+                       vk::BufferUsageFlagBits::eIndexBuffer | readByRays, m_buffers.indices, m_buffers.indexMemory);
 
     m_buffers.restAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.rest);
     m_buffers.influencesAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.influences);
+
+    if (rayTracing)
+    {
+      m_buffers.indexAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.indices);
+      m_blasSizes = getRefitBlasSizes(*m_logicalDevice, getVertexCount(), getIndexCount() / 3);
+    }
   }
 
   void SkinGeometry::upload(const vk::CommandPool commandPool) const
@@ -112,14 +146,7 @@ namespace vke {
         offset += part.bytes.size();
       }
 
-      constexpr vk::MemoryBarrier2 barrier {
-        .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
-        .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
-        .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eVertexInput,
-        .dstAccessMask = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eIndexRead
-      };
-
-      commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+      recordUploadedBarrier(commandBuffer, m_buffers.indexAddress != 0);
     });
   }
 
@@ -156,6 +183,16 @@ namespace vke {
   vk::DeviceAddress SkinGeometry::getInfluencesAddress() const
   {
     return m_buffers.influencesAddress;
+  }
+
+  vk::DeviceAddress SkinGeometry::getIndexAddress() const
+  {
+    return m_buffers.indexAddress;
+  }
+
+  const RefitBlasSizes& SkinGeometry::getBlasSizes() const
+  {
+    return m_blasSizes;
   }
 
 } // namespace vke
