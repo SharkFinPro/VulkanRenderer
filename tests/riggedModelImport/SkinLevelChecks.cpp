@@ -181,6 +181,29 @@ namespace rigTest {
             }), "skin levels: made for its poses they stray as far as their errors say");
     }
 
+    // Smoothing spreads a bend over more rings and leaves the rest of the limb alone
+    void checkSmoothedPoses()
+    {
+      const Limb limb = makeLimb(0.5f);
+      const std::vector<vke::Vertex>& vertices = limb.skin.geometry->vertices;
+      const vke::LodPoses poses = vke::makeSkinLodPoses(limb.bones, limb.skin, vke::smoothSkin(limb.skin));
+      // About z, with no shape key on
+      const std::vector<glm::vec3>& plain = poses[4];
+      const std::vector<glm::vec3>& smooth = poses[5];
+      float plainStep = 0.0f;
+      float smoothStep = 0.0f;
+      bool same = true;
+
+      for (size_t i = 0; i + s_sides < vertices.size(); ++i)
+      {
+        plainStep = std::max(plainStep, glm::distance(plain[i], plain[i + s_sides]));
+        smoothStep = std::max(smoothStep, glm::distance(smooth[i], smooth[i + s_sides]));
+        same = same && (std::abs(vertices[i].pos.x) < 3.0f || glm::distance(plain[i], smooth[i]) < 1e-3f);
+      }
+
+      check(same && smoothStep < 0.6f * plainStep, "skin levels: the smoothed poses");
+    }
+
     // Whether all that goes by vertex has the order of the geometry's, whose vertices say their number
     bool hasVerticesTogether(const vke::RigSkin& skin,
                              const std::vector<uint32_t>& smoothed)
@@ -244,6 +267,7 @@ namespace rigTest {
   {
     checkBend(0.0f, 3);
     checkBend(0.5f, 6);
+    checkSmoothedPoses();
     checkOrder();
     checkWithoutLevels();
   }

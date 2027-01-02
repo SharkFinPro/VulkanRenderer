@@ -111,6 +111,13 @@ namespace {
     changed.vertices[5].padding1 = 5.0f;
     changed.vertices[7].padding3 = { 1.0f, std::numeric_limits<float>::quiet_NaN() };
     check(loader.hits(changed), "but not what is in the padding");
+
+    vke::LodPoses poses { { grid.vertices.size(), glm::vec3(1.0f) } };
+    const uint64_t plain = vke::modelLodCacheKey(grid.vertices, grid.indices).name;
+    const uint64_t posed = vke::modelLodCacheKey(grid.vertices, grid.indices, poses).name;
+    poses.front().back().x = 2.0f;
+    check(plain != posed && posed != vke::modelLodCacheKey(grid.vertices, grid.indices, poses).name,
+          "poses to make them for give other levels");
   }
 
   // Whole entries of the model's key that hold levels it could not have

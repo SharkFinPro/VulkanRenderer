@@ -852,6 +852,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   of its levels, the coarsest first ([resources.md](resources.md#assetmanager)), so a level is skinned by writing the
   first so many of them. `PosedVertices` (`utilities/SkinHistory.h`) tells how many are up to date and how many of those
   can say how far they moved: what a finer level adds has no velocity for a frame.
+  A level's error grows with the rig's scale, but not with that of a bone in the pose: one that is scaled up a lot
+  shows its level sooner.
 - On a device that ray traces, each rig also has a BLAS over its vertices, made with its model. In a frame that traces,
   `SkinTracer` refits those of changed poses in place, before the TLAS is built, and hit shaders read the same
   vertices. A refit keeps the tree of the pose it was built in, so after 60 of them it is built again, about a sixtieth
@@ -1073,7 +1075,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - Pipelines whose draws displace or emit geometry (those not in `cullsByBounds`) require the model itself
   (`LodState::requireWhole`), and so do a view without area, a model matrix that scales to nothing and values that are
   not finite: level 0 whatever `finestLevel` is. The [picking pass](mouse-picking.md#how-a-pick-is-made) always draws
-  level 0 too. Rays meet level 0, but for [skins](#skinned-rigs): BLASes, hit shaders and the static shadow BLAS know
+  level 0 too, and rays meet it, but for [skins](#skinned-rigs): BLASes, hit shaders and the static shadow BLAS know
   no levels ([ray query shading](#ray-query-shading) says how the two meet).
 - "Level 0" is the finest level the GPU holds where memory is short, for all of these alike, and an object given a finer
   one is drawn at that ([geometry residency](resources.md#geometry-residency)).

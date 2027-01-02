@@ -118,8 +118,9 @@ namespace vke {
     createBuffers();
     createSmoothing(smoothed);
     upload(commandPool);
-    m_indices = {};
-    m_smoothingBytes = {};
+    // Assigning {} would keep their memory
+    std::vector<uint32_t>().swap(m_indices);
+    std::vector<std::byte>().swap(m_smoothingBytes);
 
     m_countedBytes = static_cast<int64_t>(m_buffers.restMemory.getSize() + m_buffers.influenceMemory.getSize() +
                                           m_buffers.firstDeltaMemory.getSize() + m_buffers.deltaMemory.getSize() +

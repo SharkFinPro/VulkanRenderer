@@ -34,6 +34,9 @@ namespace vke {
     // In shares of the mesh's size, for a mesh of triangles without an area
     constexpr float leastArea = 1.0e-10f;
 
+    // About as many triangles meet at a vertex
+    constexpr float vertexTriangles = 6.0f;
+
     // A level keeps at most this share of the previous one's triangles, or it is not worth its memory
     constexpr double maxKeptShare = 0.75;
 
@@ -118,8 +121,8 @@ namespace vke {
       return *middle;
     }
 
-    // The simplifier takes an attribute's difference times the root of the area of the triangles around the vertex, of
-    // which there are about six. A difference of places is a distance without that.
+    // The simplifier takes an attribute's difference times the root of the area of the triangles around the vertex.
+    // A difference of places is a distance without that.
     [[nodiscard]] std::array<float, maxAttributeCount> weighAttributes(const Mesh& mesh,
                                                                        const std::span<const uint32_t> indices)
     {
@@ -129,7 +132,7 @@ namespace vke {
       if (mesh.attributeCount > attributeCount)
       {
         std::fill(weights.begin() + attributeCount, weights.end(),
-                  poseWeight / std::sqrt(std::max(6.0f * medianArea(mesh, indices), leastArea)));
+                  poseWeight / std::sqrt(std::max(vertexTriangles * medianArea(mesh, indices), leastArea)));
       }
 
       return weights;
@@ -258,6 +261,8 @@ namespace vke {
     }
 
     return hash.update(std::bit_cast<uint32_t>(poseWeight))
+      .update(std::bit_cast<uint32_t>(leastArea))
+      .update(std::bit_cast<uint32_t>(vertexTriangles))
       .update(std::bit_cast<uint64_t>(maxKeptShare))
       .update(std::bit_cast<uint32_t>(maxRelativeError))
       .update(std::bit_cast<uint32_t>(snapShare))
