@@ -33,10 +33,10 @@ namespace vke {
   void UploadQueue::beginFrame()
   {
     // Swapped rather than copied so neither vector reallocates in steady state.
-    m_recordedLastFrame.swap(m_recordedThisFrame);
-    m_recordedThisFrame.clear();
+    m_submittedLastFrame.swap(m_submittedThisFrame);
+    m_submittedThisFrame.clear();
 
-    for (const auto& weakState : m_recordedLastFrame)
+    for (const auto& weakState : m_submittedLastFrame)
     {
       if (const auto state = weakState.lock())
       {
@@ -49,7 +49,7 @@ namespace vke {
       }
     }
 
-    m_recordedLastFrame.clear();
+    m_submittedLastFrame.clear();
   }
 
   void UploadQueue::record(const CommandBuffer& commandBuffer)
@@ -59,36 +59,40 @@ namespace vke {
       return;
     }
 
-    m_schedule.take(m_bytesPerFrame, [this](UploadRequest&& request) {
-      m_recording.push_back(std::move(request));
-    });
+    const std::span<UploadRequest> requests = m_schedule.takeBatch(m_bytesPerFrame);
 
-    dropOrphans();
+    dropOrphans(requests);
 
     const bool rayTracing = m_logicalDevice->getPhysicalDevice()->supportsRayTracing();
 
-    m_recorder.record(commandBuffer, m_recording, rayTracing);
+    m_recorder.record(commandBuffer, requests, rayTracing);
 
-    if (std::ranges::any_of(m_recording, [](const UploadRequest& request) { return request.blas || request.compaction; }))
+    if (std::ranges::any_of(requests, [](const UploadRequest& request) { return request.blas || request.compaction; }))
     {
-      recordBlasWork(commandBuffer);
+      recordBlasWork(commandBuffer, requests);
     }
-
-    retireRecorded();
   }
 
-  void UploadQueue::dropOrphans()
+  void UploadQueue::submitted()
   {
-    for (UploadRequest& request : m_recording)
+    m_schedule.confirmBatch([this](UploadRequest& request) {
+      if (request.completes)
+      {
+        m_submittedThisFrame.push_back(request.owner);
+      }
+
+      retire(request);
+    });
+  }
+
+  void UploadQueue::dropOrphans(const std::span<UploadRequest> requests)
+  {
+    for (UploadRequest& request : requests)
     {
       if (request.owner.expired())
       {
         // Never seen by the GPU, so it is destroyed with the request instead of being retired
         request.drop();
-      }
-      else if (request.completes)
-      {
-        m_recordedThisFrame.push_back(request.owner);
       }
     }
   }
@@ -101,9 +105,8 @@ namespace vke {
   void UploadQueue::clear()
   {
     m_schedule.clear();
-    m_recording.clear();
-    m_recordedThisFrame.clear();
-    m_recordedLastFrame.clear();
+    m_submittedThisFrame.clear();
+    m_submittedLastFrame.clear();
   }
 
   void UploadQueue::setBytesPerFrame(const vk::DeviceSize bytesPerFrame)
@@ -126,9 +129,10 @@ namespace vke {
     return m_schedule.pendingBytes();
   }
 
-  void UploadQueue::recordBlasWork(const CommandBuffer& commandBuffer) const
+  void UploadQueue::recordBlasWork(const CommandBuffer& commandBuffer,
+                                   const std::span<const UploadRequest> requests)
   {
-    for (const UploadRequest& request : m_recording)
+    for (const UploadRequest& request : requests)
     {
       if (request.compaction)
       {
@@ -162,7 +166,7 @@ namespace vke {
     commandBuffer.pipelineBarrier(dependencyInfo);
 
     // Read after the builds, so behind the barrier
-    for (const UploadRequest& request : m_recording)
+    for (const UploadRequest& request : requests)
     {
       if (request.blas && request.blas->compactedSizeQuery)
       {
@@ -211,30 +215,25 @@ namespace vke {
     commandBuffer.buildAccelerationStructure(buildGeometryInfo, &buildRangeInfo);
   }
 
-  void UploadQueue::retireRecorded()
+  void UploadQueue::retire(UploadRequest& request) const
   {
-    for (UploadRequest& request : m_recording)
+    if (!request.hasWork())
     {
-      if (!request.hasWork())
-      {
-        continue;
-      }
-
-      RetiredRequest retired;
-      retired.stagingMemory = std::move(request.stagingMemory);
-      retired.stagingBuffer = std::move(request.stagingBuffer);
-
-      if (request.blas)
-      {
-        retired.scratchMemory = std::move(request.blas->scratchMemory);
-        retired.scratchBuffer = std::move(request.blas->scratchBuffer);
-      }
-
-      // The GPU reads these during this frame's submission.
-      m_logicalDevice->retireHandles(std::move(retired));
+      return;
     }
 
-    m_recording.clear();
+    RetiredRequest retired;
+    retired.stagingMemory = std::move(request.stagingMemory);
+    retired.stagingBuffer = std::move(request.stagingBuffer);
+
+    if (request.blas)
+    {
+      retired.scratchMemory = std::move(request.blas->scratchMemory);
+      retired.scratchBuffer = std::move(request.blas->scratchBuffer);
+    }
+
+    // The GPU reads these during this frame's submission.
+    m_logicalDevice->retireHandles(std::move(retired));
   }
 
 } // namespace vke

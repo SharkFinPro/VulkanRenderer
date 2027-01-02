@@ -43,7 +43,7 @@ namespace vke {
 
     ~Mesh() override;
 
-    // True from the frame after the copies were recorded.
+    // True from the frame after the copies were submitted.
     [[nodiscard]] bool isReady() const;
 
     // Binds the buffers and draws instanceCount instances, as Model::draw does. Drawing a mesh that is not ready is
