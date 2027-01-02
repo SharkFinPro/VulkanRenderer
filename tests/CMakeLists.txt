@@ -345,6 +345,10 @@ add_subdirectory(blasRefits)
 add_test(NAME blasRefits COMMAND blasRefits)
 add_dependencies(build_all blasRefits)
 
+add_subdirectory(poseTurns)
+add_test(NAME poseTurns COMMAND poseTurns)
+add_dependencies(build_all poseTurns)
+
 add_subdirectory(sceneMembership)
 add_test(NAME sceneMembership COMMAND sceneMembership)
 add_dependencies(build_all sceneMembership)

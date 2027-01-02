@@ -2,6 +2,7 @@
 #define VKE_RENDERINGMANAGER_H
 
 #include "LevelOfDetail.h"
+#include "PoseUpdateRate.h"
 #include "Multisampling.h"
 #include "View.h"
 #include "ViewRules.h"
@@ -150,6 +151,12 @@ namespace vke {
     void setLevelOfDetail(const LevelOfDetail& levelOfDetail);
 
     [[nodiscard]] const LevelOfDetail& getLevelOfDetail() const;
+
+    // How often small skinned rigs take a new pose (EngineConfig::Rendering::poseUpdateRate). Safe between frames; takes
+    // effect from the next frame.
+    void setPoseUpdateRate(const PoseUpdateRate& rate);
+
+    [[nodiscard]] const PoseUpdateRate& getPoseUpdateRate() const;
 
     // The samples of the views' scene passes (EngineConfig::Rendering::multisampling). Safe between frames; takes
     // effect from the next frame, which makes the affected pipelines and images again. A count the device lacks falls

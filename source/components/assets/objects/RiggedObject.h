@@ -3,6 +3,7 @@
 
 #include "RiggedModelFile.h"
 #include "utilities/BlasRefits.h"
+#include "utilities/PoseTurns.h"
 #include "utilities/SkinHistory.h"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec2.hpp>
@@ -60,8 +61,9 @@ namespace vke {
 
     // Puts every part where its bone is, in model space (resolveModelPose, RigPose.h), and bends the skin, which the
     // GPU does when the rig is next drawn and the pose is another one than it was. Until the first call it is the
-    // model's rest pose. Throws std::invalid_argument for another number of transforms than the model has bones or a
-    // value that is not finite, and then keeps the pose it had.
+    // model's rest pose. A rig with a skin may show it some frames later (PoseUpdateRate). Throws std::invalid_argument
+    // for another number of transforms than the model has bones or a value that is not finite, and then keeps the pose
+    // it had.
     void setPose(std::span<const BoneTransform> modelSpace);
 
     [[nodiscard]] std::span<const BoneTransform> getPose() const;
@@ -118,8 +120,13 @@ namespace vke {
     std::shared_ptr<RiggedModel> m_model;
     // One for every part of the model, then the skin's, and at least one
     std::vector<std::shared_ptr<RenderObject>> m_parts;
+    // What the application asked for
     std::vector<BoneTransform> m_pose;
     std::vector<float> m_shapeWeights;
+    // What the parts, the skin and its bounds have, from when the renderer last had it take those
+    std::vector<BoneTransform> m_shownPose;
+    std::vector<float> m_shownWeights;
+    PoseTurns m_poseTurns;
     bool m_smoothed = true;
     // The model's; null without one
     std::shared_ptr<const SkinGeometry> m_skin;
@@ -132,10 +139,16 @@ namespace vke {
     glm::vec3 m_scale { 1.0f };
     glm::quat m_orientation { 1.0f, 0.0f, 0.0f, 0.0f };
 
-    // Gives every part its matrix of the object's transform and the pose
+    // Shows the pose and the shape weights asked for. Different rigs may at once.
+    void takePose();
+
+    // Whether the skin's vertices say how far they moved since the frame before
+    void setSkinMotion(bool moved);
+
+    // Gives every part its matrix of the object's transform and the shown pose
     void updateParts();
 
-    // Has the skin follow the pose and the shape weights
+    // Has the skin follow the shown pose and shape weights
     void updateSkin();
   };
 

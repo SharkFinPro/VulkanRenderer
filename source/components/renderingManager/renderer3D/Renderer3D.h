@@ -30,6 +30,7 @@
 #include "skinning/SkinningPass.h"
 #include "skinning/SkinTracer.h"
 #include "components/renderingManager/LevelOfDetail.h"
+#include "components/renderingManager/PoseUpdateRate.h"
 #include "utilities/Bounds.h"
 #include "utilities/Frustum.h"
 #include "utilities/LodSelection.h"
@@ -259,6 +260,11 @@ namespace vke {
 
     [[nodiscard]] const LevelOfDetail& getLevelOfDetail() const;
 
+    // RenderingManager::setPoseUpdateRate
+    void setPoseUpdateRate(const PoseUpdateRate& rate);
+
+    [[nodiscard]] const PoseUpdateRate& getPoseUpdateRate() const;
+
     // What ray tracing does once per frame whatever the views: the foliage triangles, the geometry, the TLAS. renderInfo
     // gives the command buffer and the frame. Returns false when there was nothing to trace, in which case traceView must
     // not be called.
@@ -361,6 +367,10 @@ namespace vke {
     // A batch is drawn once however often it is submitted in a frame. Submit before render(): one submitted from inside
     // it (a pick callback) is not drawn.
     void renderBatch(const std::shared_ptr<ObjectBatch>& batch);
+
+    // Has the submitted rigs take their new poses, before anything reads where their parts are. How large they look is
+    // by the views of the frame before, as this one's are not laid out yet.
+    void poseRigs();
 
     // Brings the frame's lists up to date with the batches submitted, before anything reads them; RenderingManager's
     void finishSubmissions();
@@ -644,6 +654,10 @@ namespace vke {
     std::vector<uint8_t> m_candidateVisible;
 
     LevelOfDetail m_levelOfDetail;
+
+    PoseUpdateRate m_poseUpdateRate;
+    // Reused: the views of the last frame that rendered any, while the rate is on
+    std::vector<LodCamera> m_poseCameras;
 
     // The frame's outlines whose model has levels of detail to choose from, with what the choice needs
     struct OutlineLevel {
@@ -1030,6 +1044,11 @@ namespace vke {
 
     // The views a table slot is drawn in
     [[nodiscard]] ViewMask slotViewMask(uint32_t slot) const;
+
+    // For the next frame's poseRigs
+    void notePoseCameras(std::span<const RenderInfo> views);
+
+    [[nodiscard]] static bool anyRecordsVelocity(std::span<const RenderInfo> views);
 
     // Counts the frame, decides m_velocityActive from the views and, when it holds, makes the frame's previous model
     // buffer fit objectCount entries

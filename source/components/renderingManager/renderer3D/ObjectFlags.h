@@ -26,7 +26,7 @@ namespace vke {
   inline constexpr uint32_t s_objectCullBackFlag = 2u;
 
   // ObjectData::flags bit (objectSkinnedFlag in shaders/skinning/SkinMotion.glsl): the model is a posed copy of a
-  // skinned mesh, whose vertices say how far they moved
+  // skinned mesh, whose vertices say how far they moved since the frame before
   inline constexpr uint32_t s_objectSkinnedFlag = 4u;
 
   // ObjectData::flags of an object drawn with this model matrix

@@ -334,8 +334,36 @@ namespace vke {
                                   const PipelineManager& pipelineManager,
                                   const uint32_t currentFrame) const
   {
-    m_skinningPass->record(commandBuffer, pipelineManager.getSkinningPipeline(), m_keptRigs,
-                           { .index = currentFrame, .count = m_sceneFrame, .velocity = m_velocityActive });
+    m_skinningPass->record(commandBuffer, pipelineManager.getSkinningPipeline(), currentFrame);
+  }
+
+  void Renderer3D::poseRigs()
+  {
+    const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
+
+    m_skinningPass->takePoses(m_keptRigs, { .count = m_sceneFrame, .rate = m_poseUpdateRate, .cameras = m_poseCameras,
+                                            .pool = pool.get() });
+  }
+
+  void Renderer3D::notePoseCameras(const std::span<const RenderInfo> views)
+  {
+    m_poseCameras.clear();
+
+    if (!m_poseUpdateRate.isEnabled())
+    {
+      return;
+    }
+
+    for (const RenderInfo& view : views)
+    {
+      m_poseCameras.push_back(makeLodCamera(glm::vec3(glm::inverse(view.viewMatrix)[3]), view.getProjectionMatrix(),
+                                            static_cast<float>(view.extent.height), 1.0f));
+    }
+  }
+
+  bool Renderer3D::anyRecordsVelocity(const std::span<const RenderInfo> views)
+  {
+    return std::ranges::any_of(views, [](const RenderInfo& view) { return view.velocity; });
   }
 
   void Renderer3D::beginFrame() const
@@ -404,6 +432,11 @@ namespace vke {
     assert(!views.empty() && pickingView < views.size());
 
     const uint32_t currentFrame = views.front().currentFrame;
+
+    notePoseCameras(views);
+
+    // Before the objects' flags are written
+    m_skinningPass->prepare(m_keptRigs, { .count = m_sceneFrame, .velocity = anyRecordsVelocity(views) });
 
     gatherVolumeChunks();
 
@@ -932,7 +965,7 @@ namespace vke {
 
     m_renderedSceneFrame = m_sceneFrame;
 
-    m_velocityActive = std::ranges::any_of(views, [](const RenderInfo& view) { return view.velocity; });
+    m_velocityActive = anyRecordsVelocity(views);
 
     // No rendered view records velocity: nothing holds the previous models, which come back with the next want
     if (!m_velocityActive)
@@ -1006,7 +1039,7 @@ namespace vke {
     bounds = transformAABB(mesh->getBounds(), model);
 
     return objectFlags(model, object.isTwoSided()) | (cutout.cullsBack ? s_objectCullBackFlag : 0u)
-           | (mesh->isSkinned() ? s_objectSkinnedFlag : 0u);
+           | (mesh->hasSkinMotion() ? s_objectSkinnedFlag : 0u);
   }
 
   bool Renderer3D::hasLevelsToChoose(const RenderObject& object) const
@@ -2353,6 +2386,16 @@ namespace vke {
     m_levelOfDetail = levelOfDetail;
 
     m_assetManager->setModelLodsEnabled(levelOfDetail.isEnabled());
+  }
+
+  void Renderer3D::setPoseUpdateRate(const PoseUpdateRate& rate)
+  {
+    m_poseUpdateRate = rate;
+  }
+
+  const PoseUpdateRate& Renderer3D::getPoseUpdateRate() const
+  {
+    return m_poseUpdateRate;
   }
 
   const LevelOfDetail& Renderer3D::getLevelOfDetail() const

@@ -6,13 +6,15 @@
 namespace vke {
 
   // When the vertices of a skinned mesh are to be written, and whether with how far each moved since the frame before,
-  // which the velocity buffer shows. They hold that until they are written again, so a mesh that stops moving is
-  // written once more without it, unless nothing reads it. As with TransformHistory, a mesh that was not drawn the
-  // frame before did not move. Engine-independent: checked by the velocity headless test.
+  // which the velocity buffer shows. They hold that until they are written again, so for a mesh that keeps its pose it
+  // is to be ignored from the next frame on. As with TransformHistory, a mesh that was not drawn the frame before did
+  // not move. Engine-independent: checked by the velocity headless test.
   class SkinHistory {
   public:
     enum class Write : uint8_t {
       none,
+      // Nor anything, but what they say of how far they moved is out of date
+      rest,
       // In the pose, as if it had been there the frame before
       still,
       // In the pose, moved from what the vertices hold
@@ -23,12 +25,6 @@ namespace vke {
     void changePose()
     {
       m_outdated = true;
-    }
-
-    // Whether the next draw of another frame writes the vertices
-    [[nodiscard]] bool isPending(const bool velocity) const
-    {
-      return m_outdated || (m_moved && velocity);
     }
 
     // What to do with the vertices of a mesh that is drawn in frame, which the caller counts and which only ever grows.
@@ -57,7 +53,7 @@ namespace vke {
       {
         m_moved = false;
 
-        return Write::still;
+        return Write::rest;
       }
 
       return Write::none;
@@ -68,7 +64,7 @@ namespace vke {
     uint64_t m_frame = 0;
     bool m_drawn = false;
     bool m_outdated = true;
-    // Whether the vertices hold that they moved
+    // Whether the vertices say that they moved
     bool m_moved = false;
   };
 

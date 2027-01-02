@@ -45,7 +45,7 @@ it:
 | Volume surfaces | `AssetManager::updateVolumeSurfaces`: volume meshes, batch swaps and extraction jobs |
 | Model and texture levels | `AssetManager::updateLevels`: which [mip levels](resources.md#texture-residency) textures and [levels of detail](resources.md#geometry-residency) models should have (Asset residency), changes of them under way, uploads of finished levels of detail and jobs for further ones |
 | Compute | Recording and submitting the compute pass |
-| Rendering | Acquire, Views (ImGui layout of the views), Record offscreen (Light hierarchy when ray tracing; Light tiles, only for views reading them; Record views), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
+| Rendering | Poses ([rigs](rendering.md#skinned-rigs) taking new ones), Acquire, Views (ImGui layout of the views), Record offscreen (Light hierarchy when ray tracing; Light tiles, only for views reading them; Record views), Record swapchain, Present; Minimized or Detached windows instead while the main window is minimized |
 | New frame | ImGui's next frame, clearing the frame's lights and render requests |
 | Release resources | Resources the application released |
 | Application | Everything until the next `render()`, with the application's own spans nested in it |

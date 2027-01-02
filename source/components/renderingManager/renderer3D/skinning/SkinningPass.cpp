@@ -9,7 +9,12 @@
 #include "components/physicalDevice/PhysicalDevice.h"
 #include "components/profiler/Profiler.h"
 #include "components/pipelines/implementations/SkinningPipeline.h"
+#include "utilities/LodSelection.h"
+#include "utilities/ParallelRanges.h"
+#include "utilities/PoseTurns.h"
+#include <glm/geometric.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
 #include <algorithm>
 #include <utility>
 
@@ -18,6 +23,8 @@ namespace vke {
   namespace {
 
     constexpr size_t s_minimumMatrices = 256;
+    // Rigs whose poses a worker has to find worth starting for
+    constexpr uint32_t s_poseGrain = 32;
     constexpr size_t s_weightsPerMatrix = sizeof(glm::mat4) / sizeof(float);
 
     static_assert(maxSkinVertices <= SkinningPipeline::s_maxVertices);
@@ -44,31 +51,26 @@ namespace vke {
     }
   }
 
-  void SkinningPass::record(const CommandBuffer& commandBuffer,
-                            const SkinningPipeline& pipeline,
-                            const std::span<const std::shared_ptr<RiggedObject>> rigs,
-                            const Frame& frame)
+  void SkinningPass::prepare(const std::span<const std::shared_ptr<RiggedObject>> rigs,
+                             const Frame& frame)
   {
+    // A frame that is given up from here on, for whatever reason, has the rigs skinned anew
     m_submissions.record();
     renewLost(rigs);
-
-    const size_t matrixCount = countPendingMatrices(rigs, frame.velocity);
-
-    // May run out of memory, and then the rigs are still to be skinned
-    PoseInputs& inputs = m_poseInputs[frame.index];
-
-    if (matrixCount > 0)
-    {
-      reserve(inputs, matrixCount);
-    }
-
-    // Also with nothing to skin, as it counts the rigs as drawn
     collectChanged(rigs, frame);
+  }
 
+  void SkinningPass::record(const CommandBuffer& commandBuffer,
+                            const SkinningPipeline& pipeline,
+                            const uint32_t frameInFlight)
+  {
     if (m_changed.empty())
     {
       return;
     }
+
+    PoseInputs& inputs = m_poseInputs[frameInFlight];
+    reserve(inputs, m_matrixCount);
 
     const GpuProfileScope scope(commandBuffer, "Skinning");
 
@@ -117,26 +119,76 @@ namespace vke {
   size_t SkinningPass::countMatrices(const RiggedObject& rig)
   {
     return rig.m_skin->getJoints().size() +
-           (rig.m_shapeWeights.size() + s_weightsPerMatrix - 1) / s_weightsPerMatrix;
+           (rig.m_shownWeights.size() + s_weightsPerMatrix - 1) / s_weightsPerMatrix;
   }
 
-  size_t SkinningPass::countPendingMatrices(const std::span<const std::shared_ptr<RiggedObject>> rigs,
-                                            const bool velocity)
+  uint32_t SkinningPass::intervalOf(const RiggedObject& rig,
+                                    const PoseFrame& frame)
   {
-    size_t count = 0;
+    // A rig of rigid parts alone costs the GPU nothing to pose, and without a view there is no telling how large it is
+    if (!frame.rate.isEnabled() || !rig.m_skin || frame.cameras.empty())
+    {
+      return 1;
+    }
+
+    AABB bounds;
+
+    for (const std::shared_ptr<RenderObject>& part : rig.m_parts)
+    {
+      const AABB box = transformAABB(part->getModel()->getBounds(), part->getModelMatrix());
+      bounds.expand(box.min);
+      bounds.expand(box.max);
+    }
+
+    const glm::vec3 diagonal = bounds.max - bounds.min;
+    // In every view, as its shadow and reflection can be where the rig is not drawn
+    const float pixel = allowedLodErrorSquared(frame.cameras, bounds, true, [](size_t) { return true; });
+
+    return poseInterval(glm::dot(diagonal, diagonal), pixel, frame.rate.fullRatePixels, frame.rate.slowestInterval);
+  }
+
+  void SkinningPass::takePoses(const std::span<const std::shared_ptr<RiggedObject>> rigs,
+                               const PoseFrame& frame)
+  {
+    m_posed.clear();
+    // Nothing below may fail once a rig has had its turn
+    m_posed.reserve(rigs.size());
 
     for (const std::shared_ptr<RiggedObject>& rig : rigs)
     {
-      count += rig->m_skin && rig->m_skinHistory.isPending(velocity) ? countMatrices(*rig) : 0;
+      if (rig->m_poseTurns.take(frame.count, intervalOf(*rig, frame)))
+      {
+        m_posed.push_back(rig.get());
+      }
     }
 
-    return count;
+    try
+    {
+      parallelRanges(frame.pool, static_cast<uint32_t>(m_posed.size()), s_poseGrain,
+                     [this](const uint32_t begin, const uint32_t end) {
+        for (uint32_t i = begin; i < end; ++i)
+        {
+          m_posed[i]->takePose();
+        }
+      });
+    }
+    catch (...)
+    {
+      // Some may not have got to it
+      for (RiggedObject* const rig : m_posed)
+      {
+        rig->m_poseTurns.require();
+      }
+
+      throw;
+    }
   }
 
   void SkinningPass::collectChanged(const std::span<const std::shared_ptr<RiggedObject>> rigs,
                                     const Frame& frame)
   {
     m_changed.clear();
+    m_matrixCount = 0;
 
     for (const std::shared_ptr<RiggedObject>& rig : rigs)
     {
@@ -147,9 +199,18 @@ namespace vke {
 
       const SkinHistory::Write write = rig->m_skinHistory.draw(frame.count, frame.velocity);
 
-      if (write != SkinHistory::Write::none)
+      if (write == SkinHistory::Write::none)
       {
-        m_changed.push_back({ .rig = rig.get(), .moved = write == SkinHistory::Write::moved });
+        continue;
+      }
+
+      const bool moved = write == SkinHistory::Write::moved;
+      rig->setSkinMotion(moved);
+
+      if (write != SkinHistory::Write::rest)
+      {
+        m_changed.push_back({ .rig = rig.get(), .moved = moved });
+        m_matrixCount += countMatrices(*rig);
       }
     }
   }
@@ -166,12 +227,12 @@ namespace vke {
     {
       const SkinGeometry& skin = *rig->m_skin;
       const SkinSmoothing& smoothing = skin.getSmoothing();
-      const std::span<const float> weights = rig->m_shapeWeights;
+      const std::span<const float> weights = rig->m_shownWeights;
       const size_t jointCount = skin.getJoints().size();
       const bool shaped = skin.getShapeDeltasAddress() != 0 &&
                           std::ranges::any_of(weights, [](const float weight) { return weight != 0.0f; });
 
-      resolveSkinMatrices(skin.getJoints(), rig->m_pose, { inputs.buffer.data<glm::mat4>() + first, jointCount });
+      resolveSkinMatrices(skin.getJoints(), rig->m_shownPose, { inputs.buffer.data<glm::mat4>() + first, jointCount });
       std::ranges::copy(weights, inputs.buffer.data<float>() + (first + jointCount) * s_weightsPerMatrix);
 
       pipeline.skin(commandBuffer, {

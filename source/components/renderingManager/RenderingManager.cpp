@@ -173,6 +173,12 @@ namespace vke {
       view->m_requests.restoreLost();
     }
 
+    {
+      const CpuProfileScope posesScope(*m_profiler, "Poses");
+
+      m_renderer3D->poseRigs();
+    }
+
     // Before anything reads the submissions, and before the readback sets the flags of the objects submitted
     m_renderer3D->finishSubmissions();
 
@@ -584,6 +590,18 @@ namespace vke {
   const LevelOfDetail& RenderingManager::getLevelOfDetail() const
   {
     return m_renderer3D->getLevelOfDetail();
+  }
+
+  void RenderingManager::setPoseUpdateRate(const PoseUpdateRate& rate)
+  {
+    requireActive("RenderingManager::setPoseUpdateRate");
+
+    m_renderer3D->setPoseUpdateRate(rate);
+  }
+
+  const PoseUpdateRate& RenderingManager::getPoseUpdateRate() const
+  {
+    return m_renderer3D->getPoseUpdateRate();
   }
 
   void RenderingManager::renderGuiViews(const uint32_t currentFrame)

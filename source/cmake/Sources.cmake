@@ -334,6 +334,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
   components/renderingManager/ImageResource.cpp
   components/renderingManager/ImageResource.h
   components/renderingManager/LevelOfDetail.h
+  components/renderingManager/PoseUpdateRate.h
   components/renderingManager/Multisampling.h
   components/renderingManager/PostChain.h
   components/renderingManager/PostProcess.h
@@ -524,6 +525,7 @@ set(VULKAN_ENGINE_SOURCES_UTILITIES
   utilities/TraceFeatures.h
   utilities/TextureScroll.h
   utilities/TimingSpans.h
+  utilities/PoseTurns.h
   utilities/SkinHistory.h
   utilities/SubmissionWatch.h
   utilities/TransformHistory.h
