@@ -7,7 +7,8 @@ namespace vke {
 
   FrameScheduler::FrameScheduler(std::shared_ptr<LogicalDevice> logicalDevice,
                                  std::shared_ptr<Profiler> profiler)
-    : DeviceObject(std::move(logicalDevice)), m_profiler(std::move(profiler))
+    : DeviceObject(std::move(logicalDevice)), m_imageAcquisition(m_logicalDevice->getMaxFramesInFlight()),
+      m_profiler(std::move(profiler))
   {
     createSemaphores();
 
@@ -55,8 +56,6 @@ namespace vke {
 
   void FrameScheduler::submitComputeCommandBuffer(const vk::CommandBuffer commandBuffer)
   {
-    m_computeSubmitted = true;
-
     const vk::CommandBufferSubmitInfo commandBufferSubmitInfo {
       .commandBuffer = commandBuffer
     };
@@ -75,6 +74,9 @@ namespace vke {
     };
 
     m_logicalDevice->submitToComputeQueue(submitInfo);
+
+    // Only now, since a submission that threw never signals the value the frame's later ones would wait for
+    m_computeSubmitted = true;
   }
 
   void FrameScheduler::submitOffscreenCommandBuffer(const vk::CommandBuffer commandBuffer) const
@@ -127,7 +129,7 @@ namespace vke {
         .stageMask = vk::PipelineStageFlagBits2::eFragmentShader
       },
       vk::SemaphoreSubmitInfo {
-        .semaphore = *m_imageAvailableSemaphores[getCurrentFrame()],
+        .semaphore = *m_imageAvailableSemaphores[m_imageAcquisition.semaphoreOf(getCurrentFrame())],
         .stageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput
       },
       vk::SemaphoreSubmitInfo {
@@ -165,6 +167,7 @@ namespace vke {
 
     m_logicalDevice->submitToGraphicsQueue(submitInfo);
 
+    m_imageAcquisition.consumed();
     m_lastSubmittedFrame = m_frameNumber;
   }
 
@@ -196,18 +199,31 @@ namespace vke {
   }
 
   vk::Result FrameScheduler::acquireNextImage(const vk::SwapchainKHR swapchain,
-                                              uint32_t* imageIndex) const
+                                              uint32_t* imageIndex)
   {
+    const uint32_t slot = getCurrentFrame();
+
+    if (const auto heldImage = m_imageAcquisition.takeOver(slot))
+    {
+      *imageIndex = *heldImage;
+      return vk::Result::eSuccess;
+    }
+
     const vk::AcquireNextImageInfoKHR acquireInfo {
       .swapchain = swapchain,
       .timeout = UINT64_MAX,
-      .semaphore = *m_imageAvailableSemaphores[getCurrentFrame()],
+      .semaphore = *m_imageAvailableSemaphores[m_imageAcquisition.semaphoreOf(slot)],
       .fence = nullptr,
       .deviceMask = 1
     };
 
     auto [result, index] = m_logicalDevice->acquireNextImage(acquireInfo);
     *imageIndex = index;
+
+    if (result == vk::Result::eSuccess || result == vk::Result::eSuboptimalKHR)
+    {
+      m_imageAcquisition.acquired(slot, index);
+    }
 
     return result;
   }
@@ -238,6 +254,42 @@ namespace vke {
     {
       m_renderFinishedSemaphores.emplace_back(m_logicalDevice->createSemaphore(semaphoreInfo));
     }
+  }
+
+  void FrameScheduler::releaseHeldImage()
+  {
+    const auto semaphore = m_imageAcquisition.heldSemaphore();
+
+    if (!semaphore)
+    {
+      return;
+    }
+
+    const vk::SemaphoreSubmitInfo waitSemaphoreInfo {
+      .semaphore = *m_imageAvailableSemaphores[*semaphore],
+      .stageMask = vk::PipelineStageFlagBits2::eAllCommands
+    };
+
+    const vk::SubmitInfo2 submitInfo {
+      .waitSemaphoreInfoCount = 1,
+      .pWaitSemaphoreInfos = &waitSemaphoreInfo
+    };
+
+    m_logicalDevice->submitToGraphicsQueue(submitInfo);
+
+    m_imageAcquisition.consumed();
+  }
+
+  bool FrameScheduler::abandonFrame()
+  {
+    if (m_lastSubmittedFrame == m_frameNumber)
+    {
+      return false;
+    }
+
+    submitFrameEndWithoutSwapchain();
+
+    return true;
   }
 
   void FrameScheduler::completeAbortedFrame()

@@ -1,8 +1,11 @@
 // Headless check of the frame timeline: a model of the timeline semaphore runs frames with and without compute and
 // checks that no submission waits on a value that is never signaled, that signals only go up and that every frame
-// reaches its end value. Each submission's waits are built from the wait count helpers FrameScheduler uses. No
-// engine, no GPU: ctest runs this.
+// reaches its end value. Each submission's waits are built from the wait count helpers FrameScheduler uses. A second
+// model runs every short sequence of frames, abandoned ones among them, and checks that an acquired swapchain image is
+// drawn to or kept for a later frame and that its semaphore is signaled and waited on in turn. No engine, no GPU:
+// ctest runs this.
 #include "source/components/renderingManager/FrameTimeline.h"
+#include "source/components/renderingManager/ImageAcquisition.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -44,6 +47,20 @@ namespace {
     bool isCompute = false;
   };
 
+  // abandoned: an exception ended the frame before its offscreen submission. Later ones make the submissions of
+  // withoutSwapchain.
+  enum class FrameEnd { swapchain, withoutSwapchain, abandoned };
+
+  const char* nameOf(const FrameEnd end)
+  {
+    switch (end)
+    {
+      case FrameEnd::withoutSwapchain: return ", no swapchain";
+      case FrameEnd::abandoned: return ", abandoned";
+      default: return "";
+    }
+  }
+
   // The entries of a full wait array that a submit info's wait count selects.
   std::vector<Wait> usedWaits(const std::vector<Wait>& full,
                               const uint32_t count)
@@ -52,10 +69,10 @@ namespace {
   }
 
   // The submissions a frame makes, in order, with the full wait array and the count FrameScheduler uses for each.
-  // With withoutSwapchain the last one is the no-swapchain frame end in place of the swapchain submission.
+  // Unless the end is swapchain, the last one is the no-swapchain frame end in place of the swapchain submission.
   std::vector<Submission> frameSubmissions(const uint64_t frame,
                                            const bool compute,
-                                           const bool withoutSwapchain)
+                                           const FrameEnd end)
   {
     std::vector<Submission> submissions;
 
@@ -67,10 +84,13 @@ namespace {
     // A frame without compute has no compute value; FrameScheduler passes 0 in that slot and relies on the count.
     const Wait computeWait { WaitKind::compute, ft::computeWaitValue(frame, compute) };
 
-    submissions.push_back({ usedWaits({ computeWait }, ft::offscreenWaitCount(compute)),
-                            ft::baseValue(frame) + ft::offscreenFinished });
+    if (end != FrameEnd::abandoned)
+    {
+      submissions.push_back({ usedWaits({ computeWait }, ft::offscreenWaitCount(compute)),
+                              ft::baseValue(frame) + ft::offscreenFinished });
+    }
 
-    if (withoutSwapchain)
+    if (end != FrameEnd::swapchain)
     {
       submissions.push_back({ usedWaits({ computeWait }, ft::frameEndWaitCount(compute)),
                               ft::baseValue(frame) + ft::swapchainFinished });
@@ -130,10 +150,10 @@ namespace {
   }
 
   void reportFindings(const Findings& findings,
-                      const bool withoutSwapchain,
+                      const FrameEnd end,
                       const std::string& pattern)
   {
-    const std::string suffix = " [" + pattern + (withoutSwapchain ? ", no swapchain]" : "]");
+    const std::string suffix = " [" + pattern + nameOf(end) + "]";
 
     check(findings.waitsSatisfied, "every wait is on a signaled value" + suffix);
     check(findings.noComputeWaitWithoutCompute, "no compute wait on a frame without compute" + suffix);
@@ -150,7 +170,7 @@ namespace {
   void runFrames(const uint64_t frames,
                  const uint64_t maxFramesInFlight,
                  bool (*compute)(uint64_t),
-                 const bool withoutSwapchain,
+                 const FrameEnd end,
                  const std::string& pattern)
   {
     std::set<uint64_t> signaled { 0 };
@@ -166,7 +186,7 @@ namespace {
         findings.slotWaitsSatisfied = findings.slotWaitsSatisfied && signaled.contains(*slotWait);
       }
 
-      for (const auto& submission : frameSubmissions(frame, hasCompute, withoutSwapchain))
+      for (const auto& submission : frameSubmissions(frame, hasCompute, end))
       {
         inspectWaits(submission, hasCompute, signaled, findings);
 
@@ -179,17 +199,17 @@ namespace {
                              counter / ft::signalsPerFrame == frame;
     }
 
-    reportFindings(findings, withoutSwapchain, pattern);
+    reportFindings(findings, end, pattern);
   }
 
-  void runPatterns(const bool withoutSwapchain)
+  void runPatterns(const FrameEnd end)
   {
-    runFrames(50, 2, [](uint64_t) { return true; }, withoutSwapchain, "compute every frame");
-    runFrames(50, 2, [](uint64_t) { return false; }, withoutSwapchain, "no compute at all");
-    runFrames(50, 2, [](const uint64_t f) { return f % 2 == 0; }, withoutSwapchain, "compute on alternate frames");
-    runFrames(50, 2, [](const uint64_t f) { return f >= 10 && f < 20; }, withoutSwapchain,
+    runFrames(50, 2, [](uint64_t) { return true; }, end, "compute every frame");
+    runFrames(50, 2, [](uint64_t) { return false; }, end, "no compute at all");
+    runFrames(50, 2, [](const uint64_t f) { return f % 2 == 0; }, end, "compute on alternate frames");
+    runFrames(50, 2, [](const uint64_t f) { return f >= 10 && f < 20; }, end,
               "compute active then idle then active");
-    runFrames(50, 3, [](const uint64_t f) { return f == 1 || f == 7 || f == 8; }, withoutSwapchain,
+    runFrames(50, 3, [](const uint64_t f) { return f == 1 || f == 7 || f == 8; }, end,
               "sparse compute, three frames in flight");
   }
 
@@ -206,14 +226,189 @@ namespace {
     check(ft::frameEndWaitCount(false) == 0 && ft::frameEndWaitCount(true) == 1, "frame end wait count is 0 or 1");
   }
 
+  // What a frame does with the swapchain image
+  enum class ImageUse {
+    presented,
+    abandonedBeforeAcquire, // a frame without a swapchain pass does the same
+    abandonedAfterAcquire,
+    rebuilt // the swapchain is rebuilt first, then the frame presents
+  };
+
+  constexpr uint32_t s_imageUses = 4;
+
+  // Plays frames against binary semaphores and a swapchain the way FrameScheduler does
+  class AcquisitionModel {
+  public:
+    explicit AcquisitionModel(const uint32_t framesInFlight)
+      : m_framesInFlight(framesInFlight), m_acquisition(framesInFlight), m_semaphores(framesInFlight)
+    {}
+
+    void runFrame(const ImageUse use)
+    {
+      const uint32_t slot = m_frame++ % m_framesInFlight;
+
+      if (use == ImageUse::abandonedBeforeAcquire)
+      {
+        return;
+      }
+
+      if (use == ImageUse::rebuilt)
+      {
+        rebuild();
+      }
+
+      const uint32_t image = acquire(slot);
+
+      if (use != ImageUse::abandonedAfterAcquire)
+      {
+        present(slot, image);
+      }
+    }
+
+    // Every rule held so far
+    [[nodiscard]] bool isValid() const
+    {
+      return m_valid;
+    }
+
+  private:
+    struct Semaphore {
+      bool signaled = false;
+      std::optional<uint32_t> waitedBy; // the frame whose submission last waited on it, until the device is idle
+    };
+
+    uint32_t m_framesInFlight;
+    vke::ImageAcquisition m_acquisition;
+    std::vector<Semaphore> m_semaphores;
+    std::optional<uint32_t> m_unpresented;
+    uint32_t m_nextImage = 0;
+    uint32_t m_frame = 0; // one past the frame that runs
+    bool m_valid = true;
+
+    void require(const bool condition)
+    {
+      m_valid = m_valid && condition;
+    }
+
+    uint32_t acquire(const uint32_t slot)
+    {
+      if (const auto held = m_acquisition.takeOver(slot))
+      {
+        require(held == m_unpresented);
+        return *held;
+      }
+
+      // The frame that waited on it has to be finished, which the running frame knows only of those framesInFlight back
+      Semaphore& semaphore = m_semaphores[m_acquisition.semaphoreOf(slot)];
+      require(!semaphore.signaled && (!semaphore.waitedBy || *semaphore.waitedBy + m_framesInFlight <= m_frame));
+      require(!m_unpresented);
+
+      semaphore.signaled = true;
+      m_unpresented = m_nextImage++;
+      m_acquisition.acquired(slot, *m_unpresented);
+
+      return *m_unpresented;
+    }
+
+    void present(const uint32_t slot,
+                 const uint32_t image)
+    {
+      wait(m_acquisition.semaphoreOf(slot));
+      require(m_unpresented == image);
+      m_unpresented.reset();
+    }
+
+    void rebuild()
+    {
+      const auto held = m_acquisition.heldSemaphore();
+      require(held.has_value() == m_unpresented.has_value());
+
+      if (held)
+      {
+        wait(*held);
+      }
+
+      m_unpresented.reset();
+
+      for (Semaphore& semaphore : m_semaphores)
+      {
+        semaphore.waitedBy.reset();
+      }
+    }
+
+    void wait(const uint32_t index)
+    {
+      Semaphore& semaphore = m_semaphores[index];
+      require(semaphore.signaled);
+
+      semaphore.signaled = false;
+      semaphore.waitedBy = m_frame;
+      m_acquisition.consumed();
+    }
+  };
+
+  // Every sequence of the given length, each read off the digits of a number
+  bool runSequences(const uint32_t framesInFlight,
+                    const uint32_t length)
+  {
+    uint32_t sequences = 1;
+
+    for (uint32_t i = 0; i < length; ++i)
+    {
+      sequences *= s_imageUses;
+    }
+
+    for (uint32_t sequence = 0; sequence < sequences; ++sequence)
+    {
+      AcquisitionModel model(framesInFlight);
+
+      for (uint32_t i = 0, rest = sequence; i < length; ++i, rest /= s_imageUses)
+      {
+        model.runFrame(static_cast<ImageUse>(rest % s_imageUses));
+      }
+
+      if (!model.isValid())
+      {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  void checkAcquisitions()
+  {
+    vke::ImageAcquisition acquisition(2);
+
+    check(!acquisition.takeOver(0) && !acquisition.heldSemaphore(), "no image is held at first");
+
+    acquisition.acquired(0, 7);
+    check(acquisition.takeOver(1) == 7u, "the next frame takes over the image of an abandoned one");
+    check(acquisition.semaphoreOf(1) == 0 && acquisition.semaphoreOf(0) == 1, "the slots exchange their semaphores");
+    check(acquisition.heldSemaphore() == 0u, "the image keeps the semaphore it was acquired with");
+
+    acquisition.consumed();
+    check(!acquisition.takeOver(0) && !acquisition.heldSemaphore(), "an image drawn to is not held");
+
+    for (const uint32_t framesInFlight : { 1u, 2u, 3u })
+    {
+      check(runSequences(framesInFlight, 7),
+            "every image is presented once and every semaphore waited on, " + std::to_string(framesInFlight) +
+            " in flight");
+    }
+  }
+
 } // namespace
 
 int main()
 {
   checkValues();
 
-  runPatterns(false);
-  runPatterns(true);
+  runPatterns(FrameEnd::swapchain);
+  runPatterns(FrameEnd::withoutSwapchain);
+  runPatterns(FrameEnd::abandoned);
+
+  checkAcquisitions();
 
   if (g_failures == 0)
   {
