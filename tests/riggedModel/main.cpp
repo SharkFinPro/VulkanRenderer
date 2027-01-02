@@ -333,7 +333,8 @@ namespace {
     }
 
     vke::RiggedModelFile file = vke::readRiggedModelFile(path, { 1.0f, 0.0f, 0.0f, 0.0f }, vke::defaultClipSampleRate,
-                                                         options.skin ? vke::SkinnedMeshes::keep : vke::SkinnedMeshes::cut);
+                                                         options.skin ? vke::SkinnedMeshes::keep
+                                                                      : vke::SkinnedMeshes::cut);
 
     if (options.skin && !file.skin)
     {
@@ -476,8 +477,14 @@ namespace {
   }
 
   // Only for rigs that were loaded to be smoothed
-  void displaySmoothing(const Scene& scene)
+  void displaySmoothing(const Scene& scene,
+                        const Options& options)
   {
+    if (!options.smooth)
+    {
+      return;
+    }
+
     bool smoothed = scene.rigs.front().object->isSmoothed();
     ImGui::Begin("Rig");
 
@@ -698,12 +705,7 @@ namespace {
     {
       placeCamera(view, options);
       displayGui(sliders, outline);
-
-      if (options.smooth)
-      {
-        displaySmoothing(scene);
-      }
-
+      displaySmoothing(scene, options);
       swingRigs(scene, options, sliders, frame);
 
       const size_t current = options.pick ? frame / s_pickTurnFrames % scene.subjects.size() : 0;

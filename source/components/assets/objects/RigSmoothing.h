@@ -92,8 +92,8 @@ namespace vke {
   void growJointBounds(std::span<const SmoothedPart> parts,
                        std::span<SkinJoint> joints);
 
-  // How far outside skinnedBounds, of joints with grown boxes, a smoothed vertex may be: what is put back is an offset of
-  // at most largestOffset and the shape keys, each of at most its own of shapeLengths times its weight. There is a
+  // How far outside skinnedBounds, of joints with grown boxes, a smoothed vertex may be: what is put back is an offset
+  // of at most largestOffset and the shape keys, each of at most its own of shapeLengths times its weight. There is a
   // transform for each joint's bone and a weight for each length.
   [[nodiscard]] float measureSmoothingMargin(std::span<const SkinJoint> joints,
                                              std::span<const BoneTransform> modelSpace,
