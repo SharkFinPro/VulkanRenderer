@@ -47,6 +47,53 @@ namespace vke {
       }
     }
 
+    void requireDeltas(const SkinShapes& shapes,
+                       const char* call)
+    {
+      for (const ShapeDelta& delta : shapes.deltas)
+      {
+        if (delta.shape >= shapes.shapes.size())
+        {
+          refuse(call, "a delta's shape is out of range");
+        }
+
+        if (!isFinite(delta.position) || !isFinite(delta.normal))
+        {
+          refuse(call, "a shape's delta is not finite");
+        }
+      }
+    }
+
+    void requireReaches(const RigSkin& skin,
+                        const char* call)
+    {
+      const SkinShapes& shapes = skin.shapes;
+
+      for (const ShapeReach& reach : shapes.reaches)
+      {
+        if (reach.joint >= skin.joints.size() || reach.shape >= shapes.shapes.size())
+        {
+          refuse(call, "a shape's reach is of a joint or a shape the skin does not have");
+        }
+
+        if (!isFinite(reach.offsets.min) || !isFinite(reach.offsets.max))
+        {
+          refuse(call, "a shape's reach is not finite");
+        }
+      }
+
+      // It would be culled where the shapes take it
+      if (shapes.reaches.empty() && !shapes.deltas.empty())
+      {
+        refuse(call, "the shapes have deltas and no reaches");
+      }
+
+      if (!std::ranges::is_sorted(shapes.reaches, comesBefore))
+      {
+        refuse(call, "the shapes' reaches are not in order");
+      }
+    }
+
   } // namespace
 
   Vertex shapeVertex(const Vertex& vertex,
@@ -115,45 +162,8 @@ namespace vke {
                      const char* call)
   {
     requireRanges(skin, call);
-
-    const SkinShapes& shapes = skin.shapes;
-
-    for (const ShapeDelta& delta : shapes.deltas)
-    {
-      if (delta.shape >= shapes.shapes.size())
-      {
-        refuse(call, "a delta's shape is out of range");
-      }
-
-      if (!isFinite(delta.position) || !isFinite(delta.normal))
-      {
-        refuse(call, "a shape's delta is not finite");
-      }
-    }
-
-    for (const ShapeReach& reach : shapes.reaches)
-    {
-      if (reach.joint >= skin.joints.size() || reach.shape >= shapes.shapes.size())
-      {
-        refuse(call, "a shape's reach is of a joint or a shape the skin does not have");
-      }
-
-      if (!isFinite(reach.offsets.min) || !isFinite(reach.offsets.max))
-      {
-        refuse(call, "a shape's reach is not finite");
-      }
-    }
-
-    // It would be culled where the shapes take it
-    if (shapes.reaches.empty() && !shapes.deltas.empty())
-    {
-      refuse(call, "the shapes have deltas and no reaches");
-    }
-
-    if (!std::ranges::is_sorted(shapes.reaches, comesBefore))
-    {
-      refuse(call, "the shapes' reaches are not in order");
-    }
+    requireDeltas(skin.shapes, call);
+    requireReaches(skin, call);
   }
 
   void requireShapeWeights(const std::span<const float> weights,
