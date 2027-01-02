@@ -1,6 +1,6 @@
 # AGENTS.md - Test applications
 
-What a change in `tests/` must keep, and the test app catalog.
+Rules and the test app catalog.
 
 ## Rules
 
@@ -18,8 +18,8 @@ What a change in `tests/` must keep, and the test app catalog.
 - GUI apps load assets by relative path, so they run from `bin/`. Shared GUI helpers live in `tests/common/`, runtime
   assets in `tests/assets/` (copied to `bin/assets/` at configure time).
 - **Headless checks** need no GPU and are registered with CTest (`add_test` in `tests/CMakeLists.txt`), so
-  CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine (which
-  needs the Vulkan loader), is not in the `TESTS` list, and refers to repo files relative to
+  CI runs them. Such a test compiles the engine-independent sources it checks instead of linking the engine, is
+  not in the `TESTS` list, and refers to repo files relative to
   `CMAKE_CURRENT_SOURCE_DIR`, not `CMAKE_SOURCE_DIR`, which is the consumer's root under FetchContent. One that compiles
   engine headers adds `${CMAKE_CURRENT_SOURCE_DIR}/../../source` to its include directories, where engine includes
   are rooted. `agentDocs` holds the agent docs to their budgets and checks their links.
@@ -69,8 +69,8 @@ One system each. `--raster` turns ray tracing off wherever an app has it.
   limit. `--light-range R` gives the lights a range.
 - `rayTracing`: a checkered floor and a mirror on it, for traced texture filtering; `--raster`, `--main-window`,
   `--camera X,Y,Z`, `--slide` (moves the camera, to see shimmer) and `--frames N` as in `glass`.
-- `twoSided` (a two-sided sheet seen and lit from either side) and `riggedModel` (posed rigs, rigid or skinned): flags
-  in each `main.cpp` header.
+- `twoSided` (a two-sided sheet seen and lit from either side), `riggedModel` (posed rigs, rigid or skinned) and
+  `walkingCrowd` (what skinned figures cost): flags in each `main.cpp` header.
 - `cutout`: an alpha cut-out fence; `--check` fails on a wrong pick.
 - `glass`: traced glass, black bars behind a turned slab that covers their lower half and a ball in front of a
   picture; `--raster`, `--main-window`, `--camera X,Y,Z`, and `--frames N` prints the GPU time of the trace.
