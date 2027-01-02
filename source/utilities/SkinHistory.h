@@ -28,6 +28,13 @@ namespace vke {
       m_outdated = true;
     }
 
+    // Whether the vertices may stay as they are in a frame that shows nothing of the mesh, though the pose is another
+    // one: they hold an older one, not nothing. For such a frame draw is not called.
+    [[nodiscard]] bool canWait() const
+    {
+      return m_drawn && m_outdated;
+    }
+
     // What to do with the vertices of a mesh that is drawn in frame, which the caller counts and which only ever grows.
     // For a later draw in the same frame that is nothing. velocity is whether anything reads how far they moved.
     [[nodiscard]] Write draw(const uint64_t frame,

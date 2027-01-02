@@ -940,6 +940,16 @@ namespace vke {
     return false;
   }
 
+  const std::vector<std::shared_ptr<Light>>& LightingManager::getPointLightsToRender() const
+  {
+    return m_pointLightsToRender;
+  }
+
+  const std::vector<std::shared_ptr<Light>>& LightingManager::getSpotLightsToRender() const
+  {
+    return m_spotLightsToRender;
+  }
+
   const std::vector<std::shared_ptr<Light>>& LightingManager::getDirectionalLightsToRender() const
   {
     return m_directionalLightsToRender;

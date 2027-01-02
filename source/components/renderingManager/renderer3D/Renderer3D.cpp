@@ -21,6 +21,7 @@
 #include "components/lighting/LightingManager.h"
 #include "components/lighting/lights/Light.h"
 #include "components/lighting/lights/PointLight.h"
+#include "components/lighting/lights/ShadowBias.h"
 #include "components/lighting/lights/ShadowQuality.h"
 #include "components/lighting/lights/DirectionalLight.h"
 #include "components/lighting/lights/SpotLight.h"
@@ -264,6 +265,17 @@ namespace vke {
       });
     }
 
+    // The cascades slice the view's frustum, with what its scene projection uses
+    CascadeCamera cascadeCameraOf(const RenderInfo& view)
+    {
+      return {
+        .view = view.viewMatrix,
+        .fieldOfViewDegrees = view.fieldOfView,
+        .aspect = static_cast<float>(view.extent.width) / static_cast<float>(view.extent.height),
+        .nearPlane = view.nearPlane
+      };
+    }
+
   } // namespace
 
   Renderer3D::Renderer3D(std::shared_ptr<LogicalDevice> logicalDevice,
@@ -361,6 +373,120 @@ namespace vke {
     }
   }
 
+  void Renderer3D::prepareSkinning(const std::span<const RenderInfo> views,
+                                   const LightingManager& lightingManager,
+                                   const bool rayTraced)
+  {
+    if (!m_keptRigs.empty())
+    {
+      gatherRigVisibility(views, lightingManager, rayTraced);
+    }
+
+    m_skinningPass->prepare(m_keptRigs, { .count = m_sceneFrame, .velocity = anyRecordsVelocity(views),
+                                          .visibility = &m_rigVisibility, .levelOfDetail = m_levelOfDetail,
+                                          .cameras = m_lodCameras });
+  }
+
+  void Renderer3D::gatherRigVisibility(const std::span<const RenderInfo> views,
+                                       const LightingManager& lightingManager,
+                                       const bool rayTraced)
+  {
+    m_rigVisibility.clear();
+
+    if (showsRigsAnywhere({
+      .displacesRigs = m_displacesRigs,
+      .rayTraced = rayTraced,
+      .bendsRays = m_tracedSummary.hasAny(s_traceReflective | s_traceRefractive),
+      .volumeSurfaces = !m_volumeSurfacesToRender.empty()
+    }))
+    {
+      m_rigVisibility.showAll();
+      return;
+    }
+
+    for (const RenderInfo& view : views)
+    {
+      const glm::mat4 projection = view.getProjectionMatrix();
+
+      // A shadow ray is lifted off a coarse level by up to a quarter of half the view's height (LodError.glsl), and by
+      // about a pixel more for what the depth is off by (DeferredPosition.glsl)
+      const float lift = rayTraced ? 0.3f / std::abs(projection[1][1]) : 0.0f;
+      m_rigVisibility.addLiftedView(Frustum::fromViewProjection(projection * view.viewMatrix), view.nearPlane, lift);
+    }
+
+    if (rayTraced)
+    {
+      addTracedShadows(lightingManager);
+    }
+    else
+    {
+      addMappedShadows(views, lightingManager);
+    }
+  }
+
+  void Renderer3D::addTracedShadows(const LightingManager& lightingManager)
+  {
+    // For the rounding of a ray; how far off its surface it starts is in the views (gatherRigVisibility)
+    constexpr float rounding = 1e-3f;
+
+    for (const std::shared_ptr<Light>& light : lightingManager.getDirectionalLightsToRender())
+    {
+      if (light->castsShadows())
+      {
+        m_rigVisibility.addDirectionalLight(static_cast<const DirectionalLight&>(*light).getDirection(), rounding);
+      }
+    }
+
+    for (const auto* lights : { &lightingManager.getPointLightsToRender(), &lightingManager.getSpotLightsToRender() })
+    {
+      for (const std::shared_ptr<Light>& light : *lights)
+      {
+        if (light->castsShadows())
+        {
+          m_rigVisibility.addPositionalLight(light->getPosition(), light->getRange(), rounding);
+        }
+      }
+    }
+  }
+
+  void Renderer3D::addMappedShadows(const std::span<const RenderInfo> views,
+                                    const LightingManager& lightingManager)
+  {
+    const auto lookupReach = [](const Light& light) {
+      return shadowLookupReach(light.getShadowBias(), light.getShadowFilterRadius());
+    };
+
+    for (const std::shared_ptr<DirectionalLight>& light : lightingManager.getShadowedDirectionalLights())
+    {
+      float texel = 0.0f;
+
+      for (const RenderInfo& view : views)
+      {
+        const DirectionalCascades fitted = light->fitCascades(cascadeCameraOf(view), view.farPlane, {});
+
+        for (uint32_t cascade = 0; cascade < fitted.count; ++cascade)
+        {
+          texel = std::max(texel, fitted.cascades[cascade].texelSize);
+        }
+      }
+
+      m_rigVisibility.addDirectionalLight(light->getDirection(), texel * lookupReach(*light));
+    }
+
+    for (const std::shared_ptr<PointLight>& light : lightingManager.getShadowedPointLights())
+    {
+      const float texel = pointShadowTexelPerDepth(static_cast<float>(light->getShadowMapExtent().width));
+      m_rigVisibility.addPositionalLight(light->getPosition(), light->getRange(), texel * lookupReach(*light));
+    }
+
+    for (const std::shared_ptr<SpotLight>& light : lightingManager.getShadowedSpotLights())
+    {
+      const float texel = spotShadowTexelPerDepth(light->getConeAngle() * 2.0f,
+                                                  static_cast<float>(light->getShadowMapExtent().width));
+      m_rigVisibility.addPositionalLight(light->getPosition(), light->getRange(), texel * lookupReach(*light));
+    }
+  }
+
   bool Renderer3D::anyRecordsVelocity(const std::span<const RenderInfo> views)
   {
     return std::ranges::any_of(views, [](const RenderInfo& view) { return view.velocity; });
@@ -437,8 +563,7 @@ namespace vke {
     listLodCameras(views);
 
     // Before the objects' flags are written
-    m_skinningPass->prepare(m_keptRigs, { .count = m_sceneFrame, .velocity = anyRecordsVelocity(views),
-                                          .levelOfDetail = m_levelOfDetail, .cameras = m_lodCameras });
+    prepareSkinning(views, *lightingManager, rayTraced);
 
     gatherVolumeChunks();
 
@@ -1722,13 +1847,7 @@ namespace vke {
     const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
     const float minCasterTexels = lightingManager.getShadowQuality().minCasterTexels;
 
-    // The cascades slice the view's frustum, with what its scene projection uses
-    const CascadeCamera cascadeCamera {
-      .view = view.viewMatrix,
-      .fieldOfViewDegrees = view.fieldOfView,
-      .aspect = static_cast<float>(view.extent.width) / static_cast<float>(view.extent.height),
-      .nearPlane = view.nearPlane
-    };
+    const CascadeCamera cascadeCamera = cascadeCameraOf(view);
 
     // The order is the one LightingManager draws the lists in
     const auto& directionalLights = lightingManager.getShadowedDirectionalLights();
@@ -2679,6 +2798,7 @@ namespace vke {
     m_submitted.clear();
     m_keptObjects.clear();
     m_keptRigs.clear();
+    m_displacesRigs = false;
 
     m_outlineObjects.clear();
     m_outlineColors.clear();
@@ -2831,6 +2951,7 @@ namespace vke {
     }
 
     m_keptRigs.push_back(riggedObject);
+    m_displacesRigs = m_displacesRigs || !cullsByBounds(pipelineType);
     m_submitted.add(m_rigSubmissions, m_mousePicker->getPickList());
   }
 

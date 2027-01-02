@@ -27,6 +27,7 @@
 #include "components/renderingManager/ViewMask.h"
 #include "DebugShapes.h"
 #include "foliage/Swordfern.h"
+#include "skinning/RigVisibility.h"
 #include "skinning/SkinningPass.h"
 #include "skinning/SkinTracer.h"
 #include "components/renderingManager/LevelOfDetail.h"
@@ -547,6 +548,9 @@ namespace vke {
 
     // The rigs submitted, kept as long, and scratch for one rig's parts
     std::vector<std::shared_ptr<RiggedObject>> m_keptRigs;
+    // Whether a pipeline draws one of them outside its bounds
+    bool m_displacesRigs = false;
+    RigVisibility m_rigVisibility;
     std::vector<ObjectSubmission> m_rigSubmissions;
 
     // What the ray tracer is told of the traced objects, kept between frames; noted only when there is one
@@ -1046,6 +1050,21 @@ namespace vke {
 
     // The views a table slot is drawn in
     [[nodiscard]] ViewMask slotViewMask(uint32_t slot) const;
+
+    // Chooses whose vertices recordSkinning writes
+    void prepareSkinning(std::span<const RenderInfo> views,
+                         const LightingManager& lightingManager,
+                         bool rayTraced);
+
+    // Notes what of a rig the frame can show
+    void gatherRigVisibility(std::span<const RenderInfo> views,
+                             const LightingManager& lightingManager,
+                             bool rayTraced);
+
+    void addTracedShadows(const LightingManager& lightingManager);
+
+    void addMappedShadows(std::span<const RenderInfo> views,
+                          const LightingManager& lightingManager);
 
     // For the next frame's poseRigs
     void notePoseCameras(std::span<const RenderInfo> views);

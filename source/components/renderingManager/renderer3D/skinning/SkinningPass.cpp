@@ -1,4 +1,5 @@
 #include "SkinningPass.h"
+#include "RigVisibility.h"
 #include "components/assets/objects/Model.h"
 #include "components/assets/objects/RenderObject.h"
 #include "components/assets/objects/RigSkin.h"
@@ -185,6 +186,20 @@ namespace vke {
     }
   }
 
+  bool SkinningPass::isShown(const RiggedObject& rig,
+                             const Frame& frame)
+  {
+    if (!frame.visibility)
+    {
+      return true;
+    }
+
+    const RenderObject& skinned = *rig.m_parts.back();
+
+    return frame.visibility->shows(
+      rigBounds(skinned.getModel()->getBounds(), rig.m_skinnedBounds, skinned.getModelMatrix()));
+  }
+
   void SkinningPass::chooseLevel(RiggedObject& rig,
                                  const Frame& frame)
   {
@@ -214,11 +229,12 @@ namespace vke {
 
     for (const std::shared_ptr<RiggedObject>& rig : rigs)
     {
-      if (!rig->m_skin)
+      if (!rig->m_skin || (rig->m_skinHistory.canWait() && !isShown(*rig, frame)))
       {
         continue;
       }
 
+      // Not for one that waits, as its vertices are of the level it has
       chooseLevel(*rig, frame);
 
       const SkinHistory::Write write = rig->m_skinHistory.draw(frame.count, frame.velocity);
@@ -234,6 +250,8 @@ namespace vke {
       if (vertices.count > 0)
       {
         m_changed.push_back({ .rig = rig.get(), .vertices = vertices });
+        rig->m_skinnedBounds = rig->m_parts.back()->getModel()->getBounds();
+        rig->m_blasRefits.changeShape();
         m_matrixCount += countMatrices(*rig);
       }
     }

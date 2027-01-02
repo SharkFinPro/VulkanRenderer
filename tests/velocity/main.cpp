@@ -444,6 +444,25 @@ namespace {
     check(skin.draw(13, true) == none, "skin: nor has it a motion to take back");
   }
 
+  // While nothing of it shows, a mesh may keep an older pose
+  void testSkinWaiting()
+  {
+    using enum vke::SkinHistory::Write;
+
+    vke::SkinHistory skin;
+    check(!skin.canWait(), "waiting skin: not before it was ever written");
+    check(skin.draw(1, true) == still && !skin.canWait(), "waiting skin: nor is there anything to wait with");
+
+    skin.changePose();
+    check(skin.canWait(), "waiting skin: with a new pose");
+
+    skin.changePose();
+    check(skin.canWait() && skin.draw(9, true) == still, "waiting skin: once it shows, it did not move");
+
+    skin.changePose();
+    check(skin.draw(10, true) == moved, "waiting skin: and then it does");
+  }
+
   // Nothing is written for a velocity nobody reads, and none that is old is read later
   void testSkinWithoutVelocity()
   {
@@ -494,6 +513,7 @@ int main()
   testTransformRest();
   testSkinHistory();
   testSkinWithoutVelocity();
+  testSkinWaiting();
   testPosedVertices();
   testMotionHistory();
   testSettings();

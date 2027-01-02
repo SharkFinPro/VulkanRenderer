@@ -139,7 +139,6 @@ namespace vke {
     skinned.m_model->setBounds(bounds);
     skinned.m_revision.advance();
     m_skinHistory.changePose();
-    m_blasRefits.changeShape();
   }
 
   void RiggedObject::setPosition(const glm::vec3 position)

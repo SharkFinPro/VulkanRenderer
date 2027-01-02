@@ -3,6 +3,7 @@
 
 #include "RiggedModelFile.h"
 #include "utilities/BlasRefits.h"
+#include "utilities/Bounds.h"
 #include "utilities/LodSelection.h"
 #include "utilities/PoseTurns.h"
 #include "utilities/SkinHistory.h"
@@ -132,6 +133,8 @@ namespace vke {
     // The model's; null without one
     std::shared_ptr<const SkinGeometry> m_skin;
     LodState m_skinLod;
+    // Of the vertices as they were last written, which is not the shown pose while nothing of the rig shows
+    AABB m_skinnedBounds;
     SkinHistory m_skinHistory;
     PosedVertices m_posedVertices;
     BlasRefits m_blasRefits;
