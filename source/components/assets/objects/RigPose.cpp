@@ -1,4 +1,5 @@
 #include "RigPose.h"
+#include "RigShapes.h"
 #include "RigMatrix.h"
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -161,6 +162,7 @@ namespace {
 
     requireJoints(skin.joints, boneCount, call);
     requireSkinVertices(skin, call);
+    vke::requireShapes(skin, call);
   }
 
   // Through the origin, with the triangles turned around so that they still face along their normals

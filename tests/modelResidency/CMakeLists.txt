@@ -31,6 +31,8 @@ add_executable(${PROJECT_NAME}
   ${ASSETS_SOURCES}/objects/RigDefects.cpp
   ${ASSETS_SOURCES}/objects/RiggedModelFile.cpp
   ${ASSETS_SOURCES}/objects/RigPose.cpp
+  ${ASSETS_SOURCES}/objects/RigShapeReader.cpp
+  ${ASSETS_SOURCES}/objects/RigShapes.cpp
   ${ASSETS_SOURCES}/objects/RigSkin.cpp
   ${ASSETS_SOURCES}/objects/RigSkinReader.cpp
   ${ASSETS_SOURCES}/objects/VertexSnap.cpp

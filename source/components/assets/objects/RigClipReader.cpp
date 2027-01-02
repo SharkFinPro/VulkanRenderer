@@ -379,11 +379,6 @@ namespace {
 
     const std::string prefix = "clip \"" + clip.name + "\": ";
 
-    if (animation.mNumMorphMeshChannels > 0)
-    {
-      warnings.push_back(prefix + "morph weights are skipped");
-    }
-
     const auto channels = channelsOfBones(source, animation, prefix, warnings);
     clip.tracks.resize(source.bones.size());
 

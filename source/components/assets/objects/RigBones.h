@@ -53,6 +53,9 @@ namespace vke {
     // channel of the clip moves the bone. Channels find their bone by its node's name. Neighboring rotations are in one
     // hemisphere, so they can be interpolated as they are. The root's include the orientation, as its rest does.
     std::vector<std::vector<BoneTransform>> tracks;
+    // One for every shape key of the file's skin (SkinShapes::shapes): its weight at every sample, which replaces its
+    // rest weight, or empty where the clip does not change it
+    std::vector<std::vector<float>> shapeTracks;
   };
 
 } // namespace vke

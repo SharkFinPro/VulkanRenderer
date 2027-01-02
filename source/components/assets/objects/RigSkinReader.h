@@ -2,6 +2,7 @@
 #define VKE_RIGSKINREADER_H
 
 #include "PackedModelCache.h"
+#include "RigShapeReader.h"
 #include "RiggedModelFile.h"
 #include <glm/mat4x4.hpp>
 #include <cstdint>
@@ -37,8 +38,9 @@ namespace vke {
 
     // Takes the mesh, which has joints, and appends what is not kept to warnings. Throws std::runtime_error for a joint
     // with vertices that is no node of the scene or has an inverse bind matrix that is not finite, and for more joints
-    // than a SkinVertex can name.
+    // than a SkinVertex can name or a shape key that is not finite. bone is the node that has the mesh.
     void append(const aiMesh* mesh,
+                uint32_t bone,
                 std::vector<std::string>& warnings);
 
     // None where no mesh had a triangle. The reader is empty after.
@@ -52,6 +54,7 @@ namespace vke {
 
     ModelGeometry m_geometry;
     RigSkin m_skin;
+    RigShapeReader m_shapes;
 
     // A joint as the file has it, and where the rest pose put the first mesh that had it
     struct BoundJoint {

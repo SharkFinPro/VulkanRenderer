@@ -26,7 +26,7 @@ namespace vke {
     float sampleRate;
   };
 
-  // Appends what is not kept to warnings. Throws std::runtime_error for a key that is not finite, and for a clip of a
+  // All but the shapeTracks (RigShapeReader.h). Appends what is not kept to warnings. Throws std::runtime_error for a key that is not finite, and for a clip of a
   // duration that is negative or not finite, or of more than maxClipSamples samples.
   [[nodiscard]] std::vector<RigClip> readRigClips(const RigClipSource& source,
                                                   std::vector<std::string>& warnings);

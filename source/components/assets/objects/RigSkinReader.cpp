@@ -4,6 +4,7 @@
 #include "RigDefects.h"
 #include "RigMatrix.h"
 #include "RigPose.h"
+#include "RigShapes.h"
 #include "RigSkin.h"
 #include <assimp/scene.h>
 #include <glm/geometric.hpp>
@@ -179,7 +180,8 @@ namespace vke {
     : m_scene(scene),
       m_path(path),
       m_bonesByName(bonesByName),
-      m_restPose(std::move(restPose))
+      m_restPose(std::move(restPose)),
+      m_shapes(path)
   {}
 
   std::vector<RigSkinReader::MeshJoint> RigSkinReader::readJoints(const aiMesh* mesh,
@@ -323,6 +325,7 @@ namespace vke {
   }
 
   void RigSkinReader::append(const aiMesh* mesh,
+                             const uint32_t bone,
                              std::vector<std::string>& warnings)
   {
     if (mesh->mNumBones > s_maxJoints)
@@ -360,6 +363,7 @@ namespace vke {
 
     const auto firstVertex = static_cast<uint32_t>(m_geometry.vertices.size());
     appendVertices(mesh, skin.vertices, joints, placement);
+    m_shapes.append(mesh, bone, placement);
     appendTriangles(mesh, firstVertex, normalTransform(glm::dmat3(placement)).mirrored);
 
     m_skin.doubleSided = m_skin.doubleSided || isDoubleSided(m_scene, mesh);
@@ -370,6 +374,7 @@ namespace vke {
   {
     RigSkin skin = std::exchange(m_skin, {});
     ModelGeometry geometry = std::exchange(m_geometry, {});
+    skin.shapes = m_shapes.finish();
     m_boundJoints.clear();
 
     if (geometry.indices.empty())
@@ -378,6 +383,8 @@ namespace vke {
     }
 
     requireTriangles(geometry.vertices, geometry.indices, "readRiggedModelFile");
+
+    skin.shapes.reaches = findShapeReaches(skin);
 
     const ModelMeasures measures = measureModelGeometry(geometry);
     skin.bounds = measures.bounds;

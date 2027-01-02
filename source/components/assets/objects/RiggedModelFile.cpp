@@ -5,6 +5,7 @@
 #include "RigDefects.h"
 #include "RigMatrix.h"
 #include "RigPose.h"
+#include "RigShapeReader.h"
 #include "RigSkinReader.h"
 #include "utilities/RequireArgument.h"
 #include <assimp/Importer.hpp>
@@ -19,6 +20,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -431,6 +433,16 @@ namespace {
     }
   }
 
+  void warnOfShapes(RigReader& reader,
+                    const aiMesh* mesh)
+  {
+    if (mesh->mNumAnimMeshes > 0)
+    {
+      reader.file.warnings.push_back("mesh \"" + std::string(mesh->mName.C_Str()) +
+                                     "\": only a skin that is kept whole has shape keys, its are skipped");
+    }
+  }
+
   void appendMesh(RigReader& reader,
                   const unsigned int meshIndex,
                   const uint32_t bone)
@@ -445,6 +457,7 @@ namespace {
     if (!mesh->HasBones())
     {
       appendRigidMesh(reader, mesh, reader.builders[bone]);
+      warnOfShapes(reader, mesh);
       return;
     }
 
@@ -453,11 +466,12 @@ namespace {
 
     if (uses == 1 && reader.skin)
     {
-      reader.skin->append(mesh, reader.file.warnings);
+      reader.skin->append(mesh, bone, reader.file.warnings);
     }
     else if (uses == 1)
     {
       appendSkinnedMesh(reader, mesh);
+      warnOfShapes(reader, mesh);
     }
     else if (uses == 2)
     {
@@ -600,6 +614,10 @@ namespace vke {
     {
       readParts(reader, skinnedMeshes);
     }
+
+    const std::span<const SkinShape> shapes = reader.file.skin ? reader.file.skin->shapes.shapes
+                                                               : std::span<const SkinShape>();
+    readShapeTracks(reader.scene, reader.path, reader.bonesByName, shapes, reader.file.clips, reader.file.warnings);
 
     reader.file.path = absoluteModelPath(path);
     reader.file.orientation = orientation;
