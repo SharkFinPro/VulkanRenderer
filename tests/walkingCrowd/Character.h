@@ -11,6 +11,7 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/vec3.hpp>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -86,6 +87,19 @@ inline std::array<BodySegment, s_bodyBones> bodySegments()
   return segments;
 }
 
+// Without a turn at rest, a bone's space is model space moved
+inline void appendJoints(Character& character,
+                         const std::span<const glm::vec3> starts)
+{
+  character.file.skin.emplace();
+
+  for (size_t i = 0; i < starts.size(); ++i)
+  {
+    character.file.skin->joints.push_back({ .bone = static_cast<uint32_t>(i),
+                                            .inverseBind = glm::translate(glm::mat4(1.0f), -starts[i]) });
+  }
+}
+
 // Gives the file as many bones as asked for: each segment is a chain of pieces, of which only the first turns
 inline void appendBones(Character& character,
                         const std::span<const BodySegment> segments,
@@ -110,8 +124,8 @@ inline void appendBones(Character& character,
     {
       const glm::vec3 start = glm::mix(segment.start, segment.end,
                                        static_cast<float>(piece) / static_cast<float>(pieces));
-      const bool root = i == 0 && piece == 0;
-      const size_t parent = root ? 0 : piece == 0 ? last[segment.parent] : starts.size() - 1;
+      const bool root = starts.empty();
+      const size_t parent = piece == 0 ? last[segment.parent] : starts.size() - 1;
 
       character.file.bones.push_back({
         .name = std::string(segment.name) + (i > toes ? "Right" : "") + std::to_string(piece),
@@ -124,14 +138,7 @@ inline void appendBones(Character& character,
     last[i] = starts.size() - 1;
   }
 
-  // Without a turn at rest, a bone's space is model space moved
-  character.file.skin.emplace();
-
-  for (size_t i = 0; i < starts.size(); ++i)
-  {
-    character.file.skin->joints.push_back({ .bone = static_cast<uint32_t>(i),
-                                            .inverseBind = glm::translate(glm::mat4(1.0f), -starts[i]) });
-  }
+  appendJoints(character, starts);
 }
 
 // How thick a tube is somewhere along it, across x and across the other way
@@ -241,6 +248,52 @@ inline vke::SkinVertex influencesAt(const std::span<const size_t> bones,
   return vke::packSkinVertex(influences);
 }
 
+// The bones a tube goes along, and where on it each starts
+struct TubeBones {
+  std::vector<size_t> bones;
+  std::vector<float> starts;
+};
+
+// All pieces of its segments, which follow each other among the bones
+inline TubeBones tubeBones(const Character& character,
+                           const Tube& tube,
+                           const glm::vec3 along)
+{
+  TubeBones chain;
+
+  for (const size_t segment : tube.segments)
+  {
+    const size_t next = segment + 1 < s_bodyBones ? character.bones[segment + 1] : character.file.bones.size();
+
+    for (size_t bone = character.bones[segment]; bone < next; ++bone)
+    {
+      const glm::vec3 start = -glm::vec3(character.file.skin->joints[bone].inverseBind[3]);
+      chain.bones.push_back(bone);
+      chain.starts.push_back(glm::dot(start - tube.start, along));
+    }
+  }
+
+  return chain;
+}
+
+inline void appendTubeTriangles(vke::ModelGeometry& geometry,
+                                const uint32_t first,
+                                const uint32_t rings,
+                                const uint32_t sides)
+{
+  for (uint32_t ring = 0; ring < rings; ++ring)
+  {
+    for (uint32_t side = 0; side < sides; ++side)
+    {
+      const uint32_t a = first + ring * (sides + 1) + side;
+      const uint32_t b = a + sides + 1;
+
+      // Counterclockwise from outside
+      geometry.indices.insert(geometry.indices.end(), { a, a + 1, b, a + 1, b + 1, b });
+    }
+  }
+}
+
 inline void appendTube(Character& character,
                        vke::ModelGeometry& geometry,
                        const Tube& tube)
@@ -251,22 +304,7 @@ inline void appendTube(Character& character,
   const glm::vec3 along = (tube.end - tube.start) / length;
   const glm::vec3 across(1.0f, 0.0f, 0.0f);
   const glm::vec3 other = glm::cross(along, across);
-
-  // All pieces of its segments, which follow each other among the bones
-  std::vector<size_t> bones;
-  std::vector<float> starts;
-
-  for (const size_t segment : tube.segments)
-  {
-    const size_t next = segment + 1 < s_bodyBones ? character.bones[segment + 1] : character.file.bones.size();
-
-    for (size_t bone = character.bones[segment]; bone < next; ++bone)
-    {
-      const glm::vec3 start = -glm::vec3(character.file.skin->joints[bone].inverseBind[3]);
-      bones.push_back(bone);
-      starts.push_back(glm::dot(start - tube.start, along));
-    }
-  }
+  const auto [bones, starts] = tubeBones(character, tube, along);
 
   const auto pointAt = [&](const float at, const float around) {
     const Girth girth = girthAt(tube, length, at);
@@ -296,17 +334,7 @@ inline void appendTube(Character& character,
     }
   }
 
-  for (uint32_t ring = 0; ring < tube.rings; ++ring)
-  {
-    for (uint32_t side = 0; side < sides; ++side)
-    {
-      const uint32_t a = first + ring * (sides + 1) + side;
-      const uint32_t b = a + sides + 1;
-
-      // Counterclockwise from outside
-      geometry.indices.insert(geometry.indices.end(), { a, a + 1, b, a + 1, b + 1, b });
-    }
-  }
+  appendTubeTriangles(geometry, first, tube.rings, sides);
 }
 
 inline Character createCharacter(const size_t boneCount)
