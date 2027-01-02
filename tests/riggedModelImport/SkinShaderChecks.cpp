@@ -1,5 +1,5 @@
 // The checks of the skinning shader's math (Skinning.glsl, compiled here as C++) against skinVertex, which the other
-// checks hold to blends worked out one by one
+// checks hold to blends worked out one by one, and of how the motion gets from it to the passes that read it
 #include "RigChecks.h"
 #include "source/components/assets/objects/RigSkin.h"
 #include <glm/common.hpp>
@@ -13,7 +13,9 @@
 #include <glm/vec4.hpp>
 #include <array>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string>
 
@@ -31,6 +33,7 @@ namespace shader {
   }
 
 #include "source/shaders/skinning/Skinning.glsl"
+#include "source/shaders/skinning/SkinMotionMath.glsl"
 
 } // namespace shader
 
@@ -41,7 +44,7 @@ namespace {
   // As the shader reads a SkinVertex: two joints, or two weights, a word
   using SkinWords = std::array<uint32_t, 4>;
 
-  // What main of Skin.comp does with a vertex
+  // What main of Skin.comp does with a vertex, but for its motion
   vke::Vertex skinAsShader(const vke::Vertex& vertex,
                            const vke::SkinVertex& skin,
                            const std::span<const glm::mat4> matrices)
@@ -72,12 +75,61 @@ namespace {
     check(isNear(posed.normal, expected.normal), "skinning shader: the normal, " + name);
   }
 
+  // What main of Skin.comp does with a vertex's motion
+  void writeMotion(vke::Vertex& posed,
+                   const glm::vec3 last,
+                   const bool moved)
+  {
+    const glm::vec3 motion = shader::skinMotion(posed.pos, last, moved);
+
+    posed.padding1 = motion.x;
+    posed.padding2 = motion.y;
+    posed.padding3 = { motion.z, 0.0f };
+  }
+
+  // What a vertex shader gets at locations 3 to 5, which SkinMotion.glsl reads as x, y and z
+  glm::vec3 readMotion(const vke::Vertex& vertex)
+  {
+    std::array<std::byte, sizeof(vke::Vertex)> bytes {};
+    std::memcpy(bytes.data(), &vertex, sizeof(vertex));
+
+    glm::vec3 motion(0.0f);
+
+    for (const vk::VertexInputAttributeDescription& attribute : vke::Vertex::getMotionAttributes())
+    {
+      const auto component = static_cast<glm::vec3::length_type>(attribute.location - 3);
+      std::memcpy(&motion[component], bytes.data() + attribute.offset, sizeof(float));
+    }
+
+    return motion;
+  }
+
+  void checkMotion()
+  {
+    const glm::vec3 last(1.0f, 2.0f, 3.0f);
+    vke::Vertex posed { .pos = { 1.5f, -2.0f, 10.0f }, .normal = { 0.0f, 1.0f, 0.0f }, .texCoord = { 0.25f, 0.75f } };
+
+    writeMotion(posed, last, true);
+    check(isNear(readMotion(posed), glm::vec3(0.5f, -4.0f, 7.0f)), "skin motion: from the last position to this one");
+    check(isNear(shader::beforeSkinMotion(posed.pos, readMotion(posed), true), last), "skin motion: back to the last");
+    check(isNear(shader::beforeSkinMotion(posed.pos, readMotion(posed), false), posed.pos),
+          "skin motion: another model's bytes are not read as motion");
+    check(isNear(posed.normal, { 0.0f, 1.0f, 0.0f }) && posed.texCoord == glm::vec2(0.25f, 0.75f),
+          "skin motion: the rest of the vertex stays");
+
+    writeMotion(posed, last, false);
+    check(isNear(shader::beforeSkinMotion(posed.pos, readMotion(posed), true), posed.pos),
+          "skin motion: none for a mesh that did not move");
+  }
+
 } // namespace
 
 namespace rigTest {
 
   void checkSkinShader()
   {
+    checkMotion();
+
     const glm::mat4 one(1.0f);
     const std::array matrices {
       glm::rotate(glm::translate(one, { 1.0f, 2.0f, 3.0f }), 0.7f, glm::vec3(0.0f, 1.0f, 0.0f)),

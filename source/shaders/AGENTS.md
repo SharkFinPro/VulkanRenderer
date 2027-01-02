@@ -1,13 +1,13 @@
 # AGENTS.md - Shaders
 
-What a change here must keep; build rules are in [build.md](../../docs/architecture/build.md).
+Build rules: [build.md](../../docs/architecture/build.md).
 
 - Shaders are globbed and compiled to `bin/assets/shaders/<path under source/shaders>.spv`. A new one needs a CMake
   reconfigure (else: "failed to open file!").
 - Object shaders number sets as `source/components/pipelines/AGENTS.md` says. Vertex shaders read the object through
   `objectSlot()` (`common/SceneData.glsl`); a later stage that needs it takes the slot as a `flat` varying.
 - `common/` files are shared, and several are mirrored in C++ with headless tests. Change both sides together:
-  - `SceneData.glsl` <-> `renderingManager/renderer3D/ObjectTable.h`, `ObjectFlags.h`
+  - `SceneData.glsl`, `skinning/SkinMotion.glsl` <-> `renderingManager/renderer3D/ObjectTable.h`, `ObjectFlags.h`
   - `2D/Instance2D.glsl` <-> `pipelines/implementations/vertexInputs/Instance2D.h`
   - `Lighting.glsl` light and shadow structs <-> `lighting/lights/LightUniforms.h` (`lightLayout`);
     `lightAttenuation` and `softLightAttenuation` <-> `LightRange.h` (`lightRange`);
@@ -40,8 +40,8 @@ What a change here must keep; build rules are in [build.md](../../docs/architect
   - `common/LightTiles.glsl` and `lighting/LightTiles.comp` <-> `lighting/lights/LightTiles.h`, and the
     `post/LightTileDebug.frag` push block <-> `LightTileDebugPush` there (`lightTiles`, compiled as C++)
   - `common/LightHierarchy.glsl` <-> `lighting/lights/LightHierarchy.h` (`lightHierarchy`, compiled as C++)
-  - Compiled as C++: `skinning/Skinning.glsl` (`riggedModelImport`; `Skin.comp` <-> `SkinningPipeline.h`),
-    `SmokeMotion.glsl` (`smokeMotion`), `common/CurtainWave.glsl` (`curtainNormals`) and `common/LodError.glsl`
+  - Compiled as C++: `skinning/Skinning.glsl`, `SkinMotionMath.glsl` (`riggedModelImport`; `Skin.comp` <->
+    `SkinningPipeline.h`), `SmokeMotion.glsl` (`smokeMotion`), `common/CurtainWave.glsl` (`curtainNormals`) and `common/LodError.glsl`
     (`lodSelection`)
   - `common/GBufferNormal.glsl` is compiled as C++ (`gbuffer`); `post/GBufferDebug.frag`'s push block <->
     `GBufferDebugPush` (`renderingManager/GBuffer.h`), and its channel constants follow `PostDebugView`
@@ -85,7 +85,7 @@ What a change here must keep; build rules are in [build.md](../../docs/architect
   both.
 - A closest hit shader takes its point and spot lights through `rayTracing/HitLights.glsl`, which holds for any number
   of lights: no hit shader may rely on a fixed one. `object.rchit`'s light loops (`HitShading.glsl`) use subgroup operations to shade in step,
-  and must stay right for whichever invocations of a subgroup reach them. An any hit shader must not include it.
+  and must stay right for whichever invocations reach them. An any hit shader must not include it.
 - Raster and ray traced lighting must agree; see
   [lighting-and-shadows.md](../../docs/architecture/lighting-and-shadows.md).
 - Push-constant blocks match their C++ payload in `Renderer3DPushConstants.h`.

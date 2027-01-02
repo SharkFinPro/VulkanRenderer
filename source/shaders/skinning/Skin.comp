@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require
 
-// Writes a skinned mesh's vertices in its pose, one vertex per invocation
+// Writes a skinned mesh's vertices in its pose, one vertex per invocation, with how far each moved for SkinMotion.glsl
 
 layout(local_size_x = 64) in;
 
@@ -34,7 +34,7 @@ layout(buffer_reference, std430) readonly buffer JointMatrices {
   mat4 matrices[];
 };
 
-layout(buffer_reference, std430) writeonly buffer PosedVertices {
+layout(buffer_reference, std430) buffer PosedVertices {
   Vertex vertices[];
 };
 
@@ -45,6 +45,7 @@ layout(push_constant) uniform PushConstants {
   JointMatrices joints;
   PosedVertices posed;
   uint vertexCount;
+  uint moved; // Whether posed holds the pose of the frame before
 };
 
 mat4 jointMatrix(uint joint)
@@ -53,6 +54,7 @@ mat4 jointMatrix(uint joint)
 }
 
 #include "Skinning.glsl"
+#include "SkinMotionMath.glsl"
 
 void main()
 {
@@ -69,5 +71,11 @@ void main()
   Vertex vertex = rest.vertices[index];
   vertex.pos = skinPosition(blended, vertex.pos);
   vertex.normal = skinNormal(mat3(blended), vertex.normal);
+
+  const vec3 motion = skinMotion(vertex.pos, posed.vertices[index].pos, moved != 0u);
+  vertex.padding1 = motion.x;
+  vertex.padding2 = motion.y;
+  vertex.padding3 = vec2(motion.z, 0.0);
+
   posed.vertices[index] = vertex;
 }

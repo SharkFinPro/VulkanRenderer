@@ -782,6 +782,11 @@ namespace vke {
     return m_bounds;
   }
 
+  bool Model::isSkinned() const
+  {
+    return m_skin != nullptr;
+  }
+
   void Model::setBounds(const AABB& bounds)
   {
     m_bounds = bounds;

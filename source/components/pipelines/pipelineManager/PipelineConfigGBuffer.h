@@ -32,7 +32,7 @@ namespace vke::PipelineConfig {
 
     options.shaders.vertexShader = "assets/shaders/renderObject/GBufferObject.vert.spv";
     options.shaders.fragmentShader = "assets/shaders/renderObject/GBufferObject.frag.spv";
-    options.states.vertexInputState = gps::vertexInputStateVertex;
+    options.states.vertexInputState = gps::vertexInputStateVertexAndMotion;
     useGBufferAttachments(options, space);
 
     return options;

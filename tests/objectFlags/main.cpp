@@ -51,6 +51,8 @@ namespace {
           "TwoSided.glsl takes specialization constant 0, off by default");
     check(declares(readShader("renderObject/CutoutPixel.glsl"), "objectCullBackFlag", vke::s_objectCullBackFlag),
           "CutoutPixel.glsl has the cull back bit");
+    check(declares(readShader("skinning/SkinMotion.glsl"), "objectSkinnedFlag", vke::s_objectSkinnedFlag),
+          "SkinMotion.glsl has the skinned bit");
 
     const std::string alphaCutoff = readShader("common/AlphaCutoff.glsl");
     check(alphaCutoff.find("constant_id = 1) const bool isAlphaCutout = false;") != std::string::npos,

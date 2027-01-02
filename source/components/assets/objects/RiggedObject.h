@@ -2,6 +2,7 @@
 #define VKE_RIGGEDOBJECT_H
 
 #include "RiggedModelFile.h"
+#include "utilities/SkinHistory.h"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -101,8 +102,7 @@ namespace vke {
     std::vector<BoneTransform> m_pose;
     // The model's; null without one
     std::shared_ptr<const SkinGeometry> m_skin;
-    // Whether the skin's vertices are not of the pose
-    bool m_skinOutdated = false;
+    SkinHistory m_skinHistory;
 
     glm::vec3 m_position { 0.0f };
     glm::vec3 m_scale { 1.0f };

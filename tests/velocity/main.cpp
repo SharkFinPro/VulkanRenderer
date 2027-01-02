@@ -5,6 +5,7 @@
 #include "components/renderingManager/Velocity.h"
 #include "components/renderingManager/renderer3D/Renderer3DPushConstants.h"
 #include "components/renderingManager/renderer3D/foliage/Swordfern.h"
+#include "utilities/SkinHistory.h"
 #include "utilities/TransformHistory.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/matrix.hpp>
@@ -420,6 +421,46 @@ namespace {
           "VelocityCurtain.vert displaces with the shared function");
   }
 
+  void testSkinHistory()
+  {
+    using enum vke::SkinHistory::Write;
+
+    vke::SkinHistory skin;
+    check(skin.isPending(false), "skin: new, it is to be written");
+    check(skin.draw(5, true) == still, "skin: first drawn, it did not move");
+    check(skin.draw(5, true) == none, "skin: written once a frame");
+    check(skin.draw(6, true) == none, "skin: nothing to write in the same pose");
+
+    skin.changePose();
+    check(skin.draw(7, true) == moved, "skin: a new pose in the next frame moves it");
+    check(skin.draw(7, true) == none, "skin: moved once a frame");
+
+    skin.changePose();
+    check(skin.draw(8, true) == moved, "skin: another pose moves it again");
+    check(skin.draw(9, true) == still, "skin: where it stops, it is written once more");
+    check(skin.draw(10, true) == none, "skin: and then no more");
+
+    skin.changePose();
+    check(skin.draw(12, true) == still, "skin: after a frame without it, it did not move");
+    check(skin.draw(13, true) == none, "skin: nor has it a motion to take back");
+  }
+
+  // Nothing is written for a velocity nobody reads, and none that is old is read later
+  void testSkinWithoutVelocity()
+  {
+    using enum vke::SkinHistory::Write;
+
+    vke::SkinHistory skin;
+    check(skin.draw(1, false) == still, "unread skin: first drawn");
+
+    skin.changePose();
+    check(skin.draw(2, false) == moved, "unread skin: a new pose");
+    check(!skin.isPending(false) && skin.isPending(true), "unread skin: its motion is pending for who reads it");
+    check(skin.draw(3, false) == none && skin.draw(4, false) == none, "unread skin: free where it stops");
+    check(skin.draw(5, true) == still, "unread skin: once read, it is at rest");
+    check(skin.draw(6, true) == none, "unread skin: written once for that");
+  }
+
 } // namespace
 
 int main()
@@ -432,6 +473,8 @@ int main()
   testClampAndNearZeroW();
   testTransformHistory();
   testTransformRest();
+  testSkinHistory();
+  testSkinWithoutVelocity();
   testMotionHistory();
   testSettings();
   testShaderConvention();

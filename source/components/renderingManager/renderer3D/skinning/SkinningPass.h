@@ -17,9 +17,19 @@ namespace vke {
   class SkinningPipeline;
 
   // Writes the vertices of skinned rigs in their poses, once for all passes and views of the frame. It costs what the
-  // rigs whose pose changed have; a frame in which none did records nothing.
+  // rigs whose pose changed have, and each once more when it stops while a view writes velocity (SkinHistory); any
+  // other frame records nothing.
   class SkinningPass {
   public:
+    struct Frame {
+      // Of those in flight
+      uint32_t index = 0;
+      // Of all
+      uint64_t count = 0;
+      // Whether a view writes velocity
+      bool velocity = false;
+    };
+
     explicit SkinningPass(std::shared_ptr<LogicalDevice> logicalDevice);
 
     // Before the first pass that reads vertices, on the queue of all that do and outside rendering. A rig may be there
@@ -27,7 +37,7 @@ namespace vke {
     void record(const CommandBuffer& commandBuffer,
                 const SkinningPipeline& pipeline,
                 std::span<const std::shared_ptr<RiggedObject>> rigs,
-                uint32_t currentFrame);
+                const Frame& frame);
 
   private:
     struct JointMatrices {
@@ -40,14 +50,22 @@ namespace vke {
     // One per frame in flight
     std::vector<JointMatrices> m_jointMatrices;
 
+    struct Change {
+      const RiggedObject* rig = nullptr;
+      // Whether its vertices are to say how far they moved
+      bool moved = false;
+    };
+
     // Those to skin this frame, each once
-    std::vector<RiggedObject*> m_changed;
+    std::vector<Change> m_changed;
 
-    // How many joints the rigs that are not in their pose have at most
-    [[nodiscard]] static size_t countOutdatedJoints(std::span<const std::shared_ptr<RiggedObject>> rigs);
+    // How many joints the rigs whose vertices are to be written have at most
+    [[nodiscard]] static size_t countPendingJoints(std::span<const std::shared_ptr<RiggedObject>> rigs,
+                                                   bool velocity);
 
-    // Lists the rigs that are not in their pose, which they then count as
-    void collectChanged(std::span<const std::shared_ptr<RiggedObject>> rigs);
+    // Lists the rigs whose vertices are to be written, which they then count as, and counts all as drawn
+    void collectChanged(std::span<const std::shared_ptr<RiggedObject>> rigs,
+                        const Frame& frame);
 
     void reserve(JointMatrices& matrices,
                  size_t count) const;

@@ -20,12 +20,15 @@ namespace vke {
     vk::DeviceAddress skin = 0;
     // A glm::mat4 for every joint (resolveSkinMatrices)
     vk::DeviceAddress joints = 0;
-    // Vertex each, written
+    // Vertex each, written, and read before that if they moved
     vk::DeviceAddress posed = 0;
     uint32_t vertexCount = 0;
+    // Whether posed holds the vertices of the frame before, from which each says how far it moved (SkinMotion.glsl)
+    vk::Bool32 moved = vk::False;
   };
 
-  static_assert(offsetof(SkinningPush, vertexCount) == 32 && sizeof(SkinningPush) == 40);
+  static_assert(offsetof(SkinningPush, vertexCount) == 32 && offsetof(SkinningPush, moved) == 36 &&
+                sizeof(SkinningPush) == 40);
 
   // The compute pipeline that writes the vertices of skinned meshes in their poses, for every pass to read
   class SkinningPipeline final : public ComputePipeline {
