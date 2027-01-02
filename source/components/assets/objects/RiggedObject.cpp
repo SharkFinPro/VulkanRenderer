@@ -2,6 +2,7 @@
 #include "Model.h"
 #include "RenderObject.h"
 #include "RigPose.h"
+#include "RigShapes.h"
 #include "RigSkin.h"
 #include "RiggedModel.h"
 #include "SkinGeometry.h"
@@ -33,6 +34,11 @@ namespace vke {
       m_pose(m_model->getRestPose().begin(), m_model->getRestPose().end()),
       m_skin(m_model->getSkin())
   {
+    for (const SkinShape& shape : m_model->getShapes())
+    {
+      m_shapeWeights.push_back(shape.restWeight);
+    }
+
     updateParts();
     updateSkin();
   }
@@ -64,7 +70,8 @@ namespace vke {
     }
 
     RenderObject& skinned = *m_parts.back();
-    skinned.m_model->setBounds(skinnedBounds(m_skin->getJoints(), m_pose));
+    skinned.m_model->setBounds(skinnedBounds(m_skin->getJoints(), m_pose, m_skin->getShapes().reaches,
+                                             m_shapeWeights));
     skinned.m_revision.advance();
     m_skinHistory.changePose();
     m_blasRefits.changeShape();
@@ -142,6 +149,24 @@ namespace vke {
   std::span<const BoneTransform> RiggedObject::getPose() const
   {
     return m_pose;
+  }
+
+  void RiggedObject::setShapeWeights(const std::span<const float> weights)
+  {
+    requireShapeWeights(weights, m_shapeWeights.size(), "RiggedObject::setShapeWeights");
+
+    if (std::ranges::equal(m_shapeWeights, weights))
+    {
+      return;
+    }
+
+    std::ranges::copy(weights, m_shapeWeights.begin());
+    updateSkin();
+  }
+
+  std::span<const float> RiggedObject::getShapeWeights() const
+  {
+    return m_shapeWeights;
   }
 
   const std::shared_ptr<RiggedModel>& RiggedObject::getRiggedModel() const

@@ -812,13 +812,18 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   rig's own vertex buffer, with the compute shader `skinning/Skin.comp`. Every pass and view then draws that buffer, so
   shadows, picking and outlines follow the pose at no further cost.
 - Only rigs that are drawn or outlined, and whose pose changed since they were last skinned or just stopped, are
-  dispatched; a frame without one records nothing. The joints' matrices go into one mapped buffer per frame in flight.
+  dispatched; a frame without one records nothing. The joints' matrices and the shape keys' weights go
+  into one mapped buffer per frame in flight.
 - It runs on the graphics queue, in the offscreen command buffer, so a barrier each side is all its synchronization and
   one vertex buffer per rig serves every frame in flight. A pass that reads the vertices at another stage has to be
   added to both barriers (`m_readerStages`). Synchronization validation does not see accesses through device addresses,
   so it does not report one that is missing.
 - The shader takes buffers by device address, which every Vulkan 1.3 device supports, so it needs no descriptor sets.
   `Skinning.glsl` is its math, which the `riggedModelImport` check holds to `skinVertex`.
+- Shape keys move a vertex before its joints do, in the same dispatch (`SkinShapes.glsl`, held to `shapeVertex`): each
+  vertex adds up its own range of deltas, so what they cost is how many deltas the mesh has, whichever weights are not
+  0. A rig whose weights are all 0 skips them. On a GeForce RTX 3070 Ti, 50 shapes that each move 450 vertices add 0.2 ms
+  to skinning 200 characters. New weights count as a new pose for all that follows.
 - Before a vertex is written, its last position is still there: how far it moved goes into the 16 bytes `Vertex` pads
   with, so the [velocity buffer](#velocity-buffer) needs no second copy of the vertices. The velocity and G-buffer
   pipelines of plain objects read them at locations 3 to 5 (`SkinMotion.glsl`), for objects with `s_objectSkinnedFlag`

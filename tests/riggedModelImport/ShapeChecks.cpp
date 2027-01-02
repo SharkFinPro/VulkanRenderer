@@ -305,6 +305,18 @@ namespace {
           isNear(reaches[0].offsets.max, { 0.0f, 2.0f, 0.0f }), "a shape's reach: in the bone's space");
   }
 
+  void checkWeights()
+  {
+    const std::vector<float> weights { -3.0f, 0.0f };
+    vke::requireShapeWeights(weights, 2, "theCall");
+    check(throwsError<std::invalid_argument>([&] { vke::requireShapeWeights(weights, 3, "theCall"); },
+                                             "theCall: not one weight for every shape"), "weights: one for each shape");
+
+    const std::vector<float> endless { 0.0f, std::numeric_limits<float>::quiet_NaN() };
+    check(throwsError<std::invalid_argument>([&] { vke::requireShapeWeights(endless, 2, "theCall"); },
+                                             "theCall: a shape's weight is not finite"), "weights: finite");
+  }
+
   void checkRequired(const vke::RiggedModelFile& file)
   {
     vke::requireRig(file, "theCall");
@@ -325,6 +337,8 @@ namespace {
     refused("a shape's delta is not finite",
             [](vke::SkinShapes& shapes) { shapes.deltas[0].normal.y = std::numeric_limits<float>::infinity(); });
     refused("a shape's reach is of a joint or a shape", [](vke::SkinShapes& shapes) { shapes.reaches[0].joint = 2; });
+    refused("a shape's rest weight is not finite",
+            [](vke::SkinShapes& shapes) { shapes.shapes[0].restWeight = std::numeric_limits<float>::quiet_NaN(); });
     refused("a shape's reach is not finite",
             [](vke::SkinShapes& shapes) { shapes.reaches[0].offsets.max.z = std::numeric_limits<float>::infinity(); });
     refused("the shapes have deltas and no reaches", [](vke::SkinShapes& shapes) { shapes.reaches.clear(); });
@@ -459,6 +473,7 @@ namespace rigTest {
     checkBlended(*file.skin);
     checkBounds(*file.skin);
     checkReach();
+    checkWeights();
     checkRequired(file);
     checkTracks(directory);
     checkSharedNames(directory);

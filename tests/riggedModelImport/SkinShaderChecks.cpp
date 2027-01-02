@@ -1,6 +1,8 @@
-// The checks of the skinning shader's math (Skinning.glsl, compiled here as C++) against skinVertex, which the other
-// checks hold to blends worked out one by one, and of how the motion gets from it to the passes that read it
+// The checks of the skinning shader's math (Skinning.glsl and SkinShapes.glsl, compiled here as C++) against skinVertex
+// and shapeVertex, which the other checks hold to blends worked out one by one, and of how the motion gets from it to
+// the passes that read it
 #include "RigChecks.h"
+#include "source/components/assets/objects/RigShapes.h"
 #include "source/components/assets/objects/RigSkin.h"
 #include <glm/common.hpp>
 #include <glm/exponential.hpp>
@@ -30,6 +32,28 @@ namespace shader {
   mat4 jointMatrix(const uint joint)
   {
     return s_jointMatrices[joint];
+  }
+
+#include "source/shaders/skinning/SkinShapes.glsl"
+
+  // Stand for the shader's buffers
+  std::span<const uint32_t> s_firstShapeDeltas;
+  std::span<const vke::ShapeDelta> s_shapeDeltas;
+  std::span<const float> s_shapeWeights;
+
+  uint firstShapeDelta(const uint vertex)
+  {
+    return s_firstShapeDeltas[vertex];
+  }
+
+  ShapeDelta shapeDelta(const uint index)
+  {
+    return std::bit_cast<ShapeDelta>(s_shapeDeltas[index]);
+  }
+
+  float shapeWeight(const uint shape)
+  {
+    return s_shapeWeights[shape];
   }
 
 #include "source/shaders/skinning/Skinning.glsl"
@@ -73,6 +97,32 @@ namespace {
 
     check(isNear(posed.pos, expected.pos), "skinning shader: the position, " + name);
     check(isNear(posed.normal, expected.normal), "skinning shader: the normal, " + name);
+  }
+
+  void checkShapeShader()
+  {
+    vke::SkinShapes shapes;
+    shapes.firstDeltas = { 0, 2, 2, 3 };
+    shapes.deltas = {
+      { .position = { 1.0f, 2.0f, 3.0f }, .shape = 1, .normal = { 0.5f, 0.0f, -0.25f } },
+      { .position = { -4.0f, 0.5f, 0.0f }, .shape = 0, .normal = { 0.0f, 1.0f, 0.0f } },
+      { .position = { 7.0f, 8.0f, 9.0f }, .shape = 2, .normal = { 0.0f, 0.0f, 2.0f } }
+    };
+    const std::array weights { 0.5f, -2.0f, 3.0f };
+    const vke::Vertex vertex { .pos = { 1.0f, 1.0f, 1.0f }, .normal = { 0.0f, 0.0f, 1.0f }, .texCoord = {} };
+
+    shader::s_firstShapeDeltas = shapes.firstDeltas;
+    shader::s_shapeDeltas = shapes.deltas;
+    shader::s_shapeWeights = weights;
+
+    for (uint32_t i = 0; i < 3; ++i)
+    {
+      const vke::Vertex expected = vke::shapeVertex(vertex, i, shapes, weights);
+      const shader::ShapeSum sum = shader::sumShapes(i);
+
+      check(isNear(vertex.pos + sum.position, expected.pos) && isNear(vertex.normal + sum.normal, expected.normal),
+            "skinning shader: the shapes of vertex " + std::to_string(i));
+    }
   }
 
   // What main of Skin.comp does with a vertex's motion
@@ -129,6 +179,7 @@ namespace rigTest {
   void checkSkinShader()
   {
     checkMotion();
+    checkShapeShader();
 
     const glm::mat4 one(1.0f);
     const std::array matrices {

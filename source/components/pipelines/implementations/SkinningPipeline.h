@@ -22,13 +22,20 @@ namespace vke {
     vk::DeviceAddress joints = 0;
     // Vertex each, written, and read before that if they moved
     vk::DeviceAddress posed = 0;
+    // SkinShapes::firstDeltas, SkinShapes::deltas and a float for every shape; only read if shaped
+    vk::DeviceAddress firstShapeDeltas = 0;
+    vk::DeviceAddress shapeDeltas = 0;
+    vk::DeviceAddress shapeWeights = 0;
     uint32_t vertexCount = 0;
     // Whether posed holds the vertices of the frame before, from which each says how far it moved (SkinMotion.glsl)
     vk::Bool32 moved = vk::False;
+    // Whether shape keys move vertices before the joints do
+    vk::Bool32 shaped = vk::False;
+    uint32_t padding = 0;
   };
 
-  static_assert(offsetof(SkinningPush, vertexCount) == 32 && offsetof(SkinningPush, moved) == 36 &&
-                sizeof(SkinningPush) == 40);
+  static_assert(offsetof(SkinningPush, firstShapeDeltas) == 32 && offsetof(SkinningPush, vertexCount) == 56 &&
+                offsetof(SkinningPush, shaped) == 64 && sizeof(SkinningPush) == 72);
 
   // The compute pipeline that writes the vertices of skinned meshes in their poses, for every pass to read
   class SkinningPipeline final : public ComputePipeline {

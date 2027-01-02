@@ -10,6 +10,7 @@
 // --blend F          starts "Raise both arms" at F, 0 to 1
 // --layer F          starts "Raise one arm" at F, 0 to 1
 // --skin             draws the arms as skinned tubes instead of boxes, and the arm of --mixed whole instead of cut
+// --shapes           with --skin, swells the first arm with two shape keys, also after --still
 // --still N          stops posing after N frames; with 200 and --frames 400, the static shadow BLAS would take the parts
 //                    in while frames are counted, were they not kept out of it
 // --mirror           makes the floor a mirror, for the reflections of a traced view
@@ -87,6 +88,7 @@ namespace {
     bool raster = false;
     bool many = false;
     bool skin = false;
+    bool shapes = false;
     bool mixed = false;
     bool script = false;
     bool mirror = false;
@@ -163,10 +165,11 @@ namespace {
   bool parseSwitch(const std::string_view flag,
                    Options& options)
   {
-    const std::array<std::pair<std::string_view, bool*>, 8> switches {{
+    const std::array<std::pair<std::string_view, bool*>, 9> switches {{
       { "--raster", &options.raster },
       { "--many", &options.many },
       { "--skin", &options.skin },
+      { "--shapes", &options.shapes },
       { "--mixed", &options.mixed },
       { "--script", &options.script },
       { "--mirror", &options.mirror },
@@ -608,18 +611,40 @@ namespace {
     return view;
   }
 
-  // Until --still stops it
+  // Each rig that has the shape keys at its own point of the cycle
+  void swellRigs(const Scene& scene,
+                 const float time)
+  {
+    for (size_t i = 0; i < scene.rigs.size(); ++i)
+    {
+      const float turn = 1.3f * time + static_cast<float>(i);
+      const std::array weights { 0.5f - 0.5f * std::cos(turn), 0.5f - 0.5f * std::sin(turn) };
+
+      if (scene.rigs[i].object->getShapeWeights().size() == weights.size())
+      {
+        scene.rigs[i].object->setShapeWeights(weights);
+      }
+    }
+  }
+
+  // Until --still stops it, which the shape keys go on after
   void swingRigs(Scene& scene,
                  const Options& options,
                  const Sliders& sliders,
                  const uint32_t frame)
   {
+    const double time = options.script ? frame / 40.0 : ImGui::GetTime() * 1.5;
+
+    if (options.shapes)
+    {
+      swellRigs(scene, static_cast<float>(time));
+    }
+
     if (options.still && frame >= *options.still)
     {
       return;
     }
 
-    const double time = options.script ? frame / 40.0 : ImGui::GetTime() * 1.5;
     poseRigs(scene, sliders, static_cast<float>(time));
   }
 
@@ -683,7 +708,7 @@ namespace {
     runFrames(renderer, *view, scene, options, picks, report);
 
     const bool picksPassed = !options.pick || printPicks(scene, picks);
-    const bool framesPassed = options.frames == 0 || report.print(options.skin && !options.still);
+    const bool framesPassed = options.frames == 0 || report.print(options.skin && (!options.still || options.shapes));
 
     return picksPassed && framesPassed;
   }

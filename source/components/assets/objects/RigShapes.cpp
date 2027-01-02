@@ -161,9 +161,31 @@ namespace vke {
   void requireShapes(const RigSkin& skin,
                      const char* call)
   {
+    if (!std::ranges::all_of(skin.shapes.shapes, [](const SkinShape& shape) {
+          return std::isfinite(shape.restWeight);
+        }))
+    {
+      refuse(call, "a shape's rest weight is not finite");
+    }
+
     requireRanges(skin, call);
     requireDeltas(skin.shapes, call);
     requireReaches(skin, call);
+  }
+
+  void requireShapeWeights(const std::span<const float> weights,
+                           const size_t shapeCount,
+                           const char* call)
+  {
+    if (weights.size() != shapeCount)
+    {
+      refuse(call, "not one weight for every shape");
+    }
+
+    if (!std::ranges::all_of(weights, [](const float weight) { return std::isfinite(weight); }))
+    {
+      refuse(call, "a shape's weight is not finite");
+    }
   }
 
 } // namespace vke

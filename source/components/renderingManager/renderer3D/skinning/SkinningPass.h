@@ -47,7 +47,9 @@ namespace vke {
     void beginFrame();
 
   private:
-    struct JointMatrices {
+    // What the rigs skinned in a frame are posed by. Each has a matrix for every joint and then its shapes' weights,
+    // which fill up whole matrices.
+    struct PoseInputs {
       MappedStorageBuffer buffer;
       vk::DeviceAddress address = 0;
     };
@@ -58,7 +60,7 @@ namespace vke {
     vk::PipelineStageFlags2 m_readerStages;
 
     // One per frame in flight
-    std::vector<JointMatrices> m_jointMatrices;
+    std::vector<PoseInputs> m_poseInputs;
 
     SubmissionWatch m_submissions;
 
@@ -75,20 +77,23 @@ namespace vke {
     // start over
     void renewLost(std::span<const std::shared_ptr<RiggedObject>> rigs) const;
 
-    // How many joints the rigs whose vertices are to be written have at most
-    [[nodiscard]] static size_t countPendingJoints(std::span<const std::shared_ptr<RiggedObject>> rigs,
-                                                   bool velocity);
+    // How many matrices a rig's joints and weights take
+    [[nodiscard]] static size_t countMatrices(const RiggedObject& rig);
+
+    // How many those rigs take at most whose vertices are to be written
+    [[nodiscard]] static size_t countPendingMatrices(std::span<const std::shared_ptr<RiggedObject>> rigs,
+                                                     bool velocity);
 
     // Lists the rigs whose vertices are to be written, which they then count as, and counts all as drawn
     void collectChanged(std::span<const std::shared_ptr<RiggedObject>> rigs,
                         const Frame& frame);
 
-    void reserve(JointMatrices& matrices,
-                 size_t count) const;
+    void reserve(PoseInputs& inputs,
+                 size_t matrixCount) const;
 
     void skinChanged(const CommandBuffer& commandBuffer,
                      const SkinningPipeline& pipeline,
-                     const JointMatrices& matrices) const;
+                     const PoseInputs& inputs) const;
   };
 
 } // namespace vke

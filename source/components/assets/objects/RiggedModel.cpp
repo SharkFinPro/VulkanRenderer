@@ -36,6 +36,11 @@ namespace vke {
     return m_skin;
   }
 
+  std::span<const SkinShape> RiggedModel::getShapes() const
+  {
+    return m_skin ? m_skin->getShapes().shapes : std::span<const SkinShape>();
+  }
+
   bool RiggedModel::isDoubleSided() const
   {
     return (m_skin && m_skin->getSkin().doubleSided) ||
