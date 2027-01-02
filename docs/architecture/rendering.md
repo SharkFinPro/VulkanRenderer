@@ -832,6 +832,20 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   memory and go in batches past that. While nothing is traced no BLAS is touched, and the next traced frame catches up.
 - When a frame is abandoned after it recorded skinning, its writes never ran, so every rig is skinned and its BLAS built
   again when next drawn (`SubmissionWatch`).
+- The budget for 200 characters of 9,975 vertices and 18,816 triangles that all change their pose is 5 ms of GPU time a
+  frame where rays are traced, and 1.5 ms where not, on a GeForce RTX 3070 Ti. Measured by `walkingCrowd --script
+  --frames 800` (add `--budget 5`, or `--raster --budget 1.5`, to have it fail), in average milliseconds:
+
+  | Of 200 | Skinning | Skinned BLAS | Posing in the app (CPU) | All CPU work |
+  |--------|----------|--------------|-------------------------|--------------|
+  | none move | 0 | 0 | 0 | 0.4 |
+  | 1 moves | 0.01 | 0.11 | 0.004 | 0.4 |
+  | 50 move | 0.24 | 0.88 | 0.10 | 0.8 |
+  | all move | 0.94 | 2.73 | 0.42 | 1.8 |
+  | all move, with 200 bones each | 0.87 | 2.69 | 3.13 | 6.4 |
+
+  Bones cost the CPU, vertices and triangles the GPU. Levels of detail, which skins do not have, would be what makes a
+  larger crowd cheaper.
 
 ## Texture transform
 
