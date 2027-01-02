@@ -586,6 +586,18 @@ namespace vke {
     return m_renderer3D->getLevelOfDetail();
   }
 
+  void RenderingManager::setPoseUpdateRate(const PoseUpdateRate& rate)
+  {
+    requireActive("RenderingManager::setPoseUpdateRate");
+
+    m_renderer3D->setPoseUpdateRate(rate);
+  }
+
+  const PoseUpdateRate& RenderingManager::getPoseUpdateRate() const
+  {
+    return m_renderer3D->getPoseUpdateRate();
+  }
+
   void RenderingManager::renderGuiViews(const uint32_t currentFrame)
   {
     // Overlays run in this loop; createView and destroyView refuse to change the list under it

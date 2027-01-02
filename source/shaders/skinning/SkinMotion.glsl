@@ -11,7 +11,7 @@ layout(location = 3) in float inMotionX;
 layout(location = 4) in float inMotionY;
 layout(location = 5) in float inMotionZ;
 
-// ObjectData::flags: the model is a posed copy of a skinned mesh
+// ObjectData::flags: the model is a posed copy of a skinned mesh, and its vertices were written for this frame
 const uint objectSkinnedFlag = 4u;
 
 vec3 previousPosition(vec3 position, uint object)

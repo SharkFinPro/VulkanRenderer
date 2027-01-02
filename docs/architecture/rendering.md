@@ -811,8 +811,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - `SkinningPass` (`renderer3D/skinning/`) writes the vertices of each skinned rig in its pose once a frame, into the
   rig's own vertex buffer, with the compute shader `skinning/Skin.comp`. Every pass and view then draws that buffer, so
   shadows, picking and outlines follow the pose at no further cost.
-- Only rigs that are drawn or outlined, and whose pose changed since they were last skinned or just stopped, are
-  dispatched; a frame without one records nothing. The joints' matrices and the shape keys' weights go
+- Only rigs that are drawn or outlined, and that took a new pose since they were last skinned, are dispatched; a frame without one records nothing. The joints' matrices and the shape keys' weights go
   into one mapped buffer per frame in flight.
 - It runs on the graphics queue, in the offscreen command buffer, so a barrier each side is all its synchronization and
   one vertex buffer per rig serves every frame in flight. A pass that reads the vertices at another stage has to be
@@ -835,7 +834,14 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   pipelines of plain objects read them at locations 3 to 5 (`SkinMotion.glsl`), for objects with `s_objectSkinnedFlag`
   only, as in other models they hold anything. The curtain pipelines, which place vertices themselves, do not.
 - `SkinHistory` (`utilities/`, headless test `velocity`) tells when to write. A rig that was not drawn the frame before
-  did not move. One that stops is written once more, to say so, in the first frame in which a view writes velocity.
+  did not move. What the vertices of one that keeps its pose say is out of date from the next frame on, so its
+  `s_objectSkinnedFlag` is cleared, which writes no vertex.
+- A rig shows a pose from when the renderer has it take it (`SkinningPass::prepare`), before bounds and matrices are
+  read, so its parts, skin, bounds, shadows and BLAS are always of one pose. `EngineConfig::Rendering::poseUpdateRate`
+  and `RenderingManager::setPoseUpdateRate` (`PoseUpdateRate.h`) have rigs that look small take one only every few
+  frames; off by default, when each takes every pose. The size is that in the view where it is largest. Rigs take turns
+  (`PoseTurns`, headless test `poseTurns`), so that the cost is spread evenly over the frames. Where a rig is moves in
+  every frame, and the velocity of a frame in which it takes a pose is that of the whole step.
 - On a device that ray traces, each rig also has a BLAS over its vertices, made with its model. In a frame that traces,
   `SkinTracer` refits those of changed poses in place, before the TLAS is built, and hit shaders read the same vertices.
   A refit keeps the tree of the pose it was built in, so after 60 of them it is built again, about a sixtieth of the
@@ -856,8 +862,14 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   | all move, with 200 bones each | 0.87 | 2.69 | 3.13 | 6.4 |
 
   Smoothing all 200 adds 0.06 ms to skinning, and 0.4 ms to the 4.8 ms of 1,000 characters (`--smooth`). Bones cost
-  the CPU, vertices and triangles the GPU. Levels of detail, which skins do not have, would be what makes a
-  larger crowd cheaper.
+  the CPU, vertices and triangles the GPU. What makes a larger crowd cheaper is to have those far away take
+  fewer poses, here with `--full-rate 400` and the slowest interval (`--slowest`) of 4 and 8 frames:
+
+  | Characters | GPU frame, each pose | At most every 4th | At most every 8th |
+  |------------|----------------------|-------------------|-------------------|
+  | 200 | 4.7 | 2.3 | 2.3 |
+  | 1,000 | 20.8 | 8.1 | 6.8 |
+  | 2,000 | 40.7 | 14.8 | 11.7 |
 
 ## Texture transform
 

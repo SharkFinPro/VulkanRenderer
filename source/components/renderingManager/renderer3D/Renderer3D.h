@@ -30,6 +30,7 @@
 #include "skinning/SkinningPass.h"
 #include "skinning/SkinTracer.h"
 #include "components/renderingManager/LevelOfDetail.h"
+#include "components/renderingManager/PoseUpdateRate.h"
 #include "utilities/Bounds.h"
 #include "utilities/Frustum.h"
 #include "utilities/LodSelection.h"
@@ -258,6 +259,11 @@ namespace vke {
     void setLevelOfDetail(const LevelOfDetail& levelOfDetail);
 
     [[nodiscard]] const LevelOfDetail& getLevelOfDetail() const;
+
+    // RenderingManager::setPoseUpdateRate
+    void setPoseUpdateRate(const PoseUpdateRate& rate);
+
+    [[nodiscard]] const PoseUpdateRate& getPoseUpdateRate() const;
 
     // What ray tracing does once per frame whatever the views: the foliage triangles, the geometry, the TLAS. renderInfo
     // gives the command buffer and the frame. Returns false when there was nothing to trace, in which case traceView must
@@ -645,6 +651,10 @@ namespace vke {
 
     LevelOfDetail m_levelOfDetail;
 
+    PoseUpdateRate m_poseUpdateRate;
+    // Reused: the frame's views, while the rate is on
+    std::vector<LodCamera> m_poseCameras;
+
     // The frame's outlines whose model has levels of detail to choose from, with what the choice needs
     struct OutlineLevel {
       const RenderObject* object;
@@ -1030,6 +1040,11 @@ namespace vke {
 
     // The views a table slot is drawn in
     [[nodiscard]] ViewMask slotViewMask(uint32_t slot) const;
+
+    // Has the rigs take their new poses, and chooses whose vertices recordSkinning writes
+    void poseRigs(std::span<const RenderInfo> views);
+
+    [[nodiscard]] static bool anyRecordsVelocity(std::span<const RenderInfo> views);
 
     // Counts the frame, decides m_velocityActive from the views and, when it holds, makes the frame's previous model
     // buffer fit objectCount entries

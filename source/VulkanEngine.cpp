@@ -360,6 +360,7 @@ namespace vke {
     );
 
     m_renderingManager->setLevelOfDetail(engineConfig.rendering.levelOfDetail);
+    m_renderingManager->setPoseUpdateRate(engineConfig.rendering.poseUpdateRate);
     m_renderingManager->setMultisampling(engineConfig.rendering.multisampling);
     m_renderingManager->setParticleSorting(engineConfig.rendering.sortParticles);
 

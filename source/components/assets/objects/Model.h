@@ -159,6 +159,9 @@ namespace vke {
     // Whether it is a posed copy of a skinned mesh
     [[nodiscard]] bool isSkinned() const;
 
+    // Whether its vertices say how far they moved since the frame before (SkinHistory)
+    [[nodiscard]] bool hasSkinMotion() const;
+
     // Device addresses of the vertex buffer and of those triangles' indices, for shaders that read them directly; 0 when
     // ray tracing is unsupported, but for the vertices of a skinned mesh.
     [[nodiscard]] vk::DeviceAddress getVertexBufferAddress() const;
@@ -273,6 +276,11 @@ namespace vke {
 
     // Of a skinned mesh in its pose. Its object's revision is to tell of it.
     void setBounds(const AABB& bounds);
+
+    // As setBounds. Returns whether it is another value.
+    bool setSkinMotion(bool moved);
+
+    bool m_skinMotion = false;
 
     // Its bounds and its texture density
     void measureGeometry();

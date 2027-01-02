@@ -9,9 +9,23 @@
 #include "SkinGeometry.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <utility>
 
 namespace vke {
+
+  namespace {
+
+    // Another for each rig, in order
+    uint32_t nextPhase()
+    {
+      static std::atomic<uint32_t> next { 0 };
+
+      return next.fetch_add(1, std::memory_order_relaxed);
+    }
+
+  } // namespace
 
   std::shared_ptr<RiggedObject> RiggedObject::create(std::shared_ptr<RiggedModel> model,
                                                      std::vector<std::shared_ptr<RenderObject>> parts)
@@ -33,6 +47,7 @@ namespace vke {
     : m_model(std::move(model)),
       m_parts(std::move(parts)),
       m_pose(m_model->getRestPose().begin(), m_model->getRestPose().end()),
+      m_poseTurns(nextPhase()),
       m_skin(m_model->getSkin())
   {
     for (const SkinShape& shape : m_model->getShapes())
@@ -40,8 +55,30 @@ namespace vke {
       m_shapeWeights.push_back(shape.restWeight);
     }
 
+    m_shownPose = m_pose;
+    m_shownWeights = m_shapeWeights;
+
     updateParts();
     updateSkin();
+  }
+
+  void RiggedObject::takePose()
+  {
+    std::ranges::copy(m_pose, m_shownPose.begin());
+    std::ranges::copy(m_shapeWeights, m_shownWeights.begin());
+
+    updateParts();
+    updateSkin();
+  }
+
+  void RiggedObject::setSkinMotion(const bool moved)
+  {
+    RenderObject& skinned = *m_parts.back();
+
+    if (skinned.m_model->setSkinMotion(moved))
+    {
+      skinned.m_revision.advance();
+    }
   }
 
   void RiggedObject::updateParts()
@@ -53,7 +90,7 @@ namespace vke {
 
     for (size_t i = 0; i < parts.size(); ++i)
     {
-      m_parts[i]->setModelMatrix(object * partMatrix(m_pose[parts[i].bone], parts[i].reflected));
+      m_parts[i]->setModelMatrix(object * partMatrix(m_shownPose[parts[i].bone], parts[i].reflected));
     }
 
     // The pose is in its vertices
@@ -71,12 +108,12 @@ namespace vke {
     }
 
     RenderObject& skinned = *m_parts.back();
-    AABB bounds = skinnedBounds(m_skin->getJoints(), m_pose, m_skin->getShapes().reaches, m_shapeWeights);
+    AABB bounds = skinnedBounds(m_skin->getJoints(), m_shownPose, m_skin->getShapes().reaches, m_shownWeights);
 
     if (const SkinSmoothing& smoothing = m_skin->getSmoothing(); m_smoothed && smoothing.isSmoothed)
     {
-      const glm::vec3 margin(measureSmoothingMargin(m_skin->getJoints(), m_pose, smoothing.largestOffset,
-                                                    smoothing.shapeLengths, m_shapeWeights));
+      const glm::vec3 margin(measureSmoothingMargin(m_skin->getJoints(), m_shownPose, smoothing.largestOffset,
+                                                    smoothing.shapeLengths, m_shownWeights));
       bounds.min -= margin;
       bounds.max += margin;
     }
@@ -152,8 +189,7 @@ namespace vke {
       m_pose[i] = modelSpace[i];
     }
 
-    updateParts();
-    updateSkin();
+    m_poseTurns.change();
   }
 
   std::span<const BoneTransform> RiggedObject::getPose() const
@@ -171,7 +207,7 @@ namespace vke {
     }
 
     std::ranges::copy(weights, m_shapeWeights.begin());
-    updateSkin();
+    m_poseTurns.change();
   }
 
   std::span<const float> RiggedObject::getShapeWeights() const
@@ -190,7 +226,7 @@ namespace vke {
 
     if (m_skin && m_skin->getSmoothing().isSmoothed)
     {
-      updateSkin();
+      m_poseTurns.require();
     }
   }
 

@@ -797,6 +797,16 @@ namespace vke {
     return m_skin != nullptr;
   }
 
+  bool Model::hasSkinMotion() const
+  {
+    return m_skinMotion;
+  }
+
+  bool Model::setSkinMotion(const bool moved)
+  {
+    return std::exchange(m_skinMotion, moved) != moved;
+  }
+
   void Model::setBounds(const AABB& bounds)
   {
     m_bounds = bounds;

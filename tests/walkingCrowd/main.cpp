@@ -7,6 +7,8 @@
 // --raster           draws without ray tracing
 // --forward          shades the view forward instead of deferred
 // --smooth           smooths the figures in their pose
+// --full-rate N      figures less than N pixels large take a new pose less often (PoseUpdateRate)
+// --slowest N        but at least every N frames, 4 unless given
 // --close            looks at the nearest figures from near
 // --script           walks by the frame number instead of the time
 // --debug-view NAME  shows an internal image, such as velocity
@@ -58,6 +60,7 @@ namespace {
     size_t bones = s_bodyBones;
     uint32_t frames = 0;
     double budget = 0.0;
+    vke::PoseUpdateRate poseRate;
     bool raster = false;
     bool close = false;
     bool smooth = false;
@@ -141,6 +144,8 @@ namespace {
     else if (flag == "--moving") options.moving = parseCount(flag, value);
     else if (flag == "--bones") options.bones = parseCount(flag, value);
     else if (flag == "--frames") options.frames = static_cast<uint32_t>(parseCount(flag, value));
+    else if (flag == "--full-rate") options.poseRate.fullRatePixels = static_cast<float>(parseCount(flag, value));
+    else if (flag == "--slowest") options.poseRate.slowestInterval = static_cast<uint32_t>(parseCount(flag, value));
     else if (flag == "--budget") options.budget = parseBudget(value);
     else if (flag == "--debug-view") options.debugView = parseDebugView(value);
     else throw std::invalid_argument("unknown option " + std::string(flag));
@@ -199,7 +204,8 @@ namespace {
       },
       .rendering {
         .rayTracingEnabled = !options.raster,
-        .presentMode = options.frames == 0 ? vke::PresentMode::fifo : vke::PresentMode::immediate
+        .presentMode = options.frames == 0 ? vke::PresentMode::fifo : vke::PresentMode::immediate,
+        .poseUpdateRate = options.poseRate
       }
     };
   }
@@ -334,6 +340,27 @@ namespace {
     view.setCameraParameters(position, glm::lookAt(position, target, { 0.0f, 1.0f, 0.0f }));
   }
 
+  // Changes at runtime how often small figures take a new pose
+  void displayPoseRate(const vke::VulkanEngine& renderer)
+  {
+    const auto renderingManager = renderer.getRenderingManager();
+    vke::PoseUpdateRate rate = renderingManager->getPoseUpdateRate();
+    auto slowest = static_cast<int>(rate.slowestInterval);
+
+    ImGui::Begin("Pose Updates");
+
+    bool changed = ImGui::SliderFloat("Full rate from (pixels)", &rate.fullRatePixels, 0.0f, 1000.0f, "%.0f");
+    changed = ImGui::SliderInt("Slowest interval (frames)", &slowest, 1, 16) || changed;
+
+    ImGui::End();
+
+    if (changed)
+    {
+      rate.slowestInterval = static_cast<uint32_t>(slowest);
+      renderingManager->setPoseUpdateRate(rate);
+    }
+  }
+
   bool run(const Options& options)
   {
     vke::VulkanEngine renderer(testConfig(createConfig(options)));
@@ -354,6 +381,11 @@ namespace {
 
       const double seconds = options.script ? frame / 60.0 : ImGui::GetTime();
       const double posing = moveWalkers(scene, options.moving, static_cast<float>(0.9 * seconds));
+
+      if (options.frames == 0)
+      {
+        displayPoseRate(renderer);
+      }
 
       submitScene(renderer, scene);
       renderer.render();

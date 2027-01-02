@@ -2,6 +2,7 @@
 #define VKE_SKINNINGPASS_H
 
 #include "components/pipelines/uniformBuffers/MappedStorageBuffer.h"
+#include "components/renderingManager/PoseUpdateRate.h"
 #include "utilities/SubmissionWatch.h"
 #include <vulkan/vulkan_raii.hpp>
 #include <cstddef>
@@ -13,32 +14,40 @@
 namespace vke {
 
   class CommandBuffer;
+  class JobPool;
   class LogicalDevice;
   class RiggedObject;
   class SkinningPipeline;
+  struct LodCamera;
 
-  // Writes the vertices of skinned rigs in their poses, once for all passes and views of the frame. It costs what the
-  // rigs whose pose changed have, and each once more when it stops while a view writes velocity (SkinHistory); any
-  // other frame records nothing.
+  // Has rigs take their new poses, and writes the vertices of the skinned ones in them, once for all passes and views of
+  // the frame. It costs what the rigs that took a pose have; any other frame records nothing.
   class SkinningPass {
   public:
     struct Frame {
-      // Of those in flight
-      uint32_t index = 0;
       // Of all
       uint64_t count = 0;
       // Whether a view writes velocity
       bool velocity = false;
+      PoseUpdateRate rate;
+      // The views, allowing an error of one pixel; only read while the rate is on
+      std::span<const LodCamera> cameras;
+      // May be null
+      JobPool* pool = nullptr;
     };
 
     explicit SkinningPass(std::shared_ptr<LogicalDevice> logicalDevice);
 
-    // Before the first pass that reads vertices, on the queue of all that do and outside rendering. A rig may be there
-    // several times.
+    // Chooses what record is to do in this frame, and has the rigs take their poses, so before anything reads their
+    // bounds and matrices. A rig may be there several times.
+    void prepare(std::span<const std::shared_ptr<RiggedObject>> rigs,
+                 const Frame& frame);
+
+    // Before the first pass that reads vertices, on the queue of all that do and outside rendering. frameInFlight is
+    // the index of the one being recorded.
     void record(const CommandBuffer& commandBuffer,
                 const SkinningPipeline& pipeline,
-                std::span<const std::shared_ptr<RiggedObject>> rigs,
-                const Frame& frame);
+                uint32_t frameInFlight);
 
     // Once what record recorded is submitted. Without it, the next frame skins every rig anew.
     void submitted();
@@ -73,6 +82,12 @@ namespace vke {
     // Those to skin this frame, each once
     std::vector<Change> m_changed;
 
+    // The matrices those take
+    size_t m_matrixCount = 0;
+
+    // Reused: the rigs that take a pose this frame, each once
+    std::vector<RiggedObject*> m_posed;
+
     // Has rigs whose vertices, or acceleration structures, a frame that was never submitted may have been to write
     // start over
     void renewLost(std::span<const std::shared_ptr<RiggedObject>> rigs) const;
@@ -80,9 +95,12 @@ namespace vke {
     // How many matrices a rig's joints and weights take
     [[nodiscard]] static size_t countMatrices(const RiggedObject& rig);
 
-    // How many those rigs take at most whose vertices are to be written
-    [[nodiscard]] static size_t countPendingMatrices(std::span<const std::shared_ptr<RiggedObject>> rigs,
-                                                     bool velocity);
+    // From how many frames the rig takes one pose
+    [[nodiscard]] static uint32_t intervalOf(const RiggedObject& rig,
+                                             const Frame& frame);
+
+    void takePoses(std::span<const std::shared_ptr<RiggedObject>> rigs,
+                   const Frame& frame);
 
     // Lists the rigs whose vertices are to be written, which they then count as, and counts all as drawn
     void collectChanged(std::span<const std::shared_ptr<RiggedObject>> rigs,

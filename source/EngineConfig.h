@@ -6,6 +6,7 @@
 #include "components/lighting/lights/ShadowMapLimits.h"
 #include "components/lighting/lights/ShadowQuality.h"
 #include "components/renderingManager/LevelOfDetail.h"
+#include "components/renderingManager/PoseUpdateRate.h"
 #include "components/renderingManager/Multisampling.h"
 #include "components/window/PresentMode.h"
 #include "components/window/TitleBar.h"
@@ -85,6 +86,9 @@ namespace vke {
       // How finely models are drawn from afar: full quality by default, or coarser for a weak GPU.
       // RenderingManager::setLevelOfDetail changes it at runtime.
       LevelOfDetail levelOfDetail;
+      // How often skinned rigs that look small take a new pose: in every frame by default, or less often to save GPU
+      // time in crowds. RenderingManager::setPoseUpdateRate changes it at runtime.
+      PoseUpdateRate poseUpdateRate;
       // Samples of the views' scene passes: automatic takes 4 only while a view shades forward.
       // RenderingManager::setMultisampling changes it at runtime.
       Multisampling multisampling = Multisampling::automatic;
