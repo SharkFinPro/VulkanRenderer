@@ -10,6 +10,7 @@ add_executable(${PROJECT_NAME}
   BlendChecks.cpp
   RestChecks.cpp
   ShapeChecks.cpp
+  ShellChecks.cpp
   SkinChecks.cpp
   SkinShaderChecks.cpp
   SkinFileChecks.cpp

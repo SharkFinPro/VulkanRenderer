@@ -10,6 +10,9 @@ struct aiMesh;
 
 namespace vke {
 
+  struct RigSkin;
+  struct SmoothingMesh;
+
   // Appends a line to warnings for each kind of defect that would show as torn, stretched or flattened geometry once
   // the joints move, with how much of the mesh has it:
   // - vertices of more joints than a SkinVertex holds
@@ -19,6 +22,14 @@ namespace vke {
   // - joints with an inverse bind matrix that flattens the mesh
   // Vertices without any joint count as following the first one. Reads the mesh's faces of three corners only.
   void describeSkinDefects(const aiMesh& mesh,
+                           std::vector<std::string>& warnings);
+
+  // Appends a line to warnings when shells of a skin that is smoothed, pieces that share no point of the mesh made of
+  // it, lie open edge along open edge as if they were one surface: smoothing bends each by itself, so they come apart.
+  // Shells that are closed, farther apart than a tenth of an edge, that lie over each other there or follow other bones
+  // are taken as meant to be separate.
+  void describeSplitShells(const SmoothingMesh& mesh,
+                           const RigSkin& skin,
                            std::vector<std::string>& warnings);
 
 } // namespace vke

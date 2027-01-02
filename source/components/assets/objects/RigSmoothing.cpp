@@ -1,4 +1,5 @@
 #include "RigSmoothing.h"
+#include "RigDefects.h"
 #include <glm/geometric.hpp>
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
@@ -14,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -560,7 +562,8 @@ namespace vke {
     return smoothed;
   }
 
-  SmoothedSkin smoothSkin(const RigSkin& skin)
+  SmoothedSkin smoothSkin(const RigSkin& skin,
+                          std::vector<std::string>* const warnings)
   {
     if (skin.smoothingReach == 0.0f)
     {
@@ -574,6 +577,11 @@ namespace vke {
     if (passes == 0)
     {
       return {};
+    }
+
+    if (warnings)
+    {
+      describeSplitShells(mesh, skin, *warnings);
     }
 
     SmoothedSkin smoothed = makeSmoothedSkin(mesh, vertices, skin.vertices, passes);

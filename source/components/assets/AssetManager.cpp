@@ -451,10 +451,14 @@ namespace vke {
     requireActive("AssetManager::loadRiggedModel");
     requireRig(file, "AssetManager::loadRiggedModel");
 
-    for (const std::string& warning : file.warnings)
-    {
-      std::cerr << "Rigged model " << file.path << ": " << warning << std::endl;
-    }
+    const auto warn = [&file](const std::vector<std::string>& warnings) {
+      for (const std::string& warning : warnings)
+      {
+        std::cerr << "Rigged model " << file.path << ": " << warning << std::endl;
+      }
+    };
+
+    warn(file.warnings);
 
     std::vector<BoneTransform> restPose = resolveRestPose(file.bones);
     std::vector<RiggedModel::Part> parts;
@@ -474,7 +478,10 @@ namespace vke {
     if (file.skin)
     {
       // Its vertices are ordered by them, so they are made before it is uploaded
-      SmoothedSkin smoothed = smoothSkin(*file.skin);
+      std::vector<std::string> smoothingWarnings;
+      SmoothedSkin smoothed = smoothSkin(*file.skin, &smoothingWarnings);
+      warn(smoothingWarnings);
+
       const ModelLods lods = m_modelLodBuilder && m_modelLodBuilder->isEnabled()
         ? loadModelLods(file.skin->geometry->vertices, file.skin->geometry->indices, m_cache.get(), {}, nullptr,
                         makeSkinLodPoses(file.bones, *file.skin, smoothed))
