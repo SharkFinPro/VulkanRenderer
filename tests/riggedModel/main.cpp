@@ -15,6 +15,9 @@
 // --hard             with --skin, has the first arm bend from one vertex to the next, as a badly weighted one does
 // --still N          stops posing after N frames; with 200 and --frames 400, the static shadow BLAS would take the parts
 //                    in while frames are counted, were they not kept out of it
+// --hold             stops posing two of every four rigs after 100 frames, with --mixed one of each skeleton, while the
+//                    others go on
+// --mix-up           shows each rig in the pose of another of its skeleton, for a run with --pick that has to fail
 // --mirror           makes the floor a mirror, for the reflections of a traced view
 // --outline          outlines the rig (of several, the one --pick aims at)
 // --pick             puts the cursor, for the engine only, on the forearm and prints how often the rig was picked; with
@@ -80,6 +83,12 @@ namespace {
   // Of a subject's frames, as now and then a single one picks nothing
   constexpr uint32_t s_pickMissesAllowed = 3;
 
+  // The frame from which --hold has rigs keep their pose
+  constexpr uint32_t s_holdFrame = 100;
+
+  // How far along in the swing each rig is ahead of the one before it
+  constexpr float s_rigPhase = 0.37f;
+
   struct Options {
     vke::PostDebugView debugView = vke::PostDebugView::none;
     vke::ViewShading shading = vke::ViewShading::deferred;
@@ -94,6 +103,8 @@ namespace {
     bool smooth = false;
     bool hard = false;
     bool mixed = false;
+    bool hold = false;
+    bool mixUp = false;
     bool script = false;
     bool mirror = false;
     bool outline = false;
@@ -169,7 +180,7 @@ namespace {
   bool parseSwitch(const std::string_view flag,
                    Options& options)
   {
-    const std::array<std::pair<std::string_view, bool*>, 11> switches {{
+    const std::array<std::pair<std::string_view, bool*>, 13> switches {{
       { "--raster", &options.raster },
       { "--many", &options.many },
       { "--skin", &options.skin },
@@ -177,6 +188,8 @@ namespace {
       { "--smooth", &options.smooth },
       { "--hard", &options.hard },
       { "--mixed", &options.mixed },
+      { "--hold", &options.hold },
+      { "--mix-up", &options.mixUp },
       { "--script", &options.script },
       { "--mirror", &options.mirror },
       { "--outline", &options.outline },
@@ -438,10 +451,11 @@ namespace {
     return scene;
   }
 
-  void poseRig(Scene& scene,
-               Rig& rig,
-               const Sliders& sliders,
-               const float time)
+  // Leaves the rig's pose at the time in Scene::posed
+  void resolvePose(Scene& scene,
+                   const Rig& rig,
+                   const Sliders& sliders,
+                   const float time)
   {
     const Skeleton& skeleton = scene.skeletons[rig.skeleton];
     const auto bones = skeleton.model->getBones();
@@ -462,17 +476,34 @@ namespace {
 
     scene.posed.resize(bones.size());
     vke::resolveModelPose(bones, scene.local, scene.posed);
-    rig.object->setPose(scene.posed);
-    rig.forearm = scene.posed[skeleton.bones.forearm];
   }
 
   void poseRigs(Scene& scene,
+                const Options& options,
                 const Sliders& sliders,
-                const float time)
+                const float time,
+                const uint32_t frame)
   {
     for (size_t i = 0; i < scene.rigs.size(); ++i)
     {
-      poseRig(scene, scene.rigs[i], sliders, time + 0.37f * static_cast<float>(i));
+      // Skeletons alternate, so these are one of each, in a row of four and among those --pick aims at with --many
+      if (options.hold && frame >= s_holdFrame && i % 4 < 2)
+      {
+        continue;
+      }
+
+      Rig& rig = scene.rigs[i];
+      const float rigTime = time + s_rigPhase * static_cast<float>(i);
+      resolvePose(scene, rig, sliders, rigTime);
+      rig.forearm = scene.posed[scene.skeletons[rig.skeleton].bones.forearm];
+
+      if (options.mixUp)
+      {
+        // The next rig of the skeleton is two further
+        resolvePose(scene, rig, sliders, rigTime + 2.0f * s_rigPhase);
+      }
+
+      rig.object->setPose(scene.posed);
     }
   }
 
@@ -680,7 +711,7 @@ namespace {
       return;
     }
 
-    poseRigs(scene, sliders, static_cast<float>(time));
+    poseRigs(scene, options, sliders, static_cast<float>(time), frame);
   }
 
   void runFrames(vke::VulkanEngine& renderer,
