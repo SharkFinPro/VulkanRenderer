@@ -514,6 +514,14 @@ namespace {
                                           reader.file.warnings);
   }
 
+  void readShapeWeights(RigReader& reader)
+  {
+    const std::span<const vke::SkinShape> shapes = reader.file.skin ? reader.file.skin->shapes.shapes
+                                                                    : std::span<const vke::SkinShape>();
+    vke::readShapeTracks(reader.scene, reader.path, reader.bonesByName, shapes, reader.file.clips,
+                         reader.file.warnings);
+  }
+
   void readParts(RigReader& reader,
                  const vke::SkinnedMeshes skinnedMeshes)
   {
@@ -615,9 +623,8 @@ namespace vke {
       readParts(reader, skinnedMeshes);
     }
 
-    const std::span<const SkinShape> shapes = reader.file.skin ? reader.file.skin->shapes.shapes
-                                                               : std::span<const SkinShape>();
-    readShapeTracks(reader.scene, reader.path, reader.bonesByName, shapes, reader.file.clips, reader.file.warnings);
+    // Once the skin has its shapes
+    readShapeWeights(reader);
 
     reader.file.path = absoluteModelPath(path);
     reader.file.orientation = orientation;

@@ -69,6 +69,13 @@ destruction.
   `SkinJoint` is a bone with an inverse bind matrix. `resolveSkinMatrices` makes a matrix per joint, `skinVertex` puts a
   vertex in the pose, and `skinnedBounds` gives a box around all of them from the joints' own boxes, without reading a
   vertex.
+- A skin that is kept whole also has the file's shape keys (`RigSkin::shapes`, read by `objects/RigShapeReader.h`): each
+  morph target of each mesh, with its name, its mesh's node and its weight at rest. Every vertex has a range of
+  `ShapeDelta`s, only of the shapes that move it, so a face's shapes cost the vertices of the face. `shapeVertex`
+  (`objects/RigShapes.h`) adds them up before `skinVertex`, and `skinnedBounds` grows a joint's box by how far each
+  shape takes the joint's vertices (`ShapeReach`), times its weight. A clip's `shapeTracks` have the weights at each of
+  its samples, with every key taken as linear and none below 0, as Assimp gives no more. Of rigid and cut meshes, shapes
+  are dropped with a warning. Nothing draws them yet.
 - With `SkinnedMeshes::keep`, `readRiggedModelFile` does not cut skinned meshes but merges them into one
   `RiggedModelFile::skin` (`objects/RigSkinReader.h`): a geometry, its `SkinVertex`es and its joints, which meshes of
   one skin share. Each mesh is moved to where the rest pose has it in model space and its inverse bind matrices take
@@ -91,7 +98,7 @@ destruction.
   by default), raised so that a whole number of intervals fills the duration. A bone a clip moves has its whole local
   transform at every sample, which replaces the rest, with neighboring rotations in one hemisphere; other bones have an
   empty track. Step, linear and cubic spline keys are followed. Channels find their bone by node name, as joints do.
-  Non-uniform scale, morph weights and channels of a name the scene does not have are dropped with a warning. A file of
+  Non-uniform scale and channels of a name the scene does not have are dropped with a warning. A file of
   animations without meshes gives bones and clips and no parts. A key that is not finite, or a clip of more than
   `maxClipSamples` (65536) samples, throws. Nothing plays them.
 - A `Model`'s vertices and indices are copied from one staging buffer in one submission, which also builds the BLAS on a

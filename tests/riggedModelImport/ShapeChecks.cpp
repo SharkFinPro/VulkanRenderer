@@ -284,6 +284,22 @@ namespace {
     }
   }
 
+  // In the space of a bone that is turned and scaled at rest, from none to the one vertex's offset
+  void checkReach()
+  {
+    vke::RigSkin skin;
+    skin.joints.push_back({ .bone = 0, .inverseBind = glm::mat4(0, 2, 0, 0, -2, 0, 0, 0, 0, 0, 2, 0, 5, 6, 7, 1),
+                            .bounds = {} });
+    skin.vertices.push_back(vke::packSkinVertex({}));
+    skin.shapes.shapes.push_back({ .name = "s" });
+    skin.shapes.deltas.push_back({ .position = { 1.0f, 3.0f, -2.0f } });
+    skin.shapes.firstDeltas = { 0, 1 };
+
+    const auto reaches = vke::findShapeReaches(skin);
+    check(reaches.size() == 1 && isNear(reaches[0].offsets.min, { -6.0f, 0.0f, -4.0f }) &&
+          isNear(reaches[0].offsets.max, { 0.0f, 2.0f, 0.0f }), "a shape's reach: in the bone's space");
+  }
+
   void checkRequired(const vke::RiggedModelFile& file)
   {
     vke::requireRig(file, "theCall");
@@ -354,7 +370,8 @@ namespace {
     }
 
     const auto& one = file.clips[2].shapeTracks;
-    check(one[0].empty() && isTrack(one[2], { 0.25f, 0.375f, 0.5f, 0.625f, 0.75f }), "shape tracks: cubic of one shape");
+    check(one[0].empty() && isTrack(one[2], { 0.25f, 0.375f, 0.5f, 0.625f, 0.75f }),
+          "shape tracks: cubic of one shape");
     check(file.warnings == std::vector<std::string> {
       "clip \"none\": \"a\" has no skin with the shape keys of its weights, which are skipped"
     }, "shape tracks: those of no shape are warned of");
@@ -398,6 +415,7 @@ namespace rigTest {
     checkNames(*file.skin);
     checkBlended(*file.skin);
     checkBounds(*file.skin);
+    checkReach();
     checkRequired(file);
     checkTracks(directory);
     checkLeftOut(directory);

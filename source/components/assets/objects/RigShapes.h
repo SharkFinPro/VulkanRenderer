@@ -11,15 +11,15 @@
 
 namespace vke {
 
-  // The vertex, whose index is its place in the skin, moved by the shapes, of which there is a weight each. Its normal is
-  // not unit, which skinVertex makes it.
+  // The vertex, whose index is its place in the skin, moved by the shapes, of which there is a weight each. Its normal
+  // is not unit, which skinVertex makes it.
   [[nodiscard]] Vertex shapeVertex(const Vertex& vertex,
                                    size_t index,
                                    const SkinShapes& shapes,
                                    std::span<const float> weights);
 
-  // How far each shape takes the vertices of each joint, for SkinShapes::reaches: by joint, then by shape, without those
-  // that take it nowhere. The skin's vertices, joints, firstDeltas and deltas are as requireShapes wants them.
+  // How far each shape takes the vertices of each joint, for SkinShapes::reaches: by joint, then by shape, without
+  // those that take it nowhere. The skin's vertices, joints, firstDeltas and deltas are as requireShapes wants them.
   [[nodiscard]] std::vector<ShapeReach> findShapeReaches(const RigSkin& skin);
 
   // Throws std::invalid_argument, its message beginning with call, unless the skin has no deltas or a range of them for

@@ -147,12 +147,12 @@ namespace vke {
 
   // Reads the file's nodes as bones and its meshes as parts, but skinned ones as skinnedMeshes says. Every part's
   // triangles face along their normals in the bone's space, and so the other way where the bone is mirrored. The
-  // animations are read as clips, resampled at sampleRate; a file of animations without meshes gives bones and clips and no parts.
-  // Throws std::invalid_argument for a null path and a sampleRate that is not finite or not above 0. Throws
-  // std::runtime_error where readModelFile does (but for a file without meshes that has animations), for more than
-  // maxRigBones nodes, a transform, a shape key or an animation key that is not finite, a joint that is no node of the scene, more
-  // joints than a SkinVertex can name, and a clip of a negative or not finite duration or of more than maxClipSamples
-  // samples. Any thread, several at once.
+  // animations are read as clips, resampled at sampleRate; a file of animations without meshes gives bones and clips
+  // and no parts. Throws std::invalid_argument for a null path and a sampleRate that is not finite or not above 0.
+  // Throws std::runtime_error where readModelFile does (but for a file without meshes that has animations), for more
+  // than maxRigBones nodes, a transform, a shape key or an animation key that is not finite, a joint that is no node of
+  // the scene, more joints than a SkinVertex can name, and a clip of a negative or not finite duration or of more than
+  // maxClipSamples samples. Any thread, several at once.
   [[nodiscard]] RiggedModelFile readRiggedModelFile(const char* path,
                                                     glm::quat orientation,
                                                     float sampleRate = defaultClipSampleRate,

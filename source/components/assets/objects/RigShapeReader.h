@@ -17,7 +17,8 @@ struct aiScene;
 
 namespace vke {
 
-  // Collects the shapes of a skin's meshes, in the order the skin has the meshes. The path stays alive as long as it does.
+  // Collects the shapes of a skin's meshes, in the order the skin has the meshes. The path stays alive as long as it
+  // does.
   class RigShapeReader {
   public:
     explicit RigShapeReader(const std::string& path);
