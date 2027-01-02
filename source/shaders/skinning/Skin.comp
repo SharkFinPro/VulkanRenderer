@@ -137,7 +137,7 @@ void skinSmoothedVertex(uint point, vec3 shape, inout Vertex vertex)
   const SmoothedPoint smoothedPoint = smoothedPoints.points[point];
   const SmoothedPose pose = poseSmoothed(smoothedPoint.firstPart, smoothedPoints.points[point + 1u].firstPart);
 
-  vertex.pos = pose.position + pose.turn * (smoothedPoint.offset + shape) * pose.scale;
+  vertex.pos = smoothedPosition(pose, smoothedPoint.offset, shape);
   vertex.normal = skinNormal(pose.turn, vertex.normal);
 }
 

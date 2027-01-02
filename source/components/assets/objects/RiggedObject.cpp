@@ -196,7 +196,7 @@ namespace vke {
 
   bool RiggedObject::isSmoothed() const
   {
-    return m_smoothed;
+    return m_smoothed && m_skin && m_skin->getSmoothing().isSmoothed;
   }
 
   const std::shared_ptr<RiggedModel>& RiggedObject::getRiggedModel() const

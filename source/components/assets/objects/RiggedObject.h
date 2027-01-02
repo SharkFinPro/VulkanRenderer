@@ -78,6 +78,7 @@ namespace vke {
     // (RigSkin::smoothingReach); for other models it does nothing.
     void setSmoothed(bool smoothed);
 
+    // False for models that were not loaded to be
     [[nodiscard]] bool isSmoothed() const;
 
     [[nodiscard]] const std::shared_ptr<RiggedModel>& getRiggedModel() const;

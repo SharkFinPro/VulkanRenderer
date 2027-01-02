@@ -105,7 +105,8 @@ namespace {
 
   // What Skin.comp makes of the tube
   std::vector<vke::Vertex> smoothTube(const Tube& tube,
-                                      const std::span<const glm::mat4> matrices)
+                                      const std::span<const glm::mat4> matrices,
+                                      const glm::vec3 shape = glm::vec3(0.0f))
   {
     const vke::SmoothedSkin skin = makeSkin(tube);
     smoothingShader::s_jointMatrices = matrices;
@@ -115,12 +116,14 @@ namespace {
 
     for (size_t i = 0; i < tube.vertices.size(); ++i)
     {
-      vke::Vertex vertex = vke::skinVertex(tube.vertices[i], tube.skin[i], matrices);
+      vke::Vertex vertex = tube.vertices[i];
+      vertex.pos += shape;
+      vertex = vke::skinVertex(vertex, tube.skin[i], matrices);
 
       if (const uint32_t point = skin.vertices[i]; point != vke::s_notSmoothed)
       {
         const auto pose = smoothingShader::poseSmoothed(skin.points[point].firstPart, skin.points[point + 1].firstPart);
-        vertex.pos = pose.position + pose.turn * skin.points[point].offset * pose.scale;
+        vertex.pos = smoothingShader::smoothedPosition(pose, skin.points[point].offset, shape);
         vertex.normal = smoothingShader::skinNormal(pose.turn, tube.vertices[i].normal);
       }
 
@@ -200,6 +203,18 @@ namespace {
       normal = std::max(normal, glm::length(smoothed[i].normal - skinned[i].normal));
     }
 
+    // Shape keys move a vertex as far as its joints take it
+    constexpr glm::vec3 shape(0.1f, 0.3f, -0.2f);
+    const std::vector<vke::Vertex> shaped = smoothTube(tube, matrices, shape);
+    const glm::vec3 moved = glm::mat3(matrix) * shape;
+    float shapes = 0.0f;
+
+    for (size_t i = 0; i < shaped.size(); ++i)
+    {
+      shapes = std::max(shapes, glm::length(shaped[i].pos - smoothed[i].pos - moved));
+    }
+
+    check(shapes < 1e-4f, "smoothing shader: shape keys are not smoothed, " + name);
     check(position < 1e-4f, "smoothing shader: positions stay, " + name);
     check(normal < 2e-3f, "smoothing shader: normals stay, " + name);
   }
@@ -254,6 +269,9 @@ namespace {
     check(isTurn(smoothingShader::smoothingTurn((first + second) * 1.5f, 3.0f), between),
           "smoothing turn: halfway between two turns, whatever their scale");
     check(isTurn(smoothingShader::smoothingTurn(-2.0f * first, 2.0f), -first), "smoothing turn: keeps a mirroring");
+    // A joint blended about evenly with a mirrored one
+    check(isTurn(smoothingShader::smoothingTurn(first * glm::mat3(glm::scale(glm::mat4(1.0f), { 0.002f, 1.0f, 1.0f })),
+                                                1.0f), first), "smoothing turn: of a nearly flat matrix");
     check(isTurn(smoothingShader::smoothingTurn(glm::mat3(0.0f), 0.0f), glm::mat3(0.0f)),
           "smoothing turn: nothing for a joint of scale 0");
 
@@ -292,6 +310,22 @@ namespace {
           "smoothing shader: normals are about those of the surface");
   }
 
+  // Joint space is turned, moved and in other units than the mesh
+  std::vector<vke::SkinJoint> bindTube(const Tube& tube)
+  {
+    const glm::mat4 bind = glm::scale(glm::rotate(glm::translate(glm::mat4(1.0f), { 3.0f, -5.0f, 2.0f }), 0.7f,
+                                                  glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(0.01f));
+    std::vector<vke::SkinJoint> joints { { .bone = 0, .inverseBind = bind, .bounds = {} },
+                                         { .bone = 1, .inverseBind = bind, .bounds = {} } };
+
+    for (size_t i = 0; i < tube.vertices.size(); ++i)
+    {
+      joints[tube.skin[i].joints[0]].bounds.expand(glm::vec3(bind * glm::vec4(tube.vertices[i].pos, 1.0f)));
+    }
+
+    return joints;
+  }
+
   // Every smoothed vertex is in the box that culling goes by
   void checkMargin(const Tube& tube)
   {
@@ -303,15 +337,11 @@ namespace {
       largest = std::max(largest, glm::length(point.offset));
     }
 
-    std::vector<vke::SkinJoint> joints { { .bone = 0, .inverseBind = glm::mat4(1.0f), .bounds = {} },
-                                         { .bone = 1, .inverseBind = glm::mat4(1.0f), .bounds = {} } };
-
-    for (size_t i = 0; i < tube.vertices.size(); ++i)
-    {
-      joints[tube.skin[i].joints[0]].bounds.expand(tube.vertices[i].pos);
-    }
-
+    std::vector<vke::SkinJoint> joints = bindTube(tube);
+    const glm::vec3 before = joints[0].bounds.max - joints[0].bounds.min;
     vke::growJointBounds(skin.parts, joints);
+    check(glm::length(joints[0].bounds.max - joints[0].bounds.min) < 1.5f * glm::length(before),
+          "smoothing margin: boxes grow by little");
 
     const std::array<vke::BoneTransform, 2> pose {
       vke::BoneTransform { .scale = 2.0f },
@@ -326,16 +356,16 @@ namespace {
 
     for (const vke::Vertex& vertex : smoothTube(tube, matrices))
     {
-      inside = inside && glm::all(glm::greaterThanEqual(vertex.pos, bounds.min - margin)) &&
-               glm::all(glm::lessThanEqual(vertex.pos, bounds.max + margin));
+      inside = inside && glm::all(glm::greaterThanEqual(vertex.pos, bounds.min - margin - 1e-5f)) &&
+               glm::all(glm::lessThanEqual(vertex.pos, bounds.max + margin + 1e-5f));
     }
 
     check(inside, "smoothing margin: every vertex is in the box");
-    check(std::abs(margin - 2.0f * largest) < 1e-4f, "smoothing margin: the largest offset in the pose's scale");
+    check(std::abs(margin - 0.02f * largest) < 1e-5f, "smoothing margin: the largest offset in the pose's scale");
 
     const std::array lengths { 3.0f, 1.0f };
     const std::array weights { -0.5f, 2.0f };
-    check(std::abs(vke::measureSmoothingMargin(joints, pose, 1.0f, lengths, weights) - 9.0f) < 1e-4f,
+    check(std::abs(vke::measureSmoothingMargin(joints, pose, 1.0f, lengths, weights) - 0.09f) < 1e-5f,
           "smoothing margin: shape keys add to it");
   }
 

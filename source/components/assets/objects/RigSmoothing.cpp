@@ -2,6 +2,7 @@
 #include <glm/geometric.hpp>
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -477,7 +478,8 @@ namespace vke {
       if (part.weight > 0)
       {
         const float weight = static_cast<float>(part.weight) / static_cast<float>(s_skinWeightOne);
-        joints[part.joint].bounds.expand(part.position / weight);
+        SkinJoint& joint = joints[part.joint];
+        joint.bounds.expand(glm::vec3(joint.inverseBind * glm::vec4(part.position / weight, 1.0f)));
       }
     }
   }

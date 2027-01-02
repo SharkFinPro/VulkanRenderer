@@ -26,7 +26,8 @@ mat3 smoothingCofactors(mat3 m)
 }
 
 // The turn in a blended matrix, and the mirroring, without what blending shrank: its polar decomposition by Newton's
-// method. Where the joints cancel each other out there is no turn to find, and it stays shrunk.
+// method, scaled so that it also gets there from a nearly flat one. Where the joints cancel each other out there is no
+// turn to find, and it stays shrunk.
 mat3 smoothingTurn(mat3 blended, float scale)
 {
   if (scale <= 0.0)
@@ -47,7 +48,8 @@ mat3 smoothingTurn(mat3 blended, float scale)
       return turn;
     }
 
-    turn = (turn + cofactors / determinant) * oneHalf;
+    const float larger = pow(abs(determinant), -1.0 / 3.0);
+    turn = (turn * larger + cofactors / (determinant * larger)) * oneHalf;
   }
 
   return turn;
@@ -79,6 +81,12 @@ SmoothedPose poseSmoothed(uint first, uint end)
   pose.scale = scale;
 
   return pose;
+}
+
+// With the offset that smoothing took, and how far shape keys move the vertex, which is not smoothed
+vec3 smoothedPosition(SmoothedPose pose, vec3 offset, vec3 shape)
+{
+  return pose.position + pose.turn * (offset + shape) * pose.scale;
 }
 
 #endif
