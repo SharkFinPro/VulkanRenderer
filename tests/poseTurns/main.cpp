@@ -1,4 +1,5 @@
 // In which frames skinned rigs take a new pose. Needs no GPU.
+#include "components/renderingManager/PoseUpdateRate.h"
 #include "utilities/PoseTurns.h"
 #include <algorithm>
 #include <array>
@@ -20,6 +21,20 @@ namespace {
       ++g_failures;
       std::cout << "FAIL: " << name << '\n';
     }
+  }
+
+  void testSetting()
+  {
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    const auto enabled = [](const float pixels, const uint32_t slowest) {
+      return vke::PoseUpdateRate { .fullRatePixels = pixels, .slowestInterval = slowest }.isEnabled();
+    };
+
+    check(!vke::PoseUpdateRate {}.isEnabled(), "setting: off unless asked for");
+    check(enabled(200.0f, 2), "setting: on");
+    check(!enabled(-1.0f, 4) && !enabled(nan, 4) && !enabled(infinity, 4), "setting: off without a usable size");
+    check(!enabled(200.0f, 0) && !enabled(200.0f, 1), "setting: off where no pose may be left out");
   }
 
   void testInterval()
@@ -150,6 +165,7 @@ namespace {
 
 int main()
 {
+  testSetting();
   testInterval();
   testEveryFrame();
   testSpread();

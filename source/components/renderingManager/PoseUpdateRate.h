@@ -10,8 +10,8 @@ namespace vke {
   // takes it in every frame. On, one that looks small keeps its pose for some frames, and the rigs take turns. It still
   // moves, turns and scales in every frame.
   struct PoseUpdateRate {
-    // Rigs at least so many pixels large, by the diagonal of their box, take every pose; those half as large every
-    // second, a third as large every third. 0, or a value that is negative or not finite, turns it off.
+    // Rigs at least so many pixels large, by the diagonal of the box around all their parts, take every pose; those half
+    // as large every second, a third as large every third. 0, or a value that is negative or not finite, turns it off.
     float fullRatePixels = 0.0f;
     // The most frames from one pose to the next, however small the rig; up to 1 turns it off
     uint32_t slowestInterval = 4;

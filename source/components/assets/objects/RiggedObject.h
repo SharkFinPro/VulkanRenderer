@@ -61,8 +61,9 @@ namespace vke {
 
     // Puts every part where its bone is, in model space (resolveModelPose, RigPose.h), and bends the skin, which the
     // GPU does when the rig is next drawn and the pose is another one than it was. Until the first call it is the
-    // model's rest pose. A rig with a skin may show it some frames later (PoseUpdateRate). Throws std::invalid_argument for another number of transforms than the model has bones or a
-    // value that is not finite, and then keeps the pose it had.
+    // model's rest pose. A rig with a skin may show it some frames later (PoseUpdateRate). Throws std::invalid_argument
+    // for another number of transforms than the model has bones or a value that is not finite, and then keeps the pose
+    // it had.
     void setPose(std::span<const BoneTransform> modelSpace);
 
     [[nodiscard]] std::span<const BoneTransform> getPose() const;

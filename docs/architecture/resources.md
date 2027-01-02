@@ -96,8 +96,9 @@ destruction.
 - A file's skin is uploaded once as a `SkinGeometry` (`objects/SkinGeometry.h`), which nothing draws: its vertices at
   rest, their `SkinVertex`es and its indices. Each `RiggedObject` has a `Model` over it with vertices of its own, which
   the [skinning pass](rendering.md#skinned-rigs) writes, so every pass draws, picks and culls it as any other model. It
-  is a draw of its own, has no levels of detail, and stays whole in device memory. `setPose` works out its bounds
-  (`skinnedBounds`), and does nothing for the pose the rig already has.
+  is a draw of its own, has no levels of detail, and stays whole in device memory. Its bounds are
+  worked out (`skinnedBounds`) when the renderer has the rig take a new pose; `setPose` does nothing for the one the rig
+  already has.
 - `AssetManager::loadRiggedModel` uploads each part as a `Model` of its own (`objects/RiggedModel.h`), and
   `loadRiggedObject` places one (`objects/RiggedObject.h`): a `RenderObject` per part, all of one material, which the
   application never sees. Its transform and surface setters and `setPose`, which takes the bones in model space, go to

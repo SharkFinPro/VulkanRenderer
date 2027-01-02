@@ -368,6 +368,10 @@ namespace vke {
     // it (a pick callback) is not drawn.
     void renderBatch(const std::shared_ptr<ObjectBatch>& batch);
 
+    // Has the submitted rigs take their new poses, before anything reads where their parts are. How large they look is
+    // by the views of the frame before, as this one's are not laid out yet.
+    void poseRigs();
+
     // Brings the frame's lists up to date with the batches submitted, before anything reads them; RenderingManager's
     void finishSubmissions();
 
@@ -652,7 +656,7 @@ namespace vke {
     LevelOfDetail m_levelOfDetail;
 
     PoseUpdateRate m_poseUpdateRate;
-    // Reused: the frame's views, while the rate is on
+    // Reused: the views of the last frame that rendered any, while the rate is on
     std::vector<LodCamera> m_poseCameras;
 
     // The frame's outlines whose model has levels of detail to choose from, with what the choice needs
@@ -1041,8 +1045,8 @@ namespace vke {
     // The views a table slot is drawn in
     [[nodiscard]] ViewMask slotViewMask(uint32_t slot) const;
 
-    // Has the rigs take their new poses, and chooses whose vertices recordSkinning writes
-    void poseRigs(std::span<const RenderInfo> views);
+    // For the next frame's poseRigs
+    void notePoseCameras(std::span<const RenderInfo> views);
 
     [[nodiscard]] static bool anyRecordsVelocity(std::span<const RenderInfo> views);
 

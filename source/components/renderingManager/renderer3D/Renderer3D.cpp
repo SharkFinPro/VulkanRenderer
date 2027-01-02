@@ -337,23 +337,28 @@ namespace vke {
     m_skinningPass->record(commandBuffer, pipelineManager.getSkinningPipeline(), currentFrame);
   }
 
-  void Renderer3D::poseRigs(const std::span<const RenderInfo> views)
+  void Renderer3D::poseRigs()
+  {
+    const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
+
+    m_skinningPass->takePoses(m_keptRigs, { .count = m_sceneFrame, .rate = m_poseUpdateRate, .cameras = m_poseCameras,
+                                            .pool = pool.get() });
+  }
+
+  void Renderer3D::notePoseCameras(const std::span<const RenderInfo> views)
   {
     m_poseCameras.clear();
 
-    if (m_poseUpdateRate.isEnabled())
+    if (!m_poseUpdateRate.isEnabled())
     {
-      for (const RenderInfo& view : views)
-      {
-        m_poseCameras.push_back(makeLodCamera(glm::vec3(glm::inverse(view.viewMatrix)[3]), view.getProjectionMatrix(),
-                                              static_cast<float>(view.extent.height), 1.0f));
-      }
+      return;
     }
 
-    const std::shared_ptr<JobPool> pool = m_assetManager->getJobPool();
-
-    m_skinningPass->prepare(m_keptRigs, { .count = m_sceneFrame, .velocity = anyRecordsVelocity(views),
-                                          .rate = m_poseUpdateRate, .cameras = m_poseCameras, .pool = pool.get() });
+    for (const RenderInfo& view : views)
+    {
+      m_poseCameras.push_back(makeLodCamera(glm::vec3(glm::inverse(view.viewMatrix)[3]), view.getProjectionMatrix(),
+                                            static_cast<float>(view.extent.height), 1.0f));
+    }
   }
 
   bool Renderer3D::anyRecordsVelocity(const std::span<const RenderInfo> views)
@@ -428,8 +433,10 @@ namespace vke {
 
     const uint32_t currentFrame = views.front().currentFrame;
 
-    // Before anything reads the rigs' bounds and matrices
-    poseRigs(views);
+    notePoseCameras(views);
+
+    // Before the objects' flags are written
+    m_skinningPass->prepare(m_keptRigs, { .count = m_sceneFrame, .velocity = anyRecordsVelocity(views) });
 
     gatherVolumeChunks();
 

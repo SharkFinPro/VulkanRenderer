@@ -29,6 +29,11 @@ namespace vke {
       uint64_t count = 0;
       // Whether a view writes velocity
       bool velocity = false;
+    };
+
+    struct PoseFrame {
+      // As Frame's
+      uint64_t count = 0;
       PoseUpdateRate rate;
       // The views, allowing an error of one pixel; only read while the rate is on
       std::span<const LodCamera> cameras;
@@ -38,8 +43,12 @@ namespace vke {
 
     explicit SkinningPass(std::shared_ptr<LogicalDevice> logicalDevice);
 
-    // Chooses what record is to do in this frame, and has the rigs take their poses, so before anything reads their
-    // bounds and matrices. A rig may be there several times.
+    // Has the rigs whose turn it is take their new poses, so before anything in the frame reads their bounds and
+    // matrices. A rig may be there several times.
+    void takePoses(std::span<const std::shared_ptr<RiggedObject>> rigs,
+                   const PoseFrame& frame);
+
+    // Chooses what record is to do in this frame, after takePoses and before the objects' flags are read
     void prepare(std::span<const std::shared_ptr<RiggedObject>> rigs,
                  const Frame& frame);
 
@@ -97,10 +106,7 @@ namespace vke {
 
     // From how many frames the rig takes one pose
     [[nodiscard]] static uint32_t intervalOf(const RiggedObject& rig,
-                                             const Frame& frame);
-
-    void takePoses(std::span<const std::shared_ptr<RiggedObject>> rigs,
-                   const Frame& frame);
+                                             const PoseFrame& frame);
 
     // Lists the rigs whose vertices are to be written, which they then count as, and counts all as drawn
     void collectChanged(std::span<const std::shared_ptr<RiggedObject>> rigs,

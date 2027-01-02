@@ -57,8 +57,6 @@ namespace vke {
     // A frame that is given up from here on, for whatever reason, has the rigs skinned anew
     m_submissions.record();
     renewLost(rigs);
-
-    takePoses(rigs, frame);
     collectChanged(rigs, frame);
   }
 
@@ -125,16 +123,23 @@ namespace vke {
   }
 
   uint32_t SkinningPass::intervalOf(const RiggedObject& rig,
-                                    const Frame& frame)
+                                    const PoseFrame& frame)
   {
-    // A rig of rigid parts alone costs the GPU nothing to pose
-    if (!frame.rate.isEnabled() || !rig.m_skin)
+    // A rig of rigid parts alone costs the GPU nothing to pose, and without a view there is no telling how large it is
+    if (!frame.rate.isEnabled() || !rig.m_skin || frame.cameras.empty())
     {
       return 1;
     }
 
-    const RenderObject& skinned = *rig.m_parts.back();
-    const AABB bounds = transformAABB(skinned.getModel()->getBounds(), skinned.getModelMatrix());
+    AABB bounds;
+
+    for (const std::shared_ptr<RenderObject>& part : rig.m_parts)
+    {
+      const AABB box = transformAABB(part->getModel()->getBounds(), part->getModelMatrix());
+      bounds.expand(box.min);
+      bounds.expand(box.max);
+    }
+
     const glm::vec3 diagonal = bounds.max - bounds.min;
     // In every view, as its shadow and reflection can be where the rig is not drawn
     const float pixel = allowedLodErrorSquared(frame.cameras, bounds, true, [](size_t) { return true; });
@@ -143,9 +148,11 @@ namespace vke {
   }
 
   void SkinningPass::takePoses(const std::span<const std::shared_ptr<RiggedObject>> rigs,
-                               const Frame& frame)
+                               const PoseFrame& frame)
   {
     m_posed.clear();
+    // Nothing below may fail once a rig has had its turn
+    m_posed.reserve(rigs.size());
 
     for (const std::shared_ptr<RiggedObject>& rig : rigs)
     {
@@ -155,13 +162,26 @@ namespace vke {
       }
     }
 
-    parallelRanges(frame.pool, static_cast<uint32_t>(m_posed.size()), s_poseGrain,
-                   [this](const uint32_t begin, const uint32_t end) {
-      for (uint32_t i = begin; i < end; ++i)
+    try
+    {
+      parallelRanges(frame.pool, static_cast<uint32_t>(m_posed.size()), s_poseGrain,
+                     [this](const uint32_t begin, const uint32_t end) {
+        for (uint32_t i = begin; i < end; ++i)
+        {
+          m_posed[i]->takePose();
+        }
+      });
+    }
+    catch (...)
+    {
+      // Some may not have got to it
+      for (RiggedObject* const rig : m_posed)
       {
-        m_posed[i]->takePose();
+        rig->m_poseTurns.require();
       }
-    });
+
+      throw;
+    }
   }
 
   void SkinningPass::collectChanged(const std::span<const std::shared_ptr<RiggedObject>> rigs,
