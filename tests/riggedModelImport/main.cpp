@@ -231,6 +231,7 @@ int main()
     checkShapes(directory);
     checkSkins();
     checkSkinShader();
+    checkSkinLevels();
     checkSmoothing();
     checkSmoothingShader();
     checkSkinFiles(directory);

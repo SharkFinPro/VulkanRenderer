@@ -11,6 +11,7 @@
 #include "objects/RiggedModel.h"
 #include "objects/RiggedObject.h"
 #include "objects/SkinGeometry.h"
+#include "objects/SkinLevels.h"
 #include "particleSystems/ParticleSystem.h"
 #include "particleSystems/SmokeSystem.h"
 #include "volume/VolumePalette.h"
@@ -472,7 +473,15 @@ namespace vke {
 
     if (file.skin)
     {
-      skin = std::make_shared<SkinGeometry>(m_logicalDevice, *m_commandPool, std::move(*file.skin));
+      // Its vertices are ordered by them, so they are made before it is uploaded
+      SmoothedSkin smoothed = smoothSkin(*file.skin);
+      const ModelLods lods = m_modelLodBuilder && m_modelLodBuilder->isEnabled()
+        ? loadModelLods(file.skin->geometry->vertices, file.skin->geometry->indices, m_cache.get(), {}, nullptr,
+                        makeSkinLodPoses(file.bones, *file.skin, smoothed))
+        : ModelLods {};
+
+      skin = std::make_shared<SkinGeometry>(m_logicalDevice, *m_commandPool, std::move(*file.skin),
+                                            std::move(smoothed), lods);
     }
 
     return std::make_shared<RiggedModel>(std::move(file.bones), std::move(restPose), std::move(parts), std::move(skin));

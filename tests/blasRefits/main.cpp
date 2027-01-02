@@ -68,6 +68,24 @@ namespace {
     check(refits.update(rebuilds) == Action::refit && rebuilds == 1, "then refitted again");
   }
 
+  // As when a skin goes to another level of detail
+  void testOtherTriangles()
+  {
+    BlasRefits refits;
+    size_t none = 0;
+    check(refits.update(none) == Action::build, "other triangles: built first");
+
+    refits.changeTriangles();
+    check(refits.isOutdated() && refits.update(none) == Action::build, "other triangles: built again without leave");
+
+    refits.changeShape();
+    check(refits.update(none) == Action::refit, "other triangles: then refitted");
+
+    refits.changeTriangles();
+    refits.changeShape();
+    check(refits.update(none) == Action::build, "other triangles: in another shape too");
+  }
+
   void testDueAtOnce()
   {
     BlasRefits refits;
@@ -178,6 +196,7 @@ namespace {
 int main()
 {
   testOne();
+  testOtherTriangles();
   testDueAtOnce();
   testSubmissions();
   testShare();

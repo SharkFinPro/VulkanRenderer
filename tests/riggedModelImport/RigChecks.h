@@ -127,6 +127,7 @@ namespace rigTest {
   void checkRests();
   void checkShapes(const std::filesystem::path& directory);
   void checkSkins();
+  void checkSkinLevels();
   void checkSkinShader();
   void checkSmoothing();
   void checkSmoothingShader();

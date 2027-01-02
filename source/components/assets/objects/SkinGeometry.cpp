@@ -1,5 +1,6 @@
 #include "SkinGeometry.h"
 #include "RigSmoothing.h"
+#include "SkinLevels.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/commandBuffer/SingleUseCommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
@@ -99,13 +100,25 @@ namespace vke {
 
   SkinGeometry::SkinGeometry(const std::shared_ptr<LogicalDevice>& logicalDevice,
                              const vk::CommandPool commandPool,
-                             RigSkin skin)
+                             RigSkin skin,
+                             SmoothedSkin smoothed,
+                             const ModelLods& lods)
     : DeviceObject(logicalDevice),
       m_skin(std::move(skin))
   {
+    SkinLevels ordered = orderSkinByLevels(m_skin, smoothed.vertices, lods);
+    m_levels = std::move(ordered.levels);
+    m_indices = std::move(ordered.indices);
+
+    for (const ModelLod& lod : lods.levels)
+    {
+      m_lodErrorsSquared.push_back(lod.error * lod.error);
+    }
+
     createBuffers();
-    createSmoothing();
+    createSmoothing(smoothed);
     upload(commandPool);
+    m_indices = {};
     m_smoothingBytes = {};
 
     m_countedBytes = static_cast<int64_t>(m_buffers.restMemory.getSize() + m_buffers.influenceMemory.getSize() +
@@ -143,7 +156,7 @@ namespace vke {
                        m_buffers.rest, m_buffers.restMemory);
     createDeviceBuffer(m_logicalDevice, std::span(m_skin.vertices).size_bytes(), readByAddress,
                        m_buffers.influences, m_buffers.influenceMemory);
-    createDeviceBuffer(m_logicalDevice, std::span(m_skin.geometry->indices).size_bytes(),
+    createDeviceBuffer(m_logicalDevice, std::span(m_indices).size_bytes(),
                        vk::BufferUsageFlagBits::eIndexBuffer | readByRays, m_buffers.indices, m_buffers.indexMemory);
 
     m_buffers.restAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.rest);
@@ -163,23 +176,17 @@ namespace vke {
     if (rayTracing)
     {
       m_buffers.indexAddress = m_logicalDevice->getBufferDeviceAddress(*m_buffers.indices);
-      m_blasSizes = getRefitBlasSizes(*m_logicalDevice, getVertexCount(), getIndexCount() / 3);
+
+      for (const ModelLevel& level : m_levels)
+      {
+        m_blasSizes.push_back(getRefitBlasSizes(*m_logicalDevice, level.vertexCount, level.indexCount / 3));
+      }
     }
   }
 
-  void SkinGeometry::createSmoothing()
+  void SkinGeometry::createSmoothing(const SmoothedSkin& smoothed)
   {
-    if (m_skin.smoothingReach == 0.0f)
-    {
-      return;
-    }
-
-    const std::span<const Vertex> vertices = m_skin.geometry->vertices;
-    const SmoothingMesh mesh = makeSmoothingMesh(vertices, m_skin.vertices, m_skin.geometry->indices);
-    const uint32_t passes = countSmoothingPasses(measureSmoothingStep(mesh, vertices), m_skin.smoothingReach);
-    const SmoothedSkin smoothed = makeSmoothedSkin(mesh, vertices, m_skin.vertices, passes);
-
-    if (passes == 0 || smoothed.parts.empty())
+    if (smoothed.parts.empty())
     {
       return;
     }
@@ -211,7 +218,7 @@ namespace vke {
     const std::array parts {
       UploadPart { .bytes = std::as_bytes(std::span(m_skin.geometry->vertices)), .target = *m_buffers.rest },
       UploadPart { .bytes = std::as_bytes(std::span(m_skin.vertices)), .target = *m_buffers.influences },
-      UploadPart { .bytes = std::as_bytes(std::span(m_skin.geometry->indices)), .target = *m_buffers.indices },
+      UploadPart { .bytes = std::as_bytes(std::span(m_indices)), .target = *m_buffers.indices },
       UploadPart { .bytes = std::as_bytes(std::span(m_skin.shapes.firstDeltas)), .target = *m_buffers.firstDeltas },
       UploadPart { .bytes = std::as_bytes(std::span(m_skin.shapes.deltas)), .target = *m_buffers.deltas },
       UploadPart { .bytes = m_smoothingBytes, .target = *m_buffers.smoothing }
@@ -275,9 +282,14 @@ namespace vke {
     return static_cast<uint32_t>(m_skin.vertices.size());
   }
 
-  uint32_t SkinGeometry::getIndexCount() const
+  std::span<const ModelLevel> SkinGeometry::getLevels() const
   {
-    return static_cast<uint32_t>(m_skin.geometry->indices.size());
+    return m_levels;
+  }
+
+  std::span<const float> SkinGeometry::getLodErrorsSquared() const
+  {
+    return m_lodErrorsSquared;
   }
 
   vk::Buffer SkinGeometry::getIndices() const
@@ -315,9 +327,11 @@ namespace vke {
     return m_buffers.indexAddress;
   }
 
-  const RefitBlasSizes& SkinGeometry::getBlasSizes() const
+  const RefitBlasSizes& SkinGeometry::getBlasSizes(const uint32_t level) const
   {
-    return m_blasSizes;
+    static constexpr RefitBlasSizes none;
+
+    return m_blasSizes.empty() ? none : m_blasSizes[level];
   }
 
 } // namespace vke

@@ -37,6 +37,8 @@ namespace vke {
     // Off by default. While off no model is started on, but the ones added are remembered for when it is turned on.
     void setEnabled(bool enabled);
 
+    [[nodiscard]] bool isEnabled() const;
+
     // Once per frame: uploads finished levels, as much of them as the upload queue's budget for a frame has room for,
     // and starts further models
     void update();

@@ -81,6 +81,24 @@ namespace vke {
     }
   }
 
+  uint32_t RiggedObject::getSkinLevel() const
+  {
+    return m_parts.back()->m_model->getFinestResidentLevel();
+  }
+
+  void RiggedObject::setSkinLevel(const uint32_t level)
+  {
+    if (level == getSkinLevel())
+    {
+      return;
+    }
+
+    RenderObject& skinned = *m_parts.back();
+    skinned.m_model->setPosedLevel(level);
+    skinned.m_revision.advance();
+    m_blasRefits.changeTriangles();
+  }
+
   void RiggedObject::updateParts()
   {
     const glm::mat4 object = glm::translate(glm::mat4(1.0f), m_position)

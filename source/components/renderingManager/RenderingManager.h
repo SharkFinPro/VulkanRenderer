@@ -147,7 +147,8 @@ namespace vke {
     [[nodiscard]] bool isParticleSortingEnabled() const;
 
     // How finely models are drawn (EngineConfig::Rendering::levelOfDetail). Safe between frames; takes effect from the
-    // next frame. Turned on at runtime, the models loaded before get their levels over the following frames.
+    // next frame. Turned on at runtime, the models loaded before get their levels over the following frames,
+    // but for the skins of rigs, which stay whole.
     void setLevelOfDetail(const LevelOfDetail& levelOfDetail);
 
     [[nodiscard]] const LevelOfDetail& getLevelOfDetail() const;
