@@ -124,6 +124,22 @@ namespace vke {
 
   void VulkanEngine::render()
   {
+    try
+    {
+      renderFrame();
+    }
+    catch (...)
+    {
+      // The frame still ends, or later frames would wait for it forever, and what was submitted for it goes, since the
+      // application submits it again
+      m_renderingManager->abandonFrame();
+      createNewFrame();
+      throw;
+    }
+  }
+
+  void VulkanEngine::renderFrame()
+  {
     const auto profiler = m_renderingManager->getProfiler();
 
     // Ends the previous frame's timeline, which ran until now

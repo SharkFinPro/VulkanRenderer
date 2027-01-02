@@ -68,6 +68,9 @@ namespace vke {
                      const std::shared_ptr<LightingManager>& lightingManager,
                      uint32_t currentFrame);
 
+    // Ends the frame an exception left, for VulkanEngine::render; what was submitted for it stays for createNewFrame.
+    void abandonFrame();
+
     // Creates a view, which is rendered every frame from now on, in creation order. The engine creates none: an
     // application with an editor creates one per panel, a game one that fills the window. Call between frames (while
     // building the frame, before VulkanEngine::render()), never from inside rendering. Throws std::invalid_argument for an
@@ -308,10 +311,6 @@ namespace vke {
     // Puts the sample count the choice means now on the device, the scene pipelines (null before there are any) and the
     // views' images, before the frame records anything. After a throw the next call does all of it again.
     void updateSampleCount(PipelineManager* pipelineManager);
-
-    // updateSampleCount in a frame: a throw ends the frame before it reaches the caller
-    void updateSampleCountForFrame(PipelineManager& pipelineManager,
-                                   LightingManager& lightingManager);
 
     void renderWithoutSwapchain(const std::shared_ptr<PipelineManager>& pipelineManager,
                                 const std::shared_ptr<LightingManager>& lightingManager,

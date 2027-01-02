@@ -1379,6 +1379,13 @@ frame rate cap (`EngineConfig::Rendering::frameRateLimit`, `RenderingManager::se
   submitted later in the frame is not dispatched that frame. The particle systems' parameters
   (`ParticleSystem::prepareSimulation`), the smoke systems' and the dots' per-frame uniforms are written before the
   compute is recorded, since compute is submitted before the frame's other updates run.
+- An exception during `render()` abandons the frame: `VulkanEngine::render` ends it (`FrameScheduler::abandonFrame`, a
+  frame end behind whatever the frame submitted), drops what was submitted for it, begins the next ImGui frame and
+  throws on, so the application can catch it and keep rendering. A swapchain image the frame had acquired cannot be given
+  back without showing it, and its semaphore stays signaled, so the next frame that needs an image takes over both
+  (`ImageAcquisition.h`, same test) instead of acquiring. Rebuilding the swapchain lets go of it
+  (`releaseHeldImage`). When the frame had made its last submission already, presenting may be what failed, so the next
+  frame rebuilds the swapchain.
 - A resize reaches the engine while events are polled, at the start of `render()`. The swapchain is rebuilt then, before
   an image is acquired, because an image of the old size can no longer be presented: during a drag every frame would be
   lost. ImGui laid the frame out for the old size, so `ImGuiInstance::render` fits its draw data to the new image and the
