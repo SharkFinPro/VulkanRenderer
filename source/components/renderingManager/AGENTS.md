@@ -21,8 +21,8 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
   `KeptShadowLists` writes the front draw slots.
 - Views share the per-frame buffers, so a camera-dependent uniform is written per view by command
   (`Renderer3D::recordViewUniforms`, `UniformBuffer::recordUpdate`), never from the host while recording; any other
-  host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set that the
-  command buffer being recorded has bound; per-view sets belong to the view's `RenderTarget`. The particle sort
+  host write into a per-frame buffer during recording happens once per frame. Never rewrite a descriptor set
+  bound in the command buffer being recorded; per-view sets belong to the view's `RenderTarget`. The particle sort
   (`ParticlePipeline::recordSort`) is per view the same way.
 - Threads may run `recordView` at once, a view each, so it changes only its view's state; what views share, pipelines
   made on first use too, is made in `prepareViewRecording`
@@ -38,15 +38,16 @@ Full notes: [rendering.md](../../../docs/architecture/rendering.md),
 - An object has one level of detail per frame, chosen in `selectLevels` for every view, pass and shadow map: a pass that
   drew another would z-fight or shadow itself. Picking and displacing pipelines draw level 0, and rays meet it
   ([rendering.md](../../../docs/architecture/rendering.md#levels-of-detail)).
-- Draws within a pass are not in submission order; a new sorted pipeline that blends cannot rely on it.
+- Draws within a pass are not in submission order; a sorted pipeline that blends cannot rely on it.
 - Under ray tracing, anything drawn after the composite that tests depth must be covered by
   `Renderer3D::viewOnlyDrawsTestDepth`, or it tests against no depth.
 - All frame synchronization goes through `FrameScheduler`: one timeline semaphore; binary semaphores only for WSI
-  acquire/present. Barriers are Synchronization2 through `CommandBuffer::pipelineBarrier`.
+  acquire/present. Barriers go through `CommandBuffer::pipelineBarrier`.
 - Mouse picking never waits on the GPU. Keep pick request bookkeeping in `PickRequests.h`, draw runs in
-  `DrawRun.cpp` and `DrawOrder.h` and the static shadow BLAS's casters in `StaticShadowSet.h`, all free of Vulkan and
+  `DrawRun.cpp` and `DrawOrder.h` and the static shadow BLAS's casters in `StaticShadowSet.h`, free of Vulkan and
   headless tested.
 - A rig's part (`isRigPart`) never reaches the application: report `getRiggedObject`.
+- What shows rigs outside a view must reach `gatherRigVisibility`.
 - Read submission lists only after `SubmittedObjects::finish`, which may move slots and pick ids.
 - What traced views ask of objects is a bit in `TraceFeatures.h` and `TracedSummary`, not a loop.
 - `RenderingManager`, `Renderer2D`, `Renderer3D`, `MousePicker` and `FrameScheduler` are `DeviceObject`s; a new class

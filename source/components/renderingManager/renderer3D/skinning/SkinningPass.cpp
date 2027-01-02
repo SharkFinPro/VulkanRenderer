@@ -1,4 +1,5 @@
 #include "SkinningPass.h"
+#include "RigVisibility.h"
 #include "components/assets/objects/Model.h"
 #include "components/assets/objects/RenderObject.h"
 #include "components/assets/objects/RigSkin.h"
@@ -184,6 +185,22 @@ namespace vke {
     }
   }
 
+  bool SkinningPass::isShown(const RiggedObject& rig,
+                             const Frame& frame)
+  {
+    if (!frame.visibility)
+    {
+      return true;
+    }
+
+    const RenderObject& skinned = *rig.m_parts.back();
+    AABB bounds = skinned.getModel()->getBounds();
+    bounds.expand(rig.m_skinnedBounds.min);
+    bounds.expand(rig.m_skinnedBounds.max);
+
+    return frame.visibility->shows(transformAABB(bounds, skinned.getModelMatrix()));
+  }
+
   void SkinningPass::collectChanged(const std::span<const std::shared_ptr<RiggedObject>> rigs,
                                     const Frame& frame)
   {
@@ -192,7 +209,7 @@ namespace vke {
 
     for (const std::shared_ptr<RiggedObject>& rig : rigs)
     {
-      if (!rig->m_skin)
+      if (!rig->m_skin || (rig->m_skinHistory.canWait() && !isShown(*rig, frame)))
       {
         continue;
       }
@@ -210,6 +227,8 @@ namespace vke {
       if (write != SkinHistory::Write::rest)
       {
         m_changed.push_back({ .rig = rig.get(), .moved = moved });
+        rig->m_skinnedBounds = rig->m_parts.back()->getModel()->getBounds();
+        rig->m_blasRefits.changeShape();
         m_matrixCount += countMatrices(*rig);
       }
     }

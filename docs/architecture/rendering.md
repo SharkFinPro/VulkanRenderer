@@ -811,9 +811,9 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - `SkinningPass` (`renderer3D/skinning/`) writes the vertices of each skinned rig in its pose once a frame, into the
   rig's own vertex buffer, with the compute shader `skinning/Skin.comp`. Every pass and view then draws that buffer, so
   shadows, picking and outlines follow the pose at no further cost.
-- Only rigs that are drawn or outlined, and that took a new pose since they were last skinned, are dispatched; a frame
-  without one records nothing. The joints' matrices and the shape keys' weights go into one mapped buffer per frame in
-  flight.
+- Only rigs that are drawn or outlined, that took a new pose since they were last skinned, and that the frame can show
+  are dispatched; a frame without one records nothing. The joints' matrices and the shape keys' weights go into one
+  mapped buffer per frame in flight.
 - It runs on the graphics queue, in the offscreen command buffer, so a barrier each side is all its synchronization and
   one vertex buffer per rig serves every frame in flight. A pass that reads the vertices at another stage has to be
   added to both barriers (`m_readerStages`). Synchronization validation does not see accesses through device addresses,
@@ -839,7 +839,15 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   `s_objectSkinnedFlag` is cleared, which writes no vertex.
 - `setPose` and `setShapeWeights` only keep what they are given. A rig shows it from when the renderer has it take it
   (`SkinningPass::takePoses`, on the `JobPool` too), before anything in the frame reads bounds or matrices, so its
-  parts, skin, bounds, shadows and BLAS are always of one pose.
+  parts, skin, bounds, shadows and BLAS are always of one pose where they show.
+- A rig that no view can show, itself or by its shadow, takes its pose but is not skinned and its BLAS not refitted
+  (`RigVisibility`, chosen in `updateSceneData` by the frame's own cameras and lights, headless test `rigVisibility`).
+  It is skinned in the frame in which it can show again, as one that did not move. Until then its vertices hold an older
+  pose, which shadow maps and the TLAS still contain, so the box that is asked about holds both poses, half its diagonal
+  larger on each side. No view mask is looked at. A new way for a picture to show what is outside its view has to join
+  `gatherRigVisibility`: lights with a shadow map count, or while rays are traced all that cast shadows, and everything
+  is skinned with a mirror, glass or volume surface in a traced scene, with a rig drawn by a pipeline that displaces
+  vertices, and with more than 64 positional and directional lights that reach the views.
 - `EngineConfig::Rendering::poseUpdateRate` and `RenderingManager::setPoseUpdateRate` (`PoseUpdateRate.h`) have rigs
   with a skin that look small take a pose only every few frames; off by default, when each takes every pose. The size is
   that of the whole rig in the view where it is largest, by the views of the frame before. Rigs take turns in the order
@@ -873,6 +881,10 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   | 200 | 4.7 | 2.3 | 2.3 |
   | 1,000 | 21.1 | 8.1 | 6.8 |
   | 2,000 | 42.0 | 14.8 | 11.6 |
+
+  Characters that nothing shows cost little more than their pose on the CPU. Of 1,000, seen from their middle by a
+  camera that turns once around (`--count 1000 --turn --frames 960`), skinning takes 2.3 ms where all would take 4.8,
+  and the BLASes 5.9 instead of 12.3; without rays, where the sun's shadows show some more, skinning takes 2.7.
 
 ## Texture transform
 

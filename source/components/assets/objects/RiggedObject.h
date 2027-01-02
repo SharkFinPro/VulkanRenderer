@@ -3,6 +3,7 @@
 
 #include "RiggedModelFile.h"
 #include "utilities/BlasRefits.h"
+#include "utilities/Bounds.h"
 #include "utilities/PoseTurns.h"
 #include "utilities/SkinHistory.h"
 #include <glm/gtc/quaternion.hpp>
@@ -131,6 +132,8 @@ namespace vke {
     // The model's; null without one
     std::shared_ptr<const SkinGeometry> m_skin;
     SkinHistory m_skinHistory;
+    // Of the vertices as they were last written, which is not the shown pose while nothing of the rig shows
+    AABB m_skinnedBounds;
     BlasRefits m_blasRefits;
     // SubmissionWatch::getLosses when these two were last right
     uint64_t m_skinLosses = 0;

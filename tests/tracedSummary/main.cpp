@@ -136,11 +136,11 @@ namespace {
     refractivity(s_nan, true);
     refractivity(-1.0f, false);
 
-    reflectivity(0.5f, false);
+    reflectivity(0.5f, true);
     reflectivity(1.0f, false);
     reflectivity(1.5f, true);
-    reflectivity(-1.0f, false);
-    reflectivity(s_nan, false);
+    reflectivity(-1.0f, true);
+    reflectivity(s_nan, true);
     reflectivity(0.0f, true);
     reflectivity(s_nan, true);
     reflectivity(s_nan, false);

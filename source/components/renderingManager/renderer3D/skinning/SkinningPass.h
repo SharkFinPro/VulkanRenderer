@@ -17,11 +17,12 @@ namespace vke {
   class JobPool;
   class LogicalDevice;
   class RiggedObject;
+  class RigVisibility;
   class SkinningPipeline;
   struct LodCamera;
 
   // Has rigs take their new poses, and writes the vertices of the skinned ones in them, once for all passes and views of
-  // the frame. It costs what the rigs that took a pose have; any other frame records nothing.
+  // the frame. It costs what the rigs have that took a pose and can be seen; any other frame records nothing.
   class SkinningPass {
   public:
     struct Frame {
@@ -29,6 +30,8 @@ namespace vke {
       uint64_t count = 0;
       // Whether a view writes velocity
       bool velocity = false;
+      // What the frame can show of a rig; null where it may be anything
+      const RigVisibility* visibility = nullptr;
     };
 
     struct PoseFrame {
@@ -108,7 +111,12 @@ namespace vke {
     [[nodiscard]] static uint32_t intervalOf(const RiggedObject& rig,
                                              const PoseFrame& frame);
 
-    // Lists the rigs whose vertices are to be written, which they then count as, and counts all as drawn
+    // Whether the frame can show the rig as it is, or as its vertices still are
+    [[nodiscard]] static bool isShown(const RiggedObject& rig,
+                                      const Frame& frame);
+
+    // Lists the rigs whose vertices are to be written, which they then count as, and counts all but those
+    // that wait to be seen as drawn
     void collectChanged(std::span<const std::shared_ptr<RiggedObject>> rigs,
                         const Frame& frame);
 

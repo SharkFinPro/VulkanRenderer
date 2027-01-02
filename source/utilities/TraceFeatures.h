@@ -17,6 +17,7 @@ namespace vke {
   inline constexpr uint32_t s_traceMirrored = 4u;
   inline constexpr uint32_t s_traceReflectivityRange = 8u; // outside [0, 1]
   inline constexpr uint32_t s_traceAlphaCutout = 16u;
+  inline constexpr uint32_t s_traceReflective = 32u;
 
   // Whether the model matrix turns front faces into back faces
   [[nodiscard]] inline bool mirrorsFaces(const glm::mat4& model)
@@ -32,7 +33,10 @@ namespace vke {
 
     void setReflectivity(const float reflectivity)
     {
-      setFeature(s_traceReflectivityRange, !(reflectivity >= 0.0f && reflectivity <= 1.0f));
+      const uint32_t range = !(reflectivity >= 0.0f && reflectivity <= 1.0f) ? s_traceReflectivityRange : 0u;
+      const uint32_t reflective = !(reflectivity <= 0.0f) ? s_traceReflective : 0u;
+
+      assign((m_features & ~(s_traceReflectivityRange | s_traceReflective)) | range | reflective);
     }
 
     void setRefractivity(const float refractivity) { setFeature(s_traceRefractive, refractivity > 0.0f); }
@@ -49,8 +53,11 @@ namespace vke {
     void setFeature(const uint32_t feature,
                     const bool has)
     {
-      const uint32_t features = has ? m_features | feature : m_features & ~feature;
+      assign(has ? m_features | feature : m_features & ~feature);
+    }
 
+    void assign(const uint32_t features)
+    {
       if (features != m_features)
       {
         m_features = features;

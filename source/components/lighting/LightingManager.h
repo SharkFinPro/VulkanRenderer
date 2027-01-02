@@ -184,6 +184,12 @@ namespace vke {
                                   uint32_t currentFrame,
                                   std::span<const DirectionalCascades> cascades) const;
 
+    // The point lights submitted since the lights were last cleared, in order
+    [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getPointLightsToRender() const;
+
+    // As above, the spot lights
+    [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getSpotLightsToRender() const;
+
     // The directional lights submitted since the lights were last cleared, in order: the ones lit by
     [[nodiscard]] const std::vector<std::shared_ptr<Light>>& getDirectionalLightsToRender() const;
 

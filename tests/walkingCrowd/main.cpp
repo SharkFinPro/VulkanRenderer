@@ -10,6 +10,7 @@
 // --full-rate N      figures less than N pixels large take a new pose less often (PoseUpdateRate)
 // --slowest N        but at least every N frames, 4 unless given
 // --close            looks at the nearest figures from near
+// --turn             stands in the middle of them and looks around, once in 10 s
 // --script           walks by the frame number instead of the time
 // --debug-view NAME  shows an internal image, such as velocity
 // --frames N         runs N frames (at least 360) without waiting for the display, prints CPU and GPU times and exits
@@ -63,6 +64,7 @@ namespace {
     vke::PoseUpdateRate poseRate;
     bool raster = false;
     bool close = false;
+    bool turn = false;
     bool smooth = false;
     bool script = false;
   };
@@ -89,9 +91,10 @@ namespace {
   bool parseSwitch(const std::string_view flag,
                    Options& options)
   {
-    const std::array<std::pair<std::string_view, bool*>, 4> switches {{
+    const std::array<std::pair<std::string_view, bool*>, 5> switches {{
       { "--raster", &options.raster },
       { "--close", &options.close },
+      { "--turn", &options.turn },
       { "--smooth", &options.smooth },
       { "--script", &options.script }
     }};
@@ -331,9 +334,20 @@ namespace {
   }
 
   void placeCamera(vke::View& view,
-                   const bool close,
-                   const float length)
+                   const Options& options,
+                   const float length,
+                   const double seconds)
   {
+    if (options.turn)
+    {
+      const float angle = glm::two_pi<float>() * static_cast<float>(seconds / 10.0);
+      constexpr glm::vec3 eyes(0.5f * s_columnSpacing, 1.6f, 0.0f);
+      view.setCameraParameters(eyes, glm::lookAt(eyes, eyes + glm::vec3(std::sin(angle), -0.1f, std::cos(angle)),
+                                                 { 0.0f, 1.0f, 0.0f }));
+      return;
+    }
+
+    const bool close = options.close;
     const glm::vec3 position = close ? glm::vec3(2.2f, 1.5f, 0.5f * length + 1.0f)
                                      : glm::vec3(0.0f, 5.0f, 0.5f * length + 6.0f);
     const glm::vec3 target = close ? glm::vec3(0.0f, 0.9f, 0.5f * length - 2.0f) : glm::vec3(0.0f);
@@ -377,9 +391,9 @@ namespace {
 
     for (uint32_t frame = 0; renderer.isActive() && (options.frames == 0 || frame < options.frames); ++frame)
     {
-      placeCamera(*view, options.close, scene.length);
-
       const double seconds = options.script ? frame / 60.0 : ImGui::GetTime();
+      placeCamera(*view, options, scene.length, seconds);
+
       const double posing = moveWalkers(scene, options.moving, static_cast<float>(0.9 * seconds));
 
       if (options.frames == 0)

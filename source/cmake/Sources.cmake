@@ -313,6 +313,7 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
       components/renderingManager/renderer3D/foliage/Swordfern.h
 
       # Skinning
+      components/renderingManager/renderer3D/skinning/RigVisibility.h
       components/renderingManager/renderer3D/skinning/SkinningPass.cpp
       components/renderingManager/renderer3D/skinning/SkinningPass.h
       components/renderingManager/renderer3D/skinning/SkinTracer.cpp
