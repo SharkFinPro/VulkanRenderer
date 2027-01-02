@@ -156,6 +156,9 @@ namespace vke {
     // Those triangles, for a build that places a copy of them itself. Only on a device that ray traces.
     [[nodiscard]] vk::AccelerationStructureGeometryTrianglesDataKHR getTriangles() const;
 
+    // Whether it is a posed copy of a skinned mesh
+    [[nodiscard]] bool isSkinned() const;
+
     // Device addresses of the vertex buffer and of those triangles' indices, for shaders that read them directly; 0 when
     // ray tracing is unsupported, but for the vertices of a skinned mesh, and the latter for a skinned mesh.
     [[nodiscard]] vk::DeviceAddress getVertexBufferAddress() const;

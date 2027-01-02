@@ -34,7 +34,7 @@ namespace vke::PipelineConfig {
         .inputAssemblyState = gps::inputAssemblyStateTriangleList,
         .multisampleState = gps::multisampleStateNone,
         .rasterizationState = gps::rasterizationStateNoCull,
-        .vertexInputState = gps::vertexInputStateVertexPositionAndTexCoord,
+        .vertexInputState = gps::vertexInputStateVertexPositionTexCoordAndMotion,
         .viewportState = gps::viewportState
       },
       .descriptorSetLayouts {

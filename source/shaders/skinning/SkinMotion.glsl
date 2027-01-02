@@ -1,0 +1,22 @@
+#ifndef VKE_SKINMOTION_GLSL
+#define VKE_SKINMOTION_GLSL
+
+// Where a vertex was the frame before in its model's space, for the passes that write velocity. Include after
+// SceneData.glsl. Skin.comp leaves how far it came in what Vertex otherwise pads with (Vertex::getMotionAttributes),
+// which holds nothing of use in other models.
+
+layout(location = 3) in float inMotionX;
+layout(location = 4) in float inMotionY;
+layout(location = 5) in float inMotionZ;
+
+// ObjectData::flags: the model is a posed copy of a skinned mesh
+const uint objectSkinnedFlag = 4u;
+
+vec3 previousPosition(vec3 position, uint object)
+{
+  const bool skinned = (objects[object].flags & objectSkinnedFlag) != 0u;
+
+  return skinned ? position - vec3(inMotionX, inMotionY, inMotionZ) : position;
+}
+
+#endif

@@ -1,5 +1,6 @@
 #include "../common/SceneData.glsl"
 #include "../common/VelocityData.glsl"
+#include "../skinning/SkinMotion.glsl"
 #include "../common/TwoSided.glsl"
 
 // The G-buffer pass for the objects the standard object pipeline draws
@@ -25,7 +26,8 @@ void main()
   const vec4 position = vec4(inPosition, 1.0);
 
   currentClip = velocityCamera.viewProjection * (objects[object].model * position);
-  previousClip = velocityCamera.previousViewProjection * (previousModels[object] * position);
+  previousClip = velocityCamera.previousViewProjection * (previousModels[object] *
+                                                          vec4(previousPosition(inPosition, object), 1.0));
   fragTexCoord = transformTextureCoord(inTexCoord, objects[object].textureTransform);
   fragAlphaCutoff = objects[object].alphaCutoff;
   fragNormal = twoSidedVertexNormal(mat3(objects[object].normalMatrix) * inNormal, object);

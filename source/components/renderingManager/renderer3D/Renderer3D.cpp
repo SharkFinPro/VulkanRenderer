@@ -332,7 +332,8 @@ namespace vke {
                                   const PipelineManager& pipelineManager,
                                   const uint32_t currentFrame) const
   {
-    m_skinningPass->record(commandBuffer, pipelineManager.getSkinningPipeline(), m_keptRigs, currentFrame);
+    m_skinningPass->record(commandBuffer, pipelineManager.getSkinningPipeline(), m_keptRigs,
+                           { .index = currentFrame, .count = m_sceneFrame, .velocity = m_velocityActive });
   }
 
   void Renderer3D::renderShadowMaps(const std::shared_ptr<LightingManager>& lightingManager,
@@ -981,7 +982,8 @@ namespace vke {
 
     bounds = transformAABB(mesh->getBounds(), model);
 
-    return objectFlags(model, object.isTwoSided()) | (cutout.cullsBack ? s_objectCullBackFlag : 0u);
+    return objectFlags(model, object.isTwoSided()) | (cutout.cullsBack ? s_objectCullBackFlag : 0u)
+           | (mesh->isSkinned() ? s_objectSkinnedFlag : 0u);
   }
 
   bool Renderer3D::hasLevelsToChoose(const RenderObject& object) const

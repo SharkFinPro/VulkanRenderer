@@ -25,6 +25,10 @@ namespace vke {
   // both sides (picking and the outline mask, shared with the textured plane) discard, or they would show through holes
   inline constexpr uint32_t s_objectCullBackFlag = 2u;
 
+  // ObjectData::flags bit (objectSkinnedFlag in shaders/skinning/SkinMotion.glsl): the model is a posed copy of a
+  // skinned mesh, whose vertices say how far they moved
+  inline constexpr uint32_t s_objectSkinnedFlag = 4u;
+
   // ObjectData::flags of an object drawn with this model matrix
   [[nodiscard]] inline uint32_t objectFlags(const glm::mat4& model,
                                             const bool twoSided)

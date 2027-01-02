@@ -1,5 +1,6 @@
 #include "../common/SceneData.glsl"
 #include "../common/VelocityData.glsl"
+#include "../skinning/SkinMotion.glsl"
 
 // The velocity prepass for objects placed by their model matrix alone: the standard object and the textured plane
 
@@ -20,7 +21,8 @@ void main()
   const vec4 position = vec4(inPosition, 1.0);
 
   currentClip = velocityCamera.viewProjection * (objects[object].model * position);
-  previousClip = velocityCamera.previousViewProjection * (previousModels[object] * position);
+  previousClip = velocityCamera.previousViewProjection * (previousModels[object] *
+                                                          vec4(previousPosition(inPosition, object), 1.0));
   fragTexCoord = transformTextureCoord(inTexCoord, objects[object].textureTransform);
 #ifdef VKE_VELOCITY_ALPHA_CUTOFF
   fragAlphaCutoff = objects[object].alphaCutoff;

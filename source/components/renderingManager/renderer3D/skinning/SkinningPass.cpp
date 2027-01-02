@@ -35,9 +35,9 @@ namespace vke {
   void SkinningPass::record(const CommandBuffer& commandBuffer,
                             const SkinningPipeline& pipeline,
                             const std::span<const std::shared_ptr<RiggedObject>> rigs,
-                            const uint32_t currentFrame)
+                            const Frame& frame)
   {
-    const size_t jointCount = collectChanged(rigs);
+    const size_t jointCount = collectChanged(rigs, frame);
 
     if (m_changed.empty())
     {
@@ -46,14 +46,16 @@ namespace vke {
 
     const GpuProfileScope scope(commandBuffer, "Skinning");
 
-    JointMatrices& matrices = m_jointMatrices[currentFrame];
+    JointMatrices& matrices = m_jointMatrices[frame.index];
     reserve(matrices, jointCount);
 
     // Each rig has one set of vertices for all frames in flight: what earlier ones drew of them is done on this queue
-    // before they are written again
+    // before they are written again. What they hold is read for how far they move.
     recordBarrier(commandBuffer, {
-      .srcStageMask = vk::PipelineStageFlagBits2::eVertexInput,
-      .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader
+      .srcStageMask = vk::PipelineStageFlagBits2::eVertexInput | vk::PipelineStageFlagBits2::eComputeShader,
+      .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
+      .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+      .dstAccessMask = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite
     });
 
     skinChanged(commandBuffer, pipeline, matrices);
@@ -66,16 +68,24 @@ namespace vke {
     });
   }
 
-  size_t SkinningPass::collectChanged(const std::span<const std::shared_ptr<RiggedObject>> rigs)
+  size_t SkinningPass::collectChanged(const std::span<const std::shared_ptr<RiggedObject>> rigs,
+                                      const Frame& frame)
   {
     m_changed.clear();
     size_t jointCount = 0;
 
     for (const std::shared_ptr<RiggedObject>& rig : rigs)
     {
-      if (std::exchange(rig->m_skinOutdated, false))
+      if (!rig->m_skin)
       {
-        m_changed.push_back(rig.get());
+        continue;
+      }
+
+      const SkinHistory::Write write = rig->m_skinHistory.draw(frame.count, frame.velocity);
+
+      if (write != SkinHistory::Write::none)
+      {
+        m_changed.push_back({ .rig = rig.get(), .moved = write == SkinHistory::Write::moved });
         jointCount += rig->m_skin->getJoints().size();
       }
     }
@@ -91,7 +101,7 @@ namespace vke {
 
     size_t first = 0;
 
-    for (const RiggedObject* rig : m_changed)
+    for (const auto [rig, moved] : m_changed)
     {
       const SkinGeometry& skin = *rig->m_skin;
       const size_t count = skin.getJoints().size();
@@ -103,7 +113,8 @@ namespace vke {
         .skin = skin.getInfluencesAddress(),
         .joints = matrices.address + first * sizeof(glm::mat4),
         .posed = rig->m_parts.back()->getModel()->getVertexBufferAddress(),
-        .vertexCount = skin.getVertexCount()
+        .vertexCount = skin.getVertexCount(),
+        .moved = moved ? vk::True : vk::False
       });
 
       first += count;
