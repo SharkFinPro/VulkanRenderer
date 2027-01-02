@@ -822,7 +822,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
 - Before a vertex is written, its last position is still there: how far it moved goes into the 16 bytes `Vertex` pads
   with, so the [velocity buffer](#velocity-buffer) needs no second copy of the vertices. The velocity and G-buffer
   pipelines of plain objects read them at locations 3 to 5 (`SkinMotion.glsl`), for objects with `s_objectSkinnedFlag`
-  only, as in other models they hold anything.
+  only, as in other models they hold anything. The curtain pipelines, which place vertices themselves, do not.
 - `SkinHistory` (`utilities/`, headless test `velocity`) tells when to write. A rig that was not drawn the frame before
   did not move. One that stops is written once more, to say so, in the first frame in which a view writes velocity.
 - On a device that ray traces, each rig also has a BLAS over its vertices, made with its model. In a frame that traces,

@@ -54,6 +54,7 @@ mat4 jointMatrix(uint joint)
 }
 
 #include "Skinning.glsl"
+#include "SkinMotionMath.glsl"
 
 void main()
 {
@@ -71,7 +72,7 @@ void main()
   vertex.pos = skinPosition(blended, vertex.pos);
   vertex.normal = skinNormal(mat3(blended), vertex.normal);
 
-  const vec3 motion = moved != 0u ? vertex.pos - posed.vertices[index].pos : vec3(0.0);
+  const vec3 motion = skinMotion(vertex.pos, posed.vertices[index].pos, moved != 0u);
   vertex.padding1 = motion.x;
   vertex.padding2 = motion.y;
   vertex.padding3 = vec2(motion.z, 0.0);
