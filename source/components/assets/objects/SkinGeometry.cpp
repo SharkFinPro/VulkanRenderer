@@ -29,6 +29,29 @@ namespace vke {
                             vk::MemoryPropertyFlagBits::eDeviceLocal, buffer, memory);
     }
 
+    // Before all that reads the buffers, which is rays too where the device traces them
+    void recordUploadedBarrier(const CommandBuffer& commandBuffer,
+                               const bool rayTracing)
+    {
+      vk::PipelineStageFlags2 readers = vk::PipelineStageFlagBits2::eComputeShader |
+                                        vk::PipelineStageFlagBits2::eVertexInput;
+
+      if (rayTracing)
+      {
+        readers |= vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
+                   vk::PipelineStageFlagBits2::eRayTracingShaderKHR;
+      }
+
+      const vk::MemoryBarrier2 barrier {
+        .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
+        .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+        .dstStageMask = readers,
+        .dstAccessMask = vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eIndexRead
+      };
+
+      commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+    }
+
   } // namespace
 
   SkinGeometry::SkinGeometry(const std::shared_ptr<LogicalDevice>& logicalDevice,
@@ -123,23 +146,7 @@ namespace vke {
         offset += part.bytes.size();
       }
 
-      vk::PipelineStageFlags2 readers = vk::PipelineStageFlagBits2::eComputeShader |
-                                        vk::PipelineStageFlagBits2::eVertexInput;
-
-      if (m_buffers.indexAddress != 0)
-      {
-        readers |= vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
-                   vk::PipelineStageFlagBits2::eRayTracingShaderKHR;
-      }
-
-      const vk::MemoryBarrier2 barrier {
-        .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
-        .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
-        .dstStageMask = readers,
-        .dstAccessMask = vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eIndexRead
-      };
-
-      commandBuffer.pipelineBarrier({ .memoryBarrierCount = 1, .pMemoryBarriers = &barrier });
+      recordUploadedBarrier(commandBuffer, m_buffers.indexAddress != 0);
     });
   }
 

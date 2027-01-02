@@ -815,8 +815,8 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   dispatched; a frame without one records nothing. The joints' matrices go into one mapped buffer per frame in flight.
 - It runs on the graphics queue, in the offscreen command buffer, so a barrier each side is all its synchronization and
   one vertex buffer per rig serves every frame in flight. A pass that reads the vertices at another stage has to be
-  added to both barriers (`m_readerStages`). Synchronization validation does not see accesses through device addresses, so it does not
-  report one that is missing.
+  added to both barriers (`m_readerStages`). Synchronization validation does not see accesses through device addresses,
+  so it does not report one that is missing.
 - The shader takes buffers by device address, which every Vulkan 1.3 device supports, so it needs no descriptor sets.
   `Skinning.glsl` is its math, which the `riggedModelImport` check holds to `skinVertex`.
 - Before a vertex is written, its last position is still there: how far it moved goes into the 16 bytes `Vertex` pads

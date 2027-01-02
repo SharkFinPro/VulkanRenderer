@@ -48,11 +48,12 @@ public:
       }
     }
 
+    m_refitted += hasSpan(statistics, "Skinned BLAS") ? 1u : 0u;
     m_built += hasSpan(statistics, "Static shadow BLAS") ? 1u : 0u;
   }
 
-  // Prints what was counted. False when too few frames were, one of them built the BLAS, or one did not
-  // skin though skinned rigs move.
+  // Prints what was counted. False when too few frames were, one of them built the static shadow BLAS,
+  // or one did not skin, or refit the BLAS of what it traced, though skinned rigs move.
   [[nodiscard]] bool print(const bool skinsEach) const
   {
     std::cout << "counted " << m_counted << " frames after frame " << s_warmupFrames << '\n';
@@ -66,6 +67,15 @@ public:
     std::cout << "draw calls per frame " << m_draws.least << " to " << m_draws.most << '\n'
               << "instances per frame " << m_instances.least << " to " << m_instances.most << '\n';
 
+    const bool skinned = printSkinning(skinsEach);
+
+    return printTracing(skinsEach) && skinned;
+  }
+
+private:
+  // False when a frame that should have did not skin
+  [[nodiscard]] bool printSkinning(const bool skinsEach) const
+  {
     const bool skinned = !skinsEach || m_skinned == m_timed;
 
     if (m_skinned > 0 || skinsEach)
@@ -74,19 +84,31 @@ public:
                 << " frames with GPU times, at most " << m_longestSkinning << " ms on the GPU\n";
     }
 
+    return skinned;
+  }
+
+  // False when a frame built the static shadow BLAS or one that should have did not refit a skinned one
+  [[nodiscard]] bool printTracing(const bool skinsEach) const
+  {
     if (m_traced == 0)
     {
       std::cout << "static shadow BLAS not checked: no frame has GPU times of ray tracing\n";
-      return skinned;
+      return true;
     }
 
     std::cout << (m_built == 0 ? "" : "FAIL: ") << "static shadow BLAS built in " << m_built << " of " << m_traced
               << " traced frames\n";
 
-    return skinned && m_built == 0;
+    const bool refitted = !skinsEach || m_refitted == m_traced;
+
+    if (m_refitted > 0 || skinsEach)
+    {
+      std::cout << (refitted ? "" : "FAIL: ") << "skinned BLAS refitted in " << m_refitted << " of them\n";
+    }
+
+    return refitted && m_built == 0;
   }
 
-private:
   struct Range {
     uint64_t least = std::numeric_limits<uint64_t>::max();
     uint64_t most = 0;
@@ -109,6 +131,8 @@ private:
   // Of those counted, the ones with GPU times of ray tracing, and of these the ones that built the BLAS
   uint64_t m_traced = 0;
   uint64_t m_built = 0;
+  // Of the traced, the ones that brought a skinned rig's BLAS to its pose
+  uint64_t m_refitted = 0;
   uint64_t m_timed = 0;
   uint64_t m_skinned = 0;
   double m_longestSkinning = 0.0;
