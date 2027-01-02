@@ -308,6 +308,8 @@ set(VULKAN_ENGINE_SOURCES_COMPONENTS
       # Skinning
       components/renderingManager/renderer3D/skinning/SkinningPass.cpp
       components/renderingManager/renderer3D/skinning/SkinningPass.h
+      components/renderingManager/renderer3D/skinning/SkinTracer.cpp
+      components/renderingManager/renderer3D/skinning/SkinTracer.h
 
   components/renderingManager/Bloom.h
   components/renderingManager/BloomPass.cpp
@@ -480,6 +482,7 @@ set(VULKAN_ENGINE_SOURCES_PIPELINES_IMPLEMENTATIONS
 
 # Utilities - Helper functions and common operations
 set(VULKAN_ENGINE_SOURCES_UTILITIES
+  utilities/BlasRefits.h
   utilities/Bounds.h
   utilities/BufferGrowth.h
   utilities/Buffers.cpp

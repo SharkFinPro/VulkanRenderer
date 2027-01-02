@@ -1,6 +1,7 @@
 #ifndef VKE_SKINGEOMETRY_H
 #define VKE_SKINGEOMETRY_H
 
+#include "ModelBuffers.h"
 #include "RiggedModelFile.h"
 #include "components/logicalDevice/DeviceObject.h"
 #include "components/logicalDevice/PooledMemory.h"
@@ -42,6 +43,12 @@ namespace vke {
 
     [[nodiscard]] vk::DeviceAddress getInfluencesAddress() const;
 
+    // Of the triangles, for acceleration structures and hit shaders; 0 when ray tracing is unsupported
+    [[nodiscard]] vk::DeviceAddress getIndexAddress() const;
+
+    // Of the acceleration structure of each posed copy; nothing when ray tracing is unsupported
+    [[nodiscard]] const RefitBlasSizes& getBlasSizes() const;
+
   protected:
     void destroyVulkanObjects() override;
 
@@ -56,10 +63,12 @@ namespace vke {
       vk::raii::Buffer indices = nullptr;
       vk::DeviceAddress restAddress = 0;
       vk::DeviceAddress influencesAddress = 0;
+      vk::DeviceAddress indexAddress = 0;
     };
 
     RigSkin m_skin;
     GpuBuffers m_buffers;
+    RefitBlasSizes m_blasSizes;
     int64_t m_countedBytes = 0;
 
     void createBuffers();

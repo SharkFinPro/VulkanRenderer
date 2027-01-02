@@ -6,6 +6,7 @@
 #include "components/assets/objects/SkinGeometry.h"
 #include "components/commandBuffer/CommandBuffer.h"
 #include "components/logicalDevice/LogicalDevice.h"
+#include "components/physicalDevice/PhysicalDevice.h"
 #include "components/profiler/Profiler.h"
 #include "components/pipelines/implementations/SkinningPipeline.h"
 #include <glm/mat4x4.hpp>
@@ -29,8 +30,17 @@ namespace vke {
 
   SkinningPass::SkinningPass(std::shared_ptr<LogicalDevice> logicalDevice)
     : m_logicalDevice(std::move(logicalDevice)),
+      m_readerStages(vk::PipelineStageFlagBits2::eVertexInput),
       m_jointMatrices(m_logicalDevice->getMaxFramesInFlight())
-  {}
+  {
+    if (m_logicalDevice->getPhysicalDevice()->supportsRayTracing())
+    {
+      // Hits are shaded in the ray tracing pipeline or, with ray queries, in compute
+      m_readerStages |= vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR |
+                        vk::PipelineStageFlagBits2::eRayTracingShaderKHR |
+                        vk::PipelineStageFlagBits2::eComputeShader;
+    }
+  }
 
   void SkinningPass::record(const CommandBuffer& commandBuffer,
                             const SkinningPipeline& pipeline,
@@ -60,7 +70,7 @@ namespace vke {
     // Each rig has one set of vertices for all frames in flight: what earlier ones drew of them is done on this queue
     // before they are written again. What they hold is read for how far they move.
     recordBarrier(commandBuffer, {
-      .srcStageMask = vk::PipelineStageFlagBits2::eVertexInput | vk::PipelineStageFlagBits2::eComputeShader,
+      .srcStageMask = m_readerStages | vk::PipelineStageFlagBits2::eComputeShader,
       .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
       .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
       .dstAccessMask = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite
@@ -71,8 +81,8 @@ namespace vke {
     recordBarrier(commandBuffer, {
       .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
       .srcAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
-      .dstStageMask = vk::PipelineStageFlagBits2::eVertexInput,
-      .dstAccessMask = vk::AccessFlagBits2::eVertexAttributeRead
+      .dstStageMask = m_readerStages,
+      .dstAccessMask = vk::AccessFlagBits2::eVertexAttributeRead | vk::AccessFlagBits2::eShaderRead
     });
   }
 

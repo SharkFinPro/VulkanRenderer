@@ -815,7 +815,7 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   dispatched; a frame without one records nothing. The joints' matrices go into one mapped buffer per frame in flight.
 - It runs on the graphics queue, in the offscreen command buffer, so a barrier each side is all its synchronization and
   one vertex buffer per rig serves every frame in flight. A pass that reads the vertices at another stage has to be
-  added to both barriers. Synchronization validation does not see accesses through device addresses, so it does not
+  added to both barriers (`m_readerStages`). Synchronization validation does not see accesses through device addresses, so it does not
   report one that is missing.
 - The shader takes buffers by device address, which every Vulkan 1.3 device supports, so it needs no descriptor sets.
   `Skinning.glsl` is its math, which the `riggedModelImport` check holds to `skinVertex`.
@@ -825,8 +825,11 @@ the whole opaque geometry. A depth-only variant of the prepass is a possible fol
   only, as in other models they hold anything.
 - `SkinHistory` (`utilities/`, headless test `velocity`) tells when to write. A rig that was not drawn the frame before
   did not move. One that stops is written once more, to say so, in the first frame in which a view writes velocity.
-- Rays pass a skinned mesh, as it has no BLAS: a traced view shows one only while the G-buffer finds its first surfaces
-  ([when](#ray-query-shading)), without its shadow or reflection, and otherwise not at all.
+- On a device that ray traces, each rig also has a BLAS over its vertices, made with its model. In a frame that traces,
+  `SkinTracer` refits those of changed poses in place, before the TLAS is built, and hit shaders read the same vertices.
+  A refit keeps the tree of the pose it was built in, so after 60 of them it is built again, a sixtieth of the changing
+  rigs per frame at most (`BlasRefits`, headless test `blasRefits`). Builds of one frame share up to 16 MB of scratch
+  memory and go in batches past that. While nothing is traced no BLAS is touched, and the next traced frame catches up.
 
 ## Texture transform
 

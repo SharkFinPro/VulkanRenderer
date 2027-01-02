@@ -67,8 +67,8 @@ profiler; buffers without one record no timestamps). The scope also labels its c
 region, with or without a profiler ([Debug labels and names](#debug-labels-and-names)). The top-level spans are one per
 command buffer, Compute (Particles), Offscreen and Swapchain, with the passes nested in them: Uploads, Skinning (only
 in a frame that skins [a rig](rendering.md#skinned-rigs)), Shadow maps (raster only; one Point light shadow map per
-cube, all six faces, then one Spot light shadow map per map drawn), Ray tracing setup (Foliage, Acceleration
-structures, with Static shadow BLAS in it in the frames that rebuild it), Light tiles (only for views reading them),
+cube, all six faces, then one Spot light shadow map per map drawn), Ray tracing setup (Skinned BLAS (only in
+a frame that refits one), Foliage, Acceleration structures, with Static shadow BLAS in it in the frames that rebuild it), Light tiles (only for views reading them),
 one View per rendered view (Particle sort, Directional shadow maps (raster only), Mouse picking, Outline mask, Ray
 tracing (Trace), Velocity (a view that wants velocity and has no G-buffer), G-buffer (only for a view with one), Scene
 (Deferred lighting for a deferred view; without fog also Particles and Overlays), Velocity (a view with a G-buffer),

@@ -296,6 +296,13 @@ namespace vke {
     );
   }
 
+  void CommandBuffer::buildAccelerationStructures(
+    const vk::ArrayProxy<const vk::AccelerationStructureBuildGeometryInfoKHR> builds,
+    const vk::ArrayProxy<const vk::AccelerationStructureBuildRangeInfoKHR* const> ranges) const
+  {
+    m_commandBuffers[m_currentFrame].buildAccelerationStructuresKHR(builds, ranges);
+  }
+
   void CommandBuffer::writeCompactedSize(const vk::AccelerationStructureKHR accelerationStructure,
                                          const vk::QueryPool queryPool,
                                          const uint32_t query) const

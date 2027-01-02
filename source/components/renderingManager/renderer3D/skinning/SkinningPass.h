@@ -47,6 +47,9 @@ namespace vke {
 
     std::shared_ptr<LogicalDevice> m_logicalDevice;
 
+    // All that read the vertices: draws and, on a device that ray traces, acceleration structure builds and hit shaders
+    vk::PipelineStageFlags2 m_readerStages;
+
     // One per frame in flight
     std::vector<JointMatrices> m_jointMatrices;
 

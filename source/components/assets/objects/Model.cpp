@@ -96,20 +96,30 @@ namespace vke {
     m_bounds = file.bounds;
     m_uvDensitySquared = file.uvDensitySquared;
 
+    const bool rayTracing = m_skin->getIndexAddress() != 0;
+
     ModelBuffers buffers;
     buffers.vertexCount = m_skin->getVertexCount();
+    buffers.indexCount = m_skin->getIndexCount();
 
     Buffers::createBuffer(
       m_logicalDevice,
       buffers.vertexCount * sizeof(Vertex),
       vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eStorageBuffer |
-      vk::BufferUsageFlagBits::eShaderDeviceAddress,
+      vk::BufferUsageFlagBits::eShaderDeviceAddress |
+      (rayTracing ? vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR : vk::BufferUsageFlagBits {}),
       vk::MemoryPropertyFlagBits::eDeviceLocal,
       buffers.vertices,
       buffers.vertexMemory
     );
 
     buffers.vertexAddress = m_logicalDevice->getBufferDeviceAddress(*buffers.vertices);
+
+    if (rayTracing)
+    {
+      buffers.indexAddress = m_skin->getIndexAddress();
+      buffers.blas = createRefitBlas(m_logicalDevice, m_skin->getBlasSizes());
+    }
 
     setLevels({ { .vertexCount = buffers.vertexCount, .indexCount = m_skin->getIndexCount() } });
     show(std::move(buffers), 0);
