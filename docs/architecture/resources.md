@@ -69,6 +69,12 @@ destruction.
   `SkinJoint` is a bone with an inverse bind matrix. `resolveSkinMatrices` makes a matrix per joint, `skinVertex` puts a
   vertex in the pose, and `skinnedBounds` gives a box around all of them from the joints' own boxes, without reading a
   vertex.
+- `objects/RigSmoothing.h` (engine-independent, same check) says how many passes smooth a posed mesh over a distance. A
+  pass moves each vertex to the mean of its neighbors, which spreads a bend by the root mean square of the edges'
+  lengths (`measureSmoothingStep`) times the square root of the passes, so one count for all meshes would smooth a
+  coarse one too far and a fine one too little. `countSmoothingPasses` takes the distance instead and gives an even
+  count, as passes write two buffers in turn. One count serves a whole mesh, so where it is finer than on average the
+  reach is shorter. Nothing smooths a skin yet: this is for the pass that will.
 - A skin that is kept whole also has the file's shape keys (`RigSkin::shapes`, read by `objects/RigShapeReader.h`): each
   morph target of each mesh, with its name, its mesh's node and its weight at rest. Every vertex has a range of
   `ShapeDelta`s, only of the shapes that move it, so a face's shapes cost the vertices of the face. `shapeVertex`
