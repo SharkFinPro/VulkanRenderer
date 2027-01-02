@@ -15,9 +15,10 @@
 // --hard             with --skin, has the first arm bend from one vertex to the next, as a badly weighted one does
 // --still N          stops posing after N frames; with 200 and --frames 400, the static shadow BLAS would take the parts
 //                    in while frames are counted, were they not kept out of it
-// --hold             stops posing two of every four rigs after 100 frames, with --mixed one of each skeleton, while the
-//                    others go on
-// --mix-up           shows each rig in the pose of another of its skeleton, for a run with --pick that has to fail
+// --hold             with --many or --mixed, stops posing two of every four rigs after 100 frames, with --mixed one of
+//                    each skeleton, while the others go on; --shapes goes on for all
+// --mix-up           shows each rig in the pose that the one two further has, or would have, for a run with --pick that
+//                    has to fail; not with --blend 1 or --layer 1, which give all the same pose
 // --mirror           makes the floor a mirror, for the reflections of a traced view
 // --outline          outlines the rig (of several, the one --pick aims at)
 // --pick             puts the cursor, for the engine only, on the forearm and prints how often the rig was picked; with
@@ -244,6 +245,11 @@ namespace {
     if (options.frames != 0 && options.frames < minimumFrames)
     {
       throw std::invalid_argument("--frames takes at least " + std::to_string(minimumFrames));
+    }
+
+    if (options.hold && !options.many && !options.mixed)
+    {
+      throw std::invalid_argument("--hold needs --many or --mixed, as a single rig has no others that go on");
     }
 
     return options;
@@ -486,8 +492,8 @@ namespace {
   {
     for (size_t i = 0; i < scene.rigs.size(); ++i)
     {
-      // Skeletons alternate, so these are one of each, in a row of four and among those --pick aims at with --many
-      if (options.hold && frame >= s_holdFrame && i % 4 < 2)
+      // Of those that --pick aims at too, and one of each skeleton, as they alternate
+      if (options.hold && frame >= s_holdFrame && i % 4 >= 2)
       {
         continue;
       }
@@ -499,7 +505,7 @@ namespace {
 
       if (options.mixUp)
       {
-        // The next rig of the skeleton is two further
+        // Skeletons alternate, so the rig two further has the same one
         resolvePose(scene, rig, sliders, rigTime + 2.0f * s_rigPhase);
       }
 
